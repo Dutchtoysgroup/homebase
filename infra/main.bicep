@@ -98,6 +98,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
       healthCheckPath: '/login'
       appSettings: [
         { name: 'NODE_ENV', value: 'production' }
+        { name: 'TZ', value: 'Europe/Amsterdam' } // 'vandaag' bij taken en kalender in Nederlandse tijd
         { name: 'SCM_DO_BUILD_DURING_DEPLOYMENT', value: 'false' }
         // Login op het dataplatform met de managed identity; de gebruikersnaam is de naam van de web-app.
         { name: 'DATABASE_URL', value: 'postgres://${appName}@${databaseHost}:5432/${databaseName}?sslmode=require' }

@@ -14,6 +14,7 @@ import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_LABELS } from "@/lib/page-templates";
 import type { TemplateName } from "@/components/editor/templates";
 import { TitleEditor } from "@/components/TitleEditor";
+import { IconPicker } from "@/components/IconPicker";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import { loadDoc } from "@/lib/docs";
 import { ChevronRight, Eye, FilePlus2, FileText, FolderInput, LayoutTemplate, Maximize2, Minimize2, Share2, ShieldAlert, Star, Table2, Trash2 } from "lucide-react";
@@ -170,6 +171,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           </div>
         )}
 
+        {!isRow && <IconPicker key={`icon-${page.id}`} pageId={page.id} initial={page.icon} editable={editable} />}
         <TitleEditor pageId={page.id} initial={page.title} editable={editable} />
 
         {rowCtx && (

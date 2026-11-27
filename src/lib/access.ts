@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, favorites, pageGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
@@ -138,18 +139,21 @@ export async function getPageAccess(
   const chain = await pageChain(pageId);
   if (!chain.length) throw new AccessError("Deze pagina bestaat niet.");
   const page = chain[0];
-  const space = await db.query.spaces.findFirst({ where: eq(spaces.id, page.spaceId) });
+  // Ruimte, gedeelde rechten en lidmaatschap tegelijk ophalen: scheelt twee rondes naar de database.
+  const [space, grantRows, membership] = await Promise.all([
+    db.query.spaces.findFirst({ where: eq(spaces.id, page.spaceId) }),
+    db
+      .select({ level: pageGrants.level })
+      .from(pageGrants)
+      .where(and(eq(pageGrants.userId, user.id), inArray(pageGrants.pageId, chain.map((p) => p.id)))),
+    membershipLevel(user.id, page.spaceId),
+  ]);
   if (!space) throw new AccessError("Deze pagina bestaat niet.");
-
-  const grantRows = await db
-    .select({ level: pageGrants.level })
-    .from(pageGrants)
-    .where(and(eq(pageGrants.userId, user.id), inArray(pageGrants.pageId, chain.map((p) => p.id))));
 
   const result = resolveAccess({
     user,
     space: { kind: space.kind, ownerId: space.ownerId },
-    membership: await membershipLevel(user.id, space.id),
+    membership,
     grants: grantRows.map((g) => g.level),
   });
   if (!can.read(result.level)) throw new AccessError();
@@ -201,49 +205,82 @@ export interface SidebarSpace {
 
 const treeColumns = { id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, position: pages.position, kind: pages.kind };
 
-async function spacePages(spaceId: string): Promise<TreePage[]> {
-  return db
-    .select(treeColumns)
-    .from(pages)
-    // Rijen van databases staan niet in de zijbalk; die zie je in de database zelf.
-    .where(and(eq(pages.spaceId, spaceId), isNull(pages.deletedAt), ne(pages.kind, "row")))
-    .orderBy(asc(pages.position), asc(pages.createdAt));
-}
+/**
+ * Alles voor de zijbalk. Vier queries tegelijk en daarna één voor de pagina's van alle ruimtes, in plaats van
+ * een reeks na elkaar. Per verzoek één keer (React cache): de layout, de pagina en de startpagina delen hem.
+ */
+export const getSidebar = cache(async (user: CurrentUser) => sidebarFor(user.id));
 
-export async function getSidebar(user: CurrentUser) {
-  const own = await db.query.spaces.findFirst({ where: and(eq(spaces.kind, "private"), eq(spaces.ownerId, user.id)) });
+const sidebarFor = cache(async (userId: string) => {
+  const [own, teams, shared, favs] = await Promise.all([
+    db.query.spaces.findFirst({ where: and(eq(spaces.kind, "private"), eq(spaces.ownerId, userId)) }),
+    db
+      .select({ space: spaces, level: spaceMembers.level })
+      .from(spaceMembers)
+      .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
+      .where(eq(spaceMembers.userId, userId))
+      .orderBy(asc(spaces.name)),
+    // Pagina's die met mij gedeeld zijn in ruimtes waar ik zelf geen toegang toe heb.
+    db
+      .select({ ...treeColumns, level: pageGrants.level, spaceId: pages.spaceId })
+      .from(pageGrants)
+      .innerJoin(pages, eq(pages.id, pageGrants.pageId))
+      .where(and(eq(pageGrants.userId, userId), isNull(pages.deletedAt)))
+      .orderBy(asc(pages.title)),
+    db
+      .select(treeColumns)
+      .from(favorites)
+      .innerJoin(pages, eq(pages.id, favorites.pageId))
+      .where(and(eq(favorites.userId, userId), isNull(pages.deletedAt)))
+      .orderBy(asc(favorites.createdAt)),
+  ]);
 
-  const teams = await db
-    .select({ space: spaces, level: spaceMembers.level })
-    .from(spaceMembers)
-    .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
-    .where(eq(spaceMembers.userId, user.id))
-    .orderBy(asc(spaces.name));
-
-  // Pagina's die met mij gedeeld zijn in ruimtes waar ik zelf geen toegang toe heb.
-  const memberSpaceIds = new Set([own?.id, ...teams.map((t) => t.space.id)].filter(Boolean) as string[]);
-  const shared = await db
-    .select({ ...treeColumns, level: pageGrants.level, spaceId: pages.spaceId })
-    .from(pageGrants)
-    .innerJoin(pages, eq(pages.id, pageGrants.pageId))
-    .where(and(eq(pageGrants.userId, user.id), isNull(pages.deletedAt)))
-    .orderBy(asc(pages.title));
-
-  const favs = await db
-    .select(treeColumns)
-    .from(favorites)
-    .innerJoin(pages, eq(pages.id, favorites.pageId))
-    .where(and(eq(favorites.userId, user.id), isNull(pages.deletedAt)))
-    .orderBy(asc(favorites.createdAt));
+  const spaceIds = [own?.id, ...teams.map((t) => t.space.id)].filter(Boolean) as string[];
+  const memberSpaceIds = new Set(spaceIds);
+  const allPages = spaceIds.length
+    ? await db
+        .select({ ...treeColumns, spaceId: pages.spaceId })
+        .from(pages)
+        // Rijen van databases staan niet in de zijbalk; die zie je in de database zelf.
+        .where(and(inArray(pages.spaceId, spaceIds), isNull(pages.deletedAt), ne(pages.kind, "row")))
+        .orderBy(asc(pages.position), asc(pages.createdAt))
+    : [];
+  const pagesOf = (spaceId: string): TreePage[] =>
+    allPages.filter((p) => p.spaceId === spaceId).map(({ spaceId: _s, ...p }) => p);
 
   return {
-    privateSpace: own ? ({ space: own, level: "full", pages: await spacePages(own.id) } satisfies SidebarSpace) : null,
-    teamSpaces: await Promise.all(
-      teams.map(async (t) => ({ space: t.space, level: t.level as Level, pages: await spacePages(t.space.id) }) satisfies SidebarSpace),
-    ),
+    privateSpace: own ? ({ space: own, level: "full", pages: pagesOf(own.id) } satisfies SidebarSpace) : null,
+    teamSpaces: teams.map((t) => ({ space: t.space, level: t.level as Level, pages: pagesOf(t.space.id) }) satisfies SidebarSpace),
     sharedWithMe: shared.filter((s) => !memberSpaceIds.has(s.spaceId)),
     favorites: favs,
   };
+});
+
+/**
+ * Recent bewerkte pagina's (geen databaserijen) in de ruimtes waar ik bij kan en in pagina's die met mij gedeeld
+ * zijn, voor het overzicht. Met wie het het laatst aanpaste.
+ */
+export async function recentPages(user: CurrentUser, limit = 8) {
+  const sidebar = await getSidebar(user);
+  const spaceIds = [sidebar.privateSpace?.space.id, ...sidebar.teamSpaces.map((t) => t.space.id)].filter(Boolean) as string[];
+  const sharedIds = sidebar.sharedWithMe.map((p) => p.id);
+  if (!spaceIds.length && !sharedIds.length) return [];
+  const spaceName = new Map<string, string>([
+    ...(sidebar.privateSpace ? [[sidebar.privateSpace.space.id, "Privé"] as [string, string]] : []),
+    ...sidebar.teamSpaces.map((t) => [t.space.id, t.space.name] as [string, string]),
+  ]);
+  const where = [
+    ...(spaceIds.length ? [inArray(pages.spaceId, spaceIds)] : []),
+    ...(sharedIds.length ? [inArray(pages.id, sharedIds)] : []),
+  ];
+  const rows = await db
+    .select({ id: pages.id, title: pages.title, icon: pages.icon, kind: pages.kind, spaceId: pages.spaceId, updatedAt: pages.updatedAt, editor: users.name })
+    .from(pages)
+    .leftJoin(users, eq(users.id, pages.updatedBy))
+    .where(and(isNull(pages.deletedAt), ne(pages.kind, "row"), where.length > 1 ? sql`(${where[0]} OR ${where[1]})` : where[0]))
+    .orderBy(desc(pages.updatedAt))
+    .limit(limit);
+  return rows.map((r) => ({ ...r, spaceName: spaceName.get(r.spaceId) ?? "Gedeeld met mij" }));
 }
 
 // ---------------------------------------------------------------------------
@@ -283,6 +320,15 @@ export async function createPage(user: CurrentUser, target: { spaceId?: string; 
 export async function setFullWidth(user: CurrentUser, pageId: string, fullWidth: boolean) {
   await requirePageLevel(user, pageId, can.edit);
   await db.update(pages).set({ fullWidth }).where(eq(pages.id, pageId));
+}
+
+/** Emoji-icoon van een pagina (of null om het weg te halen). */
+export async function setPageIcon(user: CurrentUser, pageId: string, icon: string | null) {
+  await requirePageLevel(user, pageId, can.edit);
+  const clean = icon?.trim() || null;
+  // Eén emoji (eventueel met huidskleur of samenvoeging): kort, en geen letters of cijfers.
+  if (clean && (clean.length > 16 || /[\p{L}\p{N}<>]/u.test(clean))) throw new AccessError("Kies een emoji als icoon.");
+  await db.update(pages).set({ icon: clean, updatedBy: user.id, updatedAt: new Date() }).where(eq(pages.id, pageId));
 }
 
 export async function renamePage(user: CurrentUser, pageId: string, title: string) {
@@ -337,10 +383,19 @@ export async function listTrash(user: CurrentUser) {
     .where(isNotNull(pages.deletedAt))
     .orderBy(desc(pages.deletedAt))
     .limit(500);
+  // Snelle weg: in ruimtes waar ik volledige toegang heb, mag ik alles terugzetten zonder per pagina te controleren.
+  const sidebar = await getSidebar(user);
+  const fullSpaces = new Set(
+    [sidebar.privateSpace, ...sidebar.teamSpaces].filter((x) => x && can.manage(x.level)).map((x) => x!.space.id),
+  );
   const out: typeof rows = [];
   for (const r of rows) {
     const parentInSameDeletion = r.parentId && rows.some((o) => o.id === r.parentId && o.deletedAt?.getTime() === r.deletedAt?.getTime());
     if (parentInSameDeletion) continue;
+    if (fullSpaces.has(r.spaceId)) {
+      out.push(r);
+      continue;
+    }
     try {
       const a = await getPageAccess(user, r.id, { logAdminView: false });
       if (can.manage(a.level) && !a.viaAdmin) out.push(r);

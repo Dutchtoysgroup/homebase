@@ -17,7 +17,7 @@ import {
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
-import { findMentionTargets, newInlineDatabase, pullDocUpdates, pushDocUpdate, templateDone } from "@/app/actions";
+import { findMentionTargets, newInlineDatabase, pullDocUpdates, pushDocUpdate, claimTemplate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
 import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
@@ -207,12 +207,14 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
   const templateName = template?.name;
   useEffect(() => {
     if (!template || !editable) return;
-    const t = setTimeout(() => {
+    const t = setTimeout(async () => {
+      // Eerst claimen; alleen wie wint vult de pagina (anders kan het sjabloon er twee keer in komen).
+      const won = await claimTemplate(pageId).catch(() => false);
+      if (!won) return;
       const first = editor.document[0];
       const isEmpty = editor.document.length <= 1 && (!first || (Array.isArray(first.content) && first.content.length === 0));
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       if (isEmpty) editor.replaceBlocks(editor.document, templateBlocks(template.name, template.refs) as any);
-      void templateDone(pageId);
     }, 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps

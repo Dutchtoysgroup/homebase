@@ -113,3 +113,14 @@ describe("inzagelog", () => {
     expect(rows).toHaveLength(1);
   });
 });
+
+describe("sjablonen", () => {
+  it("laat maar één browser een sjabloonpagina vullen", async () => {
+    const { claimTemplate, setTemplate } = await import("@/lib/docs");
+    const space = await privateSpace(liv);
+    const page = await createPage(liv, { spaceId: space.space.id, title: "Notulen" });
+    await setTemplate(liv, page.id, "notulen");
+    const results = await Promise.all([claimTemplate(liv, page.id), claimTemplate(liv, page.id)]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+});

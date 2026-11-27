@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { CircleCheckBig, LogOut, Plus, Search, Settings, Star, Trash2, Users, UsersRound } from "lucide-react";
+import { CircleCheckBig, House, LogOut, Plus, Settings, Star, Trash2, Users, UsersRound } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
 import { can } from "@/lib/permissions";
 import { NavLink } from "./NavLink";
 import { PageTree } from "./PageTree";
-import { SearchShortcut } from "./SearchShortcut";
+import { SearchButton } from "./CommandPalette";
 import { HomebaseMark } from "./Logo";
 
 function initials(name: string) {
@@ -22,11 +22,11 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <HomebaseMark size={26} title="" />
         <span>Homebase</span>
       </Link>
-      <SearchShortcut />
 
       <div className="side-group">
-        <NavLink href="/zoeken" className="search-link">
-          <Search className="icon" aria-hidden /> Zoeken <kbd>Ctrl K</kbd>
+        <SearchButton />
+        <NavLink href="/overzicht">
+          <House className="icon" aria-hidden /> Overzicht
         </NavLink>
         <NavLink href="/taken">
           <CircleCheckBig className="icon" aria-hidden /> Mijn taken

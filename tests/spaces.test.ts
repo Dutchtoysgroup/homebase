@@ -48,3 +48,16 @@ describe("gedeelde ruimtes die iedereen kan maken", () => {
     expect((await getSharedSpace(nikki, space.id)).members.map((m) => m.id)).toEqual([nikki.id]);
   });
 });
+
+describe("pagina-icoon", () => {
+  it("bewaart een emoji en weigert tekst", async () => {
+    const { setPageIcon } = await import("@/lib/access");
+    const space = await createSharedSpace(liv, "Iconen");
+    const page = await createPage(liv, { spaceId: space.id, title: "Met icoon" });
+    await setPageIcon(liv, page.id, "🚀");
+    expect((await getPageAccess(liv, page.id)).page.icon).toBe("🚀");
+    await expect(setPageIcon(liv, page.id, "<script>")).rejects.toBeInstanceOf(AccessError);
+    await setPageIcon(liv, page.id, null);
+    expect((await getPageAccess(liv, page.id)).page.icon).toBeNull();
+  });
+});

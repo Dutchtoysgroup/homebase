@@ -1,6 +1,6 @@
 import "server-only";
 import * as Y from "yjs";
-import { and, eq, gt, ne, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pagePresence, pages, users } from "@/db/schema";
 import { can } from "./permissions";
@@ -100,7 +100,17 @@ export async function setTemplate(user: CurrentUser, pageId: string, template: s
   await db.update(pages).set({ content: { template, refs } }).where(eq(pages.id, pageId));
 }
 
-export async function clearTemplateFlag(user: CurrentUser, pageId: string) {
+/**
+ * Claimt het vullen van een sjabloonpagina: alleen de eerste browser die dit aanroept krijgt `true` en voegt het
+ * sjabloon in. Openen twee mensen (of twee tabbladen) een nieuwe sjabloonpagina tegelijk, dan komt het sjabloon er
+ * zo maar één keer in.
+ */
+export async function claimTemplate(user: CurrentUser, pageId: string): Promise<boolean> {
   await requirePageLevel(user, pageId, can.edit);
-  await db.update(pages).set({ content: null }).where(eq(pages.id, pageId));
+  const won = await db
+    .update(pages)
+    .set({ content: null })
+    .where(and(eq(pages.id, pageId), isNotNull(pages.content)))
+    .returning({ id: pages.id });
+  return won.length > 0;
 }

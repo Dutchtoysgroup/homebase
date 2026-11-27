@@ -15,7 +15,7 @@ import * as dbs from "@/lib/databases";
 import * as sharedSpaces from "@/lib/spaces";
 import { DB_TEMPLATES } from "@/lib/db-templates";
 import { PAGE_TEMPLATES } from "@/lib/page-templates";
-import { mentionTargets } from "@/lib/search";
+import { mentionTargets, searchPages } from "@/lib/search";
 
 const id = z.uuid();
 const grantLevel = z.enum(["read", "comment", "edit", "full"]);
@@ -61,6 +61,12 @@ export async function saveTitle(pageId: string, title: string) {
   revalidatePath("/", "layout");
 }
 
+export async function savePageIcon(pageId: string, icon: string | null) {
+  const user = await requireUser();
+  await access.setPageIcon(user, id.parse(pageId), icon === null ? null : z.string().max(16).parse(icon));
+  revalidatePath("/", "layout");
+}
+
 // --- Editor (Yjs) ---------------------------------------------------------------------------
 
 const b64 = z.string().max(14_000_000).regex(/^[A-Za-z0-9+/=]*$/);
@@ -75,9 +81,9 @@ export async function pullDocUpdates(pageId: string, stateVector: string | null,
   return docs.pullDoc(user, id.parse(pageId), stateVector === null ? null : b64.parse(stateVector), Boolean(editing));
 }
 
-export async function templateDone(pageId: string) {
+export async function claimTemplate(pageId: string) {
   const user = await requireUser();
-  await docs.clearTemplateFlag(user, id.parse(pageId));
+  return docs.claimTemplate(user, id.parse(pageId));
 }
 
 export async function findMentionTargets(query: string) {
@@ -312,4 +318,11 @@ export async function setSharedSpaceMember(form: FormData) {
   const level = str(form, "level");
   await sharedSpaces.setSharedSpaceMember(user, spaceId, id.parse(str(form, "userId")), level === "remove" ? null : grantLevel.parse(level));
   revalidatePath("/", "layout");
+}
+
+/** Snelzoeken (Ctrl K): de beste treffers, zonder de zoekpagina te openen. */
+export async function quickSearch(query: string) {
+  const user = await requireUser();
+  const hits = await searchPages(user, z.string().max(200).parse(query), 8);
+  return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.spaceName }));
 }
