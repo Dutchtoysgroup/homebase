@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { saveDatabaseSchema, updateDatabaseRow } from "@/app/actions";
+import { addDatabaseOption, updateDatabaseRow } from "@/app/actions";
 import { cleanValue, newId, type Color, type DbSchema, type Option, type Props } from "@/lib/db-model";
 import { Cell, type People } from "./cells";
 
@@ -45,7 +45,9 @@ export function RowProperties({
     };
     const next = { ...schema, properties: schema.properties.map((x) => (x.id === propertyId ? { ...x, options: [...(x.options ?? []), option] } : x)) };
     setSchema(next);
-    saveDatabaseSchema(databaseId, next).catch(() => setError("De nieuwe keuze is niet opgeslagen."));
+    addDatabaseOption(databaseId, propertyId, option)
+      .then(setSchema)
+      .catch(() => setError("De nieuwe keuze is niet opgeslagen."));
     return option;
   };
 

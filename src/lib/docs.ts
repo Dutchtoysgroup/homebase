@@ -20,7 +20,7 @@ const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const PRESENCE_WINDOW_SECONDS = 20;
 
 export async function loadDoc(user: CurrentUser, pageId: string): Promise<string | null> {
-  await getPageAccess(user, pageId, { logAdminView: false });
+  await getPageAccess(user, pageId, { logAdminView: "dedupe" });
   const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
   return row?.doc ? toBase64(row.doc) : null;
 }
@@ -59,7 +59,7 @@ export interface PullResult {
  * Haalt wijzigingen van anderen op sinds `stateVectorB64`, en meldt dat deze gebruiker de pagina open heeft.
  */
 export async function pullDoc(user: CurrentUser, pageId: string, stateVectorB64: string | null, editing: boolean): Promise<PullResult> {
-  await getPageAccess(user, pageId, { logAdminView: false });
+  await getPageAccess(user, pageId, { logAdminView: "dedupe" });
 
   await db
     .insert(pagePresence)

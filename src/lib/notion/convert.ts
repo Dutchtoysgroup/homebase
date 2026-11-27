@@ -254,22 +254,35 @@ function statusGroupFor(name: string, index: number, total: number): StatusGroup
 /** Velden die we als tekst bewaren (een momentopname), omdat ons model ze niet kent. */
 const AS_TEXT = new Set(["email", "phone_number", "formula", "rollup", "unique_id", "place", "created_time", "last_edited_time", "created_by", "last_edited_by"]);
 
+const MAX_FIELDS = 50;
+const MAX_OPTIONS = 200;
+
 export function mapDatabase(db: Json, ctx: Pick<ConvertContext, "skip">): DbMapping {
   const fields: DbMapping["fields"] = [];
   const options = new Map<string, Map<string, string>>();
-  for (const [name, def] of Object.entries(db.properties ?? {}) as [string, Json][]) {
+  for (const [notionName, def] of Object.entries(db.properties ?? {}) as [string, Json][]) {
     const t = def.type as string;
     if (t === "title") continue;
+    let name = notionName;
     let property: Property | null = null;
     const id = newId("p");
     const optMap = new Map<string, string>();
-    const opts = (list: Json[] | undefined, group?: (o: Json, i: number) => StatusGroup): Option[] =>
-      (list ?? []).map((o, i) => {
+    // Binnen de grenzen van ons schema blijven (zie dbSchemaSchema): anders is de database na het importeren niet meer te openen.
+    if (fields.length >= MAX_FIELDS) {
+      ctx.skip(`databasevelden boven de ${MAX_FIELDS}`);
+      continue;
+    }
+    name = name.trim().slice(0, 100) || "Naamloos veld";
+    const opts = (list: Json[] | undefined, group?: (o: Json, i: number) => StatusGroup): Option[] => {
+      const all = list ?? [];
+      if (all.length > MAX_OPTIONS) ctx.skip(`keuzes boven de ${MAX_OPTIONS} in één veld`);
+      return all.slice(0, MAX_OPTIONS).map((o, i) => {
         const oid = newId("o");
         optMap.set(o.id, oid);
         optMap.set(`name:${o.name}`, oid);
-        return { id: oid, name: String(o.name ?? ""), color: mapColor(o.color === "default" ? "gray" : o.color), ...(group ? { group: group(o, i) } : {}) };
+        return { id: oid, name: String(o.name ?? "").slice(0, 100), color: mapColor(o.color === "default" ? "gray" : o.color), ...(group ? { group: group(o, i) } : {}) };
       });
+    };
 
     if (t === "rich_text") property = { id, name, type: "text" };
     else if (t === "number") property = { id, name, type: "number" };
@@ -291,7 +304,7 @@ export function mapDatabase(db: Json, ctx: Pick<ConvertContext, "skip">): DbMapp
       ctx.skip(`databasevelden van het type ${t}`);
       continue;
     }
-    fields.push({ notionName: name, notionType: t, property });
+    fields.push({ notionName, notionType: t, property });
     if (optMap.size) options.set(id, optMap);
   }
 

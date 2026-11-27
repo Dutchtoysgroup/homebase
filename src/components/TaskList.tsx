@@ -7,6 +7,7 @@ import { taskComplete, taskQuickAdd, taskReschedule } from "@/app/actions";
 import { addDays, dayKey } from "@/lib/db-model";
 import type { Task } from "@/lib/databases";
 import { formatDay } from "./database/cells";
+import { ArrowRight, Inbox, PartyPopper, Plus } from "lucide-react";
 
 const TABS = [
   { id: "vandaag", label: "Vandaag" },
@@ -110,7 +111,7 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
           placeholder={addDay === today ? "Taak voor vandaag toevoegen…" : addDay ? "Taak voor morgen toevoegen…" : "Taak zonder datum toevoegen…"}
           aria-label="Nieuwe taak"
         />
-        <button className="btn primary" type="submit" disabled={pending}>Toevoegen</button>
+        <button className="btn primary" type="submit" disabled={pending}><Plus aria-hidden /> Toevoegen</button>
       </form>
       {error && <p className="db-error" role="alert">{error}</p>}
 
@@ -144,8 +145,8 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
                     </span>
                   </div>
                   {t.day !== tomorrow && (
-                    <button type="button" className="btn ghost small" onClick={() => act(() => taskReschedule(t.id, tomorrow))} title="Doorschuiven naar morgen">
-                      → Morgen
+                    <button type="button" className="btn ghost small task-later" onClick={() => act(() => taskReschedule(t.id, tomorrow))} title="Doorschuiven naar morgen">
+                      <ArrowRight aria-hidden /> Morgen
                     </button>
                   )}
                 </li>
@@ -155,7 +156,10 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
         ) : null,
       )}
       {sections.every((s) => !s.tasks.length) && (
-        <p className="muted empty-tasks">{tab === "vandaag" ? "Niets meer voor vandaag. Goed bezig!" : "Hier staat niets."}</p>
+        <div className="empty-tasks">
+          {tab === "vandaag" ? <PartyPopper aria-hidden /> : <Inbox aria-hidden />}
+          {tab === "vandaag" ? "Niets meer voor vandaag. Goed bezig!" : "Hier staat niets."}
+        </div>
       )}
     </div>
   );

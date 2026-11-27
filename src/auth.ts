@@ -10,7 +10,9 @@ import { upsertUserFromLogin } from "@/lib/access";
  * Testlogin zonder Microsoft. Alleen lokaal: staat uit tenzij AUTH_DEV_LOGIN=true,
  * en werkt nooit op Azure App Service (daar is WEBSITE_SITE_NAME altijd gezet).
  */
-export const devLoginEnabled = process.env.AUTH_DEV_LOGIN === "true" && !process.env.WEBSITE_SITE_NAME;
+// Testlogin alleen lokaal: nooit op Azure App Service en nooit in een productiebuild, ook niet als AUTH_DEV_LOGIN per ongeluk aan staat.
+export const devLoginEnabled =
+  process.env.AUTH_DEV_LOGIN === "true" && !process.env.WEBSITE_SITE_NAME && process.env.NODE_ENV !== "production";
 export const entraEnabled = Boolean(process.env.AUTH_MICROSOFT_ENTRA_ID_ID && process.env.AUTH_MICROSOFT_ENTRA_ID_ISSUER);
 
 const adminEmails = (process.env.ADMIN_EMAILS ?? "")

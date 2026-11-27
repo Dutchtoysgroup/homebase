@@ -4,6 +4,7 @@ import { listImportJobs } from "@/lib/notion/jobs";
 import { requireUser } from "@/lib/session";
 import { adminStartImport } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { ArrowLeft } from "lucide-react";
 
 export const metadata = { title: "Importeren uit Notion" };
 
@@ -16,7 +17,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
   const user = await requireUser();
   if (!user.isAdmin) {
     return (
-      <article className="page">
+      <article className="page page-plain">
         <h1 className="title-input">Geen toegang</h1>
         <p className="muted">Alleen beheerders kunnen importeren uit Notion.</p>
       </article>
@@ -27,15 +28,15 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
   const running = jobs.some((j) => j.status === "bezig");
 
   return (
-    <article className="page">
-      <p><Link href="/beheer">← Beheer</Link></p>
-      <h1 className="title-input">Importeren uit Notion</h1>
-      <p className="muted">
+    <article className="page page-plain">
+      <p style={{ margin: "0 0 8px" }}><Link href="/beheer" className="btn ghost small"><ArrowLeft aria-hidden /> Beheer</Link></p>
+      <header className="page-head"><h1>Importeren uit Notion</h1></header>
+      <p className="muted" style={{ marginTop: 0 }}>
         Zet een Notion-pagina met alles eronder over: subpagina&apos;s, databases met hun rijen, tekst, lijsten, tabellen, kolommen en
         afbeeldingen. De stappen staan in <code>docs/notion-import.md</code>.
       </p>
 
-      <form action={adminStartImport} className="import-form">
+      <form action={adminStartImport} className="import-form panel-card">
         <label>
           Link naar de Notion-pagina
           <input type="text" name="source" id="import-source" required placeholder="https://www.notion.so/Liv-Stage-Workspace-3bb8…" />

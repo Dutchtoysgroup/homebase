@@ -24,7 +24,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
   return (
     <main className="center">
-      <div className="card">
+      <div className="auth-card">
         <div className="login-brand">
           <HomebaseMark size={72} animated />
           <div>
@@ -32,11 +32,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <div className="muted">van EXIT Toys</div>
           </div>
         </div>
-        <p className="muted" style={{ margin: 0 }}>Plannen, notuleren en ideeën uitwerken. Log in met je EXIT-account.</p>
-        {error && <div className="banner admin">{error}</div>}
+        <p className="muted" style={{ margin: "4px 0 0" }}>Plannen, notuleren en ideeën uitwerken. Log in met je EXIT-account.</p>
+        {error && <div className="banner error" role="alert">{error}</div>}
         {entraEnabled && (
           <form action={loginMicrosoft}>
-            <button className="btn primary" type="submit" style={{ width: "100%", justifyContent: "center" }}>
+            <button className="btn primary" type="submit" style={{ width: "100%" }}>
+              <svg viewBox="0 0 21 21" aria-hidden><path fill="#f25022" d="M1 1h9v9H1z" /><path fill="#7fba00" d="M11 1h9v9h-9z" /><path fill="#00a4ef" d="M1 11h9v9H1z" /><path fill="#ffb900" d="M11 11h9v9h-9z" /></svg>
               Inloggen met Microsoft
             </button>
           </form>
@@ -44,6 +45,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {!entraEnabled && !devLoginEnabled && (
           <div className="banner admin">Inloggen is nog niet ingesteld. Zie docs/azure-setup.md.</div>
         )}
+        {devLoginEnabled && entraEnabled && <div className="divider">of</div>}
         {devLoginEnabled && (
           <form action={loginDev} className="row">
             <select name="email" id="dev-email" aria-label="Testgebruiker" style={{ flex: 1 }}>
@@ -54,7 +56,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <button className="btn" type="submit">Testlogin</button>
           </form>
         )}
-        {devLoginEnabled && <p className="muted" style={{ margin: 0, fontSize: 14 }}>Testlogin staat aan: alleen voor lokaal ontwikkelen.</p>}
+        {devLoginEnabled && <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Testlogin staat aan: alleen voor lokaal ontwikkelen.</p>}
         <div className="payoff">GO PLAY!</div>
       </div>
     </main>

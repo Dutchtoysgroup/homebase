@@ -9,9 +9,11 @@ export default async function TasksPage() {
   const user = await requireUser();
   const tasks = await myTasks(user);
   return (
-    <article className="page">
-      <h1 className="title-input">Mijn taken</h1>
-      <p className="muted">Je eigen To Do, plus alles waar je bij een taak in een gedeelde database bent toegevoegd.</p>
+    <article className="page page-plain">
+      <header className="page-head">
+        <h1>Mijn taken</h1>
+        <p className="muted">Je eigen To Do, plus alles waar je bij een taak in een gedeelde database bent toegevoegd.</p>
+      </header>
       <TaskList tasks={tasks} />
     </article>
   );

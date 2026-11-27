@@ -3,6 +3,7 @@ import { adminOverview } from "@/lib/admin";
 import { requireUser } from "@/lib/session";
 import { LEVEL_LABELS } from "@/lib/permissions";
 import { adminCreateTeam, adminSetActive, adminSetMember, adminTransfer } from "@/app/actions";
+import { ArrowRight, ArrowRightLeft, Download, FileText, ScrollText, UserCheck, Users, UsersRound } from "lucide-react";
 
 export const metadata = { title: "Beheer" };
 
@@ -23,7 +24,7 @@ export default async function AdminPage() {
   const user = await requireUser();
   if (!user.isAdmin) {
     return (
-      <article className="page">
+      <article className="page page-plain">
         <h1 className="title-input">Geen toegang</h1>
         <p className="muted">Alleen beheerders kunnen deze pagina zien.</p>
       </article>
@@ -31,12 +32,31 @@ export default async function AdminPage() {
   }
   const { people, teams, recentLog } = await adminOverview(user);
   const names = new Map(people.map((p) => [p.id, p.name]));
+  const stats = [
+    { label: "Actieve gebruikers", value: people.filter((p) => p.active).length, icon: UserCheck },
+    { label: "Teamruimtes", value: teams.length, icon: UsersRound },
+    { label: "Pagina's", value: people.reduce((n, p) => n + (p.pageCount ?? 0), 0), icon: FileText },
+    { label: "Inzages (recent)", value: recentLog.filter((l) => l.action === "beheerder.inzage").length, icon: ScrollText },
+  ];
 
   return (
-    <article className="page" style={{ maxWidth: 1000 }}>
-      <h1 className="title-input">Beheer</h1>
+    <article className="page page-plain page-wide">
+      <header className="page-head">
+        <h1>Beheer</h1>
+        <p className="muted">Gebruikers, teamruimtes en het inzagelog van Homebase.</p>
+      </header>
 
-      <h2>Gebruikers</h2>
+      <div className="stats">
+        {stats.map(({ label, value, icon: Icon }) => (
+          <div className="stat" key={label}>
+            <span className="stat-label"><Icon aria-hidden /> {label}</span>
+            <span className="stat-value">{value}</span>
+          </div>
+        ))}
+      </div>
+
+      <section className="section">
+      <h2><Users aria-hidden /> Gebruikers</h2>
       <div className="tablewrap">
         <table className="list">
           <thead>
@@ -46,20 +66,20 @@ export default async function AdminPage() {
             {people.map((p) => (
               <tr key={p.id}>
                 <td>
-                  {p.name} {p.isAdmin && <span className="tag">Beheerder</span>}
-                  <div className="muted" style={{ fontSize: 14 }}>{p.email}</div>
+                  <span style={{ fontWeight: 500 }}>{p.name}</span> {p.isAdmin && <span className="tag">Beheerder</span>}
+                  <div className="muted" style={{ fontSize: 12.5 }}>{p.email}</div>
                 </td>
                 <td className="muted">{fmt(p.lastLoginAt)}</td>
                 <td>
-                  <Link href={`/beheer/gebruiker/${p.id}`}>{p.pageCount ?? 0} bekijken</Link>
+                  <Link href={`/beheer/gebruiker/${p.id}`} className="btn ghost small">{p.pageCount ?? 0} bekijken</Link>
                 </td>
-                <td>{p.active ? "Actief" : <span className="tag">Uitgezet</span>}</td>
+                <td>{p.active ? <span className="tag">Actief</span> : <span className="tag neutral">Uitgezet</span>}</td>
                 <td style={{ textAlign: "right" }}>
                   {p.id !== user.id && (
                     <form action={adminSetActive}>
                       <input type="hidden" name="userId" value={p.id} />
                       <input type="hidden" name="active" value={String(!p.active)} />
-                      <button className="btn" type="submit">{p.active ? "Uitzetten" : "Aanzetten"}</button>
+                      <button className={"btn small" + (p.active ? " danger" : "")} type="submit">{p.active ? "Uitzetten" : "Aanzetten"}</button>
                     </form>
                   )}
                 </td>
@@ -68,11 +88,14 @@ export default async function AdminPage() {
           </tbody>
         </table>
       </div>
+      </section>
 
-      <h2>Teamruimtes</h2>
+      <section className="section">
+      <h2><UsersRound aria-hidden /> Teamruimtes</h2>
+      <div style={{ display: "grid", gap: 8 }}>
       {teams.map((t) => (
         <details className="panel" key={t.id}>
-          <summary>{t.name} · {t.members.length} leden</summary>
+          <summary>{t.name} <span className="tag neutral">{t.members.length} leden</span></summary>
           <div>
             {t.members.map((m) => (
               <form key={m.id} action={adminSetMember} className="row">
@@ -86,7 +109,7 @@ export default async function AdminPage() {
                   <option value="full">{LEVEL_LABELS.full}</option>
                   <option value="remove">Verwijderen uit ruimte</option>
                 </select>
-                <button className="btn" type="submit">Opslaan</button>
+                <button className="btn small" type="submit">Opslaan</button>
               </form>
             ))}
             <form action={adminSetMember} className="row">
@@ -102,12 +125,15 @@ export default async function AdminPage() {
           </div>
         </details>
       ))}
+      </div>
       <form action={adminCreateTeam} className="row" style={{ marginTop: 12 }}>
-        <input type="text" name="name" id="team-name" placeholder="Bijvoorbeeld Social Media Hub" aria-label="Naam van de teamruimte" required />
+        <input type="text" name="name" id="team-name" placeholder="Bijvoorbeeld Social Media Hub" aria-label="Naam van de teamruimte" required style={{ flex: "1 1 260px", maxWidth: 360 }} />
         <button className="btn" type="submit">Teamruimte maken</button>
       </form>
+      </section>
 
-      <h2>Werk overdragen bij vertrek</h2>
+      <section className="section">
+      <h2><ArrowRightLeft aria-hidden /> Werk overdragen bij vertrek</h2>
       <p className="muted">Alle pagina&apos;s uit iemands privé-ruimte komen onder één nieuwe pagina &quot;Werk van …&quot; in de ruimte die je kiest.</p>
       <form action={adminTransfer} className="row">
         <select name="fromUserId" aria-label="Van wie">
@@ -123,12 +149,16 @@ export default async function AdminPage() {
         </label>
         <button className="btn primary" type="submit">Overdragen</button>
       </form>
+      </section>
 
-      <h2>Importeren uit Notion</h2>
+      <section className="section">
+      <h2><Download aria-hidden /> Importeren uit Notion</h2>
       <p className="muted">Werkplekken uit Notion overzetten, met subpagina&apos;s, databases en afbeeldingen.</p>
-      <p><Link href="/beheer/import" className="btn">Naar importeren</Link></p>
+      <Link href="/beheer/import" className="btn">Naar importeren <ArrowRight aria-hidden /></Link>
+      </section>
 
-      <h2>Inzagelog</h2>
+      <section className="section">
+      <h2><ScrollText aria-hidden /> Inzagelog</h2>
       <p className="muted">Elke inzage door een beheerder in iets wat niet met hem gedeeld is, en elke beheeractie. Dit log wordt nooit door de app verwijderd.</p>
       <div className="tablewrap">
         <table className="list">
@@ -148,6 +178,7 @@ export default async function AdminPage() {
           </tbody>
         </table>
       </div>
+      </section>
     </article>
   );
 }

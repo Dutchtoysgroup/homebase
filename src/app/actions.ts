@@ -172,9 +172,14 @@ export async function getDatabaseData(databaseId: string) {
   return dbs.getDatabase(user, id.parse(databaseId));
 }
 
-export async function saveDatabaseSchema(databaseId: string, schema: unknown) {
+export async function saveDatabaseSchema(databaseId: string, schema: unknown, base?: unknown) {
   const user = await requireUser();
-  return dbs.saveSchema(user, id.parse(databaseId), schema);
+  return dbs.saveSchema(user, id.parse(databaseId), schema, base);
+}
+
+export async function addDatabaseOption(databaseId: string, propertyId: string, option: unknown) {
+  const user = await requireUser();
+  return dbs.addOption(user, id.parse(databaseId), z.string().max(50).parse(propertyId), option);
 }
 
 const rowInput = z.object({ title: z.string().max(300).optional(), props: z.record(z.string(), z.unknown()).optional() });

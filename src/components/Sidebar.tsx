@@ -1,11 +1,18 @@
 import Link from "next/link";
+import { CircleCheckBig, LogOut, Plus, Search, Settings, Star, Trash2, Users } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
 import { can } from "@/lib/permissions";
+import { NavLink } from "./NavLink";
 import { PageTree } from "./PageTree";
 import { SearchShortcut } from "./SearchShortcut";
 import { HomebaseMark } from "./Logo";
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
+}
 
 export async function Sidebar({ user }: { user: CurrentUser }) {
   const data = await getSidebar(user);
@@ -16,18 +23,23 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <span>Homebase</span>
       </Link>
       <SearchShortcut />
-      <Link href="/zoeken" className="side-link search-link">
-        Zoeken <kbd>Ctrl K</kbd>
-      </Link>
-      <Link href="/taken" className="side-link">✓ Mijn taken</Link>
+
+      <div className="side-group">
+        <NavLink href="/zoeken" className="search-link">
+          <Search className="icon" aria-hidden /> Zoeken <kbd>Ctrl K</kbd>
+        </NavLink>
+        <NavLink href="/taken">
+          <CircleCheckBig className="icon" aria-hidden /> Mijn taken
+        </NavLink>
+      </div>
 
       {data.favorites.length > 0 && (
         <section className="side-section">
           <h4>Favorieten</h4>
           {data.favorites.map((p) => (
-            <Link key={p.id} href={`/p/${p.id}`} className="side-link">
-              ★ {p.title || "Naamloos"}
-            </Link>
+            <NavLink key={p.id} href={`/p/${p.id}`}>
+              <Star className="icon" aria-hidden /> <span>{p.title || "Naamloos"}</span>
+            </NavLink>
           ))}
         </section>
       )}
@@ -38,7 +50,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
             Privé
             <form action={newPage}>
               <input type="hidden" name="spaceId" value={data.privateSpace.space.id} />
-              <button className="add-btn" type="submit" aria-label="Nieuwe privé-pagina" title="Nieuwe pagina">+</button>
+              <button className="add-btn" type="submit" aria-label="Nieuwe privé-pagina" title="Nieuwe pagina"><Plus aria-hidden /></button>
             </form>
           </h4>
           <PageTree items={data.privateSpace.pages} canAdd />
@@ -52,7 +64,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
             {can.edit(level) && (
               <form action={newPage}>
                 <input type="hidden" name="spaceId" value={space.id} />
-                <button className="add-btn" type="submit" aria-label={`Nieuwe pagina in ${space.name}`} title="Nieuwe pagina">+</button>
+                <button className="add-btn" type="submit" aria-label={`Nieuwe pagina in ${space.name}`} title="Nieuwe pagina"><Plus aria-hidden /></button>
               </form>
             )}
           </h4>
@@ -64,20 +76,23 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <section className="side-section">
           <h4>Gedeeld met mij</h4>
           {data.sharedWithMe.map((p) => (
-            <Link key={p.id} href={`/p/${p.id}`} className="side-link">
-              {p.title || "Naamloos"}
-            </Link>
+            <NavLink key={p.id} href={`/p/${p.id}`}>
+              <Users className="icon" aria-hidden /> <span>{p.title || "Naamloos"}</span>
+            </NavLink>
           ))}
         </section>
       )}
 
       <div className="side-foot">
-        <Link href="/prullenbak" className="side-link">Prullenbak</Link>
-        {user.isAdmin && <Link href="/beheer" className="side-link">Beheer</Link>}
-        <div className="who">{user.name}</div>
-        <form action={logout}>
-          <button type="submit" className="btn ghost" style={{ width: "100%", justifyContent: "flex-start" }}>Uitloggen</button>
-        </form>
+        <NavLink href="/prullenbak"><Trash2 className="icon" aria-hidden /> Prullenbak</NavLink>
+        {user.isAdmin && <NavLink href="/beheer"><Settings className="icon" aria-hidden /> Beheer</NavLink>}
+        <div className="who">
+          <span className="avatar" aria-hidden>{initials(user.name)}</span>
+          <span className="who-name" title={user.email}>{user.name}</span>
+          <form action={logout}>
+            <button type="submit" className="logout" aria-label="Uitloggen" title="Uitloggen"><LogOut aria-hidden /></button>
+          </form>
+        </div>
       </div>
     </nav>
   );

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   addDays,
   dayKey,
@@ -91,7 +92,7 @@ function TitleCell({ row, editable, onRename }: { row: Row; editable: boolean; o
           <Link href={`/p/${row.id}`} className="row-link">{row.title || "Naamloos"}</Link>
           {editable && (
             <button type="button" className="icon-btn rename" aria-label={`${row.title || "Naamloos"} hernoemen`} onClick={() => { setDraft(row.title); setEditing(true); }}>
-              ✎
+              <Pencil aria-hidden />
             </button>
           )}
         </>
@@ -135,7 +136,7 @@ export function TableView({ api, schema, view, rows, people, editable, ctx }: Vi
         <td className="col-actions">
           {editable && (
             <button type="button" className="icon-btn" aria-label={`${row.title || "Naamloos"} verwijderen`} title="Naar prullenbak" onClick={() => api.removeRow(row.id)}>
-              🗑
+              <Trash2 aria-hidden />
             </button>
           )}
         </td>
@@ -149,7 +150,7 @@ export function TableView({ api, schema, view, rows, people, editable, ctx }: Vi
           {adding === key ? (
             <NewRowInput onCreate={(t) => create(t, extra)} onCancel={() => setAdding(null)} />
           ) : (
-            <button type="button" className="btn ghost small" onClick={() => setAdding(key)}>+ Nieuw</button>
+            <button type="button" className="btn ghost small" onClick={() => setAdding(key)}><Plus aria-hidden /> Nieuw</button>
           )}
         </td>
       </tr>
@@ -201,7 +202,7 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
   const groupProp = schema.properties.find((p) => p.id === view.groupBy);
   const [adding, setAdding] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  if (!groupProp) return <p className="muted empty-db">Kies bij Weergave ⚙ een veld (Keuze of Status) voor de kolommen.</p>;
+  if (!groupProp) return <p className="muted empty-db">Kies bij Weergave een veld (Keuze of Status) voor de kolommen.</p>;
   const groups = groupRows(rows, groupProp, Object.fromEntries(people.map((p) => [p.id, p.name]))).filter((g) => g.key || g.rows.length);
   const cardProps = visibleProps(schema, view).filter((p) => p.id !== groupProp.id);
 
@@ -267,7 +268,7 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
                 onCancel={() => setAdding(null)}
               />
             ) : (
-              <button type="button" className="btn ghost small" onClick={() => setAdding(g.key)}>+ Nieuw</button>
+              <button type="button" className="btn ghost small" onClick={() => setAdding(g.key)}><Plus aria-hidden /> Nieuw</button>
             ))}
         </section>
       ))}
@@ -318,7 +319,7 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
     return showWeekends ? all : all.filter((_, i) => i % 7 < 5);
   }, [anchor, range, showWeekends]);
 
-  if (!dateProp) return <p className="muted empty-db">Kies bij Weergave ⚙ een datumveld voor de kalender.</p>;
+  if (!dateProp) return <p className="muted empty-db">Kies bij Weergave een datumveld voor de kalender.</p>;
 
   const itemsOn = (day: string) =>
     rows.filter((r) => {
@@ -356,9 +357,9 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
       <div className="cal-bar">
         <strong className="cal-label">{label}</strong>
         <div className="row">
-          <button type="button" className="btn ghost small" aria-label={range === "week" ? "Vorige week" : "Vorige maand"} onClick={() => step(-1)}>‹</button>
+          <button type="button" className="btn ghost small" aria-label={range === "week" ? "Vorige week" : "Vorige maand"} onClick={() => step(-1)}><ChevronLeft aria-hidden /></button>
           <button type="button" className="btn ghost small" onClick={() => setAnchor(ctx.today)}>Vandaag</button>
-          <button type="button" className="btn ghost small" aria-label={range === "week" ? "Volgende week" : "Volgende maand"} onClick={() => step(1)}>›</button>
+          <button type="button" className="btn ghost small" aria-label={range === "week" ? "Volgende week" : "Volgende maand"} onClick={() => step(1)}><ChevronRight aria-hidden /></button>
         </div>
       </div>
       <div className="cal-grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
@@ -391,7 +392,7 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
               <div className="cal-date">
                 <span>{Number(day.slice(8))}{range === "week" ? ` ${MONTH_NAMES[Number(day.slice(5, 7)) - 1].slice(0, 3)}` : ""}</span>
                 {editable && (
-                  <button type="button" className="icon-btn cal-add" aria-label={`Nieuw op ${formatDay(day)}`} onClick={() => setAdding(day)}>+</button>
+                  <button type="button" className="icon-btn cal-add" aria-label={`Nieuw op ${formatDay(day)}`} onClick={() => setAdding(day)}><Plus aria-hidden /></button>
                 )}
               </div>
               {items.map((r) => {

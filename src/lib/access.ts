@@ -125,7 +125,16 @@ export interface PageAccess {
  * Bepaalt wat de gebruiker met een pagina mag. Logt automatisch een beheerdersinzage (R93).
  * Gooit AccessError als de gebruiker de pagina niet mag zien.
  */
-export async function getPageAccess(user: CurrentUser, pageId: string, opts: { logAdminView?: boolean } = {}): Promise<PageAccess> {
+/**
+ * `logAdminView`: true (standaard) legt elke beheerdersinzage vast; "dedupe" alleen als er het afgelopen uur
+ * nog geen inzage van deze beheerder op deze pagina is gelogd (voor achtergrondverzoeken zoals de editor en
+ * bestanden, die anders het log zouden overspoelen); false logt niet (alleen voor rechtencontroles).
+ */
+export async function getPageAccess(
+  user: CurrentUser,
+  pageId: string,
+  opts: { logAdminView?: boolean | "dedupe" } = {},
+): Promise<PageAccess> {
   const chain = await pageChain(pageId);
   if (!chain.length) throw new AccessError("Deze pagina bestaat niet.");
   const page = chain[0];
@@ -145,7 +154,19 @@ export async function getPageAccess(user: CurrentUser, pageId: string, opts: { l
   });
   if (!can.read(result.level)) throw new AccessError();
 
-  if (result.viaAdmin && opts.logAdminView !== false) {
+  const recentlyLogged =
+    result.viaAdmin && opts.logAdminView === "dedupe"
+      ? await db.query.auditLog.findFirst({
+          where: and(
+            eq(auditLog.actorId, user.id),
+            eq(auditLog.action, "beheerder.inzage"),
+            eq(auditLog.pageId, page.id),
+            sql`${auditLog.at} > now() - interval '1 hour'`,
+          ),
+          columns: { id: true },
+        })
+      : undefined;
+  if (result.viaAdmin && opts.logAdminView !== false && !recentlyLogged) {
     await db.insert(auditLog).values({
       actorId: user.id,
       action: "beheerder.inzage",
@@ -160,6 +181,10 @@ export async function getPageAccess(user: CurrentUser, pageId: string, opts: { l
 export async function requirePageLevel(user: CurrentUser, pageId: string, check: (l: Level) => boolean) {
   const access = await getPageAccess(user, pageId, { logAdminView: false });
   if (!check(access.level) || access.viaAdmin) throw new AccessError("Je mag deze pagina niet aanpassen.");
+  // Wat in de prullenbak staat (of onder een pagina in de prullenbak hangt) is alleen terug te zetten, niet te bewerken.
+  if (access.page.deletedAt || access.ancestors.some((a) => a.deletedAt)) {
+    throw new AccessError("Deze pagina staat in de prullenbak. Zet hem eerst terug.");
+  }
   return access;
 }
 
@@ -268,7 +293,7 @@ export async function renamePage(user: CurrentUser, pageId: string, title: strin
     .where(eq(pages.id, pageId));
 }
 
-async function descendantIds(pageId: string): Promise<string[]> {
+export async function descendantIds(pageId: string): Promise<string[]> {
   const rows = await db.execute<{ id: string }>(sql`
     WITH RECURSIVE tree AS (
       SELECT id FROM pages WHERE id = ${pageId}
@@ -304,8 +329,8 @@ export async function restorePage(user: CurrentUser, pageId: string) {
 
 /** Prullenbak: alleen de bovenste verwijderde pagina's die ik mag terugzetten. */
 export async function listTrash(user: CurrentUser) {
-  // Na 30 dagen definitief weg, inclusief geüploade bestanden.
-  await (await import("./files")).purgeExpiredTrash();
+  // Na 30 dagen definitief weg, inclusief geüploade bestanden. Mag de prullenbak nooit blokkeren.
+  await (await import("./files")).purgeExpiredTrash().catch((e) => console.error("Prullenbak opruimen mislukt", e));
   const rows = await db
     .select({ id: pages.id, title: pages.title, deletedAt: pages.deletedAt, parentId: pages.parentId, spaceId: pages.spaceId })
     .from(pages)

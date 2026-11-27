@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import {
   COLOR_LABELS,
   type DateValue,
@@ -233,7 +234,7 @@ function OptionsCell({ property, value, onChange, onCreateOption, people }: Cell
             {filtered.map((o) => (
               <li key={o.id}>
                 <button type="button" role="option" aria-selected={selected.includes(o.id)} onClick={() => toggle(o.id, close)}>
-                  <span className="check">{selected.includes(o.id) ? "✓" : ""}</span>
+                  <span className="check">{selected.includes(o.id) ? <Check aria-hidden /> : null}</span>
                   <Chip option={o} />
                 </button>
               </li>
@@ -281,7 +282,7 @@ function PersonCell({ property, value, onChange, people }: CellProps) {
               aria-selected={selected.includes(p.id)}
               onClick={() => onChange(selected.includes(p.id) ? selected.filter((s) => s !== p.id) : [...selected, p.id])}
             >
-              <span className="check">{selected.includes(p.id) ? "✓" : ""}</span>
+              <span className="check">{selected.includes(p.id) ? <Check aria-hidden /> : null}</span>
               <span className="person">{p.name}</span>
             </button>
           </li>

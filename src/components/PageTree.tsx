@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { ChevronRight, FileText, Plus, Table2 } from "lucide-react";
 import { newPage } from "@/app/actions";
 
 export interface TreeItem {
@@ -86,17 +87,23 @@ export function PageTree({ items, canAdd }: { items: TreeItem[]; canAdd: boolean
                   aria-expanded={isOpen}
                   onClick={() => toggle(item.id)}
                 >
-                  {isOpen ? "▾" : "▸"}
+                  <ChevronRight aria-hidden />
                 </button>
                 <Link href={`/p/${item.id}`} className="side-link" aria-current={item.id === activeId ? "page" : undefined}>
-                  {item.icon ? `${item.icon} ` : item.kind === "database" ? "▦ " : ""}
-                  {item.title || "Naamloos"}
+                  {item.icon ? (
+                    <span className="page-emoji" aria-hidden>{item.icon}</span>
+                  ) : item.kind === "database" ? (
+                    <Table2 className="icon" aria-hidden />
+                  ) : (
+                    <FileText className="icon" aria-hidden />
+                  )}
+                  <span>{item.title || "Naamloos"}</span>
                 </Link>
                 {canAdd && (
                   <form action={newPage}>
                     <input type="hidden" name="parentId" value={item.id} />
                     <button className="add-btn" type="submit" aria-label={`Subpagina in ${item.title || "Naamloos"}`} title="Subpagina toevoegen">
-                      +
+                      <Plus aria-hidden />
                     </button>
                   </form>
                 )}
@@ -109,5 +116,5 @@ export function PageTree({ items, canAdd }: { items: TreeItem[]; canAdd: boolean
     );
   }
 
-  return render(null) ?? <p className="muted" style={{ margin: "2px 8px", fontSize: 14 }}>Nog geen pagina&apos;s</p>;
+  return render(null) ?? <p className="muted" style={{ margin: "2px 10px", fontSize: 13 }}>Nog geen pagina&apos;s</p>;
 }

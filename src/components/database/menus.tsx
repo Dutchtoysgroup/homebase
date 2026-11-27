@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Plus, SlidersHorizontal, X } from "lucide-react";
 import {
   COLORS,
   COLOR_LABELS,
@@ -31,7 +32,7 @@ export function AddPropertyButton({ schema, view, onSave }: { schema: DbSchema; 
   const [name, setName] = useState("");
   const [type, setType] = useState<PropertyType>("text");
   return (
-    <Popover label="Veld toevoegen" trigger="+" triggerClassName="add-col" width={240} onClose={() => setName("")}>
+    <Popover label="Veld toevoegen" trigger={<Plus size={15} aria-hidden />} triggerClassName="add-col" width={240} onClose={() => setName("")}>
       {(close) => (
         <form
           className="pop-form"
@@ -123,7 +124,7 @@ export function PropertyHeader({
                     </select>
                   )}
                   <button type="button" className="icon-btn" aria-label={`Keuze ${o.name} verwijderen`} onClick={() => update({ options: (property.options ?? []).filter((x) => x.id !== o.id) })}>
-                    ×
+                    <X aria-hidden />
                   </button>
                 </div>
               ))}
@@ -285,7 +286,7 @@ function FilterRow({
             onBlur={(e) => onChange({ ...filter, value: prop?.type === "number" ? Number(e.target.value) : e.target.value })}
           />
         ))}
-      <button type="button" className="icon-btn" aria-label="Filter verwijderen" onClick={onRemove}>×</button>
+      <button type="button" className="icon-btn" aria-label="Filter verwijderen" onClick={onRemove}><X aria-hidden /></button>
     </div>
   );
 }
@@ -308,7 +309,7 @@ export function ViewSettings({
   const visible = view.visible ?? schema.properties.map((p) => p.id);
 
   return (
-    <Popover label="Weergave instellen" trigger="Weergave ⚙" triggerClassName="btn ghost small" width={380} onClose={() => setConfirmDelete(false)}>
+    <Popover label="Weergave instellen" trigger={<><SlidersHorizontal aria-hidden /> Weergave</>} triggerClassName="btn ghost small" width={380} onClose={() => setConfirmDelete(false)}>
       {(close) => (
         <div className="pop-form">
           <div className="row">
@@ -399,7 +400,7 @@ export function ViewSettings({
                   <option value="asc">Oplopend</option>
                   <option value="desc">Aflopend</option>
                 </select>
-                <button type="button" className="icon-btn" aria-label="Sortering verwijderen" onClick={() => setView({ sorts: view.sorts.filter((_, j) => j !== i) })}>×</button>
+                <button type="button" className="icon-btn" aria-label="Sortering verwijderen" onClick={() => setView({ sorts: view.sorts.filter((_, j) => j !== i) })}><X aria-hidden /></button>
               </div>
             ))}
             <button type="button" className="btn ghost small" onClick={() => setView({ sorts: [...view.sorts, { property: "title", dir: "asc" }] })}>
@@ -457,7 +458,7 @@ export function AddViewButton({ schema, onAdd }: { schema: DbSchema; onAdd: (s: 
     close();
   };
   return (
-    <Popover label="Weergave toevoegen" trigger="+" triggerClassName="tab add-tab" width={180}>
+    <Popover label="Weergave toevoegen" trigger={<Plus size={14} aria-hidden />} triggerClassName="tab add-tab" width={180}>
       {(close) => (
         <ul className="opt-list">
           {VIEW_TYPES.map((t) => (

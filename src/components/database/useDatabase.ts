@@ -7,6 +7,7 @@ import {
   getDatabaseData,
   moveDatabaseRow,
   saveDatabaseSchema,
+  addDatabaseOption,
   updateDatabaseRow,
 } from "@/app/actions";
 import { cleanValue, newId, type Color, type DbSchema, type Option, type Props, type Row } from "@/lib/db-model";
@@ -119,10 +120,12 @@ export function useDatabase(databaseId: string, initial?: DatabaseData) {
 
   const saveSchema = useCallback(
     (next: DbSchema) => {
+      // Het schema waarop deze wijziging is gebaseerd: de server weigert als iemand anders het intussen heeft aangepast.
+      const base = data?.schema;
       setData((d) => (d ? { ...d, schema: next } : d));
-      return run(() => saveDatabaseSchema(databaseId, next));
+      return run(() => saveDatabaseSchema(databaseId, next, base));
     },
-    [databaseId, run],
+    [databaseId, run, data],
   );
 
   /** Nieuwe keuze toevoegen aan een veld (vanuit een cel). Geeft de nieuwe optie terug. */
@@ -138,14 +141,18 @@ export function useDatabase(databaseId: string, initial?: DatabaseData) {
         color: OPTION_COLORS[used % OPTION_COLORS.length],
         ...(prop.type === "status" ? { group: "todo" as const } : {}),
       };
-      const next: DbSchema = {
-        ...data.schema,
-        properties: data.schema.properties.map((p) => (p.id === propertyId ? { ...p, options: [...(p.options ?? []), option] } : p)),
-      };
-      void saveSchema(next);
+      setData((d) =>
+        d
+          ? { ...d, schema: { ...d.schema, properties: d.schema.properties.map((p) => (p.id === propertyId ? { ...p, options: [...(p.options ?? []), option] } : p)) } }
+          : d,
+      );
+      void run(async () => {
+        const schema = await addDatabaseOption(databaseId, propertyId, option);
+        setData((d) => (d ? { ...d, schema } : d));
+      });
       return option;
     },
-    [data, saveSchema],
+    [data, databaseId, run],
   );
 
   return { data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption };

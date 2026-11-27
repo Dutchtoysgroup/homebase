@@ -38,22 +38,35 @@ export async function saveUpload(user: CurrentUser, pageId: string, file: File) 
 export async function readUpload(user: CurrentUser, fileId: string) {
   const row = await db.query.files.findFirst({ where: eq(files.id, fileId) });
   if (!row) throw new AccessError("Dit bestand bestaat niet.");
-  // Leesrechten op de pagina waar het bestand bij hoort. Beheerdersinzage is al gelogd bij het openen van de pagina.
-  await getPageAccess(user, row.pageId, { logAdminView: false });
+  // Leesrechten op de pagina waar het bestand bij hoort; een beheerdersinzage wordt (hooguit eens per uur) gelogd.
+  await getPageAccess(user, row.pageId, { logAdminView: "dedupe" });
   const data = await storage.get(row.storageKey);
   return { row, data, inline: INLINE_TYPES.has(row.contentType) };
 }
 
-/** Verwijdert bestanden van pagina's die definitief uit de prullenbak gaan (na 30 dagen). */
+/**
+ * Ruimt pagina's op die langer dan 30 dagen in de prullenbak staan, met hun subpagina's en bestanden.
+ * Een verlopen pagina waaronder nog een niet-verwijderde pagina hangt, blijft staan: definitief
+ * verwijderen zou die levende pagina meenemen (en de database weigert het, wat vroeger de hele
+ * prullenbak liet vastlopen).
+ */
 export async function purgeExpiredTrash() {
-  const expired = await db
-    .select({ id: pages.id })
-    .from(pages)
-    .where(sql`${pages.deletedAt} < now() - interval '30 days'`);
-  if (!expired.length) return;
-  const ids = expired.map((p) => p.id);
+  const rows = await db.execute<{ id: string }>(sql`
+    WITH RECURSIVE expired AS (
+      SELECT id FROM pages WHERE deleted_at < now() - interval '30 days'
+    ),
+    tree AS (
+      SELECT e.id AS root, e.id AS id FROM expired e
+      UNION ALL
+      SELECT t.root, p.id FROM pages p JOIN tree t ON p.parent_id = t.id
+    ),
+    blocked AS (
+      SELECT DISTINCT t.root FROM tree t JOIN pages p ON p.id = t.id WHERE p.deleted_at IS NULL
+    )
+    SELECT DISTINCT t.id FROM tree t WHERE t.root NOT IN (SELECT root FROM blocked)`);
+  if (!rows.length) return;
+  const ids = rows.map((p) => p.id);
   const keys = await db.select({ key: files.storageKey }).from(files).where(inArray(files.pageId, ids));
   await db.delete(pages).where(inArray(pages.id, ids));
   for (const { key } of keys) await storage.remove(key).catch(() => {});
 }
-

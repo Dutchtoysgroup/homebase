@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { auditLog, files, importJobs, pages, spaces, users } from "@/db/schema";
 import { editorSchema } from "@/components/editor/schema";
 import { AccessError, type CurrentUser } from "../access";
-import { withDefaults, type DbSchema } from "../db-model";
+import { dbSchemaSchema, withDefaults, type DbSchema } from "../db-model";
 import { MAX_UPLOAD_BYTES, storage } from "../storage";
 import { extractText, FRAGMENT } from "../yjs-text";
 import { NotionClient, NotionError, parseNotionId, type Json } from "./client";
@@ -176,7 +176,7 @@ export async function importFromNotion(opts: {
         kind: n.kind,
         title: n.title.slice(0, 300),
         icon: n.icon,
-        dbSchema: n.kind === "database" ? (n.mapping!.schema as DbSchema) : null,
+        dbSchema: n.kind === "database" ? (dbSchemaSchema.parse(n.mapping!.schema) as DbSchema) : null,
         createdBy: actor.id,
         updatedBy: actor.id,
         position: parentNode ? pos : Date.now() / 1e9,

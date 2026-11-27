@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
-import { AccessError, getPageAccess, requirePageLevel, type CurrentUser } from "./access";
+import { AccessError, descendantIds, getPageAccess, requirePageLevel, type CurrentUser } from "./access";
 import {
   addDays,
   cleanValue,
@@ -94,7 +94,7 @@ export async function createDatabase(
 }
 
 export async function getDatabase(user: CurrentUser, databaseId: string): Promise<DatabaseData> {
-  const access = await getPageAccess(user, databaseId, { logAdminView: false });
+  const access = await getPageAccess(user, databaseId, { logAdminView: "dedupe" });
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
   const schema = await loadSchema(databaseId);
   const rows = await db
@@ -114,12 +114,48 @@ export async function getDatabase(user: CurrentUser, databaseId: string): Promis
 }
 
 /** Velden en weergaven opslaan. Waarden van verwijderde velden blijven in de rijen staan, maar worden niet meer getoond. */
-export async function saveSchema(user: CurrentUser, databaseId: string, schema: unknown) {
+export class SchemaConflictError extends Error {
+  constructor() {
+    super("Iemand anders heeft deze database net aangepast. Herlaad en probeer het opnieuw.");
+  }
+}
+
+/**
+ * Velden en weergaven opslaan. Met `base` (het schema waarop de wijziging is gebaseerd) wordt een
+ * opslag geweigerd als iemand anders het schema intussen heeft veranderd, zodat niemand ongemerkt
+ * andermans nieuwe velden of weergaven overschrijft.
+ */
+export async function saveSchema(user: CurrentUser, databaseId: string, schema: unknown, base?: unknown) {
   const access = await requirePageLevel(user, databaseId, can.edit);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
   const clean = dbSchemaSchema.parse(schema);
-  await db.update(pages).set({ dbSchema: clean, updatedBy: user.id, updatedAt: new Date() }).where(eq(pages.id, databaseId));
+  const expected = base === undefined ? null : JSON.stringify(dbSchemaSchema.parse(base));
+  await db.transaction(async (tx) => {
+    const [row] = await tx.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId)).for("update");
+    if (expected !== null && JSON.stringify(dbSchemaSchema.parse(row?.dbSchema)) !== expected) throw new SchemaConflictError();
+    await tx.update(pages).set({ dbSchema: clean, updatedBy: user.id, updatedAt: new Date() }).where(eq(pages.id, databaseId));
+  });
   return clean;
+}
+
+/** Eén keuze toevoegen aan een veld, zonder de rest van het schema mee te sturen (vanuit een cel of rijpagina). */
+export async function addOption(user: CurrentUser, databaseId: string, propertyId: string, option: unknown) {
+  const access = await requirePageLevel(user, databaseId, can.edit);
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId)).for("update");
+    const current = dbSchemaSchema.parse(row?.dbSchema);
+    const next = dbSchemaSchema.parse({
+      ...current,
+      properties: current.properties.map((p) =>
+        p.id === propertyId && !(p.options ?? []).some((o) => o.id === (option as { id?: string })?.id)
+          ? { ...p, options: [...(p.options ?? []), option] }
+          : p,
+      ),
+    });
+    await tx.update(pages).set({ dbSchema: next, updatedBy: user.id, updatedAt: new Date() }).where(eq(pages.id, databaseId));
+    return next;
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -164,12 +200,12 @@ async function requireRow(user: CurrentUser, rowId: string) {
 export async function updateRow(user: CurrentUser, rowId: string, patch: { title?: string; props?: Record<string, unknown> }) {
   const access = await requireRow(user, rowId);
   const schema = await loadSchema(access.page.parentId!);
-  const [current] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
-  const props = { ...((current?.props as Props | null) ?? {}), ...cleanProps(schema, patch.props ?? {}) };
+  // Samenvoegen in de database zelf, zodat twee mensen die tegelijk verschillende cellen van dezelfde rij aanpassen elkaars wijziging niet wissen.
+  const patchProps = cleanProps(schema, patch.props ?? {});
   await db
     .update(pages)
     .set({
-      props,
+      props: sql`coalesce(${pages.props}, '{}'::jsonb) || ${JSON.stringify(patchProps)}::jsonb`,
       ...(patch.title === undefined ? {} : { title: patch.title.slice(0, 300) }),
       updatedBy: user.id,
       updatedAt: new Date(),
@@ -180,7 +216,12 @@ export async function updateRow(user: CurrentUser, rowId: string, patch: { title
 /** Rij naar de prullenbak. Voor rijen volstaan bewerkrechten op de database, zoals in Notion. */
 export async function deleteRow(user: CurrentUser, rowId: string) {
   await requireRow(user, rowId);
-  await db.update(pages).set({ deletedAt: new Date(), deletedBy: user.id }).where(eq(pages.id, rowId));
+  // Met alles wat onder de rij hangt (subpagina's, inline databases), net als bij een gewone pagina.
+  const ids = await descendantIds(rowId);
+  await db
+    .update(pages)
+    .set({ deletedAt: new Date(), deletedBy: user.id })
+    .where(and(inArray(pages.id, ids), isNull(pages.deletedAt)));
 }
 
 export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: string | null) {
@@ -199,7 +240,7 @@ export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: str
 
 /** Schema en waarden van één rij, voor de eigenschappen bovenaan een rijpagina. */
 export async function getRowContext(user: CurrentUser, rowId: string) {
-  const access = await getPageAccess(user, rowId, { logAdminView: false });
+  const access = await getPageAccess(user, rowId, { logAdminView: "dedupe" });
   if (access.page.kind !== "row" || !access.page.parentId) return null;
   const schema = await loadSchema(access.page.parentId);
   const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
