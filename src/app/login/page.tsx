@@ -4,7 +4,7 @@ import { loginDev, loginMicrosoft } from "@/app/actions";
 import { db } from "@/db";
 import { isNull } from "drizzle-orm";
 import { users } from "@/db/schema";
-import { BasiskampMark } from "@/components/Logo";
+import { HomebaseMark } from "@/components/Logo";
 
 export const metadata = { title: "Inloggen" };
 
@@ -26,9 +26,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="center">
       <div className="card">
         <div className="login-brand">
-          <BasiskampMark size={72} animated />
+          <HomebaseMark size={72} animated />
           <div>
-            <h1>Basiskamp</h1>
+            <h1>Homebase</h1>
             <div className="muted">van EXIT Toys</div>
           </div>
         </div>

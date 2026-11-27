@@ -3,9 +3,9 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: basiskamp
-      POSTGRES_PASSWORD: basiskamp
-      POSTGRES_DB: basiskamp
+      POSTGRES_USER: homebase
+      POSTGRES_PASSWORD: homebase
+      POSTGRES_DB: homebase
     ports: ["5432:5432"]
     volumes:
       - db-data:/var/lib/postgresql/data

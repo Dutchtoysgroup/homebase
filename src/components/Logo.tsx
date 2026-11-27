@@ -1,12 +1,12 @@
 import { useId } from "react";
 
 /**
- * Het logo (nog uit de Homebase-tijd): een h en een b met een huisje als poort ertussen.
+ * Het Homebase-logo: een h en een b met een huisje als poort ertussen.
  * Gebruikt `currentColor`, zodat het in licht en donker thema meekleurt.
  * `animated`: de opbouw-animatie (op het inlogscherm). Stopt bij "minder beweging".
- * Origineel bestand: public/basiskamp-logo-animated.svg
+ * Origineel bestand: public/homebase-logo-animated.svg
  */
-export function BasiskampMark({ size = 28, animated = false, title = "Basiskamp" }: { size?: number; animated?: boolean; title?: string }) {
+export function HomebaseMark({ size = 28, animated = false, title = "Homebase" }: { size?: number; animated?: boolean; title?: string }) {
   const mask = `hb-cut-${useId().replace(/:/g, "")}`;
   const a = (cls: string) => (animated ? `hb-p hb-${cls}` : undefined);
   return (

@@ -1,4 +1,4 @@
-# Basiskamp
+# Homebase
 
 Eigen werkplek in de stijl van Notion voor de stagiairs van EXIT Toys: plannen, notuleren en ideeën uitwerken.
 Draait op Azure en je logt in met je EXIT-account (Microsoft Entra ID).
@@ -13,8 +13,8 @@ Eigenaar: Ricardo. Azure en uitrol: Sven.
 
 ## Herkomst
 
-Gebouwd door Ricardo als `Ricoflexx/EXITnotion` (later intern Homebase genoemd) en met de volledige geschiedenis
-overgezet naar `Dutchtoysgroup/basiskamp`. Er staan geen geheimen in: wachtwoorden, tokens en sleutels komen alleen
+Gebouwd door Ricardo als `Ricoflexx/EXITnotion` en met de volledige geschiedenis
+overgezet naar `Dutchtoysgroup/homebase`. Er staan geen geheimen in: wachtwoorden, tokens en sleutels komen alleen
 in de GitHub-omgeving `productie` en in Azure (zie `docs/azure-setup.md`).
 
 Nog in te richten in deze repository:
@@ -43,8 +43,8 @@ Nodig: [Node.js 22](https://nodejs.org) (LTS), Git, en [Docker Desktop](https://
 (of een eigen PostgreSQL 16). Werkt op Windows, Mac en Linux.
 
 ```bash
-git clone https://github.com/Dutchtoysgroup/basiskamp.git basiskamp
-cd basiskamp
+git clone https://github.com/Dutchtoysgroup/homebase.git homebase
+cd homebase
 npm install
 docker compose up -d db
 ```
@@ -53,7 +53,7 @@ Maak een bestand `.env.local` in de map met deze inhoud (zet achter `AUTH_SECRET
 `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`):
 
 ```
-DATABASE_URL=postgres://basiskamp:basiskamp@localhost:5432/basiskamp
+DATABASE_URL=postgres://homebase:homebase@localhost:5432/homebase
 AUTH_SECRET=
 AUTH_URL=http://localhost:3000
 AUTH_DEV_LOGIN=true
@@ -73,7 +73,7 @@ samen bewerken te proberen.
 
 ```bash
 npm run typecheck
-npm test          # unit- en integratietests; gebruikt de database basiskamp_test
+npm test          # unit- en integratietests; gebruikt de database homebase_test
 npm run build
 ```
 
