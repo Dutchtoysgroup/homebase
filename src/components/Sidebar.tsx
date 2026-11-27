@@ -5,15 +5,15 @@ import { getSidebar } from "@/lib/access";
 import { can } from "@/lib/permissions";
 import { PageTree } from "./PageTree";
 import { SearchShortcut } from "./SearchShortcut";
-import { HomebaseMark } from "./Logo";
+import { BasiskampMark } from "./Logo";
 
 export async function Sidebar({ user }: { user: CurrentUser }) {
   const data = await getSidebar(user);
   return (
     <nav className="sidebar" aria-label="Werkplek">
-      <Link href="/" className="brand" aria-label="Homebase, naar je werkplek">
-        <HomebaseMark size={26} title="" />
-        <span>Homebase</span>
+      <Link href="/" className="brand" aria-label="Basiskamp, naar je werkplek">
+        <BasiskampMark size={26} title="" />
+        <span>Basiskamp</span>
       </Link>
       <SearchShortcut />
       <Link href="/zoeken" className="side-link search-link">

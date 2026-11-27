@@ -1,1 +1,1 @@
-CREATE DATABASE homebase_test OWNER homebase;
+CREATE DATABASE basiskamp_test OWNER basiskamp;

@@ -13,12 +13,12 @@ if command -v pg_ctlcluster >/dev/null 2>&1; then
   ver=$(pg_lsclusters -h | awk 'NR==1{print $1}')
   pg_ctlcluster "$ver" main start 2>/dev/null || true
   run() { if [ "$(id -u)" = 0 ]; then runuser -u postgres -- "$@"; else sudo -u postgres "$@"; fi; }
-  run psql -qtc "SELECT 1 FROM pg_roles WHERE rolname='homebase'" | grep -q 1 || \
-    run psql -qc "CREATE ROLE homebase LOGIN SUPERUSER PASSWORD 'homebase'"
-  for d in homebase homebase_test; do
-    run psql -qtc "SELECT 1 FROM pg_database WHERE datname='$d'" | grep -q 1 || run createdb -O homebase "$d"
+  run psql -qtc "SELECT 1 FROM pg_roles WHERE rolname='basiskamp'" | grep -q 1 || \
+    run psql -qc "CREATE ROLE basiskamp LOGIN SUPERUSER PASSWORD 'basiskamp'"
+  for d in basiskamp basiskamp_test; do
+    run psql -qtc "SELECT 1 FROM pg_database WHERE datname='$d'" | grep -q 1 || run createdb -O basiskamp "$d"
   done
-  echo "PostgreSQL draait op localhost:5432 (databases: homebase, homebase_test)"
+  echo "PostgreSQL draait op localhost:5432 (databases: basiskamp, basiskamp_test)"
   exit 0
 fi
 

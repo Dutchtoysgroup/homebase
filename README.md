@@ -1,4 +1,4 @@
-# Homebase
+# Basiskamp
 
 Eigen werkplek in de stijl van Notion voor de stagiairs van EXIT Toys: plannen, notuleren en ideeën uitwerken.
 Draait op Azure en je logt in met je EXIT-account (Microsoft Entra ID).
@@ -11,22 +11,13 @@ Draait op Azure en je logt in met je EXIT-account (Microsoft Entra ID).
 
 Eigenaar: Ricardo. Azure en uitrol: Sven.
 
-## Overdracht naar een eigen repository
+## Herkomst
 
-De code staat compleet in deze repository, met de volledige geschiedenis. Er staan geen geheimen in: wachtwoorden,
-tokens en sleutels komen alleen in de GitHub-omgeving `productie` en in Azure (zie `docs/azure-setup.md`).
+Gebouwd door Ricardo als `Ricoflexx/EXITnotion` (later intern Homebase genoemd) en met de volledige geschiedenis
+overgezet naar `Dutchtoysgroup/basiskamp`. Er staan geen geheimen in: wachtwoorden, tokens en sleutels komen alleen
+in de GitHub-omgeving `productie` en in Azure (zie `docs/azure-setup.md`).
 
-Overzetten naar een nieuwe (lege) repository, bijvoorbeeld in de GitHub-organisatie van EXIT:
-
-```bash
-git clone --branch claude/zen-planck-lipd70 https://github.com/Ricoflexx/EXITnotion.git homebase
-cd homebase
-git remote rename origin oud
-git remote add origin https://github.com/<organisatie>/<repository>.git
-git push -u origin HEAD:main
-```
-
-Daarna in de nieuwe repository:
+Nog in te richten in deze repository:
 
 1. **Settings → Collaborators/Teams:** Ricardo (en wie verder meebouwt) toevoegen met schrijfrechten.
 2. **Settings → Branches:** branch protection op `main` (pull request verplicht).
@@ -52,8 +43,8 @@ Nodig: [Node.js 22](https://nodejs.org) (LTS), Git, en [Docker Desktop](https://
 (of een eigen PostgreSQL 16). Werkt op Windows, Mac en Linux.
 
 ```bash
-git clone <url-van-de-repository> homebase
-cd homebase
+git clone https://github.com/Dutchtoysgroup/basiskamp.git basiskamp
+cd basiskamp
 npm install
 docker compose up -d db
 ```
@@ -62,7 +53,7 @@ Maak een bestand `.env.local` in de map met deze inhoud (zet achter `AUTH_SECRET
 `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`):
 
 ```
-DATABASE_URL=postgres://homebase:homebase@localhost:5432/homebase
+DATABASE_URL=postgres://basiskamp:basiskamp@localhost:5432/basiskamp
 AUTH_SECRET=
 AUTH_URL=http://localhost:3000
 AUTH_DEV_LOGIN=true
@@ -82,7 +73,7 @@ samen bewerken te proberen.
 
 ```bash
 npm run typecheck
-npm test          # unit- en integratietests; gebruikt de database homebase_test
+npm test          # unit- en integratietests; gebruikt de database basiskamp_test
 npm run build
 ```
 

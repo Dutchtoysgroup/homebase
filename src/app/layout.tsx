@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Homebase", template: "%s · Homebase" },
+  title: { default: "Basiskamp", template: "%s · Basiskamp" },
   description: "Werkplek voor plannen, notuleren en ideeën uitwerken bij EXIT Toys",
 };
 
