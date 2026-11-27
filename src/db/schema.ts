@@ -1,6 +1,5 @@
 import {
-  pgTable,
-  pgEnum,
+  pgSchema,
   uuid,
   text,
   boolean,
@@ -14,7 +13,11 @@ import {
   customType,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+
 import { sql } from "drizzle-orm";
+
+/** Alles staat in een eigen schema: op het DTG-dataplatform mag de app alleen in `app_homebase` iets maken. */
+export const app = pgSchema("app_homebase");
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => "bytea",
@@ -25,15 +28,15 @@ const tsvector = customType<{ data: string }>({
 });
 
 /** Rechtenniveaus, van laag naar hoog. Volgorde staat ook in src/lib/permissions.ts. */
-export const accessLevel = pgEnum("access_level", ["read", "comment", "edit", "full"]);
+export const accessLevel = app.enum("access_level", ["read", "comment", "edit", "full"]);
 
 /** Gewone pagina, database (met rijen) of rij in een database. */
-export const pageKind = pgEnum("page_kind", ["page", "database", "row"]);
+export const pageKind = app.enum("page_kind", ["page", "database", "row"]);
 
 /** Privé-ruimte (één per persoon) of teamruimte (bijvoorbeeld "Stagiairs" of de Social Media Hub). */
-export const spaceKind = pgEnum("space_kind", ["private", "team"]);
+export const spaceKind = app.enum("space_kind", ["private", "team"]);
 
-export const users = pgTable(
+export const users = app.table(
   "users",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -53,7 +56,7 @@ export const users = pgTable(
   (t) => [uniqueIndex("users_email_idx").on(t.email)],
 );
 
-export const spaces = pgTable(
+export const spaces = app.table(
   "spaces",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -68,7 +71,7 @@ export const spaces = pgTable(
 );
 
 /** Wie in een teamruimte zit, en met welk niveau. */
-export const spaceMembers = pgTable(
+export const spaceMembers = app.table(
   "space_members",
   {
     spaceId: uuid("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
@@ -78,7 +81,7 @@ export const spaceMembers = pgTable(
   (t) => [primaryKey({ columns: [t.spaceId, t.userId] })],
 );
 
-export const pages = pgTable(
+export const pages = app.table(
   "pages",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -121,7 +124,7 @@ export const pages = pgTable(
 );
 
 /** Een pagina delen met een collega (R04). Geldt ook voor alle subpagina's. */
-export const pageGrants = pgTable(
+export const pageGrants = app.table(
   "page_grants",
   {
     pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
@@ -133,7 +136,7 @@ export const pageGrants = pgTable(
   (t) => [primaryKey({ columns: [t.pageId, t.userId] }), index("page_grants_user_idx").on(t.userId)],
 );
 
-export const favorites = pgTable(
+export const favorites = app.table(
   "favorites",
   {
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -147,7 +150,7 @@ export const favorites = pgTable(
  * Inzagelog (R93): elke keer dat een beheerder iets bekijkt wat hij alleen via de beheerdersrol mag zien,
  * en elke beheeractie (zoals overdragen). Wordt nooit door de app verwijderd.
  */
-export const auditLog = pgTable(
+export const auditLog = app.table(
   "audit_log",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -164,7 +167,7 @@ export const auditLog = pgTable(
 );
 
 /** Geüploade bestanden en afbeeldingen (R25). Het bestand zelf staat in Azure Blob Storage (lokaal: op schijf). */
-export const files = pgTable(
+export const files = app.table(
   "files",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -181,7 +184,7 @@ export const files = pgTable(
 );
 
 /** Wie een pagina nu open heeft, voor de melding "Nikki is deze pagina ook aan het bewerken". */
-export const pagePresence = pgTable(
+export const pagePresence = app.table(
   "page_presence",
   {
     pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
@@ -193,7 +196,7 @@ export const pagePresence = pgTable(
 );
 
 /** Imports uit Notion (blok 3). Het Notion-token wordt nooit opgeslagen; alleen de voortgang en het logboek. */
-export const importJobs = pgTable("import_jobs", {
+export const importJobs = app.table("import_jobs", {
   id: uuid("id").primaryKey().defaultRandom(),
   actorId: uuid("actor_id").notNull().references(() => users.id),
   status: text("status", { enum: ["bezig", "klaar", "mislukt"] }).notNull().default("bezig"),

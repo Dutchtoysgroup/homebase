@@ -12,6 +12,7 @@ import * as access from "@/lib/access";
 import * as admin from "@/lib/admin";
 import * as docs from "@/lib/docs";
 import * as dbs from "@/lib/databases";
+import * as sharedSpaces from "@/lib/spaces";
 import { DB_TEMPLATES } from "@/lib/db-templates";
 import { PAGE_TEMPLATES } from "@/lib/page-templates";
 import { mentionTargets } from "@/lib/search";
@@ -285,4 +286,30 @@ export async function adminTransfer(form: FormData) {
   });
   revalidatePath("/", "layout");
   redirect(`/p/${result.containerId}`);
+}
+
+// ---------------------------------------------------------------------------
+// Gedeelde ruimtes (iedereen kan ze maken en zelf leden toevoegen)
+// ---------------------------------------------------------------------------
+
+export async function createSharedSpace(form: FormData) {
+  const user = await requireUser();
+  const space = await sharedSpaces.createSharedSpace(user, str(form, "name"));
+  revalidatePath("/", "layout");
+  redirect(`/ruimte/${space.id}`);
+}
+
+export async function renameSharedSpace(form: FormData) {
+  const user = await requireUser();
+  const spaceId = id.parse(str(form, "spaceId"));
+  await sharedSpaces.renameSharedSpace(user, spaceId, str(form, "name"));
+  revalidatePath("/", "layout");
+}
+
+export async function setSharedSpaceMember(form: FormData) {
+  const user = await requireUser();
+  const spaceId = id.parse(str(form, "spaceId"));
+  const level = str(form, "level");
+  await sharedSpaces.setSharedSpaceMember(user, spaceId, id.parse(str(form, "userId")), level === "remove" ? null : grantLevel.parse(level));
+  revalidatePath("/", "layout");
 }

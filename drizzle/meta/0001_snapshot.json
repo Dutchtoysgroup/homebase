@@ -4,9 +4,9 @@
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.audit_log": {
+    "app_homebase.audit_log": {
       "name": "audit_log",
-      "schema": "",
+      "schema": "app_homebase",
       "columns": {
         "id": {
           "name": "id",
@@ -103,7 +103,8 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         }
       },
       "compositePrimaryKeys": {},
@@ -112,9 +113,9 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.favorites": {
+    "app_homebase.favorites": {
       "name": "favorites",
-      "schema": "",
+      "schema": "app_homebase",
       "columns": {
         "user_id": {
           "name": "user_id",
@@ -149,7 +150,8 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         },
         "favorites_page_id_pages_id_fk": {
           "name": "favorites_page_id_pages_id_fk",
@@ -162,7 +164,8 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         }
       },
       "compositePrimaryKeys": {
@@ -179,9 +182,9 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.files": {
+    "app_homebase.files": {
       "name": "files",
-      "schema": "",
+      "schema": "app_homebase",
       "columns": {
         "id": {
           "name": "id",
@@ -263,7 +266,8 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         },
         "files_uploaded_by_users_id_fk": {
           "name": "files_uploaded_by_users_id_fk",
@@ -276,7 +280,8 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         }
       },
       "compositePrimaryKeys": {},
@@ -285,9 +290,9 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.page_grants": {
+    "app_homebase.page_grants": {
       "name": "page_grants",
-      "schema": "",
+      "schema": "app_homebase",
       "columns": {
         "page_id": {
           "name": "page_id",
@@ -304,7 +309,7 @@
         "level": {
           "name": "level",
           "type": "access_level",
-          "typeSchema": "public",
+          "typeSchema": "app_homebase",
           "primaryKey": false,
           "notNull": true
         },
@@ -351,7 +356,8 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         },
         "page_grants_user_id_users_id_fk": {
           "name": "page_grants_user_id_users_id_fk",
@@ -364,7 +370,8 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         },
         "page_grants_granted_by_users_id_fk": {
           "name": "page_grants_granted_by_users_id_fk",
@@ -377,7 +384,8 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         }
       },
       "compositePrimaryKeys": {
@@ -394,9 +402,9 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.page_presence": {
+    "app_homebase.page_presence": {
       "name": "page_presence",
-      "schema": "",
+      "schema": "app_homebase",
       "columns": {
         "page_id": {
           "name": "page_id",
@@ -438,7 +446,8 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         },
         "page_presence_user_id_users_id_fk": {
           "name": "page_presence_user_id_users_id_fk",
@@ -451,7 +460,8 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         }
       },
       "compositePrimaryKeys": {
@@ -468,9 +478,9 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.pages": {
+    "app_homebase.pages": {
       "name": "pages",
-      "schema": "",
+      "schema": "app_homebase",
       "columns": {
         "id": {
           "name": "id",
@@ -638,7 +648,8 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         },
         "pages_parent_id_pages_id_fk": {
           "name": "pages_parent_id_pages_id_fk",
@@ -651,7 +662,8 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         },
         "pages_created_by_users_id_fk": {
           "name": "pages_created_by_users_id_fk",
@@ -664,7 +676,8 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         },
         "pages_updated_by_users_id_fk": {
           "name": "pages_updated_by_users_id_fk",
@@ -677,7 +690,8 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         },
         "pages_deleted_by_users_id_fk": {
           "name": "pages_deleted_by_users_id_fk",
@@ -690,7 +704,8 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         }
       },
       "compositePrimaryKeys": {},
@@ -699,9 +714,9 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.space_members": {
+    "app_homebase.space_members": {
       "name": "space_members",
-      "schema": "",
+      "schema": "app_homebase",
       "columns": {
         "space_id": {
           "name": "space_id",
@@ -718,7 +733,7 @@
         "level": {
           "name": "level",
           "type": "access_level",
-          "typeSchema": "public",
+          "typeSchema": "app_homebase",
           "primaryKey": false,
           "notNull": true,
           "default": "'edit'"
@@ -737,7 +752,8 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         },
         "space_members_user_id_users_id_fk": {
           "name": "space_members_user_id_users_id_fk",
@@ -750,7 +766,8 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         }
       },
       "compositePrimaryKeys": {
@@ -767,9 +784,9 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.spaces": {
+    "app_homebase.spaces": {
       "name": "spaces",
-      "schema": "",
+      "schema": "app_homebase",
       "columns": {
         "id": {
           "name": "id",
@@ -781,7 +798,7 @@
         "kind": {
           "name": "kind",
           "type": "space_kind",
-          "typeSchema": "public",
+          "typeSchema": "app_homebase",
           "primaryKey": false,
           "notNull": true
         },
@@ -840,7 +857,8 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "schemaTo": "app_homebase"
         }
       },
       "compositePrimaryKeys": {},
@@ -849,9 +867,9 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.users": {
+    "app_homebase.users": {
       "name": "users",
-      "schema": "",
+      "schema": "app_homebase",
       "columns": {
         "id": {
           "name": "id",
@@ -946,9 +964,9 @@
     }
   },
   "enums": {
-    "public.access_level": {
+    "app_homebase.access_level": {
       "name": "access_level",
-      "schema": "public",
+      "schema": "app_homebase",
       "values": [
         "read",
         "comment",
@@ -956,16 +974,18 @@
         "full"
       ]
     },
-    "public.space_kind": {
+    "app_homebase.space_kind": {
       "name": "space_kind",
-      "schema": "public",
+      "schema": "app_homebase",
       "values": [
         "private",
         "team"
       ]
     }
   },
-  "schemas": {},
+  "schemas": {
+    "app_homebase": "app_homebase"
+  },
   "sequences": {},
   "roles": {},
   "policies": {},

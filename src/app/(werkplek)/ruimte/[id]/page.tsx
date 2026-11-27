@@ -1,0 +1,115 @@
+import { notFound } from "next/navigation";
+import { UserPlus, Users } from "lucide-react";
+import { renameSharedSpace, setSharedSpaceMember } from "@/app/actions";
+import { AccessError, listColleagues } from "@/lib/access";
+import { LEVEL_LABELS } from "@/lib/permissions";
+import { requireUser } from "@/lib/session";
+import { getSharedSpace } from "@/lib/spaces";
+
+export const metadata = { title: "Ruimte beheren" };
+
+const LEVEL_OPTIONS = ["read", "comment", "edit", "full"] as const;
+
+export default async function SpacePage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const user = await requireUser();
+
+  let data;
+  try {
+    data = await getSharedSpace(user, id);
+  } catch (e) {
+    if (e instanceof AccessError) {
+      return (
+        <article className="page page-plain">
+          <header className="page-head"><h1>Geen toegang</h1><p className="muted">{e.message}</p></header>
+        </article>
+      );
+    }
+    throw e;
+  }
+  const { space, canManage, members } = data;
+  const memberIds = new Set(members.map((m) => m.id));
+  const candidates = canManage ? (await listColleagues()).filter((c) => !memberIds.has(c.id)) : [];
+
+  return (
+    <article className="page page-plain">
+      <header className="page-head">
+        <h1>{space.name}</h1>
+        <p className="muted">Gedeelde ruimte · {members.length} {members.length === 1 ? "lid" : "leden"}. Leden zien alle pagina&apos;s in deze ruimte.</p>
+      </header>
+
+      {canManage && (
+        <form action={renameSharedSpace} className="row" style={{ marginBottom: 8 }}>
+          <input type="hidden" name="spaceId" value={space.id} />
+          <input type="text" name="name" defaultValue={space.name} aria-label="Naam van de ruimte" required maxLength={80} style={{ flex: "1 1 260px", maxWidth: 360 }} />
+          <button className="btn" type="submit">Naam opslaan</button>
+        </form>
+      )}
+
+      <section className="section">
+        <h2><Users aria-hidden /> Leden</h2>
+        <div className="tablewrap">
+          <table className="list">
+            <thead><tr><th>Naam</th><th>Rechten</th><th></th></tr></thead>
+            <tbody>
+              {members.map((m) => (
+                <tr key={m.id}>
+                  <td>
+                    <span style={{ fontWeight: 500 }}>{m.name}</span>{m.id === user.id && <span className="muted"> (jij)</span>}
+                    <div className="muted" style={{ fontSize: 12.5 }}>{m.email}</div>
+                  </td>
+                  <td>
+                    {canManage ? (
+                      <form action={setSharedSpaceMember} className="row" style={{ flexWrap: "nowrap" }}>
+                        <input type="hidden" name="spaceId" value={space.id} />
+                        <input type="hidden" name="userId" value={m.id} />
+                        <select name="level" defaultValue={m.level} aria-label={`Rechten van ${m.name}`}>
+                          {LEVEL_OPTIONS.map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
+                        </select>
+                        <button className="btn small" type="submit">Opslaan</button>
+                      </form>
+                    ) : (
+                      <span className="tag neutral">{LEVEL_LABELS[m.level]}</span>
+                    )}
+                  </td>
+                  <td style={{ textAlign: "right" }}>
+                    {canManage && (
+                      <form action={setSharedSpaceMember}>
+                        <input type="hidden" name="spaceId" value={space.id} />
+                        <input type="hidden" name="userId" value={m.id} />
+                        <input type="hidden" name="level" value="remove" />
+                        <button className="btn small danger" type="submit">{m.id === user.id ? "Verlaten" : "Verwijderen"}</button>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {canManage && (
+        <section className="section">
+          <h2><UserPlus aria-hidden /> Collega toevoegen</h2>
+          {candidates.length ? (
+            <form action={setSharedSpaceMember} className="row">
+              <input type="hidden" name="spaceId" value={space.id} />
+              <select name="userId" aria-label="Collega" required style={{ flex: "1 1 240px", maxWidth: 320 }}>
+                {candidates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <select name="level" defaultValue="edit" aria-label="Rechten">
+                {LEVEL_OPTIONS.map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
+              </select>
+              <button className="btn primary" type="submit">Toevoegen</button>
+            </form>
+          ) : (
+            <div className="empty-state">Iedereen die al eens heeft ingelogd, zit al in deze ruimte.</div>
+          )}
+          <p className="muted" style={{ fontSize: 13 }}>Een collega verschijnt hier na de eerste keer inloggen in Homebase.</p>
+        </section>
+      )}
+    </article>
+  );
+}

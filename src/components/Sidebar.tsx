@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CircleCheckBig, LogOut, Plus, Search, Settings, Star, Trash2, Users } from "lucide-react";
+import { CircleCheckBig, LogOut, Plus, Search, Settings, Star, Trash2, Users, UsersRound } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
@@ -60,17 +60,24 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
       {data.teamSpaces.map(({ space, level, pages }) => (
         <section className="side-section" key={space.id}>
           <h4>
-            {space.name}
-            {can.edit(level) && (
-              <form action={newPage}>
-                <input type="hidden" name="spaceId" value={space.id} />
-                <button className="add-btn" type="submit" aria-label={`Nieuwe pagina in ${space.name}`} title="Nieuwe pagina"><Plus aria-hidden /></button>
-              </form>
-            )}
+            <span className="side-section-name">{space.name}</span>
+            <span className="side-section-tools">
+              <Link href={`/ruimte/${space.id}`} className="add-btn" aria-label={`Leden van ${space.name}`} title="Leden en instellingen"><Users aria-hidden /></Link>
+              {can.edit(level) && (
+                <form action={newPage}>
+                  <input type="hidden" name="spaceId" value={space.id} />
+                  <button className="add-btn" type="submit" aria-label={`Nieuwe pagina in ${space.name}`} title="Nieuwe pagina"><Plus aria-hidden /></button>
+                </form>
+              )}
+            </span>
           </h4>
           <PageTree items={pages} canAdd={can.edit(level)} />
         </section>
       ))}
+
+      <div className="side-group">
+        <NavLink href="/ruimte/nieuw" className="muted-link"><UsersRound className="icon" aria-hidden /> Nieuwe gedeelde ruimte</NavLink>
+      </div>
 
       {data.sharedWithMe.length > 0 && (
         <section className="side-section">

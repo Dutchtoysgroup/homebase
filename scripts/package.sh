@@ -7,7 +7,7 @@ mkdir -p deploy/app/.next && cp -r .next/static deploy/app/.next/static
 [ -d public ] && cp -r public deploy/app/public
 # Migraties: SQL-bestanden, het script, en de volledige drizzle-orm en postgres pakketten.
 cp -r drizzle deploy/app/drizzle
-cp scripts/migrate.ts scripts/startup.sh deploy/app/
+cp scripts/migrate.ts scripts/startup.sh src/db/pg-options.ts deploy/app/
 rm -rf deploy/app/node_modules/drizzle-orm deploy/app/node_modules/postgres
 cp -r node_modules/drizzle-orm node_modules/postgres deploy/app/node_modules/
 # Lokale geheimen nooit meenemen.
