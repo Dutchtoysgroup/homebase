@@ -1,7 +1,8 @@
 name: Uitrollen
 
 # Rolt de app uit naar Azure App Service bij elke push naar main, of met de hand.
-# Vereist de GitHub-omgeving "productie" met de secrets en variables uit docs/azure-setup.md.
+# Vereist de GitHub-omgeving "productie" met variable AZURE_WEBAPP_NAME en secret AZURE_PUBLISH_PROFILE
+# (publish-profile van dtg-homebase-weu, zoals bij het platformdashboard). Zie docs/azure-setup.md.
 
 on:
   push:
@@ -10,7 +11,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write # voor inloggen bij Azure zonder wachtwoord (OIDC)
 
 concurrency:
   group: deploy-productie
@@ -38,12 +38,17 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: bash scripts/package.sh
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_PUBLISH_PROFILE }}
           package: deploy/app.zip
+      # De eerste start na een uitrol draait ook de databasemigraties; dat kan een paar minuten duren.
+      - name: Gezondheidscontrole
+        run: |
+          for poging in $(seq 1 40); do
+            code=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/login" || true)
+            if [ "$code" = "200" ]; then echo "Gezond (poging ${poging})"; exit 0; fi
+            echo "poging ${poging}: HTTP ${code}"; sleep 15
+          done
+          echo "De app antwoordt niet na de uitrol."; exit 1

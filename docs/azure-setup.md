@@ -1,67 +1,105 @@
 # Azure inrichten voor Homebase
 
-Homebase draait in de resourcegroep **EXITNotion-RG** en gebruikt de database van het DTG-dataplatform.
+Homebase draait sinds 29 november 2026 op **https://homebase.dashboard-exit.com**, in de resourcegroep
+**EXITNotion-RG**, en gebruikt de database van het DTG-dataplatform.
 
-## Wat er staat (of komt)
+## Wat er staat
 
 | Onderdeel | Naam | Waar |
 |---|---|---|
 | App Service-plan (Linux, B1) | `asp-homebase-weu` | EXITNotion-RG |
-| Web-app (Node 22, managed identity) | `dtg-homebase-weu` | EXITNotion-RG |
+| Web-app (Node 22, managed identity, VNet-integratie) | `dtg-homebase-weu` | EXITNotion-RG |
 | Opslag voor uploads (container `uploads`) | `dtghomebaseweu` | EXITNotion-RG |
+| Domein | `homebase.dashboard-exit.com` (CNAME + `asuid.homebase` TXT in de DNS-zone `dashboard-exit.com`), gratis beheerd certificaat dat zichzelf verlengt | zone in Marketing-Dashboard-RG |
 | Database | schema `app_homebase` in `dtg_data` op `dtg-data-platform-pg` | Data-Platform-PRD-RG |
-| Inloggen | app-registratie **Homebase** (`92440268-297c-4dff-b6f6-3280bd24e3e1`) | Entra ID, tenant DTG |
+| Netwerk | subnet `snet-app-integration` in `vnet-dtg-data-platform-prd` (gedeeld met o.a. Marketing en Zipchat) | Data-Platform-PRD-RG |
+| Inloggen | via admin.dashboard-exit.com (app `homebase` in `sso-uitgifte.ts`) | dtg-data-platform |
 
 Kosten: het plan B1 is ongeveer €12 per maand, de opslag een paar euro. De database draait op de bestaande
 dataplatformserver.
 
 ## Inloggen
 
-- De app-registratie **Homebase** is single-tenant: iedereen met een DTG-account kan inloggen, zonder
-  toewijzing. Beheerderstoestemming voor `openid profile email User.Read` is gegeven, dus niemand krijgt een
-  toestemmingsscherm.
-- Terugkeer-URL's: `https://dtg-homebase-weu.azurewebsites.net/api/auth/callback/microsoft-entra-id` en
-  (voor lokaal testen met Entra) `http://localhost:3100/api/auth/callback/microsoft-entra-id`.
-- Beheerders van Homebase: `ADMIN_EMAILS` in de app-instellingen, of `ADMIN_GROUP_ID` met een Entra-groep.
-- Iedereen kan zelf gedeelde ruimtes maken en collega's toevoegen; een beheerder is daar niet voor nodig.
+Homebase heeft geen eigen wachtwoorden en gebruikt geen Entra-app-registratie meer. Het loopt zoals bij het
+contractregister en Zipchat:
+
+```
+homebase /auth/login     → cookie hb_sso_state, door naar
+admin.dashboard-exit.com/sso/homebase/start?state=…
+                         → (zo nodig) aanmelden bij het Marketing-dashboard: wachtwoord + 2FA, of passkey
+homebase /auth/callback?ticket=…
+                         → handtekening, iss "admin", aud "homebase", verlooptijd, state, jti eenmalig
+                         → account in app_homebase.users (op marketing_id, anders e-mail), sessie
+```
+
+- **Geheim:** `ADMIN_SSO_SECRET` hier, `SSO_HOMEBASE_SECRET` op `dtg-data-platform-dashboard-weu`. Admin kent ook
+  `SSO_HOMEBASE_URL=https://homebase.dashboard-exit.com`. Roteren: nieuw geheim op beide apps tegelijk zetten;
+  lopende sessies blijven geldig.
+- **Wie erin mag:** elk Marketing-account (allemaal `@dutchtoysgroup.com`). Wie er niet meer in mag, zet een
+  beheerder uit in Homebase (Beheer). Een stagiair zonder Marketing-account krijgt er een via het
+  Marketing-dashboard (Instellingen → Gebruikers).
+- **Beheerders:** `ADMIN_EMAILS` in de app-instellingen (nu `sdijk@dutchtoysgroup.com`), komma-gescheiden.
+  Wordt bij elke aanmelding opnieuw toegepast.
+- Code: `src/lib/sso.ts` (ticket), `src/auth.ts` (provider `sso`), `src/app/auth/{login,callback}`.
+  Aan de kant van admin: `dashboard/src/lib/sso-uitgifte.ts` in `dtg-data-platform`.
+- Uitloggen in Homebase logt je niet uit bij het dashboard: wie daar nog is aangemeld, is na "Inloggen" meteen
+  weer binnen.
+
+De oude Entra-app-registratie **Homebase** (`92440268-297c-4dff-b6f6-3280bd24e3e1`) wordt niet meer gebruikt en
+kan weg. De code voor Entra staat nog in `src/auth.ts`, maar is alleen actief als `AUTH_MICROSOFT_ENTRA_ID_*` is
+gezet.
 
 ## Database op het dataplatform
 
 Het dataplatform staat alleen Entra-login toe, dus geen wachtwoord: de web-app logt in met zijn managed identity
-(`DATABASE_AUTH=entra`, gebruikersnaam = naam van de web-app). Alles staat in het eigen schema `app_homebase`.
+(`DATABASE_AUTH=entra`, gebruikersnaam = naam van de web-app), via het private endpoint (VNet-integratie).
 
-Het schema en de login komen uit migraties in de repo `dtg-data-platform` (toegepast met
-`scripts/apply_migration.py` door een lid van Data-Platform-Beheer):
+Schema en login komen uit de migraties in `dtg-data-platform`, op 29 november 2026 toegepast:
 
-1. **postgres**: de login `dtg-homebase-weu` op het object-id van de managed identity
-   (`az webapp identity show -g EXITNotion-RG -n dtg-homebase-weu --query principalId -o tsv`).
-2. **dtg_data**: schema `app_homebase` met eigenaar `r_homebase` (functionele rol), de login lid van `r_homebase`
-   met `search_path = app_homebase`, en de regels in `meta.schema_register`, `meta.app_rol` en
-   `meta.persoonsgegevens`.
+1. **V363** (database `postgres`): de login `dtg-homebase-weu` voor de managed identity.
+2. **V364** (database `dtg_data`): schema `app_homebase` met eigenaar `r_homebase`; de login is lid en werkt
+   standaard als die rol (`SET role`), met `search_path = app_homebase`. Plus de regels in
+   `meta.schema_register`, `meta.app_rol` en `meta.persoonsgegevens`.
 
-De tabellen maakt de app zelf bij elke start (`startup.sh` draait `migrate.ts` met de SQL uit `drizzle/`).
+De tabellen maakt de app zelf bij elke start (`startup.sh` draait `migrate.ts` met de SQL uit `drizzle/`); ze zijn
+dus van `r_homebase`. Meekijken als lid van Data-Platform-Beheer: `SET ROLE r_homebase;`.
 
-## Infrastructuur aanmaken
+## Infrastructuur bijwerken
 
-Vereist **Contributor** en **Role Based Access Control Administrator** (of Owner) op EXITNotion-RG; de
-rolverdeling voor de opslag (Storage Blob Data Contributor voor de app) zit in de Bicep.
+Met de hand (er is geen workflow voor; de geheimen staan alleen in de app-instellingen). Neem bij elke run de
+**bestaande** geheimen over, anders wordt iedereen uitgelogd (`AUTH_SECRET`) of breekt het inloggen
+(`ADMIN_SSO_SECRET`):
 
 ```bash
-APPID=92440268-297c-4dff-b6f6-3280bd24e3e1
-CSECRET=$(az ad app credential reset --id $APPID --display-name dtg-homebase-weu --years 2 --append --query password -o tsv)
+AUTH=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='AUTH_SECRET'].value" -o tsv)
+SSO=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='ADMIN_SSO_SECRET'].value" -o tsv)
 az deployment group create -g EXITNotion-RG --template-file infra/main.bicep \
-  --parameters entraClientId=$APPID entraClientSecret="$CSECRET" authSecret="$(openssl rand -base64 32)" \
-               adminEmails="sdijk@dutchtoysgroup.com"
+  --parameters authSecret="$AUTH" adminSsoSecret="$SSO" adminEmails="sdijk@dutchtoysgroup.com" assignStorageRole=false
+```
+
+`assignStorageRole=false`: met alleen **Contributor** op EXITNotion-RG mag je geen rollen toekennen. De rol
+voor de uploads staat daarom los (zie hieronder). Het domein en het certificaat zijn met de hand gekoppeld en
+staan niet in de Bicep; een nieuwe run laat ze staan.
+
+## Nog open: uploads
+
+De app schrijft uploads naar `dtghomebaseweu` met zijn eigen identiteit (geen sleutels). Daarvoor moet iemand
+met Owner of RBAC-beheer (DLA) eenmalig deze rol toekennen; tot dan geven uploads een fout:
+
+```bash
+az role assignment create --assignee-object-id 4fd33181-93d4-4e3a-a059-52ec0fef6b4f \
+  --assignee-principal-type ServicePrincipal --role "Storage Blob Data Contributor" \
+  --scope /subscriptions/84ff5beb-cfa4-4f6e-994f-749e6c079d8c/resourceGroups/EXITNotion-RG/providers/Microsoft.Storage/storageAccounts/dtghomebaseweu
 ```
 
 ## App uitrollen
 
+Automatisch bij elke push naar `main` met de workflow **Uitrollen** (GitHub-omgeving `productie`: variable
+`AZURE_WEBAPP_NAME`, secret `AZURE_PUBLISH_PROFILE`). Het publish-profile vernieuwen:
+`az webapp deployment list-publishing-profiles -g EXITNotion-RG -n dtg-homebase-weu --xml | gh secret set AZURE_PUBLISH_PROFILE --env productie`.
+
 Handmatig: `npm ci && npm run build && bash scripts/package.sh`, daarna
 `az webapp deploy -g EXITNotion-RG -n dtg-homebase-weu --src-path deploy/app.zip --type zip`.
-
-Automatisch bij elke push naar `main` met de workflow **Uitrollen** zodra in de GitHub-omgeving `productie` de
-variable `AZURE_WEBAPP_NAME` en de OIDC-secrets (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`)
-staan. De identiteit daarachter heeft **Website Contributor** op de web-app nodig.
 
 ## Beheer en veiligheid
 

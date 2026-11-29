@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
-import { auth, devLoginEnabled, entraEnabled } from "@/auth";
+import { auth, devLoginEnabled, entraEnabled, ssoEnabled } from "@/auth";
 import { loginDev, loginMicrosoft } from "@/app/actions";
 import { db } from "@/db";
-import { isNull } from "drizzle-orm";
+import { and, isNull } from "drizzle-orm";
 import { users } from "@/db/schema";
 import { HomebaseMark } from "@/components/Logo";
 
@@ -11,6 +11,8 @@ export const metadata = { title: "Inloggen" };
 const errors: Record<string, string> = {
   uitgezet: "Je account staat uit. Vraag een beheerder om het weer aan te zetten.",
   AccessDenied: "Inloggen is niet gelukt. Gebruik je EXIT-account, of vraag een beheerder om hulp.",
+  sso: "Inloggen is niet gelukt. Probeer het opnieuw; lukt het dan nog niet, vraag een beheerder om hulp.",
+  "sso-uit": "Inloggen via het dashboard is nog niet ingesteld. Zie docs/azure-setup.md.",
 };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ fout?: string; error?: string }> }) {
@@ -19,7 +21,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (session?.user?.id && !params.fout) redirect("/");
   const error = errors[params.fout ?? params.error ?? ""] ?? (params.error ? "Inloggen is niet gelukt. Probeer het opnieuw." : null);
   const testUsers = devLoginEnabled
-    ? await db.select({ email: users.email, name: users.name }).from(users).where(isNull(users.entraOid))
+    ? await db.select({ email: users.email, name: users.name }).from(users).where(and(isNull(users.entraOid), isNull(users.marketingId)))
     : [];
 
   return (
@@ -32,8 +34,14 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <div className="muted">van EXIT Toys</div>
           </div>
         </div>
-        <p className="muted" style={{ margin: "4px 0 0" }}>Plannen, notuleren en ideeën uitwerken. Log in met je EXIT-account.</p>
+        <p className="muted" style={{ margin: "4px 0 0" }}>Plannen, notuleren en ideeën uitwerken. Log in met je account van het EXIT-dashboard.</p>
         {error && <div className="banner error" role="alert">{error}</div>}
+        {ssoEnabled && (
+          <a className="btn primary" href="/auth/login" style={{ width: "100%" }}>
+            Inloggen met je dashboard-account
+          </a>
+        )}
+        {ssoEnabled && entraEnabled && <div className="divider">of</div>}
         {entraEnabled && (
           <form action={loginMicrosoft}>
             <button className="btn primary" type="submit" style={{ width: "100%" }}>
@@ -42,10 +50,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </button>
           </form>
         )}
-        {!entraEnabled && !devLoginEnabled && (
+        {!ssoEnabled && !entraEnabled && !devLoginEnabled && (
           <div className="banner admin">Inloggen is nog niet ingesteld. Zie docs/azure-setup.md.</div>
         )}
-        {devLoginEnabled && entraEnabled && <div className="divider">of</div>}
+        {devLoginEnabled && (entraEnabled || ssoEnabled) && <div className="divider">of</div>}
         {devLoginEnabled && (
           <form action={loginDev} className="row">
             <select name="email" id="dev-email" aria-label="Testgebruiker" style={{ flex: 1 }}>

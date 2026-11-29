@@ -36,6 +36,13 @@
       "when": 1795708480878,
       "tag": "0004_import_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795981713344,
+      "tag": "0005_sso",
+      "breakpoints": true
     }
   ]
 }

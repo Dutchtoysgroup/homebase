@@ -42,6 +42,8 @@ export const users = app.table(
     id: uuid("id").primaryKey().defaultRandom(),
     /** Object-id uit Microsoft Entra ID. Leeg voor lokale testgebruikers. */
     entraOid: text("entra_oid").unique(),
+    /** Account-id uit het Marketing-dashboard, doorgegeven door admin.dashboard-exit.com (SSO-ticket). */
+    marketingId: text("marketing_id").unique(),
     email: text("email").notNull(),
     name: text("name").notNull(),
     isAdmin: boolean("is_admin").notNull().default(false),
@@ -55,6 +57,12 @@ export const users = app.table(
   },
   (t) => [uniqueIndex("users_email_idx").on(t.email)],
 );
+
+/** Gebruikte SSO-tickets (jti), tegen hergebruik. Verlopen regels ruimt de inlogstap zelf op. */
+export const ssoTickets = app.table("sso_tickets", {
+  jti: text("jti").primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
 
 export const spaces = app.table(
   "spaces",

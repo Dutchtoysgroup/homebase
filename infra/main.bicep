@@ -1,7 +1,9 @@
 // Homebase op Azure, in EXITNotion-RG: App Service (Linux, Node 22) en een Storage-account voor uploads.
 // De database staat op het DTG-dataplatform (dtg-data-platform-pg, database dtg_data, schema app_homebase).
 // De app logt daar in met zijn managed identity; het schema en de login komen uit de dataplatform-migraties
-// (repo dtg-data-platform). Uitrollen: zie docs/azure-setup.md.
+// (repo dtg-data-platform, V363/V364). De database is alleen via het private endpoint bereikbaar, dus de app
+// zit met VNet-integratie in het netwerk van het dataplatform. Aanmelden gaat via admin.dashboard-exit.com
+// (het Marketing-account, SSO-ticket). Uitrollen: zie docs/azure-setup.md.
 
 @description('Regio. West Europe ligt het dichtst bij en houdt data in de EU.')
 param location string = 'westeurope'
@@ -10,7 +12,7 @@ param location string = 'westeurope'
 param appName string = 'dtg-homebase-weu'
 
 @description('Publieke URL van de app, zonder slash aan het eind.')
-param appUrl string = 'https://${appName}.azurewebsites.net'
+param appUrl string = 'https://homebase.dashboard-exit.com'
 
 @description('PostgreSQL-server van het dataplatform.')
 param databaseHost string = 'dtg-data-platform-pg.postgres.database.azure.com'
@@ -22,24 +24,24 @@ param databaseName string = 'dtg_data'
 @description('Willekeurige geheime sleutel voor sessies (openssl rand -base64 32).')
 param authSecret string
 
-@description('Directory (tenant) ID van Dutch Toys Group in Entra ID.')
-param entraTenantId string = tenant().tenantId
-
-@description('Application (client) ID van de app-registratie "Homebase".')
-param entraClientId string
+@description('Platformdashboard dat de aanmelding doorgeeft (app "homebase" in sso-uitgifte.ts).')
+param adminSsoUrl string = 'https://admin.dashboard-exit.com'
 
 @secure()
-@description('Client secret van de app-registratie.')
-param entraClientSecret string
+@description('Gedeeld geheim met admin (daar SSO_HOMEBASE_SECRET), minstens 32 tekens.')
+param adminSsoSecret string
 
-@description('Optioneel: object-ID van een Entra-groep met beheerders. Leeg = ADMIN_EMAILS.')
-param adminGroupId string = ''
+@description('Subnet voor VNet-integratie in het netwerk van het dataplatform (gedeeld met o.a. Marketing en Zipchat).')
+param subnetId string = resourceId('Data-Platform-PRD-RG', 'Microsoft.Network/virtualNetworks/subnets', 'vnet-dtg-data-platform-prd', 'snet-app-integration')
 
 @description('Beheerders als komma-gescheiden e-mailadressen (alleen als er geen groep is).')
 param adminEmails string = ''
 
 @description('App Service-plan. B1 is genoeg voor een handvol tot enkele tientallen gebruikers.')
 param appServiceSku string = 'B1'
+
+@description('Rol Storage Blob Data Contributor voor de app toekennen. Vereist Owner of RBAC-beheerder op EXITNotion-RG; met alleen Contributor op false zetten en de rol apart laten toekennen (docs/azure-setup.md).')
+param assignStorageRole bool = true
 
 @description('Storage-account voor uploads (3-24 tekens, kleine letters en cijfers).')
 param storageName string = 'dtghomebaseweu'
@@ -88,6 +90,8 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
   properties: {
     serverFarmId: plan.id
     httpsOnly: true
+    virtualNetworkSubnetId: subnetId
+    vnetRouteAllEnabled: true
     siteConfig: {
       linuxFxVersion: 'NODE|22-lts'
       appCommandLine: 'bash startup.sh'
@@ -106,10 +110,8 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'AUTH_SECRET', value: authSecret }
         { name: 'AUTH_URL', value: appUrl }
         { name: 'AUTH_TRUST_HOST', value: 'true' }
-        { name: 'AUTH_MICROSOFT_ENTRA_ID_ID', value: entraClientId }
-        { name: 'AUTH_MICROSOFT_ENTRA_ID_SECRET', value: entraClientSecret }
-        { name: 'AUTH_MICROSOFT_ENTRA_ID_ISSUER', value: '${environment().authentication.loginEndpoint}${entraTenantId}/v2.0' }
-        { name: 'ADMIN_GROUP_ID', value: adminGroupId }
+        { name: 'ADMIN_SSO_URL', value: adminSsoUrl }
+        { name: 'ADMIN_SSO_SECRET', value: adminSsoSecret }
         { name: 'ADMIN_EMAILS', value: adminEmails }
         { name: 'AZURE_STORAGE_ACCOUNT', value: storage.name }
         { name: 'AZURE_STORAGE_CONTAINER', value: uploads.name }
@@ -119,8 +121,21 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
   }
 }
 
+// Uitrollen met een publish-profile uit GitHub Actions (zoals het platformdashboard); FTP blijft dicht.
+resource scmPublishing 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-01' = {
+  parent: app
+  name: 'scm'
+  properties: { allow: true }
+}
+
+resource ftpPublishing 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-01' = {
+  parent: app
+  name: 'ftp'
+  properties: { allow: false }
+}
+
 // De app mag in de uploads-container lezen en schrijven met zijn eigen identiteit (geen sleutels in de configuratie).
-resource blobContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource blobContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (assignStorageRole) {
   name: guid(storage.id, app.id, 'blob-contributor')
   scope: storage
   properties: {
@@ -133,4 +148,6 @@ resource blobContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
 output appName string = app.name
 output appUrl string = appUrl
 output principalId string = app.identity.principalId
+output defaultHostName string = app.properties.defaultHostName
+output customDomainVerificationId string = app.properties.customDomainVerificationId
 output storageAccount string = storage.name

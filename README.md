@@ -1,7 +1,8 @@
 # Homebase
 
 Eigen werkplek in de stijl van Notion voor de stagiairs van EXIT Toys: plannen, notuleren en ideeën uitwerken.
-Draait op Azure en je logt in met je EXIT-account (Microsoft Entra ID).
+Draait op Azure op **https://homebase.dashboard-exit.com**. Je logt in met je account van het EXIT-dashboard
+(via admin.dashboard-exit.com, dezelfde aanmelding als het contractregister en Zipchat).
 
 - Onderzoek, eisen en beoordeling: [`docs/beoordeling-eisen.html`](docs/beoordeling-eisen.html)
 - Bouwplan en besluiten: [`docs/bouwplan.md`](docs/bouwplan.md)
@@ -17,13 +18,9 @@ Gebouwd door Ricardo als `Ricoflexx/EXITnotion` en met de volledige geschiedenis
 overgezet naar `Dutchtoysgroup/homebase`. Er staan geen geheimen in: wachtwoorden, tokens en sleutels komen alleen
 in de GitHub-omgeving `productie` en in Azure (zie `docs/azure-setup.md`).
 
-Nog in te richten in deze repository:
-
-1. **Settings → Collaborators/Teams:** Ricardo (en wie verder meebouwt) toevoegen met schrijfrechten.
-2. **Settings → Branches:** branch protection op `main` (pull request verplicht).
-3. **Settings → Environments:** omgeving `productie` aanmaken, met de secrets en variables uit `docs/azure-setup.md`.
-4. De workflow **Controle** draait meteen bij elke push. **Uitrollen** wordt overgeslagen tot `AZURE_WEBAPP_NAME`
-   is ingesteld; **Infrastructuur** start je met de hand.
+Ingericht in deze repository: de GitHub-omgeving `productie` (variable `AZURE_WEBAPP_NAME`, secret
+`AZURE_PUBLISH_PROFILE`). De workflow **Controle** draait bij elke push, **Uitrollen** rolt elke push naar `main`
+uit. Nog open: Ricardo (en wie verder meebouwt) schrijfrechten geven, en branch protection op `main`.
 
 `docs/beoordeling-eisen.html` is het gearchiveerde onderzoek en de beoordeling van de eisen. Het stemmen werkte alleen
 op de oorspronkelijke gedeelde pagina; in de repository is het een naslagdocument.
@@ -35,7 +32,7 @@ op de oorspronkelijke gedeelde pagina; in de repository is het een naslagdocumen
 | 0. Fundament | Inloggen, privé-ruimtes, teamruimtes, delen, rechten, beheerdersinzage met inzagelog, verplaatsen, overdragen, prullenbak, favorieten, Azure-uitrol | **Klaar** |
 | 1. Schrijven | Editor met blokken, /-menu, sneltoetsen, slepen, tabellen, kolommen, uitklapblokken, uploads, @-verwijzingen, automatisch opslaan, zoeken (Ctrl+K), wijzigingen van anderen binnen enkele seconden | **Klaar** |
 | 2. Plannen | Databases met tabel, bord en kalender, eigen velden en statussen, filteren, sorteren en groeperen, database midden op een pagina, Mijn taken met slimme lijsten (Vandaag, Morgen, 7 dagen), stagiair-werkplek naar Liv's voorbeeld, sjablonen (notulen, logboek, contentplanning, idee) | **Klaar** |
-| 3. Import en test | Import uit Notion (Beheer → Importeren uit Notion) en het testplan voor twee weken naast Notion | **Import klaar**; test start zodra de app op Azure draait |
+| 3. Import en test | Import uit Notion (Beheer → Importeren uit Notion) en het testplan voor twee weken naast Notion | **Import klaar**; draait sinds 29-11-2026 op Azure, de test kan starten |
 
 ## Lokaal starten
 
@@ -98,7 +95,7 @@ GitHub Actions draait dezelfde controles bij elke push (`.github/workflows/ci.ym
 | `src/components/editor/schema.tsx` | Het editorschema; ook gebruikt door de server (import) |
 | `src/lib/search.ts` | Zoeken met de Nederlandse full-text search van PostgreSQL |
 | `src/lib/files.ts`, `storage.ts` | Uploads: Azure Blob Storage, lokaal een map op schijf |
-| `src/auth.ts` | Inloggen met Entra ID (en de lokale testlogin) |
+| `src/auth.ts`, `src/lib/sso.ts` | Inloggen via admin met het dashboard-account (SSO-ticket), en de lokale testlogin |
 | `src/app/` | Schermen (Next.js App Router) en serveracties (`actions.ts`) |
 | `infra/main.bicep` | Azure-resources |
 | `tests/` | Tests voor rechten en database |

@@ -24,14 +24,19 @@ export type CurrentUser = Pick<User, "id" | "isAdmin" | "active" | "name" | "ema
 /** Maakt of werkt een gebruiker bij na het inloggen, en zorgt dat hij een privé-ruimte heeft (R02). */
 export async function upsertUserFromLogin(input: {
   entraOid: string | null;
+  /** Account-id uit het Marketing-dashboard (aanmelding via admin). */
+  marketingId?: string | null;
   email: string;
   name: string;
   isAdmin?: boolean;
 }): Promise<User> {
   const email = input.email.toLowerCase();
+  // Via SSO eerst op het Marketing-id, en anders op e-mail: zo krijgt een bestaand account (bijvoorbeeld van
+  // vóór de SSO, of een andere schrijfwijze van de naam) zijn id erbij in plaats van een tweede account.
   const existing = input.entraOid
     ? await db.query.users.findFirst({ where: eq(users.entraOid, input.entraOid) })
-    : await db.query.users.findFirst({ where: eq(users.email, email) });
+    : ((input.marketingId ? await db.query.users.findFirst({ where: eq(users.marketingId, input.marketingId) }) : undefined) ??
+      (await db.query.users.findFirst({ where: eq(users.email, email) })));
 
   let user: User;
   if (existing) {
@@ -40,6 +45,7 @@ export async function upsertUserFromLogin(input: {
       .set({
         email,
         name: input.name || existing.name,
+        ...(input.marketingId ? { marketingId: input.marketingId } : {}),
         lastLoginAt: new Date(),
         ...(input.isAdmin === undefined ? {} : { isAdmin: input.isAdmin }),
       })
@@ -48,7 +54,7 @@ export async function upsertUserFromLogin(input: {
   } else {
     [user] = await db
       .insert(users)
-      .values({ entraOid: input.entraOid, email, name: input.name || email, isAdmin: input.isAdmin ?? false, lastLoginAt: new Date() })
+      .values({ entraOid: input.entraOid, marketingId: input.marketingId ?? null, email, name: input.name || email, isAdmin: input.isAdmin ?? false, lastLoginAt: new Date() })
       .returning();
   }
   await ensurePrivateSpace(user);
