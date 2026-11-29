@@ -125,23 +125,13 @@ export interface PageAccess {
   /** Bovenliggende pagina's, van de wortel naar beneden (voor het kruimelpad). */
   ancestors: PageMeta[];
   level: Level;
-  viaAdmin: boolean;
 }
 
 /**
- * Bepaalt wat de gebruiker met een pagina mag. Logt automatisch een beheerdersinzage (R93).
- * Gooit AccessError als de gebruiker de pagina niet mag zien.
+ * Bepaalt wat de gebruiker met een pagina mag. Gooit AccessError als de gebruiker de pagina niet mag zien.
+ * Beheerders krijgen hier niets extra's: zie regel 5 in permissions.ts.
  */
-/**
- * `logAdminView`: true (standaard) legt elke beheerdersinzage vast; "dedupe" alleen als er het afgelopen uur
- * nog geen inzage van deze beheerder op deze pagina is gelogd (voor achtergrondverzoeken zoals de editor en
- * bestanden, die anders het log zouden overspoelen); false logt niet (alleen voor rechtencontroles).
- */
-export async function getPageAccess(
-  user: CurrentUser,
-  pageId: string,
-  opts: { logAdminView?: boolean | "dedupe" } = {},
-): Promise<PageAccess> {
+export async function getPageAccess(user: CurrentUser, pageId: string): Promise<PageAccess> {
   const chain = await pageChain(pageId);
   if (!chain.length) throw new AccessError("Deze pagina bestaat niet.");
   const page = chain[0];
@@ -164,33 +154,12 @@ export async function getPageAccess(
   });
   if (!can.read(result.level)) throw new AccessError();
 
-  const recentlyLogged =
-    result.viaAdmin && opts.logAdminView === "dedupe"
-      ? await db.query.auditLog.findFirst({
-          where: and(
-            eq(auditLog.actorId, user.id),
-            eq(auditLog.action, "beheerder.inzage"),
-            eq(auditLog.pageId, page.id),
-            sql`${auditLog.at} > now() - interval '1 hour'`,
-          ),
-          columns: { id: true },
-        })
-      : undefined;
-  if (result.viaAdmin && opts.logAdminView !== false && !recentlyLogged) {
-    await db.insert(auditLog).values({
-      actorId: user.id,
-      action: "beheerder.inzage",
-      pageId: page.id,
-      spaceId: space.id,
-      subjectUserId: space.ownerId,
-    });
-  }
   return { page, space, ancestors: chain.slice(1).reverse(), ...result };
 }
 
 export async function requirePageLevel(user: CurrentUser, pageId: string, check: (l: Level) => boolean) {
-  const access = await getPageAccess(user, pageId, { logAdminView: false });
-  if (!check(access.level) || access.viaAdmin) throw new AccessError("Je mag deze pagina niet aanpassen.");
+  const access = await getPageAccess(user, pageId);
+  if (!check(access.level)) throw new AccessError("Je mag deze pagina niet aanpassen.");
   // Wat in de prullenbak staat (of onder een pagina in de prullenbak hangt) is alleen terug te zetten, niet te bewerken.
   if (access.page.deletedAt || access.ancestors.some((a) => a.deletedAt)) {
     throw new AccessError("Deze pagina staat in de prullenbak. Zet hem eerst terug.");
@@ -311,7 +280,7 @@ export async function createPage(user: CurrentUser, target: { spaceId?: string; 
     parentId = parent.page.id;
   } else if (target.spaceId) {
     const access = await getSpaceAccess(user, target.spaceId);
-    if (!can.edit(access.level) || access.viaAdmin) throw new AccessError("Je mag in deze ruimte geen pagina's maken.");
+    if (!can.edit(access.level)) throw new AccessError("Je mag in deze ruimte geen pagina's maken.");
     spaceId = access.space.id;
   } else {
     throw new AccessError("Geef aan waar de pagina moet komen.");
@@ -367,8 +336,8 @@ export async function trashPage(user: CurrentUser, pageId: string) {
 }
 
 export async function restorePage(user: CurrentUser, pageId: string) {
-  const access = await getPageAccess(user, pageId, { logAdminView: false });
-  if (!can.manage(access.level) || access.viaAdmin) throw new AccessError();
+  const access = await getPageAccess(user, pageId);
+  if (!can.manage(access.level)) throw new AccessError();
   const deletedAt = access.page.deletedAt;
   if (!deletedAt) return;
   const ids = await descendantIds(pageId);
@@ -403,8 +372,8 @@ export async function listTrash(user: CurrentUser) {
       continue;
     }
     try {
-      const a = await getPageAccess(user, r.id, { logAdminView: false });
-      if (can.manage(a.level) && !a.viaAdmin) out.push(r);
+      const a = await getPageAccess(user, r.id);
+      if (can.manage(a.level)) out.push(r);
     } catch {
       /* geen toegang */
     }
@@ -420,15 +389,15 @@ export async function movePage(user: CurrentUser, pageId: string, target: { spac
   let targetLevel: Level;
   let isDescendant = false;
   if (target.parentId) {
-    const t = await getPageAccess(user, target.parentId, { logAdminView: false });
+    const t = await getPageAccess(user, target.parentId);
     if (t.page.kind !== "page") throw new AccessError("Je kunt een pagina niet in een database of rij zetten.");
     targetSpaceId = t.space.id;
-    targetLevel = t.viaAdmin ? "none" : t.level;
+    targetLevel = t.level;
     isDescendant = (await descendantIds(pageId)).includes(target.parentId);
   } else if (target.spaceId) {
     const t = await getSpaceAccess(user, target.spaceId);
     targetSpaceId = t.space.id;
-    targetLevel = t.viaAdmin ? "none" : t.level;
+    targetLevel = t.level;
   } else throw new AccessError("Geef aan waar de pagina heen moet.");
 
   if (!canMove({ pageLevel: source.level, targetLevel, targetIsDescendant: isDescendant })) {
@@ -473,7 +442,7 @@ export async function listGrants(pageId: string) {
 }
 
 export async function toggleFavorite(user: CurrentUser, pageId: string) {
-  await getPageAccess(user, pageId, { logAdminView: false });
+  await getPageAccess(user, pageId);
   const deleted = await db
     .delete(favorites)
     .where(and(eq(favorites.userId, user.id), eq(favorites.pageId, pageId)))

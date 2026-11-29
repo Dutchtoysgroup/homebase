@@ -33,8 +33,7 @@ function escapeHtml(s: string) {
 
 /**
  * Zoeken in titels en inhoud (R70). Alleen pagina's waar je normale toegang toe hebt: je eigen privé-ruimte,
- * je teamruimtes en wat met je gedeeld is (inclusief subpagina's). Beheerders zoeken niet in andermans privé-ruimtes;
- * die bekijken ze via Beheer, zodat elke inzage gelogd blijft.
+ * je teamruimtes en wat met je gedeeld is (inclusief subpagina's). Ook beheerders zien niets van andermans privé-ruimte.
  */
 export async function searchPages(user: CurrentUser, input: string, limit = 30): Promise<SearchHit[]> {
   const q = input.trim().slice(0, 200);

@@ -128,6 +128,7 @@ geen toezegging.
 - **B3. Tools:** akkoord met de verdeling in 1.3.
 - **B4. Eigenaar en bouwer:** Ricardo.
 - **B5. Privacy:** akkoord met R93 (inzagelog) en de melding bij de eerste keer inloggen.
+  *Herzien op 29-11-2026 (Sven): R03 en R93 vervallen. Beheerders kunnen niet meer in andermans privé-ruimte kijken; de melding daarover is weg.*
 - **B6. Azure:** Sven richt Azure in (resourcegroep, app-registratie in Entra ID, domein) en neemt de uitrol over via
   GitHub. De stappen staan in `docs/azure-setup.md`.
 

@@ -17,7 +17,7 @@ import { TitleEditor } from "@/components/TitleEditor";
 import { IconPicker } from "@/components/IconPicker";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import { loadDoc } from "@/lib/docs";
-import { ChevronRight, Eye, FilePlus2, FileText, FolderInput, LayoutTemplate, Maximize2, Minimize2, Share2, ShieldAlert, Star, Table2, Trash2 } from "lucide-react";
+import { ChevronRight, Eye, FilePlus2, FileText, FolderInput, LayoutTemplate, Maximize2, Minimize2, Share2, Star, Table2, Trash2 } from "lucide-react";
 
 export default async function PageView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -38,9 +38,9 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     }
     throw e;
   }
-  const { page, space, ancestors, level, viaAdmin } = access;
-  const editable = can.edit(level) && !viaAdmin && !page.deletedAt;
-  const manageable = can.manage(level) && !viaAdmin;
+  const { page, space, ancestors, level } = access;
+  const editable = can.edit(level) && !page.deletedAt;
+  const manageable = can.manage(level);
 
   const isDatabase = page.kind === "database";
   const isRow = page.kind === "row";
@@ -100,7 +100,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   const visibleAncestors = await Promise.all(
     ancestors.map(async (a) => {
       try {
-        await getPageAccess(user, a.id, { logAdminView: false });
+        await getPageAccess(user, a.id);
         return { id: a.id, title: a.title, visible: true };
       } catch {
         return { id: a.id, title: "", visible: false };
@@ -152,12 +152,6 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
       </header>
 
       <article className={"page" + (page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "")}>
-        {viaAdmin && (
-          <div className="banner admin" role="status">
-            <ShieldAlert aria-hidden />
-            Je bekijkt deze pagina als beheerder. Hij is niet met je gedeeld, dus deze inzage is vastgelegd in het inzagelog.
-          </div>
-        )}
         {page.deletedAt && (
           <div className="banner admin" role="status">
             <Trash2 aria-hidden />

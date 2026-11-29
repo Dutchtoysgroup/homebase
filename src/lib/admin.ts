@@ -62,18 +62,6 @@ export async function adminOverview(actor: CurrentUser) {
   return { people, teams, recentLog };
 }
 
-/** Top-level pagina's van iemands privé-ruimte, om als beheerder in te kunnen kijken (R03). */
-export async function privateSpaceRoots(actor: CurrentUser, ownerId: string) {
-  requireAdmin(actor);
-  const space = await db.query.spaces.findFirst({ where: and(eq(spaces.kind, "private"), eq(spaces.ownerId, ownerId)) });
-  if (!space) return [];
-  return db
-    .select({ id: pages.id, title: pages.title })
-    .from(pages)
-    .where(and(eq(pages.spaceId, space.id), isNull(pages.parentId), isNull(pages.deletedAt)))
-    .orderBy(asc(pages.position));
-}
-
 export async function setUserActive(actor: CurrentUser, userId: string, active: boolean) {
   requireAdmin(actor);
   if (userId === actor.id && !active) throw new AccessError("Je kunt jezelf niet uitzetten.");

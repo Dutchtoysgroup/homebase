@@ -72,7 +72,7 @@ export async function createDatabase(
   } else if (target.spaceId) {
     const { getSpaceAccess } = await import("./access");
     const access = await getSpaceAccess(user, target.spaceId);
-    if (!can.edit(access.level) || access.viaAdmin) throw new AccessError("Je mag in deze ruimte geen pagina's maken.");
+    if (!can.edit(access.level)) throw new AccessError("Je mag in deze ruimte geen pagina's maken.");
     spaceId = access.space.id;
   } else throw new AccessError("Geef aan waar de database moet komen.");
 
@@ -94,7 +94,7 @@ export async function createDatabase(
 }
 
 export async function getDatabase(user: CurrentUser, databaseId: string): Promise<DatabaseData> {
-  const access = await getPageAccess(user, databaseId, { logAdminView: "dedupe" });
+  const access = await getPageAccess(user, databaseId);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
   const schema = await loadSchema(databaseId);
   const rows = await db
@@ -108,7 +108,7 @@ export async function getDatabase(user: CurrentUser, databaseId: string): Promis
     title: access.page.title,
     schema,
     rows: rows.map(toRow),
-    canEdit: can.edit(access.level) && !access.viaAdmin && !access.page.deletedAt,
+    canEdit: can.edit(access.level) && !access.page.deletedAt,
     people,
   };
 }
@@ -240,7 +240,7 @@ export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: str
 
 /** Schema en waarden van één rij, voor de eigenschappen bovenaan een rijpagina. */
 export async function getRowContext(user: CurrentUser, rowId: string) {
-  const access = await getPageAccess(user, rowId, { logAdminView: "dedupe" });
+  const access = await getPageAccess(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) return null;
   const schema = await loadSchema(access.page.parentId);
   const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));

@@ -8,7 +8,7 @@ import { ArrowRight, ArrowRightLeft, Download, FileText, ScrollText, UserCheck, 
 export const metadata = { title: "Beheer" };
 
 const ACTIONS: Record<string, string> = {
-  "beheerder.inzage": "Bekeek als beheerder",
+  "beheerder.inzage": "Bekeek als beheerder (vóór 29-11-2026)",
   "gebruiker.uitgezet": "Zette account uit",
   "gebruiker.aangezet": "Zette account aan",
   "teamruimte.gemaakt": "Maakte teamruimte",
@@ -36,14 +36,13 @@ export default async function AdminPage() {
     { label: "Actieve gebruikers", value: people.filter((p) => p.active).length, icon: UserCheck },
     { label: "Teamruimtes", value: teams.length, icon: UsersRound },
     { label: "Pagina's", value: people.reduce((n, p) => n + (p.pageCount ?? 0), 0), icon: FileText },
-    { label: "Inzages (recent)", value: recentLog.filter((l) => l.action === "beheerder.inzage").length, icon: ScrollText },
   ];
 
   return (
     <article className="page page-plain page-wide">
       <header className="page-head">
         <h1>Beheer</h1>
-        <p className="muted">Gebruikers, teamruimtes en het inzagelog van Homebase.</p>
+        <p className="muted">Gebruikers, teamruimtes en het beheerlog van Homebase. Privé-ruimtes zijn ook voor beheerders privé.</p>
       </header>
 
       <div className="stats">
@@ -70,9 +69,7 @@ export default async function AdminPage() {
                   <div className="muted" style={{ fontSize: 12.5 }}>{p.email}</div>
                 </td>
                 <td className="muted">{fmt(p.lastLoginAt)}</td>
-                <td>
-                  <Link href={`/beheer/gebruiker/${p.id}`} className="btn ghost small">{p.pageCount ?? 0} bekijken</Link>
-                </td>
+                <td className="muted">{p.pageCount ?? 0}</td>
                 <td>{p.active ? <span className="tag">Actief</span> : <span className="tag neutral">Uitgezet</span>}</td>
                 <td style={{ textAlign: "right" }}>
                   {p.id !== user.id && (
@@ -158,8 +155,8 @@ export default async function AdminPage() {
       </section>
 
       <section className="section">
-      <h2><ScrollText aria-hidden /> Inzagelog</h2>
-      <p className="muted">Elke inzage door een beheerder in iets wat niet met hem gedeeld is, en elke beheeractie. Dit log wordt nooit door de app verwijderd.</p>
+      <h2><ScrollText aria-hidden /> Beheerlog</h2>
+      <p className="muted">Elke beheeractie. Dit log wordt nooit door de app verwijderd.</p>
       <div className="tablewrap">
         <table className="list">
           <thead><tr><th>Wanneer</th><th>Wie</th><th>Wat</th><th>Van wie</th></tr></thead>

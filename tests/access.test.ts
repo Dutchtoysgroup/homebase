@@ -59,17 +59,15 @@ describe("privé-ruimte en delen", () => {
   });
 });
 
-describe("beheerdersinzage (R03, R93)", () => {
-  it("laat een beheerder een privé-pagina lezen en legt dat vast", async () => {
+describe("privé is ook voor beheerders privé", () => {
+  it("weigert een beheerder een privé-pagina van een ander, en logt niets", async () => {
     const geheim = await createPage(liv, { spaceId: await privateSpaceId(liv), title: "Privé notitie" });
-    const access = await getPageAccess(beheerder, geheim.id);
-    expect(access).toMatchObject({ level: "read", viaAdmin: true });
+    await expect(getPageAccess(beheerder, geheim.id)).rejects.toBeInstanceOf(AccessError);
     const logs = await db.select().from(auditLog).where(eq(auditLog.pageId, geheim.id));
-    expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({ action: "beheerder.inzage", actorId: beheerder.id, subjectUserId: liv.id });
+    expect(logs).toHaveLength(0);
   });
 
-  it("geeft een beheerder via de beheerdersrol geen bewerkrechten", async () => {
+  it("geeft een beheerder geen bewerkrechten op andermans privé-pagina", async () => {
     const geheim = await createPage(liv, { spaceId: await privateSpaceId(liv), title: "Niet aankomen" });
     await expect(createPage(beheerder, { parentId: geheim.id })).rejects.toBeInstanceOf(AccessError);
   });

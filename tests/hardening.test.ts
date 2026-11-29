@@ -103,14 +103,13 @@ describe("Notion-import binnen de grenzen", () => {
   });
 });
 
-describe("inzagelog", () => {
-  it("logt een beheerdersinzage via achtergrondverzoeken hooguit eens per uur", async () => {
+describe("geen beheerdersinzage", () => {
+  it("laat een beheerder ook via achtergrondverzoeken niet in een privé-pagina", async () => {
     const space = await privateSpace(nikki);
     const page = await createPage(nikki, { spaceId: space.space.id, title: "Privé" });
-    await getPageAccess(admin, page.id, { logAdminView: "dedupe" });
-    await getPageAccess(admin, page.id, { logAdminView: "dedupe" });
+    await expect(getPageAccess(admin, page.id)).rejects.toBeInstanceOf(AccessError);
     const rows = await db.select({ id: auditLog.id }).from(auditLog).where(eq(auditLog.pageId, page.id));
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(0);
   });
 });
 

@@ -54,7 +54,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
             ))}
             {teams.map((t) => <option key={t.id} value={t.id}>Teamruimte {t.name}</option>)}
           </select>
-          <span className="muted hint">Importeren in iemands privé-ruimte komt in het inzagelog.</span>
+          <span className="muted hint">Importeren in iemands privé-ruimte komt in het beheerlog.</span>
         </label>
         <button className="btn primary" type="submit">Import starten</button>
       </form>

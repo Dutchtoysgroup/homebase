@@ -29,7 +29,7 @@ op de oorspronkelijke gedeelde pagina; in de repository is het een naslagdocumen
 
 | Blok | Inhoud | Status |
 |---|---|---|
-| 0. Fundament | Inloggen, privé-ruimtes, teamruimtes, delen, rechten, beheerdersinzage met inzagelog, verplaatsen, overdragen, prullenbak, favorieten, Azure-uitrol | **Klaar** |
+| 0. Fundament | Inloggen, privé-ruimtes, teamruimtes, delen, rechten, beheerlog, verplaatsen, overdragen, prullenbak, favorieten, Azure-uitrol | **Klaar** |
 | 1. Schrijven | Editor met blokken, /-menu, sneltoetsen, slepen, tabellen, kolommen, uitklapblokken, uploads, @-verwijzingen, automatisch opslaan, zoeken (Ctrl+K), wijzigingen van anderen binnen enkele seconden | **Klaar** |
 | 2. Plannen | Databases met tabel, bord en kalender, eigen velden en statussen, filteren, sorteren en groeperen, database midden op een pagina, Mijn taken met slimme lijsten (Vandaag, Morgen, 7 dagen), stagiair-werkplek naar Liv's voorbeeld, sjablonen (notulen, logboek, contentplanning, idee) | **Klaar** |
 | 3. Import en test | Import uit Notion (Beheer → Importeren uit Notion) en het testplan voor twee weken naast Notion | **Import klaar**; draait sinds 29-11-2026 op Azure, de test kan starten |
@@ -83,7 +83,7 @@ GitHub Actions draait dezelfde controles bij elke push (`.github/workflows/ci.ym
 | `src/db/schema.ts` | Datamodel (Drizzle ORM). Na een wijziging: `npm run db:generate` voor een nieuwe migratie in `drizzle/` |
 | `src/lib/permissions.ts` | Rechtenmodel als pure functies. **Begin hier** als je wilt snappen wie wat mag |
 | `src/lib/access.ts` | Alles wat pagina's leest of wijzigt, altijd via de rechtencontrole |
-| `src/lib/admin.ts` | Beheerfuncties: gebruikers, teamruimtes, overdragen, inzagelog |
+| `src/lib/admin.ts` | Beheerfuncties: gebruikers, teamruimtes, overdragen, beheerlog |
 | `src/lib/docs.ts` | Pagina-inhoud als Yjs-document: opslaan, samenvoegen, ophalen, wie er nog meer is |
 | `src/components/editor/` | De editor (BlockNote) met /-menu, kolommen en @-verwijzingen |
 | `src/lib/db-model.ts` | Databases: veldtypes, weergaven, filteren, sorteren, groeperen (pure functies, ook in de browser) |
@@ -111,6 +111,6 @@ Licenties: zie [`docs/licenties.md`](docs/licenties.md). Let op de GPL-licentie 
 ### Rechten in het kort
 - Je eigen privé-ruimte: volledige toegang. Teamruimte: het niveau van je lidmaatschap.
 - Een pagina delen geeft rechten op die pagina en alle subpagina's: lezen, reageren, bewerken of volledig.
-- Beheerders kunnen alles **lezen**. Lukt dat alleen via de beheerdersrol, dan komt het in het inzagelog.
+- Beheerders hebben **geen** extra leesrechten: een privé-ruimte is ook voor hen privé (sinds 29-11-2026; daarvoor mochten ze alles lezen, met inzagelog). Wel kunnen ze accounts aan- en uitzetten, teamruimtes beheren, werk overdragen bij vertrek en importeren uit Notion.
   Bewerken via de beheerdersrol kan niet.
 - Een uitgezet account heeft nergens toegang.

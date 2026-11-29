@@ -44,13 +44,13 @@ export async function getSharedSpace(actor: CurrentUser, spaceId: string) {
     .innerJoin(users, eq(users.id, spaceMembers.userId))
     .where(eq(spaceMembers.spaceId, spaceId))
     .orderBy(asc(users.name));
-  return { space: access.space, level: access.level, canManage: can.manage(access.level) && !access.viaAdmin, members };
+  return { space: access.space, level: access.level, canManage: can.manage(access.level), members };
 }
 
 async function requireManager(actor: CurrentUser, spaceId: string) {
   const access = await getSpaceAccess(actor, spaceId);
   if (access.space.kind !== "team") throw new AccessError("Dit is geen gedeelde ruimte.");
-  if (!can.manage(access.level) || access.viaAdmin) throw new AccessError("Alleen leden met volledige toegang mogen de ruimte beheren.");
+  if (!can.manage(access.level)) throw new AccessError("Alleen leden met volledige toegang mogen de ruimte beheren.");
   return access;
 }
 

@@ -155,7 +155,7 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
         check("Maak links met + een nieuwe pagina, met een kopje, een lijstje en een afbeelding"),
         check("Zoek iets terug met Zoeken (of Ctrl+K)"),
         toggle("Goed om te weten", [
-          p("Beheerders kunnen alles inzien; elke inzage wordt gelogd. Zet hier geen wachtwoorden neer. Bestanden blijven in Box, projecten waar collega's op wachten in Monday."),
+          p("Je privé-ruimte is van jou: niemand anders ziet hem, ook beheerders niet, tenzij je iets deelt. Zet hier geen wachtwoorden neer. Bestanden blijven in Box, projecten waar collega's op wachten in Monday."),
         ]),
       ];
   }

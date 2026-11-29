@@ -6,8 +6,8 @@
  * 2. In een teamruimte heb je het niveau van je lidmaatschap.
  * 3. Een gedeelde pagina (grant) geeft rechten op die pagina én alle subpagina's.
  * 4. Het hoogste niveau uit 1 t/m 3 telt.
- * 5. Een beheerder mag alles lezen (R03). Lukt dat alleen via de beheerdersrol, dan is `viaAdmin` true
- *    en moet de inzage gelogd worden (R93). Bewerken via de beheerdersrol kan niet.
+ * 5. Beheerders hebben geen extra rechten op pagina's: privé is ook voor hen privé. Tot 29-11-2026 mochten ze
+ *    alles lezen (R03, met inzagelog R93); dat is op verzoek van Sven helemaal uitgezet.
  * 6. Een gedeactiveerde gebruiker heeft nergens rechten.
  */
 
@@ -48,21 +48,16 @@ export interface AccessInput {
 
 export interface AccessResult {
   level: Level;
-  /** True als de gebruiker dit alleen mag zien omdat hij beheerder is. Inzage moet dan gelogd worden. */
-  viaAdmin: boolean;
 }
 
 export function resolveAccess(input: AccessInput): AccessResult {
   const { user, space, membership, grants } = input;
-  if (!user.active) return { level: "none", viaAdmin: false };
+  if (!user.active) return { level: "none" };
 
   const spaceLevel: Level =
     space.kind === "private" ? (space.ownerId === user.id ? "full" : "none") : (membership ?? "none");
 
-  const normal = maxLevel(spaceLevel, ...grants);
-
-  if (user.isAdmin && !atLeast(normal, "read")) return { level: "read", viaAdmin: true };
-  return { level: normal, viaAdmin: false };
+  return { level: maxLevel(spaceLevel, ...grants) };
 }
 
 /** Wat je met een niveau mag. */

@@ -14,11 +14,11 @@ function input(partial: Partial<AccessInput>): AccessInput {
 
 describe("resolveAccess", () => {
   it("geeft de eigenaar volledige rechten in de eigen privé-ruimte", () => {
-    expect(resolveAccess(input({}))).toEqual({ level: "full", viaAdmin: false });
+    expect(resolveAccess(input({}))).toEqual({ level: "full" });
   });
 
   it("geeft een collega geen toegang tot andermans privé-ruimte", () => {
-    expect(resolveAccess(input({ user: nikki }))).toEqual({ level: "none", viaAdmin: false });
+    expect(resolveAccess(input({ user: nikki }))).toEqual({ level: "none" });
   });
 
   it("geeft een collega toegang via een gedeelde (boven)liggende pagina", () => {
@@ -35,19 +35,13 @@ describe("resolveAccess", () => {
     expect(resolveAccess(input({ user: nikki, space: team, membership: "read", grants: ["full"] })).level).toBe("full");
   });
 
-  it("laat een beheerder alles lezen, gemarkeerd als beheerdersinzage", () => {
-    expect(resolveAccess(input({ user: beheerder }))).toEqual({ level: "read", viaAdmin: true });
+  it("geeft een beheerder geen toegang tot andermans privé-ruimte", () => {
+    expect(resolveAccess(input({ user: beheerder }))).toEqual({ level: "none" });
   });
 
-  it("geeft een beheerder via de beheerdersrol geen bewerkrechten", () => {
-    expect(resolveAccess(input({ user: beheerder })).level).not.toBe("edit");
-  });
-
-  it("markeert een beheerder met normale rechten niet als beheerdersinzage", () => {
-    expect(resolveAccess(input({ user: beheerder, space: team, membership: "edit" }))).toEqual({
-      level: "edit",
-      viaAdmin: false,
-    });
+  it("geeft een beheerder in een teamruimte alleen zijn eigen lidmaatschap", () => {
+    expect(resolveAccess(input({ user: beheerder, space: team, membership: "edit" }))).toEqual({ level: "edit" });
+    expect(resolveAccess(input({ user: beheerder, space: team, membership: null }))).toEqual({ level: "none" });
   });
 
   it("geeft een gedeactiveerde gebruiker nergens toegang, ook niet als eigenaar of beheerder", () => {

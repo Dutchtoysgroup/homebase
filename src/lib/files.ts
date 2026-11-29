@@ -39,7 +39,7 @@ export async function readUpload(user: CurrentUser, fileId: string) {
   const row = await db.query.files.findFirst({ where: eq(files.id, fileId) });
   if (!row) throw new AccessError("Dit bestand bestaat niet.");
   // Leesrechten op de pagina waar het bestand bij hoort; een beheerdersinzage wordt (hooguit eens per uur) gelogd.
-  await getPageAccess(user, row.pageId, { logAdminView: "dedupe" });
+  await getPageAccess(user, row.pageId);
   const data = await storage.get(row.storageKey);
   return { row, data, inline: INLINE_TYPES.has(row.contentType) };
 }

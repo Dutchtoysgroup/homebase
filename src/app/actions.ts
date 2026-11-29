@@ -101,7 +101,7 @@ export async function toggleFullWidth(form: FormData) {
 export async function trash(form: FormData) {
   const user = await requireUser();
   const pageId = id.parse(str(form, "pageId"));
-  const { page } = await access.getPageAccess(user, pageId, { logAdminView: false });
+  const { page } = await access.getPageAccess(user, pageId);
   await access.trashPage(user, pageId);
   revalidatePath("/", "layout");
   redirect(page.parentId ? `/p/${page.parentId}` : "/");
