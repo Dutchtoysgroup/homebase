@@ -1,0 +1,248 @@
+/**
+ * Homebase voor Windows en macOS.
+ *
+ * De app is een eigen venster om https://homebase.dashboard-exit.com: alles wat in de web-app verandert, staat dus
+ * meteen ook in de app. De app zelf (dit bestand en preload.ts) werkt zichzelf bij via electron-updater vanuit de
+ * GitHub Releases van Dutchtoysgroup/homebase. Zie desktop/README.md en AGENTS.md (§ Desktop-apps).
+ */
+import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeTheme, screen, session, shell, type MenuItemConstructorOptions } from "electron";
+import { autoUpdater } from "electron-updater";
+import fs from "node:fs";
+import path from "node:path";
+
+const HOME = (process.env.HOMEBASE_URL ?? "https://homebase.dashboard-exit.com").replace(/\/+$/, "");
+const HOME_HOST = new URL(HOME).host;
+/** Inloggen loopt via admin en het marketing dashboard; die mogen in het venster blijven. */
+const IN_APP_HOSTS = new Set([HOME_HOST, "admin.dashboard-exit.com", "dashboard-exit.com", "www.dashboard-exit.com"]);
+const UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
+
+let win: BrowserWindow | null = null;
+let updateState: { status: "idle" | "checking" | "available" | "downloading" | "ready" | "none" | "error"; version?: string; percent?: number; message?: string } = { status: "idle" };
+
+// --- Eén exemplaar ---------------------------------------------------------------------------
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+}
+
+app.setAppUserModelId("com.dutchtoysgroup.homebase");
+
+// --- Vensterpositie onthouden ----------------------------------------------------------------
+type Bounds = { x?: number; y?: number; width: number; height: number; maximized?: boolean };
+const stateFile = () => path.join(app.getPath("userData"), "venster.json");
+function loadBounds(): Bounds {
+  try {
+    const b = JSON.parse(fs.readFileSync(stateFile(), "utf8")) as Bounds;
+    // Alleen als het venster nog op een scherm valt (bijvoorbeeld na het loskoppelen van een tweede monitor).
+    const visible = screen.getAllDisplays().some((d) => b.x !== undefined && b.y !== undefined && b.x < d.bounds.x + d.bounds.width && b.x + b.width > d.bounds.x && b.y < d.bounds.y + d.bounds.height && b.y + b.height > d.bounds.y);
+    return visible ? b : { width: b.width, height: b.height, maximized: b.maximized };
+  } catch {
+    return { width: 1320, height: 860 };
+  }
+}
+function saveBounds() {
+  if (!win) return;
+  const b: Bounds = { ...win.getNormalBounds(), maximized: win.isMaximized() };
+  try {
+    fs.writeFileSync(stateFile(), JSON.stringify(b));
+  } catch {
+    /* niet belangrijk genoeg om te melden */
+  }
+}
+
+// --- Venster ---------------------------------------------------------------------------------
+function isInApp(url: string) {
+  try {
+    const u = new URL(url);
+    return (u.protocol === "https:" || (u.protocol === "http:" && u.hostname === "localhost")) && IN_APP_HOSTS.has(u.host);
+  } catch {
+    return false;
+  }
+}
+
+function openExternal(url: string) {
+  try {
+    const u = new URL(url);
+    if (["https:", "http:", "mailto:", "tel:"].includes(u.protocol)) void shell.openExternal(url);
+  } catch {
+    /* geen geldige link */
+  }
+}
+
+function createWindow() {
+  const b = loadBounds();
+  win = new BrowserWindow({
+    x: b.x,
+    y: b.y,
+    width: b.width,
+    height: b.height,
+    minWidth: 380,
+    minHeight: 500,
+    title: "Homebase",
+    show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#16191a" : "#f6f8f2",
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
+    trafficLightPosition: { x: 14, y: 14 },
+    autoHideMenuBar: process.platform !== "darwin",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: true,
+    },
+  });
+  if (b.maximized) win.maximize();
+
+  // De web-app herkent de app hieraan (versiemelding, downloadknop verbergen, ruimte voor de vensterknoppen op macOS).
+  win.webContents.setUserAgent(`${win.webContents.getUserAgent()} HomebaseDesktop/${app.getVersion()} (${process.platform})`);
+
+  win.once("ready-to-show", () => process.env.HOMEBASE_SMOKE !== "1" && win?.show());
+  win.on("close", saveBounds);
+  win.on("closed", () => (win = null));
+
+  // Links naar buiten (Box, Monday, websites) openen in de gewone browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isInApp(url)) {
+      void win?.loadURL(url);
+    } else openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (e, url) => {
+    if (isInApp(url) || url.startsWith("file:")) return;
+    e.preventDefault();
+    openExternal(url);
+  });
+
+  // Geen verbinding: een eigen scherm met opnieuw proberen, in plaats van een lege pagina.
+  win.webContents.on("did-fail-load", (_e, code, _desc, url, isMain) => {
+    if (!isMain || code === -3 /* afgebroken, bijvoorbeeld door een redirect */) return;
+    void win?.loadFile(path.join(__dirname, "offline.html"), { query: { terug: url || HOME } });
+  });
+
+  // Rooktest (CI en lokaal): laden, controleren en afsluiten. HOMEBASE_SMOKE=1.
+  if (process.env.HOMEBASE_SMOKE === "1") {
+    win.webContents.once("did-finish-load", async () => {
+      const result = await win!.webContents.executeJavaScript(
+        "({ title: document.title, url: location.href, ua: navigator.userAgent.match(/HomebaseDesktop\\/[^ ]+/)?.[0] ?? null, bridge: typeof window.homebaseDesktop === 'object' ? window.homebaseDesktop.version : null })",
+      );
+      console.log("HOMEBASE_SMOKE " + JSON.stringify(result));
+      app.exit(result.ua && result.bridge ? 0 : 1);
+    });
+  }
+
+  void win.loadURL(HOME);
+}
+
+// --- Rechten ---------------------------------------------------------------------------------
+function lockDownSession() {
+  const allowed = new Set(["notifications", "clipboard-sanitized-write", "clipboard-read", "fullscreen"]);
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
+    callback(allowed.has(permission) && isInApp(wc.getURL()));
+  });
+  session.defaultSession.setPermissionCheckHandler((wc, permission) => allowed.has(permission) && !!wc && isInApp(wc.getURL()));
+}
+
+// --- Updates ---------------------------------------------------------------------------------
+function sendUpdateState() {
+  win?.webContents.send("homebase:update", updateState);
+}
+
+function setupUpdater() {
+  if (!app.isPackaged) return; // tijdens ontwikkelen geen updates
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on("checking-for-update", () => { updateState = { status: "checking" }; sendUpdateState(); });
+  autoUpdater.on("update-available", (i) => { updateState = { status: "downloading", version: i.version, percent: 0 }; sendUpdateState(); });
+  autoUpdater.on("update-not-available", () => { updateState = { status: "none", version: app.getVersion() }; sendUpdateState(); });
+  autoUpdater.on("download-progress", (p) => { updateState = { ...updateState, status: "downloading", percent: Math.round(p.percent) }; sendUpdateState(); });
+  autoUpdater.on("error", (e) => { updateState = { status: "error", message: e?.message ?? String(e) }; sendUpdateState(); });
+  autoUpdater.on("update-downloaded", (i) => {
+    updateState = { status: "ready", version: i.version };
+    sendUpdateState();
+    if (Notification.isSupported()) {
+      const n = new Notification({ title: "Homebase is bijgewerkt", body: `Versie ${i.version} staat klaar. Herstart Homebase om hem te gebruiken.` });
+      n.on("click", () => autoUpdater.quitAndInstall());
+      n.show();
+    }
+  });
+  const check = () => autoUpdater.checkForUpdates().catch(() => undefined);
+  void check();
+  setInterval(check, UPDATE_EVERY_MS);
+}
+
+ipcMain.handle("homebase:update-state", () => updateState);
+ipcMain.handle("homebase:check-updates", async () => {
+  if (!app.isPackaged) return { status: "none", version: app.getVersion(), message: "Updates werken alleen in de geïnstalleerde app." };
+  await autoUpdater.checkForUpdates().catch(() => undefined);
+  return updateState;
+});
+ipcMain.handle("homebase:install-update", () => {
+  if (updateState.status === "ready") autoUpdater.quitAndInstall();
+  return updateState;
+});
+
+// --- Menu ------------------------------------------------------------------------------------
+function buildMenu() {
+  const mac = process.platform === "darwin";
+  const checkItem: MenuItemConstructorOptions = {
+    label: "Controleren op updates…",
+    click: async () => {
+      if (!app.isPackaged) return void dialog.showMessageBox({ message: "Updates werken alleen in de geïnstalleerde app." });
+      const before = updateState.status;
+      await autoUpdater.checkForUpdates().catch(() => undefined);
+      if (updateState.status === "none" && before !== "ready") {
+        void dialog.showMessageBox({ message: "Je hebt de nieuwste versie", detail: `Homebase ${app.getVersion()}` });
+      } else if (updateState.status === "ready") {
+        const r = await dialog.showMessageBox({ message: `Versie ${updateState.version} staat klaar`, buttons: ["Nu herstarten", "Later"], defaultId: 0 });
+        if (r.response === 0) autoUpdater.quitAndInstall();
+      }
+    },
+  };
+  const template: MenuItemConstructorOptions[] = [
+    ...(mac
+      ? [{ label: "Homebase", submenu: [{ role: "about" as const, label: "Over Homebase" }, checkItem, { type: "separator" as const }, { role: "hide" as const, label: "Verberg Homebase" }, { role: "hideOthers" as const, label: "Verberg andere" }, { role: "unhide" as const, label: "Toon alles" }, { type: "separator" as const }, { role: "quit" as const, label: "Stop Homebase" }] }]
+      : []),
+    { label: "Bewerk", submenu: [{ role: "undo", label: "Herstel" }, { role: "redo", label: "Opnieuw" }, { type: "separator" }, { role: "cut", label: "Knip" }, { role: "copy", label: "Kopieer" }, { role: "paste", label: "Plak" }, { role: "pasteAndMatchStyle", label: "Plak zonder opmaak" }, { role: "selectAll", label: "Alles selecteren" }] },
+    {
+      label: "Ga",
+      submenu: [
+        { label: "Werkplek", accelerator: "CmdOrCtrl+Shift+H", click: () => void win?.loadURL(HOME) },
+        { label: "Overzicht", click: () => void win?.loadURL(`${HOME}/overzicht`) },
+        { label: "Mijn taken", click: () => void win?.loadURL(`${HOME}/taken`) },
+        { type: "separator" },
+        { label: "Terug", accelerator: "CmdOrCtrl+[", click: () => win?.webContents.navigationHistory.goBack() },
+        { label: "Vooruit", accelerator: "CmdOrCtrl+]", click: () => win?.webContents.navigationHistory.goForward() },
+      ],
+    },
+    { label: "Weergave", submenu: [{ role: "reload", label: "Herladen" }, { role: "forceReload", label: "Helemaal herladen" }, { type: "separator" }, { role: "resetZoom", label: "Ware grootte" }, { role: "zoomIn", label: "Inzoomen" }, { role: "zoomOut", label: "Uitzoomen" }, { type: "separator" }, { role: "togglefullscreen", label: "Volledig scherm" }, ...(app.isPackaged ? [] : [{ role: "toggleDevTools" as const }])] },
+    { label: "Venster", submenu: [{ role: "minimize", label: "Minimaliseer" }, { role: "zoom", label: "Zoom" }, ...(mac ? [{ type: "separator" as const }, { role: "front" as const, label: "Alles naar voren" }] : [{ role: "close" as const, label: "Sluiten" }])] },
+    { label: "Help", submenu: [...(mac ? [] : [checkItem, { type: "separator" as const }]), { label: `Homebase ${app.getVersion()}`, enabled: false }, { label: "Homebase in de browser openen", click: () => openExternal(win?.webContents.getURL() ?? HOME) }] },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// --- Start -----------------------------------------------------------------------------------
+app.whenReady().then(() => {
+  lockDownSession();
+  buildMenu();
+  createWindow();
+  setupUpdater();
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
+
+// Geen andere webinhoud (iframes, webviews) die zelf ergens heen navigeert.
+app.on("web-contents-created", (_e, contents) => {
+  contents.on("will-attach-webview", (e) => e.preventDefault());
+});

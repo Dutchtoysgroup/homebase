@@ -1,0 +1,145 @@
+name: Desktop
+
+# Bouwt de desktop-apps (macOS universeel + Windows) en zet ze in een GitHub Release vX.Y.Z.
+# Loopt vanzelf zodra er op main een versie in package.json staat waar nog geen release van is, dus bij elke
+# versieverhoging van de web-app. De apps werken zichzelf bij via die release (electron-updater) en de web-app
+# toont een melding aan wie een oudere versie heeft. Zie AGENTS.md § Desktop-apps.
+#
+# macOS wordt gesigneerd en genotariseerd met de secrets CSC_LINK (base64 van de .p12), CSC_KEY_PASSWORD,
+# APPLE_API_KEY_P8 (inhoud van de .p8), APPLE_API_KEY_ID en APPLE_API_ISSUER. Ontbreekt er één, dan faalt de
+# macOS-build en blijft de release een draft: een ongesigneerde Mac-app kan zichzelf niet bijwerken. Alleen met
+# de hand (Run workflow, "ongesigneerd" aan) komt er een ongesigneerde build, bijvoorbeeld om te testen.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - desktop/**
+      - .github/workflows/desktop.yml
+  workflow_dispatch:
+    inputs:
+      ongesigneerd:
+        description: "macOS ongesigneerd bouwen als de signeer-secrets ontbreken (alleen om te testen)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Versie bepalen
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          web=$(node -p "require('./package.json').version")
+          app=$(node -p "require('./desktop/package.json').version")
+          if [ "$web" != "$app" ]; then
+            echo "::error::Versies lopen uit de pas: package.json $web, desktop/package.json $app. Verhoog ze samen."
+            exit 1
+          fi
+          echo "version=$web" >> "$GITHUB_OUTPUT"
+          state=$(gh release view "v$web" --json isDraft --jq '.isDraft' 2>/dev/null || echo "geen")
+          if [ "$state" = "false" ]; then
+            echo "v$web is al uitgebracht; niets te doen."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$state" = "geen" ]; then
+            gh release create "v$web" --draft --target "$GITHUB_SHA" --title "Homebase $web" \
+              --notes "Homebase $web voor macOS en Windows. De app werkt zichzelf bij; nieuwe gebruikers downloaden hem via https://homebase.dashboard-exit.com/download."
+          fi
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Bouwen (${{ matrix.os }})
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            dist: dist:mac
+          - os: windows-latest
+            dist: dist:win
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+
+      - name: Signeersleutels klaarzetten (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          ONGESIGNEERD: ${{ inputs.ongesigneerd || false }}
+        run: |
+          if [ -n "$CSC_LINK" ] && [ -n "$CSC_KEY_PASSWORD" ] && [ -n "$APPLE_API_KEY_P8" ] && [ -n "$APPLE_API_KEY_ID" ] && [ -n "$APPLE_API_ISSUER" ]; then
+            printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+            {
+              echo "CSC_LINK=$CSC_LINK"
+              echo "CSC_KEY_PASSWORD=$CSC_KEY_PASSWORD"
+              echo "APPLE_API_KEY=$RUNNER_TEMP/AuthKey.p8"
+              echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID"
+              echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+            } >> "$GITHUB_ENV"
+            echo "SIGN_ARGS=" >> "$GITHUB_ENV"
+            echo "Gesigneerde en genotariseerde build."
+          elif [ "$ONGESIGNEERD" = "true" ]; then
+            echo "::warning::Signeer-secrets ontbreken: ongesigneerde macOS-build (geen automatische updates op macOS)."
+            echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
+            echo "SIGN_ARGS=-c.mac.notarize=false -c.mac.identity=null" >> "$GITHUB_ENV"
+          else
+            echo "::error::Signeer-secrets ontbreken (CSC_LINK, CSC_KEY_PASSWORD, APPLE_API_KEY_P8, APPLE_API_KEY_ID, APPLE_API_ISSUER). De release blijft een draft; zet de secrets en start Desktop opnieuw."
+            exit 1
+          fi
+
+      - name: Bouwen en publiceren
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # shellcheck disable=SC2086 # SIGN_ARGS bevat bewust meerdere argumenten
+          npm run ${{ matrix.dist }} -- --publish always ${SIGN_ARGS:-}
+
+  finalize:
+    name: Release publiceren
+    needs: [prepare, build]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.prepare.outputs.version }}
+        run: |
+          assets=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | join(" ")')
+          echo "Bestanden: $assets"
+          for nodig in Homebase-macOS.dmg Homebase-macOS.zip latest-mac.yml Homebase-Windows-Setup.exe latest.yml; do
+            case " $assets " in *" $nodig "*) ;; *) echo "::error::$nodig ontbreekt in $TAG"; exit 1 ;; esac
+          done
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest

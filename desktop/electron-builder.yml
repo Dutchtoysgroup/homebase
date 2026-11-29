@@ -1,0 +1,54 @@
+# Homebase voor desktop. Zie desktop/README.md en AGENTS.md (§ Desktop-apps).
+appId: com.dutchtoysgroup.homebase
+productName: Homebase
+copyright: Dutch Toys Group
+directories:
+  buildResources: build
+  output: release
+files:
+  - dist/**/*
+  - package.json
+  - "!**/*.map"
+asar: true
+
+# Updates: electron-updater leest latest.yml / latest-mac.yml uit de nieuwste GitHub Release van deze (openbare)
+# repo. De workflow Desktop zet daar elke versie neer.
+publish:
+  provider: github
+  owner: Dutchtoysgroup
+  repo: homebase
+  releaseType: draft # de workflow maakt de draft aan en publiceert hem pas als alle bestanden er zijn
+
+# Vaste bestandsnamen zonder versie: dan werkt .../releases/latest/download/<naam> altijd (de downloadknop in de
+# web-app), en de update-feed verwijst er zelf naar.
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.png
+  target:
+    - target: dmg
+    - target: zip # nodig voor automatische updates op macOS
+  artifactName: Homebase-macOS.${ext}
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  notarize: true
+  minimumSystemVersion: "12.0"
+dmg:
+  artifactName: Homebase-macOS.${ext}
+  title: Homebase
+  writeUpdateInfo: false
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: Homebase-Windows-Setup.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Homebase
+  artifactName: Homebase-Windows-Setup.${ext}
+  deleteAppDataOnUninstall: false

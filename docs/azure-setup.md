@@ -127,6 +127,13 @@ de job wordt geëvalueerd vóórdat de omgeving geldt, en zonder die variable sl
 Handmatig: `npm ci && npm run build && bash scripts/package.sh`, daarna
 `az webapp deploy -g EXITNotion-RG -n dtg-homebase-weu --src-path deploy/app.zip --type zip`.
 
+## Desktop-apps
+
+De macOS- en Windows-app staan niet op Azure maar in GitHub Releases van deze (openbare) repo; de workflow
+**Desktop** bouwt ze bij elke nieuwe versie op `main` en de apps werken zichzelf daaruit bij. De web-app leest de
+nieuwste release via de GitHub-API (`/api/desktop/latest`, tien minuten gecachet) voor de downloadpagina en de
+updatemelding; daar is geen sleutel voor nodig. Zie `AGENTS.md` en `desktop/README.md`.
+
 ## Beheer en veiligheid
 
 - Geen wachtwoorden of opslagsleutels in de configuratie: database en opslag via de managed identity.

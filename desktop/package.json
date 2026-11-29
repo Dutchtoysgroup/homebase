@@ -1,0 +1,27 @@
+{
+  "name": "homebase-desktop",
+  "productName": "Homebase",
+  "version": "1.0.0",
+  "description": "Homebase als app voor Windows en macOS: de werkplek van de stagiairs van EXIT Toys",
+  "author": "Dutch Toys Group",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-static.mjs",
+    "start": "npm run build && electron .",
+    "dev": "npm run build && HOMEBASE_URL=http://localhost:3100 electron .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dist:mac": "npm run build && electron-builder --mac --universal",
+    "dist:win": "npm run build && electron-builder --win --x64"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "typescript": "5.9.3"
+  }
+}

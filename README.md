@@ -10,6 +10,10 @@ Draait op Azure op **https://homebase.dashboard-exit.com**. Je logt in met je ac
 - Importeren uit Notion: [`docs/notion-import.md`](docs/notion-import.md)
 - Testplan (twee weken naast Notion): [`docs/testplan.md`](docs/testplan.md)
 
+Ook als app voor macOS en Windows: https://homebase.dashboard-exit.com/download (zie
+[`desktop/README.md`](desktop/README.md)). **Werkafspraken, waaronder dat de apps altijd meegaan met de web-versie:
+[`AGENTS.md`](AGENTS.md).**
+
 Eigenaar: Ricardo. Azure en uitrol: Sven.
 
 ## Herkomst
@@ -73,9 +77,19 @@ samen bewerken te proberen.
 npm run typecheck
 npm test          # unit- en integratietests; gebruikt de database homebase_test
 npm run build
+npm run desktop:typecheck
 ```
 
 GitHub Actions draait dezelfde controles bij elke push (`.github/workflows/ci.yml`).
+
+## Een nieuwe versie uitbrengen
+
+```bash
+npm run release -- patch   # of minor
+```
+
+Dit zet de web-app en de desktop-apps op dezelfde nieuwe versie. Na de push naar `main` rolt **Uitrollen** de web-app
+uit en brengt **Desktop** de apps uit als GitHub Release; geïnstalleerde apps werken zichzelf bij.
 
 ## Hoe het in elkaar zit
 
