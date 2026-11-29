@@ -16,6 +16,7 @@ import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
 import { COLORS } from "@/lib/db-model";
 import { readContent, writeContent } from "./content";
 import { PropError, readableProps, resolveProps } from "./props";
+import { computeRows } from "@/lib/db-compute";
 
 /**
  * Alles wat een gebruiker in Homebase kan, als tools. Eén register voor de MCP (/api/mcp en de DTG Platform-MCP)
@@ -72,22 +73,27 @@ function pageSummary(p: { id: string; title: string; icon?: string | null; kind?
 
 async function databaseView(user: CurrentUser, databaseId: string) {
   const data = await dbs.getDatabase(user, databaseId);
-  const people = await access.listColleagues();
+  const ctx = { people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related };
+  const { rows, errors } = computeRows(data.rows, data.schema, ctx);
   return {
     id: data.id,
     title: data.title,
     canEdit: data.canEdit,
+    canEditSchema: data.canEditSchema,
+    locked: Boolean(data.schema.locked),
     properties: data.schema.properties,
     views: data.schema.views,
-    rows: data.rows.map((r) => ({ id: r.id, title: r.title, values: readableProps(data.schema, r.props, people), props: r.props, updatedAt: r.updatedAt })),
+    ...(Object.keys(errors).length ? { formulaErrors: errors } : {}),
+    rows: rows.map((r) => ({ id: r.id, title: r.title, values: readableProps(data.schema, r.props, ctx), props: r.props, updatedAt: r.updatedAt })),
   };
 }
 
 async function rowProps(databaseId: string, user: CurrentUser, props: Record<string, unknown> | undefined) {
   if (!props) return undefined;
   const data = await dbs.getDatabase(user, databaseId);
+  const related = Object.fromEntries(Object.entries(data.related).map(([id, r]) => [id, r.rows.map((x) => ({ id: x.id, title: x.title }))]));
   try {
-    return resolveProps(data.schema, props, await access.listColleagues());
+    return resolveProps(data.schema, props, await access.listColleagues(), related);
   } catch (e) {
     if (e instanceof PropError) throw new AccessError(e.message);
     throw e;
@@ -312,8 +318,8 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views). Gebruik dit om velden toe te voegen, te hernoemen of weg te halen.",
-    input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()) }) }),
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked). Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, relation (relation.databaseId), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, list, gallery; met filters, sorts, groupBy, visible en colorRules.",
+    input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
     run: async (user, i) => dbs.saveSchema(user, i.databaseId, i.schema),
   }),
@@ -338,7 +344,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_row",
-    description: "Voeg een rij toe aan een database. `values` mag op veldnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD.",
+    description: "Voeg een rij toe aan een database. `values` mag op veldnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD, relaties als rij-id of titel. Formules, samentellingen, ID en gemaakt/bewerkt rekent Homebase zelf uit.",
     input: z.object({ databaseId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
     write: true,
     run: async (user, i) => dbs.createRow(user, i.databaseId, { title: i.title, props: await rowProps(i.databaseId, user, i.values) }),
@@ -398,6 +404,44 @@ export const TOOLS: Tool[] = [
     input: z.object({ rowId: uuid, day }),
     write: true,
     run: async (user, i) => (await dbs.rescheduleTask(user, i.rowId, i.day), { ok: true }),
+  }),
+
+  // --- Meldingen ------------------------------------------------------------------------------
+  tool({
+    name: "list_notifications",
+    description: "Je meldingen (nieuwste eerst): wie je noemde met @, iets met je deelde, je aan een ruimte toevoegde of je in een persoonsveld zette. Met het aantal ongelezen.",
+    input: z.object({ limit: z.number().int().min(1).max(100).optional() }),
+    write: false,
+    run: async (user, { limit }) => {
+      const { listNotifications, unreadCount } = await import("@/lib/notifications");
+      const [items, unread] = await Promise.all([listNotifications(user, limit ?? 30), unreadCount(user)]);
+      return { unread, items };
+    },
+  }),
+  tool({
+    name: "mark_notifications_read",
+    description: "Markeer meldingen als gelezen: de opgegeven id's, of zonder ids alles.",
+    input: z.object({ ids: z.array(uuid).max(100).optional() }),
+    write: true,
+    run: async (user, { ids }) => {
+      const { markRead } = await import("@/lib/notifications");
+      await markRead(user, ids);
+      return { ok: true };
+    },
+  }),
+  tool({
+    name: "list_deleted_rows",
+    description: "Verwijderde rijen van een database, om terug te zetten met restore_row.",
+    input: z.object({ databaseId: uuid }),
+    write: false,
+    run: async (user, { databaseId }) => dbs.deletedRows(user, databaseId),
+  }),
+  tool({
+    name: "restore_row",
+    description: "Zet een verwijderde rij terug in zijn database.",
+    input: z.object({ rowId: uuid }),
+    write: true,
+    run: async (user, { rowId }) => (await dbs.restoreRow(user, rowId), { ok: true }),
   }),
 
   // --- Gedeelde ruimtes ------------------------------------------------------------------------

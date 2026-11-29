@@ -292,7 +292,7 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
 
   const mentionItems = useCallback(
     async (query: string): Promise<DefaultReactSuggestionItem[]> => {
-      const { pages, people } = await findMentionTargets(query);
+      const { pages, people } = await findMentionTargets(query, pageId);
       const insert = (kind: "page" | "person", targetId: string, label: string) => () =>
         editor.insertInlineContent([{ type: "mention", props: { kind, targetId, label } }, " "]);
       return [
@@ -304,12 +304,13 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
         })),
         ...people.map((p) => ({
           title: p.name,
-          group: "Collega's",
+          subtext: "krijgt een melding",
+          group: "Collega's die deze pagina kunnen openen",
           onItemClick: insert("person", p.id, p.name),
         })),
       ];
     },
-    [editor],
+    [editor, pageId],
   );
 
   const someoneEditing = others.filter((o) => o.editing);

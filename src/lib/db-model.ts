@@ -31,7 +31,10 @@ export const STATUS_GROUPS = ["todo", "doing", "done"] as const;
 export type StatusGroup = (typeof STATUS_GROUPS)[number];
 export const STATUS_GROUP_LABELS: Record<StatusGroup, string> = { todo: "Te doen", doing: "Bezig", done: "Klaar" };
 
-export const PROPERTY_TYPES = ["text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url"] as const;
+export const PROPERTY_TYPES = [
+  "text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place",
+  "relation", "rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy",
+] as const;
 export type PropertyType = (typeof PROPERTY_TYPES)[number];
 export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
   text: "Tekst",
@@ -43,7 +46,45 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
   person: "Persoon",
   checkbox: "Vinkje",
   url: "Link",
+  phone: "Telefoon",
+  email: "E-mail",
+  place: "Plaats",
+  relation: "Relatie",
+  rollup: "Samentelling",
+  formula: "Formule",
+  id: "ID",
+  createdTime: "Gemaakt om",
+  lastEditedTime: "Laatst bewerkt om",
+  createdBy: "Gemaakt door",
+  lastEditedBy: "Laatst bewerkt door",
 };
+
+/** Velden die Homebase zelf uitrekent; je typt er niets in. */
+export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(["rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy"]);
+export const isComputed = (type: PropertyType) => COMPUTED_TYPES.has(type);
+
+/** Groepen in het menu "Type kiezen", zoals in Notion. */
+export const PROPERTY_TYPE_GROUPS: { label: string; types: PropertyType[] }[] = [
+  { label: "Basis", types: ["text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place"] },
+  { label: "Gekoppeld en berekend", types: ["relation", "rollup", "formula", "id"] },
+  { label: "Automatisch", types: ["createdTime", "lastEditedTime", "createdBy", "lastEditedBy"] },
+];
+
+export const ROLLUP_FNS = ["count", "countNotEmpty", "sum", "average", "min", "max", "list", "percentChecked"] as const;
+export type RollupFn = (typeof ROLLUP_FNS)[number];
+export const ROLLUP_FN_LABELS: Record<RollupFn, string> = {
+  count: "Aantal gekoppeld",
+  countNotEmpty: "Aantal ingevuld",
+  sum: "Som",
+  average: "Gemiddelde",
+  min: "Kleinste",
+  max: "Grootste",
+  list: "Alle waarden tonen",
+  percentChecked: "Percentage aangevinkt",
+};
+
+export const NUMBER_FORMATS = ["plain", "euro", "percent"] as const;
+export type NumberFormat = (typeof NUMBER_FORMATS)[number];
 
 const id = z.string().min(1).max(40);
 const optionSchema = z.object({
@@ -59,6 +100,16 @@ const propertySchema = z.object({
   name: z.string().max(100),
   type: z.enum(PROPERTY_TYPES),
   options: z.array(optionSchema).max(200).optional(),
+  /** Relatie: met welke database. */
+  relation: z.object({ databaseId: z.uuid() }).optional(),
+  /** Samentelling: via welke relatie, welk veld daar (of "title"), en hoe. */
+  rollup: z.object({ relation: id, target: id, fn: z.enum(ROLLUP_FNS) }).optional(),
+  /** Formule, zie src/lib/formula.ts. */
+  formula: z.object({ expression: z.string().max(2000) }).optional(),
+  /** ID: voorvoegsel, bijvoorbeeld "TAAK" geeft TAAK-12. */
+  idPrefix: z.string().max(10).optional(),
+  /** Getal: hoe tonen. */
+  numberFormat: z.enum(NUMBER_FORMATS).optional(),
 });
 export type Property = z.infer<typeof propertySchema>;
 
@@ -66,9 +117,9 @@ export type Property = z.infer<typeof propertySchema>;
 // Weergaven
 // ---------------------------------------------------------------------------------------------
 
-export const VIEW_TYPES = ["table", "board", "calendar"] as const;
+export const VIEW_TYPES = ["table", "board", "calendar", "list", "gallery"] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
-export const VIEW_TYPE_LABELS: Record<ViewType, string> = { table: "Tabel", board: "Bord", calendar: "Kalender" };
+export const VIEW_TYPE_LABELS: Record<ViewType, string> = { table: "Tabel", board: "Bord", calendar: "Kalender", list: "Lijst", gallery: "Galerij" };
 
 export const FILTER_OPS = [
   "contains",
@@ -118,12 +169,16 @@ const viewSchema = z.object({
   showWeekends: z.boolean().optional(),
   /** Zichtbare velden, in volgorde. Leeg/afwezig = alle velden. */
   visible: z.array(id).max(50).optional(),
+  /** Voorwaardelijke kleur: de eerste regel die klopt, kleurt de rij of kaart. */
+  colorRules: z.array(filterSchema.extend({ color: z.enum(COLORS) })).max(10).optional(),
 });
 export type View = z.infer<typeof viewSchema>;
 
 export const dbSchemaSchema = z.object({
   properties: z.array(propertySchema).max(50),
   views: z.array(viewSchema).min(1).max(20),
+  /** Vergrendeld: alleen wie volledige toegang heeft, mag velden en weergaven aanpassen; rijen blijven bewerkbaar. */
+  locked: z.boolean().optional(),
 });
 export type DbSchema = z.infer<typeof dbSchemaSchema>;
 
@@ -146,6 +201,8 @@ export interface Row {
   props: Props;
   createdAt: string;
   updatedAt: string;
+  createdBy?: string | null;
+  updatedBy?: string | null;
 }
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/);
@@ -156,7 +213,23 @@ export function cleanValue(property: Property, value: unknown): PropValue {
   switch (property.type) {
     case "text":
     case "url":
+    case "place":
       return typeof value === "string" ? value.slice(0, 5000) : null;
+    case "phone":
+      return typeof value === "string" ? value.replace(/[^\d+()\-\s.]/g, "").slice(0, 40) : null;
+    case "email":
+      return typeof value === "string" ? value.trim().slice(0, 254) : null;
+    case "relation":
+      return Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v)))].slice(0, 100) : [];
+    case "id":
+      return typeof value === "number" && Number.isInteger(value) ? value : null;
+    case "rollup":
+    case "formula":
+    case "createdTime":
+    case "lastEditedTime":
+    case "createdBy":
+    case "lastEditedBy":
+      return null; // wordt uitgerekend, niet opgeslagen
     case "number":
       return typeof value === "number" && Number.isFinite(value) ? value : null;
     case "checkbox":

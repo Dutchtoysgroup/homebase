@@ -1,15 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, Mail, MapPin, Phone, Search } from "lucide-react";
 import {
   COLOR_LABELS,
+  isComputed,
   type DateValue,
   type Option,
   type PropValue,
   type Property,
 } from "@/lib/db-model";
+import { formatId } from "@/lib/db-compute";
 import { Popover } from "./Popover";
+import { useDbExt } from "./context";
 
 export type People = { id: string; name: string }[];
 
@@ -81,10 +84,69 @@ export function ValueDisplay({ property, value, people }: { property: Property; 
       );
     }
     case "number":
-      return <span className="num">{(value as number).toLocaleString("nl-NL")}</span>;
+      return <span className="num">{formatNumber(property, value as number)}</span>;
+    case "phone":
+      return <a href={`tel:${String(value).replace(/[^\d+]/g, "")}`} className="url-value" onClick={(e) => e.stopPropagation()}><Phone className="inline-icon" aria-hidden />{String(value)}</a>;
+    case "email":
+      return <a href={`mailto:${String(value)}`} className="url-value" onClick={(e) => e.stopPropagation()}><Mail className="inline-icon" aria-hidden />{String(value)}</a>;
+    case "place":
+      return (
+        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(value))}`} target="_blank" rel="noopener noreferrer" className="url-value" onClick={(e) => e.stopPropagation()}>
+          <MapPin className="inline-icon" aria-hidden />{String(value)}
+        </a>
+      );
+    case "relation":
+      return <RelationDisplay property={property} value={value as string[]} />;
+    case "id":
+      return <span className="num muted">{formatId(property, value)}</span>;
+    case "createdBy":
+    case "lastEditedBy":
+      return (
+        <span className="chips">
+          {(value as string[]).map((id) => <span key={id} className="person">{people.find((p) => p.id === id)?.name ?? "Onbekend"}</span>)}
+        </span>
+      );
+    case "createdTime":
+    case "lastEditedTime":
+      return <span className="date-value muted">{formatDate(value as DateValue)}</span>;
+    case "formula":
+    case "rollup":
+      return <ComputedValue property={property} value={value} />;
     default:
       return <span className="text-value">{String(value)}</span>;
   }
+}
+
+function formatNumber(property: Property, n: number) {
+  if (property.numberFormat === "euro") return n.toLocaleString("nl-NL", { style: "currency", currency: "EUR" });
+  if (property.numberFormat === "percent") return `${n.toLocaleString("nl-NL")}%`;
+  return n.toLocaleString("nl-NL");
+}
+
+/** Uitkomst van een formule of samentelling: kan een getal, tekst, vinkje, datum of lijst zijn. */
+function ComputedValue({ property, value }: { property: Property; value: PropValue }) {
+  if (typeof value === "boolean") return <input type="checkbox" checked={value} disabled aria-label={property.name} />;
+  if (typeof value === "number") return <span className="num">{formatNumber(property, Math.round(value * 1e6) / 1e6)}{property.type === "rollup" && property.rollup?.fn === "percentChecked" ? "%" : ""}</span>;
+  if (Array.isArray(value)) return <span className="chips">{value.map((v, i) => <span key={i} className="chip c-gray">{String(v)}</span>)}</span>;
+  if (value && typeof value === "object") return <span className="date-value">{formatDate(value as DateValue)}</span>;
+  return <span className="text-value">{String(value)}</span>;
+}
+
+function RelationDisplay({ property, value }: { property: Property; value: string[] }) {
+  const { related } = useDbExt();
+  const rel = property.relation && related[property.relation.databaseId];
+  return (
+    <span className="chips">
+      {value.map((id) => {
+        const title = rel ? rel.rows.find((r) => r.id === id)?.title || "Naamloos" : "…";
+        return (
+          <a key={id} href={`/p/${id}`} className="relation-chip" onClick={(e) => e.stopPropagation()} title={rel ? undefined : "Geen toegang tot de gekoppelde database"}>
+            {title}
+          </a>
+        );
+      })}
+    </span>
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -103,12 +165,21 @@ export interface CellProps {
 
 export function Cell(props: CellProps) {
   const { property, value, people, editable } = props;
-  if (!editable) return <ValueDisplay property={property} value={value} people={people} />;
+  const { errors } = useDbExt();
+  if (property.type === "formula" && errors[property.id]) {
+    return <span className="cell-error" title={errors[property.id]}>Fout in formule</span>;
+  }
+  if (!editable || isComputed(property.type)) return <ValueDisplay property={property} value={value} people={people} />;
   switch (property.type) {
     case "text":
     case "url":
     case "number":
+    case "phone":
+    case "email":
+    case "place":
       return <InlineInput {...props} />;
+    case "relation":
+      return <RelationCell {...props} />;
     case "checkbox":
       return (
         <input
@@ -166,8 +237,8 @@ function InlineInput({ property, value, onChange, people }: CellProps) {
     <input
       ref={input}
       className="cell-input"
-      type={property.type === "number" ? "text" : property.type === "url" ? "url" : "text"}
-      inputMode={property.type === "number" ? "decimal" : undefined}
+      type={property.type === "url" ? "url" : property.type === "email" ? "email" : property.type === "phone" ? "tel" : "text"}
+      inputMode={property.type === "number" ? "decimal" : property.type === "phone" ? "tel" : undefined}
       value={draft}
       aria-label={property.name}
       onChange={(e) => setDraft(e.target.value)}
@@ -255,6 +326,52 @@ function OptionsCell({ property, value, onChange, onCreateOption, people }: Cell
           )}
           {!options.length && !onCreateOption && <p className="muted pop-note">Nog geen keuzes.</p>}
         </div>
+      )}
+    </Popover>
+  );
+}
+
+/** Rijen uit de gekoppelde database kiezen, met zoeken. */
+function RelationCell({ property, value, onChange, people }: CellProps) {
+  const { related } = useDbExt();
+  const [q, setQ] = useState("");
+  const rel = property.relation && related[property.relation.databaseId];
+  const selected = (value as string[] | null) ?? [];
+  const rows = (rel?.rows ?? []).filter((r) => !q || (r.title || "Naamloos").toLowerCase().includes(q.toLowerCase())).slice(0, 50);
+  return (
+    <Popover
+      label={`${property.name} koppelen`}
+      triggerClassName="cell-button"
+      trigger={
+        <>
+          <ValueDisplay property={property} value={value} people={people} />
+          {!selected.length && <span className="cell-empty">Leeg</span>}
+        </>
+      }
+      onClose={() => setQ("")}
+    >
+      {!rel ? (
+        <p className="muted pop-note">Je hebt geen toegang tot de gekoppelde database.</p>
+      ) : (
+        <>
+          <div className="pop-search"><Search aria-hidden /><input className="pop-input" placeholder={`Zoek in ${rel.title || "de database"}…`} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
+          <ul className="opt-list" role="listbox" aria-multiselectable>
+            {rows.map((r) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected.includes(r.id)}
+                  onClick={() => onChange(selected.includes(r.id) ? selected.filter((s) => s !== r.id) : [...selected, r.id])}
+                >
+                  <span className="check">{selected.includes(r.id) ? <Check aria-hidden /> : null}</span>
+                  <span>{r.title || "Naamloos"}</span>
+                </button>
+              </li>
+            ))}
+            {!rows.length && <li className="muted pop-note">Niets gevonden.</li>}
+          </ul>
+        </>
       )}
     </Popover>
   );

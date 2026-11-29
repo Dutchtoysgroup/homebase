@@ -82,6 +82,7 @@ export async function setTeamMember(actor: CurrentUser, spaceId: string, userId:
   requireAdmin(actor);
   const space = await db.query.spaces.findFirst({ where: eq(spaces.id, spaceId) });
   if (space?.kind !== "team") throw new AccessError("Dit is geen teamruimte.");
+  const wasMember = await db.query.spaceMembers.findFirst({ where: and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)) });
   if (level === null) {
     await db.delete(spaceMembers).where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)));
   } else {
@@ -91,6 +92,10 @@ export async function setTeamMember(actor: CurrentUser, spaceId: string, userId:
       .onConflictDoUpdate({ target: [spaceMembers.spaceId, spaceMembers.userId], set: { level } });
   }
   await log(actor, "teamruimte.lid", { spaceId, subjectUserId: userId, details: { level } });
+  if (level !== null && !wasMember) {
+    const { notify } = await import("./notifications");
+    await notify({ userIds: [userId], actor, kind: "space", spaceId, details: { level } });
+  }
 }
 
 /**

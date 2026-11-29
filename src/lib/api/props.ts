@@ -1,4 +1,5 @@
-import type { DbSchema, Props, PropValue } from "@/lib/db-model";
+import { isComputed, PROPERTY_TYPE_LABELS, type DbSchema, type Props, type PropValue } from "@/lib/db-model";
+import { formatId, readable, type ComputeContext } from "@/lib/db-compute";
 
 /**
  * Vertaalt rijwaarden uit de API naar wat de database opslaat, en terug naar iets leesbaars.
@@ -11,20 +12,23 @@ import type { DbSchema, Props, PropValue } from "@/lib/db-model";
 export class PropError extends Error {}
 
 type Person = { id: string; name: string; email?: string };
+/** Rijen per gekoppelde database (voor relaties op titel). */
+type RelatedRows = Record<string, { id: string; title: string }[]>;
 
 const norm = (s: string) => s.trim().toLowerCase();
 
-export function resolveProps(schema: DbSchema, input: Record<string, unknown>, people: Person[]): Props {
+export function resolveProps(schema: DbSchema, input: Record<string, unknown>, people: Person[], related: RelatedRows = {}): Props {
   const out: Props = {};
   for (const [key, raw] of Object.entries(input)) {
     const prop = schema.properties.find((p) => p.id === key) ?? schema.properties.find((p) => norm(p.name) === norm(key));
     if (!prop) throw new PropError(`Onbekend veld "${key}". Velden: ${schema.properties.map((p) => p.name).join(", ")}.`);
-    out[prop.id] = resolveValue(prop, raw, people);
+    if (isComputed(prop.type)) throw new PropError(`"${prop.name}" (${PROPERTY_TYPE_LABELS[prop.type]}) rekent Homebase zelf uit; die kun je niet invullen.`);
+    out[prop.id] = resolveValue(prop, raw, people, related);
   }
   return out;
 }
 
-function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people: Person[]): PropValue {
+function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people: Person[], related: RelatedRows): PropValue {
   if (raw === null) return prop.type === "multiSelect" || prop.type === "person" ? [] : prop.type === "checkbox" ? false : null;
   const option = (v: unknown) => {
     if (typeof v !== "string") throw new PropError(`Veld "${prop.name}" verwacht een optie (tekst).`);
@@ -44,8 +48,32 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
   switch (prop.type) {
     case "text":
     case "url":
+    case "phone":
+    case "email":
+    case "place":
       if (typeof raw !== "string") throw new PropError(`Veld "${prop.name}" verwacht tekst.`);
       return raw.slice(0, 5000);
+    case "relation": {
+      const rows = (prop.relation && related[prop.relation.databaseId]) || [];
+      return [
+        ...new Set(
+          (Array.isArray(raw) ? raw : [raw]).map((v) => {
+            if (typeof v !== "string") throw new PropError(`Veld "${prop.name}" verwacht rijen (id of titel).`);
+            const r = rows.find((x) => x.id === v) ?? rows.find((x) => norm(x.title) === norm(v));
+            if (!r) throw new PropError(`Rij "${v}" niet gevonden in de gekoppelde database van "${prop.name}".`);
+            return r.id;
+          }),
+        ),
+      ];
+    }
+    case "rollup":
+    case "formula":
+    case "id":
+    case "createdTime":
+    case "lastEditedTime":
+    case "createdBy":
+    case "lastEditedBy":
+      throw new PropError(`"${prop.name}" rekent Homebase zelf uit.`);
     case "number":
       if (typeof raw !== "number" || !Number.isFinite(raw)) throw new PropError(`Veld "${prop.name}" verwacht een getal.`);
       return raw;
@@ -69,22 +97,13 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
   }
 }
 
-/** Rijwaarden met veld- en optienamen in plaats van id's, voor wie de rij leest. */
-export function readableProps(schema: DbSchema, props: Props, people: Person[]): Record<string, unknown> {
+/** Rijwaarden met veld- en optienamen in plaats van id's, voor wie de rij leest (na computeRows). */
+export function readableProps(schema: DbSchema, props: Props, ctx: ComputeContext): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const prop of schema.properties) {
     const v = props[prop.id];
     if (v === undefined) continue;
-    const optionName = (id: unknown) => (prop.options ?? []).find((o) => o.id === id)?.name ?? id;
-    const personName = (id: unknown) => people.find((p) => p.id === id)?.name ?? id;
-    out[prop.name] =
-      prop.type === "select" || prop.type === "status"
-        ? v === null ? null : optionName(v)
-        : prop.type === "multiSelect"
-          ? (Array.isArray(v) ? v : []).map(optionName)
-          : prop.type === "person"
-            ? (Array.isArray(v) ? v : []).map(personName)
-            : v;
+    out[prop.name] = prop.type === "id" ? formatId(prop, v) : readable(prop, v, ctx);
   }
   return out;
 }

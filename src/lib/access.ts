@@ -431,6 +431,8 @@ export async function sharePage(user: CurrentUser, pageId: string, targetUserId:
     .insert(pageGrants)
     .values({ pageId, userId: targetUserId, level, grantedBy: user.id })
     .onConflictDoUpdate({ target: [pageGrants.pageId, pageGrants.userId], set: { level, grantedBy: user.id } });
+  const { notify } = await import("./notifications");
+  await notify({ userIds: [targetUserId], actor: user, kind: "share", pageId, details: { level } });
 }
 
 export async function unsharePage(user: CurrentUser, pageId: string, targetUserId: string) {
@@ -502,4 +504,23 @@ export async function moveTargets(user: CurrentUser, pageId: string): Promise<{ 
     }
   }
   return out;
+}
+
+/**
+ * Wie een pagina kan lezen: de eigenaar van de privé-ruimte of de leden van de gedeelde ruimte, plus iedereen met wie
+ * de pagina (of een bovenliggende pagina) gedeeld is. Alleen actieve accounts. Voor @-vermelden en meldingen.
+ */
+export async function pageAudience(pageId: string): Promise<Set<string>> {
+  const chain = await pageChain(pageId);
+  if (!chain.length) return new Set();
+  const space = await db.query.spaces.findFirst({ where: eq(spaces.id, chain[0].spaceId) });
+  if (!space) return new Set();
+  const [members, grants] = await Promise.all([
+    space.kind === "team" ? db.select({ id: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, space.id)) : Promise.resolve([]),
+    db.select({ id: pageGrants.userId }).from(pageGrants).where(inArray(pageGrants.pageId, chain.map((p) => p.id))),
+  ]);
+  const ids = new Set([...(space.ownerId ? [space.ownerId] : []), ...members.map((m) => m.id), ...grants.map((g) => g.id)]);
+  if (!ids.size) return ids;
+  const active = await db.select({ id: users.id }).from(users).where(and(inArray(users.id, [...ids]), eq(users.active, true)));
+  return new Set(active.map((u) => u.id));
 }

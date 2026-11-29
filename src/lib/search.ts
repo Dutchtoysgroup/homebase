@@ -83,12 +83,26 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
 }
 
 /** Snelle lijst voor @-verwijzingen: pagina's (op titel) en collega's. */
-export async function mentionTargets(user: CurrentUser, input: string) {
+/**
+ * Wat je met @ kunt noemen: pagina's waar je bij kunt, en mensen die deze pagina kunnen openen (op een privé-pagina
+ * dus alleen jijzelf, op een gedeelde pagina de leden en wie hem gedeeld kreeg). Wie je noemt, krijgt een melding.
+ */
+export async function mentionTargets(user: CurrentUser, input: string, pageId?: string) {
   const q = input.trim();
   const pagesFound = q ? await searchPages(user, q, 8) : [];
   const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+  let audience: string[] | null = null;
+  if (pageId) {
+    const { getPageAccess, pageAudience } = await import("./access");
+    await getPageAccess(user, pageId);
+    audience = [...(await pageAudience(pageId))].filter((id) => id !== user.id);
+    if (!audience.length) return { pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName })), people: [] };
+  }
   const people = await db.execute<{ id: string; name: string }>(sql`
-    SELECT id, name FROM users WHERE active AND (name ILIKE ${like} OR email ILIKE ${like}) ORDER BY name LIMIT 6`);
+    SELECT id, name FROM users
+     WHERE active AND (name ILIKE ${like} OR email ILIKE ${like})
+       ${audience ? sql`AND id IN (${sql.join(audience.map((a) => sql`${a}::uuid`), sql`, `)})` : sql``}
+     ORDER BY name LIMIT 8`);
   return {
     pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName })),
     people: people.map((p) => ({ id: p.id, name: p.name })),

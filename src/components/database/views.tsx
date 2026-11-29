@@ -21,6 +21,7 @@ import {
 import { Cell, Chip, ValueDisplay, formatDay, type People } from "./cells";
 import { AddPropertyButton, PropertyHeader } from "./menus";
 import type { DatabaseApi } from "./useDatabase";
+import { useDbExt } from "./context";
 
 export interface ViewProps {
   api: DatabaseApi;
@@ -106,6 +107,7 @@ function TitleCell({ row, editable, onRename }: { row: Row; editable: boolean; o
 // ---------------------------------------------------------------------------------------------
 
 export function TableView({ api, schema, view, rows, people, editable, ctx }: ViewProps) {
+  const ext = useDbExt();
   const props = visibleProps(schema, view);
   const [adding, setAdding] = useState<string | null>(null);
   const groupProp = view.groupBy ? schema.properties.find((p) => p.id === view.groupBy) : undefined;
@@ -117,7 +119,7 @@ export function TableView({ api, schema, view, rows, people, editable, ctx }: Vi
 
   const renderRows = (list: Row[]) =>
     list.map((row) => (
-      <tr key={row.id}>
+      <tr key={row.id} className={ext.colorOf(row) ? `row-tint t-${ext.colorOf(row)}` : undefined}>
         <td className="col-title">
           <TitleCell row={row} editable={editable} onRename={(title) => api.updateRow(row.id, { title })} />
         </td>
@@ -164,10 +166,10 @@ export function TableView({ api, schema, view, rows, people, editable, ctx }: Vi
             <th className="col-title"><span className="th-label">Naam</span></th>
             {props.map((p) => (
               <th key={p.id}>
-                <PropertyHeader property={p} schema={schema} view={view} editable={editable} onSave={api.saveSchema} />
+                <PropertyHeader property={p} schema={schema} view={view} editable={ext.schemaEditable} onSave={api.saveSchema} />
               </th>
             ))}
-            <th className="col-actions">{editable && <AddPropertyButton schema={schema} view={view} onSave={api.saveSchema} />}</th>
+            <th className="col-actions">{ext.schemaEditable && <AddPropertyButton schema={schema} view={view} onSave={api.saveSchema} />}</th>
           </tr>
         </thead>
         {groups ? (
@@ -199,6 +201,7 @@ export function TableView({ api, schema, view, rows, people, editable, ctx }: Vi
 // ---------------------------------------------------------------------------------------------
 
 export function BoardView({ api, schema, view, rows, people, editable, ctx }: ViewProps) {
+  const ext = useDbExt();
   const groupProp = schema.properties.find((p) => p.id === view.groupBy);
   const [adding, setAdding] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -236,7 +239,7 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
           {g.rows.map((row) => (
             <article
               key={row.id}
-              className="card"
+              className={"card" + (ext.colorOf(row) ? ` row-tint t-${ext.colorOf(row)}` : "")}
               draggable={editable}
               onDragStart={(e) => {
                 e.stopPropagation();
@@ -272,6 +275,75 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
             ))}
         </section>
       ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lijst en galerij
+// ---------------------------------------------------------------------------------------------
+
+function filled(v: unknown) {
+  return !(v === null || v === undefined || v === "" || v === false || (Array.isArray(v) && !v.length));
+}
+
+/** Lijst: één regel per rij, met de zichtbare velden rechts. Rustig, voor notities en ideeën. */
+export function ListView({ api, schema, view, rows, people, editable, ctx }: ViewProps) {
+  const ext = useDbExt();
+  const [adding, setAdding] = useState(false);
+  const props = visibleProps(schema, view);
+  return (
+    <div className="db-list">
+      <ul>
+        {rows.map((row) => (
+          <li key={row.id} className={ext.colorOf(row) ? `row-tint t-${ext.colorOf(row)}` : undefined}>
+            <Link href={`/p/${row.id}`} className="db-list-title">{row.title || "Naamloos"}</Link>
+            <span className="db-list-props">
+              {props.map((p) => (filled(row.props[p.id]) ? <ValueDisplay key={p.id} property={p} value={row.props[p.id] ?? null} people={people} /> : null))}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {!rows.length && !editable && <p className="muted empty-db">Nog niets hier.</p>}
+      {editable &&
+        (adding ? (
+          <NewRowInput onCreate={(title) => void api.addRow({ title, props: defaultsFromView(view, schema, ctx) })} onCancel={() => setAdding(false)} />
+        ) : (
+          <button type="button" className="btn ghost small" onClick={() => setAdding(true)}><Plus aria-hidden /> Nieuw</button>
+        ))}
+    </div>
+  );
+}
+
+/** Galerij: kaarten in een raster, met de velden onder de titel. */
+export function GalleryView({ api, schema, view, rows, people, editable, ctx }: ViewProps) {
+  const ext = useDbExt();
+  const [adding, setAdding] = useState(false);
+  const props = visibleProps(schema, view);
+  return (
+    <div className="gallery">
+      {rows.map((row) => (
+        <article key={row.id} className={"card gallery-card" + (ext.colorOf(row) ? ` row-tint t-${ext.colorOf(row)}` : "")}>
+          <Link href={`/p/${row.id}`} className="card-title">{row.title || "Naamloos"}</Link>
+          {props.map((p) =>
+            filled(row.props[p.id]) ? (
+              <div key={p.id} className="card-prop">
+                <span className="card-prop-label">{p.name}</span>
+                <ValueDisplay property={p} value={row.props[p.id] ?? null} people={people} />
+              </div>
+            ) : null,
+          )}
+        </article>
+      ))}
+      {editable && (
+        <div className="card gallery-card gallery-add">
+          {adding ? (
+            <NewRowInput onCreate={(title) => void api.addRow({ title, props: defaultsFromView(view, schema, ctx) })} onCancel={() => setAdding(false)} />
+          ) : (
+            <button type="button" className="btn ghost small" onClick={() => setAdding(true)}><Plus aria-hidden /> Nieuw</button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

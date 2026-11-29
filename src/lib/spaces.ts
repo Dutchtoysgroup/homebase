@@ -67,6 +67,7 @@ export async function setSharedSpaceMember(actor: CurrentUser, spaceId: string, 
   const person = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { id: true, active: true } });
   if (!person) throw new AccessError("Deze collega bestaat niet.");
   if (level !== null && !person.active) throw new AccessError("Dit account staat uit.");
+  const wasMember = await db.query.spaceMembers.findFirst({ where: and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)) });
 
   await db.transaction(async (tx) => {
     if (level === null) {
@@ -84,4 +85,8 @@ export async function setSharedSpaceMember(actor: CurrentUser, spaceId: string, 
     if (!managers.length) throw new AccessError("Er moet minstens één lid met volledige toegang overblijven.");
   });
   await log(actor, "teamruimte.lid", { spaceId, subjectUserId: userId, details: { level } });
+  if (level !== null && !wasMember) {
+    const { notify } = await import("./notifications");
+    await notify({ userIds: [userId], actor, kind: "space", spaceId, details: { level } });
+  }
 }

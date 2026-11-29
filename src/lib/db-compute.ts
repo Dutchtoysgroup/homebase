@@ -1,0 +1,174 @@
+/**
+ * Uitgerekende velden: relatie-titels, samentellingen, formules, ID's en de automatische velden (gemaakt/bewerkt
+ * om/door). Puur, zonder database of React: de browser rekent hiermee direct opnieuw als je iets wijzigt, de server
+ * voor de API. Uitgerekende waarden komen in `props` van een kopie van de rij, zodat filteren, sorteren, groeperen
+ * en tonen er gewoon mee werken.
+ */
+import { evaluate, FormulaError, parseFormula, toText, type FValue, type Node } from "./formula";
+import type { DbSchema, Property, PropValue, Props, Row } from "./db-model";
+
+export interface RelatedDb {
+  id: string;
+  title: string;
+  schema: DbSchema;
+  rows: Row[];
+}
+
+export interface ComputeContext {
+  /** Gebruiker-id → naam. */
+  people: Record<string, string>;
+  /** Gekoppelde databases (via relatievelden), op id. Ontbreekt er een, dan heeft de gebruiker er geen toegang toe. */
+  related: Record<string, RelatedDb>;
+  now?: Date;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** ISO-tijd (UTC) naar lokale "JJJJ-MM-DDTUU:MM". */
+export function localStamp(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function formatId(prop: Property, value: PropValue): string {
+  if (typeof value !== "number") return "";
+  return prop.idPrefix ? `${prop.idPrefix}-${value}` : String(value);
+}
+
+/** Een waarde zoals een mens hem leest: optienamen, personennamen, titels. Voor formules en samentellingen. */
+export function readable(prop: Property | undefined, value: PropValue | undefined, ctx: ComputeContext): FValue {
+  if (value === undefined || value === null) return prop?.type === "checkbox" ? false : null;
+  if (!prop) return value as FValue;
+  switch (prop.type) {
+    case "select":
+    case "status":
+      return prop.options?.find((o) => o.id === value)?.name ?? null;
+    case "multiSelect":
+      return (Array.isArray(value) ? value : []).map((id) => prop.options?.find((o) => o.id === id)?.name ?? "").filter(Boolean);
+    case "person":
+    case "createdBy":
+    case "lastEditedBy":
+      return (Array.isArray(value) ? value : []).map((id) => ctx.people[id] ?? "Onbekend");
+    case "relation": {
+      const rel = prop.relation && ctx.related[prop.relation.databaseId];
+      return (Array.isArray(value) ? value : []).map((id) => rel?.rows.find((r) => r.id === id)?.title || (rel ? "Naamloos" : "…"));
+    }
+    default:
+      return value as FValue;
+  }
+}
+
+function toProp(v: FValue): PropValue {
+  if (v === null || typeof v === "number" || typeof v === "string" || typeof v === "boolean") return Number.isNaN(v) ? null : v;
+  if (Array.isArray(v)) return v.map((x) => toText(x));
+  return v.end ? { start: v.start, end: v.end } : { start: v.start };
+}
+
+function rollupValue(prop: Property, row: Row, schema: DbSchema, ctx: ComputeContext): PropValue {
+  const cfg = prop.rollup;
+  if (!cfg) return null;
+  const relProp = schema.properties.find((p) => p.id === cfg.relation && p.type === "relation");
+  const rel = relProp?.relation && ctx.related[relProp.relation.databaseId];
+  if (!relProp || !rel) return null;
+  const ids = (row.props[relProp.id] as string[] | undefined) ?? [];
+  const linked = ids.map((id) => rel.rows.find((r) => r.id === id)).filter((r): r is Row => !!r);
+  const target = cfg.target === "title" ? undefined : rel.schema.properties.find((p) => p.id === cfg.target);
+  const values = linked.map((r) => (cfg.target === "title" ? r.title : readable(target, r.props[cfg.target], { ...ctx, related: {} })));
+  const nums = values.flatMap((v) => (Array.isArray(v) ? v : [v])).filter((v): v is number => typeof v === "number");
+  switch (cfg.fn) {
+    case "count": return linked.length;
+    case "countNotEmpty": return values.filter((v) => !(v === null || v === "" || v === false || (Array.isArray(v) && !v.length))).length;
+    case "sum": return nums.reduce((a, b) => a + b, 0);
+    case "average": return nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100 : null;
+    case "min": return nums.length ? Math.min(...nums) : null;
+    case "max": return nums.length ? Math.max(...nums) : null;
+    case "percentChecked": return linked.length ? Math.round((values.filter((v) => v === true).length / linked.length) * 100) : null;
+    case "list": return [...new Set(values.flatMap((v) => (Array.isArray(v) ? v : [v])).map((v) => toText(v)).filter(Boolean))];
+  }
+}
+
+export interface ComputeResult {
+  rows: Row[];
+  /** Fouten per formuleveld (veld-id → melding), zoals een tikfout in de formule. */
+  errors: Record<string, string>;
+}
+
+/** Vult de uitgerekende velden in voor alle rijen. Rijen zonder uitgerekende velden blijven hetzelfde object. */
+export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext): ComputeResult {
+  const computed = schema.properties.filter((p) => ["rollup", "formula", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy"].includes(p.type));
+  const errors: Record<string, string> = {};
+  if (!computed.length) return { rows, errors };
+
+  const parsed = new Map<string, Node>();
+  for (const p of schema.properties) {
+    if (p.type !== "formula") continue;
+    try {
+      parsed.set(p.id, parseFormula(p.formula?.expression ?? ""));
+    } catch (e) {
+      errors[p.id] = e instanceof FormulaError ? e.message : "De formule klopt niet.";
+    }
+  }
+  const byName = new Map(schema.properties.map((p) => [p.name.toLowerCase(), p]));
+
+  const out = rows.map((row) => {
+    const props: Props = { ...row.props };
+    for (const p of computed) {
+      if (p.type === "createdTime") props[p.id] = { start: localStamp(row.createdAt) };
+      else if (p.type === "lastEditedTime") props[p.id] = { start: localStamp(row.updatedAt) };
+      else if (p.type === "createdBy") props[p.id] = row.createdBy ? [row.createdBy] : [];
+      else if (p.type === "lastEditedBy") props[p.id] = row.updatedBy ? [row.updatedBy] : [];
+      else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, ctx);
+    }
+    // Formules als laatste, op aanvraag en met bewaking tegen kringverwijzingen.
+    const busy = new Set<string>();
+    const done = new Set<string>();
+    const formulaValue = (p: Property): PropValue => {
+      if (done.has(p.id)) return props[p.id] ?? null;
+      const node = parsed.get(p.id);
+      if (!node) return null;
+      if (busy.has(p.id)) {
+        errors[p.id] = "Deze formule verwijst (via een andere formule) naar zichzelf.";
+        return null;
+      }
+      busy.add(p.id);
+      let value: PropValue = null;
+      try {
+        value = toProp(
+          evaluate(node, {
+            now: ctx.now,
+            prop: (name) => {
+              const target = byName.get(name.toLowerCase());
+              if (!target) {
+                if (["naam", "titel", "title", "name"].includes(name.toLowerCase())) return row.title;
+                throw new FormulaError(`Er is geen veld "${name}".`);
+              }
+              if (target.type === "formula") return readable(target, formulaValue(target), ctx);
+              return readable(target, props[target.id], ctx);
+            },
+          }),
+        );
+      } catch (e) {
+        value = null;
+        if (!(e instanceof FormulaError)) throw e;
+        // Een fout in één rij (bijvoorbeeld een leeg getal) is geen fout in de formule zelf: alleen deze cel leeg.
+        if (/naar zichzelf|geen veld|Onbekende functie|verwacht/.test(e.message)) errors[p.id] = e.message;
+      }
+      busy.delete(p.id);
+      done.add(p.id);
+      props[p.id] = value;
+      return value;
+    };
+    for (const p of schema.properties) if (p.type === "formula") formulaValue(p);
+    return { ...row, props };
+  });
+  return { rows: out, errors };
+}
+
+/** Volgend ID-nummer voor een nieuwe rij. */
+export function nextIdNumber(rows: { props: Props }[], prop: Property): number {
+  let max = 0;
+  for (const r of rows) {
+    const v = r.props[prop.id];
+    if (typeof v === "number" && v > max) max = v;
+  }
+  return max + 1;
+}

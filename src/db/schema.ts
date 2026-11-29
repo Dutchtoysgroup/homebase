@@ -84,6 +84,30 @@ export const apiTokens = app.table(
   (t) => [uniqueIndex("api_tokens_hash_idx").on(t.tokenHash)],
 );
 
+/**
+ * Meldingen (het belletje bovenin): iemand noemde je met @, deelde een pagina, voegde je toe aan een ruimte of zette
+ * je in een persoonsveld. Eén regel per ontvanger.
+ */
+export const notifications = app.table(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    actorId: uuid("actor_id"),
+    /** mention, share, space, assigned */
+    kind: text("kind").notNull(),
+    pageId: uuid("page_id"),
+    spaceId: uuid("space_id"),
+    details: jsonb("details"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("notifications_user_idx").on(t.userId, t.createdAt.desc()),
+    index("notifications_unread_idx").on(t.userId).where(sql`${t.readAt} IS NULL`),
+  ],
+);
+
 export const spaces = app.table(
   "spaces",
   {

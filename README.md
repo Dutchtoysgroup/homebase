@@ -33,6 +33,7 @@ op de oorspronkelijke gedeelde pagina; in de repository is het een naslagdocumen
 | 1. Schrijven | Editor met blokken, /-menu, sneltoetsen, slepen, tabellen, kolommen, uitklapblokken, uploads, @-verwijzingen, automatisch opslaan, zoeken (Ctrl+K), wijzigingen van anderen binnen enkele seconden | **Klaar** |
 | 2. Plannen | Databases met tabel, bord en kalender, eigen velden en statussen, filteren, sorteren en groeperen, database midden op een pagina, Mijn taken met slimme lijsten (Vandaag, Morgen, 7 dagen), stagiair-werkplek naar Liv's voorbeeld, sjablonen (notulen, logboek, contentplanning, idee) | **Klaar** |
 | 3. Import en test | Import uit Notion (Beheer → Importeren uit Notion) en het testplan voor twee weken naast Notion | **Import klaar**; draait sinds 29-11-2026 op Azure, de test kan starten |
+| 4. Uitbreiding | Databases met 20 veldtypes (o.a. relatie, samentelling, formule, ID, gemaakt/bewerkt om/door, telefoon, e-mail, plaats), lijst en galerij, voorwaardelijke kleur, weergavelink, vergrendelen, verwijderde rijen terugzetten; @-vermelden op gedeelde pagina's en een meldingencentrum; API en MCP | **Klaar** |
 
 ## Lokaal starten
 
@@ -87,6 +88,8 @@ GitHub Actions draait dezelfde controles bij elke push (`.github/workflows/ci.ym
 | `src/lib/docs.ts` | Pagina-inhoud als Yjs-document: opslaan, samenvoegen, ophalen, wie er nog meer is |
 | `src/components/editor/` | De editor (BlockNote) met /-menu, kolommen en @-verwijzingen |
 | `src/lib/db-model.ts` | Databases: veldtypes, weergaven, filteren, sorteren, groeperen (pure functies, ook in de browser) |
+| `src/lib/db-compute.ts`, `src/lib/formula.ts` | Uitgerekende velden (relaties, samentellingen, formules, ID, gemaakt/bewerkt) en de formuletaal, met eigen parser (geen eval) |
+| `src/lib/notifications.ts` | Meldingen: @-vermelden, delen, toegevoegd aan een ruimte, in een persoonsveld gezet |
 | `src/lib/db-templates.ts` | Databasesjablonen: Kalender en taken, To Do, Contentkalender, Notities, Afgeronde projecten |
 | `src/lib/databases.ts` | Databases en rijen opslaan, Mijn taken, de stagiair-werkplek inrichten |
 | `src/components/database/` | Tabel, bord, kalender, cellen per veldtype, menu's voor velden en weergaven |

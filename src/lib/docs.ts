@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { pagePresence, pages, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser } from "./access";
-import { extractText, fromBase64, toBase64 } from "./yjs-text";
+import { extractText, fromBase64, personMentions, toBase64 } from "./yjs-text";
 
 /**
  * Pagina-inhoud als Yjs-document.
@@ -32,12 +32,17 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
   const update = fromBase64(updateB64);
   if (update.byteLength > MAX_DOC_BYTES) throw new AccessError("Deze wijziging is te groot.");
 
+  // Een nieuwe @-vermelding kan alleen in een update zitten die het woord "targetId" bevat; anders niet zoeken.
+  const mayMention = Buffer.from(update).includes("targetId");
+  let newMentions: string[] = [];
   await db.transaction(async (tx) => {
     // Rij vergrendelen zodat twee gelijktijdige opslagen elkaar niet overschrijven.
     const [row] = await tx.execute<{ doc: Buffer | null }>(sql`SELECT doc FROM pages WHERE id = ${pageId} FOR UPDATE`);
     const doc = new Y.Doc();
     if (row?.doc) Y.applyUpdate(doc, new Uint8Array(row.doc));
+    const before = mayMention ? personMentions(doc) : null;
     Y.applyUpdate(doc, update);
+    if (before) newMentions = [...personMentions(doc)].filter((id) => !before.has(id));
     const state = Y.encodeStateAsUpdate(doc);
     if (state.byteLength > MAX_DOC_BYTES) throw new AccessError("Deze pagina is te groot geworden. Verdeel hem over subpagina's.");
     await tx
@@ -46,6 +51,12 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
       .where(eq(pages.id, pageId));
     doc.destroy();
   });
+  // Melding voor wie je net noemde, als die de pagina kan openen.
+  if (newMentions.length) {
+    const [{ pageAudience }, { notify }] = await Promise.all([import("./access"), import("./notifications")]);
+    const audience = await pageAudience(pageId);
+    await notify({ userIds: newMentions.filter((id) => audience.has(id)), actor: user, kind: "mention", pageId });
+  }
 }
 
 export interface PullResult {

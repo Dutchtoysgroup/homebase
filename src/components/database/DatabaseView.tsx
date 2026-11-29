@@ -3,11 +3,13 @@
 import { TableSkeleton } from "@/components/Skeletons";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { applyView, dayKey, type Context } from "@/lib/db-model";
+import { applyView, dayKey, matches, type Color, type Context, type Row } from "@/lib/db-model";
+import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
 import { AddViewButton, ViewSettings } from "./menus";
 import { useDatabase } from "./useDatabase";
-import { BoardView, CalendarView, TableView } from "./views";
+import { DbExtProvider, type DbExt } from "./context";
+import { BoardView, CalendarView, GalleryView, ListView, TableView } from "./views";
 
 const VIEW_KEY = (id: string) => `homebase:view:${id}`;
 
@@ -33,17 +35,38 @@ export function DatabaseView({
 
   useEffect(() => {
     if (initialViewId) return;
+    // Een gedeelde link naar een weergave (?weergave=…) gaat voor; anders de laatst gekozen weergave.
+    const fromLink = !inline ? new URLSearchParams(window.location.search).get("weergave") : null;
+    if (fromLink) return setViewId(fromLink);
     try {
       const stored = localStorage.getItem(VIEW_KEY(databaseId));
       if (stored) setViewId(stored);
     } catch {
       /* geen opslag beschikbaar */
     }
-  }, [databaseId, initialViewId]);
+  }, [databaseId, initialViewId, inline]);
 
   const ctx: Context = useMemo(() => ({ today: dayKey(new Date()), me }), [me]);
   const view = data?.schema.views.find((v) => v.id === viewId) ?? data?.schema.views[0];
-  const rows = useMemo(() => (data && view ? applyView(data.rows, view, data.schema, ctx) : []), [data, view, ctx]);
+  // Uitgerekende velden (formules, samentellingen, relaties, gemaakt/bewerkt) opnieuw bij elke wijziging, ook optimistisch.
+  const computed = useMemo(
+    () => (data ? computeRows(data.rows, data.schema, { people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related ?? {} }) : null),
+    [data],
+  );
+  const rows = useMemo(() => (computed && data && view ? applyView(computed.rows, view, data.schema, ctx) : []), [computed, data, view, ctx]);
+  const ext: DbExt = useMemo(
+    () => ({
+      databaseId,
+      related: data?.related ?? {},
+      errors: computed?.errors ?? {},
+      schemaEditable: Boolean(data?.canEditSchema ?? data?.canEdit),
+      colorOf: (row: Row): Color | null => {
+        if (!data || !view?.colorRules?.length) return null;
+        return view.colorRules.find((r) => matches(row, r, data.schema, ctx))?.color ?? null;
+      },
+    }),
+    [databaseId, data, computed, view, ctx],
+  );
 
   const choose = (id: string) => {
     setViewId(id);
@@ -64,6 +87,7 @@ export function DatabaseView({
 
   const props = { api, schema: data.schema, view, rows, people: data.people, editable: data.canEdit, ctx };
   return (
+    <DbExtProvider value={ext}>
     <div
       className={"db" + (inline ? " db-inline" : "")}
       contentEditable={false}
@@ -85,10 +109,23 @@ export function DatabaseView({
               {v.name}
             </button>
           ))}
-          {data.canEdit && <AddViewButton schema={data.schema} onAdd={(s, id) => { void api.saveSchema(s); choose(id); }} />}
+          {ext.schemaEditable && <AddViewButton schema={data.schema} onAdd={(s, id) => { void api.saveSchema(s); choose(id); }} />}
         </div>
         <span className="muted db-count">{rows.length} {rows.length === 1 ? "item" : "items"}</span>
-        {data.canEdit && <ViewSettings schema={data.schema} view={view} people={data.people} onSave={api.saveSchema} />}
+        {data.schema.locked && <span className="tag neutral" title="Velden en weergaven kan alleen iemand met volledige toegang aanpassen">Vergrendeld</span>}
+        {data.canEdit && (
+          <ViewSettings
+            schema={data.schema}
+            view={view}
+            people={data.people}
+            databaseId={databaseId}
+            schemaEditable={ext.schemaEditable}
+            canManage={Boolean(data.canManage)}
+            onSave={api.saveSchema}
+            onDuplicate={(s: typeof data.schema, id: string) => { void api.saveSchema(s); choose(id); }}
+            onRestored={() => void api.reload()}
+          />
+        )}
       </div>
       {error && (
         <p className="db-error" role="alert">
@@ -98,6 +135,9 @@ export function DatabaseView({
       {view.type === "table" && <TableView {...props} />}
       {view.type === "board" && <BoardView {...props} />}
       {view.type === "calendar" && <CalendarView {...props} />}
+      {view.type === "list" && <ListView {...props} />}
+      {view.type === "gallery" && <GalleryView {...props} />}
     </div>
+    </DbExtProvider>
   );
 }

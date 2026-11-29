@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CircleCheckBig, House, KeyRound, LogOut, Plus, Settings, Star, Trash2, Users, UsersRound } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
+import { NotificationBell } from "./NotificationBell";
 import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
 import { can } from "@/lib/permissions";
@@ -20,10 +21,13 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
   const data = await getSidebar(user);
   return (
     <nav className="sidebar" aria-label="Werkplek">
-      <Link href="/" className="brand" aria-label="Homebase, naar je werkplek">
-        <HomebaseMark size={26} title="" />
-        <span>Homebase</span>
-      </Link>
+      <div className="brand-row">
+        <Link href="/" className="brand" aria-label="Homebase, naar je werkplek">
+          <HomebaseMark size={26} title="" />
+          <span>Homebase</span>
+        </Link>
+        <NotificationBell />
+      </div>
 
       <div className="side-group">
         <SearchButton />

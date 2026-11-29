@@ -10,6 +10,7 @@ import {
   dayOf,
   dbSchemaSchema,
   firstOfType,
+  isComputed,
   statusGroupOf,
   withDefaults,
   type DateValue,
@@ -18,6 +19,7 @@ import {
   type Row,
 } from "./db-model";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
+import type { RelatedDb } from "./db-compute";
 
 export interface DatabaseData {
   id: string;
@@ -27,16 +29,59 @@ export interface DatabaseData {
   canEdit: boolean;
   /** Actieve collega's (voor het persoonsveld) en iedereen die in de rijen genoemd wordt. */
   people: { id: string; name: string }[];
+  /** Databases waar relatievelden naar wijzen en die jij mag lezen, met hun rijen (voor titels en samentellingen). */
+  related: Record<string, RelatedDb>;
+  /** Jij mag velden en weergaven aanpassen (bewerkrecht, en bij een vergrendelde database volledige toegang). */
+  canEditSchema: boolean;
+  /** Volledige toegang: mag de database vergrendelen en ontgrendelen. */
+  canManage: boolean;
 }
 
-function toRow(r: { id: string; title: string; props: unknown; createdAt: Date; updatedAt: Date }): Row {
+const rowColumns = {
+  id: pages.id, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt,
+  createdBy: pages.createdBy, updatedBy: pages.updatedBy,
+};
+
+function toRow(r: { id: string; title: string; props: unknown; createdAt: Date; updatedAt: Date; createdBy?: string | null; updatedBy?: string | null }): Row {
   return {
     id: r.id,
     title: r.title,
     props: (r.props as Props | null) ?? {},
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
+    createdBy: r.createdBy ?? null,
+    updatedBy: r.updatedBy ?? null,
   };
+}
+
+async function rowsOf(databaseId: string) {
+  return db
+    .select(rowColumns)
+    .from(pages)
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+    .orderBy(asc(pages.position), asc(pages.createdAt));
+}
+
+/** Gekoppelde databases die deze gebruiker mag lezen. Geen toegang = niet meegegeven (titels tonen dan "…"). */
+async function relatedFor(user: CurrentUser, schema: DbSchema, selfId: string, selfRows: Row[], selfTitle: string) {
+  const ids = [...new Set(schema.properties.flatMap((p) => (p.type === "relation" && p.relation ? [p.relation.databaseId] : [])))];
+  const related: Record<string, RelatedDb> = {};
+  await Promise.all(
+    ids.map(async (id) => {
+      if (id === selfId) {
+        related[id] = { id, title: selfTitle, schema, rows: selfRows };
+        return;
+      }
+      try {
+        const a = await getPageAccessCached(user, id);
+        if (a.page.kind !== "database" || a.page.deletedAt) return;
+        related[id] = { id, title: a.page.title, schema: await loadSchema(id), rows: (await rowsOf(id)).map(toRow) };
+      } catch {
+        /* geen toegang */
+      }
+    }),
+  );
+  return related;
 }
 
 async function nextPosition(parentId: string) {
@@ -97,19 +142,21 @@ export async function getDatabase(user: CurrentUser, databaseId: string): Promis
   const access = await getPageAccessCached(user, databaseId);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
   const schema = await loadSchema(databaseId);
-  const rows = await db
-    .select({ id: pages.id, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt })
-    .from(pages)
-    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
-    .orderBy(asc(pages.position), asc(pages.createdAt));
-  const people = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name));
+  const [rows, people] = await Promise.all([
+    rowsOf(databaseId).then((r) => r.map(toRow)),
+    db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name)),
+  ]);
+  const canEdit = can.edit(access.level) && !access.page.deletedAt;
   return {
     id: databaseId,
     title: access.page.title,
     schema,
-    rows: rows.map(toRow),
-    canEdit: can.edit(access.level) && !access.page.deletedAt,
+    rows,
+    canEdit,
+    canEditSchema: canEdit && (!schema.locked || can.manage(access.level)),
+    canManage: can.manage(access.level),
     people,
+    related: await relatedFor(user, schema, databaseId, rows, access.page.title),
   };
 }
 
@@ -130,10 +177,31 @@ export async function saveSchema(user: CurrentUser, databaseId: string, schema: 
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
   const clean = dbSchemaSchema.parse(schema);
   const expected = base === undefined ? null : JSON.stringify(dbSchemaSchema.parse(base));
+  // Een relatie mag alleen naar een database die jij kunt lezen.
+  for (const p of clean.properties) {
+    if (p.type !== "relation") continue;
+    if (!p.relation) throw new AccessError(`Kies bij "${p.name}" met welke database hij koppelt.`);
+    if (p.relation.databaseId === databaseId) continue;
+    const target = await getPageAccessCached(user, p.relation.databaseId).catch(() => null);
+    if (target?.page.kind !== "database") throw new AccessError(`"${p.name}" wijst naar een database die je niet kunt openen.`);
+  }
   await db.transaction(async (tx) => {
     const [row] = await tx.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId)).for("update");
-    if (expected !== null && JSON.stringify(dbSchemaSchema.parse(row?.dbSchema)) !== expected) throw new SchemaConflictError();
+    const current = dbSchemaSchema.parse(row?.dbSchema);
+    if (expected !== null && JSON.stringify(current) !== expected) throw new SchemaConflictError();
+    // Vergrendeld: alleen wie volledige toegang heeft, past velden en weergaven aan (en zet het slot om).
+    if ((current.locked || Boolean(clean.locked) !== Boolean(current.locked)) && !can.manage(access.level)) {
+      throw new AccessError("Deze database is vergrendeld. Vraag iemand met volledige toegang om velden of weergaven aan te passen.");
+    }
     await tx.update(pages).set({ dbSchema: clean, updatedBy: user.id, updatedAt: new Date() }).where(eq(pages.id, databaseId));
+    // Nieuw ID-veld: bestaande rijen krijgen een nummer in de volgorde waarin ze staan.
+    for (const p of clean.properties) {
+      if (p.type !== "id" || current.properties.some((c) => c.id === p.id)) continue;
+      await tx.execute(sql`
+        UPDATE pages SET props = jsonb_set(coalesce(pages.props, '{}'::jsonb), ARRAY[${p.id}], to_jsonb(s.n))
+        FROM (SELECT id, row_number() OVER (ORDER BY position, created_at) AS n FROM pages WHERE parent_id = ${databaseId} AND kind = 'row') s
+        WHERE pages.id = s.id`);
+    }
   });
   return clean;
 }
@@ -166,28 +234,75 @@ function cleanProps(schema: DbSchema, input: Record<string, unknown>): Props {
   const out: Props = {};
   for (const [key, value] of Object.entries(input)) {
     const prop = schema.properties.find((p) => p.id === key);
-    if (prop) out[key] = cleanValue(prop, value);
+    // Uitgerekende velden en het ID vult Homebase zelf; die kun je niet zetten.
+    if (prop && !isComputed(prop.type)) out[key] = cleanValue(prop, value);
   }
   return out;
+}
+
+/** Wie er in een persoonsveld bij is gekomen (voor een melding). */
+function addedPeople(schema: DbSchema, before: Props, after: Props): string[] {
+  const out = new Set<string>();
+  for (const p of schema.properties) {
+    if (p.type !== "person" || !(p.id in after)) continue;
+    const old = new Set((before[p.id] as string[] | undefined) ?? []);
+    for (const id of (after[p.id] as string[] | undefined) ?? []) if (!old.has(id)) out.add(id);
+  }
+  return [...out];
+}
+
+async function notifyAssigned(user: CurrentUser, rowId: string, databaseId: string, people: string[]) {
+  if (!people.length) return;
+  const { notify } = await import("./notifications");
+  await notify({ userIds: people, actor: user, kind: "assigned", pageId: rowId, details: { databaseId } });
+}
+
+/** Relaties alleen naar bestaande rijen in de gekoppelde database, en alleen als jij die database kunt lezen. */
+async function checkRelations(user: CurrentUser, schema: DbSchema, props: Props) {
+  for (const p of schema.properties) {
+    const ids = props[p.id];
+    if (p.type !== "relation" || !p.relation || !Array.isArray(ids) || !ids.length) continue;
+    await getPageAccessCached(user, p.relation.databaseId);
+    const found = await db
+      .select({ id: pages.id })
+      .from(pages)
+      .where(and(inArray(pages.id, ids as string[]), eq(pages.parentId, p.relation.databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+    const ok = new Set(found.map((f) => f.id));
+    props[p.id] = (ids as string[]).filter((id) => ok.has(id));
+  }
 }
 
 export async function createRow(user: CurrentUser, databaseId: string, input: { title?: string; props?: Record<string, unknown> }) {
   const access = await requirePageLevel(user, databaseId, can.edit);
   if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError("Hier kun je geen rij toevoegen.");
   const schema = await loadSchema(databaseId);
-  const [row] = await db
-    .insert(pages)
-    .values({
-      spaceId: access.space.id,
-      parentId: databaseId,
-      kind: "row",
-      title: (input.title ?? "").slice(0, 300),
-      props: withDefaults(schema, cleanProps(schema, input.props ?? {})),
-      createdBy: user.id,
-      updatedBy: user.id,
-      position: await nextPosition(databaseId),
-    })
-    .returning({ id: pages.id, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt });
+  const props = withDefaults(schema, cleanProps(schema, input.props ?? {}));
+  await checkRelations(user, schema, props);
+  const idProps = schema.properties.filter((p) => p.type === "id");
+  const row = await db.transaction(async (tx) => {
+    // ID's oplopend en uniek: tegelijk toegevoegde rijen wachten even op elkaar.
+    if (idProps.length) await tx.execute(sql`SELECT id FROM pages WHERE id = ${databaseId} FOR UPDATE`);
+    for (const p of idProps) {
+      const [m] = await tx.execute<{ max: number | null }>(sql`
+        SELECT max((props->>${p.id})::numeric)::int AS max FROM pages WHERE parent_id = ${databaseId} AND kind = 'row' AND jsonb_typeof(props->${p.id}) = 'number'`);
+      props[p.id] = (m?.max ?? 0) + 1;
+    }
+    const [r] = await tx
+      .insert(pages)
+      .values({
+        spaceId: access.space.id,
+        parentId: databaseId,
+        kind: "row",
+        title: (input.title ?? "").slice(0, 300),
+        props,
+        createdBy: user.id,
+        updatedBy: user.id,
+        position: await nextPosition(databaseId),
+      })
+      .returning(rowColumns);
+    return r;
+  });
+  await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props));
   return toRow(row);
 }
 
@@ -202,6 +317,9 @@ export async function updateRow(user: CurrentUser, rowId: string, patch: { title
   const schema = await loadSchema(access.page.parentId!);
   // Samenvoegen in de database zelf, zodat twee mensen die tegelijk verschillende cellen van dezelfde rij aanpassen elkaars wijziging niet wissen.
   const patchProps = cleanProps(schema, patch.props ?? {});
+  await checkRelations(user, schema, patchProps);
+  const hasPeople = schema.properties.some((p) => p.type === "person" && p.id in patchProps);
+  const before = hasPeople ? ((await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { props: true } }))?.props as Props | null) ?? {} : {};
   await db
     .update(pages)
     .set({
@@ -211,6 +329,7 @@ export async function updateRow(user: CurrentUser, rowId: string, patch: { title
       updatedAt: new Date(),
     })
     .where(eq(pages.id, rowId));
+  if (hasPeople) await notifyAssigned(user, rowId, access.page.parentId!, addedPeople(schema, before, patchProps));
 }
 
 /** Rij naar de prullenbak. Voor rijen volstaan bewerkrechten op de database, zoals in Notion. */
@@ -222,6 +341,28 @@ export async function deleteRow(user: CurrentUser, rowId: string) {
     .update(pages)
     .set({ deletedAt: new Date(), deletedBy: user.id })
     .where(and(inArray(pages.id, ids), isNull(pages.deletedAt)));
+}
+
+/** Verwijderde rijen van een database (de bovenste, zonder wat eronder hing), om terug te zetten. */
+export async function deletedRows(user: CurrentUser, databaseId: string) {
+  const access = await getPageAccess(user, databaseId);
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  return db
+    .select({ id: pages.id, title: pages.title, deletedAt: pages.deletedAt })
+    .from(pages)
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), sql`${pages.deletedAt} IS NOT NULL`))
+    .orderBy(sql`${pages.deletedAt} DESC`)
+    .limit(200);
+}
+
+/** Rij terugzetten: bewerkrechten op de database volstaan, net als bij verwijderen. */
+export async function restoreRow(user: CurrentUser, rowId: string) {
+  const row = await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { parentId: true, kind: true, deletedAt: true } });
+  if (row?.kind !== "row" || !row.parentId) throw new AccessError("Dit is geen rij in een database.");
+  await requirePageLevel(user, row.parentId, can.edit);
+  if (!row.deletedAt) return;
+  const ids = await descendantIds(rowId);
+  await db.update(pages).set({ deletedAt: null, deletedBy: null }).where(and(inArray(pages.id, ids), eq(pages.deletedAt, row.deletedAt)));
 }
 
 export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: string | null) {
@@ -405,4 +546,17 @@ export async function databaseTitles(ids: string[]) {
   if (!ids.length) return {};
   const rows = await db.select({ id: pages.id, title: pages.title }).from(pages).where(inArray(pages.id, ids));
   return Object.fromEntries(rows.map((r) => [r.id, r.title]));
+}
+
+/** Databases waar een relatieveld naar mag wijzen: alles wat jij kunt lezen in je ruimtes en wat met je gedeeld is. */
+export async function relationTargets(user: CurrentUser) {
+  const { getSidebar } = await import("./access");
+  const sb = await getSidebar(user);
+  const out: { id: string; title: string; spaceName: string }[] = [];
+  for (const s of [sb.privateSpace, ...sb.teamSpaces]) {
+    if (!s) continue;
+    for (const p of s.pages) if (p.kind === "database") out.push({ id: p.id, title: p.title || "Naamloze database", spaceName: s.space.kind === "private" ? "Privé" : s.space.name });
+  }
+  for (const p of sb.sharedWithMe) if (p.kind === "database") out.push({ id: p.id, title: p.title || "Naamloze database", spaceName: "Gedeeld met mij" });
+  return out;
 }

@@ -86,9 +86,9 @@ export async function claimTemplate(pageId: string) {
   return docs.claimTemplate(user, id.parse(pageId));
 }
 
-export async function findMentionTargets(query: string) {
+export async function findMentionTargets(query: string, pageId?: string) {
   const user = await requireUser();
-  return mentionTargets(user, z.string().max(100).parse(query));
+  return mentionTargets(user, z.string().max(100).parse(query), pageId ? id.parse(pageId) : undefined);
 }
 
 export async function toggleFullWidth(form: FormData) {
@@ -351,4 +351,42 @@ export async function revokeApiTokenAction(form: FormData) {
 export async function getMoveTargets(pageId: string) {
   const user = await requireUser();
   return access.moveTargets(user, id.parse(pageId));
+}
+
+// --- Databases: relaties en verwijderde rijen ------------------------------------------------
+
+export async function getRelationTargets() {
+  const user = await requireUser();
+  return dbs.relationTargets(user);
+}
+
+export async function getDeletedRows(databaseId: string) {
+  const user = await requireUser();
+  return dbs.deletedRows(user, id.parse(databaseId));
+}
+
+export async function restoreDatabaseRow(rowId: string) {
+  const user = await requireUser();
+  await dbs.restoreRow(user, id.parse(rowId));
+}
+
+// --- Meldingen -------------------------------------------------------------------------------
+
+export async function getNotifications() {
+  const user = await requireUser();
+  const { listNotifications, unreadCount } = await import("@/lib/notifications");
+  const [items, unread] = await Promise.all([listNotifications(user, 40), unreadCount(user)]);
+  return { items, unread };
+}
+
+export async function getUnreadNotificationCount() {
+  const user = await requireUser();
+  const { unreadCount } = await import("@/lib/notifications");
+  return unreadCount(user);
+}
+
+export async function markNotificationsRead(ids?: string[]) {
+  const user = await requireUser();
+  const { markRead } = await import("@/lib/notifications");
+  await markRead(user, ids ? z.array(id).max(100).parse(ids) : undefined);
 }
