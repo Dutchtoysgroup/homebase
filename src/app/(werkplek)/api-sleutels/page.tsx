@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/session";
 import { listApiTokens } from "@/lib/api/tokens";
 import { revokeApiTokenAction } from "@/app/actions";
 import { NewToken } from "./NewToken";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "API-sleutels" };
 
@@ -44,7 +45,7 @@ export default async function ApiKeysPage() {
                     <td style={{ textAlign: "right" }}>
                       <form action={revokeApiTokenAction}>
                         <input type="hidden" name="tokenId" value={t.id} />
-                        <button className="btn small danger" type="submit">Intrekken</button>
+                        <SubmitButton className="btn small danger">Intrekken</SubmitButton>
                       </form>
                     </td>
                   </tr>

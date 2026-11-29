@@ -3,12 +3,11 @@ import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { favorites, users } from "@/db/schema";
-import { AccessError, childPages, getPageAccess, getSidebar, listColleagues, listGrants, type TreePage } from "@/lib/access";
-import { can, LEVEL_LABELS, type Level } from "@/lib/permissions";
+import { AccessError, childPages, getPageAccessCached, listColleagues, listGrants } from "@/lib/access";
+import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
-import { favorite, toggleFullWidth, move, newDatabase, newPage, newPageFromTemplate, restore, share, trash, unshare } from "@/app/actions";
-import { DatabaseView } from "@/components/database/DatabaseView";
-import { RowProperties } from "@/components/database/RowProperties";
+import { newDatabase, newPage, newPageFromTemplate, restore, share, trash, unshare } from "@/app/actions";
+import { LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { getDatabase, getRowContext } from "@/lib/databases";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_LABELS } from "@/lib/page-templates";
@@ -16,8 +15,24 @@ import type { TemplateName } from "@/components/editor/templates";
 import { TitleEditor } from "@/components/TitleEditor";
 import { IconPicker } from "@/components/IconPicker";
 import { EditorLoader } from "@/components/editor/EditorLoader";
+import { FavoriteButton, WidthToggle } from "@/components/PageToggles";
+import { LiveTitle } from "@/lib/live-titles";
+import { MovePanel } from "@/components/MovePanel";
 import { loadDoc } from "@/lib/docs";
-import { ChevronRight, Eye, FilePlus2, FileText, FolderInput, LayoutTemplate, Maximize2, Minimize2, Share2, Star, Table2, Trash2 } from "lucide-react";
+import { ChevronRight, Eye, FilePlus2, FileText, LayoutTemplate, Share2, Table2, Trash2 } from "lucide-react";
+import { SubmitButton } from "@/components/SubmitButton";
+
+/** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { title: "Niet gevonden" };
+  try {
+    const { page } = await getPageAccessCached(await requireUser(), id);
+    return { title: page.title || "Naamloos" };
+  } catch {
+    return { title: "Geen toegang" };
+  }
+}
 
 export default async function PageView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -26,7 +41,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
 
   let access;
   try {
-    access = await getPageAccess(user, id);
+    access = await getPageAccessCached(user, id);
   } catch (e) {
     if (e instanceof AccessError) {
       return (
@@ -44,14 +59,13 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
 
   const isDatabase = page.kind === "database";
   const isRow = page.kind === "row";
-  const [docState, children, grants, colleagues, fav, owner, sidebar, dbData, rowCtx] = await Promise.all([
+  const [docState, children, grants, colleagues, fav, owner, dbData, rowCtx] = await Promise.all([
     isDatabase ? Promise.resolve(null) : loadDoc(user, page.id),
     childPages(page.id),
     manageable ? listGrants(page.id) : Promise.resolve([]),
     manageable ? listColleagues() : Promise.resolve([]),
     db.query.favorites.findFirst({ where: and(eq(favorites.userId, user.id), eq(favorites.pageId, page.id)) }),
     space.ownerId ? db.query.users.findFirst({ where: eq(users.id, space.ownerId), columns: { name: true } }) : null,
-    manageable && !isRow ? getSidebar(user) : Promise.resolve(null),
     isDatabase ? getDatabase(user, page.id) : Promise.resolve(null),
     isRow ? getRowContext(user, page.id) : Promise.resolve(null),
   ]);
@@ -62,45 +76,14 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
       ? { name: "welcome" as const, refs: {} }
       : null;
 
-  // Verplaatsen (R52): ruimtes en pagina's waar ik mag bewerken, zonder deze pagina en zijn subpagina's.
-  const moveTargets: { value: string; label: string }[] = [];
-  if (sidebar) {
-    const editableSpaces = [
-      ...(sidebar.privateSpace ? [sidebar.privateSpace] : []),
-      ...sidebar.teamSpaces.filter((t) => can.edit(t.level as Level)),
-    ];
-    for (const s of editableSpaces) {
-      moveTargets.push({ value: `space:${s.space.id}`, label: `${s.space.name} (bovenaan)` });
-      const excluded = new Set([page.id]);
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (const p of s.pages) if (p.parentId && excluded.has(p.parentId) && !excluded.has(p.id)) { excluded.add(p.id); grew = true; }
-      }
-      const depth = (p: TreePage): number => {
-        let d = 0;
-        let cur = p;
-        while (cur.parentId) {
-          const parent = s.pages.find((x) => x.id === cur.parentId);
-          if (!parent) break;
-          d++;
-          cur = parent;
-        }
-        return d;
-      };
-      for (const p of s.pages) {
-        if (excluded.has(p.id) || p.kind !== "page") continue;
-        moveTargets.push({ value: `page:${p.id}`, label: `${s.space.name} / ${"  ".repeat(depth(p))}${p.title || "Naamloos"}` });
-      }
-    }
-  }
-
   // Kruimelpad: titels van bovenliggende pagina's alleen tonen als je die zelf mag lezen
   // (een gedeelde subpagina mag niet verraden hoe de rest van iemands privé-ruimte heet).
+  // Toegang via de ruimte (bijna altijd): dan mag je alle bovenliggende pagina's zien, zonder ze stuk voor stuk na te gaan.
   const visibleAncestors = await Promise.all(
     ancestors.map(async (a) => {
+      if (access.viaSpace) return { id: a.id, title: a.title, visible: true };
       try {
-        await getPageAccess(user, a.id);
+        await getPageAccessCached(user, a.id);
         return { id: a.id, title: a.title, visible: true };
       } catch {
         return { id: a.id, title: "", visible: false };
@@ -123,7 +106,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           ))}
           <span>
             <ChevronRight className="sep" aria-hidden />
-            <span className="here" aria-current="page">{page.title || "Naamloos"}</span>
+            <span className="here" aria-current="page"><LiveTitle id={page.id} initial={page.title} /></span>
           </span>
         </nav>
         <span className="spacer" />
@@ -131,24 +114,8 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           {editable ? null : <Eye aria-hidden />}
           {LEVEL_LABELS[level]}
         </span>
-        {editable && (
-          <form action={toggleFullWidth}>
-            <input type="hidden" name="pageId" value={page.id} />
-            <input type="hidden" name="fullWidth" value={String(!page.fullWidth)} />
-            <button className="btn ghost" type="submit" title={page.fullWidth ? "Smalle pagina" : "Volle breedte"}>
-              {page.fullWidth ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
-              {page.fullWidth ? "Smal" : "Breed"}
-            </button>
-          </form>
-        )}
-        {!page.deletedAt && (
-          <form action={favorite}>
-            <input type="hidden" name="pageId" value={page.id} />
-            <button className={"btn ghost" + (fav ? " active" : "")} type="submit" aria-pressed={!!fav}>
-              <Star aria-hidden /> Favoriet
-            </button>
-          </form>
-        )}
+        {editable && <WidthToggle key={`w-${page.id}`} pageId={page.id} initial={page.fullWidth} />}
+        {!page.deletedAt && <FavoriteButton key={`f-${page.id}`} pageId={page.id} initial={!!fav} />}
       </header>
 
       <article className={"page" + (page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "")}>
@@ -159,7 +126,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             {manageable && (
               <form action={restore} style={{ marginLeft: "auto" }}>
                 <input type="hidden" name="pageId" value={page.id} />
-                <button className="btn" type="submit">Terugzetten</button>
+                <SubmitButton className="btn">Terugzetten</SubmitButton>
               </form>
             )}
           </div>
@@ -208,21 +175,21 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           <div className="row page-add">
             <form action={newPage}>
               <input type="hidden" name="parentId" value={page.id} />
-              <button className="btn ghost small" type="submit"><FilePlus2 aria-hidden /> Subpagina</button>
+              <SubmitButton className="btn ghost small"><FilePlus2 aria-hidden /> Subpagina</SubmitButton>
             </form>
             <form action={newPageFromTemplate} className="row">
               <input type="hidden" name="parentId" value={page.id} />
               <select name="template" aria-label="Sjabloon" id="page-template">
                 {PAGE_TEMPLATES.map((t) => <option key={t} value={t}>{PAGE_TEMPLATE_LABELS[t]}</option>)}
               </select>
-              <button className="btn ghost small" type="submit"><LayoutTemplate aria-hidden /> Uit sjabloon</button>
+              <SubmitButton className="btn ghost small"><LayoutTemplate aria-hidden /> Uit sjabloon</SubmitButton>
             </form>
             <form action={newDatabase} className="row">
               <input type="hidden" name="parentId" value={page.id} />
               <select name="template" aria-label="Soort database" id="db-template">
                 {DB_TEMPLATES.map((t) => <option key={t} value={t}>{DB_TEMPLATE_LABELS[t]}</option>)}
               </select>
-              <button className="btn ghost small" type="submit"><Table2 aria-hidden /> Database</button>
+              <SubmitButton className="btn ghost small"><Table2 aria-hidden /> Database</SubmitButton>
             </form>
           </div>
         )}
@@ -238,7 +205,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
                     <input type="hidden" name="pageId" value={page.id} />
                     <input type="hidden" name="userId" value={g.userId} />
                     <span style={{ flex: 1 }}>{g.name} · <span className="muted">{LEVEL_LABELS[g.level]}</span></span>
-                    <button className="btn small" type="submit">Stop delen</button>
+                    <SubmitButton className="btn small">Stop delen</SubmitButton>
                   </form>
                 ))}
                 <form action={share} className="row">
@@ -256,30 +223,16 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
                     <option value="edit">Kan bewerken</option>
                     <option value="full">Volledige toegang</option>
                   </select>
-                  <button className="btn primary" type="submit">Delen</button>
+                  <SubmitButton className="btn primary">Delen</SubmitButton>
                 </form>
               </div>
             </details>
 
-            {!isRow && <details className="panel">
-              <summary><FolderInput aria-hidden /> Verplaatsen</summary>
-              <div>
-                <form action={move} className="row">
-                  <input type="hidden" name="pageId" value={page.id} />
-                  <select name="target" id="move-target" aria-label="Nieuwe plek" style={{ flex: 1, minWidth: 0 }}>
-                    {moveTargets.map((t) => (
-                      <option key={t.value} value={t.value}>{t.label}</option>
-                    ))}
-                  </select>
-                  <button className="btn" type="submit">Verplaatsen</button>
-                </form>
-                <p className="muted" style={{ margin: 0, fontSize: 14 }}>Subpagina&apos;s gaan mee. Ook naar een teamruimte, zoals de Social Media Hub.</p>
-              </div>
-            </details>}
+            {!isRow && <MovePanel pageId={page.id} />}
 
             <form action={trash} className="danger-zone">
               <input type="hidden" name="pageId" value={page.id} />
-              <button className="btn danger small" type="submit"><Trash2 aria-hidden /> Naar prullenbak</button>
+              <SubmitButton className="btn danger small"><Trash2 aria-hidden /> Naar prullenbak</SubmitButton>
             </form>
           </div>
         )}

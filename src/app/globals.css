@@ -776,7 +776,7 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 /* Laadschermen */
 .skeleton {
   display: block; height: 14px; margin-bottom: 12px; border-radius: 7px;
-  background: linear-gradient(90deg, var(--secondary) 0%, color-mix(in oklch, var(--secondary) 40%, var(--card)) 50%, var(--secondary) 100%);
+  background: linear-gradient(90deg, color-mix(in oklch, var(--foreground) 8%, transparent) 0%, color-mix(in oklch, var(--foreground) 14%, transparent) 50%, color-mix(in oklch, var(--foreground) 8%, transparent) 100%);
   background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite;
 }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
@@ -819,3 +819,29 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
   .palette, .palette-backdrop { animation: none; }
   *, *::before, *::after { transition-duration: 0ms !important; }
 }
+
+/* Skeletons per scherm (src/components/Skeletons.tsx) */
+.editor-skeleton { padding: 4px 0 24px; animation: fade-in .2s ease-out .15s both; }
+.table-skeleton { border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; background: var(--card); }
+.ts-row { display: flex; gap: 16px; align-items: center; padding: 11px 14px; border-top: 1px solid var(--hairline); }
+.ts-row > * { flex: 1 1 0; min-width: 0; }
+.ts-row > :first-child { flex-grow: 2; }
+.ts-row:first-child { border-top: 0; }
+.ts-row .skeleton { margin: 0; }
+.ts-head { background: var(--secondary); }
+.list-skeleton { list-style: none; margin: 0; padding: 6px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--card); }
+.list-skeleton li { display: flex; align-items: center; gap: 12px; padding: 10px 8px; }
+.widget-skeleton { display: grid; gap: 12px; }
+/* Pas na een korte pauze tonen: bij een snelle server flitst er dan niets. */
+[aria-busy="true"].delayed { animation: fade-in .2s ease-out .12s both; }
+@media (prefers-reduced-motion: reduce) { .editor-skeleton, [aria-busy="true"].delayed { animation: none; } }
+
+/* Knop die wacht op de server (SubmitButton): het eerste icoon wordt een draaiend rondje. */
+.btn.is-pending, .add-btn.is-pending, .logout.is-pending { cursor: progress; opacity: .75; }
+.is-pending > svg:first-child { display: none; }
+.is-pending::before {
+  content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .is-pending::before { animation-duration: 2s; } }
+.task-pending { opacity: .6; }

@@ -84,6 +84,12 @@ export function CommandPalette() {
     return [...hits, ...commands, ...(all ? [all] : [])];
   }, [hits, query]);
 
+  // De gekozen treffer alvast laden, zodat hij na Enter direct opent.
+  const activeHref = items[active]?.href;
+  useEffect(() => {
+    if (open && activeHref?.startsWith("/p/")) router.prefetch(activeHref);
+  }, [open, activeHref, router]);
+
   function go(item: Item | undefined) {
     if (!item) return;
     setOpen(false);

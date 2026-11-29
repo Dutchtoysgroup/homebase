@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/session";
 import { LEVEL_LABELS } from "@/lib/permissions";
 import { adminCreateTeam, adminSetActive, adminSetMember, adminTransfer } from "@/app/actions";
 import { ArrowRight, ArrowRightLeft, Download, FileText, ScrollText, UserCheck, Users, UsersRound } from "lucide-react";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Beheer" };
 
@@ -76,7 +77,7 @@ export default async function AdminPage() {
                     <form action={adminSetActive}>
                       <input type="hidden" name="userId" value={p.id} />
                       <input type="hidden" name="active" value={String(!p.active)} />
-                      <button className={"btn small" + (p.active ? " danger" : "")} type="submit">{p.active ? "Uitzetten" : "Aanzetten"}</button>
+                      <SubmitButton className={"btn small" + (p.active ? " danger" : "")}>{p.active ? "Uitzetten" : "Aanzetten"}</SubmitButton>
                     </form>
                   )}
                 </td>
@@ -106,7 +107,7 @@ export default async function AdminPage() {
                   <option value="full">{LEVEL_LABELS.full}</option>
                   <option value="remove">Verwijderen uit ruimte</option>
                 </select>
-                <button className="btn small" type="submit">Opslaan</button>
+                <SubmitButton className="btn small">Opslaan</SubmitButton>
               </form>
             ))}
             <form action={adminSetMember} className="row">
@@ -117,7 +118,7 @@ export default async function AdminPage() {
                 ))}
               </select>
               <input type="hidden" name="level" value="edit" />
-              <button className="btn primary" type="submit">Toevoegen</button>
+              <SubmitButton className="btn primary">Toevoegen</SubmitButton>
             </form>
           </div>
         </details>
@@ -125,7 +126,7 @@ export default async function AdminPage() {
       </div>
       <form action={adminCreateTeam} className="row" style={{ marginTop: 12 }}>
         <input type="text" name="name" id="team-name" placeholder="Bijvoorbeeld Social Media Hub" aria-label="Naam van de teamruimte" required style={{ flex: "1 1 260px", maxWidth: 360 }} />
-        <button className="btn" type="submit">Teamruimte maken</button>
+        <SubmitButton className="btn">Teamruimte maken</SubmitButton>
       </form>
       </section>
 
@@ -144,7 +145,7 @@ export default async function AdminPage() {
         <label className="row" style={{ gap: 4 }}>
           <input type="checkbox" name="deactivate" /> account daarna uitzetten
         </label>
-        <button className="btn primary" type="submit">Overdragen</button>
+        <SubmitButton className="btn primary">Overdragen</SubmitButton>
       </form>
       </section>
 

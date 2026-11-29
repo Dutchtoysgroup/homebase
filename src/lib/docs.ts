@@ -4,7 +4,7 @@ import { and, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pagePresence, pages, users } from "@/db/schema";
 import { can } from "./permissions";
-import { AccessError, getPageAccess, requirePageLevel, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser } from "./access";
 import { extractText, fromBase64, toBase64 } from "./yjs-text";
 
 /**
@@ -20,7 +20,7 @@ const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const PRESENCE_WINDOW_SECONDS = 20;
 
 export async function loadDoc(user: CurrentUser, pageId: string): Promise<string | null> {
-  await getPageAccess(user, pageId);
+  await getPageAccessCached(user, pageId);
   const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
   return row?.doc ? toBase64(row.doc) : null;
 }

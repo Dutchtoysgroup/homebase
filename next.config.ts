@@ -21,6 +21,9 @@ const nextConfig: NextConfig = {
   experimental: {
     // Editorwijzigingen gaan als serveractie naar de server; ruim boven de standaard 1 MB.
     serverActions: { bodySizeLimit: "15mb" },
+    // Terug naar een pagina die je net bekeek, komt 30 seconden lang direct uit de cache van de browser. Wijzigingen
+    // van jezelf wissen die cache (revalidatePath); de inhoud zelf haalt de editor bij openen meteen bij.
+    staleTimes: { dynamic: 30 },
   },
 };
 

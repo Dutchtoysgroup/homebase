@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useOptimistic, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { taskComplete, taskQuickAdd, taskReschedule } from "@/app/actions";
 import { addDays, dayKey } from "@/lib/db-model";
@@ -29,11 +29,13 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
   const tomorrow = addDays(today, 1);
   const [tab, setTab] = useState<Tab>("vandaag");
   const [title, setTitle] = useState("");
-  const [done, setDone] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-
-  const open = tasks.filter((t) => !done.has(t.id));
+  const [, start] = useTransition();
+  // Wat je doet, staat meteen in de lijst; de server en de verversing komen erachteraan.
+  type Change = { kind: "add"; task: Task } | { kind: "done"; id: string } | { kind: "move"; id: string; day: string };
+  const [open, apply] = useOptimistic(tasks, (list: Task[], c: Change) =>
+    c.kind === "add" ? [...list, c.task] : c.kind === "done" ? list.filter((t) => t.id !== c.id) : list.map((t) => (t.id === c.id ? { ...t, day: c.day } : t)),
+  );
   const sections: Section[] = useMemo(() => {
     const overdue = open.filter((t) => t.day && t.day < today);
     const on = (d: string) => open.filter((t) => t.day === d);
@@ -65,8 +67,9 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
     }
   }, [open, tab, today, tomorrow]);
 
-  const act = (fn: () => Promise<unknown>) =>
+  const act = (fn: () => Promise<unknown>, change?: Change) =>
     start(async () => {
+      if (change) apply(change);
       try {
         await fn();
         setError(null);
@@ -101,7 +104,11 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
           const value = title.trim();
           if (!value) return;
           setTitle("");
-          act(() => taskQuickAdd(value, addDay));
+          const temp: Task = {
+            id: `nieuw-${crypto.randomUUID()}`, title: value, databaseId: "", databaseTitle: "", day: addDay, time: null,
+            statusName: null, statusColor: null, listName: null, listColor: null, own: true,
+          };
+          act(() => taskQuickAdd(value, addDay), { kind: "add", task: temp });
         }}
       >
         <input
@@ -111,7 +118,7 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
           placeholder={addDay === today ? "Taak voor vandaag toevoegen…" : addDay ? "Taak voor morgen toevoegen…" : "Taak zonder datum toevoegen…"}
           aria-label="Nieuwe taak"
         />
-        <button className="btn primary" type="submit" disabled={pending}><Plus aria-hidden /> Toevoegen</button>
+        <button className="btn primary" type="submit"><Plus aria-hidden /> Toevoegen</button>
       </form>
       {error && <p className="db-error" role="alert">{error}</p>}
 
@@ -123,17 +130,19 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
             </h2>
             <ul className="task-list">
               {s.tasks.map((t) => (
-                <li key={t.id} className="task">
+                <li key={t.id} className={"task" + (t.id.startsWith("nieuw-") ? " task-pending" : "")}>
                   <input
                     type="checkbox"
                     aria-label={`${t.title || "Naamloos"} afvinken`}
-                    onChange={() => {
-                      setDone((d) => new Set(d).add(t.id));
-                      act(() => taskComplete(t.id));
-                    }}
+                    disabled={t.id.startsWith("nieuw-")}
+                    onChange={() => act(() => taskComplete(t.id), { kind: "done", id: t.id })}
                   />
                   <div className="task-main">
-                    <Link href={`/p/${t.id}`} className="task-title">{t.title || "Naamloos"}</Link>
+                    {t.id.startsWith("nieuw-") ? (
+                      <span className="task-title">{t.title}</span>
+                    ) : (
+                      <Link href={`/p/${t.id}`} className="task-title">{t.title || "Naamloos"}</Link>
+                    )}
                     <span className="task-meta">
                       {t.day && t.day !== today && <span className={t.day < today ? "overdue" : ""}>{formatDay(t.day)}</span>}
                       {t.time && <span>{t.time}</span>}
@@ -144,8 +153,8 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
                       {!t.own && <span className="muted">uit {t.databaseTitle || "een database"}</span>}
                     </span>
                   </div>
-                  {t.day !== tomorrow && (
-                    <button type="button" className="btn ghost small task-later" onClick={() => act(() => taskReschedule(t.id, tomorrow))} title="Doorschuiven naar morgen">
+                  {t.day !== tomorrow && !t.id.startsWith("nieuw-") && (
+                    <button type="button" className="btn ghost small task-later" onClick={() => act(() => taskReschedule(t.id, tomorrow), { kind: "move", id: t.id, day: tomorrow })} title="Doorschuiven naar morgen">
                       <ArrowRight aria-hidden /> Morgen
                     </button>
                   )}

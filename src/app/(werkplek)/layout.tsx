@@ -1,6 +1,7 @@
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNav } from "@/components/MobileNav";
 import { Sidebar } from "@/components/Sidebar";
+import { PreloadEditor } from "@/components/Preload";
 import { requireUser } from "@/lib/session";
 
 export default async function WerkplekLayout({ children }: { children: React.ReactNode }) {
@@ -9,6 +10,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
     <div className="shell">
       <MobileNav />
       <CommandPalette />
+      <PreloadEditor />
       <Sidebar user={user} />
       <div className="main">{children}</div>
     </div>

@@ -2,6 +2,7 @@ import { acceptPrivacy } from "@/app/actions";
 import { requireUser } from "@/lib/session";
 import { ArrowRight, FolderOpen, KeyRound, Lock } from "lucide-react";
 import { HomebaseMark } from "@/components/Logo";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Goed om te weten" };
 
@@ -19,7 +20,7 @@ export default async function PrivacyPage() {
           <li><FolderOpen aria-hidden /><span>Bestanden blijven in Box. Projecten waar collega&apos;s op wachten blijven in Monday.</span></li>
         </ul>
         <form action={acceptPrivacy}>
-          <button className="btn primary" type="submit" style={{ width: "100%" }}>Begrepen, aan de slag <ArrowRight aria-hidden /></button>
+          <SubmitButton className="btn primary" style={{ width: "100%" }}>Begrepen, aan de slag <ArrowRight aria-hidden /></SubmitButton>
         </form>
       </div>
     </main>

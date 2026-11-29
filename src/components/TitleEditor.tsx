@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { saveTitle } from "@/app/actions";
+import { publishTitle, useDocumentTitle } from "@/lib/live-titles";
 
 /** Paginatitel die automatisch wordt opgeslagen (R29). */
 export function TitleEditor({ pageId, initial, editable }: { pageId: string; initial: string; editable: boolean }) {
@@ -15,6 +16,7 @@ export function TitleEditor({ pageId, initial, editable }: { pageId: string; ini
     setValue(initial);
     saved.current = initial;
   }, [pageId, initial]);
+  useDocumentTitle(pageId, initial);
 
   function save(next: string) {
     if (next === saved.current) return;
@@ -44,6 +46,7 @@ export function TitleEditor({ pageId, initial, editable }: { pageId: string; ini
         onChange={(e) => {
           const next = e.target.value;
           setValue(next);
+          publishTitle(pageId, next);
           if (timer.current) clearTimeout(timer.current);
           timer.current = setTimeout(() => save(next), 600);
         }}

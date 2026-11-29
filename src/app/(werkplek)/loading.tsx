@@ -1,14 +1,14 @@
+import { Bone, EditorSkeleton } from "@/components/Skeletons";
+
 /** Direct zichtbaar tijdens het laden van een pagina, zodat klikken in de zijbalk meteen reageert. */
 export default function Loading() {
   return (
-    <div aria-busy="true" aria-label="Laden">
-      <div className="topbar"><span className="skeleton" style={{ width: 180, height: 14 }} /></div>
+    <div aria-busy="true" aria-label="Laden" className="delayed">
+      <div className="topbar"><Bone w={180} style={{ margin: 0 }} /><span className="spacer" /><Bone w={110} h={22} style={{ margin: 0, borderRadius: 11 }} /></div>
       <article className="page">
-        <span className="skeleton" style={{ width: "45%", height: 38, marginBottom: 28 }} />
-        <span className="skeleton" style={{ width: "92%" }} />
-        <span className="skeleton" style={{ width: "84%" }} />
-        <span className="skeleton" style={{ width: "88%" }} />
-        <span className="skeleton" style={{ width: "60%" }} />
+        <Bone w={44} h={44} style={{ borderRadius: 10, marginBottom: 16 }} />
+        <Bone w="45%" h={38} style={{ marginBottom: 28 }} />
+        <EditorSkeleton />
       </article>
     </div>
   );

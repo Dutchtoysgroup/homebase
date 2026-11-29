@@ -1,6 +1,7 @@
 import { UsersRound } from "lucide-react";
 import { createSharedSpace } from "@/app/actions";
 import { requireUser } from "@/lib/session";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Nieuwe gedeelde ruimte" };
 
@@ -20,9 +21,9 @@ export default async function NewSpacePage() {
           Naam
           <input type="text" name="name" id="space-name" required maxLength={80} autoFocus placeholder="Bijvoorbeeld Social Media Hub" />
         </label>
-        <button className="btn primary" type="submit" style={{ justifySelf: "start" }}>
+        <SubmitButton className="btn primary" style={{ justifySelf: "start" }}>
           <UsersRound aria-hidden /> Ruimte maken
-        </button>
+        </SubmitButton>
       </form>
     </article>
   );

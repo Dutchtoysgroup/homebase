@@ -125,6 +125,8 @@ export interface PageAccess {
   /** Bovenliggende pagina's, van de wortel naar beneden (voor het kruimelpad). */
   ancestors: PageMeta[];
   level: Level;
+  /** Toegang via de ruimte zelf (eigen privé-ruimte of lid), dus ook tot alle bovenliggende pagina's. */
+  viaSpace: boolean;
 }
 
 /**
@@ -146,16 +148,20 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
   ]);
   if (!space) throw new AccessError("Deze pagina bestaat niet.");
 
-  const result = resolveAccess({
-    user,
-    space: { kind: space.kind, ownerId: space.ownerId },
-    membership,
-    grants: grantRows.map((g) => g.level),
-  });
+  const spaceInput = { user, space: { kind: space.kind, ownerId: space.ownerId }, membership };
+  const result = resolveAccess({ ...spaceInput, grants: grantRows.map((g) => g.level) });
   if (!can.read(result.level)) throw new AccessError();
+  const viaSpace = can.read(resolveAccess({ ...spaceInput, grants: [] }).level);
 
-  return { page, space, ancestors: chain.slice(1).reverse(), ...result };
+  return { page, space, ancestors: chain.slice(1).reverse(), ...result, viaSpace };
 }
+
+/**
+ * Zelfde als getPageAccess, maar binnen één weergave van een scherm maar één keer per pagina uitgerekend (de pagina,
+ * de inhoud, de database en het kruimelpad vragen het allemaal). Alleen voor lezen; buiten een serverweergave
+ * (API, serveracties) rekent hij gewoon elke keer opnieuw.
+ */
+export const getPageAccessCached = cache(getPageAccess);
 
 export async function requirePageLevel(user: CurrentUser, pageId: string, check: (l: Level) => boolean) {
   const access = await getPageAccess(user, pageId);
@@ -464,4 +470,36 @@ export async function childPages(pageId: string) {
     .from(pages)
     .where(and(eq(pages.parentId, pageId), isNull(pages.deletedAt), ne(pages.kind, "row")))
     .orderBy(asc(pages.position), asc(pages.createdAt));
+}
+
+/**
+ * Waar een pagina naartoe kan (R52): ruimtes en pagina's waar ik mag bewerken, zonder de pagina zelf en zijn
+ * subpagina's. Pas opgevraagd als iemand "Verplaatsen" openklapt.
+ */
+export async function moveTargets(user: CurrentUser, pageId: string): Promise<{ value: string; label: string }[]> {
+  const access = await getPageAccess(user, pageId);
+  if (!can.manage(access.level)) throw new AccessError();
+  const sidebar = await getSidebar(user);
+  const out: { value: string; label: string }[] = [];
+  const editableSpaces = [...(sidebar.privateSpace ? [sidebar.privateSpace] : []), ...sidebar.teamSpaces.filter((t) => can.edit(t.level))];
+  for (const s of editableSpaces) {
+    out.push({ value: `space:${s.space.id}`, label: `${s.space.name} (bovenaan)` });
+    const byId = new Map(s.pages.map((p) => [p.id, p]));
+    const excluded = new Set([pageId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const p of s.pages) if (p.parentId && excluded.has(p.parentId) && !excluded.has(p.id)) { excluded.add(p.id); grew = true; }
+    }
+    const depth = (p: TreePage) => {
+      let d = 0;
+      for (let cur = p; cur.parentId && byId.has(cur.parentId) && d < 50; cur = byId.get(cur.parentId)!) d++;
+      return d;
+    };
+    for (const p of s.pages) {
+      if (excluded.has(p.id) || p.kind !== "page") continue;
+      out.push({ value: `page:${p.id}`, label: `${s.space.name} / ${"  ".repeat(depth(p))}${p.title || "Naamloos"}` });
+    }
+  }
+  return out;
 }

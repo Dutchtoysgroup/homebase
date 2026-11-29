@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/session";
 import { adminStartImport } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { ArrowLeft } from "lucide-react";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Importeren uit Notion" };
 
@@ -56,7 +57,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
           </select>
           <span className="muted hint">Importeren in iemands privé-ruimte komt in het beheerlog.</span>
         </label>
-        <button className="btn primary" type="submit">Import starten</button>
+        <SubmitButton className="btn primary">Import starten</SubmitButton>
       </form>
 
       {running && <AutoRefresh everyMs={2000} />}

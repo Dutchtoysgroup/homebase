@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { and, isNull } from "drizzle-orm";
 import { users } from "@/db/schema";
 import { HomebaseMark } from "@/components/Logo";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Inloggen" };
 
@@ -44,10 +45,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {ssoEnabled && entraEnabled && <div className="divider">of</div>}
         {entraEnabled && (
           <form action={loginMicrosoft}>
-            <button className="btn primary" type="submit" style={{ width: "100%" }}>
+            <SubmitButton className="btn primary" style={{ width: "100%" }}>
               <svg viewBox="0 0 21 21" aria-hidden><path fill="#f25022" d="M1 1h9v9H1z" /><path fill="#7fba00" d="M11 1h9v9h-9z" /><path fill="#00a4ef" d="M1 11h9v9H1z" /><path fill="#ffb900" d="M11 11h9v9h-9z" /></svg>
               Inloggen met Microsoft
-            </button>
+            </SubmitButton>
           </form>
         )}
         {!ssoEnabled && !entraEnabled && !devLoginEnabled && (
@@ -61,7 +62,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
                 <option key={u.email} value={u.email}>{u.name}</option>
               ))}
             </select>
-            <button className="btn" type="submit">Testlogin</button>
+            <SubmitButton className="btn">Testlogin</SubmitButton>
           </form>
         )}
         {devLoginEnabled && <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Testlogin staat aan: alleen voor lokaal ontwikkelen.</p>}

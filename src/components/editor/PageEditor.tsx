@@ -69,6 +69,7 @@ const colorFor = (name: string) => COLORS[[...name].reduce((a, c) => a + c.charC
 
 const SAVE_DELAY_MS = 700;
 const POLL_MS = 4000;
+const POLL_MAX_MS = 15_000;
 const REMOTE = "server";
 
 type SaveState = "opgeslagen" | "bezig" | "fout";
@@ -181,25 +182,43 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
   // --- Wijzigingen van anderen ophalen, en laten zien wie er nog meer is --------------------
   const [others, setOthers] = useState<{ name: string; editing: boolean }[]>([]);
   useEffect(() => {
+    // Snel (elke 4 s) als er iemand anders is, er net iets binnenkwam of je zelf typt; anders steeds rustiger, tot
+    // 15 s. Dat blijft binnen het venster waarin anderen zien dat je de pagina open hebt (20 s op de server).
     let stopped = false;
+    let delay = POLL_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (!stopped) timer = setTimeout(pull, delay);
+    };
     const pull = async () => {
-      if (stopped || document.visibilityState !== "visible") return;
+      if (stopped) return;
+      if (document.visibilityState !== "visible") return schedule();
       try {
         const res = await pullDocUpdates(pageId, toB64(Y.encodeStateVector(doc)), Date.now() - lastLocalEdit.current < 30_000);
         if (stopped) return;
         if (res.update) Y.applyUpdate(doc, fromB64(res.update), REMOTE);
         setOthers(res.others);
+        const busy = res.others.length > 0 || Boolean(res.update) || Date.now() - lastLocalEdit.current < 60_000;
+        delay = busy ? POLL_MS : Math.min(Math.round(delay * 1.5), POLL_MAX_MS);
       } catch {
-        /* volgende keer opnieuw */
+        delay = Math.min(delay * 2, POLL_MAX_MS); // volgende keer opnieuw, iets later
       }
+      schedule();
     };
-    const id = setInterval(pull, POLL_MS);
-    document.addEventListener("visibilitychange", pull);
+    const wake = () => {
+      if (document.visibilityState !== "visible") return;
+      delay = POLL_MS;
+      void pull();
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", wake);
     void pull();
     return () => {
       stopped = true;
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", pull);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("focus", wake);
     };
   }, [doc, pageId]);
 

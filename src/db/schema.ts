@@ -106,7 +106,8 @@ export const spaceMembers = app.table(
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     level: accessLevel("level").notNull().default("edit"),
   },
-  (t) => [primaryKey({ columns: [t.spaceId, t.userId] })],
+  // Op gebruiker: de zijbalk zoekt "in welke ruimtes zit ik" bij elke weergave.
+  (t) => [primaryKey({ columns: [t.spaceId, t.userId] }), index("space_members_user_idx").on(t.userId)],
 );
 
 export const pages = app.table(
@@ -148,6 +149,10 @@ export const pages = app.table(
     index("pages_space_idx").on(t.spaceId),
     index("pages_parent_idx").on(t.parentId),
     index("pages_search_idx").using("gin", t.searchVector),
+    // "Recent bewerkt" op het overzicht: per ruimte, nieuwste eerst.
+    index("pages_space_updated_idx").on(t.spaceId, t.updatedAt.desc()),
+    // Prullenbak: alleen verwijderde pagina's, nieuwste eerst; klein, want de meeste pagina's staan er niet in.
+    index("pages_deleted_idx").on(t.deletedAt.desc()).where(sql`${t.deletedAt} IS NOT NULL`),
   ],
 );
 

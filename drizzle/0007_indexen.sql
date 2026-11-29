@@ -1,0 +1,3 @@
+CREATE INDEX "pages_space_updated_idx" ON "app_homebase"."pages" USING btree ("space_id","updated_at" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "pages_deleted_idx" ON "app_homebase"."pages" USING btree ("deleted_at" DESC NULLS LAST) WHERE "app_homebase"."pages"."deleted_at" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "space_members_user_idx" ON "app_homebase"."space_members" USING btree ("user_id");

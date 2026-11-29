@@ -5,6 +5,7 @@ import { AccessError, listColleagues } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { getSharedSpace } from "@/lib/spaces";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Ruimte beheren" };
 
@@ -43,7 +44,7 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
         <form action={renameSharedSpace} className="row" style={{ marginBottom: 8 }}>
           <input type="hidden" name="spaceId" value={space.id} />
           <input type="text" name="name" defaultValue={space.name} aria-label="Naam van de ruimte" required maxLength={80} style={{ flex: "1 1 260px", maxWidth: 360 }} />
-          <button className="btn" type="submit">Naam opslaan</button>
+          <SubmitButton className="btn">Naam opslaan</SubmitButton>
         </form>
       )}
 
@@ -67,7 +68,7 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
                         <select name="level" defaultValue={m.level} aria-label={`Rechten van ${m.name}`}>
                           {LEVEL_OPTIONS.map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
                         </select>
-                        <button className="btn small" type="submit">Opslaan</button>
+                        <SubmitButton className="btn small">Opslaan</SubmitButton>
                       </form>
                     ) : (
                       <span className="tag neutral">{LEVEL_LABELS[m.level]}</span>
@@ -79,7 +80,7 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
                         <input type="hidden" name="spaceId" value={space.id} />
                         <input type="hidden" name="userId" value={m.id} />
                         <input type="hidden" name="level" value="remove" />
-                        <button className="btn small danger" type="submit">{m.id === user.id ? "Verlaten" : "Verwijderen"}</button>
+                        <SubmitButton className="btn small danger">{m.id === user.id ? "Verlaten" : "Verwijderen"}</SubmitButton>
                       </form>
                     )}
                   </td>
@@ -102,7 +103,7 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
               <select name="level" defaultValue="edit" aria-label="Rechten">
                 {LEVEL_OPTIONS.map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
               </select>
-              <button className="btn primary" type="submit">Toevoegen</button>
+              <SubmitButton className="btn primary">Toevoegen</SubmitButton>
             </form>
           ) : (
             <div className="empty-state">Iedereen die al eens heeft ingelogd, zit al in deze ruimte.</div>

@@ -35,14 +35,21 @@ export async function saveUpload(user: CurrentUser, pageId: string, file: File) 
   return { id: row.id, url: `/api/files/${row.id}` };
 }
 
-export async function readUpload(user: CurrentUser, fileId: string) {
+/** Het bestand (zonder inhoud), als je de pagina mag lezen waar het bij hoort. */
+export async function uploadMeta(user: CurrentUser, fileId: string) {
   const row = await db.query.files.findFirst({ where: eq(files.id, fileId) });
   if (!row) throw new AccessError("Dit bestand bestaat niet.");
-  // Leesrechten op de pagina waar het bestand bij hoort; een beheerdersinzage wordt (hooguit eens per uur) gelogd.
   await getPageAccess(user, row.pageId);
-  const data = await storage.get(row.storageKey);
-  return { row, data, inline: INLINE_TYPES.has(row.contentType) };
+  return { row, inline: INLINE_TYPES.has(row.contentType) };
 }
+
+export async function readUpload(user: CurrentUser, fileId: string) {
+  const meta = await uploadMeta(user, fileId);
+  return { ...meta, data: await storage.get(meta.row.storageKey) };
+}
+
+/** Inhoud van een bestand waarvan de rechten al zijn gecontroleerd (uploadMeta). */
+export const readStored = (storageKey: string) => storage.get(storageKey);
 
 /**
  * Ruimt pagina's op die langer dan 30 dagen in de prullenbak staan, met hun subpagina's en bestanden.

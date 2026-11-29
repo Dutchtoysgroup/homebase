@@ -1,5 +1,6 @@
 "use client";
 
+import { TableSkeleton } from "@/components/Skeletons";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { applyView, dayKey, type Context } from "@/lib/db-model";
@@ -56,7 +57,7 @@ export function DatabaseView({
   if (!data || !view) {
     return (
       <div className={"db" + (inline ? " db-inline" : "")} contentEditable={false}>
-        {error ? <p className="db-error">{error}</p> : <p className="muted">Database laden…</p>}
+        {error ? <p className="db-error">{error}</p> : <TableSkeleton rows={4} />}
       </div>
     );
   }

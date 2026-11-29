@@ -347,3 +347,8 @@ export async function revokeApiTokenAction(form: FormData) {
   await revokeApiToken(user, id.parse(str(form, "tokenId")));
   revalidatePath("/api-sleutels");
 }
+
+export async function getMoveTargets(pageId: string) {
+  const user = await requireUser();
+  return access.moveTargets(user, id.parse(pageId));
+}

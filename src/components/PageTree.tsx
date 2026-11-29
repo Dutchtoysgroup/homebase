@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, FileText, Plus, Table2 } from "lucide-react";
 import { newPage } from "@/app/actions";
+import { useLiveTitles } from "@/lib/live-titles";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export interface TreeItem {
   id: string;
@@ -29,6 +31,7 @@ export function PageTree({ items, canAdd }: { items: TreeItem[]; canAdd: boolean
   const pathname = usePathname();
   const activeId = pathname.startsWith("/p/") ? pathname.slice(3) : null;
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const title = useLiveTitles();
 
   const children = useMemo(() => {
     const map = new Map<string | null, TreeItem[]>();
@@ -97,14 +100,14 @@ export function PageTree({ items, canAdd }: { items: TreeItem[]; canAdd: boolean
                   ) : (
                     <FileText className="icon" aria-hidden />
                   )}
-                  <span>{item.title || "Naamloos"}</span>
+                  <span>{title(item.id, item.title) || "Naamloos"}</span>
                 </Link>
                 {canAdd && (
                   <form action={newPage}>
                     <input type="hidden" name="parentId" value={item.id} />
-                    <button className="add-btn" type="submit" aria-label={`Subpagina in ${item.title || "Naamloos"}`} title="Subpagina toevoegen">
+                    <SubmitButton className="add-btn" aria-label={`Subpagina in ${title(item.id, item.title) || "Naamloos"}`} title="Subpagina toevoegen">
                       <Plus aria-hidden />
-                    </button>
+                    </SubmitButton>
                   </form>
                 )}
               </div>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CircleCheckBig, House, KeyRound, LogOut, Plus, Settings, Star, Trash2, Users, UsersRound } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
+import { LiveTitle } from "@/lib/live-titles";
 import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
 import { can } from "@/lib/permissions";
@@ -8,6 +9,7 @@ import { NavLink } from "./NavLink";
 import { PageTree } from "./PageTree";
 import { SearchButton } from "./CommandPalette";
 import { HomebaseMark } from "./Logo";
+import { SubmitButton } from "@/components/SubmitButton";
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/);
@@ -38,7 +40,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
           <h4>Favorieten</h4>
           {data.favorites.map((p) => (
             <NavLink key={p.id} href={`/p/${p.id}`}>
-              <Star className="icon" aria-hidden /> <span>{p.title || "Naamloos"}</span>
+              <Star className="icon" aria-hidden /> <span><LiveTitle id={p.id} initial={p.title} /></span>
             </NavLink>
           ))}
         </section>
@@ -50,7 +52,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
             Privé
             <form action={newPage}>
               <input type="hidden" name="spaceId" value={data.privateSpace.space.id} />
-              <button className="add-btn" type="submit" aria-label="Nieuwe privé-pagina" title="Nieuwe pagina"><Plus aria-hidden /></button>
+              <SubmitButton className="add-btn" aria-label="Nieuwe privé-pagina" title="Nieuwe pagina"><Plus aria-hidden /></SubmitButton>
             </form>
           </h4>
           <PageTree items={data.privateSpace.pages} canAdd />
@@ -66,7 +68,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
               {can.edit(level) && (
                 <form action={newPage}>
                   <input type="hidden" name="spaceId" value={space.id} />
-                  <button className="add-btn" type="submit" aria-label={`Nieuwe pagina in ${space.name}`} title="Nieuwe pagina"><Plus aria-hidden /></button>
+                  <SubmitButton className="add-btn" aria-label={`Nieuwe pagina in ${space.name}`} title="Nieuwe pagina"><Plus aria-hidden /></SubmitButton>
                 </form>
               )}
             </span>
@@ -84,7 +86,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
           <h4>Gedeeld met mij</h4>
           {data.sharedWithMe.map((p) => (
             <NavLink key={p.id} href={`/p/${p.id}`}>
-              <Users className="icon" aria-hidden /> <span>{p.title || "Naamloos"}</span>
+              <Users className="icon" aria-hidden /> <span><LiveTitle id={p.id} initial={p.title} /></span>
             </NavLink>
           ))}
         </section>
@@ -98,7 +100,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
           <span className="avatar" aria-hidden>{initials(user.name)}</span>
           <span className="who-name" title={user.email}>{user.name}</span>
           <form action={logout}>
-            <button type="submit" className="logout" aria-label="Uitloggen" title="Uitloggen"><LogOut aria-hidden /></button>
+            <SubmitButton className="logout" aria-label="Uitloggen" title="Uitloggen"><LogOut aria-hidden /></SubmitButton>
           </form>
         </div>
       </div>

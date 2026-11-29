@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
-import { AccessError, descendantIds, getPageAccess, requirePageLevel, type CurrentUser } from "./access";
+import { AccessError, descendantIds, getPageAccess, requirePageLevel, type CurrentUser, getPageAccessCached } from "./access";
 import {
   addDays,
   cleanValue,
@@ -94,7 +94,7 @@ export async function createDatabase(
 }
 
 export async function getDatabase(user: CurrentUser, databaseId: string): Promise<DatabaseData> {
-  const access = await getPageAccess(user, databaseId);
+  const access = await getPageAccessCached(user, databaseId);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
   const schema = await loadSchema(databaseId);
   const rows = await db
@@ -240,7 +240,7 @@ export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: str
 
 /** Schema en waarden van één rij, voor de eigenschappen bovenaan een rijpagina. */
 export async function getRowContext(user: CurrentUser, rowId: string) {
-  const access = await getPageAccess(user, rowId);
+  const access = await getPageAccessCached(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) return null;
   const schema = await loadSchema(access.page.parentId);
   const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));

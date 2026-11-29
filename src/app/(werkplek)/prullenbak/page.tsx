@@ -2,6 +2,7 @@ import { listTrash } from "@/lib/access";
 import { requireUser } from "@/lib/session";
 import { restore } from "@/app/actions";
 import { FileText, RotateCcw, Trash2 } from "lucide-react";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Prullenbak" };
 
@@ -25,7 +26,7 @@ export default async function TrashPage() {
                 <td style={{ textAlign: "right" }}>
                   <form action={restore}>
                     <input type="hidden" name="pageId" value={p.id} />
-                    <button className="btn small" type="submit"><RotateCcw aria-hidden /> Terugzetten</button>
+                    <SubmitButton className="btn small"><RotateCcw aria-hidden /> Terugzetten</SubmitButton>
                   </form>
                 </td>
               </tr>
