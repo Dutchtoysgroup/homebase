@@ -18,8 +18,8 @@ Gebouwd door Ricardo als `Ricoflexx/EXITnotion` en met de volledige geschiedenis
 overgezet naar `Dutchtoysgroup/homebase`. Er staan geen geheimen in: wachtwoorden, tokens en sleutels komen alleen
 in de GitHub-omgeving `productie` en in Azure (zie `docs/azure-setup.md`).
 
-Ingericht in deze repository: de GitHub-omgeving `productie` (variable `AZURE_WEBAPP_NAME`, secret
-`AZURE_PUBLISH_PROFILE`). De workflow **Controle** draait bij elke push, **Uitrollen** rolt elke push naar `main`
+Ingericht in deze repository: de GitHub-omgeving `productie` (variable `AZURE_WEBAPP_NAME`, ook op repo-niveau,
+en secret `AZURE_PUBLISH_PROFILE`). De workflow **Controle** draait bij elke push, **Uitrollen** rolt elke push naar `main`
 uit. Nog open: Ricardo (en wie verder meebouwt) schrijfrechten geven, en branch protection op `main`.
 
 `docs/beoordeling-eisen.html` is het gearchiveerde onderzoek en de beoordeling van de eisen. Het stemmen werkte alleen

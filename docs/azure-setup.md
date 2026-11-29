@@ -95,7 +95,8 @@ az role assignment create --assignee-object-id 4fd33181-93d4-4e3a-a059-52ec0fef6
 ## App uitrollen
 
 Automatisch bij elke push naar `main` met de workflow **Uitrollen** (GitHub-omgeving `productie`: variable
-`AZURE_WEBAPP_NAME`, secret `AZURE_PUBLISH_PROFILE`). Het publish-profile vernieuwen:
+`AZURE_WEBAPP_NAME`, secret `AZURE_PUBLISH_PROFILE`). `AZURE_WEBAPP_NAME` staat ook op repo-niveau: de `if` van
+de job wordt geëvalueerd vóórdat de omgeving geldt, en zonder die variable slaat de workflow de uitrol over. Het publish-profile vernieuwen:
 `az webapp deployment list-publishing-profiles -g EXITNotion-RG -n dtg-homebase-weu --xml | gh secret set AZURE_PUBLISH_PROFILE --env productie`.
 
 Handmatig: `npm ci && npm run build && bash scripts/package.sh`, daarna
