@@ -18,6 +18,12 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 export const AUDIENCE = "homebase";
 export const ISSUER = "admin";
 export const STATE_COOKIE = "hb_sso_state";
+export const NEXT_COOKIE = "hb_sso_next";
+
+/** Alleen een pad binnen Homebase als terugkeeradres na het inloggen (geen //host of https://…). */
+export function safeNext(next: string | null | undefined): string | null {
+  return typeof next === "string" && /^\/(?!\/)[^\s\\]*$/.test(next) && next.length < 2000 ? next : null;
+}
 
 export class OngeldigTicket extends Error {}
 

@@ -111,7 +111,7 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
           act(() => taskQuickAdd(value, addDay), { kind: "add", task: temp });
         }}
       >
-        <input
+        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
           id="quick-add"
           value={title}
           onChange={(e) => setTitle(e.target.value)}

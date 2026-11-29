@@ -44,7 +44,7 @@ function visibleProps(schema: DbSchema, view: View) {
 function NewRowInput({ onCreate, onCancel, placeholder = "Naam…" }: { onCreate: (title: string) => void; onCancel: () => void; placeholder?: string }) {
   const [title, setTitle] = useState("");
   return (
-    <input
+    <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
       className="cell-input new-row-input"
       autoFocus
       value={title}
@@ -70,7 +70,7 @@ function TitleCell({ row, editable, onRename }: { row: Row; editable: boolean; o
   return (
     <div className="title-cell">
       {editing ? (
-        <input
+        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
           className="cell-input"
           autoFocus
           value={draft}

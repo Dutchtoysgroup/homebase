@@ -56,9 +56,16 @@ functies aan als de app, met de rechten van de gebruiker. Drie ingangen:
 
 | Ingang | Waar | Wie ben je |
 |---|---|---|
+| **Claude-connector (OAuth)** | `https://homebase.dashboard-exit.com/mcp` als aangepaste connector in Claude (Chat, Cowork, Code) | inloggen via admin + toestemming op `/oauth/authorize`; Claude krijgt een eigen sleutel (`hbo_…`, 1 uur, ververst 90 dagen) |
 | DTG Platform-MCP | `dashboard-exit.com/api/mcp`, tools `homebase__…` | het Marketing-account van de koppeling; het marketing dashboard tekent het verzoek naar `/platform/mcp` met `PLATFORM_SECRET` (daar `SSO_HOMEBASE_SECRET`). Wie Homebase nog nooit opende, krijgt dan een account. |
 | Eigen MCP | `POST /api/mcp` (JSON-RPC, geen sessies) | persoonlijke API-sleutel (`Authorization: Bearer hb_…`) |
 | REST | `POST /api/v1/<tool>`, overzicht op `/api/v1`, OpenAPI op `/api/v1/openapi.json` | idem |
+
+De connector volgt de MCP-autorisatiespecificatie: een 401 op `/mcp` wijst naar `/.well-known/oauth-protected-resource/mcp`
+(RFC 9728), die naar `/.well-known/oauth-authorization-server` (RFC 8414). Clients registreren zichzelf op
+`/oauth/register` (RFC 7591, alleen publieke clients met PKCE S256), wisselen codes in op `/oauth/token` en kunnen
+intrekken op `/oauth/revoke`. Een code die twee keer wordt ingewisseld, sluit de koppeling. Code: `src/lib/oauth.ts`,
+tabellen `oauth_clients`, `oauth_codes`, `oauth_tokens`. Gekoppelde apps zie en sluit je onder **API en MCP**.
 
 API-sleutels maakt iedereen zelf (zijbalk → **API en MCP**); ze staan als SHA-256 in `app_homebase.api_tokens` en
 werken niet meer zodra ze zijn ingetrokken of het account uitstaat. Pagina-inhoud gaat als Markdown (of

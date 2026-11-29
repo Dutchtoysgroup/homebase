@@ -31,7 +31,8 @@ export async function loginMicrosoft() {
 }
 
 export async function loginDev(form: FormData) {
-  await signIn("dev", { email: str(form, "email"), redirectTo: "/" });
+  const { safeNext } = await import("@/lib/sso");
+  await signIn("dev", { email: str(form, "email"), redirectTo: safeNext(str(form, "next")) ?? "/" });
 }
 
 export async function logout() {
@@ -389,4 +390,32 @@ export async function markNotificationsRead(ids?: string[]) {
   const user = await requireUser();
   const { markRead } = await import("@/lib/notifications");
   await markRead(user, ids ? z.array(id).max(100).parse(ids) : undefined);
+}
+
+// --- OAuth: toestemming voor een gekoppelde app (Claude-connector) ------------------------------
+
+export async function decideOAuth(form: FormData) {
+  const { auth } = await import("@/auth");
+  const { checkAuthorize, denyRedirect, issueCode } = await import("@/lib/oauth");
+  const session = await auth();
+  const user = session?.user?.id ? await access.getUser(session.user.id) : undefined;
+  if (!user?.active) redirect("/login");
+  const params = Object.fromEntries(new URLSearchParams(str(form, "q")));
+  const check = await checkAuthorize(params);
+  if (!check.ok) redirect(check.fatal ? "/" : check.redirect);
+  const me = { id: user.id, isAdmin: user.isAdmin, active: user.active, name: user.name, email: user.email };
+  redirect(str(form, "decision") === "allow" ? await issueCode(me, check.req) : denyRedirect(check.req));
+}
+
+export async function getOAuthConnections() {
+  const user = await requireUser();
+  const { listConnections } = await import("@/lib/oauth");
+  return listConnections(user);
+}
+
+export async function revokeOAuthConnection(form: FormData) {
+  const user = await requireUser();
+  const { revokeConnection } = await import("@/lib/oauth");
+  await revokeConnection(user, id.parse(str(form, "connectionId")));
+  revalidatePath("/api-sleutels");
 }

@@ -234,7 +234,7 @@ function InlineInput({ property, value, onChange, people }: CellProps) {
     );
   }
   return (
-    <input
+    <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
       ref={input}
       className="cell-input"
       type={property.type === "url" ? "url" : property.type === "email" ? "email" : property.type === "phone" ? "tel" : "text"}
@@ -282,7 +282,7 @@ function OptionsCell({ property, value, onChange, onCreateOption, people }: Cell
       {(close) => (
         <div className="opt-panel">
           {onCreateOption && (
-            <input
+            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               className="pop-input"
               placeholder="Zoek of maak een keuze…"
               value={query}
@@ -354,7 +354,7 @@ function RelationCell({ property, value, onChange, people }: CellProps) {
         <p className="muted pop-note">Je hebt geen toegang tot de gekoppelde database.</p>
       ) : (
         <>
-          <div className="pop-search"><Search aria-hidden /><input className="pop-input" placeholder={`Zoek in ${rel.title || "de database"}…`} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
+          <div className="pop-search"><Search aria-hidden /><input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" placeholder={`Zoek in ${rel.title || "de database"}…`} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
           <ul className="opt-list" role="listbox" aria-multiselectable>
             {rows.map((r) => (
               <li key={r.id}>
@@ -440,7 +440,7 @@ function DateCell({ property, value, onChange, people }: CellProps) {
       <div className="date-panel">
         <label>
           Datum
-          <input
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
             type="date"
             value={dayPart(v?.start)}
             onChange={(e) => set(e.target.value, withEnd ? dayPart(v?.end) || e.target.value : null, withTime)}
@@ -449,7 +449,7 @@ function DateCell({ property, value, onChange, people }: CellProps) {
         {withTime && (
           <label>
             Tijd
-            <input
+            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               type="time"
               value={timePart(v?.start)}
               onChange={(e) => v && onChange({ ...v, start: `${dayPart(v.start)}T${e.target.value}` })}
@@ -459,7 +459,7 @@ function DateCell({ property, value, onChange, people }: CellProps) {
         {withEnd && (
           <label>
             Tot en met
-            <input
+            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               type="date"
               value={dayPart(v?.end)}
               min={dayPart(v?.start)}

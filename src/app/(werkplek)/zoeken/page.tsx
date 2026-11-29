@@ -15,7 +15,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       <form action="/zoeken" role="search" className="row" style={{ flexWrap: "nowrap" }}>
         <div className="search-box">
         <Search aria-hidden />
-        <input
+        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
           type="search"
           name="q"
           id="search-q"

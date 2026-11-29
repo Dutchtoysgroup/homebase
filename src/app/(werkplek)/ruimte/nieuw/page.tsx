@@ -19,7 +19,7 @@ export default async function NewSpacePage() {
       <form action={createSharedSpace} className="panel-card" style={{ display: "grid", gap: 14, maxWidth: 560 }}>
         <label style={{ display: "grid", gap: 6, fontWeight: 500, fontSize: 14 }}>
           Naam
-          <input type="text" name="name" id="space-name" required maxLength={80} autoFocus placeholder="Bijvoorbeeld Social Media Hub" />
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="name" id="space-name" required maxLength={80} autoFocus placeholder="Bijvoorbeeld Social Media Hub" />
         </label>
         <SubmitButton className="btn primary" style={{ justifySelf: "start" }}>
           <UsersRound aria-hidden /> Ruimte maken

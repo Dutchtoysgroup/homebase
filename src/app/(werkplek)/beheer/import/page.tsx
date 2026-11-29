@@ -40,11 +40,11 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
       <form action={adminStartImport} className="import-form panel-card">
         <label>
           Link naar de Notion-pagina
-          <input type="text" name="source" id="import-source" required placeholder="https://www.notion.so/Liv-Stage-Workspace-3bb8…" />
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="source" id="import-source" required placeholder="https://www.notion.so/Liv-Stage-Workspace-3bb8…" />
         </label>
         <label>
           Token van de Notion-integratie
-          <input type="password" name="token" id="import-token" required autoComplete="off" placeholder="ntn_… of secret_…" />
+          <input data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="password" name="token" id="import-token" required autoComplete="off" placeholder="ntn_… of secret_…" />
           <span className="muted hint">Wordt alleen voor deze import gebruikt en nergens opgeslagen.</span>
         </label>
         <label>

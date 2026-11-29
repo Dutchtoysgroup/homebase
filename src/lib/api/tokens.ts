@@ -45,6 +45,9 @@ export async function revokeApiToken(user: CurrentUser, id: string) {
 
 /** De gebruiker achter een sleutel uit een `Authorization: Bearer`-kop, of null. */
 export async function userFromBearer(header: string | null): Promise<CurrentUser | null> {
+  // OAuth-toegangssleutel van een gekoppelde app (Claude-connector), zie src/lib/oauth.ts.
+  const oauth = header?.match(/^Bearer\s+(hbo_[A-Za-z0-9_-]{43})$/)?.[1];
+  if (oauth) return (await import("@/lib/oauth")).userFromOAuthToken(oauth);
   const token = header?.match(/^Bearer\s+(hb_[A-Za-z0-9_-]{43})$/)?.[1];
   if (!token) return null;
   const [row] = await db

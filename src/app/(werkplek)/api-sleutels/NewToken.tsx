@@ -10,7 +10,7 @@ export function NewToken() {
   return (
     <div className="panel" style={{ padding: 16, display: "grid", gap: 10 }}>
       <form action={action} className="row">
-        <input name="name" placeholder="Waarvoor, bijvoorbeeld Claude Code" maxLength={80} required style={{ flex: 1 }} aria-label="Naam van de sleutel" />
+        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" name="name" placeholder="Waarvoor, bijvoorbeeld Claude Code" maxLength={80} required style={{ flex: 1 }} aria-label="Naam van de sleutel" />
         <button className="btn primary" type="submit" disabled={pending}><KeyRound aria-hidden /> Sleutel maken</button>
       </form>
       {state?.error && <div className="banner error" role="alert">{state.error}</div>}

@@ -108,6 +108,49 @@ export const notifications = app.table(
   ],
 );
 
+/**
+ * OAuth voor de MCP-connector (Claude via een URL). Clients registreren zichzelf (RFC 7591), de gebruiker geeft
+ * toestemming, en de client krijgt een kortlevende toegangssleutel plus een verversingssleutel. Alleen hashes.
+ */
+export const oauthClients = app.table("oauth_clients", {
+  clientId: text("client_id").primaryKey(),
+  clientName: text("client_name"),
+  redirectUris: jsonb("redirect_uris").$type<string[]>().notNull(),
+  applicationType: text("application_type"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const oauthCodes = app.table("oauth_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  clientId: text("client_id").notNull(),
+  userId: uuid("user_id").notNull(),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  scope: text("scope").notNull(),
+  resource: text("resource"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
+/** Eén regel per gekoppelde app per gebruiker ("koppeling"); verversen vervangt de sleutels in dezelfde regel. */
+export const oauthTokens = app.table(
+  "oauth_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    clientId: text("client_id").notNull(),
+    scope: text("scope").notNull(),
+    accessHash: text("access_hash").notNull(),
+    accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }).notNull(),
+    refreshHash: text("refresh_hash").notNull(),
+    refreshExpiresAt: timestamp("refresh_expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("oauth_tokens_access_idx").on(t.accessHash), uniqueIndex("oauth_tokens_refresh_idx").on(t.refreshHash), index("oauth_tokens_user_idx").on(t.userId)],
+);
+
 export const spaces = app.table(
   "spaces",
   {

@@ -125,7 +125,7 @@ export default async function AdminPage() {
       ))}
       </div>
       <form action={adminCreateTeam} className="row" style={{ marginTop: 12 }}>
-        <input type="text" name="name" id="team-name" placeholder="Bijvoorbeeld Social Media Hub" aria-label="Naam van de teamruimte" required style={{ flex: "1 1 260px", maxWidth: 360 }} />
+        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="name" id="team-name" placeholder="Bijvoorbeeld Social Media Hub" aria-label="Naam van de teamruimte" required style={{ flex: "1 1 260px", maxWidth: 360 }} />
         <SubmitButton className="btn">Teamruimte maken</SubmitButton>
       </form>
       </section>

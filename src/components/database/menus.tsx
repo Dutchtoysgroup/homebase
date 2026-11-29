@@ -113,7 +113,7 @@ function TypePicker({ value, onPick }: { value?: PropertyType; onPick: (t: Prope
   const match = (t: PropertyType) => !q || PROPERTY_TYPE_LABELS[t].toLowerCase().includes(q.toLowerCase());
   return (
     <div className="type-picker">
-      <div className="pop-search"><Search aria-hidden /><input className="pop-input" placeholder="Type zoeken" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Type zoeken" /></div>
+      <div className="pop-search"><Search aria-hidden /><input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" placeholder="Type zoeken" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Type zoeken" /></div>
       {PROPERTY_TYPE_GROUPS.map((g) => {
         const types = g.types.filter(match);
         if (!types.length) return null;
@@ -226,7 +226,7 @@ export function PropertyConfig({ property, schema, onChange, live = false }: { p
     return (
       <label>
         Voorvoegsel (optioneel)
-        <input className="pop-input" defaultValue={property.idPrefix ?? ""} maxLength={10} placeholder="Bijvoorbeeld TAAK" onBlur={(e) => onChange({ idPrefix: e.target.value.trim().toUpperCase() || undefined })} />
+        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" defaultValue={property.idPrefix ?? ""} maxLength={10} placeholder="Bijvoorbeeld TAAK" onBlur={(e) => onChange({ idPrefix: e.target.value.trim().toUpperCase() || undefined })} />
       </label>
     );
   }
@@ -319,7 +319,7 @@ function NewPropertyForm({ schema, view, onSave }: { schema: DbSchema; view: Vie
       <button type="button" className="btn ghost small" onClick={() => setDraft(null)}><ChevronLeft aria-hidden /> <Icon aria-hidden /> {PROPERTY_TYPE_LABELS[draft.type]}</button>
       <label>
         Naam
-        <input className="pop-input" value={draft.name} autoFocus onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" value={draft.name} autoFocus onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       </label>
       <PropertyConfig property={draft} schema={schema} live onChange={(patch) => setDraft((d) => (d ? { ...d, ...patch } : d))} />
       <button className="btn primary" type="submit" disabled={!ready}>Toevoegen</button>
@@ -353,7 +353,7 @@ function PropertyEditor({ property, schema, view, onSave, close }: { property: P
     <div className="pop-form">
       <label>
         Naam
-        <input className="pop-input" defaultValue={property.name} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== property.name && update({ name: e.target.value.trim() })} />
+        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" defaultValue={property.name} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== property.name && update({ name: e.target.value.trim() })} />
       </label>
       <p className="muted pop-note"><Icon className="inline-icon" aria-hidden />{PROPERTY_TYPE_LABELS[property.type]}</p>
       <PropertyConfig property={property} schema={schema} onChange={update} />
@@ -362,7 +362,7 @@ function PropertyEditor({ property, schema, view, onSave, close }: { property: P
           <strong>Keuzes</strong>
           {(property.options ?? []).map((o) => (
             <div key={o.id} className="opt-edit-row">
-              <input className="pop-input" defaultValue={o.name} aria-label="Naam van de keuze" onBlur={(e) => e.target.value.trim() && updateOption(o.id, { name: e.target.value.trim() })} />
+              <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" defaultValue={o.name} aria-label="Naam van de keuze" onBlur={(e) => e.target.value.trim() && updateOption(o.id, { name: e.target.value.trim() })} />
               <select aria-label="Kleur" value={o.color} onChange={(e) => updateOption(o.id, { color: e.target.value as Option["color"] })}>
                 {COLORS.map((c) => <option key={c} value={c}>{COLOR_LABELS[c]}</option>)}
               </select>
@@ -528,7 +528,7 @@ function FilterRow({ filter, schema, people, onChange, onRemove, extra }: { filt
             {relRows.map((r) => <option key={r.id} value={r.id}>{r.title || "Naamloos"}</option>)}
           </select>
         ) : (
-          <input
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
             className="pop-input"
             aria-label="Waarde"
             inputMode={numeric || filter.op === "eq" || filter.op === "gt" || filter.op === "lt" ? "decimal" : undefined}
@@ -816,7 +816,7 @@ export function ViewSettings({
           <div className="view-menu">
             <div className="view-name">
               <LayoutIcon aria-hidden />
-              <input className="pop-input" defaultValue={view.name} aria-label="Weergavenaam" disabled={ro} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== view.name && setView({ name: e.target.value.trim() })} />
+              <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" defaultValue={view.name} aria-label="Weergavenaam" disabled={ro} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== view.name && setView({ name: e.target.value.trim() })} />
             </div>
             <MenuItem icon={LayoutIcon} label="Lay-out" hint={VIEW_TYPE_LABELS[view.type]} onClick={() => setPanel("layout")} />
             <MenuItem icon={Eye} label="Zichtbaarheid van eigenschappen" hint={visible.length} onClick={() => setPanel("visibility")} />

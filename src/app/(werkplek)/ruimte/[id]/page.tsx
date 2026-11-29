@@ -43,7 +43,7 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
       {canManage && (
         <form action={renameSharedSpace} className="row" style={{ marginBottom: 8 }}>
           <input type="hidden" name="spaceId" value={space.id} />
-          <input type="text" name="name" defaultValue={space.name} aria-label="Naam van de ruimte" required maxLength={80} style={{ flex: "1 1 260px", maxWidth: 360 }} />
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="name" defaultValue={space.name} aria-label="Naam van de ruimte" required maxLength={80} style={{ flex: "1 1 260px", maxWidth: 360 }} />
           <SubmitButton className="btn">Naam opslaan</SubmitButton>
         </form>
       )}

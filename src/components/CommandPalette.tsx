@@ -102,7 +102,7 @@ export function CommandPalette() {
       <div className="palette" role="dialog" aria-modal="true" aria-label="Snelzoeken">
         <div className="palette-input">
           <Search aria-hidden />
-          <input
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}

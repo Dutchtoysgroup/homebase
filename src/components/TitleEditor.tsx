@@ -36,7 +36,7 @@ export function TitleEditor({ pageId, initial, editable }: { pageId: string; ini
 
   return (
     <div>
-      <input
+      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
         id="page-title"
         className="title-input"
         value={value}
