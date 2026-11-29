@@ -1,0 +1,507 @@
+import "server-only";
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { favorites, users } from "@/db/schema";
+import * as access from "@/lib/access";
+import { AccessError, type CurrentUser } from "@/lib/access";
+import * as admin from "@/lib/admin";
+import * as dbs from "@/lib/databases";
+import * as docs from "@/lib/docs";
+import * as spacesLib from "@/lib/spaces";
+import { can } from "@/lib/permissions";
+import { searchPages } from "@/lib/search";
+import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
+import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
+import { COLORS } from "@/lib/db-model";
+import { readContent, writeContent } from "./content";
+import { PropError, readableProps, resolveProps } from "./props";
+
+/**
+ * Alles wat een gebruiker in Homebase kan, als tools. Eén register voor de MCP (/api/mcp en de DTG Platform-MCP)
+ * en de REST-API (/api/v1/<tool>). Elke tool roept dezelfde functies aan als de app, met de gebruiker van de
+ * sleutel of het platformverzoek; de rechtencontrole zit in die functies, niet hier.
+ *
+ * Bewust niet: inloggen/uitloggen, de live-sync van de editor (daar is write_page_content voor), uploads, en de
+ * Notion-import (vraagt een Notion-token; die blijft in Beheer).
+ */
+
+export interface Tool<S extends z.ZodType = z.ZodType> {
+  name: string;
+  description: string;
+  input: S;
+  /** Wijzigt iets. Lezen heeft `readOnlyHint` in de MCP. */
+  write: boolean;
+  /** Alleen voor beheerders van Homebase (zichtbaar én uitvoerbaar). */
+  adminOnly?: boolean;
+  run: (user: CurrentUser, input: z.infer<S>) => Promise<unknown>;
+}
+
+const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool;
+
+const uuid = z.uuid();
+const level = z.enum(["read", "comment", "edit", "full"]).describe("read = lezen, comment = reageren, edit = bewerken, full = volledige toegang (ook delen, verplaatsen, verwijderen)");
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Datum als JJJJ-MM-DD");
+const target = {
+  parentId: uuid.optional().describe("Maak hem als subpagina van deze pagina"),
+  spaceId: uuid.optional().describe("Of in de wortel van deze ruimte (zonder beide: je privé-ruimte)"),
+};
+const person = z.string().min(1).describe("Collega: id, e-mailadres of naam");
+
+async function colleagueId(ref: string): Promise<string> {
+  const all = await access.listColleagues();
+  const n = ref.trim().toLowerCase();
+  const hit = all.find((c) => c.id === ref) ?? all.find((c) => c.email.toLowerCase() === n) ?? all.filter((c) => c.name.toLowerCase() === n);
+  if (Array.isArray(hit)) {
+    if (hit.length === 1) return hit[0].id;
+    throw new AccessError(hit.length ? `Meerdere collega's heten "${ref}"; gebruik het e-mailadres.` : `Collega "${ref}" niet gevonden.`);
+  }
+  if (!hit) throw new AccessError(`Collega "${ref}" niet gevonden.`);
+  return hit.id;
+}
+
+/** Waar iets komt: onder een pagina, in een ruimte, of (zonder beide) in je privé-ruimte. */
+async function where(user: CurrentUser, i: { parentId?: string; spaceId?: string }) {
+  if (i.parentId) return { parentId: i.parentId };
+  return { parentId: null, spaceId: i.spaceId ?? (await access.ensurePrivateSpace(user)).id };
+}
+
+function pageSummary(p: { id: string; title: string; icon?: string | null; kind?: string; parentId?: string | null }) {
+  return { id: p.id, title: p.title || "Naamloos", icon: p.icon ?? null, kind: p.kind, parentId: p.parentId ?? null };
+}
+
+async function databaseView(user: CurrentUser, databaseId: string) {
+  const data = await dbs.getDatabase(user, databaseId);
+  const people = await access.listColleagues();
+  return {
+    id: data.id,
+    title: data.title,
+    canEdit: data.canEdit,
+    properties: data.schema.properties,
+    views: data.schema.views,
+    rows: data.rows.map((r) => ({ id: r.id, title: r.title, values: readableProps(data.schema, r.props, people), props: r.props, updatedAt: r.updatedAt })),
+  };
+}
+
+async function rowProps(databaseId: string, user: CurrentUser, props: Record<string, unknown> | undefined) {
+  if (!props) return undefined;
+  const data = await dbs.getDatabase(user, databaseId);
+  try {
+    return resolveProps(data.schema, props, await access.listColleagues());
+  } catch (e) {
+    if (e instanceof PropError) throw new AccessError(e.message);
+    throw e;
+  }
+}
+
+export const TOOLS: Tool[] = [
+  // --- Wie en wat ------------------------------------------------------------------------------
+  tool({
+    name: "whoami",
+    description: "Wie je bent in Homebase (naam, e-mail, beheerder ja/nee).",
+    input: z.object({}),
+    write: false,
+    run: async (user) => ({ id: user.id, name: user.name, email: user.email, isAdmin: user.isAdmin }),
+  }),
+  tool({
+    name: "get_overview",
+    description: "Je ruimtes met hun paginaboom (privé en gedeeld), pagina's die met je gedeeld zijn, favorieten en recent bewerkte pagina's. Begin hier om id's te vinden.",
+    input: z.object({}),
+    write: false,
+    run: async (user) => {
+      const sb = await access.getSidebar(user);
+      const space = (s: access.SidebarSpace) => ({
+        id: s.space.id,
+        name: s.space.name,
+        kind: s.space.kind === "private" ? "privé" : "gedeeld",
+        level: s.level,
+        pages: s.pages.map(pageSummary),
+      });
+      return {
+        spaces: [sb.privateSpace, ...sb.teamSpaces].filter(Boolean).map((s) => space(s!)),
+        sharedWithMe: sb.sharedWithMe.map((p) => ({ ...pageSummary(p), level: p.level })),
+        favorites: sb.favorites.map(pageSummary),
+        recent: await access.recentPages(user, 10),
+      };
+    },
+  }),
+  tool({
+    name: "search_pages",
+    description: "Zoek in titels en inhoud van alle pagina's waar je bij kunt (Nederlandse zoekfunctie, woorden als voorvoegsel).",
+    input: z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(50).optional() }),
+    write: false,
+    run: async (user, { query, limit }) =>
+      (await searchPages(user, query, limit ?? 20)).map((h) => ({ ...h, snippet: h.snippet.replace(/<\/?b>/g, "**") })),
+  }),
+  tool({
+    name: "list_colleagues",
+    description: "Actieve collega's in Homebase (id, naam, e-mail), om mee te delen of in een persoonsveld te zetten.",
+    input: z.object({}),
+    write: false,
+    run: async () => access.listColleagues(),
+  }),
+
+  // --- Pagina's --------------------------------------------------------------------------------
+  tool({
+    name: "get_page",
+    description: "Een pagina met zijn inhoud (standaard als Markdown), subpagina's, kruimelpad en je rechten. Voor een database: de velden en rijen. Voor een rij: ook de veldwaarden. Wie volledige toegang heeft, ziet ook met wie de pagina gedeeld is.",
+    input: z.object({
+      pageId: uuid,
+      format: z.enum(["markdown", "blocks"]).optional().describe("markdown (standaard, verliest kolommen en verwijzingen) of blocks (BlockNote-JSON, verliest niets)"),
+      includeContent: z.boolean().optional().describe("Standaard true"),
+    }),
+    write: false,
+    run: async (user, { pageId, format, includeContent }) => {
+      const a = await access.getPageAccess(user, pageId);
+      const p = a.page;
+      const result: Record<string, unknown> = {
+        id: p.id,
+        title: p.title || "Naamloos",
+        icon: p.icon,
+        kind: p.kind,
+        parentId: p.parentId,
+        space: { id: a.space.id, name: a.space.name, kind: a.space.kind === "private" ? "privé" : "gedeeld" },
+        breadcrumb: a.ancestors.map((x) => ({ id: x.id, title: x.title || "Naamloos" })),
+        level: a.level,
+        canEdit: can.edit(a.level) && !p.deletedAt,
+        inTrash: Boolean(p.deletedAt),
+        fullWidth: p.fullWidth,
+        updatedAt: p.updatedAt,
+        children: (await access.childPages(pageId)).filter((c) => c.kind !== "row").map(pageSummary),
+      };
+      if (can.manage(a.level)) result.sharedWith = await access.listGrants(pageId);
+      if (p.kind === "database") result.database = await databaseView(user, pageId);
+      if (p.kind === "row") {
+        const ctx = await dbs.getRowContext(user, pageId);
+        if (ctx) result.row = ctx;
+      }
+      if (includeContent !== false && p.kind !== "database") result.content = await readContent(user, pageId, format ?? "markdown");
+      return result;
+    },
+  }),
+  tool({
+    name: "create_page",
+    description: "Maak een pagina, met optioneel inhoud in Markdown of uit een sjabloon (notulen, logboek, contentplanning, idee; dat vult zich bij de eerste keer openen in de browser).",
+    input: z.object({
+      ...target,
+      title: z.string().max(300).optional(),
+      icon: z.string().max(16).optional().describe("Emoji"),
+      markdown: z.string().max(1_000_000).optional(),
+      template: z.enum(PAGE_TEMPLATES).optional(),
+    }),
+    write: true,
+    run: async (user, i) => {
+      if (i.markdown && i.template) throw new AccessError("Kies markdown óf een sjabloon.");
+      const title = i.title ?? (i.template ? PAGE_TEMPLATE_TITLES[i.template]() : undefined);
+      const page = await access.createPage(user, { ...(await where(user, i)), title });
+      if (i.icon) await access.setPageIcon(user, page.id, i.icon);
+      if (i.template) await docs.setTemplate(user, page.id, i.template);
+      if (i.markdown) await writeContent(user, page.id, { markdown: i.markdown, mode: "replace" });
+      return { id: page.id, title: page.title || "Naamloos", url: `/p/${page.id}` };
+    },
+  }),
+  tool({
+    name: "update_page",
+    description: "Wijzig titel, icoon (null = weg) of volle breedte van een pagina.",
+    input: z.object({
+      pageId: uuid,
+      title: z.string().max(300).optional(),
+      icon: z.string().max(16).nullable().optional(),
+      fullWidth: z.boolean().optional(),
+    }),
+    write: true,
+    run: async (user, i) => {
+      if (i.title !== undefined) await access.renamePage(user, i.pageId, i.title);
+      if (i.icon !== undefined) await access.setPageIcon(user, i.pageId, i.icon);
+      if (i.fullWidth !== undefined) await access.setFullWidth(user, i.pageId, i.fullWidth);
+      return { ok: true };
+    },
+  }),
+  tool({
+    name: "write_page_content",
+    description: "Schrijf de inhoud van een pagina: vervang alles (replace) of zet het achteraan (append). Geef Markdown, of BlockNote-blokken (zoals get_page met format=blocks ze geeft). Wordt samengevoegd met wat iemand tegelijk in de browser typt.",
+    input: z.object({
+      pageId: uuid,
+      mode: z.enum(["replace", "append"]),
+      markdown: z.string().max(1_000_000).optional(),
+      blocks: z.array(z.unknown()).max(5000).optional(),
+    }),
+    write: true,
+    run: async (user, i) => writeContent(user, i.pageId, i),
+  }),
+  tool({
+    name: "move_page",
+    description: "Verplaats een pagina (met subpagina's) onder een andere pagina of naar de wortel van een ruimte. Vereist volledige toegang op de pagina en bewerkrecht op het doel.",
+    input: z.object({ pageId: uuid, ...target }),
+    write: true,
+    run: async (user, i) => {
+      if (!i.parentId && !i.spaceId) throw new AccessError("Geef parentId of spaceId.");
+      await access.movePage(user, i.pageId, i.parentId ? { parentId: i.parentId } : { spaceId: i.spaceId });
+      return { ok: true };
+    },
+  }),
+  tool({
+    name: "trash_page",
+    description: "Zet een pagina (met subpagina's) in de prullenbak. Na 30 dagen is hij definitief weg.",
+    input: z.object({ pageId: uuid }),
+    write: true,
+    run: async (user, { pageId }) => (await access.trashPage(user, pageId), { ok: true }),
+  }),
+  tool({
+    name: "restore_page",
+    description: "Haal een pagina terug uit de prullenbak.",
+    input: z.object({ pageId: uuid }),
+    write: true,
+    run: async (user, { pageId }) => (await access.restorePage(user, pageId), { ok: true }),
+  }),
+  tool({
+    name: "list_trash",
+    description: "Pagina's in de prullenbak die je mag terugzetten.",
+    input: z.object({}),
+    write: false,
+    run: async (user) => access.listTrash(user),
+  }),
+  tool({
+    name: "set_favorite",
+    description: "Zet een pagina bij je favorieten (true) of haal hem eraf (false).",
+    input: z.object({ pageId: uuid, favorite: z.boolean() }),
+    write: true,
+    run: async (user, { pageId, favorite }) => {
+      const now = await db.query.favorites.findFirst({ where: and(eq(favorites.userId, user.id), eq(favorites.pageId, pageId)) });
+      if (Boolean(now) !== favorite) await access.toggleFavorite(user, pageId);
+      return { ok: true, favorite };
+    },
+  }),
+  tool({
+    name: "share_page",
+    description: "Deel een pagina (met subpagina's) met een collega, of wijzig diens niveau. Vereist volledige toegang.",
+    input: z.object({ pageId: uuid, person, level }),
+    write: true,
+    run: async (user, i) => (await access.sharePage(user, i.pageId, await colleagueId(i.person), i.level), { ok: true }),
+  }),
+  tool({
+    name: "unshare_page",
+    description: "Stop met delen van een pagina met een collega.",
+    input: z.object({ pageId: uuid, person }),
+    write: true,
+    run: async (user, i) => (await access.unsharePage(user, i.pageId, await colleagueId(i.person)), { ok: true }),
+  }),
+
+  // --- Databases -------------------------------------------------------------------------------
+  tool({
+    name: "create_database",
+    description: `Maak een database (tabel, bord, kalender) als pagina. Sjablonen: ${DB_TEMPLATES.join(", ")}.`,
+    input: z.object({ ...target, template: z.enum(DB_TEMPLATES).optional(), title: z.string().max(300).optional() }),
+    write: true,
+    run: async (user, i) => {
+      const template = i.template ?? "leeg";
+      const page = await dbs.createDatabase(
+        user,
+        await where(user, i),
+        { template, title: i.title ?? (template === "leeg" ? "Database" : DB_TEMPLATE_LABELS[template]) },
+      );
+      return { id: page.id, url: `/p/${page.id}` };
+    },
+  }),
+  tool({
+    name: "get_database",
+    description: "Velden, weergaven en alle rijen van een database. Elke rij heeft `values` (op veld- en optienaam) en `props` (op id).",
+    input: z.object({ databaseId: uuid }),
+    write: false,
+    run: async (user, { databaseId }) => databaseView(user, databaseId),
+  }),
+  tool({
+    name: "update_database_schema",
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views). Gebruik dit om velden toe te voegen, te hernoemen of weg te halen.",
+    input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()) }) }),
+    write: true,
+    run: async (user, i) => dbs.saveSchema(user, i.databaseId, i.schema),
+  }),
+  tool({
+    name: "add_database_option",
+    description: "Voeg een optie toe aan een keuze-, meerkeuze- of statusveld.",
+    input: z.object({
+      databaseId: uuid,
+      property: z.string().min(1).describe("Veld-id of veldnaam"),
+      name: z.string().min(1).max(100),
+      color: z.enum(COLORS).optional(),
+      group: z.enum(["todo", "doing", "done"]).optional().describe("Alleen voor status: te doen, bezig of klaar"),
+    }),
+    write: true,
+    run: async (user, i) => {
+      const data = await dbs.getDatabase(user, i.databaseId);
+      const prop = data.schema.properties.find((p) => p.id === i.property) ?? data.schema.properties.find((p) => p.name.toLowerCase() === i.property.toLowerCase());
+      if (!prop) throw new AccessError(`Onbekend veld "${i.property}".`);
+      const option = { id: `opt_${crypto.randomUUID().slice(0, 8)}`, name: i.name, color: i.color ?? "gray", ...(i.group ? { group: i.group } : {}) };
+      return dbs.addOption(user, i.databaseId, prop.id, option);
+    },
+  }),
+  tool({
+    name: "add_row",
+    description: "Voeg een rij toe aan een database. `values` mag op veldnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD.",
+    input: z.object({ databaseId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
+    write: true,
+    run: async (user, i) => dbs.createRow(user, i.databaseId, { title: i.title, props: await rowProps(i.databaseId, user, i.values) }),
+  }),
+  tool({
+    name: "update_row",
+    description: "Wijzig de titel en/of velden van een rij. Alleen de genoemde velden veranderen.",
+    input: z.object({ rowId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
+    write: true,
+    run: async (user, i) => {
+      const a = await access.getPageAccess(user, i.rowId);
+      if (a.page.kind !== "row" || !a.page.parentId) throw new AccessError("Dit is geen rij in een database.");
+      await dbs.updateRow(user, i.rowId, { title: i.title, props: await rowProps(a.page.parentId, user, i.values) });
+      return { ok: true };
+    },
+  }),
+  tool({
+    name: "delete_row",
+    description: "Verwijder een rij (gaat naar de prullenbak).",
+    input: z.object({ rowId: uuid }),
+    write: true,
+    run: async (user, { rowId }) => (await dbs.deleteRow(user, rowId), { ok: true }),
+  }),
+  tool({
+    name: "move_row",
+    description: "Zet een rij vóór een andere rij (of achteraan met beforeRowId null).",
+    input: z.object({ rowId: uuid, beforeRowId: uuid.nullable() }),
+    write: true,
+    run: async (user, i) => (await dbs.moveRow(user, i.rowId, i.beforeRowId), { ok: true }),
+  }),
+
+  // --- Mijn taken ------------------------------------------------------------------------------
+  tool({
+    name: "my_tasks",
+    description: "Je openstaande taken: je eigen To Do en rijen in andere databases waar je bij een persoonsveld staat.",
+    input: z.object({}),
+    write: false,
+    run: async (user) => dbs.myTasks(user),
+  }),
+  tool({
+    name: "add_task",
+    description: "Zet een taak in je eigen To Do, eventueel op een dag.",
+    input: z.object({ title: z.string().min(1).max(300), day: day.optional() }),
+    write: true,
+    run: async (user, i) => (await dbs.quickAddTodo(user, i.title.trim(), i.day ?? null), { ok: true }),
+  }),
+  tool({
+    name: "complete_task",
+    description: "Vink een taak af (status naar Klaar).",
+    input: z.object({ rowId: uuid }),
+    write: true,
+    run: async (user, { rowId }) => (await dbs.completeTask(user, rowId), { ok: true }),
+  }),
+  tool({
+    name: "reschedule_task",
+    description: "Verzet een taak naar een andere dag.",
+    input: z.object({ rowId: uuid, day }),
+    write: true,
+    run: async (user, i) => (await dbs.rescheduleTask(user, i.rowId, i.day), { ok: true }),
+  }),
+
+  // --- Gedeelde ruimtes ------------------------------------------------------------------------
+  tool({
+    name: "create_shared_space",
+    description: "Maak een gedeelde ruimte; jij krijgt volledige toegang en kunt collega's toevoegen.",
+    input: z.object({ name: z.string().min(1).max(80) }),
+    write: true,
+    run: async (user, { name }) => {
+      const s = await spacesLib.createSharedSpace(user, name);
+      return { id: s.id, name: s.name };
+    },
+  }),
+  tool({
+    name: "get_shared_space",
+    description: "Een gedeelde ruimte met zijn leden en hun niveau.",
+    input: z.object({ spaceId: uuid }),
+    write: false,
+    run: async (user, { spaceId }) => spacesLib.getSharedSpace(user, spaceId),
+  }),
+  tool({
+    name: "rename_shared_space",
+    description: "Hernoem een gedeelde ruimte (volledige toegang nodig).",
+    input: z.object({ spaceId: uuid, name: z.string().min(1).max(80) }),
+    write: true,
+    run: async (user, i) => (await spacesLib.renameSharedSpace(user, i.spaceId, i.name), { ok: true }),
+  }),
+  tool({
+    name: "set_shared_space_member",
+    description: "Voeg een collega toe aan een gedeelde ruimte, wijzig diens niveau, of haal hem eruit (level null).",
+    input: z.object({ spaceId: uuid, person, level: level.nullable() }),
+    write: true,
+    run: async (user, i) => (await spacesLib.setSharedSpaceMember(user, i.spaceId, await colleagueId(i.person), i.level), { ok: true }),
+  }),
+
+  // --- Beheer (alleen beheerders) ---------------------------------------------------------------
+  tool({
+    name: "admin_overview",
+    description: "Beheer: alle gebruikers (met aantal pagina's), teamruimtes en het beheerlog. Geen inzage in privé-pagina's.",
+    input: z.object({}),
+    write: false,
+    adminOnly: true,
+    run: async (user) => admin.adminOverview(user),
+  }),
+  tool({
+    name: "admin_set_user_active",
+    description: "Beheer: zet een account aan of uit.",
+    input: z.object({ person, active: z.boolean() }),
+    write: true,
+    adminOnly: true,
+    run: async (user, i) => {
+      const all = await db.select({ id: users.id, email: users.email, name: users.name }).from(users);
+      const n = i.person.trim().toLowerCase();
+      const hit = all.find((u) => u.id === i.person || u.email.toLowerCase() === n || u.name.toLowerCase() === n);
+      if (!hit) throw new AccessError(`Gebruiker "${i.person}" niet gevonden.`);
+      await admin.setUserActive(user, hit.id, i.active);
+      return { ok: true };
+    },
+  }),
+  tool({
+    name: "admin_set_team_member",
+    description: "Beheer: voeg iemand toe aan een gedeelde ruimte, wijzig diens niveau of haal hem eruit (level null), ook in ruimtes waar je zelf geen lid van bent.",
+    input: z.object({ spaceId: uuid, person, level: level.nullable() }),
+    write: true,
+    adminOnly: true,
+    run: async (user, i) => (await admin.setTeamMember(user, i.spaceId, await colleagueId(i.person), i.level), { ok: true }),
+  }),
+  tool({
+    name: "admin_transfer_work",
+    description: "Beheer: draag bij vertrek alle pagina's uit iemands privé-ruimte over naar een ruimte (een gedeelde ruimte of de privé-ruimte van een collega), en zet het account eventueel uit.",
+    input: z.object({ person, toSpaceId: uuid, deactivate: z.boolean() }),
+    write: true,
+    adminOnly: true,
+    run: async (user, i) => admin.transferWork(user, { fromUserId: await colleagueId(i.person), toSpaceId: i.toSpaceId, deactivate: i.deactivate }),
+  }),
+];
+
+export function toolsFor(user: CurrentUser): Tool[] {
+  return TOOLS.filter((t) => !t.adminOnly || user.isAdmin);
+}
+
+export class ToolError extends Error {
+  constructor(message: string, readonly status = 400) {
+    super(message);
+  }
+}
+
+/** Voert een tool uit namens `user`. Fouten van de gebruiker (rechten, invoer) komen terug als ToolError. */
+export async function runTool(user: CurrentUser, name: string, args: unknown): Promise<unknown> {
+  const t = toolsFor(user).find((x) => x.name === name);
+  if (!t) throw new ToolError(`Onbekende tool "${name}".`, 404);
+  const parsed = t.input.safeParse(args ?? {});
+  if (!parsed.success) throw new ToolError(`Ongeldige invoer: ${z.prettifyError(parsed.error)}`);
+  try {
+    return await t.run(user, parsed.data);
+  } catch (e) {
+    if (e instanceof AccessError) throw new ToolError(e.message || "Geen toegang.", 403);
+    if (e instanceof z.ZodError) throw new ToolError(`Ongeldige invoer: ${z.prettifyError(e)}`);
+    throw e;
+  }
+}
+
+/** JSON Schema voor de invoer van een tool (MCP inputSchema en OpenAPI). */
+export function inputSchema(t: Tool): Record<string, unknown> {
+  const { $schema: _s, ...schema } = z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+  return schema;
+}

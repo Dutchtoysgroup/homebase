@@ -326,3 +326,24 @@ export async function quickSearch(query: string) {
   const hits = await searchPages(user, z.string().max(200).parse(query), 8);
   return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.spaceName }));
 }
+
+// --- API-sleutels (API en MCP) ---------------------------------------------------------------
+
+export async function createApiTokenAction(_prev: { token?: string; error?: string } | null, form: FormData) {
+  const user = await requireUser();
+  const { createApiToken } = await import("@/lib/api/tokens");
+  try {
+    const { token } = await createApiToken(user, str(form, "name"));
+    revalidatePath("/api-sleutels");
+    return { token };
+  } catch (e) {
+    return { error: e instanceof access.AccessError ? e.message : "Maken is niet gelukt." };
+  }
+}
+
+export async function revokeApiTokenAction(form: FormData) {
+  const user = await requireUser();
+  const { revokeApiToken } = await import("@/lib/api/tokens");
+  await revokeApiToken(user, id.parse(str(form, "tokenId")));
+  revalidatePath("/api-sleutels");
+}

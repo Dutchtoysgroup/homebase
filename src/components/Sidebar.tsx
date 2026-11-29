@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CircleCheckBig, House, LogOut, Plus, Settings, Star, Trash2, Users, UsersRound } from "lucide-react";
+import { CircleCheckBig, House, KeyRound, LogOut, Plus, Settings, Star, Trash2, Users, UsersRound } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
@@ -92,6 +92,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
 
       <div className="side-foot">
         <NavLink href="/prullenbak"><Trash2 className="icon" aria-hidden /> Prullenbak</NavLink>
+        <NavLink href="/api-sleutels"><KeyRound className="icon" aria-hidden /> API en MCP</NavLink>
         {user.isAdmin && <NavLink href="/beheer"><Settings className="icon" aria-hidden /> Beheer</NavLink>}
         <div className="who">
           <span className="avatar" aria-hidden>{initials(user.name)}</span>

@@ -49,6 +49,23 @@ De oude Entra-app-registratie **Homebase** (`92440268-297c-4dff-b6f6-3280bd24e3e
 kan weg. De code voor Entra staat nog in `src/auth.ts`, maar is alleen actief als `AUTH_MICROSOFT_ENTRA_ID_*` is
 gezet.
 
+## API en MCP
+
+Alles wat een gebruiker kan, ook als API en MCP. Eén register van tools (`src/lib/api/tools.ts`) roept dezelfde
+functies aan als de app, met de rechten van de gebruiker. Drie ingangen:
+
+| Ingang | Waar | Wie ben je |
+|---|---|---|
+| DTG Platform-MCP | `dashboard-exit.com/api/mcp`, tools `homebase__…` | het Marketing-account van de koppeling; het marketing dashboard tekent het verzoek naar `/platform/mcp` met `PLATFORM_SECRET` (daar `SSO_HOMEBASE_SECRET`). Wie Homebase nog nooit opende, krijgt dan een account. |
+| Eigen MCP | `POST /api/mcp` (JSON-RPC, geen sessies) | persoonlijke API-sleutel (`Authorization: Bearer hb_…`) |
+| REST | `POST /api/v1/<tool>`, overzicht op `/api/v1`, OpenAPI op `/api/v1/openapi.json` | idem |
+
+API-sleutels maakt iedereen zelf (zijbalk → **API en MCP**); ze staan als SHA-256 in `app_homebase.api_tokens` en
+werken niet meer zodra ze zijn ingetrokken of het account uitstaat. Pagina-inhoud gaat als Markdown (of
+BlockNote-JSON) en wordt als Yjs-update samengevoegd met wat iemand tegelijk in de browser typt.
+
+Bewust niet via de API: uploads, de Notion-import en de live-sync van de editor.
+
 ## Database op het dataplatform
 
 Het dataplatform staat alleen Entra-login toe, dus geen wachtwoord: de web-app logt in met zijn managed identity
@@ -73,8 +90,9 @@ Met de hand (er is geen workflow voor; de geheimen staan alleen in de app-instel
 ```bash
 AUTH=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='AUTH_SECRET'].value" -o tsv)
 SSO=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='ADMIN_SSO_SECRET'].value" -o tsv)
+PLAT=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='PLATFORM_SECRET'].value" -o tsv)
 az deployment group create -g EXITNotion-RG --template-file infra/main.bicep \
-  --parameters authSecret="$AUTH" adminSsoSecret="$SSO" adminEmails="sdijk@dutchtoysgroup.com" assignStorageRole=false
+  --parameters authSecret="$AUTH" adminSsoSecret="$SSO" platformSecret="$PLAT" adminEmails="sdijk@dutchtoysgroup.com" assignStorageRole=false
 ```
 
 `assignStorageRole=false`: met alleen **Contributor** op EXITNotion-RG mag je geen rollen toekennen. De rol

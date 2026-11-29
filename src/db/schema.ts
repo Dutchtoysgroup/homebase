@@ -64,6 +64,26 @@ export const ssoTickets = app.table("sso_tickets", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
+/**
+ * Persoonlijke API-sleutels voor de API (/api/v1) en de MCP (/api/mcp). Een sleutel handelt namens zijn eigenaar en
+ * kan precies wat die kan. Alleen de SHA-256 van de sleutel staat hier; de sleutel zelf ziet de gebruiker één keer.
+ */
+export const apiTokens = app.table(
+  "api_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    /** Eerste tekens van de sleutel (hb_xxxxxx), om hem in de lijst te herkennen. */
+    prefix: text("prefix").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("api_tokens_hash_idx").on(t.tokenHash)],
+);
+
 export const spaces = app.table(
   "spaces",
   {

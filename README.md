@@ -93,6 +93,7 @@ GitHub Actions draait dezelfde controles bij elke push (`.github/workflows/ci.ym
 | `src/components/editor/templates.ts` | Inhoud van sjabloonpagina's (werkplek, tips, notulen, logboek, …) |
 | `src/lib/notion/` | Import uit Notion: API-client, omzetten van blokken en databases, achtergrondtaak |
 | `src/components/editor/schema.tsx` | Het editorschema; ook gebruikt door de server (import) |
+| `src/lib/api/` | API en MCP: het register met tools (`tools.ts`), Markdown ↔ editor (`content.ts`), sleutels, MCP-protocol, OpenAPI |
 | `src/lib/search.ts` | Zoeken met de Nederlandse full-text search van PostgreSQL |
 | `src/lib/files.ts`, `storage.ts` | Uploads: Azure Blob Storage, lokaal een map op schijf |
 | `src/auth.ts`, `src/lib/sso.ts` | Inloggen via admin met het dashboard-account (SSO-ticket), en de lokale testlogin |

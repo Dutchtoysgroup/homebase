@@ -31,6 +31,10 @@ param adminSsoUrl string = 'https://admin.dashboard-exit.com'
 @description('Gedeeld geheim met admin (daar SSO_HOMEBASE_SECRET), minstens 32 tekens.')
 param adminSsoSecret string
 
+@secure()
+@description('Gedeeld geheim met de DTG Platform-MCP (marketing dashboard: SSO_HOMEBASE_SECRET), minstens 32 tekens.')
+param platformSecret string
+
 @description('Subnet voor VNet-integratie in het netwerk van het dataplatform (gedeeld met o.a. Marketing en Zipchat).')
 param subnetId string = resourceId('Data-Platform-PRD-RG', 'Microsoft.Network/virtualNetworks/subnets', 'vnet-dtg-data-platform-prd', 'snet-app-integration')
 
@@ -112,6 +116,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'AUTH_TRUST_HOST', value: 'true' }
         { name: 'ADMIN_SSO_URL', value: adminSsoUrl }
         { name: 'ADMIN_SSO_SECRET', value: adminSsoSecret }
+        { name: 'PLATFORM_SECRET', value: platformSecret }
         { name: 'ADMIN_EMAILS', value: adminEmails }
         { name: 'AZURE_STORAGE_ACCOUNT', value: storage.name }
         { name: 'AZURE_STORAGE_CONTAINER', value: uploads.name }
