@@ -1,6 +1,18 @@
 import type { NextConfig } from "next";
+import pkg from "./package.json";
+
+/**
+ * Eigen id per uitrol (versie + commit). Next.js gebruikt dit om te merken dat een open venster nog de vorige versie
+ * heeft: navigeren wordt dan een gewone paginalading, zodat klikken niet meer stil mislukt na een uitrol. Lokaal
+ * (zonder GITHUB_SHA) staat het uit.
+ */
+const deploymentId =
+  process.env.NEXT_DEPLOYMENT_ID || (process.env.GITHUB_SHA ? `${pkg.version}-${process.env.GITHUB_SHA.slice(0, 7)}` : undefined);
 
 const nextConfig: NextConfig = {
+  deploymentId,
+  // Ook op de server beschikbaar (zie /api/version), want App Service kent de variabele niet.
+  env: { HB_DEPLOYMENT_ID: deploymentId ?? "" },
   // Standalone-build: kleine map met alleen wat nodig is om op Azure App Service te draaien.
   output: "standalone",
   poweredByHeader: false,

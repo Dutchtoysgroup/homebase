@@ -19,6 +19,7 @@ import {
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { findMentionTargets, newInlineDatabase, pullDocUpdates, pushDocUpdate, claimTemplate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
+import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
@@ -71,6 +72,8 @@ const SAVE_DELAY_MS = 700;
 const POLL_MS = 4000;
 const POLL_MAX_MS = 15_000;
 const REMOTE = "server";
+/** Niet-opgeslagen wijzigingen, bewaard vlak voor herladen na een uitrol (per pagina, alleen in dit tabblad). */
+const unsavedKey = (pageId: string) => `hb-unsaved:${pageId}`;
 
 type SaveState = "opgeslagen" | "bezig" | "fout";
 
@@ -143,8 +146,10 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
     try {
       await pushDocUpdate(pageId, toB64(Y.mergeUpdates(batch)));
       setSaveState(pending.current.length ? "bezig" : "opgeslagen");
-    } catch {
+    } catch (e) {
       pending.current = [...batch, ...pending.current];
+      // Nieuwe versie op de server: wijzigingen bewaren en herladen; na het laden gaan ze alsnog naar de server.
+      if (isNewVersionError(e) && reloadForNewVersion()) return;
       setSaveState("fout");
       timer.current = setTimeout(() => void flush(), 5000);
     } finally {
@@ -152,6 +157,37 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
       if (pending.current.length && !timer.current) timer.current = setTimeout(() => void flush(), SAVE_DELAY_MS);
     }
   }, [pageId]);
+
+  // Na herladen door een nieuwe versie: wat nog niet was opgeslagen, terugzetten. Het gaat dan als gewone wijziging
+  // naar de server (Yjs voegt dubbele wijzigingen vanzelf samen).
+  useEffect(() => {
+    if (!editable) return;
+    const saved = sessionStorage.getItem(unsavedKey(pageId));
+    if (!saved) return;
+    sessionStorage.removeItem(unsavedKey(pageId));
+    try {
+      const update = fromB64(saved);
+      Y.applyUpdate(doc, update, REMOTE);
+      pending.current.push(update);
+      setSaveState("bezig");
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        void flush();
+      }, SAVE_DELAY_MS);
+    } catch {
+      /* beschadigd: laten voor wat het is */
+    }
+  }, [doc, editable, pageId, flush]);
+  useEffect(
+    () =>
+      beforeNewVersionReload(() => {
+        if (!pending.current.length) return;
+        sessionStorage.setItem(unsavedKey(pageId), toB64(Y.mergeUpdates(pending.current)));
+        // Niet meer vragen "wijzigingen gaan verloren": ze zijn bewaard.
+        pending.current = [];
+      }),
+    [pageId],
+  );
 
   useEffect(() => {
     if (!editable) return;
@@ -201,7 +237,8 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
         setOthers(res.others);
         const busy = res.others.length > 0 || Boolean(res.update) || Date.now() - lastLocalEdit.current < 60_000;
         delay = busy ? POLL_MS : Math.min(Math.round(delay * 1.5), POLL_MAX_MS);
-      } catch {
+      } catch (e) {
+        if (isNewVersionError(e) && reloadForNewVersion()) return;
         delay = Math.min(delay * 2, POLL_MAX_MS); // volgende keer opnieuw, iets later
       }
       schedule();
