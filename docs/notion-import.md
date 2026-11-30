@@ -2,6 +2,7 @@
 
 Hiermee zet je een werkplek uit Notion over naar Homebase, bijvoorbeeld de stagewerkplek van Liv of de Social Media Hub.
 Iedereen kan importeren (Instellingen → Importeren uit Notion), naar de eigen privé-ruimte of een teamruimte waar je mag bewerken.
+De stappen hieronder staan ook op die pagina zelf.
 
 ## Wat meekomt
 
@@ -57,7 +58,8 @@ Staat een database ergens anders en is hij alleen gekoppeld, deel dan ook die pa
 2. Plak de link van de pagina (in Notion: **•••** → **Link kopiëren**) en het token.
 3. Kies waar het moet komen. Voor een stagewerkplek is dat de privé-ruimte van de stagiair (die moet dus al één keer
    ingelogd zijn). Voor de Social Media Hub is dat een teamruimte.
-4. Klik **Import starten**. De voortgang verschijnt op dezelfde pagina. Reken op ongeveer een minuut per honderd
+4. Klik **Import starten**. Homebase controleert eerst of het token klopt en de pagina gedeeld is; zo niet, dan zie je
+   meteen wat er mis is onder het formulier. Daarna verschijnt de voortgang verschijnt op dezelfde pagina. Reken op ongeveer een minuut per honderd
    pagina's en rijen (Notion laat maar drie verzoeken per seconde toe).
 
 ### 4. Na de import

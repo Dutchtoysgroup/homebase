@@ -287,6 +287,20 @@ export async function startNotionImport(
   const { space: target, level } = await getSpaceAccess(actor, input.targetSpaceId);
   if (!can.edit(level)) throw new AccessError("Je kunt alleen importeren in je eigen privé-ruimte of een teamruimte waar je mag bewerken.");
 
+  // Eerst controleren of het token klopt en de pagina gedeeld is, zodat je dat meteen hoort (issue #6) in plaats van
+  // pas in het log van een mislukte taak.
+  const probe = new NotionClient({ token: input.token.trim(), fetchImpl: deps.fetchImpl, minIntervalMs: 0 });
+  try {
+    await probe.retrievePage(rootId).catch(async (e) => {
+      // De link kan ook naar een database (als volle pagina) wijzen.
+      if (e instanceof NotionError && e.status === 404) return probe.retrieveDatabase(rootId);
+      throw e;
+    });
+  } catch (e) {
+    if (e instanceof NotionError) throw new AccessError(e.message);
+    throw new AccessError("Notion is nu niet bereikbaar. Probeer het over een paar minuten opnieuw.");
+  }
+
   const [job] = await db
     .insert(importJobs)
     .values({ actorId: actor.id, source: input.source.slice(0, 500), targetSpaceId: target.id })

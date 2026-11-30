@@ -151,13 +151,13 @@ describe("import uit Notion (R84)", () => {
     expect(logs.length).toBeGreaterThan(0);
   });
 
-  it("meldt een duidelijk probleem bij een verkeerd token", async () => {
+  it("meldt een verkeerd token meteen, nog voordat er een taak start (issue #6)", async () => {
     const fixture = makeNotionFixture({ livEmail: liv.email, nikkiEmail: nikki.email });
     const space = await sharedWithLiv();
-    const { jobId, done } = await startNotionImport(admin, { token: "fout", source: IDS.root, targetSpaceId: space }, { fetchImpl: fixture.fetchImpl, minIntervalMs: 0 });
-    await done;
-    const [job] = await db.select().from(importJobs).where(eq(importJobs.id, jobId));
-    expect(job.status).toBe("mislukt");
-    expect(job.error).toContain("token");
+    const before = (await db.select().from(importJobs)).length;
+    await expect(
+      startNotionImport(admin, { token: "fout", source: IDS.root, targetSpaceId: space }, { fetchImpl: fixture.fetchImpl, minIntervalMs: 0 }),
+    ).rejects.toThrow(/token/);
+    expect((await db.select().from(importJobs)).length).toBe(before);
   });
 });

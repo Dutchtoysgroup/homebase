@@ -11,7 +11,7 @@ import { Cell, type People } from "@/components/database/cells";
 import { DbExtProvider, type DbExt } from "@/components/database/context";
 import { PropertyEditor, TYPE_ICONS } from "@/components/database/menus";
 import { Popover } from "@/components/database/Popover";
-import { useDatabase, type DatabaseApi } from "@/components/database/useDatabase";
+import { useDatabase, useUndoShortcut, type DatabaseApi } from "@/components/database/useDatabase";
 import { RulesDialog, type RuleTarget } from "./RulesDialog";
 import { AutomationsDialog } from "./AutomationsDialog";
 import { runButtonAction } from "@/app/actions";
@@ -72,6 +72,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [rules, setRules] = useState<RuleTarget | null>(null);
   const [automations, setAutomations] = useState(false);
+  useUndoShortcut(api, databaseId, (label) => showToast(label));
 
   useEffect(() => {
     try {
@@ -443,7 +444,10 @@ function Group({
                       groups={allGroups.filter((g) => g.id !== group.id && canMoveTo(g.id))}
                       editable={editable}
                       onMove={(gid) => void api.updateRow(row.id, { props: { [groupProp.id]: gid } })}
-                      onDelete={() => void api.removeRow(row.id)}
+                      onDelete={() => {
+                        void api.removeRow(row.id);
+                        showToast(`"${row.title || "Naamloos"}" verwijderd`, { action: { label: "Ongedaan maken", run: () => void api.undo().then((l) => l && showToast(l)) } });
+                      }}
                     />
                   </td>
                   {columns.map((c) => (

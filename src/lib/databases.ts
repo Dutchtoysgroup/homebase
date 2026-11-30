@@ -280,12 +280,20 @@ export async function saveSchema(user: CurrentUser, databaseId: string, schema: 
     const target = await getPageAccessCached(user, p.relation.databaseId).catch(() => null);
     if (target?.page.kind !== "database") throw new AccessError(`"${p.name}" wijst naar een database die je niet kunt openen.`);
   }
+  let savedPerms: BoardPerms = NO_LIMITS;
   await db.transaction(async (tx) => {
     const [row] = await tx.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId)).for("update");
     const current = dbSchemaSchema.parse(row?.dbSchema);
     // Bord: wie niet alles ziet, kreeg een ingekort schema; vergelijk en voeg samen op dat niveau.
     const { perms, rules } = await boardPerms(user, databaseId, current, access.level);
+    savedPerms = perms;
     if (expected !== null && JSON.stringify(redactSchema(current, perms)) !== expected) throw new SchemaConflictError();
+    // Verwijderde weergaven bewaart de server zelf (30 dagen, hooguit 20); terugzetten = de weergave weer meesturen.
+    const now = new Date();
+    const keptIds = new Set(clean.views.map((v) => v.id));
+    const removed = current.views.filter((v) => !keptIds.has(v.id)).map((v) => ({ ...v, deletedAt: now.toISOString(), deletedBy: user.id }));
+    const trash = [...removed, ...(current.viewTrash ?? []).filter((v) => !keptIds.has(v.id) && now.getTime() - Date.parse(v.deletedAt) < 30 * 86_400_000)].slice(0, 20);
+    clean = { ...clean, viewTrash: trash.length ? trash : undefined };
     if (current.board) {
       const prot = protectedTargets(rules);
       clean = dbSchemaSchema.parse(mergeBoardSchema(current, clean, perms, prot.columns, prot.groups));
@@ -306,7 +314,8 @@ export async function saveSchema(user: CurrentUser, databaseId: string, schema: 
         WHERE pages.id = s.id`);
     }
   });
-  return clean;
+  // Wie niet alles ziet, krijgt ook nu alleen terug wat hij mag zien.
+  return redactSchema(clean, savedPerms);
 }
 
 /** Eén keuze toevoegen aan een veld, zonder de rest van het schema mee te sturen (vanuit een cel of rijpagina). */

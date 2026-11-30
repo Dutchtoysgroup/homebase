@@ -240,9 +240,16 @@ export async function getDatabaseData(databaseId: string) {
   return dbs.getDatabase(user, id.parse(databaseId));
 }
 
+/** Geeft een conflict terug in plaats van te gooien: de browser past de wijziging dan toe op de nieuwste versie. */
 export async function saveDatabaseSchema(databaseId: string, schema: unknown, base?: unknown) {
   const user = await requireUser();
-  return dbs.saveSchema(user, id.parse(databaseId), schema, base);
+  try {
+    return { ok: true as const, schema: await dbs.saveSchema(user, id.parse(databaseId), schema, base) };
+  } catch (e) {
+    if (e instanceof dbs.SchemaConflictError) return { ok: false as const, conflict: true, error: e.message };
+    if (e instanceof access.AccessError) return { ok: false as const, conflict: false, error: e.message };
+    throw e;
+  }
 }
 
 export async function addDatabaseOption(databaseId: string, propertyId: string, option: unknown) {
@@ -402,14 +409,22 @@ export async function adminSetMember(form: FormData) {
   revalidatePath("/", "layout");
 }
 
-export async function adminStartImport(form: FormData) {
+/** Notion-import starten. Geeft een fout als tekst terug (in productie verbergt Next gegooide fouten, issue #6). */
+export async function startImportAction(_prev: { error?: string; source?: string; target?: string } | null, form: FormData): Promise<{ error?: string; source?: string; target?: string }> {
   const user = await requireUser();
   const { startNotionImport } = await import("@/lib/notion/import");
-  const { jobId } = await startNotionImport(user, {
-    token: str(form, "token"),
-    source: str(form, "source"),
-    targetSpaceId: id.parse(str(form, "targetSpaceId")),
-  });
+  // Na een fout de link en de keuze terugzetten (het token bewust niet).
+  const keep = { source: str(form, "source").slice(0, 500), target: str(form, "targetSpaceId") };
+  let jobId: string;
+  try {
+    const target = id.safeParse(str(form, "targetSpaceId"));
+    if (!target.success) return { error: "Kies waar de import moet komen.", ...keep };
+    ({ jobId } = await startNotionImport(user, { token: str(form, "token"), source: str(form, "source"), targetSpaceId: target.data }));
+  } catch (e) {
+    if (e instanceof access.AccessError) return { error: e.message, ...keep };
+    console.error("Notion-import starten mislukt:", e);
+    return { error: "De import kon niet starten. Probeer het zo nog eens.", ...keep };
+  }
   // De import loopt op de achtergrond door; de pagina toont de voortgang.
   redirect(`/instellingen/importeren?taak=${jobId}`);
 }

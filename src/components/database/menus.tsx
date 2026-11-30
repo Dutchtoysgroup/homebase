@@ -546,7 +546,7 @@ function FilterRow({ filter, schema, people, onChange, onRemove, extra }: { filt
 // Weergave-instellingen, als menu met submenu's (zoals in Notion)
 // ---------------------------------------------------------------------------------------------
 
-type Panel = "main" | "layout" | "visibility" | "filter" | "sort" | "group" | "color" | "fields" | "field" | "deleted";
+type Panel = "main" | "layout" | "visibility" | "filter" | "sort" | "group" | "color" | "fields" | "field" | "deleted" | "deletedViews";
 
 const VIEW_ICONS: Record<ViewType, typeof Table2> = { table: Table2, board: Kanban, calendar: CalendarDays, list: Rows3, gallery: LayoutGrid };
 
@@ -579,6 +579,8 @@ export function ViewSettings({
   canManage,
   onSave,
   onDuplicate,
+  onDeleteView,
+  onRestoreView,
   onRestored,
 }: {
   schema: DbSchema;
@@ -589,6 +591,8 @@ export function ViewSettings({
   canManage: boolean;
   onSave: (s: DbSchema) => void;
   onDuplicate: (s: DbSchema, viewId: string) => void;
+  onDeleteView: (view: View) => void;
+  onRestoreView: (view: View) => void;
   onRestored: () => void;
 }) {
   const [panel, setPanel] = useState<Panel>("main");
@@ -785,6 +789,31 @@ export function ViewSettings({
             </Sub>
           );
         }
+        if (panel === "deletedViews")
+          return (
+            <Sub title="Verwijderde weergaven" back={() => setPanel("main")}>
+              {(schema.viewTrash ?? []).map((v) => (
+                <div key={v.id} className="vis-row">
+                  <span className="grow">
+                    {v.name || "Naamloos"}
+                    <span className="muted"> · {new Date(v.deletedAt).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" })}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => {
+                      const { deletedAt: _d, deletedBy: _b, ...restored } = v;
+                      onRestoreView(restored);
+                      close();
+                    }}
+                  >
+                    <Undo2 aria-hidden /> Terugzetten
+                  </button>
+                </div>
+              ))}
+              <p className="muted pop-note">Verwijderde weergaven blijven 30 dagen bewaard (de laatste 20).</p>
+            </Sub>
+          );
         if (panel === "deleted")
           return (
             <Sub title="Verwijderde rijen" back={() => setPanel("main")}>
@@ -852,13 +881,16 @@ export function ViewSettings({
               <MenuItem
                 icon={Trash2}
                 danger
-                label={confirmDelete ? "Zeker weten? Klik nog eens" : "Weergave verwijderen"}
+                label={confirmDelete ? `"${view.name}" verwijderen? Klik nog eens` : "Weergave verwijderen"}
                 onClick={() => {
                   if (!confirmDelete) return setConfirmDelete(true);
-                  onSave({ ...schema, views: schema.views.filter((v) => v.id !== view.id) });
+                  onDeleteView(view);
                   close();
                 }}
               />
+            )}
+            {schemaEditable && (schema.viewTrash?.length ?? 0) > 0 && (
+              <MenuItem icon={Undo2} label="Verwijderde weergaven" hint={schema.viewTrash!.length} onClick={() => setPanel("deletedViews")} />
             )}
             <div className="menu-section">Instellingen voor gegevensbron</div>
             <MenuItem icon={List} label="Eigenschappen bewerken" hint={schema.properties.length} onClick={() => setPanel("fields")} />

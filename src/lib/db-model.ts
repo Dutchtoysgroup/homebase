@@ -179,6 +179,11 @@ export const dbSchemaSchema = z.object({
   views: z.array(viewSchema).min(1).max(20),
   /** Vergrendeld: alleen wie volledige toegang heeft, mag velden en weergaven aanpassen; rijen blijven bewerkbaar. */
   locked: z.boolean().optional(),
+  /**
+   * Verwijderde weergaven (hooguit 20, 30 dagen), om terug te zetten. Houdt de server zelf bij in saveSchema: wat
+   * een gebruiker hier meestuurt, telt niet.
+   */
+  viewTrash: z.array(viewSchema.extend({ deletedAt: z.string().max(40), deletedBy: z.string().max(40).optional() })).max(20).optional(),
   /** Bord in de stijl van Monday (zie src/lib/board-model.ts): de groepen zijn de keuzes van dit keuzeveld. */
   board: z.object({ groupProperty: id }).optional(),
 });

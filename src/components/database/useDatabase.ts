@@ -9,12 +9,26 @@ import {
   saveDatabaseSchema,
   addDatabaseOption,
   updateDatabaseRow,
+  restoreDatabaseRow,
 } from "@/app/actions";
 import { cleanValue, newId, type Color, type DbSchema, type Option, type Props, type Row } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
 
 const OPTION_COLORS: Color[] = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"];
 const REFRESH_MS = 15_000;
+
+/** Eén stap terug (Cmd+Z / Ctrl+Z): weergaven, velden en verwijderde rijen. */
+export interface UndoStep {
+  label: string;
+  run: () => Promise<unknown>;
+}
+
+/**
+ * Welke database als laatste iets veranderde: alleen die reageert op Cmd+Z, ook als er meer databases op een pagina
+ * staan (blokken midden op een pagina).
+ */
+let lastActive: string | null = null;
+export const isLastActive = (databaseId: string) => lastActive === databaseId;
 
 /**
  * Laadt een database en houdt hem bij. Wijzigingen zijn direct zichtbaar (optimistisch) en gaan daarna naar de server;
@@ -24,11 +38,20 @@ export function useDatabase(databaseId: string, initial?: DatabaseData) {
   const [data, setData] = useState<DatabaseData | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(0);
+  const undoStack = useRef<UndoStep[]>([]);
+  const pushUndo = useCallback(
+    (step: UndoStep) => {
+      undoStack.current = [...undoStack.current.slice(-19), step];
+      lastActive = databaseId;
+    },
+    [databaseId],
+  );
 
-  const reload = useCallback(async () => {
+  /** Opnieuw laden. Met force ook als er nog een opslag loopt (na een conflict of bij terugdraaien). */
+  const reload = useCallback(async (force = false) => {
     try {
       const fresh = await getDatabaseData(databaseId);
-      if (inFlight.current === 0) setData(fresh);
+      if (force || inFlight.current === 0) setData(fresh);
       setError(null);
     } catch {
       setError("Deze database kon niet geladen worden. Misschien heb je er geen toegang (meer) toe.");
@@ -97,9 +120,10 @@ export function useDatabase(databaseId: string, initial?: DatabaseData) {
   const removeRow = useCallback(
     (rowId: string) => {
       setData((d) => (d ? { ...d, rows: d.rows.filter((r) => r.id !== rowId) } : d));
+      pushUndo({ label: "Rij teruggezet", run: async () => { await restoreDatabaseRow(rowId); await reload(true); } });
       return run(() => deleteDatabaseRow(rowId));
     },
-    [run],
+    [run, pushUndo, reload],
   );
 
   const moveRow = useCallback(
@@ -118,15 +142,57 @@ export function useDatabase(databaseId: string, initial?: DatabaseData) {
     [run],
   );
 
+  /**
+   * Velden en weergaven opslaan. De server weigert als iemand anders het schema intussen aanpaste (conflict). Met
+   * `apply` passen we dezelfde wijziging dan nog één keer toe op de nieuwste versie, in plaats van hem kwijt te raken.
+   * Zonder apply herladen we en verschijnt een melding.
+   */
   const saveSchema = useCallback(
-    (next: DbSchema) => {
-      // Het schema waarop deze wijziging is gebaseerd: de server weigert als iemand anders het intussen heeft aangepast.
+    (next: DbSchema, opts: { apply?: (fresh: DbSchema) => DbSchema; undoLabel?: string; noUndo?: boolean } = {}) => {
       const base = data?.schema;
       setData((d) => (d ? { ...d, schema: next } : d));
-      return run(() => saveDatabaseSchema(databaseId, next, base));
+      if (base && !opts.noUndo) {
+        pushUndo({
+          label: opts.undoLabel ?? "Wijziging teruggedraaid",
+          run: async () => {
+            const fresh = await getDatabaseData(databaseId);
+            const r = await saveDatabaseSchema(databaseId, base, fresh.schema);
+            if (!r.ok) throw new Error(r.error);
+            await reload(true);
+          },
+        });
+      }
+      return run(async () => {
+        let r = await saveDatabaseSchema(databaseId, next, base);
+        if (!r.ok && r.conflict && opts.apply) {
+          const fresh = await getDatabaseData(databaseId);
+          r = await saveDatabaseSchema(databaseId, opts.apply(fresh.schema), fresh.schema);
+        }
+        if (!r.ok) {
+          await reload(true);
+          setError(r.conflict ? "Iemand anders paste deze database net aan. Ik heb hem opnieuw geladen; probeer het nog eens." : r.error);
+          return r;
+        }
+        setData((d) => (d ? { ...d, schema: r.schema } : d));
+        return r;
+      });
     },
-    [databaseId, run, data],
+    [databaseId, run, data, pushUndo, reload],
   );
+
+  /** De laatste stap terugdraaien. Geeft de beschrijving terug, of null als er niets terug te draaien is. */
+  const undo = useCallback(async () => {
+    const step = undoStack.current.pop();
+    if (!step) return null;
+    try {
+      await step.run();
+      return step.label;
+    } catch {
+      setError("Terugdraaien is niet gelukt. Ik heb de database opnieuw geladen.");
+      await reload(true);
+      return null;
+    }
+  }, [reload]);
 
   /** Nieuwe keuze toevoegen aan een veld (vanuit een cel). Geeft de nieuwe optie terug. */
   const createOption = useCallback(
@@ -155,7 +221,31 @@ export function useDatabase(databaseId: string, initial?: DatabaseData) {
     [data, databaseId, run],
   );
 
-  return { data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption };
+  return { data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo };
 }
 
 export type DatabaseApi = ReturnType<typeof useDatabase>;
+
+/** Staat de focus in iets waar Cmd+Z al iets anders betekent (tekstveld, keuzelijst, de editor)? */
+function typingIn(target: EventTarget | null) {
+  const el = target as HTMLElement | null;
+  if (!el?.closest) return false;
+  return Boolean(el.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], .bn-editor, dialog[open]"));
+}
+
+/**
+ * Cmd+Z (Mac) of Ctrl+Z: de laatste stap in deze database terugdraaien (weergave verwijderd, veld aangepast, rij
+ * verwijderd). Alleen buiten tekstvelden en de editor, en alleen in de database die als laatste iets veranderde.
+ */
+export function useUndoShortcut(api: Pick<DatabaseApi, "undo">, databaseId: string, onUndone: (label: string) => void) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
+      if (typingIn(e.target) || !isLastActive(databaseId)) return;
+      e.preventDefault();
+      void api.undo().then((label) => label && onUndone(label));
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [api, databaseId, onUndone]);
+}

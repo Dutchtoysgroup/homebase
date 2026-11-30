@@ -7,7 +7,9 @@ import { applyView, dayKey, matches, type Color, type Context, type Row } from "
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
 import { AddViewButton, ViewSettings } from "./menus";
-import { useDatabase } from "./useDatabase";
+import { useDatabase, useUndoShortcut } from "./useDatabase";
+import { showToast } from "@/components/Toast";
+import type { DbSchema, View } from "@/lib/db-model";
 import { DbExtProvider, type DbExt } from "./context";
 import { BoardView, CalendarView, GalleryView, ListView, TableView } from "./views";
 
@@ -47,6 +49,19 @@ export function DatabaseView({
   }, [databaseId, initialViewId, inline]);
 
   const ctx: Context = useMemo(() => ({ today: dayKey(new Date()), me }), [me]);
+  useUndoShortcut(api, databaseId, (label) => showToast(label));
+
+  // Bestaat de gekozen weergave niet meer (verwijderd, of het opslaan van een kopie mislukte), kies dan zichtbaar de
+  // eerste. Anders lijkt een andere weergave de gekozen weergave, en raakt "verwijderen" de verkeerde.
+  useEffect(() => {
+    if (!data || !viewId || data.schema.views.some((v) => v.id === viewId)) return;
+    setViewId(data.schema.views[0]?.id);
+    try {
+      localStorage.removeItem(VIEW_KEY(databaseId));
+    } catch {
+      /* geen opslag beschikbaar */
+    }
+  }, [data, viewId, databaseId]);
   const view = data?.schema.views.find((v) => v.id === viewId) ?? data?.schema.views[0];
   // Uitgerekende velden (formules, samentellingen, relaties, gemaakt/bewerkt) opnieuw bij elke wijziging, ook optimistisch.
   const computed = useMemo(
@@ -86,6 +101,36 @@ export function DatabaseView({
   }
 
   const props = { api, schema: data.schema, view, rows, people: data.people, editable: data.canEdit, ctx };
+
+  // Weergaven toevoegen, dupliceren, verwijderen en terugzetten: bij een conflict dezelfde stap op de nieuwste versie.
+  const insertAfter = (views: View[], afterId: string | null, v: View) => {
+    if (views.some((x) => x.id === v.id)) return views;
+    const i = afterId ? views.findIndex((x) => x.id === afterId) : -1;
+    return i < 0 ? [...views, v] : [...views.slice(0, i + 1), v, ...views.slice(i + 1)];
+  };
+  const addView = (v: View, afterId: string | null, label: string) => {
+    void api.saveSchema({ ...data.schema, views: insertAfter(data.schema.views, afterId, v) }, {
+      apply: (fresh: DbSchema) => ({ ...fresh, views: insertAfter(fresh.views, afterId, v) }),
+      undoLabel: label,
+    });
+    choose(v.id);
+  };
+  const deleteView = (v: View) => {
+    if (data.schema.views.length < 2) return;
+    const i = data.schema.views.findIndex((x) => x.id === v.id);
+    const without = (views: View[]) => (views.length > 1 ? views.filter((x) => x.id !== v.id) : views);
+    void api.saveSchema({ ...data.schema, views: without(data.schema.views) }, {
+      apply: (fresh: DbSchema) => ({ ...fresh, views: without(fresh.views) }),
+      undoLabel: `Weergave "${v.name}" teruggezet`,
+    });
+    setViewId(data.schema.views[i === 0 ? 1 : 0]?.id);
+    showToast(`Weergave "${v.name}" verwijderd`, {
+      action: {
+        label: "Ongedaan maken",
+        run: () => void api.undo().then((label) => label && showToast(label)),
+      },
+    });
+  };
   return (
     <DbExtProvider value={ext}>
     <div
@@ -109,7 +154,15 @@ export function DatabaseView({
               {v.name}
             </button>
           ))}
-          {ext.schemaEditable && <AddViewButton schema={data.schema} onAdd={(s, id) => { void api.saveSchema(s); choose(id); }} />}
+          {ext.schemaEditable && (
+            <AddViewButton
+              schema={data.schema}
+              onAdd={(s, id) => {
+                const v = s.views.find((x) => x.id === id);
+                if (v) addView(v, null, `Weergave "${v.name}" weggehaald`);
+              }}
+            />
+          )}
         </div>
         <span className="muted db-count">{rows.length} {rows.length === 1 ? "item" : "items"}</span>
         {data.schema.locked && <span className="tag neutral" title="Velden en weergaven kan alleen iemand met volledige toegang aanpassen">Vergrendeld</span>}
@@ -122,7 +175,12 @@ export function DatabaseView({
             schemaEditable={ext.schemaEditable}
             canManage={Boolean(data.canManage)}
             onSave={api.saveSchema}
-            onDuplicate={(s: typeof data.schema, id: string) => { void api.saveSchema(s); choose(id); }}
+            onDuplicate={(s: typeof data.schema, id: string) => {
+              const v = s.views.find((x) => x.id === id);
+              if (v) addView(v, view.id, `Kopie "${v.name}" weggehaald`);
+            }}
+            onDeleteView={deleteView}
+            onRestoreView={(v: View) => addView(v, null, `Weergave "${v.name}" weer verwijderd`)}
             onRestored={() => void api.reload()}
           />
         )}

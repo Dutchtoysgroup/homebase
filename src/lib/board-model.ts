@@ -108,6 +108,7 @@ export function redactSchema(schema: DbSchema, perms: BoardPerms): DbSchema {
       .map((p) => (p.id === gp ? { ...p, options: (p.options ?? []).filter((o) => !perms.hiddenGroups.has(o.id)) } : p))
       // Een samentelling of formule mag niet verklappen wat er in een verborgen kolom staat.
       .filter((p) => !(p.type === "rollup" && p.rollup && hidden.has(p.rollup.relation))),
+    viewTrash: schema.viewTrash?.filter((v) => ![...(v.filters ?? []), ...(v.sorts ?? []), ...(v.colorRules ?? [])].some((x) => hidden.has(x.property)) && !(v.visible ?? []).some((id) => hidden.has(id))),
     views: schema.views.map((v) => ({
       ...v,
       filters: keep(v.filters, hidden) ?? [],
@@ -199,7 +200,7 @@ export function mergeBoardSchema(current: DbSchema, incoming: DbSchema, perms: B
       dateProperty: v.dateProperty ?? (old.dateProperty && perms.hiddenColumns.has(old.dateProperty) ? old.dateProperty : v.dateProperty),
     };
   });
-  return { ...incoming, properties: merged, views, board, locked: current.locked };
+  return { ...incoming, properties: merged, views, board, locked: current.locked, viewTrash: incoming.viewTrash };
 }
 
 function mergeGroups(cur: Property, next: Property, perms: BoardPerms, protectedGroups: Set<string>) {

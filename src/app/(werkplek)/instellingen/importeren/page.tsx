@@ -4,9 +4,8 @@ import { getSidebar } from "@/lib/access";
 import { can } from "@/lib/permissions";
 import { listImportJobs } from "@/lib/notion/jobs";
 import { requireUser } from "@/lib/session";
-import { adminStartImport } from "@/app/actions";
+import { ImportForm } from "./ImportForm";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Importeren uit Notion" };
 
@@ -27,32 +26,15 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
     <article className="page page-plain">
       <SettingsHeader isAdmin={user.isAdmin}>
         Zet een Notion-pagina met alles eronder over: subpagina&apos;s, databases met hun rijen, tekst, lijsten, tabellen, kolommen en
-        afbeeldingen. De stappen staan in <code>docs/notion-import.md</code>.
+        afbeeldingen. Het kost drie stappen; die staan hieronder.
       </SettingsHeader>
 
-      <form action={adminStartImport} className="import-form panel-card">
-        <label>
-          Link naar de Notion-pagina
-          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="source" id="import-source" required placeholder="https://www.notion.so/Liv-Stage-Workspace-3bb8…" />
-        </label>
-        <label>
-          Token van de Notion-integratie
-          <input data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="password" name="token" id="import-token" required autoComplete="off" placeholder="ntn_… of secret_…" />
-          <span className="muted hint">Wordt alleen voor deze import gebruikt en nergens opgeslagen.</span>
-        </label>
-        <label>
-          Waar moet het komen?
-          <select name="targetSpaceId" id="import-target" required>
-            {sidebar.privateSpace && <option value={sidebar.privateSpace.space.id}>Mijn privé-ruimte</option>}
-            {teams.map((t) => <option key={t.id} value={t.id}>Teamruimte {t.name}</option>)}
-          </select>
-          <span className="muted hint">
-            Alleen je eigen privé-ruimte of een teamruimte waar je mag bewerken. Is het voor iemand anders, importeer dan in een
-            teamruimte met die persoon, of laat het diegene zelf verplaatsen.
-          </span>
-        </label>
-        <SubmitButton className="btn primary">Import starten</SubmitButton>
-      </form>
+      <ImportForm
+        targets={[
+          ...(sidebar.privateSpace ? [{ id: sidebar.privateSpace.space.id, label: "Mijn privé-ruimte" }] : []),
+          ...teams.map((t) => ({ id: t.id, label: `Teamruimte ${t.name}` })),
+        ]}
+      />
 
       {running && <AutoRefresh everyMs={2000} />}
       <h2>Imports</h2>
