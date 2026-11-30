@@ -1470,3 +1470,19 @@ a.menu-item { text-decoration: none; }
 .file-remove { border: 0; background: none; color: var(--muted-foreground); cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; }
 .file-remove:hover { color: var(--destructive); }
 .files-add { width: 22px; height: 22px; }
+
+/* Reactie op een stuk tekst */
+.comment-quote {
+  display: block; width: 100%; text-align: left; margin: 4px 0 2px; padding: 3px 0 3px 10px; border: 0; border-left: 3px solid var(--warm);
+  background: none; color: var(--muted-foreground); font: inherit; font-size: 13px; line-height: 1.45; cursor: pointer;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+}
+.comment-quote:hover { color: var(--foreground); }
+.comment-quote.pending { display: flex; align-items: flex-start; gap: 6px; cursor: default; -webkit-line-clamp: unset; }
+.comment-quote.pending span { flex: 1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.comment-quote.pending .icon-btn { width: 22px; height: 22px; }
+.tl-arrows { position: absolute; inset: 0 auto auto 0; width: 100%; z-index: 1; pointer-events: none; overflow: visible; color: var(--muted-foreground); }
+.tl-arrows path { fill: none; stroke: currentColor; stroke-width: 1.4; opacity: .7; }
+.tl-arrows path.late { stroke: var(--destructive); color: var(--destructive); opacity: 1; stroke-dasharray: 3 3; }
+.tl-bar.conflict { outline: 2px solid var(--destructive); outline-offset: 1px; }
+.tl-note { font-size: 12.5px; margin: 8px 0 0; }

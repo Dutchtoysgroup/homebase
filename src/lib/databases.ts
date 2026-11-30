@@ -571,11 +571,23 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
   const people = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name));
   let perms: BoardPerms = NO_LIMITS;
   if (full.board) perms = (await boardPerms(user, access.page.parentId, full, (await getPageAccessCached(user, access.page.parentId)).level)).perms;
+  const schema = redactSchema(full, perms);
+  // Relatievelden: de gekoppelde rijen (titels en keuzes). Bij een relatie naar de eigen database: de broertjes.
+  const relations = schema.properties.filter((p) => p.type === "relation" && p.relation);
+  let related: Record<string, RelatedDb> = {};
+  if (relations.length) {
+    const parent = await db.select({ title: pages.title }).from(pages).where(eq(pages.id, access.page.parentId));
+    const selfRows = relations.some((p) => p.relation!.databaseId === access.page.parentId)
+      ? redactRows((await rowsOf(access.page.parentId)).map(toRow), full, perms)
+      : [];
+    related = await relatedFor(user, schema, access.page.parentId, selfRows, parent[0]?.title ?? "");
+  }
   return {
     databaseId: access.page.parentId,
-    schema: redactSchema(full, perms),
+    schema,
     props: redactProps((row?.props as Props | null) ?? {}, perms),
     people,
+    related,
     /** Bord: kolommen die je ziet maar niet mag aanpassen. */
     readOnly: [...perms.readOnlyColumns],
   };

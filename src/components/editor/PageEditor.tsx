@@ -11,15 +11,21 @@ import { withCollaboration } from "@blocknote/core/yjs";
 import * as coreLocales from "@blocknote/core/locales";
 import { BlockNoteView } from "@blocknote/mantine";
 import {
+  FormattingToolbar,
+  FormattingToolbarController,
   SuggestionMenuController,
   getDefaultReactSlashMenuItems,
+  getFormattingToolbarItems,
+  useBlockNoteEditor,
+  useComponentsContext,
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
-import { CalendarCheck, CalendarDays, Kanban, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarDays, Kanban, MessageSquarePlus, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { findMentionTargets, newInlineDatabase, pullDocUpdates, pushDocUpdate, claimTemplate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
+import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
@@ -384,7 +390,15 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
           </span>
         )}
       </div>
-      <BlockNoteView editor={editor} editable={editable} slashMenu={false} className="editor">
+      <BlockNoteView editor={editor} editable={editable} slashMenu={false} formattingToolbar={false} className="editor">
+        <FormattingToolbarController
+          formattingToolbar={() => (
+            <FormattingToolbar>
+              {...getFormattingToolbarItems()}
+              <CommentOnSelectionButton key="hb-comment" pageId={pageId} />
+            </FormattingToolbar>
+          )}
+        />
         <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
         <SuggestionMenuController triggerCharacter="@" getItems={mentionItems} />
       </BlockNoteView>
@@ -398,4 +412,23 @@ function alertOnce(message: string) {
   if (Date.now() - lastAlert < 3000) return;
   lastAlert = Date.now();
   window.alert(message);
+}
+
+/** Knop in de opmaakbalk: reageren op de geselecteerde tekst (zoals in Notion en Google Docs). */
+function CommentOnSelectionButton({ pageId }: { pageId: string }) {
+  const Components = useComponentsContext();
+  const editor = useBlockNoteEditor();
+  if (!Components) return null;
+  return (
+    <Components.FormattingToolbar.Button
+      mainTooltip="Reageren op deze tekst"
+      label="Reageren"
+      icon={<MessageSquarePlus size={16} />}
+      onClick={() => {
+        const quote = editor.getSelectedText().replace(/\s+/g, " ").trim().slice(0, 500);
+        if (!quote) return;
+        window.dispatchEvent(new CustomEvent<CommentOnTextDetail>(COMMENT_ON_TEXT, { detail: { pageId, quote } }));
+      }}
+    />
+  );
 }

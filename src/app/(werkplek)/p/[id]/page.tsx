@@ -162,6 +162,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             props={rowCtx.props}
             people={rowCtx.people}
             readOnly={rowCtx.readOnly}
+            related={rowCtx.related}
             editable={editable}
           />
         )}

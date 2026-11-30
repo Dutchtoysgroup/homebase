@@ -29,6 +29,7 @@ import {
 } from "@/app/actions";
 import type { CommentItem, CommentList, CommentThread } from "@/lib/comments";
 import { showToast } from "./Toast";
+import { COMMENT_ON_TEXT, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
 import { Bone } from "./Skeletons";
 
 /**
@@ -109,6 +110,8 @@ function Composer({
   submitLabel,
   onSubmit,
   onCancel,
+  focusKey,
+  header,
 }: {
   pageId: string;
   placeholder: string;
@@ -118,6 +121,10 @@ function Composer({
   submitLabel: string;
   onSubmit: (body: string, mentions: string[]) => Promise<boolean>;
   onCancel?: () => void;
+  /** Verandert dit, dan krijgt het tekstvak de focus (bij "reageren op tekst"). */
+  focusKey?: number;
+  /** Boven het tekstvak, bijvoorbeeld het citaat waarop je reageert. */
+  header?: ReactNode;
 }) {
   const [text, setText] = useState(initial);
   const [people, setPeople] = useState<Person[]>(initialPeople);
@@ -126,6 +133,11 @@ function Composer({
   const [active, setActive] = useState(0);
   const [busy, start] = useTransition();
   const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!focusKey || !ref.current) return;
+    ref.current.focus();
+    ref.current.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focusKey]);
 
   useEffect(() => {
     if (query === null) return;
@@ -189,6 +201,7 @@ function Composer({
   const open = query !== null && options.length > 0;
   return (
     <div className="comment-composer">
+      {header}
       <div className="comment-input">
         <textarea
           ref={ref}
@@ -375,6 +388,16 @@ function Comment({
             )}
           </span>
         </div>
+        {c.quote && (
+          <button
+            type="button"
+            className="comment-quote"
+            title="Laat zien waar in de tekst"
+            onClick={() => !revealQuote(c.quote!) && showToast("Deze tekst staat niet meer op de pagina.")}
+          >
+            {c.quote}
+          </button>
+        )}
         {editing ? (
           <Composer
             pageId={pageId}
@@ -643,28 +666,43 @@ export function Comments({
   );
 }
 
-function NewComment({
-  pageId,
-  variant,
-  onChanged,
-}: {
-  pageId: string;
-  variant: "page" | "item";
-  onChanged: () => void;
-}) {
+function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "page" | "item"; onChanged: () => void }) {
+  const [quote, setQuote] = useState<string | null>(null);
+  const [focusKey, setFocusKey] = useState(0);
+  // De editor vraagt om een reactie op een stuk tekst: citaat erboven, tekstvak in beeld.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<CommentOnTextDetail>).detail;
+      if (d.pageId !== pageId) return;
+      setQuote(d.quote);
+      setFocusKey((k) => k + 1);
+    };
+    window.addEventListener(COMMENT_ON_TEXT, on);
+    return () => window.removeEventListener(COMMENT_ON_TEXT, on);
+  }, [pageId]);
   return (
     <Composer
       pageId={pageId}
-      placeholder={
-        variant === "item" ? "Schrijf een update…" : "Reageer op deze pagina…"
+      focusKey={focusKey}
+      header={
+        quote ? (
+          <div className="comment-quote pending">
+            <span>{quote}</span>
+            <button type="button" className="icon-btn" aria-label="Citaat weghalen" onClick={() => setQuote(null)}>
+              ×
+            </button>
+          </div>
+        ) : null
       }
+      placeholder={quote ? "Wat wil je hierover zeggen?" : variant === "item" ? "Schrijf een update…" : "Reageer op deze pagina…"}
       submitLabel={variant === "item" ? "Plaatsen" : "Reageren"}
       onSubmit={async (body, mentions) => {
-        const r = await addCommentAction(pageId, { body, mentions });
+        const r = await addCommentAction(pageId, { body, mentions, quote });
         if (!r.ok) {
           showToast(r.error, { error: true });
           return false;
         }
+        setQuote(null);
         onChanged();
         return true;
       }}

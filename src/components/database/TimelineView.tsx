@@ -3,10 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarPlus, ChevronLeft, ChevronRight } from "lucide-react";
+import { showToast } from "@/components/Toast";
+import { CalendarPlus, ChevronLeft, ChevronRight, Link2 } from "lucide-react";
 import {
   addDays,
+  cascadeDependencies,
   defaultsFromView,
+  dependencyConflicts,
+  dependencyProperty,
+  newId,
   diffDays,
   shiftDate,
   TIMELINE_DAY_PX,
@@ -20,6 +25,7 @@ import {
   type TimelineScale,
 } from "@/lib/db-model";
 import type { ViewProps } from "./views";
+import { useDbExt } from "./context";
 
 /**
  * Tijdlijn (Gantt), zoals in Notion en Monday: elk item is een balk van begin- tot einddatum. Balken sleep je om ze te
@@ -61,6 +67,7 @@ export function TimelineView({
   newRowProps?: Props;
 }) {
   const router = useRouter();
+  const { databaseId, schemaEditable } = useDbExt();
   const dateProp = schema.properties.find((p) => p.id === view.dateProperty);
   const colorProp = schema.properties.find((p) => p.id === view.groupBy && (p.type === "select" || p.type === "status"));
   const [scale, setScale] = useState<TimelineScale>(view.timelineScale ?? "week");
@@ -95,6 +102,8 @@ export function TimelineView({
   if (!dateProp) return <p className="muted empty-db">Kies bij Weergave een datumveld voor de tijdlijn.</p>;
 
   const dateOf = (r: Row) => (r.props[dateProp.id] as DateValue | null) ?? null;
+  const depProp = dependencyProperty(schema, databaseId);
+  const conflicts = depProp ? dependencyConflicts(rows, dateProp.id, depProp.id) : new Set<string>();
   const dated = rows.filter((r) => dateOf(r));
   const undated = rows.filter((r) => !dateOf(r));
   const canDrag = editable && dateProp.type === "date";
@@ -136,7 +145,14 @@ export function TimelineView({
       return;
     }
     if (d.days === 0) return;
-    api.updateRow(r.id, { props: { [dateProp.id]: shiftDate(dateOf(r)!, d.mode, d.days) } });
+    const next = shiftDate(dateOf(r)!, d.mode, d.days);
+    api.updateRow(r.id, { props: { [dateProp.id]: next } });
+    // Wat erop wacht, schuift mee (alleen als het anders te vroeg zou beginnen).
+    if (depProp && d.mode !== "start") {
+      const moved = cascadeDependencies(rows, dateProp.id, depProp.id, r.id, next);
+      for (const [id, v] of moved) api.updateRow(id, { props: { [dateProp.id]: v } });
+      if (moved.size) showToast(`${moved.size} ${moved.size === 1 ? "item schoof" : "items schoven"} mee.`);
+    }
   };
 
   const step = (dir: number) => setAnchor(addDays(anchor, dir * Math.round(span / 3)));
@@ -164,6 +180,21 @@ export function TimelineView({
               </button>
             ))}
           </div>
+          {!depProp && schemaEditable && dateProp.type === "date" && (
+            <button
+              type="button"
+              className="btn ghost small"
+              title="Voegt het veld Wacht op toe: daarmee zeg je dat een item pas kan beginnen als een ander klaar is"
+              onClick={() =>
+                void api.saveSchema({
+                  ...schema,
+                  properties: [...schema.properties, { id: newId("p"), name: "Wacht op", type: "relation", relation: { databaseId }, dependsOn: true }],
+                })
+              }
+            >
+              <Link2 aria-hidden /> Afhankelijkheden
+            </button>
+          )}
           <button type="button" className="btn ghost small" aria-label="Eerder" onClick={() => step(-1)}><ChevronLeft aria-hidden /></button>
           <button type="button" className="btn ghost small" onClick={() => setAnchor(ctx.today)}>Vandaag</button>
           <button type="button" className="btn ghost small" aria-label="Later" onClick={() => step(1)}><ChevronRight aria-hidden /></button>
@@ -211,6 +242,7 @@ export function TimelineView({
               </div>
             </div>
             <div className="tl-body" style={{ backgroundSize: scale === "month" ? undefined : `${scale === "day" ? px : px * 7}px 100%` }}>
+              {depProp && <DependencyArrows rows={dated} dateOf={dateOf} depProp={depProp.id} start={start} px={px} preview={preview} />}
               {todayOffset >= 0 && todayOffset < span && <div className="tl-today" style={{ left: todayOffset * px + px / 2 }} title="Vandaag" />}
               {dated.map((r) => {
                 const v = preview(r);
@@ -229,7 +261,8 @@ export function TimelineView({
                       </button>
                     ) : (
                       <div
-                        className={"tl-bar" + (active ? " dragging" : "") + (canDrag ? " draggable" : "")}
+                        className={"tl-bar" + (active ? " dragging" : "") + (canDrag ? " draggable" : "") + (conflicts.has(r.id) ? " conflict" : "")}
+                        title={conflicts.has(r.id) ? "Begint voordat iets waarop dit item wacht klaar is" : undefined}
                         style={{
                           left,
                           width: Math.max(right - left, px),
@@ -259,6 +292,7 @@ export function TimelineView({
         </div>
       </div>
 
+      {depProp && <p className="muted tl-note">Afhankelijkheden zet je in het veld <b>{depProp.name}</b> van een item. Verschuif je een item, dan schuift wat erop wacht mee.</p>}
       {undated.length > 0 && (
         <details className="tl-undated">
           <summary className="muted">{undated.length} {undated.length === 1 ? "item" : "items"} zonder datum</summary>
@@ -286,5 +320,56 @@ export function TimelineView({
         </button>
       )}
     </div>
+  );
+}
+
+/** Pijlen van het eind van een item naar het begin van wat erop wacht. */
+function DependencyArrows({
+  rows,
+  dateOf,
+  depProp,
+  start,
+  px,
+  preview,
+}: {
+  rows: Row[];
+  dateOf: (r: Row) => DateValue | null;
+  depProp: string;
+  start: string;
+  px: number;
+  preview: (r: Row) => DateValue;
+}) {
+  const ROW = 36;
+  const index = new Map(rows.map((r, i) => [r.id, i]));
+  const paths: { key: string; d: string; late: boolean }[] = [];
+  for (const r of rows) {
+    const deps = r.props[depProp];
+    if (!Array.isArray(deps) || !dateOf(r)) continue;
+    const v = preview(r);
+    for (const depId of deps as string[]) {
+      const i = index.get(depId);
+      const dep = i === undefined ? null : rows[i];
+      if (!dep || !dateOf(dep)) continue;
+      const dv = preview(dep);
+      const x1 = (diffDays(start, (dv.end ?? dv.start).slice(0, 10)) + 1) * px;
+      const x2 = diffDays(start, v.start.slice(0, 10)) * px;
+      const y1 = i! * ROW + ROW / 2;
+      const y2 = index.get(r.id)! * ROW + ROW / 2;
+      const mid = Math.max(x1 + 6, Math.min(x2 - 6, x1 + 10));
+      paths.push({ key: `${depId}-${r.id}`, d: `M ${x1} ${y1} H ${mid} V ${y2} H ${x2 - 1}`, late: x2 < x1 });
+    }
+  }
+  if (!paths.length) return null;
+  return (
+    <svg className="tl-arrows" aria-hidden style={{ height: rows.length * ROW }}>
+      <defs>
+        <marker id="tl-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L8,4 L0,8 z" fill="currentColor" />
+        </marker>
+      </defs>
+      {paths.map((p) => (
+        <path key={p.key} d={p.d} className={p.late ? "late" : undefined} markerEnd="url(#tl-arrow)" />
+      ))}
+    </svg>
   );
 }

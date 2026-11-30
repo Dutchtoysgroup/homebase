@@ -108,6 +108,8 @@ const propertySchema = z.object({
    * hoofditem. Een bord toont zulke rijen onder hun hoofditem in plaats van los in een groep.
    */
   subitems: z.boolean().optional(),
+  /** Afhankelijkheden (tijdlijn): deze relatie naar de eigen database betekent "wacht op". */
+  dependsOn: z.boolean().optional(),
   /** Samentelling: via welke relatie, welk veld daar (of "title"), en hoe. */
   rollup: z.object({ relation: id, target: id, fn: z.enum(ROLLUP_FNS) }).optional(),
   /** Formule, zie src/lib/formula.ts. */
@@ -369,6 +371,76 @@ export function shiftDate(v: DateValue, mode: "move" | "start" | "end", days: nu
   const next = addDays(endDay, days);
   const end = next < startDay ? startDay : next;
   return end === startDay ? { start: v.start } : { start: v.start, end: v.end ? keep(v.end, end) : end };
+}
+
+/** Het veld "Wacht op" voor afhankelijkheden in de tijdlijn (een relatie naar de eigen database). */
+export function dependencyProperty(schema: DbSchema, databaseId: string): Property | null {
+  return schema.properties.find((p) => p.type === "relation" && p.dependsOn && p.relation?.databaseId === databaseId) ?? null;
+}
+
+/**
+ * Afhankelijkheden doorschuiven (zoals in Monday): als een item verschuift of langer duurt, schuiven items die erop
+ * wachten mee, zodat ze pas de dag na het eind beginnen. Hun duur blijft gelijk. Items die al later beginnen, blijven
+ * staan. Rondjes (A wacht op B wacht op A) worden niet eindeloos gevolgd.
+ * Geeft de nieuwe datumwaarden van de items die verschuiven (niet van het item zelf).
+ */
+export function cascadeDependencies(
+  rows: Row[],
+  dateProp: string,
+  depProp: string,
+  changedId: string,
+  changedValue: DateValue,
+): Map<string, DateValue> {
+  const values = new Map<string, DateValue>();
+  for (const r of rows) {
+    const v = r.props[dateProp] as DateValue | null;
+    if (v && typeof v === "object" && "start" in v) values.set(r.id, v);
+  }
+  values.set(changedId, changedValue);
+  const waitsOn = new Map<string, string[]>();
+  for (const r of rows) {
+    const deps = r.props[depProp];
+    if (Array.isArray(deps)) for (const d of deps as string[]) waitsOn.set(d, [...(waitsOn.get(d) ?? []), r.id]);
+  }
+  const out = new Map<string, DateValue>();
+  const queue = [changedId];
+  const seen = new Set<string>([changedId]);
+  while (queue.length) {
+    const id = queue.shift()!;
+    const v = values.get(id);
+    if (!v) continue;
+    const end = (v.end ?? v.start).slice(0, 10);
+    for (const next of waitsOn.get(id) ?? []) {
+      if (seen.has(next)) continue;
+      const nv = values.get(next);
+      if (!nv) continue;
+      const start = nv.start.slice(0, 10);
+      if (start > end) continue;
+      const shift = diffDays(start, addDays(end, 1));
+      const moved = shiftDate(nv, "move", shift);
+      values.set(next, moved);
+      out.set(next, moved);
+      seen.add(next);
+      queue.push(next);
+    }
+  }
+  return out;
+}
+
+/** Items die beginnen vóór (of op) het eind van iets waarop ze wachten. */
+export function dependencyConflicts(rows: Row[], dateProp: string, depProp: string): Set<string> {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const bad = new Set<string>();
+  for (const r of rows) {
+    const v = r.props[dateProp] as DateValue | null;
+    const deps = r.props[depProp];
+    if (!v || !Array.isArray(deps)) continue;
+    for (const d of deps as string[]) {
+      const dv = byId.get(d)?.props[dateProp] as DateValue | null | undefined;
+      if (dv && v.start.slice(0, 10) <= (dv.end ?? dv.start).slice(0, 10)) bad.add(r.id);
+    }
+  }
+  return bad;
 }
 
 /** Het veld dat subitems aan hun hoofditem koppelt (een relatie naar de eigen database). */

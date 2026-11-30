@@ -4,6 +4,8 @@ import { useState } from "react";
 import { addDatabaseOption, updateDatabaseRow } from "@/app/actions";
 import { cleanValue, newId, type Color, type DbSchema, type Option, type Props } from "@/lib/db-model";
 import { Cell, type People } from "./cells";
+import { DbExtProvider } from "./context";
+import type { RelatedDb } from "@/lib/db-compute";
 
 const COLORS: Color[] = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"];
 
@@ -16,6 +18,7 @@ export function RowProperties({
   people,
   editable,
   readOnly = [],
+  related = {},
 }: {
   rowId: string;
   databaseId: string;
@@ -25,6 +28,8 @@ export function RowProperties({
   editable: boolean;
   /** Bord: kolommen die je ziet maar niet mag aanpassen. */
   readOnly?: string[];
+  /** Gekoppelde databases, voor relatievelden. */
+  related?: Record<string, RelatedDb>;
 }) {
   const [schema, setSchema] = useState(initialSchema);
   const [props, setProps] = useState(initialProps);
@@ -56,6 +61,7 @@ export function RowProperties({
 
   if (!schema.properties.length) return null;
   return (
+    <DbExtProvider value={{ databaseId, related, errors: {}, colorOf: () => null, schemaEditable: false }}>
     <dl className="row-props">
       {schema.properties.filter((p) => !(p.subitems && !(Array.isArray(props[p.id]) && (props[p.id] as unknown[]).length))).map((p) => (
         <div key={p.id} className="row-prop">
@@ -75,5 +81,6 @@ export function RowProperties({
       ))}
       {error && <p className="db-error" role="alert">{error}</p>}
     </dl>
+    </DbExtProvider>
   );
 }

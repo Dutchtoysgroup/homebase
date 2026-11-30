@@ -56,3 +56,30 @@ describe("subitems", () => {
     expect([...map.keys()]).toEqual(["a"]);
   });
 });
+
+import { cascadeDependencies, dependencyConflicts } from "@/lib/db-model";
+
+describe("afhankelijkheden", () => {
+  const r = (id: string, start: string, end: string | null, deps: string[] = []): Row => ({
+    id,
+    title: id,
+    props: { d: end ? { start, end } : { start }, w: deps },
+    createdAt: "",
+    updatedAt: "",
+  });
+
+  it("schuift wachtende items (en hun opvolgers) door, met behoud van duur", () => {
+    const rows = [r("a", "2026-12-01", "2026-12-03"), r("b", "2026-12-04", "2026-12-05", ["a"]), r("c", "2026-12-06", null, ["b"]), r("x", "2026-12-20", null, ["a"])];
+    const moved = cascadeDependencies(rows, "d", "w", "a", { start: "2026-12-01", end: "2026-12-07" });
+    expect(Object.fromEntries(moved)).toEqual({
+      b: { start: "2026-12-08", end: "2026-12-09" },
+      c: { start: "2026-12-10" },
+    });
+  });
+
+  it("volgt een rondje niet eindeloos en ziet conflicten", () => {
+    const rows = [r("a", "2026-12-01", null, ["b"]), r("b", "2026-12-02", null, ["a"])];
+    expect(cascadeDependencies(rows, "d", "w", "a", { start: "2026-12-05" }).size).toBe(1);
+    expect([...dependencyConflicts([r("a", "2026-12-01", "2026-12-04"), r("b", "2026-12-03", null, ["a"])], "d", "w")]).toEqual(["b"]);
+  });
+});
