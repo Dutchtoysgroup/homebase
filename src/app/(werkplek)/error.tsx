@@ -2,10 +2,13 @@
 
 import { useEffect } from "react";
 import { RotateCcw } from "lucide-react";
+import { isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 
 /** Als een scherm niet laadt: in het Nederlands, met opnieuw proberen. De zijbalk blijft gewoon staan. */
 export default function WerkplekError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
+    // Na een uitrol kent de server de acties van dit venster niet meer (bijvoorbeeld "nieuwe pagina"): herladen.
+    if (isNewVersionError(error) && reloadForNewVersion()) return;
     console.error(error);
   }, [error]);
   return (
