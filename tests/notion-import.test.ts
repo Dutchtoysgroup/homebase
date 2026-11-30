@@ -47,9 +47,22 @@ describe("parseNotionId", () => {
 });
 
 describe("import uit Notion (R84)", () => {
-  it("weigert niet-beheerders", async () => {
+  it("weigert uitgezette accounts", async () => {
     const space = (await getSidebar(liv)).privateSpace!.space.id;
-    await expect(startNotionImport(liv, { token: "x", source: IDS.root, targetSpaceId: space })).rejects.toBeInstanceOf(AccessError);
+    await expect(startNotionImport({ ...liv, active: false }, { token: "x", source: IDS.root, targetSpaceId: space })).rejects.toBeInstanceOf(AccessError);
+  });
+
+  it("laat ook gewone gebruikers importeren in hun eigen privé-ruimte", async () => {
+    const fixture = makeNotionFixture({ livEmail: liv.email, nikkiEmail: nikki.email });
+    const space = (await getSidebar(liv)).privateSpace!.space.id;
+    const { jobId, done } = await startNotionImport(
+      liv,
+      { token: "secret_test", source: IDS.root, targetSpaceId: space },
+      { fetchImpl: fixture.fetchImpl, minIntervalMs: 0 },
+    );
+    await done;
+    const [job] = await db.select().from(importJobs).where(eq(importJobs.id, jobId));
+    expect(job.status, job.log.join("\n")).toBe("klaar");
   });
 
   it("weigert een import in de privé-ruimte van een ander of een ruimte waar je geen lid van bent", async () => {

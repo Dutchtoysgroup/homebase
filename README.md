@@ -36,7 +36,7 @@ op de oorspronkelijke gedeelde pagina; in de repository is het een naslagdocumen
 | 0. Fundament | Inloggen, privé-ruimtes, teamruimtes, delen, rechten, beheerlog, verplaatsen, overdragen, prullenbak, favorieten, Azure-uitrol | **Klaar** |
 | 1. Schrijven | Editor met blokken, /-menu, sneltoetsen, slepen, tabellen, kolommen, uitklapblokken, uploads, @-verwijzingen, automatisch opslaan, zoeken (Ctrl+K), wijzigingen van anderen binnen enkele seconden | **Klaar** |
 | 2. Plannen | Databases met tabel, bord en kalender, eigen velden en statussen, filteren, sorteren en groeperen, database midden op een pagina, Mijn taken met slimme lijsten (Vandaag, Morgen, 7 dagen), stagiair-werkplek naar Liv's voorbeeld, sjablonen (notulen, logboek, contentplanning, idee) | **Klaar** |
-| 3. Import en test | Import uit Notion (Beheer → Importeren uit Notion) en het testplan voor twee weken naast Notion | **Import klaar**; draait sinds 29-11-2026 op Azure, de test kan starten |
+| 3. Import en test | Import uit Notion (Instellingen → Importeren uit Notion) en het testplan voor twee weken naast Notion | **Import klaar**; draait sinds 29-11-2026 op Azure, de test kan starten |
 | 4. Uitbreiding | Databases met 20 veldtypes (o.a. relatie, samentelling, formule, ID, gemaakt/bewerkt om/door, telefoon, e-mail, plaats), lijst en galerij, voorwaardelijke kleur, weergavelink, vergrendelen, verwijderde rijen terugzetten; @-vermelden op gedeelde pagina's en een meldingencentrum; API en MCP | **Klaar** |
 
 ## Lokaal starten
@@ -129,6 +129,6 @@ Licenties: zie [`docs/licenties.md`](docs/licenties.md). Let op de GPL-licentie 
 ### Rechten in het kort
 - Je eigen privé-ruimte: volledige toegang. Teamruimte: het niveau van je lidmaatschap.
 - Een pagina delen geeft rechten op die pagina en alle subpagina's: lezen, reageren, bewerken of volledig.
-- Beheerders hebben **geen** extra leesrechten: een privé-ruimte is ook voor hen privé (sinds 29-11-2026; daarvoor mochten ze alles lezen, met inzagelog). Wel kunnen ze accounts aan- en uitzetten, teamruimtes beheren, werk overdragen bij vertrek en importeren uit Notion.
+- Beheerders hebben **geen** extra leesrechten: een privé-ruimte is ook voor hen privé (sinds 29-11-2026; daarvoor mochten ze alles lezen, met inzagelog). Wel kunnen ze accounts aan- en uitzetten, teamruimtes beheren, en werk overdragen bij vertrek. Importeren uit Notion kan iedereen, naar een ruimte waar je zelf mag bewerken.
   Bewerken via de beheerdersrol kan niet.
 - Een uitgezet account heeft nergens toegang.

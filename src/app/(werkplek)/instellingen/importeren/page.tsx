@@ -1,11 +1,11 @@
 import Link from "next/link";
+import { SettingsHeader } from "@/components/SettingsHeader";
 import { getSidebar } from "@/lib/access";
 import { can } from "@/lib/permissions";
 import { listImportJobs } from "@/lib/notion/jobs";
 import { requireUser } from "@/lib/session";
 import { adminStartImport } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { ArrowLeft } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Importeren uit Notion" };
@@ -17,14 +17,6 @@ const STATS: Record<string, string> = { paginas: "pagina's", databases: "databas
 
 export default async function ImportPage({ searchParams }: { searchParams: Promise<{ taak?: string }> }) {
   const user = await requireUser();
-  if (!user.isAdmin) {
-    return (
-      <article className="page page-plain">
-        <h1 className="title-input">Geen toegang</h1>
-        <p className="muted">Alleen beheerders kunnen importeren uit Notion.</p>
-      </article>
-    );
-  }
   const { taak } = await searchParams;
   const [sidebar, jobs] = await Promise.all([getSidebar(user), listImportJobs(user)]);
   // Alleen plekken waar je zelf mag bewerken: je eigen privé-ruimte en teamruimtes waar je lid van bent.
@@ -33,12 +25,10 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
 
   return (
     <article className="page page-plain">
-      <p style={{ margin: "0 0 8px" }}><Link href="/beheer" className="btn ghost small"><ArrowLeft aria-hidden /> Beheer</Link></p>
-      <header className="page-head"><h1>Importeren uit Notion</h1></header>
-      <p className="muted" style={{ marginTop: 0 }}>
+      <SettingsHeader isAdmin={user.isAdmin}>
         Zet een Notion-pagina met alles eronder over: subpagina&apos;s, databases met hun rijen, tekst, lijsten, tabellen, kolommen en
         afbeeldingen. De stappen staan in <code>docs/notion-import.md</code>.
-      </p>
+      </SettingsHeader>
 
       <form action={adminStartImport} className="import-form panel-card">
         <label>

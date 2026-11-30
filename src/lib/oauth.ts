@@ -278,7 +278,7 @@ export function authorizationServerMetadata() {
     token_endpoint_auth_methods_supported: ["none"],
     revocation_endpoint_auth_methods_supported: ["none"],
     authorization_response_iss_parameter_supported: true,
-    service_documentation: `${o}/api-sleutels`,
+    service_documentation: `${o}/instellingen/api`,
   };
 }
 
@@ -290,7 +290,7 @@ export function protectedResourceMetadata(path: (typeof MCP_PATHS)[number]) {
     scopes_supported: [SCOPE],
     bearer_methods_supported: ["header"],
     resource_name: "Homebase",
-    resource_documentation: `${o}/api-sleutels`,
+    resource_documentation: `${o}/instellingen/api`,
   };
 }
 
