@@ -46,7 +46,10 @@ export function DesktopUpdate() {
   const behind = latest ? compareVersions(current, latest) < 0 : false;
   if (!ready && !behind) return null;
 
-  const target = state?.version ?? latest;
+  // Alleen bij "beschikbaar", "downloaden" en "klaar" gaat state.version over de nieuwe versie; bij "geen update",
+  // "controleren" of een fout is het de versie van de app zelf. Dan geldt de nieuwste release.
+  const updating = state?.status === "available" || state?.status === "downloading" || ready;
+  const target = (updating && state?.version) || latest;
   return (
     <div className="desktop-update" role="status">
       <RefreshCw aria-hidden className={state?.status === "downloading" ? "spin" : undefined} />
