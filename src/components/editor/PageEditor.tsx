@@ -16,6 +16,7 @@ import {
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
+import { CalendarCheck, CalendarDays, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { findMentionTargets, newInlineDatabase, pullDocUpdates, pushDocUpdate, claimTemplate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
@@ -24,6 +25,17 @@ import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay, templateBlocks, type TemplateName } from "./templates";
+
+// Icoontjes voor onze eigen menu-items, even groot als die van BlockNote zelf (18 px).
+const DB_TEMPLATE_ICONS: Record<DbTemplate, LucideIcon> = {
+  leeg: Table2,
+  taken: CalendarCheck,
+  todo: ListTodo,
+  contentkalender: Megaphone,
+  notities: NotebookText,
+  projecten: Table2,
+};
+const menuIcon = (Icon: LucideIcon) => <Icon size={18} />;
 
 // --- Verwijzingen met @ (R28) -------------------------------------------------------------
 
@@ -288,6 +300,7 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
         title: template === "leeg" ? "Database" : `Database: ${DB_TEMPLATE_LABELS[template]}`,
         subtext: template === "leeg" ? "Lege tabel met eigen velden" : "Tabel, bord of kalender, midden op de pagina",
         group: "Databases",
+        icon: menuIcon(DB_TEMPLATE_ICONS[template]),
         aliases: ["database", "tabel", "kalender", "bord", ...aliases],
         onItemClick: async () => {
           try {
@@ -308,12 +321,14 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
           title: "Logboekdag",
           subtext: "Kopje met de datum van vandaag en een lijstje",
           group: "EXIT",
+          icon: menuIcon(NotebookPen),
           aliases: ["logboek", "dag", "vandaag", "datum"],
           onItemClick: () => insertAfterCursor(logbookDay()),
         },
         {
           title: "Datum van vandaag",
           group: "EXIT",
+          icon: menuIcon(CalendarDays),
           aliases: ["datum", "vandaag", "today"],
           onItemClick: () =>
             editor.insertInlineContent(new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) + " "),
