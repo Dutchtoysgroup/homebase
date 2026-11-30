@@ -41,6 +41,7 @@ import {
   X,
   Kanban,
   CalendarDays,
+  ChartGantt,
   Undo2,
 } from "lucide-react";
 import {
@@ -548,7 +549,7 @@ function FilterRow({ filter, schema, people, onChange, onRemove, extra }: { filt
 
 type Panel = "main" | "layout" | "visibility" | "filter" | "sort" | "group" | "color" | "fields" | "field" | "deleted" | "deletedViews";
 
-const VIEW_ICONS: Record<ViewType, typeof Table2> = { table: Table2, board: Kanban, calendar: CalendarDays, list: Rows3, gallery: LayoutGrid };
+const VIEW_ICONS: Record<ViewType, typeof Table2> = { table: Table2, board: Kanban, calendar: CalendarDays, timeline: ChartGantt, list: Rows3, gallery: LayoutGrid };
 
 function MenuItem({ icon: Icon, label, hint, onClick, danger }: { icon: typeof Table2; label: string; hint?: ReactNode; onClick: () => void; danger?: boolean }) {
   return (
@@ -626,7 +627,7 @@ export function ViewSettings({
                         setView({
                           type: t,
                           ...(t === "board" && !view.groupBy ? { groupBy: groupable[0]?.id ?? null } : {}),
-                          ...(t === "calendar" && !view.dateProperty ? { dateProperty: dates[0]?.id ?? null } : {}),
+                          ...((t === "calendar" || t === "timeline") && !view.dateProperty ? { dateProperty: dates[0]?.id ?? null } : {}),
                         })
                       }
                     >
@@ -635,6 +636,24 @@ export function ViewSettings({
                   );
                 })}
               </div>
+              {view.type === "timeline" && (
+                <>
+                  <label>
+                    Datumveld (begin en eind)
+                    <select value={view.dateProperty ?? ""} disabled={ro} onChange={(e) => setView({ dateProperty: e.target.value || null })}>
+                      {dates.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                    {!dates.length && <span className="muted pop-note">Voeg eerst een veld van het type Datum toe.</span>}
+                  </label>
+                  <label>
+                    Kleur van de balken
+                    <select value={view.groupBy ?? ""} disabled={ro} onChange={(e) => setView({ groupBy: e.target.value || null })}>
+                      <option value="">Geen</option>
+                      {schema.properties.filter((p) => p.type === "select" || p.type === "status").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </label>
+                </>
+              )}
               {view.type === "calendar" && (
                 <>
                   <label>
@@ -937,6 +956,7 @@ export function AddViewButton({ schema, onAdd }: { schema: DbSchema; onAdd: (s: 
       sorts: [],
       ...(type === "board" ? { groupBy: groupable[0]?.id ?? null } : {}),
       ...(type === "calendar" ? { dateProperty: date?.id ?? null, calendarRange: "month" as const, showWeekends: true } : {}),
+      ...(type === "timeline" ? { dateProperty: date?.id ?? null, timelineScale: "week" as const } : {}),
     };
     onAdd({ ...schema, views: [...schema.views, view] }, view.id);
     close();

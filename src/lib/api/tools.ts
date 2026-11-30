@@ -361,7 +361,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked). Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, relation (relation.databaseId), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, list, gallery; met filters, sorts, groupBy, visible en colorRules.",
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked). Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, relation (relation.databaseId), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery; met filters, sorts, groupBy, visible en colorRules.",
     input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
     run: async (user, i) => dbs.saveSchema(user, i.databaseId, i.schema),

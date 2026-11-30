@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, Plus, Search, ShieldCheck, Trash2, UserRound, Zap } from "lucide-react";
-import { COLORS, COLOR_LABELS, dayKey, newId, type DbSchema, type Option, type Property, type PropertyType, type PropValue, type Row } from "@/lib/db-model";
+import { ChartGantt, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, Plus, Search, ShieldCheck, Table2, Trash2, UserRound, Zap } from "lucide-react";
+import { COLORS, COLOR_LABELS, dayKey, newId, type DbSchema, type Option, type Property, type PropertyType, type PropValue, type Row, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
 import { TableSkeleton } from "@/components/Skeletons";
 import { Cell, type People } from "@/components/database/cells";
 import { DbExtProvider, type DbExt } from "@/components/database/context";
 import { CommentCount } from "@/components/database/views";
+import { TimelineView } from "@/components/database/TimelineView";
 import { PropertyEditor, TYPE_ICONS } from "@/components/database/menus";
 import { Popover } from "@/components/database/Popover";
 import { useDatabase, useUndoShortcut, type DatabaseApi } from "@/components/database/useDatabase";
@@ -73,6 +74,23 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [rules, setRules] = useState<RuleTarget | null>(null);
   const [automations, setAutomations] = useState(false);
+  /** Hoofdtabel of tijdlijn, zoals de weergaven bovenaan een bord in Monday. Onthouden per bord, per browser. */
+  const [layout, setLayoutState] = useState<"table" | "timeline">("table");
+  const setLayout = (l: "table" | "timeline") => {
+    setLayoutState(l);
+    try {
+      localStorage.setItem(`hb-board-layout-${databaseId}`, l);
+    } catch {
+      /* geen opslag */
+    }
+  };
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(`hb-board-layout-${databaseId}`) === "timeline") setLayoutState("timeline");
+    } catch {
+      /* geen opslag */
+    }
+  }, [databaseId]);
   useUndoShortcut(api, databaseId, (label) => showToast(label));
 
   useEffect(() => {
@@ -141,6 +159,14 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
     <DbExtProvider value={ext}>
       <div className="mb" onKeyDown={(e) => e.stopPropagation()}>
         <div className="mb-toolbar">
+          <div className="segmented" role="tablist" aria-label="Weergave van het bord">
+            <button type="button" role="tab" aria-selected={layout === "table"} className={"btn ghost small" + (layout === "table" ? " active" : "")} onClick={() => setLayout("table")}>
+              <Table2 aria-hidden /> Hoofdtabel
+            </button>
+            <button type="button" role="tab" aria-selected={layout === "timeline"} className={"btn ghost small" + (layout === "timeline" ? " active" : "")} onClick={() => setLayout("timeline")}>
+              <ChartGantt aria-hidden /> Tijdlijn
+            </button>
+          </div>
           {data.canEdit && firstEditableGroup && (
             <button type="button" className="btn primary small" onClick={() => void api.addRow({ title: "Nieuw item", props: { [groupProp.id]: firstEditableGroup.id } })}>
               <Plus aria-hidden /> Nieuw item
@@ -172,7 +198,20 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
           </p>
         )}
 
-        {groups.map((g) => (
+        {layout === "timeline" && (
+          <BoardTimeline
+            api={api}
+            schema={schema}
+            rows={visible}
+            people={data.people}
+            editable={data.canEdit}
+            readOnlyColumns={roCols}
+            me={me}
+            groupProp={groupProp}
+            newGroup={firstEditableGroup?.id ?? null}
+          />
+        )}
+        {layout === "table" && groups.map((g) => (
           <Group
             key={g.id}
             {...shared}
@@ -193,7 +232,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             canMoveTo={(id) => data.canEdit && !roGroups.has(id)}
           />
         ))}
-        {orphans.length > 0 && (
+        {layout === "table" && orphans.length > 0 && (
           <Group
             {...shared}
             group={{ id: "", name: "Zonder groep", color: "gray" }}
@@ -208,9 +247,9 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             canMoveTo={(id) => data.canEdit && !roGroups.has(id)}
           />
         )}
-        {!groups.length && !orphans.length && <p className="muted empty-db">Dit bord heeft nog geen groepen.</p>}
+        {layout === "table" && !groups.length && !orphans.length && <p className="muted empty-db">Dit bord heeft nog geen groepen.</p>}
 
-        {data.canEditSchema && (
+        {layout === "table" && data.canEditSchema && (
           <button type="button" className="btn ghost mb-add-group" onClick={addGroup}>
             <Plus aria-hidden /> Nieuwe groep
           </button>
@@ -729,5 +768,50 @@ function AddColumn({ api, schema }: { api: DatabaseApi; schema: DbSchema }) {
         </div>
       )}
     </Popover>
+  );
+}
+
+/**
+ * Tijdlijn van een bord: elk item een balk op de eerste datumkolom, gekleurd naar zijn groep. Een datumkolom met een
+ * begin en eind geeft een balk over meerdere dagen.
+ */
+function BoardTimeline({
+  api,
+  schema,
+  rows,
+  people,
+  editable,
+  readOnlyColumns,
+  me,
+  groupProp,
+  newGroup,
+}: {
+  api: DatabaseApi;
+  schema: DbSchema;
+  rows: Row[];
+  people: People;
+  editable: boolean;
+  readOnlyColumns: Set<string>;
+  me: string;
+  groupProp: Property;
+  newGroup: string | null;
+}) {
+  const dateCol = schema.properties.find((p) => p.type === "date");
+  const ctx = useMemo(() => ({ today: dayKey(new Date()), me }), [me]);
+  if (!dateCol) return <p className="muted empty-db">Voeg een kolom van het type Datum toe om de tijdlijn te gebruiken.</p>;
+  const view: View = { id: "board-timeline", name: "Tijdlijn", type: "timeline", filters: [], sorts: [], dateProperty: dateCol.id, timelineScale: "week" };
+  const colorOf = (r: Row) => groupProp.options?.find((o) => o.id === r.props[groupProp.id])?.color ?? "gray";
+  return (
+    <TimelineView
+      api={api}
+      schema={schema}
+      view={view}
+      rows={rows}
+      people={people}
+      editable={editable && !readOnlyColumns.has(dateCol.id)}
+      ctx={ctx}
+      colorOf={colorOf}
+      newRowProps={newGroup ? { [groupProp.id]: newGroup } : {}}
+    />
   );
 }

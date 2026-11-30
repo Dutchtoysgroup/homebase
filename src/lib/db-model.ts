@@ -117,9 +117,15 @@ export type Property = z.infer<typeof propertySchema>;
 // Weergaven
 // ---------------------------------------------------------------------------------------------
 
-export const VIEW_TYPES = ["table", "board", "calendar", "list", "gallery"] as const;
+export const VIEW_TYPES = ["table", "board", "calendar", "timeline", "list", "gallery"] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
-export const VIEW_TYPE_LABELS: Record<ViewType, string> = { table: "Tabel", board: "Bord", calendar: "Kalender", list: "Lijst", gallery: "Galerij" };
+export const VIEW_TYPE_LABELS: Record<ViewType, string> = { table: "Tabel", board: "Bord", calendar: "Kalender", timeline: "Tijdlijn", list: "Lijst", gallery: "Galerij" };
+
+/** Tijdlijn: hoe ver ingezoomd (breedte van een dag in pixels). */
+export const TIMELINE_SCALES = ["day", "week", "month"] as const;
+export type TimelineScale = (typeof TIMELINE_SCALES)[number];
+export const TIMELINE_SCALE_LABELS: Record<TimelineScale, string> = { day: "Dagen", week: "Weken", month: "Maanden" };
+export const TIMELINE_DAY_PX: Record<TimelineScale, number> = { day: 44, week: 18, month: 5 };
 
 export const FILTER_OPS = [
   "contains",
@@ -163,8 +169,10 @@ const viewSchema = z.object({
   sorts: z.array(sortSchema).max(5).default([]),
   /** Tabel: optioneel groeperen. Bord: verplicht (keuze, status, persoon of vinkje). */
   groupBy: id.nullable().optional(),
-  /** Kalender: welk datumveld. */
+  /** Kalender en tijdlijn: welk datumveld (bij de tijdlijn met begin en eind). */
   dateProperty: id.nullable().optional(),
+  /** Tijdlijn: zoomniveau. */
+  timelineScale: z.enum(TIMELINE_SCALES).optional(),
   calendarRange: z.enum(["week", "month"]).optional(),
   showWeekends: z.boolean().optional(),
   /** Zichtbare velden, in volgorde. Leeg/afwezig = alle velden. */
@@ -278,6 +286,29 @@ export function weekStart(day: string): string {
   const date = new Date(y, m - 1, d);
   const offset = (date.getDay() + 6) % 7;
   return addDays(day, -offset);
+}
+
+/** Aantal kalenderdagen van a naar b. */
+export function diffDays(a: string, b: string): number {
+  const [ay, am, ad] = a.slice(0, 10).split("-").map(Number);
+  const [by, bm, bd] = b.slice(0, 10).split("-").map(Number);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86_400_000);
+}
+
+/** Tijdlijn: nieuwe datumwaarde na slepen: `mode` bepaalt wat er schuift. Begin na eind kan niet. */
+export function shiftDate(v: DateValue, mode: "move" | "start" | "end", days: number): DateValue {
+  const startDay = v.start.slice(0, 10);
+  const endDay = (v.end ?? v.start).slice(0, 10);
+  const keep = (s: string, day: string) => day + s.slice(10);
+  if (mode === "move") return { start: keep(v.start, addDays(startDay, days)), ...(v.end ? { end: keep(v.end, addDays(endDay, days)) } : {}) };
+  if (mode === "start") {
+    const next = addDays(startDay, days);
+    const start = next > endDay ? endDay : next;
+    return start === endDay && !v.end ? { start: keep(v.start, start) } : { start: keep(v.start, start), end: v.end ?? endDay };
+  }
+  const next = addDays(endDay, days);
+  const end = next < startDay ? startDay : next;
+  return end === startDay ? { start: v.start } : { start: v.start, end: v.end ? keep(v.end, end) : end };
 }
 
 // ---------------------------------------------------------------------------------------------

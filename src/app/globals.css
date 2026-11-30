@@ -1331,3 +1331,54 @@ a.menu-item { text-decoration: none; }
   .history-body { grid-template-columns: 1fr; grid-template-rows: 160px 1fr; }
   .history-list { border-right: 0; border-bottom: 1px solid var(--hairline); }
 }
+
+/* Tijdlijn (src/components/database/TimelineView.tsx) */
+.timeline { --tl-head: 52px; --tl-row: 36px; }
+.segmented { display: inline-flex; padding: 2px; gap: 2px; background: var(--secondary); border-radius: 8px; margin-right: 6px; }
+.segmented .btn.small { height: 24px; }
+.segmented .btn.active { background: var(--card); color: var(--foreground); box-shadow: var(--shadow-xs); }
+.tl-frame { display: grid; grid-template-columns: minmax(120px, 220px) 1fr; border: 1px solid var(--hairline); border-radius: 12px; overflow: hidden; background: var(--card); }
+.tl-names { border-right: 1px solid var(--hairline); min-width: 0; }
+.tl-head-spacer { height: var(--tl-head); border-bottom: 1px solid var(--hairline); }
+.tl-name { height: var(--tl-row); display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--hairline); font-size: 13.5px; min-width: 0; }
+.tl-name a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; font-weight: 500; color: inherit; }
+.tl-name a:hover { text-decoration: underline; }
+.tl-scroll { overflow-x: auto; min-width: 0; }
+.tl-canvas { position: relative; }
+.tl-head { height: var(--tl-head); border-bottom: 1px solid var(--hairline); position: relative; }
+.tl-months { display: flex; height: 26px; }
+.tl-month { flex: none; border-left: 1px solid var(--hairline); padding: 5px 8px; font-size: 12.5px; font-weight: 600; text-transform: capitalize; white-space: nowrap; overflow: hidden; }
+.tl-month:first-child { border-left: 0; }
+.tl-ticks { position: relative; display: flex; height: 26px; }
+.tl-tick { flex: none; font-size: 11.5px; text-align: center; padding-top: 5px; white-space: nowrap; }
+.tl-tick.abs { position: absolute; top: 0; padding-left: 4px; border-left: 1px solid var(--hairline); text-align: left; }
+.tl-tick.weekend { background: var(--secondary); }
+.tl-tick.today { color: var(--primary); font-weight: 700; }
+.tl-body {
+  position: relative; min-height: var(--tl-row);
+  background-image: linear-gradient(to right, var(--hairline) 1px, transparent 1px);
+}
+.tl-row { position: relative; height: var(--tl-row); border-bottom: 1px solid var(--hairline); }
+.tl-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--primary); opacity: .55; z-index: 1; pointer-events: none; }
+.tl-bar {
+  position: absolute; top: 6px; height: calc(var(--tl-row) - 12px); border-radius: 7px; z-index: 2;
+  background: var(--accent); color: var(--accent-foreground); border: 1px solid transparent; box-shadow: var(--shadow-xs);
+  display: flex; align-items: center; font-size: 12.5px; font-weight: 500; cursor: pointer; user-select: none; touch-action: none;
+  transition: box-shadow var(--response-fast);
+}
+.tl-bar.draggable { cursor: grab; }
+.tl-bar.dragging { cursor: grabbing; box-shadow: var(--shadow-md); opacity: .92; }
+.tl-bar:hover, .tl-bar:focus-visible { box-shadow: var(--shadow-md); }
+.tl-bar-label { padding: 0 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.tl-handle { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+.tl-handle.start { left: -2px; }
+.tl-handle.end { right: -2px; }
+.tl-bar:hover .tl-handle::after { content: ""; position: absolute; top: 25%; bottom: 25%; left: 3px; width: 2px; border-radius: 2px; background: currentColor; opacity: .5; }
+.tl-offscreen { position: absolute; left: 8px; top: 7px; border: 0; background: none; font: inherit; font-size: 12.5px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.tl-offscreen:hover { background: var(--secondary); color: var(--foreground); }
+.tl-empty { margin: 0; padding: 10px 12px; position: sticky; left: 0; width: max-content; }
+.tl-undated { margin-top: 10px; }
+.tl-undated summary { cursor: pointer; font-size: 13px; }
+.tl-undated ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.tl-undated li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.tl-add { margin-top: 8px; }
