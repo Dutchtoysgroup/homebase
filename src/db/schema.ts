@@ -428,6 +428,29 @@ export const files = app.table(
   (t) => [index("files_page_idx").on(t.pageId)],
 );
 
+/**
+ * Eerdere versies van de inhoud van een pagina (zoals de paginageschiedenis van Notion). Vlak voordat iemand een
+ * pagina wijzigt, wordt de stand van dat moment bewaard, hoogstens eens per tien minuten per pagina. Zie
+ * src/lib/versions.ts. Na 90 dagen opgeruimd.
+ */
+export const pageVersions = app.table(
+  "page_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    /** Volledige Yjs-stand van de inhoud. */
+    doc: bytea("doc").notNull(),
+    title: text("title").notNull().default(""),
+    /** Wie de pagina als laatste wijzigde vóór deze stand, en wanneer. */
+    editedBy: uuid("edited_by").references(() => users.id),
+    editedAt: timestamp("edited_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Bewaard omdat iemand een oudere versie terugzette (zodat dat ook weer terug kan). */
+    reason: text("reason"),
+  },
+  (t) => [index("page_versions_page_idx").on(t.pageId, t.createdAt.desc())],
+);
+
 /** Wie een pagina nu open heeft, voor de melding "Nikki is deze pagina ook aan het bewerken". */
 export const pagePresence = app.table(
   "page_presence",

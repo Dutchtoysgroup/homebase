@@ -17,7 +17,7 @@ import { FRAGMENT, toBase64 } from "@/lib/yjs-text";
 
 // Eén jsdom-document voor alle omzettingen (Markdown heeft een DOM nodig); het maken ervan kost tijd.
 let sharedDocument: Document | undefined;
-async function editor() {
+export async function editor() {
   const [{ ServerBlockNoteEditor }, { getDocument }, { editorSchema }] = await Promise.all([
     import("@blocknote/server-util"),
     import("@blocknote/server-util/dom"),
@@ -63,6 +63,7 @@ export async function writeContent(
   user: CurrentUser,
   pageId: string,
   input: { markdown?: string; blocks?: unknown[]; mode: "replace" | "append" },
+  opts: { versionReason?: string } = {},
 ) {
   if ((input.markdown === undefined) === (input.blocks === undefined)) {
     throw new AccessError("Geef óf markdown óf blocks mee.");
@@ -97,7 +98,7 @@ export async function writeContent(
         ed.blocksToYXmlFragment(incoming as any, fragment);
       });
     }
-    await applyDocUpdate(user, pageId, toBase64(Y.encodeStateAsUpdate(doc, before)));
+    await applyDocUpdate(user, pageId, toBase64(Y.encodeStateAsUpdate(doc, before)), opts);
   } finally {
     doc.destroy();
   }

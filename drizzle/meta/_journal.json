@@ -134,6 +134,13 @@
       "when": 1796050861079,
       "tag": "0018_reacties",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796051266245,
+      "tag": "0019_versiegeschiedenis",
+      "breakpoints": true
     }
   ]
 }

@@ -1305,3 +1305,29 @@ a.menu-item { text-decoration: none; }
 .comment-mentions .menu-item.active { background: var(--secondary); }
 .comment-count { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-size: 12px; color: var(--muted-foreground); text-decoration: none; vertical-align: middle; }
 .comment-count svg { width: 13px; height: 13px; }
+
+/* Paginageschiedenis (src/components/VersionHistory.tsx) */
+.history-dialog {
+  width: min(1040px, calc(100vw - 32px)); height: min(720px, calc(100vh - 48px)); padding: 0; display: none; flex-direction: column;
+  border: 1px solid var(--hairline); border-radius: 14px; background: var(--card); color: var(--foreground); box-shadow: var(--shadow-lg);
+}
+.history-dialog[open] { display: flex; }
+.history-dialog::backdrop { background: oklch(0 0 0 / 35%); }
+.history-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--hairline); }
+.history-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.history-head > svg { width: 17px; height: 17px; color: var(--muted-foreground); }
+.history-head .spacer { flex: 1; }
+.history-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px 1fr; }
+.history-list { list-style: none; margin: 0; padding: 8px; overflow-y: auto; border-right: 1px solid var(--hairline); display: grid; align-content: start; gap: 2px; }
+.history-current, .history-item { display: grid; gap: 1px; padding: 8px 10px; border-radius: 8px; font-size: 13.5px; text-align: left; }
+.history-current span, .history-item span { font-size: 12.5px; }
+.history-item { width: 100%; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.history-item:hover { background: var(--secondary); }
+.history-item.active { background: var(--accent); color: var(--accent-foreground); }
+.history-preview { min-width: 0; min-height: 0; display: flex; }
+.history-preview iframe { flex: 1; border: 0; width: 100%; height: 100%; background: var(--card); }
+.history-empty { padding: 20px; margin: 0; }
+@media (max-width: 700px) {
+  .history-body { grid-template-columns: 1fr; grid-template-rows: 160px 1fr; }
+  .history-list { border-right: 0; border-bottom: 1px solid var(--hairline); }
+}

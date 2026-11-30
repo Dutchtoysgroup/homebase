@@ -22,6 +22,7 @@ import { loadDoc } from "@/lib/docs";
 import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Share2, Table2, Trash2 } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Comments } from "@/components/Comments";
+import { VersionHistory } from "@/components/VersionHistory";
 
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -122,6 +123,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             {LEVEL_LABELS[level]}
           </span>
         )}
+        {!isDatabase && <VersionHistory key={`h-${page.id}`} pageId={page.id} />}
         {!page.deletedAt && <FavoriteButton key={`f-${page.id}`} pageId={page.id} initial={!!fav} />}
       </header>
 

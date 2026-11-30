@@ -2,10 +2,10 @@ import "server-only";
 import * as Y from "yjs";
 import { and, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pagePresence, pages, users } from "@/db/schema";
+import { pagePresence, pageVersions, pages, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser } from "./access";
-import { extractText, fromBase64, personMentions, toBase64 } from "./yjs-text";
+import { extractText, FRAGMENT, fromBase64, personMentions, toBase64 } from "./yjs-text";
 
 /**
  * Pagina-inhoud als Yjs-document.
@@ -25,8 +25,15 @@ export async function loadDoc(user: CurrentUser, pageId: string): Promise<string
   return row?.doc ? toBase64(row.doc) : null;
 }
 
-/** Voegt een wijziging (Yjs-update) samen met de opgeslagen pagina. Vereist bewerkrechten. */
-export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB64: string): Promise<void> {
+/** Hoogstens eens per zoveel minuten per pagina een versie bewaren (src/lib/versions.ts). */
+export const VERSION_EVERY_MINUTES = 10;
+
+/**
+ * Voegt een wijziging (Yjs-update) samen met de opgeslagen pagina. Vereist bewerkrechten.
+ * Bewaart vlak ervoor de stand van de pagina als versie, als de laatste versie ouder is dan tien minuten (of altijd,
+ * met `versionReason`, bijvoorbeeld bij het terugzetten van een oudere versie).
+ */
+export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB64: string, opts: { versionReason?: string } = {}): Promise<void> {
   const access = await requirePageLevel(user, pageId, can.edit);
   if (access.page.deletedAt) throw new AccessError("Deze pagina staat in de prullenbak.");
   const update = fromBase64(updateB64);
@@ -37,11 +44,38 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
   let newMentions: string[] = [];
   await db.transaction(async (tx) => {
     // Rij vergrendelen zodat twee gelijktijdige opslagen elkaar niet overschrijven.
-    const [row] = await tx.execute<{ doc: Buffer | null }>(sql`SELECT doc FROM pages WHERE id = ${pageId} FOR UPDATE`);
+    const [row] = await tx.execute<{ doc: Buffer | null; title: string; updated_at: Date | string; updated_by: string | null }>(
+      sql`SELECT doc, title, updated_at, updated_by FROM pages WHERE id = ${pageId} FOR UPDATE`,
+    );
     const doc = new Y.Doc();
     if (row?.doc) Y.applyUpdate(doc, new Uint8Array(row.doc));
     const before = mayMention ? personMentions(doc) : null;
+    const vectorBefore = Y.encodeStateVector(doc);
+    // Een pagina zonder tekst (net gemaakt) is het bewaren niet waard; met een reden (terugzetten) altijd wel.
+    const worthKeeping = Boolean(opts.versionReason) || extractText(doc).trim().length > 0 || doc.getXmlFragment(FRAGMENT).toString().includes("<image");
     Y.applyUpdate(doc, update);
+    const changed = !Buffer.from(Y.encodeStateVector(doc)).equals(Buffer.from(vectorBefore));
+    if (!changed && !opts.versionReason) {
+      doc.destroy();
+      return;
+    }
+    if (row?.doc && row.doc.byteLength > 0 && worthKeeping) {
+      const [recent] = opts.versionReason
+        ? []
+        : await tx.execute<{ id: string }>(
+            sql`SELECT id FROM page_versions WHERE page_id = ${pageId} AND created_at > now() - make_interval(mins => ${VERSION_EVERY_MINUTES}) LIMIT 1`,
+          );
+      if (!recent) {
+        await tx.insert(pageVersions).values({
+          pageId,
+          doc: Buffer.from(row.doc),
+          title: row.title ?? "",
+          editedBy: row.updated_by,
+          editedAt: new Date(row.updated_at),
+          reason: opts.versionReason ?? null,
+        });
+      }
+    }
     if (before) newMentions = [...personMentions(doc)].filter((id) => !before.has(id));
     const state = Y.encodeStateAsUpdate(doc);
     if (state.byteLength > MAX_DOC_BYTES) throw new AccessError("Deze pagina is te groot geworden. Verdeel hem over subpagina's.");

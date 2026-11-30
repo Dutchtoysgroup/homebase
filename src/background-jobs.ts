@@ -3,6 +3,7 @@
  * - Automatiseringen met een tijd (src/lib/automations.ts): elke minuut. Uit te zetten met AUTOMATIONS_POLL=off.
  * - Mail als feedback is opgelost (src/lib/feedback-resolved.ts): eerst na een minuut, daarna elke tien minuten.
  *   Uit te zetten met FEEDBACK_MAIL_POLL=off.
+ * - Paginageschiedenis (src/lib/versions.ts): versies ouder dan 90 dagen opruimen, eens per zes uur.
  */
 
 /** Herhaal een taak; sla een ronde over als de vorige nog loopt. */
@@ -33,6 +34,16 @@ export function startBackgroundJobs() {
       }
     });
   }
+  // Paginageschiedenis: versies ouder dan 90 dagen opruimen, eens per zes uur.
+  every(6 * 3600_000, 5 * 60_000, async () => {
+    try {
+      const { pruneVersions } = await import("./lib/versions");
+      const n = await pruneVersions();
+      if (n) console.log(`Paginageschiedenis: ${n} oude versie(s) opgeruimd.`);
+    } catch (e) {
+      console.error("Opruimen van oude versies mislukt:", e instanceof Error ? e.message : e);
+    }
+  });
   if (process.env.FEEDBACK_MAIL_POLL !== "off") {
     every(10 * 60_000, 60_000, async () => {
       try {

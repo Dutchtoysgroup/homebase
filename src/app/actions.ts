@@ -396,6 +396,28 @@ export async function resolveCommentAction(commentId: string, resolved: boolean)
   return commentAction(async () => ((await (await commentsLib()).setResolved(user, id.parse(commentId), Boolean(resolved))), {}));
 }
 
+// --- Paginageschiedenis ----------------------------------------------------------------------
+
+export async function listVersionsAction(pageId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await import("@/lib/versions")).listVersions(user, id.parse(pageId)));
+}
+
+export async function versionContentAction(versionId: string) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const { html, title, editedAt } = await (await import("@/lib/versions")).versionContent(user, id.parse(versionId));
+    return { html, title, editedAt };
+  });
+}
+
+export async function restoreVersionAction(versionId: string) {
+  const user = await requireUser();
+  const r = await commentAction(async () => (await import("@/lib/versions")).restoreVersion(user, id.parse(versionId)));
+  if (r.ok) revalidatePath("/", "layout");
+  return r;
+}
+
 // --- Mijn taken en To Do (R35, R36) -----------------------------------------------------------
 
 export async function taskQuickAdd(title: string, forDay: string | null) {

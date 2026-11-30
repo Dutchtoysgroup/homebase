@@ -565,6 +565,32 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => (await dbs.rescheduleTask(user, i.rowId, i.day), { ok: true }),
   }),
 
+  // --- Paginageschiedenis ----------------------------------------------------------------------
+  tool({
+    name: "list_page_versions",
+    description: "Eerdere versies van de inhoud van een pagina (nieuwste eerst), met wie hem als laatste wijzigde en wanneer. Homebase bewaart de stand vlak voor een wijziging, hoogstens eens per tien minuten, 90 dagen lang.",
+    input: z.object({ pageId: uuid, limit: z.number().int().min(1).max(200).optional() }),
+    write: false,
+    run: async (user, { pageId, limit }) => (await import("@/lib/versions")).listVersions(user, pageId, limit ?? 50),
+  }),
+  tool({
+    name: "get_page_version",
+    description: "De inhoud van een eerdere versie als Markdown.",
+    input: z.object({ versionId: uuid }),
+    write: false,
+    run: async (user, { versionId }) => {
+      const { html: _html, ...rest } = await (await import("@/lib/versions")).versionContent(user, versionId);
+      return rest;
+    },
+  }),
+  tool({
+    name: "restore_page_version",
+    description: "Zet een pagina terug naar een eerdere versie (inhoud en titel). De huidige stand blijft als versie bewaard. Vraagt bewerkrecht.",
+    input: z.object({ versionId: uuid }),
+    write: true,
+    run: async (user, { versionId }) => (await import("@/lib/versions")).restoreVersion(user, versionId),
+  }),
+
   // --- Reacties en updates --------------------------------------------------------------------
   tool({
     name: "list_comments",
