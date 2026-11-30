@@ -115,6 +115,8 @@ describe("teamruimtes, verplaatsen (R52) en overdragen (R81)", () => {
     expect((await adminOverview(beheerder)).teams.map((t) => t.id)).not.toContain(dicht.id);
     await expect(setTeamMember(beheerder, dicht.id, beheerder.id, "full")).rejects.toBeInstanceOf(AccessError);
     await expect(transferWork(beheerder, { fromUserId: nikki.id, toSpaceId: dicht.id, deactivate: false })).rejects.toBeInstanceOf(AccessError);
+    // Ook niet naar de privé-ruimte van een collega.
+    await expect(transferWork(beheerder, { fromUserId: nikki.id, toSpaceId: await privateSpaceId(liv), deactivate: false })).rejects.toBeInstanceOf(AccessError);
     const livRow = overview.people.find((p) => p.id === liv.id)!;
     const [{ count }] = await db.execute<{ count: number }>(
       sql`select count(*)::int as count from pages where space_id = ${livRow.privateSpaceId} and deleted_at is null`,

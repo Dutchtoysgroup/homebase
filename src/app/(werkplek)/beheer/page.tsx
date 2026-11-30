@@ -164,7 +164,7 @@ export default async function AdminPage() {
 
       <section className="section">
       <h2><ArrowRightLeft aria-hidden /> Werk overdragen bij vertrek</h2>
-      <p className="muted">Alle pagina&apos;s uit iemands privé-ruimte komen onder één nieuwe pagina &quot;Werk van …&quot; in de ruimte die je kiest.</p>
+      <p className="muted">Alle pagina&apos;s uit iemands privé-ruimte komen onder één nieuwe pagina &quot;Werk van …&quot; in een teamruimte waar je mag bewerken, of in je eigen privé-ruimte. Wil een collega het hebben, zet het dan in een teamruimte met die collega.</p>
       <form action={adminTransfer} className="row">
         <select name="fromUserId" aria-label="Van wie">
           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -172,7 +172,7 @@ export default async function AdminPage() {
         <span>naar</span>
         <select name="toSpaceId" aria-label="Naar welke ruimte">
           {teams.filter((t) => t.canEdit).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          {people.filter((p) => p.privateSpaceId).map((p) => <option key={p.privateSpaceId!} value={p.privateSpaceId!}>Privé van {p.name}</option>)}
+          {people.filter((p) => p.id === user.id && p.privateSpaceId).map((p) => <option key={p.privateSpaceId!} value={p.privateSpaceId!}>Mijn privé-ruimte</option>)}
         </select>
         <label className="row" style={{ gap: 4 }}>
           <input type="checkbox" name="deactivate" /> account daarna uitzetten

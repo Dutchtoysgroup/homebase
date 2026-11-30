@@ -539,7 +539,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "admin_transfer_work",
-    description: "Beheer: draag bij vertrek alle pagina's uit iemands privé-ruimte over naar een ruimte (een gedeelde ruimte waar je zelf mag bewerken, of de privé-ruimte van een collega), en zet het account eventueel uit.",
+    description: "Beheer: draag bij vertrek alle pagina's uit iemands privé-ruimte over naar een ruimte (een gedeelde ruimte waar je zelf mag bewerken, of je eigen privé-ruimte; nooit de privé-ruimte van een collega), en zet het account eventueel uit.",
     input: z.object({ person, toSpaceId: uuid, deactivate: z.boolean() }),
     write: true,
     adminOnly: true,

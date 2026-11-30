@@ -89,7 +89,8 @@ export async function setTeamMember(actor: CurrentUser, spaceId: string, userId:
 
 /**
  * Overdragen bij vertrek (R81): alle pagina's uit de privé-ruimte van `fromUserId` komen onder één nieuwe pagina
- * "Werk van <naam>" in de gekozen ruimte (een teamruimte of de privé-ruimte van een collega).
+ * "Werk van <naam>" in de gekozen ruimte: een teamruimte waar de beheerder mag bewerken, of diens eigen privé-ruimte.
+ * Nooit in de privé-ruimte van een collega of een ruimte waar de beheerder niet in zit.
  * Optioneel wordt het account daarna uitgezet.
  */
 export async function transferWork(
@@ -103,9 +104,10 @@ export async function transferWork(
   const target = await db.query.spaces.findFirst({ where: eq(spaces.id, args.toSpaceId) });
   if (!target) throw new AccessError("Deze bestemming bestaat niet.");
   if (target.id === source.id) throw new AccessError("Kies een andere ruimte dan de eigen privé-ruimte.");
-  // Naar een teamruimte alleen als de beheerder daar zelf mag bewerken.
-  if (target.kind === "team" && !can.edit((await getSpaceAccess(actor, target.id)).level)) {
-    throw new AccessError("Je kunt alleen overdragen naar een teamruimte waar je zelf lid van bent.");
+  // Alleen naar een plek waar de beheerder zelf mag bewerken: een teamruimte waar hij lid van is, of zijn eigen
+  // privé-ruimte. getSpaceAccess weigert ook ruimtes in de prullenbak.
+  if (!can.edit((await getSpaceAccess(actor, target.id)).level)) {
+    throw new AccessError("Je kunt alleen overdragen naar je eigen privé-ruimte of een teamruimte waar je mag bewerken.");
   }
 
   const roots = await db
