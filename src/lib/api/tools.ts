@@ -521,7 +521,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "send_feedback",
     description:
-      "Stuur feedback over Homebase: een bug, een functieverzoek of iets anders. Wordt een issue in de openbare GitHub-repo Dutchtoysgroup/homebase (zonder je naam of e-mail; die koppeling staat alleen in Homebase). Platte tekst, titel 3-120 tekens, omschrijving tot 5000 tekens, hooguit 5 per uur en 20 per dag. Geeft het issuenummer terug.",
+      "Stuur feedback over Homebase: een bug, een functieverzoek of iets anders. Wordt een issue in de openbare GitHub-repo Dutchtoysgroup/homebase (met de naam van je account, niet je e-mailadres). Platte tekst, titel 3-120 tekens, omschrijving tot 5000 tekens, hooguit 5 per uur en 20 per dag. Geeft het issuenummer terug.",
     input: feedbackInput,
     write: true,
     run: async (user, i) => sendFeedback(user, i, { via: "api" }),

@@ -57,7 +57,8 @@ describe("opmaak van het issue", () => {
     const block = plainBlock(evil);
     expect(block.startsWith("`````text\n")).toBe(true);
     expect(block.endsWith("\n`````")).toBe(true);
-    const body = issueBody(evil, { kind: "bug", reference: "hb-12345678", route: "/p/abc", serverVersion: "1.3.0", via: "web", browser: "Chrome 142 op macOS" });
+    const body = issueBody(evil, { kind: "bug", reporter: "Liv de Vries", reference: "hb-12345678", route: "/p/abc", serverVersion: "1.3.0", via: "web", browser: "Chrome 142 op macOS" });
+    expect(body).toContain("- Gemeld door: `Liv de Vries`");
     expect(body).toContain("- Soort: Bug");
     expect(body).toContain("- Pagina: `/p/abc`");
     expect(body).toContain("- Homebase-versie: `1.3.0`");
@@ -66,9 +67,10 @@ describe("opmaak van het issue", () => {
   });
 
   it("haalt backticks en regeleinden uit contextwaarden", () => {
-    const body = issueBody("", { kind: "other", reference: "hb-1", route: null, serverVersion: "1`\n# x", via: "desktop", desktopVersion: "1.3.0", platform: "macOS", browser: null });
+    const body = issueBody("", { kind: "other", reporter: "Naam`met\nregel", reference: "hb-1", route: null, serverVersion: "1`\n# x", via: "desktop", desktopVersion: "1.3.0", platform: "macOS", browser: null });
     expect(body).toContain("- Homebase-versie: `1# x`");
     expect(body).toContain("- Gebruikt in: `Desktop-app 1.3.0 (macOS)`");
+    expect(body).toContain("- Gemeld door: `Naammetregel`");
     expect(body).toContain("_Geen omschrijving._");
   });
 
@@ -96,7 +98,7 @@ describe("opmaak van het issue", () => {
 });
 
 describe("feedback versturen", () => {
-  it("maakt een issue met label en context, zonder naam of e-mail van de melder", async () => {
+  it("maakt een issue met label en context, met de naam maar zonder e-mail van de melder", async () => {
     const user = await newUser();
     const calls = fakeGitHub();
     const r = await sendFeedback(
@@ -113,7 +115,7 @@ describe("feedback versturen", () => {
     expect(issue.url).toBe("https://api.github.com/repos/Dutchtoysgroup/homebase/issues");
     expect(issue.body).toMatchObject({ title: "Opslaan lukt niet", labels: ["bug"] });
     const body = String(issue.body!.body);
-    expect(body).not.toContain(user.name);
+    expect(body).toContain(`- Gemeld door: \`${user.name}\``);
     expect(body).not.toContain(user.email);
     expect(body).toContain("```text\nMijn naam is niet relevant, @everyone\n```");
     expect(body).toContain("- Pagina: `/p/abc`");

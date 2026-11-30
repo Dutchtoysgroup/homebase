@@ -1,7 +1,7 @@
 /**
  * Opmaak van feedback als GitHub-issue. Puur (geen database, geen netwerk), zodat het te testen is en ook in de
- * browser kan draaien. De repo is openbaar: alles wat een gebruiker typt komt er als platte tekst in, en de melder
- * wordt niet genoemd.
+ * browser kan draaien. De repo is openbaar: alles wat een gebruiker typt komt er als platte tekst in. De melder staat
+ * erin met de naam van zijn account (geen e-mailadres).
  */
 
 export const FEEDBACK_KINDS = {
@@ -106,7 +106,9 @@ export function plainBlock(text: string): string {
 
 export interface FeedbackContext {
   kind: FeedbackKind;
-  /** Korte, neutrale verwijzing naar de regel in de eigen database (geen naam of e-mail). */
+  /** Naam van het account van de melder (komt uit Homebase, niet uit het formulier). Geen e-mailadres. */
+  reporter: string;
+  /** Korte verwijzing naar de regel in de eigen database. */
   reference: string;
   route: string | null;
   serverVersion: string;
@@ -131,6 +133,7 @@ export function issueBody(description: string, ctx: FeedbackContext): string {
     "",
     "**Context** (automatisch toegevoegd)",
     "",
+    `- Gemeld door: ${code(ctx.reporter)}`,
     `- Soort: ${FEEDBACK_KINDS[ctx.kind].label}`,
     `- Pagina: ${ctx.route ? code(ctx.route) : "—"}`,
     `- Homebase-versie: ${code(ctx.serverVersion)}`,
@@ -138,7 +141,7 @@ export function issueBody(description: string, ctx: FeedbackContext): string {
     `- Browser en systeem: ${ctx.browser ? code(ctx.browser) : "—"}`,
     `- Melding: ${code(ctx.reference)}`,
     "",
-    "<sub>Verstuurd met de feedbackknop van Homebase. Wie dit meldde, staat bewust niet in dit openbare issue; de beheerder kan het via de melding-id terugvinden.</sub>",
+    "<sub>Verstuurd met de feedbackknop van Homebase.</sub>",
   ];
   return lines.join("\n");
 }

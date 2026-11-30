@@ -146,7 +146,7 @@ function FeedbackDialog({ enabled, onClose }: { enabled: boolean; onClose: () =>
             </label>
 
             <p className="muted feedback-privacy">
-              Je feedback komt als issue in de openbare GitHub-repo van Homebase, <b>zonder je naam of e-mailadres</b>. We sturen
+              Je feedback komt als issue in de openbare GitHub-repo van Homebase, <b>met je naam</b> (niet je e-mailadres). We sturen
               automatisch mee: de pagina waar je nu bent, de versie van Homebase, of je de app of de browser gebruikt, en welke
               browser en welk systeem.
             </p>

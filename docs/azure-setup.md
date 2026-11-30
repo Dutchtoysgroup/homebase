@@ -110,9 +110,10 @@ Onderaan de zijbalk staat **Feedback geven** (ook als tool `send_feedback` in de
 wordt een issue in deze repo, met het label `bug`, `enhancement` of `feedback` (bestaat een label nog niet, dan maakt
 de app hem aan). Code: `src/lib/feedback.ts`, `src/lib/github.ts`, `src/components/FeedbackButton.tsx`.
 
-- **Privacy:** de repo is openbaar, dus het issue noemt geen naam of e-mail. Er staat alleen een melding-id
-  (`hb-` + de eerste 8 tekens van het id) in; wie het stuurde staat in `app_homebase.feedback` (kolommen `user_id`,
-  `issue_number`). Opzoeken: `select u.name, f.* from app_homebase.feedback f join app_homebase.users u on u.id = f.user_id where f.issue_number = 12;`
+- **Wie het meldde:** het issue noemt de naam van het account van de melder ("Gemeld door"), automatisch en niet
+  aan te passen in het formulier. Het e-mailadres staat er niet in: de repo is openbaar. Verder staat er een
+  melding-id (`hb-` + de eerste 8 tekens van het id) in; de volledige koppeling staat in `app_homebase.feedback`
+  (kolommen `user_id`, `issue_number`). Opzoeken: `select u.name, f.* from app_homebase.feedback f join app_homebase.users u on u.id = f.user_id where f.issue_number = 12;`
 - **Context in het issue:** het pad van de pagina (zonder zoekopdracht), de versie van Homebase, web, desktop-app of
   API, en browser en systeem. De tekst van de gebruiker staat als platte tekst in een codeblok: geen links, HTML of
   @-vermeldingen.

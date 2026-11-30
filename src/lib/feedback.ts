@@ -100,6 +100,7 @@ export async function sendFeedback(user: CurrentUser, raw: FeedbackInput, client
   const kind = FEEDBACK_KINDS[input.kind];
   const body = issueBody(cleanText(input.description ?? ""), {
     kind: input.kind,
+    reporter: user.name,
     reference: `hb-${row.id.slice(0, 8)}`,
     route: cleanRoute(input.page),
     serverVersion: pkg.version,
