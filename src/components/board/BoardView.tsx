@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, Plus, Search, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, Plus, Search, ShieldCheck, Trash2, UserRound, Zap } from "lucide-react";
 import { COLORS, COLOR_LABELS, dayKey, newId, type DbSchema, type Option, type Property, type PropertyType, type PropValue, type Row } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
@@ -13,6 +13,9 @@ import { PropertyEditor, TYPE_ICONS } from "@/components/database/menus";
 import { Popover } from "@/components/database/Popover";
 import { useDatabase, type DatabaseApi } from "@/components/database/useDatabase";
 import { RulesDialog, type RuleTarget } from "./RulesDialog";
+import { AutomationsDialog } from "./AutomationsDialog";
+import { runButtonAction } from "@/app/actions";
+import { showToast } from "@/components/Toast";
 
 /**
  * Een bord in de stijl van Monday: groepen onder elkaar, items als regels, kolommen die je direct invult.
@@ -68,6 +71,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const [mine, setMine] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [rules, setRules] = useState<RuleTarget | null>(null);
+  const [automations, setAutomations] = useState(false);
 
   useEffect(() => {
     try {
@@ -103,7 +107,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const schema = data.schema;
   const groupProp = schema.properties.find((p) => p.id === schema.board!.groupProperty)!;
   const columns = schema.properties.filter((p) => p.id !== groupProp.id);
-  const access = data.board ?? { manage: data.canManage, readOnlyColumns: [], readOnlyGroups: [], lockedColumns: [], lockedGroups: [] };
+  const access: NonNullable<DatabaseData["board"]> = data.board ?? { manage: data.canManage, readOnlyColumns: [], readOnlyGroups: [], lockedColumns: [], lockedGroups: [], buttons: [], automationCount: 0 };
   const roCols = new Set(access.readOnlyColumns);
   const roGroups = new Set(access.readOnlyGroups);
   const lockedCols = new Set(access.manage ? (access.rules ?? []).filter((r) => r.targetType === "column").map((r) => r.targetId) : access.lockedColumns);
@@ -129,7 +133,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
     void saveGroups([{ id: newId("o"), name: "Nieuwe groep", color }, ...groups]);
   };
 
-  const shared = { api, schema, columns, people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules };
+  const shared = { api, schema, columns, people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules, buttons: access.buttons };
 
   return (
     <DbExtProvider value={ext}>
@@ -150,6 +154,9 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             </button>
           )}
           <span className="spacer" />
+          <button type="button" className="btn ghost small" onClick={() => setAutomations(true)}>
+            <Zap aria-hidden /> Automatiseringen{access.automationCount ? ` (${access.automationCount})` : ""}
+          </button>
           <span className="muted db-count">{visible.length} {visible.length === 1 ? "item" : "items"}</span>
           {!access.manage && (lockedCols.size > 0 || lockedGroups.size > 0) && (
             <span className="tag neutral" title="Op sommige kolommen of groepen staan rechten. Wie volledige toegang tot het bord heeft, beheert die.">
@@ -207,6 +214,16 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
           </button>
         )}
 
+        {automations && (
+          <AutomationsDialog
+            boardId={databaseId}
+            schema={schema}
+            people={data.people}
+            readOnlyColumns={roCols}
+            onClose={() => setAutomations(false)}
+            onChanged={() => void api.reload()}
+          />
+        )}
         {rules && <RulesDialog boardId={databaseId} target={rules} onClose={() => setRules(null)} onSaved={() => void api.reload()} />}
       </div>
     </DbExtProvider>
@@ -226,6 +243,7 @@ interface Shared {
   lockedCols: Set<string>;
   manage: boolean;
   onRules: (t: RuleTarget) => void;
+  buttons: { id: string; label: string }[];
 }
 
 function Group({
@@ -237,6 +255,7 @@ function Group({
   lockedCols,
   manage,
   onRules,
+  buttons,
   group,
   groupProp,
   rows,
@@ -415,6 +434,12 @@ function Group({
                     <ItemTitle row={row} editable={editable} onRename={(title) => void api.updateRow(row.id, { title })} />
                     <ItemMenu
                       row={row}
+                      buttons={buttons}
+                      onButton={async (b) => {
+                        const r = await runButtonAction(b.id, row.id);
+                        showToast(r.ok ? (r.ran ? `${b.label}: gedaan` : r.message) : r.error, { error: !r.ok || !r.ran });
+                        void api.reload();
+                      }}
                       groups={allGroups.filter((g) => g.id !== group.id && canMoveTo(g.id))}
                       editable={editable}
                       onMove={(gid) => void api.updateRow(row.id, { props: { [groupProp.id]: gid } })}
@@ -462,7 +487,7 @@ function Group({
                 </tr>
               )}
             </tbody>
-            {rows.length > 0 && columns.some((c) => ["status", "select", "number", "date"].includes(c.type)) && (
+            {rows.length > 0 && columns.some((c) => ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id]))) && (
               <tfoot>
                 <tr>
                   <td className="mb-edge" />
@@ -519,13 +544,18 @@ function ItemTitle({ row, editable, onRename }: { row: Row; editable: boolean; o
   );
 }
 
-function ItemMenu({ row, groups, editable, onMove, onDelete }: { row: Row; groups: Option[]; editable: boolean; onMove: (groupId: string) => void; onDelete: () => void }) {
+function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onDelete }: { row: Row; groups: Option[]; editable: boolean; buttons: { id: string; label: string }[]; onButton: (b: { id: string; label: string }) => void; onMove: (groupId: string) => void; onDelete: () => void }) {
   if (!editable) return null;
   return (
     <Popover label={`Menu van ${row.title || "item"}`} triggerClassName="icon-btn mb-item-menu" trigger={<MoreHorizontal aria-hidden />} width={230}>
       {(close) => (
         <div className="menu">
           <Link href={`/p/${row.id}`} className="menu-item">Openen</Link>
+          {buttons.map((b) => (
+            <button key={b.id} type="button" className="menu-item mb-run" onClick={() => { close(); onButton(b); }}>
+              <Zap aria-hidden /> {b.label}
+            </button>
+          ))}
           {groups.length > 0 && <p className="muted pop-note mb-menu-label">Verplaatsen naar</p>}
           {groups.map((g) => (
             <button key={g.id} type="button" className="menu-item" onClick={() => { close(); onMove(g.id); }}>

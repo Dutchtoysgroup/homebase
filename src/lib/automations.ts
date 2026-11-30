@@ -1,0 +1,653 @@
+import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { automationFired, automationRuns, boardAutomations, pages, users } from "@/db/schema";
+import { AccessError, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser } from "./access";
+import {
+  BOARD_ACTIONS,
+  actionSchema,
+  automationInput,
+  conditionSchema,
+  describeAction,
+  eventMatches,
+  isTimed,
+  itemDayFor,
+  localParts,
+  recurringDue,
+  referencedTargets,
+  renderTemplate,
+  triggerSchema,
+  type Action,
+  type Automation,
+  type AutomationInput,
+  type Condition,
+  type ItemEvent,
+  type Recipients,
+  type TemplateContext,
+  type Trigger,
+} from "./automation-model";
+import { resolveBoardPerms } from "./board-model";
+import { addDays, dayOf, dbSchemaSchema, isComputed, matches, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
+import { can } from "./permissions";
+
+/**
+ * Automatiseringen uitvoeren (zie src/lib/automation-model.ts voor wat er kan).
+ *
+ * - Een automatisering draait met de rechten van wie hem het laatst opsloeg. Mag die iets niet (meer), dan mislukt
+ *   die actie en staat dat in het logboek. Kolom- en groeprechten van het bord gelden dus ook voor automatiseringen.
+ * - Wijzigingen door een automatisering kunnen weer andere automatiseringen starten, tot MAX_DEPTH diep: daarna
+ *   stopt de ketting (tegen eindeloze lussen, zoals "als A dan B" en "als B dan A").
+ * - Tijdtriggers (datum, elke dag/week/maand) controleert de server elke minuut (src/instrumentation.ts). Wat al is
+ *   afgegaan staat in automation_fired, zodat niets twee keer draait, ook niet na een herstart.
+ */
+
+const MAX_DEPTH = 4;
+const depth = new AsyncLocalStorage<number>();
+const appUrl = () => (process.env.AUTH_URL ?? "https://homebase.dashboard-exit.com").replace(/\/+$/, "");
+
+type Stored = typeof boardAutomations.$inferSelect;
+
+function parseStored(r: Stored): AutomationInput | null {
+  const parsed = automationInput.safeParse({ name: r.name, enabled: r.enabled, trigger: r.trigger, conditions: r.conditions, actions: r.actions });
+  return parsed.success ? parsed.data : null;
+}
+
+async function loadBoard(boardId: string) {
+  const [row] = await db.select({ kind: pages.kind, dbSchema: pages.dbSchema, title: pages.title, deletedAt: pages.deletedAt }).from(pages).where(eq(pages.id, boardId));
+  if (row?.kind !== "database" || row.deletedAt) return null;
+  const schema = dbSchemaSchema.safeParse(row.dbSchema);
+  if (!schema.success || !schema.data.board) return null;
+  return { schema: schema.data, title: row.title };
+}
+
+async function peopleMap() {
+  const rows = await db.select({ id: users.id, name: users.name }).from(users);
+  return Object.fromEntries(rows.map((r) => [r.id, r.name]));
+}
+
+async function asUser(id: string): Promise<CurrentUser | null> {
+  const u = await db.query.users.findFirst({ where: eq(users.id, id), columns: { id: true, isAdmin: true, active: true, name: true, email: true } });
+  return u?.active ? u : null;
+}
+
+async function itemRow(rowId: string) {
+  const [r] = await db
+    .select({ id: pages.id, title: pages.title, props: pages.props, createdBy: pages.createdBy, deletedAt: pages.deletedAt, createdAt: pages.createdAt, updatedAt: pages.updatedAt })
+    .from(pages)
+    .where(eq(pages.id, rowId));
+  return r ? { ...r, props: (r.props as Props | null) ?? {} } : null;
+}
+
+function conditionsHold(conditions: Condition[], schema: DbSchema, item: { title: string; props: Props } | null, me: string, today: string) {
+  if (!conditions.length) return true;
+  if (!item) return false;
+  const row: Row = { id: "", title: item.title, props: item.props, createdAt: "", updatedAt: "" };
+  return conditions.every((c) => matches(row, conditionSchema.parse(c), schema, { today, me }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Uitvoeren
+// ---------------------------------------------------------------------------------------------
+
+interface RunContext {
+  automation: Stored;
+  input: AutomationInput;
+  boardId: string;
+  boardTitle: string;
+  schema: DbSchema;
+  runner: CurrentUser;
+  actor: CurrentUser;
+  people: Record<string, string>;
+  rowId: string | null;
+  /** Het item is net verwijderd: alleen acties zonder item. */
+  deleted?: boolean;
+  /** Het moment waarop de automatisering draait (voor "vandaag" en {datum}). */
+  now: Date;
+}
+
+async function recipientsOf(to: Recipients, ctx: RunContext): Promise<CurrentUser[]> {
+  const ids = new Set(to.users);
+  const item = ctx.rowId ? await itemRow(ctx.rowId) : null;
+  for (const c of to.columns) for (const p of ((item?.props[c] as string[] | null) ?? [])) ids.add(p);
+  if (to.creator && item) ids.add(item.createdBy);
+  if (to.actor) ids.add(ctx.actor.id);
+  if (!ids.size) return [];
+  const found = await db.select({ id: users.id, isAdmin: users.isAdmin, active: users.active, name: users.name, email: users.email }).from(users).where(inArray(users.id, [...ids]));
+  // Alleen wie het item (of bij een verwijderd item: het bord) zelf ook mag openen, krijgt er iets over te horen.
+  const page = ctx.rowId && !ctx.deleted ? ctx.rowId : ctx.boardId;
+  const ok = await Promise.all(found.filter((u) => u.active).map((u) => getPageAccess(u, page).then(() => u, () => null)));
+  return ok.filter((u): u is CurrentUser => Boolean(u));
+}
+
+function escapeHtml(s: string) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function automationMail(input: { subject: string; message: string; boardTitle: string; itemTitle: string | null; link: string; automation: string }) {
+  const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+  const body = escapeHtml(input.message).replace(/\n/g, "<br>");
+  const html = `<!doctype html><html><body style="margin:0;background:#f4f6f1;padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border:1px solid #e6eadf;border-radius:14px">
+<tr><td style="padding:24px 28px 8px;font:600 11px/1.4 ${font};letter-spacing:.06em;text-transform:uppercase;color:#5f625c">Homebase · ${escapeHtml(input.boardTitle)}</td></tr>
+<tr><td style="padding:0 28px;font:600 20px/1.35 ${font};color:#161616">${escapeHtml(input.subject)}</td></tr>
+<tr><td style="padding:14px 28px 4px;font:400 15px/1.6 ${font};color:#161616">${body}</td></tr>
+${input.itemTitle ? `<tr><td style="padding:10px 28px 0;font:400 14px/1.5 ${font};color:#5f625c">Item: <b style="color:#161616">${escapeHtml(input.itemTitle)}</b></td></tr>` : ""}
+<tr><td style="padding:20px 28px 8px"><a href="${escapeHtml(input.link)}" style="display:inline-block;padding:11px 18px;border-radius:10px;background:#568100;color:#ffffff;font:600 14px/1 ${font};text-decoration:none">Openen in Homebase</a></td></tr>
+<tr><td style="padding:12px 28px 24px;font:400 12px/1.5 ${font};color:#5f625c">Verstuurd door de automatisering "${escapeHtml(input.automation)}" op het bord ${escapeHtml(input.boardTitle)}.</td></tr>
+</table></td></tr></table></body></html>`;
+  const text = `${input.subject}\n\n${input.message}\n\n${input.itemTitle ? `Item: ${input.itemTitle}\n` : ""}Openen: ${input.link}\n\nVerstuurd door de automatisering "${input.automation}" op het bord ${input.boardTitle}.`;
+  return { html, text };
+}
+
+/** Waarden van kolommen met dezelfde naam en hetzelfde type overnemen naar een ander bord (opties op naam). */
+function copyValuesTo(from: DbSchema, to: DbSchema, props: Props): Props {
+  const out: Props = {};
+  for (const p of from.properties) {
+    if (from.board?.groupProperty === p.id || isComputed(p.type)) continue;
+    const q = to.properties.find((x) => x.name.toLowerCase() === p.name.toLowerCase() && x.type === p.type && to.board?.groupProperty !== x.id);
+    if (!q || props[p.id] === undefined) continue;
+    const v = props[p.id];
+    if (p.type === "select" || p.type === "status") out[q.id] = q.options?.find((o) => o.name === p.options?.find((x) => x.id === v)?.name)?.id ?? null;
+    else if (p.type === "multiSelect") out[q.id] = ((v as string[]) ?? []).map((id) => q.options?.find((o) => o.name === p.options?.find((x) => x.id === id)?.name)?.id).filter((x): x is string => Boolean(x));
+    else out[q.id] = v;
+  }
+  return out;
+}
+
+async function runAction(a: Action, ctx: RunContext): Promise<string> {
+  const dbs = await import("./databases");
+  const today = localParts(ctx.now).day;
+  const item = ctx.rowId ? await itemRow(ctx.rowId) : null;
+  const needsItem = !BOARD_ACTIONS.has(a.type);
+  if (needsItem && (!item || item.deletedAt || ctx.deleted)) return `overgeslagen (${describeAction(a, ctx.schema, ctx.people)}: geen item)`;
+  const tctx: TemplateContext = {
+    item: item && !item.deletedAt ? { id: item.id, title: item.title, props: item.props } : ctx.deleted && item ? { id: item.id, title: item.title, props: item.props } : null,
+    boardTitle: ctx.boardTitle,
+    actorName: ctx.actor.name,
+    people: ctx.people,
+    schema: ctx.schema,
+    today,
+    appUrl: appUrl(),
+  };
+  const set = (props: Props, title?: string) => dbs.updateRow(ctx.runner, item!.id, { props, title });
+
+  switch (a.type) {
+    case "setValue":
+      await set({ [a.column]: a.value as Props[string] });
+      break;
+    case "clear":
+      await set({ [a.column]: null });
+      break;
+    case "setDate":
+      await set({ [a.column]: { start: addDays(today, a.days) } });
+      break;
+    case "shiftDate": {
+      const cur = item!.props[a.column] as DateValue | null;
+      if (!cur?.start) return `overgeslagen (${describeAction(a, ctx.schema, ctx.people)}: datum is leeg)`;
+      const shift = (s: string) => addDays(s.slice(0, 10), a.days) + s.slice(10);
+      await set({ [a.column]: { start: shift(cur.start), ...(cur.end ? { end: shift(cur.end) } : {}) } });
+      break;
+    }
+    case "increment": {
+      const cur = item!.props[a.column];
+      await set({ [a.column]: (typeof cur === "number" ? cur : 0) + a.by });
+      break;
+    }
+    case "moveToGroup":
+      await set({ [ctx.schema.board!.groupProperty]: a.group });
+      break;
+    case "assign": {
+      const who = a.who === "creator" ? [item!.createdBy] : a.who === "actor" ? [ctx.actor.id] : (a.users ?? []);
+      const cur = a.mode === "replace" ? [] : ((item!.props[a.column] as string[] | null) ?? []);
+      await set({ [a.column]: [...new Set([...cur, ...who])] });
+      break;
+    }
+    case "notify": {
+      const to = await recipientsOf(a.to, ctx);
+      if (!to.length) return "melding: niemand om te melden";
+      const { notify } = await import("./notifications");
+      await notify({
+        userIds: to.map((u) => u.id),
+        actor: ctx.runner,
+        kind: "automation",
+        pageId: item && !ctx.deleted ? item.id : ctx.boardId,
+        details: { message: renderTemplate(a.message || "{item} is bijgewerkt", tctx).slice(0, 500), automation: ctx.input.name || "Automatisering", boardId: ctx.boardId },
+        allowSelf: true,
+      });
+      return `melding naar ${to.map((u) => u.name).join(", ")}`;
+    }
+    case "email": {
+      const { mailConfig, sendMail } = await import("./mail");
+      const cfg = mailConfig();
+      if (!cfg) throw new AccessError("Mail versturen staat op deze server niet ingesteld.");
+      const to = await recipientsOf(a.to, ctx);
+      if (!to.length) return "e-mail: niemand om te mailen";
+      const subject = renderTemplate(a.subject || "{item}", tctx).slice(0, 150);
+      const message = renderTemplate(a.message, tctx);
+      const link = item && !ctx.deleted ? `${appUrl()}/p/${item.id}` : `${appUrl()}/p/${ctx.boardId}`;
+      const mail = automationMail({ subject, message, boardTitle: ctx.boardTitle, itemTitle: tctx.item?.title ?? null, link, automation: ctx.input.name || "Automatisering" });
+      for (const u of to) await sendMail(cfg, { to: u.email, subject, ...mail });
+      return `e-mail naar ${to.map((u) => u.name).join(", ")}`;
+    }
+    case "createItem": {
+      const target = a.boardId ?? ctx.boardId;
+      const targetBoard = target === ctx.boardId ? { schema: ctx.schema } : await loadTarget(target);
+      let props: Props = a.copyValues && tctx.item ? copyValuesTo(ctx.schema, targetBoard.schema, tctx.item.props) : {};
+      if (a.group && targetBoard.schema.board) props = { ...props, [targetBoard.schema.board.groupProperty]: a.group };
+      const row = await dbs.createRow(ctx.runner, target, { title: renderTemplate(a.name || "{item}", tctx).slice(0, 300), props });
+      return `item "${row.title}" gemaakt`;
+    }
+    case "duplicate": {
+      const props: Props = {};
+      for (const p of ctx.schema.properties) if (!isComputed(p.type) && item!.props[p.id] !== undefined) props[p.id] = item!.props[p.id];
+      if (a.group) props[ctx.schema.board!.groupProperty] = a.group;
+      await dbs.createRow(ctx.runner, ctx.boardId, { title: `${item!.title} (kopie)`.slice(0, 300), props });
+      break;
+    }
+    case "delete":
+      await dbs.deleteRow(ctx.runner, item!.id);
+      break;
+    case "addUpdate": {
+      const { writeContent } = await import("./api/content");
+      const stamp = new Date().toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "medium", timeStyle: "short" });
+      await writeContent(ctx.runner, item!.id, { mode: "append", markdown: `**⚡ ${ctx.input.name || "Automatisering"} · ${stamp}**\n\n${renderTemplate(a.text, tctx)}` });
+      break;
+    }
+    case "rename":
+      await set({}, renderTemplate(a.name, tctx).slice(0, 300));
+      break;
+  }
+  return describeAction(a, ctx.schema, ctx.people);
+}
+
+async function loadTarget(boardId: string) {
+  const [row] = await db.select({ kind: pages.kind, dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, boardId));
+  if (row?.kind !== "database") throw new AccessError("Het doelbord bestaat niet (meer).");
+  return { schema: dbSchemaSchema.parse(row.dbSchema) };
+}
+
+async function logRun(automationId: string, rowId: string | null, status: "ok" | "error" | "skipped", message: string) {
+  await db.insert(automationRuns).values({ automationId, rowId, status, message: message.slice(0, 2000) });
+  await db
+    .update(boardAutomations)
+    .set(
+      status === "skipped"
+        ? { lastRunAt: new Date() }
+        : { lastRunAt: new Date(), runCount: sql`${boardAutomations.runCount} + 1`, lastError: status === "error" ? message.slice(0, 500) : null },
+    )
+    .where(eq(boardAutomations.id, automationId));
+}
+
+/** Eén automatisering uitvoeren voor één item (of zonder item). Fouten komen in het logboek, niet bij de gebruiker. */
+async function execute(ctx: RunContext) {
+  const level = depth.getStore() ?? 0;
+  if (level >= MAX_DEPTH) {
+    await logRun(ctx.automation.id, ctx.rowId, "skipped", "Gestopt: te veel automatiseringen achter elkaar (mogelijk een lus).");
+    return;
+  }
+  await depth.run(level + 1, async () => {
+    const done: string[] = [];
+    const errors: string[] = [];
+    for (const a of ctx.input.actions) {
+      try {
+        done.push(await runAction(a, ctx));
+      } catch (e) {
+        const msg = e instanceof Error && (e instanceof AccessError || e.name === "MailError") ? e.message : "onverwachte fout";
+        if (!(e instanceof AccessError)) console.error("Automatisering: actie mislukt", e);
+        errors.push(`${describeAction(a, ctx.schema, ctx.people)}: ${msg}`);
+      }
+    }
+    await logRun(ctx.automation.id, ctx.rowId, errors.length ? "error" : "ok", [...done, ...errors.map((e) => `Mislukt: ${e}`)].join("; "));
+  });
+}
+
+async function contextFor(r: Stored, input: AutomationInput, boardId: string, board: { schema: DbSchema; title: string }, actor: CurrentUser | null, rowId: string | null, people: Record<string, string>, now = new Date()): Promise<RunContext | null> {
+  const runner = await asUser(r.createdBy);
+  if (!runner) {
+    await logRun(r.id, rowId, "error", "Wie deze automatisering maakte, is niet meer actief. Sla hem opnieuw op om hem over te nemen.");
+    return null;
+  }
+  // Heeft de maker het bord nog? Anders niets doen.
+  const access = await getPageAccess(runner, boardId).catch(() => null);
+  if (!access || !can.edit(access.level)) {
+    await logRun(r.id, rowId, "error", "Wie deze automatisering maakte, mag dit bord niet (meer) bewerken.");
+    return null;
+  }
+  return { automation: r, input, boardId, boardTitle: board.title, schema: board.schema, runner, actor: actor ?? runner, people, rowId, now };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gebeurtenissen (vanuit src/lib/databases.ts)
+// ---------------------------------------------------------------------------------------------
+
+export async function onItemEvent(input: { boardId: string; rowId: string; actor: CurrentUser; event: ItemEvent }) {
+  const list = await db
+    .select()
+    .from(boardAutomations)
+    .where(and(eq(boardAutomations.pageId, input.boardId), eq(boardAutomations.enabled, true)));
+  if (!list.length) return;
+  const board = await loadBoard(input.boardId);
+  if (!board) return;
+  const people = await peopleMap();
+  const today = localParts(new Date()).day;
+  for (const r of list) {
+    const a = parseStored(r);
+    if (!a || isTimed(a.trigger) || a.trigger.type === "button") continue;
+    if (!eventMatches(a.trigger, board.schema, input.event)) continue;
+    if (!conditionsHold(a.conditions, board.schema, input.event.after, r.createdBy, today)) continue;
+    const ctx = await contextFor(r, a, input.boardId, board, input.actor, input.rowId, people);
+    if (ctx) await execute({ ...ctx, deleted: input.event.kind === "deleted" });
+  }
+}
+
+/** Een knop op een item: wie mag bewerken, mag hem indrukken. */
+export async function runButton(user: CurrentUser, automationId: string, rowId: string) {
+  const r = await db.query.boardAutomations.findFirst({ where: eq(boardAutomations.id, automationId) });
+  const a = r && parseStored(r);
+  if (!r || !a || a.trigger.type !== "button") throw new AccessError("Deze knop bestaat niet (meer).");
+  if (!r.enabled) throw new AccessError("Deze automatisering staat uit.");
+  const access = await requirePageLevel(user, rowId, can.edit);
+  if (access.page.parentId !== r.pageId) throw new AccessError("Deze knop hoort bij een ander bord.");
+  const board = await loadBoard(r.pageId);
+  if (!board) throw new AccessError("Dit bord bestaat niet (meer).");
+  const item = await itemRow(rowId);
+  if (!conditionsHold(a.conditions, board.schema, item, r.createdBy, localParts(new Date()).day)) {
+    await logRun(r.id, rowId, "skipped", "Niet uitgevoerd: het item voldoet niet aan de voorwaarden.");
+    return { ran: false, message: "Dit item voldoet niet aan de voorwaarden van deze knop." };
+  }
+  const ctx = await contextFor(r, a, r.pageId, board, user, rowId, await peopleMap());
+  if (!ctx) return { ran: false, message: "De automatisering kon niet draaien; zie het logboek." };
+  await execute(ctx);
+  const [last] = await db.select({ status: automationRuns.status, message: automationRuns.message }).from(automationRuns).where(eq(automationRuns.automationId, r.id)).orderBy(desc(automationRuns.at)).limit(1);
+  return { ran: last?.status === "ok", message: last?.message ?? "" };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tijdtriggers (elke minuut vanuit src/instrumentation.ts)
+// ---------------------------------------------------------------------------------------------
+
+/** Was de automatisering vandaag pas ná het tijdstip gemaakt of gewijzigd? Dan begint hij morgen. */
+function changedAfter(r: Stored, local: { day: string }, time: string) {
+  const u = localParts(r.updatedAt);
+  return u.day === local.day && u.time >= time;
+}
+
+async function claim(automationId: string, key: string) {
+  const rows = await db.insert(automationFired).values({ automationId, key }).onConflictDoNothing().returning({ key: automationFired.key });
+  return rows.length > 0;
+}
+
+export async function runScheduledAutomations(now = new Date()) {
+  const list = await db
+    .select()
+    .from(boardAutomations)
+    .where(and(eq(boardAutomations.enabled, true), sql`${boardAutomations.trigger}->>'type' IN ('dateArrives', 'recurring')`));
+  const local = localParts(now);
+  let ran = 0;
+  let people: Record<string, string> | null = null;
+  for (const r of list) {
+    const a = parseStored(r);
+    if (!a) continue;
+    const t = a.trigger as Extract<Trigger, { type: "dateArrives" | "recurring" }>;
+    if (local.time < t.time) continue;
+    if (t.type === "recurring" && !recurringDue(t, local)) continue;
+    const board = await loadBoard(r.pageId);
+    if (!board) continue;
+    const skipToday = changedAfter(r, local, t.time);
+    people ??= await peopleMap();
+
+    const rows = (await db
+      .select({ id: pages.id, title: pages.title, props: pages.props })
+      .from(pages)
+      .where(and(eq(pages.parentId, r.pageId), eq(pages.kind, "row"), isNull(pages.deletedAt)))) as { id: string; title: string; props: Props | null }[];
+
+    if (t.type === "recurring") {
+      if (!(await claim(r.id, `p:${local.day}`)) || skipToday) continue;
+      if (t.perItem) {
+        for (const row of rows) {
+          if (!conditionsHold(a.conditions, board.schema, { title: row.title, props: row.props ?? {} }, r.createdBy, local.day)) continue;
+          const ctx = await contextFor(r, a, r.pageId, board, null, row.id, people, now);
+          if (!ctx) break;
+          await execute(ctx);
+          ran++;
+        }
+      } else {
+        const ctx = await contextFor(r, a, r.pageId, board, null, null, people, now);
+        if (ctx) {
+          await execute(ctx);
+          ran++;
+        }
+      }
+      continue;
+    }
+
+    const itemDay = itemDayFor(local.day, t.offsetDays);
+    for (const row of rows) {
+      const props = row.props ?? {};
+      if (dayOf(props[t.column] ?? null) !== itemDay) continue;
+      if (!(await claim(r.id, `${row.id}:${itemDay}`)) || skipToday) continue;
+      if (!conditionsHold(a.conditions, board.schema, { title: row.title, props }, r.createdBy, local.day)) continue;
+      const ctx = await contextFor(r, a, r.pageId, board, null, row.id, people, now);
+      if (!ctx) break;
+      await execute(ctx);
+      ran++;
+    }
+  }
+  // Opruimen: logboek na 60 dagen, "al afgegaan" na 400 dagen.
+  await db.delete(automationRuns).where(lt(automationRuns.at, new Date(now.getTime() - 60 * 86_400_000)));
+  await db.delete(automationFired).where(lt(automationFired.at, new Date(now.getTime() - 400 * 86_400_000)));
+  return { ran };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Beheren
+// ---------------------------------------------------------------------------------------------
+
+async function boardFor(user: CurrentUser, boardId: string) {
+  const access = await getPageAccess(user, boardId);
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen bord.");
+  const schema = dbSchemaSchema.parse(access.page.dbSchema);
+  if (!schema.board) throw new AccessError("Automatiseringen bestaan alleen op borden.");
+  const perms = resolveBoardPerms(await loadBoardRules(boardId), user.id, can.manage(access.level));
+  return { access, schema, perms };
+}
+
+/** Mag deze gebruiker alles zien waar de automatisering naar verwijst? */
+function visibleTo(a: AutomationInput, schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
+  if (perms.manage) return true;
+  const refs = referencedTargets(a, schema);
+  return ![...refs.columns].some((c) => perms.hiddenColumns.has(c)) && ![...refs.groups].some((g) => perms.hiddenGroups.has(g));
+}
+
+function toAutomation(r: Stored, a: AutomationInput, names: Record<string, string>): Automation {
+  return {
+    ...a,
+    id: r.id,
+    createdBy: r.createdBy,
+    createdByName: names[r.createdBy] ?? null,
+    createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+    lastRunAt: r.lastRunAt?.toISOString() ?? null,
+    runCount: r.runCount,
+    lastError: r.lastError,
+  };
+}
+
+export async function listAutomations(user: CurrentUser, boardId: string) {
+  const { access, schema, perms } = await boardFor(user, boardId);
+  const rows = await db.select().from(boardAutomations).where(eq(boardAutomations.pageId, boardId)).orderBy(boardAutomations.createdAt);
+  const names = await peopleMap();
+  const out: (Automation & { canChange: boolean })[] = [];
+  let hidden = 0;
+  for (const r of rows) {
+    const a = parseStored(r);
+    if (!a) continue;
+    if (!visibleTo(a, schema, perms)) {
+      hidden++;
+      continue;
+    }
+    out.push({ ...toAutomation(r, a, names), canChange: can.edit(access.level) && (r.createdBy === user.id || can.manage(access.level)) });
+  }
+  return { automations: out, hidden, canCreate: can.edit(access.level) && !access.page.deletedAt, canManage: can.manage(access.level) };
+}
+
+/** Knoppen voor de items van een bord (alleen aanstaande knop-automatiseringen die jij mag zien). */
+export async function boardButtons(user: CurrentUser, boardId: string, schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
+  const rows = await db
+    .select()
+    .from(boardAutomations)
+    .where(and(eq(boardAutomations.pageId, boardId), eq(boardAutomations.enabled, true), sql`${boardAutomations.trigger}->>'type' = 'button'`));
+  return rows.flatMap((r) => {
+    const a = parseStored(r);
+    return a && a.trigger.type === "button" && visibleTo(a, schema, perms) ? [{ id: r.id, label: a.trigger.label || "Uitvoeren" }] : [];
+  });
+}
+
+/** Controleert of de gebruiker alles waarnaar de automatisering verwijst, mag gebruiken. */
+async function validate(user: CurrentUser, boardId: string, a: AutomationInput, schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
+  const gp = schema.properties.find((p) => p.id === schema.board!.groupProperty)!;
+  const colIds = new Set(schema.properties.map((p) => p.id));
+  const refs = referencedTargets(a, schema);
+  for (const c of refs.columns) {
+    if (!colIds.has(c) || perms.hiddenColumns.has(c)) throw new AccessError("De automatisering verwijst naar een kolom die niet (meer) bestaat.");
+  }
+  for (const g of refs.groups) {
+    if (!gp.options?.some((o) => o.id === g) || perms.hiddenGroups.has(g)) throw new AccessError("De automatisering verwijst naar een groep die niet (meer) bestaat.");
+  }
+  for (const x of a.actions) {
+    if ("column" in x && x.column !== gp.id && perms.readOnlyColumns.has(x.column)) {
+      throw new AccessError(`Je mag "${schema.properties.find((p) => p.id === x.column)?.name}" zelf niet aanpassen, dus een automatisering van jou ook niet.`);
+    }
+    if ((x.type === "moveToGroup" && perms.readOnlyGroups.has(x.group)) || (x.type === "setValue" && x.column === gp.id && typeof x.value === "string" && perms.readOnlyGroups.has(x.value))) {
+      throw new AccessError("Je mag geen items in die groep zetten, dus een automatisering van jou ook niet.");
+    }
+    if ("column" in x) {
+      const p = schema.properties.find((q) => q.id === x.column)!;
+      if (isComputed(p.type)) throw new AccessError(`"${p.name}" rekent Homebase zelf uit; die kan een automatisering niet invullen.`);
+      if ((x.type === "setDate" || x.type === "shiftDate") && p.type !== "date") throw new AccessError(`"${p.name}" is geen datumkolom.`);
+      if (x.type === "increment" && p.type !== "number") throw new AccessError(`"${p.name}" is geen getalkolom.`);
+      if (x.type === "assign" && p.type !== "person") throw new AccessError(`"${p.name}" is geen persoonskolom.`);
+    }
+    if (x.type === "createItem" && x.boardId && x.boardId !== boardId) {
+      const target = await getPageAccess(user, x.boardId).catch(() => null);
+      if (!target || target.page.kind !== "database" || !can.edit(target.level)) throw new AccessError("Je mag op het gekozen doelbord geen items maken.");
+      const ts = dbSchemaSchema.parse(target.page.dbSchema);
+      if (x.group && !ts.board) throw new AccessError("Het doelbord heeft geen groepen.");
+      if (x.group && ts.board && !ts.properties.find((p) => p.id === ts.board!.groupProperty)?.options?.some((o) => o.id === x.group)) throw new AccessError("Die groep bestaat niet op het doelbord.");
+    }
+  }
+  const t = a.trigger;
+  if ("column" in t) {
+    const p = schema.properties.find((q) => q.id === t.column)!;
+    if (t.type === "dateArrives" && p.type !== "date") throw new AccessError(`"${p.name}" is geen datumkolom.`);
+    if (t.type === "personAssigned" && p.type !== "person") throw new AccessError(`"${p.name}" is geen persoonskolom.`);
+  }
+  const boardLevel = (t.type === "recurring" && !t.perItem) || t.type === "itemDeleted";
+  if (boardLevel) {
+    const bad = a.actions.find((x) => !BOARD_ACTIONS.has(x.type));
+    if (bad) throw new AccessError(`"${describeAction(bad, schema)}" heeft een item nodig. ${t.type === "recurring" ? 'Zet "voor elk item" aan, of kies een melding, e-mail of nieuw item.' : "Na verwijderen kan alleen een melding, e-mail of nieuw item."}`);
+    if (t.type === "recurring" && a.conditions.length) throw new AccessError('Voorwaarden gelden per item; zet "voor elk item" aan om ze te gebruiken.');
+  }
+  for (const x of a.actions) actionSchema.parse(x);
+  triggerSchema.parse(t);
+}
+
+export async function saveAutomation(user: CurrentUser, boardId: string, raw: unknown, automationId?: string) {
+  const { access, schema, perms } = await boardFor(user, boardId);
+  if (!can.edit(access.level) || access.page.deletedAt) throw new AccessError("Je mag dit bord niet bewerken, dus ook geen automatiseringen maken.");
+  const parsed = automationInput.safeParse(raw);
+  if (!parsed.success) throw new AccessError(parsed.error.issues[0]?.message ?? "Deze automatisering is niet compleet.");
+  const a = parsed.data;
+  await validate(user, boardId, a, schema, perms);
+  const values = { name: a.name.trim(), enabled: a.enabled, trigger: a.trigger, conditions: a.conditions, actions: a.actions, createdBy: user.id, updatedAt: new Date(), lastError: null };
+  if (automationId) {
+    const cur = await db.query.boardAutomations.findFirst({ where: and(eq(boardAutomations.id, automationId), eq(boardAutomations.pageId, boardId)) });
+    if (!cur) throw new AccessError("Deze automatisering bestaat niet (meer).");
+    if (cur.createdBy !== user.id && !can.manage(access.level)) throw new AccessError("Alleen wie de automatisering maakte, of wie volledige toegang tot het bord heeft, mag hem wijzigen.");
+    // Wie hem opslaat, neemt hem over: vanaf nu draait hij met diens rechten.
+    await db.update(boardAutomations).set(values).where(eq(boardAutomations.id, automationId));
+    return { id: automationId };
+  }
+  const count = await db.select({ n: sql<number>`count(*)::int` }).from(boardAutomations).where(eq(boardAutomations.pageId, boardId));
+  if ((count[0]?.n ?? 0) >= 100) throw new AccessError("Een bord heeft maximaal 100 automatiseringen.");
+  const [row] = await db.insert(boardAutomations).values({ pageId: boardId, ...values }).returning({ id: boardAutomations.id });
+  return { id: row.id };
+}
+
+async function changeable(user: CurrentUser, automationId: string) {
+  const r = await db.query.boardAutomations.findFirst({ where: eq(boardAutomations.id, automationId) });
+  if (!r) throw new AccessError("Deze automatisering bestaat niet (meer).");
+  const access = await getPageAccess(user, r.pageId);
+  if (!can.edit(access.level) || (r.createdBy !== user.id && !can.manage(access.level))) {
+    throw new AccessError("Alleen wie de automatisering maakte, of wie volledige toegang tot het bord heeft, mag hem wijzigen.");
+  }
+  return r;
+}
+
+export async function setAutomationEnabled(user: CurrentUser, automationId: string, enabled: boolean) {
+  const r = await changeable(user, automationId);
+  // Aanzetten door iemand anders = overnemen, net als opslaan.
+  await db.update(boardAutomations).set({ enabled, ...(enabled ? { createdBy: user.id, updatedAt: new Date() } : {}) }).where(eq(boardAutomations.id, r.id));
+}
+
+export async function deleteAutomation(user: CurrentUser, automationId: string) {
+  const r = await changeable(user, automationId);
+  await db.delete(boardAutomations).where(eq(boardAutomations.id, r.id));
+}
+
+/** Logboek van een automatisering: wat hij deed, bij welk item. Alleen items die jij mag zien. */
+export async function automationLog(user: CurrentUser, automationId: string) {
+  const r = await db.query.boardAutomations.findFirst({ where: eq(boardAutomations.id, automationId) });
+  if (!r) throw new AccessError("Deze automatisering bestaat niet (meer).");
+  const { schema, perms } = await boardFor(user, r.pageId);
+  const a = parseStored(r);
+  if (!a || !visibleTo(a, schema, perms)) throw new AccessError();
+  const runs = await db
+    .select({ id: automationRuns.id, rowId: automationRuns.rowId, status: automationRuns.status, message: automationRuns.message, at: automationRuns.at, title: pages.title, props: pages.props })
+    .from(automationRuns)
+    .leftJoin(pages, eq(pages.id, automationRuns.rowId))
+    .where(eq(automationRuns.automationId, automationId))
+    .orderBy(desc(automationRuns.at))
+    .limit(50);
+  const { canSeeRow } = await import("./board-model");
+  return runs.map((x) => {
+    const visible = !x.rowId || canSeeRow(schema, perms, x.props as Props | null);
+    return { id: x.id, status: x.status, message: visible ? x.message : "(item dat je niet mag zien)", at: x.at.toISOString(), rowId: visible ? x.rowId : null, rowTitle: visible ? x.title : null };
+  });
+}
+
+/** Een tijdtrigger nu meteen uitproberen, zonder te wachten (alleen voor wie hem mag wijzigen). */
+export async function runAutomationNow(user: CurrentUser, automationId: string) {
+  const r = await changeable(user, automationId);
+  const a = parseStored(r);
+  if (!a) throw new AccessError("Deze automatisering klopt niet meer; sla hem opnieuw op.");
+  const board = await loadBoard(r.pageId);
+  if (!board) throw new AccessError("Dit bord bestaat niet (meer).");
+  const people = await peopleMap();
+  const t = a.trigger;
+  const today = localParts(new Date()).day;
+  const rows = (await db
+    .select({ id: pages.id, title: pages.title, props: pages.props })
+    .from(pages)
+    .where(and(eq(pages.parentId, r.pageId), eq(pages.kind, "row"), isNull(pages.deletedAt)))) as { id: string; title: string; props: Props | null }[];
+  let targets: (string | null)[];
+  if (t.type === "recurring" && !t.perItem) targets = [null];
+  else if (t.type === "dateArrives") {
+    const want = itemDayFor(today, t.offsetDays);
+    targets = rows.filter((x) => dayOf((x.props ?? {})[t.column] ?? null) === want).map((x) => x.id);
+  } else if (t.type === "recurring") targets = rows.map((x) => x.id);
+  else throw new AccessError("Alleen automatiseringen met een tijd kun je zo uitproberen; de rest start vanzelf bij een wijziging.");
+  let ran = 0;
+  for (const rowId of targets) {
+    const row = rows.find((x) => x.id === rowId);
+    if (rowId && !conditionsHold(a.conditions, board.schema, { title: row!.title, props: row!.props ?? {} }, r.createdBy, today)) continue;
+    const ctx = await contextFor(r, a, r.pageId, board, user, rowId, people);
+    if (!ctx) break;
+    await execute(ctx);
+    ran++;
+  }
+  return { ran };
+}
+

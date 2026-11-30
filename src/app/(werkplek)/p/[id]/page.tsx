@@ -173,7 +173,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           <section className="subpages" aria-label="Subpagina's">
             {children.map((c) => (
               <Link key={c.id} href={`/p/${c.id}`}>
-                {c.kind === "database" ? <Table2 className="icon" aria-hidden /> : <FileText className="icon" aria-hidden />}
+                {c.board ? <Kanban className="icon" aria-hidden /> : c.kind === "database" ? <Table2 className="icon" aria-hidden /> : <FileText className="icon" aria-hidden />}
                 {c.title || "Naamloos"}
               </Link>
             ))}

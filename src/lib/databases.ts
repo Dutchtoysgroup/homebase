@@ -63,6 +63,10 @@ export interface BoardAccess {
   lockedGroups: string[];
   /** Alleen voor wie volledige toegang heeft. */
   rules?: BoardRule[];
+  /** Knoppen (automatiseringen met de trigger "knop") die je op items ziet. */
+  buttons: { id: string; label: string }[];
+  /** Aantal automatiseringen op dit bord. */
+  automationCount: number;
 }
 
 /** Wat deze gebruiker binnen een bord mag. Geen bord = geen beperkingen. */
@@ -72,12 +76,32 @@ async function boardPerms(user: CurrentUser, databaseId: string, schema: DbSchem
   return { perms: resolveBoardPerms(rules, user.id, can.manage(level)), rules };
 }
 
+async function automationSummary(user: CurrentUser, boardId: string, schema: DbSchema, perms: BoardPerms) {
+  const { boardButtons } = await import("./automations");
+  const [{ n }] = await db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM board_automations WHERE page_id = ${boardId}`);
+  return { buttons: await boardButtons(user, boardId, schema, perms), automationCount: n };
+}
+
 /** Kolommen en groepen met een regel: die richt alleen iemand met volledige toegang anders in. */
 function protectedTargets(rules: BoardRule[]) {
   return {
     columns: new Set(rules.filter((r) => r.targetType === "column").map((r) => r.targetId)),
     groups: new Set(rules.filter((r) => r.targetType === "group").map((r) => r.targetId)),
   };
+}
+
+/** Automatiseringen van een bord laten reageren op een wijziging. Mag de wijziging zelf nooit laten mislukken. */
+async function fireItemEvent(user: CurrentUser, boardId: string, rowId: string, event: import("./automation-model").ItemEvent) {
+  try {
+    await (await import("./automations")).onItemEvent({ boardId, rowId, actor: user, event });
+  } catch (e) {
+    console.error("Automatiseringen uitvoeren mislukt:", e);
+  }
+}
+
+async function rowState(rowId: string) {
+  const [r] = await db.select({ title: pages.title, props: pages.props }).from(pages).where(eq(pages.id, rowId));
+  return r ? { title: r.title, props: (r.props as Props | null) ?? {} } : null;
 }
 
 function asAccessError<T>(fn: () => T): T {
@@ -224,6 +248,7 @@ export async function getDatabase(user: CurrentUser, databaseId: string): Promis
             lockedColumns: rules.filter((r) => r.targetType === "column" && !perms.hiddenColumns.has(r.targetId)).map((r) => r.targetId),
             lockedGroups: rules.filter((r) => r.targetType === "group" && !perms.hiddenGroups.has(r.targetId)).map((r) => r.targetId),
             ...(perms.manage ? { rules } : {}),
+            ...(await automationSummary(user, databaseId, fullSchema, perms)),
           },
         }
       : {}),
@@ -403,6 +428,12 @@ export async function createRow(user: CurrentUser, databaseId: string, input: { 
     return r;
   });
   await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props), schema);
+  if (schema.board) {
+    await fireItemEvent(user, databaseId, row.id, { kind: "created", before: null, after: { title: row.title, props: (row.props as Props | null) ?? {} } });
+    // Een automatisering kan het nieuwe item al hebben aangepast (eigenaar, status, groep): geef de stand van nu terug.
+    const now = await rowState(row.id);
+    if (now) return { ...toRow({ ...row, ...now }), props: redactProps(now.props, perms) };
+  }
   return { ...toRow(row), props: redactProps(toRow(row).props, perms) };
 }
 
@@ -425,7 +456,8 @@ export async function updateRow(user: CurrentUser, rowId: string, patch: { title
   }
   await checkRelations(user, schema, patchProps);
   const hasPeople = schema.properties.some((p) => p.type === "person" && p.id in patchProps);
-  const before = hasPeople ? ((await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { props: true } }))?.props as Props | null) ?? {} : {};
+  const prior = schema.board ? await rowState(rowId) : null;
+  const before = prior?.props ?? (hasPeople ? ((await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { props: true } }))?.props as Props | null) ?? {} : {});
   await db
     .update(pages)
     .set({
@@ -436,17 +468,24 @@ export async function updateRow(user: CurrentUser, rowId: string, patch: { title
     })
     .where(eq(pages.id, rowId));
   if (hasPeople) await notifyAssigned(user, rowId, access.page.parentId!, addedPeople(schema, before, patchProps), schema);
+  if (schema.board && prior) {
+    const after = await rowState(rowId);
+    if (after) await fireItemEvent(user, access.page.parentId!, rowId, { kind: "updated", before: prior, after });
+  }
 }
 
 /** Rij naar de prullenbak. Voor rijen volstaan bewerkrechten op de database, zoals in Notion. */
 export async function deleteRow(user: CurrentUser, rowId: string) {
-  await requireRow(user, rowId);
+  const access = await requireRow(user, rowId);
+  const schema = await loadSchema(access.page.parentId!);
+  const prior = schema.board ? await rowState(rowId) : null;
   // Met alles wat onder de rij hangt (subpagina's, inline databases), net als bij een gewone pagina.
   const ids = await descendantIds(rowId);
   await db
     .update(pages)
     .set({ deletedAt: new Date(), deletedBy: user.id })
     .where(and(inArray(pages.id, ids), isNull(pages.deletedAt)));
+  if (prior) await fireItemEvent(user, access.page.parentId!, rowId, { kind: "deleted", before: prior, after: prior });
 }
 
 /** Verwijderde rijen van een database (de bovenste, zonder wat eronder hing), om terug te zetten. */

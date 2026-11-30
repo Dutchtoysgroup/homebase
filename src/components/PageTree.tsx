@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ChevronRight, FileText, MoreHorizontal, Plus, Table2 } from "lucide-react";
+import { ChevronRight, FileText, Kanban, MoreHorizontal, Plus, Table2 } from "lucide-react";
 import { duplicatePageAction, newPage, renamePageAction, trashPageAction } from "@/app/actions";
 import { publishTitle, useLiveTitles } from "@/lib/live-titles";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -16,6 +16,8 @@ export interface TreeItem {
   icon: string | null;
   parentId: string | null;
   kind?: string;
+  /** Database die een bord is. */
+  board?: boolean;
 }
 
 const STORAGE_KEY = "homebase:open";
@@ -181,6 +183,8 @@ export function PageTree({
                   <Link href={`/p/${item.id}`} className="side-link" aria-current={item.id === activeId ? "page" : undefined}>
                     {item.icon ? (
                       <span className="page-emoji" aria-hidden>{item.icon}</span>
+                    ) : item.board ? (
+                      <Kanban className="icon" aria-hidden />
                     ) : item.kind === "database" ? (
                       <Table2 className="icon" aria-hidden />
                     ) : (

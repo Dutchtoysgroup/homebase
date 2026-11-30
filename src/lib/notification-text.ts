@@ -26,6 +26,8 @@ export function notificationText(n: NotificationItem): { title: string; body: st
       return { title: `${who} voegde je toe aan een ruimte`, body: n.spaceName ?? "Ruimte zonder naam" };
     case "assigned":
       return { title: `${who} zette je ergens bij`, body: page };
+    case "automation":
+      return { title: `Automatisering${n.details?.automation ? `: ${String(n.details.automation)}` : ""}`, body: n.details?.message ? String(n.details.message) : page };
     default:
       return { title: "Nieuwe melding", body: page };
   }
@@ -44,6 +46,8 @@ export function notificationLine(n: NotificationItem): string {
       return `${who} voegde je toe aan ${n.spaceName ?? "een ruimte"}`;
     case "assigned":
       return `${who} zette je bij ${page}`;
+    case "automation":
+      return n.details?.message ? String(n.details.message) : `Automatisering op ${page}`;
     default:
       return "Nieuwe melding";
   }

@@ -276,6 +276,54 @@ export const boardRules = app.table(
   (t) => [primaryKey({ columns: [t.pageId, t.targetType, t.targetId] })],
 );
 
+/** Automatiseringen op een bord (zie src/lib/automation-model.ts en src/lib/automations.ts). */
+export const boardAutomations = app.table(
+  "board_automations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    name: text("name").notNull().default(""),
+    enabled: boolean("enabled").notNull().default(true),
+    trigger: jsonb("trigger").notNull(),
+    conditions: jsonb("conditions").notNull().default([]),
+    actions: jsonb("actions").notNull(),
+    /** De acties draaien met de rechten van deze persoon. */
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    runCount: integer("run_count").notNull().default(0),
+    lastError: text("last_error"),
+  },
+  (t) => [index("board_automations_page_idx").on(t.pageId)],
+);
+
+/** Logboek: wat een automatisering deed (of waarom niet). Wordt na 60 dagen opgeruimd. */
+export const automationRuns = app.table(
+  "automation_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    automationId: uuid("automation_id").notNull().references(() => boardAutomations.id, { onDelete: "cascade" }),
+    rowId: uuid("row_id"),
+    /** ok, error of skipped */
+    status: text("status").notNull(),
+    message: text("message").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("automation_runs_automation_idx").on(t.automationId, t.at.desc())],
+);
+
+/** Tijdtriggers die al zijn afgegaan (per item en dag, of per periode), zodat ze maar één keer draaien. */
+export const automationFired = app.table(
+  "automation_fired",
+  {
+    automationId: uuid("automation_id").notNull().references(() => boardAutomations.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.automationId, t.key] })],
+);
+
 export const favorites = app.table(
   "favorites",
   {

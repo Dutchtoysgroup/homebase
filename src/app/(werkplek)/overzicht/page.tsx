@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CalendarCheck, Clock, FileText, Plus, Star, Table2, UsersRound } from "lucide-react";
+import { ArrowRight, CalendarCheck, Kanban, Clock, FileText, Plus, Star, Table2, UsersRound } from "lucide-react";
 import { newPage } from "@/app/actions";
 import { getSidebar, recentPages } from "@/lib/access";
 import { myTasks } from "@/lib/databases";
@@ -79,7 +79,7 @@ export default async function OverviewPage() {
               {recent.map((p) => (
                 <li key={p.id}>
                   <Link href={`/p/${p.id}`}>
-                    {p.icon ? <span className="page-emoji" aria-hidden>{p.icon}</span> : p.kind === "database" ? <Table2 className="icon" aria-hidden /> : <FileText className="icon" aria-hidden />}
+                    {p.icon ? <span className="page-emoji" aria-hidden>{p.icon}</span> : p.board ? <Kanban className="icon" aria-hidden /> : p.kind === "database" ? <Table2 className="icon" aria-hidden /> : <FileText className="icon" aria-hidden />}
                     <span className="grow">{p.title || "Naamloos"}<span className="muted sub">{p.spaceName}</span></span>
                     <span className="muted when" title={p.editor ? `Door ${p.editor}` : undefined}>{ago(p.updatedAt, now)}</span>
                   </Link>

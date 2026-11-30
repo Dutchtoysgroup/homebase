@@ -460,6 +460,81 @@ export const TOOLS: Tool[] = [
     },
   }),
 
+  // --- Borden: automatiseringen ---------------------------------------------------------------
+  tool({
+    name: "list_board_automations",
+    description:
+      "De automatiseringen van een bord, met een zin per automatisering (zoals in Monday), aan/uit, wie hem maakte, hoe vaak hij draaide en de laatste fout. Automatiseringen die kolommen of groepen gebruiken die jij niet mag zien, worden alleen geteld (hidden).",
+    input: z.object({ boardId: uuid }),
+    write: false,
+    run: async (user, { boardId }) => {
+      const { listAutomations } = await import("@/lib/automations");
+      const { describeAutomation } = await import("@/lib/automation-model");
+      const data = await dbs.getDatabase(user, boardId);
+      const names = Object.fromEntries(data.people.map((p) => [p.id, p.name]));
+      const r = await listAutomations(user, boardId);
+      return { ...r, automations: r.automations.map((a) => ({ ...a, sentence: describeAutomation(a, data.schema, names) })) };
+    },
+  }),
+  tool({
+    name: "save_board_automation",
+    description: [
+      "Maak (zonder automationId) of wijzig een automatisering op een bord: als <trigger>, en alleen als <conditions>, dan <actions>. Gebruik de id's van kolommen, groepen (keuzes van de kolom Groep) en opties uit get_database. De automatisering draait met jouw rechten.",
+      "trigger.type: itemCreated | columnChanged {column, from?, to?} (from/to = optie-id, \"true\" voor aangevinkt of \"\" voor leeg) | groupChanged {to?} | personAssigned {column, person?} | nameChanged | itemDeleted | dateArrives {column, offsetDays (negatief = dagen ervoor), time \"HH:MM\"} | recurring {every: day|weekday|week|month, weekday? 1-7, monthDay? 1-31 (31 = laatste), time, perItem?} | button {label}.",
+      "conditions: [{property (kolom-id of \"title\"), op (is, isNot, contains, notContains, isEmpty, isNotEmpty, eq, gt, lt, checked, unchecked, today, overdue, next7, thisWeek, notDone, done), value?}].",
+      "actions (1 tot 10): setValue {column, value} | clear {column} | setDate {column, days} (vandaag + days) | shiftDate {column, days} | increment {column, by} | moveToGroup {group} | assign {column, who: creator|actor|users, users?, mode: add|replace} | notify {to, message} | email {to, subject, message} | createItem {boardId?, group?, name, copyValues?} | duplicate {group?} | delete | addUpdate {text} | rename {name}. to = {users: [id], columns: [persoonskolom-id], creator?, actor?}.",
+      "In teksten: {item}, {bord}, {groep}, {wie}, {datum}, {link}, {kolom:Naam}. Bij recurring zonder perItem en bij itemDeleted kan alleen notify, email of createItem.",
+    ].join(" "),
+    input: z.object({
+      boardId: uuid,
+      automationId: uuid.optional(),
+      automation: z.object({
+        name: z.string().max(120).optional(),
+        enabled: z.boolean().optional(),
+        trigger: z.record(z.string(), z.unknown()),
+        conditions: z.array(z.unknown()).max(10).optional(),
+        actions: z.array(z.unknown()).min(1).max(10),
+      }),
+    }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/automations")).saveAutomation(user, i.boardId, i.automation, i.automationId),
+  }),
+  tool({
+    name: "set_board_automation_enabled",
+    description: "Zet een automatisering aan of uit. Aanzetten door iemand anders dan de maker neemt hem over (hij draait dan met jouw rechten).",
+    input: z.object({ automationId: uuid, enabled: z.boolean() }),
+    write: true,
+    run: async (user, i) => (await (await import("@/lib/automations")).setAutomationEnabled(user, i.automationId, i.enabled), { ok: true }),
+  }),
+  tool({
+    name: "delete_board_automation",
+    description: "Verwijder een automatisering (met zijn logboek). Mag de maker, of wie volledige toegang tot het bord heeft.",
+    input: z.object({ automationId: uuid }),
+    write: true,
+    run: async (user, i) => (await (await import("@/lib/automations")).deleteAutomation(user, i.automationId), { ok: true }),
+  }),
+  tool({
+    name: "get_board_automation_log",
+    description: "Wat een automatisering de laatste 50 keer deed: gelukt, mislukt (met reden) of overgeslagen, bij welk item.",
+    input: z.object({ automationId: uuid }),
+    write: false,
+    run: async (user, i) => (await import("@/lib/automations")).automationLog(user, i.automationId),
+  }),
+  tool({
+    name: "run_board_automation_now",
+    description: "Probeer een automatisering met een tijd (dateArrives of recurring) nu meteen uit, zonder op het tijdstip te wachten.",
+    input: z.object({ automationId: uuid }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/automations")).runAutomationNow(user, i.automationId),
+  }),
+  tool({
+    name: "press_board_button",
+    description: "Druk op een knop (automatisering met trigger button) voor één item. De knoppen van een bord staan in get_database onder board.yourRights.buttons.",
+    input: z.object({ automationId: uuid, rowId: uuid }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/automations")).runButton(user, i.automationId, i.rowId),
+  }),
+
   // --- Mijn taken ------------------------------------------------------------------------------
   tool({
     name: "my_tasks",

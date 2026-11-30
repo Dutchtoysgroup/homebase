@@ -203,14 +203,19 @@ export async function requirePageLevel(user: CurrentUser, pageId: string, check:
 // Zijbalk
 // ---------------------------------------------------------------------------
 
-export type TreePage = Pick<Page, "id" | "title" | "icon" | "parentId" | "position" | "kind">;
+export type TreePage = Pick<Page, "id" | "title" | "icon" | "parentId" | "position" | "kind"> & {
+  /** Database die een bord is (eigen icoon in de zijbalk). */
+  board: boolean;
+};
 export interface SidebarSpace {
   space: Space;
   level: Level;
   pages: TreePage[];
 }
 
-const treeColumns = { id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, position: pages.position, kind: pages.kind };
+/** Is deze pagina een bord? (database met `board` in het schema) */
+const isBoardSql = sql<boolean>`(${pages.dbSchema} -> 'board') IS NOT NULL`;
+const treeColumns = { id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, position: pages.position, kind: pages.kind, board: isBoardSql };
 
 /**
  * Alles voor de zijbalk. Vier queries tegelijk en daarna één voor de pagina's van alle ruimtes, in plaats van
@@ -281,7 +286,7 @@ export async function recentPages(user: CurrentUser, limit = 8) {
     ...(sharedIds.length ? [inArray(pages.id, sharedIds)] : []),
   ];
   const rows = await db
-    .select({ id: pages.id, title: pages.title, icon: pages.icon, kind: pages.kind, spaceId: pages.spaceId, updatedAt: pages.updatedAt, editor: users.name })
+    .select({ id: pages.id, title: pages.title, icon: pages.icon, kind: pages.kind, board: isBoardSql, spaceId: pages.spaceId, updatedAt: pages.updatedAt, editor: users.name })
     .from(pages)
     .leftJoin(users, eq(users.id, pages.updatedBy))
     .where(and(isNull(pages.deletedAt), ne(pages.kind, "row"), where.length > 1 ? sql`(${where[0]} OR ${where[1]})` : where[0]))

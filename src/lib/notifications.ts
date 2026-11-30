@@ -8,7 +8,7 @@ import { getPageAccess, type CurrentUser } from "./access";
  * Meldingen voor het belletje bovenin. Een melding maken mag de actie zelf nooit laten mislukken: fouten worden
  * gelogd en verder genegeerd. Je krijgt nooit een melding van je eigen actie.
  */
-export type NotificationKind = "mention" | "share" | "space" | "assigned";
+export type NotificationKind = "mention" | "share" | "space" | "assigned" | "automation";
 
 export async function notify(input: {
   userIds: Iterable<string>;
@@ -17,9 +17,11 @@ export async function notify(input: {
   pageId?: string | null;
   spaceId?: string | null;
   details?: Record<string, unknown>;
+  /** Ook aan de actor zelf (een automatisering die jou iets laat weten). */
+  allowSelf?: boolean;
 }) {
   try {
-    const ids = [...new Set(input.userIds)].filter((id) => id && id !== input.actor.id);
+    const ids = [...new Set(input.userIds)].filter((id) => id && (input.allowSelf || id !== input.actor.id));
     if (!ids.length) return;
     let targets = ids;
     // Dezelfde vermelding op dezelfde pagina binnen tien minuten telt maar één keer (iemand die typt en herstelt).

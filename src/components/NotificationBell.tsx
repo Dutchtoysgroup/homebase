@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AtSign, Bell, CheckCheck, Share2, UserPlus, UsersRound } from "lucide-react";
+import { AtSign, Bell, CheckCheck, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
 import { getNotifications, getUnreadNotificationCount, markNotificationsRead } from "@/app/actions";
 import type { NotificationItem } from "@/lib/notifications";
 import { notificationHref as href, SHARE_LEVELS as LEVELS } from "@/lib/notification-text";
@@ -33,6 +33,8 @@ function describe(n: NotificationItem) {
       return { icon: UsersRound, text: <>{who} voegde je toe aan de ruimte <b>{n.spaceName ?? "zonder naam"}</b></> };
     case "assigned":
       return { icon: UserPlus, text: <>{who} zette je bij {page}</> };
+    case "automation":
+      return { icon: Zap, text: <>{n.details?.message ? String(n.details.message) : <>Automatisering op {page}</>}</> };
   }
 }
 

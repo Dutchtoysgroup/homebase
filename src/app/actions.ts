@@ -296,6 +296,52 @@ export async function setBoardRuleAction(boardId: string, rule: unknown) {
   return boardAction(async () => ({ rule: await (await import("@/lib/boards")).setBoardRule(user, id.parse(boardId), rule) }));
 }
 
+// --- Borden: automatiseringen ----------------------------------------------------------------
+
+const automations = () => import("@/lib/automations");
+
+export async function listAutomationsAction(boardId: string) {
+  const user = await requireUser();
+  return boardAction(async () => (await automations()).listAutomations(user, id.parse(boardId)));
+}
+
+export async function saveAutomationAction(boardId: string, automation: unknown, automationId?: string) {
+  const user = await requireUser();
+  return boardAction(async () => (await automations()).saveAutomation(user, id.parse(boardId), automation, automationId ? id.parse(automationId) : undefined));
+}
+
+export async function setAutomationEnabledAction(automationId: string, enabled: boolean) {
+  const user = await requireUser();
+  return boardAction(async () => ((await (await automations()).setAutomationEnabled(user, id.parse(automationId), Boolean(enabled))), {}));
+}
+
+export async function deleteAutomationAction(automationId: string) {
+  const user = await requireUser();
+  return boardAction(async () => ((await (await automations()).deleteAutomation(user, id.parse(automationId))), {}));
+}
+
+export async function automationLogAction(automationId: string) {
+  const user = await requireUser();
+  return boardAction(async () => ({ runs: await (await automations()).automationLog(user, id.parse(automationId)) }));
+}
+
+export async function runAutomationNowAction(automationId: string) {
+  const user = await requireUser();
+  return boardAction(async () => (await automations()).runAutomationNow(user, id.parse(automationId)));
+}
+
+export async function runButtonAction(automationId: string, rowId: string) {
+  const user = await requireUser();
+  return boardAction(async () => (await automations()).runButton(user, id.parse(automationId), id.parse(rowId)));
+}
+
+/** Borden waar een automatisering een item op kan maken (voor "maak een item op een ander bord"). */
+export async function automationTargetBoards() {
+  const user = await requireUser();
+  const targets = await dbs.relationTargets(user);
+  return targets;
+}
+
 // --- Mijn taken en To Do (R35, R36) -----------------------------------------------------------
 
 export async function taskQuickAdd(title: string, forDay: string | null) {

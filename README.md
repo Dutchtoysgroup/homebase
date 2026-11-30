@@ -39,6 +39,7 @@ op de oorspronkelijke gedeelde pagina; in de repository is het een naslagdocumen
 | 3. Import en test | Import uit Notion (Instellingen → Importeren uit Notion) en het testplan voor twee weken naast Notion | **Import klaar**; draait sinds 29-11-2026 op Azure, de test kan starten |
 | 4. Uitbreiding | Databases met 20 veldtypes (o.a. relatie, samentelling, formule, ID, gemaakt/bewerkt om/door, telefoon, e-mail, plaats), lijst en galerij, voorwaardelijke kleur, weergavelink, vergrendelen, verwijderde rijen terugzetten; @-vermelden op gedeelde pagina's en een meldingencentrum; API en MCP | **Klaar** |
 | 5. Borden | Borden in de stijl van Monday: groepen, items, statuskolommen, slepen tussen groepen; rechten per kolom en per groep (wie ziet, wie past aan), op de server afgedwongen in app, API, zoeken en Mijn taken | **Klaar** |
+| 6. Automatiseringen | Per bord "als … en alleen als … dan …": 9 triggers (o.a. kolom van/naar, groep, toegewezen, datum komt eraan, elke dag/week/maand, knop op een item), voorwaarden, 14 acties (o.a. waarde zetten, verplaatsen, toewijzen, melding, e-mail, item maken op een ander bord, update schrijven), recepten, logboek en lusbeveiliging. Tijdtriggers draaien elke minuut in de server (uit met `AUTOMATIONS_POLL=off`) | **Klaar** |
 
 ## Lokaal starten
 

@@ -95,7 +95,7 @@ describe("borden met rechten (database)", () => {
     expect(data.rows.map((r) => r.title)).toEqual(["Kerstcampagne"]);
     expect(data.schema.properties.map((p) => p.id)).not.toContain(ids.status);
     expect(Object.keys(data.rows[0].props)).not.toContain(ids.status);
-    expect(data.board).toEqual({ manage: false, readOnlyColumns: [ids.eigenaar], readOnlyGroups: [], lockedColumns: [ids.eigenaar], lockedGroups: [] });
+    expect(data.board).toEqual({ manage: false, readOnlyColumns: [ids.eigenaar], readOnlyGroups: [], lockedColumns: [ids.eigenaar], lockedGroups: [], buttons: [], automationCount: 0 });
     expect(data.board?.rules).toBeUndefined();
   });
 

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CircleCheckBig, Download, House, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound } from "lucide-react";
+import { CircleCheckBig, Download, House, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Kanban } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { NotificationBell } from "./NotificationBell";
@@ -93,7 +93,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
           <h4>Gedeeld met mij</h4>
           {data.sharedWithMe.map((p) => (
             <NavLink key={p.id} href={`/p/${p.id}`}>
-              <Users className="icon" aria-hidden /> <span><LiveTitle id={p.id} initial={p.title} /></span>
+              {p.board ? <Kanban className="icon" aria-hidden /> : <Users className="icon" aria-hidden />} <span><LiveTitle id={p.id} initial={p.title} /></span>
             </NavLink>
           ))}
         </section>

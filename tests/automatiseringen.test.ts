@@ -1,0 +1,235 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { automationRuns, boardAutomations, notifications } from "@/db/schema";
+import { AccessError, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createDatabase, createRow, getDatabase, updateRow, deleteRow } from "@/lib/databases";
+import { setBoardRule } from "@/lib/boards";
+import {
+  automationLog,
+  listAutomations,
+  runButton,
+  runScheduledAutomations,
+  saveAutomation,
+  setAutomationEnabled,
+} from "@/lib/automations";
+import { describeAutomation, eventMatches, itemDayFor, localParts, recurringDue, renderTemplate } from "@/lib/automation-model";
+import { makeDbSchema } from "@/lib/db-templates";
+import type { DbSchema } from "@/lib/db-model";
+
+const stamp = Date.now();
+let sven: CurrentUser, liv: CurrentUser;
+const cu = (u: CurrentUser) => ({ id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email });
+
+beforeAll(async () => {
+  sven = cu(await upsertUserFromLogin({ entraOid: `a-sven-${stamp}`, email: `a-sven-${stamp}@test.local`, name: "Sven" }));
+  liv = cu(await upsertUserFromLogin({ entraOid: `a-liv-${stamp}`, email: `a-liv-${stamp}@test.local`, name: "Liv Jansen" }));
+});
+
+async function newBoard(title: string) {
+  const space = (await getSidebar(sven)).privateSpace!;
+  const id = (await createDatabase(sven, { spaceId: space.space.id }, { title, template: "bord" })).id;
+  const schema = (await getDatabase(sven, id)).schema;
+  const [groep, eigenaar, status, datum] = schema.properties;
+  const opt = (name: string) => status.options!.find((o) => o.name === name)!.id;
+  return {
+    id,
+    schema,
+    c: { groep: groep.id, eigenaar: eigenaar.id, status: status.id, datum: datum.id },
+    g: { dezeWeek: groep.options![0].id, later: groep.options![1].id },
+    s: { start: opt("Nog niet gestart"), bezig: opt("Mee bezig"), vast: opt("Vastgelopen"), klaar: opt("Klaar") },
+  };
+}
+
+const itemOf = async (boardId: string, rowId: string) => (await getDatabase(sven, boardId)).rows.find((r) => r.id === rowId)!;
+const lastRuns = (automationId: string) => db.select().from(automationRuns).where(eq(automationRuns.automationId, automationId));
+
+describe("model", () => {
+  const schema = makeDbSchema("bord");
+  const [groep, , status] = schema.properties;
+  const klaar = status.options!.find((o) => o.name === "Klaar")!.id;
+
+  it("herkent 'van … naar …' bij een kolom", () => {
+    const t = { type: "columnChanged" as const, column: status.id, to: klaar };
+    const ev = (a: string, b: string) => ({ kind: "updated" as const, before: { title: "x", props: { [status.id]: a } }, after: { title: "x", props: { [status.id]: b } } });
+    expect(eventMatches(t, schema, ev("x", klaar))).toBe(true);
+    expect(eventMatches(t, schema, ev(klaar, klaar))).toBe(false);
+    expect(eventMatches({ ...t, from: "y" }, schema, ev("x", klaar))).toBe(false);
+    expect(eventMatches({ type: "groupChanged", to: groep.options![1].id }, schema, { kind: "updated", before: { title: "", props: { [groep.id]: groep.options![0].id } }, after: { title: "", props: { [groep.id]: groep.options![1].id } } })).toBe(true);
+  });
+
+  it("vult teksten met waarden uit het item", () => {
+    const text = renderTemplate("{item} staat op {kolom:status} in {groep} ({wie})", {
+      item: { id: "1", title: "Kerstvideo", props: { [status.id]: klaar, [groep.id]: groep.options![0].id } },
+      boardTitle: "Content",
+      actorName: "Liv",
+      people: {},
+      schema,
+      today: "2026-12-01",
+      appUrl: "https://x",
+    });
+    expect(text).toBe("Kerstvideo staat op Klaar in Deze week (Liv)");
+  });
+
+  it("rekent tijd in Nederlandse tijd en weet wanneer iets afgaat", () => {
+    expect(localParts(new Date("2026-12-01T08:30:00Z"))).toEqual({ day: "2026-12-01", time: "09:30", weekday: 2 });
+    expect(itemDayFor("2026-12-01", -2)).toBe("2026-12-03");
+    expect(recurringDue({ type: "recurring", every: "month", monthDay: 31, time: "09:00" }, { day: "2026-02-28", weekday: 6 })).toBe(true);
+    expect(recurringDue({ type: "recurring", every: "weekday", time: "09:00" }, { day: "2026-12-05", weekday: 6 })).toBe(false);
+  });
+
+  it("beschrijft een automatisering als zin", () => {
+    const zin = describeAutomation({ trigger: { type: "columnChanged", column: status.id, to: klaar }, conditions: [], actions: [{ type: "moveToGroup", group: groep.options![1].id }] }, schema);
+    expect(zin).toBe("Als Status verandert naar Klaar, dan verplaats het item naar Later.");
+  });
+});
+
+describe("automatiseringen op een bord", () => {
+  it("status naar Klaar: verplaats naar Later, meld de eigenaar en schrijf een update", async () => {
+    const b = await newBoard("Status-bord");
+    await sharePage(sven, b.id, liv.id, "edit");
+    const { id: auto } = await saveAutomation(sven, b.id, {
+      name: "Klaar opruimen",
+      trigger: { type: "columnChanged", column: b.c.status, to: b.s.klaar },
+      actions: [
+        { type: "moveToGroup", group: b.g.later },
+        { type: "notify", to: { columns: [b.c.eigenaar] }, message: "{item} is klaar!" },
+        { type: "addUpdate", text: "Afgerond door {wie}." },
+      ],
+    });
+    const row = await createRow(sven, b.id, { title: "Kerstvideo", props: { [b.c.eigenaar]: [liv.id] } });
+    await updateRow(sven, row.id, { props: { [b.c.status]: b.s.klaar } });
+    expect((await itemOf(b.id, row.id)).props[b.c.groep]).toBe(b.g.later);
+    const n = await db.select().from(notifications).where(eq(notifications.pageId, row.id));
+    expect(n.some((x) => x.userId === liv.id && x.kind === "automation" && (x.details as { message: string }).message === "Kerstvideo is klaar!")).toBe(true);
+    const runs = await lastRuns(auto);
+    expect(runs).toHaveLength(1);
+    expect(runs[0].status).toBe("ok");
+    const { readContent } = await import("@/lib/api/content");
+    expect(((await readContent(sven, row.id)) as { markdown: string }).markdown).toContain("Afgerond door Sven.");
+  });
+
+  it("nieuw item: maker wordt eigenaar en de datum wordt over 3 dagen, alleen als de voorwaarde klopt", async () => {
+    const b = await newBoard("Nieuw-bord");
+    await saveAutomation(sven, b.id, {
+      trigger: { type: "itemCreated" },
+      conditions: [{ property: b.c.groep, op: "is", value: b.g.dezeWeek }],
+      actions: [
+        { type: "assign", column: b.c.eigenaar, who: "creator" },
+        { type: "setDate", column: b.c.datum, days: 3 },
+      ],
+    });
+    const a = await createRow(sven, b.id, { title: "A" });
+    expect(a.props[b.c.eigenaar]).toEqual([sven.id]);
+    expect((a.props[b.c.datum] as { start: string }).start).toBeTruthy();
+    const later = await createRow(sven, b.id, { title: "B", props: { [b.c.groep]: b.g.later } });
+    expect(later.props[b.c.eigenaar] ?? []).toEqual([]);
+  });
+
+  it("stopt een lus van automatiseringen die elkaar aanroepen", async () => {
+    const b = await newBoard("Lus-bord");
+    const { id: one } = await saveAutomation(sven, b.id, { trigger: { type: "columnChanged", column: b.c.status, to: b.s.bezig }, actions: [{ type: "setValue", column: b.c.status, value: b.s.vast }] });
+    await saveAutomation(sven, b.id, { trigger: { type: "columnChanged", column: b.c.status, to: b.s.vast }, actions: [{ type: "setValue", column: b.c.status, value: b.s.bezig }] });
+    const row = await createRow(sven, b.id, { title: "Pingpong" });
+    await updateRow(sven, row.id, { props: { [b.c.status]: b.s.bezig } });
+    const runs = await lastRuns(one);
+    expect(runs.some((r) => r.status === "skipped" && r.message.includes("lus"))).toBe(true);
+    expect(runs.length).toBeLessThan(5);
+  });
+
+  it("een automatisering mag niets wat de maker zelf niet mag", async () => {
+    const b = await newBoard("Rechten-bord");
+    await sharePage(sven, b.id, liv.id, "edit");
+    await setBoardRule(sven, b.id, { targetType: "column", targetId: b.c.status, viewers: null, editors: [sven.id] });
+    await setBoardRule(sven, b.id, { targetType: "group", targetId: b.g.later, viewers: [sven.id], editors: null });
+    await expect(saveAutomation(liv, b.id, { trigger: { type: "itemCreated" }, actions: [{ type: "setValue", column: b.c.status, value: b.s.klaar }] })).rejects.toThrow(/zelf niet aanpassen/);
+    await expect(saveAutomation(liv, b.id, { trigger: { type: "itemCreated" }, actions: [{ type: "moveToGroup", group: b.g.later }] })).rejects.toBeInstanceOf(AccessError);
+    // Een automatisering van Sven die naar de verborgen groep verwijst, ziet Liv niet (alleen het aantal).
+    await saveAutomation(sven, b.id, { trigger: { type: "itemCreated" }, actions: [{ type: "moveToGroup", group: b.g.later }] });
+    const asLiv = await listAutomations(liv, b.id);
+    expect(asLiv.automations).toHaveLength(0);
+    expect(asLiv.hidden).toBe(1);
+    expect((await listAutomations(sven, b.id)).automations).toHaveLength(1);
+  });
+
+  it("acties die een item nodig hebben, kunnen niet bij een terugkerende trigger voor het hele bord", async () => {
+    const b = await newBoard("Tijd-check");
+    await expect(
+      saveAutomation(sven, b.id, { trigger: { type: "recurring", every: "day", time: "09:00" }, actions: [{ type: "delete" }] }),
+    ).rejects.toThrow(/item nodig/);
+  });
+
+  it("knop op een item, en uit = niets", async () => {
+    const b = await newBoard("Knop-bord");
+    const { id } = await saveAutomation(sven, b.id, { trigger: { type: "button", label: "Afronden" }, actions: [{ type: "setValue", column: b.c.status, value: b.s.klaar }, { type: "rename", name: "✔ {item}" }] });
+    const row = await createRow(sven, b.id, { title: "Factuur" });
+    expect((await getDatabase(sven, b.id)).board?.buttons).toEqual([{ id, label: "Afronden" }]);
+    const r = await runButton(sven, id, row.id);
+    expect(r.ran).toBe(true);
+    const now = await itemOf(b.id, row.id);
+    expect(now.props[b.c.status]).toBe(b.s.klaar);
+    expect(now.title).toBe("✔ Factuur");
+    await setAutomationEnabled(sven, id, false);
+    await expect(runButton(sven, id, row.id)).rejects.toThrow(/staat uit/);
+  });
+
+  it("verwijderd item: maak een item op een ander bord met overgenomen waarden", async () => {
+    const b = await newBoard("Bron");
+    const archief = await newBoard("Archief");
+    await saveAutomation(sven, b.id, {
+      trigger: { type: "itemDeleted" },
+      actions: [{ type: "createItem", boardId: archief.id, group: archief.g.later, name: "Verwijderd: {item}", copyValues: true }],
+    });
+    const row = await createRow(sven, b.id, { title: "Oud plan", props: { [b.c.status]: b.s.vast } });
+    await deleteRow(sven, row.id);
+    const copy = (await getDatabase(sven, archief.id)).rows.find((r) => r.title === "Verwijderd: Oud plan")!;
+    expect(copy).toBeTruthy();
+    expect(copy.props[archief.c.groep]).toBe(archief.g.later);
+    expect(copy.props[archief.c.status]).toBe(archief.s.vast);
+  });
+
+  it("datum komt eraan en terugkerend: draait één keer op het tijdstip", async () => {
+    const b = await newBoard("Planner");
+    const today = localParts(new Date("2026-12-01T10:00:00Z")).day;
+    const { id: herinnering } = await saveAutomation(sven, b.id, {
+      trigger: { type: "dateArrives", column: b.c.datum, offsetDays: -1, time: "09:00" },
+      actions: [{ type: "setValue", column: b.c.status, value: b.s.bezig }],
+    });
+    const { id: wekelijks } = await saveAutomation(sven, b.id, {
+      trigger: { type: "recurring", every: "week", weekday: 2, time: "09:00" },
+      actions: [{ type: "createItem", group: b.g.dezeWeek, name: "Weekoverleg {datum}" }],
+    });
+    // Gemaakt "gisteren", anders begint hij pas morgen.
+    await db.update(boardAutomations).set({ updatedAt: new Date("2026-11-30T08:00:00Z") }).where(eq(boardAutomations.pageId, b.id));
+    const row = await createRow(sven, b.id, { title: "Deadline", props: { [b.c.datum]: { start: "2026-12-02" } } });
+    // Vóór 09:00 niets, erna wel, en een tweede keer niet nog eens.
+    await runScheduledAutomations(new Date("2026-12-01T07:30:00Z"));
+    expect((await itemOf(b.id, row.id)).props[b.c.status]).toBe(b.s.start);
+    await runScheduledAutomations(new Date("2026-12-01T08:05:00Z"));
+    await runScheduledAutomations(new Date("2026-12-01T08:10:00Z"));
+    expect((await itemOf(b.id, row.id)).props[b.c.status]).toBe(b.s.bezig);
+    expect(today).toBe("2026-12-01");
+    const titles = (await getDatabase(sven, b.id)).rows.map((r) => r.title);
+    expect(titles.filter((t) => t === "Weekoverleg 1 december 2026")).toHaveLength(1);
+    expect((await automationLog(sven, herinnering))[0].status).toBe("ok");
+    expect(await lastRuns(wekelijks)).toHaveLength(1);
+  });
+});
+
+describe("automatiseringen via de API", () => {
+  it("maakt een automatisering, toont hem als zin en drukt op een knop", async () => {
+    const { runTool } = await import("@/lib/api/tools");
+    const b = await newBoard("API-automatisering");
+    const { id } = (await runTool(sven, "save_board_automation", {
+      boardId: b.id,
+      automation: { name: "Start", trigger: { type: "button", label: "Start" }, actions: [{ type: "setValue", column: b.c.status, value: b.s.bezig }] },
+    })) as { id: string };
+    const list = (await runTool(sven, "list_board_automations", { boardId: b.id })) as { automations: { sentence: string }[] };
+    expect(list.automations[0].sentence).toBe('Als iemand op de knop "Start" klikt, dan zet Status op Mee bezig.');
+    const row = await createRow(sven, b.id, { title: "Taak" });
+    await runTool(sven, "press_board_button", { automationId: id, rowId: row.id });
+    expect((await itemOf(b.id, row.id)).props[b.c.status]).toBe(b.s.bezig);
+    const log = (await runTool(sven, "get_board_automation_log", { automationId: id })) as { status: string }[];
+    expect(log[0].status).toBe("ok");
+  });
+});
