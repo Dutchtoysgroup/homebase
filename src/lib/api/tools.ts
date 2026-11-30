@@ -361,7 +361,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked). Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, relation (relation.databaseId), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery; met filters, sorts, groupBy, visible en colorRules.",
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked). Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, relation (relation.databaseId), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery; met filters, sorts, groupBy, visible en colorRules.",
     input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
     run: async (user, i) => dbs.saveSchema(user, i.databaseId, i.schema),
@@ -563,6 +563,25 @@ export const TOOLS: Tool[] = [
     input: z.object({ rowId: uuid, day }),
     write: true,
     run: async (user, i) => (await dbs.rescheduleTask(user, i.rowId, i.day), { ok: true }),
+  }),
+
+  // --- Formulieren ------------------------------------------------------------------------------
+  tool({
+    name: "get_form",
+    description: "Een formulier van een database (een weergave van het type form): titel, uitleg en vragen met hun veld-id, soort, keuzes en of ze verplicht zijn. Formulieren maak en wijzig je met update_database_schema (view.type \"form\", view.form met title, description, questions [{property, label, required}], audience members/everyone, closed).",
+    input: z.object({ databaseId: uuid, viewId: z.string().min(1).max(40) }),
+    write: false,
+    run: async (user, { databaseId, viewId }) => {
+      const { people: _people, ...form } = await (await import("@/lib/forms")).getForm(user, databaseId, viewId);
+      return form;
+    },
+  }),
+  tool({
+    name: "submit_form",
+    description: "Vul een formulier in; dat maakt een nieuwe rij. answers per veld-id uit get_form (\"title\" voor de naam). Waarden zoals bij add_row: keuzes als optie-id, datums als {start}, personen als lijst van id's.",
+    input: z.object({ databaseId: uuid, viewId: z.string().min(1).max(40), answers: z.record(z.string().max(40), z.unknown()) }),
+    write: true,
+    run: async (user, { databaseId, viewId, answers }) => (await import("@/lib/forms")).submitForm(user, databaseId, viewId, answers),
   }),
 
   // --- Paginageschiedenis ----------------------------------------------------------------------

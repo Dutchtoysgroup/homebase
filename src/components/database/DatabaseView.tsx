@@ -13,6 +13,7 @@ import type { DbSchema, View } from "@/lib/db-model";
 import { DbExtProvider, type DbExt } from "./context";
 import { BoardView, CalendarView, GalleryView, ListView, TableView } from "./views";
 import { TimelineView } from "./TimelineView";
+import { FormView } from "./FormView";
 
 const VIEW_KEY = (id: string) => `homebase:view:${id}`;
 
@@ -196,6 +197,7 @@ export function DatabaseView({
       {view.type === "board" && <BoardView {...props} />}
       {view.type === "calendar" && <CalendarView {...props} />}
       {view.type === "timeline" && <TimelineView {...props} />}
+      {view.type === "form" && <FormView {...props} canManage={Boolean(data.canManage)} databaseTitle={data.title} />}
       {view.type === "list" && <ListView {...props} />}
       {view.type === "gallery" && <GalleryView {...props} />}
     </div>

@@ -102,6 +102,11 @@ const propertySchema = z.object({
   options: z.array(optionSchema).max(200).optional(),
   /** Relatie: met welke database. */
   relation: z.object({ databaseId: z.uuid() }).optional(),
+  /**
+   * Subitems (zoals in Monday en de sub-items van Notion): deze relatie naar de eigen database wijst naar het
+   * hoofditem. Een bord toont zulke rijen onder hun hoofditem in plaats van los in een groep.
+   */
+  subitems: z.boolean().optional(),
   /** Samentelling: via welke relatie, welk veld daar (of "title"), en hoe. */
   rollup: z.object({ relation: id, target: id, fn: z.enum(ROLLUP_FNS) }).optional(),
   /** Formule, zie src/lib/formula.ts. */
@@ -117,9 +122,18 @@ export type Property = z.infer<typeof propertySchema>;
 // Weergaven
 // ---------------------------------------------------------------------------------------------
 
-export const VIEW_TYPES = ["table", "board", "calendar", "timeline", "list", "gallery"] as const;
+export const VIEW_TYPES = ["table", "board", "calendar", "timeline", "list", "gallery", "form"] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
-export const VIEW_TYPE_LABELS: Record<ViewType, string> = { table: "Tabel", board: "Bord", calendar: "Kalender", timeline: "Tijdlijn", list: "Lijst", gallery: "Galerij" };
+export const VIEW_TYPE_LABELS: Record<ViewType, string> = { table: "Tabel", board: "Bord", calendar: "Kalender", timeline: "Tijdlijn", list: "Lijst", gallery: "Galerij", form: "Formulier" };
+
+/** Formulier: welke velden je kunt invullen. Berekende velden, relaties en ID's niet. */
+export const FORM_TYPES: ReadonlySet<PropertyType> = new Set(["text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place"]);
+export const FORM_AUDIENCES = ["members", "everyone"] as const;
+export type FormAudience = (typeof FORM_AUDIENCES)[number];
+export const FORM_AUDIENCE_LABELS: Record<FormAudience, string> = {
+  members: "Iedereen die deze database kan openen",
+  everyone: "Iedereen in Homebase",
+};
 
 /** Tijdlijn: hoe ver ingezoomd (breedte van een dag in pixels). */
 export const TIMELINE_SCALES = ["day", "week", "month"] as const;
@@ -161,6 +175,23 @@ export type Filter = z.infer<typeof filterSchema>;
 const sortSchema = z.object({ property: id, dir: z.enum(["asc", "desc"]) });
 export type Sort = z.infer<typeof sortSchema>;
 
+const formSchema = z.object({
+  title: z.string().max(200).default(""),
+  description: z.string().max(2000).default(""),
+  /** Vragen, in volgorde. `property` is een veld-id, of "title" voor de naam van de nieuwe rij. */
+  questions: z
+    .array(z.object({ property: id, label: z.string().max(200).optional(), help: z.string().max(500).optional(), required: z.boolean().default(false) }))
+    .max(40)
+    .default([]),
+  /** Wie hem mag invullen. "everyone" kan alleen iemand met volledige toegang aanzetten. */
+  audience: z.enum(FORM_AUDIENCES).default("members"),
+  /** Dicht: niemand kan hem nog invullen. */
+  closed: z.boolean().optional(),
+  /** Tekst na het versturen. */
+  thanks: z.string().max(500).optional(),
+});
+export type FormConfig = z.infer<typeof formSchema>;
+
 const viewSchema = z.object({
   id,
   name: z.string().max(60),
@@ -173,6 +204,8 @@ const viewSchema = z.object({
   dateProperty: id.nullable().optional(),
   /** Tijdlijn: zoomniveau. */
   timelineScale: z.enum(TIMELINE_SCALES).optional(),
+  /** Formulier (zoals Notion Forms en Monday WorkForms): vragen die als nieuwe rij binnenkomen. */
+  form: formSchema.optional(),
   calendarRange: z.enum(["week", "month"]).optional(),
   showWeekends: z.boolean().optional(),
   /** Zichtbare velden, in volgorde. Leeg/afwezig = alle velden. */
@@ -309,6 +342,25 @@ export function shiftDate(v: DateValue, mode: "move" | "start" | "end", days: nu
   const next = addDays(endDay, days);
   const end = next < startDay ? startDay : next;
   return end === startDay ? { start: v.start } : { start: v.start, end: v.end ? keep(v.end, end) : end };
+}
+
+/** Het veld dat subitems aan hun hoofditem koppelt (een relatie naar de eigen database). */
+export function subitemProperty(schema: DbSchema, databaseId: string): Property | null {
+  return schema.properties.find((p) => p.type === "relation" && p.subitems && p.relation?.databaseId === databaseId) ?? null;
+}
+
+/** Hoofditem → subitems. Een rij is alleen een subitem als zijn hoofditem er ook (nog) is, en niet zichzelf. */
+export function subitemsOf(rows: Row[], prop: Property | null): Map<string, Row[]> {
+  const map = new Map<string, Row[]>();
+  if (!prop) return map;
+  const ids = new Set(rows.map((r) => r.id));
+  for (const r of rows) {
+    const v = r.props[prop.id];
+    const parent = Array.isArray(v) ? (v[0] as string | undefined) : undefined;
+    if (!parent || parent === r.id || !ids.has(parent)) continue;
+    map.set(parent, [...(map.get(parent) ?? []), r]);
+  }
+  return map;
 }
 
 // ---------------------------------------------------------------------------------------------

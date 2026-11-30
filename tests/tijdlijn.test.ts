@@ -31,3 +31,28 @@ describe("tijdlijn", () => {
     expect(dbSchemaSchema.parse(schema).views[0]).toMatchObject({ type: "timeline", timelineScale: "month" });
   });
 });
+
+import { subitemProperty, subitemsOf, type DbSchema, type Row } from "@/lib/db-model";
+
+describe("subitems", () => {
+  const db = "00000000-0000-4000-8000-000000000001";
+  const schema = {
+    properties: [
+      { id: "g", name: "Groep", type: "select" },
+      { id: "h", name: "Hoofditem", type: "relation", relation: { databaseId: db }, subitems: true },
+    ],
+    views: [{ id: "v", name: "Tabel", type: "table", filters: [], sorts: [] }],
+  } as DbSchema;
+  const row = (id: string, parent?: string): Row => ({ id, title: id, props: parent ? { h: [parent] } : {}, createdAt: "", updatedAt: "" });
+
+  it("vindt het koppelveld alleen als het naar de eigen database wijst", () => {
+    expect(subitemProperty(schema, db)?.id).toBe("h");
+    expect(subitemProperty(schema, "00000000-0000-4000-8000-000000000002")).toBeNull();
+  });
+
+  it("groepeert subitems onder hun hoofditem; zonder (bestaand) hoofditem is het een gewoon item", () => {
+    const map = subitemsOf([row("a"), row("b", "a"), row("c", "a"), row("d", "weg"), row("e", "e")], subitemProperty(schema, db));
+    expect(map.get("a")?.map((r) => r.id)).toEqual(["b", "c"]);
+    expect([...map.keys()]).toEqual(["a"]);
+  });
+});

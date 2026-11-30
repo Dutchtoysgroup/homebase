@@ -303,6 +303,12 @@ export async function saveSchema(user: CurrentUser, databaseId: string, schema: 
       const gp = clean.properties.find((p) => p.id === current.board!.groupProperty);
       if (gp?.type !== "select") throw new AccessError("De kolom Groep van een bord kan niet weg of van type veranderen.");
     }
+    // Een formulier voor iedereen in Homebase openzetten mag alleen wie volledige toegang heeft.
+    const openForms = (sch: DbSchema) => new Set(sch.views.filter((v) => v.type === "form" && v.form?.audience === "everyone").map((v) => v.id));
+    const before = openForms(current);
+    if ([...openForms(clean)].some((id) => !before.has(id)) && !can.manage(access.level)) {
+      throw new AccessError("Een formulier voor iedereen in Homebase kan alleen iemand met volledige toegang openzetten.");
+    }
     // Vergrendeld: alleen wie volledige toegang heeft, past velden en weergaven aan (en zet het slot om).
     if ((current.locked || Boolean(clean.locked) !== Boolean(current.locked)) && !can.manage(access.level)) {
       throw new AccessError("Deze database is vergrendeld. Vraag iemand met volledige toegang om velden of weergaven aan te passen.");
@@ -400,12 +406,21 @@ async function checkRelations(user: CurrentUser, schema: DbSchema, props: Props)
   }
 }
 
-export async function createRow(user: CurrentUser, databaseId: string, input: { title?: string; props?: Record<string, unknown> }) {
-  const access = await requirePageLevel(user, databaseId, can.edit);
+export async function createRow(
+  user: CurrentUser,
+  databaseId: string,
+  input: { title?: string; props?: Record<string, unknown> },
+  /** Alleen voor src/lib/forms.ts: het formulier heeft al bepaald dat deze persoon mag inzenden. */
+  viaForm?: { spaceId: string },
+) {
+  const access = viaForm
+    ? { space: { id: viaForm.spaceId }, page: { kind: "database" as const, deletedAt: null }, level: "edit" as const }
+    : await requirePageLevel(user, databaseId, can.edit);
   if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError("Hier kun je geen rij toevoegen.");
   const schema = await loadSchema(databaseId);
   const given = cleanProps(schema, input.props ?? {});
-  const { perms } = await boardPerms(user, databaseId, schema, access.level);
+  // Een formulier vraagt alleen wat de maker erin zette; rechten per kolom gelden daar niet.
+  const { perms } = viaForm ? { perms: NO_LIMITS } : await boardPerms(user, databaseId, schema, access.level);
   asAccessError(() => checkItemChange(schema, perms, given, null));
   const props = withDefaults(schema, given);
   // Bord: een nieuw item zonder groep komt in de eerste groep die je mag aanpassen.

@@ -418,6 +418,16 @@ export async function restoreVersionAction(versionId: string) {
   return r;
 }
 
+// --- Formulieren ------------------------------------------------------------------------------
+
+export async function submitFormAction(databaseId: string, viewId: string, answers: unknown) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const parsed = z.record(z.string().max(40), z.unknown()).parse(answers);
+    return (await import("@/lib/forms")).submitForm(user, id.parse(databaseId), z.string().min(1).max(40).parse(viewId), parsed);
+  });
+}
+
 // --- Mijn taken en To Do (R35, R36) -----------------------------------------------------------
 
 export async function taskQuickAdd(title: string, forDay: string | null) {

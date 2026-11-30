@@ -42,6 +42,7 @@ import {
   Kanban,
   CalendarDays,
   ChartGantt,
+  ClipboardList,
   Undo2,
 } from "lucide-react";
 import {
@@ -70,6 +71,7 @@ import {
 } from "@/lib/db-model";
 import { FormulaError, parseFormula, referencedProps } from "@/lib/formula";
 import { getDeletedRows, getRelationTargets, restoreDatabaseRow } from "@/app/actions";
+import { defaultForm } from "./FormView";
 import { Popover } from "./Popover";
 import type { People } from "./cells";
 import { useDbExt } from "./context";
@@ -549,7 +551,7 @@ function FilterRow({ filter, schema, people, onChange, onRemove, extra }: { filt
 
 type Panel = "main" | "layout" | "visibility" | "filter" | "sort" | "group" | "color" | "fields" | "field" | "deleted" | "deletedViews";
 
-const VIEW_ICONS: Record<ViewType, typeof Table2> = { table: Table2, board: Kanban, calendar: CalendarDays, timeline: ChartGantt, list: Rows3, gallery: LayoutGrid };
+const VIEW_ICONS: Record<ViewType, typeof Table2> = { table: Table2, board: Kanban, calendar: CalendarDays, timeline: ChartGantt, list: Rows3, gallery: LayoutGrid, form: ClipboardList };
 
 function MenuItem({ icon: Icon, label, hint, onClick, danger }: { icon: typeof Table2; label: string; hint?: ReactNode; onClick: () => void; danger?: boolean }) {
   return (
@@ -628,6 +630,7 @@ export function ViewSettings({
                           type: t,
                           ...(t === "board" && !view.groupBy ? { groupBy: groupable[0]?.id ?? null } : {}),
                           ...((t === "calendar" || t === "timeline") && !view.dateProperty ? { dateProperty: dates[0]?.id ?? null } : {}),
+                          ...(t === "form" && !view.form ? { form: defaultForm(schema, "") } : {}),
                         })
                       }
                     >
@@ -957,6 +960,7 @@ export function AddViewButton({ schema, onAdd }: { schema: DbSchema; onAdd: (s: 
       ...(type === "board" ? { groupBy: groupable[0]?.id ?? null } : {}),
       ...(type === "calendar" ? { dateProperty: date?.id ?? null, calendarRange: "month" as const, showWeekends: true } : {}),
       ...(type === "timeline" ? { dateProperty: date?.id ?? null, timelineScale: "week" as const } : {}),
+      ...(type === "form" ? { form: defaultForm(schema, "") } : {}),
     };
     onAdd({ ...schema, views: [...schema.views, view] }, view.id);
     close();
