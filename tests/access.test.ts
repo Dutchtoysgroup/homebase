@@ -107,7 +107,14 @@ describe("teamruimtes, verplaatsen (R52) en overdragen (R81)", () => {
     const team = await createTeamSpace(beheerder, `Telling ${stamp}`);
     await setTeamMember(beheerder, team.id, liv.id, "read");
     const overview = await adminOverview(beheerder);
-    expect(overview.teams.find((t) => t.id === team.id)?.members.map((m) => m.id)).toEqual([liv.id]);
+    // De beheerder die de ruimte maakt, is er zelf lid van (volledige toegang); Liv kan lezen.
+    expect(overview.teams.find((t) => t.id === team.id)?.members.map((m) => m.id).sort()).toEqual([beheerder.id, liv.id].sort());
+    // Een ruimte waar de beheerder niet in zit, staat niet in het overzicht en is niet te beheren.
+    const { createSharedSpace } = await import("@/lib/spaces");
+    const dicht = await createSharedSpace(liv, `Dicht ${stamp}`);
+    expect((await adminOverview(beheerder)).teams.map((t) => t.id)).not.toContain(dicht.id);
+    await expect(setTeamMember(beheerder, dicht.id, beheerder.id, "full")).rejects.toBeInstanceOf(AccessError);
+    await expect(transferWork(beheerder, { fromUserId: nikki.id, toSpaceId: dicht.id, deactivate: false })).rejects.toBeInstanceOf(AccessError);
     const livRow = overview.people.find((p) => p.id === liv.id)!;
     const [{ count }] = await db.execute<{ count: number }>(
       sql`select count(*)::int as count from pages where space_id = ${livRow.privateSpaceId} and deleted_at is null`,

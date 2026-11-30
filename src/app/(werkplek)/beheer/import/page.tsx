@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { adminOverview } from "@/lib/admin";
+import { getSidebar } from "@/lib/access";
+import { can } from "@/lib/permissions";
 import { listImportJobs } from "@/lib/notion/jobs";
 import { requireUser } from "@/lib/session";
 import { adminStartImport } from "@/app/actions";
@@ -25,7 +26,9 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
     );
   }
   const { taak } = await searchParams;
-  const [{ people, teams }, jobs] = await Promise.all([adminOverview(user), listImportJobs()]);
+  const [sidebar, jobs] = await Promise.all([getSidebar(user), listImportJobs(user)]);
+  // Alleen plekken waar je zelf mag bewerken: je eigen privé-ruimte en teamruimtes waar je lid van bent.
+  const teams = sidebar.teamSpaces.filter((t) => can.edit(t.level)).map((t) => t.space);
   const running = jobs.some((j) => j.status === "bezig");
 
   return (
@@ -50,12 +53,13 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
         <label>
           Waar moet het komen?
           <select name="targetSpaceId" id="import-target" required>
-            {people.filter((p) => p.active && p.privateSpaceId).map((p) => (
-              <option key={p.privateSpaceId!} value={p.privateSpaceId!}>Privé van {p.name}</option>
-            ))}
+            {sidebar.privateSpace && <option value={sidebar.privateSpace.space.id}>Mijn privé-ruimte</option>}
             {teams.map((t) => <option key={t.id} value={t.id}>Teamruimte {t.name}</option>)}
           </select>
-          <span className="muted hint">Importeren in iemands privé-ruimte komt in het beheerlog.</span>
+          <span className="muted hint">
+            Alleen je eigen privé-ruimte of een teamruimte waar je mag bewerken. Is het voor iemand anders, importeer dan in een
+            teamruimte met die persoon, of laat het diegene zelf verplaatsen.
+          </span>
         </label>
         <SubmitButton className="btn primary">Import starten</SubmitButton>
       </form>

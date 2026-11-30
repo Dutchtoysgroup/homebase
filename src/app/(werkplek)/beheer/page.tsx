@@ -96,11 +96,14 @@ export default async function AdminPage() {
 
       <section className="section">
       <h2><UsersRound aria-hidden /> Teamruimtes</h2>
+      <p className="muted">Alleen de teamruimtes waar je zelf lid van bent. Ruimtes van anderen blijven ook voor beheerders dicht.</p>
+      {teams.length === 0 && <div className="empty-state">Je bent nog geen lid van een teamruimte.</div>}
       <div style={{ display: "grid", gap: 8 }}>
       {teams.map((t) => (
         <details className="panel" key={t.id}>
           <summary>{t.icon && <span aria-hidden>{t.icon}</span>}{t.name} <span className="tag neutral">{t.members.length} {t.members.length === 1 ? "lid" : "leden"}</span></summary>
           <div>
+            {t.canManage ? (<>
             <div className="team-admin">
               <div className="row">
                 <SpaceIconPicker spaceId={t.id} initial={t.icon} name={t.name} />
@@ -144,6 +147,11 @@ export default async function AdminPage() {
               <input type="hidden" name="level" value="edit" />
               <SubmitButton className="btn primary">Toevoegen</SubmitButton>
             </form>
+            </>) : (
+              <p className="muted" style={{ margin: 0 }}>
+                Je bent lid zonder volledige toegang. De naam, het icoon en de leden beheert iemand met volledige toegang.
+              </p>
+            )}
           </div>
         </details>
       ))}
@@ -163,7 +171,7 @@ export default async function AdminPage() {
         </select>
         <span>naar</span>
         <select name="toSpaceId" aria-label="Naar welke ruimte">
-          {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          {teams.filter((t) => t.canEdit).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           {people.filter((p) => p.privateSpaceId).map((p) => <option key={p.privateSpaceId!} value={p.privateSpaceId!}>Privé van {p.name}</option>)}
         </select>
         <label className="row" style={{ gap: 4 }}>

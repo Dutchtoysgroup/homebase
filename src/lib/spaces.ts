@@ -9,8 +9,9 @@ import { can, type GrantLevel } from "./permissions";
  * Gedeelde ruimtes (teamruimtes) die iedereen zelf kan maken.
  * Wie een ruimte maakt krijgt volledige toegang en kan collega's toevoegen, hun rechten wijzigen en ze weer
  * verwijderen. Er blijft altijd minstens één lid met volledige toegang, zodat een ruimte nooit onbeheerd raakt.
- * Leden met volledige toegang en beheerders kunnen de ruimte hernoemen, een icoon geven en naar de prullenbak
- * verplaatsen (met al zijn pagina's); terugzetten kan 30 dagen lang.
+ * Leden met volledige toegang kunnen de ruimte hernoemen, een icoon geven en naar de prullenbak verplaatsen (met al
+ * zijn pagina's); terugzetten kan 30 dagen lang. Beheerders krijgen hier niets extra's: een ruimte waar je niet voor
+ * bent uitgenodigd, zie en beheer je niet (regel 5 in permissions.ts).
  */
 
 async function log(actor: CurrentUser, action: string, extra: Partial<typeof auditLog.$inferInsert> = {}) {
@@ -39,31 +40,26 @@ export async function createSharedSpace(actor: CurrentUser, name: string) {
 export async function getSharedSpace(actor: CurrentUser, spaceId: string) {
   const access = await getSpaceAccess(actor, spaceId);
   if (access.space.kind !== "team") throw new AccessError("Dit is geen gedeelde ruimte.");
-  const asAdmin = actor.isAdmin && actor.active;
-  if (!can.read(access.level) && !asAdmin) throw new AccessError("Je bent geen lid van deze ruimte.");
+  if (!can.read(access.level)) throw new AccessError("Je bent geen lid van deze ruimte.");
   const members = await db
     .select({ id: users.id, name: users.name, email: users.email, level: spaceMembers.level })
     .from(spaceMembers)
     .innerJoin(users, eq(users.id, spaceMembers.userId))
     .where(eq(spaceMembers.spaceId, spaceId))
     .orderBy(asc(users.name));
-  return { space: access.space, level: access.level, canManage: can.manage(access.level) || asAdmin, members };
+  return { space: access.space, level: access.level, canManage: can.manage(access.level), members };
 }
 
 async function requireManager(actor: CurrentUser, spaceId: string) {
   const access = await getSpaceAccess(actor, spaceId);
   if (access.space.kind !== "team") throw new AccessError("Dit is geen gedeelde ruimte.");
-  // Beheerders mogen elke teamruimte beheren (vanuit Beheer), ook als ze er zelf geen lid van zijn.
-  if (!can.manage(access.level) && !(actor.isAdmin && actor.active)) {
-    throw new AccessError("Alleen leden met volledige toegang mogen de ruimte beheren.");
-  }
+  if (!can.manage(access.level)) throw new AccessError("Alleen leden met volledige toegang mogen de ruimte beheren.");
   return access;
 }
 
 /** Mag deze gebruiker een (verwijderde) teamruimte beheren? Werkt ook als de ruimte in de prullenbak staat. */
 async function mayManageTeamSpace(actor: CurrentUser, spaceId: string) {
   if (!actor.active) return false;
-  if (actor.isAdmin) return true;
   const m = await db.query.spaceMembers.findFirst({ where: and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, actor.id)) });
   return m ? can.manage(m.level) : false;
 }
@@ -106,7 +102,7 @@ export async function restoreSharedSpace(actor: CurrentUser, spaceId: string) {
   await log(actor, "teamruimte.teruggezet", { spaceId, details: { name: space.name } });
 }
 
-/** Teamruimtes in de prullenbak die ik mag terugzetten (als lid met volledige toegang, of als beheerder). */
+/** Teamruimtes in de prullenbak die ik mag terugzetten (als lid met volledige toegang). */
 export async function listTrashedSpaces(actor: CurrentUser) {
   if (!actor.active) return [];
   const rows = await db
@@ -120,7 +116,7 @@ export async function listTrashedSpaces(actor: CurrentUser) {
     .from(spaces)
     .where(and(eq(spaces.kind, "team"), isNotNull(spaces.deletedAt)))
     .orderBy(desc(spaces.deletedAt));
-  if (actor.isAdmin || !rows.length) return rows;
+  if (!rows.length) return rows;
   const mine = await db
     .select({ spaceId: spaceMembers.spaceId, level: spaceMembers.level })
     .from(spaceMembers)

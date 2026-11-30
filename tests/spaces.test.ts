@@ -106,15 +106,18 @@ describe("pagina-icoon", () => {
     expect((await getPageAccess(liv, earlier.id)).page.deletedAt).not.toBeNull();
   });
 
-  it("laat een beheerder een ruimte beheren waar hij geen lid van is", async () => {
+  it("houdt een ruimte ook voor beheerders dicht als ze er geen lid van zijn", async () => {
     const boss = { ...bram, isAdmin: true };
-    const space = await createSharedSpace(liv, "Voor de baas");
-    await expect(renameSharedSpace(bram, space.id, "Nee")).rejects.toBeInstanceOf(AccessError);
-    await renameSharedSpace(boss, space.id, "Ja");
-    expect((await getSharedSpace(boss, space.id)).canManage).toBe(true);
-    await trashSharedSpace(boss, space.id);
-    expect((await listTrashedSpaces(boss)).map((s) => s.id)).toContain(space.id);
-    await restoreSharedSpace(boss, space.id);
-    expect((await getSharedSpace(liv, space.id)).space.name).toBe("Ja");
+    const space = await createSharedSpace(liv, "Niet voor de baas");
+    const page = await createPage(liv, { spaceId: space.id, title: "Geheim plan" });
+    await expect(getSharedSpace(boss, space.id)).rejects.toBeInstanceOf(AccessError);
+    await expect(getPageAccess(boss, page.id)).rejects.toBeInstanceOf(AccessError);
+    await expect(renameSharedSpace(boss, space.id, "Toch wel")).rejects.toBeInstanceOf(AccessError);
+    await expect(setSharedSpaceIcon(boss, space.id, "🚀")).rejects.toBeInstanceOf(AccessError);
+    await expect(setSharedSpaceMember(boss, space.id, boss.id, "full")).rejects.toBeInstanceOf(AccessError);
+    await expect(trashSharedSpace(boss, space.id)).rejects.toBeInstanceOf(AccessError);
+    await trashSharedSpace(liv, space.id);
+    expect((await listTrashedSpaces(boss)).map((s) => s.id)).not.toContain(space.id);
+    await expect(restoreSharedSpace(boss, space.id)).rejects.toBeInstanceOf(AccessError);
   });
 });

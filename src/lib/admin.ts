@@ -2,8 +2,9 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, spaceMembers, spaces, users } from "@/db/schema";
-import { AccessError, ensurePrivateSpace, type CurrentUser } from "./access";
-import type { GrantLevel } from "./permissions";
+import { AccessError, ensurePrivateSpace, getSpaceAccess, type CurrentUser } from "./access";
+import { can, type GrantLevel } from "./permissions";
+import { createSharedSpace, setSharedSpaceMember } from "./spaces";
 
 function requireAdmin(user: CurrentUser) {
   if (!user.isAdmin || !user.active) throw new AccessError("Alleen beheerders mogen dit.");
@@ -30,16 +31,20 @@ export async function adminOverview(actor: CurrentUser) {
     .leftJoin(spaces, and(eq(spaces.ownerId, users.id), eq(spaces.kind, "private")))
     .orderBy(asc(users.name));
 
+  // Alleen teamruimtes waar de beheerder zelf lid van is: een ruimte waar je niet voor bent uitgenodigd, blijft ook
+  // voor beheerders dicht. Wie geen volledige toegang heeft, ziet de leden maar beheert ze niet (canManage).
   const teams = await db
     .select({
       id: spaces.id,
       name: spaces.name,
       icon: spaces.icon,
+      level: spaceMembers.level,
       members: sql<{ id: string; name: string; level: GrantLevel }[]>`coalesce((
         select json_agg(json_build_object('id', u.id, 'name', u.name, 'level', m.level) order by u.name)
         from space_members m join users u on u.id = m.user_id where m.space_id = "spaces"."id"), '[]')`,
     })
     .from(spaces)
+    .innerJoin(spaceMembers, and(eq(spaceMembers.spaceId, spaces.id), eq(spaceMembers.userId, actor.id)))
     .where(and(eq(spaces.kind, "team"), isNull(spaces.deletedAt)))
     .orderBy(asc(spaces.name));
 
@@ -60,7 +65,7 @@ export async function adminOverview(actor: CurrentUser) {
     .orderBy(desc(auditLog.at))
     .limit(100);
 
-  return { people, teams, recentLog };
+  return { people, teams: teams.map(({ level, ...t }) => ({ ...t, canManage: can.manage(level), canEdit: can.edit(level) })), recentLog };
 }
 
 export async function setUserActive(actor: CurrentUser, userId: string, active: boolean) {
@@ -70,34 +75,16 @@ export async function setUserActive(actor: CurrentUser, userId: string, active: 
   await log(actor, active ? "gebruiker.aangezet" : "gebruiker.uitgezet", { subjectUserId: userId });
 }
 
+/** Teamruimte maken vanuit Beheer. De beheerder wordt lid met volledige toegang, net als bij elke andere ruimte. */
 export async function createTeamSpace(actor: CurrentUser, name: string) {
   requireAdmin(actor);
-  const clean = name.trim().slice(0, 80);
-  if (!clean) throw new AccessError("Geef de teamruimte een naam.");
-  const [space] = await db.insert(spaces).values({ kind: "team", name: clean }).returning();
-  await log(actor, "teamruimte.gemaakt", { spaceId: space.id, details: { name: clean } });
-  return space;
+  return createSharedSpace(actor, name);
 }
 
+/** Lid toevoegen of wijzigen vanuit Beheer: alleen in ruimtes waar de beheerder zelf volledige toegang heeft. */
 export async function setTeamMember(actor: CurrentUser, spaceId: string, userId: string, level: GrantLevel | null) {
   requireAdmin(actor);
-  const space = await db.query.spaces.findFirst({ where: eq(spaces.id, spaceId) });
-  if (space?.kind !== "team") throw new AccessError("Dit is geen teamruimte.");
-  if (space.deletedAt) throw new AccessError("Deze ruimte staat in de prullenbak. Zet hem eerst terug.");
-  const wasMember = await db.query.spaceMembers.findFirst({ where: and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)) });
-  if (level === null) {
-    await db.delete(spaceMembers).where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)));
-  } else {
-    await db
-      .insert(spaceMembers)
-      .values({ spaceId, userId, level })
-      .onConflictDoUpdate({ target: [spaceMembers.spaceId, spaceMembers.userId], set: { level } });
-  }
-  await log(actor, "teamruimte.lid", { spaceId, subjectUserId: userId, details: { level } });
-  if (level !== null && !wasMember) {
-    const { notify } = await import("./notifications");
-    await notify({ userIds: [userId], actor, kind: "space", spaceId, details: { level } });
-  }
+  await setSharedSpaceMember(actor, spaceId, userId, level);
 }
 
 /**
@@ -116,6 +103,10 @@ export async function transferWork(
   const target = await db.query.spaces.findFirst({ where: eq(spaces.id, args.toSpaceId) });
   if (!target) throw new AccessError("Deze bestemming bestaat niet.");
   if (target.id === source.id) throw new AccessError("Kies een andere ruimte dan de eigen privé-ruimte.");
+  // Naar een teamruimte alleen als de beheerder daar zelf mag bewerken.
+  if (target.kind === "team" && !can.edit((await getSpaceAccess(actor, target.id)).level)) {
+    throw new AccessError("Je kunt alleen overdragen naar een teamruimte waar je zelf lid van bent.");
+  }
 
   const roots = await db
     .select({ id: pages.id })

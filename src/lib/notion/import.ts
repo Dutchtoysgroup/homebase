@@ -5,7 +5,8 @@ import { ServerBlockNoteEditor } from "@blocknote/server-util";
 import { db } from "@/db";
 import { auditLog, files, importJobs, pages, spaces, users } from "@/db/schema";
 import { editorSchema } from "@/components/editor/schema";
-import { AccessError, type CurrentUser } from "../access";
+import { AccessError, getSpaceAccess, type CurrentUser } from "../access";
+import { can } from "../permissions";
 import { dbSchemaSchema, withDefaults, type DbSchema } from "../db-model";
 import { MAX_UPLOAD_BYTES, storage } from "../storage";
 import { extractText, FRAGMENT } from "../yjs-text";
@@ -281,8 +282,9 @@ export async function startNotionImport(
   const rootId = parseNotionId(input.source);
   if (!rootId) throw new AccessError("Dit is geen Notion-link. Kopieer de link van de pagina (••• → Link kopiëren).");
   if (!input.token.trim()) throw new AccessError("Plak het token van je Notion-integratie.");
-  const target = await db.query.spaces.findFirst({ where: eq(spaces.id, input.targetSpaceId) });
-  if (!target) throw new AccessError("Deze ruimte bestaat niet.");
+  // Alleen in je eigen privé-ruimte of een teamruimte waar je zelf mag bewerken; nooit in de ruimte van een ander.
+  const { space: target, level } = await getSpaceAccess(actor, input.targetSpaceId);
+  if (!can.edit(level)) throw new AccessError("Je kunt alleen importeren in je eigen privé-ruimte of een teamruimte waar je mag bewerken.");
 
   const [job] = await db
     .insert(importJobs)

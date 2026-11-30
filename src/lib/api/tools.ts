@@ -508,7 +508,7 @@ export const TOOLS: Tool[] = [
   // --- Beheer (alleen beheerders) ---------------------------------------------------------------
   tool({
     name: "admin_overview",
-    description: "Beheer: alle gebruikers (met aantal pagina's), teamruimtes en het beheerlog. Geen inzage in privé-pagina's.",
+    description: "Beheer: alle gebruikers (met aantal pagina's), de teamruimtes waar je zelf lid van bent en het beheerlog. Geen inzage in privé-pagina's of in ruimtes waar je niet voor bent uitgenodigd.",
     input: z.object({}),
     write: false,
     adminOnly: true,
@@ -531,7 +531,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "admin_set_team_member",
-    description: "Beheer: voeg iemand toe aan een gedeelde ruimte, wijzig diens niveau of haal hem eruit (level null), ook in ruimtes waar je zelf geen lid van bent.",
+    description: "Beheer: voeg iemand toe aan een gedeelde ruimte, wijzig diens niveau of haal hem eruit (level null). Alleen in ruimtes waar je zelf volledige toegang hebt.",
     input: z.object({ spaceId: uuid, person, level: level.nullable() }),
     write: true,
     adminOnly: true,
@@ -539,7 +539,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "admin_transfer_work",
-    description: "Beheer: draag bij vertrek alle pagina's uit iemands privé-ruimte over naar een ruimte (een gedeelde ruimte of de privé-ruimte van een collega), en zet het account eventueel uit.",
+    description: "Beheer: draag bij vertrek alle pagina's uit iemands privé-ruimte over naar een ruimte (een gedeelde ruimte waar je zelf mag bewerken, of de privé-ruimte van een collega), en zet het account eventueel uit.",
     input: z.object({ person, toSpaceId: uuid, deactivate: z.boolean() }),
     write: true,
     adminOnly: true,

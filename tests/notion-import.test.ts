@@ -6,6 +6,7 @@ import { auditLog, files, importJobs, pages } from "@/db/schema";
 import { AccessError, getSidebar, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { getDatabase } from "@/lib/databases";
 import { loadDoc } from "@/lib/docs";
+import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { startNotionImport } from "@/lib/notion/import";
 import { parseNotionId } from "@/lib/notion/client";
 import { searchPages } from "@/lib/search";
@@ -21,6 +22,13 @@ beforeAll(async () => {
   liv = cu(await upsertUserFromLogin({ entraOid: `n-liv-${stamp}`, email: `n-liv-${stamp}@test.local`, name: "Liv N" }));
   nikki = cu(await upsertUserFromLogin({ entraOid: `n-nikki-${stamp}`, email: `n-nikki-${stamp}@test.local`, name: "Nikki N" }));
 });
+
+/** Een teamruimte van de beheerder (volledige toegang) waar Liv in mag bewerken: daar mag de import heen. */
+async function sharedWithLiv() {
+  const space = await createSharedSpace(admin, `Import ${stamp} ${Math.random()}`);
+  await setSharedSpaceMember(admin, space.id, liv.id, "edit");
+  return space.id;
+}
 
 async function text(user: CurrentUser, pageId: string) {
   const state = await loadDoc(user, pageId);
@@ -44,9 +52,16 @@ describe("import uit Notion (R84)", () => {
     await expect(startNotionImport(liv, { token: "x", source: IDS.root, targetSpaceId: space })).rejects.toBeInstanceOf(AccessError);
   });
 
+  it("weigert een import in de privé-ruimte van een ander of een ruimte waar je geen lid van bent", async () => {
+    const livPrivate = (await getSidebar(liv)).privateSpace!.space.id;
+    await expect(startNotionImport(admin, { token: "x", source: IDS.root, targetSpaceId: livPrivate })).rejects.toBeInstanceOf(AccessError);
+    const dicht = await createSharedSpace(liv, `Dicht ${stamp}`);
+    await expect(startNotionImport(admin, { token: "x", source: IDS.root, targetSpaceId: dicht.id })).rejects.toBeInstanceOf(AccessError);
+  });
+
   it("zet een werkplek met subpagina's, databases, kolommen, tabellen en bestanden over", async () => {
     const fixture = makeNotionFixture({ livEmail: liv.email, nikkiEmail: nikki.email });
-    const space = (await getSidebar(liv)).privateSpace!.space.id;
+    const space = await sharedWithLiv();
     const { jobId, done } = await startNotionImport(
       admin,
       { token: "secret_test", source: `https://www.notion.so/Liv-${IDS.root.replace(/-/g, "")}`, targetSpaceId: space },
@@ -125,7 +140,7 @@ describe("import uit Notion (R84)", () => {
 
   it("meldt een duidelijk probleem bij een verkeerd token", async () => {
     const fixture = makeNotionFixture({ livEmail: liv.email, nikkiEmail: nikki.email });
-    const space = (await getSidebar(liv)).privateSpace!.space.id;
+    const space = await sharedWithLiv();
     const { jobId, done } = await startNotionImport(admin, { token: "fout", source: IDS.root, targetSpaceId: space }, { fetchImpl: fixture.fetchImpl, minIntervalMs: 0 });
     await done;
     const [job] = await db.select().from(importJobs).where(eq(importJobs.id, jobId));
