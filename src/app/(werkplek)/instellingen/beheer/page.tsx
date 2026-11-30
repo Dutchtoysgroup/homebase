@@ -48,7 +48,7 @@ export default async function AdminPage() {
   ];
 
   return (
-    <article className="page page-plain page-wide">
+    <article className="page page-plain">
       <SettingsHeader isAdmin>Gebruikers, teamruimtes en het beheerlog van Homebase. Privé-ruimtes zijn ook voor beheerders privé.</SettingsHeader>
 
       <div className="stats">
