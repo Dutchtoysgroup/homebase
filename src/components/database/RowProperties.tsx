@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { addDatabaseOption, updateDatabaseRow } from "@/app/actions";
 import { cleanValue, newId, type Color, type DbSchema, type Option, type Props } from "@/lib/db-model";
 import { Cell, type People } from "./cells";
@@ -19,6 +20,7 @@ export function RowProperties({
   editable,
   readOnly = [],
   related = {},
+  time = {},
 }: {
   rowId: string;
   databaseId: string;
@@ -30,7 +32,10 @@ export function RowProperties({
   readOnly?: string[];
   /** Gekoppelde databases, voor relatievelden. */
   related?: Record<string, RelatedDb>;
+  /** Tijdregistratie van deze rij. */
+  time?: Record<string, import("@/lib/time-tracking").TimeTotals>;
 }) {
+  const router = useRouter();
   const [schema, setSchema] = useState(initialSchema);
   const [props, setProps] = useState(initialProps);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +66,7 @@ export function RowProperties({
 
   if (!schema.properties.length) return null;
   return (
-    <DbExtProvider value={{ databaseId, related, errors: {}, colorOf: () => null, schemaEditable: false }}>
+    <DbExtProvider value={{ databaseId, related, time, errors: {}, colorOf: () => null, schemaEditable: false, reload: () => router.refresh() }}>
     <dl className="row-props">
       {schema.properties.filter((p) => !(p.subitems && !(Array.isArray(props[p.id]) && (props[p.id] as unknown[]).length))).map((p) => (
         <div key={p.id} className="row-prop">

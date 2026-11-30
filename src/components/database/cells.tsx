@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Mail, MapPin, Paperclip, Phone, Plus, Search } from "lucide-react";
+import { Check, Mail, MapPin, Paperclip, Phone, Play, Plus, Search, Square } from "lucide-react";
+import { startTimerAction, stopTimerAction } from "@/app/actions";
+import { formatDuration } from "@/lib/time-format";
 import {
   COLOR_LABELS,
   isComputed,
@@ -174,6 +176,7 @@ export function Cell(props: CellProps) {
   if (property.type === "formula" && errors[property.id]) {
     return <span className="cell-error" title={errors[property.id]}>Fout in formule</span>;
   }
+  if (property.type === "timeTracking") return props.rowId ? <TimeCell rowId={props.rowId} editable={editable} /> : null;
   if (!editable || isComputed(property.type)) return <ValueDisplay property={property} value={value} people={people} />;
   switch (property.type) {
     case "text":
@@ -570,6 +573,56 @@ function FilesCell({ value, onChange, rowId, property }: CellProps & { rowId: st
       </button>
       <input ref={input} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
       {error && <span className="cell-error" role="alert">{error}</span>}
+    </span>
+  );
+}
+
+/** Tijdregistratie: totaal van iedereen, en een knop om je eigen timer te starten of te stoppen. */
+function TimeCell({ rowId, editable }: { rowId: string; editable: boolean }) {
+  const { time, reload } = useDbExt();
+  const t = time?.[rowId];
+  const [, tick] = useState(0);
+  const [busy, setBusy] = useState(false);
+  // Direct na een klik: eigen stand tot de server bijgewerkt is. `base` = alles behalve jouw lopende timer.
+  const [local, setLocal] = useState<{ mine: string | null; base: number } | null>(null);
+  const mine = local ? local.mine : (t?.mine ?? null);
+  const base = local ? local.base : (t?.seconds ?? 0);
+  const running = Boolean(mine) || (t?.others ?? 0) > 0;
+  useEffect(() => {
+    if (!running) return;
+    const i = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(i);
+  }, [running]);
+  useEffect(() => setLocal(null), [t?.seconds, t?.mine]);
+  const seconds = base + (mine ? (Date.now() - Date.parse(mine)) / 1000 : 0);
+  return (
+    <span className={"time-cell" + (mine ? " running" : "")} onClick={(e) => e.stopPropagation()}>
+      {editable && (
+        <button
+          type="button"
+          className="icon-btn time-toggle"
+          disabled={busy}
+          aria-label={mine ? "Timer stoppen" : "Timer starten"}
+          title={mine ? "Timer stoppen" : "Timer starten (een andere timer van jou stopt dan)"}
+          onClick={async () => {
+            setBusy(true);
+            if (mine) {
+              setLocal({ mine: null, base: seconds });
+              await stopTimerAction(rowId);
+            } else {
+              setLocal({ mine: new Date().toISOString(), base });
+              await startTimerAction(rowId);
+            }
+            setBusy(false);
+            reload?.();
+            window.dispatchEvent(new Event("homebase:timer"));
+          }}
+        >
+          {mine ? <Square aria-hidden /> : <Play aria-hidden />}
+        </button>
+      )}
+      <span className="num">{seconds > 0 ? formatDuration(seconds, Boolean(mine)) : editable ? "" : "—"}</span>
+      {(t?.others ?? 0) > 0 && <span className="time-others" title={`${t!.others} ${t!.others === 1 ? "collega houdt" : "collega's houden"} nu tijd bij`}>●</span>}
     </span>
   );
 }

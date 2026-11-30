@@ -25,6 +25,7 @@ import {
   Mail,
   MapPin,
   Paperclip,
+  Timer,
   PaintBucket,
   Phone,
   Plus,
@@ -95,6 +96,7 @@ export const TYPE_ICONS: Record<PropertyType, typeof Type> = {
   email: Mail,
   place: MapPin,
   files: Paperclip,
+  timeTracking: Timer,
   relation: ArrowUpRight,
   rollup: Search,
   formula: Sigma,
@@ -479,6 +481,7 @@ function opsFor(type: PropertyType | "title"): FilterOp[] {
     case "relation":
       return ["contains", "notContains", "isEmpty", "isNotEmpty"];
     case "files":
+    case "timeTracking":
       return ["isEmpty", "isNotEmpty"];
     case "date":
     case "createdTime":

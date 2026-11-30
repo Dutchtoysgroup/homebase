@@ -451,6 +451,37 @@ export async function getBacklinksAction(pageId: string) {
   return commentAction(async () => ({ links: await (await import("@/lib/backlinks")).getBacklinks(user, id.parse(pageId)) }));
 }
 
+// --- Urenregistratie --------------------------------------------------------------------------
+
+const timeLib = () => import("@/lib/time-tracking");
+
+export async function startTimerAction(rowId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await timeLib()).startTimer(user, id.parse(rowId)));
+}
+
+export async function stopTimerAction(rowId?: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await timeLib()).stopTimer(user, rowId ? id.parse(rowId) : undefined));
+}
+
+export async function logTimeAction(rowId: string, minutes: number, day: string, note?: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await timeLib()).logTime(user, id.parse(rowId), { minutes: z.number().parse(minutes), day: z.string().max(10).parse(day), note: note ? z.string().max(300).parse(note) : null }));
+}
+
+export async function deleteTimeEntryAction(entryId: string) {
+  const user = await requireUser();
+  const r = await commentAction(async () => ((await (await timeLib()).deleteEntry(user, id.parse(entryId))), {}));
+  revalidatePath("/uren");
+  return r;
+}
+
+export async function runningTimerAction() {
+  const user = await requireUser();
+  return (await timeLib()).runningTimer(user);
+}
+
 // --- Volgen ----------------------------------------------------------------------------------
 
 export async function setFollowAction(pageId: string, on: boolean) {

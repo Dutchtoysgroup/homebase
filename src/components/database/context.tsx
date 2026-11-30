@@ -14,6 +14,10 @@ export interface DbExt {
   schemaEditable: boolean;
   /** Open gesprekken (reacties/updates) per rij. */
   commentCounts?: Record<string, number>;
+  /** Tijdregistratie per rij. */
+  time?: Record<string, import("@/lib/time-tracking").TimeTotals>;
+  /** Na starten/stoppen van een timer opnieuw laden. */
+  reload?: () => void;
 }
 
 const Ctx = createContext<DbExt>({ databaseId: "", related: {}, errors: {}, colorOf: () => null, schemaEditable: false });

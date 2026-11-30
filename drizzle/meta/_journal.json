@@ -162,6 +162,13 @@
       "when": 1796053033267,
       "tag": "0022_reactie_op_tekst",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796053357708,
+      "tag": "0023_urenregistratie",
+      "breakpoints": true
     }
   ]
 }

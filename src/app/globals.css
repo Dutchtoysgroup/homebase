@@ -1486,3 +1486,32 @@ a.menu-item { text-decoration: none; }
 .tl-arrows path.late { stroke: var(--destructive); color: var(--destructive); opacity: 1; stroke-dasharray: 3 3; }
 .tl-bar.conflict { outline: 2px solid var(--destructive); outline-offset: 1px; }
 .tl-note { font-size: 12.5px; margin: 8px 0 0; }
+
+/* Tijdregistratie */
+.time-cell { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.time-toggle { width: 22px; height: 22px; border-radius: 999px; }
+.time-toggle svg { width: 11px; height: 11px; fill: currentColor; }
+.time-cell.running .time-toggle { background: var(--destructive-soft); color: var(--destructive); }
+.time-cell.running .num { color: var(--destructive); font-weight: 600; }
+.time-others { color: var(--primary); font-size: 10px; }
+
+/* Uren (src/app/(werkplek)/uren) */
+.hours-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 14px; }
+.hours-bar .spacer { flex: 1; }
+.hours-total { font-size: 14px; margin-right: 6px; }
+.hours-running { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.hours-running .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--destructive); animation: pulse 1.4s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.hours-days { display: grid; gap: 8px; }
+.hours-day { border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); padding: 10px 14px; }
+.hours-day.today { border-color: var(--ring); }
+.hours-day h2 { display: flex; justify-content: space-between; margin: 0; font-size: 14px; font-weight: 600; text-transform: capitalize; }
+.hours-day h2 .muted { font-weight: 400; text-transform: none; }
+.hours-day ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.hours-day li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) auto auto; gap: 10px; align-items: center; font-size: 13.5px; }
+.hours-day li a { color: inherit; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hours-day li .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hours .num { font-variant-numeric: tabular-nums; }
+.log-time { flex-wrap: wrap; gap: 6px; }
+.log-time input[type="number"] { width: 70px; }
+@media (prefers-reduced-motion: reduce) { .hours-running .dot { animation: none; } }

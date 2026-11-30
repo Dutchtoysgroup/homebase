@@ -613,6 +613,40 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => ((await (await import("@/lib/row-templates")).deleteTemplate(user, i.databaseId, i.templateId)), { ok: true }),
   }),
 
+  // --- Urenregistratie --------------------------------------------------------------------------
+  tool({
+    name: "start_timer",
+    description: "Start je timer op een rij of item (voor de tijdregistratie). Een andere lopende timer van jou stopt eerst.",
+    input: z.object({ rowId: uuid }),
+    write: true,
+    run: async (user, { rowId }) => (await import("@/lib/time-tracking")).startTimer(user, rowId),
+  }),
+  tool({
+    name: "stop_timer",
+    description: "Stop je lopende timer (op dit item, of zonder rowId: waar hij ook loopt).",
+    input: z.object({ rowId: uuid.optional() }),
+    write: true,
+    run: async (user, { rowId }) => (await import("@/lib/time-tracking")).stopTimer(user, rowId),
+  }),
+  tool({
+    name: "log_time",
+    description: "Vul achteraf tijd in op een rij of item: aantal minuten op een dag.",
+    input: z.object({ rowId: uuid, minutes: z.number().int().min(1).max(1440), day, note: z.string().max(300).optional() }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/time-tracking")).logTime(user, i.rowId, { minutes: i.minutes, day: i.day, note: i.note }),
+  }),
+  tool({
+    name: "my_hours",
+    description: "Je eigen uren van een week (maandag t/m zondag): registraties per item, totaal en per dag. Zonder week: deze week.",
+    input: z.object({ week: day.optional().describe("Een dag in de week") }),
+    write: false,
+    run: async (user, { week }) => {
+      const { weekStart } = await import("@/lib/db-model");
+      const start = weekStart(week ?? new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" }));
+      return { weekStart: start, ...(await (await import("@/lib/time-tracking")).myWeek(user, start)) };
+    },
+  }),
+
   // --- Formulieren ------------------------------------------------------------------------------
   tool({
     name: "get_form",

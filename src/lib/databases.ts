@@ -53,6 +53,8 @@ export interface DatabaseData {
   board?: BoardAccess;
   /** Open gesprekken (reacties/updates) per rij; rijen zonder staan er niet in. */
   commentCounts?: Record<string, number>;
+  /** Tijdregistratie per rij (alleen als de database een veld Tijdregistratie heeft). */
+  time?: Record<string, import("./time-tracking").TimeTotals>;
 }
 
 export interface BoardAccess {
@@ -242,6 +244,7 @@ export async function getDatabase(user: CurrentUser, databaseId: string): Promis
     people,
     related: await relatedFor(user, schema, databaseId, rows, access.page.title),
     commentCounts: await (await import("./comments")).openThreadCounts(rows.map((r) => r.id)),
+    ...(schema.properties.some((p) => p.type === "timeTracking") ? { time: await (await import("./time-tracking")).timeTotals(user, rows.map((r) => r.id)) } : {}),
     ...(fullSchema.board
       ? {
           board: {
@@ -588,6 +591,7 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
     props: redactProps((row?.props as Props | null) ?? {}, perms),
     people,
     related,
+    time: schema.properties.some((p) => p.type === "timeTracking") ? await (await import("./time-tracking")).timeTotals(user, [rowId]) : {},
     /** Bord: kolommen die je ziet maar niet mag aanpassen. */
     readOnly: [...perms.readOnlyColumns],
   };

@@ -459,6 +459,24 @@ export const pageVersions = app.table(
   (t) => [index("page_versions_page_idx").on(t.pageId, t.createdAt.desc())],
 );
 
+/**
+ * Urenregistratie (zoals de Time Tracking-kolom van Monday): een timer per item en persoon, of handmatig
+ * ingevulde tijd. Lopend = nog geen eindtijd. Iedereen kan maar één timer tegelijk laten lopen.
+ */
+export const timeEntries = app.table(
+  "time_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("time_entries_page_idx").on(t.pageId), index("time_entries_user_idx").on(t.userId, t.startedAt)],
+);
+
 /** Een pagina of item volgen (zoals "abonneren" in Monday): meldingen bij reacties en wijzigingen. */
 export const pageFollows = app.table(
   "page_follows",

@@ -33,7 +33,7 @@ export const STATUS_GROUP_LABELS: Record<StatusGroup, string> = { todo: "Te doen
 
 export const PROPERTY_TYPES = [
   "text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place", "files",
-  "relation", "rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy",
+  "relation", "timeTracking", "rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy",
 ] as const;
 export type PropertyType = (typeof PROPERTY_TYPES)[number];
 export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
@@ -50,6 +50,7 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
   email: "E-mail",
   place: "Plaats",
   files: "Bestanden",
+  timeTracking: "Tijdregistratie",
   relation: "Relatie",
   rollup: "Samentelling",
   formula: "Formule",
@@ -61,13 +62,13 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
 };
 
 /** Velden die Homebase zelf uitrekent; je typt er niets in. */
-export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(["rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy"]);
+export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(["rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy", "timeTracking"]);
 export const isComputed = (type: PropertyType) => COMPUTED_TYPES.has(type);
 
 /** Groepen in het menu "Type kiezen", zoals in Notion. */
 export const PROPERTY_TYPE_GROUPS: { label: string; types: PropertyType[] }[] = [
   { label: "Basis", types: ["text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place", "files"] },
-  { label: "Gekoppeld en berekend", types: ["relation", "rollup", "formula", "id"] },
+  { label: "Gekoppeld en berekend", types: ["relation", "rollup", "formula", "id", "timeTracking"] },
   { label: "Automatisch", types: ["createdTime", "lastEditedTime", "createdBy", "lastEditedBy"] },
 ];
 
@@ -302,6 +303,7 @@ export function cleanValue(property: Property, value: unknown): PropValue {
       return typeof value === "number" && Number.isInteger(value) ? value : null;
     case "rollup":
     case "formula":
+    case "timeTracking":
     case "createdTime":
     case "lastEditedTime":
     case "createdBy":

@@ -25,6 +25,7 @@ import { Comments } from "@/components/Comments";
 import { VersionHistory } from "@/components/VersionHistory";
 import { FollowButton } from "@/components/FollowButton";
 import { SaveAsTemplate } from "@/components/SaveAsTemplate";
+import { LogTime } from "@/components/TimeControls";
 import { Backlinks } from "@/components/Backlinks";
 import { isFollowing } from "@/lib/follows";
 
@@ -163,6 +164,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             people={rowCtx.people}
             readOnly={rowCtx.readOnly}
             related={rowCtx.related}
+            time={rowCtx.time}
             editable={editable}
           />
         )}
@@ -228,6 +230,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         {isRow && editable && rowCtx && (
           <div className="row page-add">
             <SaveAsTemplate rowId={page.id} title={page.title} />
+            {rowCtx.schema.properties.some((p) => p.type === "timeTracking") && <LogTime rowId={page.id} />}
           </div>
         )}
 

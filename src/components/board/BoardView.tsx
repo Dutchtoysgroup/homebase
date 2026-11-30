@@ -42,6 +42,7 @@ const COLUMN_TYPES: { type: PropertyType; label: string }[] = [
   { type: "email", label: "E-mail" },
   { type: "phone", label: "Telefoon" },
   { type: "files", label: "Bestanden" },
+  { type: "timeTracking", label: "Tijdregistratie" },
 ];
 
 function newColumn(type: PropertyType, label: string): Property {
@@ -121,7 +122,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const people = useMemo(() => Object.fromEntries((data?.people ?? []).map((p) => [p.id, p.name])), [data?.people]);
   const computed = useMemo(() => (data ? computeRows(data.rows, data.schema, { people, related: data.related ?? {} }) : null), [data, people]);
   const ext: DbExt = useMemo(
-    () => ({ databaseId, related: data?.related ?? {}, errors: computed?.errors ?? {}, colorOf: () => null, schemaEditable: Boolean(data?.canEditSchema), commentCounts: data?.commentCounts }),
+    () => ({ databaseId, related: data?.related ?? {}, errors: computed?.errors ?? {}, colorOf: () => null, schemaEditable: Boolean(data?.canEditSchema), commentCounts: data?.commentCounts, time: data?.time, reload: () => void api.reload(true) }),
     [databaseId, data, computed],
   );
 

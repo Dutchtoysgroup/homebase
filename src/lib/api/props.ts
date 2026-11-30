@@ -71,6 +71,7 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
       const list = (Array.isArray(raw) ? raw : [raw]).filter((v): v is string => typeof v === "string" && /^[0-9a-f-]{36}\/[^/\n]{1,255}$/i.test(v));
       return list;
     }
+    case "timeTracking":
     case "rollup":
     case "formula":
     case "id":

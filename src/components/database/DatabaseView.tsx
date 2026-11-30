@@ -79,6 +79,8 @@ export function DatabaseView({
       errors: computed?.errors ?? {},
       schemaEditable: Boolean(data?.canEditSchema ?? data?.canEdit),
       commentCounts: data?.commentCounts,
+      time: data?.time,
+      reload: () => void api.reload(true),
       colorOf: (row: Row): Color | null => {
         if (!data || !view?.colorRules?.length) return null;
         return view.colorRules.find((r) => matches(row, r, data.schema, ctx))?.color ?? null;
