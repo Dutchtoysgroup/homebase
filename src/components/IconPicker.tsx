@@ -5,7 +5,7 @@ import { SmilePlus } from "lucide-react";
 import { savePageIcon } from "@/app/actions";
 import { Popover } from "./database/Popover";
 
-const EMOJI = [
+export const EMOJI = [
   "📄", "📝", "📌", "📎", "📚", "📖", "🗂️", "📁", "📊", "📈", "🗓️", "⏰",
   "✅", "☑️", "🎯", "🚀", "💡", "🧠", "🔥", "⭐", "❤️", "🎉", "🏆", "🎁",
   "🏠", "🏡", "🛝", "⚽", "🤸", "🌳", "☀️", "🌈", "🧸", "🪁", "🏕️", "🚲",

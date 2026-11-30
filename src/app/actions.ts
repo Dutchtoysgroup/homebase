@@ -313,6 +313,28 @@ export async function renameSharedSpace(form: FormData) {
   revalidatePath("/", "layout");
 }
 
+export async function saveSharedSpaceIcon(spaceId: string, icon: string | null) {
+  const user = await requireUser();
+  await sharedSpaces.setSharedSpaceIcon(user, id.parse(spaceId), icon === null ? null : z.string().max(16).parse(icon));
+  revalidatePath("/", "layout");
+}
+
+export async function trashSharedSpace(form: FormData) {
+  const user = await requireUser();
+  const spaceId = id.parse(str(form, "spaceId"));
+  await sharedSpaces.trashSharedSpace(user, spaceId);
+  revalidatePath("/", "layout");
+  const back = str(form, "back");
+  redirect(back === "/beheer" ? "/beheer" : "/prullenbak");
+}
+
+export async function restoreSharedSpace(form: FormData) {
+  const user = await requireUser();
+  const spaceId = id.parse(str(form, "spaceId"));
+  await sharedSpaces.restoreSharedSpace(user, spaceId);
+  revalidatePath("/", "layout");
+}
+
 export async function setSharedSpaceMember(form: FormData) {
   const user = await requireUser();
   const spaceId = id.parse(str(form, "spaceId"));

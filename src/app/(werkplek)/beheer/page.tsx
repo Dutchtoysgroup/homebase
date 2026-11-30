@@ -2,9 +2,11 @@ import Link from "next/link";
 import { adminOverview } from "@/lib/admin";
 import { requireUser } from "@/lib/session";
 import { LEVEL_LABELS } from "@/lib/permissions";
-import { adminCreateTeam, adminSetActive, adminSetMember, adminTransfer } from "@/app/actions";
-import { ArrowRight, ArrowRightLeft, Download, FileText, ScrollText, UserCheck, Users, UsersRound } from "lucide-react";
+import { adminCreateTeam, adminSetActive, adminSetMember, adminTransfer, renameSharedSpace, trashSharedSpace } from "@/app/actions";
+import { ArrowRight, ArrowRightLeft, Download, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
+import { ConfirmSubmit } from "@/components/ConfirmSubmit";
+import { SpaceIconPicker } from "@/components/SpaceIconPicker";
 
 export const metadata = { title: "Beheer" };
 
@@ -14,6 +16,10 @@ const ACTIONS: Record<string, string> = {
   "gebruiker.aangezet": "Zette account aan",
   "teamruimte.gemaakt": "Maakte teamruimte",
   "teamruimte.lid": "Wijzigde lid van teamruimte",
+  "teamruimte.hernoemd": "Hernoemde teamruimte",
+  "teamruimte.icoon": "Wijzigde icoon van teamruimte",
+  "teamruimte.verwijderd": "Verwijderde teamruimte",
+  "teamruimte.teruggezet": "Zette teamruimte terug",
   "werk.overgedragen": "Droeg werk over",
   "notion.import": "Importeerde uit Notion",
 };
@@ -93,8 +99,26 @@ export default async function AdminPage() {
       <div style={{ display: "grid", gap: 8 }}>
       {teams.map((t) => (
         <details className="panel" key={t.id}>
-          <summary>{t.name} <span className="tag neutral">{t.members.length} leden</span></summary>
+          <summary>{t.icon && <span aria-hidden>{t.icon}</span>}{t.name} <span className="tag neutral">{t.members.length} {t.members.length === 1 ? "lid" : "leden"}</span></summary>
           <div>
+            <div className="team-admin">
+              <div className="row">
+                <SpaceIconPicker spaceId={t.id} initial={t.icon} name={t.name} />
+                <form action={renameSharedSpace} className="row" style={{ flex: "1 1 280px" }}>
+                  <input type="hidden" name="spaceId" value={t.id} />
+                  <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="name" defaultValue={t.name} aria-label={`Naam van ${t.name}`} required maxLength={80} style={{ flex: "1 1 200px", maxWidth: 320 }} />
+                  <SubmitButton className="btn small">Naam opslaan</SubmitButton>
+                </form>
+              </div>
+              <div className="row">
+                <Link href={`/ruimte/${t.id}`} className="btn small ghost">Ruimte openen <ArrowRight aria-hidden /></Link>
+                <form action={trashSharedSpace} style={{ marginLeft: "auto" }}>
+                  <input type="hidden" name="spaceId" value={t.id} />
+                  <input type="hidden" name="back" value="/beheer" />
+                  <ConfirmSubmit className="btn small danger"><Trash2 aria-hidden /> Verwijderen</ConfirmSubmit>
+                </form>
+              </div>
+            </div>
             {t.members.map((m) => (
               <form key={m.id} action={adminSetMember} className="row">
                 <input type="hidden" name="spaceId" value={t.id} />

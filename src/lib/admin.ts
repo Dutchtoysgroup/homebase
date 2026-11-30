@@ -34,12 +34,13 @@ export async function adminOverview(actor: CurrentUser) {
     .select({
       id: spaces.id,
       name: spaces.name,
+      icon: spaces.icon,
       members: sql<{ id: string; name: string; level: GrantLevel }[]>`coalesce((
         select json_agg(json_build_object('id', u.id, 'name', u.name, 'level', m.level) order by u.name)
         from space_members m join users u on u.id = m.user_id where m.space_id = "spaces"."id"), '[]')`,
     })
     .from(spaces)
-    .where(eq(spaces.kind, "team"))
+    .where(and(eq(spaces.kind, "team"), isNull(spaces.deletedAt)))
     .orderBy(asc(spaces.name));
 
   const recentLog = await db
@@ -82,6 +83,7 @@ export async function setTeamMember(actor: CurrentUser, spaceId: string, userId:
   requireAdmin(actor);
   const space = await db.query.spaces.findFirst({ where: eq(spaces.id, spaceId) });
   if (space?.kind !== "team") throw new AccessError("Dit is geen teamruimte.");
+  if (space.deletedAt) throw new AccessError("Deze ruimte staat in de prullenbak. Zet hem eerst terug.");
   const wasMember = await db.query.spaceMembers.findFirst({ where: and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)) });
   if (level === null) {
     await db.delete(spaceMembers).where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)));

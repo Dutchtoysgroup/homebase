@@ -262,10 +262,17 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "list_trash",
-    description: "Pagina's in de prullenbak die je mag terugzetten.",
+    description: "Pagina's in de prullenbak die je mag terugzetten. Gedeelde ruimtes in de prullenbak: list_trashed_spaces.",
     input: z.object({}),
     write: false,
     run: async (user) => access.listTrash(user),
+  }),
+  tool({
+    name: "list_trashed_spaces",
+    description: "Gedeelde ruimtes in de prullenbak die je mag terugzetten (met restore_shared_space).",
+    input: z.object({}),
+    write: false,
+    run: async (user) => spacesLib.listTrashedSpaces(user),
   }),
   tool({
     name: "set_favorite",
@@ -468,6 +475,27 @@ export const TOOLS: Tool[] = [
     input: z.object({ spaceId: uuid, name: z.string().min(1).max(80) }),
     write: true,
     run: async (user, i) => (await spacesLib.renameSharedSpace(user, i.spaceId, i.name), { ok: true }),
+  }),
+  tool({
+    name: "set_shared_space_icon",
+    description: "Geef een gedeelde ruimte een emoji als icoon (null haalt hem weg). Voor leden met volledige toegang en beheerders.",
+    input: z.object({ spaceId: uuid, icon: z.string().min(1).max(16).nullable() }),
+    write: true,
+    run: async (user, i) => (await spacesLib.setSharedSpaceIcon(user, i.spaceId, i.icon), { ok: true }),
+  }),
+  tool({
+    name: "trash_shared_space",
+    description: "Verplaats een gedeelde ruimte met al zijn pagina's naar de prullenbak (30 dagen terug te zetten). Voor leden met volledige toegang en beheerders.",
+    input: z.object({ spaceId: uuid }),
+    write: true,
+    run: async (user, { spaceId }) => (await spacesLib.trashSharedSpace(user, spaceId), { ok: true }),
+  }),
+  tool({
+    name: "restore_shared_space",
+    description: "Zet een gedeelde ruimte uit de prullenbak terug, met de pagina's die samen met de ruimte zijn verwijderd.",
+    input: z.object({ spaceId: uuid }),
+    write: true,
+    run: async (user, { spaceId }) => (await spacesLib.restoreSharedSpace(user, spaceId), { ok: true }),
   }),
   tool({
     name: "set_shared_space_member",

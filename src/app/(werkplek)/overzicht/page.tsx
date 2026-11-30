@@ -121,7 +121,7 @@ export default async function OverviewPage() {
               {sidebar.teamSpaces.map((t) => (
                 <li key={t.space.id}>
                   <Link href={t.pages[0] ? `/p/${t.pages.find((p) => !p.parentId)?.id ?? t.pages[0].id}` : `/ruimte/${t.space.id}`}>
-                    <UsersRound className="icon" aria-hidden />
+                    {t.space.icon ? <span className="page-emoji" aria-hidden>{t.space.icon}</span> : <UsersRound className="icon" aria-hidden />}
                     <span className="grow">{t.space.name}</span>
                     <span className="muted when">{t.pages.length} {t.pages.length === 1 ? "pagina" : "pagina's"}</span>
                   </Link>

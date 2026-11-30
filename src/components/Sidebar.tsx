@@ -66,7 +66,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
       {data.teamSpaces.map(({ space, level, pages }) => (
         <section className="side-section" key={space.id}>
           <h4>
-            <span className="side-section-name">{space.name}</span>
+            <span className="side-section-name">{space.icon && <span className="side-section-icon" aria-hidden>{space.icon}</span>}{space.name}</span>
             <span className="side-section-tools">
               <Link href={`/ruimte/${space.id}`} className="add-btn" aria-label={`Leden van ${space.name}`} title="Leden en instellingen"><Users aria-hidden /></Link>
               {can.edit(level) && (

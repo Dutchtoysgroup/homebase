@@ -161,6 +161,9 @@ export const spaces = app.table(
     /** Eigenaar van een privé-ruimte. Leeg bij teamruimtes. */
     ownerId: uuid("owner_id").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Gevuld = teamruimte in de prullenbak, samen met al zijn pagina's (zelfde tijdstip). */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: uuid("deleted_by").references(() => users.id),
   },
   (t) => [index("spaces_owner_idx").on(t.ownerId)],
 );

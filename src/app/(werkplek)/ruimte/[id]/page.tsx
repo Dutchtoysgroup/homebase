@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
-import { UserPlus, Users } from "lucide-react";
-import { renameSharedSpace, setSharedSpaceMember } from "@/app/actions";
+import { Trash2, UserPlus, Users } from "lucide-react";
+import { renameSharedSpace, setSharedSpaceMember, trashSharedSpace } from "@/app/actions";
 import { AccessError, listColleagues } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { getSharedSpace } from "@/lib/spaces";
 import { SubmitButton } from "@/components/SubmitButton";
+import { ConfirmSubmit } from "@/components/ConfirmSubmit";
+import { SpaceIconPicker } from "@/components/SpaceIconPicker";
 
 export const metadata = { title: "Ruimte beheren" };
 
@@ -36,7 +38,10 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
   return (
     <article className="page page-plain">
       <header className="page-head">
-        <h1>{space.name}</h1>
+        <div className="row" style={{ flexWrap: "nowrap", gap: 10 }}>
+          {canManage ? <SpaceIconPicker spaceId={space.id} initial={space.icon} name={space.name} /> : space.icon && <span className="space-icon" aria-hidden>{space.icon}</span>}
+          <h1>{space.name}</h1>
+        </div>
         <p className="muted">Gedeelde ruimte · {members.length} {members.length === 1 ? "lid" : "leden"}. Leden zien alle pagina&apos;s in deze ruimte.</p>
       </header>
 
@@ -109,6 +114,20 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
             <div className="empty-state">Iedereen die al eens heeft ingelogd, zit al in deze ruimte.</div>
           )}
           <p className="muted" style={{ fontSize: 13 }}>Een collega verschijnt hier na de eerste keer inloggen in Homebase.</p>
+        </section>
+      )}
+
+      {canManage && (
+        <section className="section">
+          <h2><Trash2 aria-hidden /> Ruimte verwijderen</h2>
+          <p className="muted">
+            De ruimte gaat met al zijn pagina&apos;s naar de prullenbak en verdwijnt bij alle leden uit de zijbalk. Je kunt hem
+            30 dagen lang terugzetten vanuit de prullenbak; daarna is hij definitief weg.
+          </p>
+          <form action={trashSharedSpace}>
+            <input type="hidden" name="spaceId" value={space.id} />
+            <ConfirmSubmit><Trash2 aria-hidden /> Ruimte verwijderen</ConfirmSubmit>
+          </form>
         </section>
       )}
     </article>

@@ -1,6 +1,15 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { AccessError, createPage, getPageAccess, getSidebar, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createSharedSpace, getSharedSpace, renameSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
+import { AccessError, createPage, getPageAccess, getSidebar, listTrash, trashPage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import {
+  createSharedSpace,
+  getSharedSpace,
+  listTrashedSpaces,
+  renameSharedSpace,
+  restoreSharedSpace,
+  setSharedSpaceIcon,
+  setSharedSpaceMember,
+  trashSharedSpace,
+} from "@/lib/spaces";
 
 const stamp = Date.now();
 let liv: CurrentUser, nikki: CurrentUser, bram: CurrentUser;
@@ -59,5 +68,53 @@ describe("pagina-icoon", () => {
     await expect(setPageIcon(liv, page.id, "<script>")).rejects.toBeInstanceOf(AccessError);
     await setPageIcon(liv, page.id, null);
     expect((await getPageAccess(liv, page.id)).page.icon).toBeNull();
+  });
+
+  it("geeft een ruimte een emoji-icoon, maar geen tekst", async () => {
+    const space = await createSharedSpace(liv, "Icoon");
+    await setSharedSpaceMember(liv, space.id, nikki.id, "edit");
+    await setSharedSpaceIcon(liv, space.id, "🚀");
+    expect((await getSharedSpace(liv, space.id)).space.icon).toBe("🚀");
+    await expect(setSharedSpaceIcon(liv, space.id, "<b>")).rejects.toBeInstanceOf(AccessError);
+    await expect(setSharedSpaceIcon(nikki, space.id, "⭐")).rejects.toBeInstanceOf(AccessError);
+    await setSharedSpaceIcon(liv, space.id, null);
+    expect((await getSharedSpace(liv, space.id)).space.icon).toBeNull();
+  });
+
+  it("zet een ruimte met zijn pagina's in de prullenbak en precies die weer terug", async () => {
+    const space = await createSharedSpace(liv, "Weg ermee");
+    await setSharedSpaceMember(liv, space.id, nikki.id, "edit");
+    const page = await createPage(liv, { spaceId: space.id, title: "Blijft" });
+    const earlier = await createPage(liv, { spaceId: space.id, title: "Was al weg" });
+    await trashPage(liv, earlier.id);
+
+    await expect(trashSharedSpace(nikki, space.id)).rejects.toBeInstanceOf(AccessError);
+    await trashSharedSpace(liv, space.id);
+    expect((await getSidebar(nikki)).teamSpaces.map((t) => t.space.id)).not.toContain(space.id);
+    await expect(getPageAccess(nikki, page.id)).rejects.toBeInstanceOf(AccessError);
+    await expect(createPage(liv, { spaceId: space.id, title: "Nieuw" })).rejects.toBeInstanceOf(AccessError);
+    // In de prullenbak staat de ruimte als geheel, niet de losse pagina's.
+    expect((await listTrashedSpaces(liv)).find((s) => s.id === space.id)?.pageCount).toBe(1);
+    expect((await listTrashedSpaces(nikki)).map((s) => s.id)).not.toContain(space.id);
+    expect((await listTrash(liv)).map((p) => p.id)).not.toContain(page.id);
+
+    await expect(restoreSharedSpace(nikki, space.id)).rejects.toBeInstanceOf(AccessError);
+    await restoreSharedSpace(liv, space.id);
+    expect((await getSidebar(nikki)).teamSpaces.map((t) => t.space.id)).toContain(space.id);
+    expect((await getPageAccess(nikki, page.id)).page.deletedAt).toBeNull();
+    // Wat al eerder los was verwijderd, blijft in de prullenbak.
+    expect((await getPageAccess(liv, earlier.id)).page.deletedAt).not.toBeNull();
+  });
+
+  it("laat een beheerder een ruimte beheren waar hij geen lid van is", async () => {
+    const boss = { ...bram, isAdmin: true };
+    const space = await createSharedSpace(liv, "Voor de baas");
+    await expect(renameSharedSpace(bram, space.id, "Nee")).rejects.toBeInstanceOf(AccessError);
+    await renameSharedSpace(boss, space.id, "Ja");
+    expect((await getSharedSpace(boss, space.id)).canManage).toBe(true);
+    await trashSharedSpace(boss, space.id);
+    expect((await listTrashedSpaces(boss)).map((s) => s.id)).toContain(space.id);
+    await restoreSharedSpace(boss, space.id);
+    expect((await getSharedSpace(liv, space.id)).space.name).toBe("Ja");
   });
 });

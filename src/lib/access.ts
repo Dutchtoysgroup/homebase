@@ -110,6 +110,7 @@ async function membershipLevel(userId: string, spaceId: string): Promise<Level |
 export async function getSpaceAccess(user: CurrentUser, spaceId: string) {
   const space = await db.query.spaces.findFirst({ where: eq(spaces.id, spaceId) });
   if (!space) throw new AccessError("Deze ruimte bestaat niet.");
+  if (space.deletedAt) throw new AccessError("Deze ruimte staat in de prullenbak. Zet hem eerst terug.");
   const result = resolveAccess({
     user,
     space: { kind: space.kind, ownerId: space.ownerId },
@@ -147,6 +148,7 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
     membershipLevel(user.id, page.spaceId),
   ]);
   if (!space) throw new AccessError("Deze pagina bestaat niet.");
+  if (space.deletedAt) throw new AccessError("Deze pagina hoort bij een ruimte in de prullenbak.");
 
   const spaceInput = { user, space: { kind: space.kind, ownerId: space.ownerId }, membership };
   const result = resolveAccess({ ...spaceInput, grants: grantRows.map((g) => g.level) });
@@ -199,7 +201,7 @@ const sidebarFor = cache(async (userId: string) => {
       .select({ space: spaces, level: spaceMembers.level })
       .from(spaceMembers)
       .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
-      .where(eq(spaceMembers.userId, userId))
+      .where(and(eq(spaceMembers.userId, userId), isNull(spaces.deletedAt)))
       .orderBy(asc(spaces.name)),
     // Pagina's die met mij gedeeld zijn in ruimtes waar ik zelf geen toegang toe heb.
     db
@@ -361,7 +363,9 @@ export async function listTrash(user: CurrentUser) {
   const rows = await db
     .select({ id: pages.id, title: pages.title, deletedAt: pages.deletedAt, parentId: pages.parentId, spaceId: pages.spaceId })
     .from(pages)
-    .where(isNotNull(pages.deletedAt))
+    .innerJoin(spaces, eq(spaces.id, pages.spaceId))
+    // Pagina's van een verwijderde teamruimte komen terug met de ruimte zelf (zie listTrashedSpaces).
+    .where(and(isNotNull(pages.deletedAt), isNull(spaces.deletedAt)))
     .orderBy(desc(pages.deletedAt))
     .limit(500);
   // Snelle weg: in ruimtes waar ik volledige toegang heb, mag ik alles terugzetten zonder per pagina te controleren.

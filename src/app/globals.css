@@ -760,6 +760,11 @@ tr:hover .title-cell .rename, .title-cell .rename:focus-visible { opacity: 1; }
 .icon-trigger:hover .add-icon { background: var(--secondary); color: var(--foreground); }
 @media (hover: none) { .add-icon { opacity: 1; } }
 .emoji-panel { display: grid; gap: 8px; }
+.space-icon-picker { display: inline-flex; align-items: center; gap: 8px; }
+.space-icon { display: inline-grid; place-items: center; width: 34px; height: 34px; font-size: 22px; line-height: 1; border-radius: 9px; }
+.icon-trigger:hover .space-icon { background: var(--secondary); }
+.side-section-icon { display: inline-block; flex: none; width: 16px; text-align: center; font-size: 13px; line-height: 1; margin-right: 5px; }
+.team-admin { display: grid; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); margin-bottom: 4px; }
 .emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
 .emoji { border: 0; background: none; font-size: 22px; line-height: 1; padding: 6px 0; border-radius: 8px; cursor: pointer; }
 .emoji:hover, .emoji:focus-visible { background: var(--secondary); }

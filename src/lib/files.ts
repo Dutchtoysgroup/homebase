@@ -1,7 +1,7 @@
 import "server-only";
 import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { files, pages } from "@/db/schema";
+import { files, importJobs, pages, spaces } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, getPageAccess, requirePageLevel, type CurrentUser } from "./access";
 import { MAX_UPLOAD_BYTES, storage } from "./storage";
@@ -71,9 +71,16 @@ export async function purgeExpiredTrash() {
       SELECT DISTINCT t.root FROM tree t JOIN pages p ON p.id = t.id WHERE p.deleted_at IS NULL
     )
     SELECT DISTINCT t.id FROM tree t WHERE t.root NOT IN (SELECT root FROM blocked)`);
-  if (!rows.length) return;
-  const ids = rows.map((p) => p.id);
-  const keys = await db.select({ key: files.storageKey }).from(files).where(inArray(files.pageId, ids));
-  await db.delete(pages).where(inArray(pages.id, ids));
-  for (const { key } of keys) await storage.remove(key).catch(() => {});
+  if (rows.length) {
+    const ids = rows.map((p) => p.id);
+    const keys = await db.select({ key: files.storageKey }).from(files).where(inArray(files.pageId, ids));
+    await db.delete(pages).where(inArray(pages.id, ids));
+    for (const { key } of keys) await storage.remove(key).catch(() => {});
+  }
+  // Teamruimtes die al 30 dagen in de prullenbak staan en geen pagina's meer hebben, gaan nu ook definitief weg.
+  await db.execute(sql`
+    DELETE FROM ${spaces} s
+    WHERE s.deleted_at < now() - interval '30 days'
+      AND NOT EXISTS (SELECT 1 FROM ${pages} p WHERE p.space_id = s.id)
+      AND NOT EXISTS (SELECT 1 FROM ${importJobs} j WHERE j.target_space_id = s.id)`);
 }
