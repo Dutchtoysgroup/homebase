@@ -11,12 +11,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { feedState, markRead, newPage, refresh as refreshMeldingen, setBadge, startMeldingen } from "./meldingen";
 import { createTray, hasTray, updateTray } from "./tray";
+import { startBrowserLogin } from "./browser-login";
 
 const HOME = (process.env.HOMEBASE_URL ?? "https://homebase.dashboard-exit.com").replace(/\/+$/, "");
 const HOME_HOST = new URL(HOME).host;
-/** Inloggen loopt via admin en het marketing dashboard; die mogen in het venster blijven. */
+/**
+ * Inloggen gaat vanaf 1.5.0 via de gewone browser (browser-login.ts). In het venster inloggen kan nog steeds (knop
+ * "Liever hier in het venster inloggen"), en dat loopt via admin en het marketing dashboard: die blijven in het venster.
+ */
 const IN_APP_HOSTS = new Set([HOME_HOST, "admin.dashboard-exit.com", "dashboard-exit.com", "www.dashboard-exit.com"]);
 const UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
+/** homebase://open haalt de app naar voren (vanaf de pagina "Je bent ingelogd" in de browser). Verder doet het niets. */
+const PROTOCOL = "homebase";
 
 let win: BrowserWindow | null = null;
 /** Echt stoppen (menu, systeemvak, update), in plaats van het venster naar het systeemvak te sturen (Windows). */
@@ -31,8 +37,18 @@ if (!app.isPackaged) app.setPath("userData", `${app.getPath("userData")} (ontwik
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  // Ook als iemand homebase://… opent terwijl de app al draait (Windows): alleen het venster naar voren.
   app.on("second-instance", () => openInApp());
 }
+
+// --- homebase:// -------------------------------------------------------------------------------
+// Alleen in de geïnstalleerde app (macOS: Info.plist via electron-builder.yml; Windows: register). De ontwikkel-app
+// zou anders de kale Electron als standaard-app voor homebase:// registreren.
+if (app.isPackaged) app.setAsDefaultProtocolClient(PROTOCOL);
+app.on("open-url", (e, url) => {
+  e.preventDefault();
+  if (url.startsWith(`${PROTOCOL}:`) && app.isReady()) openInApp(); // voor ready maakt de start zelf het venster
+});
 
 app.setAppUserModelId("com.dutchtoysgroup.homebase");
 
@@ -362,6 +378,41 @@ async function openNewPage() {
 }
 
 ipcMain.on("homebase:notifications-refresh", () => void refreshMeldingen());
+
+// --- Inloggen via de browser -------------------------------------------------------------------
+/** Wisselt de code uit de browser in het venster in; NextAuth zet de inlogcookie dan in de cookie-opslag van de app. */
+async function exchangeInWindow(code: string, verifier: string): Promise<boolean> {
+  if (!win) createWindow();
+  const w = win!;
+  try {
+    await w.loadURL(`${HOME}/desktop/login/inwisselen`, {
+      postData: [{ type: "rawData", bytes: Buffer.from(new URLSearchParams({ code, verifier }).toString()) }],
+      extraHeaders: "Content-Type: application/x-www-form-urlencoded",
+    });
+  } catch {
+    return false;
+  }
+  try {
+    const u = new URL(w.webContents.getURL());
+    return u.host === HOME_HOST && !u.pathname.startsWith("/login");
+  } catch {
+    return false;
+  }
+}
+
+ipcMain.handle("homebase:login-in-browser", (e) => {
+  // Alleen vanuit Homebase zelf, niet vanuit een andere pagina die ooit in het venster terechtkomt.
+  if (!isInApp(e.senderFrame?.url ?? "") || new URL(e.senderFrame!.url).host !== HOME_HOST) return { ok: false };
+  return startBrowserLogin({
+    home: HOME,
+    openExternal,
+    exchange: exchangeInWindow,
+    focus: focusWindow,
+    // Knop "Naar de Homebase-app" alleen als homebase:// geregistreerd is; op Windows meteen proberen, want daar mag
+    // de app zichzelf niet zomaar naar voren halen.
+    doneQuery: () => (app.isPackaged ? `app=1${process.platform === "win32" ? "&openen=1" : ""}` : ""),
+  });
+});
 
 function setupMeldingen() {
   if (process.platform === "darwin" || process.platform === "win32") {

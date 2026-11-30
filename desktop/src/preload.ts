@@ -29,4 +29,6 @@ contextBridge.exposeInMainWorld("homebaseDesktop", {
   },
   // Vanaf 1.4.0: een pagina in een eigen venster openen (paginamenu in de zijbalk). Alleen paden binnen Homebase.
   openWindow: (path: string) => ipcRenderer.send("homebase:open-window", String(path)),
+  // Vanaf 1.5.0: inloggen via de gewone browser (src/browser-login.ts, src/app/login/BrowserLogin.tsx).
+  loginInBrowser: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke("homebase:login-in-browser"),
 });

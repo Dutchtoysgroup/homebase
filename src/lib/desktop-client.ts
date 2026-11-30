@@ -15,6 +15,11 @@ export interface HomebaseDesktop {
   onNotifications?(cb: (n: { unread: number }) => void): () => void;
   /** Vanaf 1.4.0: een pad (bijvoorbeeld /p/<id>) in een eigen venster openen. Ontbreekt in oudere apps. */
   openWindow?(path: string): void;
+  /**
+   * Vanaf 1.5.0: inloggen via de gewone browser (src/lib/desktop-login.ts). Opent de browser en geeft meteen antwoord;
+   * na het inloggen laadt de app zelf de werkplek. Ontbreekt in oudere apps: die loggen in het venster in.
+   */
+  loginInBrowser?(): Promise<{ ok: boolean; message?: string }>;
 }
 
 export function desktop(): HomebaseDesktop | null {

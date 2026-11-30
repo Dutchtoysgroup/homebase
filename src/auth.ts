@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { ssoTickets, users } from "@/db/schema";
 import { upsertUserFromLogin } from "@/lib/access";
 import { controleer, OngeldigTicket, ssoConfig, STATE_COOKIE } from "@/lib/sso";
+import { DesktopLoginError, redeemDesktopCode } from "@/lib/desktop-login";
 
 /**
  * Testlogin zonder Microsoft. Alleen lokaal: staat uit tenzij AUTH_DEV_LOGIN=true,
@@ -92,6 +93,28 @@ if (ssoEnabled) {
     }),
   );
 }
+// De desktop-app logt in via de gewone browser en wisselt daarna een eenmalige code in (src/lib/desktop-login.ts).
+// Alleen aan te roepen vanuit /desktop/login/inwisselen, in het venster van de app; zonder de verifier van de app
+// is een code niets waard.
+providers.push(
+  Credentials({
+    id: "desktop",
+    name: "Homebase-app",
+    credentials: { code: { label: "Code" }, verifier: { label: "Verifier" } },
+    async authorize(credentials) {
+      try {
+        const user = await redeemDesktopCode(String(credentials?.code ?? ""), String(credentials?.verifier ?? ""));
+        return { id: user.id, email: user.email, name: user.name };
+      } catch (e) {
+        if (e instanceof DesktopLoginError) {
+          console.warn(`Inloggen in de app geweigerd: ${e.message}`);
+          return null;
+        }
+        throw e;
+      }
+    },
+  }),
+);
 if (devLoginEnabled) {
   providers.push(
     Credentials({
@@ -132,7 +155,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const oid = (profile?.oid as string | undefined) ?? (profile?.sub as string | undefined);
         const row = oid ? await db.query.users.findFirst({ where: eq(users.entraOid, oid) }) : undefined;
         if (row) token.uid = row.id;
-      } else if (account?.provider === "sso" && user?.id) {
+      } else if ((account?.provider === "sso" || account?.provider === "desktop") && user?.id) {
         token.uid = user.id; // het account is in authorize al aangemaakt of bijgewerkt
       } else if (account?.provider === "dev" && user?.id) {
         await upsertUserFromLogin({ entraOid: null, email: user.email!, name: user.name ?? user.email! });

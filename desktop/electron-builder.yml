@@ -11,6 +11,14 @@ files:
   - "!**/*.map"
 asar: true
 
+# homebase://open haalt de app naar voren vanaf de pagina "Je bent ingelogd" na inloggen via de browser
+# (src/browser-login.ts). macOS: komt in Info.plist. Windows: de app registreert het bij het starten zelf
+# (app.setAsDefaultProtocolClient), want de NSIS-installer doet dat niet.
+protocols:
+  - name: Homebase
+    schemes:
+      - homebase
+
 # Updates: electron-updater leest latest.yml / latest-mac.yml uit de nieuwste GitHub Release van deze (openbare)
 # repo. De workflow Desktop zet daar elke versie neer.
 publish:

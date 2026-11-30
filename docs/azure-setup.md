@@ -45,6 +45,37 @@ homebase /auth/callback?ticket=…
 - Uitloggen in Homebase logt je niet uit bij het dashboard: wie daar nog is aangemeld, is na "Inloggen" meteen
   weer binnen.
 
+### Inloggen in de desktop-app (vanaf 1.5.0)
+
+Het venster van de app heeft een eigen cookie-opslag. Daarom logt de app in via de gewone browser, waar je meestal al
+bent ingelogd (in Homebase of op het dashboard):
+
+```
+app                      → PKCE-verifier en state (alleen in de app), luistert op 127.0.0.1:<willekeurige poort>
+browser /desktop/login?poort=…&state=…&challenge=…
+                         → niet ingelogd: eerst de gewone inlog hierboven, met dit adres als terugkeeradres
+                         → eenmalige code van 2 minuten (hash in app_homebase.desktop_login_codes)
+http://127.0.0.1:<poort>/homebase-login?code=…&state=…
+                         → app controleert de state
+app-venster POST /desktop/login/inwisselen (code + verifier)
+                         → provider "desktop" in src/auth.ts: PKCE S256, eenmalig, niet verlopen, account aan
+                         → inlogcookie in de cookie-opslag van de app
+browser /desktop/login/klaar → "Je bent ingelogd in de Homebase-app"
+```
+
+- Het sessietoken staat nooit in een adres; de code wel, maar die is zonder de verifier van de app niets waard.
+  `/desktop/login/inwisselen` weigert verzoeken van andere websites (Sec-Fetch-Site, Origin) en zonder de
+  user-agent van de app.
+- Waarom een poort op 127.0.0.1 en geen eigen URL-schema voor de code: geen vraag "App openen?", werkt ook in de
+  ontwikkel-app, en de code komt altijd bij precies dit exemplaar aan (RFC 8252 §7.3). `homebase://open` bestaat
+  alleen om de app naar voren te halen; daar gaat niets geheims doorheen.
+- Uitloggen in de app logt alleen de app uit; de browser blijft ingelogd. De app opent de browser nooit vanzelf,
+  anders zou hij je na uitloggen meteen weer inloggen.
+- Apps ouder dan 1.5.0 en wie kiest voor *Liever hier in het venster inloggen* loggen in het venster in, zoals
+  hierboven.
+- Code: `src/lib/desktop-login.ts`, `src/app/desktop/login/`, `src/app/login/BrowserLogin.tsx` en in de app
+  `desktop/src/browser-login.ts`.
+
 De oude Entra-app-registratie **Homebase** (`92440268-297c-4dff-b6f6-3280bd24e3e1`) wordt niet meer gebruikt en
 kan weg. De code voor Entra staat nog in `src/auth.ts`, maar is alleen actief als `AUTH_MICROSOFT_ENTRA_ID_*` is
 gezet.

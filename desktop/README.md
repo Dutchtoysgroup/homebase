@@ -16,12 +16,25 @@ verhoogt met `npm run release` beide versies, en de workflow **Desktop** brengt 
 | Brug naar de web-app (`window.homebaseDesktop`) | `src/preload.ts` |
 | Systeemmeldingen, teller op Dock/taakbalk | `src/meldingen.ts` |
 | Menubalk- en systeemvak-icoon | `src/tray.ts` (iconen in `resources/`, bron `build/tray.svg`) |
+| Inloggen via de gewone browser | `src/browser-login.ts` |
 | Scherm zonder verbinding | `src/offline.html` |
 | Bouwen, signeren, bestandsnamen, update-feed | `electron-builder.yml` |
 | Icoon (bron en 1024px PNG) | `build/icon.svg`, `build/icon.png` |
 
-- **Inloggen** gaat net als in de browser via admin.dashboard-exit.com; die domeinen blijven in de app
-  (`IN_APP_HOSTS`). Andere links openen in de standaardbrowser.
+- **Inloggen** gaat vanaf 1.5.0 via de gewone browser, waar je meestal al bent ingelogd. Het inlogscherm in de app
+  toont *Inloggen in je browser* (`homebaseDesktop.loginInBrowser()`). De app maakt een PKCE-verifier en een state,
+  luistert op `127.0.0.1` op een willekeurige poort en opent `/desktop/login` in de browser. Daar log je in zoals
+  altijd; de browser komt terug op `http://127.0.0.1:<poort>/homebase-login?code=…&state=…`, de app wisselt de code
+  in het eigen venster in (POST `/desktop/login/inwisselen` met de verifier) en krijgt zo de inlogcookie. De browser
+  toont daarna *Je bent ingelogd in de Homebase-app*, met (in de geïnstalleerde app) een knop `homebase://open` die
+  de app naar voren haalt; op Windows probeert de pagina dat meteen. Uitloggen in de app logt alleen de app uit.
+  Uitleg en veiligheid: `docs/azure-setup.md` (*Inloggen in de desktop-app*) en `src/lib/desktop-login.ts`.
+- **In het venster inloggen** kan nog steeds (*Liever hier in het venster inloggen*, en in apps ouder dan 1.5.0).
+  Dat gaat via admin.dashboard-exit.com; die domeinen blijven in de app (`IN_APP_HOSTS`). Andere links openen in de
+  standaardbrowser.
+- **homebase://** registreert alleen de geïnstalleerde app (macOS via `protocols` in `electron-builder.yml`,
+  Windows bij het starten met `app.setAsDefaultProtocolClient`). Het haalt alleen het venster naar voren. De
+  ontwikkel-app registreert het niet; het inloggen via de browser werkt daar wel, zonder de knop naar de app.
 - **Herkenning:** de user-agent eindigt op `HomebaseDesktop/<versie> (<platform>)`. De web-app zet daarmee
   `html[data-desktop]` (ruimte voor de verkeerslichten op macOS, geen downloadknop in de app) en vergelijkt de versie
   met de nieuwste release (`/api/desktop/latest`).

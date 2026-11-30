@@ -65,6 +65,18 @@ export const ssoTickets = app.table("sso_tickets", {
 });
 
 /**
+ * Eenmalige codes waarmee de desktop-app inlogt via de gewone browser (src/lib/desktop-login.ts). De browser krijgt
+ * de code, de app wisselt hem in met de PKCE-verifier die alleen hij kent. Alleen de SHA-256 van de code staat hier.
+ */
+export const desktopLoginCodes = app.table("desktop_login_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  userId: uuid("user_id").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
+/**
  * Persoonlijke API-sleutels voor de API (/api/v1) en de MCP (/api/mcp). Een sleutel handelt namens zijn eigenaar en
  * kan precies wat die kan. Alleen de SHA-256 van de sleutel staat hier; de sleutel zelf ziet de gebruiker één keer.
  */
