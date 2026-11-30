@@ -349,6 +349,53 @@ export async function automationTargetBoards() {
   return targets;
 }
 
+// --- Reacties en updates ---------------------------------------------------------------------
+
+const commentsLib = () => import("@/lib/comments");
+
+async function commentAction<T extends object>(run: () => Promise<T>): Promise<MenuResult<T>> {
+  try {
+    return { ok: true, ...(await run()) };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false, error: e.message };
+    if (e instanceof z.ZodError) return { ok: false, error: e.issues[0]?.message ?? "Deze invoer klopt niet." };
+    console.error("Reactie mislukt:", e);
+    return { ok: false, error: "Dat is niet gelukt. Probeer het zo nog eens." };
+  }
+}
+
+export async function listCommentsAction(pageId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await commentsLib()).listComments(user, id.parse(pageId)));
+}
+
+export async function addCommentAction(pageId: string, input: unknown) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const lib = await commentsLib();
+    return lib.addComment(user, id.parse(pageId), lib.commentInput.parse(input));
+  });
+}
+
+export async function editCommentAction(commentId: string, input: unknown) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const lib = await commentsLib();
+    await lib.editComment(user, id.parse(commentId), lib.commentInput.pick({ body: true, mentions: true }).parse(input));
+    return {};
+  });
+}
+
+export async function deleteCommentAction(commentId: string) {
+  const user = await requireUser();
+  return commentAction(async () => ((await (await commentsLib()).deleteComment(user, id.parse(commentId))), {}));
+}
+
+export async function resolveCommentAction(commentId: string, resolved: boolean) {
+  const user = await requireUser();
+  return commentAction(async () => ((await (await commentsLib()).setResolved(user, id.parse(commentId), Boolean(resolved))), {}));
+}
+
 // --- Mijn taken en To Do (R35, R36) -----------------------------------------------------------
 
 export async function taskQuickAdd(title: string, forDay: string | null) {

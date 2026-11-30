@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AtSign, Bell, CheckCheck, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
+import { AtSign, Bell, CheckCheck, MessageSquare, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
 import { getNotifications, getUnreadNotificationCount, markNotificationsRead } from "@/app/actions";
 import type { NotificationItem } from "@/lib/notifications";
-import { notificationHref as href, SHARE_LEVELS as LEVELS } from "@/lib/notification-text";
+import { excerpt, notificationHref as href, SHARE_LEVELS as LEVELS } from "@/lib/notification-text";
 import { desktop } from "@/lib/desktop-client";
 import { Popover } from "./database/Popover";
 import { Bone } from "./Skeletons";
@@ -21,12 +21,19 @@ function ago(iso: string) {
   return new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
 }
 
+function quote(n: NotificationItem) {
+  const e = excerpt(n);
+  return e ? <span className="muted">: “{e}”</span> : null;
+}
+
 function describe(n: NotificationItem) {
   const who = n.actorName ?? "Iemand";
   const page = n.pageTitle ? <b>{n.pageTitle}</b> : "een pagina waar je niet (meer) bij kunt";
   switch (n.kind) {
     case "mention":
-      return { icon: AtSign, text: <>{who} noemde je in {page}</> };
+      return { icon: AtSign, text: <>{who} noemde je in {n.details?.comment ? "een reactie op " : ""}{page}{quote(n)}</> };
+    case "comment":
+      return { icon: MessageSquare, text: <>{who} {n.details?.reply ? "antwoordde in" : "reageerde op"} {page}{quote(n)}</> };
     case "share":
       return { icon: Share2, text: <>{who} deelde {page} met je{n.details?.level ? ` (${LEVELS[String(n.details.level)] ?? n.details.level})` : ""}</> };
     case "space":

@@ -313,6 +313,31 @@ export const automationRuns = app.table(
   (t) => [index("automation_runs_automation_idx").on(t.automationId, t.at.desc())],
 );
 
+/**
+ * Reacties op een pagina, en updates op een item van een bord of database (zoals in Notion en Monday). Een reactie
+ * zonder `parentId` begint een gesprek; antwoorden verwijzen naar die eerste reactie. Zie src/lib/comments.ts.
+ */
+export const comments = app.table(
+  "comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    parentId: uuid("parent_id").references((): AnyPgColumn => comments.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").notNull().references(() => users.id),
+    body: text("body").notNull(),
+    /** Gebruikers-id's die met @ genoemd zijn. */
+    mentions: jsonb("mentions").$type<string[]>().notNull().default([]),
+    /** Naam van de automatisering die deze update schreef (anders leeg). */
+    automation: text("automation"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    /** Alleen op de eerste reactie van een gesprek. */
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedBy: uuid("resolved_by").references(() => users.id),
+  },
+  (t) => [index("comments_page_idx").on(t.pageId, t.createdAt), index("comments_parent_idx").on(t.parentId)],
+);
+
 /** Tijdtriggers die al zijn afgegaan (per item en dag, of per periode), zodat ze maar één keer draaien. */
 export const automationFired = app.table(
   "automation_fired",

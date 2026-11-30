@@ -250,9 +250,9 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
       await dbs.deleteRow(ctx.runner, item!.id);
       break;
     case "addUpdate": {
-      const { writeContent } = await import("./api/content");
-      const stamp = new Date().toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "medium", timeStyle: "short" });
-      await writeContent(ctx.runner, item!.id, { mode: "append", markdown: `**⚡ ${ctx.input.name || "Automatisering"} · ${stamp}**\n\n${renderTemplate(a.text, tctx)}` });
+      // Een echte update (reactie) op het item, zoals in Monday; volgers van het item krijgen een melding.
+      const { addComment } = await import("./comments");
+      await addComment(ctx.runner, item!.id, { body: renderTemplate(a.text, tctx).slice(0, 5000) || "…" }, { automation: ctx.input.name || "Automatisering" });
       break;
     }
     case "rename":

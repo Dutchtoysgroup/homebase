@@ -12,6 +12,8 @@ export interface DbExt {
   colorOf: (row: Row) => Color | null;
   /** Velden en weergaven aanpassen (bewerkrecht, en bij vergrendeling volledige toegang). */
   schemaEditable: boolean;
+  /** Open gesprekken (reacties/updates) per rij. */
+  commentCounts?: Record<string, number>;
 }
 
 const Ctx = createContext<DbExt>({ databaseId: "", related: {}, errors: {}, colorOf: () => null, schemaEditable: false });

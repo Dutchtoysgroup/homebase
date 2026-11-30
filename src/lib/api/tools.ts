@@ -565,10 +565,72 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => (await dbs.rescheduleTask(user, i.rowId, i.day), { ok: true }),
   }),
 
+  // --- Reacties en updates --------------------------------------------------------------------
+  tool({
+    name: "list_comments",
+    description: "De reacties op een pagina, of de updates op een item van een bord of database: gesprekken met hun antwoorden, oudste eerst. Opgeloste gesprekken hebben resolvedAt.",
+    input: z.object({ pageId: uuid }),
+    write: false,
+    run: async (user, { pageId }) => {
+      const { listComments } = await import("@/lib/comments");
+      const { threads, canComment } = await listComments(user, pageId);
+      return { canComment, threads };
+    },
+  }),
+  tool({
+    name: "add_comment",
+    description: "Reageer op een pagina of schrijf een update op een item. Met parentId antwoord je in een bestaand gesprek (en open je het weer als het opgelost was). Wie je in mention zet, krijgt een melding; zet @Naam dan ook in de tekst. Vraagt minstens 'Kan reageren'.",
+    input: z.object({
+      pageId: uuid,
+      body: z.string().min(1).max(5000),
+      parentId: uuid.optional().describe("Antwoord op dit gesprek (id van een reactie erin)"),
+      mention: z.array(person).max(20).optional().describe("Collega's om te noemen"),
+    }),
+    write: true,
+    run: async (user, i) => {
+      const { addComment } = await import("@/lib/comments");
+      const mentions = await Promise.all((i.mention ?? []).map(colleagueId));
+      return addComment(user, i.pageId, { body: i.body, parentId: i.parentId ?? null, mentions });
+    },
+  }),
+  tool({
+    name: "edit_comment",
+    description: "Pas de tekst van je eigen reactie aan.",
+    input: z.object({ commentId: uuid, body: z.string().min(1).max(5000), mention: z.array(person).max(20).optional() }),
+    write: true,
+    run: async (user, i) => {
+      const { editComment } = await import("@/lib/comments");
+      await editComment(user, i.commentId, { body: i.body, mentions: await Promise.all((i.mention ?? []).map(colleagueId)) });
+      return { ok: true };
+    },
+  }),
+  tool({
+    name: "delete_comment",
+    description: "Verwijder een reactie (je eigen, of elke reactie als je volledige toegang hebt). De eerste reactie van een gesprek neemt de antwoorden mee.",
+    input: z.object({ commentId: uuid }),
+    write: true,
+    run: async (user, { commentId }) => {
+      const { deleteComment } = await import("@/lib/comments");
+      await deleteComment(user, commentId);
+      return { ok: true };
+    },
+  }),
+  tool({
+    name: "resolve_comment",
+    description: "Zet het gesprek van deze reactie op opgelost, of (resolved: false) weer open.",
+    input: z.object({ commentId: uuid, resolved: z.boolean().optional().describe("Standaard true") }),
+    write: true,
+    run: async (user, { commentId, resolved }) => {
+      const { setResolved } = await import("@/lib/comments");
+      await setResolved(user, commentId, resolved ?? true);
+      return { ok: true };
+    },
+  }),
+
   // --- Meldingen ------------------------------------------------------------------------------
   tool({
     name: "list_notifications",
-    description: "Je meldingen (nieuwste eerst): wie je noemde met @, iets met je deelde, je aan een ruimte toevoegde of je in een persoonsveld zette. Met het aantal ongelezen.",
+    description: "Je meldingen (nieuwste eerst): wie je noemde met @, op je reageerde, iets met je deelde, je aan een ruimte toevoegde of je in een persoonsveld zette. Met het aantal ongelezen.",
     input: z.object({ limit: z.number().int().min(1).max(100).optional() }),
     write: false,
     run: async (user, { limit }) => {

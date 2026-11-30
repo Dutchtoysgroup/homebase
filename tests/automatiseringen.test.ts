@@ -105,8 +105,10 @@ describe("automatiseringen op een bord", () => {
     const runs = await lastRuns(auto);
     expect(runs).toHaveLength(1);
     expect(runs[0].status).toBe("ok");
-    const { readContent } = await import("@/lib/api/content");
-    expect(((await readContent(sven, row.id)) as { markdown: string }).markdown).toContain("Afgerond door Sven.");
+    // De update staat als reactie op het item, met de naam van de automatisering erbij.
+    const { listComments } = await import("@/lib/comments");
+    const { threads } = await listComments(sven, row.id);
+    expect(threads.some((t) => t.body === "Afgerond door Sven." && t.automation)).toBe(true);
   });
 
   it("nieuw item: maker wordt eigenaar en de datum wordt over 3 dagen, alleen als de voorwaarde klopt", async () => {

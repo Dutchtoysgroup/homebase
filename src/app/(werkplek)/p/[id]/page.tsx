@@ -21,6 +21,7 @@ import { MovePanel } from "@/components/MovePanel";
 import { loadDoc } from "@/lib/docs";
 import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Share2, Table2, Trash2 } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
+import { Comments } from "@/components/Comments";
 
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -168,6 +169,8 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             template={editable ? template : null}
           />
         )}
+
+        {!isDatabase && <Comments key={`c-${page.id}`} pageId={page.id} variant={isRow ? "item" : "page"} />}
 
         {children.length > 0 && !isDatabase && (
           <section className="subpages" aria-label="Subpagina's">

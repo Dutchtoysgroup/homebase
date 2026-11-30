@@ -6,10 +6,15 @@ import type { NotificationItem } from "./notifications";
  */
 export const SHARE_LEVELS: Record<string, string> = { read: "lezen", comment: "reageren", edit: "bewerken", full: "volledige toegang" };
 
-export function notificationHref(n: Pick<NotificationItem, "kind" | "pageId" | "spaceId">): string | null {
-  if (n.pageId) return `/p/${n.pageId}`;
+export function notificationHref(n: Pick<NotificationItem, "kind" | "pageId" | "spaceId"> & { details?: NotificationItem["details"] }): string | null {
+  if (n.pageId) return typeof n.details?.commentId === "string" ? `/p/${n.pageId}#reactie-${n.details.commentId}` : `/p/${n.pageId}`;
   if (n.kind === "space" && n.spaceId) return `/ruimte/${n.spaceId}`;
   return null;
+}
+
+/** Het begin van de reactie, als de melding er een heeft. */
+export function excerpt(n: Pick<NotificationItem, "details">): string | null {
+  return typeof n.details?.excerpt === "string" && n.details.excerpt ? n.details.excerpt : null;
 }
 
 export function notificationText(n: NotificationItem): { title: string; body: string } {
@@ -17,7 +22,11 @@ export function notificationText(n: NotificationItem): { title: string; body: st
   const page = n.pageTitle ?? "een pagina waar je niet (meer) bij kunt";
   switch (n.kind) {
     case "mention":
-      return { title: `${who} noemde je`, body: `In ${page}` };
+      return n.details?.comment
+        ? { title: `${who} noemde je in een reactie`, body: excerpt(n) ? `${page}: ${excerpt(n)}` : `In ${page}` }
+        : { title: `${who} noemde je`, body: `In ${page}` };
+    case "comment":
+      return { title: n.details?.reply ? `${who} antwoordde in ${page}` : `${who} reageerde op ${page}`, body: excerpt(n) ?? page };
     case "share": {
       const level = n.details?.level ? SHARE_LEVELS[String(n.details.level)] ?? String(n.details.level) : null;
       return { title: `${who} deelde een pagina met je`, body: level ? `${page} (${level})` : page };
@@ -40,6 +49,8 @@ export function notificationLine(n: NotificationItem): string {
   switch (n.kind) {
     case "mention":
       return `${who} noemde je in ${page}`;
+    case "comment":
+      return n.details?.reply ? `${who} antwoordde in ${page}` : `${who} reageerde op ${page}`;
     case "share":
       return `${who} deelde ${page} met je`;
     case "space":

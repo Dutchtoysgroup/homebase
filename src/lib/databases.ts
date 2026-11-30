@@ -51,6 +51,8 @@ export interface DatabaseData {
   canManage: boolean;
   /** Alleen bij borden: wat jij binnen het bord mag (en voor wie volledige toegang heeft: alle regels). */
   board?: BoardAccess;
+  /** Open gesprekken (reacties/updates) per rij; rijen zonder staan er niet in. */
+  commentCounts?: Record<string, number>;
 }
 
 export interface BoardAccess {
@@ -239,6 +241,7 @@ export async function getDatabase(user: CurrentUser, databaseId: string): Promis
     canManage: can.manage(access.level),
     people,
     related: await relatedFor(user, schema, databaseId, rows, access.page.title),
+    commentCounts: await (await import("./comments")).openThreadCounts(rows.map((r) => r.id)),
     ...(fullSchema.board
       ? {
           board: {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   addDays,
   dayKey,
@@ -64,6 +64,17 @@ function NewRowInput({ onCreate, onCancel, placeholder = "Naam…" }: { onCreate
   );
 }
 
+/** Tekstballonnetje met het aantal open gesprekken op een item, zoals in Monday. */
+export function CommentCount({ rowId }: { rowId: string }) {
+  const n = useDbExt().commentCounts?.[rowId];
+  if (!n) return null;
+  return (
+    <Link href={`/p/${rowId}#reacties`} className="comment-count" title={`${n} open ${n === 1 ? "gesprek" : "gesprekken"}`} aria-label={`${n} open ${n === 1 ? "gesprek" : "gesprekken"}`}>
+      <MessageSquare aria-hidden />{n}
+    </Link>
+  );
+}
+
 function TitleCell({ row, editable, onRename }: { row: Row; editable: boolean; onRename: (t: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(row.title);
@@ -91,6 +102,7 @@ function TitleCell({ row, editable, onRename }: { row: Row; editable: boolean; o
       ) : (
         <>
           <Link href={`/p/${row.id}`} className="row-link">{row.title || "Naamloos"}</Link>
+          <CommentCount rowId={row.id} />
           {editable && (
             <button type="button" className="icon-btn rename" aria-label={`${row.title || "Naamloos"} hernoemen`} onClick={() => { setDraft(row.title); setEditing(true); }}>
               <Pencil aria-hidden />

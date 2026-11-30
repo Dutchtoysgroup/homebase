@@ -9,6 +9,7 @@ import type { DatabaseData } from "@/lib/databases";
 import { TableSkeleton } from "@/components/Skeletons";
 import { Cell, type People } from "@/components/database/cells";
 import { DbExtProvider, type DbExt } from "@/components/database/context";
+import { CommentCount } from "@/components/database/views";
 import { PropertyEditor, TYPE_ICONS } from "@/components/database/menus";
 import { Popover } from "@/components/database/Popover";
 import { useDatabase, useUndoShortcut, type DatabaseApi } from "@/components/database/useDatabase";
@@ -97,7 +98,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const people = useMemo(() => Object.fromEntries((data?.people ?? []).map((p) => [p.id, p.name])), [data?.people]);
   const computed = useMemo(() => (data ? computeRows(data.rows, data.schema, { people, related: data.related ?? {} }) : null), [data, people]);
   const ext: DbExt = useMemo(
-    () => ({ databaseId, related: data?.related ?? {}, errors: computed?.errors ?? {}, colorOf: () => null, schemaEditable: Boolean(data?.canEditSchema) }),
+    () => ({ databaseId, related: data?.related ?? {}, errors: computed?.errors ?? {}, colorOf: () => null, schemaEditable: Boolean(data?.canEditSchema), commentCounts: data?.commentCounts }),
     [databaseId, data, computed],
   );
 
@@ -539,6 +540,7 @@ function ItemTitle({ row, editable, onRename }: { row: Row; editable: boolean; o
   return (
     <span className="mb-title-inner">
       <Link href={`/p/${row.id}`} className="row-link" title="Openen (met notities en updates)">{row.title || "Naamloos"}</Link>
+      <CommentCount rowId={row.id} />
       {editable && (
         <button type="button" className="icon-btn rename" aria-label={`${row.title || "Naamloos"} hernoemen`} onClick={() => setEditing(true)}>
           <Pencil aria-hidden />
