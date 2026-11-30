@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { saveSettings } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SettingsHeader } from "@/components/SettingsHeader";
 
 export const metadata = { title: "Instellingen" };
 
@@ -10,10 +11,7 @@ export default async function SettingsPage() {
   const settings = await getSettings(user);
   return (
     <article className="page page-plain">
-      <header className="page-head">
-        <h1>Instellingen</h1>
-        <p className="muted">Alleen voor jou. Ze gelden overal waar je inlogt, ook in de app.</p>
-      </header>
+      <SettingsHeader isAdmin={user.isAdmin}>Alleen voor jou. Ze gelden overal waar je inlogt, ook in de app.</SettingsHeader>
 
       <form action={saveSettings} className="section settings-form">
         <h2>Weergave</h2>

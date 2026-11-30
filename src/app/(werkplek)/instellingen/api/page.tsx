@@ -5,8 +5,9 @@ import { listConnections } from "@/lib/oauth";
 import { CopyField } from "./CopyField";
 import { NewToken } from "./NewToken";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SettingsHeader } from "@/components/SettingsHeader";
 
-export const metadata = { title: "API-sleutels" };
+export const metadata = { title: "API en MCP" };
 
 const fmt = (d: Date | null) =>
   d ? d.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Amsterdam" }) : "Nog niet";
@@ -17,13 +18,10 @@ export default async function ApiKeysPage() {
   const base = process.env.AUTH_URL ?? "https://homebase.dashboard-exit.com";
   return (
     <article className="page page-plain">
-      <header className="page-head">
-        <h1>API en MCP</h1>
-        <p className="muted">
+      <SettingsHeader isAdmin={user.isAdmin}>
           Met een API-sleutel kan een programma of AI-assistent in Homebase alles doen wat jij kunt, namens jou: pagina&apos;s lezen en
           schrijven, databases vullen, taken afvinken. Niet meer dan jij mag. Deel een sleutel met niemand.
-        </p>
-      </header>
+      </SettingsHeader>
 
       <section className="section">
         <h2>Claude koppelen (aanbevolen)</h2>

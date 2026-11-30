@@ -270,7 +270,8 @@ function normalize(id: string): string {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Start een import op de achtergrond en geeft het id van de taak terug. Alleen voor beheerders.
+ * Start een import op de achtergrond en geeft het id van de taak terug. Voor iedere actieve gebruiker,
+ * maar alleen naar een ruimte waar die zelf mag bewerken.
  * Het token wordt alleen in het geheugen gebruikt en nergens opgeslagen.
  */
 export async function startNotionImport(
@@ -278,7 +279,7 @@ export async function startNotionImport(
   input: { token: string; source: string; targetSpaceId: string },
   deps: { fetchImpl?: typeof fetch; minIntervalMs?: number } = {},
 ): Promise<{ jobId: string; done: Promise<void> }> {
-  if (!actor.isAdmin || !actor.active) throw new AccessError("Alleen beheerders kunnen importeren uit Notion.");
+  if (!actor.active) throw new AccessError("Je account staat uit.");
   const rootId = parseNotionId(input.source);
   if (!rootId) throw new AccessError("Dit is geen Notion-link. Kopieer de link van de pagina (••• → Link kopiëren).");
   if (!input.token.trim()) throw new AccessError("Plak het token van je Notion-integratie.");

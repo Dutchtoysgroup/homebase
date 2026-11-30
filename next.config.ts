@@ -18,6 +18,14 @@ const nextConfig: NextConfig = {
   // Standalone-build: kleine map met alleen wat nodig is om op Azure App Service te draaien.
   output: "standalone",
   poweredByHeader: false,
+  // API en MCP, Beheer en de Notion-import staan sinds 1.7.0 onder Instellingen; oude links en bladwijzers blijven werken.
+  async redirects() {
+    return [
+      { source: "/api-sleutels", destination: "/instellingen/api", permanent: true },
+      { source: "/beheer/import", destination: "/instellingen/importeren", permanent: true },
+      { source: "/beheer", destination: "/instellingen/beheer", permanent: true },
+    ];
+  },
   // De Notion-import zet blokken op de server om met BlockNote; die pakketten (en jsdom) laden we als gewone
   // Node-pakketten in plaats van ze te bundelen, anders werken ze niet in servercomponenten en serveracties.
   serverExternalPackages: [

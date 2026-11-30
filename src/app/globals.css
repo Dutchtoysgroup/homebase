@@ -577,7 +577,9 @@ kbd {
   transition: background-color var(--response-instant), color var(--response-instant), box-shadow var(--response-instant);
 }
 .tab:hover { color: var(--foreground); }
-.tab[aria-selected="true"] { color: var(--foreground); background: var(--card); box-shadow: var(--shadow-sm); }
+.tab[aria-selected="true"], .tab[aria-current="page"] { color: var(--foreground); background: var(--card); box-shadow: var(--shadow-sm); }
+a.tab { text-decoration: none; }
+.settings-tabs { margin: 8px 0 4px; }
 .tab .count { font-size: 11.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .icon-btn {
   border: 0; background: none; cursor: pointer; color: var(--muted-foreground); border-radius: 7px;

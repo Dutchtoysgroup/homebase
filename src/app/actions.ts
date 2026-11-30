@@ -311,7 +311,7 @@ export async function newPageFromTemplate(form: FormData) {
 export async function adminSetActive(form: FormData) {
   const user = await requireUser();
   await admin.setUserActive(user, id.parse(str(form, "userId")), str(form, "active") === "true");
-  revalidatePath("/beheer");
+  revalidatePath("/instellingen/beheer");
 }
 
 export async function adminCreateTeam(form: FormData) {
@@ -341,7 +341,7 @@ export async function adminStartImport(form: FormData) {
     targetSpaceId: id.parse(str(form, "targetSpaceId")),
   });
   // De import loopt op de achtergrond door; de pagina toont de voortgang.
-  redirect(`/beheer/import?taak=${jobId}`);
+  redirect(`/instellingen/importeren?taak=${jobId}`);
 }
 
 export async function adminTransfer(form: FormData) {
@@ -385,7 +385,7 @@ export async function trashSharedSpace(form: FormData) {
   await sharedSpaces.trashSharedSpace(user, spaceId);
   revalidatePath("/", "layout");
   const back = str(form, "back");
-  redirect(back === "/beheer" ? "/beheer" : "/prullenbak");
+  redirect(back === "/instellingen/beheer" ? "/instellingen/beheer" : "/prullenbak");
 }
 
 export async function restoreSharedSpace(form: FormData) {
@@ -417,7 +417,7 @@ export async function createApiTokenAction(_prev: { token?: string; error?: stri
   const { createApiToken } = await import("@/lib/api/tokens");
   try {
     const { token } = await createApiToken(user, str(form, "name"));
-    revalidatePath("/api-sleutels");
+    revalidatePath("/instellingen/api");
     return { token };
   } catch (e) {
     return { error: e instanceof access.AccessError ? e.message : "Maken is niet gelukt." };
@@ -428,7 +428,7 @@ export async function revokeApiTokenAction(form: FormData) {
   const user = await requireUser();
   const { revokeApiToken } = await import("@/lib/api/tokens");
   await revokeApiToken(user, id.parse(str(form, "tokenId")));
-  revalidatePath("/api-sleutels");
+  revalidatePath("/instellingen/api");
 }
 
 export async function getMoveTargets(pageId: string) {
@@ -499,7 +499,7 @@ export async function revokeOAuthConnection(form: FormData) {
   const user = await requireUser();
   const { revokeConnection } = await import("@/lib/oauth");
   await revokeConnection(user, id.parse(str(form, "connectionId")));
-  revalidatePath("/api-sleutels");
+  revalidatePath("/instellingen/api");
 }
 
 // --- Feedback (knop in de zijbalk) --------------------------------------------------------------

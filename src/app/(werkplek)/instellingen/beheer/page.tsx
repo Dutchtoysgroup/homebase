@@ -3,10 +3,11 @@ import { adminOverview } from "@/lib/admin";
 import { requireUser } from "@/lib/session";
 import { LEVEL_LABELS } from "@/lib/permissions";
 import { adminCreateTeam, adminSetActive, adminSetMember, adminTransfer, renameSharedSpace, trashSharedSpace } from "@/app/actions";
-import { ArrowRight, ArrowRightLeft, Download, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
+import { SettingsHeader } from "@/components/SettingsHeader";
 
 export const metadata = { title: "Beheer" };
 
@@ -32,7 +33,8 @@ export default async function AdminPage() {
   if (!user.isAdmin) {
     return (
       <article className="page page-plain">
-        <h1 className="title-input">Geen toegang</h1>
+        <SettingsHeader isAdmin={false} />
+        <h2>Geen toegang</h2>
         <p className="muted">Alleen beheerders kunnen deze pagina zien.</p>
       </article>
     );
@@ -47,10 +49,7 @@ export default async function AdminPage() {
 
   return (
     <article className="page page-plain page-wide">
-      <header className="page-head">
-        <h1>Beheer</h1>
-        <p className="muted">Gebruikers, teamruimtes en het beheerlog van Homebase. Privé-ruimtes zijn ook voor beheerders privé.</p>
-      </header>
+      <SettingsHeader isAdmin>Gebruikers, teamruimtes en het beheerlog van Homebase. Privé-ruimtes zijn ook voor beheerders privé.</SettingsHeader>
 
       <div className="stats">
         {stats.map(({ label, value, icon: Icon }) => (
@@ -117,7 +116,7 @@ export default async function AdminPage() {
                 <Link href={`/ruimte/${t.id}`} className="btn small ghost">Ruimte openen <ArrowRight aria-hidden /></Link>
                 <form action={trashSharedSpace} style={{ marginLeft: "auto" }}>
                   <input type="hidden" name="spaceId" value={t.id} />
-                  <input type="hidden" name="back" value="/beheer" />
+                  <input type="hidden" name="back" value="/instellingen/beheer" />
                   <ConfirmSubmit className="btn small danger"><Trash2 aria-hidden /> Verwijderen</ConfirmSubmit>
                 </form>
               </div>
@@ -181,11 +180,6 @@ export default async function AdminPage() {
       </form>
       </section>
 
-      <section className="section">
-      <h2><Download aria-hidden /> Importeren uit Notion</h2>
-      <p className="muted">Werkplekken uit Notion overzetten, met subpagina&apos;s, databases en afbeeldingen.</p>
-      <Link href="/beheer/import" className="btn">Naar importeren <ArrowRight aria-hidden /></Link>
-      </section>
 
       <section className="section">
       <h2><ScrollText aria-hidden /> Beheerlog</h2>

@@ -4,7 +4,7 @@ import type { CurrentUser } from "../access";
 import { db } from "@/db";
 import { importJobs, spaces, users } from "@/db/schema";
 
-/** Mijn laatste imports, voor Beheer → Importeren uit Notion. */
+/** Mijn laatste imports, voor Instellingen → Importeren uit Notion. */
 export async function listImportJobs(actor: CurrentUser) {
   return db
     .select({
