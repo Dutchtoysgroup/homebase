@@ -367,7 +367,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked). Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als "bestand-id/naam"; uploaden kan alleen in de app), relation (relation.databaseId), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery; met filters, sorts, groupBy, visible en colorRules.",
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked). Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam; uploaden kan alleen in de app), relation (relation.databaseId), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery; met filters, sorts, groupBy, visible en colorRules.",
     input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
     run: async (user, i) => dbs.saveSchema(user, i.databaseId, i.schema),
@@ -677,13 +677,14 @@ export const TOOLS: Tool[] = [
       pageId: uuid,
       body: z.string().min(1).max(5000),
       parentId: uuid.optional().describe("Antwoord op dit gesprek (id van een reactie erin)"),
+      quote: z.string().max(500).optional().describe("Reageer op dit stuk tekst van de pagina (alleen bij een nieuw gesprek)"),
       mention: z.array(person).max(20).optional().describe("Collega's om te noemen"),
     }),
     write: true,
     run: async (user, i) => {
       const { addComment } = await import("@/lib/comments");
       const mentions = await Promise.all((i.mention ?? []).map(colleagueId));
-      return addComment(user, i.pageId, { body: i.body, parentId: i.parentId ?? null, mentions });
+      return addComment(user, i.pageId, { body: i.body, parentId: i.parentId ?? null, mentions, quote: i.quote ?? null });
     },
   }),
   tool({

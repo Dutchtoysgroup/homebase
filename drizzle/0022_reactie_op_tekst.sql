@@ -1,0 +1,1 @@
+ALTER TABLE "app_homebase"."comments" ADD COLUMN "quote" text;

@@ -335,6 +335,8 @@ export const comments = app.table(
     mentions: jsonb("mentions").$type<string[]>().notNull().default([]),
     /** Naam van de automatisering die deze update schreef (anders leeg). */
     automation: text("automation"),
+    /** Reactie op een stuk tekst: de geselecteerde tekst (alleen op de eerste reactie van een gesprek). */
+    quote: text("quote"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     editedAt: timestamp("edited_at", { withTimezone: true }),
     /** Alleen op de eerste reactie van een gesprek. */

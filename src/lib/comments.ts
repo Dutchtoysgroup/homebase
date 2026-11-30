@@ -24,6 +24,8 @@ export const MAX_COMMENT = 5000;
 export const commentInput = z.object({
   body: z.string().trim().min(1, "Schrijf eerst iets.").max(MAX_COMMENT, `Een reactie mag hoogstens ${MAX_COMMENT} tekens zijn.`),
   parentId: z.uuid().nullish(),
+  /** Reageren op een stuk tekst van de pagina: die tekst. */
+  quote: z.string().trim().max(500).nullish(),
   mentions: z.array(z.uuid()).max(50).optional(),
 });
 export type CommentInput = z.infer<typeof commentInput>;
@@ -36,6 +38,7 @@ export interface CommentItem {
   body: string;
   mentions: string[];
   automation: string | null;
+  quote: string | null;
   createdAt: string;
   editedAt: string | null;
   resolvedAt: string | null;
@@ -71,6 +74,7 @@ export async function listComments(user: CurrentUser, pageId: string): Promise<C
       body: comments.body,
       mentions: comments.mentions,
       automation: comments.automation,
+      quote: comments.quote,
       createdAt: comments.createdAt,
       editedAt: comments.editedAt,
       resolvedAt: comments.resolvedAt,
@@ -91,6 +95,7 @@ export async function listComments(user: CurrentUser, pageId: string): Promise<C
     body: r.body,
     mentions: r.mentions ?? [],
     automation: r.automation,
+    quote: r.quote,
     createdAt: r.createdAt.toISOString(),
     editedAt: r.editedAt?.toISOString() ?? null,
     resolvedAt: r.resolvedAt?.toISOString() ?? null,
@@ -145,7 +150,7 @@ export async function addComment(
   input: CommentInput,
   opts: { automation?: string; notify?: boolean } = {},
 ): Promise<{ id: string }> {
-  const { body, parentId, mentions = [] } = commentInput.parse(input);
+  const { body, parentId, mentions = [], quote } = commentInput.parse(input);
   const access = await getPageAccess(user, pageId);
   if (access.page.deletedAt) throw new AccessError("Deze pagina staat in de prullenbak.");
   if (!can.comment(access.level)) throw new AccessError("Je mag hier niet reageren.");
@@ -163,7 +168,7 @@ export async function addComment(
 
   const [c] = await db
     .insert(comments)
-    .values({ pageId, parentId: rootId, authorId: user.id, body, mentions: mentioned, automation: opts.automation ?? null })
+    .values({ pageId, parentId: rootId, authorId: user.id, body, mentions: mentioned, automation: opts.automation ?? null, quote: rootId ? null : quote || null })
     .returning({ id: comments.id });
 
   // Wie antwoordt op een opgelost gesprek, opent het weer.
