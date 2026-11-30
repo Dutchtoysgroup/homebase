@@ -248,6 +248,17 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "duplicate_page",
+    description:
+      "Dupliceer een pagina of database met alles eronder (subpagina's, rijen, inhoud en bestanden). De kopie heet \"<titel> (kopie)\" en komt direct onder het origineel als je daar mag bewerken, anders bovenaan in je privé-ruimte. Gedeelde rechten en favorieten gaan niet mee. Lezen van het origineel is genoeg.",
+    input: z.object({ pageId: uuid }),
+    write: true,
+    run: async (user, { pageId }) => {
+      const { duplicatePage } = await import("@/lib/duplicate");
+      return duplicatePage(user, pageId);
+    },
+  }),
+  tool({
     name: "trash_page",
     description: "Zet een pagina (met subpagina's) in de prullenbak. Na 30 dagen is hij definitief weg.",
     input: z.object({ pageId: uuid }),

@@ -462,6 +462,29 @@ export async function toggleFavorite(user: CurrentUser, pageId: string) {
   if (!deleted.length) await db.insert(favorites).values({ userId: user.id, pageId });
 }
 
+/** Wat het paginamenu in de zijbalk mag tonen, plus wie de pagina het laatst bewerkte en wanneer. */
+export async function pageMenuInfo(user: CurrentUser, pageId: string) {
+  const a = await getPageAccess(user, pageId);
+  const trashed = Boolean(a.page.deletedAt || a.ancestors.some((p) => p.deletedAt));
+  const [fav, editor] = await Promise.all([
+    db.query.favorites.findFirst({ where: and(eq(favorites.userId, user.id), eq(favorites.pageId, pageId)) }),
+    db.query.users.findFirst({ where: eq(users.id, a.page.updatedBy ?? a.page.createdBy), columns: { name: true } }),
+  ]);
+  return {
+    kind: a.page.kind,
+    level: a.level,
+    canEdit: !trashed && can.edit(a.level),
+    /** Verplaatsen en naar de prullenbak. */
+    canManage: !trashed && can.manage(a.level),
+    canDuplicate: !trashed && a.page.kind !== "row",
+    isFavorite: Boolean(fav),
+    updatedAt: a.page.updatedAt.toISOString(),
+    updatedBy: editor?.name ?? null,
+  };
+}
+
+export type PageMenuInfo = Awaited<ReturnType<typeof pageMenuInfo>>;
+
 export async function listColleagues() {
   return db
     .select({ id: users.id, name: users.name, email: users.email })

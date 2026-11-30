@@ -13,6 +13,8 @@ export interface HomebaseDesktop {
   refreshNotifications?(): void;
   /** Vanaf 1.1.0: de app meldt een nieuw aantal ongelezen meldingen. Ontbreekt in oudere apps. */
   onNotifications?(cb: (n: { unread: number }) => void): () => void;
+  /** Vanaf 1.4.0: een pad (bijvoorbeeld /p/<id>) in een eigen venster openen. Ontbreekt in oudere apps. */
+  openWindow?(path: string): void;
 }
 
 export function desktop(): HomebaseDesktop | null {

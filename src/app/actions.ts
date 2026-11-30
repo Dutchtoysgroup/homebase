@@ -123,6 +123,66 @@ export async function favorite(form: FormData) {
   revalidatePath("/", "layout");
 }
 
+// --- Paginamenu in de zijbalk (zonder door te sturen: je blijft waar je was) ---------------------
+
+export async function getPageMenuInfo(pageId: string) {
+  const user = await requireUser();
+  return access.pageMenuInfo(user, id.parse(pageId));
+}
+
+export type MenuResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+/** Fouten als tekst teruggeven: in productie verbergt Next de tekst van gegooide fouten. */
+async function menuAction<T extends object>(run: () => Promise<T>): Promise<MenuResult<T>> {
+  try {
+    const out = await run();
+    revalidatePath("/", "layout");
+    return { ok: true, ...out };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false, error: e.message };
+    console.error("Actie uit het paginamenu mislukt:", e);
+    return { ok: false, error: "Dat is niet gelukt. Probeer het zo nog eens." };
+  }
+}
+
+export async function duplicatePageAction(pageId: string) {
+  const user = await requireUser();
+  return menuAction(async () => {
+    const { duplicatePage } = await import("@/lib/duplicate");
+    const copy = await duplicatePage(user, id.parse(pageId));
+    return { id: copy.id, title: copy.title, parentId: copy.parentId, inPrivateSpace: copy.inPrivateSpace };
+  });
+}
+
+export async function setFavoriteAction(pageId: string, on: boolean) {
+  const user = await requireUser();
+  return menuAction(async () => {
+    const info = await access.pageMenuInfo(user, id.parse(pageId));
+    if (info.isFavorite !== Boolean(on)) await access.toggleFavorite(user, pageId);
+    return {};
+  });
+}
+
+export async function renamePageAction(pageId: string, title: string) {
+  const user = await requireUser();
+  return menuAction(async () => (await access.renamePage(user, id.parse(pageId), z.string().max(300).parse(title)), {}));
+}
+
+export async function trashPageAction(pageId: string) {
+  const user = await requireUser();
+  return menuAction(async () => (await access.trashPage(user, id.parse(pageId)), {}));
+}
+
+/** Doel is "space:<id>" of "page:<id>", net als bij `move`. */
+export async function movePageAction(pageId: string, target: string) {
+  const user = await requireUser();
+  return menuAction(async () => {
+    const [kind, targetId] = z.string().max(60).parse(target).split(":");
+    await access.movePage(user, id.parse(pageId), kind === "page" ? { parentId: id.parse(targetId) } : { spaceId: id.parse(targetId) });
+    return {};
+  });
+}
+
 /** Doel is "space:<id>" (wortel van een ruimte) of "page:<id>" (onder een pagina). */
 export async function move(form: FormData) {
   const user = await requireUser();

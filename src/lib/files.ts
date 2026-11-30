@@ -75,7 +75,12 @@ export async function purgeExpiredTrash() {
     const ids = rows.map((p) => p.id);
     const keys = await db.select({ key: files.storageKey }).from(files).where(inArray(files.pageId, ids));
     await db.delete(pages).where(inArray(pages.id, ids));
-    for (const { key } of keys) await storage.remove(key).catch(() => {});
+    // Een gedupliceerde pagina deelt het opgeslagen bestand met het origineel: alleen weghalen als niemand het meer gebruikt.
+    const unique = [...new Set(keys.map((k) => k.key))];
+    const stillUsed = unique.length
+      ? new Set((await db.select({ key: files.storageKey }).from(files).where(inArray(files.storageKey, unique))).map((r) => r.key))
+      : new Set<string>();
+    for (const key of unique) if (!stillUsed.has(key)) await storage.remove(key).catch(() => {});
   }
   // Teamruimtes die al 30 dagen in de prullenbak staan en geen pagina's meer hebben, gaan nu ook definitief weg.
   await db.execute(sql`

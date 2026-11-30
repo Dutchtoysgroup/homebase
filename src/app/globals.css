@@ -221,8 +221,8 @@ html[data-resizing], html[data-resizing] * { cursor: col-resize !important; user
 .side-group { display: grid; gap: 1px; grid-template-columns: minmax(0, 1fr); }
 .side-section { display: grid; gap: 1px; grid-template-columns: minmax(0, 1fr); }
 .side-section h4 {
-  margin: 0 0 3px; padding: 0 4px 0 10px; height: 24px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em;
-  text-transform: uppercase; color: var(--muted-foreground); display: flex; align-items: center; justify-content: space-between;
+  margin: 0 0 3px; padding: 0 4px 0 10px; height: 26px; font-size: 13px; font-weight: 500; letter-spacing: 0;
+  color: var(--muted-foreground); display: flex; align-items: center; justify-content: space-between;
 }
 .side-section-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .side-section-tools { display: inline-flex; align-items: center; gap: 0; flex: none; }
@@ -248,8 +248,17 @@ html[data-resizing], html[data-resizing] * { cursor: col-resize !important; user
 .tree-row .side-link { flex: 1; min-width: 0; padding-left: 4px; background: none !important; }
 .tree-row:has(.side-link[aria-current="page"]) { background: var(--accent); }
 .tree-row:has(.side-link[aria-current="page"]) .twisty, .tree-row:has(.side-link[aria-current="page"]) .add-btn { color: var(--accent-foreground); }
-.tree-row .add-btn { opacity: 0; }
-.tree-row:hover .add-btn, .tree-row .add-btn:focus-visible { opacity: 1; }
+.tree-tools { display: inline-flex; align-items: center; flex: none; padding-right: 2px; }
+.tree-tools form { margin: 0; display: contents; }
+/* Knoppen alleen bij aanwijzen, bij focus in de rij of als het menu open is; op een touchscherm altijd. */
+.tree-row .tree-tools { opacity: 0; transition: opacity var(--response-fast); }
+.tree-row:hover .tree-tools, .tree-row:focus-within .tree-tools, .tree-row.menu-open .tree-tools { opacity: 1; }
+@media (hover: none) { .tree-row .tree-tools { opacity: 1; } }
+.tree-row.menu-open { background: var(--secondary); }
+.tree-rename {
+  flex: 1; min-width: 0; height: 28px !important; margin: 2px 4px 2px 2px; padding: 0 8px !important; border-radius: 7px !important;
+  font: inherit; font-size: 14px;
+}
 .twisty {
   width: 22px; height: 22px; flex: none; border: 0; background: none; cursor: pointer; color: var(--muted-foreground);
   border-radius: 6px; display: inline-grid; place-items: center; padding: 0;
@@ -939,6 +948,35 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 .menu-item:hover { background: var(--secondary); }
 .menu-item > svg:first-child { width: 16px; height: 16px; opacity: .75; flex: none; }
 .menu-item.danger { color: var(--destructive, #c94a3a); }
+.menu-item:focus-visible { outline: none; background: var(--secondary); }
+
+/* Paginamenu in de zijbalk (PageMenu.tsx) */
+.page-menu { padding: 6px; }
+.page-menu-heading { padding: 4px 8px 6px; font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+.page-menu-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--hairline); }
+.page-menu .menu-item { padding: 6px 8px; }
+.page-menu .menu-hint { max-width: none; font-size: 12px; letter-spacing: .02em; }
+.page-menu-foot {
+  margin-top: 4px; padding: 8px 8px 4px; border-top: 1px solid var(--hairline); display: grid; gap: 1px;
+  font-size: 12px; color: var(--muted-foreground); line-height: 1.4;
+}
+.page-menu-note { margin: 4px 8px; font-size: 13px; }
+.move-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; max-height: 320px; overflow-y: auto; }
+.move-option { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.move-option .menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.move-option[aria-selected="true"] { background: var(--secondary); }
+.move-list[aria-busy="true"] { opacity: .6; pointer-events: none; }
+
+/* Korte melding onderin (Toast.tsx) */
+.toast-region { position: fixed; z-index: 1100; left: 50%; bottom: 24px; translate: -50% 0; pointer-events: none; }
+.toast {
+  pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 10px;
+  background: var(--foreground); color: var(--background); font-size: 14px; box-shadow: var(--popover-shadow);
+  animation: pop-in var(--response-fast) var(--ease-spring); max-width: min(90vw, 460px);
+}
+.toast-error { background: var(--destructive, #c94a3a); color: #fff; }
+.toast-link { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 .menu-label { flex: 1; min-width: 0; }
 .menu-hint { color: var(--muted-foreground); font-size: 13px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-chevron { width: 14px; height: 14px; opacity: .5; flex: none; }

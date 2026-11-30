@@ -164,6 +164,57 @@ function createWindow(startPath = "/") {
   void win.loadURL(HOME + startPath);
 }
 
+/**
+ * Extra venster voor één pagina ("Openen in een nieuw venster" in het paginamenu). Gewoon sluiten, geen
+ * systeemvak, geen meldingen: dat blijft bij het hoofdvenster. Links gedragen zich zoals in het hoofdvenster.
+ */
+const extraWindows = new Set<BrowserWindow>();
+function openExtraWindow(pathname: string) {
+  // Alleen paden binnen Homebase: één schuine streep vooraan, geen "//" (dat zou een ander domein zijn).
+  if (!/^\/(?!\/)[^\s\\]*$/.test(pathname)) return;
+  const base = win && !win.isDestroyed() ? win.getBounds() : { x: undefined, y: undefined, width: 1100, height: 800 };
+  const offset = 28 * ((extraWindows.size % 6) + 1);
+  const extra = new BrowserWindow({
+    x: base.x === undefined ? undefined : base.x + offset,
+    y: base.y === undefined ? undefined : base.y + offset,
+    width: Math.min(base.width, 1100),
+    height: base.height,
+    minWidth: 380,
+    minHeight: 500,
+    title: "Homebase",
+    show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#16191a" : "#f6f8f2",
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
+    trafficLightPosition: { x: 14, y: 14 },
+    autoHideMenuBar: process.platform !== "darwin",
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+  });
+  extraWindows.add(extra);
+  extra.on("closed", () => extraWindows.delete(extra));
+  extra.once("ready-to-show", () => extra.show());
+  extra.webContents.setUserAgent(`${extra.webContents.getUserAgent()} HomebaseDesktop/${app.getVersion()} (${process.platform})`);
+  extra.webContents.setWindowOpenHandler(({ url }) => {
+    if (isInApp(url)) void extra.loadURL(url);
+    else openExternal(url);
+    return { action: "deny" };
+  });
+  extra.webContents.on("will-navigate", (e, url) => {
+    if (isInApp(url) || url.startsWith("file:")) return;
+    e.preventDefault();
+    openExternal(url);
+  });
+  extra.webContents.on("did-fail-load", (_e, code, _desc, url, isMain) => {
+    if (!isMain || code === -3) return;
+    void extra.loadFile(path.join(__dirname, "offline.html"), { query: { terug: url || HOME } });
+  });
+  void extra.loadURL(HOME + pathname);
+}
+
+ipcMain.on("homebase:open-window", (e, pathname: unknown) => {
+  // Alleen vanuit Homebase zelf.
+  if (typeof pathname === "string" && isInApp(e.sender.getURL())) openExtraWindow(pathname);
+});
+
 /** Venster tonen (of maken) en eventueel een pad openen, bijvoorbeeld vanuit een melding of het menubalk-icoon. */
 function openInApp(href?: string) {
   if (!win) {
@@ -297,7 +348,7 @@ function buildMenu() {
         { label: "Vooruit", accelerator: "CmdOrCtrl+]", click: () => win?.webContents.navigationHistory.goForward() },
       ],
     },
-    { label: "Weergave", submenu: [{ role: "reload", label: "Herladen" }, { role: "forceReload", label: "Helemaal herladen" }, { type: "separator" }, { role: "resetZoom", label: "Ware grootte" }, { role: "zoomIn", label: "Inzoomen" }, { role: "zoomOut", label: "Uitzoomen" }, { type: "separator" }, { role: "togglefullscreen", label: "Volledig scherm" }, ...(app.isPackaged ? [] : [{ role: "toggleDevTools" as const }])] },
+    { label: "Weergave", submenu: [{ role: "reload", label: "Herladen" }, { role: "forceReload", label: "Helemaal herladen", accelerator: "CmdOrCtrl+Alt+R" }, { type: "separator" }, { role: "resetZoom", label: "Ware grootte" }, { role: "zoomIn", label: "Inzoomen" }, { role: "zoomOut", label: "Uitzoomen" }, { type: "separator" }, { role: "togglefullscreen", label: "Volledig scherm" }, ...(app.isPackaged ? [] : [{ role: "toggleDevTools" as const }])] },
     { label: "Venster", submenu: [{ role: "minimize", label: "Minimaliseer" }, { role: "zoom", label: "Zoom" }, ...(mac ? [{ type: "separator" as const }, { role: "front" as const, label: "Alles naar voren" }] : [{ role: "close" as const, label: "Sluiten" }])] },
     { label: "Help", submenu: [...(mac ? [] : [checkItem, { type: "separator" as const }]), { label: `Homebase ${app.getVersion()}`, enabled: false }, { label: "Homebase in de browser openen", click: () => openExternal(win?.webContents.getURL() ?? HOME) }] },
   ];

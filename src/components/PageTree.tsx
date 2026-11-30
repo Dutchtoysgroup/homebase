@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, FileText, Plus, Table2 } from "lucide-react";
-import { newPage } from "@/app/actions";
-import { useLiveTitles } from "@/lib/live-titles";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { ChevronRight, FileText, MoreHorizontal, Plus, Table2 } from "lucide-react";
+import { duplicatePageAction, newPage, renamePageAction, trashPageAction } from "@/app/actions";
+import { publishTitle, useLiveTitles } from "@/lib/live-titles";
 import { SubmitButton } from "@/components/SubmitButton";
+import { PageMenu, pageShortcut, type MenuPage, type PageActions } from "./PageMenu";
+import { showToast } from "./Toast";
 
 export interface TreeItem {
   id: string;
@@ -26,12 +28,34 @@ function readOpen(): Set<string> {
   }
 }
 
-/** Paginaboom in de zijbalk, met open- en dichtklappen dat onthouden wordt in deze browser. */
-export function PageTree({ items, canAdd }: { items: TreeItem[]; canAdd: boolean }) {
+type OpenMenu = { page: MenuPage; anchor: { x: number; y: number }; returnFocus: HTMLElement | null };
+
+/**
+ * Paginaboom in de zijbalk, met open- en dichtklappen dat onthouden wordt in deze browser. Per rij bij aanwijzen (en
+ * bij focus) een + voor een subpagina en ••• voor het paginamenu; een rechtermuisklik opent hetzelfde menu.
+ *
+ * `canEdit` en `canManage` zijn de rechten in deze ruimte; het menu vraagt de precieze rechten per pagina op.
+ */
+export function PageTree({
+  items,
+  canAdd,
+  canManage = canAdd,
+  favoriteIds = [],
+}: {
+  items: TreeItem[];
+  canAdd: boolean;
+  canManage?: boolean;
+  favoriteIds?: string[];
+}) {
   const pathname = usePathname();
+  const router = useRouter();
   const activeId = pathname.startsWith("/p/") ? pathname.slice(3) : null;
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
   const title = useLiveTitles();
+  const favorites = useMemo(() => new Set(favoriteIds), [favoriteIds]);
 
   const children = useMemo(() => {
     const map = new Map<string | null, TreeItem[]>();
@@ -58,18 +82,58 @@ export function PageTree({ items, canAdd }: { items: TreeItem[]; canAdd: boolean
     setOpen(stored);
   }, [activeId, items]);
 
-  function toggle(id: string) {
+  function setOpenState(id: string, next: boolean | null) {
     setOpen((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const s = new Set(prev);
+      if (next ?? !s.has(id)) s.add(id);
+      else s.delete(id);
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify([...next]));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify([...s]));
       } catch {
         /* opslag niet beschikbaar */
       }
-      return next;
+      return s;
     });
+  }
+
+  /** Staat de open pagina in (of onder) deze pagina? Dan moeten we weg als hij naar de prullenbak gaat. */
+  function containsActive(pageId: string) {
+    const byId = new Map(items.map((i) => [i.id, i]));
+    for (let cur = activeId ? byId.get(activeId) : undefined; cur; cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
+      if (cur.id === pageId) return true;
+    }
+    return false;
+  }
+
+  const actions: PageActions = {
+    duplicate(page) {
+      startTransition(async () => {
+        const r = await duplicatePageAction(page.id);
+        if (!r.ok) return showToast(r.error, { error: true });
+        if (r.parentId) setOpenState(r.parentId, true);
+        showToast(r.inPrivateSpace ? "Kopie gemaakt in je privé-ruimte" : "Kopie gemaakt", { href: `/p/${r.id}` });
+      });
+    },
+    rename(page) {
+      setMenu(null);
+      setRenaming(page.id);
+    },
+    moved(_page, target) {
+      if (target.startsWith("page:")) setOpenState(target.slice(5), true);
+    },
+    trash(page) {
+      startTransition(async () => {
+        const leave = containsActive(page.id);
+        const r = await trashPageAction(page.id);
+        if (!r.ok) return showToast(r.error, { error: true });
+        showToast(`${title(page.id, page.title) || "Naamloos"} staat in de prullenbak`, { href: "/prullenbak", linkText: "Prullenbak" });
+        if (leave) router.push(page.parentId ? `/p/${page.parentId}` : "/");
+      });
+    },
+  };
+
+  function rightsFor(item: TreeItem) {
+    return { canEdit: canAdd, canManage, isFavorite: favorites.has(item.id) };
   }
 
   function render(parent: string | null) {
@@ -80,36 +144,76 @@ export function PageTree({ items, canAdd }: { items: TreeItem[]; canAdd: boolean
         {list.map((item) => {
           const kids = children.get(item.id)?.length ?? 0;
           const isOpen = open.has(item.id);
+          const name = title(item.id, item.title) || "Naamloos";
+          const page: MenuPage = { id: item.id, title: item.title, kind: item.kind, parentId: item.parentId };
+          const menuOpen = menu?.page.id === item.id;
           return (
             <li key={item.id}>
-              <div className="tree-row">
+              <div
+                className={"tree-row" + (menuOpen ? " menu-open" : "")}
+                onContextMenu={(e) => {
+                  if (renaming === item.id) return;
+                  e.preventDefault();
+                  const link = e.currentTarget.querySelector<HTMLElement>(".side-link");
+                  setMenu({ page, anchor: { x: e.clientX, y: e.clientY }, returnFocus: link });
+                }}
+                onKeyDown={(e) => {
+                  if (renaming === item.id) return;
+                  pageShortcut(e, page, actions, rightsFor(item));
+                }}
+              >
                 <button
                   type="button"
                   className={"twisty" + (kids ? "" : " empty")}
                   aria-label={isOpen ? "Dichtklappen" : "Openklappen"}
                   aria-expanded={isOpen}
-                  onClick={() => toggle(item.id)}
+                  onClick={() => setOpenState(item.id, null)}
                 >
                   <ChevronRight aria-hidden />
                 </button>
-                <Link href={`/p/${item.id}`} className="side-link" aria-current={item.id === activeId ? "page" : undefined}>
-                  {item.icon ? (
-                    <span className="page-emoji" aria-hidden>{item.icon}</span>
-                  ) : item.kind === "database" ? (
-                    <Table2 className="icon" aria-hidden />
-                  ) : (
-                    <FileText className="icon" aria-hidden />
-                  )}
-                  <span>{title(item.id, item.title) || "Naamloos"}</span>
-                </Link>
-                {canAdd && (
-                  <form action={newPage}>
-                    <input type="hidden" name="parentId" value={item.id} />
-                    <SubmitButton className="add-btn" aria-label={`Subpagina in ${title(item.id, item.title) || "Naamloos"}`} title="Subpagina toevoegen">
-                      <Plus aria-hidden />
-                    </SubmitButton>
-                  </form>
+                {renaming === item.id ? (
+                  <RenameField
+                    item={item}
+                    current={title(item.id, item.title)}
+                    onDone={() => setRenaming(null)}
+                  />
+                ) : (
+                  <Link href={`/p/${item.id}`} className="side-link" aria-current={item.id === activeId ? "page" : undefined}>
+                    {item.icon ? (
+                      <span className="page-emoji" aria-hidden>{item.icon}</span>
+                    ) : item.kind === "database" ? (
+                      <Table2 className="icon" aria-hidden />
+                    ) : (
+                      <FileText className="icon" aria-hidden />
+                    )}
+                    <span>{name}</span>
+                  </Link>
                 )}
+                <span className="tree-tools">
+                  <button
+                    type="button"
+                    className="add-btn"
+                    aria-label={`Meer acties voor ${name}`}
+                    title="Verwijderen, dupliceren en meer"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    onClick={(e) => {
+                      if (menuOpen) return setMenu(null);
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setMenu({ page, anchor: { x: r.left, y: r.bottom + 4 }, returnFocus: e.currentTarget });
+                    }}
+                  >
+                    <MoreHorizontal aria-hidden />
+                  </button>
+                  {canAdd && item.kind !== "database" && (
+                    <form action={newPage}>
+                      <input type="hidden" name="parentId" value={item.id} />
+                      <SubmitButton className="add-btn" aria-label={`Subpagina in ${name}`} title="Subpagina toevoegen">
+                        <Plus aria-hidden />
+                      </SubmitButton>
+                    </form>
+                  )}
+                </span>
               </div>
               {isOpen && render(item.id)}
             </li>
@@ -119,5 +223,83 @@ export function PageTree({ items, canAdd }: { items: TreeItem[]; canAdd: boolean
     );
   }
 
-  return render(null) ?? <p className="muted" style={{ margin: "2px 10px", fontSize: 13 }}>Nog geen pagina&apos;s</p>;
+  const menuItem = menu && items.find((i) => i.id === menu.page.id);
+  return (
+    <>
+      {render(null) ?? <p className="muted" style={{ margin: "2px 10px", fontSize: 13 }}>Nog geen pagina&apos;s</p>}
+      {menu && menuItem && (
+        <PageMenu
+          key={menu.page.id + menu.anchor.x + menu.anchor.y}
+          page={menu.page}
+          title={title(menuItem.id, menuItem.title)}
+          anchor={menu.anchor}
+          guess={rightsFor(menuItem)}
+          actions={actions}
+          returnFocus={menu.returnFocus}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </>
+  );
+}
+
+/** Naam wijzigen in de zijbalk: Enter of klik ernaast slaat op, Escape zet de oude naam terug. */
+function RenameField({ item, current, onDone }: { item: TreeItem; current: string; onDone: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  // De naam bij het begin: `current` volgt het typen (live titels), dus daar kunnen we niet mee vergelijken.
+  const original = useRef(current);
+
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+
+  function finish(save: boolean) {
+    if (done.current) return;
+    done.current = true;
+    const next = (input.current?.value ?? "").trim().slice(0, 300);
+    const row = input.current?.closest(".tree-row");
+    onDone();
+    // Focus terug naar de rij, zodat je met het toetsenbord verder kunt.
+    requestAnimationFrame(() => row?.querySelector<HTMLElement>(".side-link")?.focus());
+    const before = original.current;
+    if (!save || next === before.trim()) {
+      publishTitle(item.id, before);
+      return;
+    }
+    publishTitle(item.id, next);
+    renamePageAction(item.id, next).then((r) => {
+      if (!r.ok) {
+        publishTitle(item.id, before);
+        showToast(r.error, { error: true });
+      }
+    });
+  }
+
+  return (
+    <input
+      ref={input}
+      className="tree-rename"
+      defaultValue={original.current}
+      placeholder="Naamloos"
+      aria-label="Nieuwe naam"
+      maxLength={300}
+      autoComplete="off"
+      data-1p-ignore
+      data-lpignore="true"
+      onChange={(e) => publishTitle(item.id, e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          finish(true);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          finish(false);
+        }
+      }}
+      onBlur={() => finish(true)}
+    />
+  );
 }

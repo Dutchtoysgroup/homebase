@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { SidebarResizer } from "@/components/SidebarResizer";
 import { PreloadEditor } from "@/components/Preload";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
+import { Toaster } from "@/components/Toast";
 import { requireUser } from "@/lib/session";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
 
@@ -16,6 +17,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>
       <MobileNav />
       <CommandPalette />
+      <Toaster />
       <PreloadEditor />
       <Sidebar user={user} />
       <SidebarResizer initial={sidebarWidth} />

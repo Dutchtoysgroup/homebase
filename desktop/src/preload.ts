@@ -1,7 +1,8 @@
 /**
  * Wat de web-app van de app mag weten en vragen, via window.homebaseDesktop. Niets anders: geen Node, geen bestanden.
  * De web-app gebruikt dit voor de versiemelding en de knop "Nu bijwerken" (src/components/DesktopUpdate.tsx) en om
- * de teller van de meldingen gelijk te houden met het icoon (src/components/NotificationBell.tsx).
+ * de teller van de meldingen gelijk te houden met het icoon (src/components/NotificationBell.tsx), en om een pagina in
+ * een eigen venster te openen (src/components/PageMenu.tsx).
  */
 import { contextBridge, ipcRenderer } from "electron";
 
@@ -26,4 +27,6 @@ contextBridge.exposeInMainWorld("homebaseDesktop", {
     ipcRenderer.on("homebase:notifications", handler);
     return () => ipcRenderer.removeListener("homebase:notifications", handler);
   },
+  // Vanaf 1.4.0: een pagina in een eigen venster openen (paginamenu in de zijbalk). Alleen paden binnen Homebase.
+  openWindow: (path: string) => ipcRenderer.send("homebase:open-window", String(path)),
 });

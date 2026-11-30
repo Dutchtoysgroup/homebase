@@ -21,6 +21,7 @@ function initials(name: string) {
 
 export async function Sidebar({ user }: { user: CurrentUser }) {
   const data = await getSidebar(user);
+  const favoriteIds = data.favorites.map((f) => f.id);
   return (
     <nav className="sidebar" aria-label="Werkplek">
       <div className="brand-row">
@@ -61,7 +62,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
               <SubmitButton className="add-btn" aria-label="Nieuwe privé-pagina" title="Nieuwe pagina"><Plus aria-hidden /></SubmitButton>
             </form>
           </h4>
-          <PageTree items={data.privateSpace.pages} canAdd />
+          <PageTree items={data.privateSpace.pages} canAdd favoriteIds={favoriteIds} />
         </section>
       )}
 
@@ -79,7 +80,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
               )}
             </span>
           </h4>
-          <PageTree items={pages} canAdd={can.edit(level)} />
+          <PageTree items={pages} canAdd={can.edit(level)} canManage={can.manage(level)} favoriteIds={favoriteIds} />
         </section>
       ))}
 
