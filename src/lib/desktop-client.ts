@@ -9,6 +9,10 @@ export interface HomebaseDesktop {
   checkForUpdates(): Promise<UpdateState>;
   installUpdate(): Promise<UpdateState>;
   onUpdate(cb: (s: UpdateState) => void): () => void;
+  /** Vanaf 1.1.0: de app meteen de meldingen laten ophalen (na gelezen markeren). Ontbreekt in oudere apps. */
+  refreshNotifications?(): void;
+  /** Vanaf 1.1.0: de app meldt een nieuw aantal ongelezen meldingen. Ontbreekt in oudere apps. */
+  onNotifications?(cb: (n: { unread: number }) => void): () => void;
 }
 
 export function desktop(): HomebaseDesktop | null {

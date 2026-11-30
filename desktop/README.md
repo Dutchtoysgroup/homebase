@@ -14,6 +14,8 @@ verhoogt met `npm run release` beide versies, en de workflow **Desktop** brengt 
 |---|---|
 | Venster, menu, links, rechten, updates | `src/main.ts` |
 | Brug naar de web-app (`window.homebaseDesktop`) | `src/preload.ts` |
+| Systeemmeldingen, teller op Dock/taakbalk | `src/meldingen.ts` |
+| Menubalk- en systeemvak-icoon | `src/tray.ts` (iconen in `resources/`, bron `build/tray.svg`) |
 | Scherm zonder verbinding | `src/offline.html` |
 | Bouwen, signeren, bestandsnamen, update-feed | `electron-builder.yml` |
 | Icoon (bron en 1024px PNG) | `build/icon.svg`, `build/icon.png` |
@@ -26,6 +28,18 @@ verhoogt met `npm run release` beide versies, en de workflow **Desktop** brengt 
 - **Updates:** electron-updater kijkt bij het starten en daarna elke vier uur in de nieuwste GitHub Release
   (`latest-mac.yml`, `latest.yml`), downloadt op de achtergrond en installeert bij afsluiten. De web-app krijgt de
   status via `homebaseDesktop.onUpdate` en toont *Nu herstarten*. Op macOS werkt dit alleen met een gesigneerde app.
+- **Meldingen:** de app vraagt elke 45 seconden (en bij focus, na de slaapstand en na inloggen)
+  `/api/desktop/notifications` op, met de inlogcookie van het venster. Een nieuwe, ongelezen melding wordt een
+  systeemmelding (niet als je net in het venster werkt); klikken opent de pagina en markeert hem als gelezen. Welke
+  meldingen al getoond zijn staat in `meldingen.json` in de app-map: nooit dubbel, en na inloggen geen stapel oude.
+  Het aantal ongelezen staat op het Dock-icoon (macOS) of als rode stip op de taakbalk (Windows). De web-app houdt
+  het belletje gelijk via `homebaseDesktop.refreshNotifications()` en `onNotifications()` (vanaf 1.1.0; oudere apps
+  hebben die niet en de web-app slaat ze dan over).
+- **Menubalk (macOS) en systeemvak (Windows):** aantal ongelezen, de laatste vijf ongelezen meldingen, Alles gelezen,
+  Overzicht, Mijn taken, Zoeken, Nieuwe pagina (in je privé-ruimte, via `/api/desktop/new-page`), Homebase openen,
+  Controleren op updates… en Stop. Op Windows stuurt sluiten het venster naar het systeemvak, zodat meldingen blijven
+  komen; stoppen gaat via het icoon. Het macOS-icoon is een template (zwart op transparant); nieuwe PNG's maken uit
+  `build/tray.svg` kan met `sharp` (18 en 36 px, `trayTemplate.png` en `trayTemplate@2x.png`).
 - **Oude versie:** de banner in de web-app (`src/components/DesktopUpdate.tsx`) verschijnt zodra de app ouder is
   dan de nieuwste release; apps zonder brug krijgen een link naar de downloadpagina.
 
@@ -38,7 +52,10 @@ npm start       # laadt productie
 HOMEBASE_SMOKE=1 npx electron .   # rooktest, na npm run build
 ```
 
-`HOMEBASE_URL` laadt een ander adres.
+`HOMEBASE_URL` laadt een ander adres. Niet-ingepakt gebruikt de app een eigen map (`Homebase (ontwikkeling)`), zodat
+hij naast een geïnstalleerde Homebase kan draaien, en schrijft hij meldingen en de stand van de menubalk naar de
+terminal. Let op: macOS laat de ongesigneerde ontwikkel-Electron vaak geen systeemmeldingen tonen
+(`UNErrorDomain fout 1`); de gesigneerde app vraagt daar gewoon toestemming voor.
 
 ## Uitbrengen
 

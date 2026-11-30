@@ -1,6 +1,7 @@
 /**
  * Wat de web-app van de app mag weten en vragen, via window.homebaseDesktop. Niets anders: geen Node, geen bestanden.
- * De web-app gebruikt dit voor de versiemelding en de knop "Nu bijwerken" (src/components/DesktopUpdate.tsx).
+ * De web-app gebruikt dit voor de versiemelding en de knop "Nu bijwerken" (src/components/DesktopUpdate.tsx) en om
+ * de teller van de meldingen gelijk te houden met het icoon (src/components/NotificationBell.tsx).
  */
 import { contextBridge, ipcRenderer } from "electron";
 
@@ -18,5 +19,11 @@ contextBridge.exposeInMainWorld("homebaseDesktop", {
     const handler = (_e: unknown, s: UpdateState) => cb(s);
     ipcRenderer.on("homebase:update", handler);
     return () => ipcRenderer.removeListener("homebase:update", handler);
+  },
+  refreshNotifications: () => ipcRenderer.send("homebase:notifications-refresh"),
+  onNotifications: (cb: (n: { unread: number }) => void) => {
+    const handler = (_e: unknown, n: { unread: number }) => cb({ unread: Number(n?.unread) || 0 });
+    ipcRenderer.on("homebase:notifications", handler);
+    return () => ipcRenderer.removeListener("homebase:notifications", handler);
   },
 });

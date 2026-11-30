@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import { AtSign, Bell, CheckCheck, Share2, UserPlus, UsersRound } from "lucide-react";
 import { getNotifications, getUnreadNotificationCount, markNotificationsRead } from "@/app/actions";
 import type { NotificationItem } from "@/lib/notifications";
+import { notificationHref as href, SHARE_LEVELS as LEVELS } from "@/lib/notification-text";
+import { desktop } from "@/lib/desktop-client";
 import { Popover } from "./database/Popover";
 import { Bone } from "./Skeletons";
 
 const POLL_MS = 45_000;
-const LEVELS: Record<string, string> = { read: "lezen", comment: "reageren", edit: "bewerken", full: "volledige toegang" };
 
 function ago(iso: string) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -35,12 +36,6 @@ function describe(n: NotificationItem) {
   }
 }
 
-function href(n: NotificationItem) {
-  if (n.pageId) return `/p/${n.pageId}`;
-  if (n.kind === "space" && n.spaceId) return `/ruimte/${n.spaceId}`;
-  return null;
-}
-
 /** Het belletje: ongelezen meldingen tellen, en bij openen de laatste 40 tonen. */
 export function NotificationBell() {
   const router = useRouter();
@@ -52,13 +47,19 @@ export function NotificationBell() {
     getUnreadNotificationCount().then(setUnread, () => {});
   }, []);
 
+  /** De desktop-app houdt de teller op het icoon bij; na gelezen markeren meteen laten bijwerken. */
+  const tellDesktop = () => desktop()?.refreshNotifications?.();
+
   useEffect(() => {
     refreshCount();
     const t = setInterval(refreshCount, POLL_MS);
     window.addEventListener("focus", refreshCount);
+    // De desktop-app ziet nieuwe meldingen soms eerder (of heeft er een gelezen gemarkeerd): dan de teller bijwerken.
+    const off = desktop()?.onNotifications?.((n) => setUnread(n.unread));
     return () => {
       clearInterval(t);
       window.removeEventListener("focus", refreshCount);
+      off?.();
     };
   }, [refreshCount]);
 
@@ -75,7 +76,7 @@ export function NotificationBell() {
     if (!n.read) {
       setItems((list) => list?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null);
       setUnread((u) => Math.max(0, u - 1));
-      void markNotificationsRead([n.id]);
+      void markNotificationsRead([n.id]).then(tellDesktop);
     }
     const to = href(n);
     if (to) {
@@ -109,7 +110,7 @@ export function NotificationBell() {
                   onClick={() => {
                     setItems((list) => list?.map((x) => ({ ...x, read: true })) ?? null);
                     setUnread(0);
-                    void markNotificationsRead();
+                    void markNotificationsRead().then(tellDesktop);
                   }}
                 >
                   <CheckCheck aria-hidden /> Alles gelezen
