@@ -82,7 +82,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
       ))}
 
       <div className="side-group">
-        <NavLink href="/ruimte/nieuw" className="muted-link"><UsersRound className="icon" aria-hidden /> Nieuwe gedeelde ruimte</NavLink>
+        <NavLink href="/ruimte/nieuw" className="muted-link"><UsersRound className="icon" aria-hidden /> <span>Nieuwe gedeelde ruimte</span></NavLink>
       </div>
 
       {data.sharedWithMe.length > 0 && (
