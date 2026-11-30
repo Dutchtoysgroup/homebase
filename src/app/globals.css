@@ -1066,3 +1066,9 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 .download-card .btn { margin-top: 6px; }
 .download-icon { width: 44px; height: 44px; flex: none; color: var(--primary); }
 .download-meta { font-size: 13px; margin: 14px 0 0; }
+
+/* --------------------------------------------------------------- Instellingen */
+.settings-form { display: grid; gap: 14px; }
+.setting { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); cursor: pointer; }
+.setting input { margin-top: 3px; }
+.setting > span { display: grid; gap: 2px; }

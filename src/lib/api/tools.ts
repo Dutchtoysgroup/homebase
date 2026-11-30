@@ -111,6 +111,20 @@ export const TOOLS: Tool[] = [
     run: async (user) => ({ id: user.id, name: user.name, email: user.email, isAdmin: user.isAdmin }),
   }),
   tool({
+    name: "get_settings",
+    description: "Je persoonlijke instellingen in Homebase, zoals narrowPages (pagina's smaller in plaats van over de hele breedte).",
+    input: z.object({}),
+    write: false,
+    run: async (user) => (await import("@/lib/settings")).getSettings(user),
+  }),
+  tool({
+    name: "update_settings",
+    description: "Wijzig je persoonlijke instellingen. narrowPages: true = pagina's in leesbreedte, false = over de hele breedte (standaard).",
+    input: z.object({ narrowPages: z.boolean().optional() }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/settings")).setSettings(user, i),
+  }),
+  tool({
     name: "get_overview",
     description: "Je ruimtes met hun paginaboom (privé en gedeeld), pagina's die met je gedeeld zijn, favorieten en recent bewerkte pagina's. Begin hier om id's te vinden.",
     input: z.object({}),

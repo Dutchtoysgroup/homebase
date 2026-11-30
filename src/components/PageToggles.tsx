@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useOptimistic, useTransition } from "react";
-import { Maximize2, Minimize2, Star } from "lucide-react";
-import { favorite, toggleFullWidth } from "@/app/actions";
+import { useOptimistic, useTransition } from "react";
+import { Star } from "lucide-react";
+import { favorite } from "@/app/actions";
 
 function form(fields: Record<string, string>) {
   const fd = new FormData();
@@ -27,31 +27,6 @@ export function FavoriteButton({ pageId, initial }: { pageId: string; initial: b
       }
     >
       <Star aria-hidden /> Favoriet
-    </button>
-  );
-}
-
-/** Smal of volle breedte: de pagina verspringt meteen, opslaan gebeurt erachteraan. */
-export function WidthToggle({ pageId, initial }: { pageId: string; initial: boolean }) {
-  const [full, setFull] = useOptimistic(initial);
-  const [, start] = useTransition();
-  useEffect(() => {
-    document.querySelector("article.page")?.classList.toggle("page-full", full);
-  }, [full]);
-  return (
-    <button
-      type="button"
-      className="btn ghost"
-      title={full ? "Smalle pagina" : "Volle breedte"}
-      onClick={() =>
-        start(async () => {
-          setFull(!full);
-          await toggleFullWidth(form({ pageId, fullWidth: String(!full) }));
-        })
-      }
-    >
-      {full ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
-      {full ? "Smal" : "Breed"}
     </button>
   );
 }

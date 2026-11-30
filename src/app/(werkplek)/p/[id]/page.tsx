@@ -15,7 +15,7 @@ import type { TemplateName } from "@/components/editor/templates";
 import { TitleEditor } from "@/components/TitleEditor";
 import { IconPicker } from "@/components/IconPicker";
 import { EditorLoader } from "@/components/editor/EditorLoader";
-import { FavoriteButton, WidthToggle } from "@/components/PageToggles";
+import { FavoriteButton } from "@/components/PageToggles";
 import { LiveTitle } from "@/lib/live-titles";
 import { MovePanel } from "@/components/MovePanel";
 import { loadDoc } from "@/lib/docs";
@@ -59,7 +59,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
 
   const isDatabase = page.kind === "database";
   const isRow = page.kind === "row";
-  const [docState, children, grants, colleagues, fav, owner, dbData, rowCtx] = await Promise.all([
+  const [docState, children, grants, colleagues, fav, owner, dbData, rowCtx, me] = await Promise.all([
     isDatabase ? Promise.resolve(null) : loadDoc(user, page.id),
     childPages(page.id),
     manageable ? listGrants(page.id) : Promise.resolve([]),
@@ -68,7 +68,11 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     space.ownerId ? db.query.users.findFirst({ where: eq(users.id, space.ownerId), columns: { name: true } }) : null,
     isDatabase ? getDatabase(user, page.id) : Promise.resolve(null),
     isRow ? getRowContext(user, page.id) : Promise.resolve(null),
+    db.query.users.findFirst({ where: eq(users.id, user.id), columns: { narrowPages: true } }),
   ]);
+  // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
+  // pagina's die zelf op volle breedte staan.
+  const widthClass = !me?.narrowPages || page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "";
   const content = page.content as { template?: TemplateName; refs?: Record<string, string>; type?: string } | null;
   const template = content?.template
     ? { name: content.template, refs: content.refs ?? {} }
@@ -110,15 +114,17 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           </span>
         </nav>
         <span className="spacer" />
-        <span className={"tag" + (editable ? "" : " neutral")} title="Jouw rechten op deze pagina">
-          {editable ? null : <Eye aria-hidden />}
-          {LEVEL_LABELS[level]}
-        </span>
-        {editable && <WidthToggle key={`w-${page.id}`} pageId={page.id} initial={page.fullWidth} />}
+        {/* Alleen tonen als je minder mag dan bewerken (lezen of reageren). */}
+        {!editable && (
+          <span className="tag neutral" title="Jouw rechten op deze pagina">
+            <Eye aria-hidden />
+            {LEVEL_LABELS[level]}
+          </span>
+        )}
         {!page.deletedAt && <FavoriteButton key={`f-${page.id}`} pageId={page.id} initial={!!fav} />}
       </header>
 
-      <article className={"page" + (page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "")}>
+      <article className={"page" + widthClass}>
         {page.deletedAt && (
           <div className="banner admin" role="status">
             <Trash2 aria-hidden />

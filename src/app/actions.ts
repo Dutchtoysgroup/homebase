@@ -92,11 +92,11 @@ export async function findMentionTargets(query: string, pageId?: string) {
   return mentionTargets(user, z.string().max(100).parse(query), pageId ? id.parse(pageId) : undefined);
 }
 
-export async function toggleFullWidth(form: FormData) {
+export async function saveSettings(form: FormData) {
   const user = await requireUser();
-  const pageId = id.parse(str(form, "pageId"));
-  await access.setFullWidth(user, pageId, str(form, "fullWidth") === "true");
-  revalidatePath(`/p/${pageId}`);
+  const { setSettings } = await import("@/lib/settings");
+  await setSettings(user, { narrowPages: form.get("narrowPages") === "on" });
+  revalidatePath("/", "layout");
 }
 
 export async function trash(form: FormData) {

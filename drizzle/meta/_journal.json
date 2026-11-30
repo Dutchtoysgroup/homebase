@@ -92,6 +92,13 @@
       "when": 1796035157908,
       "tag": "0012_desktop_login",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796036248463,
+      "tag": "0013_smallere_paginas",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "app_homebase"."users" ADD COLUMN "narrow_pages" boolean DEFAULT false NOT NULL;

@@ -53,6 +53,8 @@ export const users = app.table(
     /** De persoonlijke To Do-database (R36), aangemaakt met de stagiair-werkplek (R10). */
     todoPageId: uuid("todo_page_id"),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    /** Instelling: pagina's smaller (leesbreedte) in plaats van over de hele breedte. */
+    narrowPages: boolean("narrow_pages").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("users_email_idx").on(t.email)],
