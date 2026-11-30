@@ -304,6 +304,12 @@ export const feedback = app.table(
     issueNumber: integer("issue_number"),
     issueUrl: text("issue_url"),
     error: text("error"),
+    /** Moment waarop het issue als opgelost (completed) is gesloten. */
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    /** Mail aan de melder na het oplossen: sending, sent, failed (wordt opnieuw geprobeerd) of skipped. */
+    resolvedMail: text("resolved_mail"),
+    resolvedMailAttempts: integer("resolved_mail_attempts").notNull().default(0),
+    resolvedMailError: text("resolved_mail_error"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("feedback_user_at_idx").on(t.userId, t.createdAt)],

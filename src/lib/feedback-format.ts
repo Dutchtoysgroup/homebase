@@ -145,3 +145,97 @@ export function issueBody(description: string, ctx: FeedbackContext): string {
   ];
   return lines.join("\n");
 }
+
+// --- Mail als feedback is opgelost --------------------------------------------------------------------------------
+
+export interface ResolvedMailInput {
+  /** Naam van de melder. */
+  name: string;
+  kind: FeedbackKind;
+  title: string;
+  reference: string;
+  issueUrl: string;
+  /** Wie het oploste (auteur van de commit), als dat bekend is. */
+  resolvedBy: string | null;
+  commitUrl: string | null;
+  commitSha: string | null;
+  commitMessage: string | null;
+  appUrl: string;
+}
+
+const RESOLVED_LINE: Record<FeedbackKind, string> = {
+  bug: "De fout die je meldde is opgelost.",
+  feature: "Je idee zit nu in Homebase.",
+  other: "Je melding is afgehandeld.",
+};
+
+function escapeHtml(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+/** Alleen http(s)-links in de mail. */
+function safeUrl(u: string | null): string | null {
+  if (!u) return null;
+  try {
+    const url = new URL(u);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Onderwerp, platte tekst en HTML van de mail aan de melder. Puur, zodat het te testen is. */
+export function resolvedMail(m: ResolvedMailInput): { subject: string; text: string; html: string } {
+  const first = cleanTitle(m.name).split(" ")[0] || "daar";
+  const title = cleanTitle(m.title);
+  const by = m.resolvedBy ? cleanTitle(m.resolvedBy) : null;
+  const issueUrl = safeUrl(m.issueUrl);
+  const commitUrl = safeUrl(m.commitUrl);
+  const shortSha = m.commitSha ? m.commitSha.replace(/[^0-9a-f]/gi, "").slice(0, 7) : null;
+  const commitMessage = m.commitMessage ? cleanTitle(m.commitMessage) : null;
+  const appUrl = safeUrl(m.appUrl) ?? "https://homebase.dashboard-exit.com";
+  const subject = cap(`Opgelost: ${title}`, 150);
+
+  const text = [
+    `Hoi ${first},`,
+    "",
+    `${RESOLVED_LINE[m.kind]}`,
+    "",
+    `Je feedback: "${title}" (melding ${m.reference})`,
+    by ? `Opgelost door: ${by}` : null,
+    commitUrl ? `Wijziging${shortSha ? ` ${shortSha}` : ""}${commitMessage ? ` (${commitMessage})` : ""}: ${commitUrl}` : null,
+    issueUrl ? `Melding op GitHub: ${issueUrl}` : null,
+    "",
+    "Meestal zie je het meteen in Homebase. In de desktop-app soms pas na herstarten.",
+    "",
+    "Bedankt voor het melden! Nog iets? Gebruik gerust weer de knop Feedback geven in Homebase.",
+    "",
+    "Groet,",
+    "Homebase",
+    appUrl,
+  ]
+    .filter((l) => l !== null)
+    .join("\n");
+
+  const row = (label: string, value: string) =>
+    `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;vertical-align:top;white-space:nowrap">${label}</td><td style="padding:4px 0">${value}</td></tr>`;
+  const link = (href: string, label: string) => `<a href="${escapeHtml(href)}" style="color:#2563eb">${escapeHtml(label)}</a>`;
+  const rows = [
+    row("Je feedback", `<strong>${escapeHtml(title)}</strong><br><span style="color:#6b7280">melding ${escapeHtml(m.reference)}</span>`),
+    by ? row("Opgelost door", escapeHtml(by)) : "",
+    commitUrl
+      ? row("Wijziging", `${link(commitUrl, shortSha ?? "Bekijk de commit")}${commitMessage ? `<br><span style="color:#6b7280">${escapeHtml(commitMessage)}</span>` : ""}`)
+      : "",
+    issueUrl ? row("Melding", link(issueUrl, "Bekijk op GitHub")) : "",
+  ].join("");
+  const html = `<!doctype html><html lang="nl"><body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#111827">
+<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:10px;padding:24px 28px;border:1px solid #e5e7eb">
+<p style="margin:0 0 12px">Hoi ${escapeHtml(first)},</p>
+<p style="margin:0 0 16px">${RESOLVED_LINE[m.kind]}</p>
+<table role="presentation" style="border-collapse:collapse;margin:0 0 16px;font-size:14px">${rows}</table>
+<p style="margin:0 0 16px">Meestal zie je het meteen in Homebase. In de desktop-app soms pas na herstarten.</p>
+<p style="margin:0 0 16px">Bedankt voor het melden! Nog iets? Gebruik gerust weer de knop <em>Feedback geven</em> in Homebase.</p>
+<p style="margin:0">Groet,<br>${link(appUrl, "Homebase")}</p>
+</div></body></html>`;
+  return { subject, text, html };
+}

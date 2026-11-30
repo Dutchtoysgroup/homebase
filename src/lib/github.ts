@@ -90,3 +90,66 @@ export async function createIssue(cfg: GitHubConfig, issue: { title: string; bod
   const data = (await res.json()) as { number: number; html_url: string };
   return { number: data.number, url: data.html_url };
 }
+
+async function ghJson<T>(cfg: GitHubConfig, path: string): Promise<T> {
+  const res = await gh(cfg, path);
+  if (!res.ok) throw new GitHubError(`GitHub gaf status ${res.status} op ${path.split("?")[0]}`, res.status);
+  return (await res.json()) as T;
+}
+
+export interface ClosedIssue {
+  number: number;
+  /** completed = opgelost; not_planned of duplicate = niet opgepakt. */
+  stateReason: string | null;
+  closedAt: string;
+}
+
+/** Gesloten issues die sinds `since` zijn bijgewerkt (hooguit `maxPages` × 100). Pull requests vallen af. */
+export async function listClosedIssues(cfg: GitHubConfig, since: Date, maxPages = 5): Promise<ClosedIssue[]> {
+  const out: ClosedIssue[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const rows = await ghJson<{ number: number; state_reason?: string | null; closed_at: string | null; pull_request?: unknown }[]>(
+      cfg,
+      `/issues?state=closed&since=${encodeURIComponent(since.toISOString())}&sort=updated&direction=desc&per_page=100&page=${page}`,
+    );
+    for (const r of rows) {
+      if (!r.pull_request && r.closed_at) out.push({ number: r.number, stateReason: r.state_reason ?? null, closedAt: r.closed_at });
+    }
+    if (rows.length < 100) break;
+  }
+  return out;
+}
+
+export interface IssueResolution {
+  /** Naam van wie het oploste: de auteur van de commit, anders wie het issue sloot. */
+  by: string | null;
+  commitUrl: string | null;
+  commitSha: string | null;
+  commitMessage: string | null;
+}
+
+type IssueEvent = { event: string; commit_id?: string | null; actor?: { login?: string } | null };
+type Commit = { sha: string; html_url: string; commit: { author?: { name?: string } | null; message?: string }; author?: { login?: string } | null };
+
+/**
+ * Wie het issue oploste en met welke commit. GitHub zet bij "Fixes #12" de commit op de gebeurtenis closed; is het
+ * met de hand gesloten, dan nemen we de laatste commit die naar het issue verwees, en anders wie het sloot.
+ */
+export async function issueResolution(cfg: GitHubConfig, number: number): Promise<IssueResolution> {
+  const events = await ghJson<IssueEvent[]>(cfg, `/issues/${number}/events?per_page=100`);
+  const closed = [...events].reverse().find((e) => e.event === "closed");
+  const sha = closed?.commit_id || [...events].reverse().find((e) => e.event === "referenced" && e.commit_id)?.commit_id || null;
+  const closer = closed?.actor?.login ?? null;
+  if (!sha) return { by: closer, commitUrl: null, commitSha: null, commitMessage: null };
+  try {
+    const c = await ghJson<Commit>(cfg, `/commits/${sha}`);
+    return {
+      by: c.commit.author?.name || c.author?.login || closer,
+      commitUrl: c.html_url,
+      commitSha: c.sha,
+      commitMessage: c.commit.message?.split("\n")[0] ?? null,
+    };
+  } catch {
+    return { by: closer, commitUrl: `https://github.com/${cfg.repo}/commit/${sha}`, commitSha: sha, commitMessage: null };
+  }
+}

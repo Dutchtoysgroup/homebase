@@ -42,6 +42,15 @@ param subnetId string = resourceId('Data-Platform-PRD-RG', 'Microsoft.Network/vi
 @description('Fine-grained GitHub-token dat alleen issues mag schrijven in githubFeedbackRepo (feedbackknop). Leeg = knop meldt dat feedback nog niet aanstaat.')
 param githubFeedbackToken string = ''
 
+@description('Mail als feedback is opgelost: app-registratie in Entra met Mail.Send (dezelfde als het dataplatform-dashboard). Leeg = geen mail.')
+param mailGraphTenantId string = ''
+param mailGraphClientId string = ''
+@secure()
+param mailGraphClientSecret string = ''
+
+@description('Afzender van de mail als feedback is opgelost.')
+param mailFrom string = 'automation@dutchtoysgroup.com'
+
 @description('Repo waar feedback als issue in komt.')
 param githubFeedbackRepo string = 'Dutchtoysgroup/homebase'
 
@@ -127,6 +136,11 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'ADMIN_EMAILS', value: adminEmails }
         { name: 'GITHUB_FEEDBACK_TOKEN', value: githubFeedbackToken }
         { name: 'GITHUB_FEEDBACK_REPO', value: githubFeedbackRepo }
+        { name: 'MAIL_GRAPH_TENANT_ID', value: mailGraphTenantId }
+        { name: 'MAIL_GRAPH_CLIENT_ID', value: mailGraphClientId }
+        { name: 'MAIL_GRAPH_CLIENT_SECRET', value: mailGraphClientSecret }
+        { name: 'MAIL_FROM', value: mailFrom }
+        { name: 'MAIL_FROM_NAME', value: 'Homebase' }
         { name: 'AZURE_STORAGE_ACCOUNT', value: storage.name }
         { name: 'AZURE_STORAGE_CONTAINER', value: uploads.name }
         // AUTH_DEV_LOGIN staat hier bewust NIET: de testlogin werkt nooit op Azure.

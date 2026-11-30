@@ -151,6 +151,51 @@ Zonder echte sleutel testen kan ook: `GITHUB_API_URL=http://localhost:<poort>` l
 Een GitHub App kan ook (issues schrijven op naam van de app in plaats van een persoon), maar vraagt een eigen
 installatie en sleutelbeheer; voor een handvol meldingen per week is het token genoeg.
 
+### Mail als feedback is opgelost
+
+Wordt het issue van een melding gesloten als **opgelost** (*Close as completed*, of automatisch door `Fixes #12` in
+een commit of pull request), dan krijgt de melder binnen tien minuten een mail uit automation@dutchtoysgroup.com.
+Daarin staan de titel van de melding, **wie het oploste** (de auteur van de commit die het issue sloot; is het met de
+hand gesloten, dan de laatste commit die naar het issue verwees, en anders wie het sloot) en een **link naar die
+commit** en naar het issue. Code: `src/lib/feedback-resolved.ts` (gestart in `src/instrumentation.ts`),
+`src/lib/mail.ts` en `resolvedMail` in `src/lib/feedback-format.ts`.
+
+- **Geen mail** bij *Close as not planned* of dubbel, bij een melder wiens account uit staat, en bij issues die al
+  meer dan zeven dagen dicht zijn (zo krijgt niemand bij het aanzetten mails over oude meldingen).
+- **Eén keer:** de status staat in `app_homebase.feedback.resolved_mail` (`sent`, `skipped`, `failed`, `sending`). Een
+  mislukte mail wordt elke ronde opnieuw geprobeerd, hooguit vijf keer; de fout staat in `resolved_mail_error`.
+- **Uitzetten** zonder uitrol: app-instelling `FEEDBACK_MAIL_POLL=off`. Zonder mailinstellingen gebeurt er ook niets.
+
+Mailinstellingen (in de app-instellingen van `dtg-homebase-weu`). Op 30 november 2026 gezet via Graph, met dezelfde
+app-registratie als `dtg-data-platform-dashboard-weu` (Data-Platform-PRD-RG), die ook al uit automation@ mailt. Overzetten
+zonder de secret in beeld te krijgen:
+
+```bash
+SRC="-g Data-Platform-PRD-RG -n dtg-data-platform-dashboard-weu"
+T=$(az webapp config appsettings list $SRC --query "[?name=='MS_GRAPH_TENANT_ID'].value|[0]" -o tsv)
+C=$(az webapp config appsettings list $SRC --query "[?name=='MS_GRAPH_CLIENT_ID'].value|[0]" -o tsv)
+S=$(az webapp config appsettings list $SRC --query "[?name=='MS_GRAPH_CLIENT_SECRET'].value|[0]" -o tsv)
+az webapp config appsettings set -g EXITNotion-RG -n dtg-homebase-weu -o none --settings \
+  "MAIL_GRAPH_TENANT_ID=$T" "MAIL_GRAPH_CLIENT_ID=$C" "MAIL_GRAPH_CLIENT_SECRET=$S" \
+  "MAIL_FROM=automation@dutchtoysgroup.com" "MAIL_FROM_NAME=Homebase"; unset T C S
+```
+
+Verloopt die secret, dan moet hij hier ook opnieuw gezet worden. Staat Graph ingesteld, dan gaat het via Graph, anders
+via SMTP:
+
+| Instelling | Betekenis |
+|---|---|
+| `MAIL_GRAPH_TENANT_ID`, `MAIL_GRAPH_CLIENT_ID`, `MAIL_GRAPH_CLIENT_SECRET` | App-registratie in Entra met de toepassingsmachtiging **Mail.Send** (mag versturen uit `MAIL_FROM`) |
+| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | Of SMTP. Poort 465 gebruikt TLS meteen, andere poorten STARTTLS |
+| `MAIL_FROM` | Afzender, standaard `automation@dutchtoysgroup.com` |
+| `MAIL_FROM_NAME` | Naam van de afzender, standaard `Homebase` |
+
+Testmail met dezelfde instellingen (bijvoorbeeld lokaal met de waarden in `.env.local`):
+
+```bash
+node --env-file-if-exists=.env.local --experimental-strip-types scripts/test-mail.ts sdijk@dutchtoysgroup.com
+```
+
 ## Database op het dataplatform
 
 Het dataplatform staat alleen Entra-login toe, dus geen wachtwoord: de web-app logt in met zijn managed identity
@@ -170,15 +215,20 @@ dus van `r_homebase`. Meekijken als lid van Data-Platform-Beheer: `SET ROLE r_ho
 
 Met de hand (er is geen workflow voor; de geheimen staan alleen in de app-instellingen). Neem bij elke run de
 **bestaande** geheimen over, anders wordt iedereen uitgelogd (`AUTH_SECRET`), breekt het inloggen
-(`ADMIN_SSO_SECRET`) of staat de feedbackknop weer uit (`GITHUB_FEEDBACK_TOKEN`):
+(`ADMIN_SSO_SECRET`), staat de feedbackknop weer uit (`GITHUB_FEEDBACK_TOKEN`) of stoppen de mails over opgeloste
+feedback (`MAIL_GRAPH_*`):
 
 ```bash
 AUTH=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='AUTH_SECRET'].value" -o tsv)
 SSO=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='ADMIN_SSO_SECRET'].value" -o tsv)
 PLAT=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='PLATFORM_SECRET'].value" -o tsv)
 GHF=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='GITHUB_FEEDBACK_TOKEN'].value" -o tsv)
+MGT=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='MAIL_GRAPH_TENANT_ID'].value" -o tsv)
+MGC=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='MAIL_GRAPH_CLIENT_ID'].value" -o tsv)
+MGS=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='MAIL_GRAPH_CLIENT_SECRET'].value" -o tsv)
 az deployment group create -g EXITNotion-RG --template-file infra/main.bicep \
-  --parameters authSecret="$AUTH" adminSsoSecret="$SSO" platformSecret="$PLAT" githubFeedbackToken="$GHF" adminEmails="sdijk@dutchtoysgroup.com" assignStorageRole=false
+  --parameters authSecret="$AUTH" adminSsoSecret="$SSO" platformSecret="$PLAT" githubFeedbackToken="$GHF" \
+  mailGraphTenantId="$MGT" mailGraphClientId="$MGC" mailGraphClientSecret="$MGS" adminEmails="sdijk@dutchtoysgroup.com" assignStorageRole=false
 ```
 
 `assignStorageRole=false`: met alleen **Contributor** op EXITNotion-RG mag je geen rollen toekennen. De rol
