@@ -3,6 +3,7 @@ import { getSettings } from "@/lib/settings";
 import { saveSettings } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SettingsHeader } from "@/components/SettingsHeader";
+import { UPDATE_REMINDERS, UPDATE_REMINDER_TEXT } from "@/lib/update-reminder";
 
 export const metadata = { title: "Instellingen" };
 
@@ -24,6 +25,23 @@ export default async function SettingsPage() {
             </span>
           </span>
         </label>
+
+        <h2 id="updates">Updates van de app</h2>
+        <p className="muted settings-note">
+          Voor de Windows- en macOS-app. Nieuwe versies komen altijd op de achtergrond binnen en worden geïnstalleerd als
+          je Homebase afsluit; hier kies je hoe vaak je een melding krijgt om meteen bij te werken.
+        </p>
+        <div className="setting-group" role="radiogroup" aria-labelledby="updates">
+          {UPDATE_REMINDERS.map((r) => (
+            <label key={r} className="setting">
+              <input type="radio" name="updateReminder" value={r} defaultChecked={settings.updateReminder === r} />
+              <span>
+                <b>{UPDATE_REMINDER_TEXT[r].label}</b>
+                <span className="muted">{UPDATE_REMINDER_TEXT[r].help}</span>
+              </span>
+            </label>
+          ))}
+        </div>
         <div>
           <SubmitButton className="btn primary">Opslaan</SubmitButton>
         </div>

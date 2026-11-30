@@ -20,6 +20,8 @@ export interface HomebaseDesktop {
    * na het inloggen laadt de app zelf de werkplek. Ontbreekt in oudere apps: die loggen in het venster in.
    */
   loginInBrowser?(): Promise<{ ok: boolean; message?: string }>;
+  /** Vanaf 1.9.0: hoe vaak de app een systeemmelding geeft over een update (instelling). Ontbreekt in oudere apps. */
+  setUpdateReminder?(reminder: "elke" | "tien" | "dagelijks"): void;
 }
 
 export function desktop(): HomebaseDesktop | null {

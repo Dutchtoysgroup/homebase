@@ -1,0 +1,1 @@
+ALTER TABLE "app_homebase"."users" ADD COLUMN "update_reminder" text DEFAULT 'elke' NOT NULL;

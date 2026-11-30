@@ -94,8 +94,8 @@ export async function findMentionTargets(query: string, pageId?: string) {
 
 export async function saveSettings(form: FormData) {
   const user = await requireUser();
-  const { setSettings } = await import("@/lib/settings");
-  await setSettings(user, { narrowPages: form.get("narrowPages") === "on" });
+  const { setSettings, parseUpdateReminder } = await import("@/lib/settings");
+  await setSettings(user, { narrowPages: form.get("narrowPages") === "on", updateReminder: parseUpdateReminder(form.get("updateReminder")) });
   revalidatePath("/", "layout");
 }
 

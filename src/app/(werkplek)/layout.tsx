@@ -8,10 +8,12 @@ import { PreloadEditor } from "@/components/Preload";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
 import { Toaster } from "@/components/Toast";
 import { requireUser } from "@/lib/session";
+import { getSettings } from "@/lib/settings";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
 
 export default async function WerkplekLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
+  const { updateReminder } = await getSettings(user);
   const sidebarWidth = clampSidebarWidth((await cookies()).get(SIDEBAR_COOKIE)?.value);
   return (
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>
@@ -22,7 +24,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
       <Sidebar user={user} />
       <SidebarResizer initial={sidebarWidth} />
       <div className="main">
-        <DesktopUpdate />
+        <DesktopUpdate reminder={updateReminder} />
         {children}
       </div>
     </div>

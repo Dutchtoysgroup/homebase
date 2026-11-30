@@ -55,6 +55,8 @@ export const users = app.table(
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     /** Instelling: pagina's smaller (leesbreedte) in plaats van over de hele breedte. */
     narrowPages: boolean("narrow_pages").notNull().default(false),
+    /** Instelling desktop-app: hoe vaak je een melding krijgt om bij te werken ("elke", "tien" of "dagelijks"). */
+    updateReminder: text("update_reminder").notNull().default("elke"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("users_email_idx").on(t.email)],

@@ -306,7 +306,7 @@ function setupUpdater() {
   autoUpdater.on("update-downloaded", (i) => {
     updateState = { status: "ready", version: i.version };
     sendUpdateState();
-    if (Notification.isSupported()) {
+    if (Notification.isSupported() && shouldNotifyUpdate()) {
       const n = new Notification({ title: "Homebase is bijgewerkt", body: `Versie ${i.version} staat klaar. Herstart Homebase om hem te gebruiken.` });
       n.on("click", () => autoUpdater.quitAndInstall());
       n.show();
@@ -316,6 +316,44 @@ function setupUpdater() {
   void check();
   setInterval(check, UPDATE_EVERY_MS);
 }
+
+/**
+ * Hoe vaak de app een systeemmelding geeft als een update klaarstaat; de web-app geeft de instelling door (vanaf
+ * 1.9.0, src/lib/update-reminder.ts). "elke": bij elke update. "dagelijks": hooguit één keer per dag. "tien": geen
+ * systeemmelding; de balk in de web-app meldt zich na tien nieuwe versies. Installeren bij afsluiten gaat altijd door.
+ */
+type Reminder = "elke" | "tien" | "dagelijks";
+const reminderFile = () => path.join(app.getPath("userData"), "updates.json");
+function loadReminder(): { reminder: Reminder; lastNotifiedDay?: string } {
+  try {
+    const r = JSON.parse(fs.readFileSync(reminderFile(), "utf8")) as { reminder?: string; lastNotifiedDay?: string };
+    return { reminder: r.reminder === "tien" || r.reminder === "dagelijks" ? r.reminder : "elke", lastNotifiedDay: r.lastNotifiedDay };
+  } catch {
+    return { reminder: "elke" };
+  }
+}
+function saveReminder(r: { reminder: Reminder; lastNotifiedDay?: string }) {
+  try {
+    fs.writeFileSync(reminderFile(), JSON.stringify(r));
+  } catch {
+    /* dan hoogstens een melding te veel */
+  }
+}
+function shouldNotifyUpdate() {
+  const r = loadReminder();
+  if (r.reminder === "tien") return false;
+  if (r.reminder === "elke") return true;
+  const today = new Date().toLocaleDateString("sv-SE");
+  if (r.lastNotifiedDay === today) return false;
+  saveReminder({ ...r, lastNotifiedDay: today });
+  return true;
+}
+ipcMain.on("homebase:update-reminder", (e, reminder: unknown) => {
+  // Alleen vanuit Homebase zelf.
+  if (!isInApp(e.sender.getURL()) || (reminder !== "elke" && reminder !== "tien" && reminder !== "dagelijks")) return;
+  const r = loadReminder();
+  if (r.reminder !== reminder) saveReminder({ ...r, reminder });
+});
 
 ipcMain.handle("homebase:update-state", () => updateState);
 ipcMain.handle("homebase:check-updates", async () => {

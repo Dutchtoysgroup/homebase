@@ -17,10 +17,12 @@ export interface DesktopRelease {
   notesUrl: string;
   downloads: typeof DOWNLOADS;
   available: { mac: boolean; windows: boolean };
+  /** De laatste (hooguit honderd) uitgebrachte versies, nieuwste eerst. Voor de instelling "eens per tien updates". */
+  versions: string[];
 }
 
 export async function latestDesktopRelease(): Promise<DesktopRelease> {
-  const empty: DesktopRelease = { version: null, publishedAt: null, notesUrl: RELEASES, downloads: DOWNLOADS, available: { mac: false, windows: false } };
+  const empty: DesktopRelease = { version: null, publishedAt: null, notesUrl: RELEASES, downloads: DOWNLOADS, available: { mac: false, windows: false }, versions: [] };
   try {
     const res = await fetch("https://api.github.com/repos/Dutchtoysgroup/homebase/releases/latest", {
       headers: { Accept: "application/vnd.github+json", "User-Agent": "homebase" },
@@ -36,8 +38,25 @@ export async function latestDesktopRelease(): Promise<DesktopRelease> {
       notesUrl: r.html_url ?? RELEASES,
       downloads: DOWNLOADS,
       available: { mac: names.has("Homebase-macOS.dmg"), windows: names.has("Homebase-Windows-Setup.exe") },
+      versions: await releaseVersions(),
     };
   } catch {
     return empty;
+  }
+}
+
+/** Versies van de laatste honderd gepubliceerde releases (geen concepten of voorversies). Leeg als GitHub niet antwoordt. */
+async function releaseVersions(): Promise<string[]> {
+  try {
+    const res = await fetch("https://api.github.com/repos/Dutchtoysgroup/homebase/releases?per_page=100", {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "homebase" },
+      next: { revalidate: 600 },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return [];
+    const list = (await res.json()) as { tag_name?: string; draft?: boolean; prerelease?: boolean }[];
+    return list.filter((r) => !r.draft && !r.prerelease && r.tag_name).map((r) => r.tag_name!.replace(/^v/, ""));
+  } catch {
+    return [];
   }
 }

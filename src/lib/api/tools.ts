@@ -112,15 +112,16 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_settings",
-    description: "Je persoonlijke instellingen in Homebase, zoals narrowPages (pagina's smaller in plaats van over de hele breedte).",
+    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte) en updateReminder (hoe vaak de desktop-app vraagt om bij te werken).",
     input: z.object({}),
     write: false,
     run: async (user) => (await import("@/lib/settings")).getSettings(user),
   }),
   tool({
     name: "update_settings",
-    description: "Wijzig je persoonlijke instellingen. narrowPages: true = pagina's in leesbreedte, false = over de hele breedte (standaard).",
-    input: z.object({ narrowPages: z.boolean().optional() }),
+    description:
+      "Wijzig je persoonlijke instellingen. narrowPages: true = pagina's in leesbreedte, false = over de hele breedte (standaard). updateReminder: hoe vaak de desktop-app een melding geeft om bij te werken: \"elke\" = bij elke nieuwe versie (standaard), \"tien\" = pas als er tien nieuwe versies zijn, \"dagelijks\" = hooguit één keer per dag.",
+    input: z.object({ narrowPages: z.boolean().optional(), updateReminder: z.enum(["elke", "tien", "dagelijks"]).optional() }),
     write: true,
     run: async (user, i) => (await import("@/lib/settings")).setSettings(user, i),
   }),

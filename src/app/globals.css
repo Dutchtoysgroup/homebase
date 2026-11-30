@@ -1073,4 +1073,8 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 .settings-form { display: grid; gap: 14px; }
 .setting { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); cursor: pointer; }
 .setting input { margin-top: 3px; }
+.setting:has(input:checked) { border-color: color-mix(in oklch, var(--primary) 45%, var(--hairline)); }
+.setting-group { display: grid; gap: 8px; }
+.settings-form h2 { margin-bottom: -4px; }
+.settings-note { margin: 0; font-size: 14px; max-width: 64ch; }
 .setting > span { display: grid; gap: 2px; }
