@@ -2,8 +2,10 @@ import Link from "next/link";
 import { adminOverview } from "@/lib/admin";
 import { requireUser } from "@/lib/session";
 import { LEVEL_LABELS } from "@/lib/permissions";
-import { adminCreateTeam, adminSetActive, adminSetMember, adminTransfer, renameSharedSpace, trashSharedSpace } from "@/app/actions";
-import { ArrowRight, ArrowRightLeft, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
+import { adminCreateTeam, adminSetActive, adminSetMember, adminTransfer, renameSharedSpace, saveOnboardingAction, trashSharedSpace } from "@/app/actions";
+import { getOnboarding } from "@/lib/onboarding";
+import { GiveOnboarding } from "@/components/GiveOnboarding";
+import { ArrowRight, ArrowRightLeft, ListChecks, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
@@ -23,6 +25,8 @@ const ACTIONS: Record<string, string> = {
   "teamruimte.teruggezet": "Zette teamruimte terug",
   "werk.overgedragen": "Droeg werk over",
   "notion.import": "Importeerde uit Notion",
+  "startchecklist.aangepast": "Paste de startchecklist aan",
+  "startchecklist.uitgedeeld": "Gaf de startchecklist aan iedereen",
 };
 
 const fmt = (d: Date | null) =>
@@ -39,7 +43,7 @@ export default async function AdminPage() {
       </article>
     );
   }
-  const { people, teams, recentLog } = await adminOverview(user);
+  const [{ people, teams, recentLog }, onboarding] = await Promise.all([adminOverview(user), getOnboarding()]);
   const names = new Map(people.map((p) => [p.id, p.name]));
   const stats = [
     { label: "Actieve gebruikers", value: people.filter((p) => p.active).length, icon: UserCheck },
@@ -158,6 +162,35 @@ export default async function AdminPage() {
       <form action={adminCreateTeam} className="row" style={{ marginTop: 12 }}>
         <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="name" id="team-name" placeholder="Bijvoorbeeld Social Media Hub" aria-label="Naam van de teamruimte" required style={{ flex: "1 1 260px", maxWidth: 360 }} />
         <SubmitButton className="btn">Teamruimte maken</SubmitButton>
+      </form>
+      </section>
+
+      <section className="section">
+      <h2><ListChecks aria-hidden /> Startchecklist voor nieuwe stagiairs</h2>
+      <p className="muted">
+        Wie voor het eerst inlogt, krijgt in zijn privé-ruimte een pagina met deze stappen om af te vinken. Aanpassen geldt voor nieuwe
+        stagiairs; wie de lijst al heeft, houdt zijn eigen versie.
+      </p>
+      <form action={saveOnboardingAction} className="onboarding-form">
+        <label className="row-check">
+          <input type="checkbox" name="enabled" defaultChecked={onboarding.enabled} /> Nieuwe stagiairs krijgen de checklist
+        </label>
+        <label>
+          Titel
+          <input name="title" defaultValue={onboarding.title} maxLength={120} required />
+        </label>
+        <label>
+          Uitleg bovenaan
+          <input name="intro" defaultValue={onboarding.intro} maxLength={500} />
+        </label>
+        <label>
+          Stappen (één per regel)
+          <textarea name="items" rows={Math.min(14, onboarding.items.length + 2)} defaultValue={onboarding.items.join("\n")} />
+        </label>
+        <div className="row">
+          <SubmitButton className="btn primary">Opslaan</SubmitButton>
+          <GiveOnboarding />
+        </div>
       </form>
       </section>
 

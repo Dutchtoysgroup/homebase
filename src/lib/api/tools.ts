@@ -613,6 +613,33 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => ((await (await import("@/lib/row-templates")).deleteTemplate(user, i.databaseId, i.templateId)), { ok: true }),
   }),
 
+  tool({
+    name: "export_page",
+    description: "Een pagina als één Markdown-document, met subpages: true ook alle subpagina's en databases eronder (bijvoorbeeld een stageverslag). In de app kan het ook als PDF of Word.",
+    input: z.object({ pageId: uuid, subpages: z.boolean().optional() }),
+    write: false,
+    run: async (user, { pageId, subpages }) => {
+      const { buildExport, exportMarkdown } = await import("@/lib/export");
+      const exp = await buildExport(user, pageId, { subpages: subpages ?? false });
+      return { title: exp.title, pages: exp.sections.length, truncated: exp.truncated, markdown: exportMarkdown(exp) };
+    },
+  }),
+  tool({
+    name: "get_onboarding",
+    description: "De startchecklist voor nieuwe stagiairs (titel, uitleg, stappen, aan of uit). Aanpassen kan een beheerder met set_onboarding.",
+    input: z.object({}),
+    write: false,
+    run: async () => (await import("@/lib/onboarding")).getOnboarding(),
+  }),
+  tool({
+    name: "set_onboarding",
+    description: "Pas de startchecklist voor nieuwe stagiairs aan (alleen beheerders).",
+    input: z.object({ enabled: z.boolean(), title: z.string().min(1).max(120), intro: z.string().max(500), items: z.array(z.string().min(1).max(200)).max(40) }),
+    write: true,
+    adminOnly: true,
+    run: async (user, i) => (await import("@/lib/onboarding")).setOnboarding(user, i),
+  }),
+
   // --- Urenregistratie --------------------------------------------------------------------------
   tool({
     name: "start_timer",

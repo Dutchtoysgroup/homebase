@@ -81,6 +81,7 @@ if (ssoEnabled) {
           return null;
         }
         const user = await upsertUserFromLogin({
+          onboarding: true,
           entraOid: null,
           marketingId: t.marketingId,
           email: t.email,
@@ -143,6 +144,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const email = (profile?.email as string | undefined) ?? (profile?.preferred_username as string | undefined);
       if (!oid || !email) return false;
       const user = await upsertUserFromLogin({
+        onboarding: true,
         entraOid: oid,
         email,
         name: (profile?.name as string | undefined) ?? email,
@@ -158,7 +160,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       } else if ((account?.provider === "sso" || account?.provider === "desktop") && user?.id) {
         token.uid = user.id; // het account is in authorize al aangemaakt of bijgewerkt
       } else if (account?.provider === "dev" && user?.id) {
-        await upsertUserFromLogin({ entraOid: null, email: user.email!, name: user.name ?? user.email! });
+        await upsertUserFromLogin({ entraOid: null, email: user.email!, name: user.name ?? user.email!, onboarding: true });
         token.uid = user.id;
       }
       return token;

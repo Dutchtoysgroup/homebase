@@ -28,9 +28,11 @@ export const renderers: {
   database: (props: { databaseId: string; viewId: string }) => ReactNode;
   chart: (props: { props: ChartProps; update: (patch: Partial<ChartProps>) => void; editable: boolean }) => ReactNode;
 } = {
+  // Op de server (export, Markdown) is er geen browser-weergave; dan een korte tekst in plaats van niets, want
+  // BlockNote verwacht bij elk blok een element.
   mention: ({ label }) => label,
-  database: () => null,
-  chart: () => null,
+  database: () => <p>[Database]</p>,
+  chart: ({ props }) => <p>[Grafiek{props.title ? `: ${props.title}` : ""}]</p>,
 };
 
 const Mention = createReactInlineContentSpec(

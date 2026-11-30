@@ -30,6 +30,8 @@ export async function upsertUserFromLogin(input: {
   email: string;
   name: string;
   isAdmin?: boolean;
+  /** Bij echt inloggen: de startchecklist geven als iemand hem nog niet heeft (src/lib/onboarding.ts). */
+  onboarding?: boolean;
 }): Promise<User> {
   const email = input.email.toLowerCase();
   // Via SSO eerst op het Marketing-id, en anders op e-mail: zo krijgt een bestaand account (bijvoorbeeld van
@@ -61,6 +63,11 @@ export async function upsertUserFromLogin(input: {
   await ensurePrivateSpace(user);
   // Stagiair-werkplek (R10): eenmalig inrichten. Dynamisch geïmporteerd om een import-kring te voorkomen.
   await (await import("./databases")).provisionWorkspace(user);
+  if (input.onboarding) {
+    await (await import("./onboarding"))
+      .ensureOnboarding({ id: user.id, name: user.name, email: user.email, isAdmin: user.isAdmin, active: user.active })
+      .catch((e) => console.error("Startchecklist maken mislukt", e));
+  }
   return user;
 }
 

@@ -169,6 +169,13 @@
       "when": 1796053357708,
       "tag": "0023_urenregistratie",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796053916269,
+      "tag": "0024_startchecklist",
+      "breakpoints": true
     }
   ]
 }

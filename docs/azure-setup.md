@@ -166,6 +166,18 @@ commit** en naar het issue. Code: `src/lib/feedback-resolved.ts` (gestart in `sr
   mislukte mail wordt elke ronde opnieuw geprobeerd, hooguit vijf keer; de fout staat in `resolved_mail_error`.
 - **Uitzetten** zonder uitrol: app-instelling `FEEDBACK_MAIL_POLL=off`. Zonder mailinstellingen gebeurt er ook niets.
 
+### Herinneringen en overzichtsmail
+
+Elk kwartier, vanaf 8 uur Nederlandse tijd (`src/lib/digest.ts`, gestart in `src/background-jobs.ts`):
+
+- **Herinneringen bij deadlines**: een melding in Homebase de dag vóór en op de dag van een deadline van iemands
+  taken. Staat standaard aan; per persoon uit te zetten in Instellingen.
+- **Per mail** (standaard uit, per persoon aan te zetten): één herinneringsmail per ochtend, en een dagoverzicht (werkdagen)
+  of weekoverzicht (maandag). Alleen als er iets in staat.
+- **Eén keer:** wat verstuurd is, staat in `app_homebase.sent_log` (60 dagen bewaard). Mislukt een mail, dan wordt hij
+  het volgende kwartier opnieuw geprobeerd.
+- **Uitzetten** zonder uitrol: app-instelling `REMINDERS_POLL=off`.
+
 Mailinstellingen (in de app-instellingen van `dtg-homebase-weu`). Op 30 november 2026 gezet via Graph, met dezelfde
 app-registratie als `dtg-data-platform-dashboard-weu` (Data-Platform-PRD-RG), die ook al uit automation@ mailt. Overzetten
 zonder de secret in beeld te krijgen:

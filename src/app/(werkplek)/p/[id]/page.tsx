@@ -27,6 +27,7 @@ import { FollowButton } from "@/components/FollowButton";
 import { SaveAsTemplate } from "@/components/SaveAsTemplate";
 import { LogTime } from "@/components/TimeControls";
 import { Backlinks } from "@/components/Backlinks";
+import { ExportMenu } from "@/components/ExportMenu";
 import { isFollowing } from "@/lib/follows";
 
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
@@ -135,6 +136,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         )}
         {!isDatabase && !page.deletedAt && <FollowButton key={`fo-${page.id}`} pageId={page.id} initial={following} />}
         {!isDatabase && <VersionHistory key={`h-${page.id}`} pageId={page.id} />}
+        <ExportMenu key={`e-${page.id}`} pageId={page.id} hasChildren={children.length > 0} />
         {!page.deletedAt && <FavoriteButton key={`f-${page.id}`} pageId={page.id} initial={!!fav} />}
       </header>
 

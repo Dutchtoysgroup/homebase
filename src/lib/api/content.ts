@@ -23,7 +23,10 @@ export async function editor() {
     import("@blocknote/server-util/dom"),
     import("@/components/editor/schema"),
   ]);
-  sharedDocument ??= getDocument();
+  // Eén document per proces, ook als deze module (in ontwikkeling) twee keer geladen wordt: twee jsdom-documenten
+  // botsen in BlockNote ("conflicting DOM globals").
+  const g = globalThis as { __homebaseEditorDocument?: Document };
+  sharedDocument ??= g.__homebaseEditorDocument ??= getDocument();
   return ServerBlockNoteEditor.create({ schema: editorSchema }, sharedDocument);
 }
 

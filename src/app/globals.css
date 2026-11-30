@@ -1543,3 +1543,8 @@ a.chart-title:hover { text-decoration: underline; }
 .bn-block-content[data-content-type="chart"] { width: 100%; }
 .bn-block-content[data-content-type="chart"] > * { flex: 1; min-width: 0; }
 .chart-block { width: 100%; box-sizing: border-box; }
+.onboarding-form { display: grid; gap: 10px; max-width: 640px; }
+.onboarding-form > label:not(.row-check) { display: grid; gap: 4px; font-size: 13px; font-weight: 500; }
+.onboarding-form textarea { width: 100%; padding: 8px 10px; font: inherit; border-radius: 9px; border: 1px solid var(--hairline-strong); background: var(--card); color: inherit; resize: vertical; }
+.export-menu .menu-item { text-decoration: none; color: inherit; }
+.export-sub { padding: 6px 8px; font-size: 13px; border-top: 1px solid var(--hairline); margin-top: 4px; }

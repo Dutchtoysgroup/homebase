@@ -63,6 +63,8 @@ export const users = app.table(
     reminderEmail: boolean("reminder_email").notNull().default(false),
     /** Instelling: overzichtsmail "uit", "dagelijks" of "wekelijks" (maandagochtend). Standaard uit. */
     digest: text("digest").notNull().default("uit"),
+    /** De startchecklist die deze gebruiker kreeg (src/lib/onboarding.ts); leeg = nog niet gekregen. */
+    onboardingPageId: uuid("onboarding_page_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("users_email_idx").on(t.email)],
@@ -476,6 +478,14 @@ export const timeEntries = app.table(
   },
   (t) => [index("time_entries_page_idx").on(t.pageId), index("time_entries_user_idx").on(t.userId, t.startedAt)],
 );
+
+/** Instellingen van Homebase zelf, door beheerders aan te passen (zoals de startchecklist). */
+export const appSettings = app.table("app_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** Een pagina of item volgen (zoals "abonneren" in Monday): meldingen bij reacties en wijzigingen. */
 export const pageFollows = app.table(

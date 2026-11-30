@@ -482,6 +482,27 @@ export async function runningTimerAction() {
   return (await timeLib()).runningTimer(user);
 }
 
+// --- Startchecklist (beheer) -----------------------------------------------------------------
+
+export async function saveOnboardingAction(form: FormData) {
+  const user = await requireUser();
+  const { setOnboarding } = await import("@/lib/onboarding");
+  await setOnboarding(user, {
+    enabled: form.get("enabled") === "on",
+    title: str(form, "title"),
+    intro: str(form, "intro"),
+    items: str(form, "items").split("\n").map((l) => l.trim()).filter(Boolean),
+  });
+  revalidatePath("/instellingen/beheer");
+}
+
+export async function giveOnboardingAction() {
+  const user = await requireUser();
+  const n = await (await import("@/lib/onboarding")).giveOnboardingToEveryone(user);
+  revalidatePath("/instellingen/beheer");
+  return n;
+}
+
 // --- Volgen ----------------------------------------------------------------------------------
 
 export async function setFollowAction(pageId: string, on: boolean) {
