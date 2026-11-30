@@ -138,6 +138,7 @@ export function TableView({ api, schema, view, rows, people, editable, ctx }: Vi
         {props.map((p) => (
           <td key={p.id} className={`col-${p.type}`}>
             <Cell
+              rowId={row.id}
               property={p}
               value={row.props[p.id] ?? null}
               people={people}

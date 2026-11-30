@@ -108,6 +108,7 @@ export function redactSchema(schema: DbSchema, perms: BoardPerms): DbSchema {
       .map((p) => (p.id === gp ? { ...p, options: (p.options ?? []).filter((o) => !perms.hiddenGroups.has(o.id)) } : p))
       // Een samentelling of formule mag niet verklappen wat er in een verborgen kolom staat.
       .filter((p) => !(p.type === "rollup" && p.rollup && hidden.has(p.rollup.relation))),
+    templates: schema.templates?.map((t) => ({ ...t, props: Object.fromEntries(Object.entries(t.props).filter(([k]) => !hidden.has(k))) })),
     viewTrash: schema.viewTrash?.filter((v) => ![...(v.filters ?? []), ...(v.sorts ?? []), ...(v.colorRules ?? [])].some((x) => hidden.has(x.property)) && !(v.visible ?? []).some((id) => hidden.has(id))),
     views: schema.views.map((v) => ({
       ...v,

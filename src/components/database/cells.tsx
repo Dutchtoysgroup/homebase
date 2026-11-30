@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Mail, MapPin, Phone, Search } from "lucide-react";
+import { Check, Mail, MapPin, Paperclip, Phone, Plus, Search } from "lucide-react";
 import {
   COLOR_LABELS,
   isComputed,
+  parseFileRef,
   type DateValue,
   type Option,
   type PropValue,
@@ -97,6 +98,8 @@ export function ValueDisplay({ property, value, people }: { property: Property; 
       );
     case "relation":
       return <RelationDisplay property={property} value={value as string[]} />;
+    case "files":
+      return <FileChips refs={value as string[]} />;
     case "id":
       return <span className="num muted">{formatId(property, value)}</span>;
     case "createdBy":
@@ -159,6 +162,8 @@ export interface CellProps {
   people: People;
   editable: boolean;
   onChange: (value: PropValue) => void;
+  /** Bij bestanden: de rij waar ze bij horen (bepaalt wie ze mag openen). */
+  rowId?: string;
   /** Nieuwe keuze aanmaken bij keuze-, meerkeuze- en statusvelden. */
   onCreateOption?: (name: string) => Option | null;
 }
@@ -180,6 +185,8 @@ export function Cell(props: CellProps) {
       return <InlineInput {...props} />;
     case "relation":
       return <RelationCell {...props} />;
+    case "files":
+      return props.rowId ? <FilesCell {...props} rowId={props.rowId} /> : <ValueDisplay property={property} value={value} people={people} />;
     case "checkbox":
       return (
         <input
@@ -501,5 +508,68 @@ function DateCell({ property, value, onChange, people }: CellProps) {
         </div>
       </div>
     </Popover>
+  );
+}
+
+/** Bestanden als klikbare chips; openen gaat via /api/files, met de rechten van de rij. */
+function FileChips({ refs, onRemove }: { refs: string[]; onRemove?: (ref: string) => void }) {
+  return (
+    <span className="chips files-chips">
+      {refs.map((ref) => {
+        const f = parseFileRef(ref);
+        return (
+          <span key={ref} className="file-chip">
+            <a href={`/api/files/${f.id}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title={f.name}>
+              <Paperclip className="inline-icon" aria-hidden />
+              {f.name}
+            </a>
+            {onRemove && (
+              <button type="button" className="file-remove" aria-label={`${f.name} weghalen`} onClick={(e) => (e.stopPropagation(), onRemove(ref))}>
+                ×
+              </button>
+            )}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** Bestanden toevoegen (uploaden naar de rij) en weghalen. */
+function FilesCell({ value, onChange, rowId, property }: CellProps & { rowId: string }) {
+  const refs = (value as string[] | null) ?? [];
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const upload = async (list: FileList | null) => {
+    if (!list?.length) return;
+    setBusy(true);
+    setError(null);
+    const added: string[] = [];
+    for (const file of Array.from(list)) {
+      const fd = new FormData();
+      fd.set("file", file);
+      fd.set("pageId", rowId);
+      const res = await fetch("/api/files", { method: "POST", body: fd }).catch(() => null);
+      const json = res ? ((await res.json().catch(() => ({}))) as { id?: string; error?: string }) : { error: "Uploaden is niet gelukt." };
+      if (!res?.ok || !json.id) {
+        setError(json.error ?? "Uploaden is niet gelukt.");
+        continue;
+      }
+      added.push(`${json.id}/${file.name.replace(/[/\n]/g, "_").slice(0, 255) || "bestand"}`);
+    }
+    setBusy(false);
+    if (added.length) onChange([...refs, ...added]);
+    if (input.current) input.current.value = "";
+  };
+  return (
+    <span className="files-cell" onClick={(e) => e.stopPropagation()}>
+      <FileChips refs={refs} onRemove={(ref) => onChange(refs.filter((r) => r !== ref))} />
+      <button type="button" className="icon-btn files-add" aria-label={`Bestand toevoegen aan ${property.name}`} title="Bestand toevoegen" disabled={busy} onClick={() => input.current?.click()}>
+        {busy ? "…" : <Plus aria-hidden />}
+      </button>
+      <input ref={input} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
+      {error && <span className="cell-error" role="alert">{error}</span>}
+    </span>
   );
 }

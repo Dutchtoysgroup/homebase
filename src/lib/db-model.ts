@@ -32,7 +32,7 @@ export type StatusGroup = (typeof STATUS_GROUPS)[number];
 export const STATUS_GROUP_LABELS: Record<StatusGroup, string> = { todo: "Te doen", doing: "Bezig", done: "Klaar" };
 
 export const PROPERTY_TYPES = [
-  "text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place",
+  "text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place", "files",
   "relation", "rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy",
 ] as const;
 export type PropertyType = (typeof PROPERTY_TYPES)[number];
@@ -49,6 +49,7 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
   phone: "Telefoon",
   email: "E-mail",
   place: "Plaats",
+  files: "Bestanden",
   relation: "Relatie",
   rollup: "Samentelling",
   formula: "Formule",
@@ -65,7 +66,7 @@ export const isComputed = (type: PropertyType) => COMPUTED_TYPES.has(type);
 
 /** Groepen in het menu "Type kiezen", zoals in Notion. */
 export const PROPERTY_TYPE_GROUPS: { label: string; types: PropertyType[] }[] = [
-  { label: "Basis", types: ["text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place"] },
+  { label: "Basis", types: ["text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place", "files"] },
   { label: "Gekoppeld en berekend", types: ["relation", "rollup", "formula", "id"] },
   { label: "Automatisch", types: ["createdTime", "lastEditedTime", "createdBy", "lastEditedBy"] },
 ];
@@ -225,6 +226,22 @@ export const dbSchemaSchema = z.object({
    * een gebruiker hier meestuurt, telt niet.
    */
   viewTrash: z.array(viewSchema.extend({ deletedAt: z.string().max(40), deletedBy: z.string().max(40).optional() })).max(20).optional(),
+  /**
+   * Sjablonen voor nieuwe rijen (zoals in Notion): naam, waarden en de inhoud van de rijpagina (BlockNote-blokken).
+   * In de titel wordt {datum} vervangen door de datum van vandaag.
+   */
+  templates: z
+    .array(
+      z.object({
+        id,
+        name: z.string().min(1).max(100),
+        title: z.string().max(300).default(""),
+        props: z.record(z.string(), z.unknown()).default({}),
+        blocks: z.array(z.unknown()).max(1000).optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
   /** Bord in de stijl van Monday (zie src/lib/board-model.ts): de groepen zijn de keuzes van dit keuzeveld. */
   board: z.object({ groupProperty: id }).optional(),
 });
@@ -253,6 +270,13 @@ export interface Row {
   updatedBy?: string | null;
 }
 
+const FILE_REF = /^[0-9a-f-]{36}\/[^/\n]{1,255}$/i;
+/** "bestand-id/naam" uit elkaar halen. */
+export function parseFileRef(ref: string): { id: string; name: string } {
+  const i = ref.indexOf("/");
+  return { id: ref.slice(0, i), name: ref.slice(i + 1) };
+}
+
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/);
 
 /** Controleert en normaliseert een waarde voor een veld. Ongeldige waarden worden null. */
@@ -267,6 +291,9 @@ export function cleanValue(property: Property, value: unknown): PropValue {
       return typeof value === "string" ? value.replace(/[^\d+()\-\s.]/g, "").slice(0, 40) : null;
     case "email":
       return typeof value === "string" ? value.trim().slice(0, 254) : null;
+    case "files":
+      // Elk bestand als "bestand-id/naam" (het bestand zelf staat in de tabel files, bij de pagina van de rij).
+      return Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string" && FILE_REF.test(v)))].slice(0, 30) : [];
     case "relation":
       return Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v)))].slice(0, 100) : [];
     case "id":

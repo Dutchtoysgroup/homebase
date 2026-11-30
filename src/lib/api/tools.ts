@@ -367,7 +367,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked). Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, relation (relation.databaseId), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery; met filters, sorts, groupBy, visible en colorRules.",
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked). Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als "bestand-id/naam"; uploaden kan alleen in de app), relation (relation.databaseId), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery; met filters, sorts, groupBy, visible en colorRules.",
     input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
     run: async (user, i) => dbs.saveSchema(user, i.databaseId, i.schema),
@@ -577,6 +577,40 @@ export const TOOLS: Tool[] = [
     input: z.object({ pageId: uuid, following: z.boolean().optional().describe("Standaard true") }),
     write: true,
     run: async (user, { pageId, following }) => (await import("@/lib/follows")).setFollow(user, pageId, following ?? true),
+  }),
+
+  tool({
+    name: "get_backlinks",
+    description: "Pagina's die naar deze pagina verwijzen: met een @-verwijzing of link in hun tekst, of rijen met een relatie ernaar. Alleen wat je zelf kunt openen.",
+    input: z.object({ pageId: uuid }),
+    write: false,
+    run: async (user, { pageId }) => ({ links: await (await import("@/lib/backlinks")).getBacklinks(user, pageId) }),
+  }),
+
+  // --- Sjablonen voor rijen ---------------------------------------------------------------------
+  tool({
+    name: "save_row_as_template",
+    description: "Bewaar een rij (met zijn velden en de tekst op zijn pagina) als sjabloon in zijn database. De sjablonen staan in get_database onder schema.templates. In de titel wordt {datum} later vervangen door de datum van vandaag.",
+    input: z.object({ rowId: uuid, name: z.string().min(1).max(100) }),
+    write: true,
+    run: async (user, { rowId, name }) => (await import("@/lib/row-templates")).saveRowAsTemplate(user, rowId, name),
+  }),
+  tool({
+    name: "add_row_from_template",
+    description: "Maak een nieuwe rij uit een sjabloon van de database (velden en tekst). Met props overschrijf je waarden.",
+    input: z.object({ databaseId: uuid, templateId: z.string().min(1).max(40), props: z.record(z.string(), z.unknown()).optional() }),
+    write: true,
+    run: async (user, i) => {
+      const row = await (await import("@/lib/row-templates")).createFromTemplate(user, i.databaseId, i.templateId, i.props ?? {});
+      return { id: row.id, title: row.title };
+    },
+  }),
+  tool({
+    name: "delete_row_template",
+    description: "Verwijder een sjabloon uit een database.",
+    input: z.object({ databaseId: uuid, templateId: z.string().min(1).max(40) }),
+    write: true,
+    run: async (user, i) => ((await (await import("@/lib/row-templates")).deleteTemplate(user, i.databaseId, i.templateId)), { ok: true }),
   }),
 
   // --- Formulieren ------------------------------------------------------------------------------

@@ -1447,3 +1447,26 @@ a.menu-item { text-decoration: none; }
 
 /* Smalle vensters: knoppen in de bovenbalk alleen als icoon. */
 @media (max-width: 1100px) { .topbar .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+.tpl-row { display: flex; align-items: center; gap: 2px; }
+.tpl-row .menu-item { flex: 1; min-width: 0; }
+
+/* Verwijzingen naar een pagina (src/components/Backlinks.tsx) */
+.backlinks { margin-top: 28px; }
+.backlinks summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; padding: 4px 8px; border-radius: 7px; }
+.backlinks summary:hover { background: var(--secondary); color: var(--foreground); }
+.backlinks summary svg { width: 14px; height: 14px; }
+.backlinks ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 1px; }
+.backlinks a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; text-decoration: none; color: inherit; font-weight: 500; font-size: 14px; }
+.backlinks a:hover { background: var(--secondary); }
+.backlinks a svg { width: 15px; height: 15px; color: var(--muted-foreground); }
+.backlinks a .muted { font-weight: 400; font-size: 12.5px; }
+
+/* Bestanden-kolom */
+.files-cell { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.files-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.file-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 180px; padding: 1px 4px 1px 6px; border-radius: 6px; background: var(--secondary); font-size: 12.5px; }
+.file-chip a { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-chip a:hover { text-decoration: underline; }
+.file-remove { border: 0; background: none; color: var(--muted-foreground); cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; }
+.file-remove:hover { color: var(--destructive); }
+.files-add { width: 22px; height: 22px; }

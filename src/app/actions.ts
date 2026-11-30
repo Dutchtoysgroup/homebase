@@ -424,6 +424,33 @@ export async function restoreVersionAction(versionId: string) {
   return r;
 }
 
+// --- Sjablonen voor rijen ---------------------------------------------------------------------
+
+const rowTemplates = () => import("@/lib/row-templates");
+
+export async function saveRowAsTemplateAction(rowId: string, name: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await rowTemplates()).saveRowAsTemplate(user, id.parse(rowId), z.string().max(100).parse(name)));
+}
+
+export async function deleteTemplateAction(databaseId: string, templateId: string) {
+  const user = await requireUser();
+  return commentAction(async () => ((await (await rowTemplates()).deleteTemplate(user, id.parse(databaseId), z.string().min(1).max(40).parse(templateId))), {}));
+}
+
+export async function createFromTemplateAction(databaseId: string, templateId: string, extra: unknown) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const row = await (await rowTemplates()).createFromTemplate(user, id.parse(databaseId), z.string().min(1).max(40).parse(templateId), z.record(z.string().max(40), z.unknown()).parse(extra ?? {}));
+    return { id: row.id };
+  });
+}
+
+export async function getBacklinksAction(pageId: string) {
+  const user = await requireUser();
+  return commentAction(async () => ({ links: await (await import("@/lib/backlinks")).getBacklinks(user, id.parse(pageId)) }));
+}
+
 // --- Volgen ----------------------------------------------------------------------------------
 
 export async function setFollowAction(pageId: string, on: boolean) {

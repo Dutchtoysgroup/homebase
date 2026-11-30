@@ -3,7 +3,7 @@
 import { TableSkeleton } from "@/components/Skeletons";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { applyView, dayKey, matches, type Color, type Context, type Row } from "@/lib/db-model";
+import { applyView, dayKey, defaultsFromView, matches, type Color, type Context, type Row } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
 import { AddViewButton, ViewSettings } from "./menus";
@@ -14,6 +14,7 @@ import { DbExtProvider, type DbExt } from "./context";
 import { BoardView, CalendarView, GalleryView, ListView, TableView } from "./views";
 import { TimelineView } from "./TimelineView";
 import { FormView } from "./FormView";
+import { TemplateMenu } from "./TemplateMenu";
 
 const VIEW_KEY = (id: string) => `homebase:view:${id}`;
 
@@ -168,6 +169,7 @@ export function DatabaseView({
           )}
         </div>
         <span className="muted db-count">{rows.length} {rows.length === 1 ? "item" : "items"}</span>
+        <TemplateMenu databaseId={databaseId} schema={data.schema} canEdit={data.canEdit} schemaEditable={ext.schemaEditable} extra={defaultsFromView(view, data.schema, ctx)} onChanged={() => void api.reload(true)} />
         {data.schema.locked && <span className="tag neutral" title="Velden en weergaven kan alleen iemand met volledige toegang aanpassen">Vergrendeld</span>}
         {data.canEdit && (
           <ViewSettings

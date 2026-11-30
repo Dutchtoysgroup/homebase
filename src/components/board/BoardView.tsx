@@ -12,6 +12,7 @@ import { DbExtProvider, type DbExt } from "@/components/database/context";
 import { CommentCount } from "@/components/database/views";
 import { TimelineView } from "@/components/database/TimelineView";
 import { FormView, defaultForm } from "@/components/database/FormView";
+import { TemplateMenu } from "@/components/database/TemplateMenu";
 import { PropertyEditor, TYPE_ICONS } from "@/components/database/menus";
 import { Popover } from "@/components/database/Popover";
 import { useDatabase, useUndoShortcut, type DatabaseApi } from "@/components/database/useDatabase";
@@ -40,6 +41,7 @@ const COLUMN_TYPES: { type: PropertyType; label: string }[] = [
   { type: "url", label: "Link" },
   { type: "email", label: "E-mail" },
   { type: "phone", label: "Telefoon" },
+  { type: "files", label: "Bestanden" },
 ];
 
 function newColumn(type: PropertyType, label: string): Property {
@@ -216,6 +218,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             </button>
           )}
           <span className="spacer" />
+          <TemplateMenu databaseId={databaseId} schema={schema} canEdit={data.canEdit} schemaEditable={Boolean(data.canEditSchema)} extra={firstEditableGroup ? { [groupProp.id]: firstEditableGroup.id } : {}} onChanged={() => void api.reload(true)} />
           <button type="button" className="btn ghost small" onClick={() => setAutomations(true)}>
             <Zap aria-hidden /> Automatiseringen{access.automationCount ? ` (${access.automationCount})` : ""}
           </button>
@@ -541,6 +544,7 @@ function Group({
                   {columns.map((c) => (
                     <td key={c.id} className={`mb-cell mb-t-${c.type}`}>
                       <BoardCell
+                        rowId={row.id}
                         column={c}
                         value={row.props[c.id] ?? null}
                         people={people}
@@ -683,10 +687,10 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onDelete }
 // Cellen
 // ---------------------------------------------------------------------------------------------
 
-function BoardCell({ column, value, people, editable, onChange, onCreateOption }: { column: Property; value: PropValue; people: People; editable: boolean; onChange: (v: PropValue) => void; onCreateOption: (name: string) => Option | null }) {
+function BoardCell({ column, value, people, editable, onChange, onCreateOption, rowId }: { column: Property; value: PropValue; people: People; editable: boolean; onChange: (v: PropValue) => void; onCreateOption: (name: string) => Option | null; rowId?: string }) {
   if (column.type === "status" || column.type === "select") return <LabelCell column={column} value={value} editable={editable} onChange={onChange} />;
   if (column.type === "person") return <PeopleCell column={column} value={value} people={people} editable={editable} onChange={onChange} />;
-  return <Cell property={column} value={value} people={people} editable={editable} onChange={onChange} onCreateOption={onCreateOption} />;
+  return <Cell property={column} value={value} people={people} editable={editable} onChange={onChange} onCreateOption={onCreateOption} rowId={rowId} />;
 }
 
 /** Status of label als gekleurd vlak, zoals in Monday. */
@@ -971,6 +975,7 @@ function SubitemRows({
           {columns.map((c) => (
             <td key={c.id} className={`mb-cell mb-t-${c.type}`}>
               <BoardCell
+                rowId={r.id}
                 column={c}
                 value={r.props[c.id] ?? null}
                 people={people}

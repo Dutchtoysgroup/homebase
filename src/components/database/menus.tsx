@@ -24,6 +24,7 @@ import {
   LockOpen,
   Mail,
   MapPin,
+  Paperclip,
   PaintBucket,
   Phone,
   Plus,
@@ -93,6 +94,7 @@ export const TYPE_ICONS: Record<PropertyType, typeof Type> = {
   phone: Phone,
   email: Mail,
   place: MapPin,
+  files: Paperclip,
   relation: ArrowUpRight,
   rollup: Search,
   formula: Sigma,
@@ -476,6 +478,8 @@ function opsFor(type: PropertyType | "title"): FilterOp[] {
     case "multiSelect":
     case "relation":
       return ["contains", "notContains", "isEmpty", "isNotEmpty"];
+    case "files":
+      return ["isEmpty", "isNotEmpty"];
     case "date":
     case "createdTime":
     case "lastEditedTime":

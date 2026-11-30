@@ -24,6 +24,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { Comments } from "@/components/Comments";
 import { VersionHistory } from "@/components/VersionHistory";
 import { FollowButton } from "@/components/FollowButton";
+import { SaveAsTemplate } from "@/components/SaveAsTemplate";
+import { Backlinks } from "@/components/Backlinks";
 import { isFollowing } from "@/lib/follows";
 
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
@@ -180,6 +182,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           />
         )}
 
+        <Backlinks key={`b-${page.id}`} pageId={page.id} />
         {!isDatabase && <Comments key={`c-${page.id}`} pageId={page.id} variant={isRow ? "item" : "page"} />}
 
         {children.length > 0 && !isDatabase && (
@@ -218,6 +221,12 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
               </select>
               <SubmitButton className="btn ghost small"><Table2 aria-hidden /> Database</SubmitButton>
             </form>
+          </div>
+        )}
+
+        {isRow && editable && rowCtx && (
+          <div className="row page-add">
+            <SaveAsTemplate rowId={page.id} title={page.title} />
           </div>
         )}
 

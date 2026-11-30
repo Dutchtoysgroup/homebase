@@ -62,6 +62,7 @@ export function RowProperties({
           <dt>{p.name}</dt>
           <dd>
             <Cell
+              rowId={rowId}
               property={p}
               value={props[p.id] ?? null}
               people={people}
