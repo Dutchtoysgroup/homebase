@@ -2,8 +2,9 @@ import "server-only";
 import { cache } from "react";
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog, favorites, pageGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
+import { auditLog, boardRules, favorites, pageGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
+import { groupOf, isBoard, resolveBoardPerms, type BoardRule } from "./board-model";
 
 export class AccessError extends Error {
   constructor(message = "Je hebt hier geen toegang toe.") {
@@ -142,7 +143,7 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
   const [space, grantRows, membership] = await Promise.all([
     db.query.spaces.findFirst({ where: eq(spaces.id, page.spaceId) }),
     db
-      .select({ level: pageGrants.level })
+      .select({ pageId: pageGrants.pageId, level: pageGrants.level })
       .from(pageGrants)
       .where(and(eq(pageGrants.userId, user.id), inArray(pageGrants.pageId, chain.map((p) => p.id)))),
     membershipLevel(user.id, page.spaceId),
@@ -155,7 +156,30 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
   if (!can.read(result.level)) throw new AccessError();
   const viaSpace = can.read(resolveAccess({ ...spaceInput, grants: [] }).level);
 
+  // Een item op een bord (of een pagina daaronder): groepen kunnen afgeschermd zijn (src/lib/board-model.ts).
+  const i = chain.findIndex((p, n) => p.kind === "row" && chain[n + 1]?.kind === "database" && isBoard(chain[n + 1].dbSchema));
+  if (i >= 0) {
+    const board = chain[i + 1];
+    const boardIds = new Set(chain.slice(i + 1).map((p) => p.id));
+    const boardLevel = resolveAccess({ ...spaceInput, grants: grantRows.filter((g) => boardIds.has(g.pageId)).map((g) => g.level) }).level;
+    if (!can.manage(boardLevel)) {
+      const perms = resolveBoardPerms(await loadBoardRules(board.id, "group"), user.id, false);
+      const group = groupOf(board.dbSchema as never, chain[i].props as never);
+      if (group && perms.hiddenGroups.has(group)) throw new AccessError();
+      if (group && perms.readOnlyGroups.has(group) && can.edit(result.level)) result.level = "comment";
+    }
+  }
+
   return { page, space, ancestors: chain.slice(1).reverse(), ...result, viaSpace };
+}
+
+/** Rechtenregels van een bord, eventueel alleen voor kolommen of groepen. */
+export async function loadBoardRules(boardId: string, targetType?: BoardRule["targetType"]): Promise<BoardRule[]> {
+  const rows = await db
+    .select({ targetType: boardRules.targetType, targetId: boardRules.targetId, viewers: boardRules.viewers, editors: boardRules.editors })
+    .from(boardRules)
+    .where(targetType ? and(eq(boardRules.pageId, boardId), eq(boardRules.targetType, targetType)) : eq(boardRules.pageId, boardId));
+  return rows.map((r) => ({ ...r, viewers: r.viewers ?? null, editors: r.editors ?? null }));
 }
 
 /**

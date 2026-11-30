@@ -15,3 +15,7 @@ export const LazyDatabaseView = dynamic(() => import("./DatabaseView").then((m) 
 export const LazyRowProperties = dynamic(() => import("./RowProperties").then((m) => m.RowProperties), {
   loading: () => <div className="row-props" aria-busy="true" />,
 });
+
+export const LazyBoardView = dynamic(() => import("@/components/board/BoardView").then((m) => m.BoardView), {
+  loading: () => <TableSkeleton rows={5} />,
+});

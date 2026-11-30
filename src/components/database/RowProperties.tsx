@@ -15,6 +15,7 @@ export function RowProperties({
   props: initialProps,
   people,
   editable,
+  readOnly = [],
 }: {
   rowId: string;
   databaseId: string;
@@ -22,6 +23,8 @@ export function RowProperties({
   props: Props;
   people: People;
   editable: boolean;
+  /** Bord: kolommen die je ziet maar niet mag aanpassen. */
+  readOnly?: string[];
 }) {
   const [schema, setSchema] = useState(initialSchema);
   const [props, setProps] = useState(initialProps);
@@ -62,7 +65,7 @@ export function RowProperties({
               property={p}
               value={props[p.id] ?? null}
               people={people}
-              editable={editable}
+              editable={editable && !readOnly.includes(p.id)}
               onChange={(v) => change(p.id, v)}
               onCreateOption={(name) => createOption(p.id, name)}
             />

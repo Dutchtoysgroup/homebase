@@ -5,10 +5,11 @@
  */
 import { newId, type DbSchema, type Option, type Property, type View } from "./db-model";
 
-export const DB_TEMPLATES = ["leeg", "taken", "todo", "contentkalender", "notities", "projecten"] as const;
+export const DB_TEMPLATES = ["leeg", "bord", "taken", "todo", "contentkalender", "notities", "projecten"] as const;
 export type DbTemplate = (typeof DB_TEMPLATES)[number];
 export const DB_TEMPLATE_LABELS: Record<DbTemplate, string> = {
   leeg: "Lege database",
+  bord: "Bord",
   taken: "Kalender en taken",
   todo: "To Do",
   contentkalender: "Contentkalender",
@@ -153,6 +154,23 @@ export function makeDbSchema(template: DbTemplate): DbSchema {
           view({ name: "Afgeronde projecten", type: "table", sorts: [{ property: datum.id, dir: "desc" }] }),
           view({ name: "Waar zit de groei", type: "board", groupBy: groei.id }),
         ],
+      };
+    }
+    case "bord": {
+      // Zoals een nieuw bord in Monday: twee groepen, en Eigenaar, Status en Datum als kolommen.
+      const groep = prop("Groep", "select", [opt("Deze week", "blue"), opt("Later", "purple")]);
+      const eigenaar = prop("Eigenaar", "person");
+      const status = prop("Status", "status", [
+        opt("Nog niet gestart", "gray", "todo"),
+        opt("Mee bezig", "orange", "doing"),
+        opt("Vastgelopen", "red", "doing"),
+        opt("Klaar", "green", "done"),
+      ]);
+      const datum = prop("Datum", "date");
+      return {
+        properties: [groep, eigenaar, status, datum],
+        views: [view({ name: "Hoofdtabel", type: "table", groupBy: groep.id, visible: [eigenaar.id, status.id, datum.id] })],
+        board: { groupProperty: groep.id },
       };
     }
     case "leeg":

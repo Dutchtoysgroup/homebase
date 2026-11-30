@@ -38,6 +38,7 @@ op de oorspronkelijke gedeelde pagina; in de repository is het een naslagdocumen
 | 2. Plannen | Databases met tabel, bord en kalender, eigen velden en statussen, filteren, sorteren en groeperen, database midden op een pagina, Mijn taken met slimme lijsten (Vandaag, Morgen, 7 dagen), stagiair-werkplek naar Liv's voorbeeld, sjablonen (notulen, logboek, contentplanning, idee) | **Klaar** |
 | 3. Import en test | Import uit Notion (Instellingen → Importeren uit Notion) en het testplan voor twee weken naast Notion | **Import klaar**; draait sinds 29-11-2026 op Azure, de test kan starten |
 | 4. Uitbreiding | Databases met 20 veldtypes (o.a. relatie, samentelling, formule, ID, gemaakt/bewerkt om/door, telefoon, e-mail, plaats), lijst en galerij, voorwaardelijke kleur, weergavelink, vergrendelen, verwijderde rijen terugzetten; @-vermelden op gedeelde pagina's en een meldingencentrum; API en MCP | **Klaar** |
+| 5. Borden | Borden in de stijl van Monday: groepen, items, statuskolommen, slepen tussen groepen; rechten per kolom en per groep (wie ziet, wie past aan), op de server afgedwongen in app, API, zoeken en Mijn taken | **Klaar** |
 
 ## Lokaal starten
 

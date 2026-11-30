@@ -84,6 +84,15 @@ async function databaseView(user: CurrentUser, databaseId: string) {
     locked: Boolean(data.schema.locked),
     properties: data.schema.properties,
     views: data.schema.views,
+    ...(data.schema.board
+      ? {
+          board: {
+            groupProperty: data.schema.board.groupProperty,
+            groups: data.schema.properties.find((p) => p.id === data.schema.board!.groupProperty)?.options ?? [],
+            yourRights: data.board,
+          },
+        }
+      : {}),
     ...(Object.keys(errors).length ? { formulaErrors: errors } : {}),
     rows: rows.map((r) => ({ id: r.id, title: r.title, values: readableProps(data.schema, r.props, ctx), props: r.props, updatedAt: r.updatedAt })),
   };
@@ -330,7 +339,7 @@ export const TOOLS: Tool[] = [
   // --- Databases -------------------------------------------------------------------------------
   tool({
     name: "create_database",
-    description: `Maak een database (tabel, bord, kalender) als pagina. Sjablonen: ${DB_TEMPLATES.join(", ")}.`,
+    description: `Maak een database (tabel, bord, kalender) als pagina. Sjablonen: ${DB_TEMPLATES.join(", ")}. Met template "bord" krijg je een bord in de stijl van Monday: items in groepen (de keuzes van de kolom Groep), met kolommen Eigenaar, Status en Datum. Op een bord kun je per kolom en per groep afschermen wie hem ziet of aanpast (set_board_permission).`,
     input: z.object({ ...target, template: z.enum(DB_TEMPLATES).optional(), title: z.string().max(300).optional() }),
     write: true,
     run: async (user, i) => {
@@ -408,6 +417,47 @@ export const TOOLS: Tool[] = [
     input: z.object({ rowId: uuid, beforeRowId: uuid.nullable() }),
     write: true,
     run: async (user, i) => (await dbs.moveRow(user, i.rowId, i.beforeRowId), { ok: true }),
+  }),
+
+  // --- Borden: rechten per kolom en groep -----------------------------------------------------
+  tool({
+    name: "get_board_permissions",
+    description:
+      "De rechten binnen een bord: per kolom of groep wie hem ziet (viewers) en wie hem aanpast (editors); null = iedereen met toegang tot het bord. Plus wie het bord kan openen. Alleen voor wie volledige toegang tot het bord heeft.",
+    input: z.object({ boardId: uuid }),
+    write: false,
+    run: async (user, { boardId }) => (await import("@/lib/boards")).getBoardRules(user, boardId),
+  }),
+  tool({
+    name: "set_board_permission",
+    description:
+      "Scherm een kolom of groep van een bord af. viewers = wie hem mag zien, editors = wie hem mag aanpassen (collega's op id, e-mail of naam). Laat een lijst weg of geef null voor \"iedereen met toegang tot het bord\"; beide null haalt de beperking weg. Wie volledige toegang tot het bord heeft, ziet en bewerkt altijd alles. Wat iemand niet mag zien, krijgt hij nergens (app, API, zoeken, Mijn taken). Alleen voor wie volledige toegang tot het bord heeft.",
+    input: z.object({
+      boardId: uuid,
+      targetType: z.enum(["column", "group"]),
+      target: z.string().min(1).describe("Id of naam van de kolom, of van de groep"),
+      viewers: z.array(person).max(200).nullable().optional(),
+      editors: z.array(person).max(200).nullable().optional(),
+    }),
+    write: true,
+    run: async (user, i) => {
+      const data = await dbs.getDatabase(user, i.boardId);
+      if (!data.schema.board) throw new AccessError("Dit is geen bord.");
+      const n = i.target.trim().toLowerCase();
+      const list =
+        i.targetType === "column"
+          ? data.schema.properties
+          : (data.schema.properties.find((p) => p.id === data.schema.board!.groupProperty)?.options ?? []);
+      const hit = list.find((x) => x.id === i.target) ?? list.find((x) => x.name.toLowerCase() === n);
+      if (!hit) throw new AccessError(`${i.targetType === "column" ? "Kolom" : "Groep"} "${i.target}" niet gevonden.`);
+      const ids = async (refs: string[] | null | undefined) => (refs ? Promise.all(refs.map(colleagueId)) : null);
+      return (await import("@/lib/boards")).setBoardRule(user, i.boardId, {
+        targetType: i.targetType,
+        targetId: hit.id,
+        viewers: await ids(i.viewers),
+        editors: await ids(i.editors),
+      });
+    },
   }),
 
   // --- Mijn taken ------------------------------------------------------------------------------

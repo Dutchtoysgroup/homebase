@@ -255,6 +255,27 @@ export const pageGrants = app.table(
   (t) => [primaryKey({ columns: [t.pageId, t.userId] }), index("page_grants_user_idx").on(t.userId)],
 );
 
+/**
+ * Rechten binnen een bord (zie src/lib/board-model.ts): per kolom of groep wie hem ziet en wie hem aanpast.
+ * Staat los van het schema, zodat alleen wie volledige toegang heeft ze kan wijzigen. Geen regel = geen beperking.
+ */
+export const boardRules = app.table(
+  "board_rules",
+  {
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    /** column of group */
+    targetType: text("target_type", { enum: ["column", "group"] }).notNull(),
+    targetId: text("target_id").notNull(),
+    /** Gebruikers-id's die hem zien; null = iedereen met toegang tot het bord. */
+    viewers: jsonb("viewers").$type<string[] | null>(),
+    /** Gebruikers-id's die hem aanpassen; null = iedereen die het bord mag bewerken. */
+    editors: jsonb("editors").$type<string[] | null>(),
+    updatedBy: uuid("updated_by").notNull().references(() => users.id),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.targetType, t.targetId] })],
+);
+
 export const favorites = app.table(
   "favorites",
   {

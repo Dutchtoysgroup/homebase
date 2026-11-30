@@ -1,0 +1,184 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { AccessError, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createDatabase, createRow, deletedRows, deleteRow, getDatabase, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
+import { getBoardRules, setBoardRule } from "@/lib/boards";
+import { duplicatePage } from "@/lib/duplicate";
+import { searchPages } from "@/lib/search";
+import { checkItemChange, mergeBoardSchema, redactSchema, resolveBoardPerms, type BoardRule } from "@/lib/board-model";
+import { makeDbSchema } from "@/lib/db-templates";
+import type { DbSchema } from "@/lib/db-model";
+
+const stamp = Date.now();
+let sven: CurrentUser, liv: CurrentUser, nikki: CurrentUser;
+const cu = (u: CurrentUser) => ({ id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email });
+
+beforeAll(async () => {
+  sven = cu(await upsertUserFromLogin({ entraOid: `b-sven-${stamp}`, email: `b-sven-${stamp}@test.local`, name: "Sven" }));
+  liv = cu(await upsertUserFromLogin({ entraOid: `b-liv-${stamp}`, email: `b-liv-${stamp}@test.local`, name: "Liv" }));
+  nikki = cu(await upsertUserFromLogin({ entraOid: `b-nikki-${stamp}`, email: `b-nikki-${stamp}@test.local`, name: "Nikki" }));
+});
+
+describe("rechtenmodel (pure functies)", () => {
+  const schema = makeDbSchema("bord");
+  const [groep, eigenaar, status] = schema.properties;
+  const [dezeWeek, later] = groep.options!;
+  const rules: BoardRule[] = [
+    { targetType: "column", targetId: status.id, viewers: ["a"], editors: null },
+    { targetType: "column", targetId: eigenaar.id, viewers: null, editors: ["a"] },
+    { targetType: "group", targetId: later.id, viewers: ["a"], editors: ["a"] },
+  ];
+
+  it("wie volledige toegang heeft, mag alles", () => {
+    const p = resolveBoardPerms(rules, "b", true);
+    expect(p.manage).toBe(true);
+    expect(p.hiddenColumns.size + p.readOnlyColumns.size + p.hiddenGroups.size).toBe(0);
+  });
+
+  it("verbergt kolommen en groepen voor wie niet op de lijst staat", () => {
+    const p = resolveBoardPerms(rules, "b", false);
+    expect([...p.hiddenColumns]).toEqual([status.id]);
+    expect(p.readOnlyColumns).toEqual(new Set([status.id, eigenaar.id]));
+    expect([...p.hiddenGroups]).toEqual([later.id]);
+    const r = redactSchema(schema, p);
+    expect(r.properties.map((x) => x.id)).not.toContain(status.id);
+    expect(r.properties.find((x) => x.id === groep.id)!.options!.map((o) => o.id)).toEqual([dezeWeek.id]);
+    expect(r.views[0].visible).not.toContain(status.id);
+  });
+
+  it("weigert wijzigingen aan alleen-lezen kolommen en het verplaatsen naar een afgeschermde groep", () => {
+    const p = resolveBoardPerms(rules, "b", false);
+    expect(() => checkItemChange(schema, p, { [eigenaar.id]: [] }, dezeWeek.id)).toThrow(/Eigenaar/);
+    expect(() => checkItemChange(schema, p, { [groep.id]: later.id }, dezeWeek.id)).toThrow();
+    expect(() => checkItemChange(schema, p, { [groep.id]: dezeWeek.id }, dezeWeek.id)).not.toThrow();
+  });
+
+  it("houdt bij opslaan verborgen kolommen en groepen vast", () => {
+    const p = resolveBoardPerms(rules, "b", false);
+    const seen = redactSchema(schema, p);
+    const edited: DbSchema = { ...seen, properties: seen.properties.filter((x) => x.id !== eigenaar.id).map((x) => (x.id === groep.id ? { ...x, options: [...x.options!, { id: "nieuw", name: "Nieuw", color: "red" }] } : x)) };
+    const merged = mergeBoardSchema(schema, edited, p, new Set([status.id, eigenaar.id]), new Set([later.id]));
+    expect(merged.properties.map((x) => x.id)).toEqual(schema.properties.map((x) => x.id));
+    expect(merged.properties.find((x) => x.id === groep.id)!.options!.map((o) => o.id)).toEqual([dezeWeek.id, later.id, "nieuw"]);
+    expect(merged.board).toEqual(schema.board);
+  });
+});
+
+describe("borden met rechten (database)", () => {
+  let boardId: string, schema: DbSchema;
+  let ids: { groep: string; eigenaar: string; status: string; dezeWeek: string; later: string };
+  let openItem: string, secretItem: string;
+
+  beforeAll(async () => {
+    const space = (await getSidebar(sven)).privateSpace!;
+    boardId = (await createDatabase(sven, { spaceId: space.space.id }, { title: "Campagnes", template: "bord" })).id;
+    schema = (await getDatabase(sven, boardId)).schema;
+    const [groep, eigenaar, status] = schema.properties;
+    ids = { groep: groep.id, eigenaar: eigenaar.id, status: status.id, dezeWeek: groep.options![0].id, later: groep.options![1].id };
+    openItem = (await createRow(sven, boardId, { title: "Kerstcampagne", props: { [ids.eigenaar]: [liv.id] } })).id;
+    secretItem = (await createRow(sven, boardId, { title: "Geheim budgetplan", props: { [ids.groep]: ids.later, [ids.eigenaar]: [liv.id] } })).id;
+    await sharePage(sven, boardId, liv.id, "edit");
+    await sharePage(sven, boardId, nikki.id, "edit");
+    await setBoardRule(sven, boardId, { targetType: "group", targetId: ids.later, viewers: [nikki.id], editors: null });
+    await setBoardRule(sven, boardId, { targetType: "column", targetId: ids.status, viewers: [nikki.id], editors: null });
+    await setBoardRule(sven, boardId, { targetType: "column", targetId: ids.eigenaar, viewers: null, editors: [nikki.id] });
+  });
+
+  it("een nieuw item zonder groep komt in de eerste groep", async () => {
+    const data = await getDatabase(sven, boardId);
+    expect(data.rows.find((r) => r.id === openItem)!.props[ids.groep]).toBe(ids.dezeWeek);
+    expect(data.board?.manage).toBe(true);
+    expect(data.board?.rules).toHaveLength(3);
+  });
+
+  it("Liv ziet de afgeschermde groep en kolom niet, ook niet in de rijwaarden", async () => {
+    const data = await getDatabase(liv, boardId);
+    expect(data.rows.map((r) => r.title)).toEqual(["Kerstcampagne"]);
+    expect(data.schema.properties.map((p) => p.id)).not.toContain(ids.status);
+    expect(Object.keys(data.rows[0].props)).not.toContain(ids.status);
+    expect(data.board).toEqual({ manage: false, readOnlyColumns: [ids.eigenaar], readOnlyGroups: [], lockedColumns: [ids.eigenaar], lockedGroups: [] });
+    expect(data.board?.rules).toBeUndefined();
+  });
+
+  it("Nikki ziet alles waarvoor ze gekozen is", async () => {
+    const data = await getDatabase(nikki, boardId);
+    expect(data.rows.map((r) => r.title).sort()).toEqual(["Geheim budgetplan", "Kerstcampagne"]);
+    expect(data.schema.properties.map((p) => p.id)).toContain(ids.status);
+  });
+
+  it("een item in een afgeschermde groep kun je niet openen, zoeken of als taak zien", async () => {
+    await expect(getPageAccess(liv, secretItem)).rejects.toBeInstanceOf(AccessError);
+    expect((await searchPages(liv, "budgetplan")).map((h) => h.id)).not.toContain(secretItem);
+    expect((await searchPages(nikki, "budgetplan")).map((h) => h.id)).toContain(secretItem);
+    const tasks = (await myTasks(liv)).map((t) => t.id);
+    expect(tasks).toContain(openItem);
+    expect(tasks).not.toContain(secretItem);
+  });
+
+  it("de itempagina toont geen verborgen kolommen en markeert alleen-lezen kolommen", async () => {
+    const ctx = (await getRowContext(liv, openItem))!;
+    expect(ctx.schema.properties.map((p) => p.id)).not.toContain(ids.status);
+    expect(ctx.readOnly).toContain(ids.eigenaar);
+  });
+
+  it("Liv mag de titel aanpassen, maar geen alleen-lezen of verborgen kolom, en geen item naar de afgeschermde groep", async () => {
+    await updateRow(liv, openItem, { title: "Kerstcampagne 2026" });
+    await expect(updateRow(liv, openItem, { props: { [ids.eigenaar]: [] } })).rejects.toThrow(/Eigenaar/);
+    await expect(updateRow(liv, openItem, { props: { [ids.status]: null } })).rejects.toThrow(/niet aanpassen/);
+    await expect(createRow(liv, boardId, { title: "x", props: { [ids.status]: null } })).rejects.toBeInstanceOf(AccessError);
+    // Naar een groep die je niet ziet, kun je niets verplaatsen.
+    await expect(updateRow(liv, openItem, { props: { [ids.groep]: ids.later } })).rejects.toThrow(/die groep/);
+    const data = await getDatabase(sven, boardId);
+    expect(data.rows.find((r) => r.id === openItem)!.props[ids.groep]).toBe(ids.dezeWeek);
+  });
+
+  it("alleen-lezen groep: items zijn te lezen maar niet aan te passen of te verwijderen", async () => {
+    // Maak de groep Deze week alleen-lezen voor Liv.
+    await setBoardRule(sven, boardId, { targetType: "group", targetId: ids.dezeWeek, viewers: null, editors: [nikki.id] });
+    const a = await getPageAccess(liv, openItem);
+    expect(a.level).toBe("comment");
+    await expect(updateRow(liv, openItem, { title: "nee" })).rejects.toBeInstanceOf(AccessError);
+    await expect(deleteRow(liv, openItem)).rejects.toBeInstanceOf(AccessError);
+    expect((await getDatabase(liv, boardId)).board?.readOnlyGroups).toEqual([ids.dezeWeek]);
+    await setBoardRule(sven, boardId, { targetType: "group", targetId: ids.dezeWeek, viewers: null, editors: null });
+    expect((await getBoardRules(sven, boardId)).rules.map((r) => r.targetId)).not.toContain(ids.dezeWeek);
+  });
+
+  it("bij opslaan van kolommen door Liv blijven verborgen kolommen en groepen bestaan", async () => {
+    const mine = await getDatabase(liv, boardId);
+    const edited = { ...mine.schema, properties: [...mine.schema.properties, { id: "ptekst", name: "Notitie", type: "text" as const }] };
+    await saveSchema(liv, boardId, edited, mine.schema);
+    const full = (await getDatabase(sven, boardId)).schema;
+    expect(full.properties.map((p) => p.id)).toEqual(expect.arrayContaining([ids.status, ids.eigenaar, "ptekst"]));
+    expect(full.properties.find((p) => p.id === ids.groep)!.options!.map((o) => o.id)).toContain(ids.later);
+    expect(full.board).toEqual(schema.board);
+  });
+
+  it("alleen wie volledige toegang heeft, beheert de regels", async () => {
+    await expect(setBoardRule(liv, boardId, { targetType: "column", targetId: ids.status, viewers: null, editors: null })).rejects.toBeInstanceOf(AccessError);
+    await expect(getBoardRules(liv, boardId)).rejects.toBeInstanceOf(AccessError);
+    await expect(setBoardRule(sven, boardId, { targetType: "column", targetId: ids.groep, viewers: [], editors: null })).rejects.toThrow(/Groep/);
+    const { people } = await getBoardRules(sven, boardId);
+    expect(people.map((p) => p.name).sort()).toEqual(["Liv", "Nikki", "Sven"]);
+  });
+
+  it("een bord met regels dupliceert alleen wie volledige toegang heeft; verwijderde verborgen items blijven verborgen", async () => {
+    await expect(duplicatePage(liv, boardId)).rejects.toThrow(/afgeschermde/);
+    await deleteRow(sven, secretItem);
+    expect((await deletedRows(liv, boardId)).map((r) => r.id)).not.toContain(secretItem);
+    expect((await deletedRows(sven, boardId)).map((r) => r.id)).toContain(secretItem);
+  });
+});
+
+describe("borden via de API", () => {
+  it("schermt een kolom af op naam en collega's op e-mail", async () => {
+    const { runTool } = await import("@/lib/api/tools");
+    const { id } = (await runTool(sven, "create_database", { template: "bord", title: "API-bord" })) as { id: string };
+    await sharePage(sven, id, liv.id, "edit");
+    const rule = (await runTool(sven, "set_board_permission", { boardId: id, targetType: "column", target: "status", viewers: [sven.email] })) as BoardRule;
+    expect(rule.viewers).toEqual([sven.id]);
+    const asLiv = (await runTool(liv, "get_database", { databaseId: id })) as { properties: { name: string }[]; board: { yourRights: { manage: boolean } } };
+    expect(asLiv.properties.map((p) => p.name)).toEqual(["Groep", "Eigenaar", "Datum"]);
+    expect(asLiv.board.yourRights.manage).toBe(false);
+    await expect(runTool(liv, "get_board_permissions", { boardId: id })).rejects.toThrow(/volledige toegang/);
+  });
+});

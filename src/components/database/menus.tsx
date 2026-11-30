@@ -327,7 +327,7 @@ function NewPropertyForm({ schema, view, onSave }: { schema: DbSchema; view: Vie
   );
 }
 
-function removeProperty(schema: DbSchema, id: string): DbSchema {
+export function removeProperty(schema: DbSchema, id: string): DbSchema {
   return {
     ...schema,
     properties: schema.properties.filter((p) => p.id !== id),
@@ -343,7 +343,7 @@ function removeProperty(schema: DbSchema, id: string): DbSchema {
   };
 }
 
-function PropertyEditor({ property, schema, view, onSave, close }: { property: Property; schema: DbSchema; view?: View; onSave: (s: DbSchema) => void; close?: () => void }) {
+export function PropertyEditor({ property, schema, view, onSave, close }: { property: Property; schema: DbSchema; view?: View; onSave: (s: DbSchema) => void; close?: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const update = (patch: Partial<Property>) => onSave({ ...schema, properties: schema.properties.map((p) => (p.id === property.id ? { ...p, ...patch } : p)) });
   const updateOption = (id: string, patch: Partial<Option>) => update({ options: (property.options ?? []).map((o) => (o.id === id ? { ...o, ...patch } : o)) });

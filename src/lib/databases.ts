@@ -3,7 +3,21 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
-import { AccessError, descendantIds, getPageAccess, requirePageLevel, type CurrentUser, getPageAccessCached } from "./access";
+import { AccessError, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, getPageAccessCached } from "./access";
+import {
+  BoardPermissionError,
+  NO_LIMITS,
+  canSeeRow,
+  checkItemChange,
+  groupOf,
+  mergeBoardSchema,
+  redactProps,
+  redactRows,
+  redactSchema,
+  resolveBoardPerms,
+  type BoardPerms,
+  type BoardRule,
+} from "./board-model";
 import {
   addDays,
   cleanValue,
@@ -35,6 +49,44 @@ export interface DatabaseData {
   canEditSchema: boolean;
   /** Volledige toegang: mag de database vergrendelen en ontgrendelen. */
   canManage: boolean;
+  /** Alleen bij borden: wat jij binnen het bord mag (en voor wie volledige toegang heeft: alle regels). */
+  board?: BoardAccess;
+}
+
+export interface BoardAccess {
+  manage: boolean;
+  /** Kolommen en groepen die je ziet maar niet mag aanpassen. */
+  readOnlyColumns: string[];
+  readOnlyGroups: string[];
+  /** Kolommen en groepen (die je ziet) waar een regel op staat: alleen wie volledige toegang heeft, richt die anders in. */
+  lockedColumns: string[];
+  lockedGroups: string[];
+  /** Alleen voor wie volledige toegang heeft. */
+  rules?: BoardRule[];
+}
+
+/** Wat deze gebruiker binnen een bord mag. Geen bord = geen beperkingen. */
+async function boardPerms(user: CurrentUser, databaseId: string, schema: DbSchema, level: Parameters<typeof can.manage>[0]) {
+  if (!schema.board) return { perms: NO_LIMITS, rules: [] as BoardRule[] };
+  const rules = await loadBoardRules(databaseId);
+  return { perms: resolveBoardPerms(rules, user.id, can.manage(level)), rules };
+}
+
+/** Kolommen en groepen met een regel: die richt alleen iemand met volledige toegang anders in. */
+function protectedTargets(rules: BoardRule[]) {
+  return {
+    columns: new Set(rules.filter((r) => r.targetType === "column").map((r) => r.targetId)),
+    groups: new Set(rules.filter((r) => r.targetType === "group").map((r) => r.targetId)),
+  };
+}
+
+function asAccessError<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof BoardPermissionError) throw new AccessError(e.message);
+    throw e;
+  }
 }
 
 const rowColumns = {
@@ -75,7 +127,9 @@ async function relatedFor(user: CurrentUser, schema: DbSchema, selfId: string, s
       try {
         const a = await getPageAccessCached(user, id);
         if (a.page.kind !== "database" || a.page.deletedAt) return;
-        related[id] = { id, title: a.page.title, schema: await loadSchema(id), rows: (await rowsOf(id)).map(toRow) };
+        const relSchema = await loadSchema(id);
+        const { perms } = await boardPerms(user, id, relSchema, a.level);
+        related[id] = { id, title: a.page.title, schema: redactSchema(relSchema, perms), rows: redactRows((await rowsOf(id)).map(toRow), relSchema, perms) };
       } catch {
         /* geen toegang */
       }
@@ -141,11 +195,15 @@ export async function createDatabase(
 export async function getDatabase(user: CurrentUser, databaseId: string): Promise<DatabaseData> {
   const access = await getPageAccessCached(user, databaseId);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
-  const schema = await loadSchema(databaseId);
-  const [rows, people] = await Promise.all([
+  const fullSchema = await loadSchema(databaseId);
+  const [allRows, people, { perms, rules }] = await Promise.all([
     rowsOf(databaseId).then((r) => r.map(toRow)),
     db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name)),
+    boardPerms(user, databaseId, fullSchema, access.level),
   ]);
+  // Bord: wat je niet mag zien, gaat niet mee (ook niet naar de browser of de API).
+  const schema = redactSchema(fullSchema, perms);
+  const rows = redactRows(allRows, fullSchema, perms);
   const canEdit = can.edit(access.level) && !access.page.deletedAt;
   return {
     id: databaseId,
@@ -157,6 +215,18 @@ export async function getDatabase(user: CurrentUser, databaseId: string): Promis
     canManage: can.manage(access.level),
     people,
     related: await relatedFor(user, schema, databaseId, rows, access.page.title),
+    ...(fullSchema.board
+      ? {
+          board: {
+            manage: perms.manage,
+            readOnlyColumns: [...perms.readOnlyColumns].filter((id) => !perms.hiddenColumns.has(id)),
+            readOnlyGroups: [...perms.readOnlyGroups].filter((id) => !perms.hiddenGroups.has(id)),
+            lockedColumns: rules.filter((r) => r.targetType === "column" && !perms.hiddenColumns.has(r.targetId)).map((r) => r.targetId),
+            lockedGroups: rules.filter((r) => r.targetType === "group" && !perms.hiddenGroups.has(r.targetId)).map((r) => r.targetId),
+            ...(perms.manage ? { rules } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -175,7 +245,7 @@ export class SchemaConflictError extends Error {
 export async function saveSchema(user: CurrentUser, databaseId: string, schema: unknown, base?: unknown) {
   const access = await requirePageLevel(user, databaseId, can.edit);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
-  const clean = dbSchemaSchema.parse(schema);
+  let clean = dbSchemaSchema.parse(schema);
   const expected = base === undefined ? null : JSON.stringify(dbSchemaSchema.parse(base));
   // Een relatie mag alleen naar een database die jij kunt lezen.
   for (const p of clean.properties) {
@@ -188,7 +258,15 @@ export async function saveSchema(user: CurrentUser, databaseId: string, schema: 
   await db.transaction(async (tx) => {
     const [row] = await tx.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId)).for("update");
     const current = dbSchemaSchema.parse(row?.dbSchema);
-    if (expected !== null && JSON.stringify(current) !== expected) throw new SchemaConflictError();
+    // Bord: wie niet alles ziet, kreeg een ingekort schema; vergelijk en voeg samen op dat niveau.
+    const { perms, rules } = await boardPerms(user, databaseId, current, access.level);
+    if (expected !== null && JSON.stringify(redactSchema(current, perms)) !== expected) throw new SchemaConflictError();
+    if (current.board) {
+      const prot = protectedTargets(rules);
+      clean = dbSchemaSchema.parse(mergeBoardSchema(current, clean, perms, prot.columns, prot.groups));
+      const gp = clean.properties.find((p) => p.id === current.board!.groupProperty);
+      if (gp?.type !== "select") throw new AccessError("De kolom Groep van een bord kan niet weg of van type veranderen.");
+    }
     // Vergrendeld: alleen wie volledige toegang heeft, past velden en weergaven aan (en zet het slot om).
     if ((current.locked || Boolean(clean.locked) !== Boolean(current.locked)) && !can.manage(access.level)) {
       throw new AccessError("Deze database is vergrendeld. Vraag iemand met volledige toegang om velden of weergaven aan te passen.");
@@ -213,6 +291,10 @@ export async function addOption(user: CurrentUser, databaseId: string, propertyI
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId)).for("update");
     const current = dbSchemaSchema.parse(row?.dbSchema);
+    const { perms, rules } = await boardPerms(user, databaseId, current, access.level);
+    if (!perms.manage && (perms.readOnlyColumns.has(propertyId) || protectedTargets(rules).columns.has(propertyId))) {
+      throw new AccessError("Je mag de keuzes van deze kolom niet aanpassen.");
+    }
     const next = dbSchemaSchema.parse({
       ...current,
       properties: current.properties.map((p) =>
@@ -222,7 +304,7 @@ export async function addOption(user: CurrentUser, databaseId: string, propertyI
       ),
     });
     await tx.update(pages).set({ dbSchema: next, updatedBy: user.id, updatedAt: new Date() }).where(eq(pages.id, databaseId));
-    return next;
+    return redactSchema(next, perms);
   });
 }
 
@@ -251,8 +333,15 @@ function addedPeople(schema: DbSchema, before: Props, after: Props): string[] {
   return [...out];
 }
 
-async function notifyAssigned(user: CurrentUser, rowId: string, databaseId: string, people: string[]) {
+async function notifyAssigned(user: CurrentUser, rowId: string, databaseId: string, people: string[], schema?: DbSchema) {
   if (!people.length) return;
+  // Bord: geen melding aan wie het item (in een afgeschermde groep) niet kan openen.
+  if (schema?.board) {
+    const found = await db.select({ id: users.id, isAdmin: users.isAdmin, active: users.active, name: users.name, email: users.email }).from(users).where(inArray(users.id, people));
+    const ok = await Promise.all(found.map((u) => getPageAccess(u, rowId).then(() => u.id, () => null)));
+    people = ok.filter((x): x is string => Boolean(x));
+    if (!people.length) return;
+  }
   const { notify } = await import("./notifications");
   await notify({ userIds: people, actor: user, kind: "assigned", pageId: rowId, details: { databaseId } });
 }
@@ -262,12 +351,14 @@ async function checkRelations(user: CurrentUser, schema: DbSchema, props: Props)
   for (const p of schema.properties) {
     const ids = props[p.id];
     if (p.type !== "relation" || !p.relation || !Array.isArray(ids) || !ids.length) continue;
-    await getPageAccessCached(user, p.relation.databaseId);
+    const target = await getPageAccessCached(user, p.relation.databaseId);
+    const targetSchema = await loadSchema(p.relation.databaseId);
+    const { perms } = await boardPerms(user, p.relation.databaseId, targetSchema, target.level);
     const found = await db
-      .select({ id: pages.id })
+      .select({ id: pages.id, props: pages.props })
       .from(pages)
       .where(and(inArray(pages.id, ids as string[]), eq(pages.parentId, p.relation.databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
-    const ok = new Set(found.map((f) => f.id));
+    const ok = new Set(found.filter((f) => canSeeRow(targetSchema, perms, f.props as Props | null)).map((f) => f.id));
     props[p.id] = (ids as string[]).filter((id) => ok.has(id));
   }
 }
@@ -276,7 +367,16 @@ export async function createRow(user: CurrentUser, databaseId: string, input: { 
   const access = await requirePageLevel(user, databaseId, can.edit);
   if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError("Hier kun je geen rij toevoegen.");
   const schema = await loadSchema(databaseId);
-  const props = withDefaults(schema, cleanProps(schema, input.props ?? {}));
+  const given = cleanProps(schema, input.props ?? {});
+  const { perms } = await boardPerms(user, databaseId, schema, access.level);
+  asAccessError(() => checkItemChange(schema, perms, given, null));
+  const props = withDefaults(schema, given);
+  // Bord: een nieuw item zonder groep komt in de eerste groep die je mag aanpassen.
+  if (schema.board && !groupOf(schema, props)) {
+    const gp = schema.properties.find((p) => p.id === schema.board!.groupProperty);
+    const first = gp?.options?.find((o) => !perms.readOnlyGroups.has(o.id));
+    if (gp && first) props[gp.id] = first.id;
+  }
   await checkRelations(user, schema, props);
   const idProps = schema.properties.filter((p) => p.type === "id");
   const row = await db.transaction(async (tx) => {
@@ -302,8 +402,8 @@ export async function createRow(user: CurrentUser, databaseId: string, input: { 
       .returning(rowColumns);
     return r;
   });
-  await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props));
-  return toRow(row);
+  await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props), schema);
+  return { ...toRow(row), props: redactProps(toRow(row).props, perms) };
 }
 
 async function requireRow(user: CurrentUser, rowId: string) {
@@ -317,6 +417,12 @@ export async function updateRow(user: CurrentUser, rowId: string, patch: { title
   const schema = await loadSchema(access.page.parentId!);
   // Samenvoegen in de database zelf, zodat twee mensen die tegelijk verschillende cellen van dezelfde rij aanpassen elkaars wijziging niet wissen.
   const patchProps = cleanProps(schema, patch.props ?? {});
+  if (schema.board) {
+    // Rechten op het bord zelf (niet op het item): een gedeeld item maakt je geen beheerder van het bord.
+    const boardAccess = await getPageAccess(user, access.page.parentId!);
+    const { perms } = await boardPerms(user, access.page.parentId!, schema, boardAccess.level);
+    asAccessError(() => checkItemChange(schema, perms, patchProps, groupOf(schema, access.page.props as Props | null)));
+  }
   await checkRelations(user, schema, patchProps);
   const hasPeople = schema.properties.some((p) => p.type === "person" && p.id in patchProps);
   const before = hasPeople ? ((await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { props: true } }))?.props as Props | null) ?? {} : {};
@@ -329,7 +435,7 @@ export async function updateRow(user: CurrentUser, rowId: string, patch: { title
       updatedAt: new Date(),
     })
     .where(eq(pages.id, rowId));
-  if (hasPeople) await notifyAssigned(user, rowId, access.page.parentId!, addedPeople(schema, before, patchProps));
+  if (hasPeople) await notifyAssigned(user, rowId, access.page.parentId!, addedPeople(schema, before, patchProps), schema);
 }
 
 /** Rij naar de prullenbak. Voor rijen volstaan bewerkrechten op de database, zoals in Notion. */
@@ -347,19 +453,28 @@ export async function deleteRow(user: CurrentUser, rowId: string) {
 export async function deletedRows(user: CurrentUser, databaseId: string) {
   const access = await getPageAccess(user, databaseId);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
-  return db
-    .select({ id: pages.id, title: pages.title, deletedAt: pages.deletedAt })
+  const schema = await loadSchema(databaseId);
+  const { perms } = await boardPerms(user, databaseId, schema, access.level);
+  const rows = await db
+    .select({ id: pages.id, title: pages.title, deletedAt: pages.deletedAt, props: pages.props })
     .from(pages)
     .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), sql`${pages.deletedAt} IS NOT NULL`))
     .orderBy(sql`${pages.deletedAt} DESC`)
     .limit(200);
+  return rows.filter((r) => canSeeRow(schema, perms, r.props as Props | null)).map(({ props: _p, ...r }) => r);
 }
 
 /** Rij terugzetten: bewerkrechten op de database volstaan, net als bij verwijderen. */
 export async function restoreRow(user: CurrentUser, rowId: string) {
-  const row = await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { parentId: true, kind: true, deletedAt: true } });
+  const row = await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { parentId: true, kind: true, deletedAt: true, props: true } });
   if (row?.kind !== "row" || !row.parentId) throw new AccessError("Dit is geen rij in een database.");
-  await requirePageLevel(user, row.parentId, can.edit);
+  const dbAccess = await requirePageLevel(user, row.parentId, can.edit);
+  const schema = await loadSchema(row.parentId);
+  if (schema.board) {
+    const { perms } = await boardPerms(user, row.parentId, schema, dbAccess.level);
+    const group = groupOf(schema, row.props as Props | null);
+    if (group && perms.readOnlyGroups.has(group)) throw new AccessError("Je mag items in deze groep niet terugzetten.");
+  }
   if (!row.deletedAt) return;
   const ids = await descendantIds(rowId);
   await db.update(pages).set({ deletedAt: null, deletedBy: null }).where(and(inArray(pages.id, ids), eq(pages.deletedAt, row.deletedAt)));
@@ -383,10 +498,19 @@ export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: str
 export async function getRowContext(user: CurrentUser, rowId: string) {
   const access = await getPageAccessCached(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) return null;
-  const schema = await loadSchema(access.page.parentId);
+  const full = await loadSchema(access.page.parentId);
   const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
   const people = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name));
-  return { databaseId: access.page.parentId, schema, props: (row?.props as Props | null) ?? {}, people };
+  let perms: BoardPerms = NO_LIMITS;
+  if (full.board) perms = (await boardPerms(user, access.page.parentId, full, (await getPageAccessCached(user, access.page.parentId)).level)).perms;
+  return {
+    databaseId: access.page.parentId,
+    schema: redactSchema(full, perms),
+    props: redactProps((row?.props as Props | null) ?? {}, perms),
+    people,
+    /** Bord: kolommen die je ziet maar niet mag aanpassen. */
+    readOnly: [...perms.readOnlyColumns],
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -439,10 +563,24 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
       AND (d.id = ${me?.todoPageId ?? null} OR r.props::text LIKE ${"%" + user.id + "%"})
     LIMIT 2000`);
 
+  // Borden met regels: alleen items en kolommen die jij mag zien.
+  const boardIds = [...new Set(rows.filter((r) => r.db_schema?.board).map((r) => r.db_id))];
+  const permsOf = new Map<string, BoardPerms>();
+  await Promise.all(
+    boardIds.map(async (id) => {
+      const rules = await loadBoardRules(id);
+      if (!rules.length) return;
+      const a = await getPageAccess(user, id).catch(() => null);
+      permsOf.set(id, a ? resolveBoardPerms(rules, user.id, can.manage(a.level)) : resolveBoardPerms(rules, user.id, false));
+    }),
+  );
+
   const tasks: Task[] = [];
   for (const r of rows) {
-    const schema = r.db_schema;
-    const props = r.props ?? {};
+    const perms = permsOf.get(r.db_id) ?? NO_LIMITS;
+    if (!canSeeRow(r.db_schema, perms, r.props)) continue;
+    const schema = redactSchema(r.db_schema, perms);
+    const props = redactProps(r.props ?? {}, perms);
     const own = r.db_id === me?.todoPageId;
     const persons = schema.properties.filter((p) => p.type === "person");
     if (!own && !persons.some((p) => ((props[p.id] as string[] | null) ?? []).includes(user.id))) continue;

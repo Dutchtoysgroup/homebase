@@ -7,7 +7,7 @@ import { AccessError, childPages, getPageAccessCached, listColleagues, listGrant
 import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { newDatabase, newPage, newPageFromTemplate, restore, share, trash, unshare } from "@/app/actions";
-import { LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
+import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { getDatabase, getRowContext } from "@/lib/databases";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_LABELS } from "@/lib/page-templates";
@@ -19,7 +19,7 @@ import { FavoriteButton } from "@/components/PageToggles";
 import { LiveTitle } from "@/lib/live-titles";
 import { MovePanel } from "@/components/MovePanel";
 import { loadDoc } from "@/lib/docs";
-import { ChevronRight, Eye, FilePlus2, FileText, LayoutTemplate, Share2, Table2, Trash2 } from "lucide-react";
+import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Share2, Table2, Trash2 } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
@@ -148,11 +148,14 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             schema={rowCtx.schema}
             props={rowCtx.props}
             people={rowCtx.people}
+            readOnly={rowCtx.readOnly}
             editable={editable}
           />
         )}
 
-        {dbData ? (
+        {dbData?.schema.board ? (
+          <BoardView key={page.id} databaseId={page.id} initial={dbData} me={user.id} />
+        ) : dbData ? (
           <DatabaseView key={page.id} databaseId={page.id} initial={dbData} me={user.id} />
         ) : (
           <EditorLoader
@@ -190,10 +193,15 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
               </select>
               <SubmitButton className="btn ghost small"><LayoutTemplate aria-hidden /> Uit sjabloon</SubmitButton>
             </form>
+            <form action={newDatabase}>
+              <input type="hidden" name="parentId" value={page.id} />
+              <input type="hidden" name="template" value="bord" />
+              <SubmitButton className="btn ghost small"><Kanban aria-hidden /> Bord</SubmitButton>
+            </form>
             <form action={newDatabase} className="row">
               <input type="hidden" name="parentId" value={page.id} />
               <select name="template" aria-label="Soort database" id="db-template">
-                {DB_TEMPLATES.map((t) => <option key={t} value={t}>{DB_TEMPLATE_LABELS[t]}</option>)}
+                {DB_TEMPLATES.filter((t) => t !== "bord").map((t) => <option key={t} value={t}>{DB_TEMPLATE_LABELS[t]}</option>)}
               </select>
               <SubmitButton className="btn ghost small"><Table2 aria-hidden /> Database</SubmitButton>
             </form>

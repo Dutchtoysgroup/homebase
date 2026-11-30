@@ -71,7 +71,16 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
     ORDER BY ts_rank(p.search_vector, query.q) DESC, p.updated_at DESC
     LIMIT ${limit}`);
 
-  return rows.map((r) => ({
+  // Items in afgeschermde groepen van een bord: alleen tonen als je ze echt mag openen.
+  let visible = [...rows];
+  const guarded = await db.execute<{ id: string }>(sql`SELECT DISTINCT page_id AS id FROM board_rules WHERE target_type = 'group' AND viewers IS NOT NULL`);
+  if (guarded.length && rows.length) {
+    const { getPageAccess } = await import("./access");
+    const ok = await Promise.all(rows.map((r) => getPageAccess(user, r.id).then(() => true, () => false)));
+    visible = rows.filter((_, i) => ok[i]);
+  }
+
+  return visible.map((r) => ({
     id: r.id,
     title: r.title,
     spaceName: r.space_kind === "private" ? "Privé" : r.space_name,

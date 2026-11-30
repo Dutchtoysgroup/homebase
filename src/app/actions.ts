@@ -272,6 +272,30 @@ export async function moveDatabaseRow(rowId: string, beforeRowId: string | null)
   await dbs.moveRow(user, id.parse(rowId), beforeRowId ? id.parse(beforeRowId) : null);
 }
 
+// --- Borden: rechten per kolom en groep -------------------------------------------------------
+
+/** Zoals menuAction, maar zonder de hele werkplek opnieuw te laden: het bord laadt zichzelf. */
+async function boardAction<T extends object>(run: () => Promise<T>): Promise<MenuResult<T>> {
+  try {
+    return { ok: true, ...(await run()) };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false, error: e.message };
+    if (e instanceof z.ZodError) return { ok: false, error: "Deze invoer klopt niet." };
+    console.error("Bordactie mislukt:", e);
+    return { ok: false, error: "Dat is niet gelukt. Probeer het zo nog eens." };
+  }
+}
+
+export async function getBoardRulesAction(boardId: string) {
+  const user = await requireUser();
+  return boardAction(async () => (await import("@/lib/boards")).getBoardRules(user, id.parse(boardId)));
+}
+
+export async function setBoardRuleAction(boardId: string, rule: unknown) {
+  const user = await requireUser();
+  return boardAction(async () => ({ rule: await (await import("@/lib/boards")).setBoardRule(user, id.parse(boardId), rule) }));
+}
+
 // --- Mijn taken en To Do (R35, R36) -----------------------------------------------------------
 
 export async function taskQuickAdd(title: string, forDay: string | null) {

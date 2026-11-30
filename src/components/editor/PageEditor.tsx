@@ -16,7 +16,7 @@ import {
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
-import { CalendarCheck, CalendarDays, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarDays, Kanban, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { findMentionTargets, newInlineDatabase, pullDocUpdates, pushDocUpdate, claimTemplate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
@@ -29,6 +29,7 @@ import { logbookDay, templateBlocks, type TemplateName } from "./templates";
 // Icoontjes voor onze eigen menu-items, even groot als die van BlockNote zelf (18 px).
 const DB_TEMPLATE_ICONS: Record<DbTemplate, LucideIcon> = {
   leeg: Table2,
+  bord: Kanban,
   taken: CalendarCheck,
   todo: ListTodo,
   contentkalender: Megaphone,

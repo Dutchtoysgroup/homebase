@@ -97,6 +97,14 @@ export async function duplicatePage(user: CurrentUser, pageId: string): Promise<
   const depth = new Map(tree.map((r) => [r.id, r.depth]));
   const ids = tree.map((r) => r.id);
 
+  // Borden met afgeschermde kolommen of groepen: een kopie zou alles zichtbaar maken. Alleen wie het hele bord mag
+  // zien (volledige toegang) kan het dupliceren.
+  const restricted = await db.execute<{ page_id: string }>(sql`SELECT DISTINCT page_id FROM board_rules WHERE page_id IN (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})`);
+  for (const r of restricted) {
+    const a = await getPageAccess(user, r.page_id);
+    if (!can.manage(a.level)) throw new AccessError("Hier zit een bord in met afgeschermde kolommen of groepen. Alleen wie volledige toegang tot dat bord heeft, kan het dupliceren.");
+  }
+
   const [rows, fileRows] = await Promise.all([
     db.select().from(pages).where(inArray(pages.id, ids)),
     db.select().from(files).where(inArray(files.pageId, ids)),
