@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { favorites, users } from "@/db/schema";
+import { favorites, pages, users } from "@/db/schema";
 import { AccessError, childPages, getPageAccessCached, listColleagues, listGrants } from "@/lib/access";
 import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
@@ -72,6 +72,10 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     isRow ? getRowContext(user, page.id) : Promise.resolve(null),
     db.query.users.findFirst({ where: eq(users.id, user.id), columns: { narrowPages: true } }),
   ]);
+  // Knoppen voor subpagina, sjabloon, bord en database alleen op een lege pagina: staat er al iets, dan heeft de
+  // pagina een doel (subpagina's kunnen dan nog via de zijbalk of / in de tekst).
+  const [text] = isDatabase || isRow ? [] : await db.select({ t: pages.searchText }).from(pages).where(eq(pages.id, page.id));
+  const isEmptyPage = !isDatabase && !isRow && !text?.t.trim() && children.length === 0;
   // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
   // pagina's die zelf op volle breedte staan.
   const widthClass = !me?.narrowPages || page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "";
@@ -185,7 +189,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           </section>
         )}
 
-        {editable && !isDatabase && !isRow && (
+        {editable && isEmptyPage && !template && (
           <div className="row page-add">
             <form action={newPage}>
               <input type="hidden" name="parentId" value={page.id} />

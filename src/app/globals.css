@@ -1441,3 +1441,6 @@ a.menu-item { text-decoration: none; }
 .mb-sub-add { padding-left: 22px; }
 .mb-title-wrap { display: flex; align-items: center; min-width: 0; }
 .mb-title-wrap > .mb-title-inner, .mb-title-wrap > input { flex: 1; min-width: 0; }
+
+/* Knoppen onder een lege pagina: weg zodra er tekst in de editor staat (de server laat ze dan ook weg). */
+.page:has(.bn-editor):not(:has([data-is-only-empty-block])) .page-add { display: none; }
