@@ -4,10 +4,12 @@ import pkg from "./package.json";
 /**
  * Eigen id per uitrol (versie + commit). Next.js gebruikt dit om te merken dat een open venster nog de vorige versie
  * heeft: navigeren wordt dan een gewone paginalading, zodat klikken niet meer stil mislukt na een uitrol. Lokaal
- * (zonder GITHUB_SHA) staat het uit.
+ * (zonder GITHUB_SHA) staat het uit. Next.js staat alleen letters, cijfers, - en _ toe: de punten uit de versie
+ * worden streepjes (1.5.1-abc1234 → 1-5-1-abc1234), anders faalt de build.
  */
-const deploymentId =
+const rawDeploymentId =
   process.env.NEXT_DEPLOYMENT_ID || (process.env.GITHUB_SHA ? `${pkg.version}-${process.env.GITHUB_SHA.slice(0, 7)}` : undefined);
+const deploymentId = rawDeploymentId?.replace(/[^A-Za-z0-9_-]/g, "-");
 
 const nextConfig: NextConfig = {
   deploymentId,
