@@ -4,6 +4,7 @@ import { saveSettings } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SettingsHeader } from "@/components/SettingsHeader";
 import { UPDATE_REMINDERS, UPDATE_REMINDER_TEXT } from "@/lib/update-reminder";
+import { DIGESTS, DIGEST_TEXT } from "@/lib/digest-model";
 
 export const metadata = { title: "Instellingen" };
 
@@ -25,6 +26,37 @@ export default async function SettingsPage() {
             </span>
           </span>
         </label>
+
+        <h2 id="meldingen">Herinneringen en mail</h2>
+        <p className="muted settings-note">
+          Herinneringen gelden voor je eigen To Do en voor items waar je bij een persoonskolom staat. Mail gaat naar {user.email}; alles
+          wat met mail te maken heeft staat standaard uit.
+        </p>
+        <label className="setting">
+          <input type="checkbox" name="deadlineReminders" defaultChecked={settings.deadlineReminders} />
+          <span>
+            <b>Herinneringen bij deadlines</b>
+            <span className="muted">Een melding in Homebase (en in de app) de dag vóór en op de dag zelf, vanaf 8 uur.</span>
+          </span>
+        </label>
+        <label className="setting">
+          <input type="checkbox" name="reminderEmail" defaultChecked={settings.reminderEmail} />
+          <span>
+            <b>Herinneringen ook per mail</b>
+            <span className="muted">Eén mail per ochtend met wat vandaag en morgen af moet. Alleen als er iets is.</span>
+          </span>
+        </label>
+        <div className="setting-group" role="radiogroup" aria-label="Overzichtsmail">
+          {DIGESTS.map((d) => (
+            <label key={d} className="setting">
+              <input type="radio" name="digest" value={d} defaultChecked={settings.digest === d} />
+              <span>
+                <b>{DIGEST_TEXT[d].label}</b>
+                <span className="muted">{DIGEST_TEXT[d].help}</span>
+              </span>
+            </label>
+          ))}
+        </div>
 
         <h2 id="updates">Updates van de app</h2>
         <p className="muted settings-note">

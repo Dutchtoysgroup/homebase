@@ -8,7 +8,7 @@ import { getPageAccess, type CurrentUser } from "./access";
  * Meldingen voor het belletje bovenin. Een melding maken mag de actie zelf nooit laten mislukken: fouten worden
  * gelogd en verder genegeerd. Je krijgt nooit een melding van je eigen actie.
  */
-export type NotificationKind = "mention" | "share" | "space" | "assigned" | "automation" | "comment";
+export type NotificationKind = "mention" | "share" | "space" | "assigned" | "automation" | "comment" | "reminder" | "change";
 
 export async function notify(input: {
   userIds: Iterable<string>;

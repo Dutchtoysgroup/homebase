@@ -187,6 +187,7 @@ export async function addComment(
     } else {
       for (const id of await rowPeople(pageId)) followers.add(id);
     }
+    for (const id of await (await import("./follows")).followersOf(pageId)) followers.add(id);
     const others = [...followers].filter((id) => audience.has(id) && !mentioned.includes(id));
     await notify({ userIds: others, actor: user, kind: "comment", pageId, details: { ...details, reply: Boolean(rootId) } });
   }

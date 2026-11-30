@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AtSign, Bell, CheckCheck, MessageSquare, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
+import { AlarmClock, AtSign, Pencil, Bell, CheckCheck, MessageSquare, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
 import { getNotifications, getUnreadNotificationCount, markNotificationsRead } from "@/app/actions";
 import type { NotificationItem } from "@/lib/notifications";
 import { excerpt, notificationHref as href, SHARE_LEVELS as LEVELS } from "@/lib/notification-text";
@@ -32,6 +32,10 @@ function describe(n: NotificationItem) {
   switch (n.kind) {
     case "mention":
       return { icon: AtSign, text: <>{who} noemde je in {n.details?.comment ? "een reactie op " : ""}{page}{quote(n)}</> };
+    case "change":
+      return { icon: Pencil, text: <>{who} wijzigde {page}{Array.isArray(n.details?.fields) ? <span className="muted">: {(n.details.fields as string[]).join(", ")}</span> : null}</> };
+    case "reminder":
+      return { icon: AlarmClock, text: <>{n.details?.when === "today" ? "Vandaag" : "Morgen"} is de deadline van {page}{n.details?.time ? ` (${String(n.details.time)})` : ""}</> };
     case "comment":
       return { icon: MessageSquare, text: <>{who} {n.details?.reply ? "antwoordde in" : "reageerde op"} {page}{quote(n)}</> };
     case "share":

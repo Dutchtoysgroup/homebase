@@ -1444,3 +1444,6 @@ a.menu-item { text-decoration: none; }
 
 /* Knoppen onder een lege pagina: weg zodra er tekst in de editor staat (de server laat ze dan ook weg). */
 .page:has(.bn-editor):not(:has([data-is-only-empty-block])) .page-add { display: none; }
+
+/* Smalle vensters: knoppen in de bovenbalk alleen als icoon. */
+@media (max-width: 1100px) { .topbar .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

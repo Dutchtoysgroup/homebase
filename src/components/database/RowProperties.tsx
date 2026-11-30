@@ -57,7 +57,7 @@ export function RowProperties({
   if (!schema.properties.length) return null;
   return (
     <dl className="row-props">
-      {schema.properties.map((p) => (
+      {schema.properties.filter((p) => !(p.subitems && !(Array.isArray(props[p.id]) && (props[p.id] as unknown[]).length))).map((p) => (
         <div key={p.id} className="row-prop">
           <dt>{p.name}</dt>
           <dd>

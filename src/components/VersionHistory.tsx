@@ -43,8 +43,8 @@ export function VersionHistory({ pageId }: { pageId: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="btn ghost" onClick={() => setOpen(true)} title="Eerdere versies van deze pagina">
-        <History aria-hidden /> Geschiedenis
+      <button type="button" className="btn ghost" onClick={() => setOpen(true)} title="Eerdere versies van deze pagina" aria-label="Geschiedenis">
+        <History aria-hidden /> <span className="btn-label">Geschiedenis</span>
       </button>
       {open && <HistoryDialog pageId={pageId} onClose={() => setOpen(false)} />}
     </>

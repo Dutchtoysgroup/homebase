@@ -3,6 +3,7 @@
  * - Automatiseringen met een tijd (src/lib/automations.ts): elke minuut. Uit te zetten met AUTOMATIONS_POLL=off.
  * - Mail als feedback is opgelost (src/lib/feedback-resolved.ts): eerst na een minuut, daarna elke tien minuten.
  *   Uit te zetten met FEEDBACK_MAIL_POLL=off.
+ * - Herinneringen en overzichtsmails (src/lib/digest.ts): elk kwartier. Uit te zetten met REMINDERS_POLL=off.
  * - Paginageschiedenis (src/lib/versions.ts): versies ouder dan 90 dagen opruimen, eens per zes uur.
  */
 
@@ -31,6 +32,18 @@ export function startBackgroundJobs() {
         if (r.ran) console.log(`Automatiseringen met een tijd: ${r.ran} uitgevoerd.`);
       } catch (e) {
         console.error("Automatiseringen met een tijd mislukt:", e instanceof Error ? e.message : e);
+      }
+    });
+  }
+  // Herinneringen bij deadlines en overzichtsmails (src/lib/digest.ts): elk kwartier, pas vanaf 8 uur. Uit met REMINDERS_POLL=off.
+  if (process.env.REMINDERS_POLL !== "off") {
+    every(15 * 60_000, 90_000, async () => {
+      try {
+        const { runReminders } = await import("./lib/digest");
+        const r = await runReminders();
+        if (r.reminders || r.mails || r.failed) console.log(`Herinneringen: ${r.reminders} melding(en), ${r.mails} mail(s), ${r.failed} mislukt.`);
+      } catch (e) {
+        console.error("Herinneringen mislukt:", e instanceof Error ? e.message : e);
       }
     });
   }

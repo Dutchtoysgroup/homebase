@@ -57,6 +57,12 @@ export const users = app.table(
     narrowPages: boolean("narrow_pages").notNull().default(false),
     /** Instelling desktop-app: hoe vaak je een melding krijgt om bij te werken ("elke", "tien" of "dagelijks"). */
     updateReminder: text("update_reminder").notNull().default("elke"),
+    /** Instelling: melding in Homebase op de dag vóór en de dag van een deadline van jouw taken. */
+    deadlineReminders: boolean("deadline_reminders").notNull().default(true),
+    /** Instelling: dezelfde herinneringen ook per mail (één mail per ochtend). Standaard uit. */
+    reminderEmail: boolean("reminder_email").notNull().default(false),
+    /** Instelling: overzichtsmail "uit", "dagelijks" of "wekelijks" (maandagochtend). Standaard uit. */
+    digest: text("digest").notNull().default("uit"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("users_email_idx").on(t.email)],
@@ -449,6 +455,31 @@ export const pageVersions = app.table(
     reason: text("reason"),
   },
   (t) => [index("page_versions_page_idx").on(t.pageId, t.createdAt.desc())],
+);
+
+/** Een pagina of item volgen (zoals "abonneren" in Monday): meldingen bij reacties en wijzigingen. */
+export const pageFollows = app.table(
+  "page_follows",
+  {
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.userId] }), index("page_follows_user_idx").on(t.userId)],
+);
+
+/**
+ * Wat er al verstuurd is aan herinneringen en overzichtsmails, zodat niets twee keer komt. `key` is bijvoorbeeld
+ * "rem:<rij>:<dag>", "remmail:<dag>" of "digest:<periode>". Na 60 dagen opgeruimd.
+ */
+export const sentLog = app.table(
+  "sent_log",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
 );
 
 /** Wie een pagina nu open heeft, voor de melding "Nikki is deze pagina ook aan het bewerken". */

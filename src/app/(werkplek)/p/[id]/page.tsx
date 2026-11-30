@@ -23,6 +23,8 @@ import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Share2,
 import { SubmitButton } from "@/components/SubmitButton";
 import { Comments } from "@/components/Comments";
 import { VersionHistory } from "@/components/VersionHistory";
+import { FollowButton } from "@/components/FollowButton";
+import { isFollowing } from "@/lib/follows";
 
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -75,6 +77,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   // Knoppen voor subpagina, sjabloon, bord en database alleen op een lege pagina: staat er al iets, dan heeft de
   // pagina een doel (subpagina's kunnen dan nog via de zijbalk of / in de tekst).
   const [text] = isDatabase || isRow ? [] : await db.select({ t: pages.searchText }).from(pages).where(eq(pages.id, page.id));
+  const following = isDatabase ? false : await isFollowing(user.id, page.id);
   const isEmptyPage = !isDatabase && !isRow && !text?.t.trim() && children.length === 0;
   // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
   // pagina's die zelf op volle breedte staan.
@@ -127,6 +130,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             {LEVEL_LABELS[level]}
           </span>
         )}
+        {!isDatabase && !page.deletedAt && <FollowButton key={`fo-${page.id}`} pageId={page.id} initial={following} />}
         {!isDatabase && <VersionHistory key={`h-${page.id}`} pageId={page.id} />}
         {!page.deletedAt && <FavoriteButton key={`f-${page.id}`} pageId={page.id} initial={!!fav} />}
       </header>

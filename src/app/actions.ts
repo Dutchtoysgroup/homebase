@@ -94,8 +94,14 @@ export async function findMentionTargets(query: string, pageId?: string) {
 
 export async function saveSettings(form: FormData) {
   const user = await requireUser();
-  const { setSettings, parseUpdateReminder } = await import("@/lib/settings");
-  await setSettings(user, { narrowPages: form.get("narrowPages") === "on", updateReminder: parseUpdateReminder(form.get("updateReminder")) });
+  const { setSettings, parseUpdateReminder, parseDigest } = await import("@/lib/settings");
+  await setSettings(user, {
+    narrowPages: form.get("narrowPages") === "on",
+    updateReminder: parseUpdateReminder(form.get("updateReminder")),
+    deadlineReminders: form.get("deadlineReminders") === "on",
+    reminderEmail: form.get("reminderEmail") === "on",
+    digest: parseDigest(form.get("digest")),
+  });
   revalidatePath("/", "layout");
 }
 
@@ -416,6 +422,13 @@ export async function restoreVersionAction(versionId: string) {
   const r = await commentAction(async () => (await import("@/lib/versions")).restoreVersion(user, id.parse(versionId)));
   if (r.ok) revalidatePath("/", "layout");
   return r;
+}
+
+// --- Volgen ----------------------------------------------------------------------------------
+
+export async function setFollowAction(pageId: string, on: boolean) {
+  const user = await requireUser();
+  return commentAction(async () => (await import("@/lib/follows")).setFollow(user, id.parse(pageId), Boolean(on)));
 }
 
 // --- Formulieren ------------------------------------------------------------------------------

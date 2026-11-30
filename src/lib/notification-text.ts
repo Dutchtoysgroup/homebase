@@ -25,6 +25,10 @@ export function notificationText(n: NotificationItem): { title: string; body: st
       return n.details?.comment
         ? { title: `${who} noemde je in een reactie`, body: excerpt(n) ? `${page}: ${excerpt(n)}` : `In ${page}` }
         : { title: `${who} noemde je`, body: `In ${page}` };
+    case "change":
+      return { title: `${who} wijzigde ${page}`, body: Array.isArray(n.details?.fields) ? (n.details.fields as string[]).join(", ") : page };
+    case "reminder":
+      return { title: n.details?.when === "today" ? "Deadline vandaag" : "Deadline morgen", body: `${page}${n.details?.time ? ` om ${String(n.details.time)}` : ""}` };
     case "comment":
       return { title: n.details?.reply ? `${who} antwoordde in ${page}` : `${who} reageerde op ${page}`, body: excerpt(n) ?? page };
     case "share": {
@@ -49,6 +53,10 @@ export function notificationLine(n: NotificationItem): string {
   switch (n.kind) {
     case "mention":
       return `${who} noemde je in ${page}`;
+    case "change":
+      return `${who} wijzigde ${page}`;
+    case "reminder":
+      return `${n.details?.when === "today" ? "Vandaag" : "Morgen"} deadline: ${page}`;
     case "comment":
       return n.details?.reply ? `${who} antwoordde in ${page}` : `${who} reageerde op ${page}`;
     case "share":

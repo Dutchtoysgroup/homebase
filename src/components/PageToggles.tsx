@@ -19,6 +19,7 @@ export function FavoriteButton({ pageId, initial }: { pageId: string; initial: b
       type="button"
       className={"btn ghost" + (fav ? " active" : "")}
       aria-pressed={fav}
+      aria-label="Favoriet"
       onClick={() =>
         start(async () => {
           setFav(!fav);
@@ -26,7 +27,7 @@ export function FavoriteButton({ pageId, initial }: { pageId: string; initial: b
         })
       }
     >
-      <Star aria-hidden /> Favoriet
+      <Star aria-hidden /> <span className="btn-label">Favoriet</span>
     </button>
   );
 }

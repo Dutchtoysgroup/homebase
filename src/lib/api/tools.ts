@@ -130,7 +130,13 @@ export const TOOLS: Tool[] = [
     name: "update_settings",
     description:
       "Wijzig je persoonlijke instellingen. narrowPages: true = pagina's in leesbreedte, false = over de hele breedte (standaard). updateReminder: hoe vaak de desktop-app een melding geeft om bij te werken: \"elke\" = bij elke nieuwe versie (standaard), \"tien\" = pas als er tien nieuwe versies zijn, \"dagelijks\" = hooguit één keer per dag.",
-    input: z.object({ narrowPages: z.boolean().optional(), updateReminder: z.enum(["elke", "tien", "dagelijks"]).optional() }),
+    input: z.object({
+      narrowPages: z.boolean().optional(),
+      updateReminder: z.enum(["elke", "tien", "dagelijks"]).optional(),
+      deadlineReminders: z.boolean().optional().describe("Melding in Homebase de dag vóór en op de dag van een deadline van je taken (standaard aan)"),
+      reminderEmail: z.boolean().optional().describe("Dezelfde herinneringen ook per mail, één mail per ochtend (standaard uit)"),
+      digest: z.enum(["uit", "dagelijks", "wekelijks"]).optional().describe("Overzichtsmail: uit (standaard), dagelijks op werkdagen of wekelijks op maandag, om 8 uur"),
+    }),
     write: true,
     run: async (user, i) => (await import("@/lib/settings")).setSettings(user, i),
   }),
@@ -563,6 +569,14 @@ export const TOOLS: Tool[] = [
     input: z.object({ rowId: uuid, day }),
     write: true,
     run: async (user, i) => (await dbs.rescheduleTask(user, i.rowId, i.day), { ok: true }),
+  }),
+
+  tool({
+    name: "follow_page",
+    description: "Volg een pagina of item (following: true) of stop met volgen (false). Volgers krijgen een melding bij elke reactie en bij wijzigingen in de velden.",
+    input: z.object({ pageId: uuid, following: z.boolean().optional().describe("Standaard true") }),
+    write: true,
+    run: async (user, { pageId, following }) => (await import("@/lib/follows")).setFollow(user, pageId, following ?? true),
   }),
 
   // --- Formulieren ------------------------------------------------------------------------------

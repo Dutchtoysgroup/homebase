@@ -495,6 +495,8 @@ export async function updateRow(user: CurrentUser, rowId: string, patch: { title
     })
     .where(eq(pages.id, rowId));
   if (hasPeople) await notifyAssigned(user, rowId, access.page.parentId!, addedPeople(schema, before, patchProps), schema);
+  const changed = [...(patch.title === undefined ? [] : ["Naam"]), ...schema.properties.filter((p) => p.id in patchProps).map((p) => p.name)];
+  if (changed.length) await (await import("./follows")).notifyFollowersOfChange(user, rowId, changed);
   if (schema.board && prior) {
     const after = await rowState(rowId);
     if (after) await fireItemEvent(user, access.page.parentId!, rowId, { kind: "updated", before: prior, after });
