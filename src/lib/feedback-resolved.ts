@@ -5,6 +5,7 @@ import { feedback, users } from "@/db/schema";
 import { resolvedMail } from "./feedback-format";
 import { feedbackConfig, issueResolution, listClosedIssues, type GitHubConfig } from "./github";
 import { mailConfig, sendMail, type MailConfig } from "./mail";
+import { MAIL_LOGO } from "./mail-logo";
 
 /**
  * Mail aan de melder zodra zijn feedback is opgelost: het GitHub-issue is gesloten als "completed" (met de hand of
@@ -100,7 +101,7 @@ export async function notifyResolvedFeedback(
         commitMessage: how.commitMessage,
         appUrl: appUrl(),
       });
-      await sendMail(mail, { to: user.email, ...message });
+      await sendMail(mail, { to: user.email, ...message, inlineImages: [MAIL_LOGO] });
       await db.update(feedback).set({ resolvedMail: "sent", resolvedMailError: null }).where(eq(feedback.id, claimed.id));
       result.sent++;
     } catch (e) {

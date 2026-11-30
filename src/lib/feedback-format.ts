@@ -217,25 +217,77 @@ export function resolvedMail(m: ResolvedMailInput): { subject: string; text: str
     .filter((l) => l !== null)
     .join("\n");
 
-  const row = (label: string, value: string) =>
-    `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;vertical-align:top;white-space:nowrap">${label}</td><td style="padding:4px 0">${value}</td></tr>`;
-  const link = (href: string, label: string) => `<a href="${escapeHtml(href)}" style="color:#2563eb">${escapeHtml(label)}</a>`;
-  const rows = [
-    row("Je feedback", `<strong>${escapeHtml(title)}</strong><br><span style="color:#6b7280">melding ${escapeHtml(m.reference)}</span>`),
-    by ? row("Opgelost door", escapeHtml(by)) : "",
-    commitUrl
-      ? row("Wijziging", `${link(commitUrl, shortSha ?? "Bekijk de commit")}${commitMessage ? `<br><span style="color:#6b7280">${escapeHtml(commitMessage)}</span>` : ""}`)
-      : "",
-    issueUrl ? row("Melding", link(issueUrl, "Bekijk op GitHub")) : "",
-  ].join("");
-  const html = `<!doctype html><html lang="nl"><body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#111827">
-<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:10px;padding:24px 28px;border:1px solid #e5e7eb">
-<p style="margin:0 0 12px">Hoi ${escapeHtml(first)},</p>
-<p style="margin:0 0 16px">${RESOLVED_LINE[m.kind]}</p>
-<table role="presentation" style="border-collapse:collapse;margin:0 0 16px;font-size:14px">${rows}</table>
-<p style="margin:0 0 16px">Meestal zie je het meteen in Homebase. In de desktop-app soms pas na herstarten.</p>
-<p style="margin:0 0 16px">Bedankt voor het melden! Nog iets? Gebruik gerust weer de knop <em>Feedback geven</em> in Homebase.</p>
-<p style="margin:0">Groet,<br>${link(appUrl, "Homebase")}</p>
-</div></body></html>`;
+  // Tabellen en inline-stijlen: Outlook en Gmail negeren de meeste moderne CSS. Kleuren uit globals.css (licht thema).
+  const C = { bg: "#f4f6f1", card: "#ffffff", ink: "#161616", muted: "#5f625c", line: "#e6eadf", green: "#568100", greenInk: "#365a00", greenSoft: "#ebf7de", chip: "#f3f5ef" };
+  const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+  const mono = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
+  const initials = by
+    ? by
+        .split(/[\s._-]+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0]!.toUpperCase())
+        .join("")
+    : "";
+  const label = (t: string) =>
+    `<td style="padding:0 0 6px;font:600 11px/1.4 ${font};letter-spacing:.06em;text-transform:uppercase;color:${C.muted}">${t}</td>`;
+  const detail = (title: string, body: string) =>
+    `<tr><td style="padding:16px 0 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${label(title)}</tr><tr><td>${body}</td></tr></table></td></tr>`;
+  const button = (href: string, text: string, primary: boolean) =>
+    `<a href="${escapeHtml(href)}" style="display:inline-block;padding:11px 18px;margin:0 8px 8px 0;border-radius:10px;font:600 14px/1 ${font};text-decoration:none;${
+      primary ? `background:${C.green};color:#ffffff;border:1px solid ${C.green}` : `background:#ffffff;color:${C.ink};border:1px solid ${C.line}`
+    }">${escapeHtml(text)}</a>`;
+
+  const byHtml = by
+    ? detail(
+        "Opgelost door",
+        `<table role="presentation" cellpadding="0" cellspacing="0"><tr>
+<td style="width:32px;height:32px;border-radius:16px;background:${C.greenSoft};color:${C.greenInk};font:700 12px/32px ${font};text-align:center">${escapeHtml(initials)}</td>
+<td style="padding-left:10px;font:600 15px/1.4 ${font};color:${C.ink}">${escapeHtml(by)}</td></tr></table>`,
+      )
+    : "";
+  const commitHtml = commitUrl
+    ? detail(
+        "Wijziging",
+        `<a href="${escapeHtml(commitUrl)}" style="display:inline-block;padding:3px 8px;border-radius:6px;background:${C.chip};border:1px solid ${C.line};font:600 13px/1.4 ${mono};color:${C.greenInk};text-decoration:none">${escapeHtml(shortSha ?? "commit")}</a>${
+          commitMessage ? `<span style="font:14px/1.5 ${font};color:${C.ink}">&nbsp; ${escapeHtml(commitMessage)}</span>` : ""
+        }`,
+      )
+    : "";
+  const buttons = [commitUrl ? button(commitUrl, "Bekijk de wijziging", true) : "", issueUrl ? button(issueUrl, "Bekijk de melding", !commitUrl) : ""].join("");
+
+  const html = `<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0;padding:0;background:${C.bg};-webkit-text-size-adjust:100%">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(RESOLVED_LINE[m.kind])} ${by ? `Opgelost door ${escapeHtml(by)}.` : ""}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.bg}"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+<tr><td style="padding:0 4px 20px"><a href="${escapeHtml(appUrl)}" style="text-decoration:none"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
+<td><img src="cid:homebase-logo" width="36" height="36" alt="" style="display:block;border:0;border-radius:9px"></td>
+<td style="padding-left:10px;font:800 20px/1 'Arial Black',${font};color:${C.ink};letter-spacing:-.01em">Homebase</td></tr></table></a></td></tr>
+<tr><td style="background:${C.card};border:1px solid ${C.line};border-radius:16px;overflow:hidden">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+<tr><td style="height:4px;background:${C.green};line-height:4px;font-size:0">&nbsp;</td></tr>
+<tr><td style="padding:28px 32px 8px">
+<span style="display:inline-block;padding:5px 10px;border-radius:999px;background:${C.greenSoft};color:${C.greenInk};font:700 12px/1 ${font}">&#10003;&nbsp; Opgelost</span>
+<h1 style="margin:16px 0 6px;font:700 24px/1.25 ${font};color:${C.ink};letter-spacing:-.01em">Hoi ${escapeHtml(first)}, je feedback is opgelost</h1>
+<p style="margin:0;font:15px/1.55 ${font};color:${C.muted}">${RESOLVED_LINE[m.kind]} Bedankt dat je het liet weten!</p>
+</td></tr>
+<tr><td style="padding:16px 32px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.chip};border:1px solid ${C.line};border-radius:12px"><tr><td style="padding:14px 16px">
+<div style="font:600 11px/1.4 ${font};letter-spacing:.06em;text-transform:uppercase;color:${C.muted};margin-bottom:4px">Je melding &middot; ${escapeHtml(m.reference)}</div>
+<div style="font:600 16px/1.4 ${font};color:${C.ink}">${escapeHtml(title)}</div>
+</td></tr></table>
+</td></tr>
+<tr><td style="padding:0 32px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${byHtml}${commitHtml}</table></td></tr>
+${buttons ? `<tr><td style="padding:24px 32px 0">${buttons}</td></tr>` : ""}
+<tr><td style="padding:16px 32px 28px;font:14px/1.55 ${font};color:${C.muted}">Meestal zie je het meteen in Homebase. In de desktop-app soms pas na herstarten.</td></tr>
+</table></td></tr>
+<tr><td style="padding:20px 8px 0;font:13px/1.55 ${font};color:${C.muted};text-align:center">
+Nog iets? Gebruik gerust weer <strong style="color:${C.ink}">Feedback geven</strong> onderaan de zijbalk in <a href="${escapeHtml(appUrl)}" style="color:${C.greenInk}">Homebase</a>.<br>
+Je krijgt deze mail omdat je deze feedback hebt gestuurd.
+</td></tr>
+</table></td></tr></table>
+</body></html>`;
   return { subject, text, html };
 }

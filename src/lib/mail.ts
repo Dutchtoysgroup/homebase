@@ -30,11 +30,20 @@ export function mailConfig(env: NodeJS.ProcessEnv = process.env): MailConfig | n
   return null;
 }
 
+/** Afbeelding in de mail zelf, in de HTML aangeroepen als <img src="cid:contentId">. */
+export interface InlineImage {
+  contentId: string;
+  name: string;
+  contentType: string;
+  base64: string;
+}
+
 export interface Mail {
   to: string;
   subject: string;
   text: string;
   html: string;
+  inlineImages?: readonly InlineImage[];
 }
 
 export class MailError extends Error {}
@@ -73,6 +82,18 @@ export async function sendMail(cfg: MailConfig, mail: Mail): Promise<void> {
           subject: mail.subject,
           body: { contentType: "HTML", content: mail.html },
           toRecipients: [{ emailAddress: { address: mail.to } }],
+          ...(mail.inlineImages?.length
+            ? {
+                attachments: mail.inlineImages.map((img) => ({
+                  "@odata.type": "#microsoft.graph.fileAttachment",
+                  name: img.name,
+                  contentType: img.contentType,
+                  contentBytes: img.base64,
+                  contentId: img.contentId,
+                  isInline: true,
+                })),
+              }
+            : {}),
         },
         saveToSentItems: true,
       }),
@@ -102,6 +123,7 @@ export async function sendMail(cfg: MailConfig, mail: Mail): Promise<void> {
     subject: mail.subject,
     text: mail.text,
     html: mail.html,
+    attachments: mail.inlineImages?.map((img) => ({ filename: img.name, content: img.base64, encoding: "base64", contentType: img.contentType, cid: img.contentId })),
   });
 }
 
