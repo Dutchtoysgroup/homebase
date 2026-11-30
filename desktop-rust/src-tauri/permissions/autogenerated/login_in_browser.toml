@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-login-in-browser"
+description = "Enables the login_in_browser command without any pre-configured scope."
+commands.allow = ["login_in_browser"]
+
+[[permission]]
+identifier = "deny-login-in-browser"
+description = "Denies the login_in_browser command without any pre-configured scope."
+commands.deny = ["login_in_browser"]

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "lokaal",
+  "description": "Het scherm zonder verbinding (web/index.html): alleen het venster kunnen slepen.",
+  "windows": ["main", "extra-*"],
+  "permissions": ["core:window:allow-start-dragging"]
+}

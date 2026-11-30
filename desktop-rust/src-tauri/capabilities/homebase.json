@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "homebase",
+  "description": "window.homebaseDesktop: alleen voor Homebase zelf (productie en lokaal op poort 3100).",
+  "windows": ["main", "extra-*"],
+  "remote": {
+    "urls": ["https://homebase.dashboard-exit.com/*", "http://localhost:3100/*"]
+  },
+  "permissions": [
+    "allow-update-state",
+    "allow-notifications-refresh",
+    "allow-open-window",
+    "allow-login-in-browser",
+    "allow-start-drag",
+    "allow-toggle-maximize"
+  ]
+}

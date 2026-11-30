@@ -1,0 +1,16 @@
+{
+  "name": "homebase-rust",
+  "private": true,
+  "description": "Homebase als Rust-app (Tauri), testversie naast desktop/",
+  "scripts": {
+    "dev": "HOMEBASE_URL=http://localhost:3100 tauri dev",
+    "start": "tauri dev",
+    "build": "tauri build",
+    "build:mac": "tauri build --target universal-apple-darwin --bundles app,dmg",
+    "build:win": "tauri build --bundles nsis",
+    "icons": "tauri icon ../desktop/build/icon.png -o src-tauri/icons"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
