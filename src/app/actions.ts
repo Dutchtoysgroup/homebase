@@ -441,3 +441,39 @@ export async function revokeOAuthConnection(form: FormData) {
   await revokeConnection(user, id.parse(str(form, "connectionId")));
   revalidatePath("/api-sleutels");
 }
+
+// --- Feedback (knop in de zijbalk) --------------------------------------------------------------
+
+export type FeedbackResult = { ok: true; number: number; url: string } | { ok: false; error: string };
+
+/** Geeft een fout terug in plaats van te gooien: in productie verbergt Next de tekst van gegooide fouten. */
+export async function sendFeedbackAction(input: {
+  kind: string;
+  title: string;
+  description?: string;
+  page?: string;
+  desktopVersion?: string | null;
+  platform?: string | null;
+}): Promise<FeedbackResult> {
+  const user = await requireUser();
+  const { headers } = await import("next/headers");
+  const { FeedbackError, sendFeedback } = await import("@/lib/feedback");
+  const desktopApp = Boolean(input.desktopVersion);
+  try {
+    const r = await sendFeedback(
+      user,
+      { kind: input.kind as "bug", title: String(input.title ?? ""), description: input.description, page: input.page },
+      {
+        via: desktopApp ? "desktop" : "web",
+        userAgent: (await headers()).get("user-agent"),
+        desktopVersion: input.desktopVersion,
+        platform: input.platform,
+      },
+    );
+    return { ok: true, number: r.number, url: r.url };
+  } catch (e) {
+    if (e instanceof FeedbackError || e instanceof access.AccessError) return { ok: false, error: e.message };
+    console.error("Feedback versturen mislukt:", e);
+    return { ok: false, error: "Er ging iets mis bij het versturen. Probeer het zo nog eens." };
+  }
+}

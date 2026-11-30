@@ -73,6 +73,52 @@ BlockNote-JSON) en wordt als Yjs-update samengevoegd met wat iemand tegelijk in 
 
 Bewust niet via de API: uploads, de Notion-import en de live-sync van de editor.
 
+## Feedbackknop
+
+Onderaan de zijbalk staat **Feedback geven** (ook als tool `send_feedback` in de API en MCP). Wat iemand stuurt,
+wordt een issue in deze repo, met het label `bug`, `enhancement` of `feedback` (bestaat een label nog niet, dan maakt
+de app hem aan). Code: `src/lib/feedback.ts`, `src/lib/github.ts`, `src/components/FeedbackButton.tsx`.
+
+- **Privacy:** de repo is openbaar, dus het issue noemt geen naam of e-mail. Er staat alleen een melding-id
+  (`hb-` + de eerste 8 tekens van het id) in; wie het stuurde staat in `app_homebase.feedback` (kolommen `user_id`,
+  `issue_number`). Opzoeken: `select u.name, f.* from app_homebase.feedback f join app_homebase.users u on u.id = f.user_id where f.issue_number = 12;`
+- **Context in het issue:** het pad van de pagina (zonder zoekopdracht), de versie van Homebase, web, desktop-app of
+  API, en browser en systeem. De tekst van de gebruiker staat als platte tekst in een codeblok: geen links, HTML of
+  @-vermeldingen.
+- **Grenzen:** titel 3-120 tekens, omschrijving tot 5000, per persoon 5 per uur en 20 per dag (mislukte pogingen
+  tellen niet mee).
+- **Zonder sleutel** toont het venster dat feedback nog niet aanstaat; de rest van de app merkt er niets van.
+
+### Sleutel maken en zetten
+
+De app gebruikt een **fine-grained personal access token** dat alleen issues mag schrijven, en alleen in deze repo:
+
+1. GitHub → *Settings* → *Developer settings* → *Personal access tokens* → *Fine-grained tokens* → *Generate new
+   token*. Naam bijvoorbeeld `homebase-feedback`, *Resource owner* **Dutchtoysgroup** (keurt de organisatie tokens
+   goed, dan moet een eigenaar hem eerst goedkeuren), verlooptijd zo lang als de organisatie toestaat (zet een
+   herinnering).
+2. *Repository access*: **Only select repositories** → `Dutchtoysgroup/homebase`.
+3. *Permissions* → *Repository permissions* → **Issues: Read and write**. Verder niets (*Metadata: Read-only* komt
+   er vanzelf bij).
+4. Zet hem in de app-instellingen van `dtg-homebase-weu` (resourcegroep `EXITNotion-RG`). Geef het token door
+   stdin of plak het in de portal (*Instellingen* → *Omgevingsvariabelen*), zodat het niet in je shellgeschiedenis
+   belandt:
+
+```bash
+read -rs GH_FEEDBACK && az webapp config appsettings set -g EXITNotion-RG -n dtg-homebase-weu \
+  --settings GITHUB_FEEDBACK_TOKEN="$GH_FEEDBACK" GITHUB_FEEDBACK_REPO=Dutchtoysgroup/homebase -o none; unset GH_FEEDBACK
+```
+
+De app herstart daarna vanzelf. `GITHUB_FEEDBACK_REPO` is niet verplicht (standaard `Dutchtoysgroup/homebase`).
+Testen: zijbalk → **Feedback geven**, of `send_feedback` via de MCP. Werkt de sleutel niet meer (ingetrokken of
+verlopen), dan zegt het venster dat de koppeling niet werkt; zet dan een nieuwe op dezelfde manier. Lokaal kun je hem
+in `.env.local` zetten, maar gebruik daar liever een eigen testrepo (`GITHUB_FEEDBACK_REPO=jouwnaam/test`).
+Zonder echte sleutel testen kan ook: `GITHUB_API_URL=http://localhost:<poort>` laat de app een nep-GitHub aanroepen
+(alleen voor lokaal; op Azure niet zetten).
+
+Een GitHub App kan ook (issues schrijven op naam van de app in plaats van een persoon), maar vraagt een eigen
+installatie en sleutelbeheer; voor een handvol meldingen per week is het token genoeg.
+
 ## Database op het dataplatform
 
 Het dataplatform staat alleen Entra-login toe, dus geen wachtwoord: de web-app logt in met zijn managed identity
@@ -91,15 +137,16 @@ dus van `r_homebase`. Meekijken als lid van Data-Platform-Beheer: `SET ROLE r_ho
 ## Infrastructuur bijwerken
 
 Met de hand (er is geen workflow voor; de geheimen staan alleen in de app-instellingen). Neem bij elke run de
-**bestaande** geheimen over, anders wordt iedereen uitgelogd (`AUTH_SECRET`) of breekt het inloggen
-(`ADMIN_SSO_SECRET`):
+**bestaande** geheimen over, anders wordt iedereen uitgelogd (`AUTH_SECRET`), breekt het inloggen
+(`ADMIN_SSO_SECRET`) of staat de feedbackknop weer uit (`GITHUB_FEEDBACK_TOKEN`):
 
 ```bash
 AUTH=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='AUTH_SECRET'].value" -o tsv)
 SSO=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='ADMIN_SSO_SECRET'].value" -o tsv)
 PLAT=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='PLATFORM_SECRET'].value" -o tsv)
+GHF=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='GITHUB_FEEDBACK_TOKEN'].value" -o tsv)
 az deployment group create -g EXITNotion-RG --template-file infra/main.bicep \
-  --parameters authSecret="$AUTH" adminSsoSecret="$SSO" platformSecret="$PLAT" adminEmails="sdijk@dutchtoysgroup.com" assignStorageRole=false
+  --parameters authSecret="$AUTH" adminSsoSecret="$SSO" platformSecret="$PLAT" githubFeedbackToken="$GHF" adminEmails="sdijk@dutchtoysgroup.com" assignStorageRole=false
 ```
 
 `assignStorageRole=false`: met alleen **Contributor** op EXITNotion-RG mag je geen rollen toekennen. De rol

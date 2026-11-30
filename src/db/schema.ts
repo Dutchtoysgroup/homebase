@@ -269,6 +269,32 @@ export const auditLog = app.table(
   (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_subject_idx").on(t.subjectUserId)],
 );
 
+/** Soort feedback uit de feedbackknop: fout, wens of iets anders. */
+export const feedbackKind = app.enum("feedback_kind", ["bug", "feature", "other"]);
+
+/**
+ * Verstuurde feedback. Het issue in de openbare GitHub-repo noemt de melder niet; de koppeling melder ↔ issue staat
+ * alleen hier. Dient ook voor de limiet per gebruiker (src/lib/feedback.ts).
+ */
+export const feedback = app.table(
+  "feedback",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    kind: feedbackKind("kind").notNull(),
+    title: text("title").notNull(),
+    /** Verstuurd via de knop in de app of via de API/MCP. */
+    via: text("via").notNull(),
+    /** pending (bezig), sent (issue staat er) of failed (GitHub weigerde). */
+    status: text("status").notNull().default("pending"),
+    issueNumber: integer("issue_number"),
+    issueUrl: text("issue_url"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("feedback_user_at_idx").on(t.userId, t.createdAt)],
+);
+
 /** Geüploade bestanden en afbeeldingen (R25). Het bestand zelf staat in Azure Blob Storage (lokaal: op schijf). */
 export const files = app.table(
   "files",

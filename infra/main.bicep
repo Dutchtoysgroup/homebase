@@ -38,6 +38,13 @@ param platformSecret string
 @description('Subnet voor VNet-integratie in het netwerk van het dataplatform (gedeeld met o.a. Marketing en Zipchat).')
 param subnetId string = resourceId('Data-Platform-PRD-RG', 'Microsoft.Network/virtualNetworks/subnets', 'vnet-dtg-data-platform-prd', 'snet-app-integration')
 
+@secure()
+@description('Fine-grained GitHub-token dat alleen issues mag schrijven in githubFeedbackRepo (feedbackknop). Leeg = knop meldt dat feedback nog niet aanstaat.')
+param githubFeedbackToken string = ''
+
+@description('Repo waar feedback als issue in komt.')
+param githubFeedbackRepo string = 'Dutchtoysgroup/homebase'
+
 @description('Beheerders als komma-gescheiden e-mailadressen (alleen als er geen groep is).')
 param adminEmails string = ''
 
@@ -118,6 +125,8 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'ADMIN_SSO_SECRET', value: adminSsoSecret }
         { name: 'PLATFORM_SECRET', value: platformSecret }
         { name: 'ADMIN_EMAILS', value: adminEmails }
+        { name: 'GITHUB_FEEDBACK_TOKEN', value: githubFeedbackToken }
+        { name: 'GITHUB_FEEDBACK_REPO', value: githubFeedbackRepo }
         { name: 'AZURE_STORAGE_ACCOUNT', value: storage.name }
         { name: 'AZURE_STORAGE_CONTAINER', value: uploads.name }
         // AUTH_DEV_LOGIN staat hier bewust NIET: de testlogin werkt nooit op Azure.

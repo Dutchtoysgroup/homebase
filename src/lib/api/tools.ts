@@ -8,6 +8,7 @@ import { AccessError, type CurrentUser } from "@/lib/access";
 import * as admin from "@/lib/admin";
 import * as dbs from "@/lib/databases";
 import * as docs from "@/lib/docs";
+import { FeedbackError, feedbackInput, sendFeedback } from "@/lib/feedback";
 import * as spacesLib from "@/lib/spaces";
 import { can } from "@/lib/permissions";
 import { searchPages } from "@/lib/search";
@@ -505,6 +506,16 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => (await spacesLib.setSharedSpaceMember(user, i.spaceId, await colleagueId(i.person), i.level), { ok: true }),
   }),
 
+  // --- Feedback -------------------------------------------------------------------------------
+  tool({
+    name: "send_feedback",
+    description:
+      "Stuur feedback over Homebase: een bug, een functieverzoek of iets anders. Wordt een issue in de openbare GitHub-repo Dutchtoysgroup/homebase (zonder je naam of e-mail; die koppeling staat alleen in Homebase). Platte tekst, titel 3-120 tekens, omschrijving tot 5000 tekens, hooguit 5 per uur en 20 per dag. Geeft het issuenummer terug.",
+    input: feedbackInput,
+    write: true,
+    run: async (user, i) => sendFeedback(user, i, { via: "api" }),
+  }),
+
   // --- Beheer (alleen beheerders) ---------------------------------------------------------------
   tool({
     name: "admin_overview",
@@ -567,6 +578,7 @@ export async function runTool(user: CurrentUser, name: string, args: unknown): P
     return await t.run(user, parsed.data);
   } catch (e) {
     if (e instanceof AccessError) throw new ToolError(e.message || "Geen toegang.", 403);
+    if (e instanceof FeedbackError) throw new ToolError(e.message, e.status);
     if (e instanceof z.ZodError) throw new ToolError(`Ongeldige invoer: ${z.prettifyError(e)}`);
     throw e;
   }

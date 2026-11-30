@@ -3,6 +3,8 @@ import { CircleCheckBig, Download, House, KeyRound, LogOut, Plus, Settings, Star
 import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { NotificationBell } from "./NotificationBell";
+import { FeedbackButton } from "./FeedbackButton";
+import { feedbackEnabled } from "@/lib/feedback";
 import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
 import { can } from "@/lib/permissions";
@@ -100,6 +102,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <NavLink href="/prullenbak"><Trash2 className="icon" aria-hidden /> Prullenbak</NavLink>
         <span className="web-only"><NavLink href="/download"><Download className="icon" aria-hidden /> App downloaden</NavLink></span>
         <NavLink href="/api-sleutels"><KeyRound className="icon" aria-hidden /> API en MCP</NavLink>
+        <FeedbackButton enabled={feedbackEnabled()} />
         {user.isAdmin && <NavLink href="/beheer"><Settings className="icon" aria-hidden /> Beheer</NavLink>}
         <div className="who">
           <span className="avatar" aria-hidden>{initials(user.name)}</span>

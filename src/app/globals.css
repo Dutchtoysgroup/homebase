@@ -769,6 +769,43 @@ tr:hover .title-cell .rename, .title-cell .rename:focus-visible { opacity: 1; }
 .emoji { border: 0; background: none; font-size: 22px; line-height: 1; padding: 6px 0; border-radius: 8px; cursor: pointer; }
 .emoji:hover, .emoji:focus-visible { background: var(--secondary); }
 
+/* Venster (feedback) */
+.dialog {
+  width: min(520px, 100%); max-height: calc(100vh - 14vh - 16px); overflow-y: auto; background: var(--material-popover);
+  backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--hairline); border-radius: 16px; box-shadow: var(--shadow-lg), 0 24px 64px -16px rgb(0 0 0 / 0.25);
+  animation: pop-in var(--response-fast) var(--ease-spring);
+}
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 14px 0 20px; }
+.dialog-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.dialog-head .icon-btn svg { width: 18px; height: 18px; }
+.dialog-body { display: grid; gap: 12px; padding: 14px 20px 20px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.feedback-kinds { border: 0; margin: 0; padding: 3px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; background: var(--secondary); border-radius: 10px; }
+.feedback-kinds legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.feedback-kind {
+  display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border-radius: 7px; cursor: pointer;
+  font-size: 13.5px; font-weight: 500; color: var(--muted-foreground);
+  transition: background-color var(--response-instant), color var(--response-instant), box-shadow var(--response-instant);
+}
+.feedback-kind svg { width: 15px; height: 15px; flex: none; }
+.feedback-kind input { position: absolute; opacity: 0; pointer-events: none; }
+.feedback-kind:hover { color: var(--foreground); }
+.feedback-kind:has(input:checked) { color: var(--foreground); background: var(--card); box-shadow: var(--shadow-sm); }
+.feedback-kind:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 1px; }
+.feedback-hint { margin: -4px 0 0; font-size: 13px; }
+.feedback-field { display: grid; gap: 6px; font-size: 13.5px; font-weight: 500; }
+.feedback-field textarea { resize: vertical; min-height: 110px; }
+.feedback-count { font-size: 12px; font-weight: 400; min-height: 0; justify-self: end; }
+.feedback-count:empty { display: none; }
+.feedback-privacy { margin: 0; font-size: 12.5px; line-height: 1.5; }
+.feedback-error { margin: 0; padding: 9px 12px; border-radius: 9px; background: var(--destructive-soft); color: var(--destructive); font-size: 13.5px; }
+.feedback-notice { margin: 0; padding: 10px 12px; border-radius: 9px; background: var(--warm-soft); font-size: 14px; line-height: 1.5; }
+.feedback-done { justify-items: center; text-align: center; padding-top: 6px; }
+.feedback-done p { margin: 0; font-size: 15px; }
+.feedback-done-icon { width: 36px; height: 36px; color: var(--primary); }
+.feedback-done .dialog-actions { justify-content: center; }
+
 /* Snelzoeken (Ctrl K) */
 button.side-link { border: 0; background: none; width: 100%; font: inherit; cursor: pointer; text-align: left; }
 .palette-backdrop {
@@ -842,7 +879,7 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
   .hb-p { animation: none; }
   .popover { animation: none; }
   .skeleton { animation: none; }
-  .palette, .palette-backdrop { animation: none; }
+  .palette, .palette-backdrop, .dialog { animation: none; }
   *, *::before, *::after { transition-duration: 0ms !important; }
 }
 
