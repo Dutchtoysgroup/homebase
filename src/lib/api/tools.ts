@@ -256,7 +256,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "write_page_content",
-    description: "Schrijf de inhoud van een pagina: vervang alles (replace) of zet het achteraan (append). Geef Markdown, of BlockNote-blokken (zoals get_page met format=blocks ze geeft). Wordt samengevoegd met wat iemand tegelijk in de browser typt.",
+    description: "Schrijf de inhoud van een pagina: vervang alles (replace) of zet het achteraan (append). Geef Markdown, of BlockNote-blokken (zoals get_page met format=blocks ze geeft). Wordt samengevoegd met wat iemand tegelijk in de browser typt. Een grafiek voor een dashboard is een blok van type chart met props databaseId, kind (bar, donut of number), groupBy (veld-id), metric (count, sum:veld-id of avg:veld-id), title en onlyOpen.",
     input: z.object({
       pageId: uuid,
       mode: z.enum(["replace", "append"]),

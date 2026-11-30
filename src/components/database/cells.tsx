@@ -583,6 +583,9 @@ function TimeCell({ rowId, editable }: { rowId: string; editable: boolean }) {
   const t = time?.[rowId];
   const [, tick] = useState(0);
   const [busy, setBusy] = useState(false);
+  // De lopende teller pas in de browser tonen (op de server is "nu" een ander moment).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   // Direct na een klik: eigen stand tot de server bijgewerkt is. `base` = alles behalve jouw lopende timer.
   const [local, setLocal] = useState<{ mine: string | null; base: number } | null>(null);
   const mine = local ? local.mine : (t?.mine ?? null);
@@ -621,7 +624,7 @@ function TimeCell({ rowId, editable }: { rowId: string; editable: boolean }) {
           {mine ? <Square aria-hidden /> : <Play aria-hidden />}
         </button>
       )}
-      <span className="num">{seconds > 0 ? formatDuration(seconds, Boolean(mine)) : editable ? "" : "—"}</span>
+      <span className="num">{!mounted && mine ? "" : seconds > 0 ? formatDuration(seconds, Boolean(mine)) : editable ? "" : "—"}</span>
       {(t?.others ?? 0) > 0 && <span className="time-others" title={`${t!.others} ${t!.others === 1 ? "collega houdt" : "collega's houden"} nu tijd bij`}>●</span>}
     </span>
   );

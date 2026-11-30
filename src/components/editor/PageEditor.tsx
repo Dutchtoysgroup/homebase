@@ -21,7 +21,7 @@ import {
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
-import { CalendarCheck, CalendarDays, Kanban, MessageSquarePlus, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarDays, ChartColumn, Kanban, MessageSquarePlus, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { findMentionTargets, newInlineDatabase, pullDocUpdates, pushDocUpdate, claimTemplate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
@@ -29,6 +29,7 @@ import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events"
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
+import { ChartBlockView } from "./ChartBlock";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay, templateBlocks, type TemplateName } from "./templates";
 
@@ -72,6 +73,7 @@ function MentionChip({ kind, targetId, label }: { kind: string; targetId: string
 
 renderers.mention = (props: MentionProps) => <MentionChip {...props} />;
 renderers.database = (props) => <DatabaseBlockView {...props} />;
+renderers.chart = (props) => <ChartBlockView {...props} />;
 
 const dictionary = { ...coreLocales.nl, multi_column: multiColumnLocales.nl };
 
@@ -324,6 +326,14 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
         dbItem("contentkalender", ["content", "social", "posts"]),
         dbItem("notities", ["notities"]),
         dbItem("leeg", ["leeg"]),
+        {
+          title: "Grafiek",
+          subtext: "Telt rijen van een database per status, keuze of persoon (voor een dashboard)",
+          group: "Databases",
+          icon: menuIcon(ChartColumn),
+          aliases: ["grafiek", "dashboard", "diagram", "chart", "taart", "staaf", "widget"],
+          onItemClick: () => insertAfterCursor([{ type: "chart", props: {} }]),
+        },
         {
           title: "Logboekdag",
           subtext: "Kopje met de datum van vandaag en een lijstje",

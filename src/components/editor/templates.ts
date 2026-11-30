@@ -24,7 +24,7 @@ export function logbookDay(): B[] {
   return [h(3, d.charAt(0).toUpperCase() + d.slice(1)), bullet("")];
 }
 
-export type TemplateName = "welcome" | "werkplek" | "tips" | "logboek" | "notulen" | "contentplanning" | "idee";
+export type TemplateName = "welcome" | "werkplek" | "tips" | "logboek" | "notulen" | "contentplanning" | "idee" | "dashboard";
 
 export function templateBlocks(name: TemplateName, refs: Record<string, string> = {}): B[] {
   switch (name) {
@@ -126,6 +126,19 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
         h(2, "Extra inspiratie"),
         bullet(""),
       ];
+    case "dashboard":
+      // Drie grafieken naast en onder elkaar; klik op het tandwieltje om een database te kiezen.
+      return [
+        p(t("Kies bij elke grafiek (tandwieltje) welke database hij telt. Voeg er meer toe met /grafiek.", { italic: true })),
+        {
+          type: "columnList",
+          children: [
+            { type: "column", children: [{ type: "chart", props: { kind: "number", title: "Open taken", onlyOpen: true } }] },
+            { type: "column", children: [{ type: "chart", props: { kind: "donut", title: "Per status" } }] },
+          ],
+        },
+        { type: "chart", props: { kind: "bar", title: "Werk per persoon", onlyOpen: true } },
+      ] as B[];
     case "idee":
       return [
         h(2, "Het idee in één zin"),

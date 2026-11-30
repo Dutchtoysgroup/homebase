@@ -14,12 +14,23 @@ export interface MentionProps {
   label: string;
 }
 
+export interface ChartProps {
+  databaseId: string;
+  title: string;
+  kind: string;
+  groupBy: string;
+  metric: string;
+  onlyOpen: boolean;
+}
+
 export const renderers: {
   mention: (props: MentionProps) => ReactNode;
   database: (props: { databaseId: string; viewId: string }) => ReactNode;
+  chart: (props: { props: ChartProps; update: (patch: Partial<ChartProps>) => void; editable: boolean }) => ReactNode;
 } = {
   mention: ({ label }) => label,
   database: () => null,
+  chart: () => null,
 };
 
 const Mention = createReactInlineContentSpec(
@@ -52,9 +63,36 @@ const DatabaseBlock = createReactBlockSpec(
   },
 )();
 
+/** Grafiek van een database (dashboards): telt of telt op per keuze, status of persoon. */
+const ChartBlock = createReactBlockSpec(
+  {
+    type: "chart",
+    propSchema: {
+      databaseId: { default: "" },
+      title: { default: "" },
+      kind: { default: "bar" },
+      groupBy: { default: "" },
+      metric: { default: "count" },
+      onlyOpen: { default: false },
+    },
+    content: "none",
+  },
+  {
+    render: ({ block, editor }) => (
+      <>
+        {renderers.chart({
+          props: block.props as ChartProps,
+          editable: editor.isEditable,
+          update: (patch) => editor.updateBlock(block, { props: patch as never }),
+        })}
+      </>
+    ),
+  },
+)();
+
 export const editorSchema = withMultiColumn(
   BlockNoteSchema.create({
-    blockSpecs: { ...defaultBlockSpecs, database: DatabaseBlock },
+    blockSpecs: { ...defaultBlockSpecs, database: DatabaseBlock, chart: ChartBlock },
     inlineContentSpecs: { ...defaultInlineContentSpecs, mention: Mention },
   }),
 );
