@@ -184,7 +184,8 @@ export async function exchangeToken(form: URLSearchParams) {
     if (!row || row.expiresAt < new Date()) throw new OAuthError("invalid_grant", "De code is ongeldig of verlopen.");
     if (row.usedAt) {
       // Een code die twee keer wordt ingewisseld, is mogelijk gestolen: de sleutels die ermee zijn gemaakt, gaan dicht.
-      await db.update(oauthTokens).set({ revokedAt: new Date() }).where(and(eq(oauthTokens.userId, row.userId), eq(oauthTokens.clientId, row.clientId), gt(oauthTokens.createdAt, new Date(row.expiresAt.getTime() - CODE_TTL_MS))));
+      // Op de code zelf, niet op tijd: de klok van de database en die van de app lopen nooit precies gelijk.
+      await db.update(oauthTokens).set({ revokedAt: new Date() }).where(eq(oauthTokens.codeHash, row.codeHash));
       throw new OAuthError("invalid_grant", "De code is al gebruikt.");
     }
     if (clientId && clientId !== row.clientId) throw new OAuthError("invalid_grant", "De code hoort bij een andere app.");
@@ -200,6 +201,7 @@ export async function exchangeToken(form: URLSearchParams) {
       userId: row.userId,
       clientId: row.clientId,
       scope: row.scope,
+      codeHash: row.codeHash,
       accessHash: sha256(access),
       accessExpiresAt: new Date(Date.now() + ACCESS_TTL_MS),
       refreshHash: sha256(refresh),
