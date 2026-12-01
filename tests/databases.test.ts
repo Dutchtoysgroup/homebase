@@ -30,13 +30,19 @@ beforeAll(async () => {
 const privateSpace = async (u: CurrentUser) => (await getSidebar(u)).privateSpace!;
 
 describe("stagiair-werkplek (R10)", () => {
-  it("richt bij de eerste login een werkplek in met To Do, kalender, notities en meer", async () => {
+  it("richt bij de eerste login een werkplek in: Notities (met een takenlijst), projecten, tips en logboek", async () => {
     const titles = (await privateSpace(liv)).pages.map((p) => p.title);
-    expect(titles).toEqual(
-      expect.arrayContaining(["Mijn werkplek", "To Do", "Kalender en taken", "Notities", "Afgeronde projecten", "Tips en tricks", "Logboek"]),
-    );
-    const [me] = await db.select({ todo: users.todoPageId }).from(users).where(eq(users.id, liv.id));
-    expect(me.todo).toBeTruthy();
+    expect(titles).toEqual(expect.arrayContaining(["Mijn werkplek", "Notities", "Afgeronde projecten", "Tips en tricks", "Logboek"]));
+    // Sinds 1.28 geen losse To Do en Kalender en taken meer: die zitten in Notities & taken.
+    expect(titles).not.toContain("To Do");
+    expect(titles).not.toContain("Kalender en taken");
+    const [me] = await db.select({ todo: users.todoPageId, notes: users.notesPageId }).from(users).where(eq(users.id, liv.id));
+    expect(me.todo).toBeNull();
+    expect(me.notes).toBeTruthy();
+    const notes = await getDatabase(liv, me.notes!);
+    const lists = notes.schema.properties.find((p) => p.name === "Categorie")!.options!;
+    expect(lists[0]).toMatchObject({ name: "Taken", kind: "task" });
+    expect(notes.schema.views.some((v) => v.type === "ticktick")).toBe(true);
   });
 
   it("doet dat maar één keer", async () => {

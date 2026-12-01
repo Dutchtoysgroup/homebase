@@ -25,6 +25,18 @@ import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
 import { addNote, listNotes, manageNoteLists, notesDatabaseFor, todoDatabaseFor, updateNote } from "@/lib/notes";
+import { createDatabase } from "@/lib/databases";
+import { ensurePrivateSpace } from "@/lib/access";
+import { users } from "@/db/schema";
+
+/** Een werkplek van vóór 1.28 nabootsen: een eigen To Do (en eventueel Kalender en taken). */
+async function legacyWorkplace(u: CurrentUser, opts: { calendar?: boolean } = {}) {
+  const space = await ensurePrivateSpace(u);
+  const todo = await createDatabase(u, { spaceId: space.id }, { title: "To Do", template: "todo" });
+  await db.update(users).set({ todoPageId: todo.id }).where(eq(users.id, u.id));
+  const calendar = opts.calendar ? await createDatabase(u, { spaceId: space.id }, { title: "Kalender en taken", template: "taken" }) : null;
+  return { todo: todo.id, calendar: calendar?.id ?? null };
+}
 import { runTool } from "@/lib/api/tools";
 
 // 1 december 2026 is een dinsdag.
@@ -184,7 +196,8 @@ describe("notities en taken: server, API en MCP", () => {
     const idee = await addNote(noa, { title: "Idee voor winteractie", markdown: "Sneeuwpop van trampolines", pinned: true });
 
     // Een taak in je To Do, ook met deadline.
-    const todoId = (await todoDatabaseFor(noa))!;
+    const todoId = (await legacyWorkplace(noa)).todo;
+    expect(await todoDatabaseFor(noa)).toBe(todoId);
     const todoDb = await getDatabase(noa, todoId);
     const bellen = await addNote(noa, { title: "Box bellen", list: todoDb.title, deadline: "2026-11-30" });
 
@@ -231,7 +244,7 @@ describe("notities en taken: server, API en MCP", () => {
     const b = await addNote(rem, { title: "Later", reminder: "2026-12-01T11:00" });
     const c = await addNote(rem, { title: "Al klaar", reminder: "2026-12-01T10:00" });
     await updateNote(rem, { id: c.id, done: true });
-    const todo = await getDatabase(rem, (await todoDatabaseFor(rem))!);
+    const todo = await getDatabase(rem, (await legacyWorkplace(rem)).todo);
     const d = await addNote(rem, { title: "To Do met herinnering", list: todo.title, reminder: "2026-12-01", priority: "laag" });
 
     const list = await listNotes(rem);
@@ -280,11 +293,85 @@ describe("notities en taken: server, API en MCP", () => {
     expect((await listNotes(me, { list: "Voltooid" })).notes).toHaveLength(2);
 
     // To Do: herhaling via de status.
-    const todo = await getDatabase(me, (await todoDatabaseFor(me))!);
+    const todo = await getDatabase(me, (await legacyWorkplace(me)).todo);
     const w = await addNote(me, { title: "Weekplanning", list: todo.title, deadline: today, repeat: "FREQ=DAILY" });
     await updateNote(me, { id: w.id, done: true });
     const lists = await listNotes(me, { list: todo.title });
     expect(lists.notes.find((n) => n.id === w.id)).toMatchObject({ done: false, deadline: nextDue(today, { freq: "daily", interval: 1 }, today) });
     expect((await listNotes(me, { list: "Voltooid" })).notes.filter((n) => n.title === "Weekplanning")).toHaveLength(1);
+  });
+
+  it("één plek: Kalender en taken als lijst, toegewezen taken van een gedeelde database, en de instelling om die te verbergen", async () => {
+    const { sharePage } = await import("@/lib/access");
+    const { createRow, updateRow, myTasks } = await import("@/lib/databases");
+    const { setSettings } = await import("@/lib/settings");
+    const u = await upsertUserFromLogin({ entraOid: null, email: `nt-een-${stamp}@test.local`, name: "Een" });
+    const me: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const today = localParts(new Date()).day;
+
+    // Oude werkplek met Kalender en taken (gevonden op naam): een lijst, en wat vandaag moet staat in Vandaag.
+    const legacy = await legacyWorkplace(me, { calendar: true });
+    const cal = await getDatabase(me, legacy.calendar!);
+    const calDate = cal.schema.properties.find((p) => p.type === "date")!;
+    const shoot = await createRow(me, legacy.calendar!, { title: "Fotoshoot", props: { [calDate.id]: { start: today } } });
+    const first = await listNotes(me);
+    expect(first.calendarDatabaseId).toBe(legacy.calendar);
+    expect(first.lists.map((l) => l.name)).toEqual(expect.arrayContaining(["To Do", "Kalender en taken"]));
+    expect((await listNotes(me, { list: "Vandaag" })).notes.find((n) => n.id === shoot.id)?.list).toBe("Kalender en taken");
+
+    // Een collega zet me op een taak in haar gedeelde database.
+    const c = await upsertUserFromLogin({ entraOid: null, email: `nt-collega-${stamp}@test.local`, name: "Collega" });
+    const collega: CurrentUser = { id: c.id, isAdmin: c.isAdmin, active: c.active, name: c.name, email: c.email };
+    const team = await createDatabase(collega, { spaceId: (await ensurePrivateSpace(collega)).id }, { title: "Campagne", template: "taken" });
+    const teamDb = await getDatabase(collega, team.id);
+    const wie = teamDb.schema.properties.find((p) => p.type === "person")!;
+    const datum = teamDb.schema.properties.find((p) => p.type === "date")!;
+    const status = teamDb.schema.properties.find((p) => p.type === "status")!;
+    const job = await createRow(collega, team.id, { title: "Banner maken", props: { [wie.id]: [me.id], [datum.id]: { start: today } } });
+    await sharePage(collega, team.id, me.id, "edit");
+
+    const vandaag = await listNotes(me, { list: "Vandaag" });
+    expect(vandaag.notes.find((n) => n.id === job.id)).toMatchObject({ assigned: true, list: "Campagne" });
+    expect((await listNotes(me, { list: "Toegewezen aan mij" })).notes.map((n) => n.id)).toEqual([job.id]);
+    expect((await myTasks(me)).find((t) => t.id === job.id)?.source).toBe("assigned");
+    // Op het bord van het team komen geen velden van ons bij.
+    await expect(updateNote(me, { id: job.id, priority: "hoog" })).rejects.toBeInstanceOf(AccessError);
+    // Afvinken hier = status Klaar op het bord.
+    await updateNote(me, { id: job.id, done: true });
+    const after = (await getDatabase(collega, team.id)).rows.find((r) => r.id === job.id)!;
+    expect(status.options!.find((o) => o.id === after.props[status.id])?.group).toBe("done");
+    expect((await listNotes(me, { list: "Toegewezen aan mij" })).notes).toHaveLength(0);
+
+    // Instelling uit: toegewezen taken staan nergens meer in je persoonlijke lijsten (ook niet in my_tasks).
+    const job2 = await createRow(collega, team.id, { title: "Copy schrijven", props: { [wie.id]: [me.id] } });
+    expect((await listNotes(me)).notes.some((n) => n.id === job2.id)).toBe(true);
+    await setSettings(me, { showAssigned: false });
+    expect((await listNotes(me)).notes.some((n) => n.id === job2.id)).toBe(false);
+    expect((await myTasks(me)).some((t) => t.id === job2.id)).toBe(false);
+    await expect(listNotes(me, { list: "Toegewezen aan mij" })).rejects.toBeInstanceOf(AccessError);
+    await runTool(me, "update_settings", { showAssigned: true });
+    expect((await myTasks(me)).some((t) => t.id === job2.id)).toBe(true);
+    await updateRow(collega, job2.id, { title: "Copy schrijven (v2)" });
+  });
+
+  it("nieuwe werkplek zonder To Do: add_task, my_tasks, complete_task en reschedule_task werken met Notities & taken", async () => {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `nt-nieuw28-${stamp}@test.local`, name: "Nieuw" });
+    const me: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const today = localParts(new Date()).day;
+    expect(await todoDatabaseFor(me)).toBeNull();
+    await runTool(me, "add_task", { title: "Weekplanning maken", day: today });
+    const notes = await listNotes(me, { list: "Taken" });
+    const task = notes.notes.find((n) => n.title === "Weekplanning maken")!;
+    expect(task).toMatchObject({ type: "task", list: "Taken", deadline: today, done: false });
+    const mine = (await runTool(me, "my_tasks", {})) as { id: string; source: string; day: string | null }[];
+    expect(mine.find((t) => t.id === task.id)).toMatchObject({ source: "notes", day: today });
+    // Een gewone notitie is geen taak.
+    const idee = await addNote(me, { title: "Idee", list: "Algemeen" });
+    expect(mine.some((t) => t.id === idee.id)).toBe(false);
+    await runTool(me, "reschedule_task", { rowId: task.id, day: "2027-01-04" });
+    expect((await listNotes(me, { list: "Taken" })).notes.find((n) => n.id === task.id)?.deadline).toBe("2027-01-04");
+    await runTool(me, "complete_task", { rowId: task.id });
+    expect((await runTool(me, "my_tasks", {}) as { id: string }[]).some((t) => t.id === task.id)).toBe(false);
+    expect((await listNotes(me, { list: "Voltooid" })).notes.map((n) => n.id)).toContain(task.id);
   });
 });

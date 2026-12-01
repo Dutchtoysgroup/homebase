@@ -33,6 +33,7 @@ import {
   type Props,
   type Row,
   isNotesDatabase,
+  type Property,
 } from "./db-model";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
 import type { RelatedDb } from "./db-compute";
@@ -645,14 +646,23 @@ export interface Task {
   listName: string | null;
   listColor: string | null;
   own: boolean;
+  /** own = je To Do of Kalender en taken; notes = een taak in je Notities; assigned = toegewezen op een bord of elders. */
+  source: "own" | "notes" | "assigned";
 }
 
 /**
- * Alle openstaande taken van deze gebruiker: rijen uit de eigen To Do, plus rijen in andere databases waar je bij
- * een persoonsveld staat. "Open" = status niet in de groep Klaar.
+ * Alle openstaande taken van deze gebruiker, zoals op het scherm Notities & taken: je To Do en Kalender en taken (van
+ * vóór 1.28), de taken in je Notities, en (als dat aan staat, standaard wel) rijen in andere databases en borden waar
+ * je bij een persoonsveld staat. "Open" = status niet in de groep Klaar, of in je Notities: Klaar niet aangevinkt.
+ * Bron voor Overzicht, herinneringen, de overzichtsmail en de MCP-tool my_tasks.
  */
 export async function myTasks(user: CurrentUser): Promise<Task[]> {
-  const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { todoPageId: true } });
+  const { personalDatabases } = await import("./personal");
+  const { noteDoneProperty, noteDueProperty, listKind, PRIORITY_PROPERTY_NAME, REMINDER_PROPERTY_NAME } = await import("./notes-model");
+  const { noteListProperty, notesViewOf } = await import("./db-model");
+  const p = await personalDatabases(user);
+  const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
+  const personalIds = [...ownIds, ...(p.notes ? [p.notes] : [])];
   const rows = await db.execute<{
     id: string;
     title: string;
@@ -676,8 +686,8 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
         OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
         OR r.id IN (SELECT id FROM granted)
       )
-      AND (d.id = ${me?.todoPageId ?? null} OR r.props::text LIKE ${"%" + user.id + "%"})
-    LIMIT 2000`);
+      AND (${personalIds.length ? sql`d.id IN (${sql.join(personalIds.map((x) => sql`${x}`), sql`, `)})` : sql`false`} OR ${p.showAssigned ? sql`r.props::text LIKE ${"%" + user.id + "%"}` : sql`false`})
+    LIMIT 3000`);
 
   // Borden met regels: alleen items en kolommen die jij mag zien.
   const boardIds = [...new Set(rows.filter((r) => r.db_schema?.board).map((r) => r.db_id))];
@@ -691,22 +701,40 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
     }),
   );
 
+  const notName = (name: string) => (x: { name: string }) => x.name.trim().toLowerCase() !== name.toLowerCase();
   const tasks: Task[] = [];
   for (const r of rows) {
     const perms = permsOf.get(r.db_id) ?? NO_LIMITS;
     if (!canSeeRow(r.db_schema, perms, r.props)) continue;
     const schema = redactSchema(r.db_schema, perms);
     const props = redactProps(r.props ?? {}, perms);
-    const own = r.db_id === me?.todoPageId;
-    const persons = schema.properties.filter((p) => p.type === "person");
-    if (!own && !persons.some((p) => ((props[p.id] as string[] | null) ?? []).includes(user.id))) continue;
+    const source: Task["source"] = r.db_id === p.notes ? "notes" : ownIds.includes(r.db_id) ? "own" : "assigned";
+    let date: Property | undefined | null;
+    let list: Property | undefined | null;
+    if (source === "notes") {
+      // Alleen taken: in een takenlijst, of met een deadline of het vinkje Klaar. Afgevinkt telt niet.
+      const parsed = dbSchemaSchema.safeParse(schema);
+      if (!parsed.success) continue;
+      const done = noteDoneProperty(parsed.data);
+      date = noteDueProperty(parsed.data);
+      list = noteListProperty(parsed.data, notesViewOf(parsed.data));
+      const opt = list?.options?.find((o) => o.id === props[list!.id]);
+      const isTask = listKind(opt) === "task" || Boolean(date && props[date.id]) || Boolean(done && props[done.id] !== undefined && props[done.id] !== null);
+      if (!isTask || (done && props[done.id] === true)) continue;
+    } else {
+      if (source === "assigned") {
+        const persons = schema.properties.filter((x) => x.type === "person");
+        if (!persons.some((x) => ((props[x.id] as string[] | null) ?? []).includes(user.id))) continue;
+      }
+      const status = firstOfType(schema, "status");
+      if (status && statusGroupOf(status, props[status.id] ?? null) === "done") continue;
+      date = schema.properties.find((x) => x.type === "date" && notName(REMINDER_PROPERTY_NAME)(x));
+      list = schema.properties.find((x) => x.type === "select" && notName(PRIORITY_PROPERTY_NAME)(x));
+    }
     const status = firstOfType(schema, "status");
-    if (status && statusGroupOf(status, props[status.id] ?? null) === "done") continue;
-    const date = firstOfType(schema, "date");
     const dateValue = date ? (props[date.id] as DateValue | null) : null;
     const statusOpt = status?.options?.find((o) => o.id === props[status.id]);
-    const list = firstOfType(schema, "select");
-    const listOpt = list?.options?.find((o) => o.id === props[list.id]);
+    const listOpt = list?.options?.find((o) => o.id === props[list!.id]);
     tasks.push({
       id: r.id,
       title: r.title,
@@ -718,40 +746,26 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
       statusColor: statusOpt?.color ?? null,
       listName: listOpt?.name ?? null,
       listColor: listOpt?.color ?? null,
-      own,
+      own: source !== "assigned",
+      source,
     });
   }
   return tasks.sort((a, b) => (a.day ?? "9999") .localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));
 }
 
+/** Snel een taak erbij: in je To Do (als je die nog hebt) of in de eerste takenlijst van je Notities. */
 export async function quickAddTodo(user: CurrentUser, title: string, day: string | null) {
-  const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { todoPageId: true } });
-  if (!me?.todoPageId) throw new AccessError("Je hebt nog geen To Do. Log opnieuw in om je werkplek in te richten.");
-  const schema = await loadSchema(me.todoPageId);
-  const date = firstOfType(schema, "date");
-  return createRow(user, me.todoPageId, { title, props: date && day ? { [date.id]: { start: day } } : {} });
+  return (await import("./notes")).quickAddTask(user, title, day);
 }
 
-/** Afvinken: de status wordt de eerste optie uit de groep Klaar. */
+/** Afvinken, zoals op het scherm Notities & taken (status naar Klaar, of Klaar in je Notities; herhalen schuift door). */
 export async function completeTask(user: CurrentUser, rowId: string) {
-  const access = await requireRow(user, rowId);
-  const schema = await loadSchema(access.page.parentId!);
-  const status = firstOfType(schema, "status");
-  const done = status?.options?.find((o) => o.group === "done");
-  if (!status || !done) throw new AccessError("Deze database heeft geen status met Klaar.");
-  await updateRow(user, rowId, { props: { [status.id]: done.id } });
+  return (await import("./notes")).completeNote(user, rowId);
 }
 
 /** Doorschuiven (R36): zet de datum op een andere dag, met behoud van de tijd. */
 export async function rescheduleTask(user: CurrentUser, rowId: string, day: string) {
-  const access = await requireRow(user, rowId);
-  const schema = await loadSchema(access.page.parentId!);
-  const date = firstOfType(schema, "date");
-  if (!date) throw new AccessError("Deze database heeft geen datumveld.");
-  const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
-  const current = ((row?.props as Props | null) ?? {})[date.id] as DateValue | null;
-  const time = current?.start.length === 16 ? current.start.slice(10) : "";
-  await updateRow(user, rowId, { props: { [date.id]: { start: day + time } } });
+  return (await import("./notes")).rescheduleNote(user, rowId, day);
 }
 
 export { addDays };
@@ -766,8 +780,9 @@ export { addDays };
  * De sjabloonpagina's krijgen hun blokken direct daarna op de server (fillPendingTemplates in src/lib/api/content.ts).
  */
 export async function provisionWorkspace(user: { id: string }) {
-  const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { todoPageId: true } });
-  if (me?.todoPageId) return;
+  // Al ingericht: vóór 1.28 met een To Do, daarna met Notities (die ook taken bevatten).
+  const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { todoPageId: true, notesPageId: true } });
+  if (me?.todoPageId || me?.notesPageId) return;
   const space = await db.query.spaces.findFirst({ where: and(eq(spaces.kind, "private"), eq(spaces.ownerId, user.id)) });
   if (!space) return;
 
@@ -780,18 +795,20 @@ export async function provisionWorkspace(user: { id: string }) {
     const child = async (title: string, values: Partial<typeof pages.$inferInsert>, position: number) =>
       (await tx.insert(pages).values({ ...base, parentId: home.id, title, position, ...values }).returning({ id: pages.id }))[0].id;
 
-    const todo = await child("To Do", { kind: "database", dbSchema: makeDbSchema("todo") }, 1);
-    const calendar = await child("Kalender en taken", { kind: "database", dbSchema: makeDbSchema("taken") }, 2);
-    const notes = await child("Notities", { kind: "database", dbSchema: makeDbSchema("notities") }, 3);
-    const projects = await child("Afgeronde projecten", { kind: "database", dbSchema: makeDbSchema("projecten") }, 4);
-    const tips = await child("Tips en tricks", { content: { template: "tips" } }, 5);
-    const logbook = await child("Logboek", { content: { template: "logboek" } }, 6);
+    // Sinds 1.28 één plek voor notities en taken (scherm Notities & taken), in plaats van een losse To Do en
+    // Kalender en taken. De takenlijst "Taken" zit in de Notities.
+    const notesSchema = makeDbSchema("notities");
+    const notes = await child("Notities", { kind: "database", dbSchema: notesSchema }, 1);
+    const projects = await child("Afgeronde projecten", { kind: "database", dbSchema: makeDbSchema("projecten") }, 2);
+    const tips = await child("Tips en tricks", { content: { template: "tips" } }, 3);
+    const logbook = await child("Logboek", { content: { template: "logboek" } }, 4);
+    const notesView = notesSchema.views.find((v) => v.type === "ticktick")?.id ?? "";
 
     await tx
       .update(pages)
-      .set({ content: { template: "werkplek", refs: { todo, calendar, notes, projects, tips, logbook } } })
+      .set({ content: { template: "werkplek", refs: { notes, notesView, projects, tips, logbook } } })
       .where(eq(pages.id, home.id));
-    await tx.update(users).set({ todoPageId: todo, notesPageId: notes }).where(eq(users.id, user.id));
+    await tx.update(users).set({ notesPageId: notes }).where(eq(users.id, user.id));
   });
 }
 

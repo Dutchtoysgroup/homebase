@@ -1,21 +1,22 @@
 import { notFound } from "next/navigation";
 import { AccessError } from "@/lib/access";
 import { getDatabase, rowPreviews } from "@/lib/databases";
-import { todoDatabaseFor } from "@/lib/notes";
-import { notesDatabaseFor } from "@/lib/notes";
+import { assignedItems, notesDatabaseFor } from "@/lib/notes";
+import { personalDatabases } from "@/lib/personal";
 import { requireUser } from "@/lib/session";
 import { NotesApp } from "@/components/database/NotesApp";
 
 export const metadata = { title: "Notities & taken" };
 
 const UUID = /^[0-9a-f-]{36}$/i;
+const LIST = /^(all|today|week|inbox|pinned|assigned|done|todo|calendar|(list|folder):[A-Za-z0-9_-]{1,40})$/;
 
 /**
- * Notities als eigen scherm, in de stijl van TickTick: lijsten, notities en de notitie naast elkaar, over de hele
- * hoogte. Standaard je eigen Notities; ?db= opent een andere notitiedatabase (bijvoorbeeld een gedeelde),
- * ?notitie= een bepaalde notitie.
+ * Notities & taken: je ene plek voor notities en taken, in de stijl van TickTick. Standaard je eigen Notities, met
+ * (bij oudere werkplekken) je To Do en Kalender en taken als lijsten, en taken van borden en gedeelde databases waar
+ * je bij staat (instelling, standaard aan). ?db= opent een andere notitiedatabase, ?notitie= een item, ?lijst= een lijst.
  */
-export default async function NotesPage({ searchParams }: { searchParams: Promise<{ db?: string; notitie?: string }> }) {
+export default async function NotesPage({ searchParams }: { searchParams: Promise<{ db?: string; notitie?: string; lijst?: string }> }) {
   const user = await requireUser();
   const params = await searchParams;
   const requested = params.db && UUID.test(params.db) ? params.db : null;
@@ -26,16 +27,31 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     if (e instanceof AccessError) notFound();
     throw e;
   }
-  // Je eigen notities krijgen je persoonlijke To Do erbij (één scherm voor notities en taken).
-  const todoId = requested ? null : await todoDatabaseFor(user);
-  const [data, todo] = await Promise.all([getDatabase(user, databaseId), todoId ? getDatabase(user, todoId).catch(() => null) : null]);
-  const todoPreviews = todo ? await rowPreviews(todo.rows.map((r) => r.id)) : undefined;
-  const selected =
-    params.notitie && UUID.test(params.notitie) && [...data.rows, ...(todo?.rows ?? [])].some((r) => r.id === params.notitie) ? params.notitie : null;
+  const personal = requested ? null : await personalDatabases(user);
+  const [data, todo, calendar, assigned] = await Promise.all([
+    getDatabase(user, databaseId),
+    personal?.todo ? getDatabase(user, personal.todo).catch(() => null) : null,
+    personal?.calendar ? getDatabase(user, personal.calendar).catch(() => null) : null,
+    personal?.showAssigned ? assignedItems(user).catch(() => []) : [],
+  ]);
+  const extraPreviews = await rowPreviews([...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned].map((r) => r.id));
+  const all = [...data.rows, ...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned];
+  const selected = params.notitie && UUID.test(params.notitie) && all.some((r) => r.id === params.notitie) ? params.notitie : null;
   return (
     <article className="notes-page">
-      <h1 className="sr-only">{data.title || "Notities"}</h1>
-      <NotesApp databaseId={databaseId} initial={data} todo={todo} todoPreviews={todoPreviews} initialSelected={selected} />
+      <h1 className="sr-only">Notities &amp; taken</h1>
+      <NotesApp
+        databaseId={databaseId}
+        initial={data}
+        todo={todo}
+        calendar={calendar}
+        extraPreviews={extraPreviews}
+        assigned={assigned}
+        showAssigned={Boolean(personal?.showAssigned)}
+        personal={!requested}
+        initialSelected={selected}
+        initialList={params.lijst && LIST.test(params.lijst) ? params.lijst : null}
+      />
     </article>
   );
 }

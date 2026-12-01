@@ -115,8 +115,33 @@ export async function saveSettings(form: FormData) {
     deadlineReminders: form.get("deadlineReminders") === "on",
     reminderEmail: form.get("reminderEmail") === "on",
     digest: parseDigest(form.get("digest")),
+    showAssigned: form.get("showAssigned") === "on",
   });
   revalidatePath("/", "layout");
+}
+
+/** Notities & taken: taken van borden en gedeelde databases wel of niet tonen. */
+export async function setShowAssigned(show: boolean) {
+  const user = await requireUser();
+  await (await import("@/lib/settings")).setSettings(user, { showAssigned: Boolean(show) });
+  revalidatePath("/notities");
+  revalidatePath("/overzicht");
+}
+
+/** Notities & taken: een toegewezen taak (bord of gedeelde database) verzetten of hernoemen. */
+export async function updateAssignedTask(pageId: string, patch: { deadline?: string | null; title?: string }) {
+  const user = await requireUser();
+  const deadline = patch.deadline === undefined || patch.deadline === null ? patch.deadline : day.parse(patch.deadline.slice(0, 10)) + patch.deadline.slice(10, 16);
+  const title = patch.title === undefined ? undefined : z.string().max(300).parse(patch.title);
+  return (await import("@/lib/notes")).updateNote(user, { id: id.parse(pageId), deadline, title });
+}
+
+/** Notities & taken: de toegewezen taken opnieuw ophalen (borden en gedeelde databases). */
+export async function getAssignedTasks() {
+  const user = await requireUser();
+  const { getSettings } = await import("@/lib/settings");
+  if (!(await getSettings(user)).showAssigned) return [];
+  return (await import("@/lib/notes")).assignedItems(user);
 }
 
 export async function trash(form: FormData) {
@@ -538,26 +563,6 @@ export async function submitFormAction(databaseId: string, viewId: string, answe
     const parsed = z.record(z.string().max(40), z.unknown()).parse(answers);
     return (await import("@/lib/forms")).submitForm(user, id.parse(databaseId), z.string().min(1).max(40).parse(viewId), parsed);
   });
-}
-
-// --- Mijn taken en To Do (R35, R36) -----------------------------------------------------------
-
-export async function taskQuickAdd(title: string, forDay: string | null) {
-  const user = await requireUser();
-  await dbs.quickAddTodo(user, z.string().min(1).max(300).parse(title.trim()), forDay === null ? null : day.parse(forDay));
-  revalidatePath("/taken");
-}
-
-export async function taskComplete(rowId: string) {
-  const user = await requireUser();
-  await dbs.completeTask(user, id.parse(rowId));
-  revalidatePath("/taken");
-}
-
-export async function taskReschedule(rowId: string, toDay: string) {
-  const user = await requireUser();
-  await dbs.rescheduleTask(user, id.parse(rowId), day.parse(toDay));
-  revalidatePath("/taken");
 }
 
 // --- Pagina uit sjabloon (R72) ----------------------------------------------------------------

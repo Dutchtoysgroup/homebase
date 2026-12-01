@@ -41,8 +41,9 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
               type: "column",
               props: { width: 0.75 },
               children: [
-                database(refs.todo),
-                p(t("Vul elke ochtend (of om tien voor vijf voor de volgende dag) je taken in. Houd ze klein, dan kun je veel afvinken.", { italic: true })),
+                // Vóór 1.28 een losse To Do; daarna je Notities & taken als blok.
+                refs.todo ? database(refs.todo) : database(refs.notes, refs.notesView ?? ""),
+                p(t("Zet elke ochtend (of om tien voor vijf voor de volgende dag) je taken in Notities & taken. Houd ze klein, dan kun je veel afvinken.", { italic: true })),
                 h(2, "Belangrijke documenten en linkjes"),
                 toggle("Notities", [p(mention(refs.notes, "Notities"), " · tip: maak de titel logisch, bijvoorbeeld \"Instagram carousel Pico 3 september\".")]),
                 toggle("Tools en linkjes", [bullet("Box: bestanden"), bullet("Monday: projecten met het team"), bullet("Canva en Adobe: ontwerpen"), bullet("Weavy: AI-beelden")]),
@@ -56,7 +57,9 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
               type: "column",
               props: { width: 1.25 },
               children: [
-                database(refs.calendar),
+                ...(refs.calendar
+                  ? [database(refs.calendar)]
+                  : [h(2, "Planning"), p("Je planning staat in Notities & taken: kies daar ", t("Kalender", { bold: true }), " om je week te zien, of ", t("Vandaag", { bold: true }), " voor wat er nu moet.")]),
                 h(2, "Contacten"),
                 {
                   type: "table",
@@ -76,7 +79,7 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
         h(2, "Dagelijks plannen"),
         bullet("Vul elke ochtend (of aan het einde van de vorige werkdag) je taken voor die dag in bij je To Do."),
         bullet("Houd taken klein en concreet, zodat je ze ook echt kunt afvinken. \"Blog schrijven\" is te groot en vaag; \"Blog: intro en kopje 1 schrijven\" werkt beter."),
-        bullet("Krijg je een taak niet af? Schuif hem door naar morgen in Mijn taken, in plaats van hem te laten liggen."),
+        bullet("Krijg je een taak niet af? Schuif hem door naar morgen in Notities & taken, in plaats van hem te laten liggen."),
         h(2, "Wekelijks plannen"),
         bullet("Kijk aan het begin van de week welke deadlines en afspraken eraan komen, in Kalender en taken."),
         bullet("Verdeel grotere taken over meerdere dagen, zodat je ruimte hebt als iets tegenzit."),
@@ -167,7 +170,7 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
         bullet(t("Afbeeldingen: ", { bold: true }), "sleep of plak ze gewoon in de pagina."),
         bullet(t("Opslaan ", { bold: true }), "gaat vanzelf."),
         h(2, "Probeer het meteen"),
-        check("Zet in Mijn taken je eerste taak voor vandaag"),
+        check("Zet in Notities & taken je eerste taak voor vandaag"),
         check("Maak links met + een nieuwe pagina, met een kopje, een lijstje en een afbeelding"),
         check("Zoek iets terug met Zoeken (of Ctrl+K)"),
         toggle("Goed om te weten", [

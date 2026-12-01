@@ -38,17 +38,23 @@ export const PRIORITIES: { level: Exclude<Priority, 0>; name: string; color: Opt
 ];
 export const PRIORITY_NAMES: Record<Priority, string> = { 3: "Hoog", 2: "Middel", 1: "Laag", 0: "Geen" };
 export const TODO_LIST = "todo";
+/** Kalender en taken uit de werkplek van vóór 1.28. */
+export const CALENDAR_LIST = "calendar";
+/** Taken van borden en gedeelde databases waar je bij een persoonsveld staat (als dat aan staat). */
+export const ASSIGNED_LIST = "assigned";
 
 export type ItemKind = "note" | "task";
-export type ItemSource = "notes" | "todo";
+/** notes = je Notities; todo = een database met status en datum (To Do, Kalender en taken); assigned = toegewezen. */
+export type ItemSource = "notes" | "todo" | "assigned";
 export type ListView = "list" | "board" | "calendar";
-export type SmartKey = "all" | "today" | "week" | "inbox" | "pinned" | "done";
+export type SmartKey = "all" | "today" | "week" | "inbox" | "pinned" | "assigned" | "done";
 export const SMART_LISTS: { key: SmartKey; label: string }[] = [
   { key: "all", label: "Alles" },
   { key: "today", label: "Vandaag" },
   { key: "week", label: "Volgende 7 dagen" },
   { key: "inbox", label: "Postvak In" },
   { key: "pinned", label: "Vastgezet" },
+  { key: "assigned", label: "Toegewezen aan mij" },
   { key: "done", label: "Voltooid" },
 ];
 
@@ -56,8 +62,10 @@ export interface NoteItem {
   id: string;
   title: string;
   source: ItemSource;
-  /** Optie-id van de lijst (notities), TODO_LIST (To Do) of null (Postvak In). */
+  /** Optie-id van de lijst (notities), TODO_LIST, CALENDAR_LIST, ASSIGNED_LIST of null (Postvak In). */
   listId: string | null;
+  /** De database van het item (bij todo en assigned), om te weten waar opslaan heen gaat. */
+  dbId?: string;
   kind: ItemKind;
   /** "YYYY-MM-DD" of "YYYY-MM-DDTHH:MM". */
   due: string | null;
@@ -78,6 +86,9 @@ const byName = (schema: DbSchema, name: string, type: Property["type"]) =>
   schema.properties.find((p) => p.type === type && p.name.trim().toLowerCase() === name.toLowerCase()) ?? null;
 export const noteDueProperty = (schema: DbSchema) => byName(schema, DUE_PROPERTY_NAME, "date");
 export const noteDoneProperty = (schema: DbSchema) => byName(schema, DONE_PROPERTY_NAME, "checkbox");
+/** Het datumveld van een database met status (To Do, Kalender en taken, borden): het eerste dat geen Herinnering is. */
+export const statusDueProperty = (schema: DbSchema): Property | undefined =>
+  schema.properties.find((p) => p.type === "date" && p.name.trim().toLowerCase() !== REMINDER_PROPERTY_NAME.toLowerCase());
 export const notePriorityProperty = (schema: DbSchema) => byName(schema, PRIORITY_PROPERTY_NAME, "select");
 export const noteReminderProperty = (schema: DbSchema) => byName(schema, REMINDER_PROPERTY_NAME, "date");
 
@@ -144,7 +155,7 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
   });
 }
 
-export function todoItems(schema: DbSchema, rows: Row[]): NoteItem[] {
+export function todoItems(schema: DbSchema, rows: Row[], listId: string = TODO_LIST, dbId?: string): NoteItem[] {
   const status = firstOfType(schema, "status");
   const list = schema.properties.find((p) => p.type === "select" && p.name.trim().toLowerCase() !== PRIORITY_PROPERTY_NAME.toLowerCase());
   const prio = notePriorityProperty(schema);
@@ -157,7 +168,8 @@ export function todoItems(schema: DbSchema, rows: Row[]): NoteItem[] {
       id: r.id,
       title: r.title,
       source: "todo",
-      listId: TODO_LIST,
+      listId,
+      ...(dbId ? { dbId } : {}),
       kind: "task",
       due: date ? ((r.props[date.id] as DateValue | null | undefined)?.start ?? null) : null,
       done: status ? statusGroupOf(status, r.props[status.id] ?? null) === "done" : false,
@@ -200,8 +212,11 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
       return items.filter((i) => i.pinned && open(i));
     case "done":
       return items.filter((i) => i.kind === "task" && i.done);
+    case "assigned":
+      return items.filter((i) => i.source === "assigned" && open(i));
     case TODO_LIST:
-      return items.filter((i) => i.source === "todo");
+    case CALENDAR_LIST:
+      return items.filter((i) => i.listId === key);
   }
   if (key.startsWith("list:")) return items.filter((i) => i.listId === key.slice(5));
   if (key.startsWith("folder:")) {

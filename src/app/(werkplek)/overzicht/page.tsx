@@ -50,13 +50,13 @@ export default async function OverviewPage() {
         <section className="widget">
           <header className="widget-head">
             <h2><CalendarCheck aria-hidden /> Vandaag</h2>
-            <Link href="/taken" className="btn ghost small">Alle taken <ArrowRight aria-hidden /></Link>
+            <Link href="/notities?lijst=today" className="btn ghost small">Notities &amp; taken <ArrowRight aria-hidden /></Link>
           </header>
           {dueToday.length ? (
             <ul className="widget-list">
               {dueToday.slice(0, 8).map((t) => (
                 <li key={t.id}>
-                  <Link href={`/p/${t.id}`}>
+                  <Link href={`/notities?notitie=${t.id}`}>
                     <span className="dot" aria-hidden />
                     <span className="grow">{t.title || "Naamloos"}</span>
                     {t.day && t.day < today && <span className="chip c-red">Te laat</span>}
@@ -66,7 +66,7 @@ export default async function OverviewPage() {
               ))}
             </ul>
           ) : (
-            <p className="widget-empty">Niets gepland voor vandaag. <Link href="/taken">Taak toevoegen</Link></p>
+            <p className="widget-empty">Niets gepland voor vandaag. <Link href="/notities?lijst=today">Taak toevoegen</Link></p>
           )}
         </section>
 

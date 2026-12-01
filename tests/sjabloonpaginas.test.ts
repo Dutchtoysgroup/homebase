@@ -43,11 +43,13 @@ describe("sjabloonpagina's worden op de server gevuld", () => {
     const home = await row(byTitle("Mijn werkplek"));
     expect(home.text).toContain("Je startpunt voor elke dag");
     expect(home.content?.template).toBeUndefined();
-    expect(home.content?.refs?.todo).toBe(me.todo);
+    // Sinds 1.28 geen losse To Do meer: de werkplek toont je Notities & taken als blok.
+    expect(me.todo).toBeNull();
     expect(home.content?.refs?.notes).toBe(me.notes);
     const homeBlocks = await blocks(byTitle("Mijn werkplek"));
     expect(homeBlocks.map((b) => b.type)).toContain("columnList");
-    expect(JSON.stringify(homeBlocks)).toContain(me.todo!);
+    expect(JSON.stringify(homeBlocks)).toContain(`"databaseId":"${me.notes}"`);
+    expect(JSON.stringify(homeBlocks)).toContain(home.content!.refs!.notesView);
 
     for (const [title, text] of [
       ["Tips en tricks", "Dagelijks plannen"],

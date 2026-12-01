@@ -66,7 +66,7 @@ export function updateTray(state: FeedState) {
   items.push(
     { type: "separator" },
     { label: "Overzicht", click: () => actions.open("/overzicht") },
-    { label: "Mijn taken", click: () => actions.open("/taken") },
+    { label: "Notities & taken", click: () => actions.open("/notities") },
     { label: "Zoeken…", click: () => actions.search() },
     { label: "Nieuwe pagina", click: () => actions.newPage() },
     { type: "separator" },

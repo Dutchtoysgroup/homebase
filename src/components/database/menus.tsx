@@ -391,7 +391,7 @@ export function PropertyEditor({ property, schema, view, onSave, close }: { prop
           >
             + Keuze
           </button>
-          {property.type === "status" && <p className="muted pop-note">Keuzes in de groep &quot;Klaar&quot; tellen als afgerond in Mijn taken.</p>}
+          {property.type === "status" && <p className="muted pop-note">Keuzes in de groep &quot;Klaar&quot; tellen als afgerond in Notities &amp; taken.</p>}
         </div>
       )}
       {view && (

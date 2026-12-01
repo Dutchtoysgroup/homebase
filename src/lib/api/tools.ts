@@ -122,7 +122,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_settings",
-    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte) en updateReminder (hoe vaak de desktop-app vraagt om bij te werken).",
+    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, en showAssigned (taken van borden tonen in Notities & taken).",
     input: z.object({}),
     write: false,
     run: async (user) => (await import("@/lib/settings")).getSettings(user),
@@ -137,6 +137,7 @@ export const TOOLS: Tool[] = [
       deadlineReminders: z.boolean().optional().describe("Melding in Homebase de dag vóór en op de dag van een deadline van je taken (standaard aan)"),
       reminderEmail: z.boolean().optional().describe("Dezelfde herinneringen ook per mail, één mail per ochtend (standaard uit)"),
       digest: z.enum(["uit", "dagelijks", "wekelijks"]).optional().describe("Overzichtsmail: uit (standaard), dagelijks op werkdagen of wekelijks op maandag, om 8 uur"),
+      showAssigned: z.boolean().optional().describe("Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken, Overzicht, herinneringen en my_tasks (standaard aan)"),
     }),
     write: true,
     run: async (user, i) => (await import("@/lib/settings")).setSettings(user, i),
@@ -438,7 +439,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "set_board_permission",
     description:
-      "Scherm een kolom of groep van een bord af. viewers = wie hem mag zien, editors = wie hem mag aanpassen (collega's op id, e-mail of naam). Laat een lijst weg of geef null voor \"iedereen met toegang tot het bord\"; beide null haalt de beperking weg. Wie volledige toegang tot het bord heeft, ziet en bewerkt altijd alles. Wat iemand niet mag zien, krijgt hij nergens (app, API, zoeken, Mijn taken). Alleen voor wie volledige toegang tot het bord heeft.",
+      "Scherm een kolom of groep van een bord af. viewers = wie hem mag zien, editors = wie hem mag aanpassen (collega's op id, e-mail of naam). Laat een lijst weg of geef null voor \"iedereen met toegang tot het bord\"; beide null haalt de beperking weg. Wie volledige toegang tot het bord heeft, ziet en bewerkt altijd alles. Wat iemand niet mag zien, krijgt hij nergens (app, API, zoeken, Notities & taken). Alleen voor wie volledige toegang tot het bord heeft.",
     input: z.object({
       boardId: uuid,
       targetType: z.enum(["column", "group"]),
@@ -545,21 +546,21 @@ export const TOOLS: Tool[] = [
   // --- Mijn taken ------------------------------------------------------------------------------
   tool({
     name: "my_tasks",
-    description: "Je openstaande taken: je eigen To Do en rijen in andere databases waar je bij een persoonsveld staat.",
+    description: "Je openstaande taken, zoals Vandaag en Volgende 7 dagen op het scherm Notities & taken: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en (als showAssigned aan staat) taken van borden en gedeelde databases waar je bij staat. source: own, notes of assigned. Voor notities, lijsten en filters: list_notes.",
     input: z.object({}),
     write: false,
     run: async (user) => dbs.myTasks(user),
   }),
   tool({
     name: "add_task",
-    description: "Zet een taak in je eigen To Do, eventueel op een dag.",
+    description: "Zet snel een taak erbij, eventueel op een dag: in je To Do als je die nog hebt, anders in de eerste takenlijst van je Notities. Meer mogelijkheden (lijst, prioriteit, herinnering, herhalen): add_note.",
     input: z.object({ title: z.string().min(1).max(300), day: day.optional() }),
     write: true,
     run: async (user, i) => (await dbs.quickAddTodo(user, i.title.trim(), i.day ?? null), { ok: true }),
   }),
   tool({
     name: "complete_task",
-    description: "Vink een taak af (status naar Klaar).",
+    description: "Vink een taak af: status naar Klaar, of Klaar in je Notities. Een herhalende taak schuift door naar de volgende keer.",
     input: z.object({ rowId: uuid }),
     write: true,
     run: async (user, { rowId }) => (await dbs.completeTask(user, rowId), { ok: true }),

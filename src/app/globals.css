@@ -705,30 +705,11 @@ tr:hover .title-cell .rename, .title-cell .rename:focus-visible { opacity: 1; }
 .row-prop dt { color: var(--muted-foreground); font-size: 13.5px; padding: 8px 10px; }
 .row-prop dd { margin: 0; }
 
-/* Mijn taken */
-.tasks { display: grid; gap: 18px; }
-.quick-add { display: flex; gap: 8px; }
-.quick-add input { flex: 1; min-width: 0; height: 42px !important; font-size: 15px !important; padding: 0 14px !important; border-radius: 10px !important; }
-.quick-add .btn { height: 42px; padding: 0 16px; border-radius: 10px; }
-.task-section h2 { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 6px; color: var(--muted-foreground); }
-.task-section h2.overdue, .task-meta .overdue { color: var(--destructive); }
-.task-list { list-style: none; padding: 0; margin: 0; display: grid; border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); overflow: hidden; }
-.task { display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--hairline); transition: background-color var(--response-instant); }
-.task:last-child { border-bottom: 0; }
-.task:hover { background: color-mix(in oklch, var(--secondary) 55%, transparent); }
-.task input[type="checkbox"] { width: 18px; height: 18px; margin-top: 2px; border-radius: 999px; }
-.task .task-later { opacity: 0; }
-.task:hover .task-later, .task .task-later:focus-visible { opacity: 1; }
-@media (hover: none) { .task .task-later { opacity: 1; } }
-.task-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.task-title { font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
-.task-title:hover { color: var(--accent-foreground); }
-.task-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12.5px; align-items: center; color: var(--muted-foreground); }
-.empty-tasks, .empty-state {
+.empty-state {
   display: grid; justify-items: center; gap: 8px; text-align: center; padding: 40px 16px; color: var(--muted-foreground);
   border: 1px dashed var(--hairline-strong); border-radius: 14px;
 }
-.empty-tasks svg, .empty-state svg { width: 28px; height: 28px; color: var(--primary); }
+.empty-state svg { width: 28px; height: 28px; color: var(--primary); }
 
 /* Import uit Notion */
 .import-form { display: grid; gap: 16px; max-width: 640px; margin: 18px 0 28px; }
@@ -1704,7 +1685,11 @@ a.chart-title:hover { text-decoration: underline; }
 .tt-side { display: flex; flex-direction: column; }
 .tt-side-add { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 4px; }
 .tt-side-add .tt-input { flex: 1 1 100%; }
-.tt-side-foot { margin-top: auto !important; padding-top: 10px !important; border-top: 1px solid var(--hairline) !important; }
+.tt-side-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--hairline); display: flex; align-items: center; gap: 2px; }
+.tt-side-foot ul { flex: 1; min-width: 0; }
+.tt-setting { align-items: flex-start; }
+.tt-setting > span { display: grid; gap: 3px; }
+.tt-setting .muted { font-size: 12px; }
 .tt-field { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted-foreground); }
 /* Segmentknoppen: soort lijst en weergave */
 .tt-seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 9px; background: var(--secondary); }
@@ -1772,7 +1757,7 @@ a.chart-title:hover { text-decoration: underline; }
   .tt-side, .tt.tt-side-closed .tt-side { visibility: visible; border-right: 0; border-bottom: 1px solid var(--hairline); display: flex; gap: 4px; overflow-x: auto; padding: 8px; flex: none; }
   .tt-side ul { display: flex; gap: 4px; flex: none; }
   .tt-side, .tt.tt-side-closed .tt-side { flex-direction: row; align-items: center; }
-  .tt-side-foot { margin: 0 !important; padding: 0 !important; border: 0 !important; }
+  .tt-side-foot { margin: 0; padding: 0; border: 0; flex: none; }
   .tt-folder-lists, .tt-folder-toggle, .tt-side-add { display: none !important; }
   .tt-side-head, .tt-hint, .tt-add-list, .tt-side .tt-input, .tt-side-toggle, .tt-list-menu, .notes-foot { display: none; }
   .tt-list { white-space: nowrap; width: auto; }

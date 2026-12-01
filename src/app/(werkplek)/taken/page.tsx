@@ -1,20 +1,9 @@
-import { myTasks } from "@/lib/databases";
-import { requireUser } from "@/lib/session";
-import { TaskList } from "@/components/TaskList";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Mijn taken" };
-
-/** Mijn taken (R35) en de dagelijkse To Do (R36), met slimme lijsten zoals in TickTick. */
-export default async function TasksPage() {
-  const user = await requireUser();
-  const tasks = await myTasks(user);
-  return (
-    <article className="page page-plain">
-      <header className="page-head">
-        <h1>Mijn taken</h1>
-        <p className="muted">Je eigen To Do, plus alles waar je bij een taak in een gedeelde database bent toegevoegd.</p>
-      </header>
-      <TaskList tasks={tasks} />
-    </article>
-  );
+/**
+ * Mijn taken is sinds 1.28 opgegaan in Notities & taken (één plek voor je notities en taken, met Vandaag, Volgende
+ * 7 dagen en Toegewezen aan mij). Oude links en bladwijzers komen daar uit, op Vandaag.
+ */
+export default function TasksPage() {
+  redirect("/notities?lijst=today");
 }
