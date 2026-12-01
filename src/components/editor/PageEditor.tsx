@@ -23,7 +23,7 @@ import {
 } from "@blocknote/react";
 import { CalendarCheck, CalendarDays, ChartColumn, Kanban, MessageSquarePlus, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
-import { findMentionTargets, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, claimTemplate } from "@/app/actions";
+import { findMentionTargets, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
 import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
@@ -31,7 +31,7 @@ import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
 import { ChartBlockView } from "./ChartBlock";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
-import { logbookDay, templateBlocks, type TemplateName } from "./templates";
+import { logbookDay } from "./templates";
 
 // Icoontjes voor onze eigen menu-items, even groot als die van BlockNote zelf (18 px).
 const DB_TEMPLATE_ICONS: Record<DbTemplate, LucideIcon> = {
@@ -104,8 +104,6 @@ export interface PageEditorProps {
   editable: boolean;
   userName: string;
   userId: string;
-  /** Sjabloonpagina die nog gevuld moet worden (alleen voor wie mag bewerken). */
-  template: { name: TemplateName; refs: Record<string, string> } | null;
   /** Rustige weergave (notities): geen blokgrepen en geen "Opgeslagen", wel meldingen als opslaan mislukt. */
   compact?: boolean;
   /** Na elke wijziging (eigen of van anderen); `local` = door jezelf getypt. Voor de live notitielijst. */
@@ -114,7 +112,7 @@ export interface PageEditorProps {
   onReady?: (focus: () => void) => void;
 }
 
-export default function PageEditor({ pageId, initialState, editable, userName, userId, template, compact, onDocChange, onReady }: PageEditorProps) {
+export default function PageEditor({ pageId, initialState, editable, userName, userId, compact, onDocChange, onReady }: PageEditorProps) {
   editorUser.id = userId;
   const doc = useMemo(() => {
     const d = new Y.Doc();
@@ -299,23 +297,6 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
       window.removeEventListener("focus", wake);
     };
   }, [doc, pageId]);
-
-  // --- Sjabloonpagina vullen (welkom, werkplek, notulen, …) --------------------------------
-  const templateName = template?.name;
-  useEffect(() => {
-    if (!template || !editable) return;
-    const t = setTimeout(async () => {
-      // Eerst claimen; alleen wie wint vult de pagina (anders kan het sjabloon er twee keer in komen).
-      const won = await claimTemplate(pageId).catch(() => false);
-      if (!won) return;
-      const first = editor.document[0];
-      const isEmpty = editor.document.length <= 1 && (!first || (Array.isArray(first.content) && first.content.length === 0));
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      if (isEmpty) editor.replaceBlocks(editor.document, templateBlocks(template.name, template.refs) as any);
-    }, 300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [templateName, editable, editor, pageId]);
 
   // --- Menu's -------------------------------------------------------------------------------
   const slashItems = useCallback(

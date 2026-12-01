@@ -1,10 +1,12 @@
 import "server-only";
 import * as Y from "yjs";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "@/lib/access";
 import { applyDocUpdate } from "@/lib/docs";
+import { can } from "@/lib/permissions";
+import { templateBlocks, type TemplateName } from "@/components/editor/templates";
 import { FRAGMENT, toBase64 } from "@/lib/yjs-text";
 
 /**
@@ -48,13 +50,18 @@ async function storedDoc(pageId: string): Promise<Y.Doc> {
 export type ContentFormat = "markdown" | "blocks";
 
 export async function readContent(user: CurrentUser, pageId: string, format: ContentFormat = "markdown") {
-  const access = await getPageAccess(user, pageId);
+  let access = await getPageAccess(user, pageId);
+  // Nog niet gevuld (oude pagina, of het vullen bij aanmaken mislukte)? Dan nu, als je mag bewerken.
+  if (pendingTemplate(access.page.content) && can.edit(access.level) && !access.page.deletedAt) {
+    await fillTemplate(user, pageId);
+    access = await getPageAccess(user, pageId);
+  }
   const doc = await storedDoc(pageId);
   try {
     const ed = await editor();
     const blocks = ed.yDocToBlocks(doc, FRAGMENT);
-    // Een sjabloonpagina krijgt zijn inhoud pas bij de eerste keer openen in de browser.
-    const templatePending = Boolean((access.page.content as { template?: string } | null)?.template) && blocks.length <= 1;
+    // Een sjabloonpagina wordt normaal al bij het aanmaken gevuld; lukte dat niet, dan staat de markering er nog.
+    const templatePending = Boolean(pendingTemplate(access.page.content)) && blocks.length <= 1;
     if (format === "blocks") return { format, blocks, templatePending };
     return { format, markdown: await ed.blocksToMarkdownLossy(blocks), templatePending };
   } finally {
@@ -106,4 +113,80 @@ export async function writeContent(
     doc.destroy();
   }
   return { ok: true, blocks: incoming.length };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sjabloonpagina's vullen (welkom, werkplek, tips, logboek, notulen, …)
+// ---------------------------------------------------------------------------------------------
+
+type TemplateMarker = { template?: TemplateName; type?: string; refs?: Record<string, string> } | null;
+
+/** Het sjabloon dat nog in een pagina moet, uit `pages.content` (ook de oude vorm `{ type: "welcome" }`). */
+export function pendingTemplate(content: unknown): { name: TemplateName; refs: Record<string, string> } | null {
+  const c = content as TemplateMarker;
+  if (c?.template) return { name: c.template, refs: c.refs ?? {} };
+  if (c?.type === "welcome") return { name: "welcome", refs: {} };
+  return null;
+}
+
+/**
+ * Vult een sjabloonpagina op de server: de blokken uit `templateBlocks` gaan in het opgeslagen Yjs-document, en pas
+ * daarna verdwijnt de markering uit `pages.content` (de verwijzingen in `refs` blijven bewaard). Er hoeft dus niets
+ * in de browser te gebeuren, en een tabblad dat meteen weer dichtgaat kan de inhoud niet meer kwijtraken.
+ *
+ * Een advisory lock per pagina zorgt dat twee gelijktijdige aanroepen (twee tabbladen, API en browser) het sjabloon
+ * er niet twee keer in zetten: de tweede wacht, ziet daarna geen markering meer en doet niets. Staat er al tekst in
+ * de pagina, dan wordt alleen de markering weggehaald. Geeft `true` als deze aanroep de pagina heeft afgehandeld.
+ */
+export async function fillTemplate(user: CurrentUser, pageId: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`homebase:template:${pageId}`}, 0))`);
+    const [row] = await tx.select({ content: pages.content, doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
+    const template = pendingTemplate(row?.content);
+    if (!row || !template) return false;
+
+    const doc = new Y.Doc();
+    try {
+      if (row.doc) Y.applyUpdate(doc, new Uint8Array(row.doc));
+      const ed = await editor();
+      if (isEmpty(ed.yDocToBlocks(doc, FRAGMENT))) {
+        // Via de gewone schrijfweg (eigen transactie, met rechtencontrole). Mislukt die, dan blijft de markering
+        // staan en probeert de volgende keer openen het opnieuw.
+        await writeContent(user, pageId, { blocks: templateBlocks(template.name, template.refs), mode: "replace" });
+      }
+    } finally {
+      doc.destroy();
+    }
+    const refs = (row.content as TemplateMarker)?.refs;
+    await tx
+      .update(pages)
+      .set({ content: refs && Object.keys(refs).length ? { refs } : null })
+      .where(eq(pages.id, pageId));
+    return true;
+  });
+}
+
+/** Vult alle sjabloonpagina's die iemand zelf heeft aangemaakt en die nog wachten (na de eerste login). */
+export async function fillPendingTemplates(user: CurrentUser): Promise<number> {
+  const rows = await db
+    .select({ id: pages.id, content: pages.content })
+    .from(pages)
+    .where(
+      and(
+        eq(pages.createdBy, user.id),
+        isNull(pages.deletedAt),
+        sql`(${pages.content} ->> 'template' IS NOT NULL OR ${pages.content} ->> 'type' = 'welcome')`,
+      ),
+    );
+  let filled = 0;
+  for (const r of rows) {
+    if (!pendingTemplate(r.content)) continue;
+    try {
+      if (await fillTemplate(user, r.id)) filled++;
+    } catch (e) {
+      // Niet erg: de pagina wordt dan bij de eerste keer openen alsnog gevuld.
+      console.error("Sjabloonpagina vullen mislukt", r.id, e);
+    }
+  }
+  return filled;
 }
