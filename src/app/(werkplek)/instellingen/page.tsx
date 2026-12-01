@@ -29,9 +29,19 @@ export default async function SettingsPage() {
 
         <h2 id="meldingen">Herinneringen en mail</h2>
         <p className="muted settings-note">
-          Herinneringen gelden voor je eigen To Do en voor items waar je bij een persoonskolom staat. Mail gaat naar {user.email}; alles
-          wat met mail te maken heeft staat standaard uit.
+          Herinneringen gelden voor de taken in Notities &amp; taken: je eigen taken en, als dat hieronder aan staat, taken van borden
+          en gedeelde databases waar je bij staat. Mail gaat naar {user.email}; alles wat met mail te maken heeft staat standaard uit.
         </p>
+        <label className="setting">
+          <input type="checkbox" name="showAssigned" defaultChecked={settings.showAssigned} />
+          <span>
+            <b>Taken van borden en gedeelde databases tonen</b>
+            <span className="muted">
+              Wat je op een bord of in een gedeelde database is toegewezen, staat dan ook in Notities &amp; taken (Toegewezen aan mij, Vandaag,
+              Volgende 7 dagen), op Overzicht en in je herinneringen. Afvinken en verzetten kan daar ook; de taak blijft op het bord.
+            </span>
+          </span>
+        </label>
         <label className="setting">
           <input type="checkbox" name="deadlineReminders" defaultChecked={settings.deadlineReminders} />
           <span>

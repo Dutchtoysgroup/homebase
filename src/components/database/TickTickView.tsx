@@ -29,6 +29,8 @@ import {
   Pin,
   Plus,
   Search,
+  Settings2,
+  Users,
   SquareCheckBig,
   SquarePen,
   Trash2,
@@ -62,6 +64,9 @@ import {
   type Priority,
   type Repeat,
   SMART_LISTS,
+  ASSIGNED_LIST,
+  CALENDAR_LIST,
+  statusDueProperty as statusDue,
   TODO_LIST,
   todoItems,
   type ListView,
@@ -69,7 +74,7 @@ import {
   type SmartKey,
 } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
-import { completeNoteTask, openNote } from "@/app/actions";
+import { completeNoteTask, openNote, updateAssignedTask } from "@/app/actions";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import { EditorSkeleton } from "@/components/Skeletons";
 import { showToast } from "@/components/Toast";
@@ -102,7 +107,7 @@ const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "
 const PREVIEW = 160;
 const WIDGET_ROWS = 6;
 const PALETTE = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"] as const;
-const SMART_ICONS: Record<SmartKey, typeof Inbox> = { all: Layers, today: CalendarCheck, week: CalendarRange, inbox: Inbox, pinned: Pin, done: CircleCheckBig };
+const SMART_ICONS: Record<SmartKey, typeof Inbox> = { all: Layers, today: CalendarCheck, week: CalendarRange, inbox: Inbox, pinned: Pin, assigned: Users, done: CircleCheckBig };
 type Wanted = { name: string; type: Property["type"]; options?: Option[] };
 const TASK_FIELDS: Wanted[] = [
   { name: DUE_PROPERTY_NAME, type: "date" },
@@ -140,8 +145,10 @@ function readStored(databaseId: string): Stored {
 
 const isTyping = (el: EventTarget | null) => Boolean((el as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable=''], dialog[open]"));
 
-/** Je persoonlijke To Do, als extra takenlijst (alleen op het scherm Notities). */
+/** Een database met status en datum als extra takenlijst: je To Do of Kalender en taken (alleen op het scherm Notities). */
 export interface TodoSource {
+  /** TODO_LIST of CALENDAR_LIST. */
+  listId: string;
   api: DatabaseApi;
   databaseId: string;
   title: string;
@@ -149,6 +156,16 @@ export interface TodoSource {
   rows: Row[];
   editable: boolean;
   schemaEditable: boolean;
+  previews?: Record<string, string>;
+}
+
+/** Taken van borden en gedeelde databases waar je bij staat (alleen op het scherm Notities, als dat aan staat). */
+export interface AssignedSource {
+  show: boolean;
+  items: NoteItem[];
+  previews?: Record<string, string>;
+  reload: () => Promise<void> | void;
+  onToggle: (show: boolean) => void;
 }
 
 export interface NotesProps {
@@ -162,14 +179,20 @@ export interface NotesProps {
   editable: boolean;
   schemaEditable: boolean;
   previews?: Record<string, string>;
-  todo?: TodoSource;
-  todoPreviews?: Record<string, string>;
+  sources?: TodoSource[];
+  assigned?: AssignedSource;
+  /** Alleen "full": de lijst uit de URL (?lijst=today). */
+  initialList?: string | null;
   /** Alleen "full": de notitie uit de URL. */
   initialSelected?: string | null;
 }
 
 export function TickTickView(props: NotesProps) {
-  const { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, todo, todoPreviews, initialSelected } = props;
+  const { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList } = props;
+  const sources = useMemo(() => props.sources ?? [], [props.sources]);
+  const assigned = props.assigned;
+  const srcOf = (i: NoteItem) => (i.source === "todo" ? sources.find((x) => x.listId === i.listId) : undefined);
+  const srcByList = (key: string) => sources.find((x) => x.listId === key);
   const full = mode === "full";
   const router = useRouter();
   const today = dayKey(new Date());
@@ -179,7 +202,7 @@ export function TickTickView(props: NotesProps) {
   const folders = useMemo(() => listProp?.folders ?? [], [listProp]);
   const fullHref = (noteId?: string) => `/notities?db=${databaseId}${noteId ? `&notitie=${noteId}` : ""}`;
 
-  const [list, setList] = useState<string>("all");
+  const [list, setList] = useState<string>(initialList ?? "all");
   const [sort, setSort] = useState<Sort>("updated");
   const [views, setViews] = useState<Record<string, ListView>>({});
   const [closed, setClosed] = useState<string[]>(["done-group"]);
@@ -202,9 +225,9 @@ export function TickTickView(props: NotesProps) {
   // --- Onthouden (per database, in deze browser) -------------------------------------------------------------
   useEffect(() => {
     const s = readStored(databaseId);
-    if (s.list) {
+    if (s.list && !initialList) {
       // Van vóór 1.25: "none" heet nu Postvak In, en lijsten hadden geen voorvoegsel.
-      const known = /^(list|folder):/.test(s.list) || SMART_LISTS.some((x) => x.key === s.list) || s.list === TODO_LIST;
+      const known = /^(list|folder):/.test(s.list) || SMART_LISTS.some((x) => x.key === s.list) || s.list === TODO_LIST || s.list === CALENDAR_LIST;
       setList(s.list === "none" ? "inbox" : known ? s.list : `list:${s.list}`);
     }
     if (s.sort && SORT_ORDER.includes(s.sort)) setSort(s.sort);
@@ -212,6 +235,7 @@ export function TickTickView(props: NotesProps) {
     if (s.views) setViews(s.views);
     if (s.closed) setClosed(s.closed);
     if (mode === "page" && s.selected && window.matchMedia("(min-width: 900px)").matches) setSelectedId(s.selected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [databaseId, mode]);
   useEffect(() => {
     try {
@@ -244,17 +268,32 @@ export function TickTickView(props: NotesProps) {
   }, [full]);
 
   // --- Items uit beide bronnen ---------------------------------------------------------------------------------
-  const items = useMemo(() => [...notesItems(schema, view, rows), ...(todo ? todoItems(todo.schema, todo.rows) : [])], [schema, view, rows, todo]);
+  const items = useMemo(
+    () => [
+      ...notesItems(schema, view, rows),
+      ...sources.flatMap((x) => todoItems(x.schema, x.rows, x.listId, x.databaseId)),
+      ...(assigned?.show ? assigned.items : []),
+    ],
+    [schema, view, rows, sources, assigned],
+  );
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
-  const apiOf = (i: NoteItem) => (i.source === "todo" && todo ? todo.api : api);
-  const editableOf = (i: NoteItem) => (i.source === "todo" ? Boolean(todo?.editable) : editable);
-  const textOf = useCallback((i: NoteItem) => liveText[i.id] ?? (i.source === "todo" ? todoPreviews : previews)?.[i.id] ?? "", [liveText, previews, todoPreviews]);
+  const apiOf = (i: NoteItem) => srcOf(i)?.api ?? api;
+  const editableOf = (i: NoteItem) => (i.source === "todo" ? Boolean(srcOf(i)?.editable) : i.source === "assigned" ? true : editable);
+  const textOf = useCallback(
+    (i: NoteItem) =>
+      liveText[i.id] ?? (i.source === "todo" ? sources.find((x) => x.listId === i.listId)?.previews : i.source === "assigned" ? assigned?.previews : previews)?.[i.id] ?? "",
+    [liveText, previews, sources, assigned],
+  );
   const optionOf = useCallback((i: NoteItem) => (i.source === "notes" ? options.find((o) => o.id === i.listId) : undefined), [options]);
   const folderLists = useCallback((fid: string) => options.filter((o) => o.folder === fid).map((o) => o.id), [options]);
 
+  useEffect(() => {
+    if (list === ASSIGNED_LIST && assigned && !assigned.show) setList("all");
+  }, [list, assigned]);
   const currentOption = list.startsWith("list:") ? options.find((o) => o.id === list.slice(5)) : undefined;
-  const isTaskContext = list === TODO_LIST || list === "today" || list === "week" || (Boolean(currentOption) && listKind(currentOption) === "task");
-  const singleList = Boolean(currentOption) || list === TODO_LIST;
+  const isStatusList = list === TODO_LIST || list === CALENDAR_LIST;
+  const isTaskContext = isStatusList || list === ASSIGNED_LIST || list === "today" || list === "week" || (Boolean(currentOption) && listKind(currentOption) === "task");
+  const singleList = Boolean(currentOption) || isStatusList || list === ASSIGNED_LIST;
   const listView: ListView = currentOption?.view ?? views[list] ?? "list";
 
   const counts = useMemo(() => {
@@ -262,9 +301,9 @@ export function TickTickView(props: NotesProps) {
     for (const s of SMART_LISTS) c[s.key] = s.key === "done" ? 0 : filterItems(items, s.key, today).length;
     for (const o of options) c[`list:${o.id}`] = items.filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length;
     for (const f of folders) c[`folder:${f.id}`] = filterItems(items, `folder:${f.id}`, today, folderLists).length;
-    c[TODO_LIST] = items.filter((i) => i.source === "todo" && !i.done).length;
+    for (const x of sources) c[x.listId] = items.filter((i) => i.listId === x.listId && !i.done).length;
     return c;
-  }, [items, options, folders, today, folderLists]);
+  }, [items, options, folders, today, folderLists, sources]);
 
   // De open notitie houdt zijn plek in de lijst zolang hij open is.
   const frozen = useRef<{ id: string; at: string } | null>(null);
@@ -385,8 +424,10 @@ export function TickTickView(props: NotesProps) {
   }, []);
 
   // --- Velden die pas nodig zijn als je ze gebruikt (Vastgezet, Deadline, Klaar) ------------------------------
-  const ensureFields = async (wanted: Wanted[], target: "notes" | "todo" = "notes"): Promise<DbSchema | null> => {
-    const src = target === "todo" && todo ? { schema: todo.schema, api: todo.api, editable: todo.schemaEditable } : { schema, api, editable: schemaEditable };
+  /** target: "notes" of de lijst van een extra bron (TODO_LIST, CALENDAR_LIST). */
+  const ensureFields = async (wanted: Wanted[], target: string = "notes"): Promise<DbSchema | null> => {
+    const extra = target !== "notes" ? srcByList(target) : undefined;
+    const src = extra ? { schema: extra.schema, api: extra.api, editable: extra.schemaEditable } : { schema, api, editable: schemaEditable };
     const missing = (s: DbSchema) => wanted.filter((w) => !s.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
     if (!missing(src.schema).length) return src.schema;
     if (!src.editable) {
@@ -404,12 +445,12 @@ export function TickTickView(props: NotesProps) {
 
   /** Herhaling zetten; zonder deadline begint hij vandaag. */
   const setRepeat = async (i: NoteItem, rule: Repeat | null) => {
-    const s = await ensureFields(i.source === "notes" && rule && !i.due ? [REPEAT_FIELD, ...TASK_FIELDS] : [REPEAT_FIELD], i.source);
+    const s = await ensureFields(i.source === "notes" && rule && !i.due ? [REPEAT_FIELD, ...TASK_FIELDS] : [REPEAT_FIELD], i.source === "todo" ? i.listId! : "notes");
     const prop = s && noteRepeatProperty(s);
     if (!s || !prop) return;
     const props: Props = { [prop.id]: rule ? formatRepeat(rule) : null };
     if (rule && !i.due) {
-      const due = i.source === "todo" ? firstOfType(s, "date") : noteDueProperty(s);
+      const due = i.source === "todo" ? statusDue(s) : noteDueProperty(s);
       if (due) props[due.id] = { start: today };
     }
     await apiOf(i).updateRow(i.id, { props });
@@ -418,9 +459,19 @@ export function TickTickView(props: NotesProps) {
 
   // --- Acties op items --------------------------------------------------------------------------------------
   const setDue = async (i: NoteItem, day: string | null) => {
-    if (i.source === "todo" && todo) {
-      const date = firstOfType(todo.schema, "date");
-      if (date) await todo.api.updateRow(i.id, { props: { [date.id]: day ? { start: day } : null } });
+    if (i.source === "assigned") {
+      try {
+        await updateAssignedTask(i.id, { deadline: day });
+        await assigned?.reload();
+      } catch {
+        showToast("Verzetten is niet gelukt. Mag je deze taak bewerken?", { error: true });
+      }
+      return;
+    }
+    const src = srcOf(i);
+    if (src) {
+      const date = statusDue(src.schema);
+      if (date) await src.api.updateRow(i.id, { props: { [date.id]: day ? { start: day } : null } });
       return;
     }
     const s = await ensureFields(TASK_FIELDS);
@@ -430,20 +481,23 @@ export function TickTickView(props: NotesProps) {
 
   const toggleDone = async (i: NoteItem) => {
     // Herhalende taak: de server schuift de deadline door en bewaart een afgevinkt exemplaar.
-    if (!i.done && i.repeat) {
+    if (!i.done && (i.repeat || i.source === "assigned")) {
       try {
         const r = await completeNoteTask(i.id);
-        await apiOf(i).reload(true);
+        if (i.source === "assigned") await assigned?.reload();
+        else await apiOf(i).reload(true);
+        if (i.source === "assigned" && !r.next) showToast(`Afgevinkt. "${i.title || "Naamloos"}" staat op ${i.tag?.name ?? "het bord"} nu op Klaar.`);
         if (r.next) showToast(`Afgevinkt. Volgende keer: ${dayLabel(r.next.slice(0, 10), today).toLowerCase()}`);
       } catch {
         showToast("Afvinken is niet gelukt. Probeer het opnieuw.", { error: true });
       }
       return;
     }
-    if (i.source === "todo" && todo) {
-      const status = firstOfType(todo.schema, "status");
+    const src = srcOf(i);
+    if (src) {
+      const status = firstOfType(src.schema, "status");
       const target = status?.options?.find((o) => o.group === (i.done ? "todo" : "done"));
-      if (status && target) await todo.api.updateRow(i.id, { props: { [status.id]: target.id } });
+      if (status && target) await src.api.updateRow(i.id, { props: { [status.id]: target.id } });
       return;
     }
     const s = await ensureFields(TASK_FIELDS);
@@ -459,13 +513,13 @@ export function TickTickView(props: NotesProps) {
   };
 
   const setPriority = async (i: NoteItem, level: Priority) => {
-    const s = await ensureFields([priorityField()], i.source);
+    const s = await ensureFields([priorityField()], i.source === "todo" ? i.listId! : "notes");
     const prop = s && notePriorityProperty(s);
     if (prop) await apiOf(i).updateRow(i.id, { props: { [prop.id]: priorityValue(prop, level) } });
   };
 
   const setReminder = async (i: NoteItem, value: string | null) => {
-    const s = await ensureFields([REMINDER_FIELD], i.source);
+    const s = await ensureFields([REMINDER_FIELD], i.source === "todo" ? i.listId! : "notes");
     const prop = s && noteReminderProperty(s);
     if (!prop) return;
     await apiOf(i).updateRow(i.id, { props: { [prop.id]: value ? { start: value } : null } });
@@ -491,7 +545,7 @@ export function TickTickView(props: NotesProps) {
   /** Nieuw item in de lijst die open staat. In een takencontext herkent de titel datums ("morgen", "vr", "3-12"). */
   const create = async (rawTitle: string, focus: "title" | "body", explicitDay?: string | null) => {
     if (creating.current) return;
-    const toTodo = list === TODO_LIST && todo ? todo : null;
+    const toTodo = isStatusList ? (srcByList(list) ?? null) : null;
     if (toTodo ? !toTodo.editable : !editable) return;
     creating.current = true;
     try {
@@ -504,7 +558,7 @@ export function TickTickView(props: NotesProps) {
       const day = explicitDay ?? parsed.day ?? (list === "today" || list === "week" ? today : null);
       let row: Row | undefined;
       if (toTodo) {
-        const date = firstOfType(toTodo.schema, "date");
+        const date = statusDue(toTodo.schema);
         row = await toTodo.api.addRow({ title: parsed.title, props: date && day ? { [date.id]: { start: day } } : {} });
       } else {
         const p: Props = {};
@@ -523,13 +577,13 @@ export function TickTickView(props: NotesProps) {
       }
       if (!row) return;
       if (parsed.priority) {
-        const target = toTodo ? "todo" : "notes";
+        const target = toTodo ? toTodo.listId : "notes";
         const ps = await ensureFields([priorityField()], target);
         const prop = ps && notePriorityProperty(ps);
         if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: priorityValue(prop, parsed.priority) } });
       }
       if (repeated) {
-        const target = toTodo ? "todo" : "notes";
+        const target = toTodo ? toTodo.listId : "notes";
         const rs = await ensureFields([REPEAT_FIELD], target);
         const prop = rs && noteRepeatProperty(rs);
         if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: formatRepeat(repeated.rule) } });
@@ -656,7 +710,7 @@ export function TickTickView(props: NotesProps) {
   const listTitle = (() => {
     const smart = SMART_LISTS.find((s) => s.key === list);
     if (smart) return smart.label;
-    if (list === TODO_LIST) return todo?.title || "To Do";
+    if (isStatusList) return srcByList(list)?.title || (list === TODO_LIST ? "To Do" : "Kalender en taken");
     if (currentOption) return currentOption.name || "Naamloos";
     if (list.startsWith("folder:")) return folders.find((f) => f.id === list.slice(7))?.name ?? "Map";
     return "Alles";
@@ -696,7 +750,7 @@ export function TickTickView(props: NotesProps) {
           {showListChip && i.source === "todo" && (
             <span className="tt-meta-chip">
               <SquareCheckBig aria-hidden className="tt-meta-icon" />
-              {todo?.title || "To Do"}
+              {srcOf(i)?.title || "To Do"}
             </span>
           )}
           {i.tag && (
@@ -810,7 +864,10 @@ export function TickTickView(props: NotesProps) {
   const boardColumns: { key: string; label: string; color?: Option["color"] | null; items: NoteItem[] }[] = (() => {
     if (byDue) return dueColumns(singleList ? filterItems(items, list, today) : visibleItems, today);
     const cols: { key: string; label: string; color?: Option["color"] | null; items: NoteItem[] }[] = [];
-    if (todo && (list === "all" || list === "pinned")) cols.push({ key: TODO_LIST, label: todo.title || "To Do", items: visibleItems.filter((i) => i.source === "todo") });
+    if (list === "all") {
+      for (const x of sources) cols.push({ key: x.listId, label: x.title, items: visibleItems.filter((i) => i.listId === x.listId) });
+      if (assigned?.show) cols.push({ key: ASSIGNED_LIST, label: "Toegewezen aan mij", items: visibleItems.filter((i) => i.source === "assigned") });
+    }
     for (const o of list.startsWith("folder:") ? options.filter((x) => x.folder === list.slice(7)) : options)
       cols.push({ key: o.id, label: o.name || "Naamloos", color: o.color, items: visibleItems.filter((i) => i.listId === o.id) });
     if (list !== "pinned" && !list.startsWith("folder:")) cols.push({ key: "inbox", label: "Postvak In", items: visibleItems.filter((i) => i.source === "notes" && i.listId === null) });
@@ -827,27 +884,27 @@ export function TickTickView(props: NotesProps) {
       void setDue(i, day);
       return;
     }
-    if (i.source !== "notes" || col === TODO_LIST) return void showToast("Taken uit je To Do blijven in de To Do.");
+    if (i.source !== "notes" || col === TODO_LIST || col === CALENDAR_LIST || col === ASSIGNED_LIST) return void showToast("Dit verplaatsen kan niet: zo'n taak blijft in zijn eigen lijst of op zijn bord.");
     moveToList(i, col === "inbox" ? null : col);
   };
 
   const calendarItems = list === "today" || list === "week" ? filterItems(items, "all", today) : singleList ? filterItems(items, list, today) : visibleItems;
   const wide = listView !== "list";
-  const selectedTitle = (selected?.source === "todo" ? todo?.rows : rows)?.find((r) => r.id === selected?.id)?.title ?? selected?.title ?? "";
+  const selectedTitle = (selected?.source === "todo" ? srcOf(selected)?.rows : selected?.source === "notes" ? rows : undefined)?.find((r) => r.id === selected?.id)?.title ?? selected?.title ?? "";
   const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
   return (
     <div className={`tt tt-${mode}` + (selected ? " tt-has-note" : "") + (sideOpen ? "" : " tt-side-closed") + (wide ? " tt-wide" : "")}>
       <nav className="tt-side" aria-label="Lijsten">
         <ul>
-          {SMART_LISTS.filter((s) => s.key !== "done").map((s) => {
+          {SMART_LISTS.filter((s) => s.key !== "done" && (s.key !== "assigned" || assigned?.show)).map((s) => {
             const Icon = SMART_ICONS[s.key];
             return sideItem(s.key, s.label, <Icon aria-hidden className="tt-list-icon" />, counts[s.key]);
           })}
         </ul>
         <p className="tt-side-head">Lijsten</p>
         <ul>
-          {todo && sideItem(TODO_LIST, todo.title || "To Do", <SquareCheckBig aria-hidden className="tt-list-icon" />, counts[TODO_LIST])}
+          {sources.map((x) => sideItem(x.listId, x.title, x.listId === CALENDAR_LIST ? <CalendarDays aria-hidden className="tt-list-icon" /> : <SquareCheckBig aria-hidden className="tt-list-icon" />, counts[x.listId]))}
           {looseLists.map((o) => sideItem(`list:${o.id}`, o.name || "Naamloos", listIcon(o), counts[`list:${o.id}`], listMenu(o)))}
           {folders.map((f) => {
             const open = !closed.includes(`folder:${f.id}`);
@@ -909,7 +966,27 @@ export function TickTickView(props: NotesProps) {
             <NewFolderButton onCreate={(n) => addFolder(n)} />
           </div>
         )}
-        <ul className="tt-side-foot">{sideItem("done", "Voltooid", <CircleCheckBig aria-hidden className="tt-list-icon" />, undefined)}</ul>
+        <div className="tt-side-foot">
+          <ul>{sideItem("done", "Voltooid", <CircleCheckBig aria-hidden className="tt-list-icon" />, undefined)}</ul>
+          {assigned && (
+            <Popover label="Wat staat hier" trigger={<Settings2 aria-hidden />} triggerClassName="btn ghost small tt-icon-btn tt-side-settings" width={280}>
+              {() => (
+                <div className="tt-list-edit">
+                  <label className="tt-check-label tt-setting">
+                    <input type="checkbox" checked={assigned.show} onChange={(e) => assigned.onToggle(e.target.checked)} />
+                    <span>
+                      <b>Taken van borden en gedeelde databases tonen</b>
+                      <span className="muted">
+                        Wat je daar is toegewezen, staat dan ook hier (Toegewezen aan mij, Vandaag, Volgende 7 dagen), op Overzicht en in je herinneringen. Afvinken
+                        en verzetten kan hier; de taak blijft op het bord.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              )}
+            </Popover>
+          )}
+        </div>
       </nav>
 
       <section className="tt-middle" aria-label={listTitle} onKeyDown={onListKey}>
@@ -941,7 +1018,7 @@ export function TickTickView(props: NotesProps) {
             </Link>
           )}
         </div>
-        {(list === TODO_LIST ? todo?.editable : editable) && list !== "done" && (
+        {(isStatusList ? srcByList(list)?.editable : editable) && list !== "done" && list !== ASSIGNED_LIST && (
           <QuickAdd
             inputRef={addRef}
             value={draft}
@@ -1054,7 +1131,7 @@ export function TickTickView(props: NotesProps) {
                   <X aria-hidden />
                 </button>
               )}
-              {editableOf(selected) && (
+              {editableOf(selected) && selected.source !== "assigned" && (
                 <Popover
                   label={`Prioriteit: ${PRIORITY_NAMES[selected.priority].toLowerCase()}`}
                   trigger={<Flag aria-hidden className={`tt-flag p-${selected.priority}`} />}
@@ -1064,7 +1141,7 @@ export function TickTickView(props: NotesProps) {
                   {(close) => <PriorityMenu value={selected.priority} onChange={(p) => (close(), void setPriority(selected, p))} />}
                 </Popover>
               )}
-              {editableOf(selected) && (
+              {editableOf(selected) && selected.source !== "assigned" && (
                 <Popover
                   label={selected.reminder ? `Herinnering ${reminderLabel(selected.reminder, today)}` : "Herinnering"}
                   trigger={
@@ -1079,7 +1156,7 @@ export function TickTickView(props: NotesProps) {
                   {(close) => <ReminderMenu value={selected.reminder} due={selected.due} today={today} onChange={(v) => (close(), void setReminder(selected, v))} />}
                 </Popover>
               )}
-              {editableOf(selected) && (selected.kind === "task" || selected.repeat) && (
+              {editableOf(selected) && selected.source !== "assigned" && (selected.kind === "task" || selected.repeat) && (
                 <Popover
                   label={selected.repeat ? repeatLabel(selected.repeat, selected.due) : "Herhalen"}
                   trigger={
@@ -1105,7 +1182,11 @@ export function TickTickView(props: NotesProps) {
                 </span>
               ) : selected.source === "todo" ? (
                 <span className="tt-chip-select tt-chip-static">
-                  <SquareCheckBig aria-hidden /> {todo?.title || "To Do"}
+                  <SquareCheckBig aria-hidden /> {srcOf(selected)?.title || "To Do"}
+                </span>
+              ) : selected.source === "assigned" ? (
+                <span className="tt-chip-select tt-chip-static" title="Toegewezen op een bord of in een gedeelde database">
+                  <Users aria-hidden /> {selected.tag?.name ?? "Bord"}
                 </span>
               ) : null}
               <span className="tt-detail-spacer" />
@@ -1129,7 +1210,7 @@ export function TickTickView(props: NotesProps) {
                         <ExternalLink className="inline-icon" aria-hidden /> Openen als pagina
                       </Link>
                     </li>
-                    {editableOf(selected) && (
+                    {editableOf(selected) && selected.source !== "assigned" && (
                       <li>
                         <button type="button" className="danger" onClick={() => (close(), remove(selected))}>
                           <Trash2 className="inline-icon" aria-hidden /> Naar de prullenbak
@@ -1155,7 +1236,11 @@ export function TickTickView(props: NotesProps) {
                 editable={editableOf(selected)}
                 done={selected.kind === "task" && selected.done}
                 autoFocus={focusOnOpen.current === "title"}
-                onSave={(title) => apiOf(selected).updateRow(selected.id, { title })}
+                onSave={(title) =>
+                  selected.source === "assigned"
+                    ? void updateAssignedTask(selected.id, { title }).then(() => assigned?.reload(), () => showToast("Opslaan is niet gelukt.", { error: true }))
+                    : apiOf(selected).updateRow(selected.id, { title })
+                }
                 onEnter={() => {
                   if (focusEditor.current) focusEditor.current();
                   else focusOnOpen.current = "body";
