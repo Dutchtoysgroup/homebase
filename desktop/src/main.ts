@@ -395,7 +395,7 @@ function buildMenu() {
       submenu: [
         { label: "Werkplek", accelerator: "CmdOrCtrl+Shift+H", click: () => openInApp("/") },
         { label: "Overzicht", click: () => openInApp("/overzicht") },
-        { label: "Mijn taken", click: () => openInApp("/taken") },
+        { label: "Notities & taken", accelerator: "CmdOrCtrl+Shift+T", click: () => openInApp("/notities") },
         { label: "Nieuwe pagina", accelerator: "CmdOrCtrl+Alt+N", click: () => void openNewPage() },
         { type: "separator" },
         { label: "Terug", accelerator: "CmdOrCtrl+[", click: () => win?.webContents.navigationHistory.goBack() },
