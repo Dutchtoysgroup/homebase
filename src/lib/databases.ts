@@ -55,6 +55,21 @@ export interface DatabaseData {
   commentCounts?: Record<string, number>;
   /** Tijdregistratie per rij (alleen als de database een veld Tijdregistratie heeft). */
   time?: Record<string, import("./time-tracking").TimeTotals>;
+  /** Alleen met een TickTick-weergave: het begin van de tekst per rij, voor de notitielijst. */
+  previews?: Record<string, string>;
+}
+
+/** Zoveel tekens van de inhoud per notitie in de lijst. */
+export const PREVIEW_CHARS = 160;
+
+/** Het begin van de tekst van elke rij (uit de zoekindex, dus zonder het document te openen). */
+export async function rowPreviews(rowIds: string[]): Promise<Record<string, string>> {
+  if (!rowIds.length) return {};
+  const found = await db
+    .select({ id: pages.id, text: sql<string>`left(regexp_replace(${pages.searchText}, '\\s+', ' ', 'g'), ${PREVIEW_CHARS})` })
+    .from(pages)
+    .where(inArray(pages.id, rowIds));
+  return Object.fromEntries(found.filter((r) => r.text.trim()).map((r) => [r.id, r.text.trim()]));
 }
 
 export interface BoardAccess {
@@ -220,6 +235,16 @@ export async function createDatabase(
   return page;
 }
 
+/** De notitielijst bijwerken na het bewerken: alleen de voorvertoningen, zonder de hele database opnieuw te laden. */
+export async function notePreviews(user: CurrentUser, databaseId: string): Promise<Record<string, string>> {
+  const access = await getPageAccessCached(user, databaseId);
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  const fullSchema = await loadSchema(databaseId);
+  const { perms } = await boardPerms(user, databaseId, fullSchema, access.level);
+  const rows = redactRows((await rowsOf(databaseId)).map(toRow), fullSchema, perms);
+  return rowPreviews(rows.map((r) => r.id));
+}
+
 export async function getDatabase(user: CurrentUser, databaseId: string): Promise<DatabaseData> {
   const access = await getPageAccessCached(user, databaseId);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
@@ -244,6 +269,7 @@ export async function getDatabase(user: CurrentUser, databaseId: string): Promis
     people,
     related: await relatedFor(user, schema, databaseId, rows, access.page.title),
     commentCounts: await (await import("./comments")).openThreadCounts(rows.map((r) => r.id)),
+    ...(schema.views.some((v) => v.type === "ticktick") ? { previews: await rowPreviews(rows.map((r) => r.id)) } : {}),
     ...(schema.properties.some((p) => p.type === "timeTracking") ? { time: await (await import("./time-tracking")).timeTotals(user, rows.map((r) => r.id)) } : {}),
     ...(fullSchema.board
       ? {

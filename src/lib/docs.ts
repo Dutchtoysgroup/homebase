@@ -25,6 +25,17 @@ export async function loadDoc(user: CurrentUser, pageId: string): Promise<string
   return row?.doc ? toBase64(row.doc) : null;
 }
 
+/**
+ * Een notitie openen in de TickTick-weergave: het document en of je mag bewerken, in één ronde. Dezelfde
+ * rechtencontrole als het openen van de pagina zelf.
+ */
+export async function openNote(user: CurrentUser, pageId: string): Promise<{ state: string | null; editable: boolean }> {
+  const access = await getPageAccess(user, pageId);
+  if (access.page.kind !== "row") throw new AccessError("Dit is geen notitie.");
+  const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
+  return { state: row?.doc ? toBase64(row.doc) : null, editable: can.edit(access.level) && !access.page.deletedAt };
+}
+
 /** Hoogstens eens per zoveel minuten per pagina een versie bewaren (src/lib/versions.ts). */
 export const VERSION_EVERY_MINUTES = 10;
 

@@ -123,6 +123,7 @@ export function makeDbSchema(template: DbTemplate): DbSchema {
         views: [
           view({ name: "Alles", type: "table", sorts: [{ property: "title", dir: "asc" }] }),
           view({ name: "Per categorie", type: "board", groupBy: cat.id }),
+          view({ name: "TickTick", type: "ticktick", groupBy: cat.id }),
         ],
       };
     }

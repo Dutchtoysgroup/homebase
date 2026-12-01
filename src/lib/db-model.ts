@@ -126,9 +126,9 @@ export type Property = z.infer<typeof propertySchema>;
 // Weergaven
 // ---------------------------------------------------------------------------------------------
 
-export const VIEW_TYPES = ["table", "board", "calendar", "timeline", "list", "gallery", "form"] as const;
+export const VIEW_TYPES = ["table", "board", "calendar", "timeline", "list", "gallery", "form", "ticktick"] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
-export const VIEW_TYPE_LABELS: Record<ViewType, string> = { table: "Tabel", board: "Bord", calendar: "Kalender", timeline: "Tijdlijn", list: "Lijst", gallery: "Galerij", form: "Formulier" };
+export const VIEW_TYPE_LABELS: Record<ViewType, string> = { table: "Tabel", board: "Bord", calendar: "Kalender", timeline: "Tijdlijn", list: "Lijst", gallery: "Galerij", form: "Formulier", ticktick: "TickTick" };
 
 /** Formulier: welke velden je kunt invullen. Berekende velden, relaties en ID's niet. */
 export const FORM_TYPES: ReadonlySet<PropertyType> = new Set(["text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place"]);
@@ -583,6 +583,28 @@ export interface Group {
 }
 
 /** Velden waarop een bord of tabel gegroepeerd kan worden. */
+/**
+ * TickTick-weergave (alleen voor notities): lijsten links (de opties van een keuzeveld), notities in het midden en de
+ * gekozen notitie rechts in de editor. Vastzetten is een vinkje "Vastgezet", zodat het ook via de API en MCP werkt.
+ */
+export const PIN_PROPERTY_NAME = "Vastgezet";
+
+/** De TickTick-weergave wordt alleen aangeboden bij notitiedatabases (naam met "notitie" of "notes"). */
+export function isNotesDatabase(title: string | null | undefined): boolean {
+  return /notitie|notes?\b/i.test(title ?? "");
+}
+
+/** Het keuzeveld waarvan de opties de lijsten zijn: het gekozen groepeerveld, anders het eerste keuzeveld. */
+export function noteListProperty(schema: DbSchema, view: View): Property | null {
+  const chosen = schema.properties.find((p) => p.id === view.groupBy && p.type === "select");
+  return chosen ?? schema.properties.find((p) => p.type === "select") ?? null;
+}
+
+/** Het vinkje waarmee een notitie is vastgezet, of null als het (nog) niet bestaat. */
+export function notePinProperty(schema: DbSchema): Property | null {
+  return schema.properties.find((p) => p.type === "checkbox" && p.name.trim().toLowerCase() === PIN_PROPERTY_NAME.toLowerCase()) ?? null;
+}
+
 export function groupableProperties(schema: DbSchema): Property[] {
   return schema.properties.filter((p) => ["select", "status", "person", "checkbox", "multiSelect"].includes(p.type));
 }

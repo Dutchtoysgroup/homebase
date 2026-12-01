@@ -82,6 +82,19 @@ export async function pullDocUpdates(pageId: string, stateVector: string | null,
   return docs.pullDoc(user, id.parse(pageId), stateVector === null ? null : b64.parse(stateVector), Boolean(editing));
 }
 
+/** TickTick-weergave: een notitie openen in de editor rechts. */
+export async function openNote(pageId: string) {
+  const user = await requireUser();
+  const note = await docs.openNote(user, id.parse(pageId));
+  return { ...note, userName: user.name, userId: user.id };
+}
+
+/** TickTick-weergave: de voorvertoningen in de notitielijst bijwerken. */
+export async function refreshNotePreviews(databaseId: string) {
+  const user = await requireUser();
+  return dbs.notePreviews(user, id.parse(databaseId));
+}
+
 export async function claimTemplate(pageId: string) {
   const user = await requireUser();
   return docs.claimTemplate(user, id.parse(pageId));
