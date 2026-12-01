@@ -14,6 +14,7 @@ import { DbExtProvider, type DbExt } from "./context";
 import { BoardView, CalendarView, GalleryView, ListView, TableView } from "./views";
 import { TimelineView } from "./TimelineView";
 import { FormView } from "./FormView";
+import { TickTickView } from "./TickTickView";
 import { TemplateMenu } from "./TemplateMenu";
 
 const VIEW_KEY = (id: string) => `homebase:view:${id}`;
@@ -163,6 +164,7 @@ export function DatabaseView({
           {ext.schemaEditable && (
             <AddViewButton
               schema={data.schema}
+              databaseTitle={data.title}
               onAdd={(s, id) => {
                 const v = s.views.find((x) => x.id === id);
                 if (v) addView(v, null, `Weergave "${v.name}" weggehaald`);
@@ -180,6 +182,7 @@ export function DatabaseView({
             people={data.people}
             databaseId={databaseId}
             schemaEditable={ext.schemaEditable}
+            databaseTitle={data.title}
             canManage={Boolean(data.canManage)}
             onSave={api.saveSchema}
             onDuplicate={(s: typeof data.schema, id: string) => {
@@ -204,6 +207,7 @@ export function DatabaseView({
       {view.type === "form" && <FormView {...props} canManage={Boolean(data.canManage)} databaseTitle={data.title} />}
       {view.type === "list" && <ListView {...props} />}
       {view.type === "gallery" && <GalleryView {...props} />}
+      {view.type === "ticktick" && <TickTickView {...props} previews={data.previews} />}
     </div>
     </DbExtProvider>
   );

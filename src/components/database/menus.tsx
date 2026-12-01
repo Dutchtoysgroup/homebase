@@ -45,8 +45,7 @@ import {
   CalendarDays,
   ChartGantt,
   ClipboardList,
-  Undo2,
-} from "lucide-react";
+  Undo2, NotebookText } from "lucide-react";
 import {
   COLORS,
   COLOR_LABELS,
@@ -70,6 +69,8 @@ import {
   type PropertyType,
   type View,
   type ViewType,
+  isNotesDatabase,
+  noteListProperty,
 } from "@/lib/db-model";
 import { FormulaError, parseFormula, referencedProps } from "@/lib/formula";
 import { getDeletedRows, getRelationTargets, restoreDatabaseRow } from "@/app/actions";
@@ -558,7 +559,7 @@ function FilterRow({ filter, schema, people, onChange, onRemove, extra }: { filt
 
 type Panel = "main" | "layout" | "visibility" | "filter" | "sort" | "group" | "color" | "fields" | "field" | "deleted" | "deletedViews";
 
-const VIEW_ICONS: Record<ViewType, typeof Table2> = { table: Table2, board: Kanban, calendar: CalendarDays, timeline: ChartGantt, list: Rows3, gallery: LayoutGrid, form: ClipboardList };
+const VIEW_ICONS: Record<ViewType, typeof Table2> = { table: Table2, board: Kanban, calendar: CalendarDays, timeline: ChartGantt, list: Rows3, gallery: LayoutGrid, form: ClipboardList, ticktick: NotebookText };
 
 function MenuItem({ icon: Icon, label, hint, onClick, danger }: { icon: typeof Table2; label: string; hint?: ReactNode; onClick: () => void; danger?: boolean }) {
   return (
@@ -586,6 +587,7 @@ export function ViewSettings({
   people,
   databaseId,
   schemaEditable,
+  databaseTitle,
   canManage,
   onSave,
   onDuplicate,
@@ -598,6 +600,8 @@ export function ViewSettings({
   people: People;
   databaseId: string;
   schemaEditable: boolean;
+  /** Voor de TickTick-weergave, die alleen bij notitiedatabases wordt aangeboden. */
+  databaseTitle?: string;
   canManage: boolean;
   onSave: (s: DbSchema) => void;
   onDuplicate: (s: DbSchema, viewId: string) => void;
@@ -624,7 +628,7 @@ export function ViewSettings({
           return (
             <Sub title="Lay-out" back={() => setPanel("main")}>
               <div className="layout-grid">
-                {VIEW_TYPES.map((t) => {
+                {VIEW_TYPES.filter((t) => t !== "ticktick" || view.type === t || isNotesDatabase(databaseTitle)).map((t) => {
                   const Icon = VIEW_ICONS[t];
                   return (
                     <button
@@ -638,6 +642,9 @@ export function ViewSettings({
                           ...(t === "board" && !view.groupBy ? { groupBy: groupable[0]?.id ?? null } : {}),
                           ...((t === "calendar" || t === "timeline") && !view.dateProperty ? { dateProperty: dates[0]?.id ?? null } : {}),
                           ...(t === "form" && !view.form ? { form: defaultForm(schema, "") } : {}),
+                          ...(t === "ticktick" && !schema.properties.some((p) => p.id === view.groupBy && p.type === "select")
+                            ? { groupBy: schema.properties.find((p) => p.type === "select")?.id ?? null }
+                            : {}),
                         })
                       }
                     >
@@ -646,6 +653,15 @@ export function ViewSettings({
                   );
                 })}
               </div>
+              {view.type === "ticktick" && (
+                <label>
+                  Lijsten op basis van
+                  <select value={noteListProperty(schema, view)?.id ?? ""} disabled={ro} onChange={(e) => setView({ groupBy: e.target.value || null })}>
+                    {schema.properties.filter((p) => p.type === "select").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                  {!schema.properties.some((p) => p.type === "select") && <span className="muted pop-note">Voeg eerst een veld van het type Keuze toe; de opties worden de lijsten.</span>}
+                </label>
+              )}
               {view.type === "timeline" && (
                 <>
                   <label>
@@ -954,7 +970,7 @@ function NewPropertyInline({ schema, view, onSave }: { schema: DbSchema; view: V
   return <NewPropertyForm schema={schema} view={view} onSave={(s) => { onSave(s); setOpen(false); }} />;
 }
 
-export function AddViewButton({ schema, onAdd }: { schema: DbSchema; onAdd: (s: DbSchema, viewId: string) => void }) {
+export function AddViewButton({ schema, databaseTitle, onAdd }: { schema: DbSchema; databaseTitle?: string; onAdd: (s: DbSchema, viewId: string) => void }) {
   const add = (type: View["type"], close: () => void) => {
     const groupable = groupableProperties(schema);
     const date = schema.properties.find((p) => p.type === "date");
@@ -968,6 +984,7 @@ export function AddViewButton({ schema, onAdd }: { schema: DbSchema; onAdd: (s: 
       ...(type === "calendar" ? { dateProperty: date?.id ?? null, calendarRange: "month" as const, showWeekends: true } : {}),
       ...(type === "timeline" ? { dateProperty: date?.id ?? null, timelineScale: "week" as const } : {}),
       ...(type === "form" ? { form: defaultForm(schema, "") } : {}),
+      ...(type === "ticktick" ? { groupBy: schema.properties.find((p) => p.type === "select")?.id ?? null } : {}),
     };
     onAdd({ ...schema, views: [...schema.views, view] }, view.id);
     close();
@@ -976,7 +993,7 @@ export function AddViewButton({ schema, onAdd }: { schema: DbSchema; onAdd: (s: 
     <Popover label="Weergave toevoegen" trigger={<Plus size={14} aria-hidden />} triggerClassName="tab add-tab" width={200}>
       {(close) => (
         <ul className="opt-list">
-          {VIEW_TYPES.map((t) => {
+          {VIEW_TYPES.filter((t) => t !== "ticktick" || isNotesDatabase(databaseTitle)).map((t) => {
             const Icon = VIEW_ICONS[t];
             return (
               <li key={t}>

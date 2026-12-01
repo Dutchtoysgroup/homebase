@@ -165,7 +165,7 @@ select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808a78' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 10px center; background-size: 14px;
 }
-:is(input, select, textarea):not([type="checkbox"]):not(.title-input):not(.cell-input):hover:not(:focus-visible):not(:disabled) {
+:is(input, select, textarea):not([type="checkbox"]):not(.title-input):not(.cell-input):not(.tt-input):not(.tt-title):hover:not(:focus-visible):not(:disabled) {
   box-shadow: inset 0 0 0 1px var(--hairline-strong);
 }
 input:focus-visible, select:focus-visible, textarea:focus-visible {
@@ -1548,3 +1548,78 @@ a.chart-title:hover { text-decoration: underline; }
 .onboarding-form textarea { width: 100%; padding: 8px 10px; font: inherit; border-radius: 9px; border: 1px solid var(--hairline-strong); background: var(--card); color: inherit; resize: vertical; }
 .export-menu .menu-item { text-decoration: none; color: inherit; }
 .export-sub { padding: 6px 8px; font-size: 13px; border-top: 1px solid var(--hairline); margin-top: 4px; }
+
+/* --- TickTick-weergave voor notities: lijsten | notities | notitie ----------------------------------------- */
+.tt { display: grid; grid-template-columns: minmax(170px, 210px) minmax(260px, 360px) minmax(0, 1fr); border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--card); min-height: min(78vh, 900px); height: min(78vh, 900px); overflow: hidden; }
+.tt-side { border-right: 1px solid var(--hairline); padding: 10px 8px; overflow-y: auto; background: var(--secondary); }
+.tt-side ul, .tt-notes ul { list-style: none; margin: 0; padding: 0; }
+.tt-side-head { font-size: 12px; color: var(--muted-foreground); margin: 14px 8px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-list { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tt-list:hover { background: var(--hover); }
+.tt-list.active { background: var(--accent); color: var(--accent-foreground); font-weight: 600; }
+.tt-list-icon { width: 16px; height: 16px; flex: none; opacity: .75; }
+.tt-list-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-count { font-size: 12px; color: var(--muted-foreground); font-weight: 400; }
+.tt .tt-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; background: currentColor; margin: 0 3.5px; }
+.tt .tt-dot-empty { background: none; border: 1.5px solid var(--hairline-strong); }
+.tt-add-list { margin: 6px 4px; }
+.tt-hint { font-size: 12px; margin: 6px 8px; }
+.tt-middle { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--hairline); }
+.tt-middle-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 6px 16px; }
+.tt-middle-head h2 { flex: 1; margin: 0; font-size: 19px; letter-spacing: -0.015em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt .tt-input:focus-visible, .tt .tt-title:focus-visible { box-shadow: none; background: none; }
+.tt .tt-side .tt-input:focus-visible { background: var(--card); }
+.tt-add:focus-within, .tt-search:focus-within { box-shadow: 0 0 0 2px var(--ring); }
+.tt-add, .tt-search { display: flex; align-items: center; gap: 8px; margin: 4px 12px; padding: 0 10px; border-radius: 9px; background: var(--secondary); }
+.tt-search { background: none; border: 1px solid var(--hairline); }
+.tt-add-icon { width: 15px; height: 15px; color: var(--muted-foreground); flex: none; }
+.tt .tt-input { flex: 1; min-width: 0; height: auto; border: 0; background: none; box-shadow: none; font: inherit; padding: 9px 0; color: inherit; outline: none; }
+.tt .tt-side .tt-input { width: 100%; padding: 7px 8px; border: 1px solid var(--hairline-strong); border-radius: 8px; background: var(--card); }
+.tt-notes { flex: 1; overflow-y: auto; padding: 4px 6px 12px; }
+.tt-group { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; font: inherit; font-weight: 600; color: inherit; padding: 10px 8px 4px; cursor: pointer; text-align: left; }
+.tt-group-static { cursor: default; margin: 0; }
+.tt-group-icon { width: 14px; height: 14px; color: var(--warm); }
+.tt-chevron { width: 14px; height: 14px; transition: transform var(--response-fast) var(--ease-spring); }
+.tt-chevron.closed { transform: rotate(-90deg); }
+.tt-note { display: grid; gap: 3px; width: 100%; text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: 9px 10px; border-radius: 9px; cursor: pointer; border-bottom: 1px solid var(--hairline); }
+.tt-note:hover { background: var(--hover); }
+.tt-note.active { background: var(--accent); }
+.tt-note:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.tt-note-title { display: flex; align-items: center; gap: 7px; font-weight: 550; min-width: 0; }
+.tt-note-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-note-icon { width: 15px; height: 15px; flex: none; color: var(--muted-foreground); }
+.tt-pin-mark { width: 13px; height: 13px; flex: none; margin-left: auto; color: var(--warm); }
+.tt-note-preview { color: var(--muted-foreground); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-left: 22px; }
+.tt-note-meta { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted-foreground); padding-left: 22px; }
+.tt-note-meta .tt-dot { width: 7px; height: 7px; margin: 0 0 0 8px; }
+.tt-empty { padding: 18px 16px; font-size: 13.5px; }
+.tt-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; padding: 8px 18px 24px; }
+.tt-empty-detail { margin: auto; text-align: center; }
+.tt-detail-bar { display: flex; align-items: center; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--hairline); flex-wrap: wrap; }
+.tt-select { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--hairline-strong); border-radius: 7px; background: var(--card); color: inherit; max-width: 180px; }
+.tt-detail-date { font-size: 12.5px; margin-right: auto; }
+.tt-back { display: none; }
+.tt .tt-title { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; height: auto; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit; padding: 14px 0 6px; margin: 0; width: 100%; outline: none; font-family: inherit; }
+/* De editor schuift normaal 54px naar links (ruimte voor de blokgreep); in het smalle paneel binnen de rand blijven. */
+.tt-editor .editor-wrap { margin-left: -18px; }
+.tt-editor .editor .bn-editor { padding-inline: 30px 0; }
+.tt-editor .editor-status { padding-left: 30px; }
+.tt-editor .bn-container { min-height: 40vh; }
+
+@media (max-width: 1100px) {
+  .tt { grid-template-columns: minmax(150px, 180px) minmax(230px, 300px) minmax(0, 1fr); }
+  .tt-sort-label, .tt-btn-label { display: none; }
+}
+/* Smal scherm: lijsten als knoppenrij, de notitie neemt het scherm over (met een terugknop). */
+@media (max-width: 899px) {
+  .tt { display: flex; flex-direction: column; height: auto; min-height: 60vh; }
+  .tt-side { border-right: 0; border-bottom: 1px solid var(--hairline); display: flex; gap: 4px; overflow-x: auto; padding: 8px; }
+  .tt-side ul { display: flex; gap: 4px; }
+  .tt-side-head, .tt-hint, .tt-add-list, .tt-side .tt-input { display: none; }
+  .tt-list { white-space: nowrap; width: auto; }
+  .tt-middle { border-right: 0; }
+  .tt-notes { max-height: none; }
+  .tt-has-note .tt-side, .tt-has-note .tt-middle { display: none; }
+  .tt:not(.tt-has-note) .tt-detail { display: none; }
+  .tt-back { display: inline-flex; }
+}
