@@ -4,6 +4,7 @@
  * - Mail als feedback is opgelost (src/lib/feedback-resolved.ts): eerst na een minuut, daarna elke tien minuten.
  *   Uit te zetten met FEEDBACK_MAIL_POLL=off.
  * - Herinneringen en overzichtsmails (src/lib/digest.ts): elk kwartier. Uit te zetten met REMINDERS_POLL=off.
+ * - Herinneringen op notities en taken (src/lib/note-reminders.ts): elke minuut. Ook uit met REMINDERS_POLL=off.
  * - Paginageschiedenis (src/lib/versions.ts): versies ouder dan 90 dagen opruimen, eens per zes uur.
  */
 
@@ -44,6 +45,18 @@ export function startBackgroundJobs() {
         if (r.reminders || r.mails || r.failed) console.log(`Herinneringen: ${r.reminders} melding(en), ${r.mails} mail(s), ${r.failed} mislukt.`);
       } catch (e) {
         console.error("Herinneringen mislukt:", e instanceof Error ? e.message : e);
+      }
+    });
+  }
+  // Herinneringen op notities en taken (scherm Notities & taken): elke minuut. Ook uit met REMINDERS_POLL=off.
+  if (process.env.REMINDERS_POLL !== "off") {
+    every(60_000, 30_000, async () => {
+      try {
+        const { runNoteReminders } = await import("./lib/note-reminders");
+        const r = await runNoteReminders();
+        if (r.sent) console.log(`Herinneringen op notities en taken: ${r.sent} melding(en), ${r.mails} mail(s).`);
+      } catch (e) {
+        console.error("Herinneringen op notities en taken mislukt:", e instanceof Error ? e.message : e);
       }
     });
   }

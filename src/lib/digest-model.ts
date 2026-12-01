@@ -120,6 +120,19 @@ export function reminderMail(input: { name: string; today: string; due: { today:
   });
 }
 
+/** Mail bij een herinnering die je zelf op een notitie of taak zette (scherm Notities & taken). */
+export function noteReminderMail(input: { name: string; title: string; at: string; due: string | null; href: string; appUrl: string }) {
+  const time = input.at.slice(11, 16);
+  return listMail({
+    kicker: "Homebase · herinnering",
+    title: input.title || "Naamloos",
+    intro: `Hoi ${input.name.split(" ")[0]}, je vroeg om een herinnering om ${time}.`,
+    sections: [{ title: "Herinnering", items: [{ label: input.title || "Naamloos", meta: input.due ? `Deadline ${input.due.slice(0, 10)}${input.due.length === 16 ? ` ${input.due.slice(11)}` : ""}` : "Zonder deadline", href: input.href }] }],
+    footer: "Je krijgt deze mail omdat herinneringen per mail aan staan.",
+    appUrl: input.appUrl,
+  });
+}
+
 export function digestMail(input: { name: string; today: string; digest: Exclude<Digest, "uit">; content: DigestContent; appUrl: string }) {
   const c = input.content;
   const item = (t: DueTask) => ({ label: t.title || "Naamloos", meta: `${t.databaseTitle} · ${dayLabel(t.day, input.today)}`, href: `${input.appUrl}/p/${t.id}` });

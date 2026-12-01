@@ -176,7 +176,11 @@ Elk kwartier, vanaf 8 uur Nederlandse tijd (`src/lib/digest.ts`, gestart in `src
   of weekoverzicht (maandag). Alleen als er iets in staat.
 - **Eén keer:** wat verstuurd is, staat in `app_homebase.sent_log` (60 dagen bewaard). Mislukt een mail, dan wordt hij
   het volgende kwartier opnieuw geprobeerd.
-- **Uitzetten** zonder uitrol: app-instelling `REMINDERS_POLL=off`.
+- **Herinneringen op notities en taken** (scherm Notities & taken, `src/lib/note-reminders.ts`): elke minuut, op het
+  moment dat iemand zelf koos (Nederlandse tijd; alleen een dag = 9:00). Een melding in Homebase en de desktop-app, en
+  een mail als herinneringen per mail aan staan. Wat al afgevinkt is, of langer dan een etmaal geleden had moeten
+  komen, gaat niet meer. Ook deze staan in `sent_log` (sleutel `noterem:<rij>:<moment>`), dus verzetten = opnieuw.
+- **Uitzetten** zonder uitrol: app-instelling `REMINDERS_POLL=off` (beide soorten herinneringen).
 
 Mailinstellingen (in de app-instellingen van `dtg-homebase-weu`). Op 30 november 2026 gezet via Graph, met dezelfde
 app-registratie als `dtg-data-platform-dashboard-weu` (Data-Platform-PRD-RG), die ook al uit automation@ mailt. Overzetten

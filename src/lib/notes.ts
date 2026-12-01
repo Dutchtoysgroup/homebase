@@ -13,7 +13,15 @@ import {
   listKind,
   noteDoneProperty,
   noteDueProperty,
+  notePriorityProperty,
+  noteReminderProperty,
   notesItems,
+  priorityOptions,
+  priorityValue,
+  PRIORITY_NAMES,
+  PRIORITY_PROPERTY_NAME,
+  REMINDER_PROPERTY_NAME,
+  type Priority,
   TODO_LIST,
   todoItems,
   type NoteItem,
@@ -123,6 +131,8 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
       list: listName(i),
       deadline: i.due,
       done: i.kind === "task" ? i.done : undefined,
+      priority: PRIORITY_NAMES[i.priority].toLowerCase(),
+      reminder: i.reminder,
       pinned: i.pinned,
       updatedAt: i.updatedAt,
       preview: previews[i.id] ?? "",
@@ -131,22 +141,43 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
 }
 
 /** Velden die pas nodig zijn als je ze gebruikt (zoals op het scherm): Vastgezet, Deadline, Klaar. */
-async function ensureNoteFields(user: CurrentUser, databaseId: string, wanted: { name: string; type: Property["type"] }[]): Promise<DbSchema> {
+type Wanted = { name: string; type: Property["type"]; options?: Property["options"] };
+const PRIORITY_FIELD = (): Wanted => ({ name: PRIORITY_PROPERTY_NAME, type: "select", options: priorityOptions(() => newId("o")) });
+const REMINDER_FIELD: Wanted = { name: REMINDER_PROPERTY_NAME, type: "date" };
+async function ensureNoteFields(user: CurrentUser, databaseId: string, wanted: Wanted[]): Promise<DbSchema> {
   const data = await getDatabase(user, databaseId);
   const missing = wanted.filter((w) => !data.schema.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
   if (!missing.length) return data.schema;
   if (!data.canEditSchema) throw new AccessError("Je mag de velden van deze database niet aanpassen.");
-  return saveSchema(user, databaseId, { ...data.schema, properties: [...data.schema.properties, ...missing.map((m) => ({ id: newId("p"), name: m.name, type: m.type }))] }, data.schema);
+  return saveSchema(user, databaseId, { ...data.schema, properties: [...data.schema.properties, ...missing.map((m) => ({ id: newId("p"), name: m.name, type: m.type, ...(m.options ? { options: m.options } : {}) }))] }, data.schema);
 }
-const TASK_FIELDS: { name: string; type: Property["type"] }[] = [
+const TASK_FIELDS: Wanted[] = [
   { name: DUE_PROPERTY_NAME, type: "date" },
   { name: DONE_PROPERTY_NAME, type: "checkbox" },
 ];
 
 const deadlineValue = (d: string | null | undefined) => (d ? { start: d } : null);
+export type PriorityName = "hoog" | "middel" | "laag" | "geen";
+const LEVEL: Record<PriorityName, Priority> = { hoog: 3, middel: 2, laag: 1, geen: 0 };
+
+/** Prioriteit en herinnering zetten (de velden komen er zo nodig bij). Ook voor je To Do. */
+async function extraProps(user: CurrentUser, dbId: string, input: { priority?: PriorityName; reminder?: string | null }): Promise<Props> {
+  const wanted = [...(input.priority !== undefined ? [PRIORITY_FIELD()] : []), ...(input.reminder !== undefined ? [REMINDER_FIELD] : [])];
+  if (!wanted.length) return {};
+  const schema = await ensureNoteFields(user, dbId, wanted);
+  const props: Props = {};
+  const prio = notePriorityProperty(schema);
+  const rem = noteReminderProperty(schema);
+  if (input.priority !== undefined && prio) props[prio.id] = priorityValue(prio, LEVEL[input.priority]);
+  if (input.reminder !== undefined && rem) props[rem.id] = deadlineValue(input.reminder);
+  return props;
+}
 
 /** Notitie of taak maken, zoals snel toevoegen op het scherm (lijst op naam, of je To Do). */
-export async function addNote(user: CurrentUser, input: { title: string; list?: string; deadline?: string | null; markdown?: string; pinned?: boolean; databaseId?: string }) {
+export async function addNote(
+  user: CurrentUser,
+  input: { title: string; list?: string; deadline?: string | null; markdown?: string; pinned?: boolean; priority?: PriorityName; reminder?: string | null; databaseId?: string },
+) {
   const databaseId = await notesDatabaseFor(user, input.databaseId);
   const data = await getDatabase(user, databaseId);
   const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
@@ -156,7 +187,8 @@ export async function addNote(user: CurrentUser, input: { title: string; list?: 
   const todo = todoId && wanted ? await getDatabase(user, todoId) : null;
   if (todo && wanted === (todo.title || "to do").toLowerCase()) {
     const date = firstOfType(todo.schema, "date");
-    row = await createRow(user, todo.id, { title: input.title, props: date && input.deadline ? { [date.id]: deadlineValue(input.deadline) } : {} });
+    const extra = await extraProps(user, todo.id, input);
+    row = await createRow(user, todo.id, { title: input.title, props: { ...(date && input.deadline ? { [date.id]: deadlineValue(input.deadline) } : {}), ...extra } });
   } else {
     const opt = wanted && wanted !== "postvak in" ? listProp?.options?.find((o) => o.name.toLowerCase() === wanted) : undefined;
     if (wanted && wanted !== "postvak in" && !opt) throw new AccessError(`Lijst "${input.list}" bestaat niet. Maak hem eerst met manage_note_lists.`);
@@ -169,6 +201,7 @@ export async function addNote(user: CurrentUser, input: { title: string; list?: 
     if (input.deadline && due) props[due.id] = deadlineValue(input.deadline);
     const pin = notePinProperty(schema);
     if (input.pinned && pin) props[pin.id] = true;
+    Object.assign(props, await extraProps(user, databaseId, input));
     row = await createRow(user, databaseId, { title: input.title, props });
   }
   if (input.markdown) await writeContent(user, row.id, { markdown: input.markdown, mode: "replace" });
@@ -176,7 +209,10 @@ export async function addNote(user: CurrentUser, input: { title: string; list?: 
 }
 
 /** Notitie of taak bijwerken: afvinken, deadline, lijst, vastzetten, titel. Werkt ook voor je To Do. */
-export async function updateNote(user: CurrentUser, input: { id: string; title?: string; done?: boolean; deadline?: string | null; list?: string | null; pinned?: boolean }) {
+export async function updateNote(
+  user: CurrentUser,
+  input: { id: string; title?: string; done?: boolean; deadline?: string | null; list?: string | null; pinned?: boolean; priority?: PriorityName; reminder?: string | null },
+) {
   const access = await getPageAccess(user, input.id);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
   const dbId = access.page.parentId;
@@ -192,6 +228,7 @@ export async function updateNote(user: CurrentUser, input: { id: string; title?:
     }
     if (input.deadline !== undefined && date) props[date.id] = deadlineValue(input.deadline);
     if (input.list !== undefined || input.pinned !== undefined) throw new AccessError("Taken in je To Do hebben geen lijst of vastzetten.");
+    Object.assign(props, await extraProps(user, dbId, input));
     await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
     return { ok: true };
   }
@@ -215,6 +252,7 @@ export async function updateNote(user: CurrentUser, input: { id: string; title?:
     if (name && name !== "postvak in" && !opt) throw new AccessError(`Lijst "${input.list}" bestaat niet.`);
     props[listProp.id] = opt?.id ?? null;
   }
+  Object.assign(props, await extraProps(user, dbId, input));
   await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
   return { ok: true };
 }

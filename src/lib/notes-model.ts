@@ -24,6 +24,19 @@ import {
 
 export const DUE_PROPERTY_NAME = "Deadline";
 export const DONE_PROPERTY_NAME = "Klaar";
+export const PRIORITY_PROPERTY_NAME = "Prioriteit";
+export const REMINDER_PROPERTY_NAME = "Herinnering";
+/** Zonder tijd herinnert Homebase om 9:00. */
+export const REMINDER_DEFAULT_TIME = "09:00";
+
+/** Prioriteit zoals in TickTick: 3 hoog, 2 middel, 1 laag, 0 geen. */
+export type Priority = 0 | 1 | 2 | 3;
+export const PRIORITIES: { level: Exclude<Priority, 0>; name: string; color: Option["color"] }[] = [
+  { level: 3, name: "Hoog", color: "red" },
+  { level: 2, name: "Middel", color: "orange" },
+  { level: 1, name: "Laag", color: "blue" },
+];
+export const PRIORITY_NAMES: Record<Priority, string> = { 3: "Hoog", 2: "Middel", 1: "Laag", 0: "Geen" };
 export const TODO_LIST = "todo";
 
 export type ItemKind = "note" | "task";
@@ -54,12 +67,43 @@ export interface NoteItem {
   updatedAt: string;
   /** Bij To Do: de eigen lijst (Algemeen, School, …) als label. */
   tag: { name: string; color: Option["color"] } | null;
+  priority: Priority;
+  /** Wanneer herinneren: "YYYY-MM-DDTHH:MM" (of een dag, dan om 9:00). */
+  reminder: string | null;
 }
 
 const byName = (schema: DbSchema, name: string, type: Property["type"]) =>
   schema.properties.find((p) => p.type === type && p.name.trim().toLowerCase() === name.toLowerCase()) ?? null;
 export const noteDueProperty = (schema: DbSchema) => byName(schema, DUE_PROPERTY_NAME, "date");
 export const noteDoneProperty = (schema: DbSchema) => byName(schema, DONE_PROPERTY_NAME, "checkbox");
+export const notePriorityProperty = (schema: DbSchema) => byName(schema, PRIORITY_PROPERTY_NAME, "select");
+export const noteReminderProperty = (schema: DbSchema) => byName(schema, REMINDER_PROPERTY_NAME, "date");
+
+/** De keuzes van het veld Prioriteit, zoals Homebase het aanmaakt. */
+export const priorityOptions = (newId: () => string): Option[] => PRIORITIES.map((p) => ({ id: newId(), name: p.name, color: p.color }));
+
+/** Prioriteit uit de waarde van het veld: op naam (Hoog, Middel, Laag), anders op volgorde van de keuzes. */
+export function priorityOf(prop: Property | null, value: unknown): Priority {
+  if (!prop || typeof value !== "string") return 0;
+  const opts = prop.options ?? [];
+  const opt = opts.find((o) => o.id === value);
+  if (!opt) return 0;
+  const named = PRIORITIES.find((p) => p.name.toLowerCase() === opt.name.trim().toLowerCase());
+  if (named) return named.level;
+  const i = opts.indexOf(opt);
+  return i === 0 ? 3 : i === 1 ? 2 : 1;
+}
+
+/** Het optie-id voor een prioriteit (null = geen). */
+export function priorityValue(prop: Property, level: Priority): string | null {
+  if (!level) return null;
+  const opts = prop.options ?? [];
+  const name = PRIORITY_NAMES[level].toLowerCase();
+  return opts.find((o) => o.name.trim().toLowerCase() === name)?.id ?? opts[3 - level]?.id ?? null;
+}
+
+/** Het moment van een herinnering als "YYYY-MM-DDTHH:MM". */
+export const reminderAt = (value: string | null): string | null => (value ? (value.length === 10 ? `${value}T${REMINDER_DEFAULT_TIME}` : value.slice(0, 16)) : null);
 
 /** Het type van een lijst: zo ingesteld, anders notitie. */
 export const listKind = (o: Option | undefined | null): ItemKind => o?.kind ?? "note";
@@ -69,6 +113,8 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
   const pin = notePinProperty(schema);
   const due = noteDueProperty(schema);
   const done = noteDoneProperty(schema);
+  const prio = notePriorityProperty(schema);
+  const rem = noteReminderProperty(schema);
   const options = listProp?.options ?? [];
   return rows.map((r) => {
     const raw = listProp ? ((r.props[listProp.id] as string | null | undefined) ?? null) : null;
@@ -88,14 +134,18 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       tag: null,
+      priority: priorityOf(prio, r.props[prio?.id ?? ""]),
+      reminder: rem ? ((r.props[rem.id] as DateValue | null | undefined)?.start ?? null) : null,
     };
   });
 }
 
 export function todoItems(schema: DbSchema, rows: Row[]): NoteItem[] {
   const status = firstOfType(schema, "status");
-  const date = firstOfType(schema, "date");
-  const list = firstOfType(schema, "select");
+  const list = schema.properties.find((p) => p.type === "select" && p.name.trim().toLowerCase() !== PRIORITY_PROPERTY_NAME.toLowerCase());
+  const prio = notePriorityProperty(schema);
+  const rem = noteReminderProperty(schema);
+  const date = schema.properties.find((p) => p.type === "date" && p.name.trim().toLowerCase() !== REMINDER_PROPERTY_NAME.toLowerCase());
   return rows.map((r) => {
     const opt = list?.options?.find((o) => o.id === r.props[list.id]);
     return {
@@ -110,6 +160,8 @@ export function todoItems(schema: DbSchema, rows: Row[]): NoteItem[] {
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       tag: opt ? { name: opt.name, color: opt.color } : null,
+      priority: priorityOf(prio, r.props[prio?.id ?? ""]),
+      reminder: rem ? ((r.props[rem.id] as DateValue | null | undefined)?.start ?? null) : null,
     };
   });
 }
@@ -161,7 +213,18 @@ const WEEKDAYS: Record<string, number> = {
  * Snel invoeren zoals in TickTick: "Bellen met Box morgen" geeft de titel "Bellen met Box" en de datum van morgen.
  * Herkent vandaag, morgen, overmorgen, volgende week, een weekdag (ma–zo, voluit of kort) en 3-12 of 3/12.
  */
-export function parseQuickAdd(text: string, today: string): { title: string; day: string | null } {
+export function parseQuickAdd(text: string, today: string, opts: { dates?: boolean } = {}): { title: string; day: string | null; priority?: Priority } {
+  // Prioriteit: !hoog, !middel, !laag (of !h, !m, !l, of !1, !2, !3 met 1 = hoog).
+  let priority: Priority | undefined;
+  const pm = text.match(/(^|\s)!(hoog|h|1|middel|m|2|laag|l|3)(?=\s|$)/i);
+  if (pm) {
+    const k = pm[2].toLowerCase();
+    priority = k === "hoog" || k === "h" || k === "1" ? 3 : k === "middel" || k === "m" || k === "2" ? 2 : 1;
+    const rest = (text.slice(0, pm.index) + text.slice(pm.index! + pm[0].length)).replace(/\s+/g, " ").trim();
+    if (rest) text = rest;
+    else priority = undefined;
+  }
+  if (opts.dates === false) return { title: text.trim(), day: null, ...(priority ? { priority } : {}) };
   const weekdayOf = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
   const rules: [RegExp, (m: RegExpMatchArray) => string | null][] = [
     [/(^|\s)vandaag(?=\s|$)/i, () => today],
@@ -195,9 +258,25 @@ export function parseQuickAdd(text: string, today: string): { title: string; day
     const day = toDay(m);
     if (!day) continue;
     const title = (text.slice(0, m.index) + text.slice(m.index! + m[0].length)).replace(/\s+/g, " ").trim();
-    if (title) return { title, day };
+    if (title) return { title, day, ...(priority ? { priority } : {}) };
   }
-  return { title: text.trim(), day: null };
+  return { title: text.trim(), day: null, ...(priority ? { priority } : {}) };
+}
+
+/** Snelle keuzes voor een herinnering, uitgaand van de deadline (zoals in TickTick). */
+export function reminderPresets(due: string | null, today: string): { label: string; value: string }[] {
+  const day = dueDay(due);
+  const time = due && due.length === 16 ? due.slice(11) : null;
+  const out: { label: string; value: string }[] = [];
+  if (day && time) {
+    out.push({ label: `Op het moment zelf (${time})`, value: `${day}T${time}` });
+    const [h, m] = time.split(":").map(Number);
+    const before = h * 60 + m - 60;
+    if (before >= 0) out.push({ label: "1 uur van tevoren", value: `${day}T${String(Math.floor(before / 60)).padStart(2, "0")}:${String(before % 60).padStart(2, "0")}` });
+  } else if (day) out.push({ label: `Op de dag zelf (${REMINDER_DEFAULT_TIME})`, value: `${day}T${REMINDER_DEFAULT_TIME}` });
+  if (day) out.push({ label: `1 dag van tevoren (${REMINDER_DEFAULT_TIME})`, value: `${addDays(day, -1)}T${REMINDER_DEFAULT_TIME}` });
+  if (!day || day > addDays(today, 1)) out.push({ label: `Morgen (${REMINDER_DEFAULT_TIME})`, value: `${addDays(today, 1)}T${REMINDER_DEFAULT_TIME}` });
+  return out.filter((o, i) => o.value.slice(0, 10) >= today && out.findIndex((x) => x.value === o.value) === i);
 }
 
 const DAY_NAMES = ["zo", "ma", "di", "wo", "do", "vr", "za"];

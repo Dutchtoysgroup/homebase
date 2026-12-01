@@ -704,13 +704,15 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_note",
-    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. markdown vult de inhoud.",
+    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM). markdown vult de inhoud.",
     input: z.object({
       title: z.string().min(1).max(300),
       list: z.string().max(100).optional(),
       deadline: dateArg.optional(),
       markdown: z.string().max(1_000_000).optional(),
       pinned: z.boolean().optional(),
+      priority: z.enum(["hoog", "middel", "laag", "geen"]).optional(),
+      reminder: dateArg.optional().describe("Wanneer herinneren (melding en eventueel mail); alleen een dag = om 9:00"),
       databaseId: uuid.optional(),
     }),
     write: true,
@@ -718,14 +720,23 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_note",
-    description: "Werk een notitie of taak bij: done (afvinken of weer openzetten), deadline (null = weghalen), list (naam, of null/Postvak In), pinned, title. Werkt ook voor taken in je To Do (daar alleen done, deadline en title).",
-    input: z.object({ id: uuid, title: z.string().max(300).optional(), done: z.boolean().optional(), deadline: dateArg.nullable().optional(), list: z.string().max(100).nullable().optional(), pinned: z.boolean().optional() }),
+    description: "Werk een notitie of taak bij: done (afvinken of weer openzetten), deadline (null = weghalen), priority (hoog, middel, laag, geen), reminder (moment voor een melding, YYYY-MM-DDTHH:MM; null = weghalen), list (naam, of null/Postvak In), pinned, title. Werkt ook voor taken in je To Do (daar geen list en pinned).",
+    input: z.object({
+      id: uuid,
+      title: z.string().max(300).optional(),
+      done: z.boolean().optional(),
+      deadline: dateArg.nullable().optional(),
+      list: z.string().max(100).nullable().optional(),
+      pinned: z.boolean().optional(),
+      priority: z.enum(["hoog", "middel", "laag", "geen"]).optional(),
+      reminder: dateArg.nullable().optional(),
+    }),
     write: true,
     run: async (user, i) => (await import("@/lib/notes")).updateNote(user, i),
   }),
   tool({
     name: "manage_note_lists",
-    description: "Lijsten en mappen op het scherm Notities & taken beheren. create_list (name, type note|task, color, folder, view list|board|calendar), update_list (name, en newName/type/color/folder/view; folder null = uit de map), delete_list (de items komen in Postvak In), create_folder, rename_folder (name, newName), delete_folder (de lijsten blijven, zonder map). Kleuren: gray, brown, orange, yellow, green, blue, purple, pink, red.",
+    description: "Lijsten en mappen op het scherm Notities & taken beheren. create_list (name, type note|task, color, folder, view list|board|calendar, waarbij board de weergave Kolommen is), update_list (name, en newName/type/color/folder/view; folder null = uit de map), delete_list (de items komen in Postvak In), create_folder, rename_folder (name, newName), delete_folder (de lijsten blijven, zonder map). Kleuren: gray, brown, orange, yellow, green, blue, purple, pink, red.",
     input: z.object({
       action: z.enum(["create_list", "update_list", "delete_list", "create_folder", "rename_folder", "delete_folder"]),
       name: z.string().min(1).max(100),

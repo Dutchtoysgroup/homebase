@@ -631,17 +631,20 @@ export function isNotesDatabase(title: string | null | undefined): boolean {
   return /notitie|notes?\b/i.test(title ?? "");
 }
 
+/** Een keuzeveld dat lijsten kan leveren (niet het veld Prioriteit, dat Homebase voor taken aanmaakt). */
+const isListCandidate = (p: Property) => p.type === "select" && p.name.trim().toLowerCase() !== "prioriteit";
+
 /** Het keuzeveld waarvan de opties de lijsten zijn: het gekozen groepeerveld, anders het eerste keuzeveld. */
 export function noteListProperty(schema: DbSchema, view: View): Property | null {
   const chosen = schema.properties.find((p) => p.id === view.groupBy && p.type === "select");
-  return chosen ?? schema.properties.find((p) => p.type === "select") ?? null;
+  return chosen ?? schema.properties.find(isListCandidate) ?? null;
 }
 
 /** De TickTick-weergave van een database, of een standaardweergave als die er (nog) niet is (scherm Notities). */
 export function notesViewOf(schema: DbSchema): View {
   const own = schema.views.find((v) => v.type === "ticktick");
   if (own) return own;
-  return { id: "notities", name: "Notities", type: "ticktick", filters: [], sorts: [], groupBy: schema.properties.find((p) => p.type === "select")?.id ?? null };
+  return { id: "notities", name: "Notities", type: "ticktick", filters: [], sorts: [], groupBy: schema.properties.find(isListCandidate)?.id ?? null };
 }
 
 /** Het vinkje waarmee een notitie is vastgezet, of null als het (nog) niet bestaat. */

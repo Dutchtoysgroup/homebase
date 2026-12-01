@@ -2,7 +2,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createRow, getDatabase } from "@/lib/databases";
 import { dbSchemaSchema } from "@/lib/db-model";
-import { dayLabel, dueColumns, dueState, filterItems, parseQuickAdd, type NoteItem } from "@/lib/notes-model";
+import { dayLabel, dueColumns, dueState, filterItems, parseQuickAdd, priorityOf, priorityValue, reminderAt, reminderPresets, type NoteItem } from "@/lib/notes-model";
+import { runNoteReminders } from "@/lib/note-reminders";
+import { db } from "@/db";
+import { notifications } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
 import { addNote, listNotes, manageNoteLists, notesDatabaseFor, todoDatabaseFor, updateNote } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
 
@@ -20,6 +24,8 @@ const item = (over: Partial<NoteItem>): NoteItem => ({
   createdAt: "2026-11-01T10:00:00.000Z",
   updatedAt: "2026-11-01T10:00:00.000Z",
   tag: null,
+  priority: 0,
+  reminder: null,
   ...over,
 });
 
@@ -68,6 +74,28 @@ describe("notities en taken: model", () => {
     expect(dayLabel("2027-01-04", TODAY)).toBe("ma 4 jan 2027");
     const cols = dueColumns(all.filter((i) => i.kind === "task"), TODAY);
     expect(Object.fromEntries(cols.map((c) => [c.key, c.items.length]))).toEqual({ overdue: 1, today: 2, week: 1, later: 1, none: 0, done: 1 });
+  });
+
+  it("prioriteit en herinnering: !hoog bij snel toevoegen, keuzes van het veld, snelle herinneringen", () => {
+    expect(parseQuickAdd("Reel posten !hoog morgen", TODAY)).toEqual({ title: "Reel posten", day: "2026-12-02", priority: 3 });
+    expect(parseQuickAdd("Idee morgen !l", TODAY, { dates: false })).toEqual({ title: "Idee morgen", day: null, priority: 1 });
+    expect(parseQuickAdd("Offerte !2", TODAY)).toEqual({ title: "Offerte", day: null, priority: 2 });
+    expect(parseQuickAdd("!hoog", TODAY)).toEqual({ title: "!hoog", day: null });
+    expect(parseQuickAdd("Wauw!hoog", TODAY)).toEqual({ title: "Wauw!hoog", day: null });
+    const prop = { id: "p", name: "Prioriteit", type: "select" as const, options: [{ id: "a", name: "Hoog", color: "red" as const }, { id: "b", name: "Middel", color: "orange" as const }, { id: "c", name: "Laag", color: "blue" as const }] };
+    expect(priorityOf(prop, "a")).toBe(3);
+    expect(priorityOf(prop, "c")).toBe(1);
+    expect(priorityOf(prop, null)).toBe(0);
+    expect(priorityValue(prop, 2)).toBe("b");
+    expect(priorityValue(prop, 0)).toBeNull();
+    // Hernoemde keuzes: op volgorde.
+    const renamed = { ...prop, options: prop.options.map((o, i) => ({ ...o, name: ["Urgent", "Normaal", "Ooit"][i] })) };
+    expect(priorityOf(renamed, "b")).toBe(2);
+    expect(reminderAt("2026-12-03")).toBe("2026-12-03T09:00");
+    // "1 dag van tevoren" en "Morgen" vallen hier samen: maar één keer.
+    expect(reminderPresets("2026-12-03T14:30", TODAY).map((p) => p.value)).toEqual(["2026-12-03T14:30", "2026-12-03T13:30", "2026-12-02T09:00"]);
+    expect(reminderPresets("2026-12-10", TODAY).map((p) => p.value)).toEqual(["2026-12-10T09:00", "2026-12-09T09:00", "2026-12-02T09:00"]);
+    expect(reminderPresets(null, TODAY)).toEqual([{ label: "Morgen (09:00)", value: "2026-12-02T09:00" }]);
   });
 
   it("het schema bewaart type, map en weergave van lijsten, en de mappen", () => {
@@ -140,5 +168,34 @@ describe("notities en taken: server, API en MCP", () => {
     const sam = await upsertUserFromLogin({ entraOid: null, email: `nt-sam-${stamp}@test.local`, name: "Sam" });
     await expect(updateNote({ id: sam.id, isAdmin: false, active: true, name: "Sam", email: sam.email }, { id: viaTool.id, done: true })).rejects.toBeInstanceOf(AccessError);
     await createRow(noa, notes, { title: "Gewone rij" });
+  });
+
+  it("prioriteit en herinnering via de MCP, en de herinnering komt één keer als melding", async () => {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `nt-rem-${stamp}@test.local`, name: "Rem" });
+    const rem: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const now = new Date("2026-12-01T09:30:00Z"); // 10:30 in Nederland
+    const a = (await runTool(rem, "add_note", { title: "Offerte sturen", deadline: "2026-12-01T12:00", priority: "hoog", reminder: "2026-12-01T10:15" })) as { id: string };
+    const b = await addNote(rem, { title: "Later", reminder: "2026-12-01T11:00" });
+    const c = await addNote(rem, { title: "Al klaar", reminder: "2026-12-01T10:00" });
+    await updateNote(rem, { id: c.id, done: true });
+    const todo = await getDatabase(rem, (await todoDatabaseFor(rem))!);
+    const d = await addNote(rem, { title: "To Do met herinnering", list: todo.title, reminder: "2026-12-01", priority: "laag" });
+
+    const list = await listNotes(rem);
+    expect(list.notes.find((n) => n.id === a.id)).toMatchObject({ priority: "hoog", reminder: "2026-12-01T10:15", deadline: "2026-12-01T12:00" });
+    expect(list.notes.find((n) => n.id === d.id)).toMatchObject({ priority: "laag", list: todo.title });
+
+    await runNoteReminders(now, { send: null });
+    await runNoteReminders(now, { send: null }); // tweede keer: niets dubbel
+    const mine = await db.select().from(notifications).where(and(eq(notifications.userId, rem.id), eq(notifications.kind, "reminder")));
+    expect(mine.map((n) => n.pageId).sort()).toEqual([a.id, d.id].sort()); // niet: later, en niet: al klaar
+    expect(mine.find((n) => n.pageId === a.id)?.details).toMatchObject({ when: "set", at: "2026-12-01T10:15", note: true });
+
+    // Verzet = opnieuw; weghalen = niets meer.
+    await updateNote(rem, { id: b.id, reminder: "2026-12-01T10:20" });
+    await runNoteReminders(now, { send: null });
+    expect((await db.select().from(notifications).where(and(eq(notifications.userId, rem.id), eq(notifications.pageId, b.id)))).length).toBe(1);
+    await updateNote(rem, { id: a.id, reminder: null, priority: "geen" });
+    expect((await listNotes(rem)).notes.find((n) => n.id === a.id)).toMatchObject({ priority: "geen", reminder: null });
   });
 });
