@@ -89,6 +89,12 @@ export async function openNote(pageId: string) {
   return { ...note, userName: user.name, userId: user.id };
 }
 
+/** Notities & taken: afvinken; een herhalende taak schuift door naar de volgende keer. */
+export async function completeNoteTask(pageId: string) {
+  const user = await requireUser();
+  return (await import("@/lib/notes")).completeNote(user, id.parse(pageId));
+}
+
 /** TickTick-weergave: de voorvertoningen in de notitielijst bijwerken. */
 export async function refreshNotePreviews(databaseId: string) {
   const user = await requireUser();
@@ -252,6 +258,12 @@ export async function newInlineDatabase(parentId: string, template: string) {
   const page = await dbs.createDatabase(user, { parentId: id.parse(parentId) }, { template: t, title: t === "leeg" ? "Database" : DB_TEMPLATE_LABELS[t] });
   revalidatePath("/", "layout");
   return page.id;
+}
+
+/** "/" → Notities: een notitieblok met je eigen notities. */
+export async function newNotesBlock() {
+  const user = await requireUser();
+  return (await import("@/lib/notes")).notesBlockFor(user);
 }
 
 export async function getDatabaseData(databaseId: string) {

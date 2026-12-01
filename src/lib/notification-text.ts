@@ -7,6 +7,8 @@ import type { NotificationItem } from "./notifications";
 export const SHARE_LEVELS: Record<string, string> = { read: "lezen", comment: "reageren", edit: "bewerken", full: "volledige toegang" };
 
 export function notificationHref(n: Pick<NotificationItem, "kind" | "pageId" | "spaceId"> & { details?: NotificationItem["details"] }): string | null {
+  // Herinnering op een notitie of taak: openen op het scherm Notities & taken.
+  if (n.pageId && n.details?.note === true) return `/notities?notitie=${n.pageId}`;
   if (n.pageId) return typeof n.details?.commentId === "string" ? `/p/${n.pageId}#reactie-${n.details.commentId}` : `/p/${n.pageId}`;
   if (n.kind === "space" && n.spaceId) return `/ruimte/${n.spaceId}`;
   return null;
@@ -28,6 +30,7 @@ export function notificationText(n: NotificationItem): { title: string; body: st
     case "change":
       return { title: `${who} wijzigde ${page}`, body: Array.isArray(n.details?.fields) ? (n.details.fields as string[]).join(", ") : page };
     case "reminder":
+      if (n.details?.when === "set") return { title: "Herinnering", body: `${page}${n.details?.due ? ` · deadline ${String(n.details.due).slice(0, 10)}` : ""}` };
       return { title: n.details?.when === "today" ? "Deadline vandaag" : "Deadline morgen", body: `${page}${n.details?.time ? ` om ${String(n.details.time)}` : ""}` };
     case "comment":
       return { title: n.details?.reply ? `${who} antwoordde in ${page}` : `${who} reageerde op ${page}`, body: excerpt(n) ?? page };
@@ -56,6 +59,7 @@ export function notificationLine(n: NotificationItem): string {
     case "change":
       return `${who} wijzigde ${page}`;
     case "reminder":
+      if (n.details?.when === "set") return `Herinnering: ${page}`;
       return `${n.details?.when === "today" ? "Vandaag" : "Morgen"} deadline: ${page}`;
     case "comment":
       return n.details?.reply ? `${who} antwoordde in ${page}` : `${who} reageerde op ${page}`;

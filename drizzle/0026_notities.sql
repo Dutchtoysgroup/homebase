@@ -1,0 +1,1 @@
+ALTER TABLE "app_homebase"."users" ADD COLUMN "notes_page_id" uuid;

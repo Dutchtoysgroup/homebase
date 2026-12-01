@@ -1,0 +1,507 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Trash2 } from "lucide-react";
+import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
+import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
+
+/** Rond afvinkrondje zoals in TickTick. */
+export function CheckButton({ done, disabled, onToggle, label, priority = 0 }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string; priority?: Priority }) {
+  return (
+    <span
+      role="checkbox"
+      tabIndex={disabled ? -1 : 0}
+      aria-checked={done}
+      aria-label={label}
+      aria-disabled={disabled || undefined}
+      className={"tt-check" + (done ? " on" : "") + (priority ? ` p-${priority}` : "")}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!disabled) onToggle();
+      }}
+      onKeyDown={(e) => {
+        if ((e.key === " " || e.key === "Enter") && !disabled) {
+          e.preventDefault();
+          e.stopPropagation();
+          onToggle();
+        }
+      }}
+    >
+      {done && <Check aria-hidden />}
+    </span>
+  );
+}
+
+/** Deadline als korte tekst met kleur: rood als hij verlopen is. */
+export function DueLabel({ due, today, done }: { due: string | null; today: string; done?: boolean }) {
+  const day = dueDay(due);
+  if (!day) return null;
+  const state = done ? null : dueState(due, today);
+  const time = due && due.length === 16 ? ` ${due.slice(11)}` : "";
+  return <span className={"tt-due" + (state ? ` ${state}` : "")}>{dayLabel(day, today)}{time}</span>;
+}
+
+export function QuickAdd({ value, onChange, onSubmit, placeholder, inputRef }: { value: string; onChange: (v: string) => void; onSubmit: (title: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement> }) {
+  return (
+    <form
+      className="tt-add"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const t = value.trim();
+        if (!t) return;
+        onChange("");
+        onSubmit(t);
+      }}
+    >
+      <Plus aria-hidden className="tt-add-icon" />
+      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+        ref={inputRef}
+        className="tt-input"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={`${placeholder} (Enter)`}
+      />
+    </form>
+  );
+}
+
+/** Lijst aanpassen: naam, type, kleur, map, verwijderen. */
+export function ListMenu({
+  option,
+  folders,
+  onChange,
+  onNewFolder,
+  onDelete,
+}: {
+  option: Option;
+  folders: { id: string; name: string }[];
+  onChange: (patch: Partial<Option>) => void;
+  onNewFolder: (name: string) => string | null;
+  onDelete: () => void;
+}) {
+  const [name, setName] = useState(option.name);
+  const [folderName, setFolderName] = useState<string | null>(null);
+  const kind: ItemKind = option.kind ?? "note";
+  return (
+    <div className="tt-list-edit">
+      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+        value={name}
+        aria-label="Naam van de lijst"
+        onChange={(e) => setName(e.target.value)}
+        onBlur={() => name.trim() && name.trim() !== option.name && onChange({ name: name.trim().slice(0, 100) })}
+        onKeyDown={(e) => e.key === "Enter" && name.trim() && onChange({ name: name.trim().slice(0, 100) })}
+      />
+      <div className="tt-seg" role="radiogroup" aria-label="Soort lijst">
+        <button type="button" role="radio" aria-checked={kind === "note"} className={kind === "note" ? "on" : ""} onClick={() => onChange({ kind: "note" })}>
+          <NotebookText aria-hidden /> Notities
+        </button>
+        <button type="button" role="radio" aria-checked={kind === "task"} className={kind === "task" ? "on" : ""} onClick={() => onChange({ kind: "task" })}>
+          <SquareCheckBig aria-hidden /> Taken
+        </button>
+      </div>
+      <div className="tt-colors" role="group" aria-label="Kleur">
+        {COLORS.map((c) => (
+          <button key={c} type="button" className={`tt-color c-${c}` + (option.color === c ? " on" : "")} title={COLOR_LABELS[c]} aria-label={COLOR_LABELS[c]} aria-pressed={option.color === c} onClick={() => onChange({ color: c as Color })} />
+        ))}
+      </div>
+      <label className="tt-field">
+        Map
+        {folderName === null ? (
+          <select
+            value={option.folder ?? ""}
+            onChange={(e) => (e.target.value === "__new" ? setFolderName("") : onChange({ folder: e.target.value || undefined }))}
+          >
+            <option value="">Geen map</option>
+            {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            <option value="__new">Nieuwe map…</option>
+          </select>
+        ) : (
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+            autoFocus
+            value={folderName}
+            placeholder="Naam van de map"
+            onChange={(e) => setFolderName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && folderName.trim()) {
+                const id = onNewFolder(folderName.trim());
+                if (id) onChange({ folder: id });
+                setFolderName(null);
+              } else if (e.key === "Escape") setFolderName(null);
+            }}
+          />
+        )}
+      </label>
+      <button type="button" className="btn ghost small danger" onClick={onDelete}>
+        <Trash2 aria-hidden /> Lijst verwijderen
+      </button>
+    </div>
+  );
+}
+
+/** Map aanpassen: naam, verwijderen (de lijsten blijven, maar zonder map). */
+export function FolderMenu({ name, onRename, onDelete }: { name: string; onRename: (name: string) => void; onDelete: () => void }) {
+  const [value, setValue] = useState(name);
+  return (
+    <div className="tt-list-edit">
+      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+        value={value}
+        aria-label="Naam van de map"
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={() => value.trim() && value.trim() !== name && onRename(value.trim())}
+        onKeyDown={(e) => e.key === "Enter" && value.trim() && onRename(value.trim())}
+      />
+      <button type="button" className="btn ghost small danger" onClick={onDelete}>
+        <Trash2 aria-hidden /> Map verwijderen
+      </button>
+      <span className="muted pop-note">De lijsten in de map blijven bestaan.</span>
+    </div>
+  );
+}
+
+export function NewFolderButton({ onCreate }: { onCreate: (name: string) => void }) {
+  const [name, setName] = useState<string | null>(null);
+  if (name === null)
+    return (
+      <button type="button" className="btn ghost small tt-add-list" onClick={() => setName("")}>
+        <FolderPlus aria-hidden /> Map
+      </button>
+    );
+  return (
+    <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+      className="tt-input"
+      autoFocus
+      value={name}
+      placeholder="Naam van de map…"
+      aria-label="Naam van de nieuwe map"
+      onChange={(e) => setName(e.target.value)}
+      onBlur={() => setName(null)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && name.trim()) {
+          onCreate(name.trim());
+          setName(null);
+        } else if (e.key === "Escape") setName(null);
+      }}
+    />
+  );
+}
+
+/** Titel van de notitie of taak: opslaan bij verlaten of Enter (dan door naar de tekst). */
+export function NoteTitle({ title: initial, editable, autoFocus, done, onSave, onEnter }: { title: string; editable: boolean; autoFocus: boolean; done?: boolean; onSave: (title: string) => void; onEnter: () => void }) {
+  const [title, setTitle] = useState(initial);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setTitle(initial);
+  }, [initial]);
+  const save = () => {
+    const t = title.trim();
+    if (t !== initial) onSave(t);
+  };
+  if (!editable) return <h1 className={"tt-title" + (done ? " done" : "")}>{initial || "Naamloos"}</h1>;
+  return (
+    <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+      className={"tt-title" + (done ? " done" : "")}
+      value={title}
+      autoFocus={autoFocus}
+      placeholder="Titel"
+      aria-label="Titel"
+      onFocus={() => (focused.current = true)}
+      onChange={(e) => setTitle(e.target.value)}
+      onBlur={() => {
+        focused.current = false;
+        save();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === "ArrowDown") {
+          e.preventDefault();
+          save();
+          onEnter();
+        }
+      }}
+    />
+  );
+}
+
+const DRAG = "application/x-homebase-note";
+
+/** Bord: kolommen met kaarten; slepen naar een andere kolom kan als `onDrop` dat toestaat. */
+export function NotesBoard({
+  columns,
+  selectedId,
+  onSelect,
+  renderCard,
+  onDrop,
+}: {
+  columns: { key: string; label: string; color?: Color | null; items: NoteItem[] }[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  renderCard: (i: NoteItem) => React.ReactNode;
+  onDrop?: (itemId: string, columnKey: string) => void;
+}) {
+  const [over, setOver] = useState<string | null>(null);
+  return (
+    <div className="tt-board">
+      {columns.map((c) => (
+        <section
+          key={c.key}
+          className={"tt-col" + (over === c.key ? " over" : "")}
+          aria-label={c.label}
+          onDragOver={(e) => {
+            if (!onDrop || !e.dataTransfer.types.includes(DRAG)) return;
+            e.preventDefault();
+            setOver(c.key);
+          }}
+          onDragLeave={() => setOver((o) => (o === c.key ? null : o))}
+          onDrop={(e) => {
+            const id = e.dataTransfer.getData(DRAG);
+            setOver(null);
+            if (id && onDrop) onDrop(id, c.key);
+          }}
+        >
+          <h3 className="tt-col-head">
+            {c.color && <span className={`tt-dot c-${c.color}`} aria-hidden />}
+            {c.label} <span className="tt-count">{c.items.length}</span>
+          </h3>
+          <ul>
+            {c.items.map((i) => (
+              <li key={i.id}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  draggable={Boolean(onDrop)}
+                  onDragStart={(e) => e.dataTransfer.setData(DRAG, i.id)}
+                  className={"tt-card" + (i.kind === "task" ? " task" : "") + (i.id === selectedId ? " active" : "")}
+                  onClick={() => onSelect(i.id)}
+                  onKeyDown={(e) => e.key === "Enter" && onSelect(i.id)}
+                >
+                  {renderCard(i)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+const WEEKDAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
+const MONTHS = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+
+/** Kalender per maand op deadline; slepen naar een andere dag verzet de deadline, dubbelklikken maakt een taak. */
+export function NotesCalendar({
+  items,
+  today,
+  selectedId,
+  onSelect,
+  onMove,
+  onCreate,
+}: {
+  items: NoteItem[];
+  today: string;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onMove?: (itemId: string, day: string) => void;
+  onCreate?: (day: string) => void;
+}) {
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [over, setOver] = useState<string | null>(null);
+  const days = useMemo(() => {
+    const first = `${month}-01`;
+    const weekday = (new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7;
+    const start = addDays(first, -weekday);
+    return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+  }, [month]);
+  const byDay = useMemo(() => {
+    const m = new Map<string, NoteItem[]>();
+    for (const i of items) {
+      const d = dueDay(i.due);
+      if (d) m.set(d, [...(m.get(d) ?? []), i]);
+    }
+    return m;
+  }, [items]);
+  const shift = (n: number) => {
+    const [y, mo] = month.split("-").map(Number);
+    const d = new Date(Date.UTC(y, mo - 1 + n, 1));
+    setMonth(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`);
+  };
+  const [y, mo] = month.split("-").map(Number);
+  const undated = items.filter((i) => !i.due).length;
+  return (
+    <div className="tt-cal">
+      <div className="tt-cal-head">
+        <strong>{MONTHS[mo - 1]} {y}</strong>
+        <button type="button" className="btn ghost small" onClick={() => shift(-1)} aria-label="Vorige maand"><ChevronLeft aria-hidden /></button>
+        <button type="button" className="btn ghost small" onClick={() => setMonth(today.slice(0, 7))}>Vandaag</button>
+        <button type="button" className="btn ghost small" onClick={() => shift(1)} aria-label="Volgende maand"><ChevronRight aria-hidden /></button>
+        {undated > 0 && <span className="muted tt-cal-note">{undated} zonder datum</span>}
+      </div>
+      <div className="tt-cal-grid" role="grid">
+        {WEEKDAYS.map((w) => <div key={w} className="tt-cal-wd" role="columnheader">{w}</div>)}
+        {days.map((d) => (
+          <div
+            key={d}
+            role="gridcell"
+            className={"tt-cal-day" + (d.slice(0, 7) !== month ? " out" : "") + (d === today ? " today" : "") + (over === d ? " over" : "")}
+            onDoubleClick={() => onCreate?.(d)}
+            onDragOver={(e) => {
+              if (!onMove || !e.dataTransfer.types.includes(DRAG)) return;
+              e.preventDefault();
+              setOver(d);
+            }}
+            onDragLeave={() => setOver((o) => (o === d ? null : o))}
+            onDrop={(e) => {
+              const id = e.dataTransfer.getData(DRAG);
+              setOver(null);
+              if (id && onMove) onMove(id, d);
+            }}
+          >
+            <span className="tt-cal-num">{Number(d.slice(8))}</span>
+            {(byDay.get(d) ?? []).slice(0, 4).map((i) => (
+              <button
+                key={i.id}
+                type="button"
+                draggable={Boolean(onMove)}
+                onDragStart={(e) => e.dataTransfer.setData(DRAG, i.id)}
+                className={"tt-cal-item" + (i.done ? " done" : "") + (i.id === selectedId ? " active" : "")}
+                onClick={() => onSelect(i.id)}
+                title={i.title}
+              >
+                {i.title || "Naamloos"}
+              </button>
+            ))}
+            {(byDay.get(d)?.length ?? 0) > 4 && <span className="muted tt-cal-more">+{byDay.get(d)!.length - 4}</span>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Prioriteit kiezen: hoog, middel, laag of geen (zoals de vlaggetjes in TickTick). */
+export function PriorityMenu({ value, onChange }: { value: Priority; onChange: (p: Priority) => void }) {
+  return (
+    <ul className="opt-list" role="menu" aria-label="Prioriteit">
+      {[...PRIORITIES, { level: 0 as Priority, name: "Geen", color: "gray" as const }].map((p) => (
+        <li key={p.level}>
+          <button type="button" role="menuitemradio" aria-checked={value === p.level} onClick={() => onChange(p.level)}>
+            <Flag aria-hidden className={`tt-flag p-${p.level}`} /> {p.name}
+            {value === p.level && <Check aria-hidden className="tt-menu-check" />}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Herinnering kiezen: snelle keuzes op basis van de deadline, of een eigen dag en tijd. */
+export function ReminderMenu({ value, due, today, onChange }: { value: string | null; due: string | null; today: string; onChange: (v: string | null) => void }) {
+  const current = reminderAt(value);
+  const [custom, setCustom] = useState(current ?? `${today}T${new Date().getHours() < 17 ? String(new Date().getHours() + 1).padStart(2, "0") : "09"}:00`);
+  return (
+    <div className="tt-reminder">
+      <ul className="opt-list" role="menu" aria-label="Herinnering">
+        {reminderPresets(due, today).map((p) => (
+          <li key={p.value}>
+            <button type="button" role="menuitemradio" aria-checked={current === p.value} onClick={() => onChange(p.value)}>
+              <Bell aria-hidden className="inline-icon" /> {p.label}
+              {current === p.value && <Check aria-hidden className="tt-menu-check" />}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <label className="tt-field">
+        Zelf kiezen
+        <span className="tt-reminder-custom">
+          <input type="datetime-local" value={custom} min={`${today}T00:00`} onChange={(e) => setCustom(e.target.value)} aria-label="Dag en tijd van de herinnering" />
+          <button type="button" className="btn small" disabled={!custom} onClick={() => custom && onChange(custom.slice(0, 16))}>Zetten</button>
+        </span>
+      </label>
+      {value && (
+        <button type="button" className="btn ghost small" onClick={() => onChange(null)}>
+          <BellOff aria-hidden /> Geen herinnering
+        </button>
+      )}
+      <span className="muted pop-note">Je krijgt een melding in Homebase (en in de app), en een mail als dat aan staat in Instellingen.</span>
+    </div>
+  );
+}
+
+/** "ma 3 dec 09:00" of "Morgen 09:00". */
+export function reminderLabel(value: string | null, today: string): string {
+  const at = reminderAt(value);
+  return at ? `${dayLabel(at.slice(0, 10), today)} ${at.slice(11)}` : "";
+}
+
+const UNITS: { freq: RepeatFreq; one: string; many: string }[] = [
+  { freq: "daily", one: "dag", many: "dagen" },
+  { freq: "weekly", one: "week", many: "weken" },
+  { freq: "monthly", one: "maand", many: "maanden" },
+  { freq: "yearly", one: "jaar", many: "jaar" },
+];
+const PICK_DAYS = [1, 2, 3, 4, 5, 6, 0];
+const PICK_NAMES = ["zo", "ma", "di", "wo", "do", "vr", "za"];
+
+/** Herhaling kiezen: snelle keuzes, of zelf (elke n dagen/weken/maanden/jaar, op welke dagen, vanaf afvinken). */
+export function RepeatMenu({ value, due, today, onChange }: { value: Repeat | null; due: string | null; today: string; onChange: (r: Repeat | null) => void }) {
+  const [custom, setCustom] = useState<Repeat>(value ?? { freq: "weekly", interval: 1, days: [new Date(`${dueDay(due) ?? today}T12:00:00Z`).getUTCDay()] });
+  const current = value ? formatRepeat(value) : null;
+  const toggleDay = (d: number) => {
+    const days = custom.days ?? [];
+    const next = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
+    setCustom({ ...custom, days: next.length ? next : days });
+  };
+  return (
+    <div className="tt-reminder">
+      <ul className="opt-list" role="menu" aria-label="Herhalen">
+        {repeatPresets(due, today).map((p) => (
+          <li key={formatRepeat(p.rule)}>
+            <button type="button" role="menuitemradio" aria-checked={current === formatRepeat(p.rule)} onClick={() => onChange(p.rule)}>
+              <RepeatIcon aria-hidden className="inline-icon" /> {p.label}
+              {current === formatRepeat(p.rule) && <Check aria-hidden className="tt-menu-check" />}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="tt-field">
+        Zelf instellen
+        <span className="tt-repeat-row">
+          Elke
+          <input type="number" min={1} max={365} value={custom.interval} aria-label="Om de hoeveel" onChange={(e) => setCustom({ ...custom, interval: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} />
+          <select
+            value={custom.freq}
+            aria-label="Eenheid"
+            onChange={(e) => {
+              const freq = e.target.value as RepeatFreq;
+              setCustom({ ...custom, freq, days: freq === "weekly" ? (custom.days?.length ? custom.days : [new Date(`${dueDay(due) ?? today}T12:00:00Z`).getUTCDay()]) : undefined });
+            }}
+          >
+            {UNITS.map((u) => <option key={u.freq} value={u.freq}>{custom.interval === 1 ? u.one : u.many}</option>)}
+          </select>
+        </span>
+        {custom.freq === "weekly" && (
+          <span className="tt-days" role="group" aria-label="Op welke dagen">
+            {PICK_DAYS.map((d) => (
+              <button key={d} type="button" aria-pressed={custom.days?.includes(d) ?? false} className={custom.days?.includes(d) ? "on" : ""} onClick={() => toggleDay(d)}>
+                {PICK_NAMES[d]}
+              </button>
+            ))}
+          </span>
+        )}
+        <label className="tt-check-label">
+          <input type="checkbox" checked={Boolean(custom.fromDone)} onChange={(e) => setCustom({ ...custom, fromDone: e.target.checked || undefined })} />
+          Vanaf het afvinken rekenen (niet vanaf de deadline)
+        </label>
+        <button type="button" className="btn small" onClick={() => onChange(custom)}>
+          {repeatLabel(custom, due)} zetten
+        </button>
+      </div>
+      {value && (
+        <button type="button" className="btn ghost small" onClick={() => onChange(null)}>
+          Niet meer herhalen
+        </button>
+      )}
+      <span className="muted pop-note">Afvinken zet de deadline op de volgende keer; het afgevinkte exemplaar komt in Voltooid.</span>
+    </div>
+  );
+}

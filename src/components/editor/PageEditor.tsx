@@ -23,7 +23,7 @@ import {
 } from "@blocknote/react";
 import { CalendarCheck, CalendarDays, ChartColumn, Kanban, MessageSquarePlus, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
-import { findMentionTargets, newInlineDatabase, pullDocUpdates, pushDocUpdate, claimTemplate } from "@/app/actions";
+import { findMentionTargets, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, claimTemplate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
 import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
@@ -106,9 +106,15 @@ export interface PageEditorProps {
   userId: string;
   /** Sjabloonpagina die nog gevuld moet worden (alleen voor wie mag bewerken). */
   template: { name: TemplateName; refs: Record<string, string> } | null;
+  /** Rustige weergave (notities): geen blokgrepen en geen "Opgeslagen", wel meldingen als opslaan mislukt. */
+  compact?: boolean;
+  /** Na elke wijziging (eigen of van anderen); `local` = door jezelf getypt. Voor de live notitielijst. */
+  onDocChange?: (doc: Y.Doc, local: boolean) => void;
+  /** De editor is klaar: om de cursor erin te zetten. */
+  onReady?: (focus: () => void) => void;
 }
 
-export default function PageEditor({ pageId, initialState, editable, userName, userId, template }: PageEditorProps) {
+export default function PageEditor({ pageId, initialState, editable, userName, userId, template, compact, onDocChange, onReady }: PageEditorProps) {
   editorUser.id = userId;
   const doc = useMemo(() => {
     const d = new Y.Doc();
@@ -150,6 +156,20 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
     }),
     [doc],
   );
+
+  // Wijzigingen doorgeven (notitielijst), en laten weten dat de editor klaar is.
+  const changeRef = useRef(onDocChange);
+  changeRef.current = onDocChange;
+  useEffect(() => {
+    const onAny = (_u: Uint8Array, origin: unknown) => changeRef.current?.(doc, origin !== REMOTE);
+    doc.on("update", onAny);
+    return () => doc.off("update", onAny);
+  }, [doc]);
+  const readyRef = useRef(onReady);
+  readyRef.current = onReady;
+  useEffect(() => {
+    readyRef.current?.(() => editor.focus());
+  }, [editor]);
 
   // --- Opslaan (R29): wijzigingen bundelen en na een korte pauze versturen ----------------
   const [saveState, setSaveState] = useState<SaveState>("opgeslagen");
@@ -324,6 +344,21 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
         dbItem("taken", ["taken", "planning", "agenda"]),
         dbItem("todo", ["todo", "to do", "taken"]),
         dbItem("contentkalender", ["content", "social", "posts"]),
+        {
+          title: "Mijn notities",
+          subtext: "Je notities als blok: vastgezet en recent, snel iets toevoegen",
+          group: "Databases",
+          icon: menuIcon(NotebookPen),
+          aliases: ["notities", "notes", "ticktick", "mijn notities"],
+          onItemClick: async () => {
+            try {
+              const { databaseId, viewId } = await newNotesBlock();
+              insertAfterCursor([{ type: "database", props: { databaseId, viewId } }]);
+            } catch {
+              alertOnce("Je notities konden niet ingevoegd worden. Probeer het opnieuw.");
+            }
+          },
+        },
         dbItem("notities", ["notities"]),
         dbItem("leeg", ["leeg"]),
         {
@@ -385,7 +420,7 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
   const someoneEditing = others.filter((o) => o.editing);
 
   return (
-    <div className="editor-wrap">
+    <div className={"editor-wrap" + (compact ? " editor-compact" : "")}>
       <div className="editor-status" aria-live="polite">
         {someoneEditing.length > 0 && (
           <span className="presence">
@@ -394,13 +429,13 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
         )}
         {editable && (
           <span className={"save " + saveState}>
-            {saveState === "opgeslagen" && "Opgeslagen"}
-            {saveState === "bezig" && "Opslaan…"}
+            {saveState === "opgeslagen" && !compact && "Opgeslagen"}
+            {saveState === "bezig" && !compact && "Opslaan…"}
             {saveState === "fout" && "Niet opgeslagen. Ik probeer het opnieuw…"}
           </span>
         )}
       </div>
-      <BlockNoteView editor={editor} editable={editable} slashMenu={false} formattingToolbar={false} className="editor">
+      <BlockNoteView editor={editor} editable={editable} slashMenu={false} formattingToolbar={false} sideMenu={!compact} className="editor">
         <FormattingToolbarController
           formattingToolbar={() => (
             <FormattingToolbar>

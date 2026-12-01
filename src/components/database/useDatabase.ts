@@ -34,7 +34,9 @@ export const isLastActive = (databaseId: string) => lastActive === databaseId;
  * Laadt een database en houdt hem bij. Wijzigingen zijn direct zichtbaar (optimistisch) en gaan daarna naar de server;
  * lukt dat niet, dan wordt de database opnieuw geladen en verschijnt een melding.
  */
-export function useDatabase(databaseId: string, initial?: DatabaseData) {
+/** `enabled: false`: niets laden of bijhouden (een bron die er niet is, zoals een ontbrekende To Do). */
+export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { enabled?: boolean } = {}) {
+  const enabled = opts.enabled !== false;
   const [data, setData] = useState<DatabaseData | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(0);
@@ -59,6 +61,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData) {
   }, [databaseId]);
 
   useEffect(() => {
+    if (!enabled) return;
     if (!initial) void reload();
     const refresh = () => {
       if (document.visibilityState === "visible" && inFlight.current === 0) void reload();
@@ -69,7 +72,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData) {
       clearInterval(t);
       window.removeEventListener("focus", refresh);
     };
-  }, [reload, initial]);
+  }, [reload, initial, enabled]);
 
   const run = useCallback(
     async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {

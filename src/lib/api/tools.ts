@@ -42,6 +42,7 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
 const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool;
 
 const uuid = z.uuid();
+const dateArg = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/, "Gebruik YYYY-MM-DD of YYYY-MM-DDTHH:MM");
 const level = z.enum(["read", "comment", "edit", "full"]).describe("read = lezen, comment = reageren, edit = bewerken, full = volledige toegang (ook delen, verplaatsen, verwijderen)");
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Datum als JJJJ-MM-DD");
 const target = {
@@ -691,6 +692,65 @@ export const TOOLS: Tool[] = [
     input: z.object({ databaseId: uuid, viewId: z.string().min(1).max(40), answers: z.record(z.string().max(40), z.unknown()) }),
     write: true,
     run: async (user, { databaseId, viewId, answers }) => (await import("@/lib/forms")).submitForm(user, databaseId, viewId, answers),
+  }),
+
+  // --- Notities (TickTick-scherm) ---------------------------------------------------------------
+  tool({
+    name: "list_notes",
+    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Voltooid. query zoekt in titel en tekst. Inhoud lees je met get_page.",
+    input: z.object({ databaseId: uuid.optional(), list: z.string().max(100).optional(), query: z.string().max(200).optional(), limit: z.number().int().min(1).max(500).optional() }),
+    write: false,
+    run: async (user, i) => (await import("@/lib/notes")).listNotes(user, i),
+  }),
+  tool({
+    name: "add_note",
+    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM). repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud.",
+    input: z.object({
+      title: z.string().min(1).max(300),
+      list: z.string().max(100).optional(),
+      deadline: dateArg.optional(),
+      markdown: z.string().max(1_000_000).optional(),
+      pinned: z.boolean().optional(),
+      priority: z.enum(["hoog", "middel", "laag", "geen"]).optional(),
+      reminder: dateArg.optional().describe("Wanneer herinneren (melding en eventueel mail); alleen een dag = om 9:00"),
+      repeat: z.string().max(120).nullable().optional().describe("Herhaling als regel: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, met INTERVAL=n, BYDAY=MO,TU,WE,TH,FR,SA,SU (wekelijks) en ;FROM=DONE om vanaf het afvinken te rekenen. null = niet meer herhalen."),
+      databaseId: uuid.optional(),
+    }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/notes")).addNote(user, i),
+  }),
+  tool({
+    name: "update_note",
+    description: "Werk een notitie of taak bij: done (afvinken of weer openzetten), deadline (null = weghalen), priority (hoog, middel, laag, geen), reminder (moment voor een melding, YYYY-MM-DDTHH:MM; null = weghalen), repeat (herhaling, zie add_note), list (naam, of null/Postvak In), pinned, title. done: true bij een herhalende taak schuift de deadline door naar de volgende keer (en geeft next terug); het afgevinkte exemplaar komt in Voltooid. Werkt ook voor taken in je To Do (daar geen list en pinned).",
+    input: z.object({
+      id: uuid,
+      title: z.string().max(300).optional(),
+      done: z.boolean().optional(),
+      deadline: dateArg.nullable().optional(),
+      list: z.string().max(100).nullable().optional(),
+      pinned: z.boolean().optional(),
+      priority: z.enum(["hoog", "middel", "laag", "geen"]).optional(),
+      reminder: dateArg.nullable().optional(),
+      repeat: z.string().max(120).nullable().optional().describe("Herhaling als regel: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, met INTERVAL=n, BYDAY=MO,TU,WE,TH,FR,SA,SU (wekelijks) en ;FROM=DONE om vanaf het afvinken te rekenen. null = niet meer herhalen."),
+    }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/notes")).updateNote(user, i),
+  }),
+  tool({
+    name: "manage_note_lists",
+    description: "Lijsten en mappen op het scherm Notities & taken beheren. create_list (name, type note|task, color, folder, view list|board|calendar, waarbij board de weergave Kolommen is), update_list (name, en newName/type/color/folder/view; folder null = uit de map), delete_list (de items komen in Postvak In), create_folder, rename_folder (name, newName), delete_folder (de lijsten blijven, zonder map). Kleuren: gray, brown, orange, yellow, green, blue, purple, pink, red.",
+    input: z.object({
+      action: z.enum(["create_list", "update_list", "delete_list", "create_folder", "rename_folder", "delete_folder"]),
+      name: z.string().min(1).max(100),
+      newName: z.string().min(1).max(100).optional(),
+      type: z.enum(["note", "task"]).optional(),
+      color: z.enum(COLORS).optional(),
+      folder: z.string().max(60).nullable().optional(),
+      view: z.enum(["list", "board", "calendar"]).optional(),
+      databaseId: uuid.optional(),
+    }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/notes")).manageNoteLists(user, i),
   }),
 
   // --- Paginageschiedenis ----------------------------------------------------------------------

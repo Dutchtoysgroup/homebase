@@ -1,0 +1,290 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { AccessError, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createRow, getDatabase } from "@/lib/databases";
+import { dbSchemaSchema } from "@/lib/db-model";
+import {
+  dayLabel,
+  dueColumns,
+  dueState,
+  filterItems,
+  formatRepeat,
+  nextDue,
+  parseQuickAdd,
+  parseQuickRepeat,
+  parseRepeat,
+  priorityOf,
+  priorityValue,
+  reminderAt,
+  reminderPresets,
+  repeatLabel,
+  type NoteItem,
+} from "@/lib/notes-model";
+import { localParts } from "@/lib/automation-model";
+import { runNoteReminders } from "@/lib/note-reminders";
+import { db } from "@/db";
+import { notifications } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
+import { addNote, listNotes, manageNoteLists, notesDatabaseFor, todoDatabaseFor, updateNote } from "@/lib/notes";
+import { runTool } from "@/lib/api/tools";
+
+// 1 december 2026 is een dinsdag.
+const TODAY = "2026-12-01";
+const item = (over: Partial<NoteItem>): NoteItem => ({
+  id: Math.random().toString(36).slice(2),
+  title: "x",
+  source: "notes",
+  listId: null,
+  kind: "note",
+  due: null,
+  done: false,
+  pinned: false,
+  createdAt: "2026-11-01T10:00:00.000Z",
+  updatedAt: "2026-11-01T10:00:00.000Z",
+  tag: null,
+  priority: 0,
+  reminder: null,
+  repeat: null,
+  ...over,
+});
+
+describe("notities en taken: model", () => {
+  it("herkent datums bij snel toevoegen, zoals TickTick", () => {
+    expect(parseQuickAdd("Bellen met Box morgen", TODAY)).toEqual({ title: "Bellen met Box", day: "2026-12-02" });
+    expect(parseQuickAdd("Vandaag posten", TODAY)).toEqual({ title: "posten", day: TODAY });
+    expect(parseQuickAdd("Verslag overmorgen af", TODAY)).toEqual({ title: "Verslag af", day: "2026-12-03" });
+    expect(parseQuickAdd("Weekplanning vr", TODAY)).toEqual({ title: "Weekplanning", day: "2026-12-04" });
+    // Dezelfde weekdag als vandaag = volgende week.
+    expect(parseQuickAdd("Teammeet dinsdag", TODAY)).toEqual({ title: "Teammeet", day: "2026-12-08" });
+    expect(parseQuickAdd("Evaluatie volgende week", TODAY)).toEqual({ title: "Evaluatie", day: "2026-12-07" });
+    expect(parseQuickAdd("Kerstactie 24-12", TODAY)).toEqual({ title: "Kerstactie", day: "2026-12-24" });
+    // Een datum die dit jaar al geweest is, valt volgend jaar.
+    expect(parseQuickAdd("Jaarplan 15/1", TODAY)).toEqual({ title: "Jaarplan", day: "2027-01-15" });
+    // Geen datum, of alleen een datum (dan blijft het de titel).
+    expect(parseQuickAdd("Moodboard maken", TODAY)).toEqual({ title: "Moodboard maken", day: null });
+    expect(parseQuickAdd("morgen", TODAY)).toEqual({ title: "morgen", day: null });
+    expect(parseQuickAdd("Morgenster ontwerp", TODAY)).toEqual({ title: "Morgenster ontwerp", day: null });
+    expect(parseQuickAdd("Reel 32-13", TODAY)).toEqual({ title: "Reel 32-13", day: null });
+  });
+
+  it("slimme lijsten: vandaag (met te laat), 7 dagen, postvak in, vastgezet, voltooid", () => {
+    const te_laat = item({ kind: "task", due: "2026-11-28" });
+    const vandaag = item({ kind: "task", due: "2026-12-01T09:00" });
+    const zondag = item({ kind: "task", due: "2026-12-06" });
+    const later = item({ kind: "task", due: "2026-12-20" });
+    const klaar = item({ kind: "task", due: TODAY, done: true });
+    const notitie = item({ pinned: true, listId: "o1" });
+    const todo = item({ source: "todo", listId: "todo", kind: "task", due: TODAY });
+    const all = [te_laat, vandaag, zondag, later, klaar, notitie, todo];
+    expect(filterItems(all, "today", TODAY)).toEqual([te_laat, vandaag, todo]);
+    expect(filterItems(all, "week", TODAY)).toEqual([te_laat, vandaag, zondag, todo]);
+    expect(filterItems(all, "inbox", TODAY)).toEqual([te_laat, vandaag, zondag, later]);
+    expect(filterItems(all, "pinned", TODAY)).toEqual([notitie]);
+    expect(filterItems(all, "done", TODAY)).toEqual([klaar]);
+    expect(filterItems(all, "all", TODAY)).not.toContain(klaar);
+    expect(filterItems(all, "list:o1", TODAY)).toEqual([notitie]);
+    expect(filterItems(all, "folder:f1", TODAY, () => ["o1"])).toEqual([notitie]);
+    expect(filterItems(all, "todo", TODAY)).toEqual([todo]);
+    expect(dueState("2026-11-30", TODAY)).toBe("overdue");
+    expect(dueState("2026-12-07", TODAY)).toBe("week");
+    expect(dueState("2026-12-08", TODAY)).toBe("later");
+    expect(dayLabel("2026-12-02", TODAY)).toBe("Morgen");
+    expect(dayLabel("2026-12-04", TODAY)).toBe("vr 4 dec");
+    expect(dayLabel("2027-01-04", TODAY)).toBe("ma 4 jan 2027");
+    const cols = dueColumns(all.filter((i) => i.kind === "task"), TODAY);
+    expect(Object.fromEntries(cols.map((c) => [c.key, c.items.length]))).toEqual({ overdue: 1, today: 2, week: 1, later: 1, none: 0, done: 1 });
+  });
+
+  it("prioriteit en herinnering: !hoog bij snel toevoegen, keuzes van het veld, snelle herinneringen", () => {
+    expect(parseQuickAdd("Reel posten !hoog morgen", TODAY)).toEqual({ title: "Reel posten", day: "2026-12-02", priority: 3 });
+    expect(parseQuickAdd("Idee morgen !l", TODAY, { dates: false })).toEqual({ title: "Idee morgen", day: null, priority: 1 });
+    expect(parseQuickAdd("Offerte !2", TODAY)).toEqual({ title: "Offerte", day: null, priority: 2 });
+    expect(parseQuickAdd("!hoog", TODAY)).toEqual({ title: "!hoog", day: null });
+    expect(parseQuickAdd("Wauw!hoog", TODAY)).toEqual({ title: "Wauw!hoog", day: null });
+    const prop = { id: "p", name: "Prioriteit", type: "select" as const, options: [{ id: "a", name: "Hoog", color: "red" as const }, { id: "b", name: "Middel", color: "orange" as const }, { id: "c", name: "Laag", color: "blue" as const }] };
+    expect(priorityOf(prop, "a")).toBe(3);
+    expect(priorityOf(prop, "c")).toBe(1);
+    expect(priorityOf(prop, null)).toBe(0);
+    expect(priorityValue(prop, 2)).toBe("b");
+    expect(priorityValue(prop, 0)).toBeNull();
+    // Hernoemde keuzes: op volgorde.
+    const renamed = { ...prop, options: prop.options.map((o, i) => ({ ...o, name: ["Urgent", "Normaal", "Ooit"][i] })) };
+    expect(priorityOf(renamed, "b")).toBe(2);
+    expect(reminderAt("2026-12-03")).toBe("2026-12-03T09:00");
+    // "1 dag van tevoren" en "Morgen" vallen hier samen: maar één keer.
+    expect(reminderPresets("2026-12-03T14:30", TODAY).map((p) => p.value)).toEqual(["2026-12-03T14:30", "2026-12-03T13:30", "2026-12-02T09:00"]);
+    expect(reminderPresets("2026-12-10", TODAY).map((p) => p.value)).toEqual(["2026-12-10T09:00", "2026-12-09T09:00", "2026-12-02T09:00"]);
+    expect(reminderPresets(null, TODAY)).toEqual([{ label: "Morgen (09:00)", value: "2026-12-02T09:00" }]);
+  });
+
+  it("herhalingen: regel lezen en schrijven, volgende keer uitrekenen, tekst en snel toevoegen", () => {
+    const weekly = parseRepeat("FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH")!;
+    expect(weekly).toEqual({ freq: "weekly", interval: 1, days: [1, 4] });
+    expect(formatRepeat(weekly)).toBe("FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH");
+    expect(parseRepeat("rrule:freq=daily;from=done")).toEqual({ freq: "daily", interval: 1, fromDone: true });
+    expect(parseRepeat("elke dag")).toBeNull();
+    expect(parseRepeat("")).toBeNull();
+
+    expect(nextDue("2026-12-01", { freq: "daily", interval: 1 }, TODAY)).toBe("2026-12-02");
+    expect(nextDue("2026-12-01", weekly, TODAY)).toBe("2026-12-03"); // di → do
+    expect(nextDue("2026-12-03", weekly, TODAY)).toBe("2026-12-07"); // do → ma
+    expect(nextDue("2026-11-30", { freq: "weekly", interval: 2, days: [1] }, TODAY)).toBe("2026-12-14");
+    expect(nextDue("2026-12-01T09:30", { freq: "weekly", interval: 1 }, TODAY)).toBe("2026-12-08T09:30");
+    // De 31e: in november de 30e, en wie te laat afvinkt, komt niet in het verleden uit.
+    expect(nextDue("2026-10-31", { freq: "monthly", interval: 1 }, TODAY)).toBe("2026-12-31");
+    expect(nextDue("2028-02-29", { freq: "yearly", interval: 1 }, TODAY)).toBe("2029-02-28");
+    // Vanaf afvinken: vanaf vandaag, wat de deadline ook was.
+    expect(nextDue("2026-11-20", { freq: "daily", interval: 1, fromDone: true }, TODAY)).toBe("2026-12-02");
+    // Lang niet afgevinkt: inhalen tot vandaag of later.
+    expect(nextDue("2026-11-02", { freq: "weekly", interval: 1 }, TODAY)).toBe("2026-12-07");
+
+    expect(repeatLabel(weekly, null)).toBe("Elke week op ma en do");
+    expect(repeatLabel({ freq: "weekly", interval: 1, days: [5, 1, 2, 3, 4] }, null)).toBe("Elke werkdag");
+    expect(repeatLabel({ freq: "monthly", interval: 1 }, "2026-12-15")).toBe("Elke maand op de 15e");
+    expect(repeatLabel({ freq: "daily", interval: 3, fromDone: true }, null)).toBe("Elke 3 dagen (na afvinken)");
+    expect(repeatLabel({ freq: "yearly", interval: 1 }, "2026-12-03")).toBe("Elk jaar op 3 dec");
+
+    expect(parseQuickRepeat("Weekplanning elke maandag", TODAY)).toEqual({ title: "Weekplanning", rule: { freq: "weekly", interval: 1, days: [1] }, day: "2026-12-07" });
+    expect(parseQuickRepeat("Standup elke werkdag", TODAY)).toMatchObject({ title: "Standup", day: TODAY });
+    expect(parseQuickRepeat("Planten water geven elke 3 dagen", TODAY)).toMatchObject({ title: "Planten water geven", rule: { freq: "daily", interval: 3 } });
+    expect(parseQuickRepeat("Huur maandelijks", TODAY)).toMatchObject({ title: "Huur", rule: { freq: "monthly", interval: 1 } });
+    expect(parseQuickRepeat("elke dag", TODAY)).toBeNull();
+    expect(parseQuickRepeat("Elkeen bellen", TODAY)).toBeNull();
+  });
+
+  it("het schema bewaart type, map en weergave van lijsten, en de mappen", () => {
+    const schema = {
+      properties: [{ id: "p1", name: "Lijst", type: "select", folders: [{ id: "f1", name: "Werk" }], options: [{ id: "o1", name: "Social", color: "pink", kind: "task", folder: "f1", view: "board" }] }],
+      views: [{ id: "v1", name: "TickTick", type: "ticktick", filters: [], sorts: [] }],
+    };
+    const parsed = dbSchemaSchema.parse(schema);
+    expect(parsed.properties[0].folders).toEqual([{ id: "f1", name: "Werk" }]);
+    expect(parsed.properties[0].options?.[0]).toMatchObject({ kind: "task", folder: "f1", view: "board" });
+  });
+});
+
+describe("notities en taken: server, API en MCP", () => {
+  const stamp = Date.now();
+  let noa: CurrentUser;
+  beforeAll(async () => {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `nt-noa-${stamp}@test.local`, name: "Noa" });
+    noa = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+  });
+
+  it("mappen, takenlijsten, deadlines en afvinken; Vandaag toont ook je To Do", async () => {
+    const notes = await notesDatabaseFor(noa);
+    await manageNoteLists(noa, { action: "create_folder", name: "Stage" });
+    await manageNoteLists(noa, { action: "create_list", name: "Social", type: "task", color: "pink", folder: "Stage", view: "board" });
+    await expect(manageNoteLists(noa, { action: "create_list", name: "Social" })).rejects.toBeInstanceOf(AccessError);
+    await expect(manageNoteLists(noa, { action: "create_list", name: "X", folder: "Bestaat niet" })).rejects.toBeInstanceOf(AccessError);
+
+    // Een taak met deadline maakt de velden Deadline en Klaar aan.
+    const reel = await addNote(noa, { title: "Reel monteren", list: "Social", deadline: "2026-12-01" });
+    const schema = (await getDatabase(noa, notes)).schema;
+    expect(schema.properties.map((p) => p.name)).toEqual(expect.arrayContaining(["Deadline", "Klaar"]));
+    const idee = await addNote(noa, { title: "Idee voor winteractie", markdown: "Sneeuwpop van trampolines", pinned: true });
+
+    // Een taak in je To Do, ook met deadline.
+    const todoId = (await todoDatabaseFor(noa))!;
+    const todoDb = await getDatabase(noa, todoId);
+    const bellen = await addNote(noa, { title: "Box bellen", list: todoDb.title, deadline: "2026-11-30" });
+
+    const vandaag = await listNotes(noa, { list: "Vandaag" });
+    // Hangt af van de echte datum: alles met een deadline tot en met vandaag.
+    expect(vandaag.notes.map((n) => n.id)).toEqual(expect.arrayContaining([reel.id, bellen.id]));
+    expect(vandaag.notes.find((n) => n.id === bellen.id)?.list).toBe(todoDb.title);
+    const all = await listNotes(noa);
+    expect(all.folders).toEqual([{ name: "Stage", lists: ["Social"] }]);
+    expect(all.lists.find((l) => l.name === "Social")).toMatchObject({ type: "task", color: "pink", folder: "Stage", count: 1 });
+    expect(all.notes[0].id).toBe(idee.id); // vastgezet eerst
+    expect(all.notes.find((n) => n.id === idee.id)).toMatchObject({ type: "note", preview: "Sneeuwpop van trampolines" });
+    expect((await listNotes(noa, { list: "Stage" })).notes.map((n) => n.id)).toEqual([reel.id]);
+
+    // Afvinken: uit de lijst, in Voltooid. Ook in de To Do (via de status).
+    await updateNote(noa, { id: reel.id, done: true });
+    await updateNote(noa, { id: bellen.id, done: true, deadline: null });
+    const voltooid = await listNotes(noa, { list: "Voltooid" });
+    expect(voltooid.notes.map((n) => n.id).sort()).toEqual([reel.id, bellen.id].sort());
+    expect(voltooid.notes.find((n) => n.id === bellen.id)?.deadline).toBeNull();
+    await expect(updateNote(noa, { id: bellen.id, pinned: true })).rejects.toBeInstanceOf(AccessError);
+
+    // Verplaatsen naar Postvak In en lijst verwijderen.
+    await updateNote(noa, { id: reel.id, list: null, done: false });
+    expect((await listNotes(noa, { list: "Postvak In" })).notes.map((n) => n.id)).toContain(reel.id);
+    await manageNoteLists(noa, { action: "delete_folder", name: "Stage" });
+    expect((await listNotes(noa)).lists.find((l) => l.name === "Social")?.folder).toBeNull();
+
+    // Alles ook via de MCP, met dezelfde rechtencontrole.
+    const viaTool = (await runTool(noa, "add_note", { title: "Via MCP", list: "Social", deadline: "2026-12-24T10:00" })) as { id: string };
+    const row = await getDatabase(noa, notes).then((d) => d.rows.find((r) => r.id === viaTool.id));
+    expect(row).toBeTruthy();
+    await expect(runTool(noa, "add_note", { title: "Fout", deadline: "24 december" })).rejects.toThrow();
+    const sam = await upsertUserFromLogin({ entraOid: null, email: `nt-sam-${stamp}@test.local`, name: "Sam" });
+    await expect(updateNote({ id: sam.id, isAdmin: false, active: true, name: "Sam", email: sam.email }, { id: viaTool.id, done: true })).rejects.toBeInstanceOf(AccessError);
+    await createRow(noa, notes, { title: "Gewone rij" });
+  });
+
+  it("prioriteit en herinnering via de MCP, en de herinnering komt één keer als melding", async () => {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `nt-rem-${stamp}@test.local`, name: "Rem" });
+    const rem: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const now = new Date("2026-12-01T09:30:00Z"); // 10:30 in Nederland
+    const a = (await runTool(rem, "add_note", { title: "Offerte sturen", deadline: "2026-12-01T12:00", priority: "hoog", reminder: "2026-12-01T10:15" })) as { id: string };
+    const b = await addNote(rem, { title: "Later", reminder: "2026-12-01T11:00" });
+    const c = await addNote(rem, { title: "Al klaar", reminder: "2026-12-01T10:00" });
+    await updateNote(rem, { id: c.id, done: true });
+    const todo = await getDatabase(rem, (await todoDatabaseFor(rem))!);
+    const d = await addNote(rem, { title: "To Do met herinnering", list: todo.title, reminder: "2026-12-01", priority: "laag" });
+
+    const list = await listNotes(rem);
+    expect(list.notes.find((n) => n.id === a.id)).toMatchObject({ priority: "hoog", reminder: "2026-12-01T10:15", deadline: "2026-12-01T12:00" });
+    expect(list.notes.find((n) => n.id === d.id)).toMatchObject({ priority: "laag", list: todo.title });
+
+    await runNoteReminders(now, { send: null });
+    await runNoteReminders(now, { send: null }); // tweede keer: niets dubbel
+    const mine = await db.select().from(notifications).where(and(eq(notifications.userId, rem.id), eq(notifications.kind, "reminder")));
+    expect(mine.map((n) => n.pageId).sort()).toEqual([a.id, d.id].sort()); // niet: later, en niet: al klaar
+    expect(mine.find((n) => n.pageId === a.id)?.details).toMatchObject({ when: "set", at: "2026-12-01T10:15", note: true });
+
+    // Verzet = opnieuw; weghalen = niets meer.
+    await updateNote(rem, { id: b.id, reminder: "2026-12-01T10:20" });
+    await runNoteReminders(now, { send: null });
+    expect((await db.select().from(notifications).where(and(eq(notifications.userId, rem.id), eq(notifications.pageId, b.id)))).length).toBe(1);
+    await updateNote(rem, { id: a.id, reminder: null, priority: "geen" });
+    expect((await listNotes(rem)).notes.find((n) => n.id === a.id)).toMatchObject({ priority: "geen", reminder: null });
+  });
+
+  it("herhalende taken afvinken: deadline en herinnering schuiven door, afgevinkt exemplaar in Voltooid; ook in je To Do", async () => {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `nt-herh-${stamp}@test.local`, name: "Herh" });
+    const me: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const today = localParts(new Date()).day;
+    const rule = "FREQ=WEEKLY;INTERVAL=1";
+    const t = (await runTool(me, "add_note", { title: "Weekrapport", deadline: `${today}T16:00`, reminder: `${today}T15:00`, repeat: rule, priority: "middel" })) as { id: string };
+    await expect(runTool(me, "add_note", { title: "Fout", repeat: "elke dag" })).rejects.toThrow(/herhaling/i);
+    // Zonder deadline begint een herhaling vandaag.
+    const zonder = await addNote(me, { title: "Elke dag", repeat: "FREQ=DAILY" });
+    expect((await listNotes(me)).notes.find((n) => n.id === zonder.id)).toMatchObject({ deadline: today, repeat: { label: "Elke dag" } });
+
+    const r = (await runTool(me, "update_note", { id: t.id, done: true })) as { next: string };
+    const expected = nextDue(`${today}T16:00`, parseRepeat(rule)!, today);
+    expect(r.next).toBe(expected);
+    const after = await listNotes(me);
+    const open = after.notes.find((n) => n.id === t.id)!;
+    expect(open).toMatchObject({ done: false, deadline: expected, priority: "middel", repeat: { rule } });
+    expect(open.reminder).toBe(`${expected.slice(0, 10)}T15:00`);
+    const voltooid = (await listNotes(me, { list: "Voltooid" })).notes;
+    expect(voltooid).toHaveLength(1);
+    expect(voltooid[0]).toMatchObject({ title: "Weekrapport", done: true, deadline: `${today}T16:00`, repeat: null, reminder: null, priority: "middel" });
+
+    // Niet meer herhalen: dan gewoon afvinken.
+    await updateNote(me, { id: t.id, repeat: null });
+    await updateNote(me, { id: t.id, done: true });
+    expect((await listNotes(me, { list: "Voltooid" })).notes).toHaveLength(2);
+
+    // To Do: herhaling via de status.
+    const todo = await getDatabase(me, (await todoDatabaseFor(me))!);
+    const w = await addNote(me, { title: "Weekplanning", list: todo.title, deadline: today, repeat: "FREQ=DAILY" });
+    await updateNote(me, { id: w.id, done: true });
+    const lists = await listNotes(me, { list: todo.title });
+    expect(lists.notes.find((n) => n.id === w.id)).toMatchObject({ done: false, deadline: nextDue(today, { freq: "daily", interval: 1 }, today) });
+    expect((await listNotes(me, { list: "Voltooid" })).notes.filter((n) => n.title === "Weekplanning")).toHaveLength(1);
+  });
+});
