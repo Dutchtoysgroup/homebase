@@ -35,10 +35,10 @@ op de oorspronkelijke gedeelde pagina; in de repository is het een naslagdocumen
 |---|---|---|
 | 0. Fundament | Inloggen, privé-ruimtes, teamruimtes, delen, rechten, beheerlog, verplaatsen, overdragen, prullenbak, favorieten, Azure-uitrol | **Klaar** |
 | 1. Schrijven | Editor met blokken, /-menu, sneltoetsen, slepen, tabellen, kolommen, uitklapblokken, uploads, @-verwijzingen, automatisch opslaan, zoeken (Ctrl+K), wijzigingen van anderen binnen enkele seconden | **Klaar** |
-| 2. Plannen | Databases met tabel, bord en kalender, eigen velden en statussen, filteren, sorteren en groeperen, database midden op een pagina, Mijn taken met slimme lijsten (Vandaag, Morgen, 7 dagen), stagiair-werkplek naar Liv's voorbeeld, sjablonen (notulen, logboek, contentplanning, idee) | **Klaar** |
+| 2. Plannen | Databases met tabel, bord en kalender, eigen velden en statussen, filteren, sorteren en groeperen, database midden op een pagina, Notities & taken (één plek voor notities en persoonlijke taken in de stijl van TickTick: slimme lijsten, mappen, prioriteit, herinneringen, herhalen, en optioneel de taken die je op borden zijn toegewezen), stagiair-werkplek, sjablonen (notulen, logboek, contentplanning, idee) | **Klaar** |
 | 3. Import en test | Import uit Notion (Instellingen → Importeren uit Notion) en het testplan voor twee weken naast Notion | **Import klaar**; draait sinds 29-11-2026 op Azure, de test kan starten |
 | 4. Uitbreiding | Databases met 20 veldtypes (o.a. relatie, samentelling, formule, ID, gemaakt/bewerkt om/door, telefoon, e-mail, plaats), lijst en galerij, voorwaardelijke kleur, weergavelink, vergrendelen, verwijderde rijen terugzetten; @-vermelden op gedeelde pagina's en een meldingencentrum; API en MCP | **Klaar** |
-| 5. Borden | Borden in de stijl van Monday: groepen, items, statuskolommen, slepen tussen groepen; rechten per kolom en per groep (wie ziet, wie past aan), op de server afgedwongen in app, API, zoeken en Mijn taken | **Klaar** |
+| 5. Borden | Borden in de stijl van Monday: groepen, items, statuskolommen, slepen tussen groepen; rechten per kolom en per groep (wie ziet, wie past aan), op de server afgedwongen in app, API, zoeken en Notities & taken | **Klaar** |
 | 6. Automatiseringen | Per bord "als … en alleen als … dan …": 9 triggers (o.a. kolom van/naar, groep, toegewezen, datum komt eraan, elke dag/week/maand, knop op een item), voorwaarden, 14 acties (o.a. waarde zetten, verplaatsen, toewijzen, melding, e-mail, item maken op een ander bord, update schrijven), recepten, logboek en lusbeveiliging. Tijdtriggers draaien elke minuut in de server (uit met `AUTOMATIONS_POLL=off`) | **Klaar** |
 
 ## Lokaal starten
@@ -107,7 +107,8 @@ uit en brengt **Desktop** de apps uit als GitHub Release; geïnstalleerde apps w
 | `src/lib/db-compute.ts`, `src/lib/formula.ts` | Uitgerekende velden (relaties, samentellingen, formules, ID, gemaakt/bewerkt) en de formuletaal, met eigen parser (geen eval) |
 | `src/lib/notifications.ts` | Meldingen: @-vermelden, delen, toegevoegd aan een ruimte, in een persoonsveld gezet |
 | `src/lib/db-templates.ts` | Databasesjablonen: Kalender en taken, To Do, Contentkalender, Notities, Afgeronde projecten |
-| `src/lib/databases.ts` | Databases en rijen opslaan, Mijn taken, de stagiair-werkplek inrichten |
+| `src/lib/databases.ts` | Databases en rijen opslaan, je openstaande taken (myTasks), de stagiair-werkplek inrichten |
+| `src/lib/notes.ts`, `src/lib/notes-model.ts`, `src/lib/personal.ts` | Notities & taken: je persoonlijke databases, lijsten, afvinken, herhalen, toegewezen taken |
 | `src/components/database/` | Tabel, bord, kalender, cellen per veldtype, menu's voor velden en weergaven |
 | `src/components/editor/templates.ts` | Inhoud van sjabloonpagina's (werkplek, tips, notulen, logboek, …) |
 | `src/lib/notion/` | Import uit Notion: API-client, omzetten van blokken en databases, achtergrondtaak |

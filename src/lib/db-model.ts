@@ -26,7 +26,7 @@ export const COLOR_LABELS: Record<Color, string> = {
   red: "Rood",
 };
 
-/** Statusgroepen, zoals in Notion: wat telt als "klaar" bepaalt Mijn taken. */
+/** Statusgroepen, zoals in Notion: wat telt als "klaar" bepaalt Notities & taken. */
 export const STATUS_GROUPS = ["todo", "doing", "done"] as const;
 export type StatusGroup = (typeof STATUS_GROUPS)[number];
 export const STATUS_GROUP_LABELS: Record<StatusGroup, string> = { todo: "Te doen", doing: "Bezig", done: "Klaar" };

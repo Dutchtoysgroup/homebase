@@ -110,7 +110,9 @@ export function makeDbSchema(template: DbTemplate): DbSchema {
       };
     }
     case "notities": {
+      // Lijsten op het scherm Notities & taken: "Taken" is een takenlijst (vinkje en deadline), de rest notities.
       const cat = prop("Categorie", "select", [
+        { ...opt("Taken", "blue"), kind: "task" },
         opt("Algemeen", "gray"),
         opt("Instagram", "pink"),
         opt("TikTok", "purple"),

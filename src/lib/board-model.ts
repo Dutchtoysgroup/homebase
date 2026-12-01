@@ -3,7 +3,7 @@
  * werken en los te testen zijn.
  *
  * Een bord is een database (kind "database") met `schema.board`. De groepen van het bord zijn de keuzes van één vast
- * keuzeveld (`board.groupProperty`), zodat tabellen, de API en Mijn taken gewoon blijven werken.
+ * keuzeveld (`board.groupProperty`), zodat tabellen, de API en Notities & taken gewoon blijven werken.
  *
  * Rechten binnen een bord (bovenop het delen van het bord zelf):
  * - Per kolom en per groep kun je beperken wie hem ziet (`viewers`) en wie hem mag aanpassen (`editors`).

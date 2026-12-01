@@ -66,6 +66,10 @@ export const users = app.table(
     /** De startchecklist die deze gebruiker kreeg (src/lib/onboarding.ts); leeg = nog niet gekregen. */
     /** De notitiedatabase die /notities opent (TickTick-weergave). Leeg = bij het eerste bezoek zoeken of maken. */
     notesPageId: uuid("notes_page_id"),
+    /** Kalender en taken uit de werkplek van vóór 1.28 (een lijst op het scherm Notities & taken). */
+    calendarPageId: uuid("calendar_page_id"),
+    /** Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken, Overzicht en herinneringen. */
+    showAssigned: boolean("show_assigned").notNull().default(true),
     onboardingPageId: uuid("onboarding_page_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

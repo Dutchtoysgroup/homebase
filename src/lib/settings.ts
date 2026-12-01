@@ -18,6 +18,8 @@ export interface Settings {
   reminderEmail: boolean;
   /** Overzichtsmail: uit, dagelijks of wekelijks. */
   digest: Digest;
+  /** Taken van borden en gedeelde databases waar je bij staat ook in Notities & taken, Overzicht en herinneringen. */
+  showAssigned: boolean;
 }
 
 /** Onbekende of lege waarden worden de standaard ("elke"). */
@@ -32,7 +34,7 @@ export function parseDigest(v: unknown): Digest {
 export async function getSettings(user: CurrentUser): Promise<Settings> {
   const row = await db.query.users.findFirst({
     where: eq(users.id, user.id),
-    columns: { narrowPages: true, updateReminder: true, deadlineReminders: true, reminderEmail: true, digest: true },
+    columns: { narrowPages: true, updateReminder: true, deadlineReminders: true, reminderEmail: true, digest: true, showAssigned: true },
   });
   if (!row) throw new AccessError("Dit account bestaat niet.");
   return {
@@ -41,17 +43,19 @@ export async function getSettings(user: CurrentUser): Promise<Settings> {
     deadlineReminders: row.deadlineReminders,
     reminderEmail: row.reminderEmail,
     digest: parseDigest(row.digest),
+    showAssigned: row.showAssigned,
   };
 }
 
 export async function setSettings(user: CurrentUser, patch: Partial<Settings>): Promise<Settings> {
   if (!user.active) throw new AccessError();
-  const set: Partial<{ narrowPages: boolean; updateReminder: UpdateReminder; deadlineReminders: boolean; reminderEmail: boolean; digest: Digest }> = {};
+  const set: Partial<{ narrowPages: boolean; updateReminder: UpdateReminder; deadlineReminders: boolean; reminderEmail: boolean; digest: Digest; showAssigned: boolean }> = {};
   if (patch.narrowPages !== undefined) set.narrowPages = patch.narrowPages;
   if (patch.updateReminder !== undefined) set.updateReminder = parseUpdateReminder(patch.updateReminder);
   if (patch.deadlineReminders !== undefined) set.deadlineReminders = patch.deadlineReminders;
   if (patch.reminderEmail !== undefined) set.reminderEmail = patch.reminderEmail;
   if (patch.digest !== undefined) set.digest = parseDigest(patch.digest);
+  if (patch.showAssigned !== undefined) set.showAssigned = patch.showAssigned;
   if (Object.keys(set).length) await db.update(users).set(set).where(eq(users.id, user.id));
   return getSettings(user);
 }
