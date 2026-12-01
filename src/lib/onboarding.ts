@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { appSettings, auditLog, pages, users } from "@/db/schema";
+import { appSettings, auditLog, pages, pageVersions, users } from "@/db/schema";
 import { AccessError, ensurePrivateSpace, type CurrentUser } from "./access";
 
 /**
@@ -57,10 +57,11 @@ const markdownOf = (o: Onboarding) => [o.intro, "", ...o.items.map((i) => `- [ ]
 /** De checklist geven als iemand hem nog niet heeft (en hij aan staat). Geeft de pagina terug, of null. */
 export async function ensureOnboarding(user: CurrentUser, opts: { force?: boolean } = {}): Promise<{ id: string } | null> {
   const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { onboardingPageId: true, active: true } });
-  if (!me?.active || me.onboardingPageId) return null;
+  if (!me?.active) return null;
   const o = await getOnboarding();
   if (!o.enabled && !opts.force) return null;
   if (!o.items.length) return null;
+  if (me.onboardingPageId) return refillIfNeverFilled(user, me.onboardingPageId, o);
   // Eerst claimen, zodat twee keer tegelijk inloggen geen twee pagina's geeft.
   const space = await ensurePrivateSpace(user);
   const [page] = await db.insert(pages).values({ spaceId: space.id, title: o.title, icon: "✅", createdBy: user.id, updatedBy: user.id, position: -1 }).returning({ id: pages.id });
@@ -72,6 +73,24 @@ export async function ensureOnboarding(user: CurrentUser, opts: { force?: boolea
   const { writeContent } = await import("./api/content");
   await writeContent(user, page.id, { markdown: markdownOf(o), mode: "replace" });
   return page;
+}
+
+/**
+ * Herstel voor een checklist die wel is aangemaakt maar nooit gevuld (in 1.22.0 en 1.23.0 faalde het vullen op de
+ * server, terwijl de pagina al aan de gebruiker hing). Alleen als de pagina leeg is én nooit tekst heeft gehad: een
+ * versie wordt pas bewaard zodra een pagina tekst had, dus wie zijn checklist zelf heeft leeggemaakt, heeft er een en
+ * krijgt hem niet terug.
+ */
+async function refillIfNeverFilled(user: CurrentUser, pageId: string, o: Onboarding): Promise<{ id: string } | null> {
+  const [page] = await db.select({ searchText: pages.searchText, deletedAt: pages.deletedAt }).from(pages).where(eq(pages.id, pageId));
+  if (!page || page.deletedAt || page.searchText.trim()) return null;
+  const [version] = await db.select({ id: pageVersions.id }).from(pageVersions).where(eq(pageVersions.pageId, pageId)).limit(1);
+  if (version) return null;
+  const { readContent, writeContent } = await import("./api/content");
+  const current = await readContent(user, pageId, "blocks");
+  if (current.format !== "blocks" || current.blocks.length > 1) return null; // bv. alleen een afbeelding: niet aankomen
+  await writeContent(user, pageId, { markdown: markdownOf(o), mode: "replace" });
+  return { id: pageId };
 }
 
 /** Beheer: iedereen die actief is en de checklist nog niet heeft, krijgt hem nu. */

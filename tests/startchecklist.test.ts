@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { pages, pageVersions, users } from "@/db/schema";
 import { upsertUserFromLogin, AccessError, type CurrentUser } from "@/lib/access";
-import { readContent } from "@/lib/api/content";
+import { readContent, writeContent } from "@/lib/api/content";
 import { getOnboarding, giveOnboardingToEveryone, setOnboarding } from "@/lib/onboarding";
 
 const stamp = Date.now();
@@ -33,5 +33,39 @@ describe("startchecklist", () => {
     await setOnboarding(admin, { ...(await getOnboarding()), enabled: false });
     const nina = cu(await upsertUserFromLogin({ entraOid: null, email: `o-nina-${stamp}@test.local`, name: "Nina", onboarding: true }));
     expect((await db.query.users.findFirst({ where: eq(users.id, nina.id) }))?.onboardingPageId).toBeNull();
+  });
+
+  it("vult een checklist die wel is aangemaakt maar nooit gevuld, bij de volgende keer inloggen", async () => {
+    const admin = cu(await upsertUserFromLogin({ entraOid: null, email: `o-admin2-${stamp}@test.local`, name: "Beheer", isAdmin: true }));
+    await setOnboarding(admin, { enabled: true, title: "Je eerste weken", intro: "Succes!", items: ["Box instellen", "Buddy ontmoeten"] });
+    const login = (who: string) => upsertUserFromLogin({ entraOid: null, email: `o-${who}-${stamp}@test.local`, name: who, onboarding: true });
+    const pageOf = async (id: string) => (await db.query.users.findFirst({ where: eq(users.id, id) }))!.onboardingPageId!;
+    const markdown = async (u: CurrentUser, pageId: string) => ((await readContent(u, pageId)) as { markdown: string }).markdown;
+
+    // Zoals in productie: pagina gemaakt en gekoppeld, maar het vullen mislukte (doc leeg, geen versies).
+    const ricardo = cu(await login("ricardo"));
+    const leeg = await pageOf(ricardo.id);
+    await db.update(pages).set({ doc: null, searchText: "" }).where(eq(pages.id, leeg));
+    await db.delete(pageVersions).where(eq(pageVersions.pageId, leeg));
+    expect((await markdown(ricardo, leeg)).trim()).toBe("");
+
+    await login("ricardo");
+    expect(await pageOf(ricardo.id)).toBe(leeg); // dezelfde pagina, geen tweede
+    expect(await markdown(ricardo, leeg)).toContain("Buddy ontmoeten");
+
+    // Wie zijn gevulde checklist zelf aanpast en leegmaakt, krijgt hem niet terug.
+    const eva = cu(await login("eva"));
+    const evaPage = await pageOf(eva.id);
+    await writeContent(eva, evaPage, { markdown: "- [x] Box instellen", mode: "replace" });
+    await writeContent(eva, evaPage, { markdown: "", mode: "replace" });
+    await login("eva");
+    expect((await markdown(eva, evaPage)).trim()).toBe("");
+
+    // Een checklist in de prullenbak blijft daar.
+    const tom = cu(await login("tom"));
+    const tomPage = await pageOf(tom.id);
+    await db.update(pages).set({ doc: null, searchText: "", deletedAt: new Date() }).where(eq(pages.id, tomPage));
+    await login("tom");
+    expect((await db.query.pages.findFirst({ where: eq(pages.id, tomPage) }))?.doc).toBeNull();
   });
 });
