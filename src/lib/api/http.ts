@@ -37,3 +37,16 @@ export async function readJson(req: Request): Promise<unknown> {
     return Symbol.for("invalid");
   }
 }
+
+/**
+ * Logt een onverwachte fout met een korte foutcode en geeft die code terug. De gebruiker krijgt alleen de code te zien
+ * (geen stacktrace of interne details); in de logs van App Service vind je de fout terug op "foutcode <code>".
+ */
+export function logInternalError(label: string, error: unknown): string {
+  const code = crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase();
+  console.error(`${label} mislukt [foutcode ${code}]`, error);
+  return code;
+}
+
+export const internalErrorMessage = (code: string) =>
+  `Er ging iets mis in Homebase (foutcode ${code}). Probeer het opnieuw; blijft het misgaan, geef deze code dan door aan de beheerder.`;

@@ -21,6 +21,7 @@ import {
 import {
   addDays,
   cleanValue,
+  textTooLong,
   dayOf,
   dbSchemaSchema,
   firstOfType,
@@ -389,7 +390,11 @@ function cleanProps(schema: DbSchema, input: Record<string, unknown>): Props {
   for (const [key, value] of Object.entries(input)) {
     const prop = schema.properties.find((p) => p.id === key);
     // Uitgerekende velden en het ID vult Homebase zelf; die kun je niet zetten.
-    if (prop && !isComputed(prop.type)) out[key] = cleanValue(prop, value);
+    if (!prop || isComputed(prop.type)) continue;
+    // Te lange tekst weigeren in plaats van stil afkappen (dat was dataverlies zonder melding).
+    const tooLong = textTooLong(prop, value);
+    if (tooLong) throw new AccessError(tooLong);
+    out[key] = cleanValue(prop, value);
   }
   return out;
 }

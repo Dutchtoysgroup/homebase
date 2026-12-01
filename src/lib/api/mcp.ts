@@ -1,5 +1,6 @@
 import "server-only";
 import type { CurrentUser } from "@/lib/access";
+import { internalErrorMessage, logInternalError } from "./http";
 import { inputSchema, runTool, ToolError, toolsFor } from "./tools";
 
 /**
@@ -55,8 +56,8 @@ async function handleOne(user: CurrentUser, msg: JsonRpc): Promise<Reply | null>
         return ok({ content: [{ type: "text", text: JSON.stringify(result ?? null) }], structuredContent: JSON.parse(JSON.stringify(structured)), isError: false });
       } catch (e) {
         if (e instanceof ToolError) return ok({ content: [{ type: "text", text: e.message }], isError: true });
-        console.error(`MCP-tool ${name} mislukt`, e);
-        return ok({ content: [{ type: "text", text: "Er ging iets mis in Homebase. Probeer het opnieuw." }], isError: true });
+        const code = logInternalError(`MCP-tool ${name}`, e);
+        return ok({ content: [{ type: "text", text: internalErrorMessage(code) }], structuredContent: { error: internalErrorMessage(code), errorCode: code }, isError: true });
       }
     }
     case "resources/list":
