@@ -1,6 +1,6 @@
 import "server-only";
 import * as Y from "yjs";
-import { and, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, gt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pagePresence, pageVersions, pages, users } from "@/db/schema";
 import { can } from "./permissions";
@@ -148,25 +148,13 @@ export async function pullDoc(user: CurrentUser, pageId: string, stateVectorB64:
 }
 
 /**
- * Sjabloonpagina's (welkom, werkplek, notulen, logboek, tips) krijgen hun blokken in de browser bij de eerste keer
- * openen, met de editor zelf. Daarna wordt de markering weggehaald.
+ * Maakt van een pagina een sjabloonpagina (welkom, werkplek, notulen, logboek, tips, …) en vult hem meteen op de
+ * server (zie fillTemplate in src/lib/api/content.ts). Lukt het vullen nu niet, dan blijft de markering staan en
+ * gebeurt het bij de eerste keer openen.
  */
 export async function setTemplate(user: CurrentUser, pageId: string, template: string, refs: Record<string, string> = {}) {
   await requirePageLevel(user, pageId, can.edit);
   await db.update(pages).set({ content: { template, refs } }).where(eq(pages.id, pageId));
-}
-
-/**
- * Claimt het vullen van een sjabloonpagina: alleen de eerste browser die dit aanroept krijgt `true` en voegt het
- * sjabloon in. Openen twee mensen (of twee tabbladen) een nieuwe sjabloonpagina tegelijk, dan komt het sjabloon er
- * zo maar één keer in.
- */
-export async function claimTemplate(user: CurrentUser, pageId: string): Promise<boolean> {
-  await requirePageLevel(user, pageId, can.edit);
-  const won = await db
-    .update(pages)
-    .set({ content: null })
-    .where(and(eq(pages.id, pageId), isNotNull(pages.content)))
-    .returning({ id: pages.id });
-  return won.length > 0;
+  const { fillTemplate } = await import("./api/content");
+  await fillTemplate(user, pageId).catch((e) => console.error("Sjabloonpagina vullen mislukt", pageId, e));
 }
