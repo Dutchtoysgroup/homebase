@@ -1,6 +1,6 @@
 import { userFromBearer } from "@/lib/api/tokens";
 import { runTool, ToolError, TOOLS } from "@/lib/api/tools";
-import { json, readJson, unauthorized } from "@/lib/api/http";
+import { internalErrorMessage, json, logInternalError, readJson, unauthorized } from "@/lib/api/http";
 
 export const dynamic = "force-dynamic";
 
@@ -15,8 +15,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ tool: s
     return json({ data: (await runTool(user, tool, body ?? {})) ?? null });
   } catch (e) {
     if (e instanceof ToolError) return json({ error: e.message }, e.status);
-    console.error(`API ${tool} mislukt`, e);
-    return json({ error: "Er ging iets mis in Homebase." }, 500);
+    const code = logInternalError(`API ${tool}`, e);
+    return json({ error: internalErrorMessage(code), errorCode: code }, 500);
   }
 }
 

@@ -393,14 +393,14 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_row",
-    description: "Voeg een rij toe aan een database. `values` mag op veldnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD, relaties als rij-id of titel. Formules, samentellingen, ID en gemaakt/bewerkt rekent Homebase zelf uit.",
+    description: "Voeg een rij toe aan een database. `values` mag op veldnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD, relaties als rij-id of titel. Formules, samentellingen, ID en gemaakt/bewerkt rekent Homebase zelf uit. Tekstvelden mogen tot 100.000 tekens; is een waarde langer, dan krijg je een fout en wordt er niets opgeslagen.",
     input: z.object({ databaseId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
     write: true,
     run: async (user, i) => dbs.createRow(user, i.databaseId, { title: i.title, props: await rowProps(i.databaseId, user, i.values) }),
   }),
   tool({
     name: "update_row",
-    description: "Wijzig de titel en/of velden van een rij. Alleen de genoemde velden veranderen.",
+    description: "Wijzig de titel en/of velden van een rij. Alleen de genoemde velden veranderen. Tekstvelden mogen tot 100.000 tekens; is een waarde langer, dan krijg je een fout en verandert er niets.",
     input: z.object({ rowId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
     write: true,
     run: async (user, i) => {

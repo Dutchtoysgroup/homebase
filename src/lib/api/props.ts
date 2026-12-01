@@ -1,4 +1,4 @@
-import { isComputed, PROPERTY_TYPE_LABELS, type DbSchema, type Props, type PropValue } from "@/lib/db-model";
+import { isComputed, PROPERTY_TYPE_LABELS, textTooLong, type DbSchema, type Props, type PropValue } from "@/lib/db-model";
 import { formatId, readable, type ComputeContext } from "@/lib/db-compute";
 
 /**
@@ -52,7 +52,11 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
     case "email":
     case "place":
       if (typeof raw !== "string") throw new PropError(`Veld "${prop.name}" verwacht tekst.`);
-      return raw.slice(0, 5000);
+      {
+        const tooLong = textTooLong(prop, raw);
+        if (tooLong) throw new PropError(tooLong);
+      }
+      return raw;
     case "relation": {
       const rows = (prop.relation && related[prop.relation.databaseId]) || [];
       return [

@@ -38,6 +38,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: bash scripts/package.sh
+      # Pakt het pakket uit zoals App Service en controleert dat de server-editor (BlockNote) daarin laadt.
+      - run: bash scripts/check-package.sh
       - uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}

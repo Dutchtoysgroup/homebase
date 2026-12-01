@@ -282,6 +282,36 @@ export function parseFileRef(ref: string): { id: string; name: string } {
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/);
 
+/**
+ * Maximale lengte van een tekstveld, in tekens. Velden staan als jsonb in de rij, dus technisch kan er veel meer in;
+ * de grens houdt alleen rijen en zoeken behapbaar. Wie hem overschrijdt krijgt een foutmelding (textTooLong), niet een
+ * stil afgekapte waarde.
+ */
+export const TEXT_MAX_LENGTH = 100_000;
+
+/** Lengtegrens per veldtype met vrije tekst; undefined voor velden zonder tekst. */
+export function maxTextLength(type: PropertyType): number | undefined {
+  switch (type) {
+    case "text":
+    case "url":
+    case "place":
+      return TEXT_MAX_LENGTH;
+    case "phone":
+      return 40;
+    case "email":
+      return 254;
+    default:
+      return undefined;
+  }
+}
+
+/** Foutmelding als een tekstwaarde te lang is voor zijn veld, anders null. */
+export function textTooLong(property: Pick<Property, "name" | "type">, value: unknown): string | null {
+  const max = maxTextLength(property.type);
+  if (max === undefined || typeof value !== "string" || value.length <= max) return null;
+  return `Veld "${property.name}" is te lang: ${value.length.toLocaleString("nl-NL")} tekens, maximaal ${max.toLocaleString("nl-NL")}. Er is niets opgeslagen.`;
+}
+
 /** Controleert en normaliseert een waarde voor een veld. Ongeldige waarden worden null. */
 export function cleanValue(property: Property, value: unknown): PropValue {
   const optionIds = new Set((property.options ?? []).map((o) => o.id));
@@ -289,7 +319,8 @@ export function cleanValue(property: Property, value: unknown): PropValue {
     case "text":
     case "url":
     case "place":
-      return typeof value === "string" ? value.slice(0, 5000) : null;
+      // Te lange tekst wordt bij het schrijven al geweigerd (textTooLong); dit is alleen een vangnet.
+      return typeof value === "string" ? value.slice(0, TEXT_MAX_LENGTH) : null;
     case "phone":
       return typeof value === "string" ? value.replace(/[^\d+()\-\s.]/g, "").slice(0, 40) : null;
     case "email":
