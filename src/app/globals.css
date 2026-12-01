@@ -1532,12 +1532,15 @@ a.chart-title:hover { text-decoration: underline; }
 
 /* --- Notities in de stijl van TickTick: lijsten | notities | notitie ------------------------------------------ */
 .db-bar[hidden] { display: none; }
-.tt { display: grid; grid-template-columns: minmax(170px, 220px) minmax(260px, 360px) minmax(0, 1fr); border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--card); height: min(78vh, 900px); overflow: hidden; }
+.tt { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(170px, 220px) minmax(260px, 360px) minmax(0, 1fr); border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--card); height: min(78vh, 900px); overflow: hidden; }
 .tt.tt-side-closed { grid-template-columns: 0 minmax(260px, 380px) minmax(0, 1fr); }
 .tt.tt-side-closed .tt-side { visibility: hidden; padding: 0; border: 0; }
 /* Scherm Notities: de hele hoogte, zonder kader. */
-.notes-page { flex: 1; display: flex; flex-direction: column; min-height: 0; height: 100dvh; }
-.tt-full { flex: 1; height: auto; min-height: 0; border: 0; border-radius: 0; }
+/* Het scherm is precies zo hoog als het venster; lijsten, overzicht en notitie scrollen elk apart. */
+.shell:has(> .main > .notes-page) { height: 100dvh; min-height: 0; overflow: hidden; }
+.shell:has(> .main > .notes-page) > .main { min-height: 0; overflow: hidden; }
+.notes-page { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
+.tt-full { flex: 1 1 0; height: auto; min-height: 0; border: 0; border-radius: 0; }
 .notes-foot { margin: 0; padding: 6px 16px; font-size: 12px; border-top: 1px solid var(--hairline); background: var(--card); }
 .notes-foot a { color: inherit; }
 .notes-error { margin: 8px 16px; }
@@ -1617,6 +1620,12 @@ a.chart-title:hover { text-decoration: underline; }
 .tt-editor .editor .bn-editor { padding-inline: 0; }
 .tt-editor .editor-status { padding-left: 0; min-height: 0; }
 .tt-editor .bn-container { min-height: 30vh; }
+
+/* Sleepbare scheidingslijnen tussen de kolommen */
+.tt-resizer { position: absolute; top: 0; bottom: 0; width: 9px; z-index: 5; cursor: col-resize; touch-action: none; outline: none; }
+.tt-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background var(--response-fast), width var(--response-fast), left var(--response-fast); }
+.tt-resizer:hover::after, .tt-resizer.dragging::after, .tt-resizer:focus-visible::after { background: var(--ring); width: 3px; left: 3px; }
+.tt:has(.tt-resizer.dragging) { cursor: col-resize; user-select: none; }
 
 /* Notitieblok op een pagina */
 .tt-widget { border: 1px solid var(--hairline); border-radius: var(--radius); padding: 10px 6px 6px; background: var(--card); }
@@ -1759,7 +1768,7 @@ a.chart-title:hover { text-decoration: underline; }
   .tt-side, .tt.tt-side-closed .tt-side { flex-direction: row; align-items: center; }
   .tt-side-foot { margin: 0; padding: 0; border: 0; flex: none; }
   .tt-folder-lists, .tt-folder-toggle, .tt-side-add { display: none !important; }
-  .tt-side-head, .tt-hint, .tt-add-list, .tt-side .tt-input, .tt-side-toggle, .tt-list-menu, .notes-foot { display: none; }
+  .tt-side-head, .tt-hint, .tt-add-list, .tt-side .tt-input, .tt-side-toggle, .tt-list-menu, .notes-foot, .tt-resizer { display: none; }
   .tt-list { white-space: nowrap; width: auto; }
   .tt-list-row:hover .tt-count { visibility: visible; }
   .tt-middle { border-right: 0; flex: 1; min-height: 0; }

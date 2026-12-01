@@ -217,6 +217,8 @@ export function TickTickView(props: NotesProps) {
   const [liveText, setLiveText] = useState<Record<string, string>>({});
   const [liveTime, setLiveTime] = useState<Record<string, string>>({});
   const listRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const layout = useColumnWidths(rootRef);
   const searchRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLInputElement>(null);
   const focusEditor = useRef<(() => void) | null>(null);
@@ -894,7 +896,14 @@ export function TickTickView(props: NotesProps) {
   const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
   return (
-    <div className={`tt tt-${mode}` + (selected ? " tt-has-note" : "") + (sideOpen ? "" : " tt-side-closed") + (wide ? " tt-wide" : "")}>
+    <div
+      ref={rootRef}
+      className={`tt tt-${mode}` + (selected ? " tt-has-note" : "") + (sideOpen ? "" : " tt-side-closed") + (wide ? " tt-wide" : "")}
+      style={layout.desktop ? { gridTemplateColumns: layout.columns({ sideOpen, wide, detailOpen: Boolean(selected) }) } : undefined}
+    >
+      {layout.desktop && sideOpen && <ColumnHandle label="Breedte van de lijsten" which="side" layout={layout} left={layout.widths.side} />}
+      {layout.desktop && !wide && <ColumnHandle label="Breedte van het overzicht" which="list" layout={layout} left={(sideOpen ? layout.widths.side : 0) + layout.widths.list} />}
+      {layout.desktop && wide && selected && <ColumnHandle label="Breedte van de notitie" which="detail" layout={layout} right={layout.widths.detail} />}
       <nav className="tt-side" aria-label="Lijsten">
         <ul>
           {SMART_LISTS.filter((s) => s.key !== "done" && (s.key !== "assigned" || assigned?.show)).map((s) => {
@@ -1274,5 +1283,119 @@ export function TickTickView(props: NotesProps) {
         )}
       </section>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Kolommen breder of smaller slepen (lijsten | overzicht | notitie)
+// ---------------------------------------------------------------------------------------------
+
+type Which = "side" | "list" | "detail";
+const LAYOUT_KEY = "homebase:notities:kolommen";
+const DEFAULT_WIDTHS: Record<Which, number> = { side: 210, list: 340, detail: 420 };
+const MIN: Record<Which, number> = { side: 150, list: 220, detail: 300 };
+const MAX: Record<Which, number> = { side: 380, list: 720, detail: 900 };
+/** Zoveel ruimte houdt de notitie (of bij Kolommen/Kalender het midden) altijd. */
+const KEEP = 320;
+
+function useColumnWidths(rootRef: React.RefObject<HTMLDivElement | null>) {
+  const [widths, setWidths] = useState<Record<Which, number>>(DEFAULT_WIDTHS);
+  const [desktop, setDesktop] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}") as Partial<Record<Which, number>>;
+      setWidths((w) => ({ ...w, ...Object.fromEntries(Object.entries(saved).filter(([, v]) => typeof v === "number")) }));
+    } catch {
+      /* geen opslag beschikbaar */
+    }
+    const mq = window.matchMedia("(min-width: 900px)");
+    const update = () => setDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  /** Binnen de grenzen, en zo dat er naast de kolommen nog genoeg ruimte overblijft. */
+  const clamp = useCallback(
+    (which: Which, value: number, current: Record<Which, number>) => {
+      const total = rootRef.current?.getBoundingClientRect().width ?? 1400;
+      const others = which === "side" ? current.list : which === "list" ? current.side : current.side;
+      const room = Math.max(MIN[which], total - others - KEEP);
+      return Math.round(Math.min(MAX[which], room, Math.max(MIN[which], value)));
+    },
+    [rootRef],
+  );
+  const set = useCallback(
+    (which: Which, value: number, save = false) =>
+      setWidths((w) => {
+        const next = { ...w, [which]: clamp(which, value, w) };
+        if (save)
+          try {
+            localStorage.setItem(LAYOUT_KEY, JSON.stringify(next));
+          } catch {
+            /* geen opslag beschikbaar */
+          }
+        return next;
+      }),
+    [clamp],
+  );
+  const columns = ({ sideOpen, wide, detailOpen }: { sideOpen: boolean; wide: boolean; detailOpen: boolean }) => {
+    const side = sideOpen ? `${widths.side}px` : "0";
+    return wide ? `${side} minmax(0, 1fr) ${detailOpen ? `${widths.detail}px` : "0"}` : `${side} ${widths.list}px minmax(0, 1fr)`;
+  };
+  return { widths, desktop, set, columns, reset: (which: Which) => set(which, DEFAULT_WIDTHS[which], true) };
+}
+
+/** Sleepbare scheidingslijn; ook met pijltjes (16 px per stap, met Shift 64) en dubbelklik voor de standaardbreedte. */
+function ColumnHandle({ label, which, layout, left, right }: { label: string; which: Which; layout: ReturnType<typeof useColumnWidths>; left?: number; right?: number }) {
+  const start = useRef<{ x: number; w: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const dir = which === "detail" ? -1 : 1; // het notitiepaneel groeit naar links
+  const value = layout.widths[which];
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuenow={value}
+      aria-valuemin={MIN[which]}
+      aria-valuemax={MAX[which]}
+      tabIndex={0}
+      title={`${label}: slepen, of dubbelklikken voor de standaardbreedte`}
+      className={"tt-resizer" + (dragging ? " dragging" : "")}
+      style={right !== undefined ? { right: right - 4 } : { left: (left ?? 0) - 4 }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+        start.current = { x: e.clientX, w: value };
+        setDragging(true);
+      }}
+      onPointerMove={(e) => {
+        if (!start.current) return;
+        layout.set(which, start.current.w + dir * (e.clientX - start.current.x));
+      }}
+      onPointerUp={(e) => {
+        if (!start.current) return;
+        layout.set(which, start.current.w + dir * (e.clientX - start.current.x), true);
+        start.current = null;
+        setDragging(false);
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+        setDragging(false);
+      }}
+      onDoubleClick={() => layout.reset(which)}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 64 : 16;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          e.stopPropagation();
+          layout.set(which, value + (e.key === "ArrowRight" ? step : -step) * dir, true);
+        } else if (e.key === "Home" || e.key === "End") {
+          e.preventDefault();
+          layout.set(which, e.key === "Home" ? MIN[which] : MAX[which], true);
+        }
+      }}
+    />
   );
 }
