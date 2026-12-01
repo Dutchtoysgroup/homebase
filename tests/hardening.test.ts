@@ -114,12 +114,15 @@ describe("geen beheerdersinzage", () => {
 });
 
 describe("sjablonen", () => {
-  it("laat maar één browser een sjabloonpagina vullen", async () => {
-    const { claimTemplate, setTemplate } = await import("@/lib/docs");
+  it("vult een sjabloonpagina maar één keer, ook bij twee gelijktijdige pogingen", async () => {
+    const { fillTemplate, readContent } = await import("@/lib/api/content");
     const space = await privateSpace(liv);
     const page = await createPage(liv, { spaceId: space.space.id, title: "Notulen" });
-    await setTemplate(liv, page.id, "notulen");
-    const results = await Promise.all([claimTemplate(liv, page.id), claimTemplate(liv, page.id)]);
+    // De markering zelf zetten (zonder setTemplate, dat meteen vult), zoals bij een oude, nog niet gevulde pagina.
+    await db.update(pages).set({ content: { template: "notulen", refs: {} } }).where(eq(pages.id, page.id));
+    const results = await Promise.all([fillTemplate(liv, page.id), fillTemplate(liv, page.id)]);
     expect(results.filter(Boolean)).toHaveLength(1);
+    const { markdown } = (await readContent(liv, page.id)) as { markdown: string };
+    expect(markdown.match(/Actiepunten/g)).toHaveLength(1);
   });
 });

@@ -63,6 +63,9 @@ export async function upsertUserFromLogin(input: {
   await ensurePrivateSpace(user);
   // Stagiair-werkplek (R10): eenmalig inrichten. Dynamisch geïmporteerd om een import-kring te voorkomen.
   await (await import("./databases")).provisionWorkspace(user);
+  // Sjabloonpagina's (welkom, werkplek, tips, logboek) meteen op de server vullen, zodat ze niet afhangen van een
+  // browser die de pagina lang genoeg open houdt. Mislukt het, dan gebeurt het bij de eerste keer openen.
+  await (await import("./api/content")).fillPendingTemplates(user).catch((e) => console.error("Sjablonen vullen mislukt", e));
   if (input.onboarding) {
     await (await import("./onboarding"))
       .ensureOnboarding({ id: user.id, name: user.name, email: user.email, isAdmin: user.isAdmin, active: user.active })

@@ -1,6 +1,6 @@
 /**
- * Inhoud van sjabloonpagina's. De editor vult een pagina hiermee bij de eerste keer openen
- * (zie PageEditor en src/lib/docs.ts setTemplate). Teksten komen uit het huidige Notion-sjabloon van de stagiairs.
+ * Inhoud van sjabloonpagina's. De server vult een pagina hiermee bij het aanmaken
+ * (zie fillTemplate in src/lib/api/content.ts en setTemplate in src/lib/docs.ts). Teksten komen uit het huidige Notion-sjabloon van de stagiairs.
  */
 type B = Record<string, unknown>;
 
@@ -15,8 +15,11 @@ const mention = (id: string, label: string): B => ({ type: "mention", props: { k
 const database = (databaseId: string, viewId = ""): B => ({ type: "database", props: { databaseId, viewId } });
 const callout = (text: string): B => ({ type: "quote", content: text });
 
+// De server (Azure) draait in UTC; sjablonen worden daar gevuld, dus de datum altijd in Nederlandse tijd.
+const TZ = "Europe/Amsterdam";
+
 export function todayLong() {
-  return new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" });
+  return new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", timeZone: TZ });
 }
 
 export function logbookDay(): B[] {
@@ -98,7 +101,7 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
       ];
     case "notulen":
       return [
-        p(t("Datum: ", { bold: true }), new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" })),
+        p(t("Datum: ", { bold: true }), new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric", timeZone: TZ })),
         p(t("Aanwezig: ", { bold: true }), "typ @ om collega's te noemen"),
         p(t("Doel: ", { bold: true })),
         h(2, "Agenda"),

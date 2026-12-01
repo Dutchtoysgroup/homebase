@@ -777,7 +777,7 @@ export { addDays };
 /**
  * Richt de privé-ruimte in zoals de huidige stagiair-werkplek in Notion: een startpagina met To Do, kalender en taken,
  * notities, tips en afgeronde projecten. Gebeurt één keer per gebruiker (bij de eerste login).
- * De startpagina krijgt haar blokken in de browser bij de eerste keer openen (zie components/editor/templates.ts).
+ * De sjabloonpagina's krijgen hun blokken direct daarna op de server (fillPendingTemplates in src/lib/api/content.ts).
  */
 export async function provisionWorkspace(user: { id: string }) {
   // Al ingericht: vóór 1.28 met een To Do, daarna met Notities (die ook taken bevatten).

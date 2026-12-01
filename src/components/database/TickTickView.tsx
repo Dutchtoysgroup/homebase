@@ -1257,7 +1257,6 @@ export function TickTickView(props: NotesProps) {
                     editable={note.editable && editableOf(selected)}
                     userName={who.current.userName}
                     userId={who.current.userId}
-                    template={null}
                     compact
                     onDocChange={(doc, local) => onDocChange(note.id, doc, local)}
                     onReady={(focus) => {

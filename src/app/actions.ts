@@ -101,11 +101,6 @@ export async function refreshNotePreviews(databaseId: string) {
   return dbs.notePreviews(user, id.parse(databaseId));
 }
 
-export async function claimTemplate(pageId: string) {
-  const user = await requireUser();
-  return docs.claimTemplate(user, id.parse(pageId));
-}
-
 export async function findMentionTargets(query: string, pageId?: string) {
   const user = await requireUser();
   return mentionTargets(user, z.string().max(100).parse(query), pageId ? id.parse(pageId) : undefined);

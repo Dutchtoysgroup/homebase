@@ -11,7 +11,7 @@ import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowPr
 import { getDatabase, getRowContext } from "@/lib/databases";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_LABELS } from "@/lib/page-templates";
-import type { TemplateName } from "@/components/editor/templates";
+import { fillTemplate, pendingTemplate } from "@/lib/api/content";
 import { TitleEditor } from "@/components/TitleEditor";
 import { IconPicker } from "@/components/IconPicker";
 import { EditorLoader } from "@/components/editor/EditorLoader";
@@ -67,6 +67,11 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
 
   const isDatabase = page.kind === "database";
   const isRow = page.kind === "row";
+  // Sjabloonpagina die nog niet gevuld is (normaal gebeurt dat al bij aanmaken): nu op de server vullen, vóór het
+  // laden van het document. Dan hangt het niet af van hoe lang de browser de pagina open houdt.
+  if (editable && !isDatabase && pendingTemplate(page.content)) {
+    await fillTemplate(user, page.id).catch((e) => console.error("Sjabloonpagina vullen mislukt", page.id, e));
+  }
   const [docState, children, grants, colleagues, fav, owner, dbData, rowCtx, me] = await Promise.all([
     isDatabase ? Promise.resolve(null) : loadDoc(user, page.id),
     childPages(page.id),
@@ -86,12 +91,6 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
   // pagina's die zelf op volle breedte staan.
   const widthClass = !me?.narrowPages || page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "";
-  const content = page.content as { template?: TemplateName; refs?: Record<string, string>; type?: string } | null;
-  const template = content?.template
-    ? { name: content.template, refs: content.refs ?? {} }
-    : content?.type === "welcome"
-      ? { name: "welcome" as const, refs: {} }
-      : null;
 
   // Kruimelpad: titels van bovenliggende pagina's alleen tonen als je die zelf mag lezen
   // (een gedeelde subpagina mag niet verraden hoe de rest van iemands privé-ruimte heet).
@@ -183,7 +182,6 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             editable={editable}
             userName={user.name}
             userId={user.id}
-            template={editable ? template : null}
           />
         )}
 
@@ -201,7 +199,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           </section>
         )}
 
-        {editable && isEmptyPage && !template && (
+        {editable && isEmptyPage && (
           <div className="row page-add">
             <form action={newPage}>
               <input type="hidden" name="parentId" value={page.id} />
