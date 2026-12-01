@@ -149,12 +149,13 @@ export function DatabaseView({
       onCopy={(e) => e.stopPropagation()}
       onCut={(e) => e.stopPropagation()}
     >
-      {inline && (
+      {inline && view.type !== "ticktick" && (
         <div className="db-inline-title">
           <Link href={`/p/${databaseId}`}>{data.title || "Naamloze database"}</Link>
         </div>
       )}
-      <div className="db-bar">
+      {/* Notitieblok op een pagina: eigen kop, zonder tabbladen en instellingen. */}
+      <div className="db-bar" hidden={inline && view.type === "ticktick"}>
         <div className="tabs" role="tablist" aria-label="Weergaven">
           {data.schema.views.map((v) => (
             <button key={v.id} type="button" role="tab" aria-selected={v.id === view.id} className="tab" onClick={() => choose(v.id)}>
@@ -207,7 +208,20 @@ export function DatabaseView({
       {view.type === "form" && <FormView {...props} canManage={Boolean(data.canManage)} databaseTitle={data.title} />}
       {view.type === "list" && <ListView {...props} />}
       {view.type === "gallery" && <GalleryView {...props} />}
-      {view.type === "ticktick" && <TickTickView {...props} previews={data.previews} />}
+      {view.type === "ticktick" && (
+        <TickTickView
+          mode={inline ? "widget" : "page"}
+          api={api}
+          databaseId={databaseId}
+          databaseTitle={data.title}
+          schema={data.schema}
+          view={view}
+          rows={rows}
+          editable={data.canEdit}
+          schemaEditable={ext.schemaEditable}
+          previews={data.previews}
+        />
+      )}
     </div>
     </DbExtProvider>
   );
