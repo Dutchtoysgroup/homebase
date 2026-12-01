@@ -6,10 +6,19 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import type * as Y from "yjs";
 import {
   ArrowDownUp,
+  CalendarCheck,
+  CalendarDays,
+  CalendarRange,
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
+  CircleCheckBig,
   ExternalLink,
+  Folder,
   Inbox,
+  Kanban,
+  Layers,
+  List as ListIcon,
   Maximize2,
   MoreHorizontal,
   NotebookText,
@@ -17,10 +26,31 @@ import {
   Pin,
   Plus,
   Search,
+  SquareCheckBig,
   SquarePen,
   Trash2,
+  X,
 } from "lucide-react";
-import { COLORS, COLOR_LABELS, newId, noteListProperty, notePinProperty, PIN_PROPERTY_NAME, type Color, type DbSchema, type Option, type Props, type Row, type View } from "@/lib/db-model";
+import { addDays, dayKey, firstOfType, newId, noteListProperty, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row, type View } from "@/lib/db-model";
+import {
+  dayLabel,
+  DONE_PROPERTY_NAME,
+  dueColumns,
+  dueDay,
+  DUE_PROPERTY_NAME,
+  filterItems,
+  listKind,
+  noteDoneProperty,
+  noteDueProperty,
+  notesItems,
+  parseQuickAdd,
+  SMART_LISTS,
+  TODO_LIST,
+  todoItems,
+  type ListView,
+  type NoteItem,
+  type SmartKey,
+} from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
 import { openNote } from "@/app/actions";
 import { EditorLoader } from "@/components/editor/EditorLoader";
@@ -28,28 +58,38 @@ import { EditorSkeleton } from "@/components/Skeletons";
 import { showToast } from "@/components/Toast";
 import { Popover } from "./Popover";
 import type { DatabaseApi } from "./useDatabase";
+import { CheckButton, DueLabel, FolderMenu, ListMenu, NewFolderButton, NotesBoard, NotesCalendar, NoteTitle, QuickAdd } from "./notes-parts";
 
 /**
- * Notities in de stijl van TickTick: snel en simpel. Drie vormen van één onderdeel:
- * - "full": het scherm Notities (/notities), over de hele hoogte, met sneltoetsen en de notitie in de URL;
+ * Notities en taken in de stijl van TickTick: snel en simpel. Drie vormen van één onderdeel:
+ * - "full": het scherm Notities (/notities), over de hele hoogte, met je persoonlijke To Do erbij, sneltoetsen en de
+ *   notitie in de URL;
  * - "page": de weergave TickTick op de pagina van de database;
- * - "widget": als blok op een andere pagina (bijvoorbeeld je werkplek): vastgezet en recent, snel toevoegen.
+ * - "widget": als blok op een andere pagina (bijvoorbeeld je werkplek).
  *
- * Snel omdat lijsten, zoeken en sorteren in de browser gebeuren, geopende notities bewaard blijven (en de buren alvast
- * worden opgehaald), en een nieuwe notitie meteen opengaat. Wat je typt, staat direct in de lijst.
+ * Links slimme lijsten (Vandaag, Volgende 7 dagen, …), mappen en lijsten (notitie- of takenlijsten, met kleur); in het
+ * midden de lijst, het bord of de kalender; rechts de notitie of taak in de editor. Snel omdat filteren in de browser
+ * gebeurt, geopende notities bewaard blijven (en de buren alvast worden opgehaald) en wat je typt direct in de lijst
+ * staat.
  */
 
 export type NotesMode = "full" | "page" | "widget";
-type ListKey = "all" | "pinned" | "none" | string;
-type Sort = "updated" | "created" | "title";
+type Sort = "updated" | "created" | "title" | "due";
 type CachedNote = { state: string | null; editable: boolean };
 
-const SORT_LABELS: Record<Sort, string> = { updated: "Laatst bewerkt", created: "Laatst gemaakt", title: "Naam (A–Z)" };
-const SORT_ORDER: Sort[] = ["updated", "created", "title"];
+const SORT_LABELS: Record<Sort, string> = { updated: "Laatst bewerkt", created: "Laatst gemaakt", title: "Naam (A–Z)", due: "Deadline" };
+const SORT_ORDER: Sort[] = ["updated", "due", "created", "title"];
+const VIEW_LABELS: Record<ListView, string> = { list: "Lijst", board: "Bord", calendar: "Kalender" };
 const KEY = (databaseId: string) => `homebase:notities:${databaseId}`;
 const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 const PREVIEW = 160;
 const WIDGET_ROWS = 6;
+const PALETTE = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"] as const;
+const SMART_ICONS: Record<SmartKey, typeof Inbox> = { all: Layers, today: CalendarCheck, week: CalendarRange, inbox: Inbox, pinned: Pin, done: CircleCheckBig };
+const TASK_FIELDS: { name: string; type: Property["type"] }[] = [
+  { name: DUE_PROPERTY_NAME, type: "date" },
+  { name: DONE_PROPERTY_NAME, type: "checkbox" },
+];
 
 /** "23 nov 2026", zoals in TickTick; vandaag als tijd. */
 export function noteDate(iso: string, now = new Date()): string {
@@ -64,7 +104,15 @@ function bytesToB64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-function readStored(databaseId: string): { list?: ListKey; sort?: Sort; selected?: string; side?: boolean } {
+interface Stored {
+  list?: string;
+  sort?: Sort;
+  selected?: string;
+  side?: boolean;
+  views?: Record<string, ListView>;
+  closed?: string[];
+}
+function readStored(databaseId: string): Stored {
   try {
     return JSON.parse(localStorage.getItem(KEY(databaseId)) ?? "{}");
   } catch {
@@ -73,6 +121,16 @@ function readStored(databaseId: string): { list?: ListKey; sort?: Sort; selected
 }
 
 const isTyping = (el: EventTarget | null) => Boolean((el as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable=''], dialog[open]"));
+
+/** Je persoonlijke To Do, als extra takenlijst (alleen op het scherm Notities). */
+export interface TodoSource {
+  api: DatabaseApi;
+  databaseId: string;
+  title: string;
+  schema: DbSchema;
+  rows: Row[];
+  editable: boolean;
+}
 
 export interface NotesProps {
   mode: NotesMode;
@@ -85,54 +143,67 @@ export interface NotesProps {
   editable: boolean;
   schemaEditable: boolean;
   previews?: Record<string, string>;
+  todo?: TodoSource;
+  todoPreviews?: Record<string, string>;
   /** Alleen "full": de notitie uit de URL. */
   initialSelected?: string | null;
 }
 
-export function TickTickView({ mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected }: NotesProps) {
+export function TickTickView(props: NotesProps) {
+  const { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, todo, todoPreviews, initialSelected } = props;
   const full = mode === "full";
   const router = useRouter();
+  const today = dayKey(new Date());
   const listProp = noteListProperty(schema, view);
   const pinProp = notePinProperty(schema);
   const options: Option[] = useMemo(() => listProp?.options ?? [], [listProp]);
+  const folders = useMemo(() => listProp?.folders ?? [], [listProp]);
   const fullHref = (noteId?: string) => `/notities?db=${databaseId}${noteId ? `&notitie=${noteId}` : ""}`;
 
-  const [list, setList] = useState<ListKey>("all");
+  const [list, setList] = useState<string>("all");
   const [sort, setSort] = useState<Sort>("updated");
+  const [views, setViews] = useState<Record<string, ListView>>({});
+  const [closed, setClosed] = useState<string[]>(["done-group"]);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelected ?? null);
   const [sideOpen, setSideOpen] = useState(true);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
-  const [pinnedOpen, setPinnedOpen] = useState(true);
   const [draft, setDraft] = useState("");
   const [newList, setNewList] = useState<string | null>(null);
   const [note, setNote] = useState<(CachedNote & { id: string }) | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
-  // Live: wat je net typte (tekst en tijd), vóór de server het weet.
   const [liveText, setLiveText] = useState<Record<string, string>>({});
   const [liveTime, setLiveTime] = useState<Record<string, string>>({});
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const addRef = useRef<HTMLInputElement>(null);
   const focusEditor = useRef<(() => void) | null>(null);
   const focusOnOpen = useRef<"title" | "body" | null>(null);
 
-  // --- Onthouden: lijst, sortering, zijbalk en (buiten het volle scherm) de laatste notitie ----------------------
+  // --- Onthouden (per database, in deze browser) -------------------------------------------------------------
   useEffect(() => {
     const s = readStored(databaseId);
-    if (s.list) setList(s.list);
+    if (s.list) {
+      // Van vóór 1.25: "none" heet nu Postvak In, en lijsten hadden geen voorvoegsel.
+      const known = /^(list|folder):/.test(s.list) || SMART_LISTS.some((x) => x.key === s.list) || s.list === TODO_LIST;
+      setList(s.list === "none" ? "inbox" : known ? s.list : `list:${s.list}`);
+    }
     if (s.sort && SORT_ORDER.includes(s.sort)) setSort(s.sort);
     if (s.side === false) setSideOpen(false);
+    if (s.views) setViews(s.views);
+    if (s.closed) setClosed(s.closed);
     if (mode === "page" && s.selected && window.matchMedia("(min-width: 900px)").matches) setSelectedId(s.selected);
   }, [databaseId, mode]);
   useEffect(() => {
     try {
-      localStorage.setItem(KEY(databaseId), JSON.stringify({ list, sort, side: sideOpen, selected: selectedId ?? undefined }));
+      localStorage.setItem(KEY(databaseId), JSON.stringify({ list, sort, side: sideOpen, views, closed, selected: selectedId ?? undefined } satisfies Stored));
     } catch {
       /* geen opslag beschikbaar */
     }
-  }, [databaseId, list, sort, sideOpen, selectedId]);
+  }, [databaseId, list, sort, sideOpen, views, closed, selectedId]);
+  const toggleClosed = (key: string) => setClosed((c) => (c.includes(key) ? c.filter((x) => x !== key) : [...c, key]));
 
-  // --- De notitie in de URL (volle scherm): delen, bladwijzers, en de terugknop van de telefoon ----------------
+  // --- De notitie in de URL (volle scherm) ---------------------------------------------------------------------
   const select = useCallback(
     (id: string | null) => {
       setSelectedId(id);
@@ -141,7 +212,6 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
       const had = url.searchParams.get("notitie");
       if (id) url.searchParams.set("notitie", id);
       else url.searchParams.delete("notitie");
-      // Van de lijst naar een notitie is een stap terug waard (telefoon); tussen notities wisselen niet.
       if (!had && id) window.history.pushState(null, "", url);
       else window.history.replaceState(null, "", url);
     },
@@ -154,51 +224,77 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
     return () => window.removeEventListener("popstate", onPop);
   }, [full]);
 
-  // --- Afgeleide gegevens -----------------------------------------------------------------------------------
-  const isPinned = useCallback((r: Row) => Boolean(pinProp && r.props[pinProp.id] === true), [pinProp]);
-  const listOf = useCallback((r: Row) => (listProp ? ((r.props[listProp.id] as string | null | undefined) ?? null) : null), [listProp]);
-  const known = useCallback((l: string | null) => Boolean(l && options.some((o) => o.id === l)), [options]);
-  const textOf = useCallback((r: Row) => liveText[r.id] ?? previews?.[r.id] ?? "", [liveText, previews]);
+  // --- Items uit beide bronnen ---------------------------------------------------------------------------------
+  const items = useMemo(() => [...notesItems(schema, view, rows), ...(todo ? todoItems(todo.schema, todo.rows) : [])], [schema, view, rows, todo]);
+  const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const apiOf = (i: NoteItem) => (i.source === "todo" && todo ? todo.api : api);
+  const editableOf = (i: NoteItem) => (i.source === "todo" ? Boolean(todo?.editable) : editable);
+  const textOf = useCallback((i: NoteItem) => liveText[i.id] ?? (i.source === "todo" ? todoPreviews : previews)?.[i.id] ?? "", [liveText, previews, todoPreviews]);
+  const optionOf = useCallback((i: NoteItem) => (i.source === "notes" ? options.find((o) => o.id === i.listId) : undefined), [options]);
+  const folderLists = useCallback((fid: string) => options.filter((o) => o.folder === fid).map((o) => o.id), [options]);
+
+  const currentOption = list.startsWith("list:") ? options.find((o) => o.id === list.slice(5)) : undefined;
+  const isTaskContext = list === TODO_LIST || list === "today" || list === "week" || (Boolean(currentOption) && listKind(currentOption) === "task");
+  const singleList = Boolean(currentOption) || list === TODO_LIST;
+  const listView: ListView = currentOption?.view ?? views[list] ?? "list";
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: rows.length, pinned: 0, none: 0 };
-    for (const r of rows) {
-      if (isPinned(r)) c.pinned++;
-      const l = listOf(r);
-      if (known(l)) c[l!] = (c[l!] ?? 0) + 1;
-      else c.none++;
-    }
+    const c: Record<string, number> = {};
+    for (const s of SMART_LISTS) c[s.key] = s.key === "done" ? 0 : filterItems(items, s.key, today).length;
+    for (const o of options) c[`list:${o.id}`] = items.filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length;
+    for (const f of folders) c[`folder:${f.id}`] = filterItems(items, `folder:${f.id}`, today, folderLists).length;
+    c[TODO_LIST] = items.filter((i) => i.source === "todo" && !i.done).length;
     return c;
-  }, [rows, isPinned, listOf, known]);
+  }, [items, options, folders, today, folderLists]);
 
-  // De open notitie houdt zijn plek in de lijst zolang hij open is (anders springt hij weg terwijl je typt).
+  // De open notitie houdt zijn plek in de lijst zolang hij open is.
   const frozen = useRef<{ id: string; at: string } | null>(null);
   useEffect(() => {
-    const r = rows.find((x) => x.id === selectedId);
-    frozen.current = r ? { id: r.id, at: frozen.current?.id === r.id ? frozen.current.at : r.updatedAt } : null;
-  }, [selectedId, rows]);
+    const i = selectedId ? itemById.get(selectedId) : undefined;
+    frozen.current = i ? { id: i.id, at: frozen.current?.id === i.id ? frozen.current.at : i.updatedAt } : null;
+  }, [selectedId, itemById]);
 
-  const visible = useMemo(() => {
+  const visibleItems = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
-    const inList = rows.filter((r) => {
-      if (list === "pinned") return isPinned(r);
-      if (list === "none") return !known(listOf(r));
-      if (list !== "all") return listOf(r) === list;
-      return true;
-    });
-    const found = q ? inList.filter((r) => r.title.toLowerCase().includes(q) || textOf(r).toLowerCase().includes(q)) : inList;
-    const at = (r: Row) => (frozen.current?.id === r.id ? frozen.current.at : r.updatedAt);
-    const sorted = [...found].sort((a, b) =>
-      sort === "title"
+    const base = filterItems(items, list, today, folderLists);
+    const found = q ? base.filter((i) => i.title.toLowerCase().includes(q) || textOf(i).toLowerCase().includes(q)) : base;
+    const at = (i: NoteItem) => (frozen.current?.id === i.id ? frozen.current.at : i.updatedAt);
+    const byDue = (a: NoteItem, b: NoteItem) => (a.due ?? "9999").localeCompare(b.due ?? "9999");
+    const effective: Sort = list === "today" || list === "week" ? "due" : sort;
+    return [...found].sort((a, b) =>
+      effective === "title"
         ? (a.title || "").localeCompare(b.title || "", "nl", { sensitivity: "base" })
-        : sort === "created"
+        : effective === "created"
           ? b.createdAt.localeCompare(a.createdAt)
-          : at(b).localeCompare(at(a)),
+          : effective === "due"
+            ? byDue(a, b) || at(b).localeCompare(at(a))
+            : at(b).localeCompare(at(a)),
     );
-    return { pinned: list === "pinned" ? sorted : sorted.filter(isPinned), rest: list === "pinned" ? [] : sorted.filter((r) => !isPinned(r)) };
-  }, [rows, list, deferredQuery, sort, isPinned, listOf, known, textOf]);
-  const ordered = useMemo(() => [...(pinnedOpen || list === "pinned" ? visible.pinned : []), ...visible.rest], [visible, pinnedOpen, list]);
-  const selected = rows.find((r) => r.id === selectedId) ?? null;
+  }, [items, list, today, folderLists, deferredQuery, sort, textOf]);
+
+  /** Groepen in de lijstweergave: vastgezet, per dag (Vandaag/7 dagen), open, voltooid. */
+  const groups = useMemo(() => {
+    const out: { key: string; label: string; items: NoteItem[]; collapsible?: boolean }[] = [];
+    if (list === "today" || list === "week") {
+      const overdue = visibleItems.filter((i) => dueDay(i.due)! < today);
+      if (overdue.length) out.push({ key: "overdue", label: "Te laat", items: overdue });
+      const days = [...new Set(visibleItems.map((i) => dueDay(i.due)!).filter((d) => d >= today))].sort();
+      for (const d of days) out.push({ key: d, label: dayLabel(d, today), items: visibleItems.filter((i) => dueDay(i.due) === d) });
+      return out;
+    }
+    const pinned = list === "pinned" || list === "done" ? [] : visibleItems.filter((i) => i.pinned && !i.done);
+    const done = singleList ? visibleItems.filter((i) => i.kind === "task" && i.done) : [];
+    const rest = visibleItems.filter((i) => !pinned.includes(i) && !done.includes(i));
+    if (pinned.length) out.push({ key: "pinned-group", label: "Vastgezet", items: pinned, collapsible: true });
+    if (rest.length) out.push({ key: "rest", label: pinned.length ? (isTaskContext ? "Taken" : "Notities") : "", items: rest });
+    if (done.length) out.push({ key: "done-group", label: "Voltooid", items: done, collapsible: true });
+    return out;
+  }, [visibleItems, list, today, singleList, isTaskContext]);
+  const ordered = useMemo(
+    () => (listView === "list" ? groups.flatMap((g) => (g.collapsible && closed.includes(g.key) ? [] : g.items)) : visibleItems),
+    [groups, closed, listView, visibleItems],
+  );
+  const selected = selectedId ? (itemById.get(selectedId) ?? null) : null;
 
   // --- Notities openen: bewaren in de browser en de buren alvast ophalen ------------------------------------
   const cache = useRef(new Map<string, CachedNote>());
@@ -212,9 +308,7 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
     const p = openNote(id)
       .then((n) => {
         who.current = { userName: n.userName, userId: n.userId };
-        const c = { state: n.state, editable: n.editable };
-        // Een versie die de editor intussen al bijwerkte, gaat voor.
-        if (!cache.current.has(id)) cache.current.set(id, c);
+        if (!cache.current.has(id)) cache.current.set(id, { state: n.state, editable: n.editable });
         return cache.current.get(id)!;
       })
       .finally(() => inflight.current.delete(id));
@@ -236,9 +330,8 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
     else
       load(selectedId).then(
         (n) => !cancelled && setNote({ id: selectedId, ...n }),
-        () => !cancelled && setNoteError("Deze notitie kon niet geopend worden. Misschien is hij verwijderd."),
+        () => !cancelled && setNoteError("Dit kon niet geopend worden. Misschien is het verwijderd."),
       );
-    // De buren alvast, zodat pijltje omlaag of omhoog direct is.
     const i = ordered.findIndex((r) => r.id === selectedId);
     for (const r of [ordered[i + 1], ordered[i - 1]]) if (r) prefetch(r.id);
     return () => {
@@ -247,7 +340,7 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, mode, load, prefetch]);
 
-  // "Titel krijgt focus" geldt alleen voor de notitie die net gemaakt is.
+  // "Titel krijgt focus" geldt alleen voor wat net gemaakt is.
   useEffect(() => {
     const t = setTimeout(() => {
       if (focusOnOpen.current === "title") focusOnOpen.current = null;
@@ -269,84 +362,148 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
     }, 250);
   }, []);
 
-  // --- Acties -----------------------------------------------------------------------------------------------
-  const currentListValue = list !== "all" && list !== "pinned" && list !== "none" ? list : null;
+  // --- Velden die pas nodig zijn als je ze gebruikt (Vastgezet, Deadline, Klaar) ------------------------------
+  const ensureFields = async (wanted: { name: string; type: Property["type"] }[]): Promise<DbSchema | null> => {
+    const missing = (s: DbSchema) => wanted.filter((w) => !s.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
+    if (!missing(schema).length) return schema;
+    if (!schemaEditable) {
+      showToast("Je mag de velden van deze database niet aanpassen, dus dit kan hier niet.", { error: true });
+      return null;
+    }
+    const created = missing(schema).map((w) => ({ id: newId("p"), name: w.name, type: w.type }));
+    const add = (s: DbSchema): DbSchema => ({ ...s, properties: [...s.properties, ...created.filter((c) => missing(s).some((m) => m.name === c.name))] });
+    const r = await api.saveSchema(add(schema), { apply: add, noUndo: true });
+    return r?.ok ? r.schema : null;
+  };
+
+  // --- Acties op items --------------------------------------------------------------------------------------
+  const setDue = async (i: NoteItem, day: string | null) => {
+    if (i.source === "todo" && todo) {
+      const date = firstOfType(todo.schema, "date");
+      if (date) await todo.api.updateRow(i.id, { props: { [date.id]: day ? { start: day } : null } });
+      return;
+    }
+    const s = await ensureFields(TASK_FIELDS);
+    const due = s && noteDueProperty(s);
+    if (due) await api.updateRow(i.id, { props: { [due.id]: day ? { start: day } : null } });
+  };
+
+  const toggleDone = async (i: NoteItem) => {
+    if (i.source === "todo" && todo) {
+      const status = firstOfType(todo.schema, "status");
+      const target = status?.options?.find((o) => o.group === (i.done ? "todo" : "done"));
+      if (status && target) await todo.api.updateRow(i.id, { props: { [status.id]: target.id } });
+      return;
+    }
+    const s = await ensureFields(TASK_FIELDS);
+    const done = s && noteDoneProperty(s);
+    if (done) await api.updateRow(i.id, { props: { [done.id]: !i.done } });
+  };
+
+  const togglePin = async (i: NoteItem) => {
+    if (i.source !== "notes") return;
+    const s = await ensureFields([{ name: PIN_PROPERTY_NAME, type: "checkbox" }]);
+    const pin = s && notePinProperty(s);
+    if (pin) await api.updateRow(i.id, { props: { [pin.id]: !i.pinned } });
+  };
+
+  const moveToList = (i: NoteItem, optionId: string | null) => {
+    if (i.source === "notes" && listProp) void api.updateRow(i.id, { props: { [listProp.id]: optionId } });
+  };
+
+  const remove = (i: NoteItem) => {
+    const idx = ordered.findIndex((r) => r.id === i.id);
+    const next = ordered[idx + 1] ?? ordered[idx - 1] ?? null;
+    const a = apiOf(i);
+    void a.removeRow(i.id);
+    select(next && next.id !== i.id && window.matchMedia("(min-width: 900px)").matches ? next.id : null);
+    showToast(`"${i.title || "Naamloos"}" staat in de prullenbak`, {
+      action: { label: "Ongedaan maken", run: () => void a.undo().then((label) => label && showToast(label)) },
+    });
+  };
+
   const creating = useRef(false);
-  const create = async (title: string, focus: "title" | "body") => {
-    if (!editable || creating.current) return;
+  /** Nieuw item in de lijst die open staat. In een takencontext herkent de titel datums ("morgen", "vr", "3-12"). */
+  const create = async (rawTitle: string, focus: "title" | "body", explicitDay?: string | null) => {
+    if (creating.current) return;
+    const toTodo = list === TODO_LIST && todo ? todo : null;
+    if (toTodo ? !toTodo.editable : !editable) return;
     creating.current = true;
     try {
-      const props: Props = {};
-      if (listProp && currentListValue) props[listProp.id] = currentListValue;
-      if (pinProp && list === "pinned") props[pinProp.id] = true;
-      const row = await api.addRow({ title, props });
+      const parsed = isTaskContext && rawTitle ? parseQuickAdd(rawTitle, today) : { title: rawTitle, day: null };
+      const day = explicitDay ?? parsed.day ?? (list === "today" || list === "week" ? today : null);
+      let row: Row | undefined;
+      if (toTodo) {
+        const date = firstOfType(toTodo.schema, "date");
+        row = await toTodo.api.addRow({ title: parsed.title, props: date && day ? { [date.id]: { start: day } } : {} });
+      } else {
+        const p: Props = {};
+        let s: DbSchema | null = schema;
+        if (day || (currentOption && listKind(currentOption) === "task")) s = await ensureFields(TASK_FIELDS);
+        if (!s) return;
+        const due = noteDueProperty(s);
+        if (day && due) p[due.id] = { start: day };
+        if (listProp && currentOption) p[listProp.id] = currentOption.id;
+        if (list === "pinned") {
+          const ps = await ensureFields([{ name: PIN_PROPERTY_NAME, type: "checkbox" }]);
+          const pin = ps && notePinProperty(ps);
+          if (pin) p[pin.id] = true;
+        }
+        row = await api.addRow({ title: parsed.title, props: p });
+      }
       if (!row) return;
-      // Een nieuwe notitie is leeg: niets op te halen.
       cache.current.set(row.id, { state: null, editable: true });
       focusOnOpen.current = focus;
       if (mode === "widget") router.push(fullHref(row.id));
       else select(row.id);
+      if (parsed.day) showToast(`Deadline: ${dayLabel(parsed.day, today).toLowerCase()}`);
     } finally {
       creating.current = false;
     }
   };
 
-  /** Vastzetten = het vinkje "Vastgezet"; de eerste keer wordt het veld gemaakt (alleen wie velden mag aanpassen). */
-  const togglePin = async (row: Row) => {
-    let prop = pinProp;
-    if (!prop) {
-      if (!schemaEditable) return;
-      const created = { id: newId("p"), name: PIN_PROPERTY_NAME, type: "checkbox" as const };
-      const add = (s: DbSchema): DbSchema => (notePinProperty(s) ? s : { ...s, properties: [...s.properties, created] });
-      const r = await api.saveSchema(add(schema), { apply: add, noUndo: true });
-      if (!r?.ok) return;
-      prop = notePinProperty(r.schema);
-      if (!prop) return;
-    }
-    await api.updateRow(row.id, { props: { [prop.id]: !(row.props[prop.id] === true) } });
-  };
-
-  const moveToList = (row: Row, optionId: string | null) => {
-    if (listProp) void api.updateRow(row.id, { props: { [listProp.id]: optionId } });
-  };
-
-  const remove = (row: Row) => {
-    const i = ordered.findIndex((r) => r.id === row.id);
-    const next = ordered[i + 1] ?? ordered[i - 1] ?? null;
-    void api.removeRow(row.id);
-    select(next && next.id !== row.id && window.matchMedia("(min-width: 900px)").matches ? next.id : null);
-    showToast(`"${row.title || "Naamloos"}" staat in de prullenbak`, {
-      action: { label: "Ongedaan maken", run: () => void api.undo().then((label) => label && showToast(label)) },
-    });
-  };
-
-  // Lijsten beheren: dat zijn de opties van het keuzeveld.
-  const saveOptions = (change: (opts: Option[]) => Option[]) => {
+  // --- Lijsten en mappen beheren (opties en mappen van het keuzeveld) ---------------------------------------
+  const saveListProp = (change: (p: Property) => Property, undoLabel = "Lijsten teruggezet") => {
     if (!listProp) return;
-    const apply = (s: DbSchema): DbSchema => ({
-      ...s,
-      properties: s.properties.map((p) => (p.id === listProp.id ? { ...p, options: change(p.options ?? []) } : p)),
-    });
-    void api.saveSchema(apply(schema), { apply, undoLabel: "Lijst teruggezet" });
+    const apply = (s: DbSchema): DbSchema => ({ ...s, properties: s.properties.map((p) => (p.id === listProp.id ? change(p) : p)) });
+    void api.saveSchema(apply(schema), { apply, undoLabel });
   };
-  const addList = (name: string) => {
-    const clean = name.trim();
+  const patchList = (o: Option, patch: Partial<Option>) =>
+    saveListProp((p) => ({ ...p, options: (p.options ?? []).map((x) => (x.id === o.id ? { ...x, ...patch } : x)) }));
+  const addList = (name: string, folder?: string) => {
+    const clean = name.trim().slice(0, 100);
     if (!clean || !listProp) return;
     const existing = options.find((o) => o.name.toLowerCase() === clean.toLowerCase());
-    const option = existing ?? api.createOption(listProp.id, clean);
-    if (option) setList(option.id);
+    if (existing) return setList(`list:${existing.id}`);
+    const option: Option = { id: newId("o"), name: clean, color: PALETTE[options.length % PALETTE.length], kind: "note", ...(folder ? { folder } : {}) };
+    saveListProp((p) => ({ ...p, options: [...(p.options ?? []), option] }), `Lijst "${clean}" weggehaald`);
+    setList(`list:${option.id}`);
   };
-  const renameList = (o: Option, name: string) => {
-    const clean = name.trim().slice(0, 100);
-    if (clean && clean !== o.name) saveOptions((opts) => opts.map((x) => (x.id === o.id ? { ...x, name: clean } : x)));
-  };
-  const recolorList = (o: Option, color: Color) => saveOptions((opts) => opts.map((x) => (x.id === o.id ? { ...x, color } : x)));
   const deleteList = (o: Option) => {
-    saveOptions((opts) => opts.filter((x) => x.id !== o.id));
-    if (list === o.id) setList("all");
-    showToast(`Lijst "${o.name}" verwijderd; de notities staan nu bij Zonder lijst`, {
+    saveListProp((p) => ({ ...p, options: (p.options ?? []).filter((x) => x.id !== o.id) }));
+    if (list === `list:${o.id}`) setList("all");
+    showToast(`Lijst "${o.name}" verwijderd; wat erin stond, staat nu in Postvak In`, {
       action: { label: "Ongedaan maken", run: () => void api.undo().then((label) => label && showToast(label)) },
     });
+  };
+  const addFolder = (name: string): string | null => {
+    if (!listProp) return null;
+    const id = newId("f");
+    saveListProp((p) => ({ ...p, folders: [...(p.folders ?? []), { id, name: name.slice(0, 60) }] }), `Map "${name}" weggehaald`);
+    return id;
+  };
+  const renameFolder = (id: string, name: string) => saveListProp((p) => ({ ...p, folders: (p.folders ?? []).map((f) => (f.id === id ? { ...f, name: name.slice(0, 60) } : f)) }));
+  const deleteFolder = (id: string) => {
+    saveListProp((p) => ({
+      ...p,
+      folders: (p.folders ?? []).filter((f) => f.id !== id),
+      options: (p.options ?? []).map((o) => (o.folder === id ? { ...o, folder: undefined } : o)),
+    }));
+    if (list === `folder:${id}`) setList("all");
+  };
+  const setListView = (v: ListView) => {
+    if (currentOption && schemaEditable) patchList(currentOption, { view: v });
+    else setViews((x) => ({ ...x, [list]: v }));
   };
 
   // --- Toetsenbord ----------------------------------------------------------------------------------------
@@ -356,17 +513,17 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
       const next = ordered[i < 0 ? 0 : Math.min(ordered.length - 1, Math.max(0, i + dir))];
       if (!next) return;
       select(next.id);
-      listRef.current?.querySelector<HTMLElement>(`[data-note="${next.id}"]`)?.focus({ preventScroll: false });
+      listRef.current?.querySelector<HTMLElement>(`[data-note="${next.id}"]`)?.focus();
     },
     [ordered, selectedId, select],
   );
   const backToList = useCallback(() => {
     (document.activeElement as HTMLElement | null)?.blur?.();
     if (selectedId) listRef.current?.querySelector<HTMLElement>(`[data-note="${selectedId}"]`)?.focus();
-    if (!window.matchMedia("(min-width: 900px)").matches) select(null);
-  }, [selectedId, select]);
+    if (!window.matchMedia("(min-width: 900px)").matches || listView !== "list") select(null);
+  }, [selectedId, select, listView]);
 
-  // Op het volle scherm overal: N nieuwe notitie, / zoeken, ↑/↓ wisselen, Esc terug naar de lijst.
+  // Op het volle scherm overal: N nieuw, T snel toevoegen, / zoeken, ↑/↓ wisselen, spatie afvinken, Esc terug.
   useEffect(() => {
     if (!full) return;
     const onKey = (e: KeyboardEvent) => {
@@ -381,6 +538,9 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         void create("", "title");
+      } else if (e.key === "t" || e.key === "T") {
+        e.preventDefault();
+        addRef.current?.focus();
       } else if (e.key === "/") {
         e.preventDefault();
         searchRef.current?.focus();
@@ -393,12 +553,14 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
       } else if (e.key === "Enter" && selectedId && document.activeElement?.closest(".tt-notes")) {
         e.preventDefault();
         focusEditor.current?.();
+      } else if (e.key === " " && selected?.kind === "task" && document.activeElement?.closest(".tt-notes")) {
+        e.preventDefault();
+        void toggleDone(selected);
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   });
-  // Op de databasepagina alleen binnen de lijst (daar houdt de database toetsen bij zich).
   const onListKey = (e: React.KeyboardEvent) => {
     if (full || isTyping(e.target)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -407,129 +569,253 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
     }
   };
 
-  // --- Weergave -------------------------------------------------------------------------------------------
-  const listTitle =
-    list === "all" ? "Alle notities" : list === "pinned" ? "Vastgezet" : list === "none" ? "Zonder lijst" : (options.find((o) => o.id === list)?.name ?? "Alle notities");
-  const optionOf = (r: Row) => options.find((o) => o.id === listOf(r));
+  // --- Weergave van één item --------------------------------------------------------------------------------
+  const listTitle = (() => {
+    const smart = SMART_LISTS.find((s) => s.key === list);
+    if (smart) return smart.label;
+    if (list === TODO_LIST) return todo?.title || "To Do";
+    if (currentOption) return currentOption.name || "Naamloos";
+    if (list.startsWith("folder:")) return folders.find((f) => f.id === list.slice(7))?.name ?? "Map";
+    return "Alles";
+  })();
+  const showListChip = !singleList;
 
-  const noteItem = (r: Row, opts: { compact?: boolean } = {}) => {
-    const opt = optionOf(r);
-    const text = textOf(r);
-    const inner = (
+  const itemBody = (i: NoteItem, opts: { card?: boolean } = {}) => {
+    const opt = optionOf(i);
+    const text = i.kind === "note" || opts.card ? textOf(i) : "";
+    return (
       <>
         <span className="tt-note-title">
-          <span>{r.title || "Naamloos"}</span>
-          {isPinned(r) && <Pin aria-label="Vastgezet" className="tt-pin-mark" />}
+          {i.kind === "task" && <CheckButton done={i.done} disabled={!editableOf(i)} onToggle={() => void toggleDone(i)} label={i.done ? "Weer openzetten" : "Afvinken"} />}
+          <span className={i.kind === "task" && i.done ? "done" : undefined}>{i.title || "Naamloos"}</span>
+          {i.pinned && <Pin aria-label="Vastgezet" className="tt-pin-mark" />}
         </span>
-        {text && !opts.compact && <span className="tt-note-preview">{text}</span>}
+        {text && <span className="tt-note-preview">{text}</span>}
         <span className="tt-note-meta">
-          {noteDate(sort === "created" ? r.createdAt : (liveTime[r.id] ?? r.updatedAt))}
-          {opt && (list === "all" || list === "pinned" || mode === "widget") && (
-            <>
+          {i.kind === "task" ? <DueLabel due={i.due} today={today} done={i.done} /> : noteDate(sort === "created" ? i.createdAt : (liveTime[i.id] ?? i.updatedAt))}
+          {showListChip && opt && (
+            <span className="tt-meta-chip">
               <span className={`tt-dot c-${opt.color}`} aria-hidden />
-              <span>{opt.name}</span>
-            </>
+              {opt.name}
+            </span>
+          )}
+          {showListChip && i.source === "todo" && (
+            <span className="tt-meta-chip">
+              <SquareCheckBig aria-hidden className="tt-meta-icon" />
+              {todo?.title || "To Do"}
+            </span>
+          )}
+          {i.tag && (
+            <span className="tt-meta-chip">
+              <span className={`tt-dot c-${i.tag.color}`} aria-hidden />
+              {i.tag.name}
+            </span>
           )}
         </span>
       </>
     );
+  };
+
+  const noteItem = (i: NoteItem) => {
     if (mode === "widget")
       return (
-        <li key={r.id}>
+        <li key={i.id}>
           {/* In de editor komt een klik op een gewone link niet aan; daarom zelf navigeren. */}
-          <a href={fullHref(r.id)} className="tt-note" onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (e.preventDefault(), router.push(fullHref(r.id)))}>
-            {inner}
+          <a href={fullHref(i.id)} className={"tt-note" + (i.kind === "task" ? " task" : "")} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (e.preventDefault(), router.push(fullHref(i.id)))}>
+            {itemBody(i)}
           </a>
         </li>
       );
     return (
-      <li key={r.id}>
-        <button
-          type="button"
-          data-note={r.id}
-          className={"tt-note" + (r.id === selectedId ? " active" : "")}
-          onClick={() => select(r.id)}
-          onPointerEnter={() => prefetch(r.id)}
-          onFocus={() => prefetch(r.id)}
-          aria-current={r.id === selectedId ? "true" : undefined}
+      <li key={i.id}>
+        <div
+          role="button"
+          tabIndex={0}
+          data-note={i.id}
+          className={"tt-note" + (i.kind === "task" ? " task" : "") + (i.id === selectedId ? " active" : "")}
+          onClick={() => select(i.id)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !full) {
+              e.preventDefault();
+              select(i.id);
+            }
+          }}
+          onPointerEnter={() => prefetch(i.id)}
+          onFocus={() => prefetch(i.id)}
+          aria-current={i.id === selectedId ? "true" : undefined}
         >
-          {inner}
-        </button>
+          {itemBody(i)}
+        </div>
       </li>
     );
   };
 
-  // Blok op een andere pagina: kort en krachtig.
+  // --- Blok op een andere pagina: wat vandaag moet, vastgezet en recent ---------------------------------------
   if (mode === "widget") {
-    const recent = [...visible.pinned, ...visible.rest].slice(0, WIDGET_ROWS);
+    const open = filterItems(items, "all", today);
+    const dueNow = open.filter((i) => i.kind === "task" && i.due && dueDay(i.due)! <= today);
+    const pinned = open.filter((i) => i.pinned && !dueNow.includes(i));
+    const recent = open.filter((i) => !dueNow.includes(i) && !pinned.includes(i)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const shown = [...dueNow, ...pinned, ...recent].slice(0, WIDGET_ROWS);
+    const go = (href: string) => (e: React.MouseEvent) => (e.preventDefault(), router.push(href));
     return (
       <div className="tt-widget">
         <div className="tt-widget-head">
-          <a href={fullHref()} className="tt-widget-title" onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (e.preventDefault(), router.push(fullHref()))}>
+          <a href={fullHref()} className="tt-widget-title" onMouseDown={(e) => e.stopPropagation()} onClick={go(fullHref())}>
             <NotebookText aria-hidden /> {databaseTitle || "Notities"}
           </a>
-          <span className="tt-count">{rows.length}</span>
-          <a href={fullHref()} className="btn ghost small tt-widget-all" onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (e.preventDefault(), router.push(fullHref()))}>
-            Alle notities <Maximize2 aria-hidden />
+          <span className="tt-count">{open.length}</span>
+          {dueNow.length > 0 && <span className="tt-due today">{dueNow.length} vandaag</span>}
+          <a href={fullHref()} className="btn ghost small tt-widget-all" onMouseDown={(e) => e.stopPropagation()} onClick={go(fullHref())}>
+            Alles openen <Maximize2 aria-hidden />
           </a>
         </div>
         {editable && <QuickAdd value={draft} onChange={setDraft} onSubmit={(t) => void create(t, "body")} placeholder="Notitie toevoegen" />}
-        <ul className="tt-widget-list">{recent.map((r) => noteItem(r))}</ul>
-        {!rows.length && <p className="muted tt-empty">Nog geen notities.</p>}
+        <ul className="tt-widget-list">{shown.map(noteItem)}</ul>
+        {!items.length && <p className="muted tt-empty">Nog niets.</p>}
       </div>
     );
   }
 
-  const sideItem = (key: ListKey, label: string, icon: React.ReactNode, count: number | undefined, option?: Option) => (
+  // --- Zijbalk ----------------------------------------------------------------------------------------------
+  const sideItem = (key: string, label: string, icon: React.ReactNode, count: number | undefined, menu?: React.ReactNode) => (
     <li key={key} className="tt-list-row">
       <button type="button" className={"tt-list" + (list === key ? " active" : "")} onClick={() => setList(key)} aria-current={list === key ? "true" : undefined}>
         {icon}
         <span className="tt-list-name">{label}</span>
         <span className="tt-count">{count || ""}</span>
       </button>
-      {option && schemaEditable && (
-        <Popover label={`Lijst ${option.name} aanpassen`} trigger={<MoreHorizontal aria-hidden />} triggerClassName="tt-list-menu" width={230}>
-          {(close) => <ListMenu option={option} onRename={(n) => renameList(option, n)} onColor={(c) => recolorList(option, c)} onDelete={() => (deleteList(option), close())} />}
-        </Popover>
-      )}
+      {menu}
     </li>
   );
+  const listMenu = (o: Option) =>
+    schemaEditable ? (
+      <Popover label={`Lijst ${o.name} aanpassen`} trigger={<MoreHorizontal aria-hidden />} triggerClassName="tt-list-menu" width={250}>
+        {(close) => <ListMenu option={o} folders={folders} onChange={(patch) => patchList(o, patch)} onNewFolder={addFolder} onDelete={() => (deleteList(o), close())} />}
+      </Popover>
+    ) : undefined;
+  const listIcon = (o: Option) =>
+    listKind(o) === "task" ? <SquareCheckBig aria-hidden className={`tt-list-icon tt-ink c-${o.color}`} /> : <span className={`tt-dot c-${o.color}`} aria-hidden />;
+  const looseLists = options.filter((o) => !o.folder || !folders.some((f) => f.id === o.folder));
+
+  const viewSwitch = (
+    <div className="tt-seg tt-view-switch" role="radiogroup" aria-label="Weergave">
+      {(["list", "board", "calendar"] as ListView[]).map((v) => {
+        const Icon = v === "list" ? ListIcon : v === "board" ? Kanban : CalendarDays;
+        return (
+          <button key={v} type="button" role="radio" aria-checked={listView === v} className={listView === v ? "on" : ""} title={VIEW_LABELS[v]} aria-label={VIEW_LABELS[v]} onClick={() => setListView(v)}>
+            <Icon aria-hidden />
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  // Bord: één lijst (of Vandaag/7 dagen) op deadline; anders per lijst.
+  const byDue = singleList || list === "today" || list === "week" || list === "done";
+  const boardColumns: { key: string; label: string; color?: Option["color"] | null; items: NoteItem[] }[] = (() => {
+    if (byDue) return dueColumns(singleList ? filterItems(items, list, today) : visibleItems, today);
+    const cols: { key: string; label: string; color?: Option["color"] | null; items: NoteItem[] }[] = [];
+    if (todo && (list === "all" || list === "pinned")) cols.push({ key: TODO_LIST, label: todo.title || "To Do", items: visibleItems.filter((i) => i.source === "todo") });
+    for (const o of list.startsWith("folder:") ? options.filter((x) => x.folder === list.slice(7)) : options)
+      cols.push({ key: o.id, label: o.name || "Naamloos", color: o.color, items: visibleItems.filter((i) => i.listId === o.id) });
+    if (list !== "pinned" && !list.startsWith("folder:")) cols.push({ key: "inbox", label: "Postvak In", items: visibleItems.filter((i) => i.source === "notes" && i.listId === null) });
+    return cols;
+  })();
+  const onBoardDrop = (itemId: string, col: string) => {
+    const i = itemById.get(itemId);
+    if (!i) return;
+    if (byDue) {
+      if (col === "done") return void (!i.done && toggleDone(i));
+      if (col === "overdue") return;
+      if (i.done) void toggleDone(i);
+      const day = col === "today" ? today : col === "week" ? addDays(today, 1) : col === "later" ? addDays(today, 7) : null;
+      void setDue(i, day);
+      return;
+    }
+    if (i.source !== "notes" || col === TODO_LIST) return void showToast("Taken uit je To Do blijven in de To Do.");
+    moveToList(i, col === "inbox" ? null : col);
+  };
+
+  const calendarItems = list === "today" || list === "week" ? filterItems(items, "all", today) : singleList ? filterItems(items, list, today) : visibleItems;
+  const wide = listView !== "list";
+  const selectedTitle = (selected?.source === "todo" ? todo?.rows : rows)?.find((r) => r.id === selected?.id)?.title ?? selected?.title ?? "";
+  const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
   return (
-    <div className={`tt tt-${mode}` + (selected ? " tt-has-note" : "") + (sideOpen ? "" : " tt-side-closed")}>
+    <div className={`tt tt-${mode}` + (selected ? " tt-has-note" : "") + (sideOpen ? "" : " tt-side-closed") + (wide ? " tt-wide" : "")}>
       <nav className="tt-side" aria-label="Lijsten">
         <ul>
-          {sideItem("all", "Alle notities", <Inbox aria-hidden className="tt-list-icon" />, counts.all)}
-          {sideItem("pinned", "Vastgezet", <Pin aria-hidden className="tt-list-icon" />, counts.pinned)}
+          {SMART_LISTS.filter((s) => s.key !== "done").map((s) => {
+            const Icon = SMART_ICONS[s.key];
+            return sideItem(s.key, s.label, <Icon aria-hidden className="tt-list-icon" />, counts[s.key]);
+          })}
         </ul>
         <p className="tt-side-head">Lijsten</p>
         <ul>
-          {options.map((o) => sideItem(o.id, o.name || "Naamloos", <span className={`tt-dot c-${o.color}`} aria-hidden />, counts[o.id], o))}
-          {counts.none > 0 && sideItem("none", "Zonder lijst", <span className="tt-dot tt-dot-empty" aria-hidden />, counts.none)}
+          {todo && sideItem(TODO_LIST, todo.title || "To Do", <SquareCheckBig aria-hidden className="tt-list-icon" />, counts[TODO_LIST])}
+          {looseLists.map((o) => sideItem(`list:${o.id}`, o.name || "Naamloos", listIcon(o), counts[`list:${o.id}`], listMenu(o)))}
+          {folders.map((f) => {
+            const open = !closed.includes(`folder:${f.id}`);
+            const inFolder = options.filter((o) => o.folder === f.id);
+            return (
+              <li key={f.id} className="tt-folder">
+                <div className="tt-list-row">
+                  <button type="button" className={"tt-list" + (list === `folder:${f.id}` ? " active" : "")} onClick={() => setList(`folder:${f.id}`)}>
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      className="tt-folder-toggle"
+                      aria-label={open ? `Map ${f.name} inklappen` : `Map ${f.name} uitklappen`}
+                      aria-expanded={open}
+                      onClick={(e) => (e.stopPropagation(), toggleClosed(`folder:${f.id}`))}
+                      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), e.stopPropagation(), toggleClosed(`folder:${f.id}`))}
+                    >
+                      {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+                    </span>
+                    <Folder aria-hidden className="tt-list-icon" />
+                    <span className="tt-list-name">{f.name}</span>
+                    <span className="tt-count">{counts[`folder:${f.id}`] || ""}</span>
+                  </button>
+                  {schemaEditable && (
+                    <Popover label={`Map ${f.name} aanpassen`} trigger={<MoreHorizontal aria-hidden />} triggerClassName="tt-list-menu" width={230}>
+                      {(close) => <FolderMenu name={f.name} onRename={(n) => renameFolder(f.id, n)} onDelete={() => (deleteFolder(f.id), close())} />}
+                    </Popover>
+                  )}
+                </div>
+                {open && <ul className="tt-folder-lists">{inFolder.map((o) => sideItem(`list:${o.id}`, o.name || "Naamloos", listIcon(o), counts[`list:${o.id}`], listMenu(o)))}</ul>}
+              </li>
+            );
+          })}
         </ul>
         {!listProp && <p className="muted tt-hint">Voeg een veld van het type Keuze toe; de opties worden je lijsten.</p>}
-        {listProp && schemaEditable && editable &&
-          (newList === null ? (
-            <button type="button" className="btn ghost small tt-add-list" onClick={() => setNewList("")}>
-              <Plus aria-hidden /> Lijst
-            </button>
-          ) : (
-            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
-              className="tt-input"
-              autoFocus
-              value={newList}
-              placeholder="Naam van de lijst…"
-              aria-label="Naam van de nieuwe lijst"
-              onChange={(e) => setNewList(e.target.value)}
-              onBlur={() => setNewList(null)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  addList(newList);
-                  setNewList(null);
-                } else if (e.key === "Escape") setNewList(null);
-              }}
-            />
-          ))}
+        {listProp && schemaEditable && editable && (
+          <div className="tt-side-add">
+            {newList === null ? (
+              <button type="button" className="btn ghost small tt-add-list" onClick={() => setNewList("")}>
+                <Plus aria-hidden /> Lijst
+              </button>
+            ) : (
+              <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+                className="tt-input"
+                autoFocus
+                value={newList}
+                placeholder="Naam van de lijst…"
+                aria-label="Naam van de nieuwe lijst"
+                onChange={(e) => setNewList(e.target.value)}
+                onBlur={() => setNewList(null)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    addList(newList, list.startsWith("folder:") ? list.slice(7) : undefined);
+                    setNewList(null);
+                  } else if (e.key === "Escape") setNewList(null);
+                }}
+              />
+            )}
+            <NewFolderButton onCreate={(n) => addFolder(n)} />
+          </div>
+        )}
+        <ul className="tt-side-foot">{sideItem("done", "Voltooid", <CircleCheckBig aria-hidden className="tt-list-icon" />, undefined)}</ul>
       </nav>
 
       <section className="tt-middle" aria-label={listTitle} onKeyDown={onListKey}>
@@ -538,17 +824,20 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
             <PanelLeft aria-hidden />
           </button>
           <h2>{listTitle}</h2>
-          <button
-            type="button"
-            className="btn ghost small"
-            title={`Sorteren: ${SORT_LABELS[sort]}`}
-            aria-label={`Sorteren: ${SORT_LABELS[sort]}. Klik voor de volgende sortering.`}
-            onClick={() => setSort(SORT_ORDER[(SORT_ORDER.indexOf(sort) + 1) % SORT_ORDER.length])}
-          >
-            <ArrowDownUp aria-hidden />
-          </button>
-          {editable && (
-            <button type="button" className="btn ghost small" onClick={() => void create("", "title")} title={full ? "Nieuwe notitie (N)" : "Nieuwe notitie"} aria-label="Nieuwe notitie">
+          {viewSwitch}
+          {listView === "list" && list !== "today" && list !== "week" && (
+            <button
+              type="button"
+              className="btn ghost small"
+              title={`Sorteren: ${SORT_LABELS[sort]}`}
+              aria-label={`Sorteren: ${SORT_LABELS[sort]}. Klik voor de volgende sortering.`}
+              onClick={() => setSort(SORT_ORDER[(SORT_ORDER.indexOf(sort) + 1) % SORT_ORDER.length])}
+            >
+              <ArrowDownUp aria-hidden />
+            </button>
+          )}
+          {editable && list !== "done" && (
+            <button type="button" className="btn ghost small" onClick={() => void create("", "title")} title={full ? "Nieuw (N)" : "Nieuw"} aria-label={isTaskContext ? "Nieuwe taak" : "Nieuwe notitie"}>
               <SquarePen aria-hidden />
             </button>
           )}
@@ -558,90 +847,147 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
             </Link>
           )}
         </div>
-        {editable && <QuickAdd value={draft} onChange={setDraft} onSubmit={(t) => void create(t, "body")} placeholder={currentListValue ? `Notitie toevoegen aan "${listTitle}"` : "Notitie toevoegen"} />}
-        <label className="tt-search">
-          <Search aria-hidden className="tt-add-icon" />
-          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
-            ref={searchRef}
-            className="tt-input"
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                setQuery("");
-                (e.target as HTMLInputElement).blur();
-              } else if (e.key === "ArrowDown") {
-                e.preventDefault();
-                move(1);
-              }
-            }}
-            placeholder={full ? "Zoeken (/)" : "Zoeken"}
-            aria-label="Zoeken in titel en tekst"
+        {(list === TODO_LIST ? todo?.editable : editable) && list !== "done" && (
+          <QuickAdd
+            inputRef={addRef}
+            value={draft}
+            onChange={setDraft}
+            onSubmit={(t) => void create(t, "body")}
+            placeholder={isTaskContext ? `Taak toevoegen, bv. "Box bellen morgen"` : "Notitie toevoegen"}
           />
-        </label>
-        <div className="tt-notes" ref={listRef}>
-          {visible.pinned.length > 0 && list !== "pinned" && (
-            <>
-              <button type="button" className="tt-group" onClick={() => setPinnedOpen((o) => !o)} aria-expanded={pinnedOpen}>
-                <ChevronDown aria-hidden className={"tt-chevron" + (pinnedOpen ? "" : " closed")} />
-                Vastgezet <span className="tt-count">{visible.pinned.length}</span>
-              </button>
-              {pinnedOpen && <ul>{visible.pinned.map((r) => noteItem(r))}</ul>}
-            </>
-          )}
-          {list === "pinned" ? (
-            <ul>{visible.pinned.map((r) => noteItem(r))}</ul>
-          ) : (
-            visible.rest.length > 0 && (
-              <>
-                {visible.pinned.length > 0 && <p className="tt-group tt-group-static">Notities <span className="tt-count">{visible.rest.length}</span></p>}
-                <ul>{visible.rest.map((r) => noteItem(r))}</ul>
-              </>
-            )
-          )}
-          {!visible.pinned.length && !visible.rest.length && (
-            <p className="muted tt-empty">{query ? "Geen notities gevonden." : list === "pinned" ? "Nog niets vastgezet." : editable ? "Nog geen notities. Typ hierboven, of druk op N." : "Nog geen notities."}</p>
-          )}
-        </div>
+        )}
+        {listView === "list" && (
+          <label className="tt-search">
+            <Search aria-hidden className="tt-add-icon" />
+            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+              ref={searchRef}
+              className="tt-input"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setQuery("");
+                  (e.target as HTMLInputElement).blur();
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  move(1);
+                }
+              }}
+              placeholder={full ? "Zoeken (/)" : "Zoeken"}
+              aria-label="Zoeken in titel en tekst"
+            />
+          </label>
+        )}
+        {listView === "list" && (
+          <div className="tt-notes" ref={listRef}>
+            {groups.map((g) => (
+              <div key={g.key}>
+                {g.label &&
+                  (g.collapsible ? (
+                    <button type="button" className="tt-group" onClick={() => toggleClosed(g.key)} aria-expanded={!closed.includes(g.key)}>
+                      <ChevronDown aria-hidden className={"tt-chevron" + (closed.includes(g.key) ? " closed" : "")} />
+                      {g.label} <span className="tt-count">{g.items.length}</span>
+                    </button>
+                  ) : (
+                    <p className={"tt-group tt-group-static" + (g.key === "overdue" ? " overdue" : "")}>
+                      {g.label} <span className="tt-count">{g.items.length}</span>
+                    </p>
+                  ))}
+                {!(g.collapsible && closed.includes(g.key)) && <ul>{g.items.map(noteItem)}</ul>}
+              </div>
+            ))}
+            {!groups.length && (
+              <p className="muted tt-empty">
+                {query
+                  ? "Niets gevonden."
+                  : list === "today"
+                    ? "Niets voor vandaag. Lekker bezig!"
+                    : list === "week"
+                      ? "Niets met een deadline deze week."
+                      : list === "done"
+                        ? "Nog niets afgevinkt."
+                        : list === "pinned"
+                          ? "Nog niets vastgezet."
+                          : editable
+                            ? "Nog leeg. Typ hierboven, of druk op N."
+                            : "Nog leeg."}
+              </p>
+            )}
+          </div>
+        )}
+        {listView === "board" && <NotesBoard columns={boardColumns} selectedId={selectedId} onSelect={(id) => select(id)} renderCard={(i) => itemBody(i, { card: true })} onDrop={editable ? onBoardDrop : undefined} />}
+        {listView === "calendar" && (
+          <NotesCalendar
+            items={calendarItems}
+            today={today}
+            selectedId={selectedId}
+            onSelect={(id) => select(id)}
+            onMove={
+              editable
+                ? (id, day) => {
+                    const i = itemById.get(id);
+                    if (i) void setDue(i, day);
+                  }
+                : undefined
+            }
+            onCreate={editable ? (day) => void create("", "title", day) : undefined}
+          />
+        )}
       </section>
 
-      <section className="tt-detail" aria-label="Notitie">
+      <section className="tt-detail" aria-label={selected?.kind === "task" ? "Taak" : "Notitie"}>
         {!selected ? (
           <div className="tt-empty-detail">
             <NotebookText aria-hidden />
-            <p className="muted">{editable ? (full ? "Kies een notitie, of druk op N voor een nieuwe." : "Kies een notitie, of maak een nieuwe.") : "Kies een notitie."}</p>
+            <p className="muted">{editable ? (full ? "Kies iets uit de lijst, of druk op N voor iets nieuws." : "Kies iets uit de lijst, of maak iets nieuws.") : "Kies iets uit de lijst."}</p>
           </div>
         ) : (
           <>
             <div className="tt-detail-bar">
               <button type="button" className="btn ghost small tt-back" onClick={() => select(null)} aria-label="Terug naar de lijst">
-                <ChevronLeft aria-hidden /> Notities
+                <ChevronLeft aria-hidden /> {listTitle}
               </button>
-              {listProp && (
+              {selected.kind === "task" && <CheckButton done={selected.done} disabled={!editableOf(selected)} onToggle={() => void toggleDone(selected)} label={selected.done ? "Weer openzetten" : "Afvinken"} />}
+              <label className={"tt-due-chip" + dueClass(selected)} title="Deadline">
+                <CalendarDays aria-hidden />
+                <span>{selected.due ? dayLabel(dueDay(selected.due)!, today) : "Deadline"}</span>
+                <input type="date" value={dueDay(selected.due) ?? ""} disabled={!editableOf(selected)} aria-label="Deadline" onChange={(e) => void setDue(selected, e.target.value || null)} />
+              </label>
+              {selected.due && editableOf(selected) && (
+                <button type="button" className="btn ghost small tt-icon-btn" onClick={() => void setDue(selected, null)} aria-label="Deadline weghalen" title="Deadline weghalen">
+                  <X aria-hidden />
+                </button>
+              )}
+              {selected.source === "notes" && listProp ? (
                 <span className={"tt-chip-select" + (optionOf(selected) ? ` c-${optionOf(selected)!.color}` : "")}>
-                  <select aria-label="Lijst" value={known(listOf(selected)) ? listOf(selected)! : ""} disabled={!editable} onChange={(e) => moveToList(selected, e.target.value || null)}>
-                    <option value="">Zonder lijst</option>
+                  <select aria-label="Lijst" value={selected.listId ?? ""} disabled={!editable} onChange={(e) => moveToList(selected, e.target.value || null)}>
+                    <option value="">Postvak In</option>
                     {options.map((o) => (
                       <option key={o.id} value={o.id}>{o.name || "Naamloos"}</option>
                     ))}
                   </select>
                 </span>
-              )}
+              ) : selected.source === "todo" ? (
+                <span className="tt-chip-select tt-chip-static">
+                  <SquareCheckBig aria-hidden /> {todo?.title || "To Do"}
+                </span>
+              ) : null}
               <span className="tt-detail-spacer" />
-              {editable && (pinProp || schemaEditable) && (
+              {selected.source === "notes" && editable && (pinProp || schemaEditable) && (
                 <button
                   type="button"
-                  className={"btn ghost small tt-icon-btn" + (isPinned(selected) ? " on" : "")}
+                  className={"btn ghost small tt-icon-btn" + (selected.pinned ? " on" : "")}
                   onClick={() => void togglePin(selected)}
-                  aria-pressed={isPinned(selected)}
-                  title={isPinned(selected) ? "Losmaken" : "Vastzetten"}
-                  aria-label={isPinned(selected) ? "Losmaken" : "Vastzetten"}
+                  aria-pressed={selected.pinned}
+                  title={selected.pinned ? "Losmaken" : "Vastzetten"}
+                  aria-label={selected.pinned ? "Losmaken" : "Vastzetten"}
                 >
                   <Pin aria-hidden />
                 </button>
               )}
-              <Popover label="Meer" trigger={<MoreHorizontal aria-hidden />} triggerClassName="btn ghost small tt-icon-btn" width={220}>
+              <Popover label="Meer" trigger={<MoreHorizontal aria-hidden />} triggerClassName="btn ghost small tt-icon-btn" width={230}>
                 {(close) => (
                   <ul className="opt-list">
                     <li>
@@ -649,7 +995,7 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
                         <ExternalLink className="inline-icon" aria-hidden /> Openen als pagina
                       </Link>
                     </li>
-                    {editable && (
+                    {editableOf(selected) && (
                       <li>
                         <button type="button" className="danger" onClick={() => (close(), remove(selected))}>
                           <Trash2 className="inline-icon" aria-hidden /> Naar de prullenbak
@@ -662,16 +1008,21 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
                   </ul>
                 )}
               </Popover>
+              {wide && (
+                <button type="button" className="btn ghost small tt-icon-btn tt-close" onClick={() => select(null)} aria-label="Sluiten" title="Sluiten (Esc)">
+                  <X aria-hidden />
+                </button>
+              )}
             </div>
             <div className="tt-sheet">
               <NoteTitle
                 key={`t-${selected.id}`}
-                row={selected}
-                editable={editable}
+                title={selectedTitle}
+                editable={editableOf(selected)}
+                done={selected.kind === "task" && selected.done}
                 autoFocus={focusOnOpen.current === "title"}
-                onSave={(title) => api.updateRow(selected.id, { title })}
+                onSave={(title) => apiOf(selected).updateRow(selected.id, { title })}
                 onEnter={() => {
-                  // Is de editor nog niet klaar, dan zet hij de cursor erin zodra hij er is.
                   if (focusEditor.current) focusEditor.current();
                   else focusOnOpen.current = "body";
                 }}
@@ -684,7 +1035,7 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
                     key={note.id}
                     pageId={note.id}
                     initialState={note.state}
-                    editable={note.editable && editable}
+                    editable={note.editable && editableOf(selected)}
                     userName={who.current.userName}
                     userId={who.current.userId}
                     template={null}
@@ -705,89 +1056,5 @@ export function TickTickView({ mode, api, databaseId, databaseTitle, schema, vie
         )}
       </section>
     </div>
-  );
-}
-
-function QuickAdd({ value, onChange, onSubmit, placeholder }: { value: string; onChange: (v: string) => void; onSubmit: (title: string) => void; placeholder: string }) {
-  return (
-    <form
-      className="tt-add"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const t = value.trim();
-        if (!t) return;
-        onChange("");
-        onSubmit(t);
-      }}
-    >
-      <Plus aria-hidden className="tt-add-icon" />
-      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
-        className="tt-input"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        aria-label={`${placeholder} (Enter)`}
-      />
-    </form>
-  );
-}
-
-/** Lijst aanpassen: naam, kleur, verwijderen. */
-function ListMenu({ option, onRename, onColor, onDelete }: { option: Option; onRename: (name: string) => void; onColor: (c: Color) => void; onDelete: () => void }) {
-  const [name, setName] = useState(option.name);
-  return (
-    <div className="tt-list-edit">
-      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
-        value={name}
-        aria-label="Naam van de lijst"
-        onChange={(e) => setName(e.target.value)}
-        onBlur={() => onRename(name)}
-        onKeyDown={(e) => e.key === "Enter" && onRename(name)}
-      />
-      <div className="tt-colors" role="group" aria-label="Kleur">
-        {COLORS.map((c) => (
-          <button key={c} type="button" className={`tt-color c-${c}` + (option.color === c ? " on" : "")} title={COLOR_LABELS[c]} aria-label={COLOR_LABELS[c]} aria-pressed={option.color === c} onClick={() => onColor(c)} />
-        ))}
-      </div>
-      <button type="button" className="btn ghost small danger" onClick={onDelete}>
-        <Trash2 aria-hidden /> Lijst verwijderen
-      </button>
-    </div>
-  );
-}
-
-/** Titel van de notitie: opslaan bij verlaten of Enter (dan door naar de tekst). */
-function NoteTitle({ row, editable, autoFocus, onSave, onEnter }: { row: Row; editable: boolean; autoFocus: boolean; onSave: (title: string) => void; onEnter: () => void }) {
-  const [title, setTitle] = useState(row.title);
-  const focused = useRef(false);
-  useEffect(() => {
-    if (!focused.current) setTitle(row.title);
-  }, [row.title]);
-  const save = () => {
-    const t = title.trim();
-    if (t !== row.title) onSave(t);
-  };
-  if (!editable) return <h1 className="tt-title">{row.title || "Naamloos"}</h1>;
-  return (
-    <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
-      className="tt-title"
-      value={title}
-      autoFocus={autoFocus}
-      placeholder="Titel"
-      aria-label="Titel van de notitie"
-      onFocus={() => (focused.current = true)}
-      onChange={(e) => setTitle(e.target.value)}
-      onBlur={() => {
-        focused.current = false;
-        save();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === "ArrowDown") {
-          e.preventDefault();
-          save();
-          onEnter();
-        }
-      }}
-    />
   );
 }

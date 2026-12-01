@@ -41,7 +41,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
           <CircleCheckBig className="icon" aria-hidden /> Mijn taken
         </NavLink>
         <NavLink href="/notities">
-          <NotebookText className="icon" aria-hidden /> Notities
+          <NotebookText className="icon" aria-hidden /> Notities &amp; taken
         </NavLink>
         <NavLink href="/uren">
           <Timer className="icon" aria-hidden /> Uren

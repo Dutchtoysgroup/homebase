@@ -1,11 +1,12 @@
 import { notFound } from "next/navigation";
 import { AccessError } from "@/lib/access";
-import { getDatabase } from "@/lib/databases";
+import { getDatabase, rowPreviews } from "@/lib/databases";
+import { todoDatabaseFor } from "@/lib/notes";
 import { notesDatabaseFor } from "@/lib/notes";
 import { requireUser } from "@/lib/session";
 import { NotesApp } from "@/components/database/NotesApp";
 
-export const metadata = { title: "Notities" };
+export const metadata = { title: "Notities & taken" };
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -25,12 +26,16 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     if (e instanceof AccessError) notFound();
     throw e;
   }
-  const data = await getDatabase(user, databaseId);
-  const selected = params.notitie && UUID.test(params.notitie) && data.rows.some((r) => r.id === params.notitie) ? params.notitie : null;
+  // Je eigen notities krijgen je persoonlijke To Do erbij (één scherm voor notities en taken).
+  const todoId = requested ? null : await todoDatabaseFor(user);
+  const [data, todo] = await Promise.all([getDatabase(user, databaseId), todoId ? getDatabase(user, todoId).catch(() => null) : null]);
+  const todoPreviews = todo ? await rowPreviews(todo.rows.map((r) => r.id)) : undefined;
+  const selected =
+    params.notitie && UUID.test(params.notitie) && [...data.rows, ...(todo?.rows ?? [])].some((r) => r.id === params.notitie) ? params.notitie : null;
   return (
     <article className="notes-page">
       <h1 className="sr-only">{data.title || "Notities"}</h1>
-      <NotesApp databaseId={databaseId} initial={data} initialSelected={selected} />
+      <NotesApp databaseId={databaseId} initial={data} todo={todo} todoPreviews={todoPreviews} initialSelected={selected} />
     </article>
   );
 }

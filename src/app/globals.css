@@ -1647,6 +1647,89 @@ a.chart-title:hover { text-decoration: underline; }
 .tt-widget .tt-add { margin: 2px 4px 6px; }
 .tt-widget .tt-note-preview { -webkit-line-clamp: 1; }
 
+/* Taken: afvinkrondje, deadline, labels */
+.tt-check { width: 17px; height: 17px; flex: none; border-radius: 50%; border: 1.6px solid var(--hairline-strong); display: inline-grid; place-items: center; cursor: pointer; background: var(--card); transition: border-color var(--response-instant), background var(--response-instant); }
+.tt-check:hover { border-color: var(--primary); }
+.tt-check.on { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.tt-check svg { width: 11px; height: 11px; stroke-width: 3; }
+.tt-check:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.tt-check[aria-disabled] { cursor: default; opacity: .6; }
+.tt-note-title .done, .tt .tt-title.done { text-decoration: line-through; color: var(--muted-foreground); }
+.tt-note.task .tt-note-meta, .tt-note.task .tt-note-preview { padding-left: 24px; }
+.tt-due { font-size: 12px; color: var(--muted-foreground); }
+.tt-due.today { color: var(--accent-foreground); font-weight: 600; }
+.tt-due.overdue { color: var(--destructive); font-weight: 600; }
+.tt-due.week { color: var(--c-blue-fg); }
+.tt-meta-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; }
+.tt-meta-chip .tt-dot { margin: 0; }
+.tt-meta-icon { width: 12px; height: 12px; }
+.tt-group.overdue { color: var(--destructive); }
+.tt .tt-ink { background: none; }
+.tt .tt-ink.c-gray { color: var(--c-gray-fg); } .tt .tt-ink.c-brown { color: var(--c-brown-fg); } .tt .tt-ink.c-orange { color: var(--c-orange-fg); }
+.tt .tt-ink.c-yellow { color: var(--c-yellow-fg); } .tt .tt-ink.c-green { color: var(--c-green-fg); } .tt .tt-ink.c-blue { color: var(--c-blue-fg); }
+.tt .tt-ink.c-purple { color: var(--c-purple-fg); } .tt .tt-ink.c-pink { color: var(--c-pink-fg); } .tt .tt-ink.c-red { color: var(--c-red-fg); }
+/* Mappen en de onderkant van de zijbalk */
+.tt-folder-toggle { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: -4px; color: var(--muted-foreground); border-radius: 4px; }
+.tt-folder-toggle svg { width: 14px; height: 14px; }
+.tt-folder-toggle:hover { background: var(--hairline); }
+.tt-folder-lists { padding-left: 14px !important; }
+.tt-side { display: flex; flex-direction: column; }
+.tt-side-add { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 4px; }
+.tt-side-add .tt-input { flex: 1 1 100%; }
+.tt-side-foot { margin-top: auto !important; padding-top: 10px !important; border-top: 1px solid var(--hairline) !important; }
+.tt-field { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted-foreground); }
+/* Segmentknoppen: soort lijst en weergave */
+.tt-seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 9px; background: var(--secondary); }
+.tt-seg button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 5px 10px; border-radius: 7px; font: inherit; font-size: 13px; color: var(--muted-foreground); cursor: pointer; }
+.tt-seg button svg { width: 15px; height: 15px; }
+.tt-seg button.on { background: var(--card); color: var(--foreground); box-shadow: var(--shadow-xs); font-weight: 600; }
+.tt-view-switch button { padding: 4px 7px; }
+/* Notitiepaneel: deadline en lijst als chips */
+.tt-due-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--secondary); font-size: 13px; font-weight: 500; cursor: pointer; }
+.tt-due-chip svg { width: 14px; height: 14px; }
+.tt-due-chip.empty { color: var(--muted-foreground); font-weight: 400; }
+.tt-due-chip.today { color: var(--accent-foreground); background: var(--accent); }
+.tt-due-chip.overdue { color: var(--destructive); background: var(--destructive-soft); }
+.tt .tt-due-chip input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; padding: 0; box-shadow: none; }
+.tt .tt-due-chip input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.tt-chip-static { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; font-size: 13px; font-weight: 500; }
+.tt-chip-static svg { width: 14px; height: 14px; }
+/* Breed (bord, kalender): midden zo breed mogelijk, de notitie als paneel rechts */
+.tt.tt-wide { grid-template-columns: minmax(170px, 220px) minmax(0, 1fr) 0; }
+.tt.tt-wide.tt-has-note { grid-template-columns: minmax(170px, 220px) minmax(0, 1fr) minmax(340px, 34%); }
+.tt.tt-wide.tt-side-closed { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.tt.tt-wide.tt-side-closed.tt-has-note { grid-template-columns: 0 minmax(0, 1fr) minmax(340px, 38%); }
+.tt.tt-wide:not(.tt-has-note) .tt-detail { visibility: hidden; }
+.tt-wide .tt-middle { border-right: 0; }
+.tt-wide.tt-has-note .tt-detail { border-left: 1px solid var(--hairline); }
+.tt-close { margin-left: 2px; }
+.tt-board { flex: 1; display: flex; gap: 12px; overflow-x: auto; padding: 8px 12px 12px; align-items: flex-start; min-height: 0; }
+.tt-col { flex: 0 0 240px; display: flex; flex-direction: column; max-height: 100%; border-radius: 12px; background: var(--secondary); padding: 8px; }
+.tt-col.over { box-shadow: inset 0 0 0 2px var(--ring); }
+.tt-col-head { display: flex; align-items: center; gap: 6px; margin: 2px 4px 8px; font-size: 13.5px; }
+.tt-col ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; overflow-y: auto; }
+.tt-card { display: grid; gap: 3px; padding: 9px 10px; border-radius: 10px; background: var(--card); box-shadow: var(--shadow-xs); cursor: pointer; }
+.tt-card:hover { box-shadow: var(--shadow-sm); }
+.tt-card.active { box-shadow: 0 0 0 2px var(--ring); }
+.tt-card .tt-note-preview { -webkit-line-clamp: 3; }
+.tt-card.task .tt-note-meta { padding-left: 24px; }
+.tt-cal { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 4px 12px 12px; }
+.tt-cal-head { display: flex; align-items: center; gap: 4px; padding: 4px 0 8px; }
+.tt-cal-head strong { font-size: 15px; margin-right: 8px; text-transform: capitalize; }
+.tt-cal-note { margin-left: auto; font-size: 12.5px; }
+.tt-cal-grid { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: auto repeat(6, minmax(70px, 1fr)); border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; }
+.tt-cal-wd { font-size: 12px; color: var(--muted-foreground); padding: 6px 8px; border-bottom: 1px solid var(--hairline); }
+.tt-cal-day { display: flex; flex-direction: column; gap: 2px; padding: 4px; min-width: 0; border-right: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
+.tt-cal-day:nth-child(7n) { border-right: 0; }
+.tt-cal-day.out { background: color-mix(in srgb, var(--secondary) 60%, transparent); color: var(--muted-foreground); }
+.tt-cal-day.today .tt-cal-num { background: var(--primary); color: var(--primary-foreground); }
+.tt-cal-day.over { background: var(--accent); }
+.tt-cal-num { font-size: 12px; width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: 50%; }
+.tt-cal-item { border: 0; text-align: left; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5px; background: var(--accent); color: var(--accent-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.tt-cal-item.done { text-decoration: line-through; opacity: .6; }
+.tt-cal-item.active { box-shadow: 0 0 0 2px var(--ring); }
+.tt-cal-more { font-size: 11.5px; padding-left: 4px; }
+
 @media (max-width: 1100px) {
   .tt { grid-template-columns: minmax(150px, 190px) minmax(230px, 300px) minmax(0, 1fr); }
   .tt-sheet { padding-inline: 18px; }
@@ -1659,7 +1742,10 @@ a.chart-title:hover { text-decoration: underline; }
   .notes-page { height: auto; min-height: 0; }
   .tt-full { min-height: 0; }
   .tt-side, .tt.tt-side-closed .tt-side { visibility: visible; border-right: 0; border-bottom: 1px solid var(--hairline); display: flex; gap: 4px; overflow-x: auto; padding: 8px; flex: none; }
-  .tt-side ul { display: flex; gap: 4px; }
+  .tt-side ul { display: flex; gap: 4px; flex: none; }
+  .tt-side, .tt.tt-side-closed .tt-side { flex-direction: row; align-items: center; }
+  .tt-side-foot { margin: 0 !important; padding: 0 !important; border: 0 !important; }
+  .tt-folder-lists, .tt-folder-toggle, .tt-side-add { display: none !important; }
   .tt-side-head, .tt-hint, .tt-add-list, .tt-side .tt-input, .tt-side-toggle, .tt-list-menu, .notes-foot { display: none; }
   .tt-list { white-space: nowrap; width: auto; }
   .tt-list-row:hover .tt-count { visibility: visible; }
@@ -1669,4 +1755,10 @@ a.chart-title:hover { text-decoration: underline; }
   .tt-has-note .tt-detail { flex: 1; }
   .tt-back { display: inline-flex; }
   .tt-sheet { padding-inline: 16px; }
+  .tt.tt-wide .tt-detail { visibility: visible; }
+  .tt-board { padding-inline: 8px; }
+  .tt-col { flex-basis: 78vw; }
+  .tt-cal-grid { grid-template-rows: auto repeat(6, minmax(54px, 1fr)); }
+  .tt-cal-item { font-size: 10.5px; padding: 1px 3px; }
+  .tt-view-switch, .tt-middle-head { flex-wrap: wrap; }
 }
