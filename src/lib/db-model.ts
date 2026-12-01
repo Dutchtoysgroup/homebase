@@ -94,6 +94,10 @@ const optionSchema = z.object({
   name: z.string().max(100),
   color: z.enum(COLORS),
   group: z.enum(STATUS_GROUPS).optional(),
+  /** Notities en taken (scherm Notities): is deze lijst voor notities of taken, in welke map, en welke weergave. */
+  kind: z.enum(["note", "task"]).optional(),
+  folder: id.optional(),
+  view: z.enum(["list", "board", "calendar"]).optional(),
 });
 export type Option = z.infer<typeof optionSchema>;
 
@@ -102,6 +106,8 @@ const propertySchema = z.object({
   name: z.string().max(100),
   type: z.enum(PROPERTY_TYPES),
   options: z.array(optionSchema).max(200).optional(),
+  /** Mappen voor de opties (lijsten op het scherm Notities), in volgorde. */
+  folders: z.array(z.object({ id, name: z.string().max(60) })).max(30).optional(),
   /** Relatie: met welke database. */
   relation: z.object({ databaseId: z.uuid() }).optional(),
   /**

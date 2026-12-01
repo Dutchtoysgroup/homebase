@@ -3,8 +3,22 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
 import { AccessError, ensurePrivateSpace, getPageAccess, type CurrentUser } from "./access";
-import { createDatabase, getDatabase, rowPreviews, saveSchema } from "./databases";
-import { isNotesDatabase, newId, noteListProperty, notePinProperty, notesViewOf, type View } from "./db-model";
+import { createDatabase, createRow, getDatabase, rowPreviews, saveSchema, updateRow } from "./databases";
+import { writeContent } from "./api/content";
+import { dayKey, firstOfType, isNotesDatabase, newId, noteListProperty, notePinProperty, notesViewOf, PIN_PROPERTY_NAME, type Color, type DbSchema, type Property, type Props, type View } from "./db-model";
+import {
+  DONE_PROPERTY_NAME,
+  DUE_PROPERTY_NAME,
+  filterItems,
+  listKind,
+  noteDoneProperty,
+  noteDueProperty,
+  notesItems,
+  TODO_LIST,
+  todoItems,
+  type NoteItem,
+  type SmartKey,
+} from "./notes-model";
 
 /**
  * Notities als eigen scherm (/notities), in de stijl van TickTick: snel en simpel. De notities zelf zijn gewoon rijen
@@ -40,40 +54,261 @@ export async function notesDatabaseFor(user: CurrentUser, requested?: string | n
   return id;
 }
 
-/** Voor de API en MCP: lijsten en notities (zonder inhoud; die lees je met get_page). */
+/** Je persoonlijke To Do (voor het scherm Notities & taken), of null als die er niet (meer) is. */
+export async function todoDatabaseFor(user: CurrentUser): Promise<string | null> {
+  const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { todoPageId: true } });
+  if (!me?.todoPageId) return null;
+  return getPageAccess(user, me.todoPageId).then(
+    (a) => (a.page.kind === "database" && !a.page.deletedAt ? me.todoPageId : null),
+    () => null,
+  );
+}
+
+const SMART_NAMES: Record<string, SmartKey> = {
+  alles: "all", vandaag: "today", "volgende 7 dagen": "week", week: "week", "postvak in": "inbox", "zonder lijst": "inbox", vastgezet: "pinned", voltooid: "done",
+};
+
+/** Notities en taken voor de API en MCP, net als op het scherm: je notities plus (standaard) je persoonlijke To Do. */
 export async function listNotes(user: CurrentUser, opts: { databaseId?: string; list?: string; query?: string; limit?: number } = {}) {
   const databaseId = await notesDatabaseFor(user, opts.databaseId, { create: false });
-  const data = await getDatabase(user, databaseId);
-  const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
-  const pinProp = notePinProperty(data.schema);
+  const todoId = opts.databaseId ? null : await todoDatabaseFor(user);
+  const [data, todo] = await Promise.all([getDatabase(user, databaseId), todoId ? getDatabase(user, todoId).catch(() => null) : null]);
+  const view = notesViewOf(data.schema);
+  const listProp = noteListProperty(data.schema, view);
   const options = listProp?.options ?? [];
+  const folders = listProp?.folders ?? [];
+  const items = [...notesItems(data.schema, view, data.rows), ...(todo ? todoItems(todo.schema, todo.rows) : [])];
+  const today = dayKey(new Date());
+
+  let key = "all";
   const wanted = opts.list?.trim().toLowerCase();
-  const listId = wanted ? options.find((o) => o.name.toLowerCase() === wanted)?.id : undefined;
-  if (wanted && !listId && wanted !== "zonder lijst") throw new AccessError(`Lijst "${opts.list}" bestaat niet. Kies uit: ${options.map((o) => o.name).join(", ") || "(geen lijsten)"}.`);
-  const previews = data.previews ?? (await rowPreviews(data.rows.map((r) => r.id)));
+  if (wanted) {
+    const opt = options.find((o) => o.name.toLowerCase() === wanted);
+    const folder = folders.find((f) => f.name.toLowerCase() === wanted);
+    if (opt) key = `list:${opt.id}`;
+    else if (todo && wanted === (todo.title || "to do").toLowerCase()) key = TODO_LIST;
+    else if (SMART_NAMES[wanted]) key = SMART_NAMES[wanted];
+    else if (folder) key = `folder:${folder.id}`;
+    else
+      throw new AccessError(
+        `Lijst "${opts.list}" bestaat niet. Kies uit: ${["Vandaag", "Volgende 7 dagen", "Postvak In", "Vastgezet", "Voltooid", ...(todo ? [todo.title] : []), ...options.map((o) => o.name), ...folders.map((f) => f.name)].join(", ")}.`,
+      );
+  }
+  const previews = { ...(data.previews ?? (await rowPreviews(data.rows.map((r) => r.id)))), ...(todo ? await rowPreviews(todo.rows.map((r) => r.id)) : {}) };
   const q = opts.query?.trim().toLowerCase();
-  const notes = data.rows
-    .map((r) => {
-      const list = listProp ? (r.props[listProp.id] as string | null | undefined) : null;
-      return {
-        id: r.id,
-        title: r.title || "Naamloos",
-        list: options.find((o) => o.id === list)?.name ?? null,
-        pinned: Boolean(pinProp && r.props[pinProp.id] === true),
-        updatedAt: r.updatedAt,
-        preview: previews[r.id] ?? "",
-      };
-    })
-    .filter((n) => (wanted ? (wanted === "zonder lijst" ? n.list === null : n.list === options.find((o) => o.id === listId)?.name) : true))
-    .filter((n) => (q ? n.title.toLowerCase().includes(q) || n.preview.toLowerCase().includes(q) : true))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+  const found = filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id))
+    .filter((i) => (q ? i.title.toLowerCase().includes(q) || (previews[i.id] ?? "").toLowerCase().includes(q) : true))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt.localeCompare(a.updatedAt));
+  const listName = (i: NoteItem) => (i.source === "todo" ? todo?.title || "To Do" : (options.find((o) => o.id === i.listId)?.name ?? null));
   return {
     databaseId,
+    todoDatabaseId: todo?.id ?? null,
     title: data.title,
-    lists: options.map((o) => ({ name: o.name, color: o.color, count: data.rows.filter((r) => listProp && r.props[listProp.id] === o.id).length })),
-    total: notes.length,
-    notes: notes.slice(0, opts.limit ?? 100),
+    folders: folders.map((f) => ({ name: f.name, lists: options.filter((o) => o.folder === f.id).map((o) => o.name) })),
+    lists: [
+      ...(todo ? [{ name: todo.title || "To Do", type: "task" as const, color: null, folder: null, count: items.filter((i) => i.source === "todo" && !i.done).length }] : []),
+      ...options.map((o) => ({
+        name: o.name,
+        type: listKind(o),
+        color: o.color,
+        folder: folders.find((f) => f.id === o.folder)?.name ?? null,
+        count: items.filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length,
+      })),
+    ],
+    total: found.length,
+    notes: found.slice(0, opts.limit ?? 100).map((i) => ({
+      id: i.id,
+      title: i.title || "Naamloos",
+      type: i.kind,
+      list: listName(i),
+      deadline: i.due,
+      done: i.kind === "task" ? i.done : undefined,
+      pinned: i.pinned,
+      updatedAt: i.updatedAt,
+      preview: previews[i.id] ?? "",
+    })),
   };
+}
+
+/** Velden die pas nodig zijn als je ze gebruikt (zoals op het scherm): Vastgezet, Deadline, Klaar. */
+async function ensureNoteFields(user: CurrentUser, databaseId: string, wanted: { name: string; type: Property["type"] }[]): Promise<DbSchema> {
+  const data = await getDatabase(user, databaseId);
+  const missing = wanted.filter((w) => !data.schema.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
+  if (!missing.length) return data.schema;
+  if (!data.canEditSchema) throw new AccessError("Je mag de velden van deze database niet aanpassen.");
+  return saveSchema(user, databaseId, { ...data.schema, properties: [...data.schema.properties, ...missing.map((m) => ({ id: newId("p"), name: m.name, type: m.type }))] }, data.schema);
+}
+const TASK_FIELDS: { name: string; type: Property["type"] }[] = [
+  { name: DUE_PROPERTY_NAME, type: "date" },
+  { name: DONE_PROPERTY_NAME, type: "checkbox" },
+];
+
+const deadlineValue = (d: string | null | undefined) => (d ? { start: d } : null);
+
+/** Notitie of taak maken, zoals snel toevoegen op het scherm (lijst op naam, of je To Do). */
+export async function addNote(user: CurrentUser, input: { title: string; list?: string; deadline?: string | null; markdown?: string; pinned?: boolean; databaseId?: string }) {
+  const databaseId = await notesDatabaseFor(user, input.databaseId);
+  const data = await getDatabase(user, databaseId);
+  const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
+  const wanted = input.list?.trim().toLowerCase();
+  let row: { id: string };
+  const todoId = input.databaseId ? null : await todoDatabaseFor(user);
+  const todo = todoId && wanted ? await getDatabase(user, todoId) : null;
+  if (todo && wanted === (todo.title || "to do").toLowerCase()) {
+    const date = firstOfType(todo.schema, "date");
+    row = await createRow(user, todo.id, { title: input.title, props: date && input.deadline ? { [date.id]: deadlineValue(input.deadline) } : {} });
+  } else {
+    const opt = wanted && wanted !== "postvak in" ? listProp?.options?.find((o) => o.name.toLowerCase() === wanted) : undefined;
+    if (wanted && wanted !== "postvak in" && !opt) throw new AccessError(`Lijst "${input.list}" bestaat niet. Maak hem eerst met manage_note_lists.`);
+    const needsTask = Boolean(input.deadline) || listKind(opt) === "task";
+    const wantedFields = [...(needsTask ? TASK_FIELDS : []), ...(input.pinned ? [{ name: PIN_PROPERTY_NAME, type: "checkbox" as const }] : [])];
+    const schema = wantedFields.length ? await ensureNoteFields(user, databaseId, wantedFields) : data.schema;
+    const props: Props = {};
+    if (opt && listProp) props[listProp.id] = opt.id;
+    const due = noteDueProperty(schema);
+    if (input.deadline && due) props[due.id] = deadlineValue(input.deadline);
+    const pin = notePinProperty(schema);
+    if (input.pinned && pin) props[pin.id] = true;
+    row = await createRow(user, databaseId, { title: input.title, props });
+  }
+  if (input.markdown) await writeContent(user, row.id, { markdown: input.markdown, mode: "replace" });
+  return { id: row.id, url: `/notities?notitie=${row.id}` };
+}
+
+/** Notitie of taak bijwerken: afvinken, deadline, lijst, vastzetten, titel. Werkt ook voor je To Do. */
+export async function updateNote(user: CurrentUser, input: { id: string; title?: string; done?: boolean; deadline?: string | null; list?: string | null; pinned?: boolean }) {
+  const access = await getPageAccess(user, input.id);
+  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
+  const dbId = access.page.parentId;
+  const todoId = await todoDatabaseFor(user);
+  if (dbId === todoId) {
+    const todo = await getDatabase(user, dbId);
+    const props: Props = {};
+    const status = firstOfType(todo.schema, "status");
+    const date = firstOfType(todo.schema, "date");
+    if (input.done !== undefined && status) {
+      const target = status.options?.find((o) => o.group === (input.done ? "done" : "todo"));
+      if (target) props[status.id] = target.id;
+    }
+    if (input.deadline !== undefined && date) props[date.id] = deadlineValue(input.deadline);
+    if (input.list !== undefined || input.pinned !== undefined) throw new AccessError("Taken in je To Do hebben geen lijst of vastzetten.");
+    await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
+    return { ok: true };
+  }
+  const wanted: { name: string; type: Property["type"] }[] = [
+    ...(input.done !== undefined || input.deadline !== undefined ? TASK_FIELDS : []),
+    ...(input.pinned !== undefined ? [{ name: PIN_PROPERTY_NAME, type: "checkbox" as const }] : []),
+  ];
+  const schema = wanted.length ? await ensureNoteFields(user, dbId, wanted) : (await getDatabase(user, dbId)).schema;
+  const props: Props = {};
+  const due = noteDueProperty(schema);
+  const done = noteDoneProperty(schema);
+  const pin = notePinProperty(schema);
+  if (input.deadline !== undefined && due) props[due.id] = deadlineValue(input.deadline);
+  if (input.done !== undefined && done) props[done.id] = input.done;
+  if (input.pinned !== undefined && pin) props[pin.id] = input.pinned;
+  if (input.list !== undefined) {
+    const listProp = noteListProperty(schema, notesViewOf(schema));
+    if (!listProp) throw new AccessError("Deze database heeft geen lijsten.");
+    const name = input.list?.trim().toLowerCase();
+    const opt = name && name !== "postvak in" ? listProp.options?.find((o) => o.name.toLowerCase() === name) : undefined;
+    if (name && name !== "postvak in" && !opt) throw new AccessError(`Lijst "${input.list}" bestaat niet.`);
+    props[listProp.id] = opt?.id ?? null;
+  }
+  await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
+  return { ok: true };
+}
+
+/** Lijsten en mappen beheren, zoals in de zijbalk: maken, aanpassen (naam, type, kleur, map) en verwijderen. */
+export async function manageNoteLists(
+  user: CurrentUser,
+  input: {
+    action: "create_list" | "update_list" | "delete_list" | "create_folder" | "rename_folder" | "delete_folder";
+    name: string;
+    newName?: string;
+    type?: "note" | "task";
+    color?: Color;
+    folder?: string | null;
+    view?: "list" | "board" | "calendar";
+    databaseId?: string;
+  },
+) {
+  const databaseId = await notesDatabaseFor(user, input.databaseId);
+  const data = await getDatabase(user, databaseId);
+  if (!data.canEditSchema) throw new AccessError("Je mag de lijsten van deze database niet aanpassen.");
+  const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
+  if (!listProp) throw new AccessError("Deze database heeft geen keuzeveld voor lijsten.");
+  const options = listProp.options ?? [];
+  const folders = listProp.folders ?? [];
+  const name = input.name.trim();
+  const findOpt = () => {
+    const o = options.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!o) throw new AccessError(`Lijst "${name}" bestaat niet.`);
+    return o;
+  };
+  const findFolder = () => {
+    const f = folders.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!f) throw new AccessError(`Map "${name}" bestaat niet.`);
+    return f;
+  };
+  const folderId = (folder: string | null | undefined) => {
+    if (folder === undefined) return undefined;
+    if (folder === null || folder === "") return null;
+    const f = folders.find((x) => x.name.toLowerCase() === folder.trim().toLowerCase());
+    if (!f) throw new AccessError(`Map "${folder}" bestaat niet. Maak hem eerst met create_folder.`);
+    return f.id;
+  };
+  let next: Property = listProp;
+  switch (input.action) {
+    case "create_list": {
+      if (options.some((o) => o.name.toLowerCase() === name.toLowerCase())) throw new AccessError(`Lijst "${name}" bestaat al.`);
+      const f = folderId(input.folder);
+      next = { ...listProp, options: [...options, { id: newId("o"), name, color: input.color ?? "blue", kind: input.type ?? "note", ...(f ? { folder: f } : {}), ...(input.view ? { view: input.view } : {}) }] };
+      break;
+    }
+    case "update_list": {
+      const o = findOpt();
+      const f = folderId(input.folder);
+      next = {
+        ...listProp,
+        options: options.map((x) =>
+          x.id === o.id
+            ? {
+                ...x,
+                ...(input.newName ? { name: input.newName.trim() } : {}),
+                ...(input.type ? { kind: input.type } : {}),
+                ...(input.color ? { color: input.color } : {}),
+                ...(input.view ? { view: input.view } : {}),
+                ...(f !== undefined ? { folder: f ?? undefined } : {}),
+              }
+            : x,
+        ),
+      };
+      break;
+    }
+    case "delete_list": {
+      const o = findOpt();
+      next = { ...listProp, options: options.filter((x) => x.id !== o.id) };
+      break;
+    }
+    case "create_folder":
+      if (folders.some((f) => f.name.toLowerCase() === name.toLowerCase())) throw new AccessError(`Map "${name}" bestaat al.`);
+      next = { ...listProp, folders: [...folders, { id: newId("f"), name }] };
+      break;
+    case "rename_folder": {
+      const f = findFolder();
+      if (!input.newName?.trim()) throw new AccessError("Geef newName mee.");
+      next = { ...listProp, folders: folders.map((x) => (x.id === f.id ? { ...x, name: input.newName!.trim() } : x)) };
+      break;
+    }
+    case "delete_folder": {
+      const f = findFolder();
+      next = { ...listProp, folders: folders.filter((x) => x.id !== f.id), options: options.map((o) => (o.folder === f.id ? { ...o, folder: undefined } : o)) };
+      break;
+    }
+  }
+  await saveSchema(user, databaseId, { ...data.schema, properties: data.schema.properties.map((p) => (p.id === listProp.id ? next : p)) }, data.schema);
+  return { ok: true };
 }
 
 /**
