@@ -70,6 +70,8 @@ export interface NoteItem {
   priority: Priority;
   /** Wanneer herinneren: "YYYY-MM-DDTHH:MM" (of een dag, dan om 9:00). */
   reminder: string | null;
+  /** Herhaling (alleen taken). */
+  repeat: Repeat | null;
 }
 
 const byName = (schema: DbSchema, name: string, type: Property["type"]) =>
@@ -115,6 +117,7 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
   const done = noteDoneProperty(schema);
   const prio = notePriorityProperty(schema);
   const rem = noteReminderProperty(schema);
+  const rep = byName(schema, "Herhalen", "text");
   const options = listProp?.options ?? [];
   return rows.map((r) => {
     const raw = listProp ? ((r.props[listProp.id] as string | null | undefined) ?? null) : null;
@@ -136,6 +139,7 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
       tag: null,
       priority: priorityOf(prio, r.props[prio?.id ?? ""]),
       reminder: rem ? ((r.props[rem.id] as DateValue | null | undefined)?.start ?? null) : null,
+      repeat: rep ? parseRepeat(r.props[rep.id]) : null,
     };
   });
 }
@@ -145,6 +149,7 @@ export function todoItems(schema: DbSchema, rows: Row[]): NoteItem[] {
   const list = schema.properties.find((p) => p.type === "select" && p.name.trim().toLowerCase() !== PRIORITY_PROPERTY_NAME.toLowerCase());
   const prio = notePriorityProperty(schema);
   const rem = noteReminderProperty(schema);
+  const rep = byName(schema, "Herhalen", "text");
   const date = schema.properties.find((p) => p.type === "date" && p.name.trim().toLowerCase() !== REMINDER_PROPERTY_NAME.toLowerCase());
   return rows.map((r) => {
     const opt = list?.options?.find((o) => o.id === r.props[list.id]);
@@ -162,6 +167,7 @@ export function todoItems(schema: DbSchema, rows: Row[]): NoteItem[] {
       tag: opt ? { name: opt.name, color: opt.color } : null,
       priority: priorityOf(prio, r.props[prio?.id ?? ""]),
       reminder: rem ? ((r.props[rem.id] as DateValue | null | undefined)?.start ?? null) : null,
+      repeat: rep ? parseRepeat(r.props[rep.id]) : null,
     };
   });
 }
@@ -310,4 +316,170 @@ export function dueColumns(items: NoteItem[], today: string): { key: string; lab
     }
   }
   return cols.filter((c) => c.items.length || c.key === "today" || c.key === "none");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Herhalende taken
+// ---------------------------------------------------------------------------------------------
+
+export const REPEAT_PROPERTY_NAME = "Herhalen";
+export const noteRepeatProperty = (schema: DbSchema) => byName(schema, REPEAT_PROPERTY_NAME, "text");
+
+export type RepeatFreq = "daily" | "weekly" | "monthly" | "yearly";
+export interface Repeat {
+  freq: RepeatFreq;
+  interval: number;
+  /** Alleen wekelijks: weekdagen, 0 = zondag … 6 = zaterdag. */
+  days?: number[];
+  /** Volgende keer rekenen vanaf het afvinken in plaats van vanaf de deadline. */
+  fromDone?: boolean;
+}
+
+const RRULE_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+const FREQS: Record<string, RepeatFreq> = { DAILY: "daily", WEEKLY: "weekly", MONTHLY: "monthly", YEARLY: "yearly" };
+
+/** Als tekst in het veld Herhalen, zoals een RRULE: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH" (met ;FROM=DONE). */
+export function formatRepeat(r: Repeat): string {
+  const parts = [`FREQ=${r.freq.toUpperCase()}`, `INTERVAL=${Math.max(1, Math.round(r.interval))}`];
+  if (r.freq === "weekly" && r.days?.length) parts.push(`BYDAY=${[...new Set(r.days)].sort().map((d) => RRULE_DAYS[d]).join(",")}`);
+  if (r.fromDone) parts.push("FROM=DONE");
+  return parts.join(";");
+}
+
+export function parseRepeat(text: unknown): Repeat | null {
+  if (typeof text !== "string" || !text.trim()) return null;
+  const kv = Object.fromEntries(text.toUpperCase().replace(/^RRULE:/, "").split(";").map((p) => p.split("=").map((x) => x.trim())));
+  const freq = FREQS[kv.FREQ ?? ""];
+  if (!freq) return null;
+  const interval = Math.min(365, Math.max(1, Number(kv.INTERVAL) || 1));
+  const days = kv.BYDAY ? kv.BYDAY.split(",").map((d: string) => RRULE_DAYS.indexOf(d)).filter((d: number) => d >= 0) : undefined;
+  return { freq, interval, ...(freq === "weekly" && days?.length ? { days } : {}), ...(kv.FROM === "DONE" ? { fromDone: true } : {}) };
+}
+
+const weekdayOfDay = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
+function addMonthsClamped(day: string, months: number, dayOfMonth: number): string {
+  const [y, m] = day.split("-").map(Number);
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(dayOfMonth, last)).padStart(2, "0")}`;
+}
+
+/**
+ * De volgende deadline na afvinken. Vanaf de deadline (of, met fromDone, vanaf de dag van afvinken); de tijd blijft.
+ * Is de volgende keer al voorbij (lang niet afgevinkt), dan schuift hij door tot vandaag of later.
+ */
+export function nextDue(due: string | null, rule: Repeat, today: string): string {
+  const time = due && due.length === 16 ? due.slice(10) : "";
+  const start = rule.fromDone || !due ? today : dueDay(due)!;
+  const anchorDay = Number((due ? dueDay(due)! : today).slice(8, 10));
+  const step = (from: string): string => {
+    switch (rule.freq) {
+      case "daily":
+        return addDays(from, rule.interval);
+      case "weekly": {
+        const days = rule.days?.length ? [...rule.days].sort() : null;
+        if (!days) return addDays(from, 7 * rule.interval);
+        const wd = weekdayOfDay(from);
+        // Eerst later in dezelfde week (week begint op maandag), anders de eerste dag over `interval` weken.
+        const mondayBased = (d: number) => (d + 6) % 7;
+        const later = days.map(mondayBased).filter((d) => d > mondayBased(wd)).sort((a, b) => a - b)[0];
+        if (later !== undefined) return addDays(from, later - mondayBased(wd));
+        const weekStart = addDays(from, -mondayBased(wd));
+        return addDays(weekStart, 7 * rule.interval + Math.min(...days.map(mondayBased)));
+      }
+      case "monthly":
+        return addMonthsClamped(from, rule.interval, anchorDay);
+      case "yearly":
+        return addMonthsClamped(from, 12 * rule.interval, anchorDay);
+    }
+  };
+  let next = step(start);
+  for (let i = 0; next < today && i < 1000; i++) next = step(next);
+  return next + time;
+}
+
+const DAY_SHORT = ["zo", "ma", "di", "wo", "do", "vr", "za"];
+const MONTHS_SHORT = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+const joinNl = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} en ${xs[xs.length - 1]}`);
+
+/** "Elke dag", "Elke werkdag", "Elke week op ma en do", "Elke 2 weken", "Elke maand op de 15e", "Elk jaar op 3 dec". */
+export function repeatLabel(rule: Repeat | null, due: string | null): string {
+  if (!rule) return "";
+  const n = rule.interval;
+  const day = dueDay(due);
+  let label: string;
+  switch (rule.freq) {
+    case "daily":
+      label = n === 1 ? "Elke dag" : `Elke ${n} dagen`;
+      break;
+    case "weekly": {
+      const days = rule.days ?? [];
+      const workdays = days.length === 5 && [1, 2, 3, 4, 5].every((d) => days.includes(d));
+      if (workdays && n === 1) label = "Elke werkdag";
+      else label = `${n === 1 ? "Elke week" : `Elke ${n} weken`}${days.length ? ` op ${joinNl([...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => DAY_SHORT[d]))}` : ""}`;
+      break;
+    }
+    case "monthly":
+      label = `${n === 1 ? "Elke maand" : `Elke ${n} maanden`}${day ? ` op de ${Number(day.slice(8))}e` : ""}`;
+      break;
+    case "yearly":
+      label = `${n === 1 ? "Elk jaar" : `Elke ${n} jaar`}${day ? ` op ${Number(day.slice(8))} ${MONTHS_SHORT[Number(day.slice(5, 7)) - 1]}` : ""}`;
+      break;
+  }
+  return rule.fromDone ? `${label} (na afvinken)` : label;
+}
+
+/** Snelle keuzes, uitgaand van de deadline (of vandaag). */
+export function repeatPresets(due: string | null, today: string): { label: string; rule: Repeat }[] {
+  const day = dueDay(due) ?? today;
+  const wd = weekdayOfDay(day);
+  const presets: Repeat[] = [
+    { freq: "daily", interval: 1 },
+    { freq: "weekly", interval: 1, days: [1, 2, 3, 4, 5] },
+    { freq: "weekly", interval: 1, days: [wd] },
+    { freq: "monthly", interval: 1 },
+    { freq: "yearly", interval: 1 },
+  ];
+  return presets.map((rule) => ({ label: repeatLabel(rule, day), rule }));
+}
+
+const WEEKDAY_WORDS: Record<string, number> = {
+  zondag: 0, maandag: 1, dinsdag: 2, woensdag: 3, donderdag: 4, vrijdag: 5, zaterdag: 6, zo: 0, ma: 1, di: 2, wo: 3, do: 4, vr: 5, za: 6,
+};
+
+/**
+ * Herhaling uit snel toevoegen: "elke dag", "dagelijks", "elke werkdag", "elke week", "wekelijks", "elke maandag",
+ * "elke 2 weken", "elke maand", "maandelijks", "elk jaar", "jaarlijks". Geeft ook de eerste deadline.
+ */
+export function parseQuickRepeat(text: string, today: string): { title: string; rule: Repeat; day: string } | null {
+  const rules: [RegExp, (m: RegExpMatchArray) => { rule: Repeat; day: string }][] = [
+    [/(^|\s)(elke dag|dagelijks)(?=\s|$)/i, () => ({ rule: { freq: "daily", interval: 1 }, day: today })],
+    [/(^|\s)elke werkdag(?=\s|$)/i, () => {
+      const rule: Repeat = { freq: "weekly", interval: 1, days: [1, 2, 3, 4, 5] };
+      const wd = weekdayOfDay(today);
+      return { rule, day: wd >= 1 && wd <= 5 ? today : nextDue(today, rule, today) };
+    }],
+    [/(^|\s)elke (\d{1,2}) (dagen|weken|maanden)(?=\s|$)/i, (m) => {
+      const freq: RepeatFreq = m[3].toLowerCase() === "dagen" ? "daily" : m[3].toLowerCase() === "weken" ? "weekly" : "monthly";
+      return { rule: { freq, interval: Math.max(1, Number(m[2])) }, day: today };
+    }],
+    [/(^|\s)elke (zondag|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zo|ma|di|wo|do|vr|za)(?=\s|$)/i, (m) => {
+      const d = WEEKDAY_WORDS[m[2].toLowerCase()];
+      const diff = (d - weekdayOfDay(today) + 7) % 7;
+      return { rule: { freq: "weekly", interval: 1, days: [d] }, day: addDays(today, diff) };
+    }],
+    [/(^|\s)(elke week|wekelijks)(?=\s|$)/i, () => ({ rule: { freq: "weekly", interval: 1 }, day: today })],
+    [/(^|\s)(elke maand|maandelijks)(?=\s|$)/i, () => ({ rule: { freq: "monthly", interval: 1 }, day: today })],
+    [/(^|\s)(elk jaar|jaarlijks)(?=\s|$)/i, () => ({ rule: { freq: "yearly", interval: 1 }, day: today })],
+  ];
+  for (const [re, make] of rules) {
+    const m = text.match(re);
+    if (!m) continue;
+    const title = (text.slice(0, m.index) + text.slice(m.index! + m[0].length)).replace(/\s+/g, " ").trim();
+    if (!title) return null;
+    return { title, ...make(m) };
+  }
+  return null;
 }

@@ -5,7 +5,8 @@ import { pages, users } from "@/db/schema";
 import { AccessError, ensurePrivateSpace, getPageAccess, type CurrentUser } from "./access";
 import { createDatabase, createRow, getDatabase, rowPreviews, saveSchema, updateRow } from "./databases";
 import { writeContent } from "./api/content";
-import { dayKey, firstOfType, isNotesDatabase, newId, noteListProperty, notePinProperty, notesViewOf, PIN_PROPERTY_NAME, type Color, type DbSchema, type Property, type Props, type View } from "./db-model";
+import { localParts } from "./automation-model";
+import { addDays, dayKey, firstOfType, isNotesDatabase, newId, noteListProperty, notePinProperty, notesViewOf, PIN_PROPERTY_NAME, type Color, type DbSchema, type Property, type Props, type View } from "./db-model";
 import {
   DONE_PROPERTY_NAME,
   DUE_PROPERTY_NAME,
@@ -21,6 +22,13 @@ import {
   PRIORITY_NAMES,
   PRIORITY_PROPERTY_NAME,
   REMINDER_PROPERTY_NAME,
+  REPEAT_PROPERTY_NAME,
+  dueDay,
+  formatRepeat,
+  nextDue,
+  noteRepeatProperty,
+  parseRepeat,
+  repeatLabel,
   type Priority,
   TODO_LIST,
   todoItems,
@@ -133,6 +141,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
       done: i.kind === "task" ? i.done : undefined,
       priority: PRIORITY_NAMES[i.priority].toLowerCase(),
       reminder: i.reminder,
+      repeat: i.repeat ? { rule: formatRepeat(i.repeat), label: repeatLabel(i.repeat, i.due) } : null,
       pinned: i.pinned,
       updatedAt: i.updatedAt,
       preview: previews[i.id] ?? "",
@@ -144,6 +153,17 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
 type Wanted = { name: string; type: Property["type"]; options?: Property["options"] };
 const PRIORITY_FIELD = (): Wanted => ({ name: PRIORITY_PROPERTY_NAME, type: "select", options: priorityOptions(() => newId("o")) });
 const REMINDER_FIELD: Wanted = { name: REMINDER_PROPERTY_NAME, type: "date" };
+const REPEAT_FIELD: Wanted = { name: REPEAT_PROPERTY_NAME, type: "text" };
+/** Vandaag in Nederland (herhalingen rekenen in dezelfde tijd als herinneringen). */
+const localToday = () => localParts(new Date()).day;
+
+/** Een herhaling uit de API of MCP: een regel zoals FREQ=WEEKLY;BYDAY=MO, of null om te stoppen. */
+function repeatText(value: string | null | undefined): string | null | undefined {
+  if (value === undefined || value === null) return value;
+  const rule = parseRepeat(value);
+  if (!rule) throw new AccessError("Onbekende herhaling. Gebruik bijvoorbeeld FREQ=DAILY, FREQ=WEEKLY;BYDAY=MO,TH, FREQ=MONTHLY;INTERVAL=2 of FREQ=YEARLY (met ;FROM=DONE om vanaf het afvinken te rekenen).");
+  return formatRepeat(rule);
+}
 async function ensureNoteFields(user: CurrentUser, databaseId: string, wanted: Wanted[]): Promise<DbSchema> {
   const data = await getDatabase(user, databaseId);
   const missing = wanted.filter((w) => !data.schema.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
@@ -161,8 +181,12 @@ export type PriorityName = "hoog" | "middel" | "laag" | "geen";
 const LEVEL: Record<PriorityName, Priority> = { hoog: 3, middel: 2, laag: 1, geen: 0 };
 
 /** Prioriteit en herinnering zetten (de velden komen er zo nodig bij). Ook voor je To Do. */
-async function extraProps(user: CurrentUser, dbId: string, input: { priority?: PriorityName; reminder?: string | null }): Promise<Props> {
-  const wanted = [...(input.priority !== undefined ? [PRIORITY_FIELD()] : []), ...(input.reminder !== undefined ? [REMINDER_FIELD] : [])];
+async function extraProps(user: CurrentUser, dbId: string, input: { priority?: PriorityName; reminder?: string | null; repeat?: string | null }): Promise<Props> {
+  const wanted = [
+    ...(input.priority !== undefined ? [PRIORITY_FIELD()] : []),
+    ...(input.reminder !== undefined ? [REMINDER_FIELD] : []),
+    ...(input.repeat !== undefined ? [REPEAT_FIELD] : []),
+  ];
   if (!wanted.length) return {};
   const schema = await ensureNoteFields(user, dbId, wanted);
   const props: Props = {};
@@ -170,14 +194,18 @@ async function extraProps(user: CurrentUser, dbId: string, input: { priority?: P
   const rem = noteReminderProperty(schema);
   if (input.priority !== undefined && prio) props[prio.id] = priorityValue(prio, LEVEL[input.priority]);
   if (input.reminder !== undefined && rem) props[rem.id] = deadlineValue(input.reminder);
+  const rp = noteRepeatProperty(schema);
+  if (input.repeat !== undefined && rp) props[rp.id] = repeatText(input.repeat) ?? null;
   return props;
 }
 
 /** Notitie of taak maken, zoals snel toevoegen op het scherm (lijst op naam, of je To Do). */
 export async function addNote(
   user: CurrentUser,
-  input: { title: string; list?: string; deadline?: string | null; markdown?: string; pinned?: boolean; priority?: PriorityName; reminder?: string | null; databaseId?: string },
+  input: { title: string; list?: string; deadline?: string | null; markdown?: string; pinned?: boolean; priority?: PriorityName; reminder?: string | null; repeat?: string | null; databaseId?: string },
 ) {
+  // Een herhalende taak heeft een deadline nodig; zonder is dat vandaag.
+  if (input.repeat && !input.deadline) input = { ...input, deadline: localToday() };
   const databaseId = await notesDatabaseFor(user, input.databaseId);
   const data = await getDatabase(user, databaseId);
   const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
@@ -211,8 +239,17 @@ export async function addNote(
 /** Notitie of taak bijwerken: afvinken, deadline, lijst, vastzetten, titel. Werkt ook voor je To Do. */
 export async function updateNote(
   user: CurrentUser,
-  input: { id: string; title?: string; done?: boolean; deadline?: string | null; list?: string | null; pinned?: boolean; priority?: PriorityName; reminder?: string | null },
+  input: { id: string; title?: string; done?: boolean; deadline?: string | null; list?: string | null; pinned?: boolean; priority?: PriorityName; reminder?: string | null; repeat?: string | null },
 ) {
+  // Afvinken van een herhalende taak: de deadline schuift door (zie completeNote).
+  if (input.done === true) {
+    const r = await completeNote(user, input.id);
+    if (r.next) {
+      const { done: _d, ...rest } = input;
+      if (Object.keys(rest).length > 1) await updateNote(user, rest);
+      return { ok: true, next: r.next };
+    }
+  }
   const access = await getPageAccess(user, input.id);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
   const dbId = access.page.parentId;
@@ -229,6 +266,7 @@ export async function updateNote(
     if (input.deadline !== undefined && date) props[date.id] = deadlineValue(input.deadline);
     if (input.list !== undefined || input.pinned !== undefined) throw new AccessError("Taken in je To Do hebben geen lijst of vastzetten.");
     Object.assign(props, await extraProps(user, dbId, input));
+    if (input.repeat && input.deadline === undefined && date && !(todo.rows.find((r) => r.id === input.id)?.props[date.id] as { start?: string } | null)?.start) props[date.id] = { start: localToday() };
     await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
     return { ok: true };
   }
@@ -253,8 +291,61 @@ export async function updateNote(
     props[listProp.id] = opt?.id ?? null;
   }
   Object.assign(props, await extraProps(user, dbId, input));
+  if (input.repeat && input.deadline === undefined) {
+    const s2 = await ensureNoteFields(user, dbId, TASK_FIELDS);
+    const d2 = noteDueProperty(s2);
+    const current = (await getDatabase(user, dbId)).rows.find((r) => r.id === input.id);
+    if (d2 && !(current?.props[d2.id] as { start?: string } | null)?.start) props[d2.id] = { start: localToday() };
+  }
   await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
   return { ok: true };
+}
+
+/**
+ * Afvinken. Een herhalende taak blijft open: de deadline schuift door naar de volgende keer (een herinnering schuift
+ * mee), en er komt een afgevinkt exemplaar bij voor de geschiedenis (zonder inhoud en zonder herhaling). Werkt in je
+ * notities en je To Do. Geeft de nieuwe deadline terug, of null als de taak gewoon is afgevinkt.
+ */
+export async function completeNote(user: CurrentUser, id: string): Promise<{ next: string | null }> {
+  const access = await getPageAccess(user, id);
+  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
+  const dbId = access.page.parentId;
+  const isTodo = dbId === (await todoDatabaseFor(user));
+  const data = await getDatabase(user, dbId);
+  const row = data.rows.find((r) => r.id === id);
+  if (!row) throw new AccessError("Deze taak bestaat niet (meer).");
+  const status = firstOfType(data.schema, "status");
+  const doneValue = (schema: DbSchema): Props => {
+    if (isTodo) {
+      const target = status?.options?.find((o) => o.group === "done");
+      return status && target ? { [status.id]: target.id } : {};
+    }
+    const done = noteDoneProperty(schema);
+    return done ? { [done.id]: true } : {};
+  };
+  const repProp = noteRepeatProperty(data.schema);
+  const rule = repProp ? parseRepeat(row.props[repProp.id]) : null;
+  const schema = isTodo ? data.schema : await ensureNoteFields(user, dbId, TASK_FIELDS);
+  if (!rule) {
+    await updateRow(user, id, { props: doneValue(schema) });
+    return { next: null };
+  }
+  const dueProp = isTodo ? data.schema.properties.find((p) => p.type === "date" && p.name.trim().toLowerCase() !== REMINDER_PROPERTY_NAME.toLowerCase()) : noteDueProperty(schema);
+  if (!dueProp) throw new AccessError("Deze database heeft geen datumveld voor de deadline.");
+  const oldDue = (row.props[dueProp.id] as { start?: string } | null)?.start ?? null;
+  const next = nextDue(oldDue, rule, localToday());
+  const remProp = noteReminderProperty(schema);
+  const oldRem = remProp ? ((row.props[remProp.id] as { start?: string } | null)?.start ?? null) : null;
+  let newRem: { start: string } | null = null;
+  if (oldRem && oldDue) {
+    const diff = Math.round((Date.parse(`${dueDay(next)}T12:00:00Z`) - Date.parse(`${dueDay(oldDue)}T12:00:00Z`)) / 86_400_000);
+    newRem = { start: addDays(oldRem.slice(0, 10), diff) + oldRem.slice(10) };
+  }
+  // Het afgevinkte exemplaar: dezelfde velden, zonder herhaling en herinnering.
+  const copy: Props = { ...row.props, ...doneValue(schema), [repProp!.id]: null, ...(remProp ? { [remProp.id]: null } : {}) };
+  await createRow(user, dbId, { title: row.title, props: copy });
+  await updateRow(user, id, { props: { [dueProp.id]: { start: next }, ...(remProp && oldRem ? { [remProp.id]: newRem } : {}) } });
+  return { next };
 }
 
 /** Lijsten en mappen beheren, zoals in de zijbalk: maken, aanpassen (naam, type, kleur, map) en verwijderen. */

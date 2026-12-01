@@ -704,7 +704,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_note",
-    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM). markdown vult de inhoud.",
+    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM). repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud.",
     input: z.object({
       title: z.string().min(1).max(300),
       list: z.string().max(100).optional(),
@@ -713,6 +713,7 @@ export const TOOLS: Tool[] = [
       pinned: z.boolean().optional(),
       priority: z.enum(["hoog", "middel", "laag", "geen"]).optional(),
       reminder: dateArg.optional().describe("Wanneer herinneren (melding en eventueel mail); alleen een dag = om 9:00"),
+      repeat: z.string().max(120).nullable().optional().describe("Herhaling als regel: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, met INTERVAL=n, BYDAY=MO,TU,WE,TH,FR,SA,SU (wekelijks) en ;FROM=DONE om vanaf het afvinken te rekenen. null = niet meer herhalen."),
       databaseId: uuid.optional(),
     }),
     write: true,
@@ -720,7 +721,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_note",
-    description: "Werk een notitie of taak bij: done (afvinken of weer openzetten), deadline (null = weghalen), priority (hoog, middel, laag, geen), reminder (moment voor een melding, YYYY-MM-DDTHH:MM; null = weghalen), list (naam, of null/Postvak In), pinned, title. Werkt ook voor taken in je To Do (daar geen list en pinned).",
+    description: "Werk een notitie of taak bij: done (afvinken of weer openzetten), deadline (null = weghalen), priority (hoog, middel, laag, geen), reminder (moment voor een melding, YYYY-MM-DDTHH:MM; null = weghalen), repeat (herhaling, zie add_note), list (naam, of null/Postvak In), pinned, title. done: true bij een herhalende taak schuift de deadline door naar de volgende keer (en geeft next terug); het afgevinkte exemplaar komt in Voltooid. Werkt ook voor taken in je To Do (daar geen list en pinned).",
     input: z.object({
       id: uuid,
       title: z.string().max(300).optional(),
@@ -730,6 +731,7 @@ export const TOOLS: Tool[] = [
       pinned: z.boolean().optional(),
       priority: z.enum(["hoog", "middel", "laag", "geen"]).optional(),
       reminder: dateArg.nullable().optional(),
+      repeat: z.string().max(120).nullable().optional().describe("Herhaling als regel: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, met INTERVAL=n, BYDAY=MO,TU,WE,TH,FR,SA,SU (wekelijks) en ;FROM=DONE om vanaf het afvinken te rekenen. null = niet meer herhalen."),
     }),
     write: true,
     run: async (user, i) => (await import("@/lib/notes")).updateNote(user, i),
