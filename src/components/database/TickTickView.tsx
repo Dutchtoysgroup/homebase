@@ -7,6 +7,7 @@ import type * as Y from "yjs";
 import {
   ArrowDownUp,
   Bell,
+  Repeat as RepeatIcon,
   Columns3,
   Flag,
   CalendarCheck,
@@ -53,7 +54,13 @@ import {
   PRIORITY_NAMES,
   PRIORITY_PROPERTY_NAME,
   REMINDER_PROPERTY_NAME,
+  REPEAT_PROPERTY_NAME,
+  formatRepeat,
+  noteRepeatProperty,
+  parseQuickRepeat,
+  repeatLabel,
   type Priority,
+  type Repeat,
   SMART_LISTS,
   TODO_LIST,
   todoItems,
@@ -62,13 +69,13 @@ import {
   type SmartKey,
 } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
-import { openNote } from "@/app/actions";
+import { completeNoteTask, openNote } from "@/app/actions";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import { EditorSkeleton } from "@/components/Skeletons";
 import { showToast } from "@/components/Toast";
 import { Popover } from "./Popover";
 import type { DatabaseApi } from "./useDatabase";
-import { CheckButton, DueLabel, FolderMenu, ListMenu, NewFolderButton, NotesBoard, NotesCalendar, NoteTitle, PriorityMenu, QuickAdd, ReminderMenu, reminderLabel } from "./notes-parts";
+import { CheckButton, DueLabel, FolderMenu, ListMenu, NewFolderButton, NotesBoard, NotesCalendar, NoteTitle, PriorityMenu, QuickAdd, ReminderMenu, reminderLabel, RepeatMenu } from "./notes-parts";
 
 /**
  * Notities en taken in de stijl van TickTick: snel en simpel. Drie vormen van één onderdeel:
@@ -393,6 +400,21 @@ export function TickTickView(props: NotesProps) {
   };
   const priorityField = (): Wanted => ({ name: PRIORITY_PROPERTY_NAME, type: "select", options: priorityOptions(() => newId("o")) });
   const REMINDER_FIELD: Wanted = { name: REMINDER_PROPERTY_NAME, type: "date" };
+  const REPEAT_FIELD: Wanted = { name: REPEAT_PROPERTY_NAME, type: "text" };
+
+  /** Herhaling zetten; zonder deadline begint hij vandaag. */
+  const setRepeat = async (i: NoteItem, rule: Repeat | null) => {
+    const s = await ensureFields(i.source === "notes" && rule && !i.due ? [REPEAT_FIELD, ...TASK_FIELDS] : [REPEAT_FIELD], i.source);
+    const prop = s && noteRepeatProperty(s);
+    if (!s || !prop) return;
+    const props: Props = { [prop.id]: rule ? formatRepeat(rule) : null };
+    if (rule && !i.due) {
+      const due = i.source === "todo" ? firstOfType(s, "date") : noteDueProperty(s);
+      if (due) props[due.id] = { start: today };
+    }
+    await apiOf(i).updateRow(i.id, { props });
+    if (rule) showToast(repeatLabel(rule, i.due ?? today));
+  };
 
   // --- Acties op items --------------------------------------------------------------------------------------
   const setDue = async (i: NoteItem, day: string | null) => {
@@ -407,6 +429,17 @@ export function TickTickView(props: NotesProps) {
   };
 
   const toggleDone = async (i: NoteItem) => {
+    // Herhalende taak: de server schuift de deadline door en bewaart een afgevinkt exemplaar.
+    if (!i.done && i.repeat) {
+      try {
+        const r = await completeNoteTask(i.id);
+        await apiOf(i).reload(true);
+        if (r.next) showToast(`Afgevinkt. Volgende keer: ${dayLabel(r.next.slice(0, 10), today).toLowerCase()}`);
+      } catch {
+        showToast("Afvinken is niet gelukt. Probeer het opnieuw.", { error: true });
+      }
+      return;
+    }
     if (i.source === "todo" && todo) {
       const status = firstOfType(todo.schema, "status");
       const target = status?.options?.find((o) => o.group === (i.done ? "todo" : "done"));
@@ -462,7 +495,12 @@ export function TickTickView(props: NotesProps) {
     if (toTodo ? !toTodo.editable : !editable) return;
     creating.current = true;
     try {
-      const parsed: { title: string; day: string | null; priority?: Priority } = rawTitle ? parseQuickAdd(rawTitle, today, { dates: isTaskContext }) : { title: rawTitle, day: null };
+      // Herhaling ("elke maandag", "elke werkdag", …) eerst, dan datum en prioriteit uit wat overblijft.
+      const repeated = isTaskContext && rawTitle ? parseQuickRepeat(rawTitle, today) : null;
+      const parsed: { title: string; day: string | null; priority?: Priority } = rawTitle
+        ? parseQuickAdd(repeated ? repeated.title : rawTitle, today, { dates: isTaskContext && !repeated })
+        : { title: rawTitle, day: null };
+      if (repeated) parsed.day = repeated.day;
       const day = explicitDay ?? parsed.day ?? (list === "today" || list === "week" ? today : null);
       let row: Row | undefined;
       if (toTodo) {
@@ -490,11 +528,18 @@ export function TickTickView(props: NotesProps) {
         const prop = ps && notePriorityProperty(ps);
         if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: priorityValue(prop, parsed.priority) } });
       }
+      if (repeated) {
+        const target = toTodo ? "todo" : "notes";
+        const rs = await ensureFields([REPEAT_FIELD], target);
+        const prop = rs && noteRepeatProperty(rs);
+        if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: formatRepeat(repeated.rule) } });
+      }
       cache.current.set(row.id, { state: null, editable: true });
       focusOnOpen.current = focus;
       if (mode === "widget") router.push(fullHref(row.id));
       else select(row.id);
-      if (parsed.day) showToast(`Deadline: ${dayLabel(parsed.day, today).toLowerCase()}`);
+      if (repeated) showToast(`${repeatLabel(repeated.rule, repeated.day)}, eerste keer ${dayLabel(repeated.day, today).toLowerCase()}`);
+      else if (parsed.day) showToast(`Deadline: ${dayLabel(parsed.day, today).toLowerCase()}`);
     } finally {
       creating.current = false;
     }
@@ -632,6 +677,11 @@ export function TickTickView(props: NotesProps) {
         {text && <span className="tt-note-preview">{text}</span>}
         <span className="tt-note-meta">
           {i.kind === "task" ? <DueLabel due={i.due} today={today} done={i.done} /> : noteDate(sort === "created" ? i.createdAt : (liveTime[i.id] ?? i.updatedAt))}
+          {i.repeat && !i.done && (
+            <span className="tt-meta-chip" title={repeatLabel(i.repeat, i.due)}>
+              <RepeatIcon aria-label="Herhaalt" className="tt-meta-icon" />
+            </span>
+          )}
           {i.reminder && !i.done && (
             <span className="tt-meta-chip" title={`Herinnering ${reminderLabel(i.reminder, today)}`}>
               <Bell aria-label="Herinnering" className="tt-meta-icon" />
@@ -1027,6 +1077,21 @@ export function TickTickView(props: NotesProps) {
                   width={280}
                 >
                   {(close) => <ReminderMenu value={selected.reminder} due={selected.due} today={today} onChange={(v) => (close(), void setReminder(selected, v))} />}
+                </Popover>
+              )}
+              {editableOf(selected) && (selected.kind === "task" || selected.repeat) && (
+                <Popover
+                  label={selected.repeat ? repeatLabel(selected.repeat, selected.due) : "Herhalen"}
+                  trigger={
+                    <>
+                      <RepeatIcon aria-hidden />
+                      {selected.repeat && <span className="tt-reminder-label">{repeatLabel(selected.repeat, selected.due)}</span>}
+                    </>
+                  }
+                  triggerClassName={"btn ghost small tt-reminder-btn tt-repeat-btn" + (selected.repeat ? " set" : "")}
+                  width={300}
+                >
+                  {(close) => <RepeatMenu value={selected.repeat} due={selected.due} today={today} onChange={(r) => (close(), void setRepeat(selected, r))} />}
                 </Popover>
               )}
               {selected.source === "notes" && listProp ? (

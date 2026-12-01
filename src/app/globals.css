@@ -1617,7 +1617,7 @@ a.chart-title:hover { text-decoration: underline; }
 .tt-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; }
 .tt-empty-detail { margin: auto; text-align: center; display: grid; justify-items: center; gap: 4px; padding: 24px; }
 .tt-empty-detail svg { width: 34px; height: 34px; color: var(--hairline-strong); }
-.tt-detail-bar { display: flex; align-items: center; gap: 4px; padding: 8px 14px; position: sticky; top: 0; z-index: 2; background: var(--card); }
+.tt-detail-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 4px; padding: 8px 14px; position: sticky; top: 0; z-index: 2; background: var(--card); }
 .tt-detail-spacer { flex: 1; }
 .tt-chip-select { display: inline-flex; border-radius: 999px; background: var(--secondary); }
 .tt .tt-chip-select select { height: 28px; font-size: 13px; font-weight: 500; padding: 0 28px 0 12px; border-radius: 999px; background-color: transparent; box-shadow: none; color: inherit; max-width: 200px; }
@@ -1685,6 +1685,16 @@ a.chart-title:hover { text-decoration: underline; }
 .tt-reminder { display: grid; gap: 10px; }
 .tt-reminder-custom { display: flex; gap: 6px; }
 .tt-reminder-custom input { flex: 1; min-width: 0; }
+
+/* Herhalen */
+.tt-repeat-btn.set { background: var(--c-purple-bg); color: var(--c-purple-fg); }
+.tt-repeat-row { display: flex; align-items: center; gap: 6px; color: var(--foreground); font-size: 13px; }
+.tt-repeat-row input { width: 64px; }
+.tt-repeat-row select { flex: 1; min-width: 0; }
+.tt-days { display: flex; gap: 3px; }
+.tt-days button { flex: 1; border: 0; border-radius: 7px; padding: 5px 0; font: inherit; font-size: 12px; background: var(--secondary); color: var(--muted-foreground); cursor: pointer; }
+.tt-days button.on { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+.tt-check-label { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--foreground); }
 
 /* Mappen en de onderkant van de zijbalk */
 .tt-folder-toggle { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: -4px; color: var(--muted-foreground); border-radius: 4px; }

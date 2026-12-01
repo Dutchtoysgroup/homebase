@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, SquareCheckBig, Trash2 } from "lucide-react";
+import { Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Trash2 } from "lucide-react";
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
-import { dayLabel, dueDay, dueState, PRIORITIES, reminderAt, reminderPresets, type ItemKind, type NoteItem, type Priority } from "@/lib/notes-model";
+import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
 
 /** Rond afvinkrondje zoals in TickTick. */
 export function CheckButton({ done, disabled, onToggle, label, priority = 0 }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string; priority?: Priority }) {
@@ -431,4 +431,77 @@ export function ReminderMenu({ value, due, today, onChange }: { value: string | 
 export function reminderLabel(value: string | null, today: string): string {
   const at = reminderAt(value);
   return at ? `${dayLabel(at.slice(0, 10), today)} ${at.slice(11)}` : "";
+}
+
+const UNITS: { freq: RepeatFreq; one: string; many: string }[] = [
+  { freq: "daily", one: "dag", many: "dagen" },
+  { freq: "weekly", one: "week", many: "weken" },
+  { freq: "monthly", one: "maand", many: "maanden" },
+  { freq: "yearly", one: "jaar", many: "jaar" },
+];
+const PICK_DAYS = [1, 2, 3, 4, 5, 6, 0];
+const PICK_NAMES = ["zo", "ma", "di", "wo", "do", "vr", "za"];
+
+/** Herhaling kiezen: snelle keuzes, of zelf (elke n dagen/weken/maanden/jaar, op welke dagen, vanaf afvinken). */
+export function RepeatMenu({ value, due, today, onChange }: { value: Repeat | null; due: string | null; today: string; onChange: (r: Repeat | null) => void }) {
+  const [custom, setCustom] = useState<Repeat>(value ?? { freq: "weekly", interval: 1, days: [new Date(`${dueDay(due) ?? today}T12:00:00Z`).getUTCDay()] });
+  const current = value ? formatRepeat(value) : null;
+  const toggleDay = (d: number) => {
+    const days = custom.days ?? [];
+    const next = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
+    setCustom({ ...custom, days: next.length ? next : days });
+  };
+  return (
+    <div className="tt-reminder">
+      <ul className="opt-list" role="menu" aria-label="Herhalen">
+        {repeatPresets(due, today).map((p) => (
+          <li key={formatRepeat(p.rule)}>
+            <button type="button" role="menuitemradio" aria-checked={current === formatRepeat(p.rule)} onClick={() => onChange(p.rule)}>
+              <RepeatIcon aria-hidden className="inline-icon" /> {p.label}
+              {current === formatRepeat(p.rule) && <Check aria-hidden className="tt-menu-check" />}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="tt-field">
+        Zelf instellen
+        <span className="tt-repeat-row">
+          Elke
+          <input type="number" min={1} max={365} value={custom.interval} aria-label="Om de hoeveel" onChange={(e) => setCustom({ ...custom, interval: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} />
+          <select
+            value={custom.freq}
+            aria-label="Eenheid"
+            onChange={(e) => {
+              const freq = e.target.value as RepeatFreq;
+              setCustom({ ...custom, freq, days: freq === "weekly" ? (custom.days?.length ? custom.days : [new Date(`${dueDay(due) ?? today}T12:00:00Z`).getUTCDay()]) : undefined });
+            }}
+          >
+            {UNITS.map((u) => <option key={u.freq} value={u.freq}>{custom.interval === 1 ? u.one : u.many}</option>)}
+          </select>
+        </span>
+        {custom.freq === "weekly" && (
+          <span className="tt-days" role="group" aria-label="Op welke dagen">
+            {PICK_DAYS.map((d) => (
+              <button key={d} type="button" aria-pressed={custom.days?.includes(d) ?? false} className={custom.days?.includes(d) ? "on" : ""} onClick={() => toggleDay(d)}>
+                {PICK_NAMES[d]}
+              </button>
+            ))}
+          </span>
+        )}
+        <label className="tt-check-label">
+          <input type="checkbox" checked={Boolean(custom.fromDone)} onChange={(e) => setCustom({ ...custom, fromDone: e.target.checked || undefined })} />
+          Vanaf het afvinken rekenen (niet vanaf de deadline)
+        </label>
+        <button type="button" className="btn small" onClick={() => onChange(custom)}>
+          {repeatLabel(custom, due)} zetten
+        </button>
+      </div>
+      {value && (
+        <button type="button" className="btn ghost small" onClick={() => onChange(null)}>
+          Niet meer herhalen
+        </button>
+      )}
+      <span className="muted pop-note">Afvinken zet de deadline op de volgende keer; het afgevinkte exemplaar komt in Voltooid.</span>
+    </div>
+  );
 }
