@@ -64,6 +64,8 @@ export const users = app.table(
     /** Instelling: overzichtsmail "uit", "dagelijks" of "wekelijks" (maandagochtend). Standaard uit. */
     digest: text("digest").notNull().default("uit"),
     /** De startchecklist die deze gebruiker kreeg (src/lib/onboarding.ts); leeg = nog niet gekregen. */
+    /** De notitiedatabase die /notities opent (TickTick-weergave). Leeg = bij het eerste bezoek zoeken of maken. */
+    notesPageId: uuid("notes_page_id"),
     onboardingPageId: uuid("onboarding_page_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -176,6 +176,13 @@
       "when": 1796053916269,
       "tag": "0024_startchecklist",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796133910851,
+      "tag": "0025_notities",
+      "breakpoints": true
     }
   ]
 }

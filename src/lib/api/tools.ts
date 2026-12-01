@@ -693,6 +693,15 @@ export const TOOLS: Tool[] = [
     run: async (user, { databaseId, viewId, answers }) => (await import("@/lib/forms")).submitForm(user, databaseId, viewId, answers),
   }),
 
+  // --- Notities (TickTick-scherm) ---------------------------------------------------------------
+  tool({
+    name: "list_notes",
+    description: "Je notities zoals op het scherm Notities: lijsten met aantallen en notities (vastgezet eerst, dan laatst bewerkt), met een stukje tekst. Standaard je eigen Notities-database; geef databaseId voor een andere. Filter op lijst (naam, of Zonder lijst) of zoek in titel en tekst. Een notitie is een rij: maken met add_row (lijst als keuzeveld), inhoud met get_page en write_page_content, vastzetten met het vinkje Vastgezet via update_row.",
+    input: z.object({ databaseId: uuid.optional(), list: z.string().max(100).optional(), query: z.string().max(200).optional(), limit: z.number().int().min(1).max(500).optional() }),
+    write: false,
+    run: async (user, i) => (await import("@/lib/notes")).listNotes(user, i),
+  }),
+
   // --- Paginageschiedenis ----------------------------------------------------------------------
   tool({
     name: "list_page_versions",

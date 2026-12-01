@@ -600,6 +600,13 @@ export function noteListProperty(schema: DbSchema, view: View): Property | null 
   return chosen ?? schema.properties.find((p) => p.type === "select") ?? null;
 }
 
+/** De TickTick-weergave van een database, of een standaardweergave als die er (nog) niet is (scherm Notities). */
+export function notesViewOf(schema: DbSchema): View {
+  const own = schema.views.find((v) => v.type === "ticktick");
+  if (own) return own;
+  return { id: "notities", name: "Notities", type: "ticktick", filters: [], sorts: [], groupBy: schema.properties.find((p) => p.type === "select")?.id ?? null };
+}
+
 /** Het vinkje waarmee een notitie is vastgezet, of null als het (nog) niet bestaat. */
 export function notePinProperty(schema: DbSchema): Property | null {
   return schema.properties.find((p) => p.type === "checkbox" && p.name.trim().toLowerCase() === PIN_PROPERTY_NAME.toLowerCase()) ?? null;

@@ -254,6 +254,12 @@ export async function newInlineDatabase(parentId: string, template: string) {
   return page.id;
 }
 
+/** "/" → Notities: een notitieblok met je eigen notities. */
+export async function newNotesBlock() {
+  const user = await requireUser();
+  return (await import("@/lib/notes")).notesBlockFor(user);
+}
+
 export async function getDatabaseData(databaseId: string) {
   const user = await requireUser();
   return dbs.getDatabase(user, id.parse(databaseId));

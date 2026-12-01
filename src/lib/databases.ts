@@ -31,6 +31,7 @@ import {
   type DbSchema,
   type Props,
   type Row,
+  isNotesDatabase,
 } from "./db-model";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
 import type { RelatedDb } from "./db-compute";
@@ -55,7 +56,7 @@ export interface DatabaseData {
   commentCounts?: Record<string, number>;
   /** Tijdregistratie per rij (alleen als de database een veld Tijdregistratie heeft). */
   time?: Record<string, import("./time-tracking").TimeTotals>;
-  /** Alleen met een TickTick-weergave: het begin van de tekst per rij, voor de notitielijst. */
+  /** Alleen bij notities (TickTick-weergave of een notitiedatabase): het begin van de tekst per rij, voor de notitielijst. */
   previews?: Record<string, string>;
 }
 
@@ -269,7 +270,7 @@ export async function getDatabase(user: CurrentUser, databaseId: string): Promis
     people,
     related: await relatedFor(user, schema, databaseId, rows, access.page.title),
     commentCounts: await (await import("./comments")).openThreadCounts(rows.map((r) => r.id)),
-    ...(schema.views.some((v) => v.type === "ticktick") ? { previews: await rowPreviews(rows.map((r) => r.id)) } : {}),
+    ...(schema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title) ? { previews: await rowPreviews(rows.map((r) => r.id)) } : {}),
     ...(schema.properties.some((p) => p.type === "timeTracking") ? { time: await (await import("./time-tracking")).timeTotals(user, rows.map((r) => r.id)) } : {}),
     ...(fullSchema.board
       ? {
@@ -785,7 +786,7 @@ export async function provisionWorkspace(user: { id: string }) {
       .update(pages)
       .set({ content: { template: "werkplek", refs: { todo, calendar, notes, projects, tips, logbook } } })
       .where(eq(pages.id, home.id));
-    await tx.update(users).set({ todoPageId: todo }).where(eq(users.id, user.id));
+    await tx.update(users).set({ todoPageId: todo, notesPageId: notes }).where(eq(users.id, user.id));
   });
 }
 
