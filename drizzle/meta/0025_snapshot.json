@@ -1,5 +1,5 @@
 {
-  "id": "af0964a4-3d98-4fdf-8412-a049fefec2bd",
+  "id": "679f60fa-2c76-4529-b0c3-57419bd8b650",
   "prevId": "b948e472-5a1f-486f-8cd4-4d0fab97b1cc",
   "version": "7",
   "dialect": "postgresql",
@@ -1568,6 +1568,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2811,12 +2817,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'uit'"
-        },
-        "notes_page_id": {
-          "name": "notes_page_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "onboarding_page_id": {
           "name": "onboarding_page_id",

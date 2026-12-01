@@ -1,0 +1,1 @@
+ALTER TABLE "app_homebase"."oauth_tokens" ADD COLUMN "code_hash" text;

@@ -173,6 +173,8 @@ export const oauthTokens = app.table(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** De code waarmee de koppeling is gemaakt; wordt die code nog eens ingewisseld, dan gaat deze koppeling dicht. */
+    codeHash: text("code_hash"),
   },
   (t) => [uniqueIndex("oauth_tokens_access_idx").on(t.accessHash), uniqueIndex("oauth_tokens_refresh_idx").on(t.refreshHash), index("oauth_tokens_user_idx").on(t.userId)],
 );
