@@ -1668,6 +1668,24 @@ a.chart-title:hover { text-decoration: underline; }
 .tt .tt-ink.c-gray { color: var(--c-gray-fg); } .tt .tt-ink.c-brown { color: var(--c-brown-fg); } .tt .tt-ink.c-orange { color: var(--c-orange-fg); }
 .tt .tt-ink.c-yellow { color: var(--c-yellow-fg); } .tt .tt-ink.c-green { color: var(--c-green-fg); } .tt .tt-ink.c-blue { color: var(--c-blue-fg); }
 .tt .tt-ink.c-purple { color: var(--c-purple-fg); } .tt .tt-ink.c-pink { color: var(--c-pink-fg); } .tt .tt-ink.c-red { color: var(--c-red-fg); }
+/* Prioriteit: gekleurd rondje en vlag (hoog rood, middel oranje, laag blauw), zoals TickTick */
+.tt-check.p-3 { border-color: var(--c-red-fg); background: color-mix(in srgb, var(--c-red-bg) 70%, var(--card)); }
+.tt-check.p-2 { border-color: var(--c-orange-fg); background: color-mix(in srgb, var(--c-orange-bg) 70%, var(--card)); }
+.tt-check.p-1 { border-color: var(--c-blue-fg); background: color-mix(in srgb, var(--c-blue-bg) 70%, var(--card)); }
+.tt-check.on.p-3, .tt-check.on.p-2, .tt-check.on.p-1 { background: var(--primary); border-color: var(--primary); }
+.tt-flag { width: 14px; height: 14px; flex: none; color: var(--muted-foreground); }
+.tt-flag.p-3 { color: var(--c-red-fg); fill: currentColor; }
+.tt-flag.p-2 { color: var(--c-orange-fg); fill: currentColor; }
+.tt-flag.p-1 { color: var(--c-blue-fg); fill: currentColor; }
+.tt-menu-check { width: 14px; height: 14px; margin-left: auto; color: var(--primary); }
+/* Herinnering */
+.tt-reminder-btn { gap: 6px; height: 28px; padding: 0 9px; border-radius: 999px; }
+.tt-reminder-btn.set { background: var(--info-soft); color: var(--c-blue-fg); }
+.tt-reminder-label { font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.tt-reminder { display: grid; gap: 10px; }
+.tt-reminder-custom { display: flex; gap: 6px; }
+.tt-reminder-custom input { flex: 1; min-width: 0; }
+
 /* Mappen en de onderkant van de zijbalk */
 .tt-folder-toggle { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: -4px; color: var(--muted-foreground); border-radius: 4px; }
 .tt-folder-toggle svg { width: 14px; height: 14px; }

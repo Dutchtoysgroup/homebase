@@ -6,6 +6,9 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import type * as Y from "yjs";
 import {
   ArrowDownUp,
+  Bell,
+  Columns3,
+  Flag,
   CalendarCheck,
   CalendarDays,
   CalendarRange,
@@ -16,7 +19,6 @@ import {
   ExternalLink,
   Folder,
   Inbox,
-  Kanban,
   Layers,
   List as ListIcon,
   Maximize2,
@@ -42,8 +44,16 @@ import {
   listKind,
   noteDoneProperty,
   noteDueProperty,
+  notePriorityProperty,
+  noteReminderProperty,
   notesItems,
   parseQuickAdd,
+  priorityOptions,
+  priorityValue,
+  PRIORITY_NAMES,
+  PRIORITY_PROPERTY_NAME,
+  REMINDER_PROPERTY_NAME,
+  type Priority,
   SMART_LISTS,
   TODO_LIST,
   todoItems,
@@ -58,7 +68,7 @@ import { EditorSkeleton } from "@/components/Skeletons";
 import { showToast } from "@/components/Toast";
 import { Popover } from "./Popover";
 import type { DatabaseApi } from "./useDatabase";
-import { CheckButton, DueLabel, FolderMenu, ListMenu, NewFolderButton, NotesBoard, NotesCalendar, NoteTitle, QuickAdd } from "./notes-parts";
+import { CheckButton, DueLabel, FolderMenu, ListMenu, NewFolderButton, NotesBoard, NotesCalendar, NoteTitle, PriorityMenu, QuickAdd, ReminderMenu, reminderLabel } from "./notes-parts";
 
 /**
  * Notities en taken in de stijl van TickTick: snel en simpel. Drie vormen van één onderdeel:
@@ -74,19 +84,20 @@ import { CheckButton, DueLabel, FolderMenu, ListMenu, NewFolderButton, NotesBoar
  */
 
 export type NotesMode = "full" | "page" | "widget";
-type Sort = "updated" | "created" | "title" | "due";
+type Sort = "updated" | "created" | "title" | "due" | "priority";
 type CachedNote = { state: string | null; editable: boolean };
 
-const SORT_LABELS: Record<Sort, string> = { updated: "Laatst bewerkt", created: "Laatst gemaakt", title: "Naam (A–Z)", due: "Deadline" };
-const SORT_ORDER: Sort[] = ["updated", "due", "created", "title"];
-const VIEW_LABELS: Record<ListView, string> = { list: "Lijst", board: "Bord", calendar: "Kalender" };
+const SORT_LABELS: Record<Sort, string> = { updated: "Laatst bewerkt", created: "Laatst gemaakt", title: "Naam (A–Z)", due: "Deadline", priority: "Prioriteit" };
+const SORT_ORDER: Sort[] = ["updated", "due", "priority", "created", "title"];
+const VIEW_LABELS: Record<ListView, string> = { list: "Lijst", board: "Kolommen", calendar: "Kalender" };
 const KEY = (databaseId: string) => `homebase:notities:${databaseId}`;
 const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 const PREVIEW = 160;
 const WIDGET_ROWS = 6;
 const PALETTE = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"] as const;
 const SMART_ICONS: Record<SmartKey, typeof Inbox> = { all: Layers, today: CalendarCheck, week: CalendarRange, inbox: Inbox, pinned: Pin, done: CircleCheckBig };
-const TASK_FIELDS: { name: string; type: Property["type"] }[] = [
+type Wanted = { name: string; type: Property["type"]; options?: Option[] };
+const TASK_FIELDS: Wanted[] = [
   { name: DUE_PROPERTY_NAME, type: "date" },
   { name: DONE_PROPERTY_NAME, type: "checkbox" },
 ];
@@ -130,6 +141,7 @@ export interface TodoSource {
   schema: DbSchema;
   rows: Row[];
   editable: boolean;
+  schemaEditable: boolean;
 }
 
 export interface NotesProps {
@@ -261,14 +273,17 @@ export function TickTickView(props: NotesProps) {
     const at = (i: NoteItem) => (frozen.current?.id === i.id ? frozen.current.at : i.updatedAt);
     const byDue = (a: NoteItem, b: NoteItem) => (a.due ?? "9999").localeCompare(b.due ?? "9999");
     const effective: Sort = list === "today" || list === "week" ? "due" : sort;
+    const byPriority = (a: NoteItem, b: NoteItem) => b.priority - a.priority;
     return [...found].sort((a, b) =>
       effective === "title"
         ? (a.title || "").localeCompare(b.title || "", "nl", { sensitivity: "base" })
         : effective === "created"
           ? b.createdAt.localeCompare(a.createdAt)
           : effective === "due"
-            ? byDue(a, b) || at(b).localeCompare(at(a))
-            : at(b).localeCompare(at(a)),
+            ? (list === "today" || list === "week" ? byPriority(a, b) : 0) || byDue(a, b) || byPriority(a, b) || at(b).localeCompare(at(a))
+            : effective === "priority"
+              ? byPriority(a, b) || byDue(a, b) || at(b).localeCompare(at(a))
+              : at(b).localeCompare(at(a)),
     );
   }, [items, list, today, folderLists, deferredQuery, sort, textOf]);
 
@@ -363,18 +378,21 @@ export function TickTickView(props: NotesProps) {
   }, []);
 
   // --- Velden die pas nodig zijn als je ze gebruikt (Vastgezet, Deadline, Klaar) ------------------------------
-  const ensureFields = async (wanted: { name: string; type: Property["type"] }[]): Promise<DbSchema | null> => {
+  const ensureFields = async (wanted: Wanted[], target: "notes" | "todo" = "notes"): Promise<DbSchema | null> => {
+    const src = target === "todo" && todo ? { schema: todo.schema, api: todo.api, editable: todo.schemaEditable } : { schema, api, editable: schemaEditable };
     const missing = (s: DbSchema) => wanted.filter((w) => !s.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
-    if (!missing(schema).length) return schema;
-    if (!schemaEditable) {
+    if (!missing(src.schema).length) return src.schema;
+    if (!src.editable) {
       showToast("Je mag de velden van deze database niet aanpassen, dus dit kan hier niet.", { error: true });
       return null;
     }
-    const created = missing(schema).map((w) => ({ id: newId("p"), name: w.name, type: w.type }));
+    const created = missing(src.schema).map((w) => ({ id: newId("p"), name: w.name, type: w.type, ...(w.options ? { options: w.options } : {}) }));
     const add = (s: DbSchema): DbSchema => ({ ...s, properties: [...s.properties, ...created.filter((c) => missing(s).some((m) => m.name === c.name))] });
-    const r = await api.saveSchema(add(schema), { apply: add, noUndo: true });
+    const r = await src.api.saveSchema(add(src.schema), { apply: add, noUndo: true });
     return r?.ok ? r.schema : null;
   };
+  const priorityField = (): Wanted => ({ name: PRIORITY_PROPERTY_NAME, type: "select", options: priorityOptions(() => newId("o")) });
+  const REMINDER_FIELD: Wanted = { name: REMINDER_PROPERTY_NAME, type: "date" };
 
   // --- Acties op items --------------------------------------------------------------------------------------
   const setDue = async (i: NoteItem, day: string | null) => {
@@ -407,6 +425,20 @@ export function TickTickView(props: NotesProps) {
     if (pin) await api.updateRow(i.id, { props: { [pin.id]: !i.pinned } });
   };
 
+  const setPriority = async (i: NoteItem, level: Priority) => {
+    const s = await ensureFields([priorityField()], i.source);
+    const prop = s && notePriorityProperty(s);
+    if (prop) await apiOf(i).updateRow(i.id, { props: { [prop.id]: priorityValue(prop, level) } });
+  };
+
+  const setReminder = async (i: NoteItem, value: string | null) => {
+    const s = await ensureFields([REMINDER_FIELD], i.source);
+    const prop = s && noteReminderProperty(s);
+    if (!prop) return;
+    await apiOf(i).updateRow(i.id, { props: { [prop.id]: value ? { start: value } : null } });
+    if (value) showToast(`Herinnering: ${reminderLabel(value, today).toLowerCase()}`);
+  };
+
   const moveToList = (i: NoteItem, optionId: string | null) => {
     if (i.source === "notes" && listProp) void api.updateRow(i.id, { props: { [listProp.id]: optionId } });
   };
@@ -430,7 +462,7 @@ export function TickTickView(props: NotesProps) {
     if (toTodo ? !toTodo.editable : !editable) return;
     creating.current = true;
     try {
-      const parsed = isTaskContext && rawTitle ? parseQuickAdd(rawTitle, today) : { title: rawTitle, day: null };
+      const parsed: { title: string; day: string | null; priority?: Priority } = rawTitle ? parseQuickAdd(rawTitle, today, { dates: isTaskContext }) : { title: rawTitle, day: null };
       const day = explicitDay ?? parsed.day ?? (list === "today" || list === "week" ? today : null);
       let row: Row | undefined;
       if (toTodo) {
@@ -452,6 +484,12 @@ export function TickTickView(props: NotesProps) {
         row = await api.addRow({ title: parsed.title, props: p });
       }
       if (!row) return;
+      if (parsed.priority) {
+        const target = toTodo ? "todo" : "notes";
+        const ps = await ensureFields([priorityField()], target);
+        const prop = ps && notePriorityProperty(ps);
+        if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: priorityValue(prop, parsed.priority) } });
+      }
       cache.current.set(row.id, { state: null, editable: true });
       focusOnOpen.current = focus;
       if (mode === "widget") router.push(fullHref(row.id));
@@ -586,13 +624,19 @@ export function TickTickView(props: NotesProps) {
     return (
       <>
         <span className="tt-note-title">
-          {i.kind === "task" && <CheckButton done={i.done} disabled={!editableOf(i)} onToggle={() => void toggleDone(i)} label={i.done ? "Weer openzetten" : "Afvinken"} />}
+          {i.kind === "task" && <CheckButton done={i.done} priority={i.priority} disabled={!editableOf(i)} onToggle={() => void toggleDone(i)} label={i.done ? "Weer openzetten" : "Afvinken"} />}
           <span className={i.kind === "task" && i.done ? "done" : undefined}>{i.title || "Naamloos"}</span>
+          {i.kind === "note" && i.priority > 0 && <Flag aria-label={`Prioriteit ${PRIORITY_NAMES[i.priority].toLowerCase()}`} className={`tt-flag p-${i.priority}`} />}
           {i.pinned && <Pin aria-label="Vastgezet" className="tt-pin-mark" />}
         </span>
         {text && <span className="tt-note-preview">{text}</span>}
         <span className="tt-note-meta">
           {i.kind === "task" ? <DueLabel due={i.due} today={today} done={i.done} /> : noteDate(sort === "created" ? i.createdAt : (liveTime[i.id] ?? i.updatedAt))}
+          {i.reminder && !i.done && (
+            <span className="tt-meta-chip" title={`Herinnering ${reminderLabel(i.reminder, today)}`}>
+              <Bell aria-label="Herinnering" className="tt-meta-icon" />
+            </span>
+          )}
           {showListChip && opt && (
             <span className="tt-meta-chip">
               <span className={`tt-dot c-${opt.color}`} aria-hidden />
@@ -701,7 +745,7 @@ export function TickTickView(props: NotesProps) {
   const viewSwitch = (
     <div className="tt-seg tt-view-switch" role="radiogroup" aria-label="Weergave">
       {(["list", "board", "calendar"] as ListView[]).map((v) => {
-        const Icon = v === "list" ? ListIcon : v === "board" ? Kanban : CalendarDays;
+        const Icon = v === "list" ? ListIcon : v === "board" ? Columns3 : CalendarDays;
         return (
           <button key={v} type="button" role="radio" aria-checked={listView === v} className={listView === v ? "on" : ""} title={VIEW_LABELS[v]} aria-label={VIEW_LABELS[v]} onClick={() => setListView(v)}>
             <Icon aria-hidden />
@@ -949,7 +993,7 @@ export function TickTickView(props: NotesProps) {
               <button type="button" className="btn ghost small tt-back" onClick={() => select(null)} aria-label="Terug naar de lijst">
                 <ChevronLeft aria-hidden /> {listTitle}
               </button>
-              {selected.kind === "task" && <CheckButton done={selected.done} disabled={!editableOf(selected)} onToggle={() => void toggleDone(selected)} label={selected.done ? "Weer openzetten" : "Afvinken"} />}
+              {selected.kind === "task" && <CheckButton done={selected.done} priority={selected.priority} disabled={!editableOf(selected)} onToggle={() => void toggleDone(selected)} label={selected.done ? "Weer openzetten" : "Afvinken"} />}
               <label className={"tt-due-chip" + dueClass(selected)} title="Deadline">
                 <CalendarDays aria-hidden />
                 <span>{selected.due ? dayLabel(dueDay(selected.due)!, today) : "Deadline"}</span>
@@ -959,6 +1003,31 @@ export function TickTickView(props: NotesProps) {
                 <button type="button" className="btn ghost small tt-icon-btn" onClick={() => void setDue(selected, null)} aria-label="Deadline weghalen" title="Deadline weghalen">
                   <X aria-hidden />
                 </button>
+              )}
+              {editableOf(selected) && (
+                <Popover
+                  label={`Prioriteit: ${PRIORITY_NAMES[selected.priority].toLowerCase()}`}
+                  trigger={<Flag aria-hidden className={`tt-flag p-${selected.priority}`} />}
+                  triggerClassName={"btn ghost small tt-icon-btn" + (selected.priority ? " set" : "")}
+                  width={180}
+                >
+                  {(close) => <PriorityMenu value={selected.priority} onChange={(p) => (close(), void setPriority(selected, p))} />}
+                </Popover>
+              )}
+              {editableOf(selected) && (
+                <Popover
+                  label={selected.reminder ? `Herinnering ${reminderLabel(selected.reminder, today)}` : "Herinnering"}
+                  trigger={
+                    <>
+                      <Bell aria-hidden />
+                      {selected.reminder && <span className="tt-reminder-label">{reminderLabel(selected.reminder, today)}</span>}
+                    </>
+                  }
+                  triggerClassName={"btn ghost small tt-reminder-btn" + (selected.reminder ? " set" : "")}
+                  width={280}
+                >
+                  {(close) => <ReminderMenu value={selected.reminder} due={selected.due} today={today} onChange={(v) => (close(), void setReminder(selected, v))} />}
+                </Popover>
               )}
               {selected.source === "notes" && listProp ? (
                 <span className={"tt-chip-select" + (optionOf(selected) ? ` c-${optionOf(selected)!.color}` : "")}>

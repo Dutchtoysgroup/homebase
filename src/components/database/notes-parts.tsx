@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, FolderPlus, NotebookText, Plus, SquareCheckBig, Trash2 } from "lucide-react";
+import { Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, SquareCheckBig, Trash2 } from "lucide-react";
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
-import { dayLabel, dueDay, dueState, type ItemKind, type NoteItem } from "@/lib/notes-model";
+import { dayLabel, dueDay, dueState, PRIORITIES, reminderAt, reminderPresets, type ItemKind, type NoteItem, type Priority } from "@/lib/notes-model";
 
 /** Rond afvinkrondje zoals in TickTick. */
-export function CheckButton({ done, disabled, onToggle, label }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string }) {
+export function CheckButton({ done, disabled, onToggle, label, priority = 0 }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string; priority?: Priority }) {
   return (
     <span
       role="checkbox"
@@ -14,7 +14,7 @@ export function CheckButton({ done, disabled, onToggle, label }: { done: boolean
       aria-checked={done}
       aria-label={label}
       aria-disabled={disabled || undefined}
-      className={"tt-check" + (done ? " on" : "")}
+      className={"tt-check" + (done ? " on" : "") + (priority ? ` p-${priority}` : "")}
       onClick={(e) => {
         e.stopPropagation();
         if (!disabled) onToggle();
@@ -376,4 +376,59 @@ export function NotesCalendar({
       </div>
     </div>
   );
+}
+
+/** Prioriteit kiezen: hoog, middel, laag of geen (zoals de vlaggetjes in TickTick). */
+export function PriorityMenu({ value, onChange }: { value: Priority; onChange: (p: Priority) => void }) {
+  return (
+    <ul className="opt-list" role="menu" aria-label="Prioriteit">
+      {[...PRIORITIES, { level: 0 as Priority, name: "Geen", color: "gray" as const }].map((p) => (
+        <li key={p.level}>
+          <button type="button" role="menuitemradio" aria-checked={value === p.level} onClick={() => onChange(p.level)}>
+            <Flag aria-hidden className={`tt-flag p-${p.level}`} /> {p.name}
+            {value === p.level && <Check aria-hidden className="tt-menu-check" />}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Herinnering kiezen: snelle keuzes op basis van de deadline, of een eigen dag en tijd. */
+export function ReminderMenu({ value, due, today, onChange }: { value: string | null; due: string | null; today: string; onChange: (v: string | null) => void }) {
+  const current = reminderAt(value);
+  const [custom, setCustom] = useState(current ?? `${today}T${new Date().getHours() < 17 ? String(new Date().getHours() + 1).padStart(2, "0") : "09"}:00`);
+  return (
+    <div className="tt-reminder">
+      <ul className="opt-list" role="menu" aria-label="Herinnering">
+        {reminderPresets(due, today).map((p) => (
+          <li key={p.value}>
+            <button type="button" role="menuitemradio" aria-checked={current === p.value} onClick={() => onChange(p.value)}>
+              <Bell aria-hidden className="inline-icon" /> {p.label}
+              {current === p.value && <Check aria-hidden className="tt-menu-check" />}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <label className="tt-field">
+        Zelf kiezen
+        <span className="tt-reminder-custom">
+          <input type="datetime-local" value={custom} min={`${today}T00:00`} onChange={(e) => setCustom(e.target.value)} aria-label="Dag en tijd van de herinnering" />
+          <button type="button" className="btn small" disabled={!custom} onClick={() => custom && onChange(custom.slice(0, 16))}>Zetten</button>
+        </span>
+      </label>
+      {value && (
+        <button type="button" className="btn ghost small" onClick={() => onChange(null)}>
+          <BellOff aria-hidden /> Geen herinnering
+        </button>
+      )}
+      <span className="muted pop-note">Je krijgt een melding in Homebase (en in de app), en een mail als dat aan staat in Instellingen.</span>
+    </div>
+  );
+}
+
+/** "ma 3 dec 09:00" of "Morgen 09:00". */
+export function reminderLabel(value: string | null, today: string): string {
+  const at = reminderAt(value);
+  return at ? `${dayLabel(at.slice(0, 10), today)} ${at.slice(11)}` : "";
 }

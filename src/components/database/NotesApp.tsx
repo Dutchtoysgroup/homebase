@@ -36,7 +36,7 @@ export function NotesApp({
   const todo: TodoSource | undefined = useMemo(
     () =>
       todoData
-        ? { api: todoApi, databaseId: todoData.id, title: todoData.title || "To Do", schema: todoData.schema, rows: todoData.rows, editable: todoData.canEdit }
+        ? { api: todoApi, databaseId: todoData.id, title: todoData.title || "To Do", schema: todoData.schema, rows: todoData.rows, editable: todoData.canEdit, schemaEditable: Boolean(todoData.canEditSchema) }
         : undefined,
     [todoData, todoApi],
   );
@@ -67,7 +67,7 @@ export function NotesApp({
         initialSelected={initialSelected}
       />
       <p className="notes-foot muted">
-        <Link href={`/p/${databaseId}`}>{data.title || "Notities"} als database openen</Link> · N nieuw · T snel toevoegen · / zoeken · ↑↓ wisselen · spatie afvinken · Esc terug
+        <Link href={`/p/${databaseId}`}>{data.title || "Notities"} als database openen</Link> · N nieuw · T snel toevoegen (met !hoog of morgen) · / zoeken · ↑↓ wisselen · spatie afvinken · Esc terug
       </p>
     </>
   );
