@@ -4,12 +4,12 @@ Status: **concept, versie 4 (2 december 2026).**
 - Versie 4 verwerkt de antwoorden over weergaven, het dashboard, leden en mail (hoofdstuk 2.2), met fase 2b voor R&D.
 - Versie 3 voegt toe wat we zien in de screenshots van de echte borden *Campagneplanning* en *Planning &
   opvolging* (hoofdstuk 2.1). Daardoor zijn de fases aangescherpt (6.1).
-- Versie 1 bevatte het onderzoek en de eerste vragen.
-- Deze versie verwerkt de antwoorden van Ricardo (zie de besluiten hieronder). De belangrijkste toevoegingen:
+- Versie 2 verwerkt de eerste antwoorden van Ricardo (zie de besluiten hieronder). De belangrijkste toevoegingen:
   - hoofdstuk 3: de middenweg voor taken;
   - hoofdstuk 4.11: externen;
   - hoofdstuk 4.12: Teams;
   - hoofdstuk 6: de overstap van monday.com.
+- Versie 1 bevatte het onderzoek en de eerste vragen.
 - Er is nog niets gebouwd.
 
 De vraag: hoe krijgen de borden (Monday) een sleutelrol, zodat drie delen in de juiste rangorde samenwerken?
