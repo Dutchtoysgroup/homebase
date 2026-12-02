@@ -21,6 +21,39 @@ export interface TrayActions {
 const IN_MENU = 5;
 let tray: Tray | null = null;
 let actions: TrayActions;
+let lastState: FeedState = null;
+
+/** De focus-timer (src/focus.ts): tekst in de menubalk, tooltip en een eigen stukje bovenaan het menu. */
+export interface TrayFocus {
+  title: string;
+  tooltip: string;
+  /** Verandert alleen als het menu anders moet (niet elke seconde). */
+  menuKey: string;
+  menu: MenuItemConstructorOptions[];
+}
+let focus: TrayFocus | null = null;
+
+/** Focus tonen of weghalen. Elke seconde alleen de tekst en tooltip; het menu alleen als er iets anders in staat. */
+export function setTrayFocus(f: TrayFocus | null) {
+  const menuChanged = (f?.menuKey ?? null) !== (focus?.menuKey ?? null);
+  focus = f;
+  if (menuChanged) updateTray(lastState);
+  else applyTitle();
+}
+
+function unreadOf(state: FeedState) {
+  const feed = state && state !== "uit" ? state : null;
+  return feed?.unread ?? 0;
+}
+
+/** Tekst naast het icoon (macOS) en tooltip: de focus gaat voor het aantal ongelezen meldingen. */
+function applyTitle() {
+  if (!tray || tray.isDestroyed()) return;
+  const unread = unreadOf(lastState);
+  const meldingen = unread > 0 ? `${unread} ongelezen ${unread === 1 ? "melding" : "meldingen"}` : "";
+  if (process.platform === "darwin") tray.setTitle(focus ? focus.title : unread > 0 ? (unread > 99 ? "99+" : String(unread)) : "", { fontType: "monospacedDigit" });
+  tray.setToolTip(focus ? `Homebase · ${focus.tooltip}${meldingen ? ` · ${meldingen}` : ""}` : meldingen ? `Homebase: ${meldingen}` : "Homebase");
+}
 
 export function createTray(a: TrayActions) {
   actions = a;
@@ -42,15 +75,14 @@ export function hasTray() {
 const cut = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export function updateTray(state: FeedState) {
+  lastState = state;
   if (!tray || tray.isDestroyed()) return;
   const mac = process.platform === "darwin";
   const feed = state && state !== "uit" ? state : null;
   const unread = feed?.unread ?? 0;
+  applyTitle();
 
-  if (mac) tray.setTitle(unread > 0 ? (unread > 99 ? "99+" : String(unread)) : "", { fontType: "monospacedDigit" });
-  tray.setToolTip(unread > 0 ? `Homebase: ${unread} ongelezen ${unread === 1 ? "melding" : "meldingen"}` : "Homebase");
-
-  const items: MenuItemConstructorOptions[] = [];
+  const items: MenuItemConstructorOptions[] = focus ? [...focus.menu, { type: "separator" }] : [];
   if (state === "uit") {
     items.push({ label: "Niet ingelogd", enabled: false }, { label: "Inloggen…", click: () => actions.open("/") });
   } else if (feed) {
@@ -67,6 +99,7 @@ export function updateTray(state: FeedState) {
     { type: "separator" },
     { label: "Overzicht", click: () => actions.open("/overzicht") },
     { label: "Notities & taken", click: () => actions.open("/notities") },
+    { label: "Focus", click: () => actions.open("/focus") },
     { label: "Zoeken…", click: () => actions.search() },
     { label: "Nieuwe pagina", click: () => actions.newPage() },
     { type: "separator" },
@@ -76,5 +109,5 @@ export function updateTray(state: FeedState) {
     { label: "Stop Homebase", click: () => app.quit() },
   );
   tray.setContextMenu(Menu.buildFromTemplate(items));
-  if (!app.isPackaged) console.log(`Menubalk: [${unread}] ${items.map((i) => i.label ?? "—").join(" | ")}${mac ? ` · Dock: "${app.dock?.getBadge() ?? ""}"` : ""}`);
+  if (!app.isPackaged) console.log(`Menubalk: [${focus ? focus.title : unread}] ${items.map((i) => i.label ?? "—").join(" | ")}${mac ? ` · Dock: "${app.dock?.getBadge() ?? ""}"` : ""}`);
 }

@@ -817,7 +817,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "update_focus_settings",
     description:
-      "Focusinstellingen aanpassen. preset \"25\" = 25 min focus en 5 min pauze, \"50\" = 50 min en 10 min pauze. Verder: focusMinutes, shortBreakMinutes, longBreakMinutes, longBreakEvery (na zoveel pomo's een lange pauze), autoStartBreak, autoStartFocus, dailyGoal (pomo's, 0 = geen), endSound, ambient (none, klok, regen, ruis), notify.",
+      "Focusinstellingen aanpassen. preset \"25\" = 25 min focus en 5 min pauze, \"50\" = 50 min en 10 min pauze. Verder: focusMinutes, shortBreakMinutes, longBreakMinutes, longBreakEvery (na zoveel pomo's een lange pauze), autoStartBreak, autoStartFocus, dailyGoal (pomo's, 0 = geen), endSound, ambient (none, klok, regen, ruis), notify, menuBar (desktop-app: timer in de menubalk of taakbalk).",
     input: z.object({
       preset: z.enum(["25", "50"]).optional(),
       focusMinutes: z.number().int().min(5).max(180).optional(),
@@ -830,6 +830,7 @@ export const TOOLS: Tool[] = [
       endSound: z.boolean().optional(),
       ambient: z.enum(["none", "klok", "regen", "ruis"]).optional(),
       notify: z.boolean().optional(),
+      menuBar: z.boolean().optional(),
     }),
     write: true,
     run: async (user, { preset, ...rest }) => {

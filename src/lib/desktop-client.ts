@@ -22,6 +22,13 @@ export interface HomebaseDesktop {
   loginInBrowser?(): Promise<{ ok: boolean; message?: string }>;
   /** Vanaf 1.9.0: hoe vaak de app een systeemmelding geeft over een update (instelling). Ontbreekt in oudere apps. */
   setUpdateReminder?(reminder: "elke" | "tien" | "dagelijks"): void;
+  /**
+   * Vanaf 1.33.0: de focus-timer in de menubalk (macOS) of de taakbalk (Windows) tonen, of weghalen met null.
+   * Ontbreekt in oudere apps: daar staat de tijd alleen in de titel van het venster.
+   */
+  setFocus?(focus: import("./focus-model").DesktopFocus | null): void;
+  /** Vanaf 1.33.0: een knop in het menu van het menubalk-icoon (pauzeren, doorgaan, stoppen, pauze overslaan). */
+  onFocusCommand?(cb: (command: "pause" | "resume" | "stop" | "skip") => void): () => void;
 }
 
 export function desktop(): HomebaseDesktop | null {

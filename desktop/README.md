@@ -53,6 +53,12 @@ verhoogt met `npm run release` beide versies, en de workflow **Desktop** brengt 
   Controleren op updates… en Stop. Op Windows stuurt sluiten het venster naar het systeemvak, zodat meldingen blijven
   komen; stoppen gaat via het icoon. Het macOS-icoon is een template (zwart op transparant); nieuwe PNG's maken uit
   `build/tray.svg` kan met `sharp` (18 en 36 px, `trayTemplate.png` en `trayTemplate@2x.png`).
+- **Focus-timer (vanaf 1.33.0, `src/focus.ts`, rekenwerk in `src/focus-view.ts`):** loopt er een focus, dan staat de
+  resterende tijd op macOS als tekst naast het menubalk-icoon (zoals TickTick) en op Windows als voortgangsbalk op de
+  taakbalkknop en in de tooltip van het systeemvak-icoon. Bovenaan het menu van het icoon: de focus met Pauzeren of
+  Doorgaan, Stoppen (of Pauze overslaan) en Naar Focus. De web-app geeft de stand door met
+  `homebaseDesktop.setFocus()` (tijden op de klok van deze computer; de app telt zelf door, ook met het venster dicht);
+  knoppen gaan terug via `onFocusCommand()`. Uit te zetten in de focusinstellingen ("Timer in de menubalk").
 - **Oude versie:** de banner in de web-app (`src/components/DesktopUpdate.tsx`) verschijnt zodra de app ouder is
   dan de nieuwste release; apps zonder brug krijgen een link naar de downloadpagina.
 

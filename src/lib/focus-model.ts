@@ -39,6 +39,8 @@ export interface FocusSettings {
   ambient: Ambient;
   /** Systeemmelding (browser of app) als een focus of pauze klaar is. */
   notify: boolean;
+  /** Desktop-app: de timer in de menubalk (macOS) of de taakbalk (Windows). */
+  menuBar: boolean;
 }
 
 export const DEFAULT_FOCUS_SETTINGS: FocusSettings = {
@@ -52,6 +54,7 @@ export const DEFAULT_FOCUS_SETTINGS: FocusSettings = {
   endSound: true,
   ambient: "none",
   notify: true,
+  menuBar: true,
 };
 
 /** De twee snelle keuzes: 25 minuten met 5 pauze, of 50 minuten met 10 pauze. */
@@ -97,6 +100,7 @@ export function parseFocusSettings(raw: unknown, base: FocusSettings = DEFAULT_F
     endSound: bool(r.endSound, d.endSound),
     ambient: AMBIENTS.some((a) => a.key === r.ambient) ? (r.ambient as Ambient) : d.ambient,
     notify: bool(r.notify, d.notify),
+    menuBar: bool(r.menuBar, d.menuBar),
   };
 }
 
@@ -415,4 +419,41 @@ export function focusChart(records: ChartRecord[], range: ChartRange, period: { 
       : []),
   ];
   return { buckets, hours: hours.map((h) => Math.round(h)), tasks, lists, withoutTaskSeconds: none?.seconds ?? 0, totalSeconds, totalPomos, activeDays: days.size };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Desktop-app: de timer in de menubalk (macOS) of de taakbalk (Windows)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Wat de web-app aan de desktop-app doorgeeft. Tijden op de klok van deze computer (de web-app heeft het verschil met
+ * de server er al uit gehaald), zodat de app zelf elke seconde kan doortellen, ook als het venster dicht is.
+ */
+export interface DesktopFocus {
+  phase: FocusPhase;
+  mode: FocusMode;
+  /** Aftellen: tot wanneer (ms). Stopwatch: sinds wanneer (ms). */
+  endsAt: number | null;
+  startedAt: number | null;
+  /** Stilgezet: de tijd die blijft staan (ms resterend, of verstreken bij de stopwatch). */
+  pausedMs: number | null;
+  /** Geplande lengte (ms), voor de voortgangsbalk; null bij de stopwatch. */
+  totalMs: number | null;
+  task: string | null;
+}
+
+/** De stand voor de desktop-app, of null als er niets loopt. */
+export function desktopFocus(t: FocusTimer | null, serverNow: number, localNow: number, task: string | null): DesktopFocus | null {
+  if (!t || !isRunning(t)) return null;
+  const total = t.minutes === null ? null : t.minutes * 60_000;
+  const value = t.minutes === null ? elapsedMs(t, serverNow) : (remainingMs(t, serverNow) ?? 0);
+  return {
+    phase: t.phase,
+    mode: t.mode,
+    endsAt: !t.pausedAt && t.minutes !== null ? localNow + value : null,
+    startedAt: !t.pausedAt && t.minutes === null ? localNow - value : null,
+    pausedMs: t.pausedAt ? value : null,
+    totalMs: total,
+    task,
+  };
 }

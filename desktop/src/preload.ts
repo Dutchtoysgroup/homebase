@@ -33,4 +33,13 @@ contextBridge.exposeInMainWorld("homebaseDesktop", {
   loginInBrowser: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke("homebase:login-in-browser"),
   // Vanaf 1.9.0: hoe vaak de app een systeemmelding geeft over een update (instelling op /instellingen).
   setUpdateReminder: (reminder: string) => ipcRenderer.send("homebase:update-reminder", String(reminder)),
+  // Vanaf 1.33.0: de focus-timer in de menubalk (macOS) of de taakbalk (Windows), en de knoppen in dat menu.
+  setFocus: (focus: unknown) => ipcRenderer.send("homebase:focus", focus ?? null),
+  onFocusCommand: (cb: (command: string) => void) => {
+    const handler = (_e: unknown, c: unknown) => {
+      if (c === "pause" || c === "resume" || c === "stop" || c === "skip") cb(c);
+    };
+    ipcRenderer.on("homebase:focus-command", handler);
+    return () => ipcRenderer.removeListener("homebase:focus-command", handler);
+  },
 });

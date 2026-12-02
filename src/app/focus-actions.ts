@@ -80,6 +80,7 @@ export async function saveFocusSettingsAction(patch: Partial<FocusSettings>) {
       endSound: z.boolean(),
       ambient: z.enum(["none", "klok", "regen", "ruis"]),
       notify: z.boolean(),
+      menuBar: z.boolean(),
     })
     .partial()
     .strict()
