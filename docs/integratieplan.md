@@ -1,6 +1,7 @@
 # Homebase: integratieplan pagina's, notities en borden
 
-Status: **concept, versie 3 (2 december 2026).**
+Status: **concept, versie 4 (2 december 2026).**
+- Versie 4 verwerkt de antwoorden over weergaven, het dashboard, leden en mail (hoofdstuk 2.2), met fase 2b voor R&D.
 - Versie 3 voegt toe wat we zien in de screenshots van de echte borden *Campagneplanning* en *Planning &
   opvolging* (hoofdstuk 2.1). Daardoor zijn de fases aangescherpt (6.1).
 - Versie 1 bevatte het onderzoek en de eerste vragen.
@@ -218,6 +219,60 @@ hem aan met wat collega's echt gebruiken.
 | Invite en een deellink | Delen met collega's; geen externen | Fase 5 |
 | Werkstatus bij de avatar | Niet aanwezig | Later |
 
+### 2.2 Aanvullingen van Ricardo (2 december)
+
+**Weergaven**
+- **Waterval** is de watervalmethode: een Gantt met afhankelijkheden, zoals in Instagantt. Marketing werkt er niet
+  mee, maar **R&D wel**. Daarmee hoort R&D ook bij de overstap, met eigen eisen.
+- **Your view** toont alleen de items waar jij bij betrokken bent. In Homebase wordt dat een vaste persoonlijke
+  weergave op elk bord, met het filter *ik ben betrokken*:
+  - ik sta in een personenkolom;
+  - ik heb het gemaakt;
+  - ik volg het;
+  - ik ben genoemd in een update.
+
+**Werkruimtes en mappen**
+- De borden staan in *EXIT Toys Workspace* en daarbinnen in mappen, zoals **CRO** en **Marketing**.
+- In Homebase worden dat ruimtes of pagina's in een ruimte. Hoe we dat precies indelen, bepalen we tijdens de
+  laptopsessie.
+
+**Dashboard *Planning & opvolging***
+- Het dashboard heeft 3 gekoppelde borden:
+  - *Project LP's en PDP's* (CRO);
+  - *Campagneplanning* (Marketing);
+  - *Content & creatie* (Marketing).
+- Bij het koppelen staat de optie aan om *nieuwe borden aan alle bestaande widgets toe te voegen*.
+
+**Instellingen van een kalenderwidget**
+
+| Instelling | Wat het doet |
+|---|---|
+| Kolommen tonen | Per bord, en apart voor de subitems, welke datumkolommen meedoen. Alles in één keer of per bord. In dit dashboard staat overal *Deadline* aan, bij Content & creatie *Volgende deadline*. Looptijd, Publicatiedatum, Productieperiode en *Last updated* staan uit. |
+| Periode | Een begin- en einddatum. Dat kan alleen als een bord twee datumkolommen heeft waarvan de eerste vóór de tweede ligt. |
+| Kleur | Alles in één keer of per bord. Nu *Eigenaar* (3/3); subitems *zoals het hoofditem*. |
+| Label | Per bord een kolom, nu *Eigenaar*. Zo ontstaat "RedDot \| Ricardo Klaassen". |
+| Extra | Uren tonen, legenda tonen (aan), weekenden verbergen, itemnamen verbergen, de laagste subitems tonen, standaardduur van een afspraak (30 min). |
+| Borden | Welke van de gekoppelde borden deze widget gebruikt. |
+| Groepen | Per bord *alle groepen*, *de bovenste groep* (die meeschuift: "nu Campagnes Q4 2026") of een eigen keuze. Er bestaan archiefgroepen (*Archief*, *Afgerond/Archief*). |
+
+Content & creatie heeft 13 groepen, onder meer Greenwashing Act/EmpCo, Nieuwsitems, Nieuwe collectie 2027, Blog &
+SEO, Fotoshoots, Dealeraanvragen en Afgerond/Archief. De groepen zijn daar dus *werkstromen* en geen periodes, zoals
+bij Campagneplanning. Homebase moet allebei goed kunnen.
+
+**Invite**
+- Iemand toevoegen aan een bord, binnen of buiten EXIT. Een bord heeft dus **leden**.
+- In Homebase deel je nu per pagina met een collega. Er komt een dialoog **Leden van dit bord**:
+  - een collega: lezen, reageren, bewerken of beheren;
+  - iemand van buiten EXIT: via een externe weergave (4.11).
+- De leden zijn ook de standaardvolgers voor meldingen.
+
+**Mail en deadlines**
+- Er gaat mail uit voor deadlines: **3 dagen ervoor en op de dag zelf**.
+- Ook bij een reactie of een @-vermelding is een mail gewenst.
+- Let op het verschil. De knop *Update via email* in Monday is iets anders: daarmee *stuur* je een mail naar een item,
+  en die verschijnt dan als update. Wat Ricardo beschrijft, zijn **meldingen per mail**. Dat staat nu in 4.5. Of ook
+  mailen naar een item nodig is, staat als vraag 17.
+
 ---
 
 ## 3. Taken: één taak, twee gewichten (de middenweg)
@@ -380,6 +435,20 @@ Monday-kaart rechts in beeld, te openen vanuit het bord, Mijn werk, de Inbox, ee
   gelezen of bewaart.
 - **Een bord volgen** kan in drie standen: *Alles*, *Alleen @ en toewijzingen* of *Niets*.
 - **Voorkeuren per soort melding en per kanaal**: Homebase, desktop, e-mail en eventueel Teams (zie 4.12).
+  Standaard krijg je een mail bij:
+  - een @-vermelding;
+  - een antwoord op jouw update;
+  - een nieuwe update op een item waar jij eigenaar van bent;
+  - een toewijzing.
+
+  Alles is per soort uit te zetten, of te verplaatsen naar de samenvatting per mail.
+- **Deadlineherinneringen als persoonlijke instelling.** Je stelt in: *"Herinner mij 3 dagen voor de deadline en op de
+  dag zelf"*, en via welke kanalen. Je hoeft er dus niet per bord een automatisering voor te maken.
+  - Het werkt voor alles wat jij als eigenaar hebt: to-do's, items en subitems. Het leest de deadlinekolom uit de
+    werkindex (5.4).
+  - Hiermee vervalt de vaste regel "vandaag en morgen" in `digest.ts`.
+  - Wie het voor een heel bord anders wil, maakt nog steeds een automatisering "datum komt eraan".
+- **Leden van een bord** (2.2) volgen het bord standaard op *Alleen @ en toewijzingen*.
 - **Updates krijgen meer mogelijkheden**:
   - opmaak en bijlagen;
   - 👍;
@@ -418,14 +487,21 @@ links naast zetten, en de pagina staat gewoon in de boom van je teamruimte.
 
 Nieuwe blokken:
 
-**1. Kalender over borden.** Hiermee bouw je de twee widgets uit 2.1 na. Je stelt in:
-- welke borden;
-- welke datumkolom per bord (bijvoorbeeld livedatum, publicatiedatum of deadline);
-- of subitems meedoen;
-- wat het label is ("item | hoofditem" of "item | eigenaar");
-- de kleur (per persoon, bord, groep of status);
-- een filter;
-- maand of week.
+**1. Kalender over borden.** Hiermee bouw je de twee widgets uit 2.1 na, met dezelfde instellingen als in Monday
+(2.2):
+- **borden**: de borden van de pagina, of een keuze per blok;
+- **groepen per bord**: alle, *de bovenste groep* (die meeschuift) of een eigen keuze; archiefgroepen standaard uit;
+- **datumkolommen per bord en apart voor subitems**: een of meer, of een periode van begin tot eind;
+- **kleur**: in één keer of per bord, op persoon, status, groep of bord; subitems *zoals het hoofditem*;
+- **label per bord**: bijvoorbeeld de eigenaar of het hoofditem;
+- **extra**: uren tonen, legenda, weekenden verbergen, itemnamen verbergen, alleen de laagste subitems, standaardduur;
+- **filter**, en de keuze tussen maand en week.
+
+Wat beter kan dan in Monday:
+- Monday vraagt bij elke widget opnieuw welke kolom je bedoelt. Homebase stelt standaard de kolom voor die bij het bord
+  als deadline is ingesteld (`board.dueProperty`).
+- Een periode werkt in Monday alleen bij borden met twee datumkolommen. In Homebase is een datum al een periode (begin
+  en eind), en de kolom *Looptijd* dus ook.
 
 Daarbij:
 - je klikt op een item en het itempaneel opent;
@@ -438,8 +514,9 @@ activiteitenlog).
 **3. Werkblokken.** Mijn werk voor een persoon of team, workload per persoon, statusbatterij per bord, deadlines deze
 week en recente updates.
 
-**4. Kopregel van de pagina.** Bovenaan staan de gedeelde filters voor alle blokken: personen, een tekstfilter en een
-periode. Dat is net als bij Monday.
+**4. Kopregel van de pagina.** Bovenaan staan de **gekoppelde borden** van de pagina. Een nieuw bord kan meteen naar
+alle blokken. Daaronder staan de gedeelde filters voor alle blokken: personen, een tekstfilter en een periode. Dat is
+net als bij Monday.
 
 **Overzicht** wordt je persoonlijke versie hiervan: Mijn werk vandaag (af te vinken), je deadlines, recente updates en
 focustijd.
@@ -584,9 +661,10 @@ Het is een ruwe schatting voor één ontwikkelaar met Claude Code.
 |---|---|---|---|
 | **0. Fundament** | De punten uit 1.5, taakkern, bordinstellingen (deadlinekolom, naam van een item), subitems met eigen kolommen, werkindex | n.v.t. | L |
 | **1. Werk centraal** | Mijn werk (3.5), itempaneel, de drie bruggen, snel invoeren, migratie van To Do, zijbalk | Globale sneltoets voor snel invoeren | L |
-| **2. Bord op Monday-niveau, borden in pagina's** | Werkbalk (persoon, filter, sorteren, verbergen, groeperen), meerdere rijen tegelijk aanpassen, opgeslagen weergaven (kanban, kalender, Gantt, eigen weergave), vorm (statusvlak, looptijd met voortgang, ingeklapte groep), hoofdtabel als blok, gekoppelde weergaven, `/bord`, **kalender- en grafiekblok over borden**. Daarmee kun je *Planning & opvolging* als pagina nabouwen | n.v.t. | L |
+| **2. Bord op Monday-niveau, borden in pagina's** | Werkbalk (persoon, filter, sorteren, verbergen, groeperen), meerdere rijen tegelijk aanpassen, opgeslagen weergaven (kanban, kalender, tijdlijn, *Mijn weergave*), leden van een bord, vorm (statusvlak, looptijd met voortgang, ingeklapte groep, archiefgroep), hoofdtabel als blok, gekoppelde weergaven, `/bord`, **kalender- en grafiekblok over borden** met de instellingen uit 2.2. Daarmee kun je *Planning & opvolging* als pagina nabouwen | n.v.t. | L |
+| **2b. Projecten (R&D)** | Waterval/Gantt: afhankelijkheden met pijlen, mijlpalen, kritieke pad, basislijn en voortgang per fase, voortbouwend op "Wacht op" en de bestaande tijdlijn. Nodig vóór R&D overstapt, niet vóór marketing | n.v.t. | L |
 | **3. Notities → werk** | Actiepunten, chips, gekoppelde notities | n.v.t. | M |
-| **4. Samenwerken** | Inbox, bord volgen, meldingsvoorkeuren, betere updates, activiteitenlog, Teams-meldingen (als dat mag) | Een melding opent het itempaneel; de badge telt de Inbox | L |
+| **4. Samenwerken** | Inbox, bord volgen, meldingsvoorkeuren met mail bij @ en antwoorden, deadlineherinneringen als persoonlijke instelling (3 dagen ervoor en op de dag), betere updates, activiteitenlog, Teams-meldingen (als dat mag) | Een melding opent het itempaneel; de badge telt de Inbox | L |
 | **5. Externen** | Externe weergaven, inlogcode, beheer, auditlog, testset en rechtentest | Domein voor externen buiten `IN_APP_HOSTS` laten | L |
 | **6. Automatiseren en overzien** | Nieuwe triggers en acties, receptengalerij, dashboards, workload, hubsjablonen | n.v.t. | L |
 | **7. Overstap** | Pariteit afronden, import uit Monday-Excel, proefperiode met collega's (6.2–6.4) | n.v.t. | M |
@@ -627,6 +705,15 @@ Automatiseringen, rechten en weergaven gaan niet mee. Die zetten we met een over
 3. **Elke collega zegt "ja" of "ja, mits".** Elke *mits* wordt een punt op de lijst.
 4. **Pas dan stappen de andere teams over**, één voor één. Monday wordt alleen-lezen en daarna opgezegd.
 
+**Volgorde van de teams (voorstel):**
+1. **Marketing** stapt als eerste over, met Campagneplanning, Content & creatie en Planning & opvolging.
+2. **CRO** volgt, met *Project LP's en PDP's*. Dat bord staat al op het gedeelde dashboard, dus CRO moet kort na
+   marketing over. Anders werkt het dashboard half.
+3. **R&D** stapt over na fase 2b (waterval).
+
+Het gedeelde dashboard maakt het lastig om team voor team over te stappen. Mogelijke oplossing: CRO zet zijn bord al
+tijdens de proefperiode van marketing over. Dat staat als vraag 20.
+
 ---
 
 ## 7. Vragen
@@ -659,16 +746,35 @@ Automatiseringen, rechten en weergaven gaan niet mee. Die zetten we met een over
 10. **Volgorde en tijd.** Klopt de volgorde van de fases? Mag fase 0 nu al als losse opruimronde?
 
 ### Vragen naar aanleiding van de screenshots
-11. **Weergaven.** Wat zijn *Waterval* en *Your view* op Campagneplanning? En worden de weergaven met *(OUD)* nog
-    gebruikt, of horen ze in een archief?
-12. **Planning & opvolging.** Welke 3 borden zijn gekoppeld? Wat zijn de livedatum en de deadline per bord, en welke
-    datum gebruiken de subitems (Publicatiedatum of Deadline)?
-13. **Automatiseringen.** Welke 4 automatiseringen draaien er op Campagneplanning? Dat kan ook op de laptop.
-14. **Invite (1) en het huisje.** Is die ene uitnodiging iemand van buiten EXIT? En is het huisje bij de avatars de
-    werkstatus "thuis"? Gebruikt het team die?
-15. **Update via e-mail en AI.** Gebruikt iemand *Update via email*, of de AI-knop en Agents?
-16. **Excel-export.** Wil je een export van Campagneplanning (met subitems en updates) delen? Dan bouw ik de importer
-    tegen een echt bestand. Het bestand blijft buiten de repository.
+Beantwoord op 2 december (zie 2.2):
+- **11. Weergaven:** Waterval is de watervalmethode (R&D) en Your view toont jouw betrokkenheid.
+- **12. Dashboard:** de 3 borden zijn Project LP's en PDP's, Campagneplanning en Content & creatie. Het dashboard
+  gebruikt Deadline.
+- **14. Invite:** iemand toevoegen aan een bord, binnen of buiten EXIT.
+- **15. Mail:** mail bij deadlines, reacties en @-vermeldingen.
+- **16. Excel-export:** komt later.
+
+Nog open:
+- 13\. **Automatiseringen.** Welke 4 automatiseringen draaien er op Campagneplanning? Dit kan op de laptop.
+- 14b\. **Het huisje bij de avatars.** Is dat de werkstatus "thuis", en gebruikt het team die?
+- 15b\. **AI in Monday.** Gebruikt iemand de AI-knop of Agents?
+
+### Nieuwe vragen (2 december, na de dashboard-screenshots)
+17. **Mailen naar een item.** Mailt iemand ooit *naar* een item, bijvoorbeeld door een mail van een leverancier door te
+    sturen zodat hij als update verschijnt? Of gaat het alleen om meldingen per mail?
+18. **Deadlinemails.** Zijn "3 dagen ervoor en op de dag" alleen voor de eigenaar, of ook voor leden en volgers? En
+    mag iedereen dit zelf instellen (mijn voorstel), of geldt één vaste regel voor het hele team?
+19. **Volgende deadline.** Is *Volgende deadline* op Content & creatie een formule of spiegel, bijvoorbeeld de eerste
+    open deadline van de subitems? Of vult iemand die met de hand in? Als het een berekening is, moet Homebase dat ook
+    kunnen.
+20. **Volgorde van de teams.** Marketing, dan CRO, dan R&D: klopt dat? Mag CRO zijn bord al tijdens de proefperiode
+    van marketing overzetten, zodat Planning & opvolging meteen helemaal in Homebase werkt?
+21. **R&D.** Wie is bij R&D het aanspreekpunt? Ik wil hun eisen aan de waterval vroeg ophalen: werken ze met
+    mijlpalen, een basislijn, het kritieke pad, of afhankelijkheden met vertraging ("start 2 dagen na")?
+22. **Subitems onder subitems.** Monday toont de optie "laagste subitems tonen". Gebruiken jullie subitems onder
+    subitems, of is één niveau genoeg?
+23. **Werkruimtes.** Welke werkruimtes en mappen zijn er naast Marketing en CRO? Dan stel ik voor hoe ze in Homebase
+    ruimtes worden.
 
 ---
 
