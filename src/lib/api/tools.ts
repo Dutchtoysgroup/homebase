@@ -865,7 +865,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "get_focus_statistics",
     description:
-      "Focusstatistieken zoals de grafieken op /focus, voor een week (maandag t/m zondag), maand of jaar rond een dag (standaard vandaag, Nederlandse tijd): focustijd en pomo's per dag (jaar: per maand), per uur van de dag en per taak, met totalen. Tijden in seconden.",
+      "Focusstatistieken zoals de grafieken op /focus, voor een week (maandag t/m zondag), maand of jaar rond een dag (standaard vandaag, Nederlandse tijd): focustijd en pomo's per dag (jaar: per maand), per uur van de dag, per lijst (met de taken erin) en per taak, focustijd zonder taak, en totalen. Tijden in seconden.",
     input: z.object({ range: z.enum(["week", "month", "year"]), day: day.optional() }),
     write: false,
     run: async (user, { range, day: d }) => (await import("@/lib/focus")).focusStatistics(user, range, d),
