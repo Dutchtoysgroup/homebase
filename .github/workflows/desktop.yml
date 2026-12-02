@@ -9,6 +9,11 @@ name: Desktop
 # APPLE_API_KEY_P8 (inhoud van de .p8), APPLE_API_KEY_ID en APPLE_API_ISSUER. Ontbreekt er één, dan faalt de
 # macOS-build en blijft de release een draft: een ongesigneerde Mac-app kan zichzelf niet bijwerken. Alleen met
 # de hand (Run workflow, "ongesigneerd" aan) komt er een ongesigneerde build, bijvoorbeeld om te testen.
+#
+# Eén draft per run, op id: "Versie bepalen" maakt hem, de builds bouwen zonder zelf te publiceren (--publish never)
+# en geven hun bestanden door, en "Release publiceren" zet ze in die draft en brengt hem uit. electron-builder zocht
+# de draft vroeger zelf op in de lijst met releases; die lijst loopt bij GitHub soms minuten achter, en dan maakten
+# macOS en Windows elk een eigen draft (en faalde het publiceren). Andere drafts met dezelfde tag ruimen we op.
 
 on:
   push:
@@ -38,6 +43,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       release: ${{ steps.v.outputs.release }}
+      id: ${{ steps.v.outputs.id }}
     steps:
       - uses: actions/checkout@v4
       - id: v
@@ -51,16 +57,19 @@ jobs:
             exit 1
           fi
           echo "version=$web" >> "$GITHUB_OUTPUT"
-          state=$(gh release view "v$web" --json isDraft --jq '.isDraft' 2>/dev/null || echo "geen")
-          if [ "$state" = "false" ]; then
+          # Al uitgebracht? Rechtstreeks op tag (een draft heeft nog geen tag en geeft hier 404).
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$web" --jq '.draft' >/dev/null 2>&1; then
             echo "v$web is al uitgebracht; niets te doen."
             echo "release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ "$state" = "geen" ]; then
-            gh release create "v$web" --draft --target "$GITHUB_SHA" --title "Homebase $web" \
-              --notes "Homebase $web voor macOS en Windows. De app werkt zichzelf bij; nieuwe gebruikers downloaden hem via https://homebase.dashboard-exit.com/download."
-          fi
+          # Een nieuwe draft voor deze run; de id gaat mee naar "Release publiceren".
+          id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="v$web" -f target_commitish="$GITHUB_SHA" \
+            -f name="Homebase $web" -F draft=true \
+            -f body="Homebase $web voor macOS en Windows. De app werkt zichzelf bij; nieuwe gebruikers downloaden hem via https://homebase.dashboard-exit.com/download." \
+            --jq '.id')
+          echo "Draft v$web: $id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
           echo "release=true" >> "$GITHUB_OUTPUT"
 
   build:
@@ -119,13 +128,26 @@ jobs:
             exit 1
           fi
 
-      - name: Bouwen en publiceren
+      - name: Bouwen
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
+          # Niet zelf publiceren: "Release publiceren" zet de bestanden in de draft van deze run.
+          # electron-builder schrijft latest.yml / latest-mac.yml ook zonder te publiceren (publish in electron-builder.yml).
           # shellcheck disable=SC2086 # SIGN_ARGS bevat bewust meerdere argumenten
-          npm run ${{ matrix.dist }} -- --publish always ${SIGN_ARGS:-}
+          npm run ${{ matrix.dist }} -- --publish never ${SIGN_ARGS:-}
+
+      - name: Bestanden doorgeven
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.exe
+            desktop/release/*.blockmap
+            desktop/release/latest*.yml
 
   finalize:
     name: Release publiceren
@@ -133,13 +155,51 @@ jobs:
     if: needs.prepare.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: desktop-*
+          merge-multiple: true
+
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.prepare.outputs.version }}
+          ID: ${{ needs.prepare.outputs.id }}
         run: |
-          assets=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | join(" ")')
-          echo "Bestanden: $assets"
-          for nodig in Homebase-macOS.dmg Homebase-macOS.zip latest-mac.yml Homebase-Windows-Setup.exe latest.yml; do
-            case " $assets " in *" $nodig "*) ;; *) echo "::error::$nodig ontbreekt in $TAG"; exit 1 ;; esac
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          NODIG="Homebase-macOS.dmg Homebase-macOS.zip latest-mac.yml Homebase-Windows-Setup.exe latest.yml"
+          ls -la dist
+          for nodig in $NODIG; do
+            [ -f "dist/$nodig" ] || { echo "::error::$nodig is niet gebouwd"; exit 1; }
           done
-          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+
+          # In de draft van deze run zetten (op id, niet via de lijst met releases). Staat er al een bestand met
+          # die naam (opnieuw gestart), dan eerst weg.
+          for f in dist/*; do
+            name=$(basename "$f")
+            old=$(gh api "repos/$R/releases/$ID/assets?per_page=100" --jq ".[] | select(.name == \"$name\") | .id")
+            if [ -n "$old" ]; then gh api -X DELETE "repos/$R/releases/assets/$old"; fi
+            curl -sSf -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary @"$f" \
+              "https://uploads.github.com/repos/$R/releases/$ID/assets?name=$name" > /dev/null
+            echo "Geüpload: $name"
+          done
+
+          assets=" $(gh api "repos/$R/releases/$ID/assets?per_page=100" --jq '[.[].name] | join(" ")') "
+          echo "In de draft:$assets"
+          for nodig in $NODIG; do
+            case "$assets" in *" $nodig "*) ;; *) echo "::error::$nodig ontbreekt in de draft van $TAG"; exit 1 ;; esac
+          done
+          gh api -X PATCH "repos/$R/releases/$ID" -F draft=false -f make_latest=true --jq '"Uitgebracht: " + .html_url'
+
+          # Andere drafts van een versie (vX.Y.Z) opruimen: van eerdere, mislukte of geannuleerde runs. Die worden nooit
+          # meer uitgebracht (deze versie is nieuwer, en runs lopen na elkaar). Drafts maakt alleen deze workflow. De lijst
+          # kan achterlopen; wat nu nog niet zichtbaar is, ruimt een volgende run op.
+          gh api "repos/$R/releases?per_page=100" --jq ".[] | select(.draft and .id != $ID and (.tag_name | test(\"^v[0-9]+[.][0-9]+[.][0-9]+$\"))) | \"\\(.id) \\(.tag_name)\"" |
+            while read -r other tag; do
+              gh api -X DELETE "repos/$R/releases/$other" && echo "Oude draft weg: $tag ($other)"
+            done
