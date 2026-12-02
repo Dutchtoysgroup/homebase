@@ -124,11 +124,12 @@ export function FocusEngine() {
   // verandering; de app telt zelf door. Oudere apps hebben setFocus niet en slaan dit over.
   const taskTitle = focus?.task?.title ?? null;
   const menuBar = settings?.menuBar ?? true;
+  const notifyOn = settings?.notify ?? true;
   useEffect(() => {
     const app = desktop();
     if (!app?.setFocus || !focus) return;
-    app.setFocus(menuBar ? desktopFocus(timer, serverNow(), Date.now(), taskTitle) : null);
-  }, [focus, timer, taskTitle, menuBar]);
+    app.setFocus(menuBar ? desktopFocus(timer, serverNow(), Date.now(), taskTitle, notifyOn) : null);
+  }, [focus, timer, taskTitle, menuBar, notifyOn]);
 
   // De knoppen in het menu van het menubalk-icoon.
   useEffect(() => {

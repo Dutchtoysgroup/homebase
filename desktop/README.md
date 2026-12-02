@@ -59,6 +59,9 @@ verhoogt met `npm run release` beide versies, en de workflow **Desktop** brengt 
   Doorgaan, Stoppen (of Pauze overslaan) en Naar Focus. De web-app geeft de stand door met
   `homebaseDesktop.setFocus()` (tijden op de klok van deze computer; de app telt zelf door, ook met het venster dicht);
   knoppen gaan terug via `onFocusCommand()`. Uit te zetten in de focusinstellingen ("Timer in de menubalk").
+  Loopt een focus of pauze af terwijl er geen venster open is (macOS: venster dicht, Homebase in de menubalk), dan
+  geeft de app zelf één systeemmelding ("Focus klaar" of "Pauze voorbij", `endNotice` in `src/focus-view.ts`), als
+  meldingen aan staan in de focusinstellingen. Met een venster doet de web-app dat. Afronden gebeurt bij het openen.
 - **Oude versie:** de banner in de web-app (`src/components/DesktopUpdate.tsx`) verschijnt zodra de app ouder is
   dan de nieuwste release; apps zonder brug krijgen een link naar de downloadpagina.
 

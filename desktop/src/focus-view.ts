@@ -11,6 +11,8 @@ export interface DesktopFocus {
   pausedMs: number | null;
   totalMs: number | null;
   task: string | null;
+  /** Systeemmelding als het afloopt (instelling notify; ontbreekt hij, dan aan). */
+  notify: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -30,6 +32,7 @@ export function parseFocus(raw: unknown): DesktopFocus | null {
     pausedMs: num(r.pausedMs),
     totalMs: num(r.totalMs),
     task: typeof r.task === "string" ? r.task.slice(0, 200) : null,
+    notify: r.notify !== false,
   };
   return f.endsAt !== null || f.startedAt !== null || f.pausedMs !== null ? f : null;
 }
@@ -55,3 +58,14 @@ export function focusView(f: DesktopFocus, now: number) {
   return { clock: formatClock(ms), label, paused, done, progress };
 }
 
+
+/**
+ * De melding als een focus of pauze afloopt terwijl er geen venster open is (macOS: venster dicht, Homebase in de
+ * menubalk). Met een venster doet de web-app het (geluid, melding, afronden). Null: geen melding.
+ */
+export function endNotice(f: DesktopFocus, now: number, hasWindow: boolean): { title: string; body: string } | null {
+  if (hasWindow || !f.notify || f.pausedMs !== null || f.endsAt === null || f.endsAt > now) return null;
+  if (f.phase === "focus")
+    return { title: "Focus klaar", body: `${f.task ? `${f.task.slice(0, 60)}: ` : ""}tijd voor een pauze. Open Homebase om verder te gaan.` };
+  return { title: "Pauze voorbij", body: "Klaar voor de volgende focus? Open Homebase om te starten." };
+}
