@@ -140,8 +140,9 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
       title: r.title,
       source: "notes",
       listId: opt ? opt.id : null,
-      // Zonder lijst: een taak als hij een deadline heeft of is afgevinkt.
-      kind: opt ? listKind(opt) : dueValue || isDone ? "task" : "note",
+      // Afgevinkt is altijd een (voltooide) taak, ook als de lijst later een notitielijst werd; anders het type van de
+      // lijst, en zonder lijst een taak als hij een deadline heeft.
+      kind: isDone ? "task" : opt ? listKind(opt) : dueValue ? "task" : "note",
       due: dueValue?.start ?? null,
       done: isDone,
       pinned: Boolean(pin && r.props[pin.id] === true),
@@ -202,10 +203,12 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
   switch (key) {
     case "all":
       return items.filter(open);
+    // Vandaag en Volgende 7 dagen zijn voor wat je moet doen: alleen taken (een notitie kun je niet afvinken, dus die
+    // zou er voor altijd blijven staan).
     case "today":
-      return items.filter((i) => open(i) && i.due !== null && dueDay(i.due)! <= today);
+      return items.filter((i) => open(i) && i.kind === "task" && i.due !== null && dueDay(i.due)! <= today);
     case "week":
-      return items.filter((i) => open(i) && i.due !== null && dueDay(i.due)! <= addDays(today, 6));
+      return items.filter((i) => open(i) && i.kind === "task" && i.due !== null && dueDay(i.due)! <= addDays(today, 6));
     case "inbox":
       return items.filter((i) => open(i) && i.source === "notes" && i.listId === null);
     case "pinned":
@@ -283,6 +286,17 @@ export function parseQuickAdd(text: string, today: string, opts: { dates?: boole
   }
   return { title: text.trim(), day: null, ...(priority ? { priority } : {}) };
 }
+
+/**
+ * Wat er per soort lijst anders is. Notitielijsten zijn om te schrijven en terug te vinden; takenlijsten om af te
+ * werken. Eén plek, zodat lijst, snel toevoegen, sorteren en het menu hetzelfde beslissen.
+ */
+export const KIND_BEHAVIOUR: Record<ItemKind, { sort: "updated" | "due"; quickAddOpens: boolean; placeholder: string; empty: string }> = {
+  // Een notitie schrijf je meteen uit: na toevoegen staat de cursor in de tekst.
+  note: { sort: "updated", quickAddOpens: true, placeholder: "Notitie toevoegen", empty: "Nog geen notities. Typ hierboven een titel, of druk op N." },
+  // Taken zet je er snel achter elkaar in: na Enter blijf je in het invoerveld.
+  task: { sort: "due", quickAddOpens: false, placeholder: `Taak toevoegen, bv. "Box bellen morgen !hoog"`, empty: `Nog geen taken. Typ hierboven bijvoorbeeld "Box bellen morgen".` },
+};
 
 /** Snelle keuzes voor een herinnering, uitgaand van de deadline (zoals in TickTick). */
 export function reminderPresets(due: string | null, today: string): { label: string; value: string }[] {
