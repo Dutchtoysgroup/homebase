@@ -27,16 +27,46 @@ function subscribe(l: () => void) {
   };
 }
 
-export function setFocusSnapshot(focus: FocusSnapshot) {
+/**
+ * De andere tabbladen en vensters van Homebase in deze browser (of de desktop-app): een nieuwe stand gaat meteen naar
+ * allemaal. Zonder dit tellen ze door, en spelen ze het eindgeluid, na stoppen of pauzeren in een ander tabblad.
+ */
+const CHANNEL = "homebase:focus";
+let channel: BroadcastChannel | null | undefined;
+function tabs(): BroadcastChannel | null {
+  if (channel !== undefined) return channel;
+  // Alleen in de browser (niet bij het renderen op de server).
+  if (typeof document === "undefined" || typeof BroadcastChannel === "undefined") return (channel = null);
+  try {
+    channel = new BroadcastChannel(CHANNEL);
+    channel.onmessage = (e: MessageEvent<FocusSnapshot>) => {
+      if (e.data && typeof e.data === "object" && "serverNow" in e.data) setFocusSnapshot(e.data, false);
+    };
+  } catch {
+    channel = null;
+  }
+  return channel;
+}
+
+/** Een nieuwe stand van de server bewaren (en, tenzij hij uit een ander tabblad komt, doorgeven aan de andere). */
+export function setFocusSnapshot(focus: FocusSnapshot, share = true) {
+  const ch = tabs();
   // Een oudere stand (van een trager antwoord) overschrijft geen nieuwere.
   if (state.focus && Date.parse(state.focus.serverNow) > Date.parse(focus.serverNow)) return;
   state = { focus, offset: Date.parse(focus.serverNow) - Date.now() };
   for (const l of listeners) l();
+  if (share) ch?.postMessage(focus);
 }
+
+/** Luisteren naar de andere tabbladen, ook voordat dit tabblad zelf iets heeft opgehaald. */
+export const listenToOtherTabs = () => void tabs();
 
 export function useFocusState() {
   return useSyncExternalStore(subscribe, () => state, () => EMPTY);
 }
+
+/** Alleen voor tests: de stand zoals dit tabblad hem kent. */
+export const snapshotForTest = () => state.focus;
 
 /** Nu, op de klok van de server. */
 export const serverNow = () => Date.now() + state.offset;

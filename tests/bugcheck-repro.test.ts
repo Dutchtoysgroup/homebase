@@ -32,29 +32,6 @@ describe("snel toevoegen", () => {
   });
 });
 
-describe("focus", () => {
-  const MIN = 60_000;
-  it.fails("een focus van 1 minuut (API: minutes 1) telt niet als een volle pomo", async () => {
-    const me = await person("kort");
-    const now = Date.now() - 60 * MIN;
-    await startFocus(me, { minutes: 1 }, now);
-    const f = await getFocus(me, now + 2 * MIN);
-    // Minder dan 5 minuten is geen record (zoals bij eerder stoppen), en zeker geen pomo.
-    expect(f.stats.totalPomos).toBe(0);
-  });
-
-  it.fails("handmatig toevoegen in de pauze ná een afgelopen focus (niemand keek) mag", async () => {
-    const me = await person("pauze");
-    const now = Date.now();
-    // Focus van 25 min, 2 uur geleden gestart; niemand keek, dus hij staat nog als "lopend" in de database.
-    await startFocus(me, {}, now - 120 * MIN);
-    // 60 tot 40 minuten geleden: ruim na het einde van die focus.
-    const r = await addFocusRecord(me, { startedAt: new Date(now - 60 * MIN).toISOString(), endedAt: new Date(now - 40 * MIN).toISOString() }, now);
-    expect(r.record.seconds).toBe(20 * 60);
-    expect((await listFocusRecords(me)).records).toHaveLength(2);
-  });
-});
-
 describe("uren", () => {
   it.fails("maandag 00:30 (Nederlandse tijd) hoort bij die week", async () => {
     const me = await person("uren");

@@ -340,3 +340,70 @@ describe("focus: server, API en MCP", () => {
     expect(st.totalPomos).toBe(1);
   });
 });
+
+describe("focus: bugcheck groep C", () => {
+  const stampC = Date.now();
+  async function who(name: string): Promise<CurrentUser> {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `focus-c-${name}-${stampC}@test.local`, name });
+    return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+  }
+
+  it("korter dan 5 minuten is geen focus: start_focus weigert het, startFocus maakt er 5 van", async () => {
+    const me = await who("kort");
+    const now = Date.now() - 60 * MIN;
+    await expect(runTool(me, "start_focus", { minutes: 1 })).rejects.toThrow();
+    const f = await startFocus(me, { minutes: 1 }, now);
+    expect(f.timer!.minutes).toBe(5);
+    expect((await getFocus(me, now + 2 * MIN)).stats.totalPomos).toBe(0);
+  });
+
+  it("handmatig toevoegen: een focus die afliep terwijl niemand keek, wordt eerst afgerond (en telt voor de overlap)", async () => {
+    const me = await who("pauze");
+    const now = Date.now();
+    const at = (minAgo: number) => new Date(now - minAgo * MIN).toISOString();
+    // 25 minuten focus, 2 uur geleden gestart; niemand keek.
+    await startFocus(me, {}, now - 120 * MIN);
+    // Ná het einde van die focus: mag.
+    const r = await addFocusRecord(me, { startedAt: at(60), endedAt: at(40) }, now);
+    expect(r.record.seconds).toBe(20 * 60);
+    expect((await listFocusRecords(me)).records.map((x) => x.seconds)).toEqual([20 * 60, 25 * 60]);
+    // 1 pomo voor de afgeronde focus van 25 minuten, 1 voor het record van 20 minuten (afgerond).
+    expect(r.focus.stats.totalPomos).toBe(2);
+    // Over die afgeronde focus heen: overlap met het record, niet met "de focus die nu loopt".
+    await expect(addFocusRecord(me, { startedAt: at(115), endedAt: at(105) }, now)).rejects.toThrow(/overlapt met een focusrecord/);
+  });
+
+  it("tabbladen: een nieuwe stand gaat naar de andere tabbladen (stoppen in het ene, stil in het andere)", async () => {
+    const { vi } = await import("vitest");
+    vi.doMock("@/components/Toast", () => ({ showToast: () => {} }));
+    const g = globalThis as { document?: unknown };
+    const hadDocument = "document" in g;
+    if (!hadDocument) g.document = {};
+    try {
+      vi.resetModules();
+      const tabA = await import("@/components/focus/focus-store");
+      vi.resetModules();
+      const tabB = await import("@/components/focus/focus-store");
+      expect(tabA).not.toBe(tabB);
+      tabB.listenToOtherTabs();
+      const base = { settings: S, task: null, stats: { todayPomos: 0, todaySeconds: 0, totalPomos: 0, totalSeconds: 0, goal: 8 } };
+      const running = { ...base, timer: { ...freshFocus(S), startedAt: new Date(T0).toISOString() }, serverNow: new Date(T0 + 1000).toISOString() };
+      tabA.setFocusSnapshot(running);
+      await new Promise((r) => setTimeout(r, 50));
+      // Tab B kent nu de lopende focus...
+      expect(tabB.snapshotForTest()?.timer?.startedAt).toBe(running.timer.startedAt);
+      // ...en na stoppen in tab A ook dat hij gestopt is (de klaarstaande focus loopt niet), dus geen eindgeluid.
+      tabA.setFocusSnapshot({ ...base, timer: freshFocus(S), serverNow: new Date(T0 + 5 * MIN).toISOString() });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(tabB.snapshotForTest()?.timer).toMatchObject({ phase: "focus", startedAt: null });
+      // Een oudere stand uit een ander tabblad overschrijft geen nieuwere.
+      tabA.setFocusSnapshot(running);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(tabB.snapshotForTest()?.timer?.startedAt).toBeNull();
+    } finally {
+      if (!hadDocument) delete g.document;
+      vi.doUnmock("@/components/Toast");
+      vi.resetModules();
+    }
+  });
+});

@@ -7,16 +7,16 @@ import { desktopFocus, endsAt, formatClock, isRunning, PHASE_LABELS, remainingMs
 import { desktop } from "@/lib/desktop-client";
 import { playSound, setAmbient } from "@/lib/sounds";
 import { showToast } from "@/components/Toast";
-import { runFocus, serverNow, setFocusSnapshot, useFocusState } from "./focus-store";
+import { listenToOtherTabs, runFocus, serverNow, setFocusSnapshot, useFocusState } from "./focus-store";
 
 /**
  * Loopt op elke pagina mee (in de layout): haalt de focus op, en als een focus of pauze afloopt het geluid, een
  * systeemmelding en het afronden op de server. Ook de resterende tijd in de titel van het tabblad, en het
- * achtergrondgeluid. Staat Homebase in meer tabbladen open, dan doet maar één tabblad het geluid.
+ * achtergrondgeluid. Staat Homebase in meer tabbladen open, dan hoort elke nieuwe stand bij allemaal (focus-store.ts) en
+ * laat alleen het tabblad dat de fase op de server afrondt het geluid horen.
  */
 
 const TAB_KEY = "homebase:focus:tab";
-const RANG_KEY = "homebase:focus:klaar";
 const TITLE_PREFIX = /^\((\d+:)?\d{1,2}:\d{2}\)\s/;
 
 function storage(key: string, value?: string): string | null {
@@ -58,6 +58,7 @@ export function FocusEngine() {
       lastFetch.current = Date.now();
       void getFocusAction().then((r) => r.ok && setFocusSnapshot(r.focus), () => {});
     };
+    listenToOtherTabs();
     load();
     storage(TAB_KEY, tabId.current);
     const onVisible = () => {
@@ -80,23 +81,15 @@ export function FocusEngine() {
   // Aflopen: één timeout op het moment van het einde (dat wordt in een tabblad op de achtergrond niet vertraagd).
   const end = timer ? endsAt(timer) : null;
   const startedAt = timer?.startedAt ?? null;
-  const phase = timer?.phase;
   useEffect(() => {
     if (end === null || !startedAt || !settings) return;
     const wait = Math.max(0, end - serverNow());
     const t = setTimeout(async () => {
-      // Al door een ander tabblad gedaan? Dan alleen de nieuwe stand ophalen.
-      const mine = storage(RANG_KEY) !== startedAt;
-      if (mine) {
-        storage(RANG_KEY, startedAt);
-        if (settings.endSound) playSound(phase === "focus" ? "focusEnd" : "breakEnd");
-      }
-      if (!mine) {
-        setTimeout(() => void getFocusAction().then((r) => r.ok && setFocusSnapshot(r.focus), () => {}), 1500);
-        return;
-      }
+      // Eerst de server: die rondt een fase maar één keer af (ook met meer tabbladen of apparaten). Alleen wie hem
+      // afrondt, laat het horen. Was hij intussen gestopt, gepauzeerd of al afgerond, dan alleen de nieuwe stand.
       const r = await runFocus(finishFocusPhaseAction(startedAt));
       if (!r?.completed) return;
+      if (settings.endSound) playSound(r.completed.phase === "focus" ? "focusEnd" : "breakEnd");
       const next = r.focus.timer;
       if (r.completed.phase === "focus") {
         const body = `+${r.completed.pomos} pomo${r.completed.pomos === 1 ? "" : "'s"}. ${next && next.phase !== "focus" ? (next.startedAt ? `${PHASE_LABELS[next.phase]} loopt.` : `Tijd voor een ${PHASE_LABELS[next.phase].toLowerCase()}.`) : ""}`.trim();
@@ -110,7 +103,7 @@ export function FocusEngine() {
     }, wait);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [end, startedAt, phase, settings?.endSound, settings?.notify]);
+  }, [end, startedAt, settings?.endSound, settings?.notify]);
 
   // Achtergrondgeluid: alleen tijdens het focussen (niet op pauze), in het tabblad dat je het laatst gebruikte.
   const ambientWanted = timer && isRunning(timer) && !timer.pausedAt && timer.phase === "focus" ? (settings?.ambient ?? "none") : "none";

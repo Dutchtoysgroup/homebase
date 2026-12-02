@@ -770,8 +770,8 @@ export const TOOLS: Tool[] = [
   tool({
     name: "start_focus",
     description:
-      "Start een focus (of wat klaarstaat, zoals de pauze na een focus). mode stopwatch telt op in plaats van af. minutes: eenmalig een andere lengte. taskId: de taak of notitie waaraan je werkt. Er mag niets anders lopen.",
-    input: z.object({ mode: z.enum(["pomo", "stopwatch"]).optional(), minutes: z.number().int().min(1).max(180).optional(), taskId: uuid.nullable().optional() }),
+      "Start een focus (of wat klaarstaat, zoals de pauze na een focus). mode stopwatch telt op in plaats van af. minutes: eenmalig een andere lengte (5 tot 180). taskId: de taak of notitie waaraan je werkt. Er mag niets anders lopen.",
+    input: z.object({ mode: z.enum(["pomo", "stopwatch"]).optional(), minutes: z.number().int().min(5).max(180).optional(), taskId: uuid.nullable().optional() }),
     write: true,
     run: async (user, i) => focusView(await (await import("@/lib/focus")).startFocus(user, { mode: i.mode, minutes: i.minutes, pageId: i.taskId })),
   }),
