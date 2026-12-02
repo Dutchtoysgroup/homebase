@@ -3,7 +3,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
 import { AccessError, ensurePrivateSpace, getPageAccess, type CurrentUser } from "./access";
-import { createDatabase, createRow, getDatabase, rowPreviews, saveSchema, updateRow, type Task } from "./databases";
+import { createDatabase, createRow, deleteRow, getDatabase, rowPreviews, saveSchema, updateRow, type Task } from "./databases";
 import { personalDatabases } from "./personal";
 import { writeContent } from "./api/content";
 import { localParts } from "./automation-model";
@@ -395,7 +395,7 @@ export async function updateNote(
  * volgende keer (een herinnering schuift mee) en er komt een afgevinkt exemplaar bij voor de geschiedenis (zonder
  * inhoud en zonder herhaling). Geeft de nieuwe deadline terug, of null als de taak gewoon is afgevinkt.
  */
-export async function completeNote(user: CurrentUser, id: string): Promise<{ next: string | null }> {
+export async function completeNote(user: CurrentUser, id: string): Promise<{ next: string | null; undo: CompleteUndo }> {
   const access = await getPageAccess(user, id);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
   const dbId = access.page.parentId;
@@ -415,8 +415,9 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   const rule = repProp ? parseRepeat(row.props[repProp.id]) : null;
   const schema = useStatus ? data.schema : await ensureNoteFields(user, dbId, TASK_FIELDS);
   if (!rule) {
+    const before = useStatus ? { [status!.id]: row.props[status!.id] ?? null } : {};
     await updateRow(user, id, { props: doneValue(schema) });
-    return { next: null };
+    return { next: null, undo: { status: useStatus ? ((before[status!.id] as string | null) ?? null) : undefined } };
   }
   const dueProp = useStatus ? statusDueProperty(data.schema) : noteDueProperty(schema);
   if (!dueProp) throw new AccessError("Deze database heeft geen datumveld voor de deadline.");
@@ -431,9 +432,59 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   }
   // Het afgevinkte exemplaar: dezelfde velden, zonder herhaling en herinnering.
   const copy: Props = { ...row.props, ...doneValue(schema), [repProp!.id]: null, ...(remProp ? { [remProp.id]: null } : {}) };
-  await createRow(user, dbId, { title: row.title, props: copy });
+  const created = await createRow(user, dbId, { title: row.title, props: copy });
   await updateRow(user, id, { props: { [dueProp.id]: { start: next }, ...(remProp && oldRem ? { [remProp.id]: newRem } : {}) } });
-  return { next };
+  return { next, undo: { copyId: created.id, due: oldDue, reminder: oldRem } };
+}
+
+/** Wat nodig is om afvinken terug te draaien (de knop in de melding "Taak voltooid"). */
+export interface CompleteUndo {
+  /** Gewone taak in een database met status: de status van vóór het afvinken. */
+  status?: string | null;
+  /** Herhalende taak: het afgevinkte exemplaar, en de deadline en herinnering van vóór het doorschuiven. */
+  copyId?: string;
+  due?: string | null;
+  reminder?: string | null;
+}
+
+/**
+ * Afvinken terugdraaien. Gewoon: weer open (in een database met status de status van ervoor, anders de eerste uit
+ * Te doen). Herhalend: het afgevinkte exemplaar naar de prullenbak en de oude deadline en herinnering terug.
+ */
+export async function undoCompleteNote(user: CurrentUser, id: string, undo: CompleteUndo) {
+  const access = await getPageAccess(user, id);
+  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
+  const dbId = access.page.parentId;
+  if (undo.copyId) {
+    const copy = await getPageAccess(user, undo.copyId);
+    // Alleen een rij uit dezelfde database, die nog afgevinkt is: zo kan dit niets anders weggooien.
+    if (copy.page.kind !== "row" || copy.page.parentId !== dbId) throw new AccessError("Dit kan niet meer ongedaan worden gemaakt.");
+    const useStatus = (await roleOf(user, dbId)) !== "notes";
+    const data = await getDatabase(user, dbId);
+    const schema = data.schema;
+    const copyRow = data.rows.find((r) => r.id === undo.copyId);
+    const status = firstOfType(schema, "status");
+    const isDone = useStatus
+      ? Boolean(status && status.options?.find((o) => o.id === copyRow?.props[status.id])?.group === "done")
+      : Boolean(noteDoneProperty(schema) && copyRow?.props[noteDoneProperty(schema)!.id] === true);
+    if (copyRow && isDone) await deleteRow(user, undo.copyId);
+    const dueProp = useStatus ? statusDueProperty(schema) : noteDueProperty(schema);
+    const remProp = noteReminderProperty(schema);
+    const props: Props = {};
+    if (dueProp && undo.due !== undefined) props[dueProp.id] = deadlineValue(undo.due);
+    if (remProp && undo.reminder !== undefined) props[remProp.id] = deadlineValue(undo.reminder);
+    if (Object.keys(props).length) await updateRow(user, id, { props });
+    return { ok: true };
+  }
+  if (undo.status) {
+    const data = await getDatabase(user, dbId);
+    const status = firstOfType(data.schema, "status");
+    if (status?.options?.some((o) => o.id === undo.status)) {
+      await updateRow(user, id, { props: { [status.id]: undo.status } });
+      return { ok: true };
+    }
+  }
+  return updateNote(user, { id, done: false });
 }
 
 /** Verzetten naar een andere dag (met behoud van de tijd), overal hetzelfde. */

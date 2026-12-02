@@ -24,7 +24,9 @@ import { runNoteReminders } from "@/lib/note-reminders";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
-import { addNote, listNotes, manageNoteLists, notesDatabaseFor, todoDatabaseFor, updateNote } from "@/lib/notes";
+import { addNote, completeNote, listNotes, manageNoteLists, notesDatabaseFor, todoDatabaseFor, undoCompleteNote, updateNote } from "@/lib/notes";
+import { notesItems, KIND_BEHAVIOUR } from "@/lib/notes-model";
+import { noteListProperty, notesViewOf } from "@/lib/db-model";
 import { createDatabase } from "@/lib/databases";
 import { ensurePrivateSpace } from "@/lib/access";
 import { users } from "@/db/schema";
@@ -104,6 +106,17 @@ describe("notities en taken: model", () => {
     expect(dayLabel("2027-01-04", TODAY)).toBe("ma 4 jan 2027");
     const cols = dueColumns(all.filter((i) => i.kind === "task"), TODAY);
     expect(Object.fromEntries(cols.map((c) => [c.key, c.items.length]))).toEqual({ overdue: 1, today: 2, week: 1, later: 1, none: 0, done: 1 });
+  });
+
+  it("notitie- en takenlijsten: Vandaag alleen taken, afgevinkt blijft een taak, en elk type zijn eigen gedrag", () => {
+    // Een notitie met een datum (van vroeger) blijft in zijn lijst, maar staat niet in Vandaag: afvinken kan niet.
+    const notitieMetDatum = item({ kind: "note", due: TODAY, listId: "o1" });
+    const taak = item({ kind: "task", due: TODAY, listId: "o2" });
+    expect(filterItems([notitieMetDatum, taak], "today", TODAY)).toEqual([taak]);
+    expect(filterItems([notitieMetDatum, taak], "week", TODAY)).toEqual([taak]);
+    expect(filterItems([notitieMetDatum, taak], "list:o1", TODAY)).toEqual([notitieMetDatum]);
+    expect(KIND_BEHAVIOUR.task).toMatchObject({ sort: "due", quickAddOpens: false });
+    expect(KIND_BEHAVIOUR.note).toMatchObject({ sort: "updated", quickAddOpens: true });
   });
 
   it("prioriteit en herinnering: !hoog bij snel toevoegen, keuzes van het veld, snelle herinneringen", () => {
@@ -299,6 +312,53 @@ describe("notities en taken: server, API en MCP", () => {
     const lists = await listNotes(me, { list: todo.title });
     expect(lists.notes.find((n) => n.id === w.id)).toMatchObject({ done: false, deadline: nextDue(today, { freq: "daily", interval: 1 }, today) });
     expect((await listNotes(me, { list: "Voltooid" })).notes.filter((n) => n.title === "Weekplanning")).toHaveLength(1);
+  });
+
+  it("afvinken terugdraaien: gewoon, herhalend en in je To Do; en een takenlijst die notitielijst wordt", async () => {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `nt-undo-${stamp}@test.local`, name: "Undo" });
+    const me: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const today = localParts(new Date()).day;
+    await manageNoteLists(me, { action: "create_list", name: "Werk", type: "task" });
+
+    // Gewoon: weer open.
+    const a = await addNote(me, { title: "Mail sturen", list: "Werk", deadline: today });
+    const ra = await completeNote(me, a.id);
+    expect(ra.next).toBeNull();
+    await undoCompleteNote(me, a.id, ra.undo);
+    expect((await listNotes(me, { list: "Werk" })).notes.find((n) => n.id === a.id)).toMatchObject({ done: false });
+
+    // Herhalend: deadline en herinnering terug, het afgevinkte exemplaar weg.
+    const b = await addNote(me, { title: "Weekrapport", list: "Werk", deadline: `${today}T16:00`, reminder: `${today}T15:00`, repeat: "FREQ=WEEKLY" });
+    const rb = await completeNote(me, b.id);
+    expect(rb.next).not.toBeNull();
+    expect((await listNotes(me, { list: "Voltooid" })).notes.filter((n) => n.title === "Weekrapport")).toHaveLength(1);
+    await undoCompleteNote(me, b.id, { ...rb.undo, due: rb.undo.due?.slice(0, 16) ?? null, reminder: rb.undo.reminder?.slice(0, 16) ?? null });
+    expect((await listNotes(me, { list: "Voltooid" })).notes.filter((n) => n.title === "Weekrapport")).toHaveLength(0);
+    expect((await listNotes(me, { list: "Werk" })).notes.find((n) => n.id === b.id)).toMatchObject({ done: false, deadline: `${today}T16:00`, reminder: `${today}T15:00` });
+    // Een andere rij kan zo niet worden weggegooid.
+    const ander = await addNote(me, { title: "Niet weggooien", list: "Werk" });
+    await undoCompleteNote(me, b.id, { copyId: ander.id });
+    expect((await listNotes(me, { list: "Werk" })).notes.some((n) => n.id === ander.id)).toBe(true);
+
+    // To Do: de status van ervoor komt terug.
+    const todo = await getDatabase(me, (await legacyWorkplace(me)).todo);
+    const c = await addNote(me, { title: "Bellen", list: todo.title });
+    const rc = await completeNote(me, c.id);
+    expect(rc.undo.status).toBeTruthy();
+    await undoCompleteNote(me, c.id, rc.undo);
+    expect((await listNotes(me, { list: todo.title })).notes.find((n) => n.id === c.id)).toMatchObject({ done: false });
+
+    // Takenlijst wordt notitielijst: open taken worden notities, afgevinkte blijven voltooide taken (en komen niet terug).
+    await completeNote(me, a.id);
+    await manageNoteLists(me, { action: "update_list", name: "Werk", type: "note" });
+    const notes = await notesDatabaseFor(me);
+    const data = await getDatabase(me, notes);
+    const items = notesItems(data.schema, notesViewOf(data.schema), data.rows);
+    const werk = noteListProperty(data.schema, notesViewOf(data.schema))!.options!.find((o) => o.name === "Werk")!;
+    expect(items.find((i) => i.id === a.id)).toMatchObject({ kind: "task", done: true });
+    expect(items.find((i) => i.id === ander.id)).toMatchObject({ kind: "note", listId: werk.id });
+    expect((await listNotes(me, { list: "Werk" })).notes.find((n) => n.id === a.id)).toMatchObject({ type: "task", done: true });
+    expect((await listNotes(me)).notes.some((n) => n.id === a.id)).toBe(false);
   });
 
   it("één plek: Kalender en taken als lijst, toegewezen taken van een gedeelde database, en de instelling om die te verbergen", async () => {

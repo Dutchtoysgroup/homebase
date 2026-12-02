@@ -6,7 +6,7 @@ import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db
 import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
 
 /** Rond afvinkrondje zoals in TickTick. */
-export function CheckButton({ done, disabled, onToggle, label, priority = 0 }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string; priority?: Priority }) {
+export function CheckButton({ done, disabled, onToggle, label, priority = 0, pop = false }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string; priority?: Priority; pop?: boolean }) {
   return (
     <span
       role="checkbox"
@@ -14,7 +14,7 @@ export function CheckButton({ done, disabled, onToggle, label, priority = 0 }: {
       aria-checked={done}
       aria-label={label}
       aria-disabled={disabled || undefined}
-      className={"tt-check" + (done ? " on" : "") + (priority ? ` p-${priority}` : "")}
+      className={"tt-check" + (done ? " on" : "") + (priority ? ` p-${priority}` : "") + (pop ? " pop" : "")}
       onClick={(e) => {
         e.stopPropagation();
         if (!disabled) onToggle();
@@ -222,7 +222,8 @@ export function NoteTitle({ title: initial, editable, autoFocus, done, onSave, o
   );
 }
 
-const DRAG = "application/x-homebase-note";
+/** Type voor slepen van notities en taken (lijst, bord, kalender en de lijsten in de zijbalk). */
+export const DRAG = "application/x-homebase-note";
 
 /** Bord: kolommen met kaarten; slepen naar een andere kolom kan als `onDrop` dat toestaat. */
 export function NotesBoard({
@@ -231,12 +232,14 @@ export function NotesBoard({
   onSelect,
   renderCard,
   onDrop,
+  onContextMenu,
 }: {
   columns: { key: string; label: string; color?: Color | null; items: NoteItem[] }[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   renderCard: (i: NoteItem) => React.ReactNode;
   onDrop?: (itemId: string, columnKey: string) => void;
+  onContextMenu?: (itemId: string, e: React.MouseEvent | React.KeyboardEvent) => void;
 }) {
   const [over, setOver] = useState<string | null>(null);
   return (
@@ -272,7 +275,11 @@ export function NotesBoard({
                   onDragStart={(e) => e.dataTransfer.setData(DRAG, i.id)}
                   className={"tt-card" + (i.kind === "task" ? " task" : "") + (i.id === selectedId ? " active" : "")}
                   onClick={() => onSelect(i.id)}
-                  onKeyDown={(e) => e.key === "Enter" && onSelect(i.id)}
+                  onContextMenu={onContextMenu ? (e) => (e.preventDefault(), onContextMenu(i.id, e)) : undefined}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") onSelect(i.id);
+                    else if (onContextMenu && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) (e.preventDefault(), onContextMenu(i.id, e));
+                  }}
                 >
                   {renderCard(i)}
                 </div>
@@ -296,6 +303,7 @@ export function NotesCalendar({
   onSelect,
   onMove,
   onCreate,
+  onContextMenu,
 }: {
   items: NoteItem[];
   today: string;
@@ -303,6 +311,7 @@ export function NotesCalendar({
   onSelect: (id: string) => void;
   onMove?: (itemId: string, day: string) => void;
   onCreate?: (day: string) => void;
+  onContextMenu?: (itemId: string, e: React.MouseEvent | React.KeyboardEvent) => void;
 }) {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [over, setOver] = useState<string | null>(null);
@@ -365,6 +374,8 @@ export function NotesCalendar({
                 onDragStart={(e) => e.dataTransfer.setData(DRAG, i.id)}
                 className={"tt-cal-item" + (i.done ? " done" : "") + (i.id === selectedId ? " active" : "")}
                 onClick={() => onSelect(i.id)}
+                onContextMenu={onContextMenu ? (e) => (e.preventDefault(), onContextMenu(i.id, e)) : undefined}
+                onKeyDown={(e) => onContextMenu && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) && (e.preventDefault(), onContextMenu(i.id, e))}
                 title={i.title}
               >
                 {i.title || "Naamloos"}

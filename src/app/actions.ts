@@ -95,6 +95,14 @@ export async function completeNoteTask(pageId: string) {
   return (await import("@/lib/notes")).completeNote(user, id.parse(pageId));
 }
 
+/** Notities & taken: afvinken terugdraaien (de knop in de melding "Taak voltooid"). */
+export async function undoCompleteNoteTask(pageId: string, undo: { status?: string | null; copyId?: string; due?: string | null; reminder?: string | null }) {
+  const user = await requireUser();
+  const when = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/).nullable().optional();
+  const parsed = z.object({ status: z.string().max(60).nullable().optional(), copyId: id.optional(), due: when, reminder: when }).strict().parse(undo);
+  return (await import("@/lib/notes")).undoCompleteNote(user, id.parse(pageId), parsed);
+}
+
 /** TickTick-weergave: de voorvertoningen in de notitielijst bijwerken. */
 export async function refreshNotePreviews(databaseId: string) {
   const user = await requireUser();
