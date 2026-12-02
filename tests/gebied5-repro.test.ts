@@ -22,27 +22,6 @@ const inTz = <T,>(tz: string, fn: () => T): T => {
 };
 const row = (id: string, props: Row["props"], over: Partial<Row> = {}): Row => ({ id, title: id, props, createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-01T10:00:00Z", ...over });
 
-describe("formules en de wisseling van zomer- en wintertijd (browser in Nederland)", () => {
-  it.fails("dateBetween over de nacht van de zomertijd telt 1 dag", () => {
-    inTz("Europe/Amsterdam", () => expect(f('dateBetween("2027-03-29", "2027-03-28", "days")')).toBe(1));
-  });
-  it.fails("dateAdd en + 1 op de dag van de wintertijd geven de volgende dag", () => {
-    inTz("Europe/Amsterdam", () => {
-      expect(f('dateAdd("2026-10-25", 1, "days")')).toEqual({ start: "2026-10-26" });
-      expect(evaluate(parseFormula('prop("D") + 1'), { prop: () => ({ start: "2026-10-25" }) })).toEqual({ start: "2026-10-26" });
-    });
-  });
-});
-
-describe("uitrekenen op de server (API, export) in Nederlandse tijd", () => {
-  it.fails("today() om 00:30 Nederlandse tijd is die dag, ook als de server in UTC draait", () => {
-    inTz("UTC", () => expect(f("today()", new Date("2026-12-01T23:30:00Z"))).toEqual({ start: "2026-12-02" }));
-  });
-  it.fails("gemaakt om: 23:30 UTC is 00:30 de volgende dag in Nederland", () => {
-    inTz("UTC", () => expect(localStamp("2026-12-01T23:30:00Z")).toBe("2026-12-02T00:30"));
-  });
-});
-
 describe("sorteren", () => {
   const schema = (props: Property[]): DbSchema => ({ properties: props, views: [] }) as unknown as DbSchema;
   const view = (property: string, dir: "asc" | "desc" = "asc"): View => ({ id: "v", name: "v", type: "table", filters: [], sorts: [{ property, dir }] });

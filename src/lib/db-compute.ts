@@ -4,7 +4,7 @@
  * voor de API. Uitgerekende waarden komen in `props` van een kopie van de rij, zodat filteren, sorteren, groeperen
  * en tonen er gewoon mee werken.
  */
-import { evaluate, FormulaError, parseFormula, toText, type FValue, type Node } from "./formula";
+import { evaluate, FormulaError, parseFormula, stampIn, toText, type FValue, type Node } from "./formula";
 import type { DbSchema, Property, PropValue, Props, Row } from "./db-model";
 
 export interface RelatedDb {
@@ -20,12 +20,18 @@ export interface ComputeContext {
   /** Gekoppelde databases (via relatievelden), op id. Ontbreekt er een, dan heeft de gebruiker er geen toegang toe. */
   related: Record<string, RelatedDb>;
   now?: Date;
+  /**
+   * Tijdzone voor now(), today() en gemaakt/bewerkt om. De server (API, export) geeft "Europe/Amsterdam", want die
+   * draait in UTC; de browser laat hem weg en gebruikt de eigen klok.
+   */
+  timeZone?: string;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
-/** ISO-tijd (UTC) naar lokale "JJJJ-MM-DDTUU:MM". */
-export function localStamp(iso: string): string {
+/** ISO-tijd (UTC) naar lokale "JJJJ-MM-DDTUU:MM": in `timeZone` als die er is, anders op de eigen klok. */
+export function localStamp(iso: string, timeZone?: string): string {
   const d = new Date(iso);
+  if (timeZone) return stampIn(d, timeZone, true).start;
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
@@ -134,8 +140,8 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
   const out = rows.map((row) => {
     const props: Props = { ...row.props };
     for (const p of computed) {
-      if (p.type === "createdTime") props[p.id] = { start: localStamp(row.createdAt) };
-      else if (p.type === "lastEditedTime") props[p.id] = { start: localStamp(row.updatedAt) };
+      if (p.type === "createdTime") props[p.id] = { start: localStamp(row.createdAt, ctx.timeZone) };
+      else if (p.type === "lastEditedTime") props[p.id] = { start: localStamp(row.updatedAt, ctx.timeZone) };
       else if (p.type === "createdBy") props[p.id] = row.createdBy ? [row.createdBy] : [];
       else if (p.type === "lastEditedBy") props[p.id] = row.updatedBy ? [row.updatedBy] : [];
       else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, ctx, relatedOf);
@@ -157,6 +163,7 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
         value = toProp(
           evaluate(node, {
             now: ctx.now,
+            timeZone: ctx.timeZone,
             prop: (name) => {
               const target = byName.get(name.toLowerCase());
               if (!target) {

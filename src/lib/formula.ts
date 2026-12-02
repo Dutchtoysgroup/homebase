@@ -152,6 +152,23 @@ const toDate = (v: FValue) => (isDate(v) ? new Date(v.start.length > 10 ? v.star
 const pad = (n: number) => String(n).padStart(2, "0");
 const fromDate = (d: Date, withTime = false) => ({ start: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}${withTime ? `T${pad(d.getHours())}:${pad(d.getMinutes())}` : ""}` });
 
+/**
+ * Nu als datum(+tijd), in een tijdzone (op de server: Nederlandse tijd) of anders op de eigen klok (in de browser).
+ * Zo is today() om 00:30 in Nederland ook op een server in UTC al de nieuwe dag.
+ */
+export function stampIn(d: Date, timeZone: string | undefined, withTime: boolean): { start: string } {
+  if (!timeZone) return fromDate(d, withTime);
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value]),
+  );
+  return { start: `${p.year}-${p.month}-${p.day}${withTime ? `T${p.hour}:${p.minute}` : ""}` };
+}
+
+/** Een moment als "muurklok" (de getoonde datum en tijd, zonder zomer- of wintertijd), om in kalenderdagen te rekenen. */
+const wall = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
+
 export function toText(v: FValue): string {
   if (v === null) return "";
   if (Array.isArray(v)) return v.map(toText).join(", ");
@@ -184,6 +201,9 @@ function addUnits(d: Date, n: number, unit: string): Date {
   const r = new Date(d);
   if (u === "months" || u === "maanden") r.setMonth(r.getMonth() + n);
   else if (u === "years" || u === "jaren") r.setFullYear(r.getFullYear() + n);
+  // Dagen en weken in kalenderdagen: op de dag van de zomer- of wintertijd is een dag 23 of 25 uur.
+  else if (u === "days" || u === "dagen") r.setDate(r.getDate() + n);
+  else if (u === "weeks" || u === "weken") r.setDate(r.getDate() + 7 * n);
   else if (UNITS[u]) r.setTime(r.getTime() + n * UNITS[u]);
   else throw new FormulaError(`Onbekende eenheid "${unit}". Gebruik days, weeks, months, years, hours of minutes.`);
   return r;
@@ -200,6 +220,8 @@ export interface FormulaContext {
   /** Waarde van een veld op naam (zoals prop("Naam")), al in leesbare vorm: optienamen, personennamen, titels. */
   prop: (name: string) => FValue;
   now?: Date;
+  /** now() en today() in deze tijdzone (de server geeft "Europe/Amsterdam"); zonder: de eigen klok (browser). */
+  timeZone?: string;
 }
 
 const FUNCTIONS = [
@@ -295,8 +317,8 @@ export function evaluate(node: Node, ctx: FormulaContext, steps = { n: 0 }): FVa
           if (!nums.length) return null;
           return node.name === "min" ? Math.min(...nums) : Math.max(...nums);
         }
-        case "now": need(0); return fromDate(ctx.now ?? new Date(), true);
-        case "today": need(0); return fromDate(ctx.now ?? new Date());
+        case "now": need(0); return stampIn(ctx.now ?? new Date(), ctx.timeZone, true);
+        case "today": need(0); return stampIn(ctx.now ?? new Date(), ctx.timeZone, false);
         case "dateadd": {
           need(3);
           const d = toDate(ev(args[0]));
@@ -311,7 +333,10 @@ export function evaluate(node: Node, ctx: FormulaContext, steps = { n: 0 }): FVa
           if (unit === "months" || unit === "maanden") return (a.getFullYear() - b.getFullYear()) * 12 + (a.getMonth() - b.getMonth());
           if (unit === "years" || unit === "jaren") return a.getFullYear() - b.getFullYear();
           if (!UNITS[unit]) throw new FormulaError(`Onbekende eenheid "${unit}".`);
-          return Math.trunc((a.getTime() - b.getTime()) / UNITS[unit]);
+          // Dagen en weken op de klok zoals je hem ziet (een nacht met zomer- of wintertijd telt als een hele dag);
+          // uren en minuten als echt verstreken tijd.
+          const calendar = UNITS[unit] >= UNITS.days;
+          return Math.trunc(((calendar ? wall(a) : a.getTime()) - (calendar ? wall(b) : b.getTime())) / UNITS[unit]);
         }
         case "formatdate": need(1); return toText(ev(args[0]));
         case "year": { need(1); const d = toDate(ev(args[0])); return d ? d.getFullYear() : null; }

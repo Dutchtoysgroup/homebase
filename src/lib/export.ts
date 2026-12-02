@@ -2,6 +2,7 @@ import "server-only";
 import { getPageAccess, childPages, type CurrentUser } from "./access";
 import { getDatabase } from "./databases";
 import { computeRows } from "./db-compute";
+import { TIME_ZONE } from "./automation-model";
 import { readableProps } from "./api/props";
 
 /**
@@ -36,7 +37,8 @@ async function section(user: CurrentUser, pageId: string, depth: number): Promis
   const title = access.page.title || "Naamloos";
   if (access.page.kind === "database") {
     const data = await getDatabase(user, pageId);
-    const ctx = { people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related };
+    // Op de server in Nederlandse tijd (de server draait in UTC): today(), now() en gemaakt/bewerkt om.
+    const ctx = { people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related, timeZone: TIME_ZONE };
     const { rows } = computeRows(data.rows, data.schema, ctx);
     const cols = data.schema.properties.slice(0, 8);
     const table = rows.map((r) => ({ title: r.title || "Naamloos", values: readableProps(data.schema, r.props, ctx) }));
