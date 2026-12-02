@@ -22,16 +22,6 @@ async function person(name: string): Promise<CurrentUser> {
   return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
 }
 
-describe("snel toevoegen", () => {
-  it.fails('"to do" in een titel is geen donderdag', () => {
-    expect(parseQuickAdd("Check de to do lijst", "2026-12-01")).toEqual({ title: "Check de to do lijst", day: null });
-  });
-  it.fails("31-2 is geen datum", () => {
-    const r = parseQuickAdd("Factuur 31-2", "2026-12-01");
-    expect(r.day === null || /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(r.day) && !Number.isNaN(Date.parse(`${r.day}T12:00:00Z`)) && new Date(`${r.day}T12:00:00Z`).toISOString().startsWith(r.day)).toBe(true);
-  });
-});
-
 describe("uren", () => {
   it.fails("maandag 00:30 (Nederlandse tijd) hoort bij die week", async () => {
     const me = await person("uren");

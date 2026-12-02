@@ -624,7 +624,7 @@ export function TickTickView(props: NotesProps) {
   };
 
   const creating = useRef(false);
-  /** Nieuw item in de lijst die open staat. In een takencontext herkent de titel datums ("morgen", "vr", "3-12"). */
+  /** Nieuw item in de lijst die open staat. In een takencontext herkent de titel datums ("morgen", "vrijdag", "op vr", "3-12"). */
   const create = async (rawTitle: string, focus: "title" | "body" | "stay", explicitDay?: string | null) => {
     if (creating.current) return;
     const toTodo = isStatusList ? (srcByList(list) ?? null) : null;
