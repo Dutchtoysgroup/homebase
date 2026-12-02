@@ -5,6 +5,18 @@ import { pages, timeEntries } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { addDays } from "./db-model";
+import { localParts } from "./automation-model";
+
+/**
+ * Een dag en tijd in Nederlandse tijd als moment, los van de tijdzone van de server (op Azure UTC). Zo begint de week
+ * om middernacht in Nederland en staat tijd die je achteraf invult om 9:00 Nederlandse tijd.
+ */
+export function dutchMoment(day: string, time: string): Date {
+  const guess = Date.parse(`${day}T${time}:00Z`);
+  const p = localParts(new Date(guess));
+  const shown = Date.parse(`${p.day}T${p.time}:00Z`);
+  return new Date(guess - (shown - guess));
+}
 
 /**
  * Urenregistratie (zoals Time Tracking in Monday). Een timer loopt per persoon en item; start je een nieuwe, dan stopt
@@ -72,7 +84,7 @@ export async function logTime(user: CurrentUser, pageId: string, input: { minute
   await requireRowEdit(user, pageId);
   if (!Number.isFinite(input.minutes) || input.minutes <= 0 || input.minutes > 24 * 60) throw new AccessError("Vul tussen 1 minuut en 24 uur in.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) throw new AccessError("Kies een dag.");
-  const start = new Date(`${input.day}T09:00:00`);
+  const start = dutchMoment(input.day, "09:00");
   const end = new Date(start.getTime() + Math.round(input.minutes) * 60_000);
   const [e] = await db.insert(timeEntries).values({ pageId, userId: user.id, startedAt: start, endedAt: end, note: input.note?.slice(0, 300) || null }).returning({ id: timeEntries.id });
   return e;
@@ -98,8 +110,8 @@ export interface WeekEntry {
 
 /** Jouw uren van een week (maandag `weekStart` t/m zondag), per registratie. */
 export async function myWeek(user: CurrentUser, weekStart: string, now = new Date()): Promise<{ entries: WeekEntry[]; totalSeconds: number; perDay: Record<string, number> }> {
-  const from = new Date(`${weekStart}T00:00:00`);
-  const to = new Date(`${addDays(weekStart, 7)}T00:00:00`);
+  const from = dutchMoment(weekStart, "00:00");
+  const to = dutchMoment(addDays(weekStart, 7), "00:00");
   const db2 = db
     .select({
       id: timeEntries.id,
@@ -147,9 +159,12 @@ export async function runningTimer(user: CurrentUser) {
   return r ? { pageId: r.pageId, title: r.title || "Naamloos", since: r.startedAt.toISOString() } : null;
 }
 
-/** Uren als CSV (puntkomma's, zoals Excel in Nederland verwacht). */
+/**
+ * Uren als CSV (puntkomma's, zoals Excel in Nederland verwacht). Tekst die met =, +, -, @, een tab of een regeleinde
+ * begint, krijgt een ' ervoor: anders maakt Excel er een formule van (een itemtitel kan van een collega komen).
+ */
 export function weekCsv(entries: WeekEntry[]): string {
-  const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
+  const q = (s: string) => `"${(/^[=+\-@\t\r\n]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
   const lines = ["Datum;Item;Database;Minuten;Notitie"];
   for (const e of entries) lines.push([e.day, q(e.title), q(e.databaseTitle), Math.round(e.seconds / 60), q(e.note ?? "")].join(";"));
   return lines.join("\r\n");
