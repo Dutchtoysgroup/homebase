@@ -8,7 +8,7 @@ import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
 import { TableSkeleton } from "@/components/Skeletons";
 import { Cell, type People } from "@/components/database/cells";
-import { DbExtProvider, type DbExt } from "@/components/database/context";
+import { DbExtProvider, useDbExt, type DbExt } from "@/components/database/context";
 import { CommentCount } from "@/components/database/views";
 import { TimelineView } from "@/components/database/TimelineView";
 import { FormView, defaultForm } from "@/components/database/FormView";
@@ -689,9 +689,11 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onDelete }
 // ---------------------------------------------------------------------------------------------
 
 function BoardCell({ column, value, people, editable, onChange, onCreateOption, rowId }: { column: Property; value: PropValue; people: People; editable: boolean; onChange: (v: PropValue) => void; onCreateOption: (name: string) => Option | null; rowId?: string }) {
+  const { schemaEditable } = useDbExt();
   if (column.type === "status" || column.type === "select") return <LabelCell column={column} value={value} editable={editable} onChange={onChange} />;
   if (column.type === "person") return <PeopleCell column={column} value={value} people={people} editable={editable} onChange={onChange} />;
-  return <Cell property={column} value={value} people={people} editable={editable} onChange={onChange} onCreateOption={onCreateOption} rowId={rowId} />;
+  // Vergrendeld zonder volledige toegang (schemaEditable uit): geen nieuwe keuzes; de server weigert ze ook.
+  return <Cell property={column} value={value} people={people} editable={editable} onChange={onChange} onCreateOption={schemaEditable ? onCreateOption : undefined} rowId={rowId} />;
 }
 
 /** Status of label als gekleurd vlak, zoals in Monday. */

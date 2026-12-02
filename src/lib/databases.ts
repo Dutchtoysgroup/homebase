@@ -389,6 +389,10 @@ export async function addOption(user: CurrentUser, databaseId: string, propertyI
     if (!perms.manage && (perms.readOnlyColumns.has(propertyId) || protectedTargets(rules).columns.has(propertyId))) {
       throw new AccessError("Je mag de keuzes van deze kolom niet aanpassen.");
     }
+    // Vergrendeld: een nieuwe keuze is ook het veld aanpassen; dat mag alleen wie volledige toegang heeft (zoals saveSchema).
+    if (current.locked && !can.manage(access.level)) {
+      throw new AccessError("Deze database is vergrendeld. Vraag iemand met volledige toegang om een nieuwe keuze toe te voegen.");
+    }
     const next = dbSchemaSchema.parse({
       ...current,
       properties: current.properties.map((p) =>
@@ -625,7 +629,8 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
   const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
   const people = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name));
   let perms: BoardPerms = NO_LIMITS;
-  if (full.board) perms = (await boardPerms(user, access.page.parentId, full, (await getPageAccessCached(user, access.page.parentId)).level)).perms;
+  const dbLevel = (await getPageAccessCached(user, access.page.parentId)).level;
+  if (full.board) perms = (await boardPerms(user, access.page.parentId, full, dbLevel)).perms;
   const schema = redactSchema(full, perms);
   // Relatievelden: de gekoppelde rijen (titels en keuzes). Bij een relatie naar de eigen database: de broertjes.
   const relations = schema.properties.filter((p) => p.type === "relation" && p.relation);
@@ -646,6 +651,8 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
     time: schema.properties.some((p) => p.type === "timeTracking") ? await (await import("./time-tracking")).timeTotals(user, [rowId]) : {},
     /** Bord: kolommen die je ziet maar niet mag aanpassen. */
     readOnly: [...perms.readOnlyColumns],
+    /** Nieuwe keuzes maken vanuit een cel: niet in een vergrendelde database, behalve met volledige toegang. */
+    canCreateOptions: can.edit(dbLevel) && (!full.locked || can.manage(dbLevel)),
   };
 }
 
