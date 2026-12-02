@@ -16,6 +16,8 @@ export default defineConfig({
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://homebase:homebase@localhost:5432/homebase_test",
     },
     globalSetup: ["tests/global-setup.ts"],
+    // next-auth importeert "next/server" zonder extensie; laat Vite dat oplossen (tests/proxy.test.ts).
+    server: { deps: { inline: ["next-auth", "@auth/core"] } },
     // Integratietests delen één database; niet parallel draaien.
     fileParallelism: false,
   },

@@ -8,6 +8,7 @@ import { ssoTickets, users } from "@/db/schema";
 import { upsertUserFromLogin } from "@/lib/access";
 import { controleer, OngeldigTicket, ssoConfig, STATE_COOKIE } from "@/lib/sso";
 import { DesktopLoginError, redeemDesktopCode } from "@/lib/desktop-login";
+import { sessionConfig } from "@/lib/session-config";
 
 /**
  * Testlogin zonder Microsoft. Alleen lokaal: staat uit tenzij AUTH_DEV_LOGIN=true,
@@ -134,7 +135,8 @@ if (devLoginEnabled) {
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers,
-  session: { strategy: "jwt", maxAge: 60 * 60 * 12 },
+  // Glijdende termijn: src/proxy.ts verlengt de cookie bij elk paginabezoek.
+  session: sessionConfig,
   pages: { signIn: "/login", error: "/login" },
   trustHost: true,
   callbacks: {
