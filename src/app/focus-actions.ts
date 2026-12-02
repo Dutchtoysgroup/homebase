@@ -113,3 +113,20 @@ export async function focusTasksAction(query?: string) {
     throw e;
   }
 }
+
+/** Een focusrecord achteraf toevoegen. Tijden als ISO (de browser rekent de ingevulde lokale tijd om). */
+export async function addFocusRecordAction(input: { startedAt: string; endedAt: string; mode: "pomo" | "stopwatch"; pageId: string | null }) {
+  const user = await requireUser();
+  const i = z
+    .object({ startedAt: z.iso.datetime(), endedAt: z.iso.datetime(), mode: z.enum(["pomo", "stopwatch"]), pageId: id.nullable() })
+    .strict()
+    .parse(input);
+  return safe(() => focus.addFocusRecord(user, i));
+}
+
+/** Records voor de grafieken van een periode (dagen als JJJJ-MM-DD; de browser deelt ze zelf in). */
+export async function focusChartAction(from: string, to: string) {
+  const user = await requireUser();
+  const d = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+  return focus.focusChartRecords(user, d.parse(from), d.parse(to));
+}

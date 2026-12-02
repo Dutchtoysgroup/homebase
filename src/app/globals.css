@@ -1919,3 +1919,78 @@ a.chart-title:hover { text-decoration: underline; }
   .focus-grid { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .focus-ring-fg, .focus-goal-bar span { transition: none; } }
+
+/* Focus: handmatig toevoegen */
+.focus-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.focus-card-head h2 { margin: 0; }
+.focus-add { display: grid; gap: 10px; padding: 12px; margin-bottom: 14px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--secondary); }
+.focus-add .tt-seg { justify-self: start; background: var(--card); }
+.focus-add .tt-seg button.on { background: var(--secondary); }
+.focus-add-times { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+.focus-add input[type="date"], .focus-add input[type="time"] { height: 32px; border-radius: 8px; border: 1px solid var(--hairline-strong); background: var(--card); color: var(--foreground); font: inherit; padding: 0 8px; min-width: 0; }
+.focus-add .focus-task { justify-content: flex-start; }
+.focus-add-preview { margin: 0; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.focus-add-preview.warn { color: var(--muted-foreground); }
+.focus-add-error { margin: 0; font-size: 13px; color: var(--destructive); }
+.focus-add-actions { display: flex; gap: 6px; }
+
+/* Focus: statistieken (FocusCharts.tsx). Eén reeks per grafiek, in de primaire kleur; raster en assen op de achtergrond. */
+.focus-charts { margin-top: 20px; }
+.focus-charts-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.focus-charts-head h2 { margin: 0; }
+.focus-filter { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.focus-period { min-width: 150px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+.focus-charts-body { transition: opacity var(--response-fast); }
+.focus-charts-body.is-loading { opacity: .55; }
+.focus-stats-3 { grid-template-columns: repeat(3, 1fr); margin-bottom: 18px; }
+.focus-chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 28px; }
+.focus-chart { margin: 0; min-width: 0; }
+.focus-chart-wide { grid-column: 1 / -1; }
+.focus-chart figcaption { font-size: 13.5px; font-weight: 600; margin-bottom: 10px; }
+.fc-columns { display: grid; gap: 4px; }
+.fc-plot { position: relative; height: 168px; margin-left: 44px; }
+.fc-grid { position: absolute; inset: 0; pointer-events: none; }
+.fc-gridline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--hairline); }
+.fc-gridline span { position: absolute; right: calc(100% + 8px); top: -8px; font-size: 11.5px; line-height: 16px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fc-bars { position: absolute; inset: 0; display: flex; align-items: stretch; gap: 2px; }
+.fc-col { flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; border-radius: 4px; outline: none; cursor: default; }
+.fc-col.hover, .fc-col:focus-visible { background: color-mix(in oklch, var(--primary) 7%, transparent); }
+.fc-col:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.fc-bar { position: relative; width: 100%; max-width: 24px; background: var(--primary); border-radius: 4px 4px 0 0; }
+.fc-col.hover .fc-bar, .fc-col:focus-visible .fc-bar { filter: brightness(1.12); }
+.fc-peak { position: absolute; bottom: calc(100% + 3px); left: 50%; translate: -50% 0; font-size: 11.5px; font-weight: 600; color: var(--foreground); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fc-labels { display: flex; gap: 2px; margin-left: 44px; }
+.fc-labels span { flex: 1; min-width: 0; text-align: center; font-size: 11.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: visible; }
+.fc-labels span.current { color: var(--foreground); font-weight: 600; }
+.fc-tip {
+  position: absolute; translate: -50% 0; z-index: 5; pointer-events: none; display: grid; gap: 1px; padding: 6px 9px;
+  border-radius: 8px; background: var(--foreground); color: var(--background); font-size: 12px; white-space: nowrap; box-shadow: var(--popover-shadow);
+}
+.fc-tip strong { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.fc-tip span { opacity: .8; }
+.fc-table { margin-top: 6px; font-size: 12.5px; }
+.fc-table summary { cursor: pointer; color: var(--muted-foreground); width: max-content; }
+.fc-table table { margin-top: 6px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.fc-table th, .fc-table td { padding: 3px 12px 3px 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--hairline); }
+.fc-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fc-tasks li { display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr); align-items: center; gap: 10px; font-size: 13px; }
+.fc-task-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-task-track { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fc-task-bar { height: 12px; border-radius: 0 4px 4px 0; background: var(--primary); flex: none; }
+.fc-tasks li.muted-bar .fc-task-bar { background: color-mix(in oklch, var(--muted-foreground) 45%, transparent); }
+.fc-tasks li.muted-bar .fc-task-name { color: var(--muted-foreground); }
+.fc-task-value { font-variant-numeric: tabular-nums; color: var(--foreground); white-space: nowrap; }
+.fc-empty { margin: 0; font-size: 13px; }
+@media (max-width: 900px) {
+  .focus-chart-grid { grid-template-columns: 1fr; }
+  .focus-stats-3 { grid-template-columns: 1fr 1fr 1fr; }
+  .focus-add-times { grid-template-columns: 1fr 1fr; }
+  .focus-add-times label:first-child { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .focus-charts-body { transition: none; } }
+@media (max-width: 600px) {
+  .focus-stats-3 { gap: 6px; }
+  .focus-stats-3 .focus-stat { padding: 10px; }
+  .focus-stats-3 .focus-stat-value { font-size: 19px; white-space: nowrap; }
+  .focus-period { min-width: 0; }
+}

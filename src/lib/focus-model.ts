@@ -239,3 +239,144 @@ export function formatFocusTime(seconds: number): string {
   if (!h) return `${m}m`;
   return m % 60 ? `${h}u ${m % 60}m` : `${h}u`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Handmatig toevoegen
+// ---------------------------------------------------------------------------------------------
+
+/** Langer dan dit (uur) kan een handmatig record niet zijn. */
+export const MANUAL_MAX_HOURS = 12;
+
+/** Pomo's voor een handmatig record: elke 25 minuten één (afgerond); 50 min = 2, 12 min = 0. De stopwatch telt nooit. */
+export const manualPomos = (minutes: number, mode: FocusMode) => (mode === "pomo" ? Math.round(minutes / 25) : 0);
+
+// ---------------------------------------------------------------------------------------------
+// Statistieken (grafieken): per dag of maand, per uur van de dag, per taak
+// ---------------------------------------------------------------------------------------------
+
+export type ChartRange = "week" | "month" | "year";
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const dayOfDate = (d: Date) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+const utcDay = (day: string) => new Date(`${day}T12:00:00Z`);
+const plusDays = (day: string, n: number) => {
+  const d = utcDay(day);
+  d.setUTCDate(d.getUTCDate() + n);
+  return dayOfDate(d);
+};
+const MONTHS_SHORT = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+const MONTHS_LONG = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+const WEEKDAYS_SHORT = ["zo", "ma", "di", "wo", "do", "vr", "za"];
+
+/**
+ * De periode rond een dag: de week (maandag t/m zondag), de maand of het jaar. `to` is de dag ná de periode.
+ * `shift` schuift een hele periode op (-1 = vorige).
+ */
+export function chartPeriod(range: ChartRange, anchor: string, shift = 0): { from: string; to: string; label: string } {
+  if (range === "week") {
+    const wd = (utcDay(anchor).getUTCDay() + 6) % 7;
+    const from = plusDays(anchor, -wd + 7 * shift);
+    const to = plusDays(from, 7);
+    const last = plusDays(to, -1);
+    const f = utcDay(from);
+    const l = utcDay(last);
+    const label =
+      f.getUTCMonth() === l.getUTCMonth()
+        ? `${f.getUTCDate()} – ${l.getUTCDate()} ${MONTHS_SHORT[l.getUTCMonth()]} ${l.getUTCFullYear()}`
+        : `${f.getUTCDate()} ${MONTHS_SHORT[f.getUTCMonth()]} – ${l.getUTCDate()} ${MONTHS_SHORT[l.getUTCMonth()]} ${l.getUTCFullYear()}`;
+    return { from, to, label };
+  }
+  const [y, m] = anchor.split("-").map(Number);
+  if (range === "month") {
+    const total = y * 12 + (m - 1) + shift;
+    const yy = Math.floor(total / 12);
+    const mm = (total % 12) + 1;
+    const next = yy * 12 + mm;
+    return { from: `${yy}-${pad2(mm)}-01`, to: `${Math.floor(next / 12)}-${pad2((next % 12) + 1)}-01`, label: `${MONTHS_LONG[mm - 1]} ${yy}` };
+  }
+  const yy = y + shift;
+  return { from: `${yy}-01-01`, to: `${yy + 1}-01-01`, label: String(yy) };
+}
+
+export interface ChartRecord {
+  startedAt: string;
+  endedAt: string;
+  seconds: number;
+  pomos: number;
+  pageId: string | null;
+  pageTitle: string | null;
+}
+
+export interface FocusChart {
+  /** Per dag (week, maand) of per maand (jaar). */
+  buckets: { key: string; label: string; long: string; seconds: number; pomos: number }[];
+  /** Focustijd per uur van de dag (0–23), in seconden. */
+  hours: number[];
+  /** Per taak, meeste eerst; null = zonder taak. Na 6 taken de rest samen als "Overig". */
+  tasks: { id: string | null; title: string; seconds: number; other?: true }[];
+  totalSeconds: number;
+  totalPomos: number;
+  /** Dagen met focus. */
+  activeDays: number;
+}
+
+/**
+ * Grafiekgegevens voor een periode. `parts` zet een tijdstip om naar de lokale dag en het uur (in de browser de eigen
+ * klok; op de server Nederlandse tijd), zodat dezelfde berekening overal klopt. Een record telt op de dag waarop
+ * het begon; over de uren wordt de focustijd naar rato verdeeld (pauzes zitten niet in `seconds`).
+ */
+export function focusChart(records: ChartRecord[], range: ChartRange, period: { from: string; to: string }, parts: (ms: number) => { day: string; hour: number }): FocusChart {
+  const buckets: FocusChart["buckets"] = [];
+  if (range === "year") {
+    const y = Number(period.from.slice(0, 4));
+    for (let m = 1; m <= 12; m++) buckets.push({ key: `${y}-${pad2(m)}`, label: MONTHS_SHORT[m - 1], long: `${MONTHS_LONG[m - 1]} ${y}`, seconds: 0, pomos: 0 });
+  } else {
+    for (let d = period.from; d < period.to; d = plusDays(d, 1)) {
+      const date = utcDay(d);
+      buckets.push({
+        key: d,
+        label: range === "week" ? WEEKDAYS_SHORT[date.getUTCDay()] : String(date.getUTCDate()),
+        long: `${WEEKDAYS_SHORT[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS_SHORT[date.getUTCMonth()]}`,
+        seconds: 0,
+        pomos: 0,
+      });
+    }
+  }
+  const index = new Map(buckets.map((b, i) => [b.key, i]));
+  const hours = Array.from({ length: 24 }, () => 0);
+  const perTask = new Map<string | null, { title: string; seconds: number }>();
+  const days = new Set<string>();
+  let totalSeconds = 0;
+  let totalPomos = 0;
+  for (const r of records) {
+    const start = Date.parse(r.startedAt);
+    const end = Math.max(start + 1000, Date.parse(r.endedAt));
+    const day = parts(start).day;
+    if (day < period.from || day >= period.to) continue;
+    const b = buckets[index.get(range === "year" ? day.slice(0, 7) : day) ?? -1];
+    if (b) {
+      b.seconds += r.seconds;
+      b.pomos += r.pomos;
+    }
+    totalSeconds += r.seconds;
+    totalPomos += r.pomos;
+    days.add(day);
+    const t = perTask.get(r.pageId) ?? { title: r.pageId ? r.pageTitle || "Naamloos" : "Zonder taak", seconds: 0 };
+    t.seconds += r.seconds;
+    perTask.set(r.pageId, t);
+    // Over de uren verdelen, in stukken tot de volgende hele uur.
+    const ratio = r.seconds / ((end - start) / 1000);
+    for (let at = start; at < end; ) {
+      const next = Math.min(end, Math.floor(at / 3_600_000) * 3_600_000 + 3_600_000);
+      hours[parts(at).hour] += ((next - at) / 1000) * ratio;
+      at = next;
+    }
+  }
+  const sorted = [...perTask.entries()].map(([id, t]) => ({ id, ...t })).sort((a, b) => b.seconds - a.seconds);
+  const named = sorted.filter((t) => t.id !== null);
+  const none = sorted.find((t) => t.id === null);
+  const top = named.slice(0, 6);
+  const rest = named.slice(6).reduce((s, t) => s + t.seconds, 0);
+  const tasks: FocusChart["tasks"] = [...top, ...(rest ? [{ id: "overig", title: `Overig (${named.length - 6} taken)`, seconds: rest, other: true as const }] : []), ...(none ? [none] : [])];
+  return { buckets, hours: hours.map((h) => Math.round(h)), tasks, totalSeconds, totalPomos, activeDays: days.size };
+}

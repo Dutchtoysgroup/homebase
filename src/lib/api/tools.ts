@@ -847,6 +847,30 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => (await import("@/lib/focus")).listFocusRecords(user, i),
   }),
   tool({
+    name: "add_focus_record",
+    description:
+      "Een focusrecord achteraf toevoegen (vergeten de timer te starten). startedAt en endedAt als ISO-tijd met tijdzone; 5 minuten tot 12 uur, niet in de toekomst en niet over een ander record heen. mode pomo (standaard) geeft een pomo per 25 minuten (afgerond), stopwatch geen. taskId: de taak of notitie.",
+    input: z.object({
+      startedAt: z.iso.datetime({ offset: true }),
+      endedAt: z.iso.datetime({ offset: true }),
+      mode: z.enum(["pomo", "stopwatch"]).optional(),
+      taskId: uuid.nullable().optional(),
+    }),
+    write: true,
+    run: async (user, i) => {
+      const r = await (await import("@/lib/focus")).addFocusRecord(user, { startedAt: i.startedAt, endedAt: i.endedAt, mode: i.mode, pageId: i.taskId });
+      return { record: r.record, stats: focusView(r.focus).stats };
+    },
+  }),
+  tool({
+    name: "get_focus_statistics",
+    description:
+      "Focusstatistieken zoals de grafieken op /focus, voor een week (maandag t/m zondag), maand of jaar rond een dag (standaard vandaag, Nederlandse tijd): focustijd en pomo's per dag (jaar: per maand), per uur van de dag en per taak, met totalen. Tijden in seconden.",
+    input: z.object({ range: z.enum(["week", "month", "year"]), day: day.optional() }),
+    write: false,
+    run: async (user, { range, day: d }) => (await import("@/lib/focus")).focusStatistics(user, range, d),
+  }),
+  tool({
     name: "delete_focus_record",
     description: "Haal een focusrecord weg (bijvoorbeeld per ongeluk laten lopen). Telt daarna niet meer mee.",
     input: z.object({ id: uuid }),
