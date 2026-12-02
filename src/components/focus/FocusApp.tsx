@@ -38,6 +38,7 @@ import { playSound, setAmbient, unlockAudio } from "@/lib/sounds";
 import { showToast } from "@/components/Toast";
 import { Popover } from "@/components/database/Popover";
 import { runFocus, setFocusSnapshot, useFocusState, useTick } from "./focus-store";
+import { desktop } from "@/lib/desktop-client";
 import { FocusCharts } from "./FocusCharts";
 
 /**
@@ -487,7 +488,13 @@ function FocusSettingsForm({ settings, preview, onSave, onClose }: { settings: F
       </span>
     </label>
   );
-  const check = (key: "autoStartBreak" | "autoStartFocus" | "endSound" | "notify", label: string, help: string) => (
+  // Alleen in een desktop-app die de timer buiten het venster kan tonen (vanaf 1.33.0).
+  const [desktopApp, setDesktopApp] = useState<string | null>(null);
+  useEffect(() => {
+    const app = desktop();
+    if (app?.setFocus) setDesktopApp(app.platform);
+  }, []);
+  const check = (key: "autoStartBreak" | "autoStartFocus" | "endSound" | "notify" | "menuBar", label: string, help: string) => (
     <label className="tt-check-label tt-setting">
       <input
         type="checkbox"
@@ -519,6 +526,7 @@ function FocusSettingsForm({ settings, preview, onSave, onClose }: { settings: F
       {check("autoStartFocus", "Volgende focus vanzelf starten", "Na de pauze begint de volgende focus meteen (als Homebase open staat).")}
       {check("endSound", "Geluid aan het einde", "Een signaal als een focus of pauze klaar is.")}
       {check("notify", "Melding op je computer", "Ook als Homebase op de achtergrond staat.")}
+      {desktopApp && check("menuBar", desktopApp === "darwin" ? "Timer in de menubalk" : "Timer in de taakbalk", desktopApp === "darwin" ? "De resterende tijd naast het Homebase-icoon bovenin je scherm." : "Een voortgangsbalk op Homebase in de taakbalk, en de tijd bij het icoon in het systeemvak.")}
       <label className="focus-field">
         <span>Achtergrondgeluid tijdens focus</span>
         <select

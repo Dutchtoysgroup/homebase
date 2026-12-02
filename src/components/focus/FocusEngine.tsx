@@ -2,8 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { finishFocusPhaseAction, getFocusAction } from "@/app/focus-actions";
-import { endsAt, formatClock, isRunning, PHASE_LABELS, remainingMs, elapsedMs } from "@/lib/focus-model";
+import { finishFocusPhaseAction, getFocusAction, pauseFocusAction, resumeFocusAction, skipBreakAction, stopFocusAction } from "@/app/focus-actions";
+import { desktopFocus, endsAt, formatClock, isRunning, PHASE_LABELS, remainingMs, elapsedMs } from "@/lib/focus-model";
+import { desktop } from "@/lib/desktop-client";
 import { playSound, setAmbient } from "@/lib/sounds";
 import { showToast } from "@/components/Toast";
 import { runFocus, serverNow, setFocusSnapshot, useFocusState } from "./focus-store";
@@ -125,6 +126,31 @@ export function FocusEngine() {
     };
   }, [ambientWanted]);
   useEffect(() => () => setAmbient("none"), []);
+
+  // Desktop-app: de timer in de menubalk (macOS) of de taakbalk (Windows), als dat aan staat. Alleen bij een
+  // verandering; de app telt zelf door. Oudere apps hebben setFocus niet en slaan dit over.
+  const taskTitle = focus?.task?.title ?? null;
+  const menuBar = settings?.menuBar ?? true;
+  useEffect(() => {
+    const app = desktop();
+    if (!app?.setFocus || !focus) return;
+    app.setFocus(menuBar ? desktopFocus(timer, serverNow(), Date.now(), taskTitle) : null);
+  }, [focus, timer, taskTitle, menuBar]);
+
+  // De knoppen in het menu van het menubalk-icoon.
+  useEffect(() => {
+    const app = desktop();
+    if (!app?.onFocusCommand) return;
+    return app.onFocusCommand((c) => {
+      if (c === "pause") void runFocus(pauseFocusAction());
+      else if (c === "resume") void runFocus(resumeFocusAction());
+      else if (c === "skip") void runFocus(skipBreakAction());
+      else if (c === "stop")
+        void runFocus(stopFocusAction()).then((r) => {
+          if (r && r.saved) showToast(`Gestopt. ${Math.floor(r.saved.seconds / 60)}m focustijd bewaard.`);
+        });
+    });
+  }, []);
 
   // De resterende tijd in de titel van het tabblad (en in de taakbalk van de app).
   const running = Boolean(timer && isRunning(timer));

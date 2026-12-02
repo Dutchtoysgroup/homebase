@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { feedState, markRead, newPage, refresh as refreshMeldingen, setBadge, startMeldingen } from "./meldingen";
 import { createTray, hasTray, updateTray } from "./tray";
+import { initFocus, setFocus } from "./focus";
 import { startBrowserLogin } from "./browser-login";
 
 const HOME = (process.env.HOMEBASE_URL ?? "https://homebase.dashboard-exit.com").replace(/\/+$/, "");
@@ -348,6 +349,11 @@ function shouldNotifyUpdate() {
   saveReminder({ ...r, lastNotifiedDay: today });
   return true;
 }
+// Focus-timer in de menubalk of taakbalk (src/focus.ts). Alleen vanuit Homebase zelf.
+ipcMain.on("homebase:focus", (e, focus: unknown) => {
+  if (isInApp(e.sender.getURL())) setFocus(focus);
+});
+
 ipcMain.on("homebase:update-reminder", (e, reminder: unknown) => {
   // Alleen vanuit Homebase zelf.
   if (!isInApp(e.sender.getURL()) || (reminder !== "elke" && reminder !== "tien" && reminder !== "dagelijks")) return;
@@ -468,6 +474,12 @@ function setupMeldingen() {
     });
   }
   startMeldingen({ home: HOME, getWindow: () => win, open: (href) => openInApp(href), onChange: updateTray });
+  initFocus({
+    getWindow: () => win,
+    // Een knop in het menu: de web-app voert hem uit (de server is de baas). Geen venster: open Focus.
+    command: (c) => (win && !win.isDestroyed() ? win.webContents.send("homebase:focus-command", c) : openInApp("/focus")),
+    open: () => openInApp("/focus"),
+  });
 }
 
 // --- Start -----------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import {
   breakAfter,
   chartPeriod,
   DEFAULT_FOCUS_SETTINGS,
+  desktopFocus,
   focusChart,
   manualPomos,
   formatClock,
@@ -34,6 +35,7 @@ import {
 } from "@/lib/focus";
 import { addNote, manageNoteLists } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
+import { focusView, parseFocus } from "../desktop/src/focus-view";
 
 const MIN = 60_000;
 const T0 = Date.parse("2026-12-02T09:00:00Z");
@@ -170,6 +172,37 @@ describe("focus: per lijst (model)", () => {
     expect(c.lists).toHaveLength(7);
     expect(c.lists[6]).toMatchObject({ key: "overig", name: "Overig (2 lijsten)", seconds: 96 + 95, other: true });
     expect(c.withoutTaskSeconds).toBe(900);
+  });
+});
+
+describe("focus: timer in de menubalk van de desktop-app", () => {
+  it("van de stand in de web-app naar de tekst in de menubalk, met klokverschil, pauze, stopwatch en voortgang", () => {
+    const local = 1_000_000;
+    // De server loopt 30 s voor: de app krijgt tijden op zijn eigen klok.
+    const t = running({ startedAt: new Date(T0).toISOString() });
+    const f = desktopFocus(t, T0 + 10 * MIN, local - 30_000, "Moodboard")!;
+    expect(f).toMatchObject({ phase: "focus", mode: "pomo", endsAt: local - 30_000 + 15 * MIN, pausedMs: null, totalMs: 25 * MIN, task: "Moodboard" });
+    const parsed = parseFocus(JSON.parse(JSON.stringify(f)))!;
+    expect(focusView(parsed, local - 30_000)).toMatchObject({ clock: "15:00", label: "Focus", paused: false, done: false });
+    expect(focusView(parsed, local - 30_000).progress).toBeCloseTo(0.4);
+    expect(focusView(parsed, local - 30_000 + 16 * MIN)).toMatchObject({ clock: "00:00", done: true });
+    // Stilgezet: de tijd blijft staan.
+    const p = parseFocus(desktopFocus({ ...t, pausedAt: new Date(T0 + 5 * MIN).toISOString() }, T0 + 9 * MIN, local, null))!;
+    expect(focusView(p, local + 60 * MIN)).toMatchObject({ clock: "20:00", paused: true });
+    // Stopwatch telt op; pauze heet zo.
+    const sw = parseFocus(desktopFocus(running({ mode: "stopwatch", minutes: null }), T0 + 65 * MIN, local, null))!;
+    expect(focusView(sw, local + 1000)).toMatchObject({ clock: "1:05:01", label: "Stopwatch", progress: null });
+    expect(focusView(parseFocus(desktopFocus(running({ phase: "short", minutes: 5 }), T0, local, null))!, local).label).toBe("Korte pauze");
+    // Niets lopen, of iets wat niet klopt: niets in de menubalk.
+    expect(desktopFocus(freshFocus(S), T0, local, null)).toBeNull();
+    expect(parseFocus({ phase: "focus", mode: "pomo" })).toBeNull();
+    expect(parseFocus({ phase: "<b>", mode: "pomo", endsAt: 1 })).toBeNull();
+    expect(parseFocus({ phase: "focus", mode: "pomo", endsAt: 5, task: "x".repeat(500) })!.task).toHaveLength(200);
+  });
+
+  it("de instelling staat standaard aan en is uit te zetten", () => {
+    expect(DEFAULT_FOCUS_SETTINGS.menuBar).toBe(true);
+    expect(parseFocusSettings({ menuBar: false }).menuBar).toBe(false);
   });
 });
 
