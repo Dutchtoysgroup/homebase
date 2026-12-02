@@ -379,7 +379,7 @@ export function PropertyEditor({ property, schema, view, onSave, close }: { prop
                   {STATUS_GROUPS.map((g) => <option key={g} value={g}>{STATUS_GROUP_LABELS[g]}</option>)}
                 </select>
               )}
-              <button type="button" className="icon-btn" aria-label={`Keuze ${o.name} verwijderen`} onClick={() => update({ options: (property.options ?? []).filter((x) => x.id !== o.id) })}>
+              <button type="button" className="icon-btn" aria-label={`Keuze ${o.name} verwijderen`} onClick={() => update({ options: (property.options ?? []).filter((x) => x.id !== o.id), ...(property.defaultOption === o.id ? { defaultOption: undefined } : {}) })}>
                 <X aria-hidden />
               </button>
             </div>
@@ -391,6 +391,15 @@ export function PropertyEditor({ property, schema, view, onSave, close }: { prop
           >
             + Keuze
           </button>
+          {(property.type === "select" || property.type === "status") && (
+            <label>
+              Standaard voor nieuwe rijen
+              <select value={property.defaultOption ?? ""} onChange={(e) => update({ defaultOption: e.target.value || undefined })}>
+                <option value="">{property.type === "status" ? "Eerste keuze in Te doen" : "Leeg"}</option>
+                {(property.options ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </label>
+          )}
           {property.type === "status" && <p className="muted pop-note">Keuzes in de groep &quot;Klaar&quot; tellen als afgerond in Notities &amp; taken.</p>}
         </div>
       )}
@@ -457,6 +466,9 @@ const OP_LABELS: Record<FilterOp, string> = {
   isMe: "ben ik",
   notDone: "is niet klaar",
   done: "is klaar",
+  isAnyOf: "is een van",
+  isNoneOf: "is geen van",
+  inGroup: "valt in groep",
 };
 
 function opsFor(type: PropertyType | "title"): FilterOp[] {
@@ -475,10 +487,11 @@ function opsFor(type: PropertyType | "title"): FilterOp[] {
     case "formula":
       return ["contains", "notContains", "eq", "gt", "lt", "checked", "unchecked", "isEmpty", "isNotEmpty"];
     case "select":
-      return ["is", "isNot", "isEmpty", "isNotEmpty"];
+      return ["is", "isNot", "isAnyOf", "isNoneOf", "isEmpty", "isNotEmpty"];
     case "status":
-      return ["notDone", "done", "is", "isNot"];
+      return ["notDone", "done", "inGroup", "is", "isNot", "isAnyOf", "isNoneOf"];
     case "multiSelect":
+      return ["contains", "notContains", "isAnyOf", "isNoneOf", "isEmpty", "isNotEmpty"];
     case "relation":
       return ["contains", "notContains", "isEmpty", "isNotEmpty"];
     case "files":
@@ -522,6 +535,15 @@ function FilterRow({ filter, schema, people, onChange, onRemove, extra }: { filt
       <select aria-label="Voorwaarde" value={filter.op} onChange={(e) => onChange({ ...filter, op: e.target.value as FilterOp, value: undefined })}>
         {ops.map((op) => <option key={op} value={op}>{OP_LABELS[op]}</option>)}
       </select>
+      {(filter.op === "isAnyOf" || filter.op === "isNoneOf") && prop?.options && (
+        <MultiOptionPicker options={prop.options} value={Array.isArray(filter.value) ? (filter.value as string[]) : []} onChange={(value) => onChange({ ...filter, value })} />
+      )}
+      {filter.op === "inGroup" && (
+        <select aria-label="Groep" value={String(filter.value ?? "")} onChange={(e) => onChange({ ...filter, value: e.target.value })}>
+          <option value="">Kies…</option>
+          {STATUS_GROUPS.map((g) => <option key={g} value={g}>{STATUS_GROUP_LABELS[g]}</option>)}
+        </select>
+      )}
       {NEEDS_VALUE.includes(filter.op) &&
         (prop && (prop.type === "select" || prop.type === "status" || prop.type === "multiSelect") ? (
           <select aria-label="Waarde" value={String(filter.value ?? "")} onChange={(e) => onChange({ ...filter, value: e.target.value })}>
@@ -550,6 +572,28 @@ function FilterRow({ filter, schema, people, onChange, onRemove, extra }: { filt
       {extra}
       <button type="button" className="icon-btn" aria-label="Verwijderen" onClick={onRemove}><X aria-hidden /></button>
     </div>
+  );
+}
+
+/** Meerdere keuzes aanvinken, voor "is een van" en "is geen van". */
+function MultiOptionPicker({ options, value, onChange }: { options: Option[]; value: string[]; onChange: (value: string[]) => void }) {
+  const label = value.length === 0 ? "Kies…" : value.length === 1 ? (options.find((o) => o.id === value[0])?.name ?? "1 keuze") : `${value.length} keuzes`;
+  return (
+    <details className="multi-pick">
+      <summary className="pop-input" aria-label="Waarden">{label}</summary>
+      <div className="multi-pick-list" role="group" aria-label="Keuzes">
+        {options.map((o) => (
+          <label key={o.id} className="multi-pick-item">
+            <input
+              type="checkbox"
+              checked={value.includes(o.id)}
+              onChange={(e) => onChange(e.target.checked ? [...value, o.id] : value.filter((x) => x !== o.id))}
+            />
+            <span className={`chip c-${o.color}`}>{o.name}</span>
+          </label>
+        ))}
+      </div>
+    </details>
   );
 }
 

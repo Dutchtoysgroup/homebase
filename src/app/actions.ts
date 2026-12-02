@@ -312,7 +312,12 @@ const rowInput = z.object({ title: z.string().max(300).optional(), props: z.reco
 
 export async function addDatabaseRow(databaseId: string, input: unknown) {
   const user = await requireUser();
-  return dbs.createRow(user, id.parse(databaseId), rowInput.parse(input));
+  const dbId = id.parse(databaseId);
+  const i = rowInput.parse(input);
+  // Heeft de database een standaardsjabloon, dan begint een nieuwe rij daarmee (zoals in Notion). Wat je zelf al
+  // invulde (naam, groep, waarden uit een filter) gaat voor.
+  if (await dbs.hasDefaultTemplate(user, dbId)) return (await rowTemplates()).createFromTemplate(user, dbId, undefined, i.props ?? {}, i.title);
+  return dbs.createRow(user, dbId, i);
 }
 
 export async function updateDatabaseRow(rowId: string, patch: unknown) {
@@ -476,6 +481,12 @@ const rowTemplates = () => import("@/lib/row-templates");
 export async function saveRowAsTemplateAction(rowId: string, name: string) {
   const user = await requireUser();
   return commentAction(async () => (await rowTemplates()).saveRowAsTemplate(user, id.parse(rowId), z.string().max(100).parse(name)));
+}
+
+export async function updateTemplateAction(databaseId: string, templateId: string, patch: unknown) {
+  const user = await requireUser();
+  const p = z.object({ name: z.string().max(100).optional(), title: z.string().max(300).optional(), isDefault: z.boolean().optional() }).parse(patch);
+  return commentAction(async () => (await rowTemplates()).updateTemplate(user, id.parse(databaseId), z.string().min(1).max(40).parse(templateId), p));
 }
 
 export async function deleteTemplateAction(databaseId: string, templateId: string) {

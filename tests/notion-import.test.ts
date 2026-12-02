@@ -161,3 +161,15 @@ describe("import uit Notion (R84)", () => {
     expect((await db.select().from(importJobs)).length).toBe(before);
   });
 });
+
+describe("Notion-database omzetten", () => {
+  it("neemt de getalnotatie euro en procent over", async () => {
+    const { mapDatabase } = await import("@/lib/notion/convert");
+    const m = mapDatabase(
+      { properties: { Naam: { type: "title" }, Kosten: { type: "number", number: { format: "euro" } }, Kans: { type: "number", number: { format: "percent" } }, Bereik: { type: "number", number: { format: "number_with_commas" } } } },
+      { skip: () => {} },
+    );
+    const fmt = Object.fromEntries(m.schema.properties.map((p) => [p.name, p.numberFormat]));
+    expect(fmt).toEqual({ Kosten: "euro", Kans: "percent", Bereik: undefined });
+  });
+});

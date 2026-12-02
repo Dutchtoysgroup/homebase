@@ -1,9 +1,6 @@
 import "server-only";
-import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { pages } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
-import { createRow, getDatabase, saveSchema } from "./databases";
+import { cleanProps, createRow, getDatabase, saveSchema } from "./databases";
 import { isComputed, newId, type DbSchema } from "./db-model";
 
 /**
@@ -14,8 +11,34 @@ import { isComputed, newId, type DbSchema } from "./db-model";
 
 const content = () => import("./api/content");
 
-/** Een bestaande rij als sjabloon bewaren. */
-export async function saveRowAsTemplate(user: CurrentUser, rowId: string, name: string) {
+type Template = NonNullable<DbSchema["templates"]>[number];
+
+/** Een sjabloon dat al zo heet (hoofdletters tellen niet), behalve `exceptId`. */
+function nameTaken(templates: Template[], name: string, exceptId?: string) {
+  const n = name.trim().toLowerCase();
+  return templates.some((t) => t.id !== exceptId && t.name.trim().toLowerCase() === n);
+}
+
+/** Hooguit één standaardsjabloon: wordt `id` het standaardsjabloon, dan is geen ander het meer. */
+function withDefault(templates: Template[], id: string, isDefault: boolean | undefined): Template[] {
+  if (isDefault === undefined) return templates;
+  return templates.map((t) => {
+    const next = t.id === id ? isDefault : isDefault ? false : t.default;
+    const { default: _old, ...rest } = t;
+    return next ? { ...rest, default: true } : rest;
+  });
+}
+
+/** Het standaardsjabloon van een database, als er een is. */
+export function defaultTemplate(schema: DbSchema): Template | undefined {
+  return schema.templates?.find((t) => t.default);
+}
+
+/**
+ * Een bestaande rij als sjabloon bewaren. `title` is de naam die nieuwe rijen krijgen (standaard de naam van de rij;
+ * {datum} wordt de datum van vandaag), `isDefault` maakt het het standaardsjabloon.
+ */
+export async function saveRowAsTemplate(user: CurrentUser, rowId: string, name: string, opts: { title?: string; isDefault?: boolean } = {}) {
   const access = await getPageAccess(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Alleen een rij van een database kan een sjabloon worden.");
   const databaseId = access.page.parentId;
@@ -34,31 +57,71 @@ export async function saveRowAsTemplate(user: CurrentUser, rowId: string, name: 
   const { readContent } = await content();
   const read = (await readContent(user, rowId, "blocks")) as { blocks: unknown[] };
   const blocks = read.blocks.length === 1 && JSON.stringify(read.blocks[0]).includes('"content":[]') ? [] : read.blocks;
-  const template = { id: newId("t"), name: name.trim().slice(0, 100) || row.title || "Sjabloon", title: row.title, props, ...(blocks.length ? { blocks } : {}) };
-  const templates = [...(schema.templates ?? []), template];
+  const finalName = name.trim().slice(0, 100) || row.title || "Sjabloon";
+  if (nameTaken(schema.templates ?? [], finalName)) throw new AccessError(`Er is al een sjabloon "${finalName}". Kies een andere naam, of pas dat sjabloon aan.`);
+  const template: Template = { id: newId("t"), name: finalName, title: (opts.title ?? row.title).slice(0, 300), props, ...(blocks.length ? { blocks } : {}) };
+  const templates = withDefault([...(schema.templates ?? []), template], template.id, opts.isDefault);
   if (templates.length > 20) throw new AccessError("Een database kan hoogstens 20 sjablonen hebben.");
-  await saveSchema(user, databaseId, { ...schema, templates } satisfies DbSchema);
-  return { databaseId, template: { id: template.id, name: template.name } };
+  await saveSchema(user, databaseId, { ...schema, templates } satisfies DbSchema, undefined, { templates: true });
+  return { databaseId, template: { id: template.id, name: template.name, title: template.title, default: Boolean(opts.isDefault) } };
+}
+
+/** Naam, titel voor nieuwe rijen, standaardwaarden of standaard-zijn van een sjabloon aanpassen. */
+export async function updateTemplate(
+  user: CurrentUser,
+  databaseId: string,
+  templateId: string,
+  patch: { name?: string; title?: string; props?: Record<string, unknown>; isDefault?: boolean },
+) {
+  const data = await getDatabase(user, databaseId);
+  if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van deze database niet aanpassen.");
+  const all = data.schema.templates ?? [];
+  const t = all.find((x) => x.id === templateId);
+  if (!t) throw new AccessError("Dit sjabloon bestaat niet (meer).");
+  const name = patch.name?.trim().slice(0, 100);
+  if (patch.name !== undefined && !name) throw new AccessError("Een sjabloon heeft een naam nodig.");
+  if (name && nameTaken(all, name, templateId)) throw new AccessError(`Er is al een sjabloon "${name}".`);
+  const next: Template = {
+    ...t,
+    ...(name ? { name } : {}),
+    ...(patch.title !== undefined ? { title: patch.title.slice(0, 300) } : {}),
+    ...(patch.props ? { props: cleanProps(data.schema, patch.props) } : {}),
+  };
+  const templates = withDefault(all.map((x) => (x.id === templateId ? next : x)), templateId, patch.isDefault);
+  await saveSchema(user, databaseId, { ...data.schema, templates }, undefined, { templates: true });
+  const saved = templates.find((x) => x.id === templateId)!;
+  return { id: saved.id, name: saved.name, title: saved.title, default: Boolean(saved.default) };
 }
 
 export async function deleteTemplate(user: CurrentUser, databaseId: string, templateId: string) {
   const data = await getDatabase(user, databaseId);
   if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van deze database niet aanpassen.");
   const templates = (data.schema.templates ?? []).filter((t) => t.id !== templateId);
-  await saveSchema(user, databaseId, { ...data.schema, templates: templates.length ? templates : undefined });
+  await saveSchema(user, databaseId, { ...data.schema, templates: templates.length ? templates : undefined }, undefined, { templates: true });
 }
 
-/** Nieuwe rij uit een sjabloon: velden en tekst overnemen. Extra waarden (zoals de groep van een bord) gaan voor. */
-export async function createFromTemplate(user: CurrentUser, databaseId: string, templateId: string, extra: Record<string, unknown> = {}) {
-  const [page] = await db.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId));
+/**
+ * Nieuwe rij uit een sjabloon: velden en tekst overnemen. Extra waarden (zoals de groep van een bord) gaan voor, en
+ * een meegegeven `title` vervangt de titel van het sjabloon. Zonder `templateId`: het standaardsjabloon.
+ */
+export async function createFromTemplate(user: CurrentUser, databaseId: string, templateId: string | undefined, extra: Record<string, unknown> = {}, title?: string) {
   const data = await getDatabase(user, databaseId);
-  const t = (data.schema.templates ?? []).find((x) => x.id === templateId);
-  if (!page || !t) throw new AccessError("Dit sjabloon bestaat niet (meer).");
+  const t = templateId ? (data.schema.templates ?? []).find((x) => x.id === templateId) : defaultTemplate(data.schema);
+  if (!t) throw new AccessError(templateId ? "Dit sjabloon bestaat niet (meer)." : "Deze database heeft geen standaardsjabloon.");
   const today = new Date().toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", day: "numeric", month: "long", year: "numeric" });
-  const row = await createRow(user, databaseId, { title: (t.title || t.name).replace(/\{datum\}/g, today), props: { ...t.props, ...extra } });
+  const row = await createRow(user, databaseId, { title: title?.trim() ? title : (t.title || t.name).replace(/\{datum\}/g, today), props: { ...t.props, ...extra } });
   if (t.blocks?.length) {
     const { writeContent } = await content();
-    await writeContent(user, row.id, { blocks: t.blocks, mode: "replace" });
+    await writeContent(user, row.id, { blocks: freshBlockIds(t.blocks), mode: "replace" });
   }
   return row;
+}
+
+/** Elke rij uit een sjabloon krijgt eigen blok-id's, anders delen rijen ze (en verwijzingen naar een blok worden dubbelzinnig). */
+function freshBlockIds(blocks: unknown[]): unknown[] {
+  return blocks.map((b) => {
+    if (!b || typeof b !== "object") return b;
+    const block = b as { id?: unknown; children?: unknown };
+    return { ...block, ...(typeof block.id === "string" ? { id: crypto.randomUUID() } : {}), ...(Array.isArray(block.children) ? { children: freshBlockIds(block.children) } : {}) };
+  });
 }
