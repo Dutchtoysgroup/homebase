@@ -1,6 +1,9 @@
 # Homebase: integratieplan pagina's, notities en borden
 
-Status: **concept, versie 6 (2 december 2026).**
+Status: **concept, versie 7 (2 december 2026).**
+- Versie 7 is een tweede kritische ronde met nieuwe invalshoeken (hoofdstuk 0.6): licenties, beveiliging en AVG,
+  vijf gebruikers in een week, beheer, koppelingen naar buiten, geld en timing, en de code zelf. Met R28–R50 en
+  vragen 31–41.
 - Versie 6 is een kritische review van het hele plan, van techniek tot eindgebruiker (hoofdstuk 0). De voorstellen
   daarin wachten op akkoord. Pas daarna verwerk ik ze in de rest van het plan.
 - Versie 5 zet de kolomtypes van Monday naast die van Homebase (hoofdstuk 2.3), met vragen 24–26.
@@ -323,6 +326,301 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
 28. **Akkoord.** Bij wie liggen het akkoord van management en het moederbedrijf (R2), en wie is eigenaar na Ricardo?
 29. **De vijf mijlpalen** (R26). Akkoord met deze indeling in plaats van fases 0–7?
 30. **De zijbalk** (R17). Akkoord met vier vaste knoppen, en dat Overzicht verdwijnt als vast scherm?
+
+
+### 0.6 Tweede ronde: nieuwe invalshoeken
+
+Ik ben er een tweede keer doorheen gegaan. De invalshoeken van de eerste ronde heb ik herhaald, en daar zijn nieuwe
+bijgekomen:
+- recht en licenties;
+- beveiliging;
+- vijf mensen die het een week gebruiken;
+- wie het geheel bijhoudt;
+- wat er uit Homebase naar buiten moet;
+- geld en timing;
+- de code zelf.
+
+De nieuwe voorstellen lopen door vanaf **R28**. Eerst twee correcties op de eerste ronde.
+
+**Correcties op de eerste ronde**
+- **R14:** "Playwright staat al klaar" geldt voor mijn werkomgeving, niet voor jullie GitHub-workflows. Een testjob in
+  de Controle-workflow moet nog worden opgezet. Dat is klein werk, maar niet gratis.
+- **R1:** "9 tot 12 maanden" is een grove schatting, gebaseerd op de maten L en M. Het hangt vooral af van wie er
+  bouwt en hoeveel dagen per week (vraag 28). Na mijlpaal A kunnen we het opnieuw schatten met echte cijfers. Tot dan
+  is het een ordegrootte en geen belofte.
+
+#### 0.6.1 Recht, licenties en beveiliging (nieuw)
+
+**R28. De kolommen in pagina's vallen onder GPL-3.0. Dat bijt met externen.**
+- `docs/licenties.md` zegt het zelf: `@blocknote/xl-multi-column` (kolommen naast elkaar in een pagina) valt onder
+  **GPL-3.0**. Zolang alleen eigen medewerkers Homebase gebruiken, is dat geen probleem. Komen er **externen** bij,
+  dan geef je de JavaScript in hun browser in feite aan iemand buiten de organisatie. Dan moet je onder GPL de
+  broncode beschikbaar stellen. De repo is openbaar, dus dat gebeurt nu al. Maar dan moet het ook kloppen, en het
+  moederbedrijf moet dat goed vinden.
+- **Voorstel:** kies vóór mijlpaal D een van drie routes.
+  1. Juridisch laten bevestigen dat de openbare repo genoeg is.
+  2. Een commerciële BlockNote XL-licentie nemen.
+  3. Het kolommenblok vervangen door een eigen variant.
+
+  Mijn advies: route 3 als het klein blijft. Route 2 als jullie meer XL-onderdelen willen, zoals de PDF-export.
+  Externen zien in hun eigen scherm (4.11) toch geen pagina's met kolommen. Juridisch telt waarschijnlijk niet wat ze
+  te zien krijgen, maar welke code hun browser ontvangt. Daarom moet het uitgezocht worden.
+
+**R29. Inloggen met een mailcode moet bestand zijn tegen misbruik.**
+- Advies a uit 4.11 (externen loggen in met een code per mail) is gebruiksvriendelijk. Een open inlogpagina trekt wel
+  pogingen aan. Er is nu **geen rate limiting**, behalve bij de Notion-koppeling en de feedbackknop.
+- **Voorstel:**
+  - Een code is kort geldig (10 minuten) en kan maar één keer gebruikt worden.
+  - Maximaal 5 pogingen per code, en een limiet per IP-adres en per mailadres.
+  - De pagina zegt altijd "als dit adres bekend is, krijg je een mail". Zo kan niemand uitzoeken welke adressen bestaan.
+  - Elke inlog van een externe komt in `audit_log` (die tabel bestaat al, `schema.ts:388`).
+  - Een beheerder ziet per externe wanneer die voor het laatst actief was, en kan het account met één klik afsluiten.
+
+**R30. Bestanden van buiten zijn een nieuw risico.**
+- Uploads zijn nu begrensd op 25 MB (`src/lib/files.ts:27`). Er is geen controle op het soort bestand en geen
+  virusscan. Tussen collega's is dat acceptabel. Een influencer of leverancier die bestanden uploadt, is een ander
+  verhaal: collega's openen die bestanden daarna gewoon.
+- **Voorstel:**
+  - Externen mogen alleen gangbare types uploaden: afbeeldingen, video, pdf en Office.
+  - Een virusscan op de opslag (bijvoorbeeld Defender for Storage in Azure).
+  - Tot de scan klaar is, toont Homebase het bestand als "wordt gecontroleerd".
+
+**R31. AVG: influencers en externen zijn persoonsgegevens.**
+- *Influencers 2026* bevat namen, handles, contactgegevens en waarschijnlijk afspraken over geld. Met externen erbij
+  verwerkt Homebase ook gegevens van mensen buiten EXIT: hun naam, mailadres, inlogmomenten en uploads.
+- **Voorstel:**
+  - Homebase in het **verwerkingsregister** van EXIT (of DTG) laten opnemen.
+  - Een korte **privacytekst** op de inlogpagina voor externen.
+  - Een **bewaartermijn**: een extern account dat 90 dagen niet gebruikt is, sluit vanzelf. Na afloop van een
+    samenwerking kun je de persoonsgegevens verwijderen zonder het werk te verliezen. De naam wordt dan "Oud-extern".
+  - Een beheerder kan voor één persoon alle gegevens opvragen en wissen. Dat is het recht op inzage en vergetelheid.
+
+**R32. AI en de MCP: leg vast wat mag.**
+- Alles in Homebase kan via de MCP (`src/lib/api/tools.ts`). Dat is een kracht. Het moederbedrijf laat in Monday geen
+  AI toe. Als dat beleid ook voor Homebase gaat gelden zodra het Monday vervangt, kan de MCP ineens een probleem zijn.
+  Met externe gegevens erbij helemaal.
+- **Voorstel:**
+  - Neem de MCP expliciet mee in het akkoord van R2.
+  - Bouw een schakelaar per ruimte of bord: "niet beschikbaar via API/MCP".
+  - Externe weergaven zijn standaard nooit bereikbaar via de MCP.
+
+#### 0.6.2 Een week met vijf mensen (nieuw)
+
+Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon: wat gaat er mis?
+
+**Nieuwe stagiair, dag 1.**
+- Je opent Mijn werk en ziet niets. Er zijn geen to-do's, geen items en geen borden in de zijbalk.
+- Je weet niet op welke borden je hoort, en niemand heeft je nog toegevoegd.
+- **R33. Lege schermen vertellen wat je moet doen.** Elk leeg scherm krijgt één zin en één knop. Bijvoorbeeld in Mijn
+  werk: "Nog niets aan jou toegewezen. Bekijk de borden van je team." Bij het aanmaken van een account kies je een
+  team, en dan word je meteen lid van de standaardborden van dat team. Onboarding bestaat al
+  (`src/lib/onboarding.ts`), dus dit sluit daarop aan.
+
+**Marketinglead die Monday al jaren gebruikt.**
+- Je wilt in één oogopslag zien hoe de campagnes ervoor staan: wat loopt achter en wie zit vol. Mijn werk gaat over
+  jóúw werk, niet over dat van het team.
+- **R34. Een teamoverzicht is meer dan een dashboard.** Dashboards als pagina's (4.8) kunnen dit, maar alleen als iemand
+  ze bouwt. Lever bij de overstap per team één **kant-en-klaar teamdashboard** mee, met:
+  - te laat per persoon;
+  - deze week per persoon;
+  - status per campagne.
+
+  Dat dashboard moet ook **alleen-lezen te delen** zijn met het management, zonder dat die op alle borden lid hoeven te
+  worden.
+
+**Influencer (extern).**
+- Je krijgt een Engelse mail, logt in met een code en ziet één bord met je eigen items.
+- Je wilt weten wat er van je verwacht wordt: de briefing, de deadline, wat je moet uploaden en waar.
+- **R35. Externen hebben een taakscherm nodig, geen bordscherm.** Een bord met kolommen is voor een externe te veel. Toon
+  standaard per item een kaart met:
+  - titel;
+  - deadline;
+  - briefing (de itempagina, alleen-lezen);
+  - een uploadknop;
+  - de updates.
+
+  Het bordscherm voor externen blijft een optie voor leveranciers die er echt mee samenwerken.
+
+**R&D-projectleider (waterval).**
+- Een stap schuift drie dagen op. Wat gebeurt er met de stappen die erop wachten? Schuiven die mee? Telt het weekend
+  mee? En de kerstsluiting?
+- **R36. Werkdagen en feestdagen.** Een waterval zonder werkdagen klopt nooit. Voorstel:
+  - een instelling per bord "alleen werkdagen" (standaard aan voor R&D);
+  - één lijst met **sluitingsdagen** voor heel Homebase, beheerd door een beheerder;
+  - bij een verschuiving vraagt Homebase: **"Ook de 4 stappen die hierop wachten 3 werkdagen opschuiven?"** Dat gebeurt
+    niet stilzwijgend.
+  - Een basislijn (het oorspronkelijke plan als grijze balk) hangt af van vraag 21.
+
+**Collega die vertrekt.**
+- Je privé-to-do's die aan items hangen, verdwijnen met je account. Je automatiseringen stoppen (R10). Je externe
+  weergaven blijven open staan. En je was eigenaar van een bord.
+- **R37. Vertrek is een vaste procedure.** Er bestaat al `admin_transfer_work`. Breid die uit tot één scherm "Werk
+  overdragen", dat in één keer:
+  1. items en open subitems toewijst aan een opvolger;
+  2. automatiseringen overzet (R10);
+  3. externe weergaven van de vertrekker overdraagt of sluit;
+  4. bordeigendom overdraagt;
+  5. de privé-to-do's bij items **niet** overdraagt. Wel waarschuwt het: "12 privé-to-do's bij items gaan verloren.
+     Wil je ze als gewone to-do's op het item zetten?" Privacy gaat voor. De opvolger ziet alleen wat de vertrekker
+     kiest te delen.
+
+#### 0.6.3 Mijn werk mag niet overlopen
+
+**R38. Duidelijke regels voor wat in Mijn werk komt.**
+- Ricardo is eigenaar van de meeste items op Campagneplanning. Met subitems erbij staan er al snel 80 regels in Mijn
+  werk. Wie eigenaar is van het item én van de subitems, ziet alles dubbel.
+- **Voorstel**, als vaste regels:
+  - **Subitems gaan voor.** Ben je eigenaar van een subitem, dan zie je het subitem en niet het hoofditem. Het hoofditem
+    staat er dan klein bij als context.
+  - **Standaard alleen wat binnen 14 dagen speelt, of te laat is.** De rest staat onder "Later" en is ingeklapt.
+  - **Meerdere eigenaren:** het item staat bij ieder van hen. Afvinken in Mijn werk vinkt het item af voor iedereen,
+    en Homebase zegt dat ook: "Dit zet het item op Klaar voor jou en Sven."
+  - **Klaar met open subitems:** Homebase waarschuwt: "3 subitems staan nog open. Toch afronden?" Het subitem wordt
+    niet automatisch afgevinkt.
+  - **Lege status:** toon geen "Wijzig status" maar een grijs label "Geen status". Het label laat zien wat er is, niet
+    wat je moet doen.
+
+**R39. Afwezig zijn hoort erbij.**
+- Bij Monday is er waarschijnlijk een werkstatus (het huisje, vraag 14b). Wijs je een item toe aan iemand die twee
+  weken op vakantie is, dan moet je dat zien.
+- **Voorstel:** een eenvoudige **afwezig tot**-instelling per persoon. Bij het toewijzen toont het personenveld
+  "afwezig tot 15 dec". Deadlinemails gaan dan ook naar de vervanger, als die is ingesteld.
+
+#### 0.6.4 Wie houdt het geheel bij? (nieuw)
+
+**R40. Zonder regels groeit het vol borden.**
+- Bij Monday maakt iedereen borden aan. Na twee jaar zijn er 40, waarvan 10 echt gebruikt. In Homebase kan elk lid een
+  bord maken, en een bord is ook nog een pagina. Dat versterkt het.
+- **Voorstel:**
+  - Elk bord heeft een **eigenaar**, standaard de maker.
+  - Een bord dat **90 dagen** niet is bijgewerkt, wordt gemeld bij die eigenaar met de vraag: "Archiveren?"
+  - Teams beginnen nieuwe borden bij voorkeur vanuit **teamsjablonen** (4.9).
+  - Gedeelde ruimtes per team (vraag 23), met een vaste plek voor borden.
+
+**R41. Een kolom verwijderen mag niet stil iets anders breken.**
+- Nu verwijdert `removeProperty` (`src/components/database/menus.tsx:338`) de kolom uit de weergaven van het bord zelf,
+  na "Zeker weten? Klik nog eens". Automatiseringen, regels per kolom (`board_rules`), kalenderblokken op andere
+  pagina's en externe weergaven kijkt hij **niet** na. Zij verwijzen straks naar een kolom die niet meer bestaat. Bij
+  externe weergaven is dat een **beveiligingsrisico**: een weergave die "alleen kolom X" laat zien, moet nooit
+  terugvallen op "alles".
+- **Voorstel:**
+  - Bij verwijderen toont Homebase wat er nog van de kolom afhangt: "Gebruikt in 2 automatiseringen, 1 kalenderblok
+    en 1 externe weergave."
+  - Externe weergaven werken alleen met een lijst van kolommen die **wel** zichtbaar zijn (deny-by-default). Een
+    verdwenen kolom is dan gewoon weg en lekt niets.
+  - Hernoemen is altijd veilig: alles verwijst naar het id van de kolom, niet naar de naam.
+  - **Uitzondering:** de notitiekant zoekt velden nu op **naam** (Deadline, Klaar, Prioriteit; zie 1.5). Dat is precies
+    waarom `board.dueProperty` en de andere instellingen in het plan staan. Die moeten er dus vóór de proef zijn.
+
+#### 0.6.5 Wat er naar buiten moet (nieuw)
+
+**R42. Deadlines in Outlook.**
+- Collega's leven in Outlook. Een deadline die alleen in Homebase staat, zien ze niet naast hun afspraken.
+- **Voorstel:**
+  - Een persoonlijke **agendafeed (ICS)** van Mijn werk, met deadlines van items en to-do's met een datum. Die
+    abonneer je één keer in Outlook. Alleen-lezen, met een geheime link die je opnieuw kunt maken.
+  - Eenvoudig en zonder rechten in Microsoft 365. Wel een AVG-afweging: titels van items komen dan in Outlook te
+    staan. Mag dat (vraag 36)?
+
+**R43. Bestanden: Box of Homebase?**
+- `files.ts` zegt nu "Zet het in Box en plak de link" boven 25 MB. Bij Monday staan bestanden in Monday. Na de overstap
+  komen ze óf in Azure-opslag van Homebase (meer kosten, back-up nodig, virusscan via R30), óf in Box (al betaald,
+  al beheerd, maar dan alleen links).
+- **Voorstel:** spreek één regel af:
+  - **Werkbestanden** zoals briefings, ontwerpen en contracten horen in Box. Op het item staat een link, met een
+    voorbeeld als dat kan.
+  - **Kleine bijlagen** zoals screenshots en een pdf van een offerte mogen in Homebase.
+  - Bij de import (R3) gaan Monday-bijlagen naar Homebase-opslag, want Box-mappen per item aanmaken is te veel werk.
+
+**R44. Zoeken moet ook veldwaarden en updates vinden.**
+- Zoeken kijkt nu naar de titel en de tekst van de pagina (`search_vector` in `drizzle/0001_editor.sql`), niet naar
+  **veldwaarden** en niet naar **reacties/updates**. In Monday zoek je op een influencernaam in een tekstkolom, of op
+  een woord uit een update. In Homebase vind je die nu niet.
+- **Voorstel:** neem veldwaarden (tekst, keuze, personen) en updates op in de zoekindex. Dat kan in de werkindex
+  (R11), die er toch komt. Hoort bij mijlpaal B.
+
+#### 0.6.6 Geld en timing (nieuw)
+
+**R45. Maak de businesscase één keer op papier.**
+- De overstap kost bouwtijd, beheer en Azure. Daar staan Monday-licenties tegenover. Ik ken geen van die bedragen, dus
+  ik vul ze niet in.
+- **Voorstel:** een halve pagina met:
+  - Monday-kosten per jaar (stoelen × prijs);
+  - Azure nu, en na R2 (zwaarder plan, monitoring, opslag, virusscan);
+  - bouw- en beheertijd;
+  - wat Homebase extra oplevert (R1).
+
+  Dat is precies het stuk waarmee je het akkoord van R2 haalt.
+
+**R46. Het Monday-contract bepaalt de planning.**
+- Wanneer verlengt het Monday-contract, en voor hoe lang? Valt de verlenging vóór mijlpaal C, dan betaal je mogelijk
+  nog een jaar door. Of je verlengt met minder stoelen.
+- **Voorstel:** zet de verlengdatum als vast ankerpunt in de planning. Plan mijlpaal C minstens 2 maanden ervoor, zodat
+  er tijd is om terug te vallen.
+
+#### 0.6.7 De code zelf (nieuw)
+
+**R47. Eerst opruimen, dan uitbreiden.**
+- `BoardView.tsx` is 1016 regels en `TickTickView.tsx` 1680. Beide krijgen in dit plan veel bij: werkbalk, filters,
+  subitems, een spreadsheetgevoel, Mijn werk. In zo'n bestand wordt elke wijziging riskant.
+- **Voorstel:** begin fase 0 met het opdelen van beide in kleinere stukken (werkbalk, rij, cel, groep, paneel), zonder
+  dat er voor de gebruiker iets verandert. Pas daarna bouwen. Het itempaneel (4.2) wordt dan één onderdeel dat het bord,
+  Mijn werk en de Inbox delen.
+
+**R48. Twee desktop-apps is er één te veel.**
+- Naast de Electron-app in `desktop/` staat een testversie in Tauri (`desktop-rust/`), zonder workflow en zonder
+  release. Elke wijziging aan de schil (inlogdomeinen, `window.homebaseDesktop`, meldingen) moet je in principe in
+  beide doen.
+- **Voorstel:** kies vóór mijlpaal B één van de twee. Mijn advies: Electron houden, want die heeft updates,
+  signering en de workflow al. Zet Tauri in een eigen branch of archiveer hem. Ben je echt van plan over te stappen,
+  dan is dat een eigen project, los van dit plan.
+
+**R49. Wat als de verbinding wegvalt?**
+- Pagina's synchroniseren via Yjs en kunnen een korte onderbreking aan. Borden en Mijn werk niet: een wijziging die
+  niet aankomt, is gewoon weg. Dat merk je pas later.
+- **Voorstel:**
+  - Een duidelijke balk "Geen verbinding – wijzigingen worden bewaard" en een wachtrij die opnieuw probeert.
+  - Een mislukte wijziging is altijd zichtbaar, met "Opnieuw proberen".
+  - Echt offline werken (in de trein) bouwen we niet. Dat zeggen we eerlijk in de gids.
+
+**R50. Engels is niet alleen voor externen.**
+- In de notities staat "Team China", en DTG is internationaal. Werken er collega's die geen Nederlands lezen op
+  dezelfde borden, dan is R24 (Engels alleen voor externen) te smal.
+- **Voorstel:** schrijf alle teksten vanaf nu via één vertaalbestand, ook als er voorlopig alleen Nederlands in staat.
+  Achteraf alle teksten uit 100 bestanden halen is veel duurder.
+
+#### 0.6.8 Wat dit betekent voor de mijlpalen
+
+| Mijlpaal | Komt erbij |
+|---|---|
+| **A** | R47 (opruimen), R38 (regels voor Mijn werk), R41 (kolomverwijzingen en `dueProperty`), R50 (vertaalbestand), R33 (lege schermen) |
+| **B** | R44 (zoeken), R42 (Outlook-feed), R43 (bestandsregel), R49 (verbinding), R34 (teamdashboard), R48 (één desktop-app), R39 (afwezig) |
+| **C** | R37 (werk overdragen), R40 (bordeigenaar en archiveren), R36 als CRO het nodig heeft |
+| **D** | R28 (licentie), R29 (inlogcode), R30 (virusscan), R31 (AVG), R32 (MCP), R35 (taakscherm voor externen) |
+| **E** | R36 (werkdagen en verschuiven) |
+| **Vóór alles** | R45 (businesscase) en R46 (contractdatum), want die bepalen of en wanneer |
+
+#### 0.6.9 Vragen bij de tweede ronde
+31. **Licentie** (R28). Mag ik ervan uitgaan dat het kolommenblok vervangen mag worden door een eigen variant? Of
+    gebruiken collega's kolommen veel, en kijken we liever naar een licentie?
+32. **AVG** (R31). Wie bij EXIT of DTG gaat over privacy en het verwerkingsregister? En staat er in *Influencers 2026*
+    iets gevoeligs, zoals bedragen of adressen?
+33. **AI-beleid** (R32). Geldt het AI-verbod van het moederbedrijf alleen voor Monday, of voor alle systemen met
+    bedrijfsgegevens? Dat bepaalt of de MCP straks uit moet voor bepaalde borden.
+34. **Teamoverzicht** (R34). Wat wil de marketinglead (of het management) elke week zien? Een lijstje van 3–5 vragen
+    is genoeg, dan bouw ik daar het eerste teamdashboard op.
+35. **Externen** (R35). Wie is de eerste echte externe: een influencer, een bureau of een leverancier? Dat bepaalt of
+    het taakscherm of het bordscherm eerst komt.
+36. **Outlook** (R42). Mogen titels van items in een agendafeed in Outlook staan? En wil je zo'n feed eigenlijk wel,
+    of liever niet nog een plek?
+37. **Bestanden** (R43). Akkoord met de regel "werkbestanden in Box, kleine bijlagen in Homebase"?
+38. **Geld en contract** (R45–R46). Wanneer verlengt het Monday-contract, en hoeveel stoelen zijn er? Wie kent de
+    bedragen?
+39. **Desktop-app** (R48). Is Tauri nog een serieus plan, of mag hij uit het zicht?
+40. **Taal** (R50). Werken er nu of binnenkort collega's op de borden die geen Nederlands lezen (Team China, Simba
+    Dickie)?
+41. **Vertrek** (R37). Wie mag het werk van een vertrokken collega overdragen: alleen een beheerder, of ook de
+    teamlead?
 
 ---
 
@@ -1132,6 +1430,9 @@ Nog open:
 26. **Tags over borden heen.** Moet een label als "Kerst 2026" op meerdere borden hetzelfde zijn, zodat je over alle
     borden kunt filteren? Of is een keuzelijst per bord genoeg?
 
+### Vragen uit de reviews
+Zie 0.5 (vragen 27–30) en 0.6.9 (vragen 31–41).
+
 ### Voor de volgende sessie
 - Laptopsessie in Monday:
   - automatiseringen (vraag 13);
@@ -1140,6 +1441,7 @@ Nog open:
   - het bord *Project LP's en PDP's*;
   - de waterval bij R&D.
 - Beslissen over de middenweg (vraag 1–3) en de volgorde van de teams (vraag 20).
+- Akkoord op de reviewvoorstellen R1–R50, of per voorstel aangeven wat anders moet.
 - Fase 0 kan starten zodra het plan op hoofdlijnen akkoord is.
 
 ---
