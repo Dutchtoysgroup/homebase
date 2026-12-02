@@ -15,39 +15,6 @@ async function person(name: string): Promise<CurrentUser> {
   return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
 }
 
-describe("sjablonen en tegelijk bewerken", () => {
-  it.fails("een sjabloon bewaren gooit een veld dat iemand anders net toevoegde niet weg", async () => {
-    const me = await person("sjabloon");
-    const d = await createDatabase(me, { spaceId: (await ensurePrivateSpace(me)).id }, { title: "Sj", template: "leeg" });
-    const row = await createRow(me, d.id, { title: "R" });
-    let lost = 0;
-    for (let i = 0; i < 5; i++) {
-      const s0 = (await getDatabase(me, d.id)).schema;
-      const field = { id: newId("p"), name: `Veld ${i}`, type: "text" as const };
-      await Promise.all([saveRowAsTemplate(me, row.id, `Sjabloon ${i}`), saveSchema(me, d.id, { ...s0, properties: [...s0.properties, field] }, s0).catch(() => null)]);
-      const after = (await getDatabase(me, d.id)).schema;
-      if (!after.properties.some((p) => p.id === field.id) && after.templates?.some((t) => t.name === `Sjabloon ${i}`)) lost++;
-    }
-    expect(lost).toBe(0);
-  });
-});
-
-describe("schema opslaan na een weergave verwijderen", () => {
-  it.fails("de volgende wijziging (gebaseerd op wat de browser net opsloeg) is geen conflict met jezelf", async () => {
-    const me = await person("weergave");
-    const d = await createDatabase(me, { spaceId: (await ensurePrivateSpace(me)).id }, { title: "W", template: "leeg" });
-    const s0 = (await getDatabase(me, d.id)).schema;
-    const extra = { ...s0.views[0], id: newId("v"), name: "Tweede" };
-    const s1 = await saveSchema(me, d.id, { ...s0, views: [...s0.views, extra] }, s0);
-    // De browser verwijdert de tweede weergave en past direct daarna (vóór het antwoord) iets anders aan:
-    // de basis van de tweede opslag is wat de browser zelf als nieuwe stand had.
-    const optimistic = { ...s1, views: s1.views.filter((v) => v.id !== extra.id) };
-    await saveSchema(me, d.id, optimistic, s1);
-    const renamed = { ...optimistic, views: optimistic.views.map((v, i) => (i === 0 ? { ...v, name: "Hernoemd" } : v)) };
-    await expect(saveSchema(me, d.id, renamed, optimistic)).resolves.toBeTruthy();
-  });
-});
-
 describe("herhalende taak op een bord van het team", () => {
   it.fails("afvinken geeft de toegewezen collega geen nieuwe melding 'toegewezen' voor het afgevinkte exemplaar", async () => {
     const owner = await person("bord");

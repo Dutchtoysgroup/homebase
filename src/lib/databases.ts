@@ -324,7 +324,10 @@ export async function saveSchema(
   const access = await requirePageLevel(user, databaseId, can.edit);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
   let clean = dbSchemaSchema.parse(schema);
-  const expected = base === undefined ? null : JSON.stringify(dbSchemaSchema.parse(base));
+  // De prullenbak van weergaven houdt de server zelf bij (bij verwijderen); die telt niet mee voor een conflict, anders
+  // botst de volgende wijziging na het verwijderen van een weergave met jezelf.
+  const comparable = (s: DbSchema) => JSON.stringify({ ...s, viewTrash: undefined });
+  const expected = base === undefined ? null : comparable(dbSchemaSchema.parse(base));
   // Een relatie mag alleen naar een database die jij kunt lezen.
   for (const p of clean.properties) {
     if (p.type !== "relation") continue;
@@ -340,7 +343,7 @@ export async function saveSchema(
     // Bord: wie niet alles ziet, kreeg een ingekort schema; vergelijk en voeg samen op dat niveau.
     const { perms, rules } = await boardPerms(user, databaseId, current, access.level);
     savedPerms = perms;
-    if (expected !== null && JSON.stringify(redactSchema(current, perms)) !== expected) throw new SchemaConflictError();
+    if (expected !== null && comparable(redactSchema(current, perms)) !== expected) throw new SchemaConflictError();
     // Verwijderde weergaven bewaart de server zelf (30 dagen, hooguit 20); terugzetten = de weergave weer meesturen.
     const now = new Date();
     const keptIds = new Set(clean.views.map((v) => v.id));

@@ -1,6 +1,6 @@
 import "server-only";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
-import { cleanProps, createRow, getDatabase, saveSchema } from "./databases";
+import { cleanProps, createRow, getDatabase, saveSchema, SchemaConflictError } from "./databases";
 import { isComputed, newId, type DbSchema } from "./db-model";
 
 /**
@@ -27,6 +27,25 @@ function withDefault(templates: Template[], id: string, isDefault: boolean | und
     const { default: _old, ...rest } = t;
     return next ? { ...rest, default: true } : rest;
   });
+}
+
+/**
+ * De sjablonen van een database aanpassen, zonder andermans wijziging weg te gooien. Het schema wordt bewaard met de
+ * versie die we lazen als basis; paste iemand het intussen aan (een veld erbij, een weergave), dan lezen we opnieuw en
+ * passen we dezelfde wijziging toe op de nieuwste versie (hooguit drie keer).
+ */
+async function changeTemplates(user: CurrentUser, databaseId: string, change: (schema: DbSchema) => Template[]) {
+  for (let attempt = 1; ; attempt++) {
+    const data = await getDatabase(user, databaseId);
+    if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van deze database niet aanpassen.");
+    const templates = change(data.schema);
+    try {
+      await saveSchema(user, databaseId, { ...data.schema, templates: templates.length ? templates : undefined }, data.schema, { templates: true });
+      return templates;
+    } catch (e) {
+      if (!(e instanceof SchemaConflictError) || attempt >= 3) throw e;
+    }
+  }
 }
 
 /** Het standaardsjabloon van een database, als er een is. */
@@ -58,11 +77,13 @@ export async function saveRowAsTemplate(user: CurrentUser, rowId: string, name: 
   const read = (await readContent(user, rowId, "blocks")) as { blocks: unknown[] };
   const blocks = read.blocks.length === 1 && JSON.stringify(read.blocks[0]).includes('"content":[]') ? [] : read.blocks;
   const finalName = name.trim().slice(0, 100) || row.title || "Sjabloon";
-  if (nameTaken(schema.templates ?? [], finalName)) throw new AccessError(`Er is al een sjabloon "${finalName}". Kies een andere naam, of pas dat sjabloon aan.`);
   const template: Template = { id: newId("t"), name: finalName, title: (opts.title ?? row.title).slice(0, 300), props, ...(blocks.length ? { blocks } : {}) };
-  const templates = withDefault([...(schema.templates ?? []), template], template.id, opts.isDefault);
-  if (templates.length > 20) throw new AccessError("Een database kan hoogstens 20 sjablonen hebben.");
-  await saveSchema(user, databaseId, { ...schema, templates } satisfies DbSchema, undefined, { templates: true });
+  await changeTemplates(user, databaseId, (fresh) => {
+    if (nameTaken(fresh.templates ?? [], finalName)) throw new AccessError(`Er is al een sjabloon "${finalName}". Kies een andere naam, of pas dat sjabloon aan.`);
+    const templates = withDefault([...(fresh.templates ?? []), template], template.id, opts.isDefault);
+    if (templates.length > 20) throw new AccessError("Een database kan hoogstens 20 sjablonen hebben.");
+    return templates;
+  });
   return { databaseId, template: { id: template.id, name: template.name, title: template.title, default: Boolean(opts.isDefault) } };
 }
 
@@ -73,31 +94,27 @@ export async function updateTemplate(
   templateId: string,
   patch: { name?: string; title?: string; props?: Record<string, unknown>; isDefault?: boolean },
 ) {
-  const data = await getDatabase(user, databaseId);
-  if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van deze database niet aanpassen.");
-  const all = data.schema.templates ?? [];
-  const t = all.find((x) => x.id === templateId);
-  if (!t) throw new AccessError("Dit sjabloon bestaat niet (meer).");
   const name = patch.name?.trim().slice(0, 100);
   if (patch.name !== undefined && !name) throw new AccessError("Een sjabloon heeft een naam nodig.");
-  if (name && nameTaken(all, name, templateId)) throw new AccessError(`Er is al een sjabloon "${name}".`);
-  const next: Template = {
-    ...t,
-    ...(name ? { name } : {}),
-    ...(patch.title !== undefined ? { title: patch.title.slice(0, 300) } : {}),
-    ...(patch.props ? { props: cleanProps(data.schema, patch.props) } : {}),
-  };
-  const templates = withDefault(all.map((x) => (x.id === templateId ? next : x)), templateId, patch.isDefault);
-  await saveSchema(user, databaseId, { ...data.schema, templates }, undefined, { templates: true });
+  const templates = await changeTemplates(user, databaseId, (fresh) => {
+    const all = fresh.templates ?? [];
+    const t = all.find((x) => x.id === templateId);
+    if (!t) throw new AccessError("Dit sjabloon bestaat niet (meer).");
+    if (name && nameTaken(all, name, templateId)) throw new AccessError(`Er is al een sjabloon "${name}".`);
+    const next: Template = {
+      ...t,
+      ...(name ? { name } : {}),
+      ...(patch.title !== undefined ? { title: patch.title.slice(0, 300) } : {}),
+      ...(patch.props ? { props: cleanProps(fresh, patch.props) } : {}),
+    };
+    return withDefault(all.map((x) => (x.id === templateId ? next : x)), templateId, patch.isDefault);
+  });
   const saved = templates.find((x) => x.id === templateId)!;
   return { id: saved.id, name: saved.name, title: saved.title, default: Boolean(saved.default) };
 }
 
 export async function deleteTemplate(user: CurrentUser, databaseId: string, templateId: string) {
-  const data = await getDatabase(user, databaseId);
-  if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van deze database niet aanpassen.");
-  const templates = (data.schema.templates ?? []).filter((t) => t.id !== templateId);
-  await saveSchema(user, databaseId, { ...data.schema, templates: templates.length ? templates : undefined }, undefined, { templates: true });
+  await changeTemplates(user, databaseId, (fresh) => (fresh.templates ?? []).filter((t) => t.id !== templateId));
 }
 
 /**
