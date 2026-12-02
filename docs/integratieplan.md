@@ -1,6 +1,8 @@
 # Homebase: integratieplan pagina's, notities en borden
 
-Status: **concept, versie 5 (2 december 2026).**
+Status: **concept, versie 6 (2 december 2026).**
+- Versie 6 is een kritische review van het hele plan, van techniek tot eindgebruiker (hoofdstuk 0). De voorstellen
+  daarin wachten op akkoord. Pas daarna verwerk ik ze in de rest van het plan.
 - Versie 5 zet de kolomtypes van Monday naast die van Homebase (hoofdstuk 2.3), met vragen 24–26.
 - Versie 4 verwerkt de antwoorden over weergaven, het dashboard, leden en mail (hoofdstuk 2.2), met fase 2b voor R&D.
 - Versie 3 voegt toe wat we zien in de screenshots van de echte borden *Campagneplanning* en *Planning &
@@ -35,6 +37,292 @@ De vraag: hoe krijgen de borden (Monday) een sleutelrol, zodat drie delen in de 
   bepaald bord of een deel ervan (zie 4.11).
 - **Taken krijgen een middenweg.** Kleine to-do's blijven licht, zoals in TickTick. Projecten staan op borden. De twee
   zijn wel met elkaar verbonden (zie hoofdstuk 3).
+
+---
+
+## 0. Kritische review (2 december, voor akkoord)
+
+Het plan is in vijf rondes gegroeid door steeds iets toe te voegen. Hieronder staat wat er beter moet, van groot
+risico naar detail. Bij een paar punten heb ik de code nagelezen; die staan erbij met een verwijzing. Elk punt sluit af
+met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat we bouwen.
+
+### 0.1 Strategie en organisatie (het meest over het hoofd gezien)
+
+**R1. "Minstens zo goed in álles" haal je niet. "Beter in wat telt" wel.**
+- Monday verandert elke maand. Iemand die drie dagen per week bouwt, haalt dat nooit volledig in. Telt je de fases op
+  (zes keer L, twee keer M), dan kom je bij dat tempo op ruwweg 9 tot 12 maanden.
+- Collega's raken overtuigd door een paar dingen die duidelijk **beter** zijn, niet door een lijst met "ook dit kan".
+  Kandidaten:
+  - Mijn werk met to-do's en items samen;
+  - een document per item (Notion);
+  - dashboards die gewone pagina's zijn;
+  - de snelheid van zoeken en snel invoeren;
+  - geen kosten per gebruiker.
+- **Voorstel:**
+  - Per team een harde **overstapset**: alleen wat dat team echt gebruikt (uit de laptopsessie).
+  - Daarnaast een korte lijst **"beter dan Monday"** die we bewust goed maken.
+  - "Alles minstens zo goed" vervangt dit als lat.
+
+**R2. Homebase wordt een bedrijfskritisch systeem. Regel het eigenaarschap.**
+- Marketing, CRO en R&D gaan hun planning erin zetten. Dan moet het er altijd zijn, ook als de bouwer op vakantie is of
+  vertrekt.
+- Nu:
+  - één bouwer;
+  - hosting op een App Service **B1** (`infra/main.bicep:61`), het kleinste vaste plan;
+  - **geen monitoring of alerts** (er staat geen Application Insights in `infra`);
+  - achtergrondtaken die in hetzelfde proces draaien (`src/background-jobs.ts`).
+- Het moederbedrijf beheert Monday zelf en is streng (geen AI). Het is dus niet vanzelfsprekend dat het een zelfgebouwd
+  systeem mét toegang voor externen goedkeurt.
+- **Voorstel:**
+  - Vraag **vóór fase 5 (externen) en vóór de proef** expliciet akkoord aan het management en aan IT van het
+    moederbedrijf.
+  - Leg vast wie na Ricardo eigenaar is (Sven?), met een vervanger.
+  - Voor de proef zetten we monitoring, alerts bij uitval, een getest herstel uit back-up en een zwaarder plan
+    (P0v3/P1v3) aan.
+  - Elk bord is altijd volledig te exporteren naar Excel. Dan zit niemand vaster dan nu in Monday.
+
+**R3. Bij de overstap gaan bestanden verloren als we niet oppassen.**
+- In een Excel-export van Monday staan bestanden als **links naar Monday-opslag**. Na het opzeggen werken die links
+  niet meer.
+- Updates staan maar deels in de export. Het activiteitenlog en de automatiseringen staan er helemaal niet in.
+- **Voorstel:**
+  - De import haalt elke bijlage op en zet hem in Homebase.
+  - Werkt dat niet zonder inloggen, dan plannen we per bord een handmatige download.
+  - Het activiteitenlog gaat niet mee. Dat zeggen we vooraf eerlijk.
+
+**R4. Er is geen plan voor de mensen, alleen voor de software.**
+- Collega's die al jaren in Monday werken, hebben het volgende nodig:
+  - een "van Monday naar Homebase"-gids (welk woord heet hier hoe);
+  - een korte rondleiding in de app;
+  - per team een vaste vraagbaak (een *champion*);
+  - een overstapdag met begeleiding;
+  - een snelle feedbackroute. De feedbackknop is er al.
+- **Voorstel:** maak dit onderdeel van fase 7. Meet daarnaast of mensen het gebruiken: actief per week, borden die
+  bijgewerkt worden en het aantal open feedbackpunten.
+
+### 0.2 Techniek
+
+**R5. Borden zijn nu niet live, en worden bij een groot bord traag.** *(Grootste technische vondst.)*
+- Een open bord haalt **elke 15 seconden de hele database** opnieuw op (`useDatabase.ts:18,69`). Dat zijn alle
+  rijen, inclusief subitems, plus de tellers van de reacties, relaties en uren (`databases.ts:258-285`).
+- De lijst rendert alle rijen tegelijk. Er wordt geen virtualisatie gebruikt.
+- Campagneplanning heeft nu al zo'n 60 items en ruim 200 subitems, plus een archief. Met 10 collega's tegelijk is dat
+  veel verkeer. En een wijziging van een collega zie je pas na 15 seconden. In Monday zie je die direct.
+- **Voorstel (fase 0):**
+  - alleen **wijzigingen sinds de laatste keer** ophalen (delta);
+  - open borden een seintje geven bij een wijziging, met server-sent events;
+  - lange lijsten virtualiseren;
+  - archiefgroepen pas laden als je ze openklapt.
+- Doel: een bord met 1000 rijen staat er binnen 1 seconde.
+- Dit moet klaar zijn vóór de proef met marketing.
+
+**R6. Subitems met eigen kolommen: kies het eenvoudigste model.**
+- In 5.3 staat nu "een verborgen subitem-database per bord". Dat zet extra druk op:
+  - de rechtenketen (de groepregels van het hoofditem moeten óók voor zijn subitems gelden, `access.ts:170`);
+  - automatiseringen;
+  - zoeken;
+  - de import;
+  - dupliceren.
+- Een eenvoudiger alternatief: **één database, kolommen met een niveau** (`item`, `subitem` of beide).
+  - De hoofdtabel toont de itemkolommen; het subitemblok toont de subitemkolommen.
+  - Rechten, zoeken, automatiseringen en de werkindex hoeven dan niet te veranderen.
+- **Voorstel:** maak vóór fase 0 een korte technische proef met beide modellen. Mijn verwachting is dat het tweede
+  model wint.
+
+**R7. Een samentelling kan nu niet rekenen met datums.**
+- `min` en `max` werken alleen op getallen (`db-compute.ts:95`). *Volgende deadline* (vroegste open deadline van de
+  subitems) kan dus nog niet.
+- **Voorstel:** `min` en `max` op datums, plus een filter "alleen open". Dat hoort bij fase 2.
+
+**R8. Herinneringen en herhalen staan op twee plekken.**
+- Een to-do bewaart zijn herinnering in het veld "Herinnering" (op de rij). Een item krijgt een persoonlijke
+  herinnering in `item_user`. Dat zijn twee mechanismen, met de kans op twee soorten fouten.
+- **Voorstel:**
+  - Alle herinneringen worden persoonlijk en komen in `item_user`, ook die van to-do's. Dan is er één motor voor
+    herinneringen.
+  - Herhalen blijft een eigenschap van de taak zelf en geldt dus voor iedereen. Dat zeggen we expliciet in de
+    interface.
+
+**R9. Promoveren maakt privé ineens openbaar.**
+- Een to-do is privé. Wordt hij een item, dan ziet het team de tekst, de reacties en de **versiegeschiedenis** (oude
+  versies kunnen privé-aantekeningen bevatten).
+- **Voorstel:** bij promoveren een duidelijke melding: "Je team ziet straks de tekst. Oudere versies gaan niet mee."
+  De versiegeschiedenis van vóór het promoveren gaat standaard niet mee.
+
+**R10. Automatiseringen stoppen stilletjes als een stagiair vertrekt.**
+- Een automatisering draait met de rechten van wie hem het laatst opsloeg. Is die gebruiker uitgeschakeld, dan wordt
+  dat `null` en draait er niets (`automations.ts:69-71`). Stagiairs vertrekken vaak.
+- **Voorstel:**
+  - Bij het uitschakelen van een gebruiker toont het beheerscherm zijn automatiseringen, en draagt *Werk overdragen*
+    ze mee over.
+  - Een automatisering die niet meer kan draaien, geeft een melding aan de leden van het bord die beheerrecht hebben.
+
+**R11. De werkindex kan uit de pas lopen.**
+- Een aparte tabel die in de app-code wordt bijgehouden, raakt na een import, migratie of terugzetactie ongemerkt
+  verouderd.
+- **Voorstel:** één schrijfpad voor rijen, plus een nachtelijke controle die de index herbouwt en verschillen logt.
+  Een ontbrekende deadlinemail is precies het soort fout dat het vertrouwen van collega's kost.
+
+**R12. Mail: bundelen, niet spammen.**
+- Bij een mail per update, per @ en per toewijzing gaan er bij 30 items al snel tientallen mails per dag de deur uit.
+  Ze komen allemaal uit één mailbox via Graph.
+- **Voorstel:**
+  - Maximaal één mail per kwartier per persoon, gegroepeerd per item.
+  - Geen mail als je de melding binnen 10 minuten al in de app hebt gezien.
+  - Een afmeldlink per soort melding.
+
+**R13. Nieuwe schermen achter een schakelaar.**
+- Mijn werk vervangt Notities & taken. Wie daar nu dagelijks in werkt, wil niet halverwege een week een ander scherm.
+- **Voorstel:**
+  - Per gebruiker een schakelaar "Nieuw scherm proberen", tot het nieuwe scherm af is.
+  - Zo ook voor de nieuwe hoofdtabel van een bord.
+
+**R14. Testen zoals een gebruiker.**
+- Er zijn veel unittests. Voor borden zijn ook nodig:
+  - **end-to-end-tests in de browser** (Playwright staat al klaar in de omgeving) voor de belangrijkste stromen: item
+    maken, status zetten, afvinken in Mijn werk en een deadlinemail;
+  - een snelheidstest met een groot bord;
+  - de rechtenmatrix voor externen (4.11).
+
+### 0.3 Eindgebruiker en UX
+
+**R15. Te veel begrippen.**
+- Het plan gebruikt notitie, to-do, taak, stap, item, subitem, update, reactie en opmerking. Voor iemand uit Monday is
+  dat te veel.
+- **Voorstel: een vaste woordenlijst.**
+
+| Woord | Betekenis |
+|---|---|
+| Notitie | Iets wat je vastlegt |
+| To-do | Iets kleins wat jij doet |
+| Item | Werk op een bord |
+| Subitem | Een deel van een item |
+| Update | Een bericht bij een item |
+
+- "Stap" vervalt: het tabblad heet **Mijn to-do's**.
+- "Taak" gebruiken we alleen als verzamelwoord in Mijn werk.
+- Op pagina's heten berichten nu "reacties". Dat houden we zo, of we noemen ze ook "updates" (vraag 27).
+
+**R16. "Notities" betekent twee dingen.**
+- Het tabblad in het itempaneel heet *Notities*, en het scherm met je notitielijsten ook.
+- **Voorstel:** het tabblad heet **Document**.
+- Het paneel krijgt bovendien een knop om het **groot te maken**. Een lang document lees je niet prettig in een smalle
+  kolom.
+
+**R17. Waar begin je je dag?**
+- Er zijn nu vier kandidaten: Mijn werk, Overzicht, Inbox en `/` (je werkplekpagina). De zijbalk heeft zeven vaste
+  knoppen.
+- **Voorstel:**
+  - **Mijn werk is de startplek.** Bovenaan staat een strook met je dag: aantal te laat, vandaag, ongelezen updates en
+    focustijd.
+  - **Overzicht verdwijnt** als vast scherm. Wie een eigen dashboard wil, maakt een pagina met blokken (4.8), want dat
+    is de Notion-kant.
+  - De zijbalk krijgt vier vaste knoppen: **Zoeken, Mijn werk, Inbox, Notities**.
+  - Focus en Uren gaan naar Mijn werk: een focusknop per taak en een tabblad Uren.
+
+**R18. Snel invoeren moet je kunnen zien, niet onthouden.**
+- `^Kerstcampagne` is lastig: op veel Nederlandse toetsenborden (US-International) is `^` een dode toets. `#`
+  betekent in TickTick een tag, niet een bord. En wie uit Monday komt, kent geen van beide.
+- **Voorstel:**
+  - Onder het invoerveld komen knoppen: **Datum**, **Bord**, **Hoort bij**, **Voor wie** en **Prioriteit**.
+  - Wat je typt, verschijnt direct als chip die je kunt aanklikken.
+  - De tekens (`@`, `#`, `>` in plaats van `^`, `!`) blijven een sneltoets voor wie ze kent.
+
+**R19. Laat de plek de keuze tussen to-do en item maken.**
+- Bij elke invoer kiezen tussen to-do en item kost moeite. Collega's uit Monday willen misschien helemaal geen to-do's.
+- **Voorstel: de plek bepaalt wat het wordt.**
+
+| Waar je iets maakt | Wat het wordt |
+|---|---|
+| Snel invoeren in Mijn werk | To-do |
+| *+ Item* op een bord | Item |
+| In het itempaneel | To-do bij dit item |
+| Vanuit een notitie | To-do |
+
+- Alleen een expliciete keuze wijkt daarvan af.
+- Mijn werk moet ook **zonder** één to-do perfect werken. Lege takenlijsten zijn dan ingeklapt. Zo ziet het voor
+  collega's uit Monday eruit als hun *My work*.
+
+**R20. De hoofdtabel moet aanvoelen als een spreadsheet.**
+- Dit is wat Monday-gebruikers dagelijks doen, en het ontbreekt in het plan:
+  - de eerste kolom en de kop blijven staan (sticky);
+  - kolombreedtes zijn aan te passen en worden per weergave bewaard;
+  - je navigeert met het toetsenbord (pijltjes, Enter om te bewerken, Esc);
+  - je kunt **plakken uit Excel** (meerdere cellen tegelijk);
+  - een cel naar beneden doortrekken;
+  - een wijziging staat er direct (optimistisch), ook als de server nog bezig is.
+- **Voorstel:** dit komt in fase 2.
+
+**R21. Ongedaan maken en archiveren.**
+- Een groep verwijderen gooit nu alle items mee naar de prullenbak (`BoardView.tsx:270`). Ze zijn terug te zetten,
+  maar wel stuk voor stuk.
+- Monday werkt met **archiveren**, en jullie hebben archiefgroepen.
+- **Voorstel:**
+  - Archiveren van een item of groep, met één klik terug.
+  - Na elke grote actie, zoals een wijziging aan meerdere rijen of een verplaatsing, een melding met
+    **Ongedaan maken**.
+
+**R22. "Geannuleerd" is niet hetzelfde als "Klaar".**
+- Op het bord met subitems staan *Geannuleerd* en *Volledig afgerond* naast elkaar. Homebase kent alleen de
+  statusgroepen te doen, bezig en klaar.
+- Telt "geannuleerd" als klaar, dan kloppen voortgang en dashboards niet. Telt het als open, dan blijft het in Mijn
+  werk hangen.
+- **Voorstel:** een vierde statusgroep **gesloten**. Die is niet open en niet klaar, en hij telt niet mee in de
+  voortgang.
+
+**R23. Telefoon is een beslissing, geen vraag.**
+- Gebruiken collega's de Monday-app, dan mislukt een overstap zonder mobiel.
+- **Voorstel:**
+  - Beslis dit vóór de proef.
+  - De ondergrens is een mobiele webversie van Mijn werk, de Inbox en het itempaneel, met pushmeldingen.
+  - Op een iPhone werken pushmeldingen alleen als je de site op het beginscherm zet. Dat moet in de gids.
+
+**R24. Externen spreken niet altijd Nederlands.**
+- EXIT werkt in 12 landen en met Simba Dickie in Duitsland, en influencers zitten ook in BE, FR en DE. De app is
+  alleen in het Nederlands.
+- **Voorstel:** het scherm voor externen, de mails en de inlogpagina krijgen ook een **Engelse** versie.
+
+**R25. Toegankelijk en goed in donkere modus.**
+- Monday's lichtblauwe "Live" met witte tekst is slecht leesbaar. Neem dat niet over.
+- **Voorstel:**
+  - statuskleuren met genoeg contrast, ook in donkere modus;
+  - altijd tekst in de cel en niet alleen kleur (voor kleurenblinden);
+  - alles bedienbaar met het toetsenbord.
+
+### 0.4 De opbouw van het plan
+
+**R26. Fases rond mijlpalen in plaats van rond onderdelen.**
+- Nu zitten de deadlinemails (nodig voor de proef) in fase 4. De snelheid van het bord staat er niet in. En fase 2
+  is te groot.
+- **Voorstel:**
+
+| Mijlpaal | Wanneer bereikt | Inhoud |
+|---|---|---|
+| **A. Ricardo werkt er dagelijks mee** | Ricardo plant zijn dag alleen in Homebase | Fundament (fase 0, met R5–R8 en R11), Mijn werk, itempaneel, actiepunten uit notities, woordenlijst |
+| **B. Marketing kan proefdraaien** | Campagneplanning en Planning & opvolging draaien in Homebase | Bord als spreadsheet (R20), werkbalk, kolommen (2.3), subitems met eigen kolommen, opgeslagen weergaven, kalenderblok, deadline- en @-mails (R12), import mét bestanden (R3), archiveren (R21), monitoring (R2), mobiel als dat besloten is (R23), gids (R4) |
+| **C. Marketing en CRO over** | Planning & opvolging werkt helemaal | Inbox, betere updates, activiteitenlog, de 4 automatiseringen van Campagneplanning, eventueel Teams |
+| **D. Externen** | Na akkoord van IT (R2) | Externe weergaven, inlogcode, Engelse versie (R24), rechtentest |
+| **E. R&D over** | Waterval werkt | Fase 2b |
+
+- Per mijlpaal leggen we **"klaar als"-criteria** vast. Bijvoorbeeld: "geen gemiste deadlinemail in 4 weken" en "een
+  bord met 1000 rijen binnen 1 seconde".
+
+**R27. Het document zelf.**
+- Het plan is 870 regels geworden, met analyse, besluiten, ontwerp en planning door elkaar.
+- **Voorstel:** splits het na akkoord in vier stukken:
+  1. besluitenlog;
+  2. productontwerp (begrippen, schermen);
+  3. technisch ontwerp;
+  4. planning met mijlpalen.
+
+  Open vragen komen in één lijst die we afvinken.
+
+### 0.5 Vragen bij deze review
+27. **Reacties en updates.** Op een pagina heten berichten nu "reacties", bij een item "updates". Zullen we beide
+    "updates" noemen?
+28. **Akkoord.** Bij wie liggen het akkoord van management en het moederbedrijf (R2), en wie is eigenaar na Ricardo?
+29. **De vijf mijlpalen** (R26). Akkoord met deze indeling in plaats van fases 0–7?
+30. **De zijbalk** (R17). Akkoord met vier vaste knoppen, en dat Overzicht verdwijnt als vast scherm?
 
 ---
 
@@ -128,7 +416,7 @@ hem aan met wat collega's echt gebruiken.
 | **Bord koppelen en spiegelen** | Connect boards, mirror-kolommen | Relatie en samentelling | Klein |
 | **Sjablonen** | Een galerij met bordsjablonen | Eén bordsjabloon | Middel |
 | **Import en export** | Excel in en uit | Import uit Notion, export van pagina's | Middel |
-| **Mobiel** | Volwaardige app met pushmeldingen | Niet nu (R87) | **Opnieuw bekijken** (vraag 7.5) |
+| **Mobiel** | Volwaardige app met pushmeldingen | Niet nu (R87) | **Opnieuw bekijken** (vraag 7) |
 
 ### 2.1 Wat jullie Monday echt doet (screenshots van 2 december)
 
@@ -216,7 +504,7 @@ hem aan met wat collega's echt gebruiken.
 | Update via e-mail | Niet aanwezig | Fase 4 (vraagt een inkomend mailadres) |
 | Tabbladen Files en Activity Log | Niet aanwezig | Fase 4 |
 | Integrate en Automate | Automatiseringen zonder koppelingen | Fase 6; welke 4 automatiseringen er zijn, zien we op de laptop |
-| Agents (AI) | Niet aanwezig | Afhankelijk van vraag 7.8 |
+| Agents (AI) | Niet aanwezig | Afhankelijk van vraag 8 |
 | Invite en een deellink | Delen met collega's; geen externen | Fase 5 |
 | Werkstatus bij de avatar | Niet aanwezig | Later |
 
@@ -440,7 +728,7 @@ sneltoetsen):
   - promoveren met één klik;
   - de vuistregels.
 - **Risico: privé stappen die het team mist.** "Zichtbaar maken" zet een stap om in een subitem. Je ziet bovendien bij
-  een item dát een collega stappen heeft ("Liv: 2 stappen"), maar niet welke. Dat laatste is een vraag (7.2).
+  een item dát een collega stappen heeft ("Liv: 2 stappen"), maar niet welke. Dat laatste is een vraag (vraag 2).
 - **Waarom niet alles een item?** Dan is snel invoeren altijd zwaar (welk bord, welke groep) en worden borden
   rommelig. Met deze opzet blijven borden over werk gaan en lijsten over jouw dag.
 
@@ -637,7 +925,7 @@ Fee, contactgegevens van anderen, interne notities en alle andere items blijven 
 
 Meldingen en mails aan externen gaan alleen over hun eigen weergave en noemen geen andere items.
 
-**Inloggen.** Externen hebben geen account op het EXIT-dashboard. Er zijn drie mogelijkheden (vraag 7.3):
+**Inloggen.** Externen hebben geen account op het EXIT-dashboard. Er zijn drie mogelijkheden (vraag 5):
 - **a. Inlogcode per e-mail.** Homebase beheert dit zelf, zonder wachtwoorden. De sessie duurt kort en de toegang is
   direct in te trekken.
 - **b. Entra ID B2B-gast.** IT beheert de identiteit, maar het moederbedrijf moet dit toestaan.
