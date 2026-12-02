@@ -159,3 +159,67 @@ describe("samentellingen over uitgerekende velden en verwijderde koppelingen (ge
     expect(blind.rows[0].props.len).toBe(2);
   });
 });
+
+describe("datums in formules: zomer- en wintertijd, en Nederlandse tijd op de server (gebied 5, groep G)", () => {
+  const inTz = <T,>(tz: string, fn: () => T): T => {
+    const old = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      return fn();
+    } finally {
+      process.env.TZ = old;
+    }
+  };
+  const f = (src: string, ctx: Partial<{ now: Date; timeZone: string; d: FValue }> = {}) =>
+    evaluate(parseFormula(src), { prop: () => ctx.d ?? null, now: ctx.now, timeZone: ctx.timeZone });
+
+  it("dagen en weken tellen in kalenderdagen, ook over de nacht van de zomer- of wintertijd (browser in Nederland)", () => {
+    inTz("Europe/Amsterdam", () => {
+      expect(f('dateBetween("2027-03-29", "2027-03-28", "days")')).toBe(1);
+      expect(f('dateBetween("2027-03-28", "2027-03-29", "days")')).toBe(-1);
+      expect(f('dateBetween("2027-04-15", "2027-02-15", "days")')).toBe(59);
+      expect(f('dateBetween("2027-04-01", "2027-03-25", "weeks")')).toBe(1);
+      expect(f('dateBetween("2026-10-26", "2026-10-25", "days")')).toBe(1);
+      // Uren blijven echt verstreken tijd: van 01:00 tot 04:00 in de nacht van de zomertijd zijn 2 uur.
+      expect(f('dateBetween("2027-03-28T04:00", "2027-03-28T01:00", "hours")')).toBe(2);
+      expect(f('dateAdd("2026-10-25", 1, "days")')).toEqual({ start: "2026-10-26" });
+      expect(f('dateAdd("2027-03-27", 1, "weeks")')).toEqual({ start: "2027-04-03" });
+      expect(f('prop("D") + 1', { d: { start: "2026-10-25" } })).toEqual({ start: "2026-10-26" });
+      expect(f('prop("D") - 1', { d: { start: "2027-03-29" } })).toEqual({ start: "2027-03-28" });
+    });
+  });
+
+  it("op de server (UTC) met timeZone: today() en now() in Nederlandse tijd; zonder: de eigen klok", () => {
+    inTz("UTC", () => {
+      const now = new Date("2026-12-01T23:30:00Z");
+      expect(f("today()", { now, timeZone: "Europe/Amsterdam" })).toEqual({ start: "2026-12-02" });
+      expect(f("now()", { now, timeZone: "Europe/Amsterdam" })).toEqual({ start: "2026-12-02T00:30" });
+      expect(f("today()", { now: new Date("2027-07-01T22:30:00Z"), timeZone: "Europe/Amsterdam" })).toEqual({ start: "2027-07-02" });
+      expect(f("today()", { now })).toEqual({ start: "2026-12-01" });
+    });
+  });
+
+  it("gemaakt en bewerkt om in Nederlandse tijd als de server dat vraagt", () => {
+    const schema = { properties: [{ id: "c", name: "Gemaakt", type: "createdTime" }, { id: "e", name: "Bewerkt", type: "lastEditedTime" }], views: [] } as unknown as DbSchema;
+    const rows: Row[] = [{ id: "r", title: "R", props: {}, createdAt: "2026-12-01T23:30:00Z", updatedAt: "2027-07-01T22:15:00Z" }];
+    inTz("UTC", () => {
+      expect(computeRows(rows, schema, { people: {}, related: {}, timeZone: "Europe/Amsterdam" }).rows[0].props).toEqual({ c: { start: "2026-12-02T00:30" }, e: { start: "2027-07-02T00:15" } });
+      expect(computeRows(rows, schema, { people: {}, related: {} }).rows[0].props.c).toEqual({ start: "2026-12-01T23:30" });
+    });
+  });
+
+  it("via de API: gemaakt om in Nederlandse tijd", async () => {
+    const { ensurePrivateSpace, upsertUserFromLogin } = await import("@/lib/access");
+    const { createDatabase, createRow, getDatabase, saveSchema } = await import("@/lib/databases");
+    const { runTool } = await import("@/lib/api/tools");
+    const { stampIn } = await import("@/lib/formula");
+    const u = await upsertUserFromLogin({ entraOid: null, email: `formule-g-${Date.now()}@test.local`, name: "G" });
+    const me = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const d = await createDatabase(me, { spaceId: (await ensurePrivateSpace(me)).id }, { title: "Tijd", template: "leeg" });
+    const s0 = (await getDatabase(me, d.id)).schema;
+    await saveSchema(me, d.id, { ...s0, properties: [...s0.properties, { id: "c", name: "Gemaakt", type: "createdTime" }] }, s0);
+    const r = await createRow(me, d.id, { title: "R" });
+    const view = (await runTool(me, "get_database", { databaseId: d.id })) as { rows: { id: string; props: Record<string, unknown> }[] };
+    expect(view.rows.find((x) => x.id === r.id)!.props.c).toEqual({ start: stampIn(new Date(r.createdAt), "Europe/Amsterdam", true).start });
+  });
+});
