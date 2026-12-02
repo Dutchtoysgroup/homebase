@@ -1,6 +1,8 @@
 # Homebase: integratieplan pagina's, notities en borden
 
-Status: **concept, versie 2 (2 december 2026).**
+Status: **concept, versie 3 (2 december 2026).**
+- Versie 3 voegt toe wat we zien in de screenshots van de echte borden *Campagneplanning* en *Planning &
+  opvolging* (hoofdstuk 2.1). Daardoor zijn de fases aangescherpt (6.1).
 - Versie 1 bevatte het onderzoek en de eerste vragen.
 - Deze versie verwerkt de antwoorden van Ricardo (zie de besluiten hieronder). De belangrijkste toevoegingen:
   - hoofdstuk 3: de middenweg voor taken;
@@ -125,6 +127,96 @@ hem aan met wat collega's echt gebruiken.
 | **Sjablonen** | Een galerij met bordsjablonen | Eén bordsjabloon | Middel |
 | **Import en export** | Excel in en uit | Import uit Notion, export van pagina's | Middel |
 | **Mobiel** | Volwaardige app met pushmeldingen | Niet nu (R87) | **Opnieuw bekijken** (vraag 7.5) |
+
+### 2.1 Wat jullie Monday echt doet (screenshots van 2 december)
+
+**Bord *Campagneplanning***
+- **Opbouw.**
+  - Vijf groepen: Campagnes Q4 2026, Campagnes Q1 2027, Doorlopend (hele jaar), Commerciële jaarkalender en TikTok
+    Shop.
+  - Alleen in Q4 2026 staan al 30 items en 152 subitems.
+  - Een ingeklapte groep toont het aantal items en subitems en een statusbatterij.
+- **Eigen naam voor een item.**
+  - Een item heet hier "campagne/actie/promo".
+  - De hoofdknop heet daarom *New campagne/actie/promo*, en de eerste kolom heet ook zo.
+- **Kolommen op het item.**
+
+| Kolom | Wat het is |
+|---|---|
+| Looptijd | Een tijdlijnbalk die laat zien hoeveel van de periode al voorbij is |
+| Deadline | Een **aparte** datum, los van de looptijd |
+| Status | Een vlak dat helemaal gekleurd is |
+| Eigenaar | Eén of meer personen |
+| Campagne Type | Keuzelijst met PR & Events, Korting en Branding |
+| Verkoop kanaal | Meerkeuze met B2C WS en B2B; wat niet past, wordt "+2" |
+| Land(en) | Keuzelijst |
+| Campagne-niveau | Hero, Supporting of Always On |
+| Link | Een link |
+| Files | Bestanden |
+
+- **Subitems hebben eigen kolommen.**
+  - Bij *b2b content 2026* zijn dat Status (met eigen labels Herzien en Geannuleerd), Eigenaar (vaak twee personen),
+    Deadline, **Publicatiedatum**, Looptijd en **Com-Kalender** (Mail, LinkedIn of Blog, als gekleurde status).
+  - Dat zijn dus andere kolommen dan op het item zelf.
+- **Wat je per rij ziet.**
+  - Een vinkje om meerdere rijen tegelijk te selecteren.
+  - Het aantal subitems.
+  - Een updatebubbel met het aantal updates. Is er iets ongelezen, dan wordt hij blauw met een teller.
+- **Weergaven.**
+  - Main table, Timeline, Waterval, Your view, Kanban, *(OUD) Communicatie…* en Gantt.
+  - Ze zijn opgeslagen per bord. Oude weergaven blijven bewaard.
+- **Werkbalk.**
+  - Zoeken, Persoon (snelfilter op avatar), Filter, Sorteren, Verbergen en Groeperen op.
+- **Rechtsboven.**
+  - Integrate, Automate (4), Agents (AI), de updates van het bord, Invite (1) en een deellink.
+
+**Itemkaart (*b2b content 2026*)**
+- **Tabbladen:** Updates (3), Files, Activity Log en Info Boxes (de kolommen in de kaart).
+- **Bovenaan:** *Update via email*, om een update te sturen naar het mailadres van het item.
+- **Een update schrijven:** met @, een bijlage, emoji en een AI-knop.
+- **Per update:**
+  - het aantal keer gelezen (oogje met aantal);
+  - een like en een antwoord;
+  - een herinnering-belletje;
+  - een icoon om er iets van te maken (vermoedelijk een item of taak);
+  - de link kopiëren.
+- **Lange updates zijn eigenlijk documenten.** Een update van Jorian heeft koppen, vet en opsommingen. Die inhoud
+  hoort in Homebase op de itempagina (tabblad Notities). Een update kun je daarom straks *naar de itempagina
+  verplaatsen*.
+- **Werkstatus.** Bij sommige avatars staat een huisje, waarschijnlijk de werkstatus "thuis".
+
+**Dashboard *Planning & opvolging***
+- **Opzet:** 3 gekoppelde borden, met de knoppen Add widget, tekstfilter, People, Filter, Export en Invite.
+- **Widget *Communicatie kalender (livedatum)*:** een maandkalender over de borden heen.
+  - Hij gebruikt de **livedatum**.
+  - Hij toont ook subitems, met als label "subitem | hoofditem".
+  - Kleur per persoon of per combinatie van personen, met een legenda.
+- **Widget *Werkoverzicht intern (deadlines)*:** dezelfde kalender, maar dan op de **deadline**.
+  - Het label is "item | eigenaar of hoofditem".
+  - Een volle dag toont "+3 more". Met "+ Add" maak je een item op een dag.
+
+**Wat dit voor Homebase betekent**
+
+| Gezien | Homebase nu | Label |
+|---|---|---|
+| Subitems met eigen kolommen | Subitems delen de kolommen van het item | **Moet vóór de overstap** (datamodel, fase 0) |
+| Aparte deadline naast de looptijd | Homebase pakt de eerste datumkolom, dus hier de *looptijd* (fout 1.5.4) | **Moet**, fase 0 (`board.dueProperty`) |
+| Kalender over meerdere borden, op een gekozen datumkolom, met subitems | Kalender per database; grafiekblok per database | **Moet**, fase 2 (kalenderblok, zie 4.8) |
+| Opgeslagen weergaven per bord (kanban, Gantt, tijdlijn, eigen weergave) | Drie weergaven, per browser | **Moet**, fase 2 |
+| Werkbalk: persoon, filter, sorteren, verbergen, groeperen | Alleen zoeken en "Mijn items" | **Moet**, fase 2 |
+| Meerdere rijen selecteren en in één keer aanpassen | Niet aanwezig | **Moet**, fase 2 |
+| Eigen naam voor een item per bord | Altijd "item" | Fase 2 (klein) |
+| Status als gekleurd vlak, een standaard leeg label | Chips | Fase 2 (vorm) |
+| Looptijd met voortgang, jaartal als de periode over de jaargrens loopt | Datum met begin en einde | Fase 2 (vorm) |
+| Ingeklapte groep met aantallen en batterij | Batterij onder de groep | Fase 2 (klein) |
+| Updatebubbel met ongelezen-teller | Teller van open draadjes | Fase 4 (vraagt "gelezen tot" per persoon) |
+| Updates met opmaak, bijlagen, like, aantal keer gelezen, herinnering, link | Platte tekst | Fase 4 |
+| Update via e-mail | Niet aanwezig | Fase 4 (vraagt een inkomend mailadres) |
+| Tabbladen Files en Activity Log | Niet aanwezig | Fase 4 |
+| Integrate en Automate | Automatiseringen zonder koppelingen | Fase 6; welke 4 automatiseringen er zijn, zien we op de laptop |
+| Agents (AI) | Niet aanwezig | Afhankelijk van vraag 7.8 |
+| Invite en een deellink | Delen met collega's; geen externen | Fase 5 |
+| Werkstatus bij de avatar | Niet aanwezig | Later |
 
 ---
 
@@ -319,16 +411,38 @@ Een tabel `item_activity` legt elke kolomwijziging vast: wie, wat, van, naar en 
 
 Daarnaast komt er een **galerij met recepten** voor de hele werkplek.
 
-### 4.8 Overzicht wordt een dashboard
-Overzicht krijgt widgets die over borden heen kijken:
-- Mijn werk vandaag (af te vinken);
-- workload per persoon;
-- statusbatterij per bord;
-- deadlines deze week;
-- recente updates;
-- focustijd.
+### 4.8 Dashboards zijn pagina's (Notion × Monday)
+In Monday is een dashboard een apart soort ding. In Homebase wordt een dashboard **een gewone pagina met live
+blokken**. Je bouwt *Planning & opvolging* dus zelf, zoals je een Notion-pagina bouwt. Je kunt er tekst, uitleg en
+links naast zetten, en de pagina staat gewoon in de boom van je teamruimte.
 
-Het grafiekblok kan dan ook meerdere borden en een periode als bron nemen.
+Nieuwe blokken:
+
+**1. Kalender over borden.** Hiermee bouw je de twee widgets uit 2.1 na. Je stelt in:
+- welke borden;
+- welke datumkolom per bord (bijvoorbeeld livedatum, publicatiedatum of deadline);
+- of subitems meedoen;
+- wat het label is ("item | hoofditem" of "item | eigenaar");
+- de kleur (per persoon, bord, groep of status);
+- een filter;
+- maand of week.
+
+Daarbij:
+- je klikt op een item en het itempaneel opent;
+- je sleept een item om de datum te verzetten;
+- met "+" maak je een item op die dag.
+
+**2. Grafiek over borden.** Het bestaande grafiekblok met meerdere borden als bron, en ook *over tijd* (uit het
+activiteitenlog).
+
+**3. Werkblokken.** Mijn werk voor een persoon of team, workload per persoon, statusbatterij per bord, deadlines deze
+week en recente updates.
+
+**4. Kopregel van de pagina.** Bovenaan staan de gedeelde filters voor alle blokken: personen, een tekstfilter en een
+periode. Dat is net als bij Monday.
+
+**Overzicht** wordt je persoonlijke versie hiervan: Mijn werk vandaag (af te vinken), je deadlines, recente updates en
+focustijd.
 
 ### 4.9 Sjablonen: je eigen omgeving bouwen
 - **Hubsjablonen**: een pagina met borden, automatiseringen en een formulier, als één geheel. Voorbeelden: Campagne,
@@ -430,21 +544,31 @@ het mag, hangt af van het beleid van het moederbedrijf voor de Teams-omgeving.
    deadline, eigenaar, prioriteit, herinnering, herhalen en "hoort bij" zijn. Het scherm Notities, `myTasks`, de
    herinneringen, de samenvatting en de werkindex gebruiken allemaal alleen deze functie.
 2. **Bordinstellingen in het schema**: `board.dueProperty`, `board.ownerProperty` en `board.priorityProperty`, plus
-   opgeslagen weergaven en standaardvolgers.
-3. **Werkindex** (tabel `work_items`): de kern per to-do en per item, bijgewerkt bij elke wijziging aan een rij. Hij
+   opgeslagen weergaven, standaardvolgers en de naam van een item (`board.itemNoun`, bijvoorbeeld
+   "campagne/actie/promo").
+   - Bij Campagneplanning wijst `dueProperty` naar *Deadline* en niet naar *Looptijd*.
+   - Bij de subitems kun je kiezen of *Publicatiedatum* of *Deadline* de deadline is.
+3. **Subitems met eigen kolommen.**
+   - Elk bord krijgt een verborgen subitem-database met een eigen schema, zoals Monday dat ook doet.
+   - De bestaande relatie `subitems: true` wijst dan naar die database in plaats van naar het bord zelf.
+   - Rechten, automatiseringen (met triggers "op een subitem"), de werkindex, kalenderblokken en de import gaan uit van
+     dit model.
+   - Bestaande subitems zetten we over.
+   - Dit moet vóór alles wat erop bouwt, dus in fase 0.
+4. **Werkindex** (tabel `work_items`): de kern per to-do en per item, bijgewerkt bij elke wijziging aan een rij. Hij
    voedt Mijn werk, de Inbox, herinneringen, dashboards en workload. Hij vervangt de `LIKE`-zoekactie. De rechten
    (en de filters voor externen) blijven bij het lezen gelden.
-4. **Persoonlijke laag per item**: tabel `item_user` met herinnering, bewaard, volgniveau en gelezen-tot. Zo krijgt een
+5. **Persoonlijke laag per item**: tabel `item_user` met herinnering, bewaard, volgniveau en gelezen-tot. Zo krijgt een
    item een herinnering die alleen voor jou is.
-5. **"Hoort bij"** wordt een relatieveld op je takenlijsten, naar items op elk bord. Het is alleen zichtbaar voor jou
+6. **"Hoort bij"** wordt een relatieveld op je takenlijsten, naar items op elk bord. Het is alleen zichtbaar voor jou
    (het staat op jouw rij).
-6. **Promoveren**: een rij verhuist naar een andere database, met dezelfde id en tekst, en de velden worden op naam en
+7. **Promoveren**: een rij verhuist naar een andere database, met dezelfde id en tekst, en de velden worden op naam en
    type overgezet. Nu weigert `movePage` dit ("Een rij blijft in zijn database", `access.ts:436`). Dit wordt een
    eigen, gecontroleerde actie.
-7. **Migratie**: To Do en Kalender en taken gaan naar de takenlijsten in Notities. De oude databases blijven
+8. **Migratie**: To Do en Kalender en taken gaan naar de takenlijsten in Notities. De oude databases blijven
    alleen-lezen als archief.
-8. **Externen**: `users.kind`, `external_views`, inloggen met een code per e-mail, en de testset (4.11).
-9. **API/MCP** (afspraak in AGENTS.md): `my_work`, `promote_task`, `link_task_to_item`, `get_inbox`, `reply_update`,
+9. **Externen**: `users.kind`, `external_views`, inloggen met een code per e-mail, en de testset (4.11).
+10. **API/MCP** (afspraak in AGENTS.md): `my_work`, `promote_task`, `link_task_to_item`, `get_inbox`, `reply_update`,
    `convert_action_items`, `follow_board`, `set_notification_prefs`, `get_item_activity` en
    `manage_external_view`. `my_tasks` blijft bestaan als alias.
 
@@ -458,9 +582,9 @@ Het is een ruwe schatting voor één ontwikkelaar met Claude Code.
 
 | Fase | Inhoud | Desktop-schil | Grootte |
 |---|---|---|---|
-| **0. Opruimen** | De punten uit 1.5, taakkern, bordinstellingen, werkindex | n.v.t. | M |
+| **0. Fundament** | De punten uit 1.5, taakkern, bordinstellingen (deadlinekolom, naam van een item), subitems met eigen kolommen, werkindex | n.v.t. | L |
 | **1. Werk centraal** | Mijn werk (3.5), itempaneel, de drie bruggen, snel invoeren, migratie van To Do, zijbalk | Globale sneltoets voor snel invoeren | L |
-| **2. Borden in pagina's** | Hoofdtabel als blok, gekoppelde weergaven, `/bord`, kanban en kalender op borden | n.v.t. | M |
+| **2. Bord op Monday-niveau, borden in pagina's** | Werkbalk (persoon, filter, sorteren, verbergen, groeperen), meerdere rijen tegelijk aanpassen, opgeslagen weergaven (kanban, kalender, Gantt, eigen weergave), vorm (statusvlak, looptijd met voortgang, ingeklapte groep), hoofdtabel als blok, gekoppelde weergaven, `/bord`, **kalender- en grafiekblok over borden**. Daarmee kun je *Planning & opvolging* als pagina nabouwen | n.v.t. | L |
 | **3. Notities → werk** | Actiepunten, chips, gekoppelde notities | n.v.t. | M |
 | **4. Samenwerken** | Inbox, bord volgen, meldingsvoorkeuren, betere updates, activiteitenlog, Teams-meldingen (als dat mag) | Een melding opent het itempaneel; de badge telt de Inbox | L |
 | **5. Externen** | Externe weergaven, inlogcode, beheer, auditlog, testset en rechtentest | Domein voor externen buiten `IN_APP_HOSTS` laten | L |
@@ -468,6 +592,14 @@ Het is een ruwe schatting voor één ontwikkelaar met Claude Code.
 | **7. Overstap** | Pariteit afronden, import uit Monday-Excel, proefperiode met collega's (6.2–6.4) | n.v.t. | M |
 
 Fase 0 kan meteen. Fase 1 levert het meeste op.
+
+**Proefcasus, zoals Liv's werkplek dat was voor Notion.**
+- Na fase 2 bouwen we *Campagneplanning* (met subitems) en *Planning & opvolging* na in Homebase, vanuit een
+  Excel-export.
+- Als die twee daar beter werken dan in Monday, is dat het eerste bewijs voor de collega's.
+- De importer bouwen we daarom vroeg, tegen een echte export.
+- Exportbestanden en testdata met namen komen **nooit** in de repository, want die is openbaar. Testdata maken we
+  anoniem.
 
 ### 6.2 Pariteit
 - **Wat gebruiken de collega's?** Na de sessie op Ricardo's laptop maken we een lijst. Per team: de borden, de
@@ -525,6 +657,18 @@ Automatiseringen, rechten en weergaven gaan niet mee. Die zetten we met een over
    Claude bijvoorbeeld actiepunten mag voorstellen, en of de Homebase-MCP voor collega's mag blijven bestaan.
 9. **Focus en uren.** Mag een focussessie op een item automatisch als uren tellen?
 10. **Volgorde en tijd.** Klopt de volgorde van de fases? Mag fase 0 nu al als losse opruimronde?
+
+### Vragen naar aanleiding van de screenshots
+11. **Weergaven.** Wat zijn *Waterval* en *Your view* op Campagneplanning? En worden de weergaven met *(OUD)* nog
+    gebruikt, of horen ze in een archief?
+12. **Planning & opvolging.** Welke 3 borden zijn gekoppeld? Wat zijn de livedatum en de deadline per bord, en welke
+    datum gebruiken de subitems (Publicatiedatum of Deadline)?
+13. **Automatiseringen.** Welke 4 automatiseringen draaien er op Campagneplanning? Dat kan ook op de laptop.
+14. **Invite (1) en het huisje.** Is die ene uitnodiging iemand van buiten EXIT? En is het huisje bij de avatars de
+    werkstatus "thuis"? Gebruikt het team die?
+15. **Update via e-mail en AI.** Gebruikt iemand *Update via email*, of de AI-knop en Agents?
+16. **Excel-export.** Wil je een export van Campagneplanning (met subitems en updates) delen? Dan bouw ik de importer
+    tegen een echt bestand. Het bestand blijft buiten de repository.
 
 ---
 
