@@ -235,7 +235,8 @@ const WEEKDAYS: Record<string, number> = {
 
 /**
  * Snel invoeren zoals in TickTick: "Bellen met Box morgen" geeft de titel "Bellen met Box" en de datum van morgen.
- * Herkent vandaag, morgen, overmorgen, volgende week, een weekdag (ma–zo, voluit of kort) en 3-12 of 3/12.
+ * Herkent vandaag, morgen, overmorgen, volgende week, een weekdag en 3-12 of 3/12. Een weekdag voluit ("vrijdag",
+ * ook "op vrijdag"); kort ("vr") alleen na "op", want "do", "ma" en "za" zijn ook gewone woorden ("to do", "bel ma").
  */
 export function parseQuickAdd(text: string, today: string, opts: { dates?: boolean } = {}): { title: string; day: string | null; priority?: Priority } {
   // Prioriteit: !hoog, !middel, !laag (of !h, !m, !l, of !1, !2, !3 met 1 = hoog).
@@ -256,9 +257,9 @@ export function parseQuickAdd(text: string, today: string, opts: { dates?: boole
     [/(^|\s)morgen(?=\s|$)/i, () => addDays(today, 1)],
     [/(^|\s)volgende week(?=\s|$)/i, () => addDays(today, ((8 - weekdayOf(today)) % 7) || 7)],
     [
-      /(^|\s)(zondag|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zo|ma|di|wo|do|vr|za)(?=\s|$)/i,
+      /(^|\s)(?:op\s+)?(zondag|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag)(?=\s|$)|(^|\s)op\s+(zo|ma|di|wo|do|vr|za)(?=\s|$)/i,
       (m) => {
-        const target = WEEKDAYS[m[2].toLowerCase()];
+        const target = WEEKDAYS[(m[2] ?? m[4]).toLowerCase()];
         return addDays(today, ((target - weekdayOf(today) + 7) % 7) || 7);
       },
     ],
@@ -272,7 +273,8 @@ export function parseQuickAdd(text: string, today: string, opts: { dates?: boole
         const pad = (n: number) => String(n).padStart(2, "0");
         let day = `${y}-${pad(mo)}-${pad(d)}`;
         if (day < today) day = `${++y}-${pad(mo)}-${pad(d)}`;
-        return day;
+        // Bestaat die dag (31-2, 31-4, 29-2 in een gewoon jaar)? Anders is het geen datum.
+        return d <= new Date(Date.UTC(y, mo, 0)).getUTCDate() ? day : null;
       },
     ],
   ];

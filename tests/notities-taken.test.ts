@@ -70,7 +70,7 @@ describe("notities en taken: model", () => {
     expect(parseQuickAdd("Bellen met Box morgen", TODAY)).toEqual({ title: "Bellen met Box", day: "2026-12-02" });
     expect(parseQuickAdd("Vandaag posten", TODAY)).toEqual({ title: "posten", day: TODAY });
     expect(parseQuickAdd("Verslag overmorgen af", TODAY)).toEqual({ title: "Verslag af", day: "2026-12-03" });
-    expect(parseQuickAdd("Weekplanning vr", TODAY)).toEqual({ title: "Weekplanning", day: "2026-12-04" });
+    expect(parseQuickAdd("Weekplanning op vr", TODAY)).toEqual({ title: "Weekplanning", day: "2026-12-04" });
     // Dezelfde weekdag als vandaag = volgende week.
     expect(parseQuickAdd("Teammeet dinsdag", TODAY)).toEqual({ title: "Teammeet", day: "2026-12-08" });
     expect(parseQuickAdd("Evaluatie volgende week", TODAY)).toEqual({ title: "Evaluatie", day: "2026-12-07" });
@@ -565,5 +565,26 @@ describe("herhalen per maand en vanaf afvinken (bugcheck groep B)", () => {
     await undoCompleteNote(me, t.id, second.undo);
     expect((await listNotes(me)).notes.find((n) => n.id === t.id)!.deadline).toBe("2027-02-28");
     expect((await completeNote(me, t.id)).next).toBe("2027-03-31");
+  });
+});
+
+describe("snel toevoegen: korte dagnamen en ongeldige datums (bugcheck groep D)", () => {
+  it('korte dagnamen alleen na "op"; "to do", "bel ma" en "za" blijven gewone woorden', () => {
+    expect(parseQuickAdd("Check de to do lijst", TODAY)).toEqual({ title: "Check de to do lijst", day: null });
+    expect(parseQuickAdd("Bel ma", TODAY)).toEqual({ title: "Bel ma", day: null });
+    expect(parseQuickAdd("Weekplanning vr", TODAY)).toEqual({ title: "Weekplanning vr", day: null });
+    expect(parseQuickAdd("Afspraak op do", TODAY)).toEqual({ title: "Afspraak", day: "2026-12-03" });
+    expect(parseQuickAdd("Teammeet op dinsdag", TODAY)).toEqual({ title: "Teammeet", day: "2026-12-08" });
+    expect(parseQuickAdd("Vrijdag borrel regelen", TODAY)).toEqual({ title: "borrel regelen", day: "2026-12-04" });
+    // "elke do" blijft een herhaling.
+    expect(parseQuickRepeat("Standup elke do", TODAY)).toMatchObject({ title: "Standup", rule: { freq: "weekly", days: [4] }, day: "2026-12-03" });
+  });
+
+  it("een dag die niet bestaat is geen datum (31-2, 31-4, 29-2 in een gewoon jaar)", () => {
+    expect(parseQuickAdd("Factuur 31-2", TODAY)).toEqual({ title: "Factuur 31-2", day: null });
+    expect(parseQuickAdd("Factuur 31/4", TODAY)).toEqual({ title: "Factuur 31/4", day: null });
+    expect(parseQuickAdd("Schrikkel 29-2", TODAY)).toEqual({ title: "Schrikkel 29-2", day: null });
+    expect(parseQuickAdd("Schrikkel 29-2", "2027-12-01")).toEqual({ title: "Schrikkel", day: "2028-02-29" });
+    expect(parseQuickAdd("Oud en nieuw 31-12", TODAY)).toEqual({ title: "Oud en nieuw", day: "2026-12-31" });
   });
 });
