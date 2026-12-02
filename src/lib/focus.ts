@@ -11,6 +11,7 @@ import {
   focusChart,
   freshFocus,
   isRunning,
+  LIMITS,
   manualPomos,
   MANUAL_MAX_HOURS,
   MIN_RECORD_SECONDS,
@@ -82,6 +83,17 @@ async function insertRecord(tx: Tx, userId: string, r: FocusRecordInput) {
   await tx.insert(focusSessions).values({ userId, startedAt: r.startedAt, endedAt: r.endedAt, seconds: r.seconds, pomos: r.pomos, mode: r.mode, pageId: r.pageId });
 }
 
+/** Afronden wat al voorbij is (niemand keek): records erbij, en de stand van nu. `keep`: deze fase niet. */
+async function settle(tx: Tx, userId: string, settings: FocusSettings, timer: FocusTimer | null, now: number, keep?: string): Promise<FocusTimer | null> {
+  for (let i = 0; i < 4 && timer && isRunning(timer) && timer.startedAt !== keep; i++) {
+    const step = advance(timer, settings, now, false);
+    if (step.record) await insertRecord(tx, userId, step.record);
+    if (step.next === timer) break;
+    timer = step.next;
+  }
+  return timer;
+}
+
 /**
  * De timer van de gebruiker bijwerken, met een slot op de rij (twee apparaten tegelijk). Eerst wordt afgerond wat
  * al voorbij is; daarna doet `change` zijn werk.
@@ -98,13 +110,7 @@ async function withTimer<T = null>(
     const [row] = await tx.select({ settings: users.focusSettings, timer: users.focusTimer }).from(users).where(eq(users.id, user.id)).for("update");
     if (!row) throw new AccessError("Dit account bestaat niet.");
     const settings = parseFocusSettings(row.settings);
-    let timer = parseTimer(row.timer);
-    for (let i = 0; i < 4 && timer && isRunning(timer) && timer.startedAt !== keep; i++) {
-      const step = advance(timer, settings, now, false);
-      if (step.record) await insertRecord(tx, user.id, step.record);
-      if (step.next === timer) break;
-      timer = step.next;
-    }
+    const timer = await settle(tx, user.id, settings, parseTimer(row.timer), now, keep);
     const r = await change({ settings, timer, tx });
     if (JSON.stringify(r.timer) !== JSON.stringify(row.timer ?? null)) await tx.update(users).set({ focusTimer: r.timer }).where(eq(users.id, user.id));
     return { timer: r.timer, settings: r.settings ?? settings, extra: r.extra };
@@ -164,7 +170,9 @@ export async function startFocus(user: CurrentUser, input: { mode?: FocusMode; m
     if (input.mode === "stopwatch") return { timer: { ...freshFocus(settings, cycle, pageId), mode: "stopwatch" as const, minutes: null, startedAt } };
     // Wat klaarstaat (een pauze, of een focus van de juiste lengte).
     if (timer && timer.mode === "pomo" && input.minutes === undefined) return { timer: { ...timer, pageId, startedAt, pausedAt: null, pausedMs: 0 } };
-    const minutes = input.minutes === undefined ? settings.focusMinutes : Math.min(180, Math.max(1, Math.round(input.minutes)));
+    // Dezelfde grenzen als in de instellingen: korter dan 5 minuten is geen focus (en geen pomo).
+    const [lo, hi] = LIMITS.focusMinutes;
+    const minutes = input.minutes === undefined ? settings.focusMinutes : Math.min(hi, Math.max(lo, Math.round(input.minutes)));
     return { timer: { ...freshFocus(settings, cycle, pageId), minutes, startedAt } };
   });
   return r.focus;
@@ -317,7 +325,12 @@ export async function addFocusRecord(
   await checkPage(user, input.pageId);
   const id = await db.transaction(async (tx) => {
     // Slot op de gebruiker, zodat twee keer tegelijk toevoegen niet allebei door de controle komt.
-    const [me] = await tx.select({ timer: users.focusTimer }).from(users).where(eq(users.id, user.id)).for("update");
+    const [me] = await tx.select({ settings: users.focusSettings, timer: users.focusTimer }).from(users).where(eq(users.id, user.id)).for("update");
+    // Eerst afronden wat al voorbij is (een focus die afliep terwijl niemand keek): die staat dan als record in de
+    // controle hieronder, en geldt niet langer als "de focus die nu loopt".
+    const before = parseTimer(me?.timer);
+    const timer = await settle(tx, user.id, parseFocusSettings(me?.settings), before, now);
+    if (JSON.stringify(timer) !== JSON.stringify(before)) await tx.update(users).set({ focusTimer: timer }).where(eq(users.id, user.id));
     const [clash] = await tx
       .select({ startedAt: focusSessions.startedAt, endedAt: focusSessions.endedAt })
       .from(focusSessions)
@@ -325,7 +338,6 @@ export async function addFocusRecord(
       .orderBy(asc(focusSessions.startedAt))
       .limit(1);
     if (clash) throw new AccessError(`Dit overlapt met een focusrecord van ${hhmm(clash.startedAt)} tot ${hhmm(clash.endedAt)} (${localParts(clash.startedAt).day}).`);
-    const timer = parseTimer(me?.timer);
     if (timer && isRunning(timer) && timer.phase === "focus" && end > Date.parse(timer.startedAt) && start < now)
       throw new AccessError(`Dit overlapt met de focus die nu loopt (sinds ${hhmm(new Date(timer.startedAt))}).`);
     const [row] = await tx
