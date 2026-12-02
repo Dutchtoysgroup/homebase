@@ -27,6 +27,7 @@ import {
   dueDay,
   formatRepeat,
   nextDue,
+  anchoredRepeat,
   noteRepeatProperty,
   parseRepeat,
   repeatLabel,
@@ -435,7 +436,9 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   const dueProp = useStatus ? statusDueProperty(data.schema) : noteDueProperty(schema);
   if (!dueProp) throw new AccessError("Deze database heeft geen datumveld voor de deadline.");
   const oldDue = (row.props[dueProp.id] as { start?: string } | null)?.start ?? null;
-  const next = nextDue(oldDue, rule, localToday());
+  // Het ankerpunt (dag van de maand) onthouden, zodat de 31e na februari weer de 31e wordt.
+  const anchored = anchoredRepeat(oldDue, rule, localToday());
+  const next = nextDue(oldDue, anchored, localToday());
   const remProp = noteReminderProperty(schema);
   const oldRem = remProp ? ((row.props[remProp.id] as { start?: string } | null)?.start ?? null) : null;
   let newRem: { start: string } | null = null;
@@ -446,7 +449,13 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   // Het afgevinkte exemplaar: dezelfde velden, zonder herhaling en herinnering.
   const copy: Props = { ...row.props, ...doneValue(schema), [repProp!.id]: null, ...(remProp ? { [remProp.id]: null } : {}) };
   const created = await createRow(user, dbId, { title: row.title, props: copy });
-  await updateRow(user, id, { props: { [dueProp.id]: { start: next }, ...(remProp && oldRem ? { [remProp.id]: newRem } : {}) } });
+  await updateRow(user, id, {
+    props: {
+      [dueProp.id]: { start: next },
+      ...(remProp && oldRem ? { [remProp.id]: newRem } : {}),
+      ...(anchored !== rule ? { [repProp!.id]: formatRepeat(anchored) } : {}),
+    },
+  });
   return { next, undo: { copyId: created.id, due: oldDue, reminder: oldRem } };
 }
 

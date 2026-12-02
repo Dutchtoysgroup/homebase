@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Trash2 } from "lucide-react";
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
-import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
+import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, sameRepeat, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
 
 /** Rond afvinkrondje zoals in TickTick. */
 export function CheckButton({ done, disabled, onToggle, label, priority = 0, pop = false }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string; priority?: Priority; pop?: boolean }) {
@@ -456,7 +456,7 @@ const PICK_NAMES = ["zo", "ma", "di", "wo", "do", "vr", "za"];
 /** Herhaling kiezen: snelle keuzes, of zelf (elke n dagen/weken/maanden/jaar, op welke dagen, vanaf afvinken). */
 export function RepeatMenu({ value, due, today, onChange }: { value: Repeat | null; due: string | null; today: string; onChange: (r: Repeat | null) => void }) {
   const [custom, setCustom] = useState<Repeat>(value ?? { freq: "weekly", interval: 1, days: [new Date(`${dueDay(due) ?? today}T12:00:00Z`).getUTCDay()] });
-  const current = value ? formatRepeat(value) : null;
+  const current = value;
   const toggleDay = (d: number) => {
     const days = custom.days ?? [];
     const next = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
@@ -467,9 +467,9 @@ export function RepeatMenu({ value, due, today, onChange }: { value: Repeat | nu
       <ul className="opt-list" role="menu" aria-label="Herhalen">
         {repeatPresets(due, today).map((p) => (
           <li key={formatRepeat(p.rule)}>
-            <button type="button" role="menuitemradio" aria-checked={current === formatRepeat(p.rule)} onClick={() => onChange(p.rule)}>
+            <button type="button" role="menuitemradio" aria-checked={sameRepeat(current, p.rule)} onClick={() => onChange(p.rule)}>
               <RepeatIcon aria-hidden className="inline-icon" /> {p.label}
-              {current === formatRepeat(p.rule) && <Check aria-hidden className="tt-menu-check" />}
+              {sameRepeat(current, p.rule) && <Check aria-hidden className="tt-menu-check" />}
             </button>
           </li>
         ))}

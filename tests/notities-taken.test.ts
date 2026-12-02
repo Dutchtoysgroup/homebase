@@ -17,7 +17,11 @@ import {
   reminderAt,
   reminderPresets,
   repeatLabel,
+  anchoredRepeat,
+  repeatAnchor,
+  sameRepeat,
   type NoteItem,
+  type Repeat,
 } from "@/lib/notes-model";
 import { localParts } from "@/lib/automation-model";
 import { runNoteReminders } from "@/lib/note-reminders";
@@ -514,5 +518,52 @@ describe("Kalender en taken, en borden met een vinkje Klaar (bugcheck groep A)",
     await undoCompleteNote(me, job.id, r.undo);
     expect((await getDatabase(collega, team.id)).rows.find((x) => x.id === job.id)!.props[klaar.id]).toBe(false);
     expect((await getDatabase(collega, team.id)).schema.properties.length).toBe(team.schema.properties.length);
+  });
+});
+
+describe("herhalen per maand en vanaf afvinken (bugcheck groep B)", () => {
+  it("elke maand op de 31e blijft op de 31e, ook na februari; het ankerpunt staat in de regel", () => {
+    const rule: Repeat = { freq: "monthly", interval: 1 };
+    const anchored = anchoredRepeat("2027-01-31", rule, TODAY);
+    expect(formatRepeat(anchored)).toBe("FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31");
+    expect(parseRepeat(formatRepeat(anchored))).toEqual({ freq: "monthly", interval: 1, monthDay: 31 });
+    const feb = nextDue("2027-01-31", anchored, TODAY);
+    expect(feb).toBe("2027-02-28");
+    expect(repeatLabel(anchored, feb)).toBe("Elke maand op de 31e");
+    expect(nextDue(feb, anchored, TODAY)).toBe("2027-03-31");
+    // Zelf verzet naar de 15e: dan telt de 15e.
+    expect(repeatAnchor("2027-03-15", anchored, TODAY)).toBe(15);
+    expect(nextDue("2027-03-15", anchored, TODAY)).toBe("2027-04-15");
+    // Jaarlijks op 29 februari: in een gewoon jaar de 28e, daarna weer de 29e.
+    const leap = anchoredRepeat("2028-02-29", { freq: "yearly", interval: 1 }, TODAY);
+    expect(nextDue("2028-02-29", leap, TODAY)).toBe("2029-02-28");
+    expect(nextDue("2032-02-28", { ...leap }, "2031-03-01")).toBe("2033-02-28");
+    expect(nextDue("2031-02-28", leap, "2031-01-01")).toBe("2032-02-29");
+    // Een snelle keuze telt als gekozen, met of zonder ankerpunt.
+    expect(sameRepeat(anchored, { freq: "monthly", interval: 1 })).toBe(true);
+  });
+
+  it("vanaf afvinken: een maand (of jaar) na de dag van afvinken; geen vaste dag in de naam", () => {
+    const rule = parseRepeat("FREQ=MONTHLY;INTERVAL=1;FROM=DONE")!;
+    expect(nextDue("2026-11-05", rule, "2026-11-20")).toBe("2026-12-20");
+    expect(nextDue("2026-11-05", { freq: "yearly", interval: 1, fromDone: true }, "2026-11-20")).toBe("2027-11-20");
+    expect(anchoredRepeat("2026-11-05", rule, "2026-11-20")).toBe(rule);
+    expect(repeatLabel(rule, "2026-11-05")).toBe("Elke maand (na afvinken)");
+    expect(formatRepeat({ ...rule, monthDay: 5 })).toBe("FREQ=MONTHLY;INTERVAL=1;FROM=DONE");
+  });
+
+  it("op de server: drie keer afvinken van een taak op de 31e geeft 28 februari en dan 31 maart", async () => {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `nt-b-${Date.now()}@test.local`, name: "Maand" });
+    const me: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const t = await addNote(me, { title: "Huur betalen", deadline: "2027-01-31", repeat: "FREQ=MONTHLY" });
+    expect((await completeNote(me, t.id)).next).toBe("2027-02-28");
+    const second = await completeNote(me, t.id);
+    expect(second.next).toBe("2027-03-31");
+    const listed = (await listNotes(me)).notes.find((n) => n.id === t.id)!;
+    expect(listed.repeat).toEqual({ rule: "FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31", label: "Elke maand op de 31e" });
+    // Terugdraaien: weer 28 februari, en de volgende keer daarna weer 31 maart.
+    await undoCompleteNote(me, t.id, second.undo);
+    expect((await listNotes(me)).notes.find((n) => n.id === t.id)!.deadline).toBe("2027-02-28");
+    expect((await completeNote(me, t.id)).next).toBe("2027-03-31");
   });
 });

@@ -22,22 +22,6 @@ async function person(name: string): Promise<CurrentUser> {
   return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
 }
 
-describe("herhalen: het volgende moment", () => {
-  it.fails("elke maand op de 31e blijft op de 31e (of de laatste dag), ook na februari", () => {
-    const rule: Repeat = { freq: "monthly", interval: 1 };
-    const feb = nextDue("2027-01-31", rule, "2027-01-31");
-    expect(feb).toBe("2027-02-28");
-    // Na februari hoort hij terug te gaan naar de 31e, niet te blijven hangen op de 28e.
-    expect(nextDue(feb, rule, "2027-02-28")).toBe("2027-03-31");
-  });
-
-  it.fails("vanaf afvinken: een maand na het afvinken, niet de dag van de oude deadline", () => {
-    const rule = parseRepeat("FREQ=MONTHLY;INTERVAL=1;FROM=DONE")!;
-    // Deadline was de 5e, afgevinkt op de 20e: volgende keer een maand na de 20e.
-    expect(nextDue("2026-11-05", rule, "2026-11-20")).toBe("2026-12-20");
-  });
-});
-
 describe("snel toevoegen", () => {
   it.fails('"to do" in een titel is geen donderdag', () => {
     expect(parseQuickAdd("Check de to do lijst", "2026-12-01")).toEqual({ title: "Check de to do lijst", day: null });
