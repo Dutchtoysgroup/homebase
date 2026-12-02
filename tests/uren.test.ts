@@ -58,3 +58,51 @@ describe("urenregistratie", () => {
     expect(formatDuration(252, true)).toBe("0:04:12");
   });
 });
+
+describe("uren: Nederlandse tijd en de CSV (bugcheck groep E)", () => {
+  async function person(name: string): Promise<CurrentUser> {
+    return cu(await upsertUserFromLogin({ entraOid: null, email: `u-e-${name}-${stamp}@test.local`, name }));
+  }
+  async function row(me: CurrentUser, title: string) {
+    const d = await createDatabase(me, { spaceId: (await ensurePrivateSpace(me)).id }, { title: "Werk", template: "taken" });
+    return createRow(me, d.id, { title });
+  }
+
+  it("maandag 00:30 Nederlandse tijd hoort bij die week, niet bij de week ervoor (de server draait in UTC)", async () => {
+    const me = await person("nacht");
+    const r = await row(me, "Nachtwerk");
+    const { db } = await import("@/db");
+    const { timeEntries } = await import("@/db/schema");
+    // Maandag 7 december 2026, 00:30 in Nederland = zondag 6 december 23:30 UTC.
+    await db.insert(timeEntries).values({ pageId: r.id, userId: me.id, startedAt: new Date("2026-12-06T23:30:00Z"), endedAt: new Date("2026-12-07T00:30:00Z") });
+    const week = await myWeek(me, "2026-12-07", new Date("2026-12-08T12:00:00Z"));
+    expect(week.perDay).toEqual({ "2026-12-07": 3600 });
+    const prev = await myWeek(me, "2026-11-30", new Date("2026-12-08T12:00:00Z"));
+    expect(prev.entries).toHaveLength(0);
+    // Zondag 23:30 Nederlandse tijd hoort nog bij de week ervoor.
+    await db.insert(timeEntries).values({ pageId: r.id, userId: me.id, startedAt: new Date("2026-12-06T22:30:00Z"), endedAt: new Date("2026-12-06T22:45:00Z") });
+    expect((await myWeek(me, "2026-11-30", new Date("2026-12-08T12:00:00Z"))).perDay).toEqual({ "2026-12-06": 900 });
+  });
+
+  it("tijd achteraf invullen staat om 9:00 Nederlandse tijd, in de winter en in de zomer", async () => {
+    const me = await person("log");
+    const r = await row(me, "X");
+    await logTime(me, r.id, { minutes: 60, day: "2026-12-07" });
+    await logTime(me, r.id, { minutes: 30, day: "2027-07-05" });
+    expect((await myWeek(me, "2026-12-07", new Date("2026-12-08T12:00:00Z"))).entries[0]).toMatchObject({ day: "2026-12-07", startedAt: "2026-12-07T08:00:00.000Z" });
+    expect((await myWeek(me, "2027-07-05", new Date("2027-07-06T12:00:00Z"))).entries[0]).toMatchObject({ day: "2027-07-05", startedAt: "2027-07-05T07:00:00.000Z" });
+  });
+
+  it("CSV: tekst die met =, +, -, @ begint, wordt geen formule in Excel", () => {
+    const entry = { id: "1", pageId: "p", databaseId: null, day: "2026-12-07", startedAt: "", endedAt: null, seconds: 600 };
+    const csv = weekCsv([
+      { ...entry, title: '=HYPERLINK("http://x","klik")', databaseTitle: "+Bord", note: "@iemand" },
+      { ...entry, title: "Gewoon - met streepje", databaseTitle: "Bord", note: "-5 korting" },
+    ]);
+    expect(csv.split("\r\n")).toEqual([
+      "Datum;Item;Database;Minuten;Notitie",
+      `2026-12-07;"'=HYPERLINK(""http://x"",""klik"")";"'+Bord";10;"'@iemand"`,
+      `2026-12-07;"Gewoon - met streepje";"Bord";10;"'-5 korting"`,
+    ]);
+  });
+});
