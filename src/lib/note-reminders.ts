@@ -9,7 +9,8 @@ import { noteDoneProperty, noteDueProperty, noteReminderProperty, reminderAt } f
 import { notify } from "./notifications";
 
 /**
- * Herinneringen die je zelf op een notitie of taak zet (scherm Notities & taken), in je notitiedatabase en je To Do.
+ * Herinneringen die je zelf op een notitie of taak zet (scherm Notities & taken), in je notitiedatabase, je To Do en
+ * je Kalender en taken.
  * Elke minuut: wat nu (of in het afgelopen etmaal) aan de beurt is en nog niet is afgevinkt, krijgt één melding (ook
  * in de desktop-app) en, als je herinneringen per mail aan hebt, een mail. Een herinnering die je verzet, gaat opnieuw.
  */
@@ -29,10 +30,11 @@ export async function runNoteReminders(now = new Date(), opts: { send?: Send | n
   const result = { sent: 0, mails: 0 };
 
   const people = await db
-    .select({ id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active, reminderEmail: users.reminderEmail, notes: users.notesPageId, todo: users.todoPageId })
+    .select({ id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active, reminderEmail: users.reminderEmail, notes: users.notesPageId, todo: users.todoPageId, calendar: users.calendarPageId })
     .from(users)
-    .where(and(eq(users.active, true), or(isNotNull(users.notesPageId), isNotNull(users.todoPageId))));
-  const dbIds = [...new Set(people.flatMap((p) => [p.notes, p.todo].filter((x): x is string => Boolean(x))))];
+    .where(and(eq(users.active, true), or(isNotNull(users.notesPageId), isNotNull(users.todoPageId), isNotNull(users.calendarPageId))));
+  const dbsOf = (p: (typeof people)[number]) => [...new Set([p.notes, p.todo, p.calendar].filter((x): x is string => Boolean(x)))];
+  const dbIds = [...new Set(people.flatMap(dbsOf))];
   if (!dbIds.length) return result;
   const schemas = new Map<string, DbSchema>();
   for (const d of await db.select({ id: pages.id, schema: pages.dbSchema }).from(pages).where(and(inArray(pages.id, dbIds), isNull(pages.deletedAt)))) {
@@ -52,11 +54,12 @@ export async function runNoteReminders(now = new Date(), opts: { send?: Send | n
 
   for (const p of people) {
     const user: CurrentUser = { id: p.id, name: p.name, email: p.email, isAdmin: p.isAdmin, active: p.active };
-    for (const dbId of [p.notes, p.todo]) {
-      const schema = dbId ? schemas.get(dbId) : undefined;
+    for (const dbId of dbsOf(p)) {
+      const schema = schemas.get(dbId);
       const rem = schema && noteReminderProperty(schema);
-      if (!schema || !rem || !dbId) continue;
-      const isTodo = dbId === p.todo && dbId !== p.notes;
+      if (!schema || !rem) continue;
+      // To Do en Kalender en taken: klaar via de status, de deadline is het (eerste) andere datumveld.
+      const isTodo = dbId !== p.notes;
       const done = noteDoneProperty(schema);
       const status = firstOfType(schema, "status");
       const due = isTodo ? schema.properties.find((x) => x.type === "date" && x.id !== rem.id) : noteDueProperty(schema);

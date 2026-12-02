@@ -747,6 +747,9 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
       }
       const status = firstOfType(schema, "status");
       if (status && statusGroupOf(status, props[status.id] ?? null) === "done") continue;
+      // Zonder status: afgevinkt met het vinkje Klaar (zo vink je het af in Notities & taken).
+      const box = status ? null : noteDoneProperty(schema);
+      if (box && props[box.id] === true) continue;
       date = schema.properties.find((x) => x.type === "date" && notName(REMINDER_PROPERTY_NAME)(x));
       list = schema.properties.find((x) => x.type === "select" && notName(PRIORITY_PROPERTY_NAME)(x));
     }
