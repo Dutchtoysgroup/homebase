@@ -297,6 +297,15 @@ export function parseFileRef(ref: string): { id: string; name: string } {
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/);
 
+/** "JJJJ-MM-DD" of "JJJJ-MM-DDTUU:MM" die echt bestaat (geen 31 februari, geen 25:00). */
+export function validDate(s: unknown): s is string {
+  if (typeof s !== "string" || !dateString.safeParse(s).success) return false;
+  const [y, m, d] = s.slice(0, 10).split("-").map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > new Date(Date.UTC(y, m, 0)).getUTCDate()) return false;
+  if (s.length === 16 && (Number(s.slice(11, 13)) > 23 || Number(s.slice(14, 16)) > 59)) return false;
+  return true;
+}
+
 /**
  * Maximale lengte van een tekstveld, in tekens. Velden staan als jsonb in de rij, dus technisch kan er veel meer in;
  * de grens houdt alleen rijen en zoeken behapbaar. Wie hem overschrijdt krijgt een foutmelding (textTooLong), niet een
@@ -368,8 +377,9 @@ export function cleanValue(property: Property, value: unknown): PropValue {
       return Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string"))].slice(0, 20) : [];
     case "date": {
       const v = value as DateValue | null;
-      if (!v || !dateString.safeParse(v.start).success) return null;
-      const end = v.end && dateString.safeParse(v.end).success ? v.end : null;
+      if (!v || !validDate(v.start)) return null;
+      // Een einde moet bestaan en mag niet vóór het begin liggen; anders alleen het begin.
+      const end = v.end && validDate(v.end) && v.end.slice(0, 10) >= v.start.slice(0, 10) ? v.end : null;
       return end ? { start: v.start, end } : { start: v.start };
     }
   }
@@ -519,6 +529,10 @@ export interface Context {
   today: string;
   /** Id van de ingelogde gebruiker, voor "ben ik". */
   me: string;
+  /** Gebruiker-id → naam, om op personen te sorteren (op naam, niet op id). */
+  people?: Record<string, string>;
+  /** Gekoppelde databases (rij-titels), om op een relatie te sorteren. */
+  related?: Record<string, { rows: { id: string; title: string }[] }>;
 }
 
 function valueOf(row: Row, property: string): PropValue {
@@ -570,8 +584,9 @@ export function matches(row: Row, filter: Filter, schema: DbSchema, ctx: Context
       return day !== null && day < ctx.today;
     case "onOrBeforeToday":
       return day !== null && day <= ctx.today;
+    // Vandaag en de 6 dagen erna: 7 dagen, net als "Volgende 7 dagen" in Notities & taken.
     case "next7":
-      return day !== null && day >= ctx.today && day <= addDays(ctx.today, 7);
+      return day !== null && day >= ctx.today && day <= addDays(ctx.today, 6);
     case "thisWeek": {
       const start = weekStart(ctx.today);
       return day !== null && day >= start && day <= addDays(start, 6);
@@ -596,13 +611,28 @@ export function matches(row: Row, filter: Filter, schema: DbSchema, ctx: Context
   }
 }
 
-function sortKey(row: Row, property: string, schema: DbSchema): string | number {
+function sortKey(row: Row, property: string, schema: DbSchema, ctx: Context): string | number {
   const v = valueOf(row, property);
   const prop = schema.properties.find((p) => p.id === property);
   if (prop && (prop.type === "select" || prop.type === "status")) {
     // Op de volgorde van de keuzes, niet alfabetisch.
     const i = prop.options?.findIndex((o) => o.id === v) ?? -1;
     return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  }
+  // Een vinkje dat nooit is aangeraakt, is gewoon niet aangevinkt (niet "leeg" onderaan).
+  if (prop?.type === "checkbox") return v === true ? 1 : 0;
+  // Personen, meerkeuze en relaties op wat je ziet (namen, keuzes, titels), niet op de interne id's.
+  if (prop && Array.isArray(v)) {
+    const ids = v as string[];
+    const names =
+      prop.type === "person" || prop.type === "createdBy" || prop.type === "lastEditedBy"
+        ? ids.map((id) => ctx.people?.[id] ?? "")
+        : prop.type === "multiSelect"
+          ? ids.map((id) => prop.options?.find((o) => o.id === id)?.name ?? "")
+          : prop.type === "relation" && prop.relation
+            ? ids.map((id) => ctx.related?.[prop.relation!.databaseId]?.rows.find((r) => r.id === id)?.title ?? "")
+            : ids;
+    return names.filter(Boolean).join(", ").toLowerCase();
   }
   if (typeof v === "number") return v;
   if (typeof v === "boolean") return v ? 1 : 0;
@@ -616,14 +646,15 @@ export function applyView(rows: Row[], view: View, schema: DbSchema, ctx: Contex
   if (view.sorts.length) {
     out = [...out].sort((a, b) => {
       for (const s of view.sorts) {
-        const ka = sortKey(a, s.property, schema);
-        const kb = sortKey(b, s.property, schema);
+        const ka = sortKey(a, s.property, schema, ctx);
+        const kb = sortKey(b, s.property, schema, ctx);
         // Lege waarden altijd onderaan.
         const ea = ka === "" ? 1 : 0;
         const eb = kb === "" ? 1 : 0;
         if (ea !== eb) return ea - eb;
-        if (ka < kb) return s.dir === "asc" ? -1 : 1;
-        if (ka > kb) return s.dir === "asc" ? 1 : -1;
+        // Tekst op zijn Nederlands (Émile bij de e, hoofdletters maken niet uit).
+        const c = typeof ka === "string" && typeof kb === "string" ? ka.localeCompare(kb, "nl", { sensitivity: "base", numeric: true }) : ka < kb ? -1 : ka > kb ? 1 : 0;
+        if (c) return s.dir === "asc" ? c : -c;
       }
       return 0;
     });
