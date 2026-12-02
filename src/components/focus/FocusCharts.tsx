@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { focusChartAction } from "@/app/focus-actions";
-import { chartPeriod, focusChart, formatFocusTime, type ChartRange, type ChartRecord } from "@/lib/focus-model";
+import { chartPeriod, focusChart, formatFocusTime, type ChartList, type ChartRange, type ChartRecord } from "@/lib/focus-model";
 import { dayKey } from "@/lib/db-model";
 
 /**
@@ -126,8 +126,8 @@ export function FocusCharts({ refreshKey }: { refreshKey: string }) {
                 />
               </figure>
               <figure className="focus-chart">
-                <figcaption>Per taak</figcaption>
-                <TaskBars tasks={chart.tasks} />
+                <figcaption>Per lijst</figcaption>
+                <ListBars lists={chart.lists} withoutTask={chart.withoutTaskSeconds} total={chart.totalSeconds} />
               </figure>
             </div>
           </>
@@ -232,21 +232,82 @@ function Columns({ name, items, labelEvery }: { name: string; items: ColumnItem[
 }
 
 /** Liggende staven per taak; de waarde staat aan het eind van de staaf. Overig en Zonder taak in grijs. */
-function TaskBars({ tasks }: { tasks: { id: string | null; title: string; seconds: number; other?: true }[] }) {
-  const max = Math.max(1, ...tasks.map((t) => t.seconds));
-  if (!tasks.length) return <p className="muted fc-empty">Geen focus in deze periode.</p>;
+/**
+ * Liggende staven per lijst (de lijst van de gekoppelde taak); de waarde staat aan het eind van de staaf. De taken van
+ * een lijst staan in de tooltip en de tabel. Focus zonder taak is één regel eronder, geen staaf.
+ */
+function ListBars({ lists, withoutTask, total }: { lists: ChartList[]; withoutTask: number; total: number }) {
+  const max = Math.max(1, ...lists.map((l) => l.seconds));
+  const [tip, setTip] = useState<string | null>(null);
+  const without = withoutTask > 0 && total > 0 && (
+    <p className="fc-without muted">
+      {lists.length ? `${Math.round((withoutTask / total) * 100)}% zonder taak (${formatFocusTime(withoutTask)})` : `Nog geen focus met een taak (${formatFocusTime(withoutTask)} zonder taak). Kies een taak bij de timer om dit te vullen.`}
+    </p>
+  );
+  if (!lists.length) return without || <p className="muted fc-empty">Geen focus in deze periode.</p>;
+  const tasksText = (l: ChartList) => l.tasks.map((t) => `${t.title} ${formatFocusTime(t.seconds)}`).join(", ");
   return (
-    <ul className="fc-tasks" aria-label="Focustijd per taak">
-      {tasks.map((t) => (
-        <li key={t.id ?? "none"} className={t.id === null || t.other ? "muted-bar" : undefined}>
-          <span className="fc-task-name" title={t.title}>{t.title}</span>
-          <span className="fc-task-track">
-            {/* De waarde staat naast de staaf; de staaf houdt daar ruimte voor. */}
-            <span className="fc-task-bar" style={{ width: `max(3px, calc((100% - 64px) * ${(t.seconds / max).toFixed(4)}))` }} />
-            <span className="fc-task-value">{formatFocusTime(t.seconds)}</span>
-          </span>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="fc-tasks" aria-label="Focustijd per lijst" onPointerLeave={() => setTip(null)}>
+        {lists.map((l) => (
+          <li
+            key={l.key}
+            tabIndex={0}
+            className={(l.other ? "muted-bar" : "") + (tip === l.key ? " hover" : "")}
+            aria-label={`${l.name}: ${formatFocusTime(l.seconds)}${l.tasks.length ? `. ${tasksText(l)}` : ""}`}
+            onPointerEnter={() => setTip(l.key)}
+            onFocus={() => setTip(l.key)}
+            onBlur={() => setTip(null)}
+          >
+            <span className="fc-task-name" title={l.name}>
+              <span className={"tt-dot" + (l.color ? ` c-${l.color}` : " fc-dot-none")} aria-hidden />
+              {l.name}
+            </span>
+            <span className="fc-task-track">
+              {/* De waarde staat naast de staaf; de staaf houdt daar ruimte voor. */}
+              <span className="fc-task-bar" style={{ width: `max(3px, calc((100% - 64px) * ${(l.seconds / max).toFixed(4)}))` }} />
+              <span className="fc-task-value">{formatFocusTime(l.seconds)}</span>
+            </span>
+            {tip === l.key && l.tasks.length > 0 && (
+              <span className="fc-list-tip" role="presentation">
+                {l.tasks.map((t) => (
+                  <span key={t.title}>
+                    <strong>{formatFocusTime(t.seconds)}</strong> {t.title}
+                  </span>
+                ))}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {without}
+      <details className="fc-table">
+        <summary>Als tabel</summary>
+        <table>
+          <tbody>
+            {lists.map((l) => (
+              <Fragment key={l.key}>
+                <tr>
+                  <th scope="row"><b>{l.name}</b></th>
+                  <td><b>{formatFocusTime(l.seconds)}</b></td>
+                </tr>
+                {l.tasks.map((t) => (
+                  <tr key={`${l.key}-${t.title}`}>
+                    <th scope="row" className="fc-sub">{t.title}</th>
+                    <td>{formatFocusTime(t.seconds)}</td>
+                  </tr>
+                ))}
+              </Fragment>
+            ))}
+            {withoutTask > 0 && (
+              <tr>
+                <th scope="row">Zonder taak</th>
+                <td>{formatFocusTime(withoutTask)}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </details>
+    </>
   );
 }

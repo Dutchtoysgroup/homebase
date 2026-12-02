@@ -305,6 +305,18 @@ export interface ChartRecord {
   pomos: number;
   pageId: string | null;
   pageTitle: string | null;
+  /** De lijst van de taak (notitielijst met kleur, of de database zoals To Do of een bord). */
+  list?: { key: string; name: string; color: string | null } | null;
+}
+
+export interface ChartList {
+  key: string;
+  name: string;
+  color: string | null;
+  seconds: number;
+  /** De taken in deze lijst, meeste eerst (hoogstens 5). */
+  tasks: { title: string; seconds: number }[];
+  other?: true;
 }
 
 export interface FocusChart {
@@ -314,6 +326,10 @@ export interface FocusChart {
   hours: number[];
   /** Per taak, meeste eerst; null = zonder taak. Na 6 taken de rest samen als "Overig". */
   tasks: { id: string | null; title: string; seconds: number; other?: true }[];
+  /** Per lijst (alleen gekoppelde taken), meeste eerst. Na 6 lijsten de rest samen als "Overig". */
+  lists: ChartList[];
+  /** Focustijd zonder gekoppelde taak. */
+  withoutTaskSeconds: number;
   totalSeconds: number;
   totalPomos: number;
   /** Dagen met focus. */
@@ -345,6 +361,7 @@ export function focusChart(records: ChartRecord[], range: ChartRange, period: { 
   const index = new Map(buckets.map((b, i) => [b.key, i]));
   const hours = Array.from({ length: 24 }, () => 0);
   const perTask = new Map<string | null, { title: string; seconds: number }>();
+  const perList = new Map<string, { name: string; color: string | null; seconds: number; tasks: Map<string, { title: string; seconds: number }> }>();
   const days = new Set<string>();
   let totalSeconds = 0;
   let totalPomos = 0;
@@ -364,6 +381,15 @@ export function focusChart(records: ChartRecord[], range: ChartRange, period: { 
     const t = perTask.get(r.pageId) ?? { title: r.pageId ? r.pageTitle || "Naamloos" : "Zonder taak", seconds: 0 };
     t.seconds += r.seconds;
     perTask.set(r.pageId, t);
+    if (r.pageId) {
+      const key = r.list?.key ?? "onbekend";
+      const l = perList.get(key) ?? { name: r.list?.name ?? "Zonder lijst", color: r.list?.color ?? null, seconds: 0, tasks: new Map() };
+      l.seconds += r.seconds;
+      const lt = l.tasks.get(r.pageId) ?? { title: r.pageTitle || "Naamloos", seconds: 0 };
+      lt.seconds += r.seconds;
+      l.tasks.set(r.pageId, lt);
+      perList.set(key, l);
+    }
     // Over de uren verdelen, in stukken tot de volgende hele uur.
     const ratio = r.seconds / ((end - start) / 1000);
     for (let at = start; at < end; ) {
@@ -378,5 +404,15 @@ export function focusChart(records: ChartRecord[], range: ChartRange, period: { 
   const top = named.slice(0, 6);
   const rest = named.slice(6).reduce((s, t) => s + t.seconds, 0);
   const tasks: FocusChart["tasks"] = [...top, ...(rest ? [{ id: "overig", title: `Overig (${named.length - 6} taken)`, seconds: rest, other: true as const }] : []), ...(none ? [none] : [])];
-  return { buckets, hours: hours.map((h) => Math.round(h)), tasks, totalSeconds, totalPomos, activeDays: days.size };
+  const allLists = [...perList.entries()]
+    .map(([key, l]) => ({ key, name: l.name, color: l.color, seconds: l.seconds, tasks: [...l.tasks.values()].sort((a, b) => b.seconds - a.seconds).slice(0, 5) }))
+    .sort((a, b) => b.seconds - a.seconds);
+  const restLists = allLists.slice(6);
+  const lists: ChartList[] = [
+    ...allLists.slice(0, 6),
+    ...(restLists.length
+      ? [{ key: "overig", name: `Overig (${restLists.length} lijsten)`, color: null, seconds: restLists.reduce((x, l) => x + l.seconds, 0), tasks: [], other: true as const }]
+      : []),
+  ];
+  return { buckets, hours: hours.map((h) => Math.round(h)), tasks, lists, withoutTaskSeconds: none?.seconds ?? 0, totalSeconds, totalPomos, activeDays: days.size };
 }

@@ -1994,3 +1994,19 @@ a.chart-title:hover { text-decoration: underline; }
   .focus-stats-3 .focus-stat-value { font-size: 19px; white-space: nowrap; }
   .focus-period { min-width: 0; }
 }
+
+/* Focus: per lijst (FocusCharts.tsx, ListBars) */
+.fc-tasks li { position: relative; border-radius: 6px; outline: none; }
+.fc-tasks li.hover, .fc-tasks li:focus-visible { background: var(--hover); }
+.fc-tasks li:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.fc-task-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.fc-task-name .tt-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: currentColor; }
+.fc-task-name .fc-dot-none { background: var(--hairline-strong); }
+.fc-list-tip {
+  position: absolute; z-index: 5; left: 0; top: calc(100% + 4px); display: grid; gap: 2px; padding: 7px 10px; border-radius: 8px;
+  background: var(--foreground); color: var(--background); font-size: 12px; box-shadow: var(--popover-shadow); pointer-events: none; max-width: 100%;
+}
+.fc-list-tip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-list-tip strong { font-variant-numeric: tabular-nums; margin-right: 4px; }
+.fc-without { margin: 8px 0 0; font-size: 12.5px; }
+.fc-table th.fc-sub { padding-left: 12px; color: var(--muted-foreground); }
