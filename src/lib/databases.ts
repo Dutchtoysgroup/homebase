@@ -698,15 +698,18 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
   const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
   const personalIds = [...ownIds, ...(p.notes ? [p.notes] : [])];
   type TaskRow = { id: string; title: string; props: Props | null; db_id: string; db_title: string; db_schema: DbSchema };
-  /** Rijen die deze gebruiker mag zien (eigen ruimte, lid van de ruimte, of gedeeld), met een extra voorwaarde. */
+  /**
+   * Rijen die deze gebruiker mag zien (eigen ruimte, lid van de ruimte, of gedeeld), met een extra voorwaarde. Het
+   * schema van de database komt er hierna één keer per database bij (niet per rij: dat waren duizenden kopieën).
+   */
   const visibleRows = (where: ReturnType<typeof sql>, tail: ReturnType<typeof sql> = sql``) =>
-    db.execute<TaskRow>(sql`
+    db.execute<Omit<TaskRow, "db_schema">>(sql`
     WITH RECURSIVE granted AS (
       SELECT g.page_id AS id FROM page_grants g WHERE g.user_id = ${user.id}
       UNION
       SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
     )
-    SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, d.db_schema
+    SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title
     FROM pages r
     JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL
     JOIN spaces s ON s.id = r.space_id
@@ -720,21 +723,43 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
     ${tail}`);
   const inPersonal = personalIds.length ? sql`d.id IN (${sql.join(personalIds.map((x) => sql`${x}`), sql`, `)})` : sql`false`;
   // Je eigen databases helemaal (zonder grens: met veel notities en afgevinkte exemplaren van herhalende taken vielen
-  // er anders taken weg), behalve wat in je Notities al is afgevinkt.
-  let notesDone: string | null = null;
+  // er anders taken weg). Uit je Notities alleen wat een open taak kan zijn (in een takenlijst, met een deadline of met
+  // het vinkje Klaar, en niet afgevinkt), zoals hieronder: gewone notities hoeven niet mee.
+  let notesFilter = sql`true`;
   if (p.notes) {
     const [n] = await db.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, p.notes));
     const parsed = dbSchemaSchema.safeParse(n?.dbSchema);
-    notesDone = parsed.success ? (noteDoneProperty(parsed.data)?.id ?? null) : null;
+    if (parsed.success) {
+      const due = noteDueProperty(parsed.data);
+      const done = noteDoneProperty(parsed.data);
+      const listProp = noteListProperty(parsed.data, notesViewOf(parsed.data));
+      const taskLists = (listProp?.options ?? []).filter((o) => listKind(o) === "task").map((o) => o.id);
+      const isTask = sql.join(
+        [
+          due ? sql`jsonb_typeof(r.props->${due.id}) = 'object'` : sql`false`,
+          done ? sql`jsonb_typeof(r.props->${done.id}) = 'boolean'` : sql`false`,
+          listProp && taskLists.length ? sql`r.props->>${listProp.id} IN (${sql.join(taskLists.map((x) => sql`${x}`), sql`, `)})` : sql`false`,
+        ],
+        sql` OR `,
+      );
+      const notDone = done ? sql`coalesce(r.props->>${done.id}, '') <> 'true'` : sql`true`;
+      notesFilter = sql`(d.id <> ${p.notes} OR ((${isTask}) AND ${notDone}))`;
+    }
   }
-  const own = personalIds.length
-    ? await visibleRows(notesDone && p.notes ? sql`${inPersonal} AND (d.id <> ${p.notes} OR coalesce(r.props->>${notesDone}, '') <> 'true')` : inPersonal)
-    : [];
+  // Eén keer door de rijen: je eigen databases (zonder grens) en, als dat aan staat, wat je elders is toegewezen.
+  const found = await visibleRows(
+    sql`((${inPersonal} AND ${notesFilter}) OR ${p.showAssigned ? sql`(NOT ${inPersonal} AND r.props::text LIKE ${"%" + user.id + "%"})` : sql`false`})`,
+    sql`ORDER BY r.updated_at DESC`,
+  );
+  const personalSet = new Set(personalIds);
+  const own = found.filter((r) => personalSet.has(r.db_id));
   // Toegewezen elders: hooguit 3000, de laatst bewerkte eerst.
-  const assigned = p.showAssigned
-    ? await visibleRows(sql`NOT ${inPersonal} AND r.props::text LIKE ${"%" + user.id + "%"}`, sql`ORDER BY r.updated_at DESC LIMIT 3000`)
-    : [];
-  const rows = [...own, ...assigned];
+  const assigned = found.filter((r) => !personalSet.has(r.db_id)).slice(0, 3000);
+  const dbIds = [...new Set([...own, ...assigned].map((r) => r.db_id))];
+  const schemaOf = new Map(
+    dbIds.length ? (await db.select({ id: pages.id, dbSchema: pages.dbSchema }).from(pages).where(inArray(pages.id, dbIds))).map((d) => [d.id, d.dbSchema as DbSchema]) : [],
+  );
+  const rows: TaskRow[] = [...own, ...assigned].map((r) => ({ ...r, db_schema: schemaOf.get(r.db_id)! }));
 
   // Borden met regels: alleen items en kolommen die jij mag zien.
   const boardIds = [...new Set(rows.filter((r) => r.db_schema?.board).map((r) => r.db_id))];
