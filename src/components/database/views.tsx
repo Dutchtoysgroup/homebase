@@ -144,7 +144,8 @@ export function TableView({ api, schema, view, rows, people, editable, ctx }: Vi
               people={people}
               editable={editable}
               onChange={(value) => api.updateRow(row.id, { props: { [p.id]: value } })}
-              onCreateOption={(name) => api.createOption(p.id, name)}
+              // Vergrendeld zonder volledige toegang: geen nieuwe keuzes (de server weigert ze ook).
+              onCreateOption={ext.schemaEditable ? (name) => api.createOption(p.id, name) : undefined}
             />
           </td>
         ))}

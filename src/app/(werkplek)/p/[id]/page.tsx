@@ -166,6 +166,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             readOnly={rowCtx.readOnly}
             related={rowCtx.related}
             time={rowCtx.time}
+            canCreateOptions={rowCtx.canCreateOptions}
             editable={editable}
           />
         )}

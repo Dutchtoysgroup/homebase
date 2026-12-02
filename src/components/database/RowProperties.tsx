@@ -21,6 +21,7 @@ export function RowProperties({
   readOnly = [],
   related = {},
   time = {},
+  canCreateOptions = true,
 }: {
   rowId: string;
   databaseId: string;
@@ -34,6 +35,8 @@ export function RowProperties({
   related?: Record<string, RelatedDb>;
   /** Tijdregistratie van deze rij. */
   time?: Record<string, import("@/lib/time-tracking").TimeTotals>;
+  /** Nieuwe keuzes maken vanuit een cel (niet in een vergrendelde database zonder volledige toegang). */
+  canCreateOptions?: boolean;
 }) {
   const router = useRouter();
   const [schema, setSchema] = useState(initialSchema);
@@ -79,7 +82,7 @@ export function RowProperties({
               people={people}
               editable={editable && !readOnly.includes(p.id)}
               onChange={(v) => change(p.id, v)}
-              onCreateOption={(name) => createOption(p.id, name)}
+              onCreateOption={canCreateOptions ? (name) => createOption(p.id, name) : undefined}
             />
           </dd>
         </div>

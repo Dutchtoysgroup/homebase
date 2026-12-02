@@ -179,3 +179,36 @@ describe("samentelling over een formule, via de API (gebied 5, groep F)", () => 
     expect(JSON.stringify(after.values)).not.toContain("Naamloos");
   });
 });
+
+describe("vergrendelde database: nieuwe keuzes (gebied 5, groep I)", () => {
+  it("wie alleen mag bewerken, kan geen keuze toevoegen (cel, rijpagina, API); wie volledige toegang heeft wel", async () => {
+    const { ensurePrivateSpace } = await import("@/lib/access");
+    const { addOption, createDatabase, createRow, getDatabase, getRowContext, saveSchema } = await import("@/lib/databases");
+    const { runTool } = await import("@/lib/api/tools");
+    const mk = async (n: string): Promise<CurrentUser> => {
+      const u = await upsertUserFromLogin({ entraOid: null, email: `db-i-${n}-${Date.now()}@test.local`, name: n });
+      return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    };
+    const owner = await mk("eigenaar");
+    const editor = await mk("bewerker");
+    const d = await createDatabase(owner, { spaceId: (await ensurePrivateSpace(owner)).id }, { title: "Slot", template: "leeg" });
+    const s0 = (await getDatabase(owner, d.id)).schema;
+    await saveSchema(owner, d.id, { ...s0, properties: [...s0.properties, { id: "soort", name: "Soort", type: "select", options: [{ id: "a", name: "A", color: "blue" }] }] }, s0);
+    const row = await createRow(owner, d.id, { title: "R" });
+    await sharePage(owner, d.id, editor.id, "edit");
+    // Niet vergrendeld: een bewerker mag een keuze toevoegen.
+    await addOption(editor, d.id, "soort", { id: "b", name: "B", color: "red" });
+    expect((await getRowContext(editor, row.id))!.canCreateOptions).toBe(true);
+
+    const s1 = (await getDatabase(owner, d.id)).schema;
+    await saveSchema(owner, d.id, { ...s1, locked: true }, s1);
+    await expect(addOption(editor, d.id, "soort", { id: "c", name: "C", color: "green" })).rejects.toThrow(/vergrendeld/);
+    await expect(runTool(editor, "add_database_option", { databaseId: d.id, property: "Soort", name: "D" })).rejects.toThrow(/vergrendeld/);
+    expect((await getRowContext(editor, row.id))!.canCreateOptions).toBe(false);
+    expect((await getDatabase(editor, d.id)).canEditSchema).toBe(false);
+    // Wie volledige toegang heeft, mag het nog wel.
+    await addOption(owner, d.id, "soort", { id: "e", name: "E", color: "purple" });
+    expect((await getRowContext(owner, row.id))!.canCreateOptions).toBe(true);
+    expect((await getDatabase(owner, d.id)).schema.properties.find((p) => p.id === "soort")!.options!.map((o) => o.name)).toEqual(["A", "B", "E"]);
+  });
+});
