@@ -1,6 +1,7 @@
 # Homebase: integratieplan pagina's, notities en borden
 
-Status: **concept, versie 4 (2 december 2026).**
+Status: **concept, versie 5 (2 december 2026).**
+- Versie 5 zet de kolomtypes van Monday naast die van Homebase (hoofdstuk 2.3), met vragen 24–26.
 - Versie 4 verwerkt de antwoorden over weergaven, het dashboard, leden en mail (hoofdstuk 2.2), met fase 2b voor R&D.
 - Versie 3 voegt toe wat we zien in de screenshots van de echte borden *Campagneplanning* en *Planning &
   opvolging* (hoofdstuk 2.1). Daardoor zijn de fases aangescherpt (6.1).
@@ -272,6 +273,64 @@ bij Campagneplanning. Homebase moet allebei goed kunnen.
 - Let op het verschil. De knop *Update via email* in Monday is iets anders: daarmee *stuur* je een mail naar een item,
   en die verschijnt dan als update. Wat Ricardo beschrijft, zijn **meldingen per mail**. Dat staat nu in 4.5. Of ook
   mailen naar een item nodig is, staat als vraag 17.
+
+### 2.3 Kolomtypes: Monday naast Homebase
+Monday heeft een kolomkiezer met een zoekveld, de categorieën *Essentials*, *Super useful*, *Team Power-Up*, *Board
+Power-Up* en *Combos*, en per type een korte uitleg. We hoeven niet alles te bouwen, maar we moeten weten wat er
+bestaat.
+
+**Opvallend: Homebase kent meer types dan het bordmenu laat zien.** Het menu biedt er 12 aan (`BoardView.tsx:33-46`).
+Deze ontbreken daarin, terwijl ze wél bestaan:
+- *multiSelect*. Dat is de Monday-**Dropdown**, en Campagneplanning gebruikt die veel: Verkoop kanaal, Land(en) en
+  Campagne-niveau.
+- *relation* (Connect boards).
+- *rollup* (zo goed als Mirror).
+- *formula*.
+- *place*.
+- de kolommen voor gemaakt en bewerkt door/op.
+
+| Monday | Homebase nu | Label |
+|---|---|---|
+| Status | `status` | Er; de vorm moet naar Monday (gekleurd vlak) |
+| Priority | `select` (geen kant-en-klare set) | **Moet**: kant-en-klare set (Kritiek/Hoog/Middel/Laag). Telt mee als prioriteit in de taakkern (3.2) |
+| Label | `select` | Er |
+| People | `person` (meerdere personen) | Er; teams als waarde komt later |
+| Dropdown | `multiSelect` | **Moet**: in het bordmenu, met "+2" als het niet past |
+| Text / Long text | `text` | Lange tekst: bij overloop een tekstballon of het paneel (klein) |
+| Numbers | `number` | Er; eenheid (€, %) en samenvatting kiezen (som, gemiddelde) |
+| Date | `date` | Er |
+| Timeline | `date` met begin en einde | **Moet**: tonen als balk met voortgang |
+| Checkbox | `checkbox` | Er |
+| Link | `url` | Er |
+| Files | `files` | Er; ook een tabblad Bestanden in het paneel (4.2) |
+| Phone, Email | `phone`, `email` | Er |
+| Location | `place` | Er; een kaartweergave is *later* |
+| Item ID | `id` | Er |
+| Auto number | — | Later. Een volgnummer per groep of bord; `id` loopt niet mee met de volgorde |
+| Creation log / Last updated | `createdBy`/`createdTime`, `lastEditedBy`/`lastEditedTime` | Er, nu als twee kolommen. Monday zet persoon en datum in één cel. Dat is alleen vorm |
+| Connect boards | `relation` | **Moet**: in het bordmenu, met een prettige keuzelijst van items |
+| Mirror | `rollup` (alleen lezen) | **Moet** voor *Volgende deadline* (vraag 19): het vroegste open datum-item over een relatie. Of `min` over datums werkt, moet ik nog controleren. Een gespiegelde waarde bewerken (dat kan in Monday) is *later* |
+| Formula | `formula` | Er; in het bordmenu zetten |
+| Dependency | `relation` met `dependsOn` ("Wacht op") | Er; uitbreiden in fase 2b (soorten, vertraging) |
+| Time tracking | `timeTracking` | Er; totalen per groep en bord *later* |
+| Button | Automatiseringsknoppen in het itemmenu | Later: als echte kolom met een knop in de cel |
+| Progress tracking | Samentelling `percentChecked` | Later: voortgang uit statuskolommen, ook van subitems (gewogen) |
+| Tags | `multiSelect` per bord | Later: tags die over borden heen gelden |
+| Rating, Vote | — | Later (klein) |
+| Week, Hour | Datum met tijd | Later, of via formule |
+| Country, Color picker, World clock | — | Waarschijnlijk niet |
+| monday Doc, Meeting notes, Creative brief | De itempagina (elk item is al een document) | **Doen we anders**: één document per item, gestart vanuit een paginasjabloon (notulen, briefing). Een extra kolom per document is niet nodig. Het Notion-deel doet dit beter |
+| Accounts, Contacts | — | Niet (CRM) |
+| **Combo's** Date + Status, Timeline + Status | — | **Moet**, en het komt bijna vanzelf. Met `board.dueProperty` en de status weet het bord wanneer iets te laat is. De datumcel kleurt rood als hij voorbij is en het item niet klaar is, en krijgt een vinkje als het item klaar is |
+| Combo Timeline + Numeric | — | Later (de duur in dagen naast de looptijd, via formule) |
+
+**De kolomkiezer zelf** wordt zoals die van Monday:
+- een zoekveld;
+- de categorieën *Basis*, *Handig*, *Koppelen en berekenen* en *Team*;
+- een korte uitleg per type;
+- de combo's als kant-en-klare pakketjes, zoals *Deadline met status*.
+
+Dit staat in fase 2.
 
 ---
 
@@ -661,7 +720,7 @@ Het is een ruwe schatting voor één ontwikkelaar met Claude Code.
 |---|---|---|---|
 | **0. Fundament** | De punten uit 1.5, taakkern, bordinstellingen (deadlinekolom, naam van een item), subitems met eigen kolommen, werkindex | n.v.t. | L |
 | **1. Werk centraal** | Mijn werk (3.5), itempaneel, de drie bruggen, snel invoeren, migratie van To Do, zijbalk | Globale sneltoets voor snel invoeren | L |
-| **2. Bord op Monday-niveau, borden in pagina's** | Werkbalk (persoon, filter, sorteren, verbergen, groeperen), meerdere rijen tegelijk aanpassen, opgeslagen weergaven (kanban, kalender, tijdlijn, *Mijn weergave*), leden van een bord, vorm (statusvlak, looptijd met voortgang, ingeklapte groep, archiefgroep), hoofdtabel als blok, gekoppelde weergaven, `/bord`, **kalender- en grafiekblok over borden** met de instellingen uit 2.2. Daarmee kun je *Planning & opvolging* als pagina nabouwen | n.v.t. | L |
+| **2. Bord op Monday-niveau, borden in pagina's** | Werkbalk (persoon, filter, sorteren, verbergen, groeperen), meerdere rijen tegelijk aanpassen, nieuwe kolomkiezer met alle bestaande types plus Priority, Dropdown, Connect boards en Mirror, de combo "deadline met status" (2.3), opgeslagen weergaven (kanban, kalender, tijdlijn, *Mijn weergave*), leden van een bord, vorm (statusvlak, looptijd met voortgang, ingeklapte groep, archiefgroep), hoofdtabel als blok, gekoppelde weergaven, `/bord`, **kalender- en grafiekblok over borden** met de instellingen uit 2.2. Daarmee kun je *Planning & opvolging* als pagina nabouwen | n.v.t. | L |
 | **2b. Projecten (R&D)** | Waterval/Gantt: afhankelijkheden met pijlen, mijlpalen, kritieke pad, basislijn en voortgang per fase, voortbouwend op "Wacht op" en de bestaande tijdlijn. Nodig vóór R&D overstapt, niet vóór marketing | n.v.t. | L |
 | **3. Notities → werk** | Actiepunten, chips, gekoppelde notities | n.v.t. | M |
 | **4. Samenwerken** | Inbox, bord volgen, meldingsvoorkeuren met mail bij @ en antwoorden, deadlineherinneringen als persoonlijke instelling (3 dagen ervoor en op de dag), betere updates, activiteitenlog, Teams-meldingen (als dat mag) | Een melding opent het itempaneel; de badge telt de Inbox | L |
@@ -775,6 +834,25 @@ Nog open:
     subitems, of is één niveau genoeg?
 23. **Werkruimtes.** Welke werkruimtes en mappen zijn er naast Marketing en CRO? Dan stel ik voor hoe ze in Homebase
     ruimtes worden.
+
+### Vragen over kolommen (2.3)
+24. **Welke kolomtypes gebruiken jullie echt?** Behalve wat ik op Campagneplanning zag. Vooral Priority, Mirror,
+    Formula, Button, Progress tracking, Tags, Rating en Vote. Op de laptop kunnen we per bord de kolommen langslopen.
+25. **Eén document per item.** Is één document per item (de itempagina, te starten vanuit een sjabloon zoals notulen
+    of briefing) genoeg? Of hebben jullie borden met meerdere doc-kolommen per item, bijvoorbeeld een briefing én
+    notulen?
+26. **Tags over borden heen.** Moet een label als "Kerst 2026" op meerdere borden hetzelfde zijn, zodat je over alle
+    borden kunt filteren? Of is een keuzelijst per bord genoeg?
+
+### Voor de volgende sessie
+- Laptopsessie in Monday:
+  - automatiseringen (vraag 13);
+  - werkruimtes (vraag 23);
+  - kolommen per bord (vraag 24);
+  - het bord *Project LP's en PDP's*;
+  - de waterval bij R&D.
+- Beslissen over de middenweg (vraag 1–3) en de volgorde van de teams (vraag 20).
+- Fase 0 kan starten zodra het plan op hoofdlijnen akkoord is.
 
 ---
 
