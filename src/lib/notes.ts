@@ -448,7 +448,8 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   }
   // Het afgevinkte exemplaar: dezelfde velden, zonder herhaling en herinnering.
   const copy: Props = { ...row.props, ...doneValue(schema), [repProp!.id]: null, ...(remProp ? { [remProp.id]: null } : {}) };
-  const created = await createRow(user, dbId, { title: row.title, props: copy });
+  // Stil: geen melding "toegewezen" en geen automatiseringen voor dit exemplaar (alleen geschiedenis).
+  const created = await createRow(user, dbId, { title: row.title, props: copy }, undefined, { quiet: true });
   await updateRow(user, id, {
     props: {
       [dueProp.id]: { start: next },

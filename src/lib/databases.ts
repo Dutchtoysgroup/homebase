@@ -474,6 +474,11 @@ export async function createRow(
   input: { title?: string; props?: Record<string, unknown> },
   /** Alleen voor src/lib/forms.ts: het formulier heeft al bepaald dat deze persoon mag inzenden. */
   viaForm?: { spaceId: string },
+  /**
+   * `quiet`: een rij voor de geschiedenis (het afgevinkte exemplaar van een herhalende taak). Geen melding
+   * "toegewezen" aan wie erin staat en geen automatiseringen ("item gemaakt"): er is niets nieuws gebeurd.
+   */
+  opts: { quiet?: boolean } = {},
 ) {
   const access = viaForm
     ? { space: { id: viaForm.spaceId }, page: { kind: "database" as const, deletedAt: null }, level: "edit" as const }
@@ -516,8 +521,8 @@ export async function createRow(
       .returning(rowColumns);
     return r;
   });
-  await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props), schema);
-  if (schema.board) {
+  if (!opts.quiet) await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props), schema);
+  if (schema.board && !opts.quiet) {
     await fireItemEvent(user, databaseId, row.id, { kind: "created", before: null, after: { title: row.title, props: (row.props as Props | null) ?? {} } });
     // Een automatisering kan het nieuwe item al hebben aangepast (eigenaar, status, groep): geef de stand van nu terug.
     const now = await rowState(row.id);
@@ -692,14 +697,10 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
   const p = await personalDatabases(user);
   const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
   const personalIds = [...ownIds, ...(p.notes ? [p.notes] : [])];
-  const rows = await db.execute<{
-    id: string;
-    title: string;
-    props: Props | null;
-    db_id: string;
-    db_title: string;
-    db_schema: DbSchema;
-  }>(sql`
+  type TaskRow = { id: string; title: string; props: Props | null; db_id: string; db_title: string; db_schema: DbSchema };
+  /** Rijen die deze gebruiker mag zien (eigen ruimte, lid van de ruimte, of gedeeld), met een extra voorwaarde. */
+  const visibleRows = (where: ReturnType<typeof sql>, tail: ReturnType<typeof sql> = sql``) =>
+    db.execute<TaskRow>(sql`
     WITH RECURSIVE granted AS (
       SELECT g.page_id AS id FROM page_grants g WHERE g.user_id = ${user.id}
       UNION
@@ -715,8 +716,25 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
         OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
         OR r.id IN (SELECT id FROM granted)
       )
-      AND (${personalIds.length ? sql`d.id IN (${sql.join(personalIds.map((x) => sql`${x}`), sql`, `)})` : sql`false`} OR ${p.showAssigned ? sql`r.props::text LIKE ${"%" + user.id + "%"}` : sql`false`})
-    LIMIT 3000`);
+      AND ${where}
+    ${tail}`);
+  const inPersonal = personalIds.length ? sql`d.id IN (${sql.join(personalIds.map((x) => sql`${x}`), sql`, `)})` : sql`false`;
+  // Je eigen databases helemaal (zonder grens: met veel notities en afgevinkte exemplaren van herhalende taken vielen
+  // er anders taken weg), behalve wat in je Notities al is afgevinkt.
+  let notesDone: string | null = null;
+  if (p.notes) {
+    const [n] = await db.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, p.notes));
+    const parsed = dbSchemaSchema.safeParse(n?.dbSchema);
+    notesDone = parsed.success ? (noteDoneProperty(parsed.data)?.id ?? null) : null;
+  }
+  const own = personalIds.length
+    ? await visibleRows(notesDone && p.notes ? sql`${inPersonal} AND (d.id <> ${p.notes} OR coalesce(r.props->>${notesDone}, '') <> 'true')` : inPersonal)
+    : [];
+  // Toegewezen elders: hooguit 3000, de laatst bewerkte eerst.
+  const assigned = p.showAssigned
+    ? await visibleRows(sql`NOT ${inPersonal} AND r.props::text LIKE ${"%" + user.id + "%"}`, sql`ORDER BY r.updated_at DESC LIMIT 3000`)
+    : [];
+  const rows = [...own, ...assigned];
 
   // Borden met regels: alleen items en kolommen die jij mag zien.
   const boardIds = [...new Set(rows.filter((r) => r.db_schema?.board).map((r) => r.db_id))];
