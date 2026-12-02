@@ -1,27 +1,50 @@
-# Homebase: integratieplan pagina's, notities en borden (concept)
+# Homebase: integratieplan pagina's, notities en borden
 
-Status: **concept van 2 december 2026, ter beoordeling.** Eerst onderzoek (hoofdstuk 1 en 2), dan een voorstel
-(hoofdstuk 3 tot en met 6) en open vragen (hoofdstuk 7). Er is nog niets gebouwd.
+Status: **concept, versie 2 (2 december 2026).**
+- Versie 1 bevatte het onderzoek en de eerste vragen.
+- Deze versie verwerkt de antwoorden van Ricardo (zie de besluiten hieronder). De belangrijkste toevoegingen:
+  - hoofdstuk 3: de middenweg voor taken;
+  - hoofdstuk 4.11: externen;
+  - hoofdstuk 4.12: Teams;
+  - hoofdstuk 6: de overstap van monday.com.
+- Er is nog niets gebouwd.
 
 De vraag: hoe krijgen de borden (Monday) een sleutelrol, zodat drie delen in de juiste rangorde samenwerken?
 
 | Deel | Rol in Homebase | Voorbeeld uit het werk |
 |---|---|---|
 | **Pagina's** (Notion) | Je eigen omgeving bouwen: ruimtes, hubs, wiki, notulen, overzichten | Social Media Hub, Logboek, Merk & strategie |
-| **Notities** (TickTick) | Vastleggen: snel, persoonlijk, ongeordend mag | "Kerst 2026", "Deno - wk actie", ideeën uit een overleg |
-| **Borden** (Monday) | Werk bijhouden: wat, wie, wanneer, status, samen | Campagne Kerst 2026 met taken per persoon en een deadline |
+| **Notities en to-do's** (TickTick) | Vastleggen en de kleine, behapbare taken | "Kerst 2026" als notitie, "Dirk inlichten" als to-do |
+| **Borden** (Monday) | Projecten en werk met anderen: wat, wie, wanneer, status | Campagne Kerst 2026 met items per persoon en een deadline |
+
+## Besluiten (2 december 2026)
+
+- **B3 herzien: Homebase vervangt op den duur monday.com.**
+  - Er komt geen hybride werken en geen koppeling met monday.com.
+  - We bouwen alsof de overstap zo snel mogelijk komt.
+  - De echte overstap gebeurt pas als alle collega's volledig overtuigd zijn (zie hoofdstuk 6).
+  - De lat is dus: **alles wat collega's in Monday dagelijks doen, moet in Homebase minstens zo goed gaan.**
+- **Monday is niet te koppelen.** Het moederbedrijf beheert het account en staat geen AI toe. Een overzicht van wat
+  collega's in Monday gebruiken, maken we later samen, op Ricardo's laptop. Voor de overstap gebruiken we de
+  Excel-export per bord (zie 6.3).
+- **Externen mogen meekijken en meewerken, maar strikt afgeschermd.** Standaard zien ze niets. Je deelt alleen een
+  bepaald bord of een deel ervan (zie 4.11).
+- **Taken krijgen een middenweg.** Kleine to-do's blijven licht, zoals in TickTick. Projecten staan op borden. De twee
+  zijn wel met elkaar verbonden (zie hoofdstuk 3).
 
 ---
 
 ## 1. Wat er nu is
 
 ### 1.1 Eén model onder alles (dat is de grote kracht)
-- Alles staat in één tabel `pages`: pagina's, databases en rijen (`src/db/schema.ts`, `kind` = page/database/row).
-- **Elke rij is ook een volledige pagina**, met een eigen tekst, reacties, terugverwijzingen en versies. Een
-  bord-item heeft dus al een "Notion-pagina" als inhoud. Een notitie is ook gewoon een rij in je database "Notities".
+- **Alles staat in één tabel.** Pagina's, databases en rijen zitten allemaal in `pages` (`src/db/schema.ts`,
+  `kind` = page/database/row).
+- **Elke rij is ook een volledige pagina.** Hij heeft een eigen tekst, reacties, terugverwijzingen en versies. Een
+  bord-item heeft dus al een "Notion-pagina" als inhoud. Ook notities en to-do's zijn rijen, in je database
+  "Notities".
 - **Een bord is een database met één extra sleutel**, `board: { groupProperty }` (`src/lib/db-model.ts:263`). De
-  groepen zijn de opties van één keuzeveld. `/p/[id]` toont `BoardView` als die sleutel er is, anders `DatabaseView`
-  (`src/app/(werkplek)/p/[id]/page.tsx:174`).
+  groepen zijn de opties van één keuzeveld. `/p/[id]` toont `BoardView` als die sleutel er is, anders
+  `DatabaseView` (`src/app/(werkplek)/p/[id]/page.tsx:174`).
 
 Daardoor hoeft integratie niet over drie losse systemen te gaan. Het gaat vooral om **schermen, routes en
 afspraken** bovenop één model.
@@ -32,382 +55,488 @@ Wat er al is (README blok 5 en 6):
 - 22 kolomtypes, waarvan 12 in het bordmenu;
 - subitems (één niveau, dezelfde kolommen);
 - "Wacht op"-afhankelijkheden;
-- samentellingen onder een groep (statusbatterij, sommen, datumbereik);
-- rechten per kolom en per groep, op de server afgedwongen;
-- updates per item (draadjes, @, oplossen);
+- samentellingen onder een groep;
+- rechten per kolom en per groep, afgedwongen op de server;
+- updates per item;
 - automatiseringen: 9 triggers en 14 acties, met recepten, logboek en lusbeveiliging;
-- formulier;
-- tijdlijn;
-- tijdregistratie;
-- itemsjablonen;
-- grafiekblokken (per database);
+- formulier, tijdlijn, tijdregistratie en itemsjablonen;
+- grafiekblokken per database;
 - API en MCP.
 
-Bord-weergaven: alleen **Hoofdtabel, Tijdlijn en Formulier** (`BoardView.tsx:83-99`). Welke je kiest, onthoudt alleen
-je eigen browser. Een gewone database heeft er acht (tabel, kanban, kalender, tijdlijn, lijst, galerij, formulier,
-ticktick).
+Weergaven op een bord: alleen **Hoofdtabel, Tijdlijn en Formulier** (`BoardView.tsx:83-99`). Welke je laatst koos,
+onthoudt alleen je eigen browser. Een gewone database heeft er acht.
 
-### 1.3 Waar kom je Monday nu tegen? (de reis van een gebruiker)
+### 1.3 Waar kom je Monday nu tegen?
 | Plek | Wat je ziet | Probleem |
 |---|---|---|
-| Zijbalk | Een bord is een pagina met een Kanban-icoon tussen andere pagina's | Werk heeft geen eigen plek; borden zijn "een soort pagina" |
-| Bord maken | Alleen de knop **Bord** op een lege pagina, of de API | `/bord` in de editor maakt **geen** bord maar een gewone database (alias in `PageEditor.tsx:313`) |
-| Bord in een pagina | Database-blok | Een bord in een pagina krijgt de Notion-weergaven, **niet** de Monday-hoofdtabel (`DatabaseBlock.tsx`) |
+| Zijbalk | Een bord is een pagina met een Kanban-icoon tussen andere pagina's | Werk heeft geen eigen plek |
+| Bord maken | Alleen de knop **Bord** op een lege pagina, of de API | `/bord` in de editor maakt **geen** bord maar een gewone database (`PageEditor.tsx:313`) |
+| Bord in een pagina | Database-blok | Je krijgt de Notion-weergaven, **niet** de Monday-hoofdtabel (`DatabaseBlock.tsx`) |
 | Item openen | Je gaat naar `/p/{item}` | Je verlaat het bord; er is geen zijpaneel zoals de itemkaart in Monday |
-| Notities & taken | Lijst "Toegewezen aan mij" (als `showAssigned` aan staat) | Alleen-lezen-achtige kopie: geen prioriteit, herinnering of herhaling, nooit "voltooid" |
-| Overzicht | Widget "Vandaag" mengt notitietaken, To Do en bord-items | Geen "Mijn werk" over borden heen, niet afvinken vanaf het overzicht |
-| Bel | Toegewezen, updates, automatiseringen, @ | Er is geen Inbox om op updates te antwoorden; meldingen kun je niet per soort instellen |
-| Focus / Uren | Je kunt een bordtaak kiezen; uren per item | Focustijd en uren zijn twee losse administraties |
+| Notities & taken | Lijst "Toegewezen aan mij" (als `showAssigned` aan staat) | Je ziet een kopie zonder prioriteit, herinnering of herhaling, en hij staat nooit op "voltooid" |
+| Overzicht | Widget "Vandaag" mengt notitietaken, To Do en bord-items | Geen "Mijn werk"; je kunt hier niet afvinken |
+| Bel | Toegewezen, updates, automatiseringen, @ | Geen Inbox om op updates te antwoorden; meldingen zijn niet per soort in te stellen |
+| Focus / Uren | Een bordtaak kiezen; uren per item | Twee losse administraties |
 
-### 1.4 Hoe het echt gebruikt wordt (jouw eigen werkplek, 2 december)
-- **152 notities in 16 lijsten, 4 persoonlijke taken, 1 bord zonder items.** De borden worden dus nog niet gebruikt.
-- In de notities staan veel verborgen actiepunten, vaak voor collega's: "Dirk inlichten over periode na kerst",
-  "Robert op de hoogte stellen", "Gijs aanpassen", "bord aanmaken taken aan hangen" (notitie *mid-topfunnel in
-  monday*). Dat werk heeft nu geen eigenaar, geen datum en geen status.
-- Die collega's werken waarschijnlijk in het echte monday.com. Dat raakt besluit B3 (zie 7.1).
-- De monday.com-koppeling (MCP) was niet te bekijken: de beheerder van jullie monday-account moet "Public Hosted
-  MCP" aanzetten.
+### 1.4 Hoe het echt gebruikt wordt (Ricardo's werkplek, 2 december)
+- 152 notities in 16 lijsten, 4 to-do's en 1 bord zonder items.
+- In de notities staan veel verborgen actiepunten, vaak voor collega's. Bijvoorbeeld "Dirk inlichten over periode na
+  kerst", "Robert op de hoogte stellen" en "Gijs aanpassen". Dat werk heeft nu geen eigenaar, geen datum en geen
+  status.
 
 ### 1.5 Dingen die nu al niet kloppen (los van het plan op te lossen)
-1. `/bord` en `/kalender` maken een gewone database, geen bord (aliases op alle database-sjablonen,
-   `PageEditor.tsx:313`).
-2. Een bord in een pagina toont `DatabaseView` in plaats van `BoardView`.
-3. "Is dit een taak?" wordt op twee plekken anders bepaald.
-   - Op het scherm Notities (`notes-model.ts:145`): een item in een notitielijst blijft een notitie, ook met een
-     deadline.
-   - In `myTasks` (`databases.ts:727-736`): een deadline maakt het een taak.
-   - Gevolg: notities met een deadline staan wél in Overzicht "Vandaag", in herinneringen en in de samenvatting
-     per mail, maar níet in Vandaag op het scherm Notities.
-4. Bij een bord-item kiest Notities de **eerste** datumkolom als deadline (`notes-model.ts:90`). Met twee
-   datumkolommen kan verzetten in de verkeerde kolom belanden.
-5. Een tekstkolom met de naam "Herhalen" op een bord laat afvinken vanuit Notities stilletjes kopieën maken
-   (`notes.ts:428`).
-6. Bij toegewezen items denkt het scherm dat je altijd mag bewerken (`TickTickView.tsx:302`). Zonder rechten krijg
-   je pas een foutmelding na de actie.
-7. `myTasks` zoekt toegewezen items met `props::text LIKE '%id%'` en kijkt naar maximaal 3000 rijen
-   (`databases.ts:743-750`). Prima voor nu, maar het past niet bij borden als hoofdrol.
-8. De kop van `notes-model.ts:8` zegt nog "Teamtaken (borden) komen hier (nog) niet".
-9. Focussessies (`focus_sessions`) en uren (`time_entries`) zijn niet gekoppeld.
+1. **`/bord` maakt geen bord.** `/bord` en `/kalender` maken een gewone database (`PageEditor.tsx:313`).
+2. **Een bord in een pagina toont de verkeerde weergave:** `DatabaseView` in plaats van `BoardView`.
+3. **"Is dit een taak?" wordt op twee plekken anders bepaald** (`notes-model.ts:145` en `databases.ts:727-736`).
+   Een notitie met een deadline staat daardoor in Overzicht "Vandaag", in herinneringen en in de samenvatting, maar
+   niet in Vandaag op het scherm Notities.
+4. **Verzetten kan in de verkeerde kolom belanden.** Voor een bord-item neemt Notities de eerste datumkolom als
+   deadline (`notes-model.ts:90`). Bij twee datumkolommen gaat het dus mis.
+5. **"Herhalen" op een bord maakt stilletjes kopieën.** Heeft een bord een tekstkolom met die naam, dan maakt
+   afvinken vanuit Notities ongemerkt kopieën (`notes.ts:428`).
+6. **Je ziet bewerkknoppen zonder rechten.** Bij toegewezen items denkt het scherm dat je altijd mag bewerken
+   (`TickTickView.tsx:302`).
+7. **De zoekactie past niet bij borden als hoofdrol.** `myTasks` zoekt toegewezen items met
+   `props::text LIKE '%id%'` en kijkt maximaal 3000 rijen na (`databases.ts:743-750`).
+8. **Er staat een verouderde opmerking:** de kop van `notes-model.ts:8` zegt nog "Teamtaken (borden) komen hier
+   (nog) niet".
+9. **Focus en uren zijn niet gekoppeld:** `focus_sessions` en `time_entries` staan los van elkaar.
 
 ---
 
 ## 2. Wat Monday doet dat ertoe doet (en wat Homebase mist)
 
-Getoetst aan de onderdelen die je noemde.
+Nu Homebase Monday gaat vervangen, is deze tabel de **pariteitslijst**. Na de sessie op Ricardo's laptop vullen we
+hem aan met wat collega's echt gebruiken.
 
 | Onderdeel | monday.com | Homebase nu | Gat |
 |---|---|---|---|
-| **Mijn werk** | Eén scherm met al je items over alle borden: te laat, vandaag, deze week, volgende week, later, zonder datum | Gedeeltelijk: de lijst "Toegewezen aan mij" en Overzicht "Vandaag" | **Groot** |
-| **Itemkaart** | Zijpaneel met updates, bestanden en activiteit; je blijft op het bord | Je gaat naar een losse pagina | **Groot** |
-| **Updates** | Opmaak, bijlagen, 👍, "gezien door", vastzetten, antwoorden per mail, @team | Platte tekst (5000 tekens), draadjes, @persoon, oplossen | Middel |
-| **Inbox** | Alle updates van items die je volgt; je antwoordt er direct | Bel met een lijst meldingen | **Groot** |
-| **Notificaties** | Per soort en per kanaal instelbaar; een bord volgen | Bel, desktop, samenvatting per mail; je kunt een heel bord niet volgen; geen voorkeuren per soort | Middel |
-| **Activiteitenlog** | Elke kolomwijziging per item en bord | Niet opgeslagen (alleen versies van de tekst) | Middel |
-| **Weergaven** | Tabel, kanban, kalender, Gantt, workload, grafiek, kaart, formulier; opgeslagen per bord | Bord: tabel, tijdlijn en formulier, onthouden per browser | **Groot** |
-| **Dashboards** | Widgets over meerdere borden (batterij, workload, grafieken, getallen) | Grafiekblok per database op een pagina | Middel |
-| **Automatiseringen** | Recepten, integraties (Teams, Outlook, mail, webhooks) | Sterk binnen één bord; niets buiten Homebase behalve e-mail | Middel |
-| **Externen** | Gasten op bepaalde borden, deelbare alleen-lezen-links, openbare formulieren | Niets: alleen accounts via de inlog van het EXIT-dashboard; R06 staat op "Niet nu" | **Groot** (als het nodig is) |
-| **Bord koppelen** | Connect boards en mirror-kolommen | Relatie en samentelling bestaan; geen gebruiksvriendelijke "spiegel" | Klein |
-| **Sjablonen** | Een galerij met bord-sjablonen | Eén bordsjabloon | Middel |
-| **Mobiel** | Volwaardige app, push | Niet nu (R87) | Bewust |
+| **Mijn werk** | Al je items over alle borden, per periode | Deels (Toegewezen aan mij, Vandaag) | **Groot** |
+| **Itemkaart** | Zijpaneel met updates, bestanden en activiteit | Een losse pagina | **Groot** |
+| **Updates** | Opmaak, bijlagen, 👍, gezien door, vastzetten, antwoorden per mail | Platte tekst, draadjes, @, oplossen | Middel |
+| **Inbox** | Alle updates van wat je volgt, met direct antwoorden | Een bel met een lijst | **Groot** |
+| **Notificaties** | Per soort en kanaal; een bord volgen | Bel, desktop, samenvatting; geen voorkeuren | Middel |
+| **Activiteitenlog** | Elke kolomwijziging | Niet opgeslagen | Middel |
+| **Weergaven** | Tabel, kanban, kalender, Gantt, workload, grafiek, formulier; opgeslagen per bord | Drie weergaven, per browser | **Groot** |
+| **Dashboards** | Widgets over meerdere borden | Grafiekblok per database | Middel |
+| **Automatiseringen en integraties** | Recepten, Teams, Outlook, mail, webhooks | Sterk binnen één bord; alleen e-mail naar buiten | Middel |
+| **Gasten** | Gasten op borden, deelbare links, openbare formulieren | Niets | **Groot** |
+| **Bord koppelen en spiegelen** | Connect boards, mirror-kolommen | Relatie en samentelling | Klein |
+| **Sjablonen** | Een galerij met bordsjablonen | Eén bordsjabloon | Middel |
+| **Import en export** | Excel in en uit | Import uit Notion, export van pagina's | Middel |
+| **Mobiel** | Volwaardige app met pushmeldingen | Niet nu (R87) | **Opnieuw bekijken** (vraag 7.5) |
 
 ---
 
-## 3. Voorstel: de rangorde
+## 3. Taken: één taak, twee gewichten (de middenweg)
 
-### 3.1 Het kernidee in één zin
-**Pagina's bepalen *waar* iets hoort, borden bepalen *wat er moet gebeuren, door wie en wanneer*, en notities
-bepalen *wat je denkt en vastlegt*.** Werk stroomt van notitie naar bord-item. Het bord-item leeft binnen een
-pagina in een ruimte, en jij voert het uit vanuit Mijn werk.
+### 3.1 Het probleem
+- **Monday is zwaar voor kleine dingen.** Voor "Dirk inlichten" moet je een bord kiezen, een groep, een status en
+  kolommen. Dat doet niemand, en dan verdwijnt het in een notitie.
+- **TickTick is licht, maar staat los.** Een to-do weet niet bij welk project hij hoort. Zie je project, dan zie je je
+  kleine stappen niet, en andersom.
+- **Alles op één hoop is ook niet goed.** Zet je alle to-do's op borden, dan worden de borden vol ruis en voelt het
+  zwaar. Houd je ze los, dan valt het werk uit elkaar. Allebei willen we niet.
+
+### 3.2 De middenweg
+Er is **één soort taak**, in **twee gewichten**. Ze delen een vaste kern en zijn met drie bruggen verbonden.
+
+| | **To-do** (licht, TickTick) | **Item** (zwaar, Monday) |
+|---|---|---|
+| Voor | Eén handeling, voor jezelf | Een project of werk waar anderen op wachten of meekijken |
+| Waar | Je takenlijsten (Postvak In, Persoonlijk, Werk…) | Een bord in een ruimte, in een groep |
+| Velden | Alleen de kern | De kern plus alle kolommen van het bord |
+| Wie ziet het | Alleen jij | Iedereen met toegang tot het bord |
+| Extra | Snel invoeren, herhalen, herinneren | Updates, subitems, automatiseringen, rechten, tijd, tijdlijn |
+
+**De taakkern** is voor beide hetzelfde en betekent overal hetzelfde: titel, klaar, deadline (met tijd), eigenaar,
+prioriteit, herinnering en herhalen.
+- Mijn werk, Overzicht, herinneringen, de samenvatting per mail, Focus en de API lezen allemaal alleen de kern.
+- Daardoor tonen ze een to-do en een item op dezelfde manier en vink je ze op dezelfde manier af.
+- Op een bord zijn deadline, eigenaar en prioriteit **gekozen kolommen** (zie 5.2). Er wordt niet meer gegokt op "de
+  eerste datumkolom".
+- Herinnering en herhalen worden ook op items mogelijk. De herinnering is **persoonlijk**: jij krijgt het seintje, je
+  collega niet.
+
+### 3.3 De drie bruggen
+1. **Ophangen ("hoort bij").** Een to-do kan bij een item horen, zonder zelf een item te worden.
+   - *"Dirk inlichten over periode na kerst"* hoort bij het item *Kerstcampagne 2026*.
+   - In Mijn werk staat onder de to-do een klein label: `↳ Kerstcampagne 2026`.
+   - In het itempaneel staat een tabblad **Mijn stappen (1/3)** met jouw to-do's voor dit item. Alleen jij ziet ze.
+   - Zo zie je je kleine stappen bij het grote werk, zonder het bord te vervuilen.
+2. **Promoveren ("Maak er een item van").** Een to-do die groeit, maak je met één klik een item.
+   - Een to-do groeit als iemand anders erop moet wachten, of als hij langer duurt dan een dag.
+   - Je kiest een bord en een groep. Titel, datum, prioriteit, tekst en geschiedenis gaan mee.
+   - Het is dezelfde rij met hetzelfde id, dus links en @-verwijzingen blijven werken.
+   - Hangt de to-do al bij een item, dan stelt Homebase voor er een **subitem** van te maken.
+   - Andersom kan ook: *Zichtbaar maken* bij een stap maakt er een subitem van, zodat het team hem ziet.
+3. **Afsplitsen ("+ Stap voor mij").** Vanuit een item maak je met één regel een to-do die eraan hangt.
+   - Voorbeeld: je bent eigenaar van *Fotoshoot Linea*. Je typt in het paneel "Locatie bellen ma" en dat wordt een
+     to-do voor maandag, opgehangen aan de fotoshoot.
+
+Twee seintjes houden het in balans. Homebase doet dit niet automatisch; jij beslist:
+- Zijn al je stappen bij een item afgevinkt? Dan vraagt het paneel: *"Alles afgevinkt. Item op Klaar zetten?"*
+- Is een item klaar terwijl jij er nog open stappen bij hebt? Dan zie je in Mijn werk: *"Kerstcampagne is klaar. Je
+  hebt nog 2 stappen open: afvinken of loskoppelen?"*
+
+### 3.4 Vuistregels (Homebase toont ze één keer als hulp, daarna bij twijfel)
+| Vraag | Ja → |
+|---|---|
+| Wacht iemand anders hierop, of moet iemand de status zien? | **Item** |
+| Doen meerdere mensen eraan mee? | **Item** |
+| Duurt het langer dan een dag, of heeft het meerdere stappen? | **Item**, met to-do's eraan |
+| Is het één handeling, alleen voor jou? | **To-do** (eventueel opgehangen aan een item) |
+| Twijfel? | **To-do**. Promoveren kan altijd nog met één klik |
+
+### 3.5 Hoe het eruitziet: Mijn werk in de stijl van TickTick, met Monday erin
+Het huidige scherm Notities & taken wordt **twee schermen in dezelfde TickTick-stijl** (drie kolommen, dezelfde
+sneltoetsen):
+- **Mijn werk**: je to-do's en je items samen;
+- **Notities**: je notitielijsten en mappen.
 
 ```
-Vastleggen  ──►  Organiseren  ──►  Uitvoeren  ──►  Samenwerken  ──►  Terugkijken
- Notities         Bord-item in        Mijn werk,       Updates, Inbox,    Dashboard,
- (TickTick)       een pagina/ruimte   Focus, Uren      automatiseringen   Logboek
-                  (Notion + Monday)   (Monday)         (Monday)           (Notion)
+┌ Mijn werk ────────────────┬─────────────────────────────────────────────────┬ Detail ──────────────────────────┐
+│ ☀ Vandaag            5    │ Vandaag                         [+ T  snel in]  │ Kerstcampagne 2026     ↗  ☆  ✕  │
+│ 📅 Volgende 7 dagen  12   │ ▾ Te laat                                       │ Campagnes › Deze week            │
+│ 📥 Postvak In         3   │  ○ Q1 campagnes volgens AO en 3H   ! 4 dec      │ ● Mee bezig  👤 Ricardo  6 dec   │
+│ ⏳ Wacht op anderen   4   │ ▾ Vandaag                                       │ ─ Mijn stappen (1/3) ─────────── │
+│ ───────────────────────── │  ○ USP teksten naar Luca           !!           │ ✓ Briefing naar Liv              │
+│ TO-DO'S                   │  ○ Dirk inlichten na kerst                      │ ○ Dirk inlichten na kerst  vand. │
+│   Persoonlijk         2   │      ↳ Kerstcampagne 2026                       │ ○ Pop-ups Activate checken  wo   │
+│   Werk                6   │  ■ Kerstcampagne 2026  Campagnes ● Mee bezig 💬2│ [+ Stap voor mij…]               │
+│ BORDEN (ik ben eigenaar)  │  ■ Briefing kerstcarousel  Contentpl. ● Bezig   │ ─ Updates (2) ────────────────── │
+│   Campagnes           2   │ ▸ Morgen (3)  ▸ Deze week (6)  ▸ Later (4)      │ 💬 Liv: hook aangepast  👍       │
+│   Contentplanning     3   │                                                 │ [Schrijf een update…]            │
+└───────────────────────────┴─────────────────────────────────────────────────┴──────────────────────────────────┘
+  ○ = to-do (rond vinkje)     ■ = item (vierkant, met bord en status)
 ```
+- **Snel invoeren** (`T`, ook via een globale sneltoets in de desktop-app). De standaard is een to-do in Postvak In.
+  - `#Campagnes` maakt er een item op dat bord van.
+  - `^Kerstcampagne` hangt de to-do aan dat item.
+  - `!!`, `morgen 10:00` en `elke week` werken zoals nu.
+- **Afvinken** werkt voor beide hetzelfde. Bij een item zet dat de status op de eerste "klaar"-status van het bord, en
+  automatiseringen draaien gewoon mee.
+- **Wacht op anderen** toont items die jij hebt gemaakt of volgt, maar waarvan een ander eigenaar is. Dat is de plek
+  voor "Robert op de hoogte stellen" zodra dat een item is.
+- **Detail rechts**: bij een to-do zijn dat de TickTick-velden plus "Hoort bij". Bij een item is het het itempaneel
+  (4.2).
 
-### 3.2 De hiërarchie
+### 3.6 Wat er verandert ten opzichte van versie 1 van dit plan
+- Er komt **geen** persoonlijk bord "Mijn taken". To-do's blijven in de takenlijsten (rijen in je database
+  "Notities", met de bestaande velden Deadline, Klaar, Prioriteit, Herinnering en Herhalen).
+- De oude databases To Do en Kalender en taken gaan op in die takenlijsten. Daar wees versie 1.28 al naartoe.
+- Actiepunten uit notities worden **standaard een to-do**. Met `@collega` of `#bord` wordt het een item.
+
+### 3.7 Afwegingen
+- **Risico: twee plekken.** Tegenmaatregelen:
+  - één lijst in Mijn werk;
+  - één kern met dezelfde betekenis;
+  - promoveren met één klik;
+  - de vuistregels.
+- **Risico: privé stappen die het team mist.** "Zichtbaar maken" zet een stap om in een subitem. Je ziet bovendien bij
+  een item dát een collega stappen heeft ("Liv: 2 stappen"), maar niet welke. Dat laatste is een vraag (7.2).
+- **Waarom niet alles een item?** Dan is snel invoeren altijd zwaar (welk bord, welke groep) en worden borden
+  rommelig. Met deze opzet blijven borden over werk gaan en lijsten over jouw dag.
+
+---
+
+## 4. Overige onderdelen (UX/UI)
+
+### 4.1 De rangorde
 ```
 Werkplek
-├── Mijn werk            ← al je items van alle borden + je persoonlijke taken      (Monday, persoonlijk)
+├── Mijn werk            ← to-do's én items, je dagelijkse startplek                (TickTick-vorm, Monday-inhoud)
 ├── Inbox                ← updates, @, toewijzingen, automatiseringen; antwoorden    (Monday)
 ├── Notities             ← vastleggen in lijsten en mappen                           (TickTick)
-├── Focus · Uren         ← werken áán een item
-│
+├── Focus · Uren         ← werken áán een to-do of item
 ├── Privé (ruimte)                                                                   (Notion)
-│   ├── Mijn werkplek (pagina)
-│   └── Mijn taken (bord) ← je persoonlijke taken; vervangt To Do en de takenlijsten
-└── Social Media Hub (teamruimte)                                                    (Notion)
-    ├── Hub (pagina) ── toont live: "Open taken van deze hub" (gefilterd bord-blok)
+└── Teamruimte, bijv. Social Media Hub                                               (Notion)
+    ├── Hub (pagina) ── toont live: "Open items van deze hub" (gefilterd bord-blok)
     ├── Contentplanning (bord)                                                        (Monday)
     │   └── Groep → Item → Subitem
-    │        └── per item: Updates · Notities (de itempagina) · Bestanden · Activiteit · Tijd
-    └── Notulen teamoverleg (pagina's) ── actiepunten worden items op een bord
+    │        └── Updates · Notities (de itempagina) · Bestanden · Activiteit · Tijd · Mijn stappen
+    └── Notulen teamoverleg (pagina's) ── actiepunten worden to-do's of items
 ```
 
-Afspraken die daaruit volgen:
-1. **Een taak is altijd een bord-item.** Ook je persoonlijke taken. Die staan op je eigen bord "Mijn taken" in
-   Privé. Daarmee bestaat er één takenmodel, met één betekenis voor "klaar" (de statusgroep) en één deadline (een
-   gekozen datumkolom).
-2. **Een notitie is geen taak.** Een notitie kan actiepunten *bevatten* die je met één klik tot item maakt. Het
-   actiepunt in de notitie wordt dan een live chip naar dat item.
-3. **Een bord woont altijd in een ruimte, onder een pagina.** De pagina is de context (doel, briefing, links). Het
-   bord is het werk. Zo blijft de Notion-boom de kaart van je omgeving.
-4. **Mijn werk is de enige plek waar je dagelijks begint.** Overzicht wordt een dashboard (zie 4.8). Vandaag en
-   Volgende 7 dagen verhuizen van Notities naar Mijn werk.
-
-### 3.3 Wat dit betekent voor Notities & taken
-Het scherm wordt **Notities**: lijsten, mappen, vastzetten, snel invoeren en een rustige schrijfruimte. De TickTick-
-functies voor taken (prioriteit, herinnering, herhalen, slimme lijsten Vandaag en 7 dagen) verhuizen naar
-**items**, zodat ze ook op elk bord werken:
-- prioriteit wordt een gewone kolom;
-- herhalen wordt een eigenschap van een item (zie 4.1);
-- een herinnering wordt **persoonlijk per item** (jij krijgt een seintje, je collega niet).
-
-Dit is de grootste keuze in het plan. Zie vraag 7.2.
-
----
-
-## 4. Onderdelen (UX/UI)
-
-### 4.1 Mijn werk (nieuw, vervangt de takenkant van Notities en de widget "Vandaag")
-```
-┌ Mijn werk ─────────────────────────────────────────────────────── [+ Taak  T] [Filter ▾] [Weergave: Lijst | Kalender | Bord] ┐
-│ ▾ Te laat (2)                                                                                                                │
-│   ○ Q1 Marketing campagnes volgens AO en 3H   Mijn taken          ● Te doen   4 dec  🔴                                     │
-│ ▾ Vandaag (3)                                                                                                                │
-│   ○ USP teksten vertalen en naar Luca sturen  Mijn taken          ● Bezig     vandaag  ▶ focus                               │
-│   ○ Briefing kerstcarousel                    Contentplanning ·   ● Mee bezig vandaag  💬 2                                  │
-│                                               Social Media Hub                                                              │
-│ ▸ Deze week (5)   ▸ Volgende week (1)   ▸ Later (4)   ▸ Zonder datum (7)                                                     │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-```
-- De bronnen zijn je bord "Mijn taken" en elk item op elk bord waar jij in een personenkolom staat. Een opgeslagen
-  filter kan ook "waar ik volger ben" meenemen.
-- Status, datum en afvinken pas je direct in de rij aan. De wijziging gaat naar het bord en volgt de rechten en
-  automatiseringen daar.
-- Klik je op een rij, dan opent het itempaneel (4.2). Een rij slepen naar een andere dag verzet de datum.
-- **Snel invoeren** (`T`, ook via een globale sneltoets in de desktop-app) gebruikt de bestaande `parseQuickAdd`.
-  Nieuw is het doel: zonder doel komt de taak op "Mijn taken", met `#Contentplanning` op dat bord, met `@Liv` wordt
-  Liv eigenaar.
-- Herhalen: dezelfde regels als nu bij notities (`Herhalen`), maar als eigenschap van een item. Dan werkt het op elk
-  bord en dubbelt het niet met de automatisering "elke week".
-
-### 4.2 Itempaneel (nieuw, overal hetzelfde)
-Monday-kaart rechts in beeld, vanuit het bord, Mijn werk, de Inbox, een pagina of een notitie:
-```
-┌ Briefing kerstcarousel ──────────────────────────── [↗ Als pagina] [☆ Volgen] [✕] ┐
-│ Contentplanning › Deze week                                                        │
-│ Status ● Mee bezig   Eigenaar 👤 Liv   Datum 4–6 dec   Prioriteit Hoog   ⏱ 1u20   │
-├ Updates (2) │ Notities │ Subitems (3) │ Bestanden │ Activiteit ────────────────────┤
-│ 💬 Ricardo: @Liv kun je de hook nog scherper maken?                    👍 1  ↩     │
-│ ⚙ Automatisering "Klaar → naar groep Gepland" heeft dit item verplaatst            │
-│ [ Schrijf een update… @ om iemand te noemen, sleep een bestand ]                   │
-└────────────────────────────────────────────────────────────────────────────────────┘
-```
-- **Notities** is de bestaande itempagina (BlockNote/Yjs). Hier zie je hoe het Notion-deel ín het Monday-item
-  leeft.
-- **Activiteit** is nieuw: een log van kolomwijzigingen (zie 4.6).
+### 4.2 Itempaneel (overal hetzelfde)
+Monday-kaart rechts in beeld, te openen vanuit het bord, Mijn werk, de Inbox, een pagina of een notitie.
+- Tabbladen:
+  - **Updates**;
+  - **Notities** (de itempagina: Notion ín het Monday-item);
+  - **Subitems**;
+  - **Mijn stappen** (3.3);
+  - **Bestanden**;
+  - **Activiteit** (4.6).
 - De URL wordt `?item=<id>`, zodat je het paneel kunt delen en de terugknop werkt.
 
-### 4.3 Borden ín pagina's (Notion × Monday)
-- Een bord-blok in een pagina toont de **hoofdtabel van het bord** (BoardView), niet de Notion-weergaven.
-- **Gekoppelde weergave per blok**, met een eigen filter, groepering en zichtbare kolommen, opgeslagen in het blok
-  en niet in de database. Voorbeeld: de hubpagina toont "Open items van deze week", de notulenpagina toont "Items
-  uit dit overleg".
-- `/bord` maakt een echt bord. Nieuw: `/bord koppelen` voegt een bestaand bord in met een eigen filter.
-- **Weergaven op borden**: kanban, kalender, tijdlijn, grafiek en workload, opgeslagen in het bordschema (gedeeld)
-  zoals bij databases. Persoonlijke filters blijven per persoon.
+### 4.3 Borden ín pagina's
+- **Een bord-blok toont de hoofdtabel van het bord.**
+- **Elk blok krijgt zijn eigen gekoppelde weergave**, met een eigen filter, groepering en zichtbare kolommen.
+  Voorbeeld: de hubpagina toont "Open items deze week".
+- **Bord maken en invoegen:** `/bord` maakt een echt bord, en `/bord koppelen` voegt een bestaand bord in.
+- **Bord-weergaven:** kanban, kalender, tijdlijn, grafiek en workload, opgeslagen in het bordschema.
 
-### 4.4 Notities ↔ items (TickTick × Monday)
-- **Actiepunt maken**: in een notitie of op een notulenpagina zet je bij een checkbox-regel `@persoon` en een datum.
-  Daarna kies je *Maak item* (knop of `Ctrl+Enter`) en een bord. De regel wordt een live itemchip met status en
-  eigenaar. Vink je de chip af, dan wordt het item afgerond. Dit is R41 uit het bouwplan.
-- **In één keer**: *Actiepunten uit deze notitie* zet alle open checkboxen in één venster om. Je kunt vooraf per
-  regel bord en eigenaar kiezen.
-- **Gekoppelde notities**: een notitie kan bij een item horen (relatie). Het item toont ze onder *Notities*; de
-  notitie toont het item bovenaan.
-- **Itemchips overal**: `@` in de editor vindt ook items, met icoon, status en eigenaar. Nu zie je die alleen als
-  "pagina".
+### 4.4 Notities → to-do's en items
+- **Actiepunt maken.** Kies op een checkbox-regel in een notitie of notulen *Maak taak* (`Ctrl+Enter`). Zonder
+  verdere aanwijzing wordt het een to-do. Met `@persoon` of `#bord` wordt het een item. De regel wordt een live chip.
+- **Alles in één keer.** *Actiepunten uit deze notitie* zet alle open checkboxen tegelijk om (R41).
+- **Gekoppelde notities.** Een notitie kan bij een item horen. Het item toont hem onder Notities.
+- **Itemchips en to-do-chips met `@`.** In de editor vindt `@` ook to-do's en items, met hun status.
 
 ### 4.5 Inbox en notificaties
-- **Inbox** (eigen scherm; de bel blijft de snelle ingang) met tabbladen *Alles*, *Ik ben genoemd*, *Toegewezen* en
-  *Bewaard*. Je antwoordt direct in de Inbox, markeert gelezen of bewaart een melding.
-- **Volgen per bord** met drie standen: *Alles*, *Alleen @ en toewijzingen*, *Niets*. Nu kun je een heel bord niet
-  volgen.
-- **Voorkeuren per soort en kanaal**: Homebase, desktop en e-mail (direct of in de samenvatting). Een @-vermelding en
-  een toewijzing kunnen bijvoorbeeld direct een mail sturen.
-- **Updates**:
-  - opmaak (vet, lijst, link);
-  - bijlagen via de bestaande bestandsopslag;
-  - één reactie (👍);
-  - "gezien door";
+- **Inbox** met de tabbladen *Alles*, *Ik ben genoemd*, *Toegewezen* en *Bewaard*. Je antwoordt direct, markeert
+  gelezen of bewaart.
+- **Een bord volgen** kan in drie standen: *Alles*, *Alleen @ en toewijzingen* of *Niets*.
+- **Voorkeuren per soort melding en per kanaal**: Homebase, desktop, e-mail en eventueel Teams (zie 4.12).
+- **Updates krijgen meer mogelijkheden**:
+  - opmaak en bijlagen;
+  - 👍;
+  - zien wie de update gelezen heeft;
   - een update vastzetten;
-  - @team (alle leden van een ruimte).
-- Desktop: meldingen openen in het itempaneel. Daarvoor is een uitbreiding van `homebaseDesktop` nodig (zie hoofdstuk
-  6).
+  - @team.
+- **Op desktop opent een melding het itempaneel.**
 
 ### 4.6 Activiteitenlog
-Een nieuwe tabel `item_activity`: wie, wat, van, naar en wanneer per kolomwijziging. Die wordt gevuld waar
-`updateRow` nu al automatiseringen en volgers aanroept. Het log is de basis voor het tabblad Activiteit, een
-bord-activiteitenlog, ongedaan maken en dashboards over tijd (doorlooptijd, burndown). Verborgen kolommen blijven
-verborgen, ook in het log.
+Een tabel `item_activity` legt elke kolomwijziging vast: wie, wat, van, naar en wanneer.
+- Hij wordt gevuld op de plek waar `updateRow` nu al automatiseringen en volgers aanroept.
+- Hij voedt het tabblad Activiteit, het log per bord, ongedaan maken en dashboards over tijd.
+- Verborgen kolommen blijven verborgen, ook in het log en voor externen.
 
-### 4.7 Automatiseringen (verder dan één bord)
-Nieuwe triggers:
+### 4.7 Automatiseringen
+**Nieuwe triggers:**
 - er komt een update bij;
-- een formulier wordt ingestuurd;
+- er komt een formulier binnen;
 - alle subitems zijn klaar;
-- het item waar dit item op wacht, is klaar;
-- een actiepunt in een notitie wordt een item.
+- het item waar dit op wacht is klaar;
+- een externe wijzigt iets.
 
-Nieuwe acties:
+**Nieuwe acties:**
 - het hoofditem op klaar zetten;
-- een notitie maken of koppelen;
-- een bericht in een **Teams**-kanaal zetten (via Microsoft Graph; de mail loopt al via Graph);
-- een **Outlook**-agenda-item maken;
-- een uitgaande webhook.
+- een notitie of to-do koppelen;
+- een bericht naar Teams (4.12);
+- een Outlook-afspraak maken;
+- een webhook aanroepen.
 
-Verder een **receptengalerij** op werkplekniveau, met recepten die je in één klik op een bord zet.
+Daarnaast komt er een **galerij met recepten** voor de hele werkplek.
 
 ### 4.8 Overzicht wordt een dashboard
-Widgets over borden heen:
-- Mijn werk vandaag (afvinkbaar);
+Overzicht krijgt widgets die over borden heen kijken:
+- Mijn werk vandaag (af te vinken);
 - workload per persoon;
 - statusbatterij per bord;
 - deadlines deze week;
 - recente updates;
-- focustijd vandaag.
+- focustijd.
 
-Het grafiekblok krijgt *meerdere borden* als bron en *over tijd* (uit het activiteitenlog).
+Het grafiekblok kan dan ook meerdere borden en een periode als bron nemen.
 
 ### 4.9 Sjablonen: je eigen omgeving bouwen
-- Een **hubsjabloon** is een pagina met borden, automatiseringen en een formulier in één pakket. Denk aan
-  *Campagne*, *Contentplanning*, *Influencers*, *Fotoshoot* en *Productlancering*.
-- **Bord dupliceren** kan met of zonder items, inclusief rechten en automatiseringen. Dat is nog niet gecontroleerd
-  in `duplicate.ts`.
-- Een **galerij** bij "Nieuw bord" vervangt de ene bordsjabloon.
+- **Hubsjablonen**: een pagina met borden, automatiseringen en een formulier, als één geheel. Voorbeelden: Campagne,
+  Contentplanning, Influencers, Fotoshoot, Productlancering.
+- **Bord dupliceren**, met of zonder items, inclusief rechten en automatiseringen.
+- **Een galerij** bij "Nieuw bord".
 
 ### 4.10 Zoeken en navigatie
-- De zijbalk bovenin wordt: Zoeken · **Mijn werk** · **Inbox** · Notities · Overzicht · Focus · Uren.
-- Zoeken en Ctrl+K tonen het soort resultaat (pagina, bord, item, notitie) met status, en vinden ook updates en
-  kolomwaarden.
-- Ctrl+K krijgt acties: *Nieuwe taak*, *Nieuwe notitie* en *Nieuw item op…*.
+- **Zijbalk:** Zoeken · **Mijn werk** · **Inbox** · Notities · Overzicht · Focus · Uren.
+- **Zoeken en Ctrl+K** laten zien wat elk resultaat is (pagina, bord, item, to-do, notitie) en tonen de status.
+- **Ctrl+K krijgt acties:** *Nieuwe to-do*, *Nieuwe notitie*, *Nieuw item op…*.
 
-### 4.11 Samenwerken met externen (afhankelijk van vraag 7.4)
-Drie niveaus, van licht naar zwaar:
-1. **Openbaar formulier**, zonder inloggen, met een bevestiging per mail. Geschikt voor influencers, scholen en
-   aanvragen. Je ziet de inzendingen als items.
-2. **Alleen-lezen-link** naar een bord of een gekoppelde weergave, met een vervaldatum, zonder updates of
-   persoonsgegevens van collega's.
-3. **Gastaccount** op één bord of één ruimte, met updates en het eigen werk aanpassen. Het voorstel is dit te doen via
-   **Entra ID B2B-gasten**, zodat IT de identiteit beheert en Homebase geen eigen wachtwoorden krijgt. Een gast ziet
-   alleen wat expliciet gedeeld is. Een @-vermelding ziet de gast niet in de ledenlijst van ruimtes waar die geen
-   toegang toe heeft.
+### 4.11 Externen: meekijken en meewerken, standaard niets
+**Uitgangspunt:** een externe ziet **niets**, behalve wat je expliciet met diegene deelt. Delen gebeurt altijd via
+een **externe weergave**, nooit via een ruimte of een pagina.
+
+**Wat leg je vast in een externe weergave?**
+
+| Instelling | Voorbeeld (bord Influencers 2026) |
+|---|---|
+| Bord | Influencers 2026 |
+| Welke groepen | Alleen "Lopende samenwerkingen" |
+| Welke items | Alleen items waar *Influencer = deze persoon* (een filter met "is de bekijker") |
+| Welke kolommen zichtbaar | Briefing, Deadline, Status, Content (bestanden) |
+| Welke kolommen bewerkbaar | Status, Content |
+| Mag items toevoegen | Nee (of: alleen in groep "Ideeën") |
+| Updates | Alleen updates die zijn gemarkeerd als *zichtbaar voor extern* |
+| Verloopt op | 31 januari 2027 |
+
+Fee, contactgegevens van anderen, interne notities en alle andere items blijven onzichtbaar.
+
+**Wat een externe nooit ziet of kan:**
+- de zijbalk met ruimtes, andere borden, Notities, Mijn werk, Overzicht, Focus en Uren;
+- de ledenlijst. Een externe ziet alleen de namen van mensen op zijn eigen items en in updates die voor hem zichtbaar
+  zijn;
+- zoeken buiten de weergave;
+- `@` noemen van mensen buiten de weergave;
+- automatiseringen;
+- het activiteitenlog van verborgen kolommen;
+- relaties, samentellingen en terugverwijzingen naar ander werk;
+- exporteren;
+- de API en MCP (externen krijgen geen tokens);
+- iets delen of mensen uitnodigen.
+
+**Updates en notities op items:**
+- Op een bord met externe weergaven is elke update **standaard intern**. Wie schrijft, zet *Zichtbaar voor extern*
+  aan. Zo'n update krijgt een oranje rand, zodat je ziet dat hij naar buiten gaat.
+- De itempagina (interne notities) is nooit zichtbaar voor externen. Wat een externe moet lezen, staat in een eigen
+  kolom (bijvoorbeeld *Briefing*).
+
+**Hoe het voor de externe eruitziet:**
+- een kaal scherm "Gedeeld met jou", met zijn weergaven;
+- per weergave de tabel of het kanban-bord;
+- het beperkte itempaneel;
+- bestanden uploaden naar de toegestane kolommen.
+
+Meldingen en mails aan externen gaan alleen over hun eigen weergave en noemen geen andere items.
+
+**Inloggen.** Externen hebben geen account op het EXIT-dashboard. Er zijn drie mogelijkheden (vraag 7.3):
+- **a. Inlogcode per e-mail.** Homebase beheert dit zelf, zonder wachtwoorden. De sessie duurt kort en de toegang is
+  direct in te trekken.
+- **b. Entra ID B2B-gast.** IT beheert de identiteit, maar het moederbedrijf moet dit toestaan.
+- **c. Een account op het EXIT-dashboard met een externe rol.**
+- **Advies:** a. Het is het minst afhankelijk van derden en het past bij "standaard niets".
+
+**Beheer:**
+- Per bord ziet de eigenaar **Wie heeft toegang van buiten**: per externe de weergave, de rechten, wanneer diegene
+  voor het laatst langs was, en een knop **Intrekken**.
+- Beheerders zien alle externen op één plek.
+- Elke inlog en elke wijziging door een externe komt in het auditlog.
+
+**Techniek:**
+- `users.kind = 'extern'`.
+- Externen krijgen nooit toegang via ruimtes of `page_grants`. Toegang loopt alleen via `external_views`.
+- Elke route krijgt een filter op die weergave: pagina's, rijen, zoeken, meldingen, mail, samenvatting, `myTasks`,
+  relaties, terugverwijzingen, bestanden en export. De bestaande `redactSchema`/`redactRows` met kolom- en
+  groepregels zijn de basis. Een externe weergave wordt een strengere variant daarvan, met daarbovenop een filter
+  per item.
+- **Een eigen testset met elke route als "externe" is verplicht vóór livegang.** Laat daarna een tweede persoon
+  (Sven) de rechten aanvallen. De repository is openbaar, dus fouten zijn makkelijk te vinden.
+
+### 4.12 Teams
+Met "meldingen in Teams" bedoel ik Microsoft Teams, dat jullie al de hele dag open hebben. Het kan op twee manieren:
+1. **Persoonlijke meldingen.** Word je genoemd of toegewezen, of komt er een update bij iets wat je volgt? Dan stuurt
+   Homebase je een chatbericht in Teams, met een knop naar het item. Dat komt naast of in plaats van de mail en de
+   desktop-app. Het voordeel: wie Homebase niet open heeft (straks de collega's), mist niets.
+2. **Berichten in een kanaal via een automatisering.** Bijvoorbeeld: *"Als de status Klaar wordt, zet dan een bericht
+   in het kanaal Marketing: 'Kerstcarousel staat klaar om te plannen'."*
+
+Monday heeft deze koppeling ook. Collega's die op dit moment Monday-meldingen in Teams krijgen, missen die dus bij de
+overstap. Technisch loopt het via Microsoft Graph (de mail gaat daar al via) of via een Teams-workflow per kanaal. Of
+het mag, hangt af van het beleid van het moederbedrijf voor de Teams-omgeving.
 
 ---
 
 ## 5. Techniek: wat er onder moet
 
-1. **Werkindex** (tabel `work_items`, bijgewerkt bij elke rijwijziging). Per item: bord, ruimte, eigenaars
-   (persoon-ids), deadline, statusgroep, klaar en prioriteit. Hij voedt Mijn werk, de Inbox, herinneringen, de
-   samenvatting per mail, dashboards en workload. Hij vervangt de `LIKE`-zoekactie van 3000 rijen. De rechten per
-   kolom en groep blijven bij het lezen gelden.
-2. **Bordinstellingen in het schema**: `board.dueProperty` (welke datum de deadline is), `board.ownerProperty` (wie
-   eigenaar is), weergaven en, per bord, standaardvolgers. Geen giswerk meer op "de eerste datumkolom".
-3. **Eén definitie van klaar en taak**: een functie in `db-model.ts` die het scherm Notities, `myTasks` en de
-   werkindex allemaal gebruiken. Daarmee verdwijnt punt 1.5.3.
-4. **Persoonlijke laag per item**: een tabel `item_user` (herinnering, bewaard, volgniveau, gelezen tot) in plaats van
-   kolommen op het item.
-5. **Migratie**: de takenlijsten uit Notities, To Do en Kalender en taken gaan naar het bord "Mijn taken". Deadline,
-   prioriteit, herhalen en herinnering gaan mee. De oude databases blijven alleen-lezen als archief.
-6. **API/MCP** (afspraak in AGENTS.md): elke nieuwe functie krijgt een tool. Denk aan `my_work`, `get_inbox`,
-   `reply_update`, `convert_action_items`, `follow_board`, `set_notification_prefs` en `get_item_activity`.
-   `my_tasks` blijft bestaan als alias.
+1. **Taakkern** (`src/lib/task-core.ts`): één functie die van elke rij zegt of het een taak is, en wat titel, klaar,
+   deadline, eigenaar, prioriteit, herinnering, herhalen en "hoort bij" zijn. Het scherm Notities, `myTasks`, de
+   herinneringen, de samenvatting en de werkindex gebruiken allemaal alleen deze functie.
+2. **Bordinstellingen in het schema**: `board.dueProperty`, `board.ownerProperty` en `board.priorityProperty`, plus
+   opgeslagen weergaven en standaardvolgers.
+3. **Werkindex** (tabel `work_items`): de kern per to-do en per item, bijgewerkt bij elke wijziging aan een rij. Hij
+   voedt Mijn werk, de Inbox, herinneringen, dashboards en workload. Hij vervangt de `LIKE`-zoekactie. De rechten
+   (en de filters voor externen) blijven bij het lezen gelden.
+4. **Persoonlijke laag per item**: tabel `item_user` met herinnering, bewaard, volgniveau en gelezen-tot. Zo krijgt een
+   item een herinnering die alleen voor jou is.
+5. **"Hoort bij"** wordt een relatieveld op je takenlijsten, naar items op elk bord. Het is alleen zichtbaar voor jou
+   (het staat op jouw rij).
+6. **Promoveren**: een rij verhuist naar een andere database, met dezelfde id en tekst, en de velden worden op naam en
+   type overgezet. Nu weigert `movePage` dit ("Een rij blijft in zijn database", `access.ts:436`). Dit wordt een
+   eigen, gecontroleerde actie.
+7. **Migratie**: To Do en Kalender en taken gaan naar de takenlijsten in Notities. De oude databases blijven
+   alleen-lezen als archief.
+8. **Externen**: `users.kind`, `external_views`, inloggen met een code per e-mail, en de testset (4.11).
+9. **API/MCP** (afspraak in AGENTS.md): `my_work`, `promote_task`, `link_task_to_item`, `get_inbox`, `reply_update`,
+   `convert_action_items`, `follow_board`, `set_notification_prefs`, `get_item_activity` en
+   `manage_external_view`. `my_tasks` blijft bestaan als alias.
 
 ---
 
-## 6. Fasering
+## 6. Fasering en de overstap van monday.com
 
-Per fase een `minor`-versie. De desktop-app gaat mee volgens AGENTS.md. Grootte: S = dagen, M = 1–2 weken,
-L = 3+ weken (één ontwikkelaar met Claude Code, ruwe schatting).
+### 6.1 Fases
+Per fase komt er een `minor`-versie en gaat de desktop-app mee (AGENTS.md). S = dagen, M = 1–2 weken, L = 3+ weken.
+Het is een ruwe schatting voor één ontwikkelaar met Claude Code.
 
 | Fase | Inhoud | Desktop-schil | Grootte |
 |---|---|---|---|
-| **0. Opruimen** | De punten uit 1.5, één definitie van taak en klaar, `board.dueProperty`, werkindex | n.v.t. | M |
-| **1. Werk centraal** | Itempaneel, Mijn werk, bord "Mijn taken" met migratie, snel invoeren met doelbord, zijbalk | Globale sneltoets voor snel invoeren | L |
-| **2. Borden in pagina's** | BoardView als blok, gekoppelde weergave per blok, `/bord` (en koppelen), weergaven op borden opslaan (kanban, kalender) | n.v.t. | M |
-| **3. Notities ↔ items** | Actiepunt maken, in één keer omzetten, itemchips, gekoppelde notities | n.v.t. | M |
-| **4. Samenwerken** | Inbox, bord volgen, voorkeuren per kanaal, updates met opmaak, bijlagen, 👍 en gezien, activiteitenlog | Melding opent het itempaneel; badge telt de Inbox | L |
-| **5. Automatiseren en overzien** | Nieuwe triggers en acties, Teams/Outlook, receptengalerij, dashboard-widgets, workload, hubsjablonen | n.v.t. | L |
-| **6. Externen** | Afhankelijk van 7.4: formulier, link of gast | Eventueel een inlogdomein in `IN_APP_HOSTS` | M–L |
+| **0. Opruimen** | De punten uit 1.5, taakkern, bordinstellingen, werkindex | n.v.t. | M |
+| **1. Werk centraal** | Mijn werk (3.5), itempaneel, de drie bruggen, snel invoeren, migratie van To Do, zijbalk | Globale sneltoets voor snel invoeren | L |
+| **2. Borden in pagina's** | Hoofdtabel als blok, gekoppelde weergaven, `/bord`, kanban en kalender op borden | n.v.t. | M |
+| **3. Notities → werk** | Actiepunten, chips, gekoppelde notities | n.v.t. | M |
+| **4. Samenwerken** | Inbox, bord volgen, meldingsvoorkeuren, betere updates, activiteitenlog, Teams-meldingen (als dat mag) | Een melding opent het itempaneel; de badge telt de Inbox | L |
+| **5. Externen** | Externe weergaven, inlogcode, beheer, auditlog, testset en rechtentest | Domein voor externen buiten `IN_APP_HOSTS` laten | L |
+| **6. Automatiseren en overzien** | Nieuwe triggers en acties, receptengalerij, dashboards, workload, hubsjablonen | n.v.t. | L |
+| **7. Overstap** | Pariteit afronden, import uit Monday-Excel, proefperiode met collega's (6.2–6.4) | n.v.t. | M |
 
-Fase 0 kan meteen. Fase 1 en 3 leveren samen de meeste "harmonie" op. Fase 4 en 6 hangen af van je antwoorden.
+Fase 0 kan meteen. Fase 1 levert het meeste op.
+
+### 6.2 Pariteit
+- **Wat gebruiken de collega's?** Na de sessie op Ricardo's laptop maken we een lijst. Per team: de borden, de
+  kolomtypes, de weergaven, de automatiseringen en integraties, wie gast is, en wat men op de telefoon doet.
+- **Elk punt krijgt een label:**
+  - *moet vóór de overstap*;
+  - *mag later*;
+  - *doen we anders*.
+- **Wat op "moet" staat, gaat vóór fase 6.**
+
+### 6.3 Import uit Monday
+De API mag niet. Daarom gebruiken we de **Excel-export per bord**, die iedere gebruiker zelf kan downloaden. Daarna
+kies je in Homebase *Importeren uit Monday*:
+- groepen worden groepen;
+- kolommen worden kolomtypes;
+- items worden items, en subitems worden subitems;
+- updates worden updates, voor zover ze in de export staan.
+
+Automatiseringen, rechten en weergaven gaan niet mee. Die zetten we met een overstapchecklist per bord opnieuw op.
+
+### 6.4 Wanneer is iedereen overtuigd? (voorstel)
+1. **Eén team werkt 4 weken alleen in Homebase**, met zijn echte borden. Dat gaat in de vorm van het testplan voor
+   Notion.
+2. **Er staat geen enkel *moet*-punt meer open.**
+3. **Elke collega zegt "ja" of "ja, mits".** Elke *mits* wordt een punt op de lijst.
+4. **Pas dan stappen de andere teams over**, één voor één. Monday wordt alleen-lezen en daarna opgezegd.
 
 ---
 
-## 7. Vragen aan jou
+## 7. Vragen
 
-### 7.1 Homebase en het echte monday.com (de belangrijkste vraag)
-Besluit B3 (26-11) zegt: **Monday blijft voor projecten waar collega's buiten de stagiairs op wachten.** In jouw
-notities gaat veel werk juist naar die collega's (Dirk, Robert, Gijs, Luca). Wat wil je?
-- **a.** Homebase vervangt monday.com voor de stagiairs; collega's kijken mee als lid of gast. B3 vervalt.
-- **b.** Beide blijven. Homebase koppelt met monday.com, zodat een item op een gekoppeld bord in beide bestaat
-  (twee kanten op, via de monday-API). Dat is technisch zwaar en het monday-account moet de API openzetten.
-- **c.** Beide blijven, alleen een link. Mijn werk toont hooguit monday-items die aan jou zijn toegewezen,
-  alleen-lezen.
-- **Mijn advies:** begin met **c**, bouw fase 0–3, en beslis over **a** na een testperiode.
+### Beantwoord op 2 december
+- 7.1 Homebase vervangt Monday, zonder hybride werken → besluit B3 is herzien.
+- 7.2 Taken: een middenweg → hoofdstuk 3.
+- 7.3 Externen: meekijken en meewerken, strak afgeschermd → 4.11.
+- 7.4 Teams: uitleg in 4.12.
 
-### 7.2 Persoonlijke taken worden bord-items
-Akkoord dat To Do en de takenlijsten in Notities overgaan naar een bord "Mijn taken", en dat het scherm alleen
-**Notities** heet? Of wil je de lichte TickTick-taken (zonder kolommen) houden naast items?
-
-### 7.3 Wie werkt er op de borden?
-Alleen stagiairs, of ook het marketingteam? Iedereen met een account van het EXIT-dashboard kan nu inloggen. Dat
-bepaalt rechten, @team en hoe zwaar de Inbox moet worden.
-
-### 7.4 Externen
-Wie zijn "externen" voor jou? Influencers, bureaus, fotografen, school of stagebegeleider, Simba Dickie? En wat moeten
-ze kunnen: alleen iets aanleveren (formulier), meekijken (link) of meewerken (gast)? Mag het via Entra B2B-gasten,
-en wie bij IT moet daar akkoord op geven?
-
-### 7.5 Notificaties buiten Homebase
-Moeten meldingen ook in **Teams** komen (chat of kanaal), of zijn mail en de desktop-app genoeg? Wil je bij een
-@-vermelding direct een mail, of alleen de samenvatting?
-
-### 7.6 Actiepunten uit notities
-Alleen met de hand (checkbox, @ en datum), of mag Homebase een taalmodel (Claude) laten voorstellen welke zinnen
-actiepunten zijn? Dat kost per gebruik, en de tekst gaat dan naar een externe dienst. Daarvoor moet ook een
-privacy-afspraak komen.
-
-### 7.7 Focus en uren
-Mag een focussessie op een item automatisch als uren op dat item tellen? Of blijft focus privé en zijn uren voor
-het team?
-
-### 7.8 Telefoon
-R87 staat op "Niet nu". Monday leunt op pushmeldingen via de telefoon. Blijft het "Niet nu", of wil je voor de Inbox
-en Mijn werk een lichte mobiele weergave (een PWA met pushmeldingen)?
-
-### 7.9 Overzicht
-Wordt Overzicht het dashboard (4.8) en Mijn werk de startplek? Of wil je dat `/` naar Mijn werk gaat in plaats van naar
-je werkplekpagina?
-
-### 7.10 Volgorde en tijd
-Klopt de volgorde van de fases voor jou? Hoeveel tijd is er (nog steeds ongeveer 3 dagen per week)? Wil je fase 0
-nu al als losse opruimronde?
+### Nieuwe en open vragen
+1. **De middenweg.** Klopt "één taak, twee gewichten" met de drie bruggen (hoofdstuk 3) voor jou? En is Mijn werk als
+   TickTick-scherm met items erin het beeld dat je voor ogen had?
+2. **Mijn stappen.** Mogen collega's bij een item zien *dát* jij stappen hebt ("Liv: 2 stappen"), of blijft dat
+   helemaal privé?
+3. **Een kleine taak voor een collega.** Is "Dirk inlichten" voor jou een to-do (jij doet het: Dirk inlichten), of
+   iets wat Dirk moet doen? In het tweede geval wordt het volgens de vuistregels altijd een item. Wil je daarvoor per
+   team een licht bord **Verzoeken**, zodat het snel blijft?
+4. **Teams.** Wil je persoonlijke meldingen, berichten in een kanaal via automatiseringen, of allebei? En weet je of het
+   moederbedrijf koppelingen met de Teams-omgeving toestaat?
+5. **Externen inloggen.** Akkoord met een inlogcode per e-mail (advies)? Of moet het via IT met B2B-gasten?
+6. **Updates op borden met externen.** Akkoord dat elke update standaard intern is, en je *zichtbaar voor extern* zelf
+   aanzet?
+7. **Telefoon.** Monday heeft een app, en collega's verwachten die waarschijnlijk. Gaat R87 van "Niet nu" naar
+   "Moet" vóór de overstap? Mijn voorstel: een mobiele webversie van Mijn werk, de Inbox en het itempaneel, met
+   pushmeldingen (PWA). Geen app in de App Store.
+8. **AI binnen Homebase.** Het moederbedrijf staat in Monday geen AI toe. Geldt dat ook voor Homebase? Dat bepaalt of
+   Claude bijvoorbeeld actiepunten mag voorstellen, en of de Homebase-MCP voor collega's mag blijven bestaan.
+9. **Focus en uren.** Mag een focussessie op een item automatisch als uren tellen?
+10. **Volgorde en tijd.** Klopt de volgorde van de fases? Mag fase 0 nu al als losse opruimronde?
 
 ---
 
 ## 8. Bronnen in de code
-- Borden: `src/lib/board-model.ts`, `src/lib/boards.ts`, `src/components/board/BoardView.tsx`, `RulesDialog.tsx`,
-  `AutomationsDialog.tsx`
-- Automatiseringen: `src/lib/automation-model.ts`, `src/lib/automations.ts`, `src/background-jobs.ts`
-- Notities en taken: `src/lib/notes.ts`, `src/lib/notes-model.ts`, `src/lib/databases.ts` (`myTasks`, r. 671–830),
-  `src/components/database/TickTickView.tsx`
-- Pagina's en blokken: `src/components/editor/PageEditor.tsx`, `src/components/editor/schema.tsx`,
+- **Borden:** `src/lib/board-model.ts`, `src/lib/boards.ts`, `src/components/board/BoardView.tsx`,
+  `RulesDialog.tsx`, `AutomationsDialog.tsx`
+- **Automatiseringen:** `src/lib/automation-model.ts`, `src/lib/automations.ts`, `src/background-jobs.ts`
+- **Notities en taken:** `src/lib/notes.ts`, `src/lib/notes-model.ts`, `src/lib/databases.ts` (`myTasks`,
+  r. 671–830), `src/components/database/TickTickView.tsx`
+- **Pagina's en blokken:** `src/components/editor/PageEditor.tsx`, `src/components/editor/schema.tsx`,
   `DatabaseBlock.tsx`
-- Meldingen: `src/lib/notifications.ts`, `src/lib/follows.ts`, `src/lib/digest.ts`, `src/lib/note-reminders.ts`,
-  `desktop/src/meldingen.ts`
-- Rechten: `src/lib/permissions.ts`, `src/lib/access.ts`
-- Eerdere besluiten: `docs/bouwplan.md` (B3), `docs/beoordeling-eisen.html` (R06, R41, R87)
+- **Meldingen:** `src/lib/notifications.ts`, `src/lib/follows.ts`, `src/lib/digest.ts`,
+  `src/lib/note-reminders.ts`, `desktop/src/meldingen.ts`
+- **Rechten:** `src/lib/permissions.ts`, `src/lib/access.ts` (o.a. `movePage`, r. 436)
+- **Eerdere besluiten:** `docs/bouwplan.md` (B3, nu herzien), `docs/beoordeling-eisen.html` (R06, R41, R87)
