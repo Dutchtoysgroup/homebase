@@ -588,3 +588,56 @@ describe("snel toevoegen: korte dagnamen en ongeldige datums (bugcheck groep D)"
     expect(parseQuickAdd("Oud en nieuw 31-12", TODAY)).toEqual({ title: "Oud en nieuw", day: "2026-12-31" });
   });
 });
+
+describe("herhalende taken op een bord en veel notities (groep K)", () => {
+  const stampK = Date.now();
+  async function person(name: string): Promise<CurrentUser> {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `nt-k-${name}-${stampK}@test.local`, name });
+    return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+  }
+
+  it("afvinken op een bord: het afgevinkte exemplaar geeft geen melding 'toegewezen' en start geen automatisering", async () => {
+    const { sharePage } = await import("@/lib/access");
+    const { saveSchema } = await import("@/lib/databases");
+    const { saveAutomation } = await import("@/lib/automations");
+    const { automationRuns } = await import("@/db/schema");
+    const { newId } = await import("@/lib/db-model");
+    const owner = await person("bord");
+    const me = await person("afvinker");
+    const board = await createDatabase(owner, { spaceId: (await ensurePrivateSpace(owner)).id }, { title: "Teambord", template: "bord" });
+    const s0 = (await getDatabase(owner, board.id)).schema;
+    const s1 = await saveSchema(owner, board.id, { ...s0, properties: [...s0.properties, { id: newId("p"), name: "Herhalen", type: "text" }] }, s0);
+    const wie = s1.properties.find((p) => p.type === "person")!;
+    const datum = s1.properties.find((p) => p.type === "date")!;
+    const herhalen = s1.properties.find((p) => p.name === "Herhalen")!;
+    const auto = await saveAutomation(owner, board.id, { trigger: { type: "itemCreated" }, actions: [{ type: "setDate", column: datum.id, days: 3 }] });
+    const job = await createRow(owner, board.id, { title: "Standup", props: { [wie.id]: [owner.id, me.id], [datum.id]: { start: "2027-01-04" }, [herhalen.id]: "FREQ=DAILY" } });
+    await sharePage(owner, board.id, me.id, "edit");
+    const assignedFor = async () => (await db.select().from(notifications).where(and(eq(notifications.userId, owner.id), eq(notifications.kind, "assigned")))).length;
+    const runs = async () => (await db.select().from(automationRuns).where(eq(automationRuns.automationId, (auto as { id: string }).id))).length;
+    const [n0, r0] = [await assignedFor(), await runs()];
+    const r = await completeNote(me, job.id);
+    expect(r.next).not.toBeNull();
+    // Het afgevinkte exemplaar staat er wel (geschiedenis), met dezelfde personen.
+    expect((await getDatabase(owner, board.id)).rows.find((x) => x.id === r.undo.copyId)!.props[wie.id]).toEqual([owner.id, me.id]);
+    expect([await assignedFor(), await runs()]).toEqual([n0, r0]);
+  });
+
+  it("myTasks: met duizenden notities en afgevinkte exemplaren valt er geen taak weg", async () => {
+    const { myTasks } = await import("@/lib/databases");
+    const { sql } = await import("drizzle-orm");
+    const me = await person("veel");
+    const notes = await notesDatabaseFor(me);
+    const space = await ensurePrivateSpace(me);
+    await db.execute(sql`INSERT INTO app_homebase.pages (space_id, parent_id, kind, title, props, created_by, updated_by, position)
+      SELECT ${space.id}, ${notes}, 'row', 'Notitie ' || g, '{}'::jsonb, ${me.id}, ${me.id}, g FROM generate_series(1, 6000) g`);
+    const tasks = [];
+    for (let i = 0; i < 10; i++) tasks.push(await addNote(me, { title: `Taak ${i}`, deadline: "2026-12-03" }));
+    // Afgevinkt telt niet mee (en hoort niet in de lijst).
+    const klaar = await addNote(me, { title: "Al klaar", deadline: "2026-12-03" });
+    await updateNote(me, { id: klaar.id, done: true });
+    const found = await myTasks(me);
+    expect(tasks.filter((t) => !found.some((x) => x.id === t.id))).toEqual([]);
+    expect(found.some((x) => x.id === klaar.id)).toBe(false);
+  });
+});
