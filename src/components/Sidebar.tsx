@@ -9,6 +9,7 @@ import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
 import { can } from "@/lib/permissions";
 import { NavLink } from "./NavLink";
+import { FocusNav } from "./focus/FocusNav";
 import { PageTree } from "./PageTree";
 import { SearchButton } from "./CommandPalette";
 import { HomebaseMark } from "./Logo";
@@ -43,6 +44,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <NavLink href="/uren">
           <Timer className="icon" aria-hidden /> Uren
         </NavLink>
+        <FocusNav />
       </div>
 
       {data.favorites.length > 0 && (

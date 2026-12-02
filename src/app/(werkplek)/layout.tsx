@@ -7,6 +7,7 @@ import { SidebarResizer } from "@/components/SidebarResizer";
 import { PreloadEditor } from "@/components/Preload";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
 import { Toaster } from "@/components/Toast";
+import { FocusEngine } from "@/components/focus/FocusEngine";
 import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
@@ -20,6 +21,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
       <MobileNav />
       <CommandPalette />
       <Toaster />
+      <FocusEngine />
       <PreloadEditor />
       <Sidebar user={user} />
       <SidebarResizer initial={sidebarWidth} />
