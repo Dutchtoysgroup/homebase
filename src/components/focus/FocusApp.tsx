@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ListTodo, Pause, Play, Search, Settings2, SkipForward, Square, Timer as TimerIcon, Trash2, X } from "lucide-react";
+import { Check, ListTodo, Pause, Play, Plus, Search, Settings2, SkipForward, Square, Timer as TimerIcon, Trash2, X } from "lucide-react";
 import {
+  addFocusRecordAction,
   deleteFocusRecordAction,
   focusRecordsAction,
   focusTasksAction,
@@ -24,6 +25,7 @@ import {
   formatFocusTime,
   isRunning,
   LIMITS,
+  manualPomos,
   PHASE_LABELS,
   presetOf,
   remainingMs,
@@ -36,6 +38,7 @@ import { playSound, setAmbient, unlockAudio } from "@/lib/sounds";
 import { showToast } from "@/components/Toast";
 import { Popover } from "@/components/database/Popover";
 import { runFocus, setFocusSnapshot, useFocusState, useTick } from "./focus-store";
+import { FocusCharts } from "./FocusCharts";
 
 /**
  * De pagina Focus, zoals de pomodoro in TickTick: links de timer (25 of 50 minuten in één klik, of de stopwatch),
@@ -200,7 +203,7 @@ export function FocusApp({ initial, initialRecords }: { initial: FocusSnapshot; 
                 </div>
               </div>
 
-              <TaskPicker task={task} onPick={(id) => void act(() => setFocusTaskAction(id))} />
+              <TaskPicker task={task} onPick={(t) => void act(() => setFocusTaskAction(t?.id ?? null))} />
 
               <div className="focus-controls">
                 {!running && !waitingBreak && (
@@ -270,9 +273,11 @@ export function FocusApp({ initial, initialRecords }: { initial: FocusSnapshot; 
             )}
           </section>
 
-          <Records records={records} setRecords={setRecords} />
+          <Records records={records} setRecords={setRecords} defaultMinutes={settings.focusMinutes} />
         </div>
       </div>
+
+      <FocusCharts refreshKey={statKey} />
     </article>
   );
 }
@@ -287,7 +292,9 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 /** Waaraan werk je? Een taak uit Notities & taken kiezen (zoeken), of weghalen. */
-function TaskPicker({ task, onPick }: { task: { id: string; title: string } | null; onPick: (id: string | null) => void }) {
+type Picked = { id: string; title: string };
+
+function TaskPicker({ task, onPick, compact = false }: { task: Picked | null; onPick: (t: Picked | null) => void; compact?: boolean }) {
   if (task)
     return (
       <div className="focus-task">
@@ -306,19 +313,19 @@ function TaskPicker({ task, onPick }: { task: { id: string; title: string } | nu
         label="Waaraan werk je?"
         trigger={
           <>
-            <ListTodo aria-hidden /> Waaraan werk je?
+            <ListTodo aria-hidden /> {compact ? "Taak kiezen (niet verplicht)" : "Waaraan werk je?"}
           </>
         }
         triggerClassName="btn ghost small focus-task-btn"
         width={320}
       >
-        {(close) => <TaskList onPick={(id) => (close(), onPick(id))} />}
+        {(close) => <TaskList onPick={(t) => (close(), onPick(t))} />}
       </Popover>
     </div>
   );
 }
 
-function TaskList({ onPick }: { onPick: (id: string) => void }) {
+function TaskList({ onPick }: { onPick: (t: Picked) => void }) {
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -340,7 +347,7 @@ function TaskList({ onPick }: { onPick: (id: string) => void }) {
         {tasks?.length === 0 && <li className="muted tt-menu-note">Geen open taken gevonden.</li>}
         {tasks?.map((t) => (
           <li key={t.id}>
-            <button type="button" onClick={() => onPick(t.id)}>
+            <button type="button" onClick={() => onPick({ id: t.id, title: t.title })}>
               <span className="focus-task-title">{t.title}</span>
               {t.list && <span className="muted focus-task-list-name">{t.list}</span>}
             </button>
@@ -352,7 +359,16 @@ function TaskList({ onPick }: { onPick: (id: string) => void }) {
 }
 
 /** Focusrecord: per dag, van start tot eind, met focustijd en pomo's. */
-function Records({ records, setRecords }: { records: { records: FocusRecord[]; more: boolean }; setRecords: (r: { records: FocusRecord[]; more: boolean }) => void }) {
+function Records({
+  records,
+  setRecords,
+  defaultMinutes,
+}: {
+  records: { records: FocusRecord[]; more: boolean };
+  setRecords: (r: { records: FocusRecord[]; more: boolean }) => void;
+  defaultMinutes: number;
+}) {
+  const [adding, setAdding] = useState(false);
   const today = dayKey(new Date());
   const [confirm, setConfirm] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -376,7 +392,15 @@ function Records({ records, setRecords }: { records: { records: FocusRecord[]; m
   };
   return (
     <section className="focus-card" aria-labelledby="focus-records">
-      <h2 id="focus-records">Focusrecord</h2>
+      <div className="focus-card-head">
+        <h2 id="focus-records">Focusrecord</h2>
+        {!adding && (
+          <button type="button" className="btn ghost small" onClick={() => setAdding(true)}>
+            <Plus aria-hidden /> Toevoegen
+          </button>
+        )}
+      </div>
+      {adding && <AddRecordForm defaultMinutes={defaultMinutes} onDone={() => setAdding(false)} />}
       {!days.length && <p className="muted">Nog geen focus. Start je eerste pomo; afgemaakte focus en alles vanaf 5 minuten komt hier.</p>}
       {days.map((g) => (
         <div key={g.day} className="focus-day">
@@ -518,5 +542,98 @@ function FocusSettingsForm({ settings, preview, onSave, onClose }: { settings: F
         Klaar
       </button>
     </div>
+  );
+}
+
+const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+/**
+ * Een focusrecord achteraf toevoegen (zoals in TickTick): dag, van en tot (eindigt het vóór het begin, dan loopt het
+ * door tot de volgende dag), pomo of stopwatch en eventueel de taak. De server controleert op overlap.
+ */
+function AddRecordForm({ defaultMinutes, onDone }: { defaultMinutes: number; onDone: () => void }) {
+  const init = useMemo(() => {
+    const end = new Date();
+    end.setMinutes(Math.floor(end.getMinutes() / 5) * 5, 0, 0);
+    const start = new Date(end.getTime() - defaultMinutes * 60_000);
+    return { day: dayKey(start), from: hm(start), to: hm(end) };
+  }, [defaultMinutes]);
+  const [mode, setMode] = useState<"pomo" | "stopwatch">("pomo");
+  const [day, setDay] = useState(init.day);
+  const [from, setFrom] = useState(init.from);
+  const [to, setTo] = useState(init.to);
+  const [task, setTask] = useState<Picked | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const start = from && day ? new Date(`${day}T${from}`) : null;
+  let end = to && day ? new Date(`${day}T${to}`) : null;
+  const overnight = Boolean(start && end && end <= start);
+  if (start && end && overnight) end = new Date(end.getTime() + 86_400_000);
+  const minutes = start && end ? Math.round((end.getTime() - start.getTime()) / 60_000) : 0;
+  const pomos = manualPomos(minutes, mode);
+  const tooShort = minutes < 5;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!start || !end || tooShort || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await addFocusRecordAction({ startedAt: start.toISOString(), endedAt: end.toISOString(), mode, pageId: task?.id ?? null });
+      if (!r.ok) return setError(r.error);
+      setFocusSnapshot(r.focus);
+      showToast(`Focusrecord toegevoegd: ${formatFocusTime(r.record.seconds)}${r.record.pomos ? `, ${r.record.pomos} pomo${r.record.pomos === 1 ? "" : "'s"}` : ""}`, { success: true });
+      onDone();
+    } catch {
+      setError("Toevoegen is niet gelukt. Probeer het opnieuw.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="focus-add" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && !document.querySelector(".popover") && (e.stopPropagation(), onDone())}>
+      <div className="tt-seg" role="radiogroup" aria-label="Soort">
+        {(["pomo", "stopwatch"] as const).map((m) => (
+          <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>
+            {m === "pomo" ? "Pomo" : "Stopwatch"}
+          </button>
+        ))}
+      </div>
+      <div className="focus-add-times">
+        <label className="focus-field">
+          <span>Dag</span>
+          <input type="date" value={day} max={dayKey(new Date())} onChange={(e) => setDay(e.target.value)} required autoFocus />
+        </label>
+        <label className="focus-field">
+          <span>Van</span>
+          <input type="time" value={from} onChange={(e) => setFrom(e.target.value)} required />
+        </label>
+        <label className="focus-field">
+          <span>Tot</span>
+          <input type="time" value={to} onChange={(e) => setTo(e.target.value)} required />
+        </label>
+      </div>
+      <TaskPicker task={task} onPick={setTask} compact />
+      <p className={"focus-add-preview" + (tooShort ? " warn" : "")} aria-live="polite">
+        {tooShort
+          ? "Minstens 5 minuten."
+          : `${formatFocusTime(minutes * 60)}${mode === "pomo" ? ` · ${pomos} pomo${pomos === 1 ? "" : "'s"}` : " · geen pomo's (stopwatch)"}${overnight ? " · tot de volgende dag" : ""}`}
+      </p>
+      {error && (
+        <p className="focus-add-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="focus-add-actions">
+        <button type="submit" className="btn primary small" disabled={busy || tooShort}>
+          Toevoegen
+        </button>
+        <button type="button" className="btn ghost small" onClick={onDone}>
+          Annuleren
+        </button>
+      </div>
+    </form>
   );
 }

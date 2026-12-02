@@ -3,7 +3,10 @@ import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import {
   advance,
   breakAfter,
+  chartPeriod,
   DEFAULT_FOCUS_SETTINGS,
+  focusChart,
+  manualPomos,
   formatClock,
   formatFocusTime,
   freshFocus,
@@ -15,7 +18,9 @@ import {
   type FocusTimer,
 } from "@/lib/focus-model";
 import {
+  addFocusRecord,
   deleteFocusRecord,
+  focusStatistics,
   finishFocusPhase,
   getFocus,
   listFocusRecords,
@@ -90,6 +95,55 @@ describe("focus: model", () => {
     const sw = running({ mode: "stopwatch", minutes: null });
     expect(advance(sw, S, T0 + 3 * 60 * MIN, false).next).toBe(sw);
     expect(advance(sw, S, T0 + 5 * 60 * MIN, false)).toMatchObject({ record: { seconds: 4 * 3600, pomos: 0, mode: "stopwatch" }, next: null });
+  });
+});
+
+describe("focus: handmatig en statistieken (model)", () => {
+  it("handmatig: een pomo per 25 minuten, afgerond; stopwatch nooit", () => {
+    expect([manualPomos(50, "pomo"), manualPomos(25, "pomo"), manualPomos(12, "pomo"), manualPomos(40, "pomo"), manualPomos(90, "stopwatch")]).toEqual([2, 1, 0, 2, 0]);
+  });
+
+  it("perioden: week van maandag t/m zondag, maand, jaar, en verschuiven", () => {
+    // 2 december 2026 is een woensdag.
+    expect(chartPeriod("week", "2026-12-02")).toEqual({ from: "2026-11-30", to: "2026-12-07", label: "30 nov – 6 dec 2026" });
+    expect(chartPeriod("week", "2026-12-02", 1).from).toBe("2026-12-07");
+    expect(chartPeriod("month", "2026-12-02")).toEqual({ from: "2026-12-01", to: "2027-01-01", label: "december 2026" });
+    expect(chartPeriod("month", "2026-01-15", -1)).toMatchObject({ from: "2025-12-01", to: "2026-01-01" });
+    expect(chartPeriod("year", "2026-12-02", -1)).toEqual({ from: "2025-01-01", to: "2026-01-01", label: "2025" });
+  });
+
+  it("grafiek: per dag, per uur naar rato (pauzes eruit), per taak met Overig en Zonder taak", () => {
+    const utc = (ms: number) => ({ day: new Date(ms).toISOString().slice(0, 10), hour: new Date(ms).getUTCHours() });
+    const rec = (start: string, end: string, seconds: number, pomos: number, pageId: string | null = null) => ({ startedAt: start, endedAt: end, seconds, pomos, pageId, pageTitle: pageId ? `Taak ${pageId}` : null });
+    const period = chartPeriod("week", "2026-12-02");
+    const c = focusChart(
+      [
+        // 9:40–10:30, 50 min focus: 20 min in uur 9, 30 in uur 10.
+        rec("2026-11-30T09:40:00Z", "2026-11-30T10:30:00Z", 3000, 2, "a"),
+        // 14:00–15:00 met 30 min pauze: 30 min focus, verdeeld over uur 14.
+        rec("2026-12-02T14:00:00Z", "2026-12-02T15:00:00Z", 1800, 0),
+        // Buiten de week: telt niet.
+        rec("2026-12-08T09:00:00Z", "2026-12-08T09:25:00Z", 1500, 1, "a"),
+        ...["b", "c", "d", "e", "f", "g", "h"].map((id, i) => rec(`2026-12-03T0${i}:00:00Z`, `2026-12-03T0${i}:10:00Z`, 600 - i, 0, id)),
+      ],
+      "week",
+      period,
+      utc,
+    );
+    expect(c.buckets.map((b) => b.label)).toEqual(["ma", "di", "wo", "do", "vr", "za", "zo"]);
+    expect(c.buckets[0]).toMatchObject({ key: "2026-11-30", seconds: 3000, pomos: 2 });
+    expect(c.buckets[2].seconds).toBe(1800);
+    expect(c.hours[9]).toBe(1200);
+    expect(c.hours[10]).toBe(1800);
+    expect(c.hours[14]).toBe(1800);
+    expect(c.totalSeconds).toBe(3000 + 1800 + [0, 1, 2, 3, 4, 5, 6].reduce((s, i) => s + 600 - i, 0));
+    expect(c.totalPomos).toBe(2);
+    expect(c.activeDays).toBe(3);
+    expect(c.tasks.map((t) => t.title)).toEqual(["Taak a", "Taak b", "Taak c", "Taak d", "Taak e", "Taak f", "Overig (2 taken)", "Zonder taak"]);
+    // Jaar: per maand.
+    const y = focusChart([rec("2026-03-05T10:00:00Z", "2026-03-05T10:25:00Z", 1500, 1)], "year", chartPeriod("year", "2026-06-01"), utc);
+    expect(y.buckets).toHaveLength(12);
+    expect(y.buckets[2]).toMatchObject({ label: "mrt", seconds: 1500, pomos: 1 });
   });
 });
 
@@ -174,6 +228,32 @@ describe("focus: server, API en MCP", () => {
     expect((await listFocusRecords(a)).records).toHaveLength(0);
   });
 
+  it("handmatig toevoegen: telt mee, geen overlap, niet in de toekomst, 5 min tot 12 uur; statistieken", async () => {
+    const me = await person("handmatig");
+    const now = Date.now();
+    const at = (minAgo: number) => new Date(now - minAgo * MIN).toISOString();
+    const task = await addNote(me, { title: "Rapport" });
+    const r = await addFocusRecord(me, { startedAt: at(180), endedAt: at(130), pageId: task.id }, now);
+    expect(r.record).toMatchObject({ seconds: 3000, pomos: 2, mode: "pomo", pageTitle: "Rapport" });
+    expect(r.focus.stats).toMatchObject({ totalPomos: 2, totalSeconds: 3000 });
+    await expect(addFocusRecord(me, { startedAt: at(150), endedAt: at(100) }, now)).rejects.toThrow(/overlapt/);
+    await expect(addFocusRecord(me, { startedAt: at(20), endedAt: at(-30) }, now)).rejects.toThrow(/toekomst/);
+    await expect(addFocusRecord(me, { startedAt: at(20), endedAt: at(17) }, now)).rejects.toThrow(/5 minuten/);
+    await expect(addFocusRecord(me, { startedAt: at(60 * 14), endedAt: at(60) }, now)).rejects.toThrow(/12 uur/);
+    // Aansluitend mag wel; stopwatch zonder pomo.
+    expect((await addFocusRecord(me, { startedAt: at(130), endedAt: at(110), mode: "stopwatch" }, now)).record.pomos).toBe(0);
+    // Niet over de focus die nu loopt heen.
+    await startFocus(me, {}, now - 10 * MIN);
+    await expect(addFocusRecord(me, { startedAt: at(15), endedAt: at(5) }, now)).rejects.toThrow(/nu loopt/);
+    await stopFocus(me, now - 9 * MIN);
+
+    const stats = await focusStatistics(me, "week");
+    expect(stats.totalSeconds).toBeGreaterThanOrEqual(3000);
+    expect(stats.tasks.find((t) => t.title === "Rapport")?.seconds).toBe(3000);
+    expect(stats.buckets).toHaveLength(7);
+    expect(stats.hours.reduce((a, b) => a + b, 0)).toBe(stats.totalSeconds);
+  });
+
   it("API en MCP: get_focus, start_focus, stop_focus, update_focus_settings, list_focus_records", async () => {
     const me = await person("mcp");
     const s = (await runTool(me, "update_focus_settings", { preset: "50" })) as { settings: { focusMinutes: number; shortBreakMinutes: number } };
@@ -187,5 +267,9 @@ describe("focus: server, API en MCP", () => {
     const stopped = (await runTool(me, "stop_focus", {})) as { saved: unknown };
     expect(stopped.saved).toBeNull();
     expect(((await runTool(me, "list_focus_records", {})) as { records: unknown[] }).records).toHaveLength(0);
+    const added = (await runTool(me, "add_focus_record", { startedAt: new Date(Date.now() - 60 * MIN).toISOString(), endedAt: new Date(Date.now() - 35 * MIN).toISOString() })) as { record: { pomos: number }; stats: { todayPomos: number } };
+    expect(added.record.pomos).toBe(1);
+    const st = (await runTool(me, "get_focus_statistics", { range: "month" })) as { totalPomos: number; period: { label: string } };
+    expect(st.totalPomos).toBe(1);
   });
 });

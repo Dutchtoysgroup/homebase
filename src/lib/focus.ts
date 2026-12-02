@@ -1,10 +1,27 @@
 import "server-only";
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { focusSessions, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { localParts } from "./automation-model";
-import { advance, freshFocus, isRunning, parseFocusSettings, stopRecord, type FocusMode, type FocusRecordInput, type FocusSettings, type FocusTimer } from "./focus-model";
+import {
+  advance,
+  chartPeriod,
+  focusChart,
+  freshFocus,
+  isRunning,
+  manualPomos,
+  MANUAL_MAX_HOURS,
+  MIN_RECORD_SECONDS,
+  parseFocusSettings,
+  stopRecord,
+  type ChartRange,
+  type ChartRecord,
+  type FocusMode,
+  type FocusRecordInput,
+  type FocusSettings,
+  type FocusTimer,
+} from "./focus-model";
 
 /**
  * Focus (pomodoro) op de server. De timer staat bij de gebruiker in de database, zodat hij doorloopt als je de pagina
@@ -275,4 +292,85 @@ export async function deleteFocusRecord(user: CurrentUser, id: string) {
   const r = await db.delete(focusSessions).where(and(eq(focusSessions.id, id), eq(focusSessions.userId, user.id))).returning({ id: focusSessions.id });
   if (!r.length) throw new AccessError("Dit focusrecord bestaat niet (meer).");
   return { ok: true };
+}
+
+const hhmm = (d: Date) => localParts(d).time;
+
+/**
+ * Een focusrecord achteraf toevoegen (vergeten de timer te starten). Van 5 minuten tot 12 uur, niet in de toekomst,
+ * en niet over een ander record of de focus die nu loopt heen. Een pomo-record krijgt een pomo per 25 minuten.
+ */
+export async function addFocusRecord(
+  user: CurrentUser,
+  input: { startedAt: string; endedAt: string; mode?: FocusMode; pageId?: string | null },
+  now = Date.now(),
+): Promise<{ record: FocusRecord; focus: FocusSnapshot }> {
+  const start = Date.parse(input.startedAt);
+  const end = Date.parse(input.endedAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) throw new AccessError("Kies een begin- en eindtijd.");
+  const seconds = Math.round((end - start) / 1000);
+  if (seconds < MIN_RECORD_SECONDS) throw new AccessError("Een focusrecord duurt minstens 5 minuten (en het einde ligt na het begin).");
+  if (seconds > MANUAL_MAX_HOURS * 3600) throw new AccessError(`Een focusrecord duurt hoogstens ${MANUAL_MAX_HOURS} uur.`);
+  if (end > now + 60_000) throw new AccessError("Een focusrecord kan niet in de toekomst liggen.");
+  const mode: FocusMode = input.mode ?? "pomo";
+  await checkPage(user, input.pageId);
+  const id = await db.transaction(async (tx) => {
+    // Slot op de gebruiker, zodat twee keer tegelijk toevoegen niet allebei door de controle komt.
+    const [me] = await tx.select({ timer: users.focusTimer }).from(users).where(eq(users.id, user.id)).for("update");
+    const [clash] = await tx
+      .select({ startedAt: focusSessions.startedAt, endedAt: focusSessions.endedAt })
+      .from(focusSessions)
+      .where(and(eq(focusSessions.userId, user.id), lt(focusSessions.startedAt, new Date(end)), gt(focusSessions.endedAt, new Date(start))))
+      .orderBy(asc(focusSessions.startedAt))
+      .limit(1);
+    if (clash) throw new AccessError(`Dit overlapt met een focusrecord van ${hhmm(clash.startedAt)} tot ${hhmm(clash.endedAt)} (${localParts(clash.startedAt).day}).`);
+    const timer = parseTimer(me?.timer);
+    if (timer && isRunning(timer) && timer.phase === "focus" && end > Date.parse(timer.startedAt) && start < now)
+      throw new AccessError(`Dit overlapt met de focus die nu loopt (sinds ${hhmm(new Date(timer.startedAt))}).`);
+    const [row] = await tx
+      .insert(focusSessions)
+      .values({ userId: user.id, startedAt: new Date(start), endedAt: new Date(end), seconds, pomos: manualPomos(seconds / 60, mode), mode, pageId: input.pageId ?? null })
+      .returning({ id: focusSessions.id });
+    return row.id;
+  });
+  const task = await taskOf(input.pageId ?? null);
+  const record: FocusRecord = {
+    id,
+    startedAt: new Date(start).toISOString(),
+    endedAt: new Date(end).toISOString(),
+    seconds,
+    pomos: manualPomos(seconds / 60, mode),
+    mode,
+    pageId: task?.id ?? null,
+    pageTitle: task?.title ?? null,
+  };
+  return { record, focus: await getFocus(user, now) };
+}
+
+/** Records voor de grafieken: alles wat begon op de dagen `from` tot `to` (Nederlandse tijd, ruim genomen). */
+export async function focusChartRecords(user: CurrentUser, from: string, to: string): Promise<ChartRecord[]> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to <= from) throw new AccessError("Kies een geldige periode.");
+  // Een dag speling aan beide kanten: de browser deelt in naar zijn eigen klok.
+  const rows = await db
+    .select({ startedAt: focusSessions.startedAt, endedAt: focusSessions.endedAt, seconds: focusSessions.seconds, pomos: focusSessions.pomos, pageId: focusSessions.pageId, pageTitle: pages.title })
+    .from(focusSessions)
+    .leftJoin(pages, eq(pages.id, focusSessions.pageId))
+    .where(and(eq(focusSessions.userId, user.id), sql`${focusSessions.startedAt} >= ${from}::date - interval '1 day'`, sql`${focusSessions.startedAt} < ${to}::date + interval '1 day'`))
+    .orderBy(asc(focusSessions.startedAt))
+    .limit(5000);
+  return rows.map((r) => ({ startedAt: r.startedAt.toISOString(), endedAt: r.endedAt.toISOString(), seconds: r.seconds, pomos: r.pomos, pageId: r.pageId, pageTitle: r.pageId ? r.pageTitle || "Naamloos" : null }));
+}
+
+/** Nederlandse dag en uur van een moment (voor de statistieken op de server: API en MCP). */
+const dutchParts = (ms: number) => {
+  const p = localParts(new Date(ms));
+  return { day: p.day, hour: Number(p.time.slice(0, 2)) };
+};
+
+/** Statistieken voor een week, maand of jaar rond een dag (standaard vandaag), zoals de grafieken op /focus. */
+export async function focusStatistics(user: CurrentUser, range: ChartRange, day?: string) {
+  const anchor = day ?? localParts(new Date()).day;
+  const period = chartPeriod(range, anchor);
+  const records = await focusChartRecords(user, period.from, period.to);
+  return { range, period, ...focusChart(records, range, period, dutchParts) };
 }
