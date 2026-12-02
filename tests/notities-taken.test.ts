@@ -435,3 +435,84 @@ describe("notities en taken: server, API en MCP", () => {
     expect((await listNotes(me, { list: "Voltooid" })).notes.map((n) => n.id)).toContain(task.id);
   });
 });
+
+describe("Kalender en taken, en borden met een vinkje Klaar (bugcheck groep A)", () => {
+  const stampA = Date.now();
+  async function person(name: string): Promise<CurrentUser> {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `nt-a-${name}-${stampA}@test.local`, name });
+    return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+  }
+  async function teamDb(owner: CurrentUser, opts: { status: boolean }) {
+    const { saveSchema } = await import("@/lib/databases");
+    const { newId } = await import("@/lib/db-model");
+    const team = await createDatabase(owner, { spaceId: (await ensurePrivateSpace(owner)).id }, { title: "Campagne", template: "taken" });
+    const s0 = (await getDatabase(owner, team.id)).schema;
+    const props = [...s0.properties.filter((p) => opts.status || p.type !== "status"), { id: newId("p"), name: "Klaar", type: "checkbox" as const }];
+    const s1 = await saveSchema(owner, team.id, { ...s0, properties: props, views: s0.views.map((v) => ({ ...v, visible: v.visible?.filter((id) => props.some((p) => p.id === id)) })) }, s0);
+    return { id: team.id, schema: s1 };
+  }
+
+  it("een herinnering op een taak in Kalender en taken komt ook", async () => {
+    const { saveSchema } = await import("@/lib/databases");
+    const { newId } = await import("@/lib/db-model");
+    const me = await person("kal");
+    const legacy = await legacyWorkplace(me, { calendar: true });
+    await db.update(users).set({ calendarPageId: legacy.calendar }).where(eq(users.id, me.id));
+    const schema = (await getDatabase(me, legacy.calendar!)).schema;
+    await saveSchema(me, legacy.calendar!, { ...schema, properties: [...schema.properties, { id: newId("p"), name: "Herinnering", type: "date" }] }, schema);
+    const row = await createRow(me, legacy.calendar!, { title: "Fotoshoot", props: {} });
+    await updateNote(me, { id: row.id, reminder: "2026-12-02T09:00" });
+    // 09:00 Nederlandse tijd = 08:00 UTC; één melding, ook als hij een minuut later nog eens draait.
+    await runNoteReminders(new Date("2026-12-02T08:01:00Z"), { send: null });
+    await runNoteReminders(new Date("2026-12-02T08:02:00Z"), { send: null });
+    const sent = await db.select().from(notifications).where(and(eq(notifications.userId, me.id), eq(notifications.pageId, row.id)));
+    expect(sent).toHaveLength(1);
+  });
+
+  it("bord met status én vinkje Klaar: afvinken zet de status op Klaar; prioriteit kan niet en er komt geen veld bij", async () => {
+    const { sharePage } = await import("@/lib/access");
+    const { setSettings } = await import("@/lib/settings");
+    const collega = await person("eigenaar");
+    const me = await person("toegewezen");
+    await setSettings(me, { showAssigned: true });
+    const team = await teamDb(collega, { status: true });
+    const wie = team.schema.properties.find((p) => p.type === "person")!;
+    const status = team.schema.properties.find((p) => p.type === "status")!;
+    const job = await createRow(collega, team.id, { title: "Banner", props: { [wie.id]: [me.id] } });
+    await sharePage(collega, team.id, me.id, "full");
+
+    await expect(updateNote(me, { id: job.id, priority: "hoog" })).rejects.toBeInstanceOf(AccessError);
+    await expect(runTool(me, "update_note", { id: job.id, reminder: "2026-12-03T09:00" })).rejects.toThrow();
+    expect((await getDatabase(collega, team.id)).schema.properties.map((p) => p.name)).not.toEqual(expect.arrayContaining(["Prioriteit"]));
+    expect((await getDatabase(collega, team.id)).schema.properties.some((p) => ["Prioriteit", "Herinnering", "Deadline"].includes(p.name))).toBe(false);
+
+    const r = await completeNote(me, job.id);
+    const after = (await getDatabase(collega, team.id)).rows.find((x) => x.id === job.id)!;
+    expect(status.options!.find((o) => o.id === after.props[status.id])?.group).toBe("done");
+    expect((await listNotes(me, { list: "Toegewezen aan mij" })).notes.some((n) => n.id === job.id)).toBe(false);
+    // Terugdraaien zet de status van ervoor terug.
+    await undoCompleteNote(me, job.id, r.undo);
+    expect((await listNotes(me, { list: "Toegewezen aan mij" })).notes.some((n) => n.id === job.id)).toBe(true);
+  });
+
+  it("bord zonder status maar met vinkje Klaar: afvinken zet dat vinkje en de taak verdwijnt; terugdraaien zet hem weer open", async () => {
+    const { sharePage } = await import("@/lib/access");
+    const { setSettings } = await import("@/lib/settings");
+    const collega = await person("eigenaar2");
+    const me = await person("toegewezen2");
+    await setSettings(me, { showAssigned: true });
+    const team = await teamDb(collega, { status: false });
+    const wie = team.schema.properties.find((p) => p.type === "person")!;
+    const klaar = team.schema.properties.find((p) => p.name === "Klaar")!;
+    const job = await createRow(collega, team.id, { title: "Copy", props: { [wie.id]: [me.id] } });
+    await sharePage(collega, team.id, me.id, "edit");
+    expect((await listNotes(me, { list: "Toegewezen aan mij" })).notes.some((n) => n.id === job.id)).toBe(true);
+
+    const r = await completeNote(me, job.id);
+    expect((await getDatabase(collega, team.id)).rows.find((x) => x.id === job.id)!.props[klaar.id]).toBe(true);
+    expect((await listNotes(me, { list: "Toegewezen aan mij" })).notes.some((n) => n.id === job.id)).toBe(false);
+    await undoCompleteNote(me, job.id, r.undo);
+    expect((await getDatabase(collega, team.id)).rows.find((x) => x.id === job.id)!.props[klaar.id]).toBe(false);
+    expect((await getDatabase(collega, team.id)).schema.properties.length).toBe(team.schema.properties.length);
+  });
+});

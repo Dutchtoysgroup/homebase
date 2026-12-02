@@ -48,58 +48,6 @@ describe("snel toevoegen", () => {
   });
 });
 
-describe("herinneringen", () => {
-  it.fails("een herinnering op een taak in Kalender en taken komt ook", async () => {
-    const me = await person("kal");
-    const space = await ensurePrivateSpace(me);
-    const cal = await createDatabase(me, { spaceId: space.id }, { title: "Kalender en taken", template: "taken" });
-    await db.update(users).set({ calendarPageId: cal.id }).where(eq(users.id, me.id));
-    const schema = (await getDatabase(me, cal.id)).schema;
-    const withRem = await saveSchema(me, cal.id, { ...schema, properties: [...schema.properties, { id: newId("p"), name: "Herinnering", type: "date" }] }, schema);
-    const rem = withRem.properties.find((p) => p.name === "Herinnering")!;
-    // Het scherm Notities & taken laat een herinnering op zo'n taak zetten; hier hetzelfde via de API.
-    const row = await createRow(me, cal.id, { title: "Fotoshoot", props: {} });
-    await updateNote(me, { id: row.id, reminder: "2026-12-02T09:00" });
-    expect((await getDatabase(me, cal.id)).rows.find((r) => r.id === row.id)!.props[rem.id]).toEqual({ start: "2026-12-02T09:00" });
-    const r = await runNoteReminders(new Date("2026-12-02T08:01:00Z"), { send: null });
-    expect(r.sent).toBeGreaterThanOrEqual(1);
-  });
-});
-
-describe("toegewezen taak op een bord met een vinkje Klaar", () => {
-  it.fails("afvinken zet de status op Klaar en de taak verdwijnt; geen velden van ons op het bord", async () => {
-    const collega = await person("bordeigenaar");
-    const me = await person("toegewezen");
-    const { setSettings } = await import("@/lib/settings");
-    await setSettings(me, { showAssigned: true });
-    const team = await createDatabase(collega, { spaceId: (await ensurePrivateSpace(collega)).id }, { title: "Campagne", template: "taken" });
-    const s0 = (await getDatabase(collega, team.id)).schema;
-    // Een team zet er een vinkje "Klaar" bij (heel gewoon Nederlands).
-    const s1 = await saveSchema(collega, team.id, { ...s0, properties: [...s0.properties, { id: newId("p"), name: "Klaar", type: "checkbox" }] }, s0);
-    const wie = s1.properties.find((p) => p.type === "person")!;
-    const status = s1.properties.find((p) => p.type === "status")!;
-    const job = await createRow(collega, team.id, { title: "Banner", props: { [wie.id]: [me.id] } });
-    await sharePage(collega, team.id, me.id, "edit");
-
-    await completeNote(me, job.id);
-    const after = (await getDatabase(collega, team.id)).rows.find((r) => r.id === job.id)!;
-    expect(status.options!.find((o) => o.id === after.props[status.id])?.group).toBe("done");
-    expect((await listNotes(me, { list: "Toegewezen aan mij" })).notes.some((n) => n.id === job.id)).toBe(false);
-  });
-  it.fails("prioriteit zetten op zo'n bordtaak kan niet (er komt geen veld Prioriteit op het bord)", async () => {
-    const collega = await person("bordeigenaar2");
-    const me = await person("toegewezen2");
-    const team = await createDatabase(collega, { spaceId: (await ensurePrivateSpace(collega)).id }, { title: "Campagne", template: "taken" });
-    const s0 = (await getDatabase(collega, team.id)).schema;
-    const s1 = await saveSchema(collega, team.id, { ...s0, properties: [...s0.properties, { id: newId("p"), name: "Klaar", type: "checkbox" }] }, s0);
-    const wie = s1.properties.find((p) => p.type === "person")!;
-    const job = await createRow(collega, team.id, { title: "Banner", props: { [wie.id]: [me.id] } });
-    await sharePage(collega, team.id, me.id, "full");
-    await updateNote(me, { id: job.id, priority: "hoog" }).catch(() => null);
-    expect((await getDatabase(collega, team.id)).schema.properties.some((p) => p.name === "Prioriteit")).toBe(false);
-  });
-});
-
 describe("focus", () => {
   const MIN = 60_000;
   it.fails("een focus van 1 minuut (API: minutes 1) telt niet als een volle pomo", async () => {

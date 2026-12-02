@@ -80,14 +80,20 @@ export async function todoDatabaseFor(user: CurrentUser): Promise<string | null>
 }
 
 
-/** Wat voor database dit voor jou is: je Notities, je eigen To Do of Kalender (status), of iets van het team. */
+/**
+ * Wat voor database dit voor jou is: je Notities, je eigen To Do of Kalender (status), of iets van het team. Een
+ * andere notitiedatabase (geopend met ?db=) werkt als Notities als hij geen status heeft en als notitiedatabase te
+ * herkennen is (naam of TickTick-weergave). Een vinkje "Klaar" alleen maakt er geen notitiedatabase van: dat staat
+ * ook op borden van het team, en daar komen geen velden van ons bij.
+ */
 async function roleOf(user: CurrentUser, dbId: string): Promise<"notes" | "own" | "team"> {
   const p = await personalDatabases(user);
   if (dbId === p.notes) return "notes";
   if (dbId === p.todo || dbId === p.calendar) return "own";
-  // Een andere notitiedatabase (geopend met ?db=) werkt als Notities als hij geen status heeft.
   const schema = (await getDatabase(user, dbId)).schema;
-  return noteDoneProperty(schema) || (!firstOfType(schema, "status") && isNotesDatabase((await getPageAccess(user, dbId)).page.title)) ? "notes" : "team";
+  if (firstOfType(schema, "status")) return "team";
+  const notesLike = schema.views.some((v) => v.type === "ticktick") || isNotesDatabase((await getPageAccess(user, dbId)).page.title);
+  return notesLike ? "notes" : "team";
 }
 
 const SMART_NAMES: Record<string, SmartKey> = {
@@ -348,6 +354,10 @@ export async function updateNote(
     if (input.done !== undefined && status) {
       const target = status.options?.find((o) => o.group === (input.done ? "done" : "todo"));
       if (target) props[status.id] = target.id;
+    } else if (input.done !== undefined) {
+      // Zonder status: het vinkje Klaar van de database zelf (als die er een heeft).
+      const box = noteDoneProperty(data.schema);
+      if (box) props[box.id] = input.done;
     }
     if (input.deadline !== undefined && date) props[date.id] = deadlineValue(input.deadline);
     if (input.list !== undefined || input.pinned !== undefined) throw new AccessError("Deze taak staat niet in je Notities: een lijst of vastzetten kan hier niet.");
@@ -405,8 +415,11 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   if (!row) throw new AccessError("Deze taak bestaat niet (meer).");
   const status = firstOfType(data.schema, "status");
   const doneOption = status?.options?.find((o) => o.group === "done");
-  if (useStatus && (!status || !doneOption)) throw new AccessError("Deze database heeft geen status met Klaar.");
+  // Een database van het team zonder status: het vinkje Klaar dat er al is (er komt niets bij).
+  const teamBox = useStatus && !status ? noteDoneProperty(data.schema) : null;
+  if (useStatus && !teamBox && (!status || !doneOption)) throw new AccessError("Deze database heeft geen status met Klaar.");
   const doneValue = (schema: DbSchema): Props => {
+    if (teamBox) return { [teamBox.id]: true };
     if (useStatus) return { [status!.id]: doneOption!.id };
     const done = noteDoneProperty(schema);
     return done ? { [done.id]: true } : {};
@@ -415,9 +428,9 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   const rule = repProp ? parseRepeat(row.props[repProp.id]) : null;
   const schema = useStatus ? data.schema : await ensureNoteFields(user, dbId, TASK_FIELDS);
   if (!rule) {
-    const before = useStatus ? { [status!.id]: row.props[status!.id] ?? null } : {};
+    const before = useStatus && status ? ((row.props[status.id] as string | null | undefined) ?? null) : undefined;
     await updateRow(user, id, { props: doneValue(schema) });
-    return { next: null, undo: { status: useStatus ? ((before[status!.id] as string | null) ?? null) : undefined } };
+    return { next: null, undo: { status: before } };
   }
   const dueProp = useStatus ? statusDueProperty(data.schema) : noteDueProperty(schema);
   if (!dueProp) throw new AccessError("Deze database heeft geen datumveld voor de deadline.");
@@ -464,9 +477,11 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
     const schema = data.schema;
     const copyRow = data.rows.find((r) => r.id === undo.copyId);
     const status = firstOfType(schema, "status");
-    const isDone = useStatus
-      ? Boolean(status && status.options?.find((o) => o.id === copyRow?.props[status.id])?.group === "done")
-      : Boolean(noteDoneProperty(schema) && copyRow?.props[noteDoneProperty(schema)!.id] === true);
+    const box = noteDoneProperty(schema);
+    const isDone =
+      useStatus && status
+        ? status.options?.find((o) => o.id === copyRow?.props[status.id])?.group === "done"
+        : Boolean(box && copyRow?.props[box.id] === true);
     if (copyRow && isDone) await deleteRow(user, undo.copyId);
     const dueProp = useStatus ? statusDueProperty(schema) : noteDueProperty(schema);
     const remProp = noteReminderProperty(schema);
