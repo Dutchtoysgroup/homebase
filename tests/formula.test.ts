@@ -115,3 +115,47 @@ describe("uitgerekende velden", () => {
     expect(nextIdNumber([{ props: { id: 3 } }, { props: { id: 7 } }, { props: {} }], { id: "id", name: "ID", type: "id" })).toBe(8);
   });
 });
+
+describe("samentellingen over uitgerekende velden en verwijderde koppelingen (gebied 5, groep F)", () => {
+  const r = (id: string, title: string, props: Row["props"], over: Partial<Row> = {}): Row => ({ id, title, props, createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-01T10:00:00Z", ...over });
+  const taken = {
+    properties: [
+      { id: "uren", name: "Uren", type: "number" },
+      { id: "dubbel", name: "Dubbel", type: "formula", formula: { expression: 'prop("Uren") * 2' } },
+      { id: "label", name: "Label", type: "formula", formula: { expression: 'concat(prop("Naam"), "!")' } },
+      { id: "door", name: "Gemaakt door", type: "createdBy" },
+      { id: "terug", name: "Terug", type: "relation", relation: { databaseId: "P" } },
+      { id: "terugtel", name: "Terugtel", type: "rollup", rollup: { relation: "terug", target: "title", fn: "count" } },
+    ],
+    views: [],
+  } as unknown as DbSchema;
+  const projecten = {
+    properties: [
+      { id: "rel", name: "Taken", type: "relation", relation: { databaseId: "T" } },
+      { id: "som", name: "Som dubbel", type: "rollup", rollup: { relation: "rel", target: "dubbel", fn: "sum" } },
+      { id: "lijst", name: "Labels", type: "rollup", rollup: { relation: "rel", target: "label", fn: "list" } },
+      { id: "wie", name: "Makers", type: "rollup", rollup: { relation: "rel", target: "door", fn: "list" } },
+      { id: "diep", name: "Diep", type: "rollup", rollup: { relation: "rel", target: "terugtel", fn: "sum" } },
+      { id: "aantal", name: "Aantal", type: "rollup", rollup: { relation: "rel", target: "title", fn: "count" } },
+      { id: "len", name: "Len", type: "formula", formula: { expression: 'length(prop("Taken"))' } },
+    ],
+    views: [],
+  } as unknown as DbSchema;
+  const takenRows = [r("a", "A", { uren: 3, terug: ["p"] }, { createdBy: "u1" }), r("b", "B", { uren: 4 }, { createdBy: "u2" })];
+  const ctx = { people: { u1: "Liv", u2: "Sven" }, related: { T: { id: "T", title: "Taken", schema: taken, rows: takenRows }, P: { id: "P", title: "Projecten", schema: projecten, rows: [] } } };
+
+  it("som en lijst over een formule en over 'gemaakt door' in de gekoppelde database", () => {
+    const { rows } = computeRows([r("p", "P", { rel: ["a", "b"] })], projecten, ctx);
+    expect(rows[0].props).toMatchObject({ som: 14, lijst: ["A!", "B!"], wie: ["Liv", "Sven"] });
+    // Eén niveau diep: een samentelling in de gekoppelde database blijft leeg (geen kringloop tussen databases).
+    expect(rows[0].props.diep).toBe(0);
+  });
+
+  it("een verwijderde rij telt nergens mee: niet in de formule, niet als Naamloos, niet in de samentelling", () => {
+    const { rows } = computeRows([r("p", "P", { rel: ["a", "weg"] })], projecten, ctx);
+    expect(rows[0].props).toMatchObject({ aantal: 1, len: 1, som: 6, lijst: ["A!"] });
+    // Zonder toegang tot de gekoppelde database: wel zichtbaar dát er iets gekoppeld is.
+    const blind = computeRows([r("p", "P", { rel: ["a", "weg"] })], projecten, { people: {}, related: {} });
+    expect(blind.rows[0].props.len).toBe(2);
+  });
+});

@@ -43,36 +43,6 @@ describe("uitrekenen op de server (API, export) in Nederlandse tijd", () => {
   });
 });
 
-describe("samentelling over een uitgerekend veld van de gekoppelde database", () => {
-  it.fails("som van een formuleveld in de gekoppelde database", async () => {
-    const u = await upsertUserFromLogin({ entraOid: null, email: `g5-${Date.now()}@test.local`, name: "G5" });
-    const me: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
-    const space = await ensurePrivateSpace(me);
-    const taken = await createDatabase(me, { spaceId: space.id }, { title: "Taken", template: "leeg" });
-    const t0 = (await getDatabase(me, taken.id)).schema;
-    const t1 = await saveSchema(me, taken.id, { ...t0, properties: [...t0.properties, { id: "uren", name: "Uren", type: "number" }, { id: "dubbel", name: "Dubbel", type: "formula", formula: { expression: 'prop("Uren") * 2' } }] }, t0);
-    void t1;
-    const a = await createRow(me, taken.id, { title: "A", props: { uren: 3 } });
-    const b = await createRow(me, taken.id, { title: "B", props: { uren: 4 } });
-    const proj = await createDatabase(me, { spaceId: space.id }, { title: "Projecten", template: "leeg" });
-    const p0 = (await getDatabase(me, proj.id)).schema;
-    await saveSchema(me, proj.id, {
-      ...p0,
-      properties: [
-        ...p0.properties,
-        { id: "rel", name: "Taken", type: "relation", relation: { databaseId: taken.id } },
-        { id: "somuren", name: "Som uren", type: "rollup", rollup: { relation: "rel", target: "uren", fn: "sum" } },
-        { id: "somdubbel", name: "Som dubbel", type: "rollup", rollup: { relation: "rel", target: "dubbel", fn: "sum" } },
-      ],
-    }, p0);
-    const p = await createRow(me, proj.id, { title: "P", props: { rel: [a.id, b.id] } });
-    const view = (await runTool(me, "get_database", { databaseId: proj.id })) as { rows: { id: string; props: Record<string, unknown> }[] };
-    const r = view.rows.find((x) => x.id === p.id)!;
-    expect(r.props.somuren).toBe(7);
-    expect(r.props.somdubbel).toBe(14);
-  });
-});
-
 describe("sorteren", () => {
   const schema = (props: Property[]): DbSchema => ({ properties: props, views: [] }) as unknown as DbSchema;
   const view = (property: string, dir: "asc" | "desc" = "asc"): View => ({ id: "v", name: "v", type: "table", filters: [], sorts: [{ property, dir }] });
@@ -96,15 +66,6 @@ describe("datums opslaan", () => {
     const p: Property = { id: "d", name: "D", type: "date" };
     expect(cleanValue(p, { start: "2026-02-31" })).toBeNull();
     expect(cleanValue(p, { start: "2026-12-10", end: "2026-12-01" })).toEqual({ start: "2026-12-10" });
-  });
-});
-
-describe("relatie naar een verwijderde rij", () => {
-  it.fails("telt niet mee en staat niet als Naamloos in de cel", () => {
-    const target: DbSchema = { properties: [], views: [] } as unknown as DbSchema;
-    const s: DbSchema = { properties: [{ id: "rel", name: "Rel", type: "relation", relation: { databaseId: "T" } }, { id: "n", name: "N", type: "formula", formula: { expression: 'length(prop("Rel"))' } }], views: [] } as unknown as DbSchema;
-    const { rows } = computeRows([row("p", { rel: ["levend", "weg"] })], s, { people: {}, related: { T: { id: "T", title: "T", schema: target, rows: [row("levend", {})] } } });
-    expect(rows[0].props.n).toBe(1);
   });
 });
 

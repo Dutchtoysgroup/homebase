@@ -50,7 +50,14 @@ export function readable(prop: Property | undefined, value: PropValue | undefine
       return (Array.isArray(value) ? value : []).map((id) => ctx.people[id] ?? "Onbekend");
     case "relation": {
       const rel = prop.relation && ctx.related[prop.relation.databaseId];
-      return (Array.isArray(value) ? value : []).map((id) => rel?.rows.find((r) => r.id === id)?.title || (rel ? "Naamloos" : "…"));
+      const ids = Array.isArray(value) ? value : [];
+      // Geen toegang tot de gekoppelde database: alleen dat er iets gekoppeld is. Wel toegang: alleen wat er (nog) is;
+      // een verwijderde (of voor jou verborgen) rij telt niet mee, net als in de samentelling "aantal".
+      if (!rel) return ids.map(() => "…");
+      return ids.flatMap((id) => {
+        const r = rel.rows.find((x) => x.id === id);
+        return r ? [r.title || "Naamloos"] : [];
+      });
     }
     default:
       return value as FValue;
@@ -63,11 +70,11 @@ function toProp(v: FValue): PropValue {
   return v.end ? { start: v.start, end: v.end } : { start: v.start };
 }
 
-function rollupValue(prop: Property, row: Row, schema: DbSchema, ctx: ComputeContext): PropValue {
+function rollupValue(prop: Property, row: Row, schema: DbSchema, ctx: ComputeContext, relatedOf: (id: string) => RelatedDb | undefined): PropValue {
   const cfg = prop.rollup;
   if (!cfg) return null;
   const relProp = schema.properties.find((p) => p.id === cfg.relation && p.type === "relation");
-  const rel = relProp?.relation && ctx.related[relProp.relation.databaseId];
+  const rel = relProp?.relation && relatedOf(relProp.relation.databaseId);
   if (!relProp || !rel) return null;
   const ids = (row.props[relProp.id] as string[] | undefined) ?? [];
   const linked = ids.map((id) => rel.rows.find((r) => r.id === id)).filter((r): r is Row => !!r);
@@ -109,6 +116,21 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
   }
   const byName = new Map(schema.properties.map((p) => [p.name.toLowerCase(), p]));
 
+  // Gekoppelde databases met hun eigen uitgerekende velden (formules, gemaakt/bewerkt), zodat een samentelling ook
+  // over een formule kan. Eén niveau diep: samentellingen dáár blijven leeg (zo kunnen twee databases die elkaar
+  // samentellen niet eindeloos doorrekenen).
+  const relatedCache = new Map<string, RelatedDb>();
+  const relatedOf = (id: string): RelatedDb | undefined => {
+    const rel = ctx.related[id];
+    if (!rel) return undefined;
+    let hit = relatedCache.get(id);
+    if (!hit) {
+      hit = { ...rel, rows: computeRows(rel.rows, rel.schema, { ...ctx, related: {} }).rows };
+      relatedCache.set(id, hit);
+    }
+    return hit;
+  };
+
   const out = rows.map((row) => {
     const props: Props = { ...row.props };
     for (const p of computed) {
@@ -116,7 +138,7 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
       else if (p.type === "lastEditedTime") props[p.id] = { start: localStamp(row.updatedAt) };
       else if (p.type === "createdBy") props[p.id] = row.createdBy ? [row.createdBy] : [];
       else if (p.type === "lastEditedBy") props[p.id] = row.updatedBy ? [row.updatedBy] : [];
-      else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, ctx);
+      else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, ctx, relatedOf);
     }
     // Formules als laatste, op aanvraag en met bewaking tegen kringverwijzingen.
     const busy = new Set<string>();
