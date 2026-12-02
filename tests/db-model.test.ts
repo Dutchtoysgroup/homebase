@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as dbModel from "@/lib/db-model";
 import {
   addDays,
   applyView,
@@ -126,5 +127,64 @@ describe("standaardwaarden", () => {
 describe("sjablonen", () => {
   it("maakt elke keer nieuwe ids", () => {
     expect(makeDbSchema("todo").properties[0].id).not.toBe(makeDbSchema("todo").properties[0].id);
+  });
+});
+
+describe("sorteren, datums en de komende 7 dagen (gebied 5, groep H)", () => {
+  const { applyView: apply, cleanValue: clean, matches: match, validDate } = dbModel;
+  const s = (properties: unknown[]) => ({ properties, views: [] }) as unknown as Parameters<typeof apply>[2];
+  const view = (property: string, dir: "asc" | "desc" = "asc") => ({ id: "v", name: "v", type: "table" as const, filters: [], sorts: [{ property, dir }] });
+  const r = (id: string, props: Row["props"]): Row => ({ id, title: id, props, createdAt: "", updatedAt: "" });
+  const c = { today: "2026-12-02", me: "x" };
+
+  it("op persoon: op naam, niet op het id; zonder iemand onderaan", () => {
+    const sch = s([{ id: "wie", name: "Wie", type: "person" }]);
+    const rows = [r("niemand", {}), r("zoe", { wie: ["aaa"] }), r("anna", { wie: ["zzz"] }), r("emile", { wie: ["mmm"] })];
+    const people = { aaa: "Zoë", zzz: "anna", mmm: "Émile" };
+    expect(apply(rows, view("wie"), sch, { ...c, people }).map((x) => x.id)).toEqual(["anna", "emile", "zoe", "niemand"]);
+    expect(apply(rows, view("wie", "desc"), sch, { ...c, people }).map((x) => x.id)).toEqual(["zoe", "emile", "anna", "niemand"]);
+  });
+
+  it("op meerkeuze en relatie: op de namen en titels", () => {
+    const sch = s([
+      { id: "tag", name: "Tags", type: "multiSelect", options: [{ id: "o1", name: "Zomer", color: "red" }, { id: "o2", name: "Actie", color: "blue" }] },
+      { id: "rel", name: "Project", type: "relation", relation: { databaseId: "P" } },
+    ]);
+    const rows = [r("a", { tag: ["o1"], rel: ["p2"] }), r("b", { tag: ["o2"], rel: ["p1"] })];
+    const related = { P: { rows: [{ id: "p1", title: "Website" }, { id: "p2", title: "Beurs" }] } };
+    expect(apply(rows, view("tag"), sch, c).map((x) => x.id)).toEqual(["b", "a"]);
+    expect(apply(rows, view("rel"), sch, { ...c, related }).map((x) => x.id)).toEqual(["a", "b"]);
+  });
+
+  it("op vinkje: nooit aangeraakt telt als niet aangevinkt", () => {
+    const sch = s([{ id: "ok", name: "OK", type: "checkbox" }]);
+    const rows = [r("leeg", {}), r("aan", { ok: true }), r("uit", { ok: false })];
+    expect(apply(rows, view("ok", "desc"), sch, c).map((x) => x.id)).toEqual(["aan", "leeg", "uit"]);
+    expect(apply(rows, view("ok"), sch, c).map((x) => x.id)).toEqual(["leeg", "uit", "aan"]);
+  });
+
+  it("een datum die niet bestaat wordt niet bewaard; een einde vóór het begin valt weg", () => {
+    const d = { id: "d", name: "D", type: "date" } as Parameters<typeof clean>[0];
+    expect(clean(d, { start: "2026-02-31" })).toBeNull();
+    expect(clean(d, { start: "2026-12-03T25:00" })).toBeNull();
+    expect(clean(d, { start: "2028-02-29" })).toEqual({ start: "2028-02-29" });
+    expect(clean(d, { start: "2026-12-10", end: "2026-12-01" })).toEqual({ start: "2026-12-10" });
+    expect(clean(d, { start: "2026-12-10T09:00", end: "2026-12-10T17:00" })).toEqual({ start: "2026-12-10T09:00", end: "2026-12-10T17:00" });
+    expect([validDate("2027-02-29"), validDate("2026-04-31"), validDate("2026-12-31T23:59")]).toEqual([false, false, true]);
+  });
+
+  it("de komende 7 dagen: vandaag en de 6 dagen erna (zoals Volgende 7 dagen in Notities & taken)", () => {
+    const sch = s([{ id: "d", name: "D", type: "date" }]);
+    const f = { property: "d", op: "next7" as const };
+    expect(match(r("x", { d: { start: "2026-12-08" } }), f, sch, c)).toBe(true);
+    expect(match(r("x", { d: { start: "2026-12-09" } }), f, sch, c)).toBe(false);
+  });
+
+  it("API: een datum die niet bestaat geeft een duidelijke melding", async () => {
+    const { resolveProps } = await import("@/lib/api/props");
+    const sch = s([{ id: "d", name: "Deadline", type: "date" }]);
+    expect(() => resolveProps(sch, { Deadline: "2026-02-31" }, [], {})).toThrow(/bestaande datum/);
+    expect(() => resolveProps(sch, { Deadline: { start: "2026-12-10", end: "2026-12-01" } }, [], {})).toThrow(/vóór het begin/);
+    expect(resolveProps(sch, { Deadline: "2026-12-10" }, [], {})).toEqual({ d: { start: "2026-12-10" } });
   });
 });

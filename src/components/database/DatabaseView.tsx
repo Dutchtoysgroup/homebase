@@ -72,7 +72,14 @@ export function DatabaseView({
     () => (data ? computeRows(data.rows, data.schema, { people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related ?? {} }) : null),
     [data],
   );
-  const rows = useMemo(() => (computed && data && view ? applyView(computed.rows, view, data.schema, ctx) : []), [computed, data, view, ctx]);
+  // Sorteren op personen en relaties gaat op naam en titel: daarvoor de namen van collega's en de gekoppelde rijen.
+  const rows = useMemo(
+    () =>
+      computed && data && view
+        ? applyView(computed.rows, view, data.schema, { ...ctx, people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related ?? {} })
+        : [],
+    [computed, data, view, ctx],
+  );
   const ext: DbExt = useMemo(
     () => ({
       databaseId,

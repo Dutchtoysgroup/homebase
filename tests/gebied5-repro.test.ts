@@ -22,32 +22,6 @@ const inTz = <T,>(tz: string, fn: () => T): T => {
 };
 const row = (id: string, props: Row["props"], over: Partial<Row> = {}): Row => ({ id, title: id, props, createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-01T10:00:00Z", ...over });
 
-describe("sorteren", () => {
-  const schema = (props: Property[]): DbSchema => ({ properties: props, views: [] }) as unknown as DbSchema;
-  const view = (property: string, dir: "asc" | "desc" = "asc"): View => ({ id: "v", name: "v", type: "table", filters: [], sorts: [{ property, dir }] });
-  it.fails("op persoon: op naam, niet op het (willekeurige) id", () => {
-    const s = schema([{ id: "wie", name: "Wie", type: "person" }]);
-    const rows = [row("r1", { wie: ["zzz-anna"] }), row("r2", { wie: ["aaa-zoe"] })];
-    const people = { "zzz-anna": "Anna", "aaa-zoe": "Zoë" };
-    const out = applyView(rows, view("wie"), s, { today: "2026-12-02", me: "x", people } as never);
-    expect(out.map((r) => r.id)).toEqual(["r1", "r2"]);
-  });
-  it.fails("op vinkje: nooit aangeraakt telt als niet aangevinkt (niet apart onderaan)", () => {
-    const s = schema([{ id: "ok", name: "OK", type: "checkbox" }]);
-    const rows = [row("leeg", {}), row("aan", { ok: true }), row("uit", { ok: false })];
-    const out = applyView(rows, view("ok", "desc"), s, { today: "2026-12-02", me: "x" });
-    expect(out.map((r) => r.id)).toEqual(["aan", "leeg", "uit"]);
-  });
-});
-
-describe("datums opslaan", () => {
-  it.fails("een datum die niet bestaat, of een einde vóór het begin, wordt niet bewaard", () => {
-    const p: Property = { id: "d", name: "D", type: "date" };
-    expect(cleanValue(p, { start: "2026-02-31" })).toBeNull();
-    expect(cleanValue(p, { start: "2026-12-10", end: "2026-12-01" })).toEqual({ start: "2026-12-10" });
-  });
-});
-
 describe("vergrendelde database", () => {
   it.fails("wie alleen mag bewerken, kan geen nieuwe keuze aan een veld toevoegen", async () => {
     const { addOption } = await import("@/lib/databases");

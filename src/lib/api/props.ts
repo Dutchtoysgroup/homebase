@@ -1,4 +1,4 @@
-import { isComputed, PROPERTY_TYPE_LABELS, textTooLong, type DbSchema, type Props, type PropValue } from "@/lib/db-model";
+import { isComputed, PROPERTY_TYPE_LABELS, textTooLong, validDate, type DbSchema, type Props, type PropValue } from "@/lib/db-model";
 import { formatId, readable, type ComputeContext } from "@/lib/db-compute";
 
 /**
@@ -99,9 +99,10 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
       return [...new Set((Array.isArray(raw) ? raw : [raw]).map(person))];
     case "date": {
       const v = typeof raw === "string" ? { start: raw } : (raw as { start?: unknown; end?: unknown });
-      const ok = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(s);
-      if (!v || !ok(v.start)) throw new PropError(`Veld "${prop.name}" verwacht een datum als "2026-12-03" of "2026-12-03T10:00".`);
-      if (v.end !== undefined && v.end !== null && !ok(v.end)) throw new PropError(`Einddatum van "${prop.name}" klopt niet.`);
+      // Ook een datum die niet bestaat (31 februari, 25:00) weigeren, met een melding in plaats van stil leeg laten.
+      if (!v || !validDate(v.start)) throw new PropError(`Veld "${prop.name}" verwacht een bestaande datum als "2026-12-03" of "2026-12-03T10:00".`);
+      if (v.end !== undefined && v.end !== null && !validDate(v.end)) throw new PropError(`Einddatum van "${prop.name}" klopt niet.`);
+      if (typeof v.end === "string" && v.end.slice(0, 10) < (v.start as string).slice(0, 10)) throw new PropError(`De einddatum van "${prop.name}" ligt vóór het begin.`);
       return v.end ? { start: v.start as string, end: v.end as string } : { start: v.start as string };
     }
   }
