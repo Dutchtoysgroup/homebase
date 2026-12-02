@@ -3,6 +3,7 @@ import { ensurePrivateSpace, sharePage, upsertUserFromLogin, AccessError, type C
 import { readContent, writeContent } from "@/lib/api/content";
 import { createDatabase, createRow, getDatabase, saveSchema } from "@/lib/databases";
 import { createFromTemplate, deleteTemplate, saveRowAsTemplate, updateTemplate } from "@/lib/row-templates";
+import { newId } from "@/lib/db-model";
 
 let liv: CurrentUser, nikki: CurrentUser;
 const stamp = Date.now();
@@ -92,5 +93,53 @@ describe("sjablonen: standaard, namen en schema-opslag", () => {
     expect(r.props.pland).toBe("nl");
     const r2 = await createRow(liv, tabel.id, { title: "y", props: { pstat: "s1" } });
     expect(r2.props.pstat).toBe("s1");
+  });
+});
+
+describe("sjablonen en schema tegelijk aanpassen (groep J)", () => {
+  /** Zoals de browser: bij een conflict één keer opnieuw op de nieuwste versie. */
+  async function addFieldLikeBrowser(u: CurrentUser, dbId: string, field: { id: string; name: string; type: "text" }) {
+    const base = (await getDatabase(u, dbId)).schema;
+    try {
+      await saveSchema(u, dbId, { ...base, properties: [...base.properties, field] }, base);
+    } catch {
+      const fresh = (await getDatabase(u, dbId)).schema;
+      await saveSchema(u, dbId, { ...fresh, properties: [...fresh.properties, field] }, fresh);
+    }
+  }
+
+  it("een sjabloon bewaren, aanpassen of weghalen gooit een veld dat net bijkwam niet weg", async () => {
+    const u = cu(await upsertUserFromLogin({ entraOid: null, email: `sj-j-${stamp}@test.local`, name: "J" }));
+    const d = await createDatabase(u, { spaceId: (await ensurePrivateSpace(u)).id }, { title: "Tegelijk", template: "leeg" });
+    const row = await createRow(u, d.id, { title: "R" });
+    for (let i = 0; i < 6; i++) {
+      const field = { id: newId("p"), name: `Veld ${i}`, type: "text" as const };
+      const t = await saveRowAsTemplate(u, row.id, `Sjabloon ${i}`);
+      const other = { id: newId("p"), name: `Ander ${i}`, type: "text" as const };
+      await Promise.all([addFieldLikeBrowser(u, d.id, field), updateTemplate(u, d.id, t.template.id, { title: `Titel ${i}` })]);
+      await Promise.all([addFieldLikeBrowser(u, d.id, other), i % 2 ? deleteTemplate(u, d.id, t.template.id) : saveRowAsTemplate(u, row.id, `Extra ${i}`)]);
+      const after = (await getDatabase(u, d.id)).schema;
+      expect(after.properties.map((p) => p.id)).toEqual(expect.arrayContaining([field.id, other.id]));
+      if (i % 2 === 0) expect(after.templates?.find((x) => x.id === t.template.id)?.title).toBe(`Titel ${i}`);
+      else expect(after.templates?.some((x) => x.id === t.template.id)).toBe(false);
+    }
+  });
+
+  it("na het verwijderen van een weergave is de volgende wijziging geen conflict met jezelf", async () => {
+    const u = cu(await upsertUserFromLogin({ entraOid: null, email: `sj-j2-${stamp}@test.local`, name: "J2" }));
+    const d = await createDatabase(u, { spaceId: (await ensurePrivateSpace(u)).id }, { title: "Weergaven", template: "leeg" });
+    const s0 = (await getDatabase(u, d.id)).schema;
+    const extra = { ...s0.views[0], id: newId("v"), name: "Tweede" };
+    const s1 = await saveSchema(u, d.id, { ...s0, views: [...s0.views, extra] }, s0);
+    // De browser haalt de tweede weergave weg en past vóór het antwoord al iets anders aan (op zijn eigen nieuwe stand).
+    const optimistic = { ...s1, views: s1.views.filter((v) => v.id !== extra.id) };
+    await saveSchema(u, d.id, optimistic, s1);
+    const renamed = { ...optimistic, views: optimistic.views.map((v, i) => (i === 0 ? { ...v, name: "Hernoemd" } : v)) };
+    const saved = await saveSchema(u, d.id, renamed, optimistic);
+    expect(saved.views.map((v) => v.name)).toEqual(["Hernoemd"]);
+    // De verwijderde weergave staat nog in de prullenbak (terug te zetten).
+    expect(saved.viewTrash?.some((v) => v.id === extra.id)).toBe(true);
+    // Een echte wijziging van iemand anders blijft wel een conflict.
+    await expect(saveSchema(u, d.id, { ...optimistic, views: optimistic.views.map((v) => ({ ...v, name: "Oud" })) }, optimistic)).rejects.toThrow(/Iemand anders/);
   });
 });
