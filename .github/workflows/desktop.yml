@@ -196,9 +196,10 @@ jobs:
           done
           gh api -X PATCH "repos/$R/releases/$ID" -F draft=false -f make_latest=true --jq '"Uitgebracht: " + .html_url'
 
-          # Oude drafts met dezelfde tag (van eerdere, mislukte runs) opruimen. De lijst kan achterlopen; wat nu nog
-          # niet zichtbaar is, ruimt een volgende run op.
-          gh api "repos/$R/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\" and .id != $ID) | .id" |
-            while read -r other; do
-              gh api -X DELETE "repos/$R/releases/$other" && echo "Oude draft weg: $other"
+          # Andere drafts van een versie (vX.Y.Z) opruimen: van eerdere, mislukte of geannuleerde runs. Die worden nooit
+          # meer uitgebracht (deze versie is nieuwer, en runs lopen na elkaar). Drafts maakt alleen deze workflow. De lijst
+          # kan achterlopen; wat nu nog niet zichtbaar is, ruimt een volgende run op.
+          gh api "repos/$R/releases?per_page=100" --jq ".[] | select(.draft and .id != $ID and (.tag_name | test(\"^v[0-9]+[.][0-9]+[.][0-9]+$\"))) | \"\\(.id) \\(.tag_name)\"" |
+            while read -r other tag; do
+              gh api -X DELETE "repos/$R/releases/$other" && echo "Oude draft weg: $tag ($other)"
             done
