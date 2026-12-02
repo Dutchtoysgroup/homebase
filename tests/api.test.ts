@@ -85,6 +85,35 @@ describe("tools", () => {
     expect(updated.find((r) => r.id === row.id)?.values[status.name]).toBe("Wacht op klant");
   });
 
+  it("voegt veel rijen tegelijk toe, en niets als er één niet klopt", async () => {
+    const dbPage = await run<{ id: string }>(liv, "create_database", { template: "taken", title: "Bulk API" });
+    const view = await run<{ properties: { name: string; type: string; options?: { name: string }[] }[] }>(liv, "get_database", { databaseId: dbPage.id });
+    const status = view.properties.find((p) => p.type === "status")!;
+    const ok = await run<{ added: number }>(liv, "add_rows", {
+      databaseId: dbPage.id,
+      rows: [{ title: "Een", values: { [status.name]: status.options![0].name } }, { title: "Twee" }, { title: "Drie" }],
+    });
+    expect(ok.added).toBe(3);
+    await expect(runTool(liv, "add_rows", { databaseId: dbPage.id, rows: [{ title: "Vier" }, { title: "Vijf", values: { Onzin: 1 } }] })).rejects.toThrow(/Rij 2 \(Vijf\)/);
+    expect((await run<{ rows: unknown[] }>(liv, "get_database", { databaseId: dbPage.id })).rows).toHaveLength(3);
+  });
+
+  it("schema via de API: sjablonen en slot blijven staan, en get_database toont de sjablonen", async () => {
+    const dbPage = await run<{ id: string }>(liv, "create_database", { template: "leeg", title: "Schema API" });
+    const row = await run<{ id: string }>(liv, "add_row", { databaseId: dbPage.id, title: "Basis" });
+    const saved = await run<{ template: { id: string } }>(liv, "save_row_as_template", { rowId: row.id, name: "Basis", title: "Nieuw item", default: true });
+    const before = await run<{ properties: unknown[]; views: unknown[] }>(liv, "get_database", { databaseId: dbPage.id });
+    await run(liv, "update_database_schema", { databaseId: dbPage.id, schema: { properties: before.properties, views: before.views, locked: true } });
+    await run(liv, "update_database_schema", { databaseId: dbPage.id, schema: { properties: before.properties, views: before.views } });
+    const after = await run<{ locked: boolean; templates: { id: string; title: string; default: boolean }[] }>(liv, "get_database", { databaseId: dbPage.id });
+    expect(after.locked).toBe(true);
+    expect(after.templates).toEqual([expect.objectContaining({ id: saved.template.id, title: "Nieuw item", default: true })]);
+
+    await run(liv, "update_row_template", { databaseId: dbPage.id, templateId: saved.template.id, name: "Start" });
+    const fromDefault = await run<{ title: string }>(liv, "add_row_from_template", { databaseId: dbPage.id });
+    expect(fromDefault.title).toBe("Nieuw item");
+  });
+
   it("zet een taak in je To Do", async () => {
     await run(liv, "add_task", { title: `Bellen ${stamp}`, day: "2026-12-01" });
     const tasks = await run<{ title: string; day: string | null }[]>(liv, "my_tasks");

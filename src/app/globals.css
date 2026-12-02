@@ -654,6 +654,12 @@ tr:hover .title-cell .rename, .title-cell .rename:focus-visible { opacity: 1; }
 .opt-create { border: 0; background: none; text-align: left; padding: 6px 8px; cursor: pointer; color: var(--accent-foreground); font-weight: 500; border-radius: 7px; }
 .opt-create:hover { background: var(--accent); }
 .opt-editor { display: grid; gap: 6px; }
+.multi-pick { position: relative; min-width: 120px; }
+.multi-pick > summary { list-style: none; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.multi-pick > summary::-webkit-details-marker { display: none; }
+.multi-pick-list { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; max-height: 220px; overflow-y: auto; }
+.multi-pick-item { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+.multi-pick-item:hover { background: var(--hover, rgba(0, 0, 0, 0.04)); }
 .opt-edit-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 4px; align-items: center; }
 .filter-row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .filter-row .pop-input { flex: 1; min-width: 80px; width: auto; }

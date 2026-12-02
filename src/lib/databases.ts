@@ -238,6 +238,13 @@ export async function createDatabase(
   return page;
 }
 
+/** Heeft deze database een standaardsjabloon? Licht: laadt alleen het schema, niet de rijen. */
+export async function hasDefaultTemplate(user: CurrentUser, databaseId: string): Promise<boolean> {
+  const access = await getPageAccessCached(user, databaseId);
+  if (access.page.kind !== "database") return false;
+  return Boolean((await loadSchema(databaseId)).templates?.some((t) => t.default));
+}
+
 /** De notitielijst bijwerken na het bewerken: alleen de voorvertoningen, zonder de hele database opnieuw te laden. */
 export async function notePreviews(user: CurrentUser, databaseId: string): Promise<Record<string, string>> {
   const access = await getPageAccessCached(user, databaseId);
@@ -302,7 +309,18 @@ export class SchemaConflictError extends Error {
  * opslag geweigerd als iemand anders het schema intussen heeft veranderd, zodat niemand ongemerkt
  * andermans nieuwe velden of weergaven overschrijft.
  */
-export async function saveSchema(user: CurrentUser, databaseId: string, schema: unknown, base?: unknown) {
+export async function saveSchema(
+  user: CurrentUser,
+  databaseId: string,
+  schema: unknown,
+  base?: unknown,
+  /**
+   * `templates: true`: de meegestuurde sjablonen opslaan. Anders blijven de sjablonen zoals ze zijn, zodat een
+   * weergave of veld aanpassen (in de app of via de API, die geen sjablonen meestuurt) ze nooit wist of terugzet.
+   * Sjablonen wijzig je via src/lib/row-templates.ts.
+   */
+  opts: { templates?: boolean } = {},
+) {
   const access = await requirePageLevel(user, databaseId, can.edit);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
   let clean = dbSchemaSchema.parse(schema);
@@ -329,6 +347,7 @@ export async function saveSchema(user: CurrentUser, databaseId: string, schema: 
     const removed = current.views.filter((v) => !keptIds.has(v.id)).map((v) => ({ ...v, deletedAt: now.toISOString(), deletedBy: user.id }));
     const trash = [...removed, ...(current.viewTrash ?? []).filter((v) => !keptIds.has(v.id) && now.getTime() - Date.parse(v.deletedAt) < 30 * 86_400_000)].slice(0, 20);
     clean = { ...clean, viewTrash: trash.length ? trash : undefined };
+    if (!opts.templates) clean = { ...clean, templates: current.templates };
     if (current.board) {
       const prot = protectedTargets(rules);
       clean = dbSchemaSchema.parse(mergeBoardSchema(current, clean, perms, prot.columns, prot.groups));
@@ -387,7 +406,7 @@ export async function addOption(user: CurrentUser, databaseId: string, propertyI
 // Rijen
 // ---------------------------------------------------------------------------------------------
 
-function cleanProps(schema: DbSchema, input: Record<string, unknown>): Props {
+export function cleanProps(schema: DbSchema, input: Record<string, unknown>): Props {
   const out: Props = {};
   for (const [key, value] of Object.entries(input)) {
     const prop = schema.properties.find((p) => p.id === key);

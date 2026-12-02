@@ -125,6 +125,8 @@ const propertySchema = z.object({
   idPrefix: z.string().max(10).optional(),
   /** Getal: hoe tonen. */
   numberFormat: z.enum(NUMBER_FORMATS).optional(),
+  /** Keuze of status: de keuze (id) die een nieuwe rij krijgt als er niets is ingevuld, zoals de standaard in Notion. */
+  defaultOption: id.optional(),
 });
 export type Property = z.infer<typeof propertySchema>;
 
@@ -171,6 +173,11 @@ export const FILTER_OPS = [
   "isMe",
   "notDone",
   "done",
+  /** Keuze, status of meerkeuze: de waarde is een van deze keuzes (value = lijst met keuze-id's). */
+  "isAnyOf",
+  "isNoneOf",
+  /** Status: de keuze valt in deze statusgroep (value = "todo", "doing" of "done"). */
+  "inGroup",
 ] as const;
 export type FilterOp = (typeof FILTER_OPS)[number];
 
@@ -247,6 +254,8 @@ export const dbSchemaSchema = z.object({
         title: z.string().max(300).default(""),
         props: z.record(z.string(), z.unknown()).default({}),
         blocks: z.array(z.unknown()).max(1000).optional(),
+        /** Standaardsjabloon: een nieuwe rij die je in de app maakt, begint hiermee. Hooguit één sjabloon. */
+        default: z.boolean().optional(),
       }),
     )
     .max(20)
@@ -573,6 +582,17 @@ export function matches(row: Row, filter: Filter, schema: DbSchema, ctx: Context
       return statusGroupOf(prop, v) !== "done";
     case "done":
       return statusGroupOf(prop, v) === "done";
+    case "isAnyOf":
+    case "isNoneOf": {
+      const wanted = Array.isArray(filter.value) ? filter.value.filter((x): x is string => typeof x === "string") : typeof filter.value === "string" ? [filter.value] : [];
+      // Zonder gekozen keuzes doet het filter niets, zoals een half ingevuld filter in Notion.
+      if (!wanted.length) return true;
+      const hit = Array.isArray(v) ? v.some((x) => wanted.includes(x)) : typeof v === "string" && wanted.includes(v);
+      return filter.op === "isAnyOf" ? hit : !hit;
+    }
+    case "inGroup":
+      if (typeof filter.value !== "string" || !filter.value) return true;
+      return statusGroupOf(prop, v) === filter.value;
   }
 }
 
@@ -722,6 +742,12 @@ export function defaultsFromView(view: View, schema: DbSchema, ctx: Context): Pr
     const prop = schema.properties.find((p) => p.id === f.property);
     if (!prop) continue;
     if (f.op === "is" && typeof f.value === "string") props[prop.id] = f.value;
+    if (f.op === "isAnyOf" && Array.isArray(f.value) && typeof f.value[0] === "string")
+      props[prop.id] = prop.type === "multiSelect" ? [f.value[0]] : f.value[0];
+    if (f.op === "inGroup" && prop.type === "status") {
+      const first = prop.options?.find((o) => o.group === f.value);
+      if (first) props[prop.id] = first.id;
+    }
     if (f.op === "checked") props[prop.id] = true;
     if ((f.op === "today" || f.op === "onOrBeforeToday" || f.op === "next7" || f.op === "thisWeek") && prop.type === "date")
       props[prop.id] = { start: ctx.today };
@@ -731,10 +757,17 @@ export function defaultsFromView(view: View, schema: DbSchema, ctx: Context): Pr
   return props;
 }
 
-/** Vult standaardwaarden aan: een status krijgt de eerste "te doen"-optie. */
+/**
+ * Vult standaardwaarden aan: een keuze of status met een ingestelde standaard krijgt die; een status zonder standaard
+ * de eerste "te doen"-optie.
+ */
 export function withDefaults(schema: DbSchema, props: Props): Props {
   const out: Props = { ...props };
   for (const p of schema.properties) {
+    if ((p.type === "status" || p.type === "select") && !out[p.id] && p.defaultOption && p.options?.some((o) => o.id === p.defaultOption)) {
+      out[p.id] = p.defaultOption;
+      continue;
+    }
     if (p.type === "status" && !out[p.id]) {
       const first = p.options?.find((o) => o.group === "todo") ?? p.options?.[0];
       if (first) out[p.id] = first.id;

@@ -14,7 +14,7 @@ import { can } from "@/lib/permissions";
 import { searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
-import { COLORS } from "@/lib/db-model";
+import { COLORS, type Props } from "@/lib/db-model";
 import { readContent, writeContent } from "./content";
 import { PropError, readableProps, resolveProps } from "./props";
 import { computeRows } from "@/lib/db-compute";
@@ -85,6 +85,15 @@ async function databaseView(user: CurrentUser, databaseId: string) {
     locked: Boolean(data.schema.locked),
     properties: data.schema.properties,
     views: data.schema.views,
+    // Sjablonen zonder hun tekst (die kan groot zijn); de tekst zie je door er een rij van te maken.
+    templates: (data.schema.templates ?? []).map((t) => ({
+      id: t.id,
+      name: t.name,
+      title: t.title,
+      default: Boolean(t.default),
+      values: readableProps(data.schema, t.props as Props, ctx),
+      hasContent: Boolean(t.blocks?.length),
+    })),
     ...(data.schema.board
       ? {
           board: {
@@ -101,14 +110,22 @@ async function databaseView(user: CurrentUser, databaseId: string) {
 
 async function rowProps(databaseId: string, user: CurrentUser, props: Record<string, unknown> | undefined) {
   if (!props) return undefined;
+  return (await propResolver(databaseId, user))(props);
+}
+
+/** Waarden op naam omzetten naar ons model; laadt de database één keer, ook voor veel rijen (add_rows). */
+async function propResolver(databaseId: string, user: CurrentUser) {
   const data = await dbs.getDatabase(user, databaseId);
   const related = Object.fromEntries(Object.entries(data.related).map(([id, r]) => [id, r.rows.map((x) => ({ id: x.id, title: x.title }))]));
-  try {
-    return resolveProps(data.schema, props, await access.listColleagues(), related);
-  } catch (e) {
-    if (e instanceof PropError) throw new AccessError(e.message);
-    throw e;
-  }
+  const colleagues = await access.listColleagues();
+  return (props: Record<string, unknown>) => {
+    try {
+      return resolveProps(data.schema, props, colleagues, related);
+    } catch (e) {
+      if (e instanceof PropError) throw new AccessError(e.message);
+      throw e;
+    }
+  };
 }
 
 export const TOOLS: Tool[] = [
@@ -369,10 +386,13 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked). Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems, of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible en colorRules.",
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems, of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible en colorRules. Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuwe rij krijgt als er niets is ingevuld.",
     input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
-    run: async (user, i) => dbs.saveSchema(user, i.databaseId, i.schema),
+    run: async (user, i) => {
+      const current = (await dbs.getDatabase(user, i.databaseId)).schema;
+      return dbs.saveSchema(user, i.databaseId, { ...i.schema, locked: i.schema.locked ?? current.locked });
+    },
   }),
   tool({
     name: "add_database_option",
@@ -399,6 +419,39 @@ export const TOOLS: Tool[] = [
     input: z.object({ databaseId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
     write: true,
     run: async (user, i) => dbs.createRow(user, i.databaseId, { title: i.title, props: await rowProps(i.databaseId, user, i.values) }),
+  }),
+  tool({
+    name: "add_rows",
+    description: "Voeg veel rijen tegelijk toe (tot 200), bijvoorbeeld bij een overstap uit Notion of Excel. Elke rij is { title, values } zoals bij add_row. Eerst worden alle rijen gecontroleerd; klopt er één niet, dan wordt er niets toegevoegd en krijg je per rij de fout. Sjablonen worden niet toegepast.",
+    input: z.object({
+      databaseId: uuid,
+      rows: z.array(z.object({ title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() })).min(1).max(200),
+    }),
+    write: true,
+    run: async (user, i) => {
+      const resolve = await propResolver(i.databaseId, user);
+      const errors: { index: number; title?: string; error: string }[] = [];
+      const prepared = i.rows.map((r, index) => {
+        try {
+          return { title: r.title, props: r.values ? resolve(r.values) : undefined };
+        } catch (e) {
+          errors.push({ index, title: r.title, error: e instanceof Error ? e.message : String(e) });
+          return null;
+        }
+      });
+      if (errors.length) throw new AccessError(`Er is niets toegevoegd: ${errors.length} van de ${i.rows.length} rijen kloppen niet. ${errors.slice(0, 10).map((e) => `Rij ${e.index + 1}${e.title ? ` (${e.title})` : ""}: ${e.error}`).join(" · ")}`);
+      const created: { id: string; title: string }[] = [];
+      for (const [index, r] of prepared.entries()) {
+        try {
+          const row = await dbs.createRow(user, i.databaseId, r!);
+          created.push({ id: row.id, title: row.title });
+        } catch (e) {
+          // Halverwege mis (bijvoorbeeld rechten veranderd): zeg precies wat er wel staat.
+          throw new AccessError(`Rij ${index + 1} kon niet worden toegevoegd (${e instanceof Error ? e.message : String(e)}). De ${created.length} rijen ervoor staan er wel: ${created.map((c) => c.id).join(", ")}`);
+        }
+      }
+      return { added: created.length, rows: created };
+    },
   }),
   tool({
     name: "update_row",
@@ -592,18 +645,46 @@ export const TOOLS: Tool[] = [
   // --- Sjablonen voor rijen ---------------------------------------------------------------------
   tool({
     name: "save_row_as_template",
-    description: "Bewaar een rij (met zijn velden en de tekst op zijn pagina) als sjabloon in zijn database. De sjablonen staan in get_database onder schema.templates. In de titel wordt {datum} later vervangen door de datum van vandaag.",
-    input: z.object({ rowId: uuid, name: z.string().min(1).max(100) }),
+    description: "Bewaar een rij (met zijn velden en de tekst op zijn pagina) als sjabloon in zijn database. De sjablonen staan in get_database onder templates. `title` is de naam die nieuwe rijen krijgen (standaard de naam van de rij); daarin wordt {datum} vervangen door de datum van vandaag. Met default: true wordt het het standaardsjabloon: elke nieuwe rij die iemand in de app maakt, begint ermee.",
+    input: z.object({ rowId: uuid, name: z.string().min(1).max(100), title: z.string().max(300).optional(), default: z.boolean().optional() }),
     write: true,
-    run: async (user, { rowId, name }) => (await import("@/lib/row-templates")).saveRowAsTemplate(user, rowId, name),
+    run: async (user, i) => (await import("@/lib/row-templates")).saveRowAsTemplate(user, i.rowId, i.name, { title: i.title, isDefault: i.default }),
+  }),
+  tool({
+    name: "update_row_template",
+    description: "Pas een sjabloon aan: naam, titel voor nieuwe rijen ({datum} = vandaag), standaardwaarden (values, op veldnaam zoals bij add_row; vervangt alle waarden van het sjabloon) of default (true = standaardsjabloon, false = niet meer). De tekst van een sjabloon verander je door er een rij van te maken, die aan te passen en opnieuw te bewaren.",
+    input: z.object({
+      databaseId: uuid,
+      templateId: z.string().min(1).max(40),
+      name: z.string().min(1).max(100).optional(),
+      title: z.string().max(300).optional(),
+      values: z.record(z.string(), z.unknown()).optional(),
+      default: z.boolean().optional(),
+    }),
+    write: true,
+    run: async (user, i) =>
+      (await import("@/lib/row-templates")).updateTemplate(user, i.databaseId, i.templateId, {
+        name: i.name,
+        title: i.title,
+        props: await rowProps(i.databaseId, user, i.values),
+        isDefault: i.default,
+      }),
   }),
   tool({
     name: "add_row_from_template",
-    description: "Maak een nieuwe rij uit een sjabloon van de database (velden en tekst). Met props overschrijf je waarden.",
-    input: z.object({ databaseId: uuid, templateId: z.string().min(1).max(40), props: z.record(z.string(), z.unknown()).optional() }),
+    description: "Maak een nieuwe rij uit een sjabloon van de database (velden en tekst). Zonder templateId: het standaardsjabloon. Met title en values (op veldnaam, zoals bij add_row) overschrijf je de naam en waarden van het sjabloon.",
+    input: z.object({
+      databaseId: uuid,
+      templateId: z.string().min(1).max(40).optional(),
+      title: z.string().max(300).optional(),
+      values: z.record(z.string(), z.unknown()).optional(),
+      /** Oude naam van `values`, op veld-id. */
+      props: z.record(z.string(), z.unknown()).optional(),
+    }),
     write: true,
     run: async (user, i) => {
-      const row = await (await import("@/lib/row-templates")).createFromTemplate(user, i.databaseId, i.templateId, i.props ?? {});
+      const extra = { ...(i.props ?? {}), ...((await rowProps(i.databaseId, user, i.values)) ?? {}) };
+      const row = await (await import("@/lib/row-templates")).createFromTemplate(user, i.databaseId, i.templateId, extra, i.title);
       return { id: row.id, title: row.title };
     },
   }),

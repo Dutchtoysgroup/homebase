@@ -68,6 +68,17 @@ describe("filters", () => {
   it("ben ik", () => {
     expect(titles({ property: wie.id, op: "isMe" })).toEqual(["Vandaag"]);
   });
+  it("is een van / is geen van (OF binnen één filter)", () => {
+    const v = [opt("Niet gestart"), opt("Completed")];
+    expect(titles({ property: status.id, op: "isAnyOf", value: v })).toEqual(["Te laat", "Volgende week"]);
+    expect(titles({ property: status.id, op: "isNoneOf", value: v })).toEqual(["Vandaag", "Zonder datum"]);
+    // Nog niets gekozen: het filter doet niets.
+    expect(titles({ property: status.id, op: "isAnyOf", value: [] })).toHaveLength(4);
+  });
+  it("valt in statusgroep", () => {
+    expect(titles({ property: status.id, op: "inGroup", value: "doing" })).toEqual(["Vandaag"]);
+    expect(titles({ property: status.id, op: "inGroup", value: "done" })).toEqual(["Volgende week"]);
+  });
   it("tekst bevat, ongeacht hoofdletters", () => {
     expect(titles({ property: "title", op: "contains", value: "WEEK" })).toEqual(["Volgende week"]);
   });

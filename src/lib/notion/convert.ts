@@ -285,7 +285,11 @@ export function mapDatabase(db: Json, ctx: Pick<ConvertContext, "skip">): DbMapp
     };
 
     if (t === "rich_text") property = { id, name, type: "text" };
-    else if (t === "number") property = { id, name, type: "number" };
+    else if (t === "number") {
+      // Notion kent veel getalnotaties; euro en procent hebben wij ook, de rest wordt een gewoon getal.
+      const fmt = String(def.number?.format ?? "");
+      property = { id, name, type: "number", ...(fmt === "euro" ? { numberFormat: "euro" as const } : fmt === "percent" ? { numberFormat: "percent" as const } : {}) };
+    }
     else if (t === "select") property = { id, name, type: "select", options: opts(def.select?.options) };
     else if (t === "multi_select") property = { id, name, type: "multiSelect", options: opts(def.multi_select?.options) };
     else if (t === "status") {
