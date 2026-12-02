@@ -146,3 +146,36 @@ describe("Mijn taken en To Do (R35, R36)", () => {
     expect((await myTasks(nikki)).map((x) => x.id)).not.toContain(t.id);
   });
 });
+
+describe("samentelling over een formule, via de API (gebied 5, groep F)", () => {
+  it("get_database geeft de som van een formuleveld in de gekoppelde database; een verwijderde taak telt niet", async () => {
+    const { ensurePrivateSpace } = await import("@/lib/access");
+    const { createDatabase, createRow, deleteRow, getDatabase, saveSchema } = await import("@/lib/databases");
+    const { runTool } = await import("@/lib/api/tools");
+    const u = await upsertUserFromLogin({ entraOid: null, email: `db-f-${Date.now()}@test.local`, name: "F" });
+    const me: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const space = await ensurePrivateSpace(me);
+    const taken = await createDatabase(me, { spaceId: space.id }, { title: "Taken", template: "leeg" });
+    const t0 = (await getDatabase(me, taken.id)).schema;
+    await saveSchema(me, taken.id, { ...t0, properties: [...t0.properties, { id: "uren", name: "Uren", type: "number" }, { id: "dubbel", name: "Dubbel", type: "formula", formula: { expression: 'prop("Uren") * 2' } }] }, t0);
+    const a = await createRow(me, taken.id, { title: "A", props: { uren: 3 } });
+    const b = await createRow(me, taken.id, { title: "B", props: { uren: 4 } });
+    const proj = await createDatabase(me, { spaceId: space.id }, { title: "Projecten", template: "leeg" });
+    const p0 = (await getDatabase(me, proj.id)).schema;
+    await saveSchema(me, proj.id, {
+      ...p0,
+      properties: [
+        ...p0.properties,
+        { id: "rel", name: "Taken", type: "relation", relation: { databaseId: taken.id } },
+        { id: "somdubbel", name: "Som dubbel", type: "rollup", rollup: { relation: "rel", target: "dubbel", fn: "sum" } },
+      ],
+    }, p0);
+    const p = await createRow(me, proj.id, { title: "P", props: { rel: [a.id, b.id] } });
+    const read = async () => ((await runTool(me, "get_database", { databaseId: proj.id })) as { rows: { id: string; props: Record<string, unknown>; values: Record<string, unknown> }[] }).rows.find((x) => x.id === p.id)!;
+    expect((await read()).props.somdubbel).toBe(14);
+    await deleteRow(me, b.id);
+    const after = await read();
+    expect(after.props.somdubbel).toBe(6);
+    expect(JSON.stringify(after.values)).not.toContain("Naamloos");
+  });
+});

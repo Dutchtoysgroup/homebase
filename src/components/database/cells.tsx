@@ -143,7 +143,10 @@ function RelationDisplay({ property, value }: { property: Property; value: strin
   return (
     <span className="chips">
       {value.map((id) => {
-        const title = rel ? rel.rows.find((r) => r.id === id)?.title || "Naamloos" : "…";
+        const found = rel?.rows.find((r) => r.id === id);
+        // Een verwijderde (of voor jou verborgen) rij niet tonen; zonder toegang tot de database alleen "…".
+        if (rel && !found) return null;
+        const title = rel ? found!.title || "Naamloos" : "…";
         return (
           <a key={id} href={`/p/${id}`} className="relation-chip" onClick={(e) => e.stopPropagation()} title={rel ? undefined : "Geen toegang tot de gekoppelde database"}>
             {title}
