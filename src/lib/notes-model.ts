@@ -362,15 +362,23 @@ export interface Repeat {
   days?: number[];
   /** Volgende keer rekenen vanaf het afvinken in plaats van vanaf de deadline. */
   fromDone?: boolean;
+  /**
+   * Alleen maandelijks en jaarlijks: de dag van de maand waarop hij hoort te vallen (BYMONTHDAY). Zo blijft "elke maand
+   * op de 31e" op de 31e, ook nadat hij in februari op de 28e viel. Homebase zet hem bij het afvinken.
+   */
+  monthDay?: number;
 }
 
 const RRULE_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 const FREQS: Record<string, RepeatFreq> = { DAILY: "daily", WEEKLY: "weekly", MONTHLY: "monthly", YEARLY: "yearly" };
 
+const monthBased = (r: Repeat) => r.freq === "monthly" || r.freq === "yearly";
+
 /** Als tekst in het veld Herhalen, zoals een RRULE: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH" (met ;FROM=DONE). */
 export function formatRepeat(r: Repeat): string {
   const parts = [`FREQ=${r.freq.toUpperCase()}`, `INTERVAL=${Math.max(1, Math.round(r.interval))}`];
   if (r.freq === "weekly" && r.days?.length) parts.push(`BYDAY=${[...new Set(r.days)].sort().map((d) => RRULE_DAYS[d]).join(",")}`);
+  if (monthBased(r) && !r.fromDone && r.monthDay) parts.push(`BYMONTHDAY=${r.monthDay}`);
   if (r.fromDone) parts.push("FROM=DONE");
   return parts.join(";");
 }
@@ -382,7 +390,45 @@ export function parseRepeat(text: unknown): Repeat | null {
   if (!freq) return null;
   const interval = Math.min(365, Math.max(1, Number(kv.INTERVAL) || 1));
   const days = kv.BYDAY ? kv.BYDAY.split(",").map((d: string) => RRULE_DAYS.indexOf(d)).filter((d: number) => d >= 0) : undefined;
-  return { freq, interval, ...(freq === "weekly" && days?.length ? { days } : {}), ...(kv.FROM === "DONE" ? { fromDone: true } : {}) };
+  const monthDay = Number(kv.BYMONTHDAY);
+  const fromDone = kv.FROM === "DONE";
+  return {
+    freq,
+    interval,
+    ...(freq === "weekly" && days?.length ? { days } : {}),
+    ...((freq === "monthly" || freq === "yearly") && !fromDone && Number.isInteger(monthDay) && monthDay >= 1 && monthDay <= 31 ? { monthDay } : {}),
+    ...(fromDone ? { fromDone: true } : {}),
+  };
+}
+
+/** Dezelfde herhaling, los van het onthouden ankerpunt (om een snelle keuze als gekozen te tonen). */
+export const sameRepeat = (a: Repeat | null, b: Repeat | null) =>
+  a === b || (a !== null && b !== null && formatRepeat({ ...a, monthDay: undefined }) === formatRepeat({ ...b, monthDay: undefined }));
+
+const lastDayOfMonth = (day: string) => {
+  const [y, m] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
+
+/**
+ * Op welke dag van de maand een maandelijkse of jaarlijkse herhaling valt. Vanaf afvinken: de dag van afvinken. Anders
+ * het onthouden ankerpunt, zolang de deadline daarbij past (dezelfde dag, of de laatste dag van een kortere maand);
+ * heb je de deadline zelf verzet, dan telt de nieuwe dag.
+ */
+export function repeatAnchor(due: string | null, rule: Repeat, today: string): number {
+  if (rule.fromDone || !due) return Number(today.slice(8, 10));
+  const day = dueDay(due)!;
+  const d = Number(day.slice(8, 10));
+  const m = rule.monthDay;
+  if (m && (m === d || (m > d && d === lastDayOfMonth(day)))) return m;
+  return d;
+}
+
+/** De regel met het ankerpunt erin (maandelijks en jaarlijks), om bij het afvinken te bewaren. */
+export function anchoredRepeat(due: string | null, rule: Repeat, today: string): Repeat {
+  if (!monthBased(rule) || rule.fromDone || !due) return rule;
+  const monthDay = repeatAnchor(due, rule, today);
+  return monthDay === rule.monthDay ? rule : { ...rule, monthDay };
 }
 
 const weekdayOfDay = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
@@ -402,7 +448,7 @@ function addMonthsClamped(day: string, months: number, dayOfMonth: number): stri
 export function nextDue(due: string | null, rule: Repeat, today: string): string {
   const time = due && due.length === 16 ? due.slice(10) : "";
   const start = rule.fromDone || !due ? today : dueDay(due)!;
-  const anchorDay = Number((due ? dueDay(due)! : today).slice(8, 10));
+  const anchorDay = repeatAnchor(due, rule, today);
   const step = (from: string): string => {
     switch (rule.freq) {
       case "daily":
@@ -450,11 +496,12 @@ export function repeatLabel(rule: Repeat | null, due: string | null): string {
       else label = `${n === 1 ? "Elke week" : `Elke ${n} weken`}${days.length ? ` op ${joinNl([...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => DAY_SHORT[d]))}` : ""}`;
       break;
     }
+    // Vanaf afvinken hangt de dag af van wanneer je afvinkt; anders het ankerpunt (de 31e, ook als hij nu op de 28e staat).
     case "monthly":
-      label = `${n === 1 ? "Elke maand" : `Elke ${n} maanden`}${day ? ` op de ${Number(day.slice(8))}e` : ""}`;
+      label = `${n === 1 ? "Elke maand" : `Elke ${n} maanden`}${day && !rule.fromDone ? ` op de ${repeatAnchor(day, rule, day)}e` : ""}`;
       break;
     case "yearly":
-      label = `${n === 1 ? "Elk jaar" : `Elke ${n} jaar`}${day ? ` op ${Number(day.slice(8))} ${MONTHS_SHORT[Number(day.slice(5, 7)) - 1]}` : ""}`;
+      label = `${n === 1 ? "Elk jaar" : `Elke ${n} jaar`}${day && !rule.fromDone ? ` op ${repeatAnchor(day, rule, day)} ${MONTHS_SHORT[Number(day.slice(5, 7)) - 1]}` : ""}`;
       break;
   }
   return rule.fromDone ? `${label} (na afvinken)` : label;
