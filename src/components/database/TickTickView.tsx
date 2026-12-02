@@ -77,7 +77,10 @@ import {
 } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
 import { completeNoteTask, openNote, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
-import { playSound, setSoundsEnabled, soundsEnabled } from "@/lib/sounds";
+import { playSound, setSoundsEnabled, soundsEnabled, unlockAudio } from "@/lib/sounds";
+import { setFocusTaskAction, startFocusAction } from "@/app/focus-actions";
+import { isRunning } from "@/lib/focus-model";
+import { runFocus, useFocusState } from "@/components/focus/focus-store";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import { EditorSkeleton } from "@/components/Skeletons";
 import { showToast } from "@/components/Toast";
@@ -789,6 +792,21 @@ export function TickTickView(props: NotesProps) {
       e.preventDefault();
       move(e.key === "ArrowDown" ? 1 : -1);
     }
+  };
+
+  // --- Focus (pomodoro) op een taak ----------------------------------------------------------------------------
+  const { focus: focusNow } = useFocusState();
+  const startFocusOn = async (i: NoteItem) => {
+    unlockAudio();
+    const t = focusNow?.timer ?? null;
+    // Loopt er al een focus, dan gaat die verder op deze taak.
+    if (t && isRunning(t) && t.phase === "focus") {
+      const r = await runFocus(setFocusTaskAction(i.id));
+      if (r) showToast(`Je focus loopt nu op "${i.title || "Naamloos"}"`, { href: "/focus", linkText: "Naar Focus" });
+      return;
+    }
+    const r = await runFocus(startFocusAction({ pageId: i.id }));
+    if (r) router.push("/focus");
   };
 
   // --- Rechtermuisknop en slepen naar de zijbalk ---------------------------------------------------------------
@@ -1524,6 +1542,7 @@ export function TickTickView(props: NotesProps) {
             pin: menuItem.source === "notes" && editable && Boolean(pinProp || schemaEditable),
             lists: menuItem.source === "notes" && listProp ? options : null,
             remove: menuItem.source !== "assigned",
+            focus: menuItem.kind === "task" && !menuItem.done,
           }}
           actions={{
             toggleDone: () => void toggleDone(menuItem),
@@ -1537,6 +1556,7 @@ export function TickTickView(props: NotesProps) {
                 .writeText(`${window.location.origin}/notities?notitie=${menuItem.id}`)
                 .then(() => showToast("Link gekopieerd"), () => showToast("Kopiëren is niet gelukt.", { error: true })),
             remove: () => remove(menuItem),
+            focus: () => void startFocusOn(menuItem),
           }}
           onClose={closeMenu}
         />

@@ -12,6 +12,7 @@ import {
   CornerUpRight,
   ExternalLink,
   Flag,
+  Hourglass,
   Inbox,
   Link2,
   NotebookText,
@@ -39,6 +40,7 @@ export interface NoteMenuActions {
   moveTo: (optionId: string | null) => void;
   openPage: () => void;
   copyLink: () => void;
+  focus: () => void;
   remove: () => void;
 }
 
@@ -51,6 +53,8 @@ export interface NoteMenuCaps {
   /** De lijsten waarheen je kunt verplaatsen (alleen in je Notities), of null. */
   lists: Option[] | null;
   remove: boolean;
+  /** Focus (pomodoro) starten op deze taak. */
+  focus: boolean;
 }
 
 export function NoteMenu({
@@ -186,12 +190,18 @@ export function NoteMenu({
               ))}
             </div>
           )}
-          <div role="group" className={caps.edit && (caps.dates || caps.priority) ? "page-menu-group" : undefined}>
+          <div role="group" className={caps.edit && (caps.dates || caps.priority) ? "page-menu-group" : undefined} hidden={!caps.edit && !caps.focus}>
             {caps.edit && isTask && (
               <button type="button" role="menuitem" data-mi className="menu-item" onClick={run(actions.toggleDone)}>
                 {item.done ? <CircleDashed aria-hidden /> : <CircleCheck aria-hidden />}
                 <span className="menu-label">{item.done ? "Weer openzetten" : "Afvinken"}</span>
                 <span className="menu-hint">Spatie</span>
+              </button>
+            )}
+            {caps.focus && (
+              <button type="button" role="menuitem" data-mi className="menu-item" onClick={run(actions.focus)}>
+                <Hourglass aria-hidden />
+                <span className="menu-label">Focus starten</span>
               </button>
             )}
             {caps.edit && caps.pin && (

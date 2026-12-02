@@ -1,0 +1,69 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import type { FocusResult } from "@/app/focus-actions";
+import type { FocusSnapshot } from "@/lib/focus";
+import { showToast } from "@/components/Toast";
+
+/**
+ * De focus in de browser: één stand voor de hele app (zijbalk, de pagina Focus en het menu in Notities & taken), zodat
+ * alles meteen meeloopt. De server is de baas; elke actie geeft de nieuwe stand terug.
+ */
+
+interface State {
+  focus: FocusSnapshot | null;
+  /** Klokverschil: servertijd min browsertijd (ms). */
+  offset: number;
+}
+
+let state: State = { focus: null, offset: 0 };
+const listeners = new Set<() => void>();
+const EMPTY: State = { focus: null, offset: 0 };
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
+export function setFocusSnapshot(focus: FocusSnapshot) {
+  // Een oudere stand (van een trager antwoord) overschrijft geen nieuwere.
+  if (state.focus && Date.parse(state.focus.serverNow) > Date.parse(focus.serverNow)) return;
+  state = { focus, offset: Date.parse(focus.serverNow) - Date.now() };
+  for (const l of listeners) l();
+}
+
+export function useFocusState() {
+  return useSyncExternalStore(subscribe, () => state, () => EMPTY);
+}
+
+/** Nu, op de klok van de server. */
+export const serverNow = () => Date.now() + state.offset;
+
+/** Een actie uitvoeren: bij succes de nieuwe stand bewaren, bij een fout de melding tonen. */
+export async function runFocus<T extends object>(p: Promise<FocusResult<T>>): Promise<Extract<FocusResult<T>, { ok: true }> | null> {
+  try {
+    const r = await p;
+    if (!r.ok) {
+      showToast(r.error, { error: true });
+      return null;
+    }
+    setFocusSnapshot(r.focus);
+    return r as Extract<FocusResult<T>, { ok: true }>;
+  } catch {
+    showToast("Dat lukte niet. Controleer je verbinding en probeer het opnieuw.", { error: true });
+    return null;
+  }
+}
+
+/** Elke seconde opnieuw tekenen zolang `active` (voor de klok). */
+export function useTick(active: boolean) {
+  const [, setN] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setN((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return serverNow();
+}

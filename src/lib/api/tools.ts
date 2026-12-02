@@ -18,6 +18,7 @@ import { COLORS, type Props } from "@/lib/db-model";
 import { readContent, writeContent } from "./content";
 import { PropError, readableProps, resolveProps } from "./props";
 import { computeRows } from "@/lib/db-compute";
+import * as focusModel from "@/lib/focus-model";
 
 /**
  * Alles wat een gebruiker in Homebase kan, als tools. Eén register voor de MCP (/api/mcp en de DTG Platform-MCP)
@@ -757,6 +758,102 @@ export const TOOLS: Tool[] = [
     },
   }),
 
+  // --- Focus (pomodoro) --------------------------------------------------------------------------
+  tool({
+    name: "get_focus",
+    description:
+      "Je focus (pomodoro, zoals in TickTick): wat er loopt of klaarstaat (fase, resterende tijd, taak), je cijfers (pomo's en focustijd vandaag en totaal, dagdoel) en je focusinstellingen. Een pomo is 25 minuten focus; 50 minuten telt als 2.",
+    input: z.object({}),
+    write: false,
+    run: async (user) => focusView(await (await import("@/lib/focus")).getFocus(user)),
+  }),
+  tool({
+    name: "start_focus",
+    description:
+      "Start een focus (of wat klaarstaat, zoals de pauze na een focus). mode stopwatch telt op in plaats van af. minutes: eenmalig een andere lengte. taskId: de taak of notitie waaraan je werkt. Er mag niets anders lopen.",
+    input: z.object({ mode: z.enum(["pomo", "stopwatch"]).optional(), minutes: z.number().int().min(1).max(180).optional(), taskId: uuid.nullable().optional() }),
+    write: true,
+    run: async (user, i) => focusView(await (await import("@/lib/focus")).startFocus(user, { mode: i.mode, minutes: i.minutes, pageId: i.taskId })),
+  }),
+  tool({
+    name: "pause_focus",
+    description: "Zet de lopende focus of pauze even stil (pauzetijd telt niet mee).",
+    input: z.object({}),
+    write: true,
+    run: async (user) => focusView(await (await import("@/lib/focus")).pauseFocus(user)),
+  }),
+  tool({
+    name: "resume_focus",
+    description: "Laat een stilgezette focus of pauze verder lopen.",
+    input: z.object({}),
+    write: true,
+    run: async (user) => focusView(await (await import("@/lib/focus")).resumeFocus(user)),
+  }),
+  tool({
+    name: "stop_focus",
+    description:
+      "Stop de focus, stopwatch of pauze. Vanaf 5 minuten komt de focustijd in je records (een onafgemaakte focus zonder pomo); saved is null als er niets bewaard is.",
+    input: z.object({}),
+    write: true,
+    run: async (user) => {
+      const r = await (await import("@/lib/focus")).stopFocus(user);
+      return { saved: r.saved, ...focusView(r.focus) };
+    },
+  }),
+  tool({
+    name: "skip_break",
+    description: "Sla de pauze over (lopend of klaarstaand); daarna staat de volgende focus klaar.",
+    input: z.object({}),
+    write: true,
+    run: async (user) => focusView(await (await import("@/lib/focus")).skipBreak(user)),
+  }),
+  tool({
+    name: "set_focus_task",
+    description: "Kies de taak of notitie waaraan je focust (ook terwijl de focus loopt), of null om hem weg te halen.",
+    input: z.object({ taskId: uuid.nullable() }),
+    write: true,
+    run: async (user, { taskId }) => focusView(await (await import("@/lib/focus")).setFocusTask(user, taskId)),
+  }),
+  tool({
+    name: "update_focus_settings",
+    description:
+      "Focusinstellingen aanpassen. preset \"25\" = 25 min focus en 5 min pauze, \"50\" = 50 min en 10 min pauze. Verder: focusMinutes, shortBreakMinutes, longBreakMinutes, longBreakEvery (na zoveel pomo's een lange pauze), autoStartBreak, autoStartFocus, dailyGoal (pomo's, 0 = geen), endSound, ambient (none, klok, regen, ruis), notify.",
+    input: z.object({
+      preset: z.enum(["25", "50"]).optional(),
+      focusMinutes: z.number().int().min(5).max(180).optional(),
+      shortBreakMinutes: z.number().int().min(1).max(60).optional(),
+      longBreakMinutes: z.number().int().min(1).max(90).optional(),
+      longBreakEvery: z.number().int().min(1).max(12).optional(),
+      autoStartBreak: z.boolean().optional(),
+      autoStartFocus: z.boolean().optional(),
+      dailyGoal: z.number().int().min(0).max(30).optional(),
+      endSound: z.boolean().optional(),
+      ambient: z.enum(["none", "klok", "regen", "ruis"]).optional(),
+      notify: z.boolean().optional(),
+    }),
+    write: true,
+    run: async (user, { preset, ...rest }) => {
+      const { FOCUS_PRESETS } = await import("@/lib/focus-model");
+      const p = preset ? FOCUS_PRESETS.find((x) => x.key === preset) : undefined;
+      const patch = { ...rest, ...(p ? { focusMinutes: p.focusMinutes, shortBreakMinutes: p.shortBreakMinutes } : {}) };
+      return focusView(await (await import("@/lib/focus")).saveFocusSettings(user, patch));
+    },
+  }),
+  tool({
+    name: "list_focus_records",
+    description: "Je focusrecords, nieuwste eerst: start, einde, focustijd, pomo's en taak. before (ISO-tijd) om verder terug te bladeren.",
+    input: z.object({ before: z.iso.datetime({ offset: true }).optional(), limit: z.number().int().min(1).max(200).optional() }),
+    write: false,
+    run: async (user, i) => (await import("@/lib/focus")).listFocusRecords(user, i),
+  }),
+  tool({
+    name: "delete_focus_record",
+    description: "Haal een focusrecord weg (bijvoorbeeld per ongeluk laten lopen). Telt daarna niet meer mee.",
+    input: z.object({ id: uuid }),
+    write: true,
+    run: async (user, { id }) => (await import("@/lib/focus")).deleteFocusRecord(user, id),
+  }),
+
   // --- Formulieren ------------------------------------------------------------------------------
   tool({
     name: "get_form",
@@ -1098,4 +1195,30 @@ export async function runTool(user: CurrentUser, name: string, args: unknown): P
 export function inputSchema(t: Tool): Record<string, unknown> {
   const { $schema: _s, ...schema } = z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
   return schema;
+}
+
+/** Focus leesbaar voor de API en MCP: fase in woorden, resterende tijd als klok, focustijd als "1u 40m". */
+function focusView(f: import("@/lib/focus").FocusSnapshot) {
+  const m = focusModel;
+  const now = Date.parse(f.serverNow);
+  const t = f.timer;
+  return {
+    timer: t
+      ? {
+          mode: t.mode,
+          phase: m.PHASE_LABELS[t.phase],
+          minutes: t.minutes,
+          running: Boolean(t.startedAt) && !t.pausedAt,
+          paused: Boolean(t.pausedAt),
+          waiting: !t.startedAt,
+          startedAt: t.startedAt,
+          remaining: t.startedAt && t.minutes !== null ? m.formatClock(m.remainingMs(t, now) ?? 0) : null,
+          elapsed: t.startedAt ? m.formatClock(m.elapsedMs(t, now)) : null,
+          task: f.task,
+          pomosSinceLongBreak: t.cycle,
+        }
+      : null,
+    stats: { ...f.stats, todayFocus: m.formatFocusTime(f.stats.todaySeconds), totalFocus: m.formatFocusTime(f.stats.totalSeconds) },
+    settings: f.settings,
+  };
 }

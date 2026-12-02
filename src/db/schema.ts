@@ -70,6 +70,10 @@ export const users = app.table(
     calendarPageId: uuid("calendar_page_id"),
     /** Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken, Overzicht en herinneringen. */
     showAssigned: boolean("show_assigned").notNull().default(true),
+    /** Focus (pomodoro): instellingen (src/lib/focus-model.ts, FocusSettings). Leeg = de standaard. */
+    focusSettings: jsonb("focus_settings"),
+    /** Focus: de timer die loopt of klaarstaat (FocusTimer). Leeg = niets. */
+    focusTimer: jsonb("focus_timer"),
     onboardingPageId: uuid("onboarding_page_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -485,6 +489,26 @@ export const timeEntries = app.table(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("time_entries_page_idx").on(t.pageId), index("time_entries_user_idx").on(t.userId, t.startedAt)],
+);
+
+/** Focus (pomodoro): afgeronde focussessies, alleen zichtbaar voor jezelf. Pomo's: 25 min = 1, 50 min = 2, eerder gestopt = 0. */
+export const focusSessions = app.table(
+  "focus_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
+    /** Focustijd zonder pauzes. */
+    seconds: integer("seconds").notNull(),
+    pomos: integer("pomos").notNull().default(0),
+    /** "pomo" of "stopwatch". */
+    mode: text("mode").notNull().default("pomo"),
+    /** De taak of notitie waaraan je werkte. */
+    pageId: uuid("page_id").references(() => pages.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("focus_sessions_user_idx").on(t.userId, t.startedAt)],
 );
 
 /** Instellingen van Homebase zelf, door beheerders aan te passen (zoals de startchecklist). */
