@@ -440,10 +440,15 @@ export interface DesktopFocus {
   /** Geplande lengte (ms), voor de voortgangsbalk; null bij de stopwatch. */
   totalMs: number | null;
   task: string | null;
+  /**
+   * Systeemmelding als het afloopt (instelling notify). De app toont die zelf als er geen venster open is (macOS:
+   * venster dicht, Homebase in de menubalk); met een venster doet de web-app het.
+   */
+  notify: boolean;
 }
 
 /** De stand voor de desktop-app, of null als er niets loopt. */
-export function desktopFocus(t: FocusTimer | null, serverNow: number, localNow: number, task: string | null): DesktopFocus | null {
+export function desktopFocus(t: FocusTimer | null, serverNow: number, localNow: number, task: string | null, notify = true): DesktopFocus | null {
   if (!t || !isRunning(t)) return null;
   const total = t.minutes === null ? null : t.minutes * 60_000;
   const value = t.minutes === null ? elapsedMs(t, serverNow) : (remainingMs(t, serverNow) ?? 0);
@@ -455,5 +460,6 @@ export function desktopFocus(t: FocusTimer | null, serverNow: number, localNow: 
     pausedMs: t.pausedAt ? value : null,
     totalMs: total,
     task,
+    notify,
   };
 }

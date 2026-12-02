@@ -407,3 +407,36 @@ describe("focus: bugcheck groep C", () => {
     }
   });
 });
+
+describe("focus: desktop-app zonder venster (groep L)", () => {
+  it("afgelopen zonder venster: de app geeft zelf een melding (één keer bepaald door endsAt), anders niet", async () => {
+    const { endNotice } = await import("../desktop/src/focus-view");
+    const local = 2_000_000;
+    const t = running({ startedAt: new Date(T0).toISOString() });
+    const f = parseFocus(JSON.parse(JSON.stringify(desktopFocus(t, T0, local, "Moodboard", true))))!;
+    const end = f.endsAt!;
+    expect(end).toBe(local + 25 * MIN);
+    // Nog niet afgelopen, of er is een venster (dan doet de web-app het): geen melding.
+    expect(endNotice(f, end - 1000, false)).toBeNull();
+    expect(endNotice(f, end + 1000, true)).toBeNull();
+    // Afgelopen zonder venster: wel.
+    expect(endNotice(f, end + 1000, false)).toEqual({ title: "Focus klaar", body: "Moodboard: tijd voor een pauze. Open Homebase om verder te gaan." });
+    // Pauze voorbij.
+    const pauze = parseFocus(desktopFocus(running({ phase: "short", minutes: 5 }), T0, local, null))!;
+    expect(endNotice(pauze, local + 6 * MIN, false)?.title).toBe("Pauze voorbij");
+    // Stilgezet, stopwatch of meldingen uit: nooit.
+    const stil = parseFocus(desktopFocus({ ...t, pausedAt: new Date(T0 + 5 * MIN).toISOString() }, T0 + 6 * MIN, local, null))!;
+    expect(endNotice(stil, local + 60 * MIN, false)).toBeNull();
+    expect(endNotice(parseFocus(desktopFocus(running({ mode: "stopwatch", minutes: null }), T0, local, null))!, local + 60 * MIN, false)).toBeNull();
+    expect(endNotice(parseFocus(desktopFocus(t, T0, local, null, false))!, end + 1000, false)).toBeNull();
+  });
+
+  it("de instelling meldingen gaat mee naar de app; een oudere web-app zonder het veld betekent: aan", () => {
+    const local = 1_000_000;
+    expect(desktopFocus(running(), T0, local, null)!.notify).toBe(true);
+    expect(desktopFocus(running(), T0, local, null, false)!.notify).toBe(false);
+    expect(parseFocus({ phase: "focus", mode: "pomo", endsAt: 5 })!.notify).toBe(true);
+    expect(parseFocus({ phase: "focus", mode: "pomo", endsAt: 5, notify: false })!.notify).toBe(false);
+    expect(parseFocus({ phase: "focus", mode: "pomo", endsAt: 5, notify: "nee" })!.notify).toBe(true);
+  });
+});
