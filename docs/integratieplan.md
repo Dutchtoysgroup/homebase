@@ -1,6 +1,8 @@
 # Homebase: integratieplan pagina's, notities en borden
 
-Status: **concept, versie 7 (2 december 2026).**
+Status: **concept, versie 8 (3 december 2026).**
+- Versie 8 verwerkt de antwoorden uit het vragenformulier (besluiten van 3 december, hoofdstuk 0.7 met R51–R55)
+  en de screenshots van de automatiseringen en werkruimtes (hoofdstuk 2.4). Nieuwe vragen: 42–47.
 - Versie 7 is een tweede kritische ronde met nieuwe invalshoeken (hoofdstuk 0.6): licenties, beveiliging en AVG,
   vijf gebruikers in een week, beheer, koppelingen naar buiten, geld en timing, en de code zelf. Met R28–R50 en
   vragen 31–41.
@@ -40,6 +42,40 @@ De vraag: hoe krijgen de borden (Monday) een sleutelrol, zodat drie delen in de 
   bepaald bord of een deel ervan (zie 4.11).
 - **Taken krijgen een middenweg.** Kleine to-do's blijven licht, zoals in TickTick. Projecten staan op borden. De twee
   zijn wel met elkaar verbonden (zie hoofdstuk 3).
+
+## Besluiten (3 december 2026, uit het vragenformulier)
+
+- **Geen akkoord van buitenaf nodig.** Ricardo heeft vrij spel. Het moederbedrijf gaat alleen over Monday, niet over
+  Homebase. Na Ricardo is Sven eigenaar.
+- **AI mag in Homebase.** Het AI-verbod geldt alleen voor Monday. De MCP blijft.
+- **Externen zijn een handvol vaste partners**: een SEO-bureau, iemand voor de advertenties en het ontwikkelbureau.
+  Het gaat niet om influencers of leveranciers. Daarom vervallen de zware voorstellen voor externen (zie 0.7).
+- **Monday is per maand opzegbaar.** Er zijn ongeveer 15 stoelen van rond de € 30. Er is dus geen contractdatum om
+  rekening mee te houden.
+- **Teams per afdeling, met rollen.** De eerste drie teams zijn Marketing (met CRO), Business Automation en R&D. Een
+  teamlead of manager bepaalt per team de afspraken, zoals de deadlinemails.
+- **Volgorde:** eerst Marketing en CRO samen, dan Business Automation, dan R&D. CRO mag al tijdens de proef over.
+- **Taken:** "één taak, twee gewichten" klopt. Collega's mogen zien dát je eigen stappen hebt, maar niet welke. Er
+  komt een bord **Verzoeken** per team (zie 0.7).
+- **Geen uren via focus.** Een focussessie telt niet als uren. Tijd bijhouden blijft een losse kolom, vooral handig
+  bij externen.
+- **Kleinere keuzes:**
+  - telefoon via een mobiele webversie, vóór de overstap;
+  - updates van externen zijn standaard intern;
+  - één document per item;
+  - één niveau subitems;
+  - labels per bord (niet over borden heen);
+  - "updates" als woord voor zowel reacties als updates;
+  - de zijbalk met vier knoppen;
+  - vijf mijlpalen;
+  - Box voor werkbestanden;
+  - een agendafeed voor Outlook, mét titels;
+  - Engels alleen voor externen.
+- **R&D:** het aanspreekpunt is Jeroen. R&D gebruikt mijlpalen, een basislijn, het kritieke pad en
+  afhankelijkheden met vertraging.
+- **Akkoord met de review:** alle voorstellen R1–R50, behalve R29, R30, R31, R35 en R46 (zie 0.7).
+- **Eerst één grote laptopsessie in Monday.** Daarin verzamelen we alle gegevens. Daarna start de opruimronde
+  (fase 0).
 
 ---
 
@@ -622,6 +658,70 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
 41. **Vertrek** (R37). Wie mag het werk van een vertrokken collega overdragen: alleen een beheerder, of ook de
     teamlead?
 
+
+### 0.7 Wat de antwoorden van 3 december veranderen
+
+**Vervallen of kleiner**
+- **R29, R30 en R31 vervallen grotendeels.** Externen zijn een paar vaste partners die al nauw betrokken zijn.
+  Daarom komt er geen virusscan, geen apart AVG-traject en geen eigen inlogsysteem met beveiliging tegen misbruik.
+- **Inloggen voor externen wordt eenvoudiger dan in 4.11.** Homebase logt al in via Microsoft (Entra), met de
+  Authenticator-app. Nodig je de paar externen uit als **gast in Entra**, dan loggen ze op dezelfde manier in, ook met
+  de Authenticator. Er hoeft dan niets gebouwd te worden voor inloggen, en tweestapsverificatie zit er al in. Dit
+  vervangt mijn eerdere advies (een code per mail). Het kan alleen als iemand bij jullie in Entra gasten mag
+  uitnodigen (vraag 44). Lukt dat niet, dan wordt het toch een code per mail, met alleen een eenvoudige limiet op het
+  aantal pogingen.
+- **R35 (een apart taakscherm voor externen)** komt er alleen als het nodig blijkt. Externen zien gewoon het bord, of
+  een deel ervan.
+- **R46 vervalt.** Monday is per maand opzegbaar.
+- **R45 wordt één regel.** Monday kost nu ongeveer 15 × € 30 = **zo'n € 450 per maand, ruim € 5.000 per jaar**. Een
+  zwaarder Azure-plan (R2) kost een fractie daarvan. De businesscase is dus vooral een vraag van tijd, niet van geld.
+- **R34 (teamdashboard)** komt later, als optie. Er is nu geen behoefte aan.
+- **R48 (één desktop-app):** Electron blijft voorlopig. Je vindt de app traag. De traagheid zit waarschijnlijk vooral
+  in de web-app zelf, niet in de schil. Electron en Tauri laden dezelfde pagina, en een bord laadt nu elke 15
+  seconden helemaal opnieuw (R5). Na mijlpaal A meten we daarom twee dingen: hoe snel het bord is na R5 en R47, en
+  hoeveel Tauri dan nog scheelt. Daarna beslissen we pas over overstappen.
+- **Mijlpaal D (externen)** wordt veel kleiner:
+  - gasten in Entra;
+  - leden per bord, met afscherming per bord en per kolom;
+  - updates die standaard intern zijn;
+  - een eventuele Engelse versie (R24).
+
+**Nieuw of groter**
+- **R51. Verzoeken en aanvraagformulieren.** Er zijn twee soorten verzoeken:
+  1. **Verzoek aan een collega:** "kun jij dit doen?". Dat wordt een item op het bord Verzoeken van het team van die
+     collega. De aanvrager krijgt een melding bij *geaccepteerd*, *afgewezen* of *na X dagen nog niets mee gedaan*.
+  2. **Aanvraag via een formulier:** een collega krijgt bijvoorbeeld een aanvraag van een dealer, en dient die in bij
+     Marketing. Het formulier heeft eigen vragen (de velden van het item) en een deadline. Monday doet dit met
+     WorkForms. Homebase heeft **formulieren al** (`src/lib/forms.ts`): elke inzending wordt een item op het bord.
+
+  Wat er bij de formulieren nog bij moet:
+  - een vaste plek in de app, "Verzoek indienen", met de formulieren van alle teams;
+  - een status die de aanvrager kan volgen;
+  - de drie meldingen van soort 1.
+
+  Dit past in mijlpaal B (Marketing), want daar komen de dealeraanvragen binnen.
+- **R52. Teams met rollen.** Een team is een afdeling met leden en een **teamlead** (of manager). De teamlead:
+  - bepaalt de standaardafspraken van het team, zoals deadlinemails (vraag 18);
+  - beheert de sjablonen en de formulieren voor verzoeken;
+  - mag werk overdragen bij een vertrek (vraag 41).
+
+  Een gebruiker kan zelf afwijken waar dat mag, bijvoorbeeld door zich uit te schrijven voor mails. De eerste teams
+  zijn Marketing (met CRO), Business Automation en R&D. Hoort bij mijlpaal A, omdat Mijn werk, de meldingen en de
+  zijbalk ervan afhangen.
+- **R53. Deadlinemails, gebruiksvriendelijk ingesteld.** Gangbaar, ook in Monday, is: wie **eigenaar** is, krijgt de
+  mail automatisch; wie alleen volgt, niet. Voorstel:
+  - de eigenaar(s) automatisch, 3 dagen ervoor en op de dag zelf;
+  - leden en volgers alleen als ze dat zelf aanzetten;
+  - onder elke mail staat "Geen mails meer over dit bord";
+  - de teamlead kan het standaardgedrag voor het team wijzigen.
+
+  Zo krijgt niemand mail over werk dat niet het zijne is.
+- **R54. "Volgende deadline" wordt een berekening.** In Content & creatie vult iemand hem nu met de hand in. In
+  Homebase berekent een samentelling (R7) hem: **de vroegste deadline van de open subitems**. Dat vraagt om
+  datums in samentellingen (R7) plus een filter "alleen open subitems".
+- **R55. Automatiseringen die over subitems gaan.** Zie 2.4. De helft van jullie automatiseringen begint bij een
+  subitem en kijkt naar, of verandert iets in, het hoofditem. Homebase kan dat nog niet. Dit hoort in mijlpaal B.
+
 ---
 
 ## 1. Wat er nu is
@@ -919,6 +1019,63 @@ Deze ontbreken daarin, terwijl ze wél bestaan:
 Dit staat in fase 2.
 
 ---
+
+### 2.4 Automatiseringen en borden in jullie Monday (screenshots van 3 december)
+
+**Campagneplanning (vier actief, één uit)**
+
+| # | In Monday | Kan Homebase dit nu? |
+|---|---|---|
+| 1 | Als de Deadline aanbreekt en de status is *In de maak* (+3 andere), stuur iemand een melding | **Ja**: datumtrigger, voorwaarde "is een van" en een melding |
+| 2 | Als de **Publicatiedatum van een subitem** aanbreekt en het **hoofditem** de status *Klaar voor lancering* (+2) heeft, meld het aan Ricardo (+2) | **Nee**: een trigger op een subitem met een voorwaarde op het hoofditem kan nog niet |
+| 3 | Elke dag: als de **Deadline van een subitem** verstreken is en het **hoofditem** *In de maak* (+4) is, stuur iemand (+1) een melding | **Nee**: zelfde reden |
+| 4 | Elke dag: als de Deadline van een item verstreken is en de status *In de maak* (+3) is, stuur iemand een melding | **Ja**: elke dag, met de voorwaarden "verlopen" en "is een van" |
+| 5 | *(uit)* Maak de maker eigenaar van een nieuw item | **Ja** (`assign` met de maker) |
+
+**Business Automation Tasks (zes actief, twee uit)**
+
+| # | In Monday | Kan Homebase dit nu? |
+|---|---|---|
+| 1–2 | Als de Due date aanbreekt en de status is niet *Klaar*, stuur iemand een melding (twee keer, waarschijnlijk naar twee personen) | **Ja** |
+| 3 | *(uit)* Als de status van een subitem *Klaar* wordt, archiveer het item | **Nee**: Homebase kan niet archiveren (R21) en heeft geen trigger op subitems |
+| 4 | *(uit)* Als de status *Klaar* wordt, archiveer het item | **Nee**: archiveren (R21) |
+| 5 | Als de status van een **subitem** *Klaar* wordt, zet bij het **hoofditem** *Datum afgerond* op vandaag | **Nee**: subitem naar hoofditem |
+| 6 | Als er een **subitem** gemaakt wordt, zet bij het **hoofditem** *Datum aangemaakt* op vandaag | **Nee**: subitem naar hoofditem |
+| 7 | Als er een item gemaakt wordt, zet *Datum aangemaakt* op vandaag | **Ja**, maar het is overbodig: Homebase weet al wanneer een item gemaakt is (het kolomtype *Gemaakt om*) |
+| 8 | Als de status *Klaar* wordt, zet *Datum afgerond* op vandaag | **Ja** |
+
+**Wat hieruit volgt (R55)**
+- Bijna alles gaat over **deadlines plus status** (melden) en **datums bijhouden**. Homebase kan dat al, behalve als
+  er een subitem bij komt kijken.
+- Bouwen:
+  - triggers op subitems: *subitem gemaakt*, *status van subitem veranderd*, *datum van subitem breekt aan*,
+    *datum van subitem verlopen*;
+  - voorwaarden op het **hoofditem**;
+  - acties op het **hoofditem**: datum zetten, status zetten, archiveren.
+- Twee "slimme kolommen" maken automatiseringen overbodig:
+  - **Gemaakt om**: bestaat al als kolomtype;
+  - **Afgerond op**: nieuw. Wordt automatisch gevuld als de status in de groep *klaar* komt, en leeg als hij
+    terugkomt.
+- **"Iemand een melding sturen"** is in Monday meestal "de mensen in de kolom Eigenaar". Bij de import zetten we dat
+  om naar "personen in kolom Eigenaar". Vaste namen ("Ricardo +2") gaan alleen mee als ze nog kloppen.
+- Monday's labels *Minor*, *Major* en *Critical* zeggen hoe belangrijk een automatisering is. Homebase heeft die niet
+  nodig. Wel tonen we bij elke automatisering het **laatste resultaat**, en of hij is mislukt (er is een log, met
+  `lastError`).
+
+**Borden en werkruimtes**
+
+| Werkruimte | Borden in Monday | Voorstel |
+|---|---|---|
+| Marketing | Planning & opvolging (dashboard), Campagneplanning, Content & creatie, OKR | Over in mijlpaal B; het dashboard als pagina (4.8) |
+| Marketing › CRO | Project LP's en PDP's, Zwembad categoriepagina (gedeeld met externen), CRO – Meta – E-mail | Over met Marketing (mijlpaal B/C) |
+| Marketing › Overig | High-midfunnel strategie, Digital Marketing B…, Organic Growth, OKR '27 | Alleen wat nog actief is (vraag 42) |
+| Business Automation | Business Automation Tasks (gedeeld met externen), Uren (dashboard), MCP server, Code projecten | Een eigen mijlpaal na Marketing; Uren hangt af van vraag 43 |
+
+- In Homebase wordt elke werkruimte een **gedeelde ruimte van het team** (R52). Mappen worden pagina's binnen die
+  ruimte.
+- Het icoon met de mensjes bij *Zwembad categoriepagina* en *Business Automation Tasks* betekent in Monday een
+  **deelbaar bord**, met gasten van buiten. Dat zijn vermoedelijk de externe partners (vraag 45).
+- Niet alles hoeft over. Een bord dat niet overgaat, exporteren we één keer naar Excel en bewaren we in Box.
 
 ## 3. Taken: één taak, twee gewichten (de middenweg)
 
@@ -1363,6 +1520,64 @@ tijdens de proefperiode van marketing over. Dat staat als vraag 20.
 
 ## 7. Vragen
 
+### Beantwoord op 3 december (vragenformulier)
+Zie de besluiten van 3 december bovenaan en hoofdstuk 0.7. In het kort:
+
+| Vraag | Antwoord |
+|---|---|
+| 1 | Ja, zo bouwen |
+| 2 | Het aantal stappen mag zichtbaar zijn |
+| 3 | Beide; laat het niet zwaar wegen. Er komt een bord Verzoeken, plus aanvraagformulieren (R51) |
+| 4 | Persoonlijke Teams-meldingen, door iedereen zelf in te stellen. Het moederbedrijf heeft er niets mee te maken |
+| 5 | Herzien in 0.7: gast in Entra (vraag 44) |
+| 6 | Akkoord |
+| 7 | Ja, mobiele webversie vóór de overstap |
+| 8 | AI mag |
+| 9 | Nee. Geen uren per taak; tijd bijhouden is optioneel, los van focus |
+| 10 | Ja, na één grote laptopsessie in Monday |
+| 13 | Zie 2.4 |
+| 14b | Ja, het huisje is de werkstatus, maar niemand gebruikt het |
+| 15b | Niemand gebruikt AI in Monday |
+| 17 | Nog nooit voorgekomen: alleen meldingen ontvangen |
+| 18 | Eigenaar automatisch, met de mogelijkheid om je uit te schrijven. De teamlead bepaalt (R52, R53) |
+| 19 | Nu met de hand. Moet automatisch de eerstvolgende deadline worden (R54) |
+| 20 | Marketing en CRO samen, dan Business Automation, dan R&D. CRO mag al tijdens de proef |
+| 21 | Jeroen. Gebruikt mijlpalen, een basislijn, het kritieke pad en afhankelijkheden |
+| 22 | Eén niveau |
+| 23 | Zie 2.4 |
+| 24 | Van de genoemde types alleen Priority |
+| 25 | Eén document per item is genoeg |
+| 26 | Een keuzelijst per bord is genoeg |
+| 27 | Allebei "updates" |
+| 28 | Geen akkoord nodig. Na Ricardo is Sven eigenaar |
+| 29, 30 | Akkoord |
+| 31 | Kolommenblok vervangen |
+| 32 | Er staat nu geen gevoelige informatie in; het bord blijft privé. Wie over privacy gaat, is onbekend (niet meer nodig) |
+| 33 | Het AI-verbod geldt alleen voor Monday |
+| 34 | Geen behoefte; eventueel later als optie |
+| 35 | Een handvol vaste partners (SEO, advertenties, ontwikkelbureau) |
+| 36 | Ja, met titels |
+| 37 | Akkoord |
+| 38 | Per maand opzegbaar, ongeveer 15 stoelen van rond de € 30 |
+| 39 | Voorlopig niet. Maar de app voelt traag, dus Tauri blijft een optie (0.7) |
+| 40 | Nee |
+| 41 | Beheerder en teamlead |
+
+### Nieuwe vragen (3 december)
+42. **Welke borden gaan over?** Mijn voorstel: alles uit Marketing, CRO en Business Automation dat de afgelopen drie
+    maanden is bijgewerkt. Van *Overig* alleen wat jij aanwijst. Klopt dat? Welke borden uit Overig vallen af?
+43. **Het dashboard Uren** bij Business Automation. Wat staat daarop? Is het tijd bijhouden voor het ontwikkelbureau
+    (Dicode), bijvoorbeeld voor facturen? Dan wordt de tijdkolom met een overzicht per persoon en per maand een eis
+    voor de mijlpaal van Business Automation.
+44. **Externen als gast in Entra.** Kan jij (of iemand anders bij jullie) externe gasten uitnodigen in jullie
+    Microsoft-omgeving? Dan hoeven we zelf geen inlog te bouwen.
+45. **Gedeelde borden.** Wie zijn de externen op *Zwembad categoriepagina* en *Business Automation Tasks*? Zien ze daar
+    het hele bord, of maar een deel?
+46. **Aanvraagformulieren** (R51). Welke aanvragen komen binnen via collega's (dealers, nog meer?), en welke gegevens
+    horen erbij? Een bestaand Monday-formulier bekijken we in de laptopsessie.
+47. **Uitgeschakelde automatiseringen.** "Archiveren bij Klaar" en "de maker wordt eigenaar" staan uit. Mogen ze weg,
+    of wil je ze in Homebase wel kunnen gebruiken?
+
 ### Beantwoord op 2 december
 - 7.1 Homebase vervangt Monday, zonder hybride werken → besluit B3 is herzien.
 - 7.2 Taken: een middenweg → hoofdstuk 3.
@@ -1441,7 +1656,7 @@ Zie 0.5 (vragen 27–30) en 0.6.9 (vragen 31–41).
   - het bord *Project LP's en PDP's*;
   - de waterval bij R&D.
 - Beslissen over de middenweg (vraag 1–3) en de volgorde van de teams (vraag 20).
-- Akkoord op de reviewvoorstellen R1–R50, of per voorstel aangeven wat anders moet.
+- Vragen 42–47 beantwoorden; 43, 45 en 46 kunnen ook in de laptopsessie.
 - Fase 0 kan starten zodra het plan op hoofdlijnen akkoord is.
 
 ---
