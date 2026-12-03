@@ -682,6 +682,8 @@ export interface Task {
   own: boolean;
   /** own = je To Do of Kalender en taken; notes = een taak in je Notities; assigned = toegewezen op een bord of elders. */
   source: "own" | "notes" | "assigned";
+  /** Mag je dit item aanpassen (bewerkrecht op de database, en de groep is niet vergrendeld voor jou)? */
+  canEdit: boolean;
 }
 
 /**
@@ -692,7 +694,7 @@ export interface Task {
  */
 export async function myTasks(user: CurrentUser): Promise<Task[]> {
   const { personalDatabases } = await import("./personal");
-  const { noteDoneProperty, noteDueProperty, listKind, PRIORITY_PROPERTY_NAME, REMINDER_PROPERTY_NAME } = await import("./notes-model");
+  const { noteDoneProperty, noteDueProperty, noteIsTask, statusDueProperty, listKind, PRIORITY_PROPERTY_NAME } = await import("./notes-model");
   const { noteListProperty, notesViewOf } = await import("./db-model");
   const p = await personalDatabases(user);
   const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
@@ -761,15 +763,18 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
   );
   const rows: TaskRow[] = [...own, ...assigned].map((r) => ({ ...r, db_schema: schemaOf.get(r.db_id)! }));
 
-  // Borden met regels: alleen items en kolommen die jij mag zien.
-  const boardIds = [...new Set(rows.filter((r) => r.db_schema?.board).map((r) => r.db_id))];
+  // Borden met regels: alleen items en kolommen die jij mag zien. En per database: mag je er iets in aanpassen?
+  const boardIds = new Set(rows.filter((r) => r.db_schema?.board).map((r) => r.db_id));
   const permsOf = new Map<string, BoardPerms>();
+  const editOf = new Map<string, boolean>();
   await Promise.all(
-    boardIds.map(async (id) => {
+    dbIds.map(async (id) => {
+      const a = await getPageAccess(user, id).catch(() => null);
+      editOf.set(id, a ? can.edit(a.level) : false);
+      if (!boardIds.has(id)) return;
       const rules = await loadBoardRules(id);
       if (!rules.length) return;
-      const a = await getPageAccess(user, id).catch(() => null);
-      permsOf.set(id, a ? resolveBoardPerms(rules, user.id, can.manage(a.level)) : resolveBoardPerms(rules, user.id, false));
+      permsOf.set(id, resolveBoardPerms(rules, user.id, a ? can.manage(a.level) : false));
     }),
   );
 
@@ -791,8 +796,9 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
       date = noteDueProperty(parsed.data);
       list = noteListProperty(parsed.data, notesViewOf(parsed.data));
       const opt = list?.options?.find((o) => o.id === props[list!.id]);
-      const isTask = listKind(opt) === "task" || Boolean(date && props[date.id]) || Boolean(done && props[done.id] !== undefined && props[done.id] !== null);
-      if (!isTask || (done && props[done.id] === true)) continue;
+      // Dezelfde regel als op het scherm Notities (noteIsTask); afgevinkt telt hier niet mee als open taak.
+      if (done && props[done.id] === true) continue;
+      if (!noteIsTask(opt, Boolean(date && props[date.id]), false)) continue;
     } else {
       if (source === "assigned") {
         const persons = schema.properties.filter((x) => x.type === "person");
@@ -803,7 +809,7 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
       // Zonder status: afgevinkt met het vinkje Klaar (zo vink je het af in Notities & taken).
       const box = status ? null : noteDoneProperty(schema);
       if (box && props[box.id] === true) continue;
-      date = schema.properties.find((x) => x.type === "date" && notName(REMINDER_PROPERTY_NAME)(x));
+      date = statusDueProperty(schema);
       list = schema.properties.find((x) => x.type === "select" && notName(PRIORITY_PROPERTY_NAME)(x));
     }
     const status = firstOfType(schema, "status");
@@ -823,6 +829,7 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
       listColor: listOpt?.color ?? null,
       own: source !== "assigned",
       source,
+      canEdit: (editOf.get(r.db_id) ?? false) && !(perms.readOnlyGroups.size > 0 && r.db_schema?.board && perms.readOnlyGroups.has(groupOf(r.db_schema, r.props))),
     });
   }
   return tasks.sort((a, b) => (a.day ?? "9999") .localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));

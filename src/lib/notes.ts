@@ -125,6 +125,7 @@ export function assignedItem(t: Task): NoteItem {
     priority: 0,
     reminder: null,
     repeat: null,
+    editable: t.canEdit,
   };
 }
 

@@ -5,7 +5,8 @@
  * - je notitiedatabase: lijsten zijn de opties van een keuzeveld, met type (notitie of taak), kleur, map en weergave;
  *   taken krijgen de velden "Deadline" en "Klaar" (gemaakt zodra ze nodig zijn), vastzetten het vinkje "Vastgezet";
  * - je persoonlijke To Do: één takenlijst, met de bestaande status en datum.
- * Teamtaken (borden) komen hier (nog) niet.
+ * Daarnaast (als dat aan staat) de items op borden en in gedeelde databases waar je bij een persoonsveld staat
+ * ("Toegewezen aan mij"); die komen uit myTasks in src/lib/databases.ts.
  */
 import {
   addDays,
@@ -80,15 +81,43 @@ export interface NoteItem {
   reminder: string | null;
   /** Herhaling (alleen taken). */
   repeat: Repeat | null;
+  /** Bij toegewezen items: mag je dit item aanpassen (rechten op het bord)? Zonder: zoals de bron. */
+  editable?: boolean;
 }
 
 const byName = (schema: DbSchema, name: string, type: Property["type"]) =>
   schema.properties.find((p) => p.type === type && p.name.trim().toLowerCase() === name.toLowerCase()) ?? null;
 export const noteDueProperty = (schema: DbSchema) => byName(schema, DUE_PROPERTY_NAME, "date");
 export const noteDoneProperty = (schema: DbSchema) => byName(schema, DONE_PROPERTY_NAME, "checkbox");
-/** Het datumveld van een database met status (To Do, Kalender en taken, borden): het eerste dat geen Herinnering is. */
-export const statusDueProperty = (schema: DbSchema): Property | undefined =>
-  schema.properties.find((p) => p.type === "date" && p.name.trim().toLowerCase() !== REMINDER_PROPERTY_NAME.toLowerCase());
+/** Namen die op een deadline wijzen, van sterk naar zwak. */
+const DUE_NAMES = ["deadline", "due date", "volgende deadline", "einddatum", "uiterlijk", "datum"];
+
+/**
+ * Het deadlineveld van een database met status (To Do, Kalender en taken, borden). Een bord kan het zelf aanwijzen
+ * (`board.dueProperty`); anders het datumveld met een naam als Deadline of Due date, en anders het eerste datumveld
+ * dat geen Herinnering is. Zo belandt verzetten op een bord met twee datumkolommen (Publicatiedatum en Deadline) in
+ * de goede kolom.
+ */
+export function statusDueProperty(schema: DbSchema): Property | undefined {
+  const dates = schema.properties.filter((p) => p.type === "date" && p.name.trim().toLowerCase() !== REMINDER_PROPERTY_NAME.toLowerCase());
+  const chosen = schema.board?.dueProperty ? dates.find((p) => p.id === schema.board!.dueProperty) : undefined;
+  if (chosen) return chosen;
+  for (const name of DUE_NAMES) {
+    const hit = dates.find((p) => p.name.trim().toLowerCase() === name);
+    if (hit) return hit;
+  }
+  return dates[0];
+}
+
+/**
+ * Is een notitie een taak? Overal dezelfde regel (scherm Notities, Overzicht, herinneringen, de overzichtsmail):
+ * afgevinkt is altijd een taak; in een lijst beslist het type van de lijst; zonder lijst is hij een taak als hij een
+ * deadline heeft.
+ */
+export function noteIsTask(list: Option | undefined | null, hasDue: boolean, done: boolean): boolean {
+  if (done) return true;
+  return list ? listKind(list) === "task" : hasDue;
+}
 export const notePriorityProperty = (schema: DbSchema) => byName(schema, PRIORITY_PROPERTY_NAME, "select");
 export const noteReminderProperty = (schema: DbSchema) => byName(schema, REMINDER_PROPERTY_NAME, "date");
 
@@ -140,9 +169,7 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
       title: r.title,
       source: "notes",
       listId: opt ? opt.id : null,
-      // Afgevinkt is altijd een (voltooide) taak, ook als de lijst later een notitielijst werd; anders het type van de
-      // lijst, en zonder lijst een taak als hij een deadline heeft.
-      kind: isDone ? "task" : opt ? listKind(opt) : dueValue ? "task" : "note",
+      kind: noteIsTask(opt, Boolean(dueValue), isDone) ? "task" : "note",
       due: dueValue?.start ?? null,
       done: isDone,
       pinned: Boolean(pin && r.props[pin.id] === true),
@@ -162,7 +189,7 @@ export function todoItems(schema: DbSchema, rows: Row[], listId: string = TODO_L
   const prio = notePriorityProperty(schema);
   const rem = noteReminderProperty(schema);
   const rep = byName(schema, "Herhalen", "text");
-  const date = schema.properties.find((p) => p.type === "date" && p.name.trim().toLowerCase() !== REMINDER_PROPERTY_NAME.toLowerCase());
+  const date = statusDueProperty(schema);
   return rows.map((r) => {
     const opt = list?.options?.find((o) => o.id === r.props[list.id]);
     return {

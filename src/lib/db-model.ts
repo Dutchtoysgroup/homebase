@@ -261,7 +261,13 @@ export const dbSchemaSchema = z.object({
     .max(20)
     .optional(),
   /** Bord in de stijl van Monday (zie src/lib/board-model.ts): de groepen zijn de keuzes van dit keuzeveld. */
-  board: z.object({ groupProperty: id }).optional(),
+  board: z
+    .object({
+      groupProperty: id,
+      /** De datumkolom die als deadline telt (Mijn werk, herinneringen, verzetten). Zonder: zie statusDueProperty. */
+      dueProperty: id.optional(),
+    })
+    .optional(),
 });
 export type DbSchema = z.infer<typeof dbSchemaSchema>;
 

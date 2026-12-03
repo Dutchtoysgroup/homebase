@@ -786,6 +786,11 @@ onthoudt alleen je eigen browser. Een gewone database heeft er acht.
   status.
 
 ### 1.5 Dingen die nu al niet kloppen (los van het plan op te lossen)
+
+> **Stand 3 december (versie 1.33.13):** 1, 2, 3, 4, 6 en 8 zijn opgelost. 5 is zo bedoeld: een tekstkolom
+> "Herhalen" met een herhaalregel maakt op een bord bewust het volgende item aan (en heeft een test). 9 vervalt:
+> focus telt niet als uren (besluit 3 december). 7 hoort bij de werkindex in mijlpaal A.
+
 1. **`/bord` maakt geen bord.** `/bord` en `/kalender` maken een gewone database (`PageEditor.tsx:313`).
 2. **Een bord in een pagina toont de verkeerde weergave:** `DatabaseView` in plaats van `BoardView`.
 3. **"Is dit een taak?" wordt op twee plekken anders bepaald** (`notes-model.ts:145` en `databases.ts:727-736`).
