@@ -262,6 +262,20 @@ export const pages = app.table(
   ],
 );
 
+/**
+ * Werkindex: wie staat er in een personenkolom van welke rij. Bijgehouden door een trigger in de database
+ * (migratie 0029), zodat elke manier van opslaan (scherm, API, automatisering, import) meetelt. Mijn werk, Overzicht,
+ * herinneringen en de toegewezen items in Notities zoeken hier, in plaats van door alle rijen te bladeren.
+ */
+export const rowAssignees = app.table(
+  "row_assignees",
+  {
+    rowId: uuid("row_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.rowId] }), index("row_assignees_row_idx").on(t.rowId)],
+);
+
 /** Een pagina delen met een collega (R04). Geldt ook voor alle subpagina's. */
 export const pageGrants = app.table(
   "page_grants",

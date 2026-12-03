@@ -389,7 +389,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems, of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible en colorRules. Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuwe rij krijgt als er niets is ingevuld.",
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn), en op een bord met subitems per veld level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible en colorRules. Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuwe rij krijgt als er niets is ingevuld.",
     input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
     run: async (user, i) => {
@@ -422,6 +422,17 @@ export const TOOLS: Tool[] = [
     input: z.object({ databaseId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
     write: true,
     run: async (user, i) => dbs.createRow(user, i.databaseId, { title: i.title, props: await rowProps(i.databaseId, user, i.values) }),
+  }),
+  tool({
+    name: "add_subitem",
+    description: "Voeg een subitem toe onder een item van een bord (zoals in Monday). De eerste keer zet dit de subitems aan: die krijgen eigen kolommen (Eigenaar, Status en Deadline) en de bestaande kolommen gaan bij de items horen. Per kolom zie je in get_database bij `level` of hij bij de items (item), de subitems (subitem) of allebei (leeg) hoort. `values` zoals bij add_row.",
+    input: z.object({ parentId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
+    write: true,
+    run: async (user, i) => {
+      const parent = await access.getPageAccess(user, i.parentId);
+      const props = parent.page.parentId && i.values ? await rowProps(parent.page.parentId, user, i.values) : undefined;
+      return dbs.addSubitem(user, i.parentId, { title: i.title, props });
+    },
   }),
   tool({
     name: "add_rows",

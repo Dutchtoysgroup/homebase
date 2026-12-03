@@ -178,6 +178,10 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   - Rechten, zoeken, automatiseringen en de werkindex hoeven dan niet te veranderen.
 - **Voorstel:** maak vóór fase 0 een korte technische proef met beide modellen. Mijn verwachting is dat het tweede
   model wint.
+- **Gebouwd (versie 1.34.0): het tweede model.** Elke kolom heeft een `level` (item, subitem of leeg = allebei). Het
+  eerste subitem zet de subitems aan met eigen Eigenaar, Status (zelfde keuzes als het item) en Deadline; de
+  bestaande kolommen gaan dan bij de items horen. Per kolom kies je in het kolommenu "Kolom bij". Mijn werk,
+  afvinken en verzetten gebruiken bij een subitem de kolommen van het subitem. Via de API: `add_subitem`.
 
 **R7. Een samentelling kan nu niet rekenen met datums.**
 - `min` en `max` werken alleen op getallen (`db-compute.ts:95`). *Volgende deadline* (vroegste open deadline van de
@@ -787,9 +791,10 @@ onthoudt alleen je eigen browser. Een gewone database heeft er acht.
 
 ### 1.5 Dingen die nu al niet kloppen (los van het plan op te lossen)
 
-> **Stand 3 december (versie 1.33.13):** 1, 2, 3, 4, 6 en 8 zijn opgelost. 5 is zo bedoeld: een tekstkolom
+> **Stand 3 december (versie 1.34.0):** 1, 2, 3, 4, 6, 7 en 8 zijn opgelost. 5 is zo bedoeld: een tekstkolom
 > "Herhalen" met een herhaalregel maakt op een bord bewust het volgende item aan (en heeft een test). 9 vervalt:
-> focus telt niet als uren (besluit 3 december). 7 hoort bij de werkindex in mijlpaal A.
+> focus telt niet als uren (besluit 3 december). 7 is opgelost met de werkindex (tabel `row_assignees`, bijgehouden
+> door een trigger in de database).
 
 1. **`/bord` maakt geen bord.** `/bord` en `/kalender` maken een gewone database (`PageEditor.tsx:313`).
 2. **Een bord in een pagina toont de verkeerde weergave:** `DatabaseView` in plaats van `BoardView`.

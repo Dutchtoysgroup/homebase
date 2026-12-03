@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pages, spaces, users } from "@/db/schema";
+import { pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, getPageAccessCached } from "./access";
 import {
@@ -33,6 +33,10 @@ import {
   type Props,
   type Row,
   isNotesDatabase,
+  isSubitemRow,
+  schemaForLevel,
+  startSubitems,
+  subitemProperty,
   type Property,
 } from "./db-model";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
@@ -468,6 +472,29 @@ async function checkRelations(user: CurrentUser, schema: DbSchema, props: Props)
   }
 }
 
+/**
+ * Een subitem toevoegen onder een item van een bord. De eerste keer zet dat de subitems aan, met eigen kolommen
+ * (Eigenaar, Status, Deadline; zie startSubitems). Het subitem komt in dezelfde groep als zijn hoofditem.
+ */
+export async function addSubitem(user: CurrentUser, parentId: string, input: { title?: string; props?: Record<string, unknown> } = {}) {
+  const parent = await getPageAccess(user, parentId);
+  if (parent.page.kind !== "row" || !parent.page.parentId) throw new AccessError("Een subitem hoort onder een item van een bord.");
+  const databaseId = parent.page.parentId;
+  const data = await getDatabase(user, databaseId);
+  if (!data.schema.board) throw new AccessError("Subitems kunnen alleen op een bord.");
+  const parentRow = data.rows.find((r) => r.id === parentId);
+  if (!parentRow) throw new AccessError("Dit item bestaat niet (meer).");
+  if (isSubitemRow(data.schema, parentRow.props)) throw new AccessError("Een subitem kan zelf geen subitems hebben.");
+  let schema = data.schema;
+  if (!subitemProperty(schema, databaseId)) {
+    schema = startSubitems(schema, databaseId).schema;
+    await saveSchema(user, databaseId, schema, data.schema);
+  }
+  const prop = subitemProperty(schema, databaseId)!;
+  const group = schema.board!.groupProperty;
+  return createRow(user, databaseId, { title: input.title, props: { [group]: parentRow.props[group] ?? null, ...input.props, [prop.id]: [parentId] } });
+}
+
 export async function createRow(
   user: CurrentUser,
   databaseId: string,
@@ -723,7 +750,7 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
       )
       AND ${where}
     ${tail}`);
-  const inPersonal = personalIds.length ? sql`d.id IN (${sql.join(personalIds.map((x) => sql`${x}`), sql`, `)})` : sql`false`;
+  const inPersonal = personalIds.length ? sql`r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}`), sql`, `)})` : sql`false`;
   // Je eigen databases helemaal (zonder grens: met veel notities en afgevinkte exemplaren van herhalende taken vielen
   // er anders taken weg). Uit je Notities alleen wat een open taak kan zijn (in een takenlijst, met een deadline of met
   // het vinkje Klaar, en niet afgevinkt), zoals hieronder: gewone notities hoeven niet mee.
@@ -750,13 +777,13 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
   }
   // Eén keer door de rijen: je eigen databases (zonder grens) en, als dat aan staat, wat je elders is toegewezen.
   const found = await visibleRows(
-    sql`((${inPersonal} AND ${notesFilter}) OR ${p.showAssigned ? sql`(NOT ${inPersonal} AND r.props::text LIKE ${"%" + user.id + "%"})` : sql`false`})`,
+    sql`((${inPersonal} AND ${notesFilter}) OR ${p.showAssigned ? sql`(NOT ${inPersonal} AND r.id = ANY(ARRAY(SELECT a.row_id FROM ${rowAssignees} a WHERE a.user_id = ${user.id})))` : sql`false`})`,
     sql`ORDER BY r.updated_at DESC`,
   );
   const personalSet = new Set(personalIds);
   const own = found.filter((r) => personalSet.has(r.db_id));
-  // Toegewezen elders: hooguit 3000, de laatst bewerkte eerst.
-  const assigned = found.filter((r) => !personalSet.has(r.db_id)).slice(0, 3000);
+  // Toegewezen elders: via de werkindex (row_assignees), dus alleen rijen waar je echt in staat.
+  const assigned = found.filter((r) => !personalSet.has(r.db_id));
   const dbIds = [...new Set([...own, ...assigned].map((r) => r.db_id))];
   const schemaOf = new Map(
     dbIds.length ? (await db.select({ id: pages.id, dbSchema: pages.dbSchema }).from(pages).where(inArray(pages.id, dbIds))).map((d) => [d.id, d.dbSchema as DbSchema]) : [],
@@ -783,7 +810,8 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
   for (const r of rows) {
     const perms = permsOf.get(r.db_id) ?? NO_LIMITS;
     if (!canSeeRow(r.db_schema, perms, r.props)) continue;
-    const schema = redactSchema(r.db_schema, perms);
+    // Een subitem kijkt naar de subitemkolommen (eigen status, eigenaar en deadline), een item naar de itemkolommen.
+    const schema = schemaForLevel(redactSchema(r.db_schema, perms), isSubitemRow(r.db_schema, r.props));
     const props = redactProps(r.props ?? {}, perms);
     const source: Task["source"] = r.db_id === p.notes ? "notes" : ownIds.includes(r.db_id) ? "own" : "assigned";
     let date: Property | undefined | null;

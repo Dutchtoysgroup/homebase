@@ -115,6 +115,11 @@ const propertySchema = z.object({
    * hoofditem. Een bord toont zulke rijen onder hun hoofditem in plaats van los in een groep.
    */
   subitems: z.boolean().optional(),
+  /**
+   * Op een bord met subitems: hoort deze kolom bij de items, bij de subitems, of (leeg) bij allebei. Zo heeft een
+   * subitem eigen kolommen, zoals in Monday, terwijl alles in één database blijft (rechten, zoeken, automatiseringen).
+   */
+  level: z.enum(["item", "subitem"]).optional(),
   /** Afhankelijkheden (tijdlijn): deze relatie naar de eigen database betekent "wacht op". */
   dependsOn: z.boolean().optional(),
   /** Samentelling: via welke relatie, welk veld daar (of "title"), en hoe. */
@@ -510,6 +515,57 @@ export function dependencyConflicts(rows: Row[], dateProp: string, depProp: stri
 /** Het veld dat subitems aan hun hoofditem koppelt (een relatie naar de eigen database). */
 export function subitemProperty(schema: DbSchema, databaseId: string): Property | null {
   return schema.properties.find((p) => p.type === "relation" && p.subitems && p.relation?.databaseId === databaseId) ?? null;
+}
+
+/**
+ * Subitems aanzetten op een bord, zoals in Monday: het verborgen veld Hoofditem, en eigen kolommen voor de subitems
+ * (Eigenaar, Status en Deadline). De kolommen die er al waren, horen vanaf nu bij de items. De status van de subitems
+ * krijgt dezelfde keuzes als die van de items, zodat Klaar overal Klaar is.
+ */
+export function startSubitems(schema: DbSchema, databaseId: string): { schema: DbSchema; prop: Property } {
+  const existing = subitemProperty(schema, databaseId);
+  if (existing) return { schema, prop: existing };
+  const groupId = schema.board?.groupProperty;
+  const prop: Property = { id: newId("p"), name: "Hoofditem", type: "relation", relation: { databaseId }, subitems: true };
+  const itemStatus = schema.properties.find((p) => p.type === "status" && p.id !== groupId);
+  const statusOptions: Option[] = itemStatus?.options?.length
+    ? itemStatus.options.map((o) => ({ ...o }))
+    : [
+        { id: newId("o"), name: "Nog niet gestart", color: "gray", group: "todo" },
+        { id: newId("o"), name: "Mee bezig", color: "orange", group: "doing" },
+        { id: newId("o"), name: "Vastgelopen", color: "red", group: "doing" },
+        { id: newId("o"), name: "Klaar", color: "green", group: "done" },
+      ];
+  const own: Property[] = [
+    { id: newId("p"), name: "Eigenaar", type: "person", level: "subitem" },
+    { id: newId("p"), name: "Status", type: "status", options: statusOptions, level: "subitem" },
+    { id: newId("p"), name: "Deadline", type: "date", level: "subitem" },
+  ];
+  const properties = [
+    ...schema.properties.map((p) => (p.id === groupId || p.level ? p : { ...p, level: "item" as const })),
+    prop,
+    ...own,
+  ];
+  return { schema: { ...schema, properties }, prop };
+}
+
+/** Is deze rij een subitem? (Het veld Hoofditem is gevuld.) Zonder bord met subitems: nee. */
+export function isSubitemRow(schema: DbSchema, props: Props | null | undefined): boolean {
+  const prop = schema.properties.find((p) => p.type === "relation" && p.subitems);
+  if (!prop) return false;
+  const v = props?.[prop.id];
+  return Array.isArray(v) && v.length > 0;
+}
+
+/** Hoort deze kolom bij een item (of juist bij een subitem)? Een kolom zonder niveau hoort bij allebei. */
+export function columnFits(p: Property, subitem: boolean): boolean {
+  return subitem ? p.level !== "item" : p.level !== "subitem";
+}
+
+/** Het schema zoals een item of subitem het ziet: alleen de kolommen van dat niveau. */
+export function schemaForLevel(schema: DbSchema, subitem: boolean): DbSchema {
+  if (!schema.properties.some((p) => p.level)) return schema;
+  return { ...schema, properties: schema.properties.filter((p) => columnFits(p, subitem)) };
 }
 
 /** Hoofditem → subitems. Een rij is alleen een subitem als zijn hoofditem er ook (nog) is, en niet zichzelf. */

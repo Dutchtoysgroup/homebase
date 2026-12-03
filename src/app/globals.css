@@ -407,11 +407,11 @@ pre { max-width: 100%; overflow-x: auto; }
 .bn-editor [data-content-type="codeBlock"] { border-radius: 10px; }
 .bn-editor .db-inline-title a, .bn-editor .db a:not(.url-value) { color: var(--foreground); text-decoration: none; }
 .bn-editor .tableWrapper { padding-block: 6px; }
-.bn-editor table:not(.db-table) { border-collapse: separate !important; border-spacing: 0; border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; }
-.bn-editor table:not(.db-table) td, .bn-editor table:not(.db-table) th { border: 0 !important; border-right: 1px solid var(--hairline) !important; border-bottom: 1px solid var(--hairline) !important; padding: 7px 10px !important; }
-.bn-editor table:not(.db-table) tr > :last-child { border-right: 0 !important; }
-.bn-editor table:not(.db-table) tr:last-child > * { border-bottom: 0 !important; }
-.bn-editor table:not(.db-table) tr:first-child > * { background: var(--secondary); font-weight: 600; font-size: 14px; }
+.bn-editor table:not(.db-table):not(.mb-table) { border-collapse: separate !important; border-spacing: 0; border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; }
+.bn-editor table:not(.db-table):not(.mb-table) td, .bn-editor table:not(.db-table):not(.mb-table) th { border: 0 !important; border-right: 1px solid var(--hairline) !important; border-bottom: 1px solid var(--hairline) !important; padding: 7px 10px !important; }
+.bn-editor table:not(.db-table):not(.mb-table) tr > :last-child { border-right: 0 !important; }
+.bn-editor table:not(.db-table):not(.mb-table) tr:last-child > * { border-bottom: 0 !important; }
+.bn-editor table:not(.db-table):not(.mb-table) tr:first-child > * { background: var(--secondary); font-weight: 600; font-size: 14px; }
 .bn-editor blockquote { border-left: 3px solid var(--primary); color: var(--muted-foreground); }
 .bn-editor [data-content-type="checkListItem"] input[type="checkbox"] { margin-top: 0; }
 .mention { border-radius: 6px; padding: 1px 6px; text-decoration: none; font-weight: 500; cursor: pointer; }
@@ -1430,11 +1430,17 @@ a.menu-item { text-decoration: none; }
 .mb-sub-toggle.has span { font-weight: 600; }
 @media (hover: none) { .mb-sub-toggle { opacity: 1; } }
 .mb-sub-row td { background: color-mix(in oklch, var(--secondary) 55%, transparent); }
-.mb-sub-title { padding-left: 26px !important; }
-.mb-sub-icon { width: 13px; height: 13px; color: var(--muted-foreground); flex: none; margin-right: 4px; }
+/* Subitems: een eigen tabelletje met eigen kolommen onder het item, iets ingesprongen. */
+.mb-table td.mb-sub-cell { padding: 4px 0 10px 28px; background: var(--card); height: auto; }
+.mb-table tbody tr.mb-sub-wrap:hover td { background: var(--card); }
+.mb-sub-scroll { overflow-x: auto; }
+.mb-table.mb-subtable { width: max-content; min-width: 60%; font-size: 13.5px; border-left: 1px solid var(--hairline); border-radius: 8px; }
+.mb-subtable th, .mb-subtable td { height: 34px; }
+.mb-subtable thead th { height: 30px; }
+.mb-subtable col.mb-c-title { width: 300px; }
+.mb-level { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 8px; }
 .mb-sub-delete { opacity: 0; margin-left: auto; }
 .mb-sub-row:hover .mb-sub-delete, .mb-sub-delete:focus-visible { opacity: 1; }
-.mb-sub-add { padding-left: 22px; }
 .mb-title-wrap { display: flex; align-items: center; min-width: 0; }
 .mb-title-wrap > .mb-title-inner, .mb-title-wrap > input { flex: 1; min-width: 0; }
 

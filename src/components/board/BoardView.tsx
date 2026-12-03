@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { ChartGantt, Check, ClipboardList, CornerDownRight, ListTree, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, Plus, Search, ShieldCheck, Table2, Trash2, UserRound, Zap } from "lucide-react";
-import { COLORS, COLOR_LABELS, dayKey, newId, subitemProperty, subitemsOf, type DbSchema, type Option, type Property, type PropertyType, type PropValue, type Row, type View } from "@/lib/db-model";
+import { ChartGantt, Check, ClipboardList, ListTree, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, Plus, Search, ShieldCheck, Table2, Trash2, UserRound, Zap } from "lucide-react";
+import { COLORS, COLOR_LABELS, columnFits, dayKey, newId, startSubitems, subitemProperty, subitemsOf, type DbSchema, type Option, type Property, type PropertyType, type PropValue, type Row, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
 import { TableSkeleton } from "@/components/Skeletons";
@@ -133,7 +133,10 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const schema = data.schema;
   const groupProp = schema.properties.find((p) => p.id === schema.board!.groupProperty)!;
   const subProp = subitemProperty(schema, databaseId);
-  const columns = schema.properties.filter((p) => p.id !== groupProp.id && p.id !== subProp?.id);
+  const allColumns = schema.properties.filter((p) => p.id !== groupProp.id && p.id !== subProp?.id);
+  // Items en subitems hebben elk hun eigen kolommen (een kolom zonder niveau hoort bij allebei).
+  const columns = allColumns.filter((p) => columnFits(p, false));
+  const subColumns = allColumns.filter((p) => columnFits(p, true));
   const subitems = subitemsOf(computed.rows, subProp);
   const isSubitem = new Set([...subitems.values()].flat().map((r) => r.id));
   const access: NonNullable<DatabaseData["board"]> = data.board ?? { manage: data.canManage, readOnlyColumns: [], readOnlyGroups: [], lockedColumns: [], lockedGroups: [], buttons: [], automationCount: 0 };
@@ -141,14 +144,16 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const roGroups = new Set(access.readOnlyGroups);
   const lockedCols = new Set(access.manage ? (access.rules ?? []).filter((r) => r.targetType === "column").map((r) => r.targetId) : access.lockedColumns);
   const lockedGroups = new Set(access.manage ? (access.rules ?? []).filter((r) => r.targetType === "group").map((r) => r.targetId) : access.lockedGroups);
-  const personCols = columns.filter((c) => c.type === "person");
+  const personCols = allColumns.filter((c) => c.type === "person");
+  const isMine = (r: Row) => personCols.some((c) => ((r.props[c.id] as string[] | null) ?? []).includes(me));
 
   const q = query.trim().toLowerCase();
   const visible = computed.rows.filter(
     (r) =>
       !isSubitem.has(r.id) &&
       (!q || r.title.toLowerCase().includes(q)) &&
-      (!mine || personCols.some((c) => ((r.props[c.id] as string[] | null) ?? []).includes(me))),
+      // "Alleen mijn items": ook een item waarvan jij eigenaar bent van een subitem.
+      (!mine || isMine(r) || (subitems.get(r.id) ?? []).some(isMine)),
   );
   const groups = groupProp.options ?? [];
   const orphans = visible.filter((r) => !groups.some((g) => g.id === r.props[groupProp.id]));
@@ -174,8 +179,10 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const onAddSubitem = async (parent: Row, title: string) => {
     let prop = subProp;
     if (!prop) {
-      prop = { id: newId("p"), name: "Hoofditem", type: "relation", relation: { databaseId }, subitems: true };
-      const r = await api.saveSchema({ ...schema, properties: [...schema.properties, prop] }, { undoLabel: "Subitems weggehaald" });
+      // De eerste keer: subitems krijgen hun eigen kolommen (Eigenaar, Status, Deadline), zoals in Monday.
+      const started = startSubitems(schema, databaseId);
+      prop = started.prop;
+      const r = await api.saveSchema(started.schema, { undoLabel: "Subitems weggehaald" });
       if (!r || !r.ok) return;
     }
     await api.addRow({ title, props: { [prop.id]: [parent.id], [groupProp.id]: parent.props[groupProp.id] ?? null } });
@@ -187,7 +194,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
     showToast(`"${row.title || "Naamloos"}" verwijderd`, { action: { label: "Ongedaan maken", run: () => void api.undo().then((l) => l && showToast(l)) } });
   };
 
-  const shared = { api, schema, columns, people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules, buttons: access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete };
+  const shared = { api, schema, columns, subColumns, hasSubitems: Boolean(subProp), people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules, buttons: access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete };
 
   return (
     <DbExtProvider value={ext}>
@@ -320,6 +327,10 @@ interface Shared {
   api: DatabaseApi;
   schema: DbSchema;
   columns: Property[];
+  /** De kolommen van de subitems. */
+  subColumns: Property[];
+  /** Heeft dit bord subitems? Dan kies je per kolom of hij bij items, subitems of allebei hoort. */
+  hasSubitems: boolean;
   people: People;
   roCols: Set<string>;
   lockedCols: Set<string>;
@@ -338,6 +349,8 @@ function Group({
   api,
   schema,
   columns,
+  subColumns,
+  hasSubitems,
   people,
   roCols,
   lockedCols,
@@ -480,10 +493,10 @@ function Group({
                 <th className="mb-title-h">Item</th>
                 {columns.map((c) => (
                   <th key={c.id}>
-                    <ColumnHeader api={api} schema={schema} column={c} editable={Boolean(api.data?.canEditSchema) && (manage || !lockedCols.has(c.id))} locked={lockedCols.has(c.id)} readOnly={roCols.has(c.id)} manage={manage} onRules={onRules} />
+                    <ColumnHeader api={api} schema={schema} column={c} editable={Boolean(api.data?.canEditSchema) && (manage || !lockedCols.has(c.id))} locked={lockedCols.has(c.id)} readOnly={roCols.has(c.id)} manage={manage} onRules={onRules} hasSubitems={hasSubitems} />
                   </th>
                 ))}
-                <th className="mb-add-col">{api.data?.canEditSchema && <AddColumn api={api} schema={schema} />}</th>
+                <th className="mb-add-col">{api.data?.canEditSchema && <AddColumn api={api} schema={schema} level={hasSubitems ? "item" : undefined} />}</th>
               </tr>
             </thead>
             <tbody
@@ -562,9 +575,13 @@ function Group({
                     parent={row}
                     rows={subitems.get(row.id) ?? []}
                     api={api}
-                    columns={columns}
+                    schema={schema}
+                    columns={subColumns}
                     people={people}
                     roCols={roCols}
+                    lockedCols={lockedCols}
+                    manage={manage}
+                    onRules={onRules}
                     editable={editable}
                     colSpan={colSpan}
                     onAdd={(title) => onAddSubitem(row, title)}
@@ -796,7 +813,7 @@ function Summary({ column, rows }: { column: Property; rows: Row[] }) {
 // Kolommen
 // ---------------------------------------------------------------------------------------------
 
-function ColumnHeader({ api, schema, column, editable, locked, readOnly, manage, onRules }: { api: DatabaseApi; schema: DbSchema; column: Property; editable: boolean; locked: boolean; readOnly: boolean; manage: boolean; onRules: (t: RuleTarget) => void }) {
+function ColumnHeader({ api, schema, column, editable, locked, readOnly, manage, onRules, hasSubitems = false }: { api: DatabaseApi; schema: DbSchema; column: Property; editable: boolean; locked: boolean; readOnly: boolean; manage: boolean; onRules: (t: RuleTarget) => void; hasSubitems?: boolean }) {
   const Icon = TYPE_ICONS[column.type];
   const label = (
     <span className="mb-col-label">
@@ -815,6 +832,7 @@ function ColumnHeader({ api, schema, column, editable, locked, readOnly, manage,
               <ShieldCheck aria-hidden /> Wie ziet en bewerkt deze kolom?
             </button>
           )}
+          {editable && hasSubitems && <LevelPicker column={column} onPick={(level) => void api.saveSchema({ ...schema, properties: schema.properties.map((p) => (p.id === column.id ? { ...p, level } : p)) })} />}
           {editable && <PropertyEditor property={column} schema={schema} onSave={(s) => void api.saveSchema(s)} close={close} />}
         </div>
       )}
@@ -822,7 +840,28 @@ function ColumnHeader({ api, schema, column, editable, locked, readOnly, manage,
   );
 }
 
-function AddColumn({ api, schema }: { api: DatabaseApi; schema: DbSchema }) {
+/** Hoort deze kolom bij de items, bij de subitems of bij allebei? */
+function LevelPicker({ column, onPick }: { column: Property; onPick: (level: Property["level"]) => void }) {
+  const choices: { level: Property["level"]; label: string }[] = [
+    { level: "item", label: "Items" },
+    { level: "subitem", label: "Subitems" },
+    { level: undefined, label: "Allebei" },
+  ];
+  return (
+    <div className="mb-level">
+      <span className="muted">Kolom bij</span>
+      <div className="segmented" role="group" aria-label="Kolom hoort bij">
+        {choices.map((c) => (
+          <button key={c.label} type="button" className={"btn ghost small" + (column.level === c.level ? " active" : "")} aria-pressed={column.level === c.level} onClick={() => onPick(c.level)}>
+            {c.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AddColumn({ api, schema, level }: { api: DatabaseApi; schema: DbSchema; level?: Property["level"] }) {
   return (
     <Popover label="Kolom toevoegen" triggerClassName="icon-btn" trigger={<Plus aria-hidden />} width={220}>
       {(close) => (
@@ -830,7 +869,7 @@ function AddColumn({ api, schema }: { api: DatabaseApi; schema: DbSchema }) {
           {COLUMN_TYPES.map(({ type, label }) => {
             const Icon = TYPE_ICONS[type];
             return (
-              <button key={type} type="button" className="menu-item" onClick={() => { close(); void api.saveSchema(withColumn(schema, newColumn(type, label))); }}>
+              <button key={type} type="button" className="menu-item" onClick={() => { close(); void api.saveSchema(withColumn(schema, { ...newColumn(type, label), ...(level ? { level } : {}) })); }}>
                 <Icon aria-hidden /> {label}
               </button>
             );
@@ -929,14 +968,21 @@ function SubitemToggle({ count, open, canAdd, onClick }: { count: number; open: 
   );
 }
 
-/** Subitems onder een uitgeklapt item: zelfde kolommen, ingesprongen, met een regel om er een toe te voegen. */
+/**
+ * Subitems onder een uitgeklapt item, als een eigen tabelletje met de subitemkolommen (zoals in Monday). Een nieuwe
+ * kolom die je hier toevoegt, hoort alleen bij de subitems.
+ */
 function SubitemRows({
   parent,
   rows,
   api,
+  schema,
   columns,
   people,
   roCols,
+  lockedCols,
+  manage,
+  onRules,
   editable,
   colSpan,
   onAdd,
@@ -945,9 +991,13 @@ function SubitemRows({
   parent: Row;
   rows: Row[];
   api: DatabaseApi;
+  schema: DbSchema;
   columns: Property[];
   people: People;
   roCols: Set<string>;
+  lockedCols: Set<string>;
+  manage: boolean;
+  onRules: (t: RuleTarget) => void;
   editable: boolean;
   colSpan: number;
   onAdd: (title: string) => Promise<void>;
@@ -959,58 +1009,81 @@ function SubitemRows({
     setAdding("");
     if (t) void onAdd(t);
   };
+  const canEditSchema = Boolean(api.data?.canEditSchema);
   return (
-    <>
-      {rows.map((r) => (
-        <tr key={r.id} className="mb-sub-row">
-          <td className="mb-edge" />
-          <td className="mb-title mb-sub-title">
-            <div className="mb-title-wrap">
-              <CornerDownRight className="mb-sub-icon" aria-hidden />
-              <ItemTitle row={r} editable={editable} onRename={(title) => void api.updateRow(r.id, { title })} />
+    <tr className="mb-sub-wrap">
+      <td className="mb-edge" />
+      <td colSpan={colSpan - 1} className="mb-sub-cell">
+        <div className="mb-sub-scroll">
+          <table className="mb-table mb-subtable" aria-label={`Subitems van ${parent.title || "Naamloos"}`}>
+            <colgroup>
+              <col className="mb-c-title" />
+              {columns.map((c) => <col key={c.id} className={`mb-c-${c.type}`} />)}
+              <col className="mb-c-add" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="mb-title-h">Subitem</th>
+                {columns.map((c) => (
+                  <th key={c.id}>
+                    <ColumnHeader api={api} schema={schema} column={c} editable={canEditSchema && (manage || !lockedCols.has(c.id))} locked={lockedCols.has(c.id)} readOnly={roCols.has(c.id)} manage={manage} onRules={onRules} hasSubitems />
+                  </th>
+                ))}
+                <th className="mb-add-col">{canEditSchema && <AddColumn api={api} schema={schema} level="subitem" />}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className="mb-sub-row">
+                  <td className="mb-title">
+                    <div className="mb-title-wrap">
+                      <ItemTitle row={r} editable={editable} onRename={(title) => void api.updateRow(r.id, { title })} />
+                      {editable && (
+                        <button type="button" className="icon-btn mb-sub-delete" aria-label={`Subitem ${r.title || "Naamloos"} verwijderen`} onClick={() => onDelete(r)}>
+                          <Trash2 aria-hidden />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                  {columns.map((c) => (
+                    <td key={c.id} className={`mb-cell mb-t-${c.type}`}>
+                      <BoardCell
+                        rowId={r.id}
+                        column={c}
+                        value={r.props[c.id] ?? null}
+                        people={people}
+                        editable={editable && !roCols.has(c.id)}
+                        onChange={(value) => void api.updateRow(r.id, { props: { [c.id]: value } })}
+                        onCreateOption={(name) => api.createOption(c.id, name)}
+                      />
+                    </td>
+                  ))}
+                  <td />
+                </tr>
+              ))}
               {editable && (
-                <button type="button" className="icon-btn mb-sub-delete" aria-label={`Subitem ${r.title || "Naamloos"} verwijderen`} onClick={() => onDelete(r)}>
-                  <Trash2 aria-hidden />
-                </button>
+                <tr className="mb-sub-row mb-add-row">
+                  <td colSpan={columns.length + 2}>
+                    <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+                      className="mb-add-input"
+                      placeholder="+ Subitem toevoegen"
+                      aria-label={`Subitem toevoegen aan ${parent.title || "Naamloos"}`}
+                      autoFocus={rows.length === 0}
+                      value={adding}
+                      onChange={(e) => setAdding(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") add();
+                        if (e.key === "Escape") setAdding("");
+                      }}
+                      onBlur={add}
+                    />
+                  </td>
+                </tr>
               )}
-            </div>
-          </td>
-          {columns.map((c) => (
-            <td key={c.id} className={`mb-cell mb-t-${c.type}`}>
-              <BoardCell
-                rowId={r.id}
-                column={c}
-                value={r.props[c.id] ?? null}
-                people={people}
-                editable={editable && !roCols.has(c.id)}
-                onChange={(value) => void api.updateRow(r.id, { props: { [c.id]: value } })}
-                onCreateOption={(name) => api.createOption(c.id, name)}
-              />
-            </td>
-          ))}
-          <td />
-        </tr>
-      ))}
-      {editable && (
-        <tr className="mb-sub-row mb-add-row">
-          <td className="mb-edge" />
-          <td colSpan={colSpan - 1}>
-            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-              className="mb-add-input mb-sub-add"
-              placeholder="+ Subitem toevoegen"
-              aria-label={`Subitem toevoegen aan ${parent.title || "Naamloos"}`}
-              autoFocus={rows.length === 0}
-              value={adding}
-              onChange={(e) => setAdding(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") add();
-                if (e.key === "Escape") setAdding("");
-              }}
-              onBlur={add}
-            />
-          </td>
-        </tr>
-      )}
-    </>
+            </tbody>
+          </table>
+        </div>
+      </td>
+    </tr>
   );
 }
