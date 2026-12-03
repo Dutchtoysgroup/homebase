@@ -1,6 +1,7 @@
 # Homebase: integratieplan pagina's, notities en borden
 
-Status: **concept, versie 9 (3 december 2026).**
+Status: **concept, versie 10 (3 december 2026).**
+- Versie 10 verwerkt de Monday-inventaris (hoofdstuk 2.6, met R59 en R60) en vragen 49–54.
 - Versie 9 verwerkt de antwoorden op vragen 42–47 en de screenshots van de Dealeraanvraag en het dashboard Uren
   (hoofdstuk 2.5, met R56–R58).
 - Versie 8 verwerkt de antwoorden uit het vragenformulier (besluiten van 3 december, hoofdstuk 0.7 met R51–R55)
@@ -1121,7 +1122,7 @@ Dit staat in fase 2.
 
 **Het dashboard Uren (Business Automation)**
 - Een lijngrafiek per maand met twee lijnen, *Uren gerealiseerd* en *Uren inschatting*, en een rode stippellijn
-  *Max 70u/week*. Waarschijnlijk is dat het budget van het ontwikkelbureau.
+  *Max 70u/week*. Volgens de inventaris (2.6) is dat alleen een referentielijn, geen budget.
 
 **R57. Grafiekblok met tijd en een grenslijn.** Het grafiekblok per database bestaat al (4.8). Daar moet bij:
 - groeperen per week of per maand, op een datumkolom;
@@ -1148,6 +1149,149 @@ Dit is klein, maar moet er zijn vóórdat de eerste gast inlogt.
 - Ricardo wil dat zo veel mogelijk 1-op-1 overnemen. Isabel beslist straks, als lead van Business Automation, hoe
   het precies wordt.
 - Het plan gaat uit van dezelfde afscherming per bord en per kolom (4.11), met gasten uit Entra (R58).
+
+### 2.6 Monday-inventaris (3 december)
+
+Alle borden die overgaan zijn met een aparte sessie doorgelopen, alleen lezend. Het volledige verslag staat op een
+privépagina in Homebase (*Monday-inventaris*), omdat daarin details staan die niet in deze openbare repo horen.
+Hieronder staan de conclusies.
+
+**Omvang: klein, en dat is goed nieuws**
+
+| Bord | Groepen | Kolommen (item / subitem) | Weergaven | Items + subitems |
+|---|---|---|---|---|
+| Campagneplanning | 6 | 12 / 9 | 7 | ca. 254 |
+| Content & creatie | 14 | 24 / 9 | 7 | ca. 351 |
+| OKR | 6 | 8 / 5 | 3 | ca. 27 |
+| Project LP's en PDP's | 6 | 6 / 4 | 1 | ca. 150 |
+| CRO – Meta – E-mail | 15 | 10 / 5 | 4 | ca. 124 |
+| Zwembad categoriepagina | 1 | 7 / 5 | 5 | 1 item met subitems |
+| Business Automation Tasks | 16 | 20 / 14 | 10 | ca. 201 |
+
+- Het grootste bord heeft zo'n 350 regels. Het dashboard Planning & opvolging telt er samen ongeveer 900.
+- De eis "1000 rijen binnen 1 seconde" (R26) dekt dus alles ruim. R5 blijft nodig voor live samenwerken, maar
+  snelheid bij grote aantallen is geen risico.
+- Er zijn geen exotische kolomtypes. De types die gebruikt worden:
+  - naam, subitems, datum, periode (van–tot), status, personen, keuzelijst (meerdere keuzes);
+  - link, bestanden, tekst, lange tekst, getal;
+  - item-ID, spiegel en formule.
+
+  Homebase heeft ze allemaal: een datum met einddatum, een samentelling voor de spiegel, een formule en een id.
+  *Priority* is gewoon een statuskolom.
+
+**Subitems met eigen kolommen zijn een harde eis (R6)**
+- Bij Campagneplanning, Content & creatie en Business Automation Tasks hebben subitems **andere kolommen** dan de
+  items. Een paar voorbeelden:
+  - *Publicatiedatum*, *Com-kalender* en *Wie?* staan alleen bij subitems;
+  - Business Automation heeft 14 kolommen bij subitems.
+- De spike uit R6 hoeft dus niet meer te kiezen *of* subitems eigen kolommen krijgen, alleen *hoe*.
+
+**Eén set statussen in plaats van vijf varianten (R59)**
+- De statussets per bord lijken op elkaar, maar verschillen:
+  - in de labels (*Wijzig status* naast *Wijzig Status*);
+  - in de taal (Engels bij OKR en sommige subitems);
+  - in de opties (*Klaar voor [persoon]*, *Design af*, *Briefing bij bureau*).
+- **Voorstel:** één standaardset voor de borden van Marketing, gekoppeld aan de statusgroepen (R22). Een bord mag
+  extra labels toevoegen.
+
+| Statusgroep | Labels |
+|---|---|
+| nog niet gestart | Nog niet gestart |
+| bezig | In de maak, Feedback nodig, Herzien, Vastgelopen, Klaar voor lancering, Doorlopend |
+| klaar | Live, Volledig afgerond |
+| gesloten | Geannuleerd |
+
+- *Wijzig status* is in Monday het lege label. In Homebase wordt dat "Geen status" (R38).
+- Of *Live* als klaar telt, is vraag 49.
+
+**Opschonen bij de import, niet overnemen**
+- Weergaven die naar verdwenen kolommen of groepen verwijzen:
+  - de Gantt *Productieperiode* in Waterval;
+  - *Advertenties*;
+  - *(OUD) Communicatie Kalender*;
+  - de groepenlijst van de dashboardkalender.
+- *Com-kalender* is een statuskolom die als kanaalkeuze wordt gebruikt. Dat wordt een **keuzeveld**, met één
+  optielijst op alle borden. Nu wijkt Content-subitems af: *Google Bedrijfsposts* en geen *Nieuws*.
+- Placeholder-opties zoals *Option 3*, *New option* en *Dup. of Status* gaan niet mee.
+- Groepen met een persoonsnaam, de dubbele groep *Overig*, en groepen die eigenlijk een status zijn (*Backlog*,
+  *Afgerond* per stroom bij CRO – Meta – E-mail) ruimen we op (vraag 52).
+- **Uren:** de formules (item + subitem) en de som op het dashboard doen hetzelfde. In Homebase wordt het één
+  samentelling: *Totaal uren* = eigen uren + de som van de subitems. De grafiek telt rijen van items en subitems.
+
+**Weergaven die nodig zijn**
+- **Tabel, kanban, tijdlijn/Gantt** (subitems onder hun item, met een lijn voor vandaag en weekenden), **kalender**
+  en **formulier**.
+- **Your view:** Eigenaar = ik, ook op subitems. Dit is *Mijn weergave* in het plan.
+- **Groeperen op een kolom**, bijvoorbeeld Prioriteit of Tijdlijn.
+- **Filteren op groepen**, zoals de weergaven per stroom bij CRO – Meta – E-mail.
+- **Waterval** is in Monday een weergave met drie widgets: twee Gantts en een grafiek. In Homebase is een bord ook
+  een pagina. Daar zetten we gewoon een tijdlijnblok en een grafiekblok in. Een apart weergavetype is niet nodig.
+
+**Dashboard Planning & opvolging**
+
+| Widget | Wat Homebase moet kunnen |
+|---|---|
+| Communicatie kalender | Kalenderblok over borden. Kies **per bord** de datumkolom (hier de Publicatiedatum van subitems) en **welke groepen** meedoen. Kleur en label per eigenaar |
+| Werkoverzicht intern (deadlines) | Kalenderblok over drie borden, elk met een eigen deadlinekolom (*Deadline* of *Volgende deadline*), plus de subitems. Subitems krijgen de kleur van hun item |
+| Takenlijst per persoon | **Lijstblok over borden**, gegroepeerd op eigenaar en gesorteerd op deadline, met kolommen die je kunt verbergen. Het team-Mijn-werk; dat gebruikt de werkindex (R11) |
+
+- Het dashboard is openbaar binnen het bedrijf; alleen de eigenaren passen het aan. In Homebase: een pagina in de
+  ruimte van Marketing, alleen bewerkbaar voor de eigenaren.
+
+**Dealeraanvraag**
+- Aanvragen komen nu in *Content & creatie*, groep *Dealeraanvragen*. Daardoor heeft dat bord 24 kolommen, waarvan
+  er ongeveer 13 alleen voor dealeraanvragen zijn. Voorbeelden: Soort aanvraag, Formaat video, Resolutie afbeelding
+  en Land/regio.
+- Bij elk nieuw item in die groep, of een item dat erheen verplaatst wordt, krijgen twee vaste collega's een melding.
+  - Homebase kan dat al: de triggers *item gemaakt* en *groep gewijzigd*, met een voorwaarde op de groep.
+- Nieuwe items krijgen standaardwaarden: Status *Nog niet gestart*, Prioriteit *Normaal*.
+  - Homebase heeft standaardwaarden per weergave. Een **standaardwaarde per kolom** is klein werk en hoort bij
+    mijlpaal B.
+- Na het insturen kan de invuller zijn aanvraag **bekijken en aanpassen**. In Homebase ziet de invuller zijn
+  inzending nu niet; dat lost R51 op met een lijst "Mijn verzoeken".
+- *Afgerond* bij Prioriteit hoort niet in het formulier. Een formuliervraag krijgt daarom de optie om **keuzes te
+  verbergen**.
+- Er staat een tweede formulier op het bord (*Advertentie formulier*), plus een weergave die niets meer toont
+  (vraag 51).
+- **Voorstel:** maak er in Homebase een eigen bord **Verzoeken Marketing** van (R51), met de dealerkolommen.
+  *Content & creatie* houdt dan zo'n 11 kolommen over (vraag 50).
+
+**Business Automation Tasks en het ontwikkelbureau (R60)**
+- De externe partner is één account, met de rol *Assigned contributor*:
+  - **Zichtbaar:** alleen items waar hij in de kolom *Person* of *[bureau]* staat, of die hij zelf maakte, met hun
+    subitems.
+  - **Alle kolommen** ziet hij, ook uren en prioriteit.
+  - **Mag:** die items en subitems bewerken, updates plaatsen en bestanden uploaden.
+  - **Mag niet:** items maken, verplaatsen of verwijderen, en kolommen, groepen, weergaven of automatiseringen
+    beheren.
+- Homebase kan nu per **kolom** en per **groep** afschermen (`src/lib/board-model.ts`), maar niet per **rij**. Dat
+  is het ontbrekende stuk.
+- **R60. Rijen alleen voor wie erop staat.** Een bordregel *"ziet alleen rijen waar hij in kolom X of Y staat, of die
+  hij zelf maakte"*. De regel geldt voor een persoon of een groep personen, en de subitems gaan mee. Daarbij hoort
+  het recht *"geen nieuwe rijen"*.
+  - De afscherming werkt op de server, op dezelfde plek als de bestaande regels: schema, rijen, API, zoeken en taken.
+  - Hoort bij de mijlpaal van Business Automation. Isabel bepaalt de details.
+- **Let op bij vraag 44:** het account van het bureau heeft een **e-mailadres op ons eigen domein**. Dan staat het
+  waarschijnlijk al gewoon in jullie Entra, en kan het nu al inloggen in Homebase. Een gastuitnodiging is dan niet
+  nodig. Wel moet Homebase het account dan als **extern** kunnen aanmerken: een beheerder zet dat met de hand
+  (R58), of het gebeurt via een Entra-groep "Extern".
+
+**Meldingen per mail**
+- Die staan bij Ricardo aan voor:
+  - @-vermeldingen;
+  - updates op items die hij bezit;
+  - antwoorden in een gesprek;
+  - toegewezen worden;
+  - meldingen uit automatiseringen.
+
+  Updates op items die hij alleen volgt, staan uit. Dat is precies het standaardpakket voor Homebase (R12, R53).
+- Een bord **dempen** (geen meldingen van dit bord) wordt gebruikt, bij Business Automation Tasks. Dat hoort erbij.
+
+**R&D**
+- In Monday is er geen watervalbord dat Ricardo kan zien. De map R&D is leeg.
+- R&D plant dus vermoedelijk buiten Monday, zoals in Instagantt (vraag 54).
+- Mijlpaal E wacht daarom op een gesprek met Jeroen. Tot dan bouwen we geen mijlpalen, basislijn of kritieke pad,
+  alleen afhankelijkheden (die zijn er al).
 
 ## 3. Taken: één taak, twee gewichten (de middenweg)
 
@@ -1673,8 +1817,24 @@ Zie de besluiten van 3 december bovenaan en hoofdstuk 0.7. In het kort:
 
 **Nieuwe vraag**
 
-48. **Uren.** Zijn *Uren gerealiseerd* en *Uren inschatting* getallen per item, of een tijdkolom met start en stop?
+48. ~~**Uren.**~~ Beantwoord in 2.6:
+    - het zijn getalkolommen op items en subitems, per maand opgeteld op *Datum afgerond*;
+    - de 70 uur is alleen een referentielijn.
     En is 70 uur per week het budget van het ontwikkelbureau? Dit kan in de laptopsessie.
+
+**Vragen na de Monday-inventaris (2.6)**
+
+49. **Telt *Live* als klaar?** Voor Mijn werk en de deadlinemails maakt dat uit: een campagne die live staat, moet
+    die nog in je lijst? Mijn voorstel: ja, *Live* telt als klaar.
+50. **Dealeraanvragen naar een eigen bord** *Verzoeken Marketing*, in plaats van een groep in Content & creatie?
+    (Advies: ja.)
+51. **Het tweede formulier** (*Advertentie formulier*) en de weergave *Advertenties*: worden die nog gebruikt?
+52. **CRO – Meta – E-mail** heeft 15 groepen, die eigenlijk "stroom × fase" zijn. Mogen dat in Homebase één kolom
+    *Stroom* (CRO, Meta, E-mail) plus de status worden, met een weergave per stroom?
+53. **Het account van het ontwikkelbureau** heeft een adres op jullie eigen domein. Staat het dus al in jullie Entra?
+    Neem deze vraag mee naar Sven (vraag 44).
+54. **R&D.** Waar plant R&D nu: Instagantt, Excel, iets anders? Kan Ricardo een gesprek met Jeroen regelen voordat
+    we iets voor de waterval bouwen?
 
 ### Beantwoord op 2 december
 - 7.1 Homebase vervangt Monday, zonder hybride werken → besluit B3 is herzien.
