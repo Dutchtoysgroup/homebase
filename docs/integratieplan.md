@@ -1,6 +1,8 @@
 # Homebase: integratieplan pagina's, notities en borden
 
-Status: **concept, versie 8 (3 december 2026).**
+Status: **concept, versie 9 (3 december 2026).**
+- Versie 9 verwerkt de antwoorden op vragen 42–47 en de screenshots van de Dealeraanvraag en het dashboard Uren
+  (hoofdstuk 2.5, met R56–R58).
 - Versie 8 verwerkt de antwoorden uit het vragenformulier (besluiten van 3 december, hoofdstuk 0.7 met R51–R55)
   en de screenshots van de automatiseringen en werkruimtes (hoofdstuk 2.4). Nieuwe vragen: 42–47.
 - Versie 7 is een tweede kritische ronde met nieuwe invalshoeken (hoofdstuk 0.6): licenties, beveiliging en AVG,
@@ -76,6 +78,14 @@ De vraag: hoe krijgen de borden (Monday) een sleutelrol, zodat drie delen in de 
 - **Akkoord met de review:** alle voorstellen R1–R50, behalve R29, R30, R31, R35 en R46 (zie 0.7).
 - **Eerst één grote laptopsessie in Monday.** Daarin verzamelen we alle gegevens. Daarna start de opruimronde
   (fase 0).
+- **Aanvulling (antwoorden 42–47):**
+  - Borden die overgaan: alles uit Marketing, CRO en Business Automation dat de afgelopen drie maanden is
+    bijgewerkt. Van *Overig* alleen wat Ricardo aanwijst.
+  - Het dashboard Uren gaat over gemaakte uren (R57).
+  - Externe partner bij Business Automation is het ontwikkelbureau. Isabel bepaalt de afscherming.
+  - Verzoeken zijn voorlopig alleen **dealeraanvragen**, meestal voor beeld (R56).
+  - De uitgeschakelde automatiseringen mogen weg, als je ze in Homebase wel weer kunt maken. Daarvoor zijn de actie
+    *archiveren* (R21) en "de maker wordt eigenaar" (bestaat al) nodig.
 
 ---
 
@@ -1077,6 +1087,68 @@ Dit staat in fase 2.
   **deelbaar bord**, met gasten van buiten. Dat zijn vermoedelijk de externe partners (vraag 45).
 - Niet alles hoeft over. Een bord dat niet overgaat, exporteren we één keer naar Excel en bewaren we in Box.
 
+### 2.5 Dealeraanvraag en Uren (screenshots van 3 december)
+
+**Het formulier Dealeraanvraag (Monday WorkForms)**
+
+| # | Vraag | Verplicht | Kan het formulier in Homebase dit? |
+|---|---|---|---|
+| 1 | Naam van de dealer (met hulptekst "en dealernummer") | ja | Ja (titel of tekst) |
+| 2 | Land/regio dealer | ja | Ja (tekst, of beter een keuzelijst) |
+| 3 | Naam van de aanvrager | ja | Overbodig: Homebase weet wie het invult (de maker) |
+| 4 | Soort aanvraag | ja | Ja (keuze) |
+| 5 | Details aanvraag (formaat, bestandsvereisten) | ja | Ja (tekst) |
+| 6 | Inhoud & boodschap | ja | Ja (tekst) |
+| 7 | Volgende deadline: "minimaal 3 werkdagen vanaf vandaag" | ja | **Deels**: de datumvraag bestaat, maar de controle op "minimaal 3 werkdagen" niet |
+| 8 | Prioriteit | ja | Ja (keuze of status) |
+| 9 | Hoe wil je de bestanden ontvangen? | nee | Ja (tekst) |
+| 10 | Opmerkingen of speciale instructies | nee | Ja (tekst) |
+| 11 | Bestanden (uploaden) | nee | **Nee**: een vraag met bestanden kan nog niet (`FORM_TYPES` in `src/lib/db-model.ts`) |
+| 12 | Link | nee | Ja (url) |
+| – | "Save as draft" | – | Nee |
+| – | EXIT-logo en kop | – | Nee (alleen titel en beschrijving) |
+
+**R56. Formulieren op Monday-niveau, voor verzoeken.** Hoort bij R51 en mijlpaal B.
+- **Bestanden** als vraag (upload), met dezelfde limiet als bijlagen.
+- **Datumcontrole:** "minimaal N werkdagen vanaf vandaag". Dat gebruikt dezelfde werkdagen als R36. De foutmelding
+  noemt de eerste datum die wel mag.
+- **Hulptekst** per vraag bestaat al. Lange teksten moeten wel netjes worden afgebroken.
+- **Aanvrager automatisch:** de invuller komt in een personenkolom *Aanvrager*. Die kolom krijgt de meldingen bij
+  geaccepteerd, afgewezen of klaar.
+- **Concept bewaren:** het formulier onthoudt wat je invulde, ook als je het tabblad sluit. In de browser is dat
+  genoeg.
+- **Logo of afbeelding bovenaan**, zodat het formulier herkenbaar is.
+
+**Het dashboard Uren (Business Automation)**
+- Een lijngrafiek per maand met twee lijnen, *Uren gerealiseerd* en *Uren inschatting*, en een rode stippellijn
+  *Max 70u/week*. Waarschijnlijk is dat het budget van het ontwikkelbureau.
+
+**R57. Grafiekblok met tijd en een grenslijn.** Het grafiekblok per database bestaat al (4.8). Daar moet bij:
+- groeperen per week of per maand, op een datumkolom;
+- meerdere reeksen, elk de som van een getalkolom (inschatting naast gerealiseerd);
+- een **grenslijn** met een eigen label en kleur;
+- filters, bijvoorbeeld per persoon of per bureau.
+
+Dit hoort bij de mijlpaal van Business Automation, niet bij die van Marketing.
+- **Let op:** de lijn staat per *week* (70u) en de grafiek per *maand*. In Homebase tonen we de grens in dezelfde
+  eenheid als de grafiek. Per maand wordt het dan ongeveer 70 × 4,3 = 300 uur. Of de grafiek toont standaard per week.
+
+**R58. Gasten uit Entra zijn standaard extern.** Elk Entra-account dat inlogt, wordt nu een gewone gebruiker
+(`upsertUserFromLogin` in `src/auth.ts`). Nodigen we externen uit als gast in Entra (vraag 44), dan moet Homebase ze
+herkennen als **extern**, aan de soort account in de inlog. Een extern account:
+- ziet niets, tot iemand het aan een bord of een deel van een bord toevoegt;
+- staat niet in de lijst met collega's;
+- kan geen ruimtes of borden maken.
+
+Dit is klein, maar moet er zijn vóórdat de eerste gast inlogt.
+
+**Business Automation en de externe partner**
+- Business Automation werkt met het ontwikkelbureau (Dicode) in een sterk afgeschermd deel van
+  *Business Automation Tasks*.
+- Ricardo wil dat zo veel mogelijk 1-op-1 overnemen. Isabel beslist straks, als lead van Business Automation, hoe
+  het precies wordt.
+- Het plan gaat uit van dezelfde afscherming per bord en per kolom (4.11), met gasten uit Entra (R58).
+
 ## 3. Taken: één taak, twee gewichten (de middenweg)
 
 ### 3.1 Het probleem
@@ -1577,6 +1649,32 @@ Zie de besluiten van 3 december bovenaan en hoofdstuk 0.7. In het kort:
     horen erbij? Een bestaand Monday-formulier bekijken we in de laptopsessie.
 47. **Uitgeschakelde automatiseringen.** "Archiveren bij Klaar" en "de maker wordt eigenaar" staan uit. Mogen ze weg,
     of wil je ze in Homebase wel kunnen gebruiken?
+
+**Beantwoord op 3 december:**
+
+| Vraag | Antwoord |
+|---|---|
+| 42 | Akkoord met het voorstel |
+| 43 | Gemaakte uren, zie 2.5 en R57 |
+| 44 | Onbekend. Ricardo vraagt het aan Sven (de vragen staan hieronder) |
+| 45 | Het ontwikkelbureau (Dicode), in een afgeschermd deel. Isabel beslist |
+| 46 | Alleen dealeraanvragen, zie 2.5 en R56 |
+| 47 | Mogen weg, als je ze opnieuw kunt maken |
+
+**Vragen voor Sven (vraag 44): externen als gast in Microsoft Entra**
+1. Mogen we externe partners uitnodigen als **gast (B2B)** in onze Entra-omgeving? Wie mag dat doen: alleen een
+   beheerder, of ook iemand met de rol *Guest Inviter*?
+2. Staan de **instellingen voor externe samenwerking** dat toe? Is het beperkt tot bepaalde domeinen?
+3. Moeten gasten ook **tweestapsverificatie** doen (Authenticator), bijvoorbeeld via voorwaardelijke toegang?
+4. Staat bij de app-registratie van Homebase *Toewijzing vereist* aan? Dan moeten we een gast ook aan de app
+   toewijzen.
+5. Brengt het kosten met zich mee voor een handvol gasten? Voor kleine aantallen is het bij Microsoft meestal
+   gratis, maar dat hangt af van jullie licentie.
+
+**Nieuwe vraag**
+
+48. **Uren.** Zijn *Uren gerealiseerd* en *Uren inschatting* getallen per item, of een tijdkolom met start en stop?
+    En is 70 uur per week het budget van het ontwikkelbureau? Dit kan in de laptopsessie.
 
 ### Beantwoord op 2 december
 - 7.1 Homebase vervangt Monday, zonder hybride werken → besluit B3 is herzien.
