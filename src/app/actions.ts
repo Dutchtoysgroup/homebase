@@ -89,6 +89,50 @@ export async function openNote(pageId: string) {
   return { ...note, userName: user.name, userId: user.id };
 }
 
+/** Itempaneel (?item=): alles om een item rechts in beeld te tonen. Geen toegang = null. */
+export async function getItemPanel(rowId: string) {
+  const user = await requireUser();
+  try {
+    return { ok: true as const, item: await dbs.itemPanel(user, id.parse(rowId)) };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
+/** Itempaneel: een subitem toevoegen (zet de subitems de eerste keer aan). */
+export async function addSubitemAction(parentId: string, title: string) {
+  const user = await requireUser();
+  try {
+    const row = await dbs.addSubitem(user, id.parse(parentId), { title: z.string().min(1).max(300).parse(title) });
+    return { ok: true as const, id: row.id };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
+/** Mijn werk: alles opnieuw ophalen (na afvinken of snel invoeren). */
+export async function getMyWork() {
+  const user = await requireUser();
+  return dbs.myTasks(user);
+}
+
+/** Mijn werk: snel een to-do erbij (tekst zoals "Briefing sturen morgen !!"). */
+export async function quickAddMyWork(text: string) {
+  const user = await requireUser();
+  const { parseQuickAdd, PRIORITY_NAMES } = await import("@/lib/notes-model");
+  const { localParts } = await import("@/lib/automation-model");
+  const parsed = parseQuickAdd(z.string().min(1).max(300).parse(text), localParts(new Date()).day);
+  if (!parsed.title.trim()) return { ok: false as const, error: "Typ eerst wat je wilt doen." };
+  const row = await dbs.quickAddTodo(user, parsed.title, parsed.day);
+  if (parsed.priority) {
+    const priority = PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag";
+    await (await import("@/lib/notes")).updateNote(user, { id: row.id, priority }).catch(() => {});
+  }
+  return { ok: true as const, id: row.id };
+}
+
 /** Notities & taken: afvinken; een herhalende taak schuift door naar de volgende keer. */
 export async function completeNoteTask(pageId: string) {
   const user = await requireUser();

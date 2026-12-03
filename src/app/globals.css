@@ -2016,3 +2016,59 @@ a.chart-title:hover { text-decoration: underline; }
 .fc-list-tip strong { font-variant-numeric: tabular-nums; margin-right: 4px; }
 .fc-without { margin: 8px 0 0; font-size: 12.5px; }
 .fc-table th.fc-sub { padding-left: 12px; color: var(--muted-foreground); }
+
+/* Itempaneel (4.2): een item rechts in beeld, zoals de itemkaart in Monday. */
+.item-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(560px, 100vw); display: flex; flex-direction: column;
+  background: var(--card); border-left: 1px solid var(--hairline); box-shadow: var(--shadow-lg); overflow: hidden;
+}
+.item-panel-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px 10px 18px; border-bottom: 1px solid var(--hairline); min-height: 52px; }
+.item-panel-head .spacer { flex: 1; }
+.item-panel-crumbs { min-width: 0; overflow: hidden; }
+.item-panel-body { padding: 16px 20px 32px; overflow-y: auto; display: grid; gap: 18px; align-content: start; flex: 1; }
+.item-panel-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.item-panel-parent { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted-foreground); text-decoration: none; }
+.item-panel-parent svg { width: 14px; height: 14px; }
+.item-panel-parent:hover { color: var(--foreground); }
+.item-panel-section h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.item-panel-section h3 svg { width: 15px; height: 15px; }
+.item-panel-subs { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 2px; }
+.item-panel-subs li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border-radius: 7px; }
+.item-panel-subs li:hover { background: var(--secondary); }
+.item-panel-subs a { color: inherit; text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-panel-add { width: 100%; height: 34px; }
+@media (max-width: 760px) { .item-panel { width: 100vw; } }
+
+/* Mijn werk (R17, R38): to-do's en items samen, per periode. */
+.mw-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.mw-stat { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; background: var(--secondary); color: var(--foreground); font: inherit; font-size: 13.5px; border: 0; text-decoration: none; }
+button.mw-stat { cursor: pointer; }
+.mw-stat svg { width: 15px; height: 15px; color: var(--muted-foreground); }
+.mw-stat.late { background: var(--c-red-bg); color: var(--c-red-fg); }
+.mw-stat.late svg { color: currentColor; }
+.mw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px; }
+.mw-add { flex: 1 1 320px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 9px; background: var(--card); }
+.mw-add svg { width: 16px; height: 16px; color: var(--muted-foreground); flex: none; }
+.mw-add input { flex: 1; border: 0 !important; background: transparent !important; box-shadow: none !important; height: 38px; padding: 0; }
+.mw-section { margin-bottom: 14px; }
+.mw-section h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.mw-section h2 button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 4px 2px; }
+.mw-section h2 svg { width: 15px; height: 15px; }
+.mw-overdue h2 button { color: var(--c-red-fg); }
+.mw-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: 10px; background: var(--card); }
+.mw-row { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--hairline); }
+.mw-row:last-child { border-bottom: 0; }
+.mw-row:hover { background: color-mix(in oklch, var(--secondary) 50%, var(--card)); }
+.mw-row .tt-check.square { border-radius: 4px; }
+.mw-row .tt-check svg { opacity: 0; }
+.mw-row .tt-check:hover svg { opacity: 1; }
+.mw-row .tt-check:disabled { cursor: not-allowed; opacity: .45; }
+.mw-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.mw-title { color: inherit; text-decoration: none; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-title:hover { text-decoration: underline; }
+.mw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
+.mw-parent { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-foreground); }
+.mw-parent svg { width: 12px; height: 12px; }
+.mw-nostatus { opacity: .8; }
+.mw-day { font-size: 12.5px; color: var(--muted-foreground); white-space: nowrap; min-width: 56px; text-align: right; }
+.mw-day.late { color: var(--c-red-fg); font-weight: 600; }

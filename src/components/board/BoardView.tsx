@@ -12,6 +12,7 @@ import { DbExtProvider, useDbExt, type DbExt } from "@/components/database/conte
 import { CommentCount } from "@/components/database/views";
 import { TimelineView } from "@/components/database/TimelineView";
 import { FormView, defaultForm } from "@/components/database/FormView";
+import { itemHref } from "@/components/ItemPanel";
 import { TemplateMenu } from "@/components/database/TemplateMenu";
 import { PropertyEditor, TYPE_ICONS } from "@/components/database/menus";
 import { Popover } from "@/components/database/Popover";
@@ -655,7 +656,7 @@ function ItemTitle({ row, editable, onRename }: { row: Row; editable: boolean; o
   }
   return (
     <span className="mb-title-inner">
-      <Link href={`/p/${row.id}`} className="row-link" title="Openen (met notities en updates)">{row.title || "Naamloos"}</Link>
+      <Link href={itemHref(row.id)} scroll={false} className="row-link" title="Openen in het paneel (velden, subitems en updates)">{row.title || "Naamloos"}</Link>
       <CommentCount rowId={row.id} />
       {editable && (
         <button type="button" className="icon-btn rename" aria-label={`${row.title || "Naamloos"} hernoemen`} onClick={() => setEditing(true)}>
@@ -672,7 +673,8 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onDelete }
     <Popover label={`Menu van ${row.title || "item"}`} triggerClassName="icon-btn mb-item-menu" trigger={<MoreHorizontal aria-hidden />} width={230}>
       {(close) => (
         <div className="menu">
-          <Link href={`/p/${row.id}`} className="menu-item">Openen</Link>
+          <Link href={itemHref(row.id)} scroll={false} className="menu-item">Openen</Link>
+          <Link href={`/p/${row.id}`} className="menu-item">Openen als pagina</Link>
           {buttons.map((b) => (
             <button key={b.id} type="button" className="menu-item mb-run" onClick={() => { close(); onButton(b); }}>
               <Zap aria-hidden /> {b.label}

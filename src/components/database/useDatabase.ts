@@ -14,6 +14,10 @@ import {
 import { cleanValue, newId, type Color, type DbSchema, type Option, type Props, type Row } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
 
+/** Seintje dat er buiten dit scherm een rij is gewijzigd (bijvoorbeeld in het itempaneel). */
+export const ROWS_CHANGED = "homebase:rows-changed";
+export const announceRowsChanged = () => window.dispatchEvent(new Event(ROWS_CHANGED));
+
 const OPTION_COLORS: Color[] = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"];
 const REFRESH_MS = 15_000;
 
@@ -68,9 +72,12 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
     };
     const t = setInterval(refresh, REFRESH_MS);
     window.addEventListener("focus", refresh);
+    // Het itempaneel (of een ander scherm) meldt dat er een rij is gewijzigd: meteen opnieuw ophalen.
+    window.addEventListener(ROWS_CHANGED, refresh);
     return () => {
       clearInterval(t);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener(ROWS_CHANGED, refresh);
     };
   }, [reload, initial, enabled]);
 

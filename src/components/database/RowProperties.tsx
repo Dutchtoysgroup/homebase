@@ -6,6 +6,7 @@ import { addDatabaseOption, updateDatabaseRow } from "@/app/actions";
 import { cleanValue, columnFits, isSubitemRow, newId, type Color, type DbSchema, type Option, type Props } from "@/lib/db-model";
 import { Cell, type People } from "./cells";
 import { DbExtProvider } from "./context";
+import { announceRowsChanged } from "./useDatabase";
 import type { RelatedDb } from "@/lib/db-compute";
 
 const COLORS: Color[] = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"];
@@ -47,7 +48,7 @@ export function RowProperties({
     const p = schema.properties.find((x) => x.id === propertyId);
     if (!p) return;
     setProps((cur) => ({ ...cur, [propertyId]: cleanValue(p, value) }));
-    updateDatabaseRow(rowId, { props: { [propertyId]: value } }).catch(() => setError("Opslaan is niet gelukt. Herlaad de pagina en probeer het opnieuw."));
+    updateDatabaseRow(rowId, { props: { [propertyId]: value } }).then(announceRowsChanged, () => setError("Opslaan is niet gelukt. Herlaad de pagina en probeer het opnieuw."));
   };
 
   const createOption = (propertyId: string, name: string): Option | null => {

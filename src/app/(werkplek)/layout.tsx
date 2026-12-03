@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import type { CSSProperties } from "react";
+import { Suspense, type CSSProperties } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNav } from "@/components/MobileNav";
 import { Sidebar } from "@/components/Sidebar";
@@ -8,6 +8,7 @@ import { PreloadEditor } from "@/components/Preload";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
 import { Toaster } from "@/components/Toast";
 import { FocusEngine } from "@/components/focus/FocusEngine";
+import { ItemPanelHost } from "@/components/ItemPanel";
 import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
@@ -29,6 +30,9 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
         <DesktopUpdate reminder={updateReminder} />
         {children}
       </div>
+      <Suspense fallback={null}>
+        <ItemPanelHost />
+      </Suspense>
     </div>
   );
 }

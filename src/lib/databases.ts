@@ -38,6 +38,7 @@ import {
   schemaForLevel,
   startSubitems,
   subitemProperty,
+  type StatusGroup,
   type Property,
 } from "./db-model";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
@@ -692,6 +693,44 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
   };
 }
 
+/**
+ * Het itempaneel (4.2): alles wat het paneel rechts nodig heeft in één keer. De velden zoals op de itempagina
+ * (met dezelfde rechten), het bord en de groep, het hoofditem en de subitems.
+ */
+export async function itemPanel(user: CurrentUser, rowId: string) {
+  const access = await getPageAccessCached(user, rowId);
+  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
+  const ctx = (await getRowContext(user, rowId))!;
+  const data = await getDatabase(user, ctx.databaseId);
+  const schema = data.schema;
+  const row = data.rows.find((r) => r.id === rowId);
+  const groupProp = schema.board ? schema.properties.find((p) => p.id === schema.board!.groupProperty) : undefined;
+  const group = groupProp?.options?.find((o) => o.id === row?.props[groupProp.id]);
+  const subProp = subitemProperty(schema, ctx.databaseId);
+  const parentId = subProp && Array.isArray(row?.props[subProp.id]) ? ((row!.props[subProp.id] as string[])[0] ?? null) : null;
+  const parent = parentId ? data.rows.find((r) => r.id === parentId) : undefined;
+  const subStatus = firstOfType(schemaForLevel(schema, true), "status");
+  const subitems = subProp && !parentId
+    ? data.rows
+        .filter((r) => Array.isArray(r.props[subProp.id]) && (r.props[subProp.id] as string[])[0] === rowId)
+        .map((r) => {
+          const o = subStatus?.options?.find((x) => x.id === r.props[subStatus.id]);
+          return { id: r.id, title: r.title, statusName: o?.name ?? null, statusColor: o?.color ?? null, statusGroup: o?.group ?? null };
+        })
+    : [];
+  return {
+    id: rowId,
+    title: access.page.title,
+    editable: can.edit(access.level) && !access.page.deletedAt,
+    database: { id: ctx.databaseId, title: data.title, isBoard: Boolean(schema.board) },
+    group: group ? { name: group.name, color: group.color } : null,
+    parent: parent ? { id: parent.id, title: parent.title } : null,
+    subitems,
+    ctx,
+  };
+}
+export type ItemPanelData = Awaited<ReturnType<typeof itemPanel>>;
+
 // ---------------------------------------------------------------------------------------------
 // Mijn taken (R35) en To Do (R36)
 // ---------------------------------------------------------------------------------------------
@@ -712,6 +751,15 @@ export interface Task {
   source: "own" | "notes" | "assigned";
   /** Mag je dit item aanpassen (bewerkrecht op de database, en de groep is niet vergrendeld voor jou)? */
   canEdit: boolean;
+  /** Mijn werk: een to-do (eigen lijsten en Notities) of een item (bord of gedeelde database). */
+  kind: "todo" | "item";
+  /** Statusgroep van de status (todo, doing, done, closed), of leeg. */
+  statusGroup: StatusGroup | null;
+  /** Bord: de groep waar het item in staat. */
+  groupName: string | null;
+  /** Subitem: het hoofditem (als je dat mag zien). */
+  parentId: string | null;
+  parentTitle: string | null;
 }
 
 /**
@@ -845,13 +893,16 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
     const dateValue = date ? (props[date.id] as DateValue | null) : null;
     const statusOpt = status?.options?.find((o) => o.id === props[status.id]);
     const listOpt = list?.options?.find((o) => o.id === props[list!.id]);
+    const sub = r.db_schema ? subitemProperty(r.db_schema, r.db_id) : null;
+    const parentId = sub && Array.isArray(props[sub.id]) ? ((props[sub.id] as string[])[0] ?? null) : null;
+    const groupProp = r.db_schema?.board ? r.db_schema.properties.find((x) => x.id === r.db_schema.board!.groupProperty) : undefined;
     tasks.push({
       id: r.id,
       title: r.title,
       databaseId: r.db_id,
       databaseTitle: r.db_title,
       day: dayOf(dateValue),
-      time: dateValue?.start.length === 16 ? dateValue.start.slice(11) : null,
+      time: typeof dateValue?.start === "string" && dateValue.start.length === 16 ? dateValue.start.slice(11) : null,
       statusName: statusOpt?.name ?? null,
       statusColor: statusOpt?.color ?? null,
       listName: listOpt?.name ?? null,
@@ -859,7 +910,29 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
       own: source !== "assigned",
       source,
       canEdit: (editOf.get(r.db_id) ?? false) && !(perms.readOnlyGroups.size > 0 && r.db_schema?.board && perms.readOnlyGroups.has(groupOf(r.db_schema, r.props))),
+      kind: source === "assigned" ? "item" : "todo",
+      statusGroup: statusOpt?.group ?? null,
+      groupName: groupProp?.options?.find((o) => o.id === r.props?.[groupProp.id])?.name ?? null,
+      parentId,
+      parentTitle: null,
     });
+  }
+  // Subitems: de naam van het hoofditem erbij, als je dat hoofditem mag zien (een afgeschermde groep blijft geheim).
+  const parentIds = [...new Set(tasks.map((t) => t.parentId).filter((x): x is string => Boolean(x)))];
+  if (parentIds.length) {
+    const parents = await db.select({ id: pages.id, title: pages.title, props: pages.props, parentId: pages.parentId, deletedAt: pages.deletedAt }).from(pages).where(inArray(pages.id, parentIds));
+    const titleOf = new Map<string, string>();
+    for (const pr of parents) {
+      if (pr.deletedAt || !pr.parentId) continue;
+      const schema = schemaOf.get(pr.parentId);
+      if (schema && !canSeeRow(schema, permsOf.get(pr.parentId) ?? NO_LIMITS, (pr.props as Props | null) ?? {})) continue;
+      titleOf.set(pr.id, pr.title);
+    }
+    for (const t of tasks) {
+      if (!t.parentId) continue;
+      if (titleOf.has(t.parentId)) t.parentTitle = titleOf.get(t.parentId) || "Naamloos";
+      else t.parentId = null;
+    }
   }
   return tasks.sort((a, b) => (a.day ?? "9999") .localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));
 }

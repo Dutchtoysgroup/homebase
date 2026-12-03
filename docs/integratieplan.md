@@ -273,6 +273,9 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
     is de Notion-kant.
   - De zijbalk krijgt vier vaste knoppen: **Zoeken, Mijn werk, Inbox, Notities**.
   - Focus en Uren gaan naar Mijn werk: een focusknop per taak en een tabblad Uren.
+- **Gebouwd (versie 1.36.0):** `/` gaat naar **Mijn werk** (`/mijn-werk`), met bovenaan de strook te laat, vandaag
+  en ongelezen meldingen. Mijn werk staat bovenaan de zijbalk en in het zoekvenster. Nog niet gedaan: Overzicht
+  staat er nog, de zijbalk heeft nog alle knoppen, en focustijd, Focus en Uren zitten nog niet in Mijn werk.
 
 **R18. Snel invoeren moet je kunnen zien, niet onthouden.**
 - `^Kerstcampagne` is lastig: op veel Nederlandse toetsenborden (US-International) is `^` een dode toets. `#`
@@ -530,6 +533,10 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
     niet automatisch afgevinkt.
   - **Lege status:** toon geen "Wijzig status" maar een grijs label "Geen status". Het label laat zien wat er is, niet
     wat je moet doen.
+- **Gebouwd (versie 1.36.0):** subitems gaan voor (het hoofditem staat er klein bij), de vakken Te laat, Vandaag,
+  Morgen, Deze week, Volgende week (tot 14 dagen), Later en Zonder datum (die laatste twee ingeklapt), en "Geen
+  status" als grijs label. To-do's en items staan samen, met een filter. De regels staan in `src/lib/my-work-model.ts`.
+  Nog niet gedaan: de waarschuwingen bij meerdere eigenaren en bij open subitems.
 
 **R39. Afwezig zijn hoort erbij.**
 - Bij Monday is er waarschijnlijk een werkstatus (het huisje, vraag 14b). Wijs je een item toe aan iemand die twee
@@ -1451,6 +1458,10 @@ Monday-kaart rechts in beeld, te openen vanuit het bord, Mijn werk, de Inbox, ee
   - **Bestanden**;
   - **Activiteit** (4.6).
 - De URL wordt `?item=<id>`, zodat je het paneel kunt delen en de terugknop werkt.
+- **Gebouwd (versie 1.36.0):** het paneel opent met `?item=<id>` op elke pagina, vanaf het bord (klik op de titel) en
+  vanaf Mijn werk. Het toont waar het item staat (bord en groep), het hoofditem, alle velden, de subitems (met
+  toevoegen) en de updates. *Openen als pagina* opent het document van het item. Nog niet gedaan: de tabbladen
+  Notities, Mijn stappen, Bestanden en Activiteit.
 
 ### 4.3 Borden ín pagina's
 - **Een bord-blok toont de hoofdtabel van het bord.**
