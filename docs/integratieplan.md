@@ -743,6 +743,13 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   - de teamlead kan het standaardgedrag voor het team wijzigen.
 
   Zo krijgt niemand mail over werk dat niet het zijne is.
+
+  **Gebouwd (versie 1.37.0):** eigenaren (wie als persoon bij een item of subitem staat) krijgen om 8 uur één
+  gebundelde mail: op de dag zelf en 3 dagen ervoor. De teamlead stelt per team in of dat aan staat en hoeveel dagen
+  vooraf (0, 1, 2, 3, 5 of 7), op het scherm van de ruimte en via `set_team_deadline_mail`. Ieder kiest in Instellingen
+  "zoals mijn team", "altijd" of "nooit". Onder elke mail staat per bord "Geen mails meer over …" (met een knop ter
+  bevestiging, zodat een mailscanner niets uitzet); de lijst staat in Instellingen en via `set_board_mail_muted`. Borden
+  in je privé-ruimte volgen de standaard. Leden en volgers krijgen niets; mail voor volgers komt met R12.
 - **R54. "Volgende deadline" wordt een berekening.** In Content & creatie vult iemand hem nu met de hand in. In
   Homebase berekent een samentelling (R7) hem: **de vroegste deadline van de open subitems**. Dat vraagt om
   datums in samentellingen (R7) plus een filter "alleen open subitems".

@@ -166,6 +166,7 @@ export async function saveSettings(form: FormData) {
     updateReminder: parseUpdateReminder(form.get("updateReminder")),
     deadlineReminders: form.get("deadlineReminders") === "on",
     reminderEmail: form.get("reminderEmail") === "on",
+    deadlineMail: (await import("@/lib/digest-model")).parseDeadlineMail(form.get("deadlineMail")),
     digest: parseDigest(form.get("digest")),
     showAssigned: form.get("showAssigned") === "on",
   });
@@ -751,6 +752,26 @@ export async function setTeamLeadAction(form: FormData) {
   const user = await requireUser();
   await sharedSpaces.setTeamLead(user, id.parse(str(form, "spaceId")), id.parse(str(form, "userId")), str(form, "lead") === "true");
   revalidatePath("/", "layout");
+}
+
+export async function setTeamDeadlineMailAction(_prev: { message?: string; error?: string } | null, form: FormData) {
+  const user = await requireUser();
+  try {
+    await sharedSpaces.setTeamDeadlineMail(user, id.parse(str(form, "spaceId")), { on: form.get("on") === "on", days: Number(str(form, "days")) });
+    revalidatePath("/", "layout");
+    return { message: "Opgeslagen." };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { error: e.message };
+    throw e;
+  }
+}
+
+/** "Geen mails meer over dit bord" (R53), of weer wel. */
+export async function setBoardMailMutedAction(form: FormData) {
+  const user = await requireUser();
+  await (await import("@/lib/mail-mutes")).setBoardMailMuted(user, id.parse(str(form, "databaseId")), str(form, "muted") === "true");
+  revalidatePath("/instellingen");
+  revalidatePath("/mail/stil/[id]", "page");
 }
 
 export async function transferTeamWorkAction(_prev: { message?: string; error?: string } | null, form: FormData) {

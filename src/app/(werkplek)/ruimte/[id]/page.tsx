@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { ArrowRightLeft, Crown, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowRightLeft, Crown, MailCheck, Trash2, UserPlus, Users } from "lucide-react";
 import { renameSharedSpace, setSharedSpaceMember, setTeamLeadAction, trashSharedSpace } from "@/app/actions";
 import { AccessError, listColleagues } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
@@ -9,6 +9,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
 import { TransferWork } from "./TransferWork";
+import { DeadlineMail } from "./DeadlineMail";
+import { daysBeforeLabel } from "@/lib/digest-model";
 
 export const metadata = { title: "Ruimte beheren" };
 
@@ -132,6 +134,19 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
           <p className="muted" style={{ fontSize: 13 }}>Een collega verschijnt hier na de eerste keer inloggen in Homebase.</p>
         </section>
       )}
+
+      <section className="section">
+        <h2><MailCheck aria-hidden /> Deadlinemails</h2>
+        <p className="muted">
+          De standaard voor dit team. Een mail gaat alleen naar wie eigenaar is van een item, om 8 uur &apos;s ochtends, gebundeld in
+          één mail per dag. Iedereen kan in Instellingen zelf afwijken, en onder elke mail staat &quot;Geen mails meer over dit bord&quot;.
+        </p>
+        {canManage ? (
+          <DeadlineMail spaceId={space.id} on={space.deadlineMail} days={space.deadlineMailDays} />
+        ) : (
+          <p>{space.deadlineMail ? daysBeforeLabel(space.deadlineMailDays) + "." : "Staat uit voor dit team."}</p>
+        )}
+      </section>
 
       {canManage && members.length > 1 && (
         <section className="section">

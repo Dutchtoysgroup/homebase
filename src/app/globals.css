@@ -2072,3 +2072,8 @@ button.mw-stat { cursor: pointer; }
 .mw-nostatus { opacity: .8; }
 .mw-day { font-size: 12.5px; color: var(--muted-foreground); white-space: nowrap; min-width: 56px; text-align: right; }
 .mw-day.late { color: var(--c-red-fg); font-weight: 600; }
+
+/* Instellingen: tussenkopjes en borden zonder mail (R53). */
+.settings-sub { margin: 10px 0 0; font-size: 14px; font-weight: 600; }
+.muted-boards { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.muted-boards li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--card); }

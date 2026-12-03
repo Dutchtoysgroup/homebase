@@ -59,8 +59,13 @@ export const users = app.table(
     updateReminder: text("update_reminder").notNull().default("elke"),
     /** Instelling: melding in Homebase op de dag vóór en de dag van een deadline van jouw taken. */
     deadlineReminders: boolean("deadline_reminders").notNull().default(true),
-    /** Instelling: dezelfde herinneringen ook per mail (één mail per ochtend). Standaard uit. */
+    /** Instelling: herinneringen over je eigen to-do's (en wat vandaag en morgen moet) ook per mail. Standaard uit. */
     reminderEmail: boolean("reminder_email").notNull().default(false),
+    /**
+     * Instelling (R53): deadlinemails over items waar jij in een personenkolom staat. "team" = zoals het team van het bord
+     * het heeft ingesteld (standaard aan, 3 dagen ervoor en op de dag zelf), "aan" = altijd, "uit" = nooit.
+     */
+    deadlineMail: text("deadline_mail").notNull().default("team"),
     /** Instelling: overzichtsmail "uit", "dagelijks" of "wekelijks" (maandagochtend). Standaard uit. */
     digest: text("digest").notNull().default("uit"),
     /** De startchecklist die deze gebruiker kreeg (src/lib/onboarding.ts); leeg = nog niet gekregen. */
@@ -200,6 +205,10 @@ export const spaces = app.table(
     /** Gevuld = teamruimte in de prullenbak, samen met al zijn pagina's (zelfde tijdstip). */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by").references(() => users.id),
+    /** Standaard van het team (R53): krijgen eigenaren van items een deadlinemail? */
+    deadlineMail: boolean("deadline_mail").notNull().default(true),
+    /** Hoeveel dagen vóór de deadline de eerste mail gaat (0 = alleen op de dag zelf). Op de dag zelf altijd. */
+    deadlineMailDays: integer("deadline_mail_days").notNull().default(3),
   },
   (t) => [index("spaces_owner_idx").on(t.ownerId)],
 );
@@ -546,6 +555,17 @@ export const pageFollows = app.table(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.pageId, t.userId] }), index("page_follows_user_idx").on(t.userId)],
+);
+
+/** "Geen mails meer over dit bord" (R53): deze gebruiker krijgt geen deadlinemails over items van deze database. */
+export const mailMutes = app.table(
+  "mail_mutes",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    databaseId: uuid("database_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.databaseId] })],
 );
 
 /**

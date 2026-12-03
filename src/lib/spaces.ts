@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { auditLog, pages, rowAssignees, spaceMembers, spaces, users } from "@/db/schema";
 import { AccessError, getSpaceAccess, type CurrentUser } from "./access";
 import { can, type GrantLevel } from "./permissions";
+import { DEADLINE_MAIL_DAYS } from "./digest-model";
 
 /**
  * Gedeelde ruimtes (teamruimtes) die iedereen zelf kan maken.
@@ -230,4 +231,24 @@ export async function transferTeamWork(actor: CurrentUser, spaceId: string, from
   }
   await log(actor, "teamruimte.werk_overgedragen", { spaceId, subjectUserId: fromUserId, details: { to: toUserId, moved, skipped } });
   return { moved, skipped };
+}
+
+/**
+ * De standaard voor deadlinemails van dit team (R53): krijgen eigenaren van items een mail, en hoeveel dagen vooraf
+ * de eerste. Op de dag zelf altijd. Iedereen kan in Instellingen zelf afwijken. Alleen voor teamleads en leden met
+ * volledige toegang.
+ */
+export async function setTeamDeadlineMail(actor: CurrentUser, spaceId: string, input: { on?: boolean; days?: number }) {
+  const access = await requireManager(actor, spaceId);
+  const set: { deadlineMail?: boolean; deadlineMailDays?: number } = {};
+  if (input.on !== undefined) set.deadlineMail = input.on;
+  if (input.days !== undefined) {
+    if (!(DEADLINE_MAIL_DAYS as readonly number[]).includes(input.days)) throw new AccessError(`Kies ${DEADLINE_MAIL_DAYS.join(", ")} dagen.`);
+    set.deadlineMailDays = input.days;
+  }
+  if (Object.keys(set).length) {
+    await db.update(spaces).set(set).where(eq(spaces.id, spaceId));
+    await log(actor, "teamruimte.deadlinemails", { spaceId, details: set });
+  }
+  return { on: set.deadlineMail ?? access.space.deadlineMail, days: set.deadlineMailDays ?? access.space.deadlineMailDays };
 }

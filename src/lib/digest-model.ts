@@ -10,6 +10,70 @@ export const DIGEST_TEXT: Record<Digest, { label: string; help: string }> = {
   wekelijks: { label: "Elke maandag", help: "Maandag om 8 uur: wat er deze week moet, wat te laat is en wie je noemde." },
 };
 
+/**
+ * Deadlinemails (R53). Wie in een personenkolom van een item staat, krijgt automatisch een mail: een paar dagen ervoor
+ * en op de dag zelf. Het team (de gedeelde ruimte van het bord) bepaalt de standaard; ieder kan zelf afwijken, en
+ * onder elke mail staat "Geen mails meer over dit bord". Volgers en andere leden krijgen niets.
+ */
+export const DEADLINE_MAILS = ["team", "aan", "uit"] as const;
+export type DeadlineMail = (typeof DEADLINE_MAILS)[number];
+export const DEADLINE_MAIL_TEXT: Record<DeadlineMail, { label: string; help: string }> = {
+  team: { label: "Zoals je team het heeft ingesteld", help: "Standaard: 3 dagen ervoor en op de dag zelf. De teamlead kan dat per team aanpassen." },
+  aan: { label: "Altijd", help: "Ook als je team de mails heeft uitgezet." },
+  uit: { label: "Nooit", help: "Je krijgt geen deadlinemails over items. Herinneringen in Homebase blijven." },
+};
+/** Keuzes voor "eerste mail" bij een team: 0 = alleen op de dag zelf. */
+export const DEADLINE_MAIL_DAYS = [0, 1, 2, 3, 5, 7] as const;
+export const daysBeforeLabel = (n: number) => (n === 0 ? "Alleen op de dag zelf" : n === 1 ? "1 dag ervoor en op de dag zelf" : `${n} dagen ervoor en op de dag zelf`);
+
+export interface TeamMailRule {
+  on: boolean;
+  days: number;
+}
+/** Voor borden buiten een team (je privé-ruimte): de gangbare standaard. */
+export const DEFAULT_TEAM_MAIL: TeamMailRule = { on: true, days: 3 };
+
+export function parseDeadlineMail(v: unknown): DeadlineMail {
+  return (DEADLINE_MAILS as readonly unknown[]).includes(v) ? (v as DeadlineMail) : "team";
+}
+
+export interface MailTask extends DueTask {
+  databaseId: string;
+  kind: "todo" | "item";
+}
+
+/**
+ * Wat er vanochtend in de deadlinemail komt.
+ * - Items: als de mail voor jou aan staat (eigen keuze, anders die van het team) en het bord niet stil staat: op de dag
+ *   zelf en `days` dagen ervoor. Met "herinneringen per mail" aan ook de dag ervoor.
+ * - To-do's: alleen met "herinneringen per mail" aan, vandaag en morgen (zoals voorheen).
+ */
+export function mailDue<T extends MailTask>(
+  tasks: T[],
+  o: { today: string; reminderEmail: boolean; deadlineMail: DeadlineMail; ruleOf: (databaseId: string) => TeamMailRule; muted: ReadonlySet<string> },
+): { today: T[]; tomorrow: T[]; soon: T[] } {
+  const out = { today: [] as T[], tomorrow: [] as T[], soon: [] as T[] };
+  const tomorrow = addDay(o.today, 1);
+  for (const t of tasks) {
+    if (!t.day || t.day < o.today) continue;
+    let take = false;
+    if (t.kind === "todo") take = o.reminderEmail && t.day <= tomorrow;
+    else if (!o.muted.has(t.databaseId) && o.deadlineMail !== "uit") {
+      const rule = o.ruleOf(t.databaseId);
+      if (o.deadlineMail === "aan" || rule.on) take = t.day === o.today || t.day === addDay(o.today, rule.days) || (o.reminderEmail && t.day === tomorrow);
+    }
+    if (!take) continue;
+    (t.day === o.today ? out.today : t.day === tomorrow ? out.tomorrow : out.soon).push(t);
+  }
+  return out;
+}
+
+function addDay(day: string, n: number) {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
 /** Vanaf dit uur (Nederlandse tijd) gaan herinneringen en overzichten de deur uit. */
 export const SEND_HOUR = 8;
 
@@ -70,8 +134,13 @@ export function listMail(input: {
   intro: string;
   sections: { title: string; items: { label: string; meta: string; href: string }[] }[];
   footer: string;
+  /** Extra regels onder de knop, zoals "Geen mails meer over Campagneplanning". */
+  links?: { label: string; href: string }[];
   appUrl: string;
 }): { subject: string; html: string; text: string } {
+  const links = (input.links ?? [])
+    .map((l) => `<tr><td style="padding:2px 28px;font:400 12px/1.5 ${font}"><a href="${esc(l.href)}" style="color:#5f625c">${esc(l.label)}</a></td></tr>`)
+    .join("\n");
   const sections = input.sections
     .filter((s) => s.items.length)
     .map(
@@ -91,6 +160,7 @@ ${s.items
 <tr><td style="padding:10px 28px 0;font:400 15px/1.6 ${font};color:#161616">${esc(input.intro)}</td></tr>
 ${sections}
 <tr><td style="padding:22px 28px 8px"><a href="${esc(input.appUrl)}" style="display:inline-block;padding:11px 18px;border-radius:10px;background:#568100;color:#ffffff;font:600 14px/1 ${font};text-decoration:none">Openen in Homebase</a></td></tr>
+${links}
 <tr><td style="padding:12px 28px 24px;font:400 12px/1.5 ${font};color:#5f625c">${esc(input.footer)} <a href="${esc(input.appUrl)}/instellingen#meldingen" style="color:#5f625c">Instellingen</a></td></tr>
 </table></td></tr></table></body></html>`;
   const text = [
@@ -98,24 +168,38 @@ ${sections}
     "",
     input.intro,
     ...input.sections.filter((s) => s.items.length).flatMap((s) => ["", s.title.toUpperCase(), ...s.items.map((i) => `- ${i.label} (${i.meta}): ${i.href}`)]),
+    ...(input.links ?? []).map((l) => `${l.label}: ${l.href}`),
     "",
     `${input.footer} Instellingen: ${input.appUrl}/instellingen#meldingen`,
   ].join("\n");
   return { subject: input.title, html, text };
 }
 
-export function reminderMail(input: { name: string; today: string; due: { today: DueTask[]; tomorrow: DueTask[] }; appUrl: string }) {
-  const n = input.due.today.length + input.due.tomorrow.length;
-  const item = (t: DueTask) => ({ label: t.title || "Naamloos", meta: `${t.databaseTitle}${t.time ? ` · ${t.time}` : ""}`, href: `${input.appUrl}/p/${t.id}` });
+export function reminderMail(input: {
+  name: string;
+  today: string;
+  due: { today: (DueTask & Partial<MailTask>)[]; tomorrow: (DueTask & Partial<MailTask>)[]; soon?: (DueTask & Partial<MailTask>)[] };
+  /** Borden in deze mail, voor "Geen mails meer over dit bord". */
+  boards?: { id: string; title: string }[];
+  appUrl: string;
+}) {
+  const soon = input.due.soon ?? [];
+  const n = input.due.today.length + input.due.tomorrow.length + soon.length;
+  // Items openen in het paneel op Mijn werk; to-do's als pagina.
+  const href = (t: DueTask & Partial<MailTask>) => (t.kind === "item" ? `${input.appUrl}/mijn-werk?item=${t.id}` : `${input.appUrl}/p/${t.id}`);
+  const item = (t: DueTask & Partial<MailTask>) => ({ label: t.title || "Naamloos", meta: `${t.databaseTitle}${t.time ? ` · ${t.time}` : ""}`, href: href(t) });
+  const later = (t: DueTask & Partial<MailTask>) => ({ ...item(t), meta: `${t.databaseTitle} · ${dayLabel(t.day, input.today)}` });
   return listMail({
-    kicker: "Homebase · herinnering",
-    title: n === 1 ? "Eén deadline vandaag of morgen" : `${n} deadlines vandaag of morgen`,
+    kicker: "Homebase · deadlines",
+    title: soon.length ? (n === 1 ? "Eén deadline komt eraan" : `${n} deadlines komen eraan`) : n === 1 ? "Eén deadline vandaag of morgen" : `${n} deadlines vandaag of morgen`,
     intro: `Goedemorgen ${input.name.split(" ")[0]}, dit staat op je lijst.`,
     sections: [
       { title: "Vandaag", items: input.due.today.map(item) },
       { title: "Morgen", items: input.due.tomorrow.map(item) },
+      { title: "Binnenkort", items: soon.map(later) },
     ],
-    footer: "Je krijgt deze mail omdat herinneringen per mail aan staan.",
+    links: (input.boards ?? []).map((b) => ({ label: `Geen mails meer over ${b.title || "Naamloos"}`, href: `${input.appUrl}/mail/stil/${b.id}` })),
+    footer: "Je krijgt deze mail omdat je eigenaar bent van deze items of herinneringen per mail aan hebt staan.",
     appUrl: input.appUrl,
   });
 }
