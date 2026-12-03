@@ -204,13 +204,17 @@ export const spaces = app.table(
   (t) => [index("spaces_owner_idx").on(t.ownerId)],
 );
 
-/** Wie in een teamruimte zit, en met welk niveau. */
+/** Rol in een team (R52): een teamlead heeft altijd volledige toegang en mag werk van leden overdragen. */
+export const spaceRole = app.enum("space_role", ["member", "lead"]);
+
+/** Wie in een teamruimte zit, met welk niveau en welke rol. */
 export const spaceMembers = app.table(
   "space_members",
   {
     spaceId: uuid("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     level: accessLevel("level").notNull().default("edit"),
+    role: spaceRole("role").notNull().default("member"),
   },
   // Op gebruiker: de zijbalk zoekt "in welke ruimtes zit ik" bij elke weergave.
   (t) => [primaryKey({ columns: [t.spaceId, t.userId] }), index("space_members_user_idx").on(t.userId)],

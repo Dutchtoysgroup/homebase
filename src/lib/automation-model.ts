@@ -439,7 +439,7 @@ const OP_TEXT: Partial<Record<Condition["op"], string>> = {
   next7: "valt in de komende 7 dagen",
   thisWeek: "valt deze week",
   onOrBeforeToday: "is vandaag of eerder",
-  notDone: "is niet klaar",
+  notDone: "is nog open",
   done: "is klaar",
 };
 

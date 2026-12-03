@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
-import { Trash2, UserPlus, Users } from "lucide-react";
-import { renameSharedSpace, setSharedSpaceMember, trashSharedSpace } from "@/app/actions";
+import { ArrowRightLeft, Crown, Trash2, UserPlus, Users } from "lucide-react";
+import { renameSharedSpace, setSharedSpaceMember, setTeamLeadAction, trashSharedSpace } from "@/app/actions";
 import { AccessError, listColleagues } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
@@ -8,6 +8,7 @@ import { getSharedSpace } from "@/lib/spaces";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
+import { TransferWork } from "./TransferWork";
 
 export const metadata = { title: "Ruimte beheren" };
 
@@ -32,6 +33,7 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
     throw e;
   }
   const { space, canManage, members } = data;
+  const leads = members.filter((m) => m.role === "lead");
   const memberIds = new Set(members.map((m) => m.id));
   const candidates = canManage ? (await listColleagues()).filter((c) => !memberIds.has(c.id)) : [];
 
@@ -42,7 +44,10 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
           {canManage ? <SpaceIconPicker spaceId={space.id} initial={space.icon} name={space.name} /> : space.icon && <span className="space-icon" aria-hidden>{space.icon}</span>}
           <h1>{space.name}</h1>
         </div>
-        <p className="muted">Gedeelde ruimte · {members.length} {members.length === 1 ? "lid" : "leden"}. Leden zien alle pagina&apos;s in deze ruimte.</p>
+        <p className="muted">
+          Gedeelde ruimte · {members.length} {members.length === 1 ? "lid" : "leden"}
+          {leads.length > 0 && <> · Teamlead: {leads.map((l) => l.name).join(", ")}</>}. Leden zien alle pagina&apos;s in deze ruimte.
+        </p>
       </header>
 
       {canManage && (
@@ -57,7 +62,7 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
         <h2><Users aria-hidden /> Leden</h2>
         <div className="tablewrap">
           <table className="list">
-            <thead><tr><th>Naam</th><th>Rechten</th><th></th></tr></thead>
+            <thead><tr><th>Naam</th><th>Rechten</th><th>Rol</th><th></th></tr></thead>
             <tbody>
               {members.map((m) => (
                 <tr key={m.id}>
@@ -77,6 +82,17 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
                       </form>
                     ) : (
                       <span className="tag neutral">{LEVEL_LABELS[m.level]}</span>
+                    )}
+                  </td>
+                  <td>
+                    {m.role === "lead" && <span className="tag"><Crown aria-hidden className="inline-icon" /> Teamlead</span>}
+                    {canManage && (
+                      <form action={setTeamLeadAction} style={{ display: "inline" }}>
+                        <input type="hidden" name="spaceId" value={space.id} />
+                        <input type="hidden" name="userId" value={m.id} />
+                        <input type="hidden" name="lead" value={m.role === "lead" ? "false" : "true"} />
+                        <SubmitButton className="btn small ghost">{m.role === "lead" ? "Geen teamlead meer" : "Maak teamlead"}</SubmitButton>
+                      </form>
                     )}
                   </td>
                   <td style={{ textAlign: "right" }}>
@@ -114,6 +130,17 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
             <div className="empty-state">Iedereen die al eens heeft ingelogd, zit al in deze ruimte.</div>
           )}
           <p className="muted" style={{ fontSize: 13 }}>Een collega verschijnt hier na de eerste keer inloggen in Homebase.</p>
+        </section>
+      )}
+
+      {canManage && members.length > 1 && (
+        <section className="section">
+          <h2><ArrowRightLeft aria-hidden /> Werk overdragen</h2>
+          <p className="muted">
+            Gaat iemand weg of wisselt het werk van eigenaar? Alle open items en subitems in deze ruimte waarin de ene collega
+            als persoon staat, komen op naam van de andere. Werk dat al klaar of gesloten is, blijft zoals het is.
+          </p>
+          <TransferWork spaceId={space.id} members={members.map((m) => ({ id: m.id, name: m.name }))} />
         </section>
       )}
 

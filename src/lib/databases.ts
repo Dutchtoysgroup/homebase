@@ -27,6 +27,7 @@ import {
   firstOfType,
   isComputed,
   statusGroupOf,
+  isFinishedGroup,
   withDefaults,
   type DateValue,
   type DbSchema,
@@ -833,7 +834,7 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
         if (!persons.some((x) => ((props[x.id] as string[] | null) ?? []).includes(user.id))) continue;
       }
       const status = firstOfType(schema, "status");
-      if (status && statusGroupOf(status, props[status.id] ?? null) === "done") continue;
+      if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) continue;
       // Zonder status: afgevinkt met het vinkje Klaar (zo vink je het af in Notities & taken).
       const box = status ? null : noteDoneProperty(schema);
       if (box && props[box.id] === true) continue;

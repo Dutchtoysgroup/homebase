@@ -703,6 +703,25 @@ export async function setSharedSpaceMember(form: FormData) {
   revalidatePath("/", "layout");
 }
 
+export async function setTeamLeadAction(form: FormData) {
+  const user = await requireUser();
+  await sharedSpaces.setTeamLead(user, id.parse(str(form, "spaceId")), id.parse(str(form, "userId")), str(form, "lead") === "true");
+  revalidatePath("/", "layout");
+}
+
+export async function transferTeamWorkAction(_prev: { message?: string; error?: string } | null, form: FormData) {
+  const user = await requireUser();
+  try {
+    const r = await sharedSpaces.transferTeamWork(user, id.parse(str(form, "spaceId")), id.parse(str(form, "from")), id.parse(str(form, "to")));
+    revalidatePath("/", "layout");
+    const items = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
+    return { message: r.moved ? `${items(r.moved)} overgedragen.${r.skipped ? ` ${items(r.skipped)} ${r.skipped === 1 ? "was" : "waren"} al klaar en ${r.skipped === 1 ? "bleef" : "bleven"} staan.` : ""}` : "Er stond geen open werk op naam van deze collega." };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { error: e.message };
+    throw e;
+  }
+}
+
 /** Snelzoeken (Ctrl K): de beste treffers, zonder de zoekpagina te openen. */
 export async function quickSearch(query: string) {
   const user = await requireUser();

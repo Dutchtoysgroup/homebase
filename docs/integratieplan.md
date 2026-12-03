@@ -723,6 +723,11 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   Een gebruiker kan zelf afwijken waar dat mag, bijvoorbeeld door zich uit te schrijven voor mails. De eerste teams
   zijn Marketing (met CRO), Business Automation en R&D. Hoort bij mijlpaal A, omdat Mijn werk, de meldingen en de
   zijbalk ervan afhangen.
+
+  **Gebouwd (versie 1.35.0):** een team is een gedeelde ruimte; een lid kan teamlead zijn (meer dan één mag). Een
+  teamlead heeft altijd volledige toegang en kan op het scherm van de ruimte (en via `transfer_team_work`) het open
+  werk van een lid overdragen aan een ander lid. De standaardafspraken voor deadlinemails volgen met R53. De teams
+  zelf (Marketing met CRO, Business Automation, R&D) maak je aan als gedeelde ruimte en wijs je een teamlead toe.
 - **R53. Deadlinemails, gebruiksvriendelijk ingesteld.** Gangbaar, ook in Monday, is: wie **eigenaar** is, krijgt de
   mail automatisch; wie alleen volgt, niet. Voorstel:
   - de eigenaar(s) automatisch, 3 dagen ervoor en op de dag zelf;
@@ -1213,6 +1218,9 @@ Hieronder staan de conclusies.
 
 - *Wijzig status* is in Monday het lege label. In Homebase wordt dat "Geen status" (R38).
 - Of *Live* als klaar telt, is vraag 49.
+- **Gebouwd (versie 1.35.0):** deze set is de standaard voor elk nieuw bord en voor nieuwe subitems. Er is een vierde
+  statusgroep **Gesloten** (R22): niet open en niet klaar, dus niet in Mijn werk, herinneringen of grafieken van open
+  werk. *Live* telt als klaar (advies bij vraag 49). Het filter "is niet klaar" heet nu "is nog open".
 
 **Opschonen bij de import, niet overnemen**
 - Weergaven die naar verdwenen kolommen of groepen verwijzen:

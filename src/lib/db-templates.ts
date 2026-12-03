@@ -3,7 +3,7 @@
  * Liv's "Kalender en taken", de To Do, de contentkalender van de Social Media Hub, Notities en Afgeronde projecten.
  * Elke aanroep maakt nieuwe ids, zodat twee databases uit hetzelfde sjabloon los van elkaar staan.
  */
-import { newId, type DbSchema, type Option, type Property, type View } from "./db-model";
+import { newId, standardStatusOptions, type DbSchema, type Option, type Property, type View } from "./db-model";
 
 export const DB_TEMPLATES = ["leeg", "bord", "taken", "todo", "contentkalender", "notities", "projecten"] as const;
 export type DbTemplate = (typeof DB_TEMPLATES)[number];
@@ -163,13 +163,9 @@ export function makeDbSchema(template: DbTemplate): DbSchema {
       // Zoals een nieuw bord in Monday: twee groepen, en Eigenaar, Status en Datum als kolommen.
       const groep = prop("Groep", "select", [opt("Deze week", "blue"), opt("Later", "purple")]);
       const eigenaar = prop("Eigenaar", "person");
-      const status = prop("Status", "status", [
-        opt("Nog niet gestart", "gray", "todo"),
-        opt("Mee bezig", "orange", "doing"),
-        opt("Vastgelopen", "red", "doing"),
-        opt("Klaar", "green", "done"),
-      ]);
-      const datum = prop("Datum", "date");
+      // De standaardstatussen van alle borden (R59); een bord mag er labels bij zetten.
+      const status = prop("Status", "status", standardStatusOptions());
+      const datum = prop("Deadline", "date");
       return {
         properties: [groep, eigenaar, status, datum],
         views: [view({ name: "Hoofdtabel", type: "table", groupBy: groep.id, visible: [eigenaar.id, status.id, datum.id] })],

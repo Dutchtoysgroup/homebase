@@ -26,10 +26,36 @@ export const COLOR_LABELS: Record<Color, string> = {
   red: "Rood",
 };
 
-/** Statusgroepen, zoals in Notion: wat telt als "klaar" bepaalt Notities & taken. */
-export const STATUS_GROUPS = ["todo", "doing", "done"] as const;
+/**
+ * Statusgroepen, zoals in Notion: wat telt als "klaar" bepaalt Notities & taken. "Gesloten" (bijvoorbeeld
+ * Geannuleerd) is niet open en niet klaar: het staat niet meer in Mijn werk en telt niet mee als afgerond (R22).
+ */
+export const STATUS_GROUPS = ["todo", "doing", "done", "closed"] as const;
 export type StatusGroup = (typeof STATUS_GROUPS)[number];
-export const STATUS_GROUP_LABELS: Record<StatusGroup, string> = { todo: "Te doen", doing: "Bezig", done: "Klaar" };
+export const STATUS_GROUP_LABELS: Record<StatusGroup, string> = { todo: "Te doen", doing: "Bezig", done: "Klaar", closed: "Gesloten" };
+
+/** Is dit werk af (klaar of gesloten)? Dan hoort het niet meer bij open werk, herinneringen of deadlinemails. */
+export const isFinishedGroup = (group: StatusGroup | null | undefined) => group === "done" || group === "closed";
+
+/**
+ * De standaardstatussen voor borden (R59): één set voor alle teams, gekoppeld aan de statusgroepen. Een bord mag er
+ * labels bij zetten. Elke aanroep geeft nieuwe id's.
+ */
+export function standardStatusOptions(): Option[] {
+  const o = (name: string, color: Color, group: StatusGroup): Option => ({ id: newId("o"), name, color, group });
+  return [
+    o("Nog niet gestart", "gray", "todo"),
+    o("In de maak", "orange", "doing"),
+    o("Feedback nodig", "purple", "doing"),
+    o("Herzien", "yellow", "doing"),
+    o("Vastgelopen", "red", "doing"),
+    o("Klaar voor lancering", "blue", "doing"),
+    o("Doorlopend", "brown", "doing"),
+    o("Live", "pink", "done"),
+    o("Volledig afgerond", "green", "done"),
+    o("Geannuleerd", "gray", "closed"),
+  ];
+}
 
 export const PROPERTY_TYPES = [
   "text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place", "files",
@@ -181,7 +207,7 @@ export const FILTER_OPS = [
   /** Keuze, status of meerkeuze: de waarde is een van deze keuzes (value = lijst met keuze-id's). */
   "isAnyOf",
   "isNoneOf",
-  /** Status: de keuze valt in deze statusgroep (value = "todo", "doing" of "done"). */
+  /** Status: de keuze valt in deze statusgroep (value = "todo", "doing", "done" of "closed"). */
   "inGroup",
 ] as const;
 export type FilterOp = (typeof FILTER_OPS)[number];
@@ -528,17 +554,10 @@ export function startSubitems(schema: DbSchema, databaseId: string): { schema: D
   const groupId = schema.board?.groupProperty;
   const prop: Property = { id: newId("p"), name: "Hoofditem", type: "relation", relation: { databaseId }, subitems: true };
   const itemStatus = schema.properties.find((p) => p.type === "status" && p.id !== groupId);
-  const statusOptions: Option[] = itemStatus?.options?.length
-    ? itemStatus.options.map((o) => ({ ...o }))
-    : [
-        { id: newId("o"), name: "Nog niet gestart", color: "gray", group: "todo" },
-        { id: newId("o"), name: "Mee bezig", color: "orange", group: "doing" },
-        { id: newId("o"), name: "Vastgelopen", color: "red", group: "doing" },
-        { id: newId("o"), name: "Klaar", color: "green", group: "done" },
-      ];
+  const statusOptions: Option[] = itemStatus?.options?.length ? itemStatus.options.map((o) => ({ ...o })) : standardStatusOptions();
   const own: Property[] = [
     { id: newId("p"), name: "Eigenaar", type: "person", level: "subitem" },
-    { id: newId("p"), name: "Status", type: "status", options: statusOptions, level: "subitem" },
+    { id: newId("p"), name: "Status", type: "status", options: statusOptions, ...(itemStatus?.defaultOption ? { defaultOption: itemStatus.defaultOption } : {}), level: "subitem" },
     { id: newId("p"), name: "Deadline", type: "date", level: "subitem" },
   ];
   const properties = [
@@ -655,8 +674,9 @@ export function matches(row: Row, filter: Filter, schema: DbSchema, ctx: Context
     }
     case "isMe":
       return Array.isArray(v) && v.includes(ctx.me);
+    // "Niet klaar" = nog open: klaar of gesloten (geannuleerd) telt niet als open.
     case "notDone":
-      return statusGroupOf(prop, v) !== "done";
+      return !isFinishedGroup(statusGroupOf(prop, v));
     case "done":
       return statusGroupOf(prop, v) === "done";
     case "isAnyOf":

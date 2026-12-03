@@ -523,7 +523,7 @@ function ColumnSelect({ columns, value, onChange, label = "Kolom" }: { columns: 
 
 const OPS: Record<string, { op: FilterOp; label: string }[]> = {
   options: [{ op: "is", label: "is" }, { op: "isNot", label: "is niet" }, { op: "isEmpty", label: "is leeg" }, { op: "isNotEmpty", label: "is niet leeg" }],
-  status: [{ op: "is", label: "is" }, { op: "isNot", label: "is niet" }, { op: "notDone", label: "is niet klaar" }, { op: "done", label: "is klaar" }],
+  status: [{ op: "is", label: "is" }, { op: "isNot", label: "is niet" }, { op: "notDone", label: "is nog open" }, { op: "done", label: "is klaar" }],
   person: [{ op: "contains", label: "bevat" }, { op: "notContains", label: "bevat niet" }, { op: "isEmpty", label: "is leeg" }, { op: "isNotEmpty", label: "is niet leeg" }],
   date: [{ op: "today", label: "is vandaag" }, { op: "overdue", label: "is verlopen" }, { op: "next7", label: "valt in de komende 7 dagen" }, { op: "thisWeek", label: "valt deze week" }, { op: "isEmpty", label: "is leeg" }, { op: "isNotEmpty", label: "is niet leeg" }],
   number: [{ op: "eq", label: "is gelijk aan" }, { op: "gt", label: "is groter dan" }, { op: "lt", label: "is kleiner dan" }, { op: "isEmpty", label: "is leeg" }],

@@ -177,7 +177,7 @@ describe("borden via de API", () => {
     const rule = (await runTool(sven, "set_board_permission", { boardId: id, targetType: "column", target: "status", viewers: [sven.email] })) as BoardRule;
     expect(rule.viewers).toEqual([sven.id]);
     const asLiv = (await runTool(liv, "get_database", { databaseId: id })) as { properties: { name: string }[]; board: { yourRights: { manage: boolean } } };
-    expect(asLiv.properties.map((p) => p.name)).toEqual(["Groep", "Eigenaar", "Datum"]);
+    expect(asLiv.properties.map((p) => p.name)).toEqual(["Groep", "Eigenaar", "Deadline"]);
     expect(asLiv.board.yourRights.manage).toBe(false);
     await expect(runTool(liv, "get_board_permissions", { boardId: id })).rejects.toThrow(/volledige toegang/);
   });

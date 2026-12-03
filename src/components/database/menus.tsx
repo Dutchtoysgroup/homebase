@@ -464,7 +464,7 @@ const OP_LABELS: Record<FilterOp, string> = {
   thisWeek: "is deze week",
   onOrBeforeToday: "is vandaag of eerder",
   isMe: "ben ik",
-  notDone: "is niet klaar",
+  notDone: "is nog open",
   done: "is klaar",
   isAnyOf: "is een van",
   isNoneOf: "is geen van",

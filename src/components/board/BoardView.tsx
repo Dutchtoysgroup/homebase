@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChartGantt, Check, ClipboardList, ListTree, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, Plus, Search, ShieldCheck, Table2, Trash2, UserRound, Zap } from "lucide-react";
-import { COLORS, COLOR_LABELS, columnFits, dayKey, newId, startSubitems, subitemProperty, subitemsOf, type DbSchema, type Option, type Property, type PropertyType, type PropValue, type Row, type View } from "@/lib/db-model";
+import { COLORS, COLOR_LABELS, columnFits, dayKey, newId, standardStatusOptions, startSubitems, subitemProperty, subitemsOf, type DbSchema, type Option, type Property, type PropertyType, type PropValue, type Row, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
 import { TableSkeleton } from "@/components/Skeletons";
@@ -48,15 +48,7 @@ const COLUMN_TYPES: { type: PropertyType; label: string }[] = [
 function newColumn(type: PropertyType, label: string): Property {
   const base: Property = { id: newId("p"), name: label, type };
   if (type === "status")
-    return {
-      ...base,
-      options: [
-        { id: newId("o"), name: "Nog niet gestart", color: "gray", group: "todo" },
-        { id: newId("o"), name: "Mee bezig", color: "orange", group: "doing" },
-        { id: newId("o"), name: "Vastgelopen", color: "red", group: "doing" },
-        { id: newId("o"), name: "Klaar", color: "green", group: "done" },
-      ],
-    };
+    return { ...base, options: standardStatusOptions() };
   if (type === "select") return { ...base, options: [] };
   return base;
 }

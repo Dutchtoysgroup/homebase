@@ -405,7 +405,7 @@ export const TOOLS: Tool[] = [
       property: z.string().min(1).describe("Veld-id of veldnaam"),
       name: z.string().min(1).max(100),
       color: z.enum(COLORS).optional(),
-      group: z.enum(["todo", "doing", "done"]).optional().describe("Alleen voor status: te doen, bezig of klaar"),
+      group: z.enum(["todo", "doing", "done", "closed"]).optional().describe("Alleen voor status: te doen, bezig, klaar of gesloten (zoals Geannuleerd: niet open en niet klaar)"),
     }),
     write: true,
     run: async (user, i) => {
@@ -1110,7 +1110,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_shared_space",
-    description: "Een gedeelde ruimte met zijn leden en hun niveau.",
+    description: "Een gedeelde ruimte (team) met zijn leden, hun niveau en hun rol (member of lead = teamlead).",
     input: z.object({ spaceId: uuid }),
     write: false,
     run: async (user, { spaceId }) => spacesLib.getSharedSpace(user, spaceId),
@@ -1149,6 +1149,20 @@ export const TOOLS: Tool[] = [
     input: z.object({ spaceId: uuid, person, level: level.nullable() }),
     write: true,
     run: async (user, i) => (await spacesLib.setSharedSpaceMember(user, i.spaceId, await colleagueId(i.person), i.level), { ok: true }),
+  }),
+  tool({
+    name: "set_team_lead",
+    description: "Maak een lid van een gedeelde ruimte teamlead (lead: true) of weer gewoon lid (false). Een teamlead krijgt volledige toegang en mag open werk van leden overdragen. Volledige toegang nodig.",
+    input: z.object({ spaceId: uuid, person, lead: z.boolean() }),
+    write: true,
+    run: async (user, i) => (await spacesLib.setTeamLead(user, i.spaceId, await colleagueId(i.person), i.lead), { ok: true }),
+  }),
+  tool({
+    name: "transfer_team_work",
+    description: "Draag het open werk van een lid over aan een ander lid van dezelfde gedeelde ruimte, bijvoorbeeld bij een vertrek: in elk item en subitem in de ruimte komt de nieuwe persoon op de plek van de oude in de personenkolommen. Klaar of gesloten werk blijft staan. Voor teamleads en leden met volledige toegang. Geeft het aantal overgedragen (moved) en overgeslagen (skipped) items.",
+    input: z.object({ spaceId: uuid, from: person, to: person }),
+    write: true,
+    run: async (user, i) => spacesLib.transferTeamWork(user, i.spaceId, await colleagueId(i.from), await colleagueId(i.to)),
   }),
 
   // --- Feedback -------------------------------------------------------------------------------

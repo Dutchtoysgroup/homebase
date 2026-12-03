@@ -1,0 +1,2 @@
+CREATE TYPE "app_homebase"."space_role" AS ENUM('member', 'lead');--> statement-breakpoint
+ALTER TABLE "app_homebase"."space_members" ADD COLUMN "role" "app_homebase"."space_role" DEFAULT 'member' NOT NULL;
