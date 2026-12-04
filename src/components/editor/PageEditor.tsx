@@ -25,12 +25,17 @@ import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListC
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { findBoardTargets, findMentionTargets, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
+import { t } from "@/lib/teksten";
 import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
 import { CalendarBlockView } from "./CalendarBlock";
 import { ChartBlockView } from "./ChartBlock";
+import { PageFilterBar } from "./PageFilterBar";
+import { pageFilterStore } from "./page-filter-store";
+import { liveBoardIds } from "@/lib/page-filter";
+import { parseSources } from "@/lib/calendar-block";
 import { TaskChip } from "./TaskChip";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay } from "./templates";
@@ -529,6 +534,53 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
     [editor],
   );
 
+  // Kopregel van een dashboardpagina (4.8 punt 4): alleen als er live blokken op de pagina staan.
+  const [live, setLive] = useState<ReturnType<typeof liveBoardIds>>({ ids: [], calendars: 0, live: 0 });
+  useEffect(() => {
+    if (compact) return;
+    pageFilterStore.open(pageId);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scan = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const next = liveBoardIds(editor.document as unknown[]);
+        setLive((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+      }, 250);
+    };
+    scan();
+    doc.on("update", scan);
+    return () => {
+      clearTimeout(timer);
+      doc.off("update", scan);
+      pageFilterStore.close(pageId);
+    };
+  }, [compact, pageId, doc, editor]);
+  /** Een bord in alle kalenders van de pagina zetten. Geeft een probleem terug, of null als het gelukt is. */
+  const addBoardToCalendars = useCallback(
+    (databaseId: string): string | null => {
+      let added = 0;
+      let full = 0;
+      const walk = (blocks: AnyBlock[]) => {
+        for (const b of blocks) {
+          if (b.type === "calendar") {
+            const sources = parseSources(String(b.props.sources ?? "[]"));
+            if (sources.some((x) => x.databaseId === databaseId)) continue;
+            if (sources.length >= 10) {
+              full++;
+              continue;
+            }
+            editor.updateBlock(b.id, { props: { sources: JSON.stringify([...sources, { databaseId }]) } as never });
+            added++;
+          }
+          walk(b.children ?? []);
+        }
+      };
+      walk(editor.document as unknown as AnyBlock[]);
+      return added || !full ? null : t("paginafilter.bordVol");
+    },
+    [editor],
+  );
+
   const someoneEditing = others.filter((o) => o.editing);
 
   return (
@@ -547,6 +599,7 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
           </span>
         )}
       </div>
+      {!compact && live.live > 0 && <PageFilterBar boardIds={live.ids} canAddBoard={editable && live.calendars > 0} onAddBoard={addBoardToCalendars} />}
       <BlockNoteView editor={editor} editable={editable} slashMenu={false} formattingToolbar={false} sideMenu={!compact} className="editor">
         <FormattingToolbarController
           formattingToolbar={() => (

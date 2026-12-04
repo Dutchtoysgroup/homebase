@@ -28,6 +28,8 @@ import { addDays, diffDays, shiftDate } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
 import { t } from "@/lib/teksten";
 import type { CalendarProps } from "./schema";
+import { filterPageRows, pageFilterActive } from "@/lib/page-filter";
+import { pageFilterStore, usePageFilter } from "./page-filter-store";
 
 /**
  * Kalenderblok over borden (plan 4.8). Haalt elk bord op met jouw rechten (wat je niet mag zien, staat er niet in) en
@@ -72,6 +74,15 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
   const [error, setError] = useState<string | null>(null);
   const dragging = useRef<CalendarEvent | null>(null);
   const now = today();
+  // Gedeelde filters uit de kopregel van de pagina (4.8 punt 4).
+  const pageFilter = usePageFilter();
+  useEffect(() => {
+    for (const v of Object.values(loaded)) if (v !== "error") pageFilterStore.report({ id: v.id, title: v.title, people: v.people });
+  }, [loaded]);
+  // Een periode in de kopregel: de kalender springt naar het begin ervan.
+  useEffect(() => {
+    if (pageFilter.from) setAnchor(pageFilter.from);
+  }, [pageFilter.from]);
 
   const boards: CalendarBoard[] = useMemo(
     () =>
@@ -80,9 +91,9 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
         if (!d || d === "error") return [];
         const people = Object.fromEntries(d.people.map((p) => [p.id, p.name]));
         const { rows } = computeRows(d.rows, d.schema, { people, related: d.related ?? {} });
-        return [{ source, id: d.id, title: d.title, schema: d.schema, rows, people, canEdit: d.canEdit }];
+        return [{ source, id: d.id, title: d.title, schema: d.schema, rows: filterPageRows(rows, d.schema, d.id, pageFilter), people, canEdit: d.canEdit }];
       }),
-    [sources, loaded],
+    [sources, loaded, pageFilter],
   );
   const { events, legend, undated } = useMemo(() => calendarEvents(boards, { colorBy: props.colorBy as ColorBy, label: props.label as LabelBy }), [boards, props.colorBy, props.label]);
   const days = useMemo(() => calendarDays(anchor, range, props.weekends !== false), [anchor, range, props.weekends]);
@@ -133,7 +144,10 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
       <header className="chart-head">
         <CalendarDays aria-hidden />
         <span className="chart-title">{props.title || t("kalenderblok.titelLeeg")}</span>
-        <span className="muted chart-metric">{boards.map((b) => b.title).join(" · ")}</span>
+        <span className="muted chart-metric">
+          {boards.map((b) => b.title).join(" · ")}
+          {pageFilterActive(pageFilter) && <span className="pf-note"> · {t("paginafilter.actief")}</span>}
+        </span>
         {editable && (
           <button type="button" className="icon-btn" aria-label={t("kalenderblok.instellen")} aria-expanded={setup} onClick={() => setSetup((s) => !s)}>
             <Settings2 aria-hidden />

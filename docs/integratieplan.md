@@ -1905,8 +1905,7 @@ Daarbij:
 - Klik opent het itempaneel, slepen verzet de datum (alleen met bewerkrecht op dat bord), "+" maakt een item op die
   dag (in de eerste groep die meedoet). Elk bord wordt opgehaald met jouw rechten.
 - Via de API en MCP: een blok van type `calendar` in `write_page_content`.
-- Nog open: de kopregel met gedeelde filters voor alle blokken (punt 4), "alleen de laagste subitems", uren tonen en
-  itemnamen verbergen.
+- Nog open: "alleen de laagste subitems", uren tonen en itemnamen verbergen.
 
 **2. Grafiek over borden.** Het bestaande grafiekblok met meerdere borden als bron, en ook *over tijd* (uit het
 activiteitenlog).
@@ -1917,6 +1916,17 @@ week en recente updates.
 **4. Kopregel van de pagina.** Bovenaan staan de **gekoppelde borden** van de pagina. Een nieuw bord kan meteen naar
 alle blokken. Daaronder staan de gedeelde filters voor alle blokken: personen, een tekstfilter en een periode. Dat is
 net als bij Monday.
+
+**Gebouwd (versie 1.39.0):** zodra een pagina een live blok heeft (bord of database, grafiek of kalender), staat er
+bovenaan een kopregel.
+- **Borden op deze pagina**: de borden van alle blokken, als links. Wie de pagina mag bewerken, kan met *Bord
+  toevoegen* een bord in één keer in alle kalenders van de pagina zetten (hoogstens 10 per kalender).
+- **Gedeelde filters**: personen (uit de borden op de pagina), een tekstfilter (naam en tekstkolommen) en een periode
+  (deze week, volgende week, deze maand, komende 30 dagen of een eigen periode). Ze gelden voor alle blokken tegelijk;
+  een item blijft staan als een van zijn subitems voldoet, en de subitems van een item dat voldoet blijven erbij. De
+  kalender springt naar het begin van de periode. Een blok laat zien dat het gefilterd is.
+- Filteren is per persoon en per pagina (bewaard in de browser) en verandert niets voor anderen. Daarom is er geen
+  API-tool voor; borden aan blokken koppelen kan via de API en MCP met `write_page_content`.
 
 **Overzicht** wordt je persoonlijke versie hiervan: Mijn werk vandaag (af te vinken), je deadlines, recente updates en
 focustijd.

@@ -21,6 +21,7 @@ import { itemNameOf } from "@/lib/board-model";
 import { BulkBar } from "./BulkBar";
 import { boardTabs, draftDiffers, newBoardView, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
 import { ViewTabs, Werkbalk } from "./Toolbar";
+import { filterPageRows, pageFilterActive, type PageFilter } from "@/lib/page-filter";
 import { BoardView as KanbanView, CalendarView } from "@/components/database/views";
 
 /**
@@ -32,7 +33,8 @@ const COLLAPSED_KEY = (id: string) => `homebase:bord:dicht:${id}`;
 const WIDTHS_KEY = (id: string) => `homebase:bord:breedtes:${id}`;
 const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
 
-export function BoardView({ databaseId, initial, me }: { databaseId: string; initial: DatabaseData; me: string }) {
+/** `pageFilter`: de gedeelde filters uit de kopregel van de pagina waar dit bord als blok op staat (4.8 punt 4). */
+export function BoardView({ databaseId, initial, me, pageFilter }: { databaseId: string; initial: DatabaseData; me: string; pageFilter?: PageFilter }) {
   const api = useDatabase(databaseId, initial, { lazyArchive: true });
   const { data, error } = api;
   const [query, setQuery] = useState("");
@@ -185,8 +187,9 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const ctx = { today: todayNl(), me, people };
 
   const q = query.trim().toLowerCase();
+  const pageActive = Boolean(pageFilter && pageFilterActive(pageFilter));
   const visible = applyView(
-    computed.rows.filter(
+    (pageActive ? filterPageRows(computed.rows, schema, databaseId, pageFilter!) : computed.rows).filter(
       (r) =>
         !isSubitem.has(r.id) &&
         (!q || r.title.toLowerCase().includes(q)) &&
@@ -202,7 +205,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const regroupBlocked = lockedGroups.size > 0 || roGroups.size > 0;
   const regroupBy = !regroupBlocked && view.type === "table" && view.groupBy && view.groupBy !== groupProp.id ? regroupOptions(schema, columns).find((p) => p.id === view.groupBy) : undefined;
   const hidden = new Set(view.type === "table" ? (view.hidden ?? []) : []);
-  const filtering = Boolean(q || mine || view.mine || person || view.filters.length);
+  const filtering = Boolean(q || mine || view.mine || person || view.filters.length || pageActive);
   const groups = groupProp.options ?? [];
   // Dichte archiefgroepen tellen mee, behalve als je zoekt of filtert (die items zijn dan niet doorzocht).
   const itemCount = visible.length + (filtering ? 0 : Object.values(access.archived ?? {}).reduce((n, c) => n + c, 0));

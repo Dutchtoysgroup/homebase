@@ -6,6 +6,7 @@ import { DatabaseView } from "@/components/database/DatabaseView";
 import { LazyBoardView as BoardView } from "@/components/database/Lazy";
 import { TableSkeleton } from "@/components/Skeletons";
 import type { DatabaseData } from "@/lib/databases";
+import { pageFilterStore, usePageFilter } from "./page-filter-store";
 
 /** Id van de ingelogde gebruiker, voor filters als "ben ik". Gezet door PageEditor. */
 export const editorUser = { id: "" };
@@ -32,6 +33,12 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
     };
   }, [databaseId]);
 
+  // Gedeelde filters uit de kopregel van de pagina (4.8 punt 4).
+  const pageFilter = usePageFilter();
+  useEffect(() => {
+    if (data) pageFilterStore.report({ id: databaseId, title: data.title, people: data.people });
+  }, [data, databaseId]);
+
   if (!databaseId) return <div className="db-block muted">Database ontbreekt.</div>;
   if (failed) {
     return (
@@ -50,9 +57,9 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
   return (
     <div className="db-block" contentEditable={false}>
       {data.schema.board ? (
-        <BoardView databaseId={databaseId} initial={data} me={editorUser.id} />
+        <BoardView databaseId={databaseId} initial={data} me={editorUser.id} pageFilter={pageFilter} />
       ) : (
-        <DatabaseView databaseId={databaseId} initial={data} inline initialViewId={viewId || undefined} me={editorUser.id} />
+        <DatabaseView databaseId={databaseId} initial={data} inline initialViewId={viewId || undefined} me={editorUser.id} pageFilter={pageFilter} />
       )}
     </div>
   );

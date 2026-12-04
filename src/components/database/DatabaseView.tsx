@@ -3,6 +3,7 @@
 import { TableSkeleton } from "@/components/Skeletons";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { filterPageRows, type PageFilter } from "@/lib/page-filter";
 import { applyView, dayKey, defaultsFromView, matches, type Color, type Context, type Row } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
@@ -28,12 +29,15 @@ export function DatabaseView({
   inline = false,
   initialViewId,
   me,
+  pageFilter,
 }: {
   databaseId: string;
   initial?: DatabaseData;
   inline?: boolean;
   initialViewId?: string;
   me: string;
+  /** De gedeelde filters uit de kopregel van de pagina (4.8 punt 4), als deze database een blok op een pagina is. */
+  pageFilter?: PageFilter;
 }) {
   const api = useDatabase(databaseId, initial);
   const { data, error } = api;
@@ -76,9 +80,9 @@ export function DatabaseView({
   const rows = useMemo(
     () =>
       computed && data && view
-        ? applyView(computed.rows, view, data.schema, { ...ctx, people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related ?? {} })
+        ? applyView(pageFilter ? filterPageRows(computed.rows, data.schema, databaseId, pageFilter) : computed.rows, view, data.schema, { ...ctx, people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related ?? {} })
         : [],
-    [computed, data, view, ctx],
+    [computed, data, view, ctx, pageFilter, databaseId],
   );
   const ext: DbExt = useMemo(
     () => ({

@@ -382,6 +382,25 @@ pre { max-width: 100%; overflow-x: auto; }
 .editor-status .presence::before { content: ""; width: 7px; height: 7px; border-radius: 999px; background: var(--primary); box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 20%, transparent); }
 .editor-status .save { display: inline-flex; align-items: center; gap: 6px; }
 .editor-status .save.fout { color: var(--destructive); font-weight: 600; }
+/* Kopregel van een dashboardpagina (4.8 punt 4): borden en gedeelde filters voor alle live blokken. */
+.page-filter { margin: 4px 0 14px 54px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--card); display: grid; gap: 8px; }
+.pf-boards, .pf-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pf-label { font-size: 12.5px; color: var(--muted-foreground); margin-right: 4px; }
+.pf-board { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 999px; background: var(--secondary); font-size: 13px; color: inherit; text-decoration: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-board:hover { background: color-mix(in oklch, var(--secondary) 70%, var(--foreground) 8%); }
+.pf-board svg, .pf-search svg, .pf-period svg { width: 14px; height: 14px; flex: none; color: var(--muted-foreground); }
+.pf-search, .pf-period { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--background); }
+.pf-search input { border: 0 !important; background: none !important; box-shadow: none !important; outline: none; width: 190px; font-size: 13px; padding: 0 !important; height: 26px !important; }
+.pf-period select { border: 0 !important; background-color: transparent !important; box-shadow: none !important; font-size: 13px; padding: 0 22px 0 2px !important; height: 26px !important; min-height: 0; width: auto; }
+.pf-period.active { border-color: var(--primary); }
+.pf-dates { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.pf-dates input { height: 30px; font-size: 13px; padding: 0 6px; width: auto; }
+.pf-people { max-height: 300px; overflow: auto; }
+.pf-people label.menu-item { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.pf-add-menu { display: grid; gap: 4px; }
+.pf-add-menu input { margin: 2px 0 4px; }
+.pf-note { color: var(--accent-foreground); }
+@media (max-width: 700px) { .page-filter { margin-left: 0; } .pf-search input { width: 130px; } }
 .editor-loading { color: var(--muted-foreground); padding: 16px 0; }
 .bn-container.bn-container {
   --bn-font-family: var(--body);

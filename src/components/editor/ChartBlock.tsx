@@ -8,6 +8,9 @@ import { CHART_KINDS, CHART_KIND_LABELS, chartData, chartFields, metricLabel, ty
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
 import type { ChartProps } from "./schema";
+import { t } from "@/lib/teksten";
+import { filterPageRows, pageFilterActive } from "@/lib/page-filter";
+import { pageFilterStore, usePageFilter } from "./page-filter-store";
 
 /**
  * Grafiekblok voor dashboards. Haalt de database op met jouw rechten (wat je niet mag zien, telt niet mee) en ververst
@@ -24,8 +27,8 @@ function Settings({ props, update, targets, data }: { props: ChartProps; update:
         Database
         <select value={props.databaseId} onChange={(e) => update({ databaseId: e.target.value, groupBy: "", metric: "count" })}>
           <option value="">Kies een database…</option>
-          {(targets ?? []).map((t) => (
-            <option key={t.id} value={t.id}>{t.title} · {t.spaceName}</option>
+          {(targets ?? []).map((x) => (
+            <option key={x.id} value={x.id}>{x.title} · {x.spaceName}</option>
           ))}
         </select>
       </label>
@@ -128,10 +131,10 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
         () => !stale && setError("Deze database kun je niet (meer) openen."),
       );
     void load();
-    const t = setInterval(() => document.visibilityState === "visible" && load(), 60_000);
+    const timer = setInterval(() => document.visibilityState === "visible" && load(), 60_000);
     return () => {
       stale = true;
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, [props.databaseId]);
 
@@ -139,12 +142,18 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
     if (setup && editable && !targets) getRelationTargets().then(setTargets, () => setTargets([]));
   }, [setup, editable, targets]);
 
+  // Gedeelde filters uit de kopregel van de pagina (4.8 punt 4).
+  const pageFilter = usePageFilter();
+  useEffect(() => {
+    if (data) pageFilterStore.report({ id: data.id, title: data.title, people: data.people });
+  }, [data]);
+
   const result = useMemo(() => {
     if (!data) return null;
     const people = Object.fromEntries(data.people.map((p) => [p.id, p.name]));
     const { rows } = computeRows(data.rows, data.schema, { people, related: data.related ?? {} });
-    return chartData(rows, data.schema, { groupBy: props.kind === "number" ? "" : props.groupBy, metric: props.metric, onlyOpen: props.onlyOpen }, people);
-  }, [data, props.groupBy, props.metric, props.onlyOpen, props.kind]);
+    return chartData(filterPageRows(rows, data.schema, data.id, pageFilter), data.schema, { groupBy: props.kind === "number" ? "" : props.groupBy, metric: props.metric, onlyOpen: props.onlyOpen }, people);
+  }, [data, props.groupBy, props.metric, props.onlyOpen, props.kind, pageFilter]);
 
   const kind = (CHART_KINDS as readonly string[]).includes(props.kind) ? (props.kind as ChartKind) : "bar";
   const max = Math.max(1, ...(result?.points ?? []).map((p) => p.value));
@@ -154,7 +163,7 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
       <header className="chart-head">
         <ChartColumn aria-hidden />
         {data ? <Link href={`/p/${props.databaseId}`} className="chart-title">{props.title || data.title || "Grafiek"}</Link> : <span className="chart-title">{props.title || "Grafiek"}</span>}
-        {data && <span className="muted chart-metric">{metricLabel(data.schema, props.metric)}{props.onlyOpen ? " · open" : ""}</span>}
+        {data && <span className="muted chart-metric">{metricLabel(data.schema, props.metric)}{props.onlyOpen ? " · open" : ""}{pageFilterActive(pageFilter) ? ` · ${t("paginafilter.actief")}` : ""}</span>}
         {editable && (
           <button type="button" className="icon-btn" aria-label="Grafiek instellen" aria-expanded={setup} onClick={() => setSetup((s) => !s)}>
             <Settings2 aria-hidden />
