@@ -526,7 +526,13 @@ export type PageMenuInfo = Awaited<ReturnType<typeof pageMenuInfo>>;
 
 export async function listColleagues() {
   return db
-    .select({ id: users.id, name: users.name, email: users.email })
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      // Afwezig tot en met (R39), alleen als die dag nog niet voorbij is.
+      awayUntil: sql<string | null>`CASE WHEN ${users.awayUntil} >= (now() AT TIME ZONE 'Europe/Amsterdam')::date THEN ${users.awayUntil}::text END`,
+    })
     .from(users)
     .where(eq(users.active, true))
     .orderBy(asc(users.name));

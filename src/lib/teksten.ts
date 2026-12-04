@@ -54,6 +54,20 @@ const nl = {
   "afvinken.toch": "Toch afronden",
   "afvinken.annuleren": "Annuleren",
 
+  // Afwezig (R39)
+  "afwezig.tot": "afwezig tot {datum}",
+  "afwezig.titel": "Afwezig",
+  "afwezig.uitleg": "Op vakantie of ziek? Collega's zien het bij het toewijzen, en je vervanger krijgt dan ook je deadlinemails over items.",
+  "afwezig.totLabel": "Afwezig tot en met",
+  "afwezig.vervanger": "Vervanger",
+  "afwezig.geenVervanger": "Geen vervanger",
+  "afwezig.opslaan": "Opslaan",
+  "afwezig.terug": "Ik ben er weer",
+  "afwezig.nu": "Je staat als afwezig tot en met {datum}.",
+  "afwezig.mailIntro": "Goedemorgen {naam}, {wie} is afwezig tot en met {datum} en heeft jou als vervanger. Dit staat op de lijst van {wie}.",
+  "afwezig.mailTitel": "Deadlines van {wie}",
+  "afwezig.mailVoet": "Je krijgt deze mail omdat {wie} jou als vervanger heeft gekozen zolang die afwezig is.",
+
   // Agenda in Outlook (R42)
   "agenda.titel": "Agenda in Outlook",
   "agenda.uitleg": "Zie je deadlines van items en to-do's met een datum in je eigen agenda. Alleen-lezen; Outlook haalt ze een paar keer per dag op.",

@@ -1,5 +1,6 @@
 "use client";
 
+import { awayLabel } from "@/lib/away-model";
 import { useEffect, useRef, useState } from "react";
 import { Check, Mail, MapPin, Paperclip, Phone, Play, Plus, Search, Square } from "lucide-react";
 import { startTimerAction, stopTimerAction } from "@/app/actions";
@@ -17,7 +18,7 @@ import { formatId } from "@/lib/db-compute";
 import { Popover } from "./Popover";
 import { useDbExt } from "./context";
 
-export type People = { id: string; name: string }[];
+export type People = { id: string; name: string; awayUntil?: string | null }[];
 
 // ---------------------------------------------------------------------------------------------
 // Weergave
@@ -68,9 +69,15 @@ export function ValueDisplay({ property, value, people }: { property: Property; 
     case "person":
       return (
         <span className="chips">
-          {(value as string[]).map((id) => (
-            <span key={id} className="person">{people.find((p) => p.id === id)?.name ?? "Onbekend"}</span>
-          ))}
+          {(value as string[]).map((id) => {
+            const p = people.find((x) => x.id === id);
+            const away = p?.awayUntil ? awayLabel(p.awayUntil) : null;
+            return (
+              <span key={id} className={away ? "person is-away" : "person"} title={away ? `${p!.name}, ${away}` : undefined}>
+                {p?.name ?? "Onbekend"}
+              </span>
+            );
+          })}
         </span>
       );
     case "date":
@@ -414,6 +421,7 @@ function PersonCell({ property, value, onChange, people }: CellProps) {
             >
               <span className="check">{selected.includes(p.id) ? <Check aria-hidden /> : null}</span>
               <span className="person">{p.name}</span>
+              {p.awayUntil && <span className="person-away">{awayLabel(p.awayUntil)}</span>}
             </button>
           </li>
         ))}

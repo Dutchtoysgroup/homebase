@@ -138,7 +138,74 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
       console.error(`Herinneringen voor ${p.id} mislukt:`, e instanceof Error ? e.message : e);
     }
   }
+  if (send) await standInMails({ today, send, result, loadRules, rules });
+
   // Oude regels opruimen.
   await db.delete(sentLog).where(lt(sentLog.at, sql`now() - interval '60 days'`));
   return result;
+}
+
+/**
+ * Afwezig (R39): wie afwezig is en een vervanger heeft, laat de deadlinemail over zijn of haar items ook naar de
+ * vervanger gaan. Alleen items (to-do's zijn van jou alleen) en alleen items die de vervanger zelf mag zien. Volgt de
+ * mailinstelling van de afwezige; staat die op "uit", dan geldt de afspraak van het team.
+ */
+async function standInMails(ctx: {
+  today: string;
+  send: (to: string, mail: { subject: string; text: string; html: string }) => Promise<void>;
+  result: DigestRun;
+  loadRules: (ids: string[]) => Promise<void>;
+  rules: Map<string, TeamMailRule>;
+}) {
+  const { today, send, result } = ctx;
+  const away = await db
+    .select({ id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, awayUntil: users.awayUntil, deadlineMail: users.deadlineMail, standInId: users.standInId })
+    .from(users)
+    .where(and(eq(users.active, true), sql`${users.awayUntil} >= ${today}::date`, sql`${users.standInId} IS NOT NULL`));
+  for (const a of away) {
+    try {
+      const [s] = await db
+        .select({ id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active })
+        .from(users)
+        .where(and(eq(users.id, a.standInId!), eq(users.active, true)));
+      if (!s || !s.email.includes("@") || s.id === a.id) continue;
+      const absent: CurrentUser = { id: a.id, name: a.name, email: a.email, isAdmin: a.isAdmin, active: true };
+      const standIn: CurrentUser = s;
+      const items = (await myTasks(absent)).filter((t) => t.kind === "item");
+      if (!items.length) continue;
+      await ctx.loadRules([...new Set(items.map((t) => t.databaseId))]);
+      const muted = new Set((await db.select({ id: mailMutes.databaseId }).from(mailMutes).where(eq(mailMutes.userId, s.id))).map((m) => m.id));
+      const setting = parseDeadlineMail(a.deadlineMail);
+      const due = mailDue(items, { today, reminderEmail: false, deadlineMail: setting === "uit" ? "team" : setting, ruleOf: (id) => ctx.rules.get(id) ?? DEFAULT_TEAM_MAIL, muted });
+      // Alleen wat de vervanger zelf mag zien: een afgeschermd bord blijft afgeschermd.
+      const { getPageAccess } = await import("./access");
+      const visible = async (list: typeof items) => {
+        const out: typeof items = [];
+        for (const t of list) {
+          try {
+            await getPageAccess(standIn, t.id);
+            out.push(t);
+          } catch {
+            /* niet zichtbaar voor de vervanger */
+          }
+        }
+        return out;
+      };
+      const mail = { today: await visible(due.today), tomorrow: await visible(due.tomorrow), soon: await visible(due.soon) };
+      const all = [...mail.today, ...mail.tomorrow, ...mail.soon];
+      const key = `vervang:${a.id}:${today}`;
+      if (!all.length || !(await claim(s.id, key))) continue;
+      try {
+        const boards = [...new Map(all.map((t) => [t.databaseId, { id: t.databaseId, title: t.databaseTitle }])).values()];
+        await send(s.email, reminderMail({ name: s.name, today, due: mail, boards, appUrl: appUrl(), forPerson: { name: a.name, until: a.awayUntil! } }));
+        result.mails++;
+      } catch (e) {
+        await release(s.id, key);
+        throw e;
+      }
+    } catch (e) {
+      result.failed++;
+      console.error(`Mail voor de vervanger van ${a.id} mislukt:`, e instanceof Error ? e.message : e);
+    }
+  }
 }

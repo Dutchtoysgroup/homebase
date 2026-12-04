@@ -1,5 +1,6 @@
 "use client";
 
+import { awayLabel } from "@/lib/away-model";
 import { useState } from "react";
 import { Check, Search, UserRound } from "lucide-react";
 import { dayKey, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
@@ -53,8 +54,10 @@ function Avatars({ ids, people }: { ids: string[]; people: People }) {
   return (
     <span className="mb-avatars">
       {ids.slice(0, 3).map((id) => {
-        const name = people.find((p) => p.id === id)?.name ?? "Onbekend";
-        return <span key={id} className="mb-avatar" title={name}>{initials(name)}</span>;
+        const p = people.find((x) => x.id === id);
+        const name = p?.name ?? "Onbekend";
+        const away = p?.awayUntil ? awayLabel(p.awayUntil) : null;
+        return <span key={id} className={away ? "mb-avatar is-away" : "mb-avatar"} title={away ? `${name}, ${away}` : name}>{initials(name)}</span>;
       })}
       {ids.length > 3 && <span className="mb-avatar more">+{ids.length - 3}</span>}
     </span>
@@ -67,7 +70,7 @@ function PeopleCell({ column, value, people, editable, onChange }: { column: Pro
   if (!editable) return <div className="mb-people"><Avatars ids={selected} people={people} /></div>;
   const list = people.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
   return (
-    <Popover label={`${column.name} kiezen`} triggerClassName="mb-people" trigger={<Avatars ids={selected} people={people} />} width={240} onClose={() => setQ("")}>
+    <Popover label={`${column.name} kiezen`} triggerClassName="mb-people" trigger={<Avatars ids={selected} people={people} />} width={280} onClose={() => setQ("")}>
       <div className="pop-search"><Search aria-hidden /><input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" placeholder="Zoek een collega" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
       <ul className="opt-list" role="listbox" aria-multiselectable>
         {list.map((p) => (
@@ -75,6 +78,7 @@ function PeopleCell({ column, value, people, editable, onChange }: { column: Pro
             <button type="button" role="option" aria-selected={selected.includes(p.id)} onClick={() => onChange(selected.includes(p.id) ? selected.filter((s) => s !== p.id) : [...selected, p.id])}>
               <span className="check">{selected.includes(p.id) ? <Check aria-hidden /> : null}</span>
               <span className="mb-avatar small" aria-hidden>{initials(p.name)}</span> {p.name}
+              {p.awayUntil && <span className="person-away">{awayLabel(p.awayUntil)}</span>}
             </button>
           </li>
         ))}

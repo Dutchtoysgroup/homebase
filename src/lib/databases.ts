@@ -52,8 +52,8 @@ export interface DatabaseData {
   schema: DbSchema;
   rows: Row[];
   canEdit: boolean;
-  /** Actieve collega's (voor het persoonsveld) en iedereen die in de rijen genoemd wordt. */
-  people: { id: string; name: string }[];
+  /** Actieve collega's (voor het persoonsveld) en iedereen die in de rijen genoemd wordt; awayUntil als ze afwezig zijn (R39). */
+  people: { id: string; name: string; awayUntil?: string | null }[];
   /** Databases waar relatievelden naar wijzen en die jij mag lezen, met hun rijen (voor titels en samentellingen). */
   related: Record<string, RelatedDb>;
   /** Jij mag velden en weergaven aanpassen (bewerkrecht, en bij een vergrendelde database volledige toegang). */
@@ -339,7 +339,7 @@ export async function getDatabase(user: CurrentUser, databaseId: string, opts: L
   const skip = skippedGroups(fullSchema, opts);
   const [everyRow, people, { perms, rules }] = await Promise.all([
     rowsOf(databaseId).then((found) => found.map(toRow)),
-    db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name)),
+    import("./away").then((m) => m.activePeople()),
     boardPerms(user, databaseId, fullSchema, access.level),
   ]);
   // Dichte archiefgroepen (R5): die items gaan niet mee, alleen het aantal.
@@ -850,7 +850,7 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
   if (access.page.kind !== "row" || !access.page.parentId) return null;
   const full = await loadSchema(access.page.parentId);
   const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
-  const people = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name));
+  const people = await (await import("./away")).activePeople();
   let perms: BoardPerms = NO_LIMITS;
   const dbLevel = (await getPageAccessCached(user, access.page.parentId)).level;
   if (full.board) perms = (await boardPerms(user, access.page.parentId, full, dbLevel)).perms;

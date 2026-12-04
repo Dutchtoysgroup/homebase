@@ -1,3 +1,6 @@
+import { t } from "./teksten";
+import { shortDay } from "./away-model";
+
 /**
  * Herinneringen en overzichtsmails: pure functies (geen database), zodat ze te testen zijn. Zie src/lib/digest.ts.
  */
@@ -185,8 +188,11 @@ export function reminderMail(input: {
   /** Borden in deze mail, voor "Geen mails meer over dit bord". */
   boards?: { id: string; title: string }[];
   appUrl: string;
+  /** Afwezig (R39): de mail gaat naar de vervanger over de items van deze persoon. */
+  forPerson?: { name: string; until: string };
 }) {
   const soon = input.due.soon ?? [];
+  const wie = input.forPerson?.name.split(" ")[0] ?? "";
   const n = input.due.today.length + input.due.tomorrow.length + soon.length;
   // Items openen in het paneel op Mijn werk; to-do's als pagina.
   const href = (t: DueTask & Partial<MailTask>) => (t.kind === "item" ? `${input.appUrl}/mijn-werk?item=${t.id}` : `${input.appUrl}/p/${t.id}`);
@@ -194,15 +200,19 @@ export function reminderMail(input: {
   const later = (t: DueTask & Partial<MailTask>) => ({ ...item(t), meta: `${t.databaseTitle} · ${dayLabel(t.day, input.today)}` });
   return listMail({
     kicker: "Homebase · deadlines",
-    title: soon.length ? (n === 1 ? "Eén deadline komt eraan" : `${n} deadlines komen eraan`) : n === 1 ? "Eén deadline vandaag of morgen" : `${n} deadlines vandaag of morgen`,
-    intro: `Goedemorgen ${input.name.split(" ")[0]}, dit staat op je lijst.`,
+    title: input.forPerson
+      ? t("afwezig.mailTitel", { wie })
+      : soon.length ? (n === 1 ? "Eén deadline komt eraan" : `${n} deadlines komen eraan`) : n === 1 ? "Eén deadline vandaag of morgen" : `${n} deadlines vandaag of morgen`,
+    intro: input.forPerson
+      ? t("afwezig.mailIntro", { naam: input.name.split(" ")[0], wie, datum: shortDay(input.forPerson.until, input.today) })
+      : `Goedemorgen ${input.name.split(" ")[0]}, dit staat op je lijst.`,
     sections: [
       { title: "Vandaag", items: input.due.today.map(item) },
       { title: "Morgen", items: input.due.tomorrow.map(item) },
       { title: "Binnenkort", items: soon.map(later) },
     ],
     links: (input.boards ?? []).map((b) => ({ label: `Geen mails meer over ${b.title || "Naamloos"}`, href: `${input.appUrl}/mail/stil/${b.id}` })),
-    footer: "Je krijgt deze mail omdat je eigenaar bent van deze items of herinneringen per mail aan hebt staan.",
+    footer: input.forPerson ? t("afwezig.mailVoet", { wie }) : "Je krijgt deze mail omdat je eigenaar bent van deze items of herinneringen per mail aan hebt staan.",
     appUrl: input.appUrl,
   });
 }

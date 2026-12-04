@@ -597,6 +597,12 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   weken op vakantie is, dan moet je dat zien.
 - **Voorstel:** een eenvoudige **afwezig tot**-instelling per persoon. Bij het toewijzen toont het personenveld
   "afwezig tot 15 dec". Deadlinemails gaan dan ook naar de vervanger, als die is ingesteld.
+- **Gebouwd (versie 1.39.0):** *Instellingen › Afwezig*: een dag (tot en met) en een vervanger. Het personenveld op
+  borden en in tabellen toont "afwezig tot 15 dec" in de keuzelijst, en een gestippeld rondje met die tekst als
+  tooltip. Zolang je afwezig bent, krijgt je vervanger 's ochtends een eigen mail "Deadlines van Ann" met je items
+  (geen to-do's), alleen die de vervanger zelf mag zien, en volgens jouw mailinstelling (staat die uit, dan de
+  afspraak van het team). Na de dag ben je vanzelf weer aanwezig. API: `get_away`, `set_away`, en `awayUntil` in
+  `list_colleagues`. Code: `src/lib/away.ts`.
 
 #### 0.6.4 Wie houdt het geheel bij? (nieuw)
 

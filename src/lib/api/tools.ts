@@ -148,6 +148,21 @@ export const TOOLS: Tool[] = [
     run: async (user) => (await import("@/lib/settings")).getSettings(user),
   }),
   tool({
+    name: "get_away",
+    description: "Of je als afwezig staat (awayUntil, tot en met die dag) en wie je vervanger is (standIn).",
+    input: z.object({}),
+    write: false,
+    run: async (user) => (await import("@/lib/away")).getAway(user),
+  }),
+  tool({
+    name: "set_away",
+    description:
+      "Zet jezelf als afwezig tot en met een dag (awayUntil, JJJJ-MM-DD), of weer aanwezig (awayUntil: null). Met standInId kies je een vervanger (een collega-id uit list_colleagues; null = geen): die krijgt zolang je afwezig bent ook je deadlinemails over items die de vervanger zelf mag zien. Collega's zien \"afwezig tot\" in het personenveld.",
+    input: z.object({ awayUntil: day.nullable().optional(), standInId: uuid.nullable().optional() }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/away")).setAway(user, i),
+  }),
+  tool({
     name: "update_settings",
     description:
       "Wijzig je persoonlijke instellingen. narrowPages: true = pagina's in leesbreedte, false = over de hele breedte (standaard). updateReminder: hoe vaak de desktop-app een melding geeft om bij te werken: \"elke\" = bij elke nieuwe versie (standaard), \"tien\" = pas als er tien nieuwe versies zijn, \"dagelijks\" = hooguit één keer per dag.",
@@ -195,7 +210,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "list_colleagues",
-    description: "Actieve collega's in Homebase (id, naam, e-mail), om mee te delen of in een persoonsveld te zetten.",
+    description: "Actieve collega's in Homebase (id, naam, e-mail, en awayUntil als iemand afwezig is), om mee te delen of in een persoonsveld te zetten.",
     input: z.object({}),
     write: false,
     run: async () => access.listColleagues(),

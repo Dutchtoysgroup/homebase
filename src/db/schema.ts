@@ -1,5 +1,6 @@
 import {
   pgSchema,
+  date,
   uuid,
   text,
   boolean,
@@ -80,6 +81,10 @@ export const users = app.table(
     /** Focus: de timer die loopt of klaarstaat (FocusTimer). Leeg = niets. */
     focusTimer: jsonb("focus_timer"),
     onboardingPageId: uuid("onboarding_page_id"),
+    /** Afwezig tot en met deze dag (R39), bijvoorbeeld vakantie. Leeg = aanwezig. */
+    awayUntil: date("away_until", { mode: "string" }),
+    /** Wie je vervangt als je afwezig bent: krijgt dan ook je deadlinemails over items (R39). */
+    standInId: uuid("stand_in_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("users_email_idx").on(t.email)],

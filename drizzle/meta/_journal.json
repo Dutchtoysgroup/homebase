@@ -253,6 +253,13 @@
       "when": 1796377578680,
       "tag": "0035_agenda_feed",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796377796746,
+      "tag": "0036_afwezig",
+      "breakpoints": true
     }
   ]
 }

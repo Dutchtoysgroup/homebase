@@ -2123,3 +2123,12 @@ button.mw-stat { cursor: pointer; }
 .copy-field input { flex: 1; min-width: 0; font: 13px/1.4 var(--font-mono, ui-monospace, monospace); padding: 6px 10px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--card); color: inherit; }
 .copy-field .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .agenda-feed-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Afwezig (R39) */
+.away-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.away-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted-foreground); }
+.away-form input, .away-form select { font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--card); color: var(--foreground); min-width: 180px; }
+.away-now { margin: 0; font-size: 14px; font-weight: 600; }
+.person-away { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; padding-left: 8px; }
+.person.is-away { opacity: .7; }
+.mb-avatar.is-away { opacity: .55; outline: 1px dashed var(--muted-foreground); outline-offset: 1px; }

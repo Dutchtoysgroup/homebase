@@ -1019,3 +1019,19 @@ export async function removeCalendarFeedAction() {
   await (await import("@/lib/agenda-feed")).removeCalendarFeed(user);
   revalidatePath("/instellingen");
 }
+
+// ---- Afwezig (R39) ----
+
+export async function saveAwayAction(form: FormData) {
+  const user = await requireUser();
+  const until = str(form, "awayUntil").trim();
+  const standIn = str(form, "standInId").trim();
+  await (await import("@/lib/away")).setAway(user, { awayUntil: until || null, standInId: standIn ? id.parse(standIn) : null });
+  revalidatePath("/", "layout");
+}
+
+export async function clearAwayAction() {
+  const user = await requireUser();
+  await (await import("@/lib/away")).setAway(user, { awayUntil: null });
+  revalidatePath("/", "layout");
+}

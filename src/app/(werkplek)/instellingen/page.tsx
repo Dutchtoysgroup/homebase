@@ -7,7 +7,10 @@ import { SettingsHeader } from "@/components/SettingsHeader";
 import { UPDATE_REMINDERS, UPDATE_REMINDER_TEXT } from "@/lib/update-reminder";
 import { DEADLINE_MAILS, DEADLINE_MAIL_TEXT, DIGESTS, DIGEST_TEXT } from "@/lib/digest-model";
 import { listMutedBoards } from "@/lib/mail-mutes";
-import { removeCalendarFeedAction, resetCalendarFeedAction, setBoardMailMutedAction } from "@/app/actions";
+import { clearAwayAction, removeCalendarFeedAction, resetCalendarFeedAction, saveAwayAction, setBoardMailMutedAction } from "@/app/actions";
+import { getAway } from "@/lib/away";
+import { listColleagues } from "@/lib/access";
+import { shortDay } from "@/lib/away-model";
 import { getCalendarFeed } from "@/lib/agenda-feed";
 import { t } from "@/lib/teksten";
 import { CopyField } from "@/components/CopyField";
@@ -17,7 +20,7 @@ export const metadata = { title: "Instellingen" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [settings, muted, feed] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user)]);
+  const [settings, muted, feed, away, colleagues] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues()]);
   return (
     <article className="page page-plain">
       <SettingsHeader isAdmin={user.isAdmin}>Alleen voor jou. Ze gelden overal waar je inlogt, ook in de app.</SettingsHeader>
@@ -129,6 +132,33 @@ export default async function SettingsPage() {
           </ul>
         </section>
       )}
+
+      <section className="section" aria-labelledby="afwezig">
+        <h2 id="afwezig">{t("afwezig.titel")}</h2>
+        <p className="muted settings-note">{t("afwezig.uitleg")}</p>
+        {away.awayUntil && <p className="away-now">{t("afwezig.nu", { datum: shortDay(away.awayUntil) })}</p>}
+        <form action={saveAwayAction} className="away-form">
+          <label>
+            <span>{t("afwezig.totLabel")}</span>
+            <input type="date" name="awayUntil" defaultValue={away.awayUntil ?? ""} />
+          </label>
+          <label>
+            <span>{t("afwezig.vervanger")}</span>
+            <select name="standInId" defaultValue={away.standIn?.id ?? ""}>
+              <option value="">{t("afwezig.geenVervanger")}</option>
+              {colleagues.filter((c) => c.id !== user.id).map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+          <SubmitButton className="btn">{t("afwezig.opslaan")}</SubmitButton>
+        </form>
+        {away.awayUntil && (
+          <form action={clearAwayAction}>
+            <SubmitButton className="btn ghost small">{t("afwezig.terug")}</SubmitButton>
+          </form>
+        )}
+      </section>
 
       <section className="section" aria-labelledby="agenda">
         <h2 id="agenda">{t("agenda.titel")}</h2>
