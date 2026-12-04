@@ -650,6 +650,29 @@ export const TOOLS: Tool[] = [
     run: async (user) => dbs.myTasks(user),
   }),
   tool({
+    name: "get_calendar_feed",
+    description:
+      "Je persoonlijke agendalink (ICS) om Mijn werk in Outlook te abonneren: open to-do's en items met een datum, met titel. Alleen-lezen. Geeft url (of null als je er nog geen hebt) en lastUsedAt. Maken of vervangen: reset_calendar_feed.",
+    input: z.object({}),
+    write: false,
+    run: async (user) => {
+      const feed = await (await import("@/lib/agenda-feed")).getCalendarFeed(user);
+      return feed ? { url: feed.url, createdAt: feed.createdAt, lastUsedAt: feed.lastUsedAt } : { url: null };
+    },
+  }),
+  tool({
+    name: "reset_calendar_feed",
+    description:
+      "Maak je agendalink (ICS) voor Outlook, of een nieuwe (de oude werkt dan meteen niet meer). Met remove: true zet je de link uit. Deel de link niet: wie hem heeft, ziet de titels van je werk.",
+    input: z.object({ remove: z.boolean().optional() }),
+    write: true,
+    run: async (user, i) => {
+      const feed = await import("@/lib/agenda-feed");
+      if (i.remove) return (await feed.removeCalendarFeed(user), { url: null });
+      return feed.resetCalendarFeed(user);
+    },
+  }),
+  tool({
     name: "add_task",
     description: "Zet snel een taak erbij, eventueel op een dag: in je To Do als je die nog hebt, anders in de eerste takenlijst van je Notities. Meer mogelijkheden (lijst, prioriteit, herinnering, herhalen): add_note.",
     input: z.object({ title: z.string().min(1).max(300), day: day.optional() }),

@@ -53,6 +53,17 @@ const nl = {
   "afvinken.openSubitems": "{n} subitems staan nog open; die blijven open.",
   "afvinken.toch": "Toch afronden",
   "afvinken.annuleren": "Annuleren",
+
+  // Agenda in Outlook (R42)
+  "agenda.titel": "Agenda in Outlook",
+  "agenda.uitleg": "Zie je deadlines van items en to-do's met een datum in je eigen agenda. Alleen-lezen; Outlook haalt ze een paar keer per dag op.",
+  "agenda.maken": "Agendalink maken",
+  "agenda.hoe": "Outlook: Agenda toevoegen › Abonneren vanaf internet › plak deze link.",
+  "agenda.geheim": "Iedereen met deze link ziet de titels van je werk. Deel hem niet.",
+  "agenda.opnieuw": "Nieuwe link maken",
+  "agenda.opnieuwVraag": "De oude link stopt. Klik nog eens",
+  "agenda.uit": "Link uitzetten",
+  "agenda.laatst": "Laatst opgehaald: {wanneer}.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

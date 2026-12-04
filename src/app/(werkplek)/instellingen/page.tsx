@@ -7,13 +7,17 @@ import { SettingsHeader } from "@/components/SettingsHeader";
 import { UPDATE_REMINDERS, UPDATE_REMINDER_TEXT } from "@/lib/update-reminder";
 import { DEADLINE_MAILS, DEADLINE_MAIL_TEXT, DIGESTS, DIGEST_TEXT } from "@/lib/digest-model";
 import { listMutedBoards } from "@/lib/mail-mutes";
-import { setBoardMailMutedAction } from "@/app/actions";
+import { removeCalendarFeedAction, resetCalendarFeedAction, setBoardMailMutedAction } from "@/app/actions";
+import { getCalendarFeed } from "@/lib/agenda-feed";
+import { t } from "@/lib/teksten";
+import { CopyField } from "@/components/CopyField";
+import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 
 export const metadata = { title: "Instellingen" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [settings, muted] = await Promise.all([getSettings(user), listMutedBoards(user)]);
+  const [settings, muted, feed] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user)]);
   return (
     <article className="page page-plain">
       <SettingsHeader isAdmin={user.isAdmin}>Alleen voor jou. Ze gelden overal waar je inlogt, ook in de app.</SettingsHeader>
@@ -125,6 +129,32 @@ export default async function SettingsPage() {
           </ul>
         </section>
       )}
+
+      <section className="section" aria-labelledby="agenda">
+        <h2 id="agenda">{t("agenda.titel")}</h2>
+        <p className="muted settings-note">{t("agenda.uitleg")}</p>
+        {feed ? (
+          <div className="agenda-feed">
+            <CopyField value={feed.url} label={t("agenda.titel")} />
+            <p className="muted settings-note">
+              {t("agenda.hoe")} {t("agenda.geheim")}
+              {feed.lastUsedAt && <> {t("agenda.laatst", { wanneer: feed.lastUsedAt.toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "medium", timeStyle: "short" }) })}</>}
+            </p>
+            <div className="agenda-feed-actions">
+              <form action={resetCalendarFeedAction}>
+                <ConfirmSubmit className="btn ghost small" confirm={t("agenda.opnieuwVraag")}>{t("agenda.opnieuw")}</ConfirmSubmit>
+              </form>
+              <form action={removeCalendarFeedAction}>
+                <SubmitButton className="btn ghost small">{t("agenda.uit")}</SubmitButton>
+              </form>
+            </div>
+          </div>
+        ) : (
+          <form action={resetCalendarFeedAction}>
+            <SubmitButton className="btn">{t("agenda.maken")}</SubmitButton>
+          </form>
+        )}
+      </section>
 
       <section className="section" aria-labelledby="woorden">
         <h2 id="woorden">Woorden in Homebase</h2>

@@ -246,6 +246,13 @@
       "when": 1796376881255,
       "tag": "0034_zoeken_velden",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796377578680,
+      "tag": "0035_agenda_feed",
+      "breakpoints": true
     }
   ]
 }

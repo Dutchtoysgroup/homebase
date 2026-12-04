@@ -42,6 +42,6 @@ export default async function proxy(req: NextRequest, ev: NextFetchEvent) {
 export const config = {
   matcher: [
     // Niet voor bestanden en niet voor de paden waar in- of uitgelogd wordt (die zetten zelf de cookie).
-    "/((?!_next/static|_next/image|icon.svg|favicon.ico|api/auth|auth/|desktop/login|api/v1|api/mcp|mcp|oauth).*)",
+    "/((?!_next/static|_next/image|icon.svg|favicon.ico|api/auth|auth/|desktop/login|agenda/|api/v1|api/mcp|mcp|oauth).*)",
   ],
 };

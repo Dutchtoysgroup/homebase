@@ -644,6 +644,12 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
     abonneer je één keer in Outlook. Alleen-lezen, met een geheime link die je opnieuw kunt maken.
   - Eenvoudig en zonder rechten in Microsoft 365. Wel een AVG-afweging: titels van items komen dan in Outlook te
     staan. Mag dat (vraag 36)?
+- **Gebouwd (versie 1.39.0):** *Instellingen › Agenda in Outlook* maakt een geheime link
+  (`/agenda/<id>.<geheim>.ics`). Erin staan je open to-do's en items met een datum, met titel (vraag 36: "Ja, met
+  titels"): zonder tijd als hele dag, met tijd als afspraak van een half uur, met een link terug naar het item. Het
+  geheim is een HMAC met `AUTH_SECRET`, dus de database bevat niets waarmee je de link kunt namaken, en je ziet hem
+  altijd terug. *Nieuwe link maken* zet de oude meteen uit; *Link uitzetten* haalt hem weg. Ook via de API
+  (`get_calendar_feed`, `reset_calendar_feed`). Code: `src/lib/agenda-feed.ts`.
 
 **R43. Bestanden: Box of Homebase?**
 - `files.ts` zegt nu "Zet het in Box en plak de link" boven 25 MB. Bij Monday staan bestanden in Monday. Na de overstap

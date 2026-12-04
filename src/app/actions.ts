@@ -1005,3 +1005,17 @@ export async function sendFeedbackAction(input: {
     return { ok: false, error: "Er ging iets mis bij het versturen. Probeer het zo nog eens." };
   }
 }
+
+// ---- Agendafeed (R42) ----
+
+export async function resetCalendarFeedAction() {
+  const user = await requireUser();
+  await (await import("@/lib/agenda-feed")).resetCalendarFeed(user);
+  revalidatePath("/instellingen");
+}
+
+export async function removeCalendarFeedAction() {
+  const user = await requireUser();
+  await (await import("@/lib/agenda-feed")).removeCalendarFeed(user);
+  revalidatePath("/instellingen");
+}

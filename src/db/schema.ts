@@ -124,6 +124,17 @@ export const apiTokens = app.table(
 );
 
 /**
+ * Persoonlijke agendafeed (R42): één geheime link per gebruiker om Mijn werk in Outlook te abonneren. Hier staat alleen
+ * het id; het geheim in de link is een HMAC daarvan met AUTH_SECRET. Opnieuw maken = nieuw id, de oude link werkt niet meer.
+ */
+export const calendarFeeds = app.table("calendar_feeds", {
+  userId: uuid("user_id").primaryKey(),
+  feedId: uuid("feed_id").notNull().unique().defaultRandom(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+});
+
+/**
  * Meldingen (het belletje bovenin): iemand noemde je met @, deelde een pagina, voegde je toe aan een ruimte of zette
  * je in een persoonsveld. Eén regel per ontvanger.
  */

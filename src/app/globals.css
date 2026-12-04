@@ -2116,3 +2116,10 @@ button.mw-stat { cursor: pointer; }
 .glossary > div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; }
 .glossary dt { font-weight: 600; }
 .glossary dd { margin: 0; color: var(--muted-foreground); }
+
+/* Agenda in Outlook (R42) */
+.agenda-feed { display: grid; gap: 8px; }
+.copy-field { display: flex; gap: 8px; align-items: center; max-width: 720px; }
+.copy-field input { flex: 1; min-width: 0; font: 13px/1.4 var(--font-mono, ui-monospace, monospace); padding: 6px 10px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--card); color: inherit; }
+.copy-field .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.agenda-feed-actions { display: flex; gap: 8px; flex-wrap: wrap; }
