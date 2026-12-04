@@ -22,8 +22,12 @@ const INLINE_TYPES = new Set([
   "audio/wav",
 ]);
 
-export async function saveUpload(user: CurrentUser, pageId: string, file: File) {
-  const access = await requirePageLevel(user, pageId, can.edit);
+/**
+ * Een bestand bij een pagina opslaan. `forComment`: een bijlage bij een update; dan is "Kan reageren" genoeg (het
+ * bestand komt niet in de pagina zelf, alleen in de update).
+ */
+export async function saveUpload(user: CurrentUser, pageId: string, file: File, opts: { forComment?: boolean } = {}) {
+  const access = await requirePageLevel(user, pageId, opts.forComment ? can.comment : can.edit);
   if (access.page.deletedAt) throw new AccessError("Deze pagina staat in de prullenbak.");
   if (file.size > MAX_UPLOAD_BYTES) throw new AccessError(t("bestanden.teGroot"));
   if (file.size === 0) throw new AccessError("Dit bestand is leeg.");

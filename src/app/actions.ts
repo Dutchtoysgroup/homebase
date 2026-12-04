@@ -659,7 +659,7 @@ export async function editCommentAction(commentId: string, input: unknown) {
   const user = await requireUser();
   return commentAction(async () => {
     const lib = await commentsLib();
-    await lib.editComment(user, id.parse(commentId), lib.commentInput.pick({ body: true, mentions: true }).parse(input));
+    await lib.editComment(user, id.parse(commentId), lib.editCommentInput.parse(input));
     return {};
   });
 }

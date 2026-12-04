@@ -1303,7 +1303,27 @@ a.menu-item { text-decoration: none; }
 @media (hover: none) { .comment-tools { opacity: 1; } }
 .comment-tools .icon-btn { width: 24px; height: 24px; }
 .comment-tools .icon-btn svg { width: 13px; height: 13px; }
-.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; margin-top: 2px; }
+.comment-body { overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; margin-top: 2px; }
+.comment-body p { margin: 0; white-space: pre-wrap; }
+.comment-body p + p, .comment-body p + ul, .comment-body p + ol, .comment-body ul + p, .comment-body ol + p { margin-top: 6px; }
+.comment-body ul, .comment-body ol { margin: 2px 0; padding-left: 20px; }
+.comment-body li { margin: 1px 0; }
+.comment-body code { font-size: 12.5px; background: var(--hover); border-radius: 4px; padding: 1px 4px; }
+.comment-attachments { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.comment-attachment { position: relative; display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; background: var(--background); }
+.comment-attachment > a { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; color: inherit; text-decoration: none; min-width: 0; }
+.comment-attachment > a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.comment-attachment > a svg { width: 14px; height: 14px; flex: none; color: var(--muted-foreground, var(--muted)); }
+.comment-attachment > a:hover { background: var(--hover); }
+.comment-attachment.image > a { padding: 0; }
+.comment-attachment.image img { display: block; max-height: 140px; max-width: 220px; border-radius: 5px; object-fit: cover; }
+.comment-attachment.image img { min-width: 48px; min-height: 48px; background: var(--hover); }
+.comment-composer .comment-attachment.image img { max-height: 72px; max-width: 120px; }
+.comment-composer .comment-attachments { margin-top: 0; }
+.comment-attachment-remove { width: 20px; height: 20px; margin-right: 2px; font-size: 14px; line-height: 1; }
+.comment-attachment.image .comment-attachment-remove { position: absolute; top: 3px; right: 3px; margin: 0; background: var(--background); border-radius: 50%; }
+.comment-format { display: inline-flex; gap: 1px; }
+.comment-format .icon-btn svg { width: 15px; height: 15px; }
 .comment-body a { color: var(--accent-foreground); }
 .mention-chip { color: var(--accent-foreground); background: var(--accent); border-radius: 5px; padding: 0 3px; font-weight: 500; }
 .comment-reply { margin: 0; }
@@ -1316,8 +1336,9 @@ a.menu-item { text-decoration: none; }
 }
 .comment-composer textarea:focus { outline: 2px solid var(--ring); outline-offset: -1px; }
 .comment-composer-actions { display: none; align-items: center; justify-content: flex-end; gap: 6px; }
-.comment-composer:focus-within .comment-composer-actions, .comment-composer:has(textarea:not(:placeholder-shown)) .comment-composer-actions { display: flex; }
+.comment-composer:focus-within .comment-composer-actions, .comment-composer:has(textarea:not(:placeholder-shown)) .comment-composer-actions, .comment-composer:has(.comment-attachments) .comment-composer-actions { display: flex; flex-wrap: wrap; }
 .comment-composer-actions .hint { margin-right: auto; font-size: 12px; }
+@media (max-width: 640px) { .comment-composer-actions .hint { display: none; } .comment-format { margin-right: auto; } }
 .comment-mentions { position: absolute; z-index: 40; top: 100%; left: 0; margin: 4px 0 0; padding: 4px; list-style: none; min-width: 220px;
   background: var(--material-popover); border: 1px solid var(--hairline); border-radius: 10px; box-shadow: var(--shadow-lg); }
 .comment-mentions .menu-item.active { background: var(--secondary); }

@@ -438,6 +438,8 @@ export const comments = app.table(
     /** Vastgezet bovenaan (alleen op de eerste reactie van een gesprek). */
     pinnedAt: timestamp("pinned_at", { withTimezone: true }),
     pinnedBy: uuid("pinned_by").references(() => users.id),
+    /** Bijlagen: bestanden op de pagina ("id/naam") of https-links (Box, SharePoint), zoals in een bestandsveld. */
+    attachments: jsonb("attachments").$type<string[]>().notNull().default([]),
   },
   (t) => [index("comments_page_idx").on(t.pageId, t.createdAt), index("comments_parent_idx").on(t.parentId)],
 );

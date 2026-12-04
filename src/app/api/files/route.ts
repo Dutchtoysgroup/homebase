@@ -3,7 +3,7 @@ import { auth } from "@/auth";
 import { getUser, AccessError } from "@/lib/access";
 import { saveUpload } from "@/lib/files";
 
-/** Upload vanuit de editor (R25). Formulier met "file" en "pageId". */
+/** Upload vanuit de editor (R25), een bestandsveld of een update. Formulier met "file", "pageId" en eventueel purpose=comment. */
 export async function POST(req: Request) {
   const session = await auth();
   const user = session?.user?.id ? await getUser(session.user.id) : undefined;
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Geen bestand ontvangen." }, { status: 400 });
   }
   try {
-    return NextResponse.json(await saveUpload(user, pageId, file));
+    return NextResponse.json(await saveUpload(user, pageId, file, { forComment: form.get("purpose") === "comment" }));
   } catch (e) {
     if (e instanceof AccessError) return NextResponse.json({ error: e.message }, { status: 403 });
     throw e;

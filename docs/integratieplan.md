@@ -1791,7 +1791,20 @@ Monday-kaart rechts in beeld, te openen vanuit het bord, Mijn werk, de Inbox, ee
   ruimte waar je zelf in zit; alle leden die de pagina kunnen openen, krijgen een melding ("… noemde @Social in een
   update"), zonder dubbele meldingen. Tabellen `comment_likes` en `update_reads`, kolommen `comments.team_mentions`,
   `pinned_at` en `pinned_by`. API en MCP: `add_comment` met `mentionTeams`, `like_comment`, `pin_comment`, en
-  `list_comments` geeft likedBy, seenBy, teams en pinnedAt. Nog niet: opmaak en bijlagen in updates.
+  `list_comments` geeft likedBy, seenBy, teams en pinnedAt.
+- **Gebouwd (versie 1.39.0): opmaak en bijlagen in updates.**
+  - **Opmaak**: knoppen onder het tekstvak voor vet, cursief, opsomming en link, plus ⌘B en ⌘I. Het is een klein,
+    veilig stukje Markdown (`**vet**`, `*cursief*`, `~~doorgehaald~~`, `` `code` ``, `[tekst](https://…)`, regels met
+    `- ` of `1. ` worden een lijst). Er komt geen HTML in de pagina: `src/lib/comment-format.ts` maakt er een boom
+    van die het scherm als tekst tekent, en alleen http(s)-links worden klikbaar. Meldingen, mails en de
+    Excel-export krijgen platte tekst.
+  - **Bijlagen**: een bestand uploaden (paperclip, of een screenshot plakken) of een link naar Box of SharePoint
+    toevoegen, tot 10 per update. Afbeeldingen staan als kleine voorvertoning in de update, de rest als chip. Een
+    update mag alleen een bijlage hebben ("📎 naam" in de melding). Uploaden kan met *Kan reageren*: het bestand hoort
+    bij de pagina en is te zien voor wie de pagina mag lezen. Een bestand van een andere pagina kan geen bijlage zijn.
+    Kolom `comments.attachments`.
+  - API en MCP: `add_comment` en `edit_comment` met `attachments` (https-links, of `bestand-id/naam` van een bestand
+    dat al bij de pagina hoort; uploaden kan alleen in de app), en `list_comments` geeft ze terug.
 - **Gebouwd (versie 1.39.0): volgen en voorkeuren.**
   - **Een bord volgen in drie standen**, boven het bord naast de eigenaar: *Meldingen: alles* (elke update en
     wijziging op elk item), *alleen @ en toewijzingen* (de standaard, ook voor leden) en *niets* (geen meldingen over

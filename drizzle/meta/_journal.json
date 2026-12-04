@@ -323,6 +323,13 @@
       "when": 1796417434051,
       "tag": "0045_volgen_en_voorkeuren",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796418493886,
+      "tag": "0046_bijlagen_in_updates",
+      "breakpoints": true
     }
   ]
 }

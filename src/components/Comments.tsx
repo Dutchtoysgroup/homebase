@@ -2,6 +2,7 @@
 
 import { t } from "@/lib/teksten";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -11,10 +12,16 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Bold,
   Check,
   CornerDownRight,
   Eye,
+  FolderOpen,
+  Italic,
+  Link2,
+  List,
   MessageSquare,
+  Paperclip,
   Pencil,
   Pin,
   PinOff,
@@ -39,6 +46,8 @@ import type { CommentItem, CommentList, CommentThread } from "@/lib/comments";
 import { showToast } from "./Toast";
 import { COMMENT_ON_TEXT, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
 import { Bone } from "./Skeletons";
+import { insertLink, parseComment, toggleList, wrapSelection, type Inline } from "@/lib/comment-format";
+import { describeFileValue, isFileLink } from "@/lib/db-model";
 
 /**
  * Reacties onder een pagina, of updates onder een item (zoals in Notion en Monday). Een gesprek heeft antwoorden en
@@ -71,36 +80,90 @@ function when(iso: string) {
   });
 }
 
-/** Tekst met @-namen gemarkeerd en links klikbaar. */
+/** Tekst met opmaak (vet, cursief, lijsten, links) en @-namen gemarkeerd. Geen HTML: alles wordt React-tekst. */
 function Body({ text, names }: { text: string; names: string[] }) {
-  const parts: ReactNode[] = [];
-  const escaped = names
-    .filter(Boolean)
-    .sort((a, b) => b.length - a.length)
-    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const re = new RegExp(
-    `(https?://[^\\s]+)${escaped.length ? `|@(${escaped.join("|")})` : ""}`,
-    "g",
+  if (!text) return null;
+  const blocks = parseComment(text, names);
+  return (
+    <div className="comment-body">
+      {blocks.map((b, i) =>
+        b.t === "p" ? (
+          <p key={i}>
+            {b.lines.map((l, j) => (
+              <Fragment key={j}>
+                {j > 0 && <br />}
+                <Inlines nodes={l} />
+              </Fragment>
+            ))}
+          </p>
+        ) : b.t === "ul" ? (
+          <ul key={i}>{b.items.map((it, j) => <li key={j}><Inlines nodes={it} /></li>)}</ul>
+        ) : (
+          <ol key={i} start={b.start}>{b.items.map((it, j) => <li key={j}><Inlines nodes={it} /></li>)}</ol>
+        ),
+      )}
+    </div>
   );
-  let last = 0;
-  for (const m of text.matchAll(re)) {
-    if (m.index! > last) parts.push(text.slice(last, m.index));
-    if (m[1])
-      parts.push(
-        <a key={m.index} href={m[1]} target="_blank" rel="noreferrer">
-          {m[1]}
-        </a>,
-      );
-    else
-      parts.push(
-        <span key={m.index} className="mention-chip">
-          @{m[2]}
-        </span>,
-      );
-    last = m.index! + m[0].length;
-  }
-  if (last < text.length) parts.push(text.slice(last));
-  return <div className="comment-body">{parts}</div>;
+}
+
+function Inlines({ nodes }: { nodes: Inline[] }) {
+  return (
+    <>
+      {nodes.map((n, i) => {
+        switch (n.t) {
+          case "text":
+            return <Fragment key={i}>{n.v}</Fragment>;
+          case "code":
+            return <code key={i}>{n.v}</code>;
+          case "b":
+            return <strong key={i}><Inlines nodes={n.c} /></strong>;
+          case "i":
+            return <em key={i}><Inlines nodes={n.c} /></em>;
+          case "s":
+            return <s key={i}><Inlines nodes={n.c} /></s>;
+          case "link":
+            return <a key={i} href={n.href} target="_blank" rel="noreferrer"><Inlines nodes={n.c} /></a>;
+          case "mention":
+            return <span key={i} className="mention-chip">@{n.name}</span>;
+        }
+      })}
+    </>
+  );
+}
+
+const IMAGE = /\.(png|jpe?g|gif|webp|avif)$/i;
+
+/** Bijlagen van een update: afbeeldingen als kleine voorvertoning, de rest als chip. */
+function Attachments({ refs, onRemove }: { refs: string[]; onRemove?: (ref: string) => void }) {
+  if (!refs.length) return null;
+  return (
+    <ul className="comment-attachments" aria-label={t("updates.bijlagen")}>
+      {refs.map((ref) => {
+        const f = describeFileValue(ref);
+        const image = f.kind === "upload" && IMAGE.test(f.name);
+        const Icon = f.kind === "upload" ? Paperclip : f.kind === "link" ? Link2 : FolderOpen;
+        return (
+          <li key={ref} className={"comment-attachment" + (image ? " image" : "")}>
+            <a href={f.href} target="_blank" rel="noreferrer" title={f.name}>
+              {image ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={f.href} alt={f.name} loading="lazy" />
+              ) : (
+                <>
+                  <Icon aria-hidden /> <span>{f.name}</span>
+                </>
+              )}
+            </a>
+            {onRemove && (
+              <button type="button" className="icon-btn comment-attachment-remove" aria-label={t("updates.bijlageWeg", { naam: f.name })} onClick={() => onRemove(ref)}>
+                ×
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 interface Person {
@@ -116,6 +179,7 @@ function Composer({
   placeholder,
   initial = "",
   initialPeople = [],
+  initialAttachments = [],
   autoFocus,
   submitLabel,
   onSubmit,
@@ -127,9 +191,10 @@ function Composer({
   placeholder: string;
   initial?: string;
   initialPeople?: Person[];
+  initialAttachments?: string[];
   autoFocus?: boolean;
   submitLabel: string;
-  onSubmit: (body: string, mentions: string[], teams: string[]) => Promise<boolean>;
+  onSubmit: (body: string, mentions: string[], teams: string[], attachments: string[]) => Promise<boolean>;
   onCancel?: () => void;
   /** Verandert dit, dan krijgt het tekstvak de focus (bij "reageren op tekst"). */
   focusKey?: number;
@@ -138,6 +203,9 @@ function Composer({
 }) {
   const [text, setText] = useState(initial);
   const [people, setPeople] = useState<Person[]>(initialPeople);
+  const [attachments, setAttachments] = useState<string[]>(initialAttachments);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState<string | null>(null);
   const [options, setOptions] = useState<Person[]>([]);
   const [active, setActive] = useState(0);
@@ -193,16 +261,63 @@ function Composer({
     });
   };
 
+  /** Opmaak toepassen op de selectie, en de cursor terugzetten. */
+  const format = (fn: (v: string, a: number, b: number) => { value: string; start: number; end: number }) => {
+    const el = ref.current;
+    if (!el) return;
+    const r = fn(text, el.selectionStart, el.selectionEnd);
+    setText(r.value);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(r.start, r.end);
+      grow(el);
+    });
+  };
+  const addLink = () => {
+    const url = window.prompt(t("updates.linkVraag"), "https://")?.trim();
+    if (!url || url === "https://") return;
+    if (!/^https?:\/\/\S+$/i.test(url)) return showToast(t("bestanden.linkFout"), { error: true });
+    format((v, a, b) => insertLink(v, a, b, url));
+  };
+  const addLinkAttachment = () => {
+    const url = window.prompt(t("bestanden.linkPlaats"), "https://")?.trim();
+    if (!url || url === "https://") return;
+    if (!isFileLink(url)) return showToast(t("bestanden.linkFout"), { error: true });
+    setAttachments((cur) => (cur.includes(url) ? cur : [...cur, url]));
+  };
+  const upload = async (list: FileList | File[] | null) => {
+    if (!list?.length) return;
+    setUploading(true);
+    const added: string[] = [];
+    for (const file of Array.from(list)) {
+      const fd = new FormData();
+      fd.set("file", file);
+      fd.set("pageId", pageId);
+      fd.set("purpose", "comment");
+      const res = await fetch("/api/files", { method: "POST", body: fd }).catch(() => null);
+      const json = res ? ((await res.json().catch(() => ({}))) as { id?: string; error?: string }) : {};
+      if (!res?.ok || !json.id) {
+        showToast(json.error ?? t("updates.uploadMislukt"), { error: true });
+        continue;
+      }
+      added.push(`${json.id}/${file.name.replace(/[/\n]/g, "_").slice(0, 255) || "bestand"}`);
+    }
+    setUploading(false);
+    if (added.length) setAttachments((cur) => [...cur, ...added].slice(0, 10));
+    if (fileInput.current) fileInput.current.value = "";
+  };
+
   const submit = () => {
     const body = text.trim();
-    if (!body || busy) return;
+    if ((!body && !attachments.length) || busy || uploading) return;
     const named = people.filter((p) => body.includes(`@${p.name}`));
     const mentions = named.filter((p) => !p.team).map((p) => p.id);
     const teams = named.filter((p) => p.team).map((p) => p.id);
     start(async () => {
-      if (await onSubmit(body, mentions, teams)) {
+      if (await onSubmit(body, mentions, teams, attachments)) {
         setText("");
         setPeople([]);
+        setAttachments([]);
         if (ref.current) ref.current.style.height = "";
       }
     });
@@ -226,7 +341,20 @@ function Composer({
             detect(e.target.value, e.target.selectionStart);
             grow(e.target);
           }}
+          onPaste={(e) => {
+            // Een screenshot plakken wordt een bijlage.
+            const pasted = Array.from(e.clipboardData.files);
+            if (pasted.length) {
+              e.preventDefault();
+              void upload(pasted);
+            }
+          }}
           onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === "b" || e.key === "i")) {
+              e.preventDefault();
+              format((v, a, b) => wrapSelection(v, a, b, e.key === "b" ? "**" : "*"));
+              return;
+            }
             if (open) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
@@ -284,7 +412,29 @@ function Composer({
           </ul>
         )}
       </div>
+      <Attachments refs={attachments} onRemove={(r) => setAttachments((cur) => cur.filter((x) => x !== r))} />
       <div className="comment-composer-actions">
+        <span className="comment-format" role="toolbar" aria-label={t("updates.opmaak")}>
+          <button type="button" className="icon-btn" title={t("updates.vet")} aria-label={t("updates.vet")} onMouseDown={(e) => e.preventDefault()} onClick={() => format((v, a, b) => wrapSelection(v, a, b, "**"))}>
+            <Bold aria-hidden />
+          </button>
+          <button type="button" className="icon-btn" title={t("updates.cursief")} aria-label={t("updates.cursief")} onMouseDown={(e) => e.preventDefault()} onClick={() => format((v, a, b) => wrapSelection(v, a, b, "*"))}>
+            <Italic aria-hidden />
+          </button>
+          <button type="button" className="icon-btn" title={t("updates.lijst")} aria-label={t("updates.lijst")} onMouseDown={(e) => e.preventDefault()} onClick={() => format(toggleList)}>
+            <List aria-hidden />
+          </button>
+          <button type="button" className="icon-btn" title={t("updates.link")} aria-label={t("updates.link")} onMouseDown={(e) => e.preventDefault()} onClick={addLink}>
+            <Link2 aria-hidden />
+          </button>
+          <button type="button" className="icon-btn" title={t("updates.bijlage")} aria-label={t("updates.bijlage")} disabled={uploading || attachments.length >= 10} onClick={() => fileInput.current?.click()}>
+            {uploading ? "…" : <Paperclip aria-hidden />}
+          </button>
+          <button type="button" className="icon-btn" title={t("bestanden.linkToevoegen")} aria-label={t("bestanden.linkToevoegen")} disabled={attachments.length >= 10} onClick={addLinkAttachment}>
+            <FolderOpen aria-hidden />
+          </button>
+          <input ref={fileInput} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
+        </span>
         <span className="muted hint">
           {t("updates.hint")}
         </span>
@@ -296,7 +446,7 @@ function Composer({
         <button
           type="button"
           className="btn primary small"
-          disabled={!text.trim() || busy}
+          disabled={(!text.trim() && !attachments.length) || busy || uploading}
           onClick={submit}
         >
           <Send aria-hidden /> {submitLabel}
@@ -430,11 +580,12 @@ function Comment({
             initialPeople={c.mentions.flatMap((id) =>
               people[id] ? [{ id, name: people[id] }] : [],
             )}
+            initialAttachments={c.attachments}
             autoFocus
             submitLabel="Bewaren"
             onCancel={() => setEditing(false)}
-            onSubmit={async (body, mentions) => {
-              const r = await editCommentAction(c.id, { body, mentions });
+            onSubmit={async (body, mentions, _teams, attachments) => {
+              const r = await editCommentAction(c.id, { body, mentions, attachments });
               if (!r.ok) {
                 showToast(r.error, { error: true });
                 return false;
@@ -445,7 +596,10 @@ function Comment({
             }}
           />
         ) : (
-          <Body text={c.body} names={names} />
+          <>
+            <Body text={c.body} names={names} />
+            <Attachments refs={c.attachments} />
+          </>
         )}
         {!editing && (
           <div className="comment-foot">
@@ -566,11 +720,12 @@ function Thread({
             onCancel={
               thread.replies.length ? undefined : () => setReplying(false)
             }
-            onSubmit={async (body, mentions, teams) => {
+            onSubmit={async (body, mentions, teams, attachments) => {
               const r = await addCommentAction(pageId, {
                 body,
                 mentions,
                 teams,
+                attachments,
                 parentId: thread.id,
               });
               if (!r.ok) {
@@ -770,8 +925,8 @@ function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "
       }
       placeholder={quote ? "Wat wil je hierover zeggen?" : variant === "item" ? t("updates.schrijfItem") : t("updates.schrijfPagina")}
       submitLabel={variant === "item" ? "Plaatsen" : "Reageren"}
-      onSubmit={async (body, mentions, teams) => {
-        const r = await addCommentAction(pageId, { body, mentions, teams, quote });
+      onSubmit={async (body, mentions, teams, attachments) => {
+        const r = await addCommentAction(pageId, { body, mentions, teams, attachments, quote });
         if (!r.ok) {
           showToast(r.error, { error: true });
           return false;

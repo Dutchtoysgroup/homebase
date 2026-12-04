@@ -1262,7 +1262,7 @@ export const TOOLS: Tool[] = [
   // --- Reacties en updates --------------------------------------------------------------------
   tool({
     name: "list_comments",
-    description: "De updates op een pagina of op een item van een bord of database: gesprekken met hun antwoorden, oudste eerst. Vastgezette gesprekken staan bovenaan (pinnedAt). Opgeloste gesprekken hebben resolvedAt. Per update likedBy (duim omhoog), seenBy (wie hem zag) en teams (genoemde teams).",
+    description: "De updates op een pagina of op een item van een bord of database: gesprekken met hun antwoorden, oudste eerst. Vastgezette gesprekken staan bovenaan (pinnedAt). Opgeloste gesprekken hebben resolvedAt. Per update likedBy (duim omhoog), seenBy (wie hem zag), teams (genoemde teams) en attachments (bijlagen: \"bestand-id/naam\", te openen via /api/files/bestand-id, of een https-link). body is Markdown (zie add_comment).",
     input: z.object({ pageId: uuid }),
     write: false,
     run: async (user, { pageId }) => {
@@ -1273,10 +1273,11 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_comment",
-    description: "Schrijf een update op een pagina of een item. Met parentId antwoord je in een bestaand gesprek (en open je het weer als het opgelost was). Wie je in mention zet, krijgt een melding; zet @Naam dan ook in de tekst. Vraagt minstens 'Kan reageren'.",
+    description: "Schrijf een update op een pagina of een item. Met parentId antwoord je in een bestaand gesprek (en open je het weer als het opgelost was). Wie je in mention zet, krijgt een melding; zet @Naam dan ook in de tekst. Opmaak in body: **vet**, *cursief*, ~~doorgehaald~~, `code`, [tekst](https://…), en regels met '- ' of '1. ' worden een lijst. Bijlagen: https-links (bv. Box of SharePoint) of bestanden die al bij deze pagina horen (\"bestand-id/naam\", zoals in een bestandsveld); uploaden kan alleen in de app. body mag leeg zijn als er een bijlage is. Vraagt minstens 'Kan reageren'.",
     input: z.object({
       pageId: uuid,
-      body: z.string().min(1).max(5000),
+      body: z.string().max(5000).default(""),
+      attachments: z.array(z.string().min(1).max(2000)).max(10).optional().describe("Bijlagen: https-links of 'bestand-id/naam' van een bestand op deze pagina"),
       parentId: uuid.optional().describe("Antwoord op dit gesprek (id van een reactie erin)"),
       quote: z.string().max(500).optional().describe("Reageer op dit stuk tekst van de pagina (alleen bij een nieuw gesprek)"),
       mention: z.array(person).max(20).optional().describe("Collega's om te noemen"),
@@ -1295,7 +1296,7 @@ export const TOOLS: Tool[] = [
           return hit.space.id;
         });
       }
-      return addComment(user, i.pageId, { body: i.body, parentId: i.parentId ?? null, mentions, teams, quote: i.quote ?? null });
+      return addComment(user, i.pageId, { body: i.body, attachments: i.attachments, parentId: i.parentId ?? null, mentions, teams, quote: i.quote ?? null });
     },
   }),
   tool({
@@ -1317,12 +1318,12 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "edit_comment",
-    description: "Pas de tekst van je eigen update aan.",
-    input: z.object({ commentId: uuid, body: z.string().min(1).max(5000), mention: z.array(person).max(20).optional() }),
+    description: "Pas de tekst van je eigen update aan (Markdown, zoals bij add_comment). Met attachments vervang je de bijlagen (een lege lijst haalt ze weg); zonder blijven ze staan.",
+    input: z.object({ commentId: uuid, body: z.string().max(5000), mention: z.array(person).max(20).optional(), attachments: z.array(z.string().min(1).max(2000)).max(10).optional() }),
     write: true,
     run: async (user, i) => {
       const { editComment } = await import("@/lib/comments");
-      await editComment(user, i.commentId, { body: i.body, mentions: await Promise.all((i.mention ?? []).map(colleagueId)) });
+      await editComment(user, i.commentId, { body: i.body, attachments: i.attachments, mentions: await Promise.all((i.mention ?? []).map(colleagueId)) });
       return { ok: true };
     },
   }),

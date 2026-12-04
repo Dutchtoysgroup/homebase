@@ -3,11 +3,12 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
-import { commentLikes, comments, pages, spaceMembers, spaces, updateReads, users } from "@/db/schema";
+import { commentLikes, comments, files, pages, spaceMembers, spaces, updateReads, users } from "@/db/schema";
 import { AccessError, getPageAccess, pageAudience, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { notify } from "./notifications";
-import type { DbSchema } from "./db-model";
+import { describeFileValue, isFileLink, parseFileRef, type DbSchema } from "./db-model";
+import { commentExcerpt } from "./comment-format";
 
 /**
  * Reacties (Notion) en updates (Monday): een gesprek onder een pagina of een item.
@@ -20,9 +21,13 @@ import type { DbSchema } from "./db-model";
  */
 
 export const MAX_COMMENT = 5000;
+export const MAX_ATTACHMENTS = 10;
 
 export const commentInput = z.object({
-  body: z.string().trim().min(1, "Schrijf eerst iets.").max(MAX_COMMENT, `Een update mag hoogstens ${MAX_COMMENT} tekens zijn.`),
+  /** Mag leeg zijn als er een bijlage bij zit. Opmaak: zie comment-format.ts. */
+  body: z.string().trim().max(MAX_COMMENT, `Een update mag hoogstens ${MAX_COMMENT} tekens zijn.`),
+  /** Bestanden op deze pagina ("id/naam", geüpload met purpose=comment) of https-links, zoals in een bestandsveld. */
+  attachments: z.array(z.string().trim().min(1).max(2000)).max(MAX_ATTACHMENTS, `Hoogstens ${MAX_ATTACHMENTS} bijlagen per update.`).optional(),
   parentId: z.uuid().nullish(),
   /** Reageren op een stuk tekst van de pagina: die tekst. */
   quote: z.string().trim().max(500).nullish(),
@@ -51,6 +56,8 @@ export interface CommentItem {
   canDelete: boolean;
   /** Genoemde teams (ruimte-id's). */
   teams: string[];
+  /** Bijlagen, zoals in een bestandsveld: "id/naam" (open via /api/files/id) of een https-link. */
+  attachments: string[];
   /** Wie een duimpje gaf (namen), en of jij dat deed. */
   likedBy: string[];
   likedByMe: boolean;
@@ -97,6 +104,7 @@ export async function listComments(user: CurrentUser, pageId: string): Promise<C
       teamMentions: comments.teamMentions,
       pinnedAt: comments.pinnedAt,
       pinnedByName: pinner.name,
+      attachments: comments.attachments,
     })
     .from(comments)
     .innerJoin(users, eq(users.id, comments.authorId))
@@ -131,6 +139,7 @@ export async function listComments(user: CurrentUser, pageId: string): Promise<C
     canEdit: r.authorId === user.id && !r.automation,
     canDelete: r.authorId === user.id || manage,
     teams: r.teamMentions ?? [],
+    attachments: r.attachments ?? [],
     likedBy: likes.filter((l) => l.commentId === r.id).map((l) => l.name),
     likedByMe: likes.some((l) => l.commentId === r.id && l.userId === user.id),
     seenBy: reads.filter((x) => x.userId !== r.authorId && x.seenAt >= r.createdAt).map((x) => x.name).sort((a, b) => a.localeCompare(b, "nl")),
@@ -215,6 +224,24 @@ export async function openThreadCounts(pageIds: string[]): Promise<Record<string
   return Object.fromEntries(rows.map((r) => [r.pageId, r.n]));
 }
 
+/**
+ * Bijlagen controleren: een geüpload bestand moet bij deze pagina horen (anders zou je via een update een bestand
+ * van een pagina kunnen tonen die de lezers niet mogen zien); een link moet https zijn. Dubbele gaan eruit.
+ */
+async function checkAttachments(pageId: string, refs: string[]): Promise<string[]> {
+  const clean = [...new Set(refs.map((r) => r.trim()).filter(Boolean))];
+  const uploads = clean.filter((r) => !isFileLink(r));
+  const ids = uploads.map((r) => parseFileRef(r).id);
+  if (ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) throw new AccessError("Een bijlage is geen bestand of https-link.");
+  if (ids.length) {
+    const found = await db.select({ id: files.id }).from(files).where(and(inArray(files.id, ids), eq(files.pageId, pageId)));
+    if (found.length !== new Set(ids).size) throw new AccessError("Een bijlage hoort niet bij deze pagina. Upload hem opnieuw bij deze update.");
+  }
+  return clean;
+}
+
+const attachmentNames = (refs: string[]) => refs.map((r) => describeFileValue(r).name);
+
 async function loadComment(commentId: string) {
   const [c] = await db.select().from(comments).where(eq(comments.id, commentId));
   if (!c) throw new AccessError("Deze update bestaat niet (meer).");
@@ -239,10 +266,12 @@ export async function addComment(
   input: CommentInput,
   opts: { automation?: string; notify?: boolean } = {},
 ): Promise<{ id: string }> {
-  const { body, parentId, mentions = [], quote, teams: teamInput = [] } = commentInput.parse(input);
+  const { body, parentId, mentions = [], quote, teams: teamInput = [], attachments: attachInput = [] } = commentInput.parse(input);
   const access = await getPageAccess(user, pageId);
   if (access.page.deletedAt) throw new AccessError("Deze pagina staat in de prullenbak.");
   if (!can.comment(access.level)) throw new AccessError("Je mag hier niet reageren.");
+  const attachments = await checkAttachments(pageId, attachInput);
+  if (!body && !attachments.length) throw new AccessError("Schrijf eerst iets.");
 
   let rootId: string | null = null;
   if (parentId) {
@@ -259,14 +288,14 @@ export async function addComment(
 
   const [c] = await db
     .insert(comments)
-    .values({ pageId, parentId: rootId, authorId: user.id, body, mentions: mentioned, teamMentions: teams.map((t) => t.id), automation: opts.automation ?? null, quote: rootId ? null : quote || null })
+    .values({ pageId, parentId: rootId, authorId: user.id, body, attachments, mentions: mentioned, teamMentions: teams.map((t) => t.id), automation: opts.automation ?? null, quote: rootId ? null : quote || null })
     .returning({ id: comments.id });
 
   // Wie antwoordt op een opgelost gesprek, opent het weer.
   if (rootId) await db.update(comments).set({ resolvedAt: null, resolvedBy: null }).where(eq(comments.id, rootId));
 
   if (opts.notify !== false) {
-    const excerpt = body.length > 140 ? body.slice(0, 139) + "…" : body;
+    const excerpt = commentExcerpt(body, attachmentNames(attachments));
     const details = { commentId: c.id, excerpt, ...(opts.automation ? { automation: opts.automation } : {}) };
     await notify({ userIds: mentioned, actor: user, kind: "mention", pageId, details: { ...details, comment: true } });
     for (const t of teams) {
@@ -296,17 +325,22 @@ export async function addComment(
   return c;
 }
 
-export async function editComment(user: CurrentUser, commentId: string, input: { body: string; mentions?: string[] }) {
+export const editCommentInput = commentInput.pick({ body: true, mentions: true, attachments: true });
+
+/** Je eigen update aanpassen. Zonder `attachments` blijven de bijlagen zoals ze waren. */
+export async function editComment(user: CurrentUser, commentId: string, input: { body: string; mentions?: string[]; attachments?: string[] }) {
   const c = await loadComment(commentId);
-  const { body, mentions = [] } = commentInput.pick({ body: true, mentions: true }).parse(input);
+  const { body, mentions = [], attachments: attachInput } = editCommentInput.parse(input);
   const access = await getPageAccess(user, c.pageId);
   if (c.authorId !== user.id || c.automation || !can.comment(access.level)) throw new AccessError("Je kunt alleen je eigen updates aanpassen.");
+  const attachments = attachInput ? await checkAttachments(c.pageId, attachInput) : (c.attachments ?? []);
+  if (!body && !attachments.length) throw new AccessError("Schrijf eerst iets.");
   const audience = await pageAudience(c.pageId);
   const mentioned = [...new Set(mentions)].filter((id) => audience.has(id));
-  await db.update(comments).set({ body, mentions: mentioned, editedAt: new Date() }).where(eq(comments.id, commentId));
+  await db.update(comments).set({ body, attachments, mentions: mentioned, editedAt: new Date() }).where(eq(comments.id, commentId));
   // Wie er pas bij het aanpassen bij genoemd is, krijgt alsnog een melding.
   const added = mentioned.filter((id) => !(c.mentions ?? []).includes(id));
-  await notify({ userIds: added, actor: user, kind: "mention", pageId: c.pageId, details: { commentId, comment: true, excerpt: body.slice(0, 140) } });
+  await notify({ userIds: added, actor: user, kind: "mention", pageId: c.pageId, details: { commentId, comment: true, excerpt: commentExcerpt(body, attachmentNames(attachments)) } });
 }
 
 export async function deleteComment(user: CurrentUser, commentId: string) {
