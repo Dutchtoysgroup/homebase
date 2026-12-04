@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Archive, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
-import { COLORS, COLOR_LABELS, type DbSchema, type Option, type Property, type Row } from "@/lib/db-model";
+import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
 import { CommentCount } from "@/components/database/views";
 import { itemHref } from "@/components/ItemPanel";
@@ -13,7 +13,8 @@ import { type RuleTarget } from "./RulesDialog";
 import { archiveRowAction, runButtonAction, unarchiveRowAction } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
-import { DRAG } from "./board-model";
+import { DRAG, dueState, todayNl } from "./board-model";
+import { statusDueProperty } from "@/lib/notes-model";
 import { AddColumn, ColumnHeader } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, Summary } from "./cells";
@@ -72,6 +73,11 @@ interface Shared {
   widths: Record<string, number>;
   onResize: (key: string, width: number | null) => void;
 }
+
+const dueClass = (value: unknown, group: string | null, today: string) => {
+  const st = dueState(value, group, today);
+  return st ? `mb-due-${st}` : "";
+};
 
 /** Standaardbreedtes van de kolommen (R20); zelf aan te passen met de greep in de kop. */
 const DEFAULT_WIDTH: Partial<Record<Property["type"], number>> = { person: 120, checkbox: 90, text: 200 };
@@ -175,6 +181,10 @@ export function Group({
   const count = archived ?? rows.length;
   const titleWidth = widths.title ?? TITLE_W;
   const tableMin = HANDLE_W + titleWidth + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
+  // Deadline met status (2.3): de deadlinekolom van het bord, en de status die zegt of een item klaar is.
+  const dueId = statusDueProperty(schema)?.id;
+  const statusCol = columns.find((c) => c.type === "status");
+  const today = todayNl();
   const grid = useGrid({ api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined, visible: shown.length });
   const cls = (base: string, extra: string) => [base, extra].filter(Boolean).join(" ");
 
@@ -386,7 +396,7 @@ export function Group({
                     />
                   </td>
                   {columns.map((c, i) => (
-                    <td key={c.id} {...grid.cellProps(r, i + 1)} className={cls(`mb-cell mb-t-${c.type}`, grid.cellProps(r, i + 1).className)}>
+                    <td key={c.id} {...grid.cellProps(r, i + 1)} className={cls(`mb-cell mb-t-${c.type}`, [grid.cellProps(r, i + 1).className, c.id === dueId && dueClass(row.props[c.id], statusGroupOf(statusCol, row.props[statusCol?.id ?? ""] ?? null), today)].filter(Boolean).join(" "))}>
                       <BoardCell
                         rowId={row.id}
                         column={c}

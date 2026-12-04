@@ -1,31 +1,106 @@
-import { newId, standardStatusOptions, type DbSchema, type Property, type PropertyType } from "@/lib/db-model";
+import { newId, standardStatusOptions, type DbSchema, type Option, type Property, type PropertyType } from "@/lib/db-model";
 
 /** Vaste waarden en kleine hulpjes van het bord (zonder React), gedeeld door de onderdelen in deze map. */
 
 export const DRAG = "application/x-homebase-item";
 
-/** Kolomtypes die je op een bord toevoegt, in de volgorde van Monday. */
-export const COLUMN_TYPES: { type: PropertyType; label: string }[] = [
-  { type: "status", label: "Status" },
-  { type: "person", label: "Persoon" },
-  { type: "date", label: "Datum" },
-  { type: "text", label: "Tekst" },
-  { type: "number", label: "Getal" },
-  { type: "select", label: "Label" },
-  { type: "checkbox", label: "Vinkje" },
-  { type: "url", label: "Link" },
-  { type: "email", label: "E-mail" },
-  { type: "phone", label: "Telefoon" },
-  { type: "files", label: "Bestanden" },
-  { type: "timeTracking", label: "Tijdregistratie" },
+/** Categorieën in de kolomkiezer, zoals in Monday (plan 2.3). */
+export const COLUMN_GROUPS = ["Basis", "Handig", "Koppelen en berekenen", "Automatisch", "Pakketjes"] as const;
+export type ColumnGroup = (typeof COLUMN_GROUPS)[number];
+
+export interface ColumnChoice {
+  key: string;
+  label: string;
+  /** Korte uitleg, ook om op te zoeken. */
+  hint: string;
+  group: ColumnGroup;
+  /** Het type van de kolom (voor het icoon). */
+  type: PropertyType;
+  /** Vraagt eerst instellingen (welk bord, welke formule). */
+  setup?: boolean;
+  /** Andere woorden waarop je hem vindt (de Monday-naam). */
+  also?: string;
+}
+
+/** Alle kolommen die je op een bord kunt toevoegen. De volgorde is die van Monday. */
+export const COLUMN_CHOICES: ColumnChoice[] = [
+  { key: "status", type: "status", label: "Status", hint: "Waar staat het? Gekleurde vlakken, zoals Bezig en Klaar", group: "Basis" },
+  { key: "person", type: "person", label: "Persoon", hint: "Wie is eigenaar of doet mee", group: "Basis", also: "people eigenaar" },
+  { key: "date", type: "date", label: "Datum", hint: "Een dag, met tijd of een einddatum als je wilt", group: "Basis", also: "timeline tijdlijn looptijd" },
+  { key: "text", type: "text", label: "Tekst", hint: "Vrije tekst", group: "Basis", also: "long text" },
+  { key: "number", type: "number", label: "Getal", hint: "Bedragen, aantallen, percentages", group: "Basis", also: "numbers euro" },
+  { key: "select", type: "select", label: "Label", hint: "Eén keuze uit een lijst", group: "Basis" },
+  { key: "multiSelect", type: "multiSelect", label: "Dropdown", hint: "Meerdere keuzes, zoals kanalen of landen", group: "Basis", also: "meerkeuze tags" },
+  { key: "priority", type: "select", label: "Prioriteit", hint: "Kritiek, Hoog, Middel of Laag", group: "Basis", also: "priority" },
+  { key: "checkbox", type: "checkbox", label: "Vinkje", hint: "Ja of nee", group: "Basis", also: "checkbox" },
+  { key: "url", type: "url", label: "Link", hint: "Een webadres", group: "Handig" },
+  { key: "files", type: "files", label: "Bestanden", hint: "Een link naar Box, of een kleine bijlage", group: "Handig", also: "files box" },
+  { key: "email", type: "email", label: "E-mail", hint: "Een mailadres", group: "Handig" },
+  { key: "phone", type: "phone", label: "Telefoon", hint: "Een telefoonnummer", group: "Handig" },
+  { key: "place", type: "place", label: "Plaats", hint: "Een adres, opent in Google Maps", group: "Handig", also: "location" },
+  { key: "timeTracking", type: "timeTracking", label: "Tijdregistratie", hint: "Timer per item, met het totaal", group: "Handig", also: "time tracking uren" },
+  { key: "id", type: "id", label: "Item-ID", hint: "Vast nummer per item, zoals CAMP-12", group: "Handig", also: "item id nummer" },
+  { key: "relation", type: "relation", label: "Bord koppelen", hint: "Koppel items aan items op een ander bord", group: "Koppelen en berekenen", setup: true, also: "connect boards relatie" },
+  { key: "rollup", type: "rollup", label: "Spiegelen", hint: "Toon of tel een kolom van gekoppelde items", group: "Koppelen en berekenen", setup: true, also: "mirror samentelling rollup" },
+  { key: "formula", type: "formula", label: "Formule", hint: "Reken met andere kolommen, zoals prop(\"Budget\") * 2", group: "Koppelen en berekenen", setup: true, also: "formula" },
+  { key: "createdTime", type: "createdTime", label: "Gemaakt op", hint: "Wanneer het item gemaakt is", group: "Automatisch", also: "creation log" },
+  { key: "createdBy", type: "createdBy", label: "Gemaakt door", hint: "Wie het item gemaakt heeft", group: "Automatisch", also: "creation log" },
+  { key: "lastEditedTime", type: "lastEditedTime", label: "Laatst bewerkt", hint: "Wanneer het laatst iets veranderde", group: "Automatisch", also: "last updated" },
+  { key: "lastEditedBy", type: "lastEditedBy", label: "Laatst bewerkt door", hint: "Wie het laatst iets veranderde", group: "Automatisch", also: "last updated" },
+  { key: "deadlineStatus", type: "date", label: "Deadline met status", hint: "Een deadline die rood wordt als hij verlopen is en het item nog niet klaar is", group: "Pakketjes", also: "date status combo" },
+];
+
+/** Zoeken in de kolomkiezer: op naam, uitleg en de Monday-naam. */
+export function findColumnChoices(q: string): ColumnChoice[] {
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return COLUMN_CHOICES;
+  return COLUMN_CHOICES.filter((c) => {
+    const hay = `${c.label} ${c.hint} ${c.also ?? ""}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+/** De kant-en-klare keuzes van een kolom Prioriteit. */
+export const priorityPreset = (): Option[] => [
+  { id: newId("o"), name: "Kritiek", color: "red" },
+  { id: newId("o"), name: "Hoog", color: "orange" },
+  { id: newId("o"), name: "Middel", color: "yellow" },
+  { id: newId("o"), name: "Laag", color: "blue" },
 ];
 
 export function newColumn(type: PropertyType, label: string): Property {
   const base: Property = { id: newId("p"), name: label, type };
   if (type === "status")
     return { ...base, options: standardStatusOptions() };
-  if (type === "select") return { ...base, options: [] };
+  if (type === "select" || type === "multiSelect") return { ...base, options: [] };
+  if (type === "formula") return { ...base, formula: { expression: "" } };
   return base;
+}
+
+/** Een unieke naam voor een nieuwe kolom: "Datum", dan "Datum 2". */
+export function freeName(schema: DbSchema, name: string): string {
+  const taken = new Set(schema.properties.map((p) => p.name.trim().toLowerCase()));
+  if (!taken.has(name.toLowerCase())) return name;
+  for (let i = 2; ; i++) if (!taken.has(`${name} ${i}`.toLowerCase())) return `${name} ${i}`;
+}
+
+/**
+ * Een gekozen kolom toevoegen (zonder instellingen; die met `setup` gaan via het tweede scherm). "Deadline met
+ * status" voegt een datumkolom Deadline toe (en een status als het bord er nog geen heeft), en maakt die datum de
+ * deadline van het bord.
+ */
+export function addChoice(schema: DbSchema, choice: ColumnChoice, level?: Property["level"]): DbSchema {
+  const lvl = level ? { level } : {};
+  if (choice.key === "priority") return withColumn(schema, { ...newColumn("select", freeName(schema, "Prioriteit")), options: priorityPreset(), ...lvl });
+  if (choice.key === "deadlineStatus") {
+    let next = schema;
+    const hasStatus = schema.properties.some((p) => p.type === "status" && p.id !== schema.board?.groupProperty && (!level || !p.level || p.level === level));
+    if (!hasStatus) next = withColumn(next, { ...newColumn("status", freeName(next, "Status")), ...lvl });
+    const due = { ...newColumn("date", freeName(next, "Deadline")), ...lvl };
+    next = withColumn(next, due);
+    return next.board ? { ...next, board: { ...next.board, dueProperty: due.id } } : next;
+  }
+  return withColumn(schema, { ...newColumn(choice.type, freeName(schema, choice.label)), ...lvl });
 }
 
 /** Een kolom toevoegen of weghalen, en de weergaven (voor de tabel elders) netjes meenemen. */
@@ -36,3 +111,18 @@ export function withColumn(schema: DbSchema, col: Property): DbSchema {
     views: schema.views.map((v) => (v.visible ? { ...v, visible: [...v.visible, col.id] } : v)),
   };
 }
+
+/**
+ * Deadline met status (plan 2.3): de deadlinecel kleurt rood als de dag voorbij is en het item niet klaar is, en
+ * krijgt een vinkje als het item klaar is. Bij een looptijd telt de einddatum.
+ */
+export function dueState(value: unknown, statusGroup: string | null, today: string): "late" | "done" | null {
+  if (statusGroup === "done") return value ? "done" : null;
+  const v = value as { start?: string; end?: string } | null;
+  const day = (v?.end ?? v?.start)?.slice(0, 10);
+  if (!day || statusGroup === "closed") return null;
+  return day < today ? "late" : null;
+}
+
+/** Vandaag in Nederland, als JJJJ-MM-DD. */
+export const todayNl = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });

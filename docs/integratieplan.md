@@ -1207,6 +1207,19 @@ Deze ontbreken daarin, terwijl ze wél bestaan:
 
 Dit staat in fase 2.
 
+**Gebouwd (versie 1.39.0):**
+- De kolomkiezer van een bord heeft een zoekveld (ook op de Monday-naam: *mirror*, *connect*, *dropdown*), de
+  categorieën *Basis*, *Handig*, *Koppelen en berekenen*, *Automatisch* en *Pakketjes*, en bij elk type een regel
+  uitleg. Nieuw in het bordmenu: Dropdown, Prioriteit (Kritiek, Hoog, Middel, Laag), Plaats, Item-ID, Bord koppelen,
+  Spiegelen, Formule en de vier automatische kolommen. Koppelen, spiegelen en formule vragen eerst hun instellingen.
+- *Deadline met status* voegt een kolom Deadline toe (en een status als die er nog niet is) en maakt hem de deadline
+  van het bord. In het kolommenu van elke datumkolom staat *Gebruik als deadline van het bord*; dat stuurt Mijn
+  werk, herinneringen en de agendafeed. Was dat eerst alleen via de naam "Deadline" te raden, nu kies je het.
+- De deadlinecel kleurt rood als de dag voorbij is en het item niet klaar is, en krijgt een vinkje (doorgestreept)
+  als het klaar is. Bij een looptijd telt de einddatum; *Geannuleerd* is nooit te laat.
+- Nog open uit deze tabel: de looptijd als balk met voortgang, "+2" in een volle dropdowncel, eenheid en samenvatting
+  per getal, en een prettiger keuzelijst bij *Bord koppelen*.
+
 ---
 
 ### 2.4 Automatiseringen en borden in jullie Monday (screenshots van 3 december)

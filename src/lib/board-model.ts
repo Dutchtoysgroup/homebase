@@ -164,10 +164,13 @@ export function checkItemChange(schema: DbSchema, perms: BoardPerms, changed: Pr
  */
 export function mergeBoardSchema(current: DbSchema, incoming: DbSchema, perms: BoardPerms, protectedColumns: Set<string>, protectedGroups: Set<string>): DbSchema {
   if (!current.board) return incoming;
-  // De groepen en de deadlinekolom veranderen hier niet; de kolombreedtes (R20) wel.
-  const { widths: _oldWidths, ...fixed } = current.board;
+  // De groepkolom verandert hier niet; de kolombreedtes (R20) en de deadlinekolom (een datumkolom, 2.3) wel. Zonder
+  // bord in wat binnenkomt (een oudere aanroep) blijft alles staan.
+  const { widths: _oldWidths, dueProperty: _oldDue, ...fixed } = current.board;
   const widths = incoming.board ? incoming.board.widths : current.board.widths;
-  const board = { ...fixed, ...(widths ? { widths } : {}) };
+  const wantedDue = incoming.board ? incoming.board.dueProperty : current.board.dueProperty;
+  const dueProperty = wantedDue && incoming.properties.some((p) => p.id === wantedDue && p.type === "date") ? wantedDue : undefined;
+  const board = { ...fixed, ...(dueProperty ? { dueProperty } : {}), ...(widths ? { widths } : {}) };
   if (perms.manage) return { ...incoming, board };
   const gp = board.groupProperty;
   const curById = new Map(current.properties.map((p) => [p.id, p]));

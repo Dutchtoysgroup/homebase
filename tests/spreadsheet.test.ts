@@ -67,10 +67,13 @@ describe("kolombreedtes", () => {
     board: { groupProperty: "g", dueProperty: "d", widths: { title: 300, d: 120 } },
   } as unknown as DbSchema;
 
-  it("bewaart breedtes bij opslaan, maar de groepen en de deadlinekolom niet van buitenaf", () => {
-    const incoming = { ...base, board: { groupProperty: "anders", widths: { title: 250 } } } as DbSchema;
+  it("bewaart breedtes en de deadlinekolom bij opslaan, maar de groepkolom niet", () => {
+    const incoming = { ...base, board: { groupProperty: "anders", dueProperty: "d", widths: { title: 250 } } } as DbSchema;
     const merged = mergeBoardSchema(base, incoming, NO_LIMITS, new Set(), new Set());
     expect(merged.board).toEqual({ groupProperty: "g", dueProperty: "d", widths: { title: 250 } });
+    // De deadline moet een datumkolom zijn.
+    const wrong = { ...base, board: { groupProperty: "g", dueProperty: "g" } } as DbSchema;
+    expect(mergeBoardSchema(base, wrong, NO_LIMITS, new Set(), new Set()).board).toEqual({ groupProperty: "g" });
     // Zonder bord in wat binnenkomt (oude aanroep): de breedtes blijven staan.
     const { board: _b, ...rest } = base;
     expect(mergeBoardSchema(base, rest as DbSchema, NO_LIMITS, new Set(), new Set()).board?.widths).toEqual({ title: 300, d: 120 });

@@ -2166,3 +2166,18 @@ button.mw-stat { cursor: pointer; }
 .conn-bar .spin { animation: conn-spin 1s linear infinite; }
 @keyframes conn-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .conn-bar .spin { animation: none; } }
+
+/* Kolomkiezer van een bord (plan 2.3). */
+.col-picker { display: flex; flex-direction: column; gap: 6px; }
+.col-picker-list { max-height: min(60vh, 460px); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+.col-picker-group h4 { margin: 8px 6px 2px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted-foreground); }
+.col-choice { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--foreground); text-align: left; cursor: pointer; }
+.col-choice:hover, .col-choice:focus-visible { background: var(--secondary); outline: none; }
+.col-choice > svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--muted-foreground); }
+.col-choice > span { display: flex; flex-direction: column; min-width: 0; }
+.col-choice strong { font-size: 13.5px; font-weight: 500; }
+.col-choice small { font-size: 12px; color: var(--muted-foreground); line-height: 1.35; }
+/* Deadline met status (2.3): verlopen en niet klaar = rood; klaar = vinkje. */
+.mb-table td.mb-due-late { background: color-mix(in oklch, var(--destructive) 14%, var(--card)); color: var(--destructive); font-weight: 500; }
+.mb-table td.mb-due-done > * { text-decoration: line-through; text-decoration-color: color-mix(in oklch, var(--foreground) 40%, transparent); opacity: .75; }
+.mb-table td.mb-due-done::before { content: "✓"; position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--primary); font-weight: 700; font-size: 13px; }
