@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { boardTabs, draftDiffers, newBoardView, pickTab, regroupOptions, withDraft } from "@/components/board/board-model";
+import type { DbSchema, View } from "@/lib/db-model";
+import { dbSchemaSchema } from "@/lib/db-model";
+
+/** Plan 2.1: opgeslagen weergaven per bord en de werkbalk. */
+const props = [
+  { id: "g", name: "Groep", type: "select", options: [{ id: "x", name: "Deze week", color: "blue" }] },
+  { id: "s", name: "Status", type: "status", options: [] },
+  { id: "p", name: "Prioriteit", type: "select", options: [] },
+  { id: "d", name: "Deadline", type: "date" },
+  { id: "n", name: "Notitie", type: "text" },
+];
+const valid = (v: View) => dbSchemaSchema.parse({ properties: props, views: [v] }).views[0]!;
+const schema = (views: Partial<View>[] = []) =>
+  ({ properties: props, views: views.map((v) => ({ filters: [], sorts: [], ...v })), board: { groupProperty: "g" } }) as unknown as DbSchema;
+
+describe("tabbladen van een bord", () => {
+  it("zonder eigen weergaven: Hoofdtabel, Tijdlijn en Formulier", () => {
+    const tabs = boardTabs(schema());
+    expect(tabs.map((t) => [t.key, t.label])).toEqual([["table", "Hoofdtabel"], ["timeline", "Tijdlijn"], ["form", "Formulier"]]);
+    expect(tabs.every((t) => !t.view)).toBe(true);
+  });
+
+  it("opgeslagen weergaven vervangen de ingebouwde en komen in hun volgorde", () => {
+    const tabs = boardTabs(schema([{ id: "v1", name: "Alles", type: "table" }, { id: "v2", name: "", type: "board" }, { id: "v3", name: "Lijst", type: "list" as View["type"] }]));
+    expect(tabs.map((t) => t.label)).toEqual(["Alles", "Kanban", "Tijdlijn", "Formulier"]);
+    expect(tabs[0]!.view?.id).toBe("v1");
+  });
+
+  it("kiest op id, op oude ingebouwde naam, en anders het eerste", () => {
+    const tabs = boardTabs(schema([{ id: "v2", name: "Bord", type: "board" }]));
+    expect(pickTab(tabs, "v2").key).toBe("v2");
+    expect(pickTab(tabs, "board").key).toBe("v2");
+    expect(pickTab(tabs, "timeline").key).toBe("timeline");
+    expect(pickTab(tabs, "weg").key).toBe("table");
+    expect(pickTab(tabs, null).key).toBe("table");
+  });
+});
+
+describe("nieuwe weergave", () => {
+  it("krijgt een vrije naam en verstandige instellingen", () => {
+    const s = schema([{ id: "v1", name: "Kanban", type: "board" }]);
+    const kanban = newBoardView(s, "board");
+    expect(kanban.name).toBe("Kanban 2");
+    expect(kanban.groupBy).toBe("s");
+    expect(newBoardView(s, "table").groupBy).toBe("g");
+    expect(newBoardView(s, "calendar").type).toBe("calendar");
+    expect(valid(kanban).groupBy).toBe("s");
+  });
+});
+
+describe("werkbalk: eigen aanpassingen", () => {
+  const view = { id: "v", name: "Hoofdtabel", type: "table", filters: [], sorts: [], groupBy: "g" } as View;
+
+  it("legt jouw aanpassingen over de opgeslagen weergave", () => {
+    expect(withDraft(view, undefined)).toBe(view);
+    expect(withDraft(view, { hidden: ["n"] })).toMatchObject({ hidden: ["n"], groupBy: "g" });
+  });
+
+  it("ziet alleen echte verschillen", () => {
+    expect(draftDiffers(view, undefined)).toBe(false);
+    expect(draftDiffers(view, { hidden: [] })).toBe(false);
+    expect(draftDiffers(view, { filters: [] })).toBe(false);
+    expect(draftDiffers(view, { groupBy: "g" })).toBe(false);
+    expect(draftDiffers(view, { hidden: ["n"] })).toBe(true);
+    expect(draftDiffers(view, { groupBy: "s" })).toBe(true);
+    expect(draftDiffers(view, { sorts: [{ property: "d", dir: "asc" }] })).toBe(true);
+  });
+
+  it("groeperen op kan op andere status- en keuzekolommen", () => {
+    expect(regroupOptions(schema(), props as DbSchema["properties"]).map((p) => p.id)).toEqual(["s", "p"]);
+  });
+
+  it("de verborgen kolommen horen bij de weergave", () => {
+    expect(valid({ ...view, hidden: ["n", "d"] }).hidden).toEqual(["n", "d"]);
+  });
+});

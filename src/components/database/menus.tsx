@@ -548,7 +548,7 @@ function opsFor(type: PropertyType | "title"): FilterOp[] {
 
 const NEEDS_VALUE: FilterOp[] = ["contains", "notContains", "is", "isNot", "eq", "gt", "lt"];
 
-function FilterRow({ filter, schema, people, onChange, onRemove, extra }: { filter: Filter; schema: DbSchema; people: People; onChange: (f: Filter) => void; onRemove: () => void; extra?: ReactNode }) {
+export function FilterRow({ filter, schema, people, onChange, onRemove, extra }: { filter: Filter; schema: DbSchema; people: People; onChange: (f: Filter) => void; onRemove: () => void; extra?: ReactNode }) {
   const { related } = useDbExt();
   const prop = schema.properties.find((p) => p.id === filter.property);
   const type = filter.property === "title" ? "title" : (prop?.type ?? "text");

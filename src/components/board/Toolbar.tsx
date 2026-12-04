@@ -1,0 +1,232 @@
+"use client";
+
+import { useState } from "react";
+import { ArrowDownUp, CalendarDays, ChartGantt, ClipboardList, EyeOff, Filter as FilterIcon, Kanban, Layers, MoreHorizontal, Plus, Save, Table2, Undo2, UserRound, X } from "lucide-react";
+import type { DbSchema, Property, View, ViewType } from "@/lib/db-model";
+import type { People } from "@/components/database/cells";
+import { FilterRow, TYPE_ICONS } from "@/components/database/menus";
+import { Popover } from "@/components/database/Popover";
+import { t } from "@/lib/teksten";
+import { BOARD_VIEW_LABELS, regroupOptions, type BoardTab } from "./board-model";
+import { initials } from "./BoardView";
+
+/**
+ * De bovenkant van een bord (plan 2.1): de opgeslagen weergaven als tabbladen, en de werkbalk van Monday:
+ * Persoon, Filter, Sorteren, Verbergen en Groeperen op. Wat je in de werkbalk aanpast, geldt eerst alleen voor jou;
+ * wie het bord mag inrichten, kan het opslaan in de weergave (voor iedereen).
+ */
+
+const TAB_ICONS: Partial<Record<ViewType, typeof Table2>> = { table: Table2, board: Kanban, calendar: CalendarDays, timeline: ChartGantt, form: ClipboardList };
+
+export function ViewTabs({
+  tabs,
+  active,
+  onPick,
+  canEdit,
+  onAdd,
+  onRename,
+  onDelete,
+}: {
+  tabs: BoardTab[];
+  active: BoardTab;
+  onPick: (tab: BoardTab) => void;
+  canEdit: boolean;
+  onAdd: (type: ViewType) => void;
+  onRename: (tab: BoardTab, name: string) => void;
+  onDelete: (tab: BoardTab) => void;
+}) {
+  return (
+    <div className="segmented mb-tabs" role="tablist" aria-label={t("weergave.tabbladen")}>
+      {tabs.map((tab) => {
+        const Icon = TAB_ICONS[tab.type] ?? Table2;
+        const on = tab.key === active.key;
+        return (
+          <span key={tab.key} className={"mb-tab" + (on ? " active" : "")}>
+            <button type="button" role="tab" aria-selected={on} className={"btn ghost small" + (on ? " active" : "")} onClick={() => onPick(tab)}>
+              <Icon aria-hidden /> {tab.label}
+            </button>
+            {on && canEdit && tab.view && <TabMenu tab={tab} onRename={onRename} onDelete={onDelete} canDelete={tabs.filter((x) => x.view).length > 1 || tab.type !== "table"} />}
+          </span>
+        );
+      })}
+      {canEdit && (
+        <Popover label={t("weergave.toevoegen")} trigger={<Plus aria-hidden />} triggerClassName="icon-btn" width={220}>
+          {(close) => (
+            <div className="menu">
+              {(["table", "board", "calendar", "timeline"] as ViewType[]).map((type) => {
+                const Icon = TAB_ICONS[type] ?? Table2;
+                return (
+                  <button key={type} type="button" className="menu-item" onClick={() => { close(); onAdd(type); }}>
+                    <Icon aria-hidden /> {BOARD_VIEW_LABELS[type]}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+function TabMenu({ tab, onRename, onDelete, canDelete }: { tab: BoardTab; onRename: (tab: BoardTab, name: string) => void; onDelete: (tab: BoardTab) => void; canDelete: boolean }) {
+  const [name, setName] = useState(tab.label);
+  return (
+    <Popover label={t("weergave.menu", { naam: tab.label })} trigger={<MoreHorizontal aria-hidden />} triggerClassName="icon-btn mb-tab-menu" width={240} onClose={() => setName(tab.label)}>
+      {(close) => (
+        <form
+          className="pop-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim() && name.trim() !== tab.label) onRename(tab, name.trim().slice(0, 60));
+            close();
+          }}
+        >
+          <label>
+            {t("weergave.naam")}
+            <input autoComplete="off" data-1p-ignore data-lpignore="true" className="pop-input" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
+          </label>
+          <button type="submit" className="btn primary small">{t("weergave.opslaan")}</button>
+          {canDelete && (
+            <button type="button" className="btn ghost small danger" onClick={() => { close(); onDelete(tab); }}>
+              {t("weergave.verwijderen")}
+            </button>
+          )}
+        </form>
+      )}
+    </Popover>
+  );
+}
+
+export function Werkbalk({
+  schema,
+  view,
+  columns,
+  people,
+  personIds,
+  person,
+  onPerson,
+  onChange,
+  dirty,
+  canSave,
+  onSave,
+  onReset,
+  regroupBlocked,
+}: {
+  schema: DbSchema;
+  /** De weergave zoals je hem nu ziet (met jouw aanpassingen). */
+  view: View;
+  /** De kolommen van de items (om te verbergen, te filteren en op te groeperen). */
+  columns: Property[];
+  people: People;
+  /** Wie er op dit bord als persoon staat. */
+  personIds: string[];
+  person: string | null;
+  onPerson: (id: string | null) => void;
+  onChange: (patch: Partial<View>) => void;
+  dirty: boolean;
+  canSave: boolean;
+  onSave: () => void;
+  onReset: () => void;
+  /** Rechten per groep: dan niet groeperen op een andere kolom. */
+  regroupBlocked: boolean;
+}) {
+  const hidden = new Set(view.hidden ?? []);
+  const regroup = regroupOptions(schema, columns);
+  const groupBy = view.groupBy && regroup.some((p) => p.id === view.groupBy) ? view.groupBy : "";
+  const filterSchema: DbSchema = { ...schema, properties: columns };
+  const name = (id: string) => people.find((p) => p.id === id)?.name ?? "Onbekend";
+  const count = (n: number) => (n ? <span className="mb-badge">{n}</span> : null);
+  return (
+    <div className="mb-werkbalk" role="toolbar" aria-label={t("werkbalk.naam")}>
+      <Popover label={t("werkbalk.persoon")} trigger={<>{person ? <span className="mb-avatar small">{initials(name(person))}</span> : <UserRound aria-hidden />} {t("werkbalk.persoon")}</>} triggerClassName={"btn ghost small" + (person ? " active" : "")} width={260}>
+        {(close) => (
+          <div className="pop-form">
+            <p className="muted pop-note">{t("werkbalk.persoonUitleg")}</p>
+            <div className="mb-person-pick">
+              {personIds.map((id) => (
+                <button key={id} type="button" className={"mb-avatar" + (person === id ? " on" : "")} title={name(id)} aria-label={name(id)} aria-pressed={person === id} onClick={() => { onPerson(person === id ? null : id); close(); }}>
+                  {initials(name(id))}
+                </button>
+              ))}
+              {!personIds.length && <span className="muted">{t("werkbalk.niemand")}</span>}
+            </div>
+            {person && <button type="button" className="btn ghost small" onClick={() => { onPerson(null); close(); }}><X aria-hidden /> {t("werkbalk.wissen")}</button>}
+          </div>
+        )}
+      </Popover>
+
+      <Popover label={t("werkbalk.filter")} trigger={<><FilterIcon aria-hidden /> {t("werkbalk.filter")} {count(view.filters.length)}</>} triggerClassName={"btn ghost small" + (view.filters.length ? " active" : "")} width={420}>
+        <div className="pop-form">
+          {view.filters.map((f, i) => (
+            <FilterRow key={i} filter={f} schema={filterSchema} people={people} onChange={(nf) => onChange({ filters: view.filters.map((x, j) => (j === i ? nf : x)) })} onRemove={() => onChange({ filters: view.filters.filter((_, j) => j !== i) })} />
+          ))}
+          {!view.filters.length && <p className="muted pop-note">{t("werkbalk.geenFilter")}</p>}
+          <button type="button" className="btn ghost small" disabled={view.filters.length >= 10} onClick={() => onChange({ filters: [...view.filters, { property: "title", op: "contains", value: "" }] })}>+ {t("werkbalk.filterToevoegen")}</button>
+        </div>
+      </Popover>
+
+      <Popover label={t("werkbalk.sorteren")} trigger={<><ArrowDownUp aria-hidden /> {t("werkbalk.sorteren")} {count(view.sorts.length)}</>} triggerClassName={"btn ghost small" + (view.sorts.length ? " active" : "")} width={340}>
+        <div className="pop-form">
+          {view.sorts.map((s, i) => (
+            <div key={i} className="filter-row">
+              <select aria-label={t("werkbalk.sorterenOp")} value={s.property} onChange={(e) => onChange({ sorts: view.sorts.map((x, j) => (j === i ? { ...x, property: e.target.value } : x)) })}>
+                <option value="title">{t("werkbalk.naamItem")}</option>
+                {columns.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <select aria-label={t("werkbalk.richting")} value={s.dir} onChange={(e) => onChange({ sorts: view.sorts.map((x, j) => (j === i ? { ...x, dir: e.target.value as "asc" | "desc" } : x)) })}>
+                <option value="asc">{t("werkbalk.oplopend")}</option>
+                <option value="desc">{t("werkbalk.aflopend")}</option>
+              </select>
+              <button type="button" className="icon-btn" aria-label={t("werkbalk.sorteringWeg")} onClick={() => onChange({ sorts: view.sorts.filter((_, j) => j !== i) })}><X aria-hidden /></button>
+            </div>
+          ))}
+          {!view.sorts.length && <p className="muted pop-note">{t("werkbalk.geenSortering")}</p>}
+          <button type="button" className="btn ghost small" disabled={view.sorts.length >= 5} onClick={() => onChange({ sorts: [...view.sorts, { property: columns.find((c) => c.type === "date")?.id ?? "title", dir: "asc" }] })}>+ {t("werkbalk.sorteringToevoegen")}</button>
+        </div>
+      </Popover>
+
+      <Popover label={t("werkbalk.verbergen")} trigger={<><EyeOff aria-hidden /> {t("werkbalk.verbergen")} {count(hidden.size)}</>} triggerClassName={"btn ghost small" + (hidden.size ? " active" : "")} width={260}>
+        <div className="pop-form mb-hide-list">
+          {columns.map((c) => {
+            const Icon = TYPE_ICONS[c.type];
+            return (
+              <label key={c.id} className="check-row">
+                <input type="checkbox" checked={!hidden.has(c.id)} onChange={(e) => onChange({ hidden: e.target.checked ? [...hidden].filter((x) => x !== c.id) : [...hidden, c.id] })} />
+                <Icon aria-hidden /> {c.name}
+              </label>
+            );
+          })}
+          {hidden.size > 0 && <button type="button" className="btn ghost small" onClick={() => onChange({ hidden: [] })}>{t("werkbalk.allesTonen")}</button>}
+        </div>
+      </Popover>
+
+      <Popover label={t("werkbalk.groeperen")} trigger={<><Layers aria-hidden /> {t("werkbalk.groeperen")}</>} triggerClassName={"btn ghost small" + (groupBy ? " active" : "")} width={280}>
+        <div className="pop-form">
+          <label>
+            {t("werkbalk.groeperenOp")}
+            <select value={groupBy} disabled={regroupBlocked} onChange={(e) => onChange({ groupBy: e.target.value || schema.board?.groupProperty || null })}>
+              <option value="">{t("werkbalk.groepenVanBord")}</option>
+              {regroup.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          {regroupBlocked && <p className="muted pop-note">{t("werkbalk.groeperenRechten")}</p>}
+          {!regroupBlocked && !regroup.length && <p className="muted pop-note">{t("werkbalk.groeperenKan")}</p>}
+        </div>
+      </Popover>
+
+      {dirty && (
+        <span className="mb-draft">
+          {canSave && (
+            <button type="button" className="btn primary small" onClick={onSave} title={t("werkbalk.opslaanUitleg")}>
+              <Save aria-hidden /> {t("werkbalk.opslaan")}
+            </button>
+          )}
+          <button type="button" className="btn ghost small" onClick={onReset} title={t("werkbalk.terugUitleg")}>
+            <Undo2 aria-hidden /> {t("werkbalk.terug")}
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}

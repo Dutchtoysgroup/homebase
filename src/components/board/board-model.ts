@@ -1,4 +1,5 @@
-import { newId, standardStatusOptions, type DbSchema, type Option, type Property, type PropertyType } from "@/lib/db-model";
+import { newId, standardStatusOptions, type DbSchema, type Option, type Property, type PropertyType, type View, type ViewType } from "@/lib/db-model";
+import { statusDueProperty } from "@/lib/notes-model";
 
 /** Vaste waarden en kleine hulpjes van het bord (zonder React), gedeeld door de onderdelen in deze map. */
 
@@ -126,3 +127,82 @@ export function dueState(value: unknown, statusGroup: string | null, today: stri
 
 /** Vandaag in Nederland, als JJJJ-MM-DD. */
 export const todayNl = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+
+// ---------------------------------------------------------------------------------------------
+// Weergaven en werkbalk (plan 2.1: "Opgeslagen weergaven per bord" en "Werkbalk")
+// ---------------------------------------------------------------------------------------------
+
+/** De weergaven die een bord kent. */
+export const BOARD_VIEW_TYPES: ViewType[] = ["table", "board", "calendar", "timeline", "form"];
+export const BOARD_VIEW_LABELS: Partial<Record<ViewType, string>> = { table: "Hoofdtabel", board: "Kanban", calendar: "Kalender", timeline: "Tijdlijn", form: "Formulier" };
+
+export interface BoardTab {
+  /** Het id van de weergave, of het type voor een ingebouwde weergave zonder eigen instellingen. */
+  key: string;
+  label: string;
+  type: ViewType;
+  view?: View;
+}
+
+/**
+ * De tabbladen van een bord: de opgeslagen weergaven, plus de ingebouwde Hoofdtabel, Tijdlijn en Formulier als het
+ * bord daar (nog) geen eigen weergave van heeft. Zo heeft elk bord die drie, zoals vroeger.
+ */
+export function boardTabs(schema: DbSchema): BoardTab[] {
+  const saved = schema.views.filter((v) => BOARD_VIEW_TYPES.includes(v.type));
+  const tabs: BoardTab[] = saved.map((v) => ({ key: v.id, label: v.name || BOARD_VIEW_LABELS[v.type] || "Weergave", type: v.type, view: v }));
+  if (!saved.some((v) => v.type === "table")) tabs.unshift({ key: "table", label: "Hoofdtabel", type: "table" });
+  if (!saved.some((v) => v.type === "timeline")) tabs.push({ key: "timeline", label: "Tijdlijn", type: "timeline" });
+  if (!saved.some((v) => v.type === "form")) tabs.push({ key: "form", label: "Formulier", type: "form" });
+  return tabs;
+}
+
+/** Een tabblad op sleutel (een weergave-id of een ingebouwde naam), anders het eerste. Oude opgeslagen keuzes ("table") werken ook. */
+export function pickTab(tabs: BoardTab[], key: string | null): BoardTab {
+  return tabs.find((t) => t.key === key) ?? tabs.find((t) => !t.view && t.type === key) ?? tabs.find((t) => t.type === key) ?? tabs[0]!;
+}
+
+/** Een nieuwe weergave voor een bord, met verstandige instellingen. */
+export function newBoardView(schema: DbSchema, type: ViewType): View {
+  const taken = new Set(schema.views.map((v) => v.name.toLowerCase()));
+  const base = BOARD_VIEW_LABELS[type] ?? "Weergave";
+  let name = base;
+  for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base} ${i}`;
+  const gp = schema.board?.groupProperty ?? null;
+  const status = schema.properties.find((p) => p.type === "status" && p.level !== "subitem");
+  const due = statusDueProperty(schema)?.id ?? null;
+  const view: View = { id: newId("v"), name, type, filters: [], sorts: [] };
+  if (type === "table") return { ...view, groupBy: gp };
+  if (type === "board") return { ...view, groupBy: status?.id ?? gp };
+  if (type === "calendar" || type === "timeline") return { ...view, dateProperty: due };
+  return view;
+}
+
+/** Wat je in de werkbalk aanpast zonder het voor iedereen op te slaan: bewaard in je eigen browser. */
+export type ViewDraft = Partial<Pick<View, "filters" | "sorts" | "hidden" | "groupBy">>;
+
+/** De weergave zoals je hem ziet: de opgeslagen instellingen met jouw aanpassingen erover. */
+export function withDraft(view: View, draft: ViewDraft | undefined): View {
+  return draft ? { ...view, ...draft } : view;
+}
+
+/** Wijkt je eigen versie af van de opgeslagen weergave? */
+export function draftDiffers(view: View, draft: ViewDraft | undefined): boolean {
+  if (!draft) return false;
+  const norm = (v: unknown) => JSON.stringify(v ?? null);
+  return (Object.keys(draft) as (keyof ViewDraft)[]).some((k) => {
+    const a = draft[k];
+    const b = view[k];
+    const empty = (x: unknown) => x === undefined || x === null || (Array.isArray(x) && !x.length);
+    if (empty(a) && empty(b)) return false;
+    return norm(a) !== norm(b);
+  });
+}
+
+/**
+ * Groeperen op (werkbalk): de groepkolom van het bord, of een andere keuze- of statuskolom. Op een bord met
+ * rechten per groep kan dat niet (die rechten horen bij de echte groepen).
+ */
+export function regroupOptions(schema: DbSchema, columns: Property[]): Property[] {
+  return columns.filter((c) => (c.type === "status" || c.type === "select") && c.id !== schema.board?.groupProperty);
+}

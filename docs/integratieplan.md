@@ -1095,6 +1095,20 @@ hem aan met wat collega's echt gebruiken.
 | Invite en een deellink | Delen met collega's; geen externen | Fase 5 |
 | Werkstatus bij de avatar | Niet aanwezig | Later |
 
+**Gebouwd (versie 1.39.0): opgeslagen weergaven en de werkbalk.**
+- Bovenaan een bord staan de weergaven als tabbladen: Hoofdtabel, Tijdlijn en Formulier zoals altijd, plus wat je
+  zelf toevoegt met **+** (tabel, Kanban, Kalender, Tijdlijn). Wie het bord mag inrichten, kan een tabblad hernoemen of
+  verwijderen. De weergaven staan in het schema van het bord, dus iedereen ziet dezelfde; je laatst gekozen tabblad
+  onthoudt je browser.
+- De werkbalk heeft **Persoon** (snelfilter op een avatar), **Filter**, **Sorteren**, **Verbergen** (kolommen) en
+  **Groeperen op** (een andere status- of keuzekolom; alleen groepen met items, zoals in Monday). Op een bord met
+  rechten per groep kan groeperen op iets anders niet.
+- Wat je in de werkbalk aanpast, geldt eerst alleen voor jou (bewaard in je browser). Met *Opslaan in weergave* zet
+  je het voor iedereen vast; *Terugzetten* haalt je eigen aanpassingen weg.
+- Via de API en MCP gaat dit met `update_database_schema` (weergaven met `filters`, `sorts`, `groupBy` en `hidden`).
+- Nog open uit deze tabel: meerdere rijen in één keer aanpassen, *Mijn weergave* als persoonlijke weergave die je
+  kunt delen, en een eigen naam voor een item per bord.
+
 ### 2.2 Aanvullingen van Ricardo (2 december)
 
 **Weergaven**

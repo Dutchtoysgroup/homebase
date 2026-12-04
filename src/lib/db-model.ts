@@ -264,6 +264,11 @@ const viewSchema = z.object({
   showWeekends: z.boolean().optional(),
   /** Zichtbare velden, in volgorde. Leeg/afwezig = alle velden. */
   visible: z.array(id).max(50).optional(),
+  /**
+   * Hoofdtabel van een bord: verborgen kolommen (werkbalk, *Verbergen*). Los van `visible`, zodat een kolom die later
+   * bijkomt gewoon zichtbaar is.
+   */
+  hidden: z.array(id).max(100).optional(),
   /** Voorwaardelijke kleur: de eerste regel die klopt, kleurt de rij of kaart. */
   colorRules: z.array(filterSchema.extend({ color: z.enum(COLORS) })).max(10).optional(),
 });
@@ -914,6 +919,7 @@ export function withoutProperties(schema: DbSchema, ids: Iterable<string>): DbSc
       ...(v.groupBy && gone.has(v.groupBy) ? { groupBy: null } : {}),
       ...(v.dateProperty && gone.has(v.dateProperty) ? { dateProperty: null } : {}),
       ...(v.visible ? { visible: v.visible.filter((x) => !gone.has(x)) } : {}),
+      ...(v.hidden ? { hidden: v.hidden.filter((x) => !gone.has(x)) } : {}),
       ...(v.form ? { form: { ...v.form, questions: v.form.questions.filter((q) => !gone.has(q.property)) } } : {}),
     })),
     ...(schema.board

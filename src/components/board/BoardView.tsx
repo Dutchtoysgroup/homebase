@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChartGantt, ClipboardList, Lock, Plus, Search, Table2, UserRound, Zap } from "lucide-react";
-import { COLORS, columnFits, newId, startSubitems, subitemProperty, subitemsOf, type Option, type Row } from "@/lib/db-model";
+import { Lock, Plus, Search, UserRound, Zap } from "lucide-react";
+import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, subitemsOf, type Option, type Row, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
 import { TableSkeleton } from "@/components/Skeletons";
@@ -16,6 +16,9 @@ import { restoreDatabaseRow } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { BoardForm, BoardTimeline } from "./BoardViews";
 import { Group } from "./Group";
+import { boardTabs, draftDiffers, newBoardView, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
+import { ViewTabs, Werkbalk } from "./Toolbar";
+import { BoardView as KanbanView, CalendarView } from "@/components/database/views";
 
 /**
  * Een bord in de stijl van Monday: groepen onder elkaar, items als regels, kolommen die je direct invult.
@@ -24,6 +27,7 @@ import { Group } from "./Group";
 
 const COLLAPSED_KEY = (id: string) => `homebase:bord:dicht:${id}`;
 const WIDTHS_KEY = (id: string) => `homebase:bord:breedtes:${id}`;
+const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
 
 export function BoardView({ databaseId, initial, me }: { databaseId: string; initial: DatabaseData; me: string }) {
   const api = useDatabase(databaseId, initial, { lazyArchive: true });
@@ -36,24 +40,36 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   /** Archiefgroepen staan standaard dicht; deze heb je in dit bezoek opengeklapt (R5). */
   const [openArchive, setOpenArchive] = useState<Set<string>>(new Set());
-  /** Hoofdtabel of tijdlijn, zoals de weergaven bovenaan een bord in Monday. Onthouden per bord, per browser. */
-  const [layout, setLayoutState] = useState<"table" | "timeline" | "form">("table");
-  const setLayout = (l: "table" | "timeline" | "form") => {
-    setLayoutState(l);
-    try {
-      localStorage.setItem(`hb-board-layout-${databaseId}`, l);
-    } catch {
-      /* geen opslag */
-    }
-  };
+  /** Het gekozen tabblad (een opgeslagen weergave, of de ingebouwde Hoofdtabel, Tijdlijn of Formulier). Per bord, per browser. */
+  const [tabKey, setTabKey] = useState<string | null>(null);
+  /** Werkbalk: jouw aanpassingen per weergave, nog niet voor iedereen opgeslagen. Per bord, per browser. */
+  const [drafts, setDrafts] = useState<Record<string, ViewDraft>>({});
+  /** Werkbalk *Persoon*: alleen de items van deze persoon. */
+  const [person, setPerson] = useState<string | null>(null);
   useEffect(() => {
     try {
-      const stored = localStorage.getItem(`hb-board-layout-${databaseId}`);
-      if (stored === "timeline" || stored === "form") setLayoutState(stored);
+      setTabKey(localStorage.getItem(`hb-board-layout-${databaseId}`));
+      setDrafts(JSON.parse(localStorage.getItem(DRAFTS_KEY(databaseId)) ?? "{}"));
     } catch {
       /* geen opslag */
     }
   }, [databaseId]);
+  const chooseTab = (key: string) => {
+    setTabKey(key);
+    try {
+      localStorage.setItem(`hb-board-layout-${databaseId}`, key);
+    } catch {
+      /* geen opslag */
+    }
+  };
+  const saveDrafts = (next: Record<string, ViewDraft>) => {
+    setDrafts(next);
+    try {
+      localStorage.setItem(DRAFTS_KEY(databaseId), JSON.stringify(next));
+    } catch {
+      /* geen opslag */
+    }
+  };
   useUndoShortcut(api, databaseId, (label) => showToast(label));
 
   /**
@@ -141,17 +157,40 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const personCols = allColumns.filter((c) => c.type === "person");
   const isMine = (r: Row) => personCols.some((c) => ((r.props[c.id] as string[] | null) ?? []).includes(me));
 
+  const hasPerson = (r: Row, id: string) => personCols.some((c) => ((r.props[c.id] as string[] | null) ?? []).includes(id));
+  const personIds = [...new Set(computed.rows.flatMap((r) => personCols.flatMap((c) => (r.props[c.id] as string[] | null) ?? [])))].filter((id) => data.people.some((p) => p.id === id));
+
+  // Weergaven (tabbladen) en de werkbalk.
+  const tabs = boardTabs(schema);
+  const tab = pickTab(tabs, tabKey);
+  const savedView: View = tab.view ?? { id: tab.key, name: tab.label, type: tab.type, filters: [], sorts: [], groupBy: groupProp.id };
+  const draft = tab.view ? drafts[tab.view.id] : drafts[tab.key];
+  const view = withDraft(savedView, draft);
+  const dirty = draftDiffers(savedView, draft);
+  const ctx = { today: todayNl(), me, people };
+
   const q = query.trim().toLowerCase();
-  const visible = computed.rows.filter(
-    (r) =>
-      !isSubitem.has(r.id) &&
-      (!q || r.title.toLowerCase().includes(q)) &&
-      // "Alleen mijn items": ook een item waarvan jij eigenaar bent van een subitem.
-      (!mine || isMine(r) || (subitems.get(r.id) ?? []).some(isMine)),
+  const visible = applyView(
+    computed.rows.filter(
+      (r) =>
+        !isSubitem.has(r.id) &&
+        (!q || r.title.toLowerCase().includes(q)) &&
+        // "Alleen mijn items" en *Persoon*: ook een item waarvan iemand eigenaar is van een subitem.
+        (!mine || isMine(r) || (subitems.get(r.id) ?? []).some(isMine)) &&
+        (!person || hasPerson(r, person) || (subitems.get(r.id) ?? []).some((c) => hasPerson(c, person))),
+    ),
+    { ...view, groupBy: null },
+    schema,
+    ctx,
   );
+  // Groeperen op een andere kolom (werkbalk). Niet op een bord met rechten per groep.
+  const regroupBlocked = lockedGroups.size > 0 || roGroups.size > 0;
+  const regroupBy = !regroupBlocked && view.type === "table" && view.groupBy && view.groupBy !== groupProp.id ? regroupOptions(schema, columns).find((p) => p.id === view.groupBy) : undefined;
+  const hidden = new Set(view.type === "table" ? (view.hidden ?? []) : []);
+  const filtering = Boolean(q || mine || person || view.filters.length);
   const groups = groupProp.options ?? [];
   // Dichte archiefgroepen tellen mee, behalve als je zoekt of filtert (die items zijn dan niet doorzocht).
-  const itemCount = visible.length + (q || mine ? 0 : Object.values(access.archived ?? {}).reduce((n, c) => n + c, 0));
+  const itemCount = visible.length + (filtering ? 0 : Object.values(access.archived ?? {}).reduce((n, c) => n + c, 0));
   const orphans = visible.filter((r) => !groups.some((g) => g.id === r.props[groupProp.id]));
   const firstEditableGroup = groups.find((g) => !roGroups.has(g.id));
 
@@ -190,23 +229,29 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
     showToast(`"${row.title || "Naamloos"}" verwijderd`, { action: { label: "Ongedaan maken", run: () => void api.undo().then((l) => l && showToast(l)) } });
   };
 
-  const shared = { api, schema, columns, subColumns, hasSubitems: Boolean(subProp), people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules, buttons: access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths: { ...(schema.board?.widths ?? {}), ...ownWidths }, onResize: resizeColumn };
+  const shared = { api, schema, columns: columns.filter((c) => !hidden.has(c.id)), subColumns, hasSubitems: Boolean(subProp), people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules, buttons: access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths: { ...(schema.board?.widths ?? {}), ...ownWidths }, onResize: resizeColumn };
 
   return (
     <DbExtProvider value={ext}>
       <div className="mb" onKeyDown={(e) => e.stopPropagation()}>
         <div className="mb-toolbar">
-          <div className="segmented" role="tablist" aria-label="Weergave van het bord">
-            <button type="button" role="tab" aria-selected={layout === "table"} className={"btn ghost small" + (layout === "table" ? " active" : "")} onClick={() => setLayout("table")}>
-              <Table2 aria-hidden /> Hoofdtabel
-            </button>
-            <button type="button" role="tab" aria-selected={layout === "timeline"} className={"btn ghost small" + (layout === "timeline" ? " active" : "")} onClick={() => setLayout("timeline")}>
-              <ChartGantt aria-hidden /> Tijdlijn
-            </button>
-            <button type="button" role="tab" aria-selected={layout === "form"} className={"btn ghost small" + (layout === "form" ? " active" : "")} onClick={() => setLayout("form")}>
-              <ClipboardList aria-hidden /> Formulier
-            </button>
-          </div>
+          <ViewTabs
+            tabs={tabs}
+            active={tab}
+            onPick={(x) => chooseTab(x.key)}
+            canEdit={Boolean(data.canEditSchema)}
+            onAdd={(type) => {
+              const v = newBoardView(schema, type);
+              void api.saveSchema({ ...schema, views: [...schema.views, v] }, { undoLabel: t("weergave.verwijderd", { naam: v.name }) });
+              chooseTab(v.id);
+            }}
+            onRename={(x, name) => void api.saveSchema({ ...schema, views: schema.views.map((v) => (v.id === x.key ? { ...v, name } : v)) })}
+            onDelete={(x) => {
+              void api.saveSchema({ ...schema, views: schema.views.filter((v) => v.id !== x.key) }, { undoLabel: t("weergave.toegevoegd", { naam: x.label }) });
+              chooseTab("table");
+              showToast(t("weergave.verwijderd", { naam: x.label }), { action: { label: t("ongedaan"), run: () => void api.undo().then((l) => l && showToast(l)) } });
+            }}
+          />
           {data.canEdit && firstEditableGroup && (
             <button type="button" className="btn primary small" onClick={() => void api.addRow({ title: "Nieuw item", props: { [groupProp.id]: firstEditableGroup.id } })}>
               <Plus aria-hidden /> Nieuw item
@@ -233,13 +278,45 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             </span>
           )}
         </div>
+        {(view.type === "table" || view.type === "board" || view.type === "calendar" || view.type === "timeline") && (
+          <Werkbalk
+            schema={schema}
+            view={view}
+            columns={columns}
+            people={data.people}
+            personIds={personIds}
+            person={person}
+            onPerson={setPerson}
+            onChange={(patch) => saveDrafts({ ...drafts, [savedView.id]: { ...(draft ?? {}), ...patch } })}
+            dirty={dirty}
+            canSave={Boolean(data.canEditSchema)}
+            onSave={() => {
+              if (!draft) return;
+              const { [savedView.id]: _done, ...rest } = drafts;
+              if (tab.view) void api.saveSchema({ ...schema, views: schema.views.map((v) => (v.id === tab.view!.id ? withDraft(v, draft) : v)) });
+              else {
+                // Een ingebouwd tabblad wordt zo een echte weergave.
+                const v = withDraft({ ...newBoardView(schema, tab.type), name: tab.label }, draft);
+                void api.saveSchema({ ...schema, views: [...schema.views, v] });
+                chooseTab(v.id);
+              }
+              saveDrafts(rest);
+              showToast(t("werkbalk.opgeslagen"));
+            }}
+            onReset={() => {
+              const { [savedView.id]: _done, ...rest } = drafts;
+              saveDrafts(rest);
+            }}
+            regroupBlocked={regroupBlocked}
+          />
+        )}
         {error && (
           <p className="db-error" role="alert">
             {error} <button type="button" className="btn ghost small" onClick={() => api.setError(null)}>Sluiten</button>
           </p>
         )}
 
-        {layout === "timeline" && (
+        {view.type === "timeline" && (
           <BoardTimeline
             api={api}
             schema={schema}
@@ -252,10 +329,33 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             newGroup={firstEditableGroup?.id ?? null}
           />
         )}
-        {layout === "form" && (
+        {view.type === "form" && (
           <BoardForm api={api} data={data} schema={schema} rows={visible} me={me} canEditSchema={Boolean(data.canEditSchema)} />
         )}
-        {layout === "table" && groups.map((g) => (
+        {view.type === "board" && <KanbanView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
+        {view.type === "calendar" && <CalendarView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
+        {view.type === "table" && regroupBy && [...(regroupBy.options ?? []), { id: "", name: `Zonder ${regroupBy.name.toLowerCase()}`, color: "gray" as const }].map((g) => {
+          const rowsIn = visible.filter((r) => (g.id ? r.props[regroupBy.id] === g.id : !regroupBy.options?.some((o) => o.id === r.props[regroupBy.id])));
+          // Zoals in Monday: alleen groepen met items.
+          if (!rowsIn.length) return null;
+          return (
+            <Group
+              key={`rg-${g.id}`}
+              {...shared}
+              group={g}
+              groupProp={regroupBy}
+              rows={rowsIn}
+              allGroups={regroupBy.options ?? []}
+              editable={data.canEdit}
+              schemaEditable={false}
+              locked={false}
+              collapsed={collapsed.has(`rg-${g.id}`)}
+              onToggle={() => toggleCollapsed(`rg-${g.id}`)}
+              canMoveTo={() => data.canEdit}
+            />
+          );
+        })}
+        {view.type === "table" && !regroupBy && groups.map((g) => (
           <Group
             key={g.id}
             {...shared}
@@ -303,7 +403,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             canMoveTo={(id) => data.canEdit && !roGroups.has(id)}
           />
         ))}
-        {layout === "table" && orphans.length > 0 && (
+        {view.type === "table" && !regroupBy && orphans.length > 0 && (
           <Group
             {...shared}
             group={{ id: "", name: "Zonder groep", color: "gray" }}
@@ -318,9 +418,9 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             canMoveTo={(id) => data.canEdit && !roGroups.has(id)}
           />
         )}
-        {layout === "table" && !groups.length && !orphans.length && <p className="muted empty-db">Dit bord heeft nog geen groepen.</p>}
+        {view.type === "table" && !regroupBy && !groups.length && !orphans.length && <p className="muted empty-db">Dit bord heeft nog geen groepen.</p>}
 
-        {layout === "table" && data.canEditSchema && (
+        {view.type === "table" && !regroupBy && data.canEditSchema && (
           <button type="button" className="btn ghost mb-add-group" onClick={addGroup}>
             <Plus aria-hidden /> Nieuwe groep
           </button>
