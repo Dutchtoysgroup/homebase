@@ -10,7 +10,8 @@ import { itemHref } from "@/components/ItemPanel";
 import { Popover } from "@/components/database/Popover";
 import { type DatabaseApi } from "@/components/database/useDatabase";
 import { type RuleTarget } from "./RulesDialog";
-import { runButtonAction } from "@/app/actions";
+import { archiveRowAction, runButtonAction, unarchiveRowAction } from "@/app/actions";
+import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
 import { DRAG } from "./board-model";
 import { AddColumn, ColumnHeader } from "./columns";
@@ -122,6 +123,23 @@ export function Group({
   const { shown, hidden, sentinel, showMore } = useChunked(rows);
   const count = archived ?? rows.length;
 
+  /** R21: naar de archiefgroep (die komt er zo nodig bij), met één klik terug. */
+  const archiveItem = async (row: Row) => {
+    const name = row.title || "Naamloos";
+    try {
+      const r = await archiveRowAction(row.id);
+      await api.reload(true);
+      showToast(t("archief.gearchiveerd", { item: name }), {
+        action: {
+          label: t("ongedaan"),
+          run: () => void unarchiveRowAction(row.id, r.previousGroupId).then(() => api.reload(true), () => showToast(t("archief.mislukt"), { error: true })),
+        },
+      });
+    } catch {
+      showToast(t("archief.mislukt"), { error: true });
+    }
+  };
+
   const drop = (e: React.DragEvent, beforeId: string | null) => {
     const id = e.dataTransfer.getData(DRAG);
     setOver(null);
@@ -188,9 +206,16 @@ export function Group({
                     type="button"
                     className="menu-item"
                     title="Een archiefgroep staat standaard dicht en laadt zijn items pas als je hem openklapt. Handig voor afgeronde items."
-                    onClick={() => { close(); onSaveGroup({ archive: !group.archive }); }}
+                    onClick={() => {
+                      close();
+                      const was = Boolean(group.archive);
+                      onSaveGroup({ archive: !was });
+                      showToast(t(was ? "archief.groepTerug" : "archief.groepGearchiveerd", { groep: group.name }), {
+                        action: { label: t("ongedaan"), run: () => onSaveGroup({ archive: was }) },
+                      });
+                    }}
                   >
-                    <Archive aria-hidden /> {group.archive ? "Geen archiefgroep meer" : "Archiefgroep maken"}
+                    <Archive aria-hidden /> {group.archive ? t("archief.groepUit") : t("archief.groep")}
                   </button>
                 )}
                 {manage && (
@@ -293,7 +318,14 @@ export function Group({
                       }}
                       groups={allGroups.filter((g) => g.id !== group.id && canMoveTo(g.id))}
                       editable={editable}
-                      onMove={(gid) => void api.updateRow(row.id, { props: { [groupProp.id]: gid } })}
+                      onMove={(gid) => {
+                        void api.updateRow(row.id, { props: { [groupProp.id]: gid } });
+                        const to = allGroups.find((g) => g.id === gid)?.name ?? "";
+                        showToast(t("archief.verplaatst", { item: row.title || "Naamloos", groep: to }), {
+                          action: { label: t("ongedaan"), run: () => void api.updateRow(row.id, { props: { [groupProp.id]: group.id || null } }) },
+                        });
+                      }}
+                      onArchive={group.archive ? undefined : () => void archiveItem(row)}
                       onDelete={() => onDelete(row)}
                     />
                   </td>
@@ -426,7 +458,7 @@ export function ItemTitle({ row, editable, onRename }: { row: Row; editable: boo
   );
 }
 
-function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onDelete }: { row: Row; groups: Option[]; editable: boolean; buttons: { id: string; label: string }[]; onButton: (b: { id: string; label: string }) => void; onMove: (groupId: string) => void; onDelete: () => void }) {
+function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onArchive, onDelete }: { row: Row; groups: Option[]; editable: boolean; buttons: { id: string; label: string }[]; onButton: (b: { id: string; label: string }) => void; onMove: (groupId: string) => void; onArchive?: () => void; onDelete: () => void }) {
   if (!editable) return null;
   return (
     <Popover label={`Menu van ${row.title || "item"}`} triggerClassName="icon-btn mb-item-menu" trigger={<MoreHorizontal aria-hidden />} width={230}>
@@ -445,6 +477,11 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onDelete }
               <span className={`mb-dot s-${g.color}`} aria-hidden /> {g.name}
             </button>
           ))}
+          {onArchive && (
+            <button type="button" className="menu-item" onClick={() => { close(); onArchive(); }}>
+              <Archive aria-hidden /> {t("archief.item")}
+            </button>
+          )}
           <button type="button" className="menu-item danger" onClick={() => { close(); onDelete(); }}>
             <Trash2 aria-hidden /> Verwijderen
           </button>

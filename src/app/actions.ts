@@ -1051,3 +1051,15 @@ export async function clearAwayAction() {
   await (await import("@/lib/away")).setAway(user, { awayUntil: null });
   revalidatePath("/", "layout");
 }
+
+// ---- Archiveren (R21) ----
+
+export async function archiveRowAction(rowId: string) {
+  const user = await requireUser();
+  return (await import("@/lib/archive")).archiveRow(user, id.parse(rowId));
+}
+
+export async function unarchiveRowAction(rowId: string, toGroupId: string | null) {
+  const user = await requireUser();
+  return (await import("@/lib/archive")).unarchiveRow(user, id.parse(rowId), toGroupId);
+}

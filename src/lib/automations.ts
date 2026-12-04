@@ -198,6 +198,9 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
     case "moveToGroup":
       await set({ [ctx.schema.board!.groupProperty]: a.group });
       break;
+    case "archive":
+      await set({ [ctx.schema.board!.groupProperty]: await (await import("./archive")).ensureArchiveGroup(ctx.boardId) });
+      break;
     case "assign": {
       const who = a.who === "creator" ? [item!.createdBy] : a.who === "actor" ? [ctx.actor.id] : (a.users ?? []);
       const cur = a.mode === "replace" ? [] : ((item!.props[a.column] as string[] | null) ?? []);

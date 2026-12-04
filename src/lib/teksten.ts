@@ -54,6 +54,18 @@ const nl = {
   "afvinken.toch": "Toch afronden",
   "afvinken.annuleren": "Annuleren",
 
+  // Archiveren en ongedaan maken (R21)
+  "ongedaan": "Ongedaan maken",
+  "archief.item": "Archiveren",
+  "archief.gearchiveerd": "\"{item}\" gearchiveerd",
+  "archief.mislukt": "Archiveren is niet gelukt. Probeer het nog eens.",
+  "archief.verplaatst": "\"{item}\" verplaatst naar {groep}",
+  "archief.groep": "Groep archiveren",
+  "archief.groepUit": "Uit het archief halen",
+  "archief.groepGearchiveerd": "Groep {groep} gearchiveerd: hij staat nu dicht en laadt pas als je hem openklapt",
+  "archief.groepTerug": "Groep {groep} is weer een gewone groep",
+  "archief.groepVerwijderd": "Groep {groep} verwijderd, met {n} item(s)",
+
   // Meldingen per mail (R12)
   "mailSoort.mention": "Iemand noemt je met @",
   "mailSoort.mention.meer": "@-vermeldingen",

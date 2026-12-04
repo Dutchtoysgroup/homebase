@@ -370,6 +370,14 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   - Archiveren van een item of groep, met één klik terug.
   - Na elke grote actie, zoals een wijziging aan meerdere rijen of een verplaatsing, een melding met
     **Ongedaan maken**.
+- **Gebouwd (versie 1.39.0):** *Archiveren* in het menu van een item: het gaat naar de archiefgroep van het bord (R5:
+  dicht, items laden pas bij openklappen); heeft het bord er geen, dan komt er een groep "Archief" bij. De melding
+  heeft *Ongedaan maken* (terug naar de groep waar het stond). *Groep archiveren* / *Uit het archief halen* in het
+  groepsmenu, ook met *Ongedaan maken*. Een groep verwijderen geeft nu één melding met *Ongedaan maken* die de groep
+  én al zijn items terugzet, in plaats van stuk voor stuk uit de prullenbak. Verplaatsen naar een andere groep via het
+  menu geeft ook een melding met *Ongedaan maken*. Automatiseringen hebben de actie *Archiveer het item* (dus "als de
+  status Klaar wordt, archiveer het item" kan nu). API: `archive_item`, `unarchive_item`, `archive_group`. Code:
+  `src/lib/archive.ts`. Meerdere rijen tegelijk bewerken bestaat nog niet; die melding komt mee met R20.
 
 **R22. "Geannuleerd" is niet hetzelfde als "Klaar".**
 - Op het bord met subitems staan *Geannuleerd* en *Volledig afgerond* naast elkaar. Homebase kent alleen de
@@ -1192,8 +1200,8 @@ Dit staat in fase 2.
 | # | In Monday | Kan Homebase dit nu? |
 |---|---|---|
 | 1–2 | Als de Due date aanbreekt en de status is niet *Klaar*, stuur iemand een melding (twee keer, waarschijnlijk naar twee personen) | **Ja** |
-| 3 | *(uit)* Als de status van een subitem *Klaar* wordt, archiveer het item | **Nee**: Homebase kan niet archiveren (R21) en heeft geen trigger op subitems |
-| 4 | *(uit)* Als de status *Klaar* wordt, archiveer het item | **Nee**: archiveren (R21) |
+| 3 | *(uit)* Als de status van een subitem *Klaar* wordt, archiveer het item | **Deels**: archiveren kan sinds R21 (1.39.0), maar er is geen trigger op subitems |
+| 4 | *(uit)* Als de status *Klaar* wordt, archiveer het item | **Ja** (1.39.0): actie *Archiveer het item* (R21) |
 | 5 | Als de status van een **subitem** *Klaar* wordt, zet bij het **hoofditem** *Datum afgerond* op vandaag | **Nee**: subitem naar hoofditem |
 | 6 | Als er een **subitem** gemaakt wordt, zet bij het **hoofditem** *Datum aangemaakt* op vandaag | **Nee**: subitem naar hoofditem |
 | 7 | Als er een item gemaakt wordt, zet *Datum aangemaakt* op vandaag | **Ja**, maar het is overbodig: Homebase weet al wanneer een item gemaakt is (het kolomtype *Gemaakt om*) |

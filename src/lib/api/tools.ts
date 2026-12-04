@@ -313,6 +313,28 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => writeContent(user, i.pageId, i),
   }),
   tool({
+    name: "archive_item",
+    description:
+      "Archiveer een item op een bord: het gaat naar de archiefgroep van het bord (standaard dicht; de items laden pas bij openklappen). Heeft het bord er nog geen, dan komt er een groep \"Archief\" bij. Geeft previousGroupId terug, om met unarchive_item terug te zetten.",
+    input: z.object({ rowId: uuid }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/archive")).archiveRow(user, i.rowId),
+  }),
+  tool({
+    name: "unarchive_item",
+    description: "Haal een item uit het archief: naar groupId (bijvoorbeeld de previousGroupId van archive_item), of anders naar de eerste groep die geen archiefgroep is.",
+    input: z.object({ rowId: uuid, groupId: z.string().min(1).max(40).optional() }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/archive")).unarchiveRow(user, i.rowId, i.groupId),
+  }),
+  tool({
+    name: "archive_group",
+    description: "Maak van een groep op een bord een archiefgroep (archived: true) of weer een gewone groep (false). Een archiefgroep staat standaard dicht en laadt zijn items pas bij openklappen.",
+    input: z.object({ databaseId: uuid, groupId: z.string().min(1).max(40), archived: z.boolean() }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/archive")).setGroupArchived(user, i.databaseId, i.groupId, i.archived),
+  }),
+  tool({
     name: "get_property_usage",
     description:
       "Wat er van een veld (kolom) afhangt, vóór je het verwijdert: deadline- en statuskolom, weergaven, formulieren, formules, samentellingen (ook in andere databases), automatiseringen, regels per kolom en grafieken op pagina's. Bij verwijderen via update_database_schema ruimt Homebase verwijzingen in het schema op, gaan regels per kolom weg en gaan automatiseringen die het veld gebruiken uit.",

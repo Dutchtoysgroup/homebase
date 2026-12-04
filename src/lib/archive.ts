@@ -1,0 +1,105 @@
+import "server-only";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { pages } from "@/db/schema";
+import { AccessError, getPageAccess, requirePageLevel, type CurrentUser } from "./access";
+import { can } from "./permissions";
+import { groupOf } from "./board-model";
+import { updateRow } from "./databases";
+import { dbSchemaSchema, newId, type DbSchema, type Option, type Props } from "./db-model";
+
+/**
+ * Archiveren (R21). Een bord heeft archiefgroepen (R5): standaard dicht, en de items laden pas als je de groep
+ * openklapt. Een item archiveren = het naar de archiefgroep van het bord verplaatsen; heeft het bord er nog geen, dan
+ * komt er een groep "Archief" bij. Terugzetten = terug naar de groep waar het stond (of de eerste gewone groep).
+ * Een groep archiveren = er een archiefgroep van maken.
+ *
+ * Zo blijft archiveren één klik, met één klik terug, en hoeft er niets in de prullenbak.
+ */
+
+export const ARCHIVE_GROUP_NAME = "Archief";
+
+async function boardOf(databaseId: string): Promise<{ schema: DbSchema; groupProperty: string }> {
+  const [row] = await db.select({ kind: pages.kind, dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId));
+  const parsed = row?.kind === "database" ? dbSchemaSchema.safeParse(row.dbSchema) : null;
+  if (!parsed?.success || !parsed.data.board) throw new AccessError("Archiveren kan alleen op een bord.");
+  return { schema: parsed.data, groupProperty: parsed.data.board.groupProperty };
+}
+
+const archiveGroupIn = (schema: DbSchema, groupProperty: string): Option | undefined =>
+  schema.properties.find((p) => p.id === groupProperty)?.options?.find((o) => o.archive);
+
+/**
+ * De archiefgroep van een bord; maakt hem als hij er nog niet is. Zonder rechtencontrole: de aanroeper controleert
+ * (archiveRow) of het is een automatisering die al namens het bord werkt.
+ */
+export async function ensureArchiveGroup(databaseId: string): Promise<string> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId)).for("update");
+    const schema = dbSchemaSchema.parse(row?.dbSchema);
+    if (!schema.board) throw new AccessError("Archiveren kan alleen op een bord.");
+    const gp = schema.board.groupProperty;
+    const existing = archiveGroupIn(schema, gp);
+    if (existing) return existing.id;
+    const option: Option = { id: newId("o"), name: ARCHIVE_GROUP_NAME, color: "gray", archive: true };
+    const next = dbSchemaSchema.parse({
+      ...schema,
+      properties: schema.properties.map((p) => (p.id === gp ? { ...p, options: [...(p.options ?? []), option] } : p)),
+    });
+    await tx.update(pages).set({ dbSchema: next, updatedAt: new Date() }).where(eq(pages.id, databaseId));
+    return option.id;
+  });
+}
+
+export type ArchiveResult = { rowId: string; groupId: string; previousGroupId: string | null };
+
+/** Een item archiveren. Stond het al in een archiefgroep, dan verandert er niets. */
+export async function archiveRow(user: CurrentUser, rowId: string): Promise<ArchiveResult> {
+  const access = await getPageAccess(user, rowId);
+  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
+  const databaseId = access.page.parentId;
+  const { schema, groupProperty } = await boardOf(databaseId);
+  const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
+  const props = (row?.props as Props | null) ?? {};
+  const current = groupOf(schema, props) || null;
+  const archive = archiveGroupIn(schema, groupProperty);
+  if (archive && current === archive.id) return { rowId, groupId: archive.id, previousGroupId: null };
+  // Eerst het item (dat controleert de rechten op het item en de groep), dan zo nodig de archiefgroep.
+  const groupId = archive?.id ?? (await (async () => {
+    // Zonder archiefgroep: alleen wie het bord mag bewerken, mag er een maken.
+    await requirePageLevel(user, databaseId, can.edit);
+    return ensureArchiveGroup(databaseId);
+  })());
+  await updateRow(user, rowId, { props: { [groupProperty]: groupId } });
+  return { rowId, groupId, previousGroupId: current };
+}
+
+/** Terug uit het archief: naar `toGroupId`, of de eerste groep die geen archiefgroep is. */
+export async function unarchiveRow(user: CurrentUser, rowId: string, toGroupId?: string | null): Promise<ArchiveResult> {
+  const access = await getPageAccess(user, rowId);
+  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
+  const { schema, groupProperty } = await boardOf(access.page.parentId);
+  const groups = schema.properties.find((p) => p.id === groupProperty)?.options ?? [];
+  const target = (toGroupId && groups.find((g) => g.id === toGroupId)) || groups.find((g) => !g.archive);
+  if (!target) throw new AccessError("Dit bord heeft geen groep om het item in terug te zetten.");
+  const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
+  const current = groupOf(schema, (row?.props as Props | null) ?? {}) || null;
+  await updateRow(user, rowId, { props: { [groupProperty]: target.id } });
+  return { rowId, groupId: target.id, previousGroupId: current };
+}
+
+/** Een groep archiveren (archiefgroep maken) of weer gewoon maken. Via het schema, met dezelfde rechten. */
+export async function setGroupArchived(user: CurrentUser, databaseId: string, groupId: string, archived: boolean) {
+  const { schema, groupProperty } = await boardOf(databaseId);
+  const groups = schema.properties.find((p) => p.id === groupProperty)?.options ?? [];
+  if (!groups.some((g) => g.id === groupId)) throw new AccessError("Deze groep bestaat niet (meer).");
+  const next: DbSchema = {
+    ...schema,
+    properties: schema.properties.map((p) =>
+      p.id === groupProperty ? { ...p, options: (p.options ?? []).map((o) => (o.id === groupId ? { ...o, archive: archived || undefined } : o)) } : p,
+    ),
+  };
+  const { saveSchema } = await import("./databases");
+  await saveSchema(user, databaseId, next, schema);
+  return { groupId, archived };
+}

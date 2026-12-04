@@ -90,6 +90,8 @@ export const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("shiftDate"), column: id, days: z.number().int().min(-3650).max(3650) }),
   z.object({ type: z.literal("increment"), column: id, by: z.number().finite() }),
   z.object({ type: z.literal("moveToGroup"), group: id }),
+  /** R21: naar de archiefgroep van het bord (die komt er zo nodig bij). */
+  z.object({ type: z.literal("archive") }),
   z.object({
     type: z.literal("assign"),
     column: id,
@@ -123,6 +125,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   shiftDate: "Schuif een datum op",
   increment: "Tel op bij een getal",
   moveToGroup: "Verplaats het item naar een groep",
+  archive: "Archiveer het item",
   assign: "Wijs iemand toe",
   notify: "Stuur een melding",
   email: "Stuur een e-mail",
@@ -396,6 +399,8 @@ export function describeAction(a: Action, schema: DbSchema, people: Record<strin
       return `tel ${a.by} op bij ${colName(schema, a.column)}`;
     case "moveToGroup":
       return `verplaats het item naar ${groupName(schema, a.group)}`;
+    case "archive":
+      return "archiveer het item";
     case "assign": {
       const who = a.who === "creator" ? "de maker van het item" : a.who === "actor" ? "wie de wijziging deed" : (a.users ?? []).map((u) => people[u] ?? "een collega").join(", ") || "niemand";
       return `${a.mode === "replace" ? "vervang" : "voeg"} ${who} ${a.mode === "replace" ? "als" : "toe aan"} ${colName(schema, a.column)}`;

@@ -614,6 +614,7 @@ function ActionEditor({
       shiftDate: { type: "shiftDate", column: of("date")[0]?.id ?? first, days: 7 },
       increment: { type: "increment", column: of("number")[0]?.id ?? first, by: 1 },
       moveToGroup: { type: "moveToGroup", group: groups[0]?.id ?? "" },
+      archive: { type: "archive" },
       assign: { type: "assign", column: of("person")[0]?.id ?? first, who: "creator", mode: "add" },
       notify: { type: "notify", to: { users: [], columns: persons[0] ? [persons[0].id] : [], creator: !persons[0] }, message: "{item} is bijgewerkt door {wie}." },
       email: { type: "email", to: { users: [], columns: persons[0] ? [persons[0].id] : [], creator: !persons[0] }, subject: "{item}", message: "{wie} heeft {item} op het bord {bord} bijgewerkt." },

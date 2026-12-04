@@ -12,6 +12,8 @@ import { useDatabase, useUndoShortcut } from "@/components/database/useDatabase"
 import { RulesDialog, type RuleTarget } from "./RulesDialog";
 import { AutomationsDialog } from "./AutomationsDialog";
 import { showToast } from "@/components/Toast";
+import { restoreDatabaseRow } from "@/app/actions";
+import { t } from "@/lib/teksten";
 import { BoardForm, BoardTimeline } from "./BoardViews";
 import { Group } from "./Group";
 
@@ -244,7 +246,21 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
               const unloaded = access.archived?.[g.id] !== undefined ? await api.openGroup(g.id) : [];
               const ids = new Set([...computed.rows.filter((x) => x.props[groupProp.id] === g.id), ...unloaded].map((r) => r.id));
               for (const id of ids) void api.removeRow(id);
-              void saveGroups(groups.filter((x) => x.id !== g.id));
+              const before = groups;
+              await saveGroups(groups.filter((x) => x.id !== g.id));
+              // R21: één klik terug, groep en items samen (niet stuk voor stuk uit de prullenbak).
+              showToast(t("archief.groepVerwijderd", { groep: g.name, n: ids.size }), {
+                action: {
+                  label: t("ongedaan"),
+                  run: () =>
+                    void (async () => {
+                      const cur = api.data?.schema ?? schema;
+                      await api.saveSchema({ ...cur, properties: cur.properties.map((p) => (p.id === groupProp.id ? { ...p, options: before } : p)) }, { noUndo: true });
+                      for (const id of ids) await restoreDatabaseRow(id);
+                      await api.reload(true);
+                    })(),
+                },
+              });
             }}
             canMoveTo={(id) => data.canEdit && !roGroups.has(id)}
           />
