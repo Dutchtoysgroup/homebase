@@ -59,8 +59,13 @@ export const users = app.table(
     updateReminder: text("update_reminder").notNull().default("elke"),
     /** Instelling: melding in Homebase op de dag vóór en de dag van een deadline van jouw taken. */
     deadlineReminders: boolean("deadline_reminders").notNull().default(true),
-    /** Instelling: dezelfde herinneringen ook per mail (één mail per ochtend). Standaard uit. */
+    /** Instelling: herinneringen over je eigen to-do's (en wat vandaag en morgen moet) ook per mail. Standaard uit. */
     reminderEmail: boolean("reminder_email").notNull().default(false),
+    /**
+     * Instelling (R53): deadlinemails over items waar jij in een personenkolom staat. "team" = zoals het team van het bord
+     * het heeft ingesteld (voorlopig uit tot de teamlead ze aanzet), "aan" = altijd, "uit" = nooit.
+     */
+    deadlineMail: text("deadline_mail").notNull().default("team"),
     /** Instelling: overzichtsmail "uit", "dagelijks" of "wekelijks" (maandagochtend). Standaard uit. */
     digest: text("digest").notNull().default("uit"),
     /** De startchecklist die deze gebruiker kreeg (src/lib/onboarding.ts); leeg = nog niet gekregen. */
@@ -200,17 +205,25 @@ export const spaces = app.table(
     /** Gevuld = teamruimte in de prullenbak, samen met al zijn pagina's (zelfde tijdstip). */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by").references(() => users.id),
+    /** Standaard van het team (R53): krijgen eigenaren van items een deadlinemail? Voorlopig uit tot de teamlead hem aanzet. */
+    deadlineMail: boolean("deadline_mail").notNull().default(false),
+    /** Hoeveel dagen vóór de deadline de eerste mail gaat (0 = alleen op de dag zelf). Op de dag zelf altijd. */
+    deadlineMailDays: integer("deadline_mail_days").notNull().default(3),
   },
   (t) => [index("spaces_owner_idx").on(t.ownerId)],
 );
 
-/** Wie in een teamruimte zit, en met welk niveau. */
+/** Rol in een team (R52): een teamlead heeft altijd volledige toegang en mag werk van leden overdragen. */
+export const spaceRole = app.enum("space_role", ["member", "lead"]);
+
+/** Wie in een teamruimte zit, met welk niveau en welke rol. */
 export const spaceMembers = app.table(
   "space_members",
   {
     spaceId: uuid("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     level: accessLevel("level").notNull().default("edit"),
+    role: spaceRole("role").notNull().default("member"),
   },
   // Op gebruiker: de zijbalk zoekt "in welke ruimtes zit ik" bij elke weergave.
   (t) => [primaryKey({ columns: [t.spaceId, t.userId] }), index("space_members_user_idx").on(t.userId)],
@@ -260,6 +273,20 @@ export const pages = app.table(
     // Prullenbak: alleen verwijderde pagina's, nieuwste eerst; klein, want de meeste pagina's staan er niet in.
     index("pages_deleted_idx").on(t.deletedAt.desc()).where(sql`${t.deletedAt} IS NOT NULL`),
   ],
+);
+
+/**
+ * Werkindex: wie staat er in een personenkolom van welke rij. Bijgehouden door een trigger in de database
+ * (migratie 0029), zodat elke manier van opslaan (scherm, API, automatisering, import) meetelt. Mijn werk, Overzicht,
+ * herinneringen en de toegewezen items in Notities zoeken hier, in plaats van door alle rijen te bladeren.
+ */
+export const rowAssignees = app.table(
+  "row_assignees",
+  {
+    rowId: uuid("row_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.rowId] }), index("row_assignees_row_idx").on(t.rowId)],
 );
 
 /** Een pagina delen met een collega (R04). Geldt ook voor alle subpagina's. */
@@ -528,6 +555,17 @@ export const pageFollows = app.table(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.pageId, t.userId] }), index("page_follows_user_idx").on(t.userId)],
+);
+
+/** "Geen mails meer over dit bord" (R53): deze gebruiker krijgt geen deadlinemails over items van deze database. */
+export const mailMutes = app.table(
+  "mail_mutes",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    databaseId: uuid("database_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.databaseId] })],
 );
 
 /**

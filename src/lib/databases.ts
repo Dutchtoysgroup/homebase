@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pages, spaces, users } from "@/db/schema";
+import { pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, getPageAccessCached } from "./access";
 import {
@@ -27,12 +27,18 @@ import {
   firstOfType,
   isComputed,
   statusGroupOf,
+  isFinishedGroup,
   withDefaults,
   type DateValue,
   type DbSchema,
   type Props,
   type Row,
   isNotesDatabase,
+  isSubitemRow,
+  schemaForLevel,
+  startSubitems,
+  subitemProperty,
+  type StatusGroup,
   type Property,
 } from "./db-model";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
@@ -468,6 +474,29 @@ async function checkRelations(user: CurrentUser, schema: DbSchema, props: Props)
   }
 }
 
+/**
+ * Een subitem toevoegen onder een item van een bord. De eerste keer zet dat de subitems aan, met eigen kolommen
+ * (Eigenaar, Status, Deadline; zie startSubitems). Het subitem komt in dezelfde groep als zijn hoofditem.
+ */
+export async function addSubitem(user: CurrentUser, parentId: string, input: { title?: string; props?: Record<string, unknown> } = {}) {
+  const parent = await getPageAccess(user, parentId);
+  if (parent.page.kind !== "row" || !parent.page.parentId) throw new AccessError("Een subitem hoort onder een item van een bord.");
+  const databaseId = parent.page.parentId;
+  const data = await getDatabase(user, databaseId);
+  if (!data.schema.board) throw new AccessError("Subitems kunnen alleen op een bord.");
+  const parentRow = data.rows.find((r) => r.id === parentId);
+  if (!parentRow) throw new AccessError("Dit item bestaat niet (meer).");
+  if (isSubitemRow(data.schema, parentRow.props)) throw new AccessError("Een subitem kan zelf geen subitems hebben.");
+  let schema = data.schema;
+  if (!subitemProperty(schema, databaseId)) {
+    schema = startSubitems(schema, databaseId).schema;
+    await saveSchema(user, databaseId, schema, data.schema);
+  }
+  const prop = subitemProperty(schema, databaseId)!;
+  const group = schema.board!.groupProperty;
+  return createRow(user, databaseId, { title: input.title, props: { [group]: parentRow.props[group] ?? null, ...input.props, [prop.id]: [parentId] } });
+}
+
 export async function createRow(
   user: CurrentUser,
   databaseId: string,
@@ -664,6 +693,44 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
   };
 }
 
+/**
+ * Het itempaneel (4.2): alles wat het paneel rechts nodig heeft in één keer. De velden zoals op de itempagina
+ * (met dezelfde rechten), het bord en de groep, het hoofditem en de subitems.
+ */
+export async function itemPanel(user: CurrentUser, rowId: string) {
+  const access = await getPageAccessCached(user, rowId);
+  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
+  const ctx = (await getRowContext(user, rowId))!;
+  const data = await getDatabase(user, ctx.databaseId);
+  const schema = data.schema;
+  const row = data.rows.find((r) => r.id === rowId);
+  const groupProp = schema.board ? schema.properties.find((p) => p.id === schema.board!.groupProperty) : undefined;
+  const group = groupProp?.options?.find((o) => o.id === row?.props[groupProp.id]);
+  const subProp = subitemProperty(schema, ctx.databaseId);
+  const parentId = subProp && Array.isArray(row?.props[subProp.id]) ? ((row!.props[subProp.id] as string[])[0] ?? null) : null;
+  const parent = parentId ? data.rows.find((r) => r.id === parentId) : undefined;
+  const subStatus = firstOfType(schemaForLevel(schema, true), "status");
+  const subitems = subProp && !parentId
+    ? data.rows
+        .filter((r) => Array.isArray(r.props[subProp.id]) && (r.props[subProp.id] as string[])[0] === rowId)
+        .map((r) => {
+          const o = subStatus?.options?.find((x) => x.id === r.props[subStatus.id]);
+          return { id: r.id, title: r.title, statusName: o?.name ?? null, statusColor: o?.color ?? null, statusGroup: o?.group ?? null };
+        })
+    : [];
+  return {
+    id: rowId,
+    title: access.page.title,
+    editable: can.edit(access.level) && !access.page.deletedAt,
+    database: { id: ctx.databaseId, title: data.title, isBoard: Boolean(schema.board) },
+    group: group ? { name: group.name, color: group.color } : null,
+    parent: parent ? { id: parent.id, title: parent.title } : null,
+    subitems,
+    ctx,
+  };
+}
+export type ItemPanelData = Awaited<ReturnType<typeof itemPanel>>;
+
 // ---------------------------------------------------------------------------------------------
 // Mijn taken (R35) en To Do (R36)
 // ---------------------------------------------------------------------------------------------
@@ -682,6 +749,17 @@ export interface Task {
   own: boolean;
   /** own = je To Do of Kalender en taken; notes = een taak in je Notities; assigned = toegewezen op een bord of elders. */
   source: "own" | "notes" | "assigned";
+  /** Mag je dit item aanpassen (bewerkrecht op de database, en de groep is niet vergrendeld voor jou)? */
+  canEdit: boolean;
+  /** Mijn werk: een to-do (eigen lijsten en Notities) of een item (bord of gedeelde database). */
+  kind: "todo" | "item";
+  /** Statusgroep van de status (todo, doing, done, closed), of leeg. */
+  statusGroup: StatusGroup | null;
+  /** Bord: de groep waar het item in staat. */
+  groupName: string | null;
+  /** Subitem: het hoofditem (als je dat mag zien). */
+  parentId: string | null;
+  parentTitle: string | null;
 }
 
 /**
@@ -692,7 +770,7 @@ export interface Task {
  */
 export async function myTasks(user: CurrentUser): Promise<Task[]> {
   const { personalDatabases } = await import("./personal");
-  const { noteDoneProperty, noteDueProperty, listKind, PRIORITY_PROPERTY_NAME, REMINDER_PROPERTY_NAME } = await import("./notes-model");
+  const { noteDoneProperty, noteDueProperty, noteIsTask, statusDueProperty, listKind, PRIORITY_PROPERTY_NAME } = await import("./notes-model");
   const { noteListProperty, notesViewOf } = await import("./db-model");
   const p = await personalDatabases(user);
   const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
@@ -721,7 +799,7 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
       )
       AND ${where}
     ${tail}`);
-  const inPersonal = personalIds.length ? sql`d.id IN (${sql.join(personalIds.map((x) => sql`${x}`), sql`, `)})` : sql`false`;
+  const inPersonal = personalIds.length ? sql`r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}`), sql`, `)})` : sql`false`;
   // Je eigen databases helemaal (zonder grens: met veel notities en afgevinkte exemplaren van herhalende taken vielen
   // er anders taken weg). Uit je Notities alleen wat een open taak kan zijn (in een takenlijst, met een deadline of met
   // het vinkje Klaar, en niet afgevinkt), zoals hieronder: gewone notities hoeven niet mee.
@@ -748,28 +826,31 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
   }
   // Eén keer door de rijen: je eigen databases (zonder grens) en, als dat aan staat, wat je elders is toegewezen.
   const found = await visibleRows(
-    sql`((${inPersonal} AND ${notesFilter}) OR ${p.showAssigned ? sql`(NOT ${inPersonal} AND r.props::text LIKE ${"%" + user.id + "%"})` : sql`false`})`,
+    sql`((${inPersonal} AND ${notesFilter}) OR ${p.showAssigned ? sql`(NOT ${inPersonal} AND r.id = ANY(ARRAY(SELECT a.row_id FROM ${rowAssignees} a WHERE a.user_id = ${user.id})))` : sql`false`})`,
     sql`ORDER BY r.updated_at DESC`,
   );
   const personalSet = new Set(personalIds);
   const own = found.filter((r) => personalSet.has(r.db_id));
-  // Toegewezen elders: hooguit 3000, de laatst bewerkte eerst.
-  const assigned = found.filter((r) => !personalSet.has(r.db_id)).slice(0, 3000);
+  // Toegewezen elders: via de werkindex (row_assignees), dus alleen rijen waar je echt in staat.
+  const assigned = found.filter((r) => !personalSet.has(r.db_id));
   const dbIds = [...new Set([...own, ...assigned].map((r) => r.db_id))];
   const schemaOf = new Map(
     dbIds.length ? (await db.select({ id: pages.id, dbSchema: pages.dbSchema }).from(pages).where(inArray(pages.id, dbIds))).map((d) => [d.id, d.dbSchema as DbSchema]) : [],
   );
   const rows: TaskRow[] = [...own, ...assigned].map((r) => ({ ...r, db_schema: schemaOf.get(r.db_id)! }));
 
-  // Borden met regels: alleen items en kolommen die jij mag zien.
-  const boardIds = [...new Set(rows.filter((r) => r.db_schema?.board).map((r) => r.db_id))];
+  // Borden met regels: alleen items en kolommen die jij mag zien. En per database: mag je er iets in aanpassen?
+  const boardIds = new Set(rows.filter((r) => r.db_schema?.board).map((r) => r.db_id));
   const permsOf = new Map<string, BoardPerms>();
+  const editOf = new Map<string, boolean>();
   await Promise.all(
-    boardIds.map(async (id) => {
+    dbIds.map(async (id) => {
+      const a = await getPageAccess(user, id).catch(() => null);
+      editOf.set(id, a ? can.edit(a.level) : false);
+      if (!boardIds.has(id)) return;
       const rules = await loadBoardRules(id);
       if (!rules.length) return;
-      const a = await getPageAccess(user, id).catch(() => null);
-      permsOf.set(id, a ? resolveBoardPerms(rules, user.id, can.manage(a.level)) : resolveBoardPerms(rules, user.id, false));
+      permsOf.set(id, resolveBoardPerms(rules, user.id, a ? can.manage(a.level) : false));
     }),
   );
 
@@ -778,7 +859,8 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
   for (const r of rows) {
     const perms = permsOf.get(r.db_id) ?? NO_LIMITS;
     if (!canSeeRow(r.db_schema, perms, r.props)) continue;
-    const schema = redactSchema(r.db_schema, perms);
+    // Een subitem kijkt naar de subitemkolommen (eigen status, eigenaar en deadline), een item naar de itemkolommen.
+    const schema = schemaForLevel(redactSchema(r.db_schema, perms), isSubitemRow(r.db_schema, r.props));
     const props = redactProps(r.props ?? {}, perms);
     const source: Task["source"] = r.db_id === p.notes ? "notes" : ownIds.includes(r.db_id) ? "own" : "assigned";
     let date: Property | undefined | null;
@@ -791,39 +873,66 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
       date = noteDueProperty(parsed.data);
       list = noteListProperty(parsed.data, notesViewOf(parsed.data));
       const opt = list?.options?.find((o) => o.id === props[list!.id]);
-      const isTask = listKind(opt) === "task" || Boolean(date && props[date.id]) || Boolean(done && props[done.id] !== undefined && props[done.id] !== null);
-      if (!isTask || (done && props[done.id] === true)) continue;
+      // Dezelfde regel als op het scherm Notities (noteIsTask); afgevinkt telt hier niet mee als open taak.
+      if (done && props[done.id] === true) continue;
+      if (!noteIsTask(opt, Boolean(date && props[date.id]), false)) continue;
     } else {
       if (source === "assigned") {
         const persons = schema.properties.filter((x) => x.type === "person");
         if (!persons.some((x) => ((props[x.id] as string[] | null) ?? []).includes(user.id))) continue;
       }
       const status = firstOfType(schema, "status");
-      if (status && statusGroupOf(status, props[status.id] ?? null) === "done") continue;
+      if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) continue;
       // Zonder status: afgevinkt met het vinkje Klaar (zo vink je het af in Notities & taken).
       const box = status ? null : noteDoneProperty(schema);
       if (box && props[box.id] === true) continue;
-      date = schema.properties.find((x) => x.type === "date" && notName(REMINDER_PROPERTY_NAME)(x));
+      date = statusDueProperty(schema);
       list = schema.properties.find((x) => x.type === "select" && notName(PRIORITY_PROPERTY_NAME)(x));
     }
     const status = firstOfType(schema, "status");
     const dateValue = date ? (props[date.id] as DateValue | null) : null;
     const statusOpt = status?.options?.find((o) => o.id === props[status.id]);
     const listOpt = list?.options?.find((o) => o.id === props[list!.id]);
+    const sub = r.db_schema ? subitemProperty(r.db_schema, r.db_id) : null;
+    const parentId = sub && Array.isArray(props[sub.id]) ? ((props[sub.id] as string[])[0] ?? null) : null;
+    const groupProp = r.db_schema?.board ? r.db_schema.properties.find((x) => x.id === r.db_schema.board!.groupProperty) : undefined;
     tasks.push({
       id: r.id,
       title: r.title,
       databaseId: r.db_id,
       databaseTitle: r.db_title,
       day: dayOf(dateValue),
-      time: dateValue?.start.length === 16 ? dateValue.start.slice(11) : null,
+      time: typeof dateValue?.start === "string" && dateValue.start.length === 16 ? dateValue.start.slice(11) : null,
       statusName: statusOpt?.name ?? null,
       statusColor: statusOpt?.color ?? null,
       listName: listOpt?.name ?? null,
       listColor: listOpt?.color ?? null,
       own: source !== "assigned",
       source,
+      canEdit: (editOf.get(r.db_id) ?? false) && !(perms.readOnlyGroups.size > 0 && r.db_schema?.board && perms.readOnlyGroups.has(groupOf(r.db_schema, r.props))),
+      kind: source === "assigned" ? "item" : "todo",
+      statusGroup: statusOpt?.group ?? null,
+      groupName: groupProp?.options?.find((o) => o.id === r.props?.[groupProp.id])?.name ?? null,
+      parentId,
+      parentTitle: null,
     });
+  }
+  // Subitems: de naam van het hoofditem erbij, als je dat hoofditem mag zien (een afgeschermde groep blijft geheim).
+  const parentIds = [...new Set(tasks.map((t) => t.parentId).filter((x): x is string => Boolean(x)))];
+  if (parentIds.length) {
+    const parents = await db.select({ id: pages.id, title: pages.title, props: pages.props, parentId: pages.parentId, deletedAt: pages.deletedAt }).from(pages).where(inArray(pages.id, parentIds));
+    const titleOf = new Map<string, string>();
+    for (const pr of parents) {
+      if (pr.deletedAt || !pr.parentId) continue;
+      const schema = schemaOf.get(pr.parentId);
+      if (schema && !canSeeRow(schema, permsOf.get(pr.parentId) ?? NO_LIMITS, (pr.props as Props | null) ?? {})) continue;
+      titleOf.set(pr.id, pr.title);
+    }
+    for (const t of tasks) {
+      if (!t.parentId) continue;
+      if (titleOf.has(t.parentId)) t.parentTitle = titleOf.get(t.parentId) || "Naamloos";
+      else t.parentId = null;
+    }
   }
   return tasks.sort((a, b) => (a.day ?? "9999") .localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));
 }

@@ -7,7 +7,7 @@ import { createDatabase, createRow, deleteRow, getDatabase, rowPreviews, saveSch
 import { personalDatabases } from "./personal";
 import { writeContent } from "./api/content";
 import { localParts } from "./automation-model";
-import { addDays, dayKey, firstOfType, isNotesDatabase, newId, noteListProperty, notePinProperty, notesViewOf, PIN_PROPERTY_NAME, type Color, type DbSchema, type Property, type Props, type View } from "./db-model";
+import { addDays, dayKey, firstOfType, isNotesDatabase, isSubitemRow, schemaForLevel, newId, noteListProperty, notePinProperty, notesViewOf, PIN_PROPERTY_NAME, type Color, type DbSchema, type Property, type Props, type View } from "./db-model";
 import {
   DONE_PROPERTY_NAME,
   DUE_PROPERTY_NAME,
@@ -47,6 +47,12 @@ import {
  */
 
 /** De database waarin /notities werkt: een gekozen notitiedatabase, anders die van jezelf (gevonden of nieuw gemaakt). */
+
+/** De kolommen die voor deze rij gelden: een subitem op een bord heeft eigen kolommen (status, deadline). */
+function rowSchema(data: { schema: DbSchema; rows: { id: string; props: Props }[] }, id: string): DbSchema {
+  return schemaForLevel(data.schema, isSubitemRow(data.schema, data.rows.find((r) => r.id === id)?.props));
+}
+
 export async function notesDatabaseFor(user: CurrentUser, requested?: string | null, opts: { create?: boolean } = { create: true }): Promise<string> {
   if (requested) {
     const access = await getPageAccess(user, requested);
@@ -125,6 +131,7 @@ export function assignedItem(t: Task): NoteItem {
     priority: 0,
     reminder: null,
     repeat: null,
+    editable: t.canEdit,
   };
 }
 
@@ -350,14 +357,15 @@ export async function updateNote(
     // To Do, Kalender en taken en borden: status en datum. Op borden van het team komen geen velden van ons bij.
     const data = await getDatabase(user, dbId);
     const props: Props = {};
-    const status = firstOfType(data.schema, "status");
-    const date = statusDueProperty(data.schema);
+    const scoped = rowSchema(data, input.id);
+    const status = firstOfType(scoped, "status");
+    const date = statusDueProperty(scoped);
     if (input.done !== undefined && status) {
       const target = status.options?.find((o) => o.group === (input.done ? "done" : "todo"));
       if (target) props[status.id] = target.id;
     } else if (input.done !== undefined) {
       // Zonder status: het vinkje Klaar van de database zelf (als die er een heeft).
-      const box = noteDoneProperty(data.schema);
+      const box = noteDoneProperty(scoped);
       if (box) props[box.id] = input.done;
     }
     if (input.deadline !== undefined && date) props[date.id] = deadlineValue(input.deadline);
@@ -414,10 +422,11 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   const data = await getDatabase(user, dbId);
   const row = data.rows.find((r) => r.id === id);
   if (!row) throw new AccessError("Deze taak bestaat niet (meer).");
-  const status = firstOfType(data.schema, "status");
+  const scoped = rowSchema(data, id);
+  const status = firstOfType(scoped, "status");
   const doneOption = status?.options?.find((o) => o.group === "done");
   // Een database van het team zonder status: het vinkje Klaar dat er al is (er komt niets bij).
-  const teamBox = useStatus && !status ? noteDoneProperty(data.schema) : null;
+  const teamBox = useStatus && !status ? noteDoneProperty(scoped) : null;
   if (useStatus && !teamBox && (!status || !doneOption)) throw new AccessError("Deze database heeft geen status met Klaar.");
   const doneValue = (schema: DbSchema): Props => {
     if (teamBox) return { [teamBox.id]: true };
@@ -433,7 +442,7 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
     await updateRow(user, id, { props: doneValue(schema) });
     return { next: null, undo: { status: before } };
   }
-  const dueProp = useStatus ? statusDueProperty(data.schema) : noteDueProperty(schema);
+  const dueProp = useStatus ? statusDueProperty(scoped) : noteDueProperty(schema);
   if (!dueProp) throw new AccessError("Deze database heeft geen datumveld voor de deadline.");
   const oldDue = (row.props[dueProp.id] as { start?: string } | null)?.start ?? null;
   // Het ankerpunt (dag van de maand) onthouden, zodat de 31e na februari weer de 31e wordt.
@@ -484,7 +493,7 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
     if (copy.page.kind !== "row" || copy.page.parentId !== dbId) throw new AccessError("Dit kan niet meer ongedaan worden gemaakt.");
     const useStatus = (await roleOf(user, dbId)) !== "notes";
     const data = await getDatabase(user, dbId);
-    const schema = data.schema;
+    const schema = rowSchema(data, id);
     const copyRow = data.rows.find((r) => r.id === undo.copyId);
     const status = firstOfType(schema, "status");
     const box = noteDoneProperty(schema);
@@ -503,7 +512,7 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
   }
   if (undo.status) {
     const data = await getDatabase(user, dbId);
-    const status = firstOfType(data.schema, "status");
+    const status = firstOfType(rowSchema(data, id), "status");
     if (status?.options?.some((o) => o.id === undo.status)) {
       await updateRow(user, id, { props: { [status.id]: undo.status } });
       return { ok: true };
@@ -520,7 +529,7 @@ export async function rescheduleNote(user: CurrentUser, id: string, day: string)
   const role = await roleOf(user, dbId);
   const data = await getDatabase(user, dbId);
   const schema = role === "notes" ? await ensureNoteFields(user, dbId, TASK_FIELDS) : data.schema;
-  const due = role === "notes" ? noteDueProperty(schema) : statusDueProperty(schema);
+  const due = role === "notes" ? noteDueProperty(schema) : statusDueProperty(rowSchema(data, id));
   if (!due) throw new AccessError("Deze database heeft geen datumveld.");
   const current = (data.rows.find((r) => r.id === id)?.props[due.id] as { start?: string } | null)?.start ?? "";
   await updateRow(user, id, { props: { [due.id]: { start: day + (current.length === 16 ? current.slice(10) : "") } } });

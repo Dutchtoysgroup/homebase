@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { addDatabaseOption, updateDatabaseRow } from "@/app/actions";
-import { cleanValue, newId, type Color, type DbSchema, type Option, type Props } from "@/lib/db-model";
+import { cleanValue, columnFits, isSubitemRow, newId, type Color, type DbSchema, type Option, type Props } from "@/lib/db-model";
 import { Cell, type People } from "./cells";
 import { DbExtProvider } from "./context";
+import { announceRowsChanged } from "./useDatabase";
 import type { RelatedDb } from "@/lib/db-compute";
 
 const COLORS: Color[] = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"];
@@ -47,7 +48,7 @@ export function RowProperties({
     const p = schema.properties.find((x) => x.id === propertyId);
     if (!p) return;
     setProps((cur) => ({ ...cur, [propertyId]: cleanValue(p, value) }));
-    updateDatabaseRow(rowId, { props: { [propertyId]: value } }).catch(() => setError("Opslaan is niet gelukt. Herlaad de pagina en probeer het opnieuw."));
+    updateDatabaseRow(rowId, { props: { [propertyId]: value } }).then(announceRowsChanged, () => setError("Opslaan is niet gelukt. Herlaad de pagina en probeer het opnieuw."));
   };
 
   const createOption = (propertyId: string, name: string): Option | null => {
@@ -71,7 +72,7 @@ export function RowProperties({
   return (
     <DbExtProvider value={{ databaseId, related, time, errors: {}, colorOf: () => null, schemaEditable: false, reload: () => router.refresh() }}>
     <dl className="row-props">
-      {schema.properties.filter((p) => !(p.subitems && !(Array.isArray(props[p.id]) && (props[p.id] as unknown[]).length))).map((p) => (
+      {schema.properties.filter((p) => !(p.subitems && !(Array.isArray(props[p.id]) && (props[p.id] as unknown[]).length)) && columnFits(p, isSubitemRow(schema, props))).map((p) => (
         <div key={p.id} className="row-prop">
           <dt>{p.name}</dt>
           <dd>

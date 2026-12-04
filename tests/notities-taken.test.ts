@@ -641,3 +641,33 @@ describe("herhalende taken op een bord en veel notities (groep K)", () => {
     expect(found.some((x) => x.id === klaar.id)).toBe(false);
   });
 });
+
+describe("opruimronde: één regel voor taken en de goede deadlinekolom", () => {
+  it("noteIsTask: afgevinkt is een taak, in een lijst beslist het lijsttype, zonder lijst een deadline", async () => {
+    const { noteIsTask } = await import("@/lib/notes-model");
+    const noteList = { id: "o1", name: "Ideeën", color: "gray" as const, kind: "note" as const };
+    const taskList = { id: "o2", name: "Werk", color: "blue" as const, kind: "task" as const };
+    expect(noteIsTask(noteList, true, false)).toBe(false);
+    expect(noteIsTask(noteList, false, true)).toBe(true);
+    expect(noteIsTask(taskList, false, false)).toBe(true);
+    expect(noteIsTask(null, true, false)).toBe(true);
+    expect(noteIsTask(null, false, false)).toBe(false);
+  });
+
+  it("statusDueProperty: board.dueProperty, dan een naam als Deadline, dan de eerste datum (geen Herinnering)", async () => {
+    const { statusDueProperty } = await import("@/lib/notes-model");
+    const base = dbSchemaSchema.parse({
+      properties: [
+        { id: "pub", name: "Publicatiedatum", type: "date" },
+        { id: "rem", name: "Herinnering", type: "date" },
+        { id: "dl", name: "Deadline", type: "date" },
+        { id: "g", name: "Groep", type: "select", options: [] },
+      ],
+      views: [{ id: "v", name: "Tabel", type: "table", filters: [], sorts: [] }],
+    });
+    expect(statusDueProperty(base)?.id).toBe("dl");
+    expect(statusDueProperty({ ...base, board: { groupProperty: "g", dueProperty: "pub" } })?.id).toBe("pub");
+    const zonderNaam = { ...base, properties: base.properties.filter((p) => p.id !== "dl") };
+    expect(statusDueProperty(zonderNaam)?.id).toBe("pub");
+  });
+});

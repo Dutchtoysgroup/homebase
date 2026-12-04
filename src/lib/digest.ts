@@ -1,13 +1,13 @@
 import "server-only";
 import { and, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications, pages, sentLog, users } from "@/db/schema";
+import { mailMutes, notifications, pages, sentLog, spaces, users } from "@/db/schema";
 import type { CurrentUser } from "./access";
 import { localParts } from "./automation-model";
 import { addDays } from "./db-model";
 import { myTasks } from "./databases";
 import { notify } from "./notifications";
-import { digestMail, digestPeriod, digestTasks, dueForReminder, isEmptyDigest, reminderMail, SEND_HOUR, type DigestContent, type Digest } from "./digest-model";
+import { DEFAULT_TEAM_MAIL, digestMail, digestPeriod, digestTasks, dueForReminder, isEmptyDigest, mailDue, parseDeadlineMail, reminderMail, SEND_HOUR, type DigestContent, type Digest, type TeamMailRule } from "./digest-model";
 
 /**
  * Herinneringen bij deadlines en de overzichtsmail. Draait elk kwartier (src/background-jobs.ts) en doet pas iets
@@ -47,9 +47,25 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
   }
 
   const people = await db
-    .select({ id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active, deadlineReminders: users.deadlineReminders, reminderEmail: users.reminderEmail, digest: users.digest })
+    .select({ id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active, deadlineReminders: users.deadlineReminders, reminderEmail: users.reminderEmail, deadlineMail: users.deadlineMail, digest: users.digest })
     .from(users)
-    .where(and(eq(users.active, true), or(eq(users.deadlineReminders, true), eq(users.reminderEmail, true), ne(users.digest, "uit"))));
+    .where(and(eq(users.active, true), or(eq(users.deadlineReminders, true), eq(users.reminderEmail, true), ne(users.deadlineMail, "uit"), ne(users.digest, "uit"))));
+
+  // Per database de afspraak van het team (R53); borden buiten een team volgen de standaard. Eén keer per ronde.
+  const rules = new Map<string, TeamMailRule>();
+  const loadRules = async (ids: string[]) => {
+    const missing = ids.filter((id) => !rules.has(id));
+    if (!missing.length) return;
+    const rows = await db
+      .select({ id: pages.id, kind: spaces.kind, on: spaces.deadlineMail, days: spaces.deadlineMailDays })
+      .from(pages)
+      .innerJoin(spaces, eq(spaces.id, pages.spaceId))
+      .where(inArray(pages.id, missing));
+    for (const id of missing) {
+      const r = rows.find((x) => x.id === id);
+      rules.set(id, r && r.kind === "team" ? { on: r.on, days: r.days } : DEFAULT_TEAM_MAIL);
+    }
+  };
 
   for (const p of people) {
     const user: CurrentUser = { id: p.id, name: p.name, email: p.email, isAdmin: p.isAdmin, active: p.active };
@@ -67,11 +83,18 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
         }
       }
 
-      if (p.reminderEmail && send && p.email.includes("@") && due.today.length + due.tomorrow.length > 0) {
+      const deadlineMail = parseDeadlineMail(p.deadlineMail);
+      if (send && p.email.includes("@") && (p.reminderEmail || deadlineMail !== "uit")) {
+        const items = tasks.filter((t) => t.kind === "item");
+        await loadRules([...new Set(items.map((t) => t.databaseId))]);
+        const muted = new Set((await db.select({ id: mailMutes.databaseId }).from(mailMutes).where(eq(mailMutes.userId, p.id))).map((m) => m.id));
+        const mail = mailDue(tasks, { today, reminderEmail: p.reminderEmail, deadlineMail, ruleOf: (id) => rules.get(id) ?? DEFAULT_TEAM_MAIL, muted });
+        const all = [...mail.today, ...mail.tomorrow, ...mail.soon];
         const key = `remmail:${today}`;
-        if (await claim(p.id, key)) {
+        if (all.length && (await claim(p.id, key))) {
           try {
-            await send(p.email, reminderMail({ name: p.name, today, due, appUrl: appUrl() }));
+            const boards = [...new Map(all.filter((t) => t.kind === "item").map((t) => [t.databaseId, { id: t.databaseId, title: t.databaseTitle }])).values()];
+            await send(p.email, reminderMail({ name: p.name, today, due: mail, boards, appUrl: appUrl() }));
             result.mails++;
           } catch (e) {
             await release(p.id, key);

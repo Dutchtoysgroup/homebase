@@ -155,7 +155,8 @@ export const TOOLS: Tool[] = [
       narrowPages: z.boolean().optional(),
       updateReminder: z.enum(["elke", "tien", "dagelijks"]).optional(),
       deadlineReminders: z.boolean().optional().describe("Melding in Homebase de dag vóór en op de dag van een deadline van je taken (standaard aan)"),
-      reminderEmail: z.boolean().optional().describe("Dezelfde herinneringen ook per mail, één mail per ochtend (standaard uit)"),
+      reminderEmail: z.boolean().optional().describe("Herinneringen over je eigen to-do's (vandaag en morgen) ook per mail, één mail per ochtend (standaard uit)"),
+      deadlineMail: z.enum(["team", "aan", "uit"]).optional().describe("Deadlinemails over items waar jij in een personenkolom staat: team = zoals het team van het bord het instelde (standaard; voorlopig uit tot de teamlead ze aanzet), aan = altijd (ook voor borden in je privé-ruimte, 3 dagen ervoor en op de dag zelf), uit = nooit"),
       digest: z.enum(["uit", "dagelijks", "wekelijks"]).optional().describe("Overzichtsmail: uit (standaard), dagelijks op werkdagen of wekelijks op maandag, om 8 uur"),
       showAssigned: z.boolean().optional().describe("Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken, Overzicht, herinneringen en my_tasks (standaard aan)"),
     }),
@@ -389,7 +390,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems, of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible en colorRules. Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuwe rij krijgt als er niets is ingevuld.",
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number, select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn), en op een bord met subitems per veld level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy. Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible en colorRules. Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuwe rij krijgt als er niets is ingevuld.",
     input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
     run: async (user, i) => {
@@ -405,7 +406,7 @@ export const TOOLS: Tool[] = [
       property: z.string().min(1).describe("Veld-id of veldnaam"),
       name: z.string().min(1).max(100),
       color: z.enum(COLORS).optional(),
-      group: z.enum(["todo", "doing", "done"]).optional().describe("Alleen voor status: te doen, bezig of klaar"),
+      group: z.enum(["todo", "doing", "done", "closed"]).optional().describe("Alleen voor status: te doen, bezig, klaar of gesloten (zoals Geannuleerd: niet open en niet klaar)"),
     }),
     write: true,
     run: async (user, i) => {
@@ -422,6 +423,17 @@ export const TOOLS: Tool[] = [
     input: z.object({ databaseId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
     write: true,
     run: async (user, i) => dbs.createRow(user, i.databaseId, { title: i.title, props: await rowProps(i.databaseId, user, i.values) }),
+  }),
+  tool({
+    name: "add_subitem",
+    description: "Voeg een subitem toe onder een item van een bord (zoals in Monday). De eerste keer zet dit de subitems aan: die krijgen eigen kolommen (Eigenaar, Status en Deadline) en de bestaande kolommen gaan bij de items horen. Per kolom zie je in get_database bij `level` of hij bij de items (item), de subitems (subitem) of allebei (leeg) hoort. `values` zoals bij add_row.",
+    input: z.object({ parentId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
+    write: true,
+    run: async (user, i) => {
+      const parent = await access.getPageAccess(user, i.parentId);
+      const props = parent.page.parentId && i.values ? await rowProps(parent.page.parentId, user, i.values) : undefined;
+      return dbs.addSubitem(user, i.parentId, { title: i.title, props });
+    },
   }),
   tool({
     name: "add_rows",
@@ -1099,7 +1111,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_shared_space",
-    description: "Een gedeelde ruimte met zijn leden en hun niveau.",
+    description: "Een gedeelde ruimte (team) met zijn leden, hun niveau en hun rol (member of lead = teamlead), en in space de teamstandaard voor deadlinemails (deadlineMail aan/uit, deadlineMailDays dagen vooraf).",
     input: z.object({ spaceId: uuid }),
     write: false,
     run: async (user, { spaceId }) => spacesLib.getSharedSpace(user, spaceId),
@@ -1138,6 +1150,39 @@ export const TOOLS: Tool[] = [
     input: z.object({ spaceId: uuid, person, level: level.nullable() }),
     write: true,
     run: async (user, i) => (await spacesLib.setSharedSpaceMember(user, i.spaceId, await colleagueId(i.person), i.level), { ok: true }),
+  }),
+  tool({
+    name: "set_team_lead",
+    description: "Maak een lid van een gedeelde ruimte teamlead (lead: true) of weer gewoon lid (false). Een teamlead krijgt volledige toegang en mag open werk van leden overdragen. Volledige toegang nodig.",
+    input: z.object({ spaceId: uuid, person, lead: z.boolean() }),
+    write: true,
+    run: async (user, i) => (await spacesLib.setTeamLead(user, i.spaceId, await colleagueId(i.person), i.lead), { ok: true }),
+  }),
+  tool({
+    name: "transfer_team_work",
+    description: "Draag het open werk van een lid over aan een ander lid van dezelfde gedeelde ruimte, bijvoorbeeld bij een vertrek: in elk item en subitem in de ruimte komt de nieuwe persoon op de plek van de oude in de personenkolommen. Klaar of gesloten werk blijft staan. Voor teamleads en leden met volledige toegang. Geeft het aantal overgedragen (moved) en overgeslagen (skipped) items.",
+    input: z.object({ spaceId: uuid, from: person, to: person }),
+    write: true,
+    run: async (user, i) => spacesLib.transferTeamWork(user, i.spaceId, await colleagueId(i.from), await colleagueId(i.to)),
+  }),
+
+  tool({
+    name: "set_team_deadline_mail",
+    description: "Stel de standaard voor deadlinemails van een team (gedeelde ruimte) in: on = krijgen eigenaren van items een mail (voor elk team voorlopig uit tot iemand het aanzet), days = hoeveel dagen vooraf de eerste mail gaat (0, 1, 2, 3, 5 of 7; op de dag zelf altijd). Leden kunnen zelf afwijken. Voor teamleads en leden met volledige toegang.",
+    input: z.object({ spaceId: uuid, on: z.boolean().optional(), days: z.number().int().optional() }),
+    write: true,
+    run: async (user, i) => spacesLib.setTeamDeadlineMail(user, i.spaceId, { on: i.on, days: i.days }),
+  }),
+  tool({
+    name: "set_board_mail_muted",
+    description: "Geen deadlinemails meer over een bord of database (muted: true), of weer wel (false). Meldingen in Homebase blijven. Zonder databaseId: de lijst van borden waar je geen mails meer over krijgt.",
+    input: z.object({ databaseId: uuid.optional(), muted: z.boolean().optional() }),
+    write: true,
+    run: async (user, i) => {
+      const m = await import("@/lib/mail-mutes");
+      if (i.databaseId) await m.setBoardMailMuted(user, i.databaseId, i.muted ?? true);
+      return { muted: await m.listMutedBoards(user) };
+    },
   }),
 
   // --- Feedback -------------------------------------------------------------------------------

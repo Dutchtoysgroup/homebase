@@ -1,4 +1,4 @@
-import { groupRows, statusGroupOf, type Color, type DbSchema, type Row } from "./db-model";
+import { groupRows, isFinishedGroup, statusGroupOf, type Color, type DbSchema, type Row } from "./db-model";
 
 /**
  * Grafieken voor dashboards (zoals de dashboardwidgets van Monday en de grafieken van Notion): rijen van een database
@@ -43,7 +43,7 @@ function measure(rows: Row[], metric: string): number {
 
 export function chartData(rows: Row[], schema: DbSchema, cfg: ChartConfig, people: Record<string, string> = {}): { points: ChartPoint[]; total: number } {
   const status = schema.properties.find((p) => p.type === "status");
-  const base = cfg.onlyOpen && status ? rows.filter((r) => statusGroupOf(status, r.props[status.id] ?? null) !== "done") : rows;
+  const base = cfg.onlyOpen && status ? rows.filter((r) => !isFinishedGroup(statusGroupOf(status, r.props[status.id] ?? null))) : rows;
   const prop = schema.properties.find((p) => p.id === cfg.groupBy);
   if (!prop) return { points: [], total: measure(base, cfg.metric) };
   const points = groupRows(base, prop, people)

@@ -245,6 +245,7 @@ export interface DbMapping {
 
 function statusGroupFor(name: string, index: number, total: number): StatusGroup {
   const n = name.toLowerCase();
+  if (/cancel|geannuleerd|afgewezen|vervallen/.test(n)) return "closed";
   if (/complete|done|klaar|voltooid|afgerond/.test(n)) return "done";
   if (/progress|bezig|doing/.test(n)) return "doing";
   if (/to-?do|todo|te doen|niet gestart|not started/.test(n)) return "todo";

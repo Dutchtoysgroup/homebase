@@ -4,13 +4,15 @@ import { saveSettings } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SettingsHeader } from "@/components/SettingsHeader";
 import { UPDATE_REMINDERS, UPDATE_REMINDER_TEXT } from "@/lib/update-reminder";
-import { DIGESTS, DIGEST_TEXT } from "@/lib/digest-model";
+import { DEADLINE_MAILS, DEADLINE_MAIL_TEXT, DIGESTS, DIGEST_TEXT } from "@/lib/digest-model";
+import { listMutedBoards } from "@/lib/mail-mutes";
+import { setBoardMailMutedAction } from "@/app/actions";
 
 export const metadata = { title: "Instellingen" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const settings = await getSettings(user);
+  const [settings, muted] = await Promise.all([getSettings(user), listMutedBoards(user)]);
   return (
     <article className="page page-plain">
       <SettingsHeader isAdmin={user.isAdmin}>Alleen voor jou. Ze gelden overal waar je inlogt, ook in de app.</SettingsHeader>
@@ -30,7 +32,8 @@ export default async function SettingsPage() {
         <h2 id="meldingen">Herinneringen en mail</h2>
         <p className="muted settings-note">
           Herinneringen gelden voor de taken in Notities &amp; taken: je eigen taken en, als dat hieronder aan staat, taken van borden
-          en gedeelde databases waar je bij staat. Mail gaat naar {user.email}; alles wat met mail te maken heeft staat standaard uit.
+          en gedeelde databases waar je bij staat. Mail gaat naar {user.email}. Deadlinemails over items waar jij eigenaar van bent
+          volgen je team; die staan voorlopig uit tot de teamlead ze aanzet. De rest van de mail staat standaard uit.
         </p>
         <label className="setting">
           <input type="checkbox" name="showAssigned" defaultChecked={settings.showAssigned} />
@@ -52,10 +55,23 @@ export default async function SettingsPage() {
         <label className="setting">
           <input type="checkbox" name="reminderEmail" defaultChecked={settings.reminderEmail} />
           <span>
-            <b>Herinneringen ook per mail</b>
-            <span className="muted">Eén mail per ochtend met wat vandaag en morgen af moet. Alleen als er iets is.</span>
+            <b>Herinneringen over je to-do&apos;s ook per mail</b>
+            <span className="muted">Je eigen to-do&apos;s die vandaag en morgen af moeten, in de ochtendmail. Alleen als er iets is.</span>
           </span>
         </label>
+        <h3 className="settings-sub">Deadlinemails over items waar jij eigenaar van bent</h3>
+        <div className="setting-group" role="radiogroup" aria-label="Deadlinemails">
+          {DEADLINE_MAILS.map((d) => (
+            <label key={d} className="setting">
+              <input type="radio" name="deadlineMail" value={d} defaultChecked={settings.deadlineMail === d} />
+              <span>
+                <b>{DEADLINE_MAIL_TEXT[d].label}</b>
+                <span className="muted">{DEADLINE_MAIL_TEXT[d].help}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <h3 className="settings-sub">Overzichtsmail</h3>
         <div className="setting-group" role="radiogroup" aria-label="Overzichtsmail">
           {DIGESTS.map((d) => (
             <label key={d} className="setting">
@@ -88,6 +104,25 @@ export default async function SettingsPage() {
           <SubmitButton className="btn primary">Opslaan</SubmitButton>
         </div>
       </form>
+
+      {muted.length > 0 && (
+        <section className="section" aria-labelledby="stil">
+          <h2 id="stil">Borden zonder mail</h2>
+          <p className="muted settings-note">Over deze borden krijg je geen deadlinemails meer. Meldingen in Homebase komen wel.</p>
+          <ul className="muted-boards">
+            {muted.map((b) => (
+              <li key={b.id}>
+                <a href={`/p/${b.id}`}>{b.title || "Naamloos"}</a>
+                <form action={setBoardMailMutedAction}>
+                  <input type="hidden" name="databaseId" value={b.id} />
+                  <input type="hidden" name="muted" value="false" />
+                  <SubmitButton className="btn ghost small">Weer mails krijgen</SubmitButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </article>
   );
 }

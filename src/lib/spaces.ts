@@ -1,9 +1,10 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog, pages, spaceMembers, spaces, users } from "@/db/schema";
+import { auditLog, pages, rowAssignees, spaceMembers, spaces, users } from "@/db/schema";
 import { AccessError, getSpaceAccess, type CurrentUser } from "./access";
 import { can, type GrantLevel } from "./permissions";
+import { DEADLINE_MAIL_DAYS } from "./digest-model";
 
 /**
  * Gedeelde ruimtes (teamruimtes) die iedereen zelf kan maken.
@@ -42,12 +43,13 @@ export async function getSharedSpace(actor: CurrentUser, spaceId: string) {
   if (access.space.kind !== "team") throw new AccessError("Dit is geen gedeelde ruimte.");
   if (!can.read(access.level)) throw new AccessError("Je bent geen lid van deze ruimte.");
   const members = await db
-    .select({ id: users.id, name: users.name, email: users.email, level: spaceMembers.level })
+    .select({ id: users.id, name: users.name, email: users.email, level: spaceMembers.level, role: spaceMembers.role })
     .from(spaceMembers)
     .innerJoin(users, eq(users.id, spaceMembers.userId))
     .where(eq(spaceMembers.spaceId, spaceId))
     .orderBy(asc(users.name));
-  return { space: access.space, level: access.level, canManage: can.manage(access.level), members };
+  const isLead = members.some((m) => m.id === actor.id && m.role === "lead");
+  return { space: access.space, level: access.level, canManage: can.manage(access.level), isLead, members };
 }
 
 async function requireManager(actor: CurrentUser, spaceId: string) {
@@ -148,6 +150,8 @@ export async function setSharedSpaceMember(actor: CurrentUser, spaceId: string, 
         .insert(spaceMembers)
         .values({ spaceId, userId, level })
         .onConflictDoUpdate({ target: [spaceMembers.spaceId, spaceMembers.userId], set: { level } });
+      // Een teamlead heeft altijd volledige toegang; minder rechten = geen teamlead meer.
+      if (level !== "full") await tx.update(spaceMembers).set({ role: "member" }).where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)));
     }
     const managers = await tx
       .select({ userId: spaceMembers.userId })
@@ -160,4 +164,91 @@ export async function setSharedSpaceMember(actor: CurrentUser, spaceId: string, 
     const { notify } = await import("./notifications");
     await notify({ userIds: [userId], actor, kind: "space", spaceId, details: { level } });
   }
+}
+
+/**
+ * Teams met rollen (R52). Een team is een gedeelde ruimte; een lid kan teamlead zijn. Een teamlead heeft altijd
+ * volledige toegang tot de ruimte (en kan dus sjablonen, formulieren en borden beheren) en mag het open werk van een
+ * lid overdragen aan een ander lid, bijvoorbeeld bij een vertrek. Een team mag meer dan één teamlead hebben.
+ */
+export async function setTeamLead(actor: CurrentUser, spaceId: string, userId: string, lead: boolean) {
+  await requireManager(actor, spaceId);
+  const member = await db.query.spaceMembers.findFirst({ where: and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)) });
+  if (!member) throw new AccessError("Deze collega is geen lid van de ruimte. Voeg hem eerst toe.");
+  await db
+    .update(spaceMembers)
+    .set(lead ? { role: "lead", level: "full" } : { role: "member" })
+    .where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)));
+  await log(actor, "teamruimte.teamlead", { spaceId, subjectUserId: userId, details: { lead } });
+}
+
+/**
+ * Het open werk van een lid overdragen aan een ander lid: in elk item (en subitem) van deze ruimte waarin `fromUserId`
+ * in een personenkolom staat, komt `toUserId` op zijn plek. Werk dat klaar of gesloten is, blijft zoals het is (dan
+ * klopt de geschiedenis). Zoekt via de werkindex. Alleen voor teamleads en leden met volledige toegang.
+ */
+export async function transferTeamWork(actor: CurrentUser, spaceId: string, fromUserId: string, toUserId: string) {
+  await requireManager(actor, spaceId);
+  if (fromUserId === toUserId) throw new AccessError("Kies een andere collega om het werk aan over te dragen.");
+  const to = await db
+    .select({ active: users.active })
+    .from(spaceMembers)
+    .innerJoin(users, eq(users.id, spaceMembers.userId))
+    .where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, toUserId)));
+  if (!to.length) throw new AccessError("Wie het werk overneemt, moet lid zijn van de ruimte.");
+  if (!to[0].active) throw new AccessError("Het account van deze collega staat uit.");
+
+  const { dbSchemaSchema, firstOfType, isFinishedGroup, isSubitemRow, schemaForLevel, statusGroupOf } = await import("./db-model");
+  const { updateRow } = await import("./databases");
+  const rows = await db.execute<{ id: string; props: Record<string, unknown> | null; db_schema: unknown }>(sql`
+    SELECT r.id, r.props, d.db_schema
+    FROM ${pages} r
+    JOIN ${pages} d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL
+    WHERE r.space_id = ${spaceId} AND r.kind = 'row' AND r.deleted_at IS NULL
+      AND r.id IN (SELECT a.row_id FROM ${rowAssignees} a WHERE a.user_id = ${fromUserId})`);
+  let moved = 0;
+  let skipped = 0;
+  for (const r of rows) {
+    const parsed = dbSchemaSchema.safeParse(r.db_schema);
+    if (!parsed.success) continue;
+    const props = (r.props ?? {}) as Record<string, never>;
+    const schema = schemaForLevel(parsed.data, isSubitemRow(parsed.data, props));
+    const status = firstOfType(schema, "status");
+    if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) {
+      skipped++;
+      continue;
+    }
+    const patch: Record<string, string[]> = {};
+    for (const p of parsed.data.properties) {
+      if (p.type !== "person") continue;
+      const ids = Array.isArray(props[p.id]) ? (props[p.id] as string[]) : [];
+      if (!ids.includes(fromUserId)) continue;
+      patch[p.id] = [...new Set(ids.map((x) => (x === fromUserId ? toUserId : x)))];
+    }
+    if (!Object.keys(patch).length) continue;
+    await updateRow(actor, r.id, { props: patch });
+    moved++;
+  }
+  await log(actor, "teamruimte.werk_overgedragen", { spaceId, subjectUserId: fromUserId, details: { to: toUserId, moved, skipped } });
+  return { moved, skipped };
+}
+
+/**
+ * De standaard voor deadlinemails van dit team (R53): krijgen eigenaren van items een mail, en hoeveel dagen vooraf
+ * de eerste. Op de dag zelf altijd. Iedereen kan in Instellingen zelf afwijken. Alleen voor teamleads en leden met
+ * volledige toegang.
+ */
+export async function setTeamDeadlineMail(actor: CurrentUser, spaceId: string, input: { on?: boolean; days?: number }) {
+  const access = await requireManager(actor, spaceId);
+  const set: { deadlineMail?: boolean; deadlineMailDays?: number } = {};
+  if (input.on !== undefined) set.deadlineMail = input.on;
+  if (input.days !== undefined) {
+    if (!(DEADLINE_MAIL_DAYS as readonly number[]).includes(input.days)) throw new AccessError(`Kies ${DEADLINE_MAIL_DAYS.join(", ")} dagen.`);
+    set.deadlineMailDays = input.days;
+  }
+  if (Object.keys(set).length) {
+    await db.update(spaces).set(set).where(eq(spaces.id, spaceId));
+    await log(actor, "teamruimte.deadlinemails", { spaceId, details: set });
+  }
+  return { on: set.deadlineMail ?? access.space.deadlineMail, days: set.deadlineMailDays ?? access.space.deadlineMailDays };
 }

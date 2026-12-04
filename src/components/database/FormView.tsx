@@ -24,7 +24,7 @@ import { useDbExt } from "./context";
 
 /** Een nieuw formulier: de naam en de eerste paar invulbare velden. */
 export function defaultForm(schema: DbSchema, title: string): FormConfig {
-  const fields = schema.properties.filter((p) => FORM_TYPES.has(p.type) && !(schema.board && p.id === schema.board.groupProperty)).slice(0, 4);
+  const fields = schema.properties.filter((p) => FORM_TYPES.has(p.type) && p.level !== "subitem" && !(schema.board && p.id === schema.board.groupProperty)).slice(0, 4);
   return {
     title,
     description: "",

@@ -89,6 +89,50 @@ export async function openNote(pageId: string) {
   return { ...note, userName: user.name, userId: user.id };
 }
 
+/** Itempaneel (?item=): alles om een item rechts in beeld te tonen. Geen toegang = null. */
+export async function getItemPanel(rowId: string) {
+  const user = await requireUser();
+  try {
+    return { ok: true as const, item: await dbs.itemPanel(user, id.parse(rowId)) };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
+/** Itempaneel: een subitem toevoegen (zet de subitems de eerste keer aan). */
+export async function addSubitemAction(parentId: string, title: string) {
+  const user = await requireUser();
+  try {
+    const row = await dbs.addSubitem(user, id.parse(parentId), { title: z.string().min(1).max(300).parse(title) });
+    return { ok: true as const, id: row.id };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
+/** Mijn werk: alles opnieuw ophalen (na afvinken of snel invoeren). */
+export async function getMyWork() {
+  const user = await requireUser();
+  return dbs.myTasks(user);
+}
+
+/** Mijn werk: snel een to-do erbij (tekst zoals "Briefing sturen morgen !!"). */
+export async function quickAddMyWork(text: string) {
+  const user = await requireUser();
+  const { parseQuickAdd, PRIORITY_NAMES } = await import("@/lib/notes-model");
+  const { localParts } = await import("@/lib/automation-model");
+  const parsed = parseQuickAdd(z.string().min(1).max(300).parse(text), localParts(new Date()).day);
+  if (!parsed.title.trim()) return { ok: false as const, error: "Typ eerst wat je wilt doen." };
+  const row = await dbs.quickAddTodo(user, parsed.title, parsed.day);
+  if (parsed.priority) {
+    const priority = PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag";
+    await (await import("@/lib/notes")).updateNote(user, { id: row.id, priority }).catch(() => {});
+  }
+  return { ok: true as const, id: row.id };
+}
+
 /** Notities & taken: afvinken; een herhalende taak schuift door naar de volgende keer. */
 export async function completeNoteTask(pageId: string) {
   const user = await requireUser();
@@ -122,6 +166,7 @@ export async function saveSettings(form: FormData) {
     updateReminder: parseUpdateReminder(form.get("updateReminder")),
     deadlineReminders: form.get("deadlineReminders") === "on",
     reminderEmail: form.get("reminderEmail") === "on",
+    deadlineMail: (await import("@/lib/digest-model")).parseDeadlineMail(form.get("deadlineMail")),
     digest: parseDigest(form.get("digest")),
     showAssigned: form.get("showAssigned") === "on",
   });
@@ -701,6 +746,45 @@ export async function setSharedSpaceMember(form: FormData) {
   const level = str(form, "level");
   await sharedSpaces.setSharedSpaceMember(user, spaceId, id.parse(str(form, "userId")), level === "remove" ? null : grantLevel.parse(level));
   revalidatePath("/", "layout");
+}
+
+export async function setTeamLeadAction(form: FormData) {
+  const user = await requireUser();
+  await sharedSpaces.setTeamLead(user, id.parse(str(form, "spaceId")), id.parse(str(form, "userId")), str(form, "lead") === "true");
+  revalidatePath("/", "layout");
+}
+
+export async function setTeamDeadlineMailAction(_prev: { message?: string; error?: string } | null, form: FormData) {
+  const user = await requireUser();
+  try {
+    await sharedSpaces.setTeamDeadlineMail(user, id.parse(str(form, "spaceId")), { on: form.get("on") === "on", days: Number(str(form, "days")) });
+    revalidatePath("/", "layout");
+    return { message: "Opgeslagen." };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { error: e.message };
+    throw e;
+  }
+}
+
+/** "Geen mails meer over dit bord" (R53), of weer wel. */
+export async function setBoardMailMutedAction(form: FormData) {
+  const user = await requireUser();
+  await (await import("@/lib/mail-mutes")).setBoardMailMuted(user, id.parse(str(form, "databaseId")), str(form, "muted") === "true");
+  revalidatePath("/instellingen");
+  revalidatePath("/mail/stil/[id]", "page");
+}
+
+export async function transferTeamWorkAction(_prev: { message?: string; error?: string } | null, form: FormData) {
+  const user = await requireUser();
+  try {
+    const r = await sharedSpaces.transferTeamWork(user, id.parse(str(form, "spaceId")), id.parse(str(form, "from")), id.parse(str(form, "to")));
+    revalidatePath("/", "layout");
+    const items = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
+    return { message: r.moved ? `${items(r.moved)} overgedragen.${r.skipped ? ` ${items(r.skipped)} ${r.skipped === 1 ? "was" : "waren"} al klaar en ${r.skipped === 1 ? "bleef" : "bleven"} staan.` : ""}` : "Er stond geen open werk op naam van deze collega." };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { error: e.message };
+    throw e;
+  }
 }
 
 /** Snelzoeken (Ctrl K): de beste treffers, zonder de zoekpagina te openen. */

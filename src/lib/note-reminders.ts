@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { pages, sentLog, users } from "@/db/schema";
 import type { CurrentUser } from "./access";
 import { localParts } from "./automation-model";
-import { addDays, dbSchemaSchema, firstOfType, statusGroupOf, type DateValue, type DbSchema, type Props } from "./db-model";
+import { addDays, dbSchemaSchema, firstOfType, isFinishedGroup, statusGroupOf, type DateValue, type DbSchema, type Props } from "./db-model";
 import { noteDoneProperty, noteDueProperty, noteReminderProperty, reminderAt } from "./notes-model";
 import { notify } from "./notifications";
 
@@ -71,7 +71,7 @@ export async function runNoteReminders(now = new Date(), opts: { send?: Send | n
         const props = (r.props as Props | null) ?? {};
         const at = reminderAt(((props[rem.id] as DateValue | null) ?? null)?.start ?? null);
         if (!at || at > nowKey || at < since) continue;
-        const finished = isTodo ? statusGroupOf(status, props[status?.id ?? ""] ?? null) === "done" : Boolean(done && props[done.id] === true);
+        const finished = isTodo ? isFinishedGroup(statusGroupOf(status, props[status?.id ?? ""] ?? null)) : Boolean(done && props[done.id] === true);
         if (finished) continue;
         if (!(await claim(p.id, `noterem:${r.id}:${at}`))) continue;
         const dueValue = due ? ((props[due.id] as DateValue | null) ?? null)?.start ?? null : null;

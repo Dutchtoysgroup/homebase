@@ -37,7 +37,7 @@ async function newBoard(title: string) {
     schema,
     c: { groep: groep.id, eigenaar: eigenaar.id, status: status.id, datum: datum.id },
     g: { dezeWeek: groep.options![0].id, later: groep.options![1].id },
-    s: { start: opt("Nog niet gestart"), bezig: opt("Mee bezig"), vast: opt("Vastgelopen"), klaar: opt("Klaar") },
+    s: { start: opt("Nog niet gestart"), bezig: opt("In de maak"), vast: opt("Vastgelopen"), klaar: opt("Volledig afgerond") },
   };
 }
 
@@ -47,7 +47,7 @@ const lastRuns = (automationId: string) => db.select().from(automationRuns).wher
 describe("model", () => {
   const schema = makeDbSchema("bord");
   const [groep, , status] = schema.properties;
-  const klaar = status.options!.find((o) => o.name === "Klaar")!.id;
+  const klaar = status.options!.find((o) => o.name === "Volledig afgerond")!.id;
 
   it("herkent 'van … naar …' bij een kolom", () => {
     const t = { type: "columnChanged" as const, column: status.id, to: klaar };
@@ -68,7 +68,7 @@ describe("model", () => {
       today: "2026-12-01",
       appUrl: "https://x",
     });
-    expect(text).toBe("Kerstvideo staat op Klaar in Deze week (Liv)");
+    expect(text).toBe("Kerstvideo staat op Volledig afgerond in Deze week (Liv)");
   });
 
   it("rekent tijd in Nederlandse tijd en weet wanneer iets afgaat", () => {
@@ -80,7 +80,7 @@ describe("model", () => {
 
   it("beschrijft een automatisering als zin", () => {
     const zin = describeAutomation({ trigger: { type: "columnChanged", column: status.id, to: klaar }, conditions: [], actions: [{ type: "moveToGroup", group: groep.options![1].id }] }, schema);
-    expect(zin).toBe("Als Status verandert naar Klaar, dan verplaats het item naar Later.");
+    expect(zin).toBe("Als Status verandert naar Volledig afgerond, dan verplaats het item naar Later.");
   });
 });
 
@@ -227,7 +227,7 @@ describe("automatiseringen via de API", () => {
       automation: { name: "Start", trigger: { type: "button", label: "Start" }, actions: [{ type: "setValue", column: b.c.status, value: b.s.bezig }] },
     })) as { id: string };
     const list = (await runTool(sven, "list_board_automations", { boardId: b.id })) as { automations: { sentence: string }[] };
-    expect(list.automations[0].sentence).toBe('Als iemand op de knop "Start" klikt, dan zet Status op Mee bezig.');
+    expect(list.automations[0].sentence).toBe('Als iemand op de knop "Start" klikt, dan zet Status op In de maak.');
     const row = await createRow(sven, b.id, { title: "Taak" });
     await runTool(sven, "press_board_button", { automationId: id, rowId: row.id });
     expect((await itemOf(b.id, row.id)).props[b.c.status]).toBe(b.s.bezig);

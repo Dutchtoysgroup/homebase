@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Download, House, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Kanban, Timer, NotebookText } from "lucide-react";
+import { Download, House, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Kanban, Timer, NotebookText } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { NotificationBell } from "./NotificationBell";
@@ -35,6 +35,9 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
 
       <div className="side-group">
         <SearchButton />
+        <NavLink href="/mijn-werk">
+          <ListChecks className="icon" aria-hidden /> Mijn werk
+        </NavLink>
         <NavLink href="/overzicht">
           <House className="icon" aria-hidden /> Overzicht
         </NavLink>

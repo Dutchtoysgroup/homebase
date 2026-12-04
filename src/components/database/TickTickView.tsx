@@ -299,7 +299,7 @@ export function TickTickView(props: NotesProps) {
   );
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const apiOf = (i: NoteItem) => srcOf(i)?.api ?? api;
-  const editableOf = (i: NoteItem) => (i.source === "todo" ? Boolean(srcOf(i)?.editable) : i.source === "assigned" ? true : editable);
+  const editableOf = (i: NoteItem) => (i.source === "todo" ? Boolean(srcOf(i)?.editable) : i.source === "assigned" ? i.editable === true : editable);
   const textOf = useCallback(
     (i: NoteItem) =>
       liveText[i.id] ?? (i.source === "todo" ? sources.find((x) => x.listId === i.listId)?.previews : i.source === "assigned" ? assigned?.previews : previews)?.[i.id] ?? "",

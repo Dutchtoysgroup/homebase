@@ -311,7 +311,7 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
         subtext: template === "leeg" ? "Lege tabel met eigen velden" : "Tabel, bord of kalender, midden op de pagina",
         group: "Databases",
         icon: menuIcon(DB_TEMPLATE_ICONS[template]),
-        aliases: ["database", "tabel", "kalender", "bord", ...aliases],
+        aliases: ["database", "tabel", "kalender", ...aliases],
         onItemClick: async () => {
           try {
             const databaseId = await newInlineDatabase(pageId, template);
@@ -321,7 +321,23 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
           }
         },
       });
+      const boardItem: DefaultReactSuggestionItem = {
+        title: "Bord",
+        subtext: "Items in groepen met eigenaar, status en datum, zoals in Monday",
+        group: "Databases",
+        icon: menuIcon(DB_TEMPLATE_ICONS.bord),
+        aliases: ["bord", "board", "monday", "project", "projecten", "planning"],
+        onItemClick: async () => {
+          try {
+            const databaseId = await newInlineDatabase(pageId, "bord");
+            insertAfterCursor([{ type: "database", props: { databaseId } }]);
+          } catch {
+            alertOnce("Het bord kon niet gemaakt worden. Heb je bewerkrechten op deze pagina?");
+          }
+        },
+      };
       const exitItems: DefaultReactSuggestionItem[] = [
+        boardItem,
         dbItem("taken", ["taken", "planning", "agenda"]),
         dbItem("todo", ["todo", "to do", "taken"]),
         dbItem("contentkalender", ["content", "social", "posts"]),
