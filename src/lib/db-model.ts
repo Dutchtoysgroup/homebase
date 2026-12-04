@@ -114,6 +114,56 @@ export const ROLLUP_FN_LABELS: Record<RollupFn, string> = {
 
 export const NUMBER_FORMATS = ["plain", "euro", "percent"] as const;
 export type NumberFormat = (typeof NUMBER_FORMATS)[number];
+/** Samenvatting onder een getalkolom op een bord (2.3), zoals in Monday. Standaard de som. */
+export const NUMBER_SUMMARIES = ["sum", "avg", "median", "min", "max", "count", "none"] as const;
+export type NumberSummary = (typeof NUMBER_SUMMARIES)[number];
+export const NUMBER_SUMMARY_LABELS: Record<NumberSummary, string> = { sum: "Som", avg: "Gemiddelde", median: "Mediaan", min: "Laagste", max: "Hoogste", count: "Aantal ingevuld", none: "Geen" };
+
+/** Een getal tonen zoals het veld het wil: euro, procent, of met een eigen eenheid ("12 stuks"). */
+export function formatNumberValue(property: Pick<Property, "numberFormat" | "numberUnit">, n: number): string {
+  if (property.numberFormat === "euro") return n.toLocaleString("nl-NL", { style: "currency", currency: "EUR" });
+  if (property.numberFormat === "percent") return `${n.toLocaleString("nl-NL")}%`;
+  const unit = property.numberUnit?.trim();
+  return unit ? `${n.toLocaleString("nl-NL")} ${unit}` : n.toLocaleString("nl-NL");
+}
+
+/**
+ * Looptijd als balk (2.3, zoals de Timeline-kolom in Monday): hoeveel van de looptijd al verstreken is, 0 tot 100.
+ * Begin- en einddag tellen allebei mee: op de laatste dag is het 100.
+ */
+export function timelineProgress(start: string, end: string, today: string): { pct: number; days: number } {
+  const day = (s: string) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10))) / 86_400_000;
+  const a = day(start);
+  const b = Math.max(day(end), a);
+  const t = day(today);
+  const days = b - a + 1;
+  const pct = t < a ? 0 : t >= b ? 100 : Math.round(((t - a + 1) / days) * 100);
+  return { pct, days };
+}
+
+/** De samenvatting van een rij getallen (lege cellen tellen niet mee). Geeft null als er niets te tonen is. */
+export function summarizeNumbers(values: unknown[], fn: NumberSummary = "sum"): number | null {
+  const nums = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (fn === "none") return null;
+  if (fn === "count") return nums.length;
+  if (!nums.length) return fn === "sum" ? 0 : null;
+  const round = (n: number) => Math.round(n * 100) / 100;
+  switch (fn) {
+    case "sum":
+      return round(nums.reduce((a, b) => a + b, 0));
+    case "avg":
+      return round(nums.reduce((a, b) => a + b, 0) / nums.length);
+    case "median": {
+      const s = [...nums].sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return round(s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2);
+    }
+    case "min":
+      return Math.min(...nums);
+    case "max":
+      return Math.max(...nums);
+  }
+}
 
 const id = z.string().min(1).max(40);
 const optionSchema = z.object({
@@ -163,6 +213,10 @@ const propertySchema = z.object({
   idPrefix: z.string().max(10).optional(),
   /** Getal: hoe tonen. */
   numberFormat: z.enum(NUMBER_FORMATS).optional(),
+  /** Getal: eigen eenheid achter het getal (bij gewone getallen), bijvoorbeeld "stuks" of "uur". */
+  numberUnit: z.string().trim().max(12).optional(),
+  /** Getal: wat er op een bord onder de groep staat (som, gemiddelde, …). */
+  numberSummary: z.enum(NUMBER_SUMMARIES).optional(),
   /** Keuze of status: de keuze (id) die een nieuwe rij krijgt als er niets is ingevuld, zoals de standaard in Notion. */
   defaultOption: id.optional(),
 });

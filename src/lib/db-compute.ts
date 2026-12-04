@@ -29,6 +29,8 @@ export interface RelatedDb {
   title: string;
   schema: DbSchema;
   rows: Row[];
+  /** Jij mag in die database een item aanmaken (vanuit de keuzelijst bij Bord koppelen). */
+  canCreate?: boolean;
 }
 
 export interface ComputeContext {

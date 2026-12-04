@@ -244,7 +244,8 @@ async function relatedFor(user: CurrentUser, schema: DbSchema, selfId: string, s
   await Promise.all(
     ids.map(async (id) => {
       if (id === selfId) {
-        related[id] = { id, title: selfTitle, schema, rows: selfRows };
+        const self = await getPageAccessCached(user, id).catch(() => null);
+        related[id] = { id, title: selfTitle, schema, rows: selfRows, canCreate: Boolean(self && can.edit(self.level)) };
         return;
       }
       try {
@@ -252,7 +253,7 @@ async function relatedFor(user: CurrentUser, schema: DbSchema, selfId: string, s
         if (a.page.kind !== "database" || a.page.deletedAt) return;
         const relSchema = await loadSchema(id);
         const { perms } = await boardPerms(user, id, relSchema, a.level);
-        related[id] = { id, title: a.page.title, schema: redactSchema(relSchema, perms), rows: redactRows((await rowsOf(id)).map(toRow), relSchema, perms) };
+        related[id] = { id, title: a.page.title, schema: redactSchema(relSchema, perms), rows: redactRows((await rowsOf(id)).map(toRow), relSchema, perms), canCreate: can.edit(a.level) };
       } catch {
         /* geen toegang */
       }

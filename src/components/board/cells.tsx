@@ -3,7 +3,7 @@
 import { awayLabel } from "@/lib/away-model";
 import { useState } from "react";
 import { Check, Search, UserRound } from "lucide-react";
-import { dayKey, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
+import { NUMBER_SUMMARY_LABELS, dayKey, formatNumberValue, summarizeNumbers, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
 import { Cell, type People } from "@/components/database/cells";
 import { useDbExt } from "@/components/database/context";
 import { Popover } from "@/components/database/Popover";
@@ -20,7 +20,7 @@ export function BoardCell({ column, value, people, editable, onChange, onCreateO
   if (column.type === "status" || column.type === "select") return <LabelCell column={column} value={value} editable={editable} onChange={onChange} />;
   if (column.type === "person") return <PeopleCell column={column} value={value} people={people} editable={editable} onChange={onChange} />;
   // Vergrendeld zonder volledige toegang (schemaEditable uit): geen nieuwe keuzes; de server weigert ze ook.
-  return <Cell property={column} value={value} people={people} editable={editable} onChange={onChange} onCreateOption={schemaEditable ? onCreateOption : undefined} rowId={rowId} />;
+  return <Cell property={column} value={value} people={people} editable={editable} onChange={onChange} onCreateOption={schemaEditable ? onCreateOption : undefined} rowId={rowId} fit />;
 }
 
 /** Status of label als gekleurd vlak, zoals in Monday. */
@@ -100,9 +100,16 @@ export function Summary({ column, rows }: { column: Property; rows: Row[] }) {
     );
   }
   if (column.type === "number") {
-    const sum = rows.reduce((a, r) => a + (typeof r.props[column.id] === "number" ? (r.props[column.id] as number) : 0), 0);
-    const fmt = column.numberFormat === "euro" ? new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(sum) : new Intl.NumberFormat("nl-NL").format(sum) + (column.numberFormat === "percent" ? "%" : "");
-    return <div className="mb-sum" title="Som">{fmt}</div>;
+    const fn = column.numberSummary ?? "sum";
+    const n = summarizeNumbers(rows.map((r) => r.props[column.id]), fn);
+    if (n === null) return null;
+    const text = fn === "count" ? n.toLocaleString("nl-NL") : formatNumberValue(column, n);
+    return (
+      <div className="mb-sum" title={NUMBER_SUMMARY_LABELS[fn]}>
+        {text}
+        <span className="mb-sum-fn">{NUMBER_SUMMARY_LABELS[fn].toLowerCase()}</span>
+      </div>
+    );
   }
   if (column.type === "date") {
     const days = rows.map((r) => (r.props[column.id] as { start?: string } | null)?.start?.slice(0, 10)).filter(Boolean).sort() as string[];

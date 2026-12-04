@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/teksten";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
@@ -50,6 +51,9 @@ import {
   COLORS,
   COLOR_LABELS,
   NUMBER_FORMATS,
+  NUMBER_SUMMARIES,
+  NUMBER_SUMMARY_LABELS,
+  type NumberSummary,
   PROPERTY_TYPE_GROUPS,
   PROPERTY_TYPE_LABELS,
   ROLLUP_FNS,
@@ -181,12 +185,37 @@ export function PropertyConfig({ property, schema, onChange, live = false }: { p
 
   if (property.type === "number") {
     return (
-      <label>
-        Tonen als
-        <select value={property.numberFormat ?? "plain"} onChange={(e) => onChange({ numberFormat: e.target.value as Property["numberFormat"] })}>
-          {NUMBER_FORMATS.map((f) => <option key={f} value={f}>{f === "plain" ? "Getal" : f === "euro" ? "Euro (€)" : "Procent (%)"}</option>)}
-        </select>
-      </label>
+      <>
+        <label>
+          {t("getal.tonenAls")}
+          <select value={property.numberFormat ?? "plain"} onChange={(e) => onChange({ numberFormat: e.target.value as Property["numberFormat"] })}>
+            {NUMBER_FORMATS.map((f) => <option key={f} value={f}>{f === "plain" ? "Getal" : f === "euro" ? "Euro (€)" : "Procent (%)"}</option>)}
+          </select>
+        </label>
+        {(property.numberFormat ?? "plain") === "plain" && (
+          <label>
+            {t("getal.eenheid")}
+            <input
+              autoComplete="off"
+              data-1p-ignore
+              maxLength={12}
+              placeholder={t("getal.eenheidVoorbeeld")}
+              defaultValue={property.numberUnit ?? ""}
+              onBlur={(e) => {
+                const v = e.target.value.trim();
+                if (v !== (property.numberUnit ?? "")) onChange({ numberUnit: v || undefined });
+              }}
+              onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+            />
+          </label>
+        )}
+        <label>
+          {t("getal.samenvatting")}
+          <select value={property.numberSummary ?? "sum"} onChange={(e) => onChange({ numberSummary: e.target.value as NumberSummary })}>
+            {NUMBER_SUMMARIES.map((f) => <option key={f} value={f}>{NUMBER_SUMMARY_LABELS[f]}</option>)}
+          </select>
+        </label>
+      </>
     );
   }
   if (property.type === "relation") {

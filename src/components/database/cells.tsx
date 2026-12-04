@@ -1,14 +1,19 @@
 "use client";
 
 import { awayLabel } from "@/lib/away-model";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { showToast } from "@/components/Toast";
+import { relationChoices, type RelationChoice } from "@/lib/relation-picker-model";
+import { addDatabaseRow } from "@/app/actions";
 import { Check, FolderOpen, Link2, Mail, MapPin, Paperclip, Phone, Play, Plus, Search, Square } from "lucide-react";
 import { t } from "@/lib/teksten";
 import { startTimerAction, stopTimerAction } from "@/app/actions";
 import { formatDuration } from "@/lib/time-format";
 import {
   COLOR_LABELS,
+  formatNumberValue,
   isComputed,
+  timelineProgress,
   describeFileValue,
   isFileLink,
   type DateValue,
@@ -34,6 +39,69 @@ export function Chip({ option }: { option: Pick<Option, "name" | "color"> }) {
   );
 }
 
+/** Een looptijd als balk die vol loopt met de verstreken tijd, zoals de Timeline-kolom in Monday. */
+function TimelineBar({ value }: { value: DateValue }) {
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+  const { pct, days } = timelineProgress(value.start, value.end!, today);
+  const short = (s: string) => formatDay(s.slice(0, 10)).replace(/ \d{4}$/, "");
+  return (
+    <span className="lt-bar" style={{ "--p": `${pct}%` } as React.CSSProperties} title={`${formatDate(value)} · ${days === 1 ? "1 dag" : `${days} dagen`} · ${pct}% verstreken`}>
+      <span className="lt-fill" aria-hidden />
+      <span className="lt-text">{short(value.start)} – {short(value.end!)}</span>
+    </span>
+  );
+}
+
+/**
+ * Keuzes op één regel: zoveel als er passen, de rest als "+2" (met de namen in de tooltip). Meet na elke
+ * verandering van breedte; de chips die niet passen blijven onzichtbaar in de cel om ze te kunnen meten.
+ */
+function FitChips({ options }: { options: Option[] }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(options.length);
+  const key = options.map((o) => o.id).join(",");
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => {
+      const avail = el.clientWidth;
+      const chips = Array.from(el.querySelectorAll<HTMLElement>("[data-fit-chip]"));
+      const GAP = 4;
+      const BADGE = 38;
+      let used = 0;
+      let n = 0;
+      for (let i = 0; i < chips.length; i++) {
+        const w = chips[i]!.getBoundingClientRect().width;
+        const rest = chips.length - i - 1;
+        if (used + (i ? GAP : 0) + w + (rest ? GAP + BADGE : 0) > avail) break;
+        used += (i ? GAP : 0) + w;
+        n++;
+      }
+      // Altijd minstens één (die wordt dan afgekort).
+      setShown(Math.max(n, Math.min(1, chips.length)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [key]);
+  const hidden = options.slice(shown);
+  return (
+    <span ref={box} className="chips fit-chips">
+      {options.map((o, i) => (
+        <span key={o.id} data-fit-chip className={i >= shown ? "fit-chip is-out" : shown === 1 ? "fit-chip is-only" : "fit-chip"} aria-hidden={i >= shown || undefined}>
+          <Chip option={o} />
+        </span>
+      ))}
+      {hidden.length > 0 && (
+        <span className="chip more-chip" title={hidden.map((o) => o.name).join(", ")} aria-label={`en nog ${hidden.length}: ${hidden.map((o) => o.name).join(", ")}`}>
+          +{hidden.length}
+        </span>
+      )}
+    </span>
+  );
+}
+
 const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 
 export function formatDay(value: string): string {
@@ -49,7 +117,7 @@ export function formatDate(v: DateValue | null): string {
 }
 
 /** Alleen tonen (bord, kalender, of zonder bewerkrechten). */
-export function ValueDisplay({ property, value, people }: { property: Property; value: PropValue; people: People }) {
+export function ValueDisplay({ property, value, people, fit }: { property: Property; value: PropValue; people: People; fit?: boolean }) {
   if (value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)) {
     return property.type === "checkbox" ? <input type="checkbox" checked={false} disabled aria-label={property.name} /> : null;
   }
@@ -59,15 +127,15 @@ export function ValueDisplay({ property, value, people }: { property: Property; 
       const o = property.options?.find((x) => x.id === value);
       return o ? <Chip option={o} /> : null;
     }
-    case "multiSelect":
+    case "multiSelect": {
+      const chosen = (value as string[]).flatMap((id) => property.options?.filter((x) => x.id === id) ?? []);
+      if (fit) return <FitChips options={chosen} />;
       return (
         <span className="chips">
-          {(value as string[]).map((id) => {
-            const o = property.options?.find((x) => x.id === id);
-            return o ? <Chip key={id} option={o} /> : null;
-          })}
+          {chosen.map((o) => <Chip key={o.id} option={o} />)}
         </span>
       );
+    }
     case "person":
       return (
         <span className="chips">
@@ -82,8 +150,11 @@ export function ValueDisplay({ property, value, people }: { property: Property; 
           })}
         </span>
       );
-    case "date":
-      return <span className="date-value">{formatDate(value as DateValue)}</span>;
+    case "date": {
+      const d = value as DateValue;
+      if (fit && d.end) return <TimelineBar value={d} />;
+      return <span className="date-value">{formatDate(d)}</span>;
+    }
     case "checkbox":
       return <input type="checkbox" checked={value === true} disabled aria-label={property.name} />;
     case "url": {
@@ -132,11 +203,7 @@ export function ValueDisplay({ property, value, people }: { property: Property; 
   }
 }
 
-function formatNumber(property: Property, n: number) {
-  if (property.numberFormat === "euro") return n.toLocaleString("nl-NL", { style: "currency", currency: "EUR" });
-  if (property.numberFormat === "percent") return `${n.toLocaleString("nl-NL")}%`;
-  return n.toLocaleString("nl-NL");
-}
+const formatNumber = formatNumberValue;
 
 /** Uitkomst van een formule of samentelling: kan een getal, tekst, vinkje, datum of lijst zijn. */
 function ComputedValue({ property, value }: { property: Property; value: PropValue }) {
@@ -181,6 +248,8 @@ export interface CellProps {
   rowId?: string;
   /** Nieuwe keuze aanmaken bij keuze-, meerkeuze- en statusvelden. */
   onCreateOption?: (name: string) => Option | null;
+  /** Op één regel passen (bordcel): meerkeuze toont wat past en "+2" voor de rest, zoals in Monday. */
+  fit?: boolean;
 }
 
 export function Cell(props: CellProps) {
@@ -190,7 +259,7 @@ export function Cell(props: CellProps) {
     return <span className="cell-error" title={errors[property.id]}>Fout in formule</span>;
   }
   if (property.type === "timeTracking") return props.rowId ? <TimeCell rowId={props.rowId} editable={editable} /> : null;
-  if (!editable || isComputed(property.type)) return <ValueDisplay property={property} value={value} people={people} />;
+  if (!editable || isComputed(property.type)) return <ValueDisplay property={property} value={value} people={people} fit={props.fit} />;
   switch (property.type) {
     case "text":
     case "url":
@@ -274,7 +343,7 @@ function InlineInput({ property, value, onChange, people }: CellProps) {
   );
 }
 
-function OptionsCell({ property, value, onChange, onCreateOption, people }: CellProps) {
+function OptionsCell({ property, value, onChange, onCreateOption, people, fit }: CellProps) {
   const multi = property.type === "multiSelect";
   const selected = multi ? ((value as string[] | null) ?? []) : value ? [value as string] : [];
   const [query, setQuery] = useState("");
@@ -296,7 +365,7 @@ function OptionsCell({ property, value, onChange, onCreateOption, people }: Cell
       triggerClassName="cell-button"
       trigger={
         <>
-          <ValueDisplay property={property} value={value} people={people} />
+          <ValueDisplay property={property} value={value} people={people} fit={fit} />
           {!selected.length && <span className="cell-empty">Leeg</span>}
         </>
       }
@@ -355,46 +424,125 @@ function OptionsCell({ property, value, onChange, onCreateOption, people }: Cell
 }
 
 /** Rijen uit de gekoppelde database kiezen, met zoeken. */
-function RelationCell({ property, value, onChange, people }: CellProps) {
-  const { related } = useDbExt();
+/**
+ * Bord koppelen (2.3): een keuzelijst zoals in Monday. Wat gekoppeld is staat bovenaan (klik om los te maken),
+ * daaronder de items per groep van het andere bord met hun status. Pijltjes en Enter werken; staat het item er nog
+ * niet, dan maak je het meteen aan in het andere bord (als je daar mag bewerken).
+ */
+function RelationCell({ property, value, onChange, people, fit }: CellProps) {
+  const { related, reload } = useDbExt();
   const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const [busy, setBusy] = useState(false);
   const rel = property.relation && related[property.relation.databaseId];
-  const selected = (value as string[] | null) ?? [];
-  const rows = (rel?.rows ?? []).filter((r) => !q || (r.title || "Naamloos").toLowerCase().includes(q.toLowerCase())).slice(0, 50);
+  const selected = useMemo(() => (value as string[] | null) ?? [], [value]);
+  const list = useMemo(() => (rel ? relationChoices(rel, q, selected) : null), [rel, q, selected]);
+  const flat: RelationChoice[] = list ? [...list.selected, ...list.groups.flatMap((g) => g.items)] : [];
+  const exact = flat.some((c) => c.title.toLowerCase() === q.trim().toLowerCase());
+  const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
+  const create = async () => {
+    const title = q.trim();
+    if (!title || !rel || busy) return;
+    setBusy(true);
+    try {
+      const row = await addDatabaseRow(rel.id, { title });
+      onChange([...selected, row.id]);
+      setQ("");
+      reload?.();
+    } catch {
+      showToast(t("koppelen.nieuwMislukt"), { error: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const option = (c: RelationChoice, i: number) => (
+    <li key={c.id}>
+      <button
+        type="button"
+        role="option"
+        id={`rel-${property.id}-${c.id}`}
+        aria-selected={selected.includes(c.id)}
+        className={i === active ? "active" : undefined}
+        onMouseEnter={() => setActive(i)}
+        onClick={() => toggle(c.id)}
+      >
+        <span className="check">{selected.includes(c.id) ? <Check aria-hidden /> : null}</span>
+        <span className="rel-title">{c.title}</span>
+        {c.status && <span className={`chip c-${c.status.color} rel-status`}>{c.status.name}</span>}
+      </button>
+    </li>
+  );
+  let i = 0;
   return (
     <Popover
       label={`${property.name} koppelen`}
       triggerClassName="cell-button"
+      width={340}
       trigger={
         <>
-          <ValueDisplay property={property} value={value} people={people} />
+          <ValueDisplay property={property} value={value} people={people} fit={fit} />
           {!selected.length && <span className="cell-empty">Leeg</span>}
         </>
       }
-      onClose={() => setQ("")}
+      onClose={() => (setQ(""), setActive(0))}
     >
-      {!rel ? (
+      {!rel || !list ? (
         <p className="muted pop-note">Je hebt geen toegang tot de gekoppelde database.</p>
       ) : (
-        <>
-          <div className="pop-search"><Search aria-hidden /><input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" placeholder={`Zoek in ${rel.title || "de database"}…`} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
-          <ul className="opt-list" role="listbox" aria-multiselectable>
-            {rows.map((r) => (
-              <li key={r.id}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={selected.includes(r.id)}
-                  onClick={() => onChange(selected.includes(r.id) ? selected.filter((s) => s !== r.id) : [...selected, r.id])}
-                >
-                  <span className="check">{selected.includes(r.id) ? <Check aria-hidden /> : null}</span>
-                  <span>{r.title || "Naamloos"}</span>
-                </button>
-              </li>
+        <div className="rel-picker">
+          <div className="pop-search">
+            <Search aria-hidden />
+            <input
+              autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+              className="pop-input"
+              placeholder={t("koppelen.zoek", { bord: rel.title || "het andere bord" })}
+              value={q}
+              autoFocus
+              role="combobox"
+              aria-expanded
+              aria-controls={`rel-list-${property.id}`}
+              aria-activedescendant={flat[active] ? `rel-${property.id}-${flat[active]!.id}` : undefined}
+              onChange={(e) => (setQ(e.target.value), setActive(0))}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  if (flat.length) setActive((a) => (a + (e.key === "ArrowDown" ? 1 : flat.length - 1)) % flat.length);
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  // Enter kiest wat gemarkeerd is; staat er niets, dan wordt het een nieuw item.
+                  if (flat[active]) toggle(flat[active]!.id);
+                  else if (q.trim() && rel.canCreate) void create();
+                }
+              }}
+            />
+          </div>
+          <ul className="opt-list rel-list" role="listbox" id={`rel-list-${property.id}`} aria-multiselectable>
+            {list.selected.length > 0 && (
+              <>
+                <li className="rel-group" role="presentation">{t("koppelen.gekoppeld")}</li>
+                {list.selected.map((c) => option(c, i++))}
+              </>
+            )}
+            {list.groups.map((g) => (
+              <Fragment key={g.id || "-"}>
+                {g.name && (
+                  <li className="rel-group" role="presentation">
+                    {g.color && <span className={`rel-dot c-${g.color}`} aria-hidden />}
+                    {g.name}
+                  </li>
+                )}
+                {g.items.map((c) => option(c, i++))}
+              </Fragment>
             ))}
-            {!rows.length && <li className="muted pop-note">Niets gevonden.</li>}
+            {!flat.length && <li className="muted pop-note">Niets gevonden.</li>}
+            {list.more && <li className="muted pop-note">{t("koppelen.meer")}</li>}
           </ul>
-        </>
+          {q.trim() && !exact && rel.canCreate && (
+            <button type="button" className="opt-create" disabled={busy} onClick={() => void create()}>
+              <Plus aria-hidden /> {t("koppelen.nieuw", { naam: q.trim(), bord: rel.title || "het andere bord" })}
+            </button>
+          )}
+        </div>
       )}
     </Popover>
   );
@@ -433,7 +581,7 @@ function PersonCell({ property, value, onChange, people }: CellProps) {
   );
 }
 
-function DateCell({ property, value, onChange, people }: CellProps) {
+function DateCell({ property, value, onChange, people, fit }: CellProps) {
   const v = value as DateValue | null;
   const [withTime, setWithTime] = useState(v?.start.length === 16);
   const [withEnd, setWithEnd] = useState(Boolean(v?.end));
@@ -456,7 +604,7 @@ function DateCell({ property, value, onChange, people }: CellProps) {
       width={260}
       trigger={
         <>
-          <ValueDisplay property={property} value={value} people={people} />
+          <ValueDisplay property={property} value={value} people={people} fit={fit} />
           {!v && <span className="cell-empty">Leeg</span>}
         </>
       }

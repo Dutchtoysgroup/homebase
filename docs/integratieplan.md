@@ -1291,8 +1291,17 @@ Dit staat in fase 2.
   werk, herinneringen en de agendafeed. Was dat eerst alleen via de naam "Deadline" te raden, nu kies je het.
 - De deadlinecel kleurt rood als de dag voorbij is en het item niet klaar is, en krijgt een vinkje (doorgestreept)
   als het klaar is. Bij een looptijd telt de einddatum; *Geannuleerd* is nooit te laat.
-- Nog open uit deze tabel: de looptijd als balk met voortgang, "+2" in een volle dropdowncel, eenheid en samenvatting
-  per getal, en een prettiger keuzelijst bij *Bord koppelen*.
+- Ook gebouwd (versie 1.39.0):
+  - **Looptijd als balk**: een datum met begin en eind staat op een bord als balk die vol loopt met de verstreken
+    tijd (in de tooltip het aantal dagen en het percentage), rood als het item te laat is.
+  - **"+2" in een volle dropdowncel**: zoveel keuzes als er passen, de rest als "+2" met de namen in de tooltip; bij
+    een smallere kolom meet de cel opnieuw.
+  - **Getallen**: een eigen eenheid achter het getal ("1.200 stuks") en een keuze wat er onder de groep staat (som,
+    gemiddelde, mediaan, laagste, hoogste, aantal ingevuld of niets). Velden `numberUnit` en `numberSummary`, ook via
+    `update_database_schema`.
+  - **Keuzelijst bij Bord koppelen**: gekoppelde items bovenaan, de rest per groep van het andere bord met hun
+    status, zoeken (wat met het woord begint eerst), pijltjes en Enter, en *Nieuw item "…" in …* als je in dat bord
+    mag bewerken.
 
 ---
 
