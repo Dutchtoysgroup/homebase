@@ -1,0 +1,1 @@
+ALTER TABLE "app_homebase"."board_automations" ADD COLUMN "level" text;

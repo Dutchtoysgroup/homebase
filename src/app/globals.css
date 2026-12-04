@@ -2366,3 +2366,8 @@ button.mw-stat { cursor: pointer; }
 .avatar.team { background: var(--accent); color: var(--accent-foreground); }
 .avatar.team svg { width: 13px; height: 13px; }
 .mention-team { font-size: 12px; margin-left: auto; padding-left: 8px; }
+
+/* R55: automatiseringen op subitems, "bij het hoofditem" */
+.au-action:has(> .au-on) { grid-template-columns: auto 1fr auto; }
+.au-on { height: 32px; max-width: 100%; }
+@media (max-width: 640px) { .au-action:has(> .au-on) { grid-template-columns: 1fr auto; } .au-action > .au-on { grid-column: 1 / -1; } }

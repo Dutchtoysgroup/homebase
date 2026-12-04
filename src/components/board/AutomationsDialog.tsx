@@ -13,10 +13,12 @@ import {
 } from "@/app/actions";
 import {
   ACTION_LABELS,
+  PARENT_ACTIONS,
   PLACEHOLDERS,
   TRIGGER_LABELS,
   describeAutomation,
   isTimed,
+  onParent,
   type Action,
   type ActionType,
   type Automation,
@@ -26,7 +28,7 @@ import {
   type Trigger,
   type TriggerType,
 } from "@/lib/automation-model";
-import { COLOR_LABELS, isComputed, type DbSchema, type FilterOp, type Property } from "@/lib/db-model";
+import { COLOR_LABELS, isComputed, schemaForLevel, type DbSchema, type FilterOp, type Property } from "@/lib/db-model";
 import type { People } from "@/components/database/cells";
 
 type Listed = Automation & { canChange: boolean };
@@ -170,7 +172,7 @@ export function AutomationsDialog({
                     </button>
                   )}
                   {a.canChange && (
-                    <button type="button" className="icon-btn" title="Bewerken" aria-label="Bewerken" onClick={() => setEditing({ id: a.id, draft: { name: a.name, enabled: a.enabled, trigger: a.trigger, conditions: a.conditions, actions: a.actions } })}>
+                    <button type="button" className="icon-btn" title="Bewerken" aria-label="Bewerken" onClick={() => setEditing({ id: a.id, draft: { name: a.name, enabled: a.enabled, level: a.level, trigger: a.trigger, conditions: a.conditions, actions: a.actions } })}>
                       <Pencil aria-hidden />
                     </button>
                   )}
@@ -278,6 +280,29 @@ function recipes(schema: DbSchema): { title: string; draft: AutomationInput }[] 
   if (groups[0]) add(`Elke maandag om 9:00, maak een item "Weekplanning" in ${groups[0].name}`, { name: "Weekplanning", trigger: { type: "recurring", every: "week", weekday: 1, time: "09:00" }, actions: [{ type: "createItem", group: groups[0].id, name: "Weekplanning {datum}" }] });
   if (status && done) add(`Knop "Afronden": zet ${status.name} op ${done.name} en schrijf een update`, { name: "Afronden", trigger: { type: "button", label: "Afronden" }, actions: [{ type: "setValue", column: status.id, value: done.id }, { type: "addUpdate", text: "Afgerond door {wie}." }] });
   if (date && status && done) add(`Elke werkdag om 8:30: items die vandaag moeten en niet klaar zijn, krijgen een melding`, { name: "Vandaag te doen", trigger: { type: "recurring", every: "weekday", time: "08:30", perItem: true }, conditions: [{ property: date.id, op: "today" }, { property: status.id, op: "notDone" }], actions: [{ type: "notify", to: toPeople, message: "Vandaag: {item}" }] });
+  // R55: op een bord met subitems ook recepten voor subitems, met het hoofditem erbij (zoals in Monday).
+  const subCols = schema.properties.filter((p) => p.level === "subitem");
+  const subStatus = subCols.find((p) => p.type === "status");
+  const subDate = subCols.find((p) => p.type === "date");
+  const subPerson = subCols.find((p) => p.type === "person");
+  const subDone = subStatus?.options?.find((o) => o.group === "done");
+  if (subStatus && subDate && status) {
+    add(`Elke werkdag om 9:00: subitems waarvan ${subDate.name} voorbij is terwijl het hoofditem nog loopt, krijgen een melding`, {
+      name: "Subitem te laat",
+      level: "subitem",
+      trigger: { type: "recurring", every: "weekday", time: "09:00", perItem: true },
+      conditions: [{ property: subDate.id, op: "overdue" }, { property: subStatus.id, op: "notDone" }, { property: status.id, op: "notDone", on: "parent" }],
+      actions: [{ type: "notify", to: { users: [], columns: subPerson ? [subPerson.id] : [], creator: !subPerson }, message: "{item} is te laat ({kolom:" + subDate.name + "})." }],
+    });
+  }
+  if (subStatus && subDone) {
+    add(`Als een subitem op ${subDone.name} komt, schrijf een update op het hoofditem`, {
+      name: "Subitem klaar",
+      level: "subitem",
+      trigger: { type: "columnChanged", column: subStatus.id, to: subDone.id },
+      actions: [{ type: "addUpdate", text: "Subitem {item} is klaar ({wie}).", on: "parent" }],
+    });
+  }
   add("Als een item verwijderd wordt, meld het aan de maker", { name: "Verwijderd melden", trigger: { type: "itemDeleted" }, actions: [{ type: "notify", to: { users: [], columns: [], creator: true }, message: "{wie} verwijderde {item} van {bord}." }] });
   return out;
 }
@@ -309,8 +334,14 @@ function Builder({
   const [saving, setSaving] = useState(false);
   const [boards, setBoards] = useState<{ id: string; title: string; spaceName: string }[] | null>(null);
   const gp = schema.board!.groupProperty;
-  const columns = schema.properties.filter((p) => p.id !== gp);
-  const writable = columns.filter((p) => !isComputed(p.type) && !readOnlyColumns.has(p.id));
+  // R55: op een bord met subitems kies je of de automatisering op items of op subitems draait.
+  const hasSub = schema.properties.some((p) => p.type === "relation" && p.subitems);
+  const sub = a.level === "subitem";
+  const columnsFor = (subLevel: boolean) => schemaForLevel(schema, subLevel).properties.filter((p) => p.id !== gp && !(p.type === "relation" && p.subitems));
+  const columns = columnsFor(sub);
+  const parentColumns = columnsFor(false);
+  const writableOf = (list: Property[]) => list.filter((p) => !isComputed(p.type) && !readOnlyColumns.has(p.id));
+  const writable = writableOf(columns);
   const groups = groupOptions(schema);
   const boardLevel = (a.trigger.type === "recurring" && !a.trigger.perItem) || a.trigger.type === "itemDeleted";
 
@@ -319,7 +350,10 @@ function Builder({
   }, [a.actions, boards]);
 
   const setTrigger = (t: Trigger) => setA((cur) => ({ ...cur, trigger: t }));
-  const setAction = (i: number, x: Action) => setA((cur) => ({ ...cur, actions: cur.actions.map((y, j) => (j === i ? x : y)) }));
+  // Een subitem zit niet zelf in een groep: verplaatsen en archiveren gaan bij subitems over het hoofditem.
+  const groupOnly = (x: Action) => x.type === "moveToGroup" || x.type === "archive";
+  const setAction = (i: number, x: Action) =>
+    setA((cur) => ({ ...cur, actions: cur.actions.map((y, j) => (j === i ? (cur.level === "subitem" && groupOnly(x) && !onParent(x) ? ({ ...x, on: "parent" } as Action) : x) : y)) }));
   const setCondition = (i: number, c: Condition) => setA((cur) => ({ ...cur, conditions: cur.conditions.map((y, j) => (j === i ? c : y)) }));
 
   return (
@@ -337,6 +371,23 @@ function Builder({
         <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" value={a.name} maxLength={120} placeholder="Bijvoorbeeld: Klaar opruimen" onChange={(e) => setA({ ...a, name: e.target.value })} />
       </label>
 
+      {hasSub && (
+        <label className="au-field">
+          Draait op
+          <select
+            value={sub ? "subitem" : "item"}
+            onChange={(e) => {
+              const level = e.target.value === "subitem" ? ("subitem" as const) : undefined;
+              const base = blank({ ...schema, properties: [...schemaForLevel(schema, level === "subitem").properties] });
+              setA({ ...base, name: a.name, enabled: a.enabled, level });
+            }}
+          >
+            <option value="item">items</option>
+            <option value="subitem">subitems (met voorwaarden en acties op het hoofditem)</option>
+          </select>
+        </label>
+      )}
+
       <section className="au-step">
         <h3><span className="au-badge when">Als</span> trigger</h3>
         <TriggerEditor trigger={a.trigger} schema={schema} columns={columns} groups={groups} people={people} onChange={setTrigger} />
@@ -345,10 +396,18 @@ function Builder({
       <section className="au-step">
         <h3><span className="au-badge if">En alleen als</span> voorwaarden {boardLevel && <span className="muted">(alleen per item)</span>}</h3>
         {a.conditions.map((c, i) => (
-          <ConditionEditor key={i} condition={c} schema={schema} people={people} onChange={(x) => setCondition(i, x)} onRemove={() => setA({ ...a, conditions: a.conditions.filter((_, j) => j !== i) })} />
+          <ConditionEditor key={i} condition={c} schema={schema} columns={onParent(c) ? parentColumns : columns} sub={sub} parentColumns={parentColumns} ownColumns={columns} people={people} onChange={(x) => setCondition(i, x)} onRemove={() => setA({ ...a, conditions: a.conditions.filter((_, j) => j !== i) })} />
         ))}
         {!boardLevel && a.conditions.length < 10 && (
-          <button type="button" className="btn ghost small" onClick={() => setA({ ...a, conditions: [...a.conditions, { property: gp, op: "is", value: groups[0]?.id }] })}>
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => {
+              const status = columns.find((c) => c.type === "status");
+              const next: Condition = sub ? (status ? { property: status.id, op: "notDone" } : { property: "title", op: "isNotEmpty" }) : { property: gp, op: "is", value: groups[0]?.id };
+              setA({ ...a, conditions: [...a.conditions, next] });
+            }}
+          >
             <Plus aria-hidden /> Voorwaarde
           </button>
         )}
@@ -358,10 +417,28 @@ function Builder({
         <h3><span className="au-badge then">Dan</span> acties</h3>
         {a.actions.map((x, i) => (
           <div key={i} className="au-action">
+            {sub && PARENT_ACTIONS.has(x.type) && (
+              <select
+                aria-label="Op welk item"
+                className="au-on"
+                value={onParent(x) ? "parent" : "self"}
+                onChange={(e) => {
+                  const parent = e.target.value === "parent";
+                  const list = writableOf(parent ? parentColumns : columns);
+                  const next = { ...x, on: parent ? ("parent" as const) : undefined } as Action;
+                  // Een kolom van het andere niveau past niet: kies de eerste die wel past.
+                  if ("column" in next && !list.some((c) => c.id === next.column)) Object.assign(next, { column: (list.find((c) => c.type === "date" && (next.type === "setDate")) ?? list.find((c) => c.type === "status") ?? list[0])?.id ?? "", ...(next.type === "setValue" ? { value: null } : {}) });
+                  setAction(i, next);
+                }}
+              >
+                {!groupOnly(x) && <option value="self">bij het subitem</option>}
+                <option value="parent">bij het hoofditem</option>
+              </select>
+            )}
             <ActionEditor
               action={x}
               schema={schema}
-              columns={writable}
+              columns={onParent(x) ? writableOf(parentColumns) : writable}
               allColumns={columns}
               groups={groups}
               people={people}
@@ -534,19 +611,55 @@ const opsFor = (p?: Property) =>
   !p ? OPS.text : p.type === "status" ? OPS.status : p.type === "select" ? OPS.options : p.type === "multiSelect" ? OPS.person : p.type === "person" ? OPS.person : OPS[p.type] ?? OPS.text;
 const needsValue = (op: FilterOp) => ["is", "isNot", "contains", "notContains", "eq", "gt", "lt"].includes(op);
 
-function ConditionEditor({ condition: c, schema, people, onChange, onRemove }: { condition: Condition; schema: DbSchema; people: People; onChange: (c: Condition) => void; onRemove: () => void }) {
+function ConditionEditor({
+  condition: c,
+  schema,
+  columns,
+  sub,
+  ownColumns,
+  parentColumns,
+  people,
+  onChange,
+  onRemove,
+}: {
+  condition: Condition;
+  schema: DbSchema;
+  columns: Property[];
+  sub: boolean;
+  ownColumns: Property[];
+  parentColumns: Property[];
+  people: People;
+  onChange: (c: Condition) => void;
+  onRemove: () => void;
+}) {
   const gp = schema.board!.groupProperty;
   const p = schema.properties.find((x) => x.id === c.property);
   const ops = c.property === "title" ? OPS.text : opsFor(p);
+  const on = c.on === "parent" ? ({ on: "parent" } as const) : {};
   return (
     <div className="au-fields au-cond">
+      {sub && (
+        <select
+          aria-label="Bij welk item"
+          value={c.on === "parent" ? "parent" : "self"}
+          onChange={(e) => {
+            const parent = e.target.value === "parent";
+            const list = parent ? parentColumns : ownColumns;
+            const first = list.find((x) => x.type === "status") ?? list[0];
+            onChange({ property: first?.id ?? "title", op: (first ? opsFor(first) : OPS.text)[0].op, value: undefined, ...(parent ? { on: "parent" as const } : {}) });
+          }}
+        >
+          <option value="self">bij het subitem</option>
+          <option value="parent">bij het hoofditem</option>
+        </select>
+      )}
       <select aria-label="Kolom" value={c.property} onChange={(e) => {
         const np = schema.properties.find((x) => x.id === e.target.value);
-        onChange({ property: e.target.value, op: (e.target.value === "title" ? OPS.text : opsFor(np))[0].op, value: undefined });
+        onChange({ property: e.target.value, op: (e.target.value === "title" ? OPS.text : opsFor(np))[0].op, value: undefined, ...on });
       }}>
-        <option value={gp}>Groep</option>
-        <option value="title">Naam van het item</option>
-        {schema.properties.filter((x) => x.id !== gp && !["formula", "rollup", "relation"].includes(x.type)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        {!(sub && c.on !== "parent") && <option value={gp}>Groep</option>}
+        <option value="title">Naam</option>
+        {columns.filter((x) => !["formula", "rollup", "relation"].includes(x.type)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
       </select>
       <select aria-label="Vergelijking" value={c.op} onChange={(e) => onChange({ ...c, op: e.target.value as FilterOp })}>
         {ops.map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}

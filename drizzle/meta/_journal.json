@@ -302,6 +302,13 @@
       "when": 1796415673833,
       "tag": "0042_betere_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796416120647,
+      "tag": "0043_automatiseringen_subitems",
+      "breakpoints": true
     }
   ]
 }

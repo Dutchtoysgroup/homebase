@@ -8,7 +8,7 @@
  * ({kolom:Status}), en een logboek per automatisering.
  */
 import { z } from "zod";
-import { FILTER_OPS, dayOf, describeFileValue, type DateValue, type DbSchema, type PropValue, type Property, type Props } from "./db-model";
+import { FILTER_OPS, dayOf, describeFileValue, isSubitemRow, type DateValue, type DbSchema, type PropValue, type Property, type Props } from "./db-model";
 
 const id = z.string().min(1).max(40);
 const uuid = z.uuid();
@@ -65,7 +65,13 @@ export const isTimed = (t: Trigger) => t.type === "dateArrives" || t.type === "r
 // Voorwaarden ("en alleen als"): dezelfde filters als in databases.
 // ---------------------------------------------------------------------------------------------
 
-export const conditionSchema = z.object({ property: id, op: z.enum(FILTER_OPS), value: z.unknown().optional() });
+export const conditionSchema = z.object({
+  property: id,
+  op: z.enum(FILTER_OPS),
+  value: z.unknown().optional(),
+  /** R55: bij een automatisering op subitems een voorwaarde op het hoofditem ("en het hoofditem is In de maak"). */
+  on: z.literal("parent").optional(),
+});
 export type Condition = z.infer<typeof conditionSchema>;
 
 // ---------------------------------------------------------------------------------------------
@@ -84,14 +90,14 @@ export const recipientsSchema = z.object({
 export type Recipients = z.infer<typeof recipientsSchema>;
 
 export const actionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("setValue"), column: id, value: z.unknown() }),
-  z.object({ type: z.literal("clear"), column: id }),
-  z.object({ type: z.literal("setDate"), column: id, days: z.number().int().min(-3650).max(3650) }),
+  z.object({ type: z.literal("setValue"), column: id, value: z.unknown(), on: z.literal("parent").optional() }),
+  z.object({ type: z.literal("clear"), column: id, on: z.literal("parent").optional() }),
+  z.object({ type: z.literal("setDate"), column: id, days: z.number().int().min(-3650).max(3650), on: z.literal("parent").optional() }),
   z.object({ type: z.literal("shiftDate"), column: id, days: z.number().int().min(-3650).max(3650) }),
   z.object({ type: z.literal("increment"), column: id, by: z.number().finite() }),
-  z.object({ type: z.literal("moveToGroup"), group: id }),
+  z.object({ type: z.literal("moveToGroup"), group: id, on: z.literal("parent").optional() }),
   /** R21: naar de archiefgroep van het bord (die komt er zo nodig bij). */
-  z.object({ type: z.literal("archive") }),
+  z.object({ type: z.literal("archive"), on: z.literal("parent").optional() }),
   z.object({
     type: z.literal("assign"),
     column: id,
@@ -112,7 +118,7 @@ export const actionSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("duplicate"), group: id.nullable().optional() }),
   z.object({ type: z.literal("delete") }),
-  z.object({ type: z.literal("addUpdate"), text: text(5000) }),
+  z.object({ type: z.literal("addUpdate"), text: text(5000), on: z.literal("parent").optional() }),
   z.object({ type: z.literal("rename"), name: text(300) }),
 ]);
 export type Action = z.infer<typeof actionSchema>;
@@ -136,17 +142,28 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   rename: "Hernoem het item",
 };
 
+/** R55: acties die bij een automatisering op subitems ook het hoofditem kunnen aanpassen (`on: "parent"`). */
+export const PARENT_ACTIONS: ReadonlySet<ActionType> = new Set(["setValue", "clear", "setDate", "moveToGroup", "archive", "addUpdate"]);
+export const onParent = (x: Action | Condition) => "on" in x && x.on === "parent";
+
 /** Acties die zonder item kunnen (terugkerend voor het hele bord, of nadat een item verwijderd is). */
 export const BOARD_ACTIONS: ReadonlySet<ActionType> = new Set(["notify", "email", "createItem"]);
 
 export const automationInput = z.object({
   name: text(120).default(""),
   enabled: z.boolean().default(true),
+  /** R55: draait op items (standaard) of op subitems. */
+  level: z.enum(["item", "subitem"]).optional(),
   trigger: triggerSchema,
   conditions: z.array(conditionSchema).max(10).default([]),
   actions: z.array(actionSchema).min(1, "Kies minstens één actie.").max(10),
 });
 export type AutomationInput = z.infer<typeof automationInput>;
+
+/** Hoort deze rij bij de automatisering? Een automatisering op items slaat subitems over, en andersom. */
+export function levelFits(a: Pick<AutomationInput, "level">, schema: DbSchema, props: Props | null | undefined): boolean {
+  return isSubitemRow(schema, props) === (a.level === "subitem");
+}
 
 export interface Automation extends AutomationInput {
   id: string;
@@ -386,6 +403,13 @@ function describeRecipients(to: Recipients, schema: DbSchema, people: Record<str
 }
 
 export function describeAction(a: Action, schema: DbSchema, people: Record<string, string> = {}): string {
+  const text = describeOwnAction(a, schema, people);
+  if (!onParent(a)) return text;
+  // "zet Status op Klaar" → "zet bij het hoofditem Status op Klaar"; "archiveer het item" → "archiveer het hoofditem".
+  return text.includes("het item") ? text.replace(/het item/g, "het hoofditem") : text.replace(/^(\S+) /, "$1 bij het hoofditem ");
+}
+
+function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, string> = {}): string {
   switch (a.type) {
     case "setValue": {
       const p = schema.properties.find((x) => x.id === a.column);
@@ -424,9 +448,12 @@ export function describeAction(a: Action, schema: DbSchema, people: Record<strin
   }
 }
 
-export function describeAutomation(a: Pick<AutomationInput, "trigger" | "conditions" | "actions">, schema: DbSchema, people: Record<string, string> = {}) {
+export function describeAutomation(a: Pick<AutomationInput, "trigger" | "conditions" | "actions" | "level">, schema: DbSchema, people: Record<string, string> = {}) {
   const cond = a.conditions.length ? `, en alleen als ${a.conditions.map((c) => describeCondition(c, schema, people)).join(" en ")}` : "";
-  return `${describeTrigger(a.trigger, schema, people)}${cond}, dan ${a.actions.map((x) => describeAction(x, schema, people)).join(", en ")}.`;
+  let s = `${describeTrigger(a.trigger, schema, people)}${cond}, dan ${a.actions.map((x) => describeAction(x, schema, people)).join(", en ")}.`;
+  // Op subitems: "een item" wordt "een subitem"; wat over het hoofditem gaat, zegt dat zelf al.
+  if (a.level === "subitem") s = s.replace(/\b(een|het|elk) item\b/g, "$1 subitem").replace(/\bvan het item\b/g, "van het subitem");
+  return s;
 }
 
 const OP_TEXT: Partial<Record<Condition["op"], string>> = {
@@ -454,7 +481,7 @@ export function describeCondition(c: Condition, schema: DbSchema, people: Record
   const p = schema.properties.find((x) => x.id === c.property);
   const name = c.property === "title" ? "de naam" : p ? (schema.board?.groupProperty === p.id ? "de groep" : p.name) : "(verwijderde kolom)";
   const val = c.value === undefined || c.value === null || c.value === "" ? "" : p ? ` ${valueText(p, (p.type === "person" || p.type === "multiSelect" ? [c.value] : c.value) as PropValue, people) || String(c.value)}` : ` ${String(c.value)}`;
-  return `${name} ${OP_TEXT[c.op] ?? c.op}${val}`;
+  return `${c.on === "parent" ? `bij het hoofditem ${name}` : name} ${OP_TEXT[c.op] ?? c.op}${val}`;
 }
 
 /** Kolommen en groepen waar een automatisering naar verwijst (om automatiseringen met verborgen delen af te schermen). */

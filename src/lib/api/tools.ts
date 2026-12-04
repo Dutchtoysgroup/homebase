@@ -743,6 +743,7 @@ export const TOOLS: Tool[] = [
       "conditions: [{property (kolom-id of \"title\"), op (is, isNot, contains, notContains, isEmpty, isNotEmpty, eq, gt, lt, checked, unchecked, today, overdue, next7, thisWeek, notDone, done), value?}].",
       "actions (1 tot 10): setValue {column, value} | clear {column} | setDate {column, days} (vandaag + days) | shiftDate {column, days} | increment {column, by} | moveToGroup {group} | assign {column, who: creator|actor|users, users?, mode: add|replace} | notify {to, message} | email {to, subject, message} | createItem {boardId?, group?, name, copyValues?} | duplicate {group?} | delete | addUpdate {text} | rename {name}. to = {users: [id], columns: [persoonskolom-id], creator?, actor?}.",
       "In teksten: {item}, {bord}, {groep}, {wie}, {datum}, {link}, {kolom:Naam}. Bij recurring zonder perItem en bij itemDeleted kan alleen notify, email of createItem.",
+      "Subitems: level \"subitem\" laat de automatisering op subitems draaien (trigger- en voorwaardekolommen van de subitems). Een voorwaarde met on: \"parent\" kijkt naar het hoofditem; de acties setValue, clear, setDate, moveToGroup, archive en addUpdate met on: \"parent\" passen het hoofditem aan.",
     ].join(" "),
     input: z.object({
       boardId: uuid,
@@ -750,6 +751,7 @@ export const TOOLS: Tool[] = [
       automation: z.object({
         name: z.string().max(120).optional(),
         enabled: z.boolean().optional(),
+        level: z.enum(["item", "subitem"]).optional(),
         trigger: z.record(z.string(), z.unknown()),
         conditions: z.array(z.unknown()).max(10).optional(),
         actions: z.array(z.unknown()).min(1).max(10),

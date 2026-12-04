@@ -6,6 +6,7 @@ import { automationFired, automationRuns, boardAutomations, pages, users } from 
 import { AccessError, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser } from "./access";
 import {
   BOARD_ACTIONS,
+  PARENT_ACTIONS,
   actionSchema,
   automationInput,
   conditionSchema,
@@ -13,6 +14,8 @@ import {
   eventMatches,
   isTimed,
   itemDayFor,
+  levelFits,
+  onParent,
   localParts,
   recurringDue,
   referencedTargets,
@@ -28,7 +31,7 @@ import {
   type Trigger,
 } from "./automation-model";
 import { resolveBoardPerms } from "./board-model";
-import { addDays, dayOf, dbSchemaSchema, isComputed, matches, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
+import { addDays, dayOf, dbSchemaSchema, isComputed, matches, schemaForLevel, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
 import { can } from "./permissions";
 
 /**
@@ -49,7 +52,7 @@ const appUrl = () => (process.env.AUTH_URL ?? "https://homebase.dashboard-exit.c
 type Stored = typeof boardAutomations.$inferSelect;
 
 function parseStored(r: Stored): AutomationInput | null {
-  const parsed = automationInput.safeParse({ name: r.name, enabled: r.enabled, trigger: r.trigger, conditions: r.conditions, actions: r.actions });
+  const parsed = automationInput.safeParse({ name: r.name, enabled: r.enabled, level: r.level ?? undefined, trigger: r.trigger, conditions: r.conditions, actions: r.actions });
   return parsed.success ? parsed.data : null;
 }
 
@@ -84,6 +87,29 @@ function conditionsHold(conditions: Condition[], schema: DbSchema, item: { title
   if (!item) return false;
   const row: Row = { id: "", title: item.title, props: item.props, createdAt: "", updatedAt: "" };
   return conditions.every((c) => matches(row, conditionSchema.parse(c), schema, { today, me }));
+}
+
+/** Het hoofditem van een subitem (R55), of null. */
+function parentIdOf(schema: DbSchema, props: Props | null | undefined): string | null {
+  const prop = schema.properties.find((p) => p.type === "relation" && p.subitems);
+  const v = prop ? props?.[prop.id] : null;
+  return Array.isArray(v) && typeof v[0] === "string" ? v[0] : null;
+}
+
+/**
+ * Hoort het item bij deze automatisering (item of subitem), en kloppen de voorwaarden? Voorwaarden met `on: "parent"`
+ * kijken naar het hoofditem.
+ */
+async function applies(a: AutomationInput, schema: DbSchema, item: { title: string; props: Props } | null, me: string, today: string) {
+  if (item && !levelFits(a, schema, item.props)) return false;
+  const own = a.conditions.filter((c) => !onParent(c));
+  const parent = a.conditions.filter((c) => onParent(c));
+  if (!conditionsHold(own, schema, item, me, today)) return false;
+  if (!parent.length) return true;
+  const parentId = item ? parentIdOf(schema, item.props) : null;
+  const p = parentId ? await itemRow(parentId) : null;
+  if (!p || p.deletedAt) return false;
+  return conditionsHold(parent, schema, p, me, today);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -159,11 +185,19 @@ function copyValuesTo(from: DbSchema, to: DbSchema, props: Props): Props {
 async function runAction(a: Action, ctx: RunContext): Promise<string> {
   const dbs = await import("./databases");
   const today = localParts(ctx.now).day;
-  const item = ctx.rowId ? await itemRow(ctx.rowId) : null;
+  // Het item dat de automatisering startte: dat is {item} in teksten.
+  const source = ctx.rowId ? await itemRow(ctx.rowId) : null;
+  let item = source;
+  // R55: deze actie gaat over het hoofditem van het subitem.
+  if (onParent(a) && item) {
+    const parentId = parentIdOf(ctx.schema, item.props);
+    item = parentId ? await itemRow(parentId) : null;
+    if (!item || item.deletedAt) return `overgeslagen (${describeAction(a, ctx.schema, ctx.people)}: geen hoofditem)`;
+  }
   const needsItem = !BOARD_ACTIONS.has(a.type);
   if (needsItem && (!item || item.deletedAt || ctx.deleted)) return `overgeslagen (${describeAction(a, ctx.schema, ctx.people)}: geen item)`;
   const tctx: TemplateContext = {
-    item: item && !item.deletedAt ? { id: item.id, title: item.title, props: item.props } : ctx.deleted && item ? { id: item.id, title: item.title, props: item.props } : null,
+    item: source && !source.deletedAt ? { id: source.id, title: source.title, props: source.props } : ctx.deleted && source ? { id: source.id, title: source.title, props: source.props } : null,
     boardTitle: ctx.boardTitle,
     actorName: ctx.actor.name,
     people: ctx.people,
@@ -339,7 +373,7 @@ export async function onItemEvent(input: { boardId: string; rowId: string; actor
     const a = parseStored(r);
     if (!a || isTimed(a.trigger) || a.trigger.type === "button") continue;
     if (!eventMatches(a.trigger, board.schema, input.event)) continue;
-    if (!conditionsHold(a.conditions, board.schema, input.event.after, r.createdBy, today)) continue;
+    if (!(await applies(a, board.schema, input.event.after, r.createdBy, today))) continue;
     const ctx = await contextFor(r, a, input.boardId, board, input.actor, input.rowId, people);
     if (ctx) await execute({ ...ctx, deleted: input.event.kind === "deleted" });
   }
@@ -356,7 +390,7 @@ export async function runButton(user: CurrentUser, automationId: string, rowId: 
   const board = await loadBoard(r.pageId);
   if (!board) throw new AccessError("Dit bord bestaat niet (meer).");
   const item = await itemRow(rowId);
-  if (!conditionsHold(a.conditions, board.schema, item, r.createdBy, localParts(new Date()).day)) {
+  if (!(await applies(a, board.schema, item, r.createdBy, localParts(new Date()).day))) {
     await logRun(r.id, rowId, "skipped", "Niet uitgevoerd: het item voldoet niet aan de voorwaarden.");
     return { ran: false, message: "Dit item voldoet niet aan de voorwaarden van deze knop." };
   }
@@ -410,7 +444,7 @@ export async function runScheduledAutomations(now = new Date()) {
       if (!(await claim(r.id, `p:${local.day}`)) || skipToday) continue;
       if (t.perItem) {
         for (const row of rows) {
-          if (!conditionsHold(a.conditions, board.schema, { title: row.title, props: row.props ?? {} }, r.createdBy, local.day)) continue;
+          if (!(await applies(a, board.schema, { title: row.title, props: row.props ?? {} }, r.createdBy, local.day))) continue;
           const ctx = await contextFor(r, a, r.pageId, board, null, row.id, people, now);
           if (!ctx) break;
           await execute(ctx);
@@ -429,9 +463,9 @@ export async function runScheduledAutomations(now = new Date()) {
     const itemDay = itemDayFor(local.day, t.offsetDays);
     for (const row of rows) {
       const props = row.props ?? {};
-      if (dayOf(props[t.column] ?? null) !== itemDay) continue;
+      if (dayOf(props[t.column] ?? null) !== itemDay || !levelFits(a, board.schema, props)) continue;
       if (!(await claim(r.id, `${row.id}:${itemDay}`)) || skipToday) continue;
-      if (!conditionsHold(a.conditions, board.schema, { title: row.title, props }, r.createdBy, local.day)) continue;
+      if (!(await applies(a, board.schema, { title: row.title, props }, r.createdBy, local.day))) continue;
       const ctx = await contextFor(r, a, r.pageId, board, null, row.id, people, now);
       if (!ctx) break;
       await execute(ctx);
@@ -553,6 +587,23 @@ async function validate(user: CurrentUser, boardId: string, a: AutomationInput, 
     if (bad) throw new AccessError(`"${describeAction(bad, schema)}" heeft een item nodig. ${t.type === "recurring" ? 'Zet "voor elk item" aan, of kies een melding, e-mail of nieuw item.' : "Na verwijderen kan alleen een melding, e-mail of nieuw item."}`);
     if (t.type === "recurring" && a.conditions.length) throw new AccessError('Voorwaarden gelden per item; zet "voor elk item" aan om ze te gebruiken.');
   }
+  // R55: op subitems. Het bord moet subitems hebben; kolommen moeten bij het juiste niveau horen.
+  const sub = a.level === "subitem";
+  if (sub && !schema.properties.some((p) => p.type === "relation" && p.subitems)) throw new AccessError("Dit bord heeft geen subitems.");
+  if (!sub && (a.conditions.some(onParent) || a.actions.some(onParent))) throw new AccessError("Het hoofditem gebruiken kan alleen bij een automatisering op subitems.");
+  if (sub && t.type === "button") throw new AccessError("Een knop staat op items, niet op subitems.");
+  const fits = (level: boolean, column: string) => column === gp.id || column === "title" || schemaForLevel(schema, level).properties.some((p) => p.id === column);
+  const name = (column: string) => schema.properties.find((p) => p.id === column)?.name ?? column;
+  if ("column" in t && !fits(sub, t.column)) throw new AccessError(`"${name(t.column)}" hoort niet bij de ${sub ? "subitems" : "items"}.`);
+  for (const c of a.conditions) {
+    const level = sub && !onParent(c);
+    if (!fits(level, c.property)) throw new AccessError(`"${name(c.property)}" hoort niet bij ${onParent(c) ? "het hoofditem" : sub ? "de subitems" : "de items"}.`);
+  }
+  for (const x of a.actions) {
+    if (onParent(x) && !PARENT_ACTIONS.has(x.type)) throw new AccessError(`"${describeAction(x, schema)}" kan niet op het hoofditem.`);
+    if (sub && !onParent(x) && (x.type === "moveToGroup" || x.type === "archive")) throw new AccessError("Een subitem zit niet zelf in een groep; verplaats of archiveer het hoofditem.");
+    if ("column" in x && !fits(sub && !onParent(x), x.column)) throw new AccessError(`"${name(x.column)}" hoort niet bij ${onParent(x) ? "het hoofditem" : sub ? "de subitems" : "de items"}.`);
+  }
   for (const x of a.actions) actionSchema.parse(x);
   triggerSchema.parse(t);
 }
@@ -564,7 +615,7 @@ export async function saveAutomation(user: CurrentUser, boardId: string, raw: un
   if (!parsed.success) throw new AccessError(parsed.error.issues[0]?.message ?? "Deze automatisering is niet compleet.");
   const a = parsed.data;
   await validate(user, boardId, a, schema, perms);
-  const values = { name: a.name.trim(), enabled: a.enabled, trigger: a.trigger, conditions: a.conditions, actions: a.actions, createdBy: user.id, updatedAt: new Date(), lastError: null };
+  const values = { name: a.name.trim(), enabled: a.enabled, level: a.level === "subitem" ? "subitem" : null, trigger: a.trigger, conditions: a.conditions, actions: a.actions, createdBy: user.id, updatedAt: new Date(), lastError: null };
   if (automationId) {
     const cur = await db.query.boardAutomations.findFirst({ where: and(eq(boardAutomations.id, automationId), eq(boardAutomations.pageId, boardId)) });
     if (!cur) throw new AccessError("Deze automatisering bestaat niet (meer).");
@@ -645,7 +696,7 @@ export async function runAutomationNow(user: CurrentUser, automationId: string) 
   let ran = 0;
   for (const rowId of targets) {
     const row = rows.find((x) => x.id === rowId);
-    if (rowId && !conditionsHold(a.conditions, board.schema, { title: row!.title, props: row!.props ?? {} }, r.createdBy, today)) continue;
+    if (rowId && !(await applies(a, board.schema, { title: row!.title, props: row!.props ?? {} }, r.createdBy, today))) continue;
     const ctx = await contextFor(r, a, r.pageId, board, user, rowId, people);
     if (!ctx) break;
     await execute(ctx);

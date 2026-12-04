@@ -373,6 +373,8 @@ export const boardAutomations = app.table(
     trigger: jsonb("trigger").notNull(),
     conditions: jsonb("conditions").notNull().default([]),
     actions: jsonb("actions").notNull(),
+    /** R55: "subitem" = draait op subitems; leeg = op items. */
+    level: text("level"),
     /** De acties draaien met de rechten van deze persoon. */
     createdBy: uuid("created_by").notNull().references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

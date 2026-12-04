@@ -1277,8 +1277,8 @@ Dit staat in fase 2.
 | # | In Monday | Kan Homebase dit nu? |
 |---|---|---|
 | 1 | Als de Deadline aanbreekt en de status is *In de maak* (+3 andere), stuur iemand een melding | **Ja**: datumtrigger, voorwaarde "is een van" en een melding |
-| 2 | Als de **Publicatiedatum van een subitem** aanbreekt en het **hoofditem** de status *Klaar voor lancering* (+2) heeft, meld het aan Ricardo (+2) | **Nee**: een trigger op een subitem met een voorwaarde op het hoofditem kan nog niet |
-| 3 | Elke dag: als de **Deadline van een subitem** verstreken is en het **hoofditem** *In de maak* (+4) is, stuur iemand (+1) een melding | **Nee**: zelfde reden |
+| 2 | Als de **Publicatiedatum van een subitem** aanbreekt en het **hoofditem** de status *Klaar voor lancering* (+2) heeft, meld het aan Ricardo (+2) | **Ja** (1.39.0): automatisering op subitems met een voorwaarde bij het hoofditem |
+| 3 | Elke dag: als de **Deadline van een subitem** verstreken is en het **hoofditem** *In de maak* (+4) is, stuur iemand (+1) een melding | **Ja** (1.39.0): zelfde manier, elke dag voor elk subitem |
 | 4 | Elke dag: als de Deadline van een item verstreken is en de status *In de maak* (+3) is, stuur iemand een melding | **Ja**: elke dag, met de voorwaarden "verlopen" en "is een van" |
 | 5 | *(uit)* Maak de maker eigenaar van een nieuw item | **Ja** (`assign` met de maker) |
 
@@ -1287,10 +1287,10 @@ Dit staat in fase 2.
 | # | In Monday | Kan Homebase dit nu? |
 |---|---|---|
 | 1–2 | Als de Due date aanbreekt en de status is niet *Klaar*, stuur iemand een melding (twee keer, waarschijnlijk naar twee personen) | **Ja** |
-| 3 | *(uit)* Als de status van een subitem *Klaar* wordt, archiveer het item | **Deels**: archiveren kan sinds R21 (1.39.0), maar er is geen trigger op subitems |
+| 3 | *(uit)* Als de status van een subitem *Klaar* wordt, archiveer het item | **Ja** (1.39.0): op subitems, met *archiveer* bij het hoofditem |
 | 4 | *(uit)* Als de status *Klaar* wordt, archiveer het item | **Ja** (1.39.0): actie *Archiveer het item* (R21) |
-| 5 | Als de status van een **subitem** *Klaar* wordt, zet bij het **hoofditem** *Datum afgerond* op vandaag | **Nee**: subitem naar hoofditem |
-| 6 | Als er een **subitem** gemaakt wordt, zet bij het **hoofditem** *Datum aangemaakt* op vandaag | **Nee**: subitem naar hoofditem |
+| 5 | Als de status van een **subitem** *Klaar* wordt, zet bij het **hoofditem** *Datum afgerond* op vandaag | **Ja** (1.39.0): *zet een datum* bij het hoofditem |
+| 6 | Als er een **subitem** gemaakt wordt, zet bij het **hoofditem** *Datum aangemaakt* op vandaag | **Ja** (1.39.0): idem |
 | 7 | Als er een item gemaakt wordt, zet *Datum aangemaakt* op vandaag | **Ja**, maar het is overbodig: Homebase weet al wanneer een item gemaakt is (het kolomtype *Gemaakt om*) |
 | 8 | Als de status *Klaar* wordt, zet *Datum afgerond* op vandaag | **Ja** |
 
@@ -1311,6 +1311,15 @@ Dit staat in fase 2.
 - Monday's labels *Minor*, *Major* en *Critical* zeggen hoe belangrijk een automatisering is. Homebase heeft die niet
   nodig. Wel tonen we bij elke automatisering het **laatste resultaat**, en of hij is mislukt (er is een log, met
   `lastError`).
+- **Gebouwd (versie 1.39.0): automatiseringen op subitems.** Op een bord met subitems kies je bovenaan in de bouwer
+  *Draait op: items* of *subitems*. Op subitems gelden de triggers voor subitems (*subitem gemaakt*, *status van
+  subitem verandert*, *datum van subitem breekt aan*, elke dag *voor elk subitem*), en kan een voorwaarde *bij het
+  hoofditem* kijken. De acties *zet een kolom*, *maak leeg*, *zet een datum*, *verplaats naar groep*, *archiveer* en
+  *schrijf een update* kunnen *bij het hoofditem*; {item} blijft het subitem. Een automatisering op items draait niet
+  meer voor subitems (zoals in Monday). Met twee recepten (*Subitem te laat* en *Subitem klaar*). Daarmee kunnen alle
+  vier de actieve automatiseringen van Campagneplanning (#2 en #3 nu ook) en #3, #5 en #6 van Business Automation
+  Tasks. Kolom `board_automations.level`; in de MCP `level` en `on: "parent"` bij `save_board_automation`. Nog niet:
+  de slimme kolom *Afgerond op*.
 
 **Borden en werkruimtes**
 
