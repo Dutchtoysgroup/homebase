@@ -13,8 +13,8 @@ export class AccessError extends Error {
 }
 
 /** Een pagina zonder de (mogelijk grote) inhoud en zoekvelden. */
-export type PageMeta = Omit<Page, "doc" | "searchText" | "searchVector">;
-const { doc: _doc, searchText: _st, searchVector: _sv, ...pageMetaColumns } = getTableColumns(pages);
+export type PageMeta = Omit<Page, "doc" | "searchText" | "searchVector" | "extraText">;
+const { doc: _doc, searchText: _st, searchVector: _sv, extraText: _et, ...pageMetaColumns } = getTableColumns(pages);
 
 export type CurrentUser = Pick<User, "id" | "isAdmin" | "active" | "name" | "email">;
 

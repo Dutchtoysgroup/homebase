@@ -59,7 +59,7 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
     ),
     query AS (SELECT to_tsquery('dutch', ${tsq}) AS q)
     SELECT p.id, p.title, p.kind::text AS kind, s.name AS space_name, s.kind AS space_kind, p.updated_at,
-           ts_headline('dutch', left(p.search_text, 5000), query.q,
+           ts_headline('dutch', left(concat_ws(' ', nullif(p.search_text, ''), nullif(p.extra_text, '')), 5000), query.q,
              'StartSel=[[[, StopSel=]]], MaxWords=18, MinWords=6, MaxFragments=1') AS snippet
     FROM pages p
     JOIN spaces s ON s.id = p.space_id

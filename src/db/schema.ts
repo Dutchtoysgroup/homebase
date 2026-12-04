@@ -252,9 +252,14 @@ export const pages = app.table(
     doc: bytea("doc"),
     /** Platte tekst van de inhoud, voor zoeken (R70). Wordt bij elke opslag opnieuw bepaald. */
     searchText: text("search_text").notNull().default(""),
-    /** Zoekindex op titel (zwaarder) en inhoud, met Nederlandse woordstammen. */
+    /**
+     * Veldwaarden en updates als tekst, voor zoeken (R44): tekst, keuzes (op naam), personen (op naam) en de updates
+     * bij de pagina. Bijgehouden door triggers in de database (migratie 0034), en elke nacht opnieuw opgebouwd.
+     */
+    extraText: text("extra_text").notNull().default(""),
+    /** Zoekindex op titel (zwaarst), inhoud, en veldwaarden en updates, met Nederlandse woordstammen. */
     searchVector: tsvector("search_vector").generatedAlwaysAs(
-      sql`setweight(to_tsvector('dutch', coalesce(title, '')), 'A') || setweight(to_tsvector('dutch', coalesce(search_text, '')), 'B')`,
+      sql`setweight(to_tsvector('dutch', coalesce(title, '')), 'A') || setweight(to_tsvector('dutch', coalesce(search_text, '')), 'B') || setweight(to_tsvector('dutch', coalesce(extra_text, '')), 'C')`,
     ),
     createdBy: uuid("created_by").notNull().references(() => users.id),
     updatedBy: uuid("updated_by").references(() => users.id),

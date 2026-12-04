@@ -78,6 +78,9 @@ export function isNightlyHour(now = new Date()): boolean {
 export async function runNightlyWorkIndexCheck(now = new Date()): Promise<WorkIndexCheck | null> {
   if (!isNightlyHour(now)) return null;
   const r = await checkWorkIndex({ fix: true });
+  // Zoeken in veldwaarden (R44): een hernoemde keuze of persoon staat zo de volgende ochtend goed in de index.
+  const refreshed = await refreshExtraText();
+  if (refreshed) console.log(`Zoekindex: veldwaarden van ${refreshed} rij(en) bijgewerkt.`);
   if (r.missing || r.extra) {
     console.warn(
       `Werkindex hersteld: ${r.missing} ontbrak, ${r.extra} te veel (${r.ms} ms). Voorbeelden: ${JSON.stringify(r.examples)}`,
@@ -86,4 +89,15 @@ export async function runNightlyWorkIndexCheck(now = new Date()): Promise<WorkIn
     console.log(`Werkindex klopt (${r.ms} ms).`);
   }
   return r;
+}
+
+/** Veldwaarden en updates als zoektekst opnieuw bepalen (R44), alleen waar ze afwijken. Geeft het aantal rijen. */
+export async function refreshExtraText(): Promise<number> {
+  const r = await db.execute<{ id: string }>(sql`
+    UPDATE app_homebase.pages p
+       SET extra_text = x.t
+      FROM (SELECT id, coalesce(app_homebase.page_extra_text(id, props, parent_id), '') AS t FROM app_homebase.pages WHERE kind = 'row') x
+     WHERE p.id = x.id AND p.extra_text IS DISTINCT FROM x.t
+    RETURNING p.id`);
+  return r.length;
 }

@@ -661,6 +661,11 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   een woord uit een update. In Homebase vind je die nu niet.
 - **Voorstel:** neem veldwaarden (tekst, keuze, personen) en updates op in de zoekindex. Dat kan in de werkindex
   (R11), die er toch komt. Hoort bij mijlpaal B.
+- **Gebouwd (versie 1.39.0):** een kolom `extra_text` naast de tekst van de pagina, bijgehouden door triggers in de
+  database (migratie 0034, functie `page_extra_text`): tekstvelden, keuzes en statussen op naam, personen op naam, en
+  alle updates bij de pagina of het item. Hij telt mee in de zoekindex (lichter dan titel en inhoud), en het stukje
+  tekst bij een treffer komt er ook uit. Relaties, datums en getallen tellen niet mee. Een hernoemde keuze of persoon
+  zet de nachtelijke ronde van R11 goed (`refreshExtraText`).
 
 #### 0.6.6 Geld en timing (nieuw)
 

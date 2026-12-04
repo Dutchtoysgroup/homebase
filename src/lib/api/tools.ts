@@ -187,7 +187,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "search_pages",
-    description: "Zoek in titels en inhoud van alle pagina's waar je bij kunt (Nederlandse zoekfunctie, woorden als voorvoegsel).",
+    description: "Zoek in titels, inhoud, veldwaarden (tekst, keuzes en personen op naam) en updates van alle pagina's, items en rijen waar je bij kunt (Nederlandse zoekfunctie, woorden als voorvoegsel).",
     input: z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(50).optional() }),
     write: false,
     run: async (user, { query, limit }) =>

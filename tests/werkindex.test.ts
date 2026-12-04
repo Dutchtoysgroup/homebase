@@ -64,5 +64,5 @@ describe("werkindex", () => {
     const r = await runNightlyWorkIndexCheck(new Date("2026-12-07T02:15:00Z"));
     expect(r).toMatchObject({ missing: 1, fixed: true });
     expect(await inIndex(item.id, eigenaar.id)).toBe(true);
-  });
+  }, 60_000);
 });

@@ -239,6 +239,13 @@
       "when": 1796374314221,
       "tag": "0033_herinneringen_persoonlijk",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796376881255,
+      "tag": "0034_zoeken_velden",
+      "breakpoints": true
     }
   ]
 }
