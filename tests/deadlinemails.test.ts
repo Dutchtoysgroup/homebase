@@ -12,7 +12,8 @@ import { runTool } from "@/lib/api/tools";
 
 const TODAY = "2026-11-30";
 const t = (id: string, day: string | null, kind: "todo" | "item" = "item", databaseId = "bord"): MailTask => ({ id, title: id, databaseTitle: "Bord", day, time: null, kind, databaseId });
-const base = { today: TODAY, reminderEmail: false, deadlineMail: "team" as const, ruleOf: () => DEFAULT_TEAM_MAIL, muted: new Set<string>() };
+const ON = { on: true, days: 3 };
+const base = { today: TODAY, reminderEmail: false, deadlineMail: "team" as const, ruleOf: () => ON, muted: new Set<string>() };
 
 describe("deadlinemails: regels (R53)", () => {
   it("eigenaar: op de dag zelf en 3 dagen ervoor, niet ertussen", () => {
@@ -20,6 +21,13 @@ describe("deadlinemails: regels (R53)", () => {
     expect(r.today.map((x) => x.id)).toEqual(["a"]);
     expect(r.tomorrow).toEqual([]);
     expect(r.soon.map((x) => x.id)).toEqual(["c"]);
+  });
+  it("voorlopig staat het standaard uit (privé-borden en nieuwe teams); Altijd zet het toch aan", () => {
+    expect(DEFAULT_TEAM_MAIL.on).toBe(false);
+    const dflt = { ...base, ruleOf: () => DEFAULT_TEAM_MAIL };
+    expect(mailDue([t("a", TODAY), t("b", "2026-12-03")], dflt).today).toEqual([]);
+    const r = mailDue([t("a", TODAY), t("b", "2026-12-03")], { ...dflt, deadlineMail: "aan" });
+    expect([...r.today, ...r.soon].map((x) => x.id)).toEqual(["a", "b"]);
   });
   it("to-do's alleen met herinneringen per mail; dan krijgen items ook de dag ervoor", () => {
     const tasks = [t("todo", TODAY, "todo"), t("item", "2026-12-01")];
@@ -68,7 +76,9 @@ describe("deadlinemails: versturen", () => {
     for (const s of [onSpace, offSpace]) for (const u of [ann, bob, cas, dirk]) await setSharedSpaceMember(lead, s, u.id, "edit");
     boardOn = (await createDatabase(lead, { spaceId: onSpace }, { title: `Campagnes ${stamp}`, template: "bord" })).id;
     boardOff = (await createDatabase(lead, { spaceId: offSpace }, { title: `Intern ${stamp}`, template: "bord" })).id;
-    await setTeamDeadlineMail(lead, offSpace, { on: false });
+    // Een nieuw team staat uit; de teamlead zet dit team aan en laat het andere uit.
+    expect((await getSharedSpace(lead, offSpace)).space.deadlineMail).toBe(false);
+    await setTeamDeadlineMail(lead, onSpace, { on: true });
     // 3 dagen na maandag 30 november.
     for (const u of [ann, bob, cas]) await addItem(boardOn, u, `Banner ${u.name}`, "2026-12-03");
     await addItem(boardOff, dirk, "Intern werk", TODAY);
@@ -82,7 +92,7 @@ describe("deadlinemails: versturen", () => {
     const sent: { to: string; subject: string; text: string }[] = [];
     await runReminders(new Date("2026-11-30T08:00:00Z"), { send: async (to, m) => void sent.push({ to, ...m }) });
     const to = (u: CurrentUser) => sent.filter((m) => m.to === u.email);
-    // Ann: standaard aan, 3 dagen ervoor. Het item van het team dat mails uit heeft staat er niet in.
+    // Ann: het team staat aan, 3 dagen ervoor. Het item van het team dat mails uit heeft staat er niet in.
     expect(to(ann)).toHaveLength(1);
     expect(to(ann)[0].text).toContain(`Banner ${ann.name}`);
     expect(to(ann)[0].text).not.toContain("Ook intern");

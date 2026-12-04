@@ -33,7 +33,7 @@ export default async function SettingsPage() {
         <p className="muted settings-note">
           Herinneringen gelden voor de taken in Notities &amp; taken: je eigen taken en, als dat hieronder aan staat, taken van borden
           en gedeelde databases waar je bij staat. Mail gaat naar {user.email}. Deadlinemails over items waar jij eigenaar van bent
-          komen standaard zoals je team het heeft ingesteld; de rest van de mail staat standaard uit.
+          volgen je team; die staan voorlopig uit tot de teamlead ze aanzet. De rest van de mail staat standaard uit.
         </p>
         <label className="setting">
           <input type="checkbox" name="showAssigned" defaultChecked={settings.showAssigned} />

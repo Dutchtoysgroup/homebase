@@ -11,15 +11,15 @@ export const DIGEST_TEXT: Record<Digest, { label: string; help: string }> = {
 };
 
 /**
- * Deadlinemails (R53). Wie in een personenkolom van een item staat, krijgt automatisch een mail: een paar dagen ervoor
- * en op de dag zelf. Het team (de gedeelde ruimte van het bord) bepaalt de standaard; ieder kan zelf afwijken, en
+ * Deadlinemails (R53). Wie in een personenkolom van een item staat, krijgt een mail: een paar dagen ervoor en op de
+ * dag zelf. Het team (de gedeelde ruimte van het bord) bepaalt de standaard (voorlopig uit tot de teamlead hem aanzet); ieder kan zelf afwijken, en
  * onder elke mail staat "Geen mails meer over dit bord". Volgers en andere leden krijgen niets.
  */
 export const DEADLINE_MAILS = ["team", "aan", "uit"] as const;
 export type DeadlineMail = (typeof DEADLINE_MAILS)[number];
 export const DEADLINE_MAIL_TEXT: Record<DeadlineMail, { label: string; help: string }> = {
-  team: { label: "Zoals je team het heeft ingesteld", help: "Standaard: 3 dagen ervoor en op de dag zelf. De teamlead kan dat per team aanpassen." },
-  aan: { label: "Altijd", help: "Ook als je team de mails heeft uitgezet." },
+  team: { label: "Zoals je team het heeft ingesteld", help: "Voorlopig staan ze uit, tot de teamlead ze voor je team aanzet (bijvoorbeeld 3 dagen ervoor en op de dag zelf)." },
+  aan: { label: "Altijd", help: "Ook als je team ze niet heeft aangezet, en voor borden in je privé-ruimte: 3 dagen ervoor en op de dag zelf." },
   uit: { label: "Nooit", help: "Je krijgt geen deadlinemails over items. Herinneringen in Homebase blijven." },
 };
 /** Keuzes voor "eerste mail" bij een team: 0 = alleen op de dag zelf. */
@@ -30,8 +30,11 @@ export interface TeamMailRule {
   on: boolean;
   days: number;
 }
-/** Voor borden buiten een team (je privé-ruimte): de gangbare standaard. */
-export const DEFAULT_TEAM_MAIL: TeamMailRule = { on: true, days: 3 };
+/**
+ * Borden buiten een team (je privé-ruimte), en de beginstand van elk team. Voorlopig uit: Homebase is nog niet overal
+ * in gebruik, dus niemand krijgt ongevraagd mail. De teamlead zet het per team aan; "Altijd" in Instellingen kan ook.
+ */
+export const DEFAULT_TEAM_MAIL: TeamMailRule = { on: false, days: 3 };
 
 export function parseDeadlineMail(v: unknown): DeadlineMail {
   return (DEADLINE_MAILS as readonly unknown[]).includes(v) ? (v as DeadlineMail) : "team";

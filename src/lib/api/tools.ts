@@ -156,7 +156,7 @@ export const TOOLS: Tool[] = [
       updateReminder: z.enum(["elke", "tien", "dagelijks"]).optional(),
       deadlineReminders: z.boolean().optional().describe("Melding in Homebase de dag vóór en op de dag van een deadline van je taken (standaard aan)"),
       reminderEmail: z.boolean().optional().describe("Herinneringen over je eigen to-do's (vandaag en morgen) ook per mail, één mail per ochtend (standaard uit)"),
-      deadlineMail: z.enum(["team", "aan", "uit"]).optional().describe("Deadlinemails over items waar jij in een personenkolom staat: team = zoals het team van het bord het instelde (standaard; normaal 3 dagen ervoor en op de dag zelf), aan = altijd, uit = nooit"),
+      deadlineMail: z.enum(["team", "aan", "uit"]).optional().describe("Deadlinemails over items waar jij in een personenkolom staat: team = zoals het team van het bord het instelde (standaard; voorlopig uit tot de teamlead ze aanzet), aan = altijd (ook voor borden in je privé-ruimte, 3 dagen ervoor en op de dag zelf), uit = nooit"),
       digest: z.enum(["uit", "dagelijks", "wekelijks"]).optional().describe("Overzichtsmail: uit (standaard), dagelijks op werkdagen of wekelijks op maandag, om 8 uur"),
       showAssigned: z.boolean().optional().describe("Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken, Overzicht, herinneringen en my_tasks (standaard aan)"),
     }),
@@ -1168,7 +1168,7 @@ export const TOOLS: Tool[] = [
 
   tool({
     name: "set_team_deadline_mail",
-    description: "Stel de standaard voor deadlinemails van een team (gedeelde ruimte) in: on = krijgen eigenaren van items een mail, days = hoeveel dagen vooraf de eerste mail gaat (0, 1, 2, 3, 5 of 7; op de dag zelf altijd). Leden kunnen zelf afwijken. Voor teamleads en leden met volledige toegang.",
+    description: "Stel de standaard voor deadlinemails van een team (gedeelde ruimte) in: on = krijgen eigenaren van items een mail (voor elk team voorlopig uit tot iemand het aanzet), days = hoeveel dagen vooraf de eerste mail gaat (0, 1, 2, 3, 5 of 7; op de dag zelf altijd). Leden kunnen zelf afwijken. Voor teamleads en leden met volledige toegang.",
     input: z.object({ spaceId: uuid, on: z.boolean().optional(), days: z.number().int().optional() }),
     write: true,
     run: async (user, i) => spacesLib.setTeamDeadlineMail(user, i.spaceId, { on: i.on, days: i.days }),

@@ -1,5 +1,5 @@
 {
-  "id": "983ca430-3beb-415c-9f7e-86c9a17097b8",
+  "id": "36efcbce-58d5-48f4-8250-ee8d93d2f7aa",
   "prevId": "54a224e3-6d88-4f09-be20-393635a791f8",
   "version": "7",
   "dialect": "postgresql",
@@ -2796,7 +2796,7 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
-          "default": true
+          "default": false
         },
         "deadline_mail_days": {
           "name": "deadline_mail_days",

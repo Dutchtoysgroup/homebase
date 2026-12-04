@@ -144,7 +144,7 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
         {canManage ? (
           <DeadlineMail spaceId={space.id} on={space.deadlineMail} days={space.deadlineMailDays} />
         ) : (
-          <p>{space.deadlineMail ? daysBeforeLabel(space.deadlineMailDays) + "." : "Staat uit voor dit team."}</p>
+          <p>{space.deadlineMail ? daysBeforeLabel(space.deadlineMailDays) + "." : "Staat (nog) uit voor dit team."}</p>
         )}
       </section>
 

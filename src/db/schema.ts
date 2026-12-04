@@ -63,7 +63,7 @@ export const users = app.table(
     reminderEmail: boolean("reminder_email").notNull().default(false),
     /**
      * Instelling (R53): deadlinemails over items waar jij in een personenkolom staat. "team" = zoals het team van het bord
-     * het heeft ingesteld (standaard aan, 3 dagen ervoor en op de dag zelf), "aan" = altijd, "uit" = nooit.
+     * het heeft ingesteld (voorlopig uit tot de teamlead ze aanzet), "aan" = altijd, "uit" = nooit.
      */
     deadlineMail: text("deadline_mail").notNull().default("team"),
     /** Instelling: overzichtsmail "uit", "dagelijks" of "wekelijks" (maandagochtend). Standaard uit. */
@@ -205,8 +205,8 @@ export const spaces = app.table(
     /** Gevuld = teamruimte in de prullenbak, samen met al zijn pagina's (zelfde tijdstip). */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by").references(() => users.id),
-    /** Standaard van het team (R53): krijgen eigenaren van items een deadlinemail? */
-    deadlineMail: boolean("deadline_mail").notNull().default(true),
+    /** Standaard van het team (R53): krijgen eigenaren van items een deadlinemail? Voorlopig uit tot de teamlead hem aanzet. */
+    deadlineMail: boolean("deadline_mail").notNull().default(false),
     /** Hoeveel dagen vóór de deadline de eerste mail gaat (0 = alleen op de dag zelf). Op de dag zelf altijd. */
     deadlineMailDays: integer("deadline_mail_days").notNull().default(3),
   },
