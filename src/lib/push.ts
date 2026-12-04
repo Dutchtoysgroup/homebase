@@ -1,4 +1,5 @@
 import "server-only";
+import { parseNotificationPush, wantsPush } from "./notification-mail-model";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import webpush from "web-push";
 import { db } from "@/db";
@@ -104,14 +105,16 @@ export async function pushNotifications(notes: { id: string; userId: string }[],
   const subs = await db.select().from(pushSubscriptions).where(inArray(pushSubscriptions.userId, userIds));
   if (!subs.length) return result;
   const people = await db
-    .select({ id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active })
+    .select({ id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active, prefs: users.notificationPush })
     .from(users)
     .where(inArray(users.id, [...new Set(subs.map((s) => s.userId))]));
   const send = opts.send ?? (await defaultSender());
   for (const person of people) {
     if (!person.active) continue;
     const ids = notes.filter((n) => n.userId === person.id).map((n) => n.id);
-    const items = await listNotifications(person, ids.length, { ids });
+    // Per soort uit te zetten (4.5); in de inbox staat de melding wel.
+    const prefs = parseNotificationPush(person.prefs);
+    const items = (await listNotifications(person, ids.length, { ids })).filter((n) => wantsPush(prefs, n.kind));
     const payloads: PushPayload[] = items.map(pushPayload);
     for (const sub of subs.filter((s) => s.userId === person.id)) {
       for (const p of payloads) {

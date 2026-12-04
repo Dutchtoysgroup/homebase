@@ -9,8 +9,8 @@ import { DEADLINE_MAILS, DEADLINE_MAIL_TEXT, DIGESTS, DIGEST_TEXT } from "@/lib/
 import { listMutedBoards } from "@/lib/mail-mutes";
 import { clearAwayAction, removeCalendarFeedAction, removePushDeviceAction, resetCalendarFeedAction, saveAwayAction, setBoardMailMutedAction } from "@/app/actions";
 import { getAway } from "@/lib/away";
-import { getNotificationMail } from "@/lib/notification-mail";
-import { MAIL_KINDS, mailKindLabel } from "@/lib/notification-mail-model";
+import { getNotificationMail, getNotificationPush } from "@/lib/notification-mail";
+import { PUSH_KINDS, isMailKind, pushKindLabel } from "@/lib/notification-mail-model";
 import { listColleagues } from "@/lib/access";
 import { shortDay } from "@/lib/away-model";
 import { getCalendarFeed } from "@/lib/agenda-feed";
@@ -24,7 +24,7 @@ export const metadata = { title: "Instellingen" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [settings, muted, feed, away, colleagues, notifMail, pushDevices] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user), listPushDevices(user)]);
+  const [settings, muted, feed, away, colleagues, notifMail, pushDevices, notifPush] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user), listPushDevices(user), getNotificationPush(user)]);
   return (
     <article className="page page-plain">
       <SettingsHeader isAdmin={user.isAdmin}>Alleen voor jou. Ze gelden overal waar je inlogt, ook in de app.</SettingsHeader>
@@ -85,18 +85,36 @@ export default async function SettingsPage() {
             </label>
           ))}
         </div>
-        <h3 className="settings-sub">{t("meldingMail.titel")}</h3>
-        <p className="muted settings-note">{t("meldingMail.uitleg")}</p>
+        <h3 className="settings-sub">{t("meldingKanaal.titel")}</h3>
+        <p className="muted settings-note">{t("meldingKanaal.uitleg")}</p>
         <input type="hidden" name="notificationMailForm" value="1" />
-        <div className="setting-group" aria-label={t("meldingMail.titel")}>
-          {MAIL_KINDS.map((k) => (
-            <label key={k} className="setting">
-              <input type="checkbox" name={`mail_${k}`} defaultChecked={notifMail[k]} />
-              <span>
-                <b>{mailKindLabel(k)}</b>
-              </span>
-            </label>
-          ))}
+        <div className="tablewrap">
+          <table className="list channel-table">
+            <thead>
+              <tr>
+                <th>{t("meldingKanaal.soort")}</th>
+                <th>{t("meldingKanaal.push")}</th>
+                <th>{t("meldingKanaal.mail")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {PUSH_KINDS.map((k) => (
+                <tr key={k}>
+                  <td>{pushKindLabel(k)}</td>
+                  <td>
+                    <input type="checkbox" name={`push_${k}`} defaultChecked={notifPush[k]} aria-label={`${pushKindLabel(k)}: ${t("meldingKanaal.push")}`} />
+                  </td>
+                  <td>
+                    {isMailKind(k) ? (
+                      <input type="checkbox" name={`mail_${k}`} defaultChecked={notifMail[k]} aria-label={`${pushKindLabel(k)}: ${t("meldingKanaal.mail")}`} />
+                    ) : (
+                      <span className="muted small">{t("meldingKanaal.mailApart")}</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
         <h3 className="settings-sub">Overzichtsmail</h3>
         <div className="setting-group" role="radiogroup" aria-label="Overzichtsmail">

@@ -3,6 +3,8 @@ import { json } from "@/lib/api/http";
 import { desktopUser } from "@/lib/desktop-session";
 import { listNotifications, markRead, unreadCount } from "@/lib/notifications";
 import { notificationHref, notificationLine, notificationText } from "@/lib/notification-text";
+import { getNotificationPush } from "@/lib/notification-mail";
+import { wantsPush } from "@/lib/notification-mail-model";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +15,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const user = await desktopUser(req);
   if (!user) return json({ error: "Niet ingelogd." }, 401);
-  const [items, unread] = await Promise.all([listNotifications(user, 20), unreadCount(user)]);
+  const [items, unread, prefs] = await Promise.all([listNotifications(user, 20), unreadCount(user), getNotificationPush(user)]);
   return json({
     userId: user.id,
     unread,
@@ -24,6 +26,8 @@ export async function GET(req: Request) {
       ...notificationText(n),
       line: notificationLine(n),
       href: notificationHref(n),
+      // Deze soort niet als systeemmelding (4.5); wel in het lijstje en de teller. Oudere apps negeren dit.
+      silent: !wantsPush(prefs, n.kind),
     })),
   });
 }

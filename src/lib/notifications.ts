@@ -11,6 +11,8 @@ import { can, type Level } from "./permissions";
  */
 export type NotificationKind = "mention" | "share" | "space" | "assigned" | "automation" | "comment" | "reminder" | "change" | "boardOwner" | "staleBoard";
 
+const MUTABLE = new Set<NotificationKind>(["mention", "comment", "change", "assigned", "automation"]);
+
 export async function notify(input: {
   userIds: Iterable<string>;
   actor: Pick<CurrentUser, "id">;
@@ -41,6 +43,12 @@ export async function notify(input: {
         );
       const skip = new Set(recent.map((r) => r.userId));
       targets = ids.filter((id) => !skip.has(id));
+    }
+    // Een bord op "Niets" (4.5): geen meldingen over dat bord, behalve een persoonlijke @-vermelding. Herinneringen
+    // (die je zelf zette) en meldingen over eigenaarschap komen wel.
+    if (input.pageId && MUTABLE.has(input.kind) && !(input.kind === "mention" && !input.details?.team)) {
+      const muted = await (await import("./follows")).mutedOn(input.pageId, targets);
+      targets = targets.filter((id) => !muted.has(id));
     }
     if (!targets.length) return;
     const made = await db

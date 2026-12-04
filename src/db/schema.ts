@@ -83,6 +83,8 @@ export const users = app.table(
     onboardingPageId: uuid("onboarding_page_id"),
     /** Meldingen per mail (R12): per soort aan of uit. Leeg of een ontbrekende soort = de standaard. */
     notificationMail: jsonb("notification_mail"),
+    /** Pushmeldingen en systeemmeldingen van de desktop-app per soort (4.5). Leeg = alles aan. */
+    notificationPush: jsonb("notification_push"),
     /** Afwezig tot en met deze dag (R39), bijvoorbeeld vakantie. Leeg = aanwezig. */
     awayUntil: date("away_until", { mode: "string" }),
     /** Wie je vervangt als je afwezig bent: krijgt dan ook je deadlinemails over items (R39). */
@@ -628,6 +630,11 @@ export const pageFollows = app.table(
     pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * "all" = alles (elke update en wijziging; bij een bord: op elk item). "none" = alleen bij een bord: geen meldingen
+     * over dit bord, behalve als iemand je persoonlijk met @ noemt (4.5). Geen rij = alleen @ en toewijzingen.
+     */
+    level: text("level").notNull().default("all"),
   },
   (t) => [primaryKey({ columns: [t.pageId, t.userId] }), index("page_follows_user_idx").on(t.userId)],
 );

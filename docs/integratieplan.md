@@ -1787,6 +1787,17 @@ Monday-kaart rechts in beeld, te openen vanuit het bord, Mijn werk, de Inbox, ee
   update"), zonder dubbele meldingen. Tabellen `comment_likes` en `update_reads`, kolommen `comments.team_mentions`,
   `pinned_at` en `pinned_by`. API en MCP: `add_comment` met `mentionTeams`, `like_comment`, `pin_comment`, en
   `list_comments` geeft likedBy, seenBy, teams en pinnedAt. Nog niet: opmaak en bijlagen in updates.
+- **Gebouwd (versie 1.39.0): volgen en voorkeuren.**
+  - **Een bord volgen in drie standen**, boven het bord naast de eigenaar: *Meldingen: alles* (elke update en
+    wijziging op elk item), *alleen @ en toewijzingen* (de standaard, ook voor leden) en *niets* (geen meldingen over
+    dit bord, behalve als iemand je persoonlijk met @ noemt; een @team telt dan niet). Kolom `page_follows.level`.
+  - **Per soort en per kanaal**: in *Instellingen* een tabel met per soort *Push en desktop* en *E-mail*. In de inbox
+    komt altijd alles. Push geldt voor telefoon en browser én de systeemmeldingen van de desktop-app (de app krijgt
+    per melding `silent`; oudere apps tonen alles zoals voorheen). Herinneringen staan erbij voor push; hun mail staat
+    bij Herinneringen. Kolom `users.notification_push`, standaard alles aan.
+  - API: `follow_board`, en `notificationPush` in `get_settings` en `update_settings`.
+  - Nog niet: "naar de samenvatting per mail verplaatsen" per soort, en de deadlineherinnering met eigen dagen en
+    kanalen (de deadlinemails van R53 en de herinneringen dekken het grootste deel).
 
 ### 4.6 Activiteitenlog
 Een tabel `item_activity` legt elke kolomwijziging vast: wie, wat, van, naar en wanneer.

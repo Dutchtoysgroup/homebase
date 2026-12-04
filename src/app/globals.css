@@ -2404,3 +2404,14 @@ button.mw-stat { cursor: pointer; }
 .handover-warn svg { width: 16px; height: 16px; flex: none; color: var(--warm); margin-top: 2px; }
 .handover-admin { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 10px; font-size: 14px; }
 .handover-done { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+
+/* 4.5: meldingen per soort en kanaal */
+.channel-table td:not(:first-child), .channel-table th:not(:first-child) { text-align: center; width: 130px; }
+.channel-table input[type="checkbox"] { width: 18px; height: 18px; }
+.board-owner-line { flex-wrap: wrap; }
+.board-owner-sep { margin: 0 4px; }
+.board-owner-line .board-follow select {
+  height: auto; border: 0; box-shadow: none; background-color: transparent; color: inherit; font: inherit; padding: 2px 22px 2px 6px; field-sizing: content;
+  border-radius: 6px; background-position: right 4px center; background-size: 12px;
+}
+.board-owner-line .board-follow select:hover { background-color: var(--hover); box-shadow: none; }

@@ -28,7 +28,7 @@ import { SaveAsTemplate } from "@/components/SaveAsTemplate";
 import { LogTime } from "@/components/TimeControls";
 import { Backlinks } from "@/components/Backlinks";
 import { ExportMenu } from "@/components/ExportMenu";
-import { isFollowing } from "@/lib/follows";
+import { boardFollowLevel, isFollowing } from "@/lib/follows";
 import { boardOwnerInfo } from "@/lib/board-owner";
 import { BoardOwnerBar } from "@/components/board/BoardOwnerBar";
 
@@ -91,6 +91,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   const following = isDatabase ? false : await isFollowing(user.id, page.id);
   // R40: eigenaar en archiveren, alleen bij een bord.
   const ownerInfo = dbData?.schema.board && !page.deletedAt ? await boardOwnerInfo(user, page.id).catch(() => null) : null;
+  const followLevel = ownerInfo ? await boardFollowLevel(user.id, page.id) : "mentions";
   const isEmptyPage = !isDatabase && !isRow && !text?.t.trim() && children.length === 0;
   // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
   // pagina's die zelf op volle breedte staan.
@@ -175,7 +176,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           />
         )}
 
-        {ownerInfo && <BoardOwnerBar key={`own-${page.id}`} boardId={page.id} initial={ownerInfo} />}
+        {ownerInfo && <BoardOwnerBar key={`own-${page.id}`} boardId={page.id} initial={ownerInfo} follow={followLevel} />}
         {dbData?.schema.board ? (
           <BoardView key={page.id} databaseId={page.id} initial={dbData} me={user.id} />
         ) : dbData ? (

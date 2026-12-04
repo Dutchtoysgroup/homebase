@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Archive, ArchiveRestore, ChevronDown, Crown } from "lucide-react";
-import { boardOwnerCandidatesAction, keepBoardAction, setBoardArchivedAction, setBoardOwnerAction } from "@/app/actions";
+import { Archive, ArchiveRestore, BellRing, ChevronDown, Crown } from "lucide-react";
+import { boardOwnerCandidatesAction, keepBoardAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction } from "@/app/actions";
+import type { BoardFollowLevel } from "@/lib/follows";
 import type { BoardOwnerInfo } from "@/lib/board-owner";
 import { STALE_DAYS } from "@/lib/board-owner-model";
 import { Popover } from "@/components/database/Popover";
@@ -12,8 +13,9 @@ import { t } from "@/lib/teksten";
  * Boven een bord (R40): wie de eigenaar is (en die wijzigen), archiveren, en de vraag "Archiveren?" als het bord
  * 90 dagen stil ligt. Een gearchiveerd bord krijgt een balk met Terugzetten.
  */
-export function BoardOwnerBar({ boardId, initial }: { boardId: string; initial: BoardOwnerInfo }) {
+export function BoardOwnerBar({ boardId, initial, follow: initialFollow }: { boardId: string; initial: BoardOwnerInfo; follow: BoardFollowLevel }) {
   const [info, setInfo] = useState(initial);
+  const [follow, setFollow] = useState(initialFollow);
   const [people, setPeople] = useState<{ id: string; name: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,6 +84,30 @@ export function BoardOwnerBar({ boardId, initial }: { boardId: string; initial: 
             {t("bord.eigenaar")}: <b>{info.ownerName}</b>
           </span>
         )}
+        <span className="board-owner-sep" aria-hidden>·</span>
+        <BellRing aria-hidden />
+        <label className="board-follow">
+          <span className="sr-only">{t("bord.volgen")}</span>
+          <select
+            value={follow}
+            title={t(`bord.volgen.${follow}.uitleg`)}
+            onChange={(e) => {
+              const next = e.target.value as BoardFollowLevel;
+              const prev = follow;
+              setFollow(next);
+              void setBoardFollowAction(boardId, next).then((r) => {
+                if (!r.ok) {
+                  setFollow(prev);
+                  setError(r.error);
+                }
+              });
+            }}
+          >
+            {(["all", "mentions", "none"] as const).map((l) => (
+              <option key={l} value={l}>{t(`bord.volgen.${l}`)}</option>
+            ))}
+          </select>
+        </label>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
     </div>

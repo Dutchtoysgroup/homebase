@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { notifications, sentLog, users } from "@/db/schema";
 import { AccessError, type CurrentUser } from "./access";
 import { listNotifications } from "./notifications";
-import { MAIL_GAP_MS, MAIL_KINDS, SEEN_WINDOW_MS, isMailKind, notificationMail, parseNotificationMail, type MailKind, type NotificationMail } from "./notification-mail-model";
+import { MAIL_GAP_MS, MAIL_KINDS, PUSH_KINDS, SEEN_WINDOW_MS, isMailKind, notificationMail, parseNotificationMail, parseNotificationPush, type MailKind, type NotificationMail, type NotificationPush, type PushKind } from "./notification-mail-model";
 
 /**
  * Meldingen per mail, gebundeld (R12). Draait elke minuut (src/background-jobs.ts).
@@ -104,6 +104,20 @@ export async function getNotificationMail(user: CurrentUser): Promise<Notificati
   const [row] = await db.select({ v: users.notificationMail }).from(users).where(eq(users.id, user.id));
   if (!row) throw new AccessError("Dit account bestaat niet.");
   return parseNotificationMail(row.v);
+}
+
+export async function getNotificationPush(user: CurrentUser): Promise<NotificationPush> {
+  const [row] = await db.select({ v: users.notificationPush }).from(users).where(eq(users.id, user.id));
+  if (!row) throw new AccessError("Dit account bestaat niet.");
+  return parseNotificationPush(row.v);
+}
+
+export async function setNotificationPush(user: CurrentUser, patch: Partial<Record<PushKind, boolean>>): Promise<NotificationPush> {
+  if (!user.active) throw new AccessError();
+  const next = { ...(await getNotificationPush(user)) };
+  for (const k of PUSH_KINDS) if (typeof patch[k] === "boolean") next[k] = patch[k]!;
+  await db.update(users).set({ notificationPush: next }).where(eq(users.id, user.id));
+  return next;
 }
 
 /** Eén of meer soorten aan of uit zetten. */

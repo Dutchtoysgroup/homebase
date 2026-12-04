@@ -316,6 +316,13 @@
       "when": 1796416589849,
       "tag": "0044_bordeigenaar",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796417434051,
+      "tag": "0045_volgen_en_voorkeuren",
+      "breakpoints": true
     }
   ]
 }

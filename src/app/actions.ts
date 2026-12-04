@@ -235,8 +235,10 @@ export async function saveSettings(form: FormData) {
   });
   // Meldingen per mail (R12): alleen als het formulier die vakjes had.
   if (form.get("notificationMailForm") === "1") {
-    const { MAIL_KINDS } = await import("@/lib/notification-mail-model");
-    await (await import("@/lib/notification-mail")).setNotificationMail(user, Object.fromEntries(MAIL_KINDS.map((k) => [k, form.get(`mail_${k}`) === "on"])));
+    const { MAIL_KINDS, PUSH_KINDS } = await import("@/lib/notification-mail-model");
+    const mail = await import("@/lib/notification-mail");
+    await mail.setNotificationMail(user, Object.fromEntries(MAIL_KINDS.map((k) => [k, form.get(`mail_${k}`) === "on"])));
+    await mail.setNotificationPush(user, Object.fromEntries(PUSH_KINDS.map((k) => [k, form.get(`push_${k}`) === "on"])));
   }
   revalidatePath("/", "layout");
 }
@@ -439,6 +441,16 @@ export async function setBoardArchivedAction(boardId: string, archived: boolean)
   revalidatePath("/borden");
   revalidatePath("/mijn-werk");
   return r;
+}
+
+/** 4.5: een bord volgen in drie standen. */
+export async function setBoardFollowAction(boardId: string, level: string) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const lib = await import("@/lib/follows");
+    const parsed = z.enum(lib.BOARD_FOLLOW_LEVELS).parse(level);
+    return lib.setBoardFollow(user, id.parse(boardId), parsed);
+  });
 }
 
 export async function keepBoardAction(boardId: string) {

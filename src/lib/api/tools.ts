@@ -145,10 +145,13 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_settings",
-    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken) en notificationMail (welke meldingen ook per mail komen).",
+    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken) notificationMail (welke meldingen ook per mail komen) en notificationPush (welke als push- of desktopmelding komen).",
     input: z.object({}),
     write: false,
-    run: async (user) => ({ ...(await (await import("@/lib/settings")).getSettings(user)), notificationMail: await (await import("@/lib/notification-mail")).getNotificationMail(user) }),
+    run: async (user) => {
+      const mail = await import("@/lib/notification-mail");
+      return { ...(await (await import("@/lib/settings")).getSettings(user)), notificationMail: await mail.getNotificationMail(user), notificationPush: await mail.getNotificationPush(user) };
+    },
   }),
   tool({
     name: "get_away",
@@ -177,16 +180,24 @@ export const TOOLS: Tool[] = [
       deadlineMail: z.enum(["team", "aan", "uit"]).optional().describe("Deadlinemails over items waar jij in een personenkolom staat: team = zoals het team van het bord het instelde (standaard; voorlopig uit tot de teamlead ze aanzet), aan = altijd (ook voor borden in je privé-ruimte, 3 dagen ervoor en op de dag zelf), uit = nooit"),
       digest: z.enum(["uit", "dagelijks", "wekelijks"]).optional().describe("Overzichtsmail: uit (standaard), dagelijks op werkdagen of wekelijks op maandag, om 8 uur"),
       showAssigned: z.boolean().optional().describe("Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken, Overzicht, herinneringen en my_tasks (standaard aan)"),
+      notificationPush: z
+        .object(Object.fromEntries(["mention", "comment", "assigned", "share", "space", "automation", "change", "reminder"].map((k) => [k, z.boolean().optional()])) as Record<"mention" | "comment" | "assigned" | "share" | "space" | "automation" | "change" | "reminder", z.ZodOptional<z.ZodBoolean>>)
+        .optional()
+        .describe("Pushmeldingen (telefoon, browser) en systeemmeldingen van de desktop-app, per soort aan of uit (standaard alles aan): dezelfde soorten als notificationMail plus reminder (herinneringen en deadlines). In de inbox komt altijd alles."),
       notificationMail: z
         .object(Object.fromEntries(["mention", "comment", "assigned", "share", "space", "automation", "change"].map((k) => [k, z.boolean().optional()])) as Record<"mention" | "comment" | "assigned" | "share" | "space" | "automation" | "change", z.ZodOptional<z.ZodBoolean>>)
         .optional()
         .describe("Meldingen per mail (gebundeld: pas als je ze 10 minuten niet in Homebase zag, hoogstens één mail per kwartier), per soort aan of uit: mention (@), comment (updates en antwoorden), assigned, share, space, automation (standaard aan) en change (wijzigingen op gevolgde pagina's, standaard uit)"),
     }),
     write: true,
-    run: async (user, { notificationMail, ...rest }) => {
+    run: async (user, { notificationMail, notificationPush, ...rest }) => {
       const settings = await (await import("@/lib/settings")).setSettings(user, rest);
       const mail = await import("@/lib/notification-mail");
-      return { ...settings, notificationMail: notificationMail ? await mail.setNotificationMail(user, notificationMail) : await mail.getNotificationMail(user) };
+      return {
+        ...settings,
+        notificationMail: notificationMail ? await mail.setNotificationMail(user, notificationMail) : await mail.getNotificationMail(user),
+        notificationPush: notificationPush ? await mail.setNotificationPush(user, notificationPush) : await mail.getNotificationPush(user),
+      };
     },
   }),
   tool({
@@ -862,6 +873,19 @@ export const TOOLS: Tool[] = [
     input: z.object({ pageId: uuid, following: z.boolean().optional().describe("Standaard true") }),
     write: true,
     run: async (user, { pageId, following }) => (await import("@/lib/follows")).setFollow(user, pageId, following ?? true),
+  }),
+
+  tool({
+    name: "follow_board",
+    description: "Stel in hoe je een bord volgt (4.5): all = een melding bij elke update en wijziging op elk item, mentions = alleen als iemand je noemt of ergens bij zet (de standaard), none = geen meldingen over dit bord, behalve als iemand je persoonlijk met @ noemt. Zonder level: geeft de huidige stand.",
+    input: z.object({ boardId: uuid, level: z.enum(["all", "mentions", "none"]).optional() }),
+    write: true,
+    run: async (user, { boardId, level }) => {
+      const lib = await import("@/lib/follows");
+      if (level) return lib.setBoardFollow(user, boardId, level);
+      await (await import("@/lib/access")).getPageAccess(user, boardId);
+      return { level: await lib.boardFollowLevel(user.id, boardId) };
+    },
   }),
 
   tool({

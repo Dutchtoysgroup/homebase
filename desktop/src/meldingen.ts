@@ -10,7 +10,7 @@ import { app, nativeImage, net, Notification, powerMonitor, session, type Browse
 import fs from "node:fs";
 import path from "node:path";
 
-export type Melding = { id: string; read: boolean; createdAt: string; title: string; body: string; line: string; href: string | null };
+export type Melding = { id: string; read: boolean; createdAt: string; title: string; body: string; line: string; href: string | null; /** Geen systeemmelding voor deze soort (Instellingen › Meldingen). */ silent?: boolean };
 export type Feed = { userId: string; unread: number; items: Melding[] };
 /** null: nog niet bekend; "uit": niet ingelogd. */
 export type FeedState = Feed | "uit" | null;
@@ -130,7 +130,8 @@ function announce(feed: Feed) {
   saveSeen();
 
   // Al gelezen (bijvoorbeeld in de browser) of je zit er net met je neus op: geen systeemmelding.
-  const nieuw = fresh.filter((m) => !m.read).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // Soorten die je in Instellingen uitzette als systeemmelding (silent), staan wel in het lijstje, maar komen niet op.
+  const nieuw = fresh.filter((m) => !m.read && !m.silent).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const win = deps.getWindow();
   if (!nieuw.length || !Notification.isSupported()) return;
   if (win && win.isVisible() && win.isFocused()) return;
