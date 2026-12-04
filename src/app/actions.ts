@@ -852,17 +852,6 @@ export async function startImportAction(_prev: { error?: string; source?: string
   redirect(`/instellingen/importeren?taak=${jobId}`);
 }
 
-export async function adminTransfer(form: FormData) {
-  const user = await requireUser();
-  const result = await admin.transferWork(user, {
-    fromUserId: id.parse(str(form, "fromUserId")),
-    toSpaceId: id.parse(str(form, "toSpaceId")),
-    deactivate: form.get("deactivate") === "on",
-  });
-  revalidatePath("/", "layout");
-  redirect(`/p/${result.containerId}`);
-}
-
 // ---------------------------------------------------------------------------
 // Gedeelde ruimtes (iedereen kan ze maken en zelf leden toevoegen)
 // ---------------------------------------------------------------------------
@@ -937,17 +926,40 @@ export async function setBoardMailMutedAction(form: FormData) {
   revalidatePath("/mail/stil/[id]", "page");
 }
 
-export async function transferTeamWorkAction(_prev: { message?: string; error?: string } | null, form: FormData) {
+/** R37: Werk overdragen bij vertrek, in één keer (beheer, of een teamlead binnen de eigen ruimte). */
+export async function offboardingPreviewAction(fromUserId: string, spaceId?: string) {
   const user = await requireUser();
-  try {
-    const r = await sharedSpaces.transferTeamWork(user, id.parse(str(form, "spaceId")), id.parse(str(form, "from")), id.parse(str(form, "to")));
-    revalidatePath("/", "layout");
-    const items = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
-    return { message: r.moved ? `${items(r.moved)} overgedragen.${r.skipped ? ` ${items(r.skipped)} ${r.skipped === 1 ? "was" : "waren"} al klaar en ${r.skipped === 1 ? "bleef" : "bleven"} staan.` : ""}` : "Er stond geen open werk op naam van deze collega." };
-  } catch (e) {
-    if (e instanceof access.AccessError) return { error: e.message };
-    throw e;
-  }
+  return commentAction(async () => ({ preview: await (await import("@/lib/offboarding")).offboardingPreview(user, id.parse(fromUserId), { spaceId: spaceId ? id.parse(spaceId) : undefined }) }));
+}
+
+export async function transferAllWorkAction(input: {
+  fromUserId: string;
+  toUserId: string;
+  spaceId?: string;
+  items: boolean;
+  automations: boolean;
+  boards: boolean;
+  privatePagesTo?: string | null;
+  deactivate?: boolean;
+}) {
+  const user = await requireUser();
+  const r = await commentAction(async () => {
+    const lib = await import("@/lib/offboarding");
+    const result = await lib.transferAllWork(user, {
+      fromUserId: id.parse(input.fromUserId),
+      toUserId: id.parse(input.toUserId),
+      spaceId: input.spaceId ? id.parse(input.spaceId) : undefined,
+      items: input.items,
+      automations: input.automations,
+      boards: input.boards,
+      privatePagesTo: input.privatePagesTo ? id.parse(input.privatePagesTo) : null,
+      deactivate: !!input.deactivate,
+    });
+    const to = await access.getUser(input.toUserId);
+    return { result, lines: lib.describeResult(result, to?.name ?? "de opvolger") };
+  });
+  revalidatePath("/", "layout");
+  return r;
 }
 
 /** Snelzoeken (Ctrl K): de beste treffers, zonder de zoekpagina te openen. */

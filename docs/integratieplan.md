@@ -634,6 +634,20 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   5. de privé-to-do's bij items **niet** overdraagt. Wel waarschuwt het: "12 privé-to-do's bij items gaan verloren.
      Wil je ze als gewone to-do's op het item zetten?" Privacy gaat voor. De opvolger ziet alleen wat de vertrekker
      kiest te delen.
+- **Gebouwd (versie 1.39.0):** één scherm *Werk overdragen* (`src/components/WorkHandover.tsx`), voor beheerders in
+  *Instellingen › Beheer* (alle teamruimtes) en voor teamleads op de pagina van hun ruimte (alleen die ruimte; dat is
+  de aanname voor vraag 41). Kies wie vertrekt; dan staat er wat overgaat, elk met een vinkje:
+  1. open items en subitems (de opvolger komt op de plek van de vertrekker; klaar werk blijft staan);
+  2. de automatiseringen die de vertrekker maakte (die draaien voortaan met de rechten van de opvolger, R10);
+  3. het eigenaarschap van borden (R40).
+  Alleen waar de opvolger het bord mag bewerken; de rest wordt genoemd. Een beheerder die zelf geen lid is van een
+  teamruimte, laat het werk daar door de opvolger overnemen (in het activiteitenlog als "Werk overdragen").
+  - **Privé blijft privé:** persoonlijke herinneringen op items gaan niet mee; het scherm waarschuwt met het aantal.
+    Een to-do aan een item als losse functie bestaat (nog) niet; de waarschuwing vraagt de collega ze zelf als update
+    of to-do op het item te zetten. De privé-ruimte (notities, to-do's) blijft standaard privé; een beheerder kan hem
+    uitdrukkelijk verhuizen (de bestaande overdracht naar "Werk van …") en het account uitzetten.
+  - Externe weergaven (4.11) bestaan nog niet; als ze komen, horen ze in dit scherm.
+  - API: `preview_work_handover` en `transfer_work_on_leaving`. Code: `src/lib/offboarding.ts`.
 
 #### 0.6.3 Mijn werk mag niet overlopen
 

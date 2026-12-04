@@ -54,6 +54,8 @@ const target = {
 };
 const person = z.string().min(1).describe("Collega: id, e-mailadres of naam");
 
+const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
 async function colleagueId(ref: string): Promise<string> {
   const all = await access.listColleagues();
   const n = ref.trim().toLowerCase();
@@ -1500,6 +1502,27 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => spacesLib.transferTeamWork(user, i.spaceId, await colleagueId(i.from), await colleagueId(i.to)),
   }),
 
+  tool({
+    name: "preview_work_handover",
+    description: "Werk overdragen bij vertrek (R37), eerst bekijken: wat er van een collega overgaat binnen de teamruimtes die je beheert (beheerder: alle teamruimtes; met spaceId alleen die ruimte). Geeft openItems (open items en subitems), automations (die de collega maakte), boards (waarvan de collega eigenaar is), privateReminders (persoonlijke herinneringen op items: gaan niet mee, privé) en voor beheerders privatePages (pagina's in de privé-ruimte).",
+    input: z.object({ person, spaceId: uuid.optional() }),
+    write: false,
+    // Wie al vertrokken is (account uit), staat niet meer bij de collega's: dan op id.
+    run: async (user, i) => (await import("@/lib/offboarding")).offboardingPreview(user, isUuid(i.person) ? i.person : await colleagueId(i.person), { spaceId: i.spaceId }),
+  }),
+  tool({
+    name: "transfer_work_on_leaving",
+    description: "Werk overdragen bij vertrek (R37), in één keer: binnen de teamruimtes die je beheert (beheerder: alle; met spaceId alleen die ruimte) gaan open items en subitems (items), de automatiseringen (automations) en het eigenaarschap van borden (boards) naar de opvolger, alleen waar die het bord mag bewerken. Elk onderdeel staat standaard aan. Privé blijft privé: persoonlijke herinneringen gaan niet mee. Alleen beheerders: privatePagesTo (de privé-ruimte verhuizen naar een ruimte, alleen als de collega daarmee instemt) en deactivate (account uitzetten). Geeft per onderdeel wat er gebeurde, en lines als korte zinnen.",
+    input: z.object({ from: person, to: person, spaceId: uuid.optional(), items: z.boolean().optional(), automations: z.boolean().optional(), boards: z.boolean().optional(), privatePagesTo: uuid.optional(), deactivate: z.boolean().optional() }),
+    write: true,
+    run: async (user, i) => {
+      const lib = await import("@/lib/offboarding");
+      const [from, to] = await Promise.all([isUuid(i.from) ? i.from : colleagueId(i.from), colleagueId(i.to)]);
+      const result = await lib.transferAllWork(user, { fromUserId: from, toUserId: to, spaceId: i.spaceId, items: i.items, automations: i.automations, boards: i.boards, privatePagesTo: i.privatePagesTo ?? null, deactivate: i.deactivate });
+      const toUser = await (await import("@/lib/access")).getUser(to);
+      return { ...result, lines: lib.describeResult(result, toUser?.name ?? "de opvolger") };
+    },
+  }),
   tool({
     name: "set_team_deadline_mail",
     description: "Stel de standaard voor deadlinemails van een team (gedeelde ruimte) in: on = krijgen eigenaren van items een mail (voor elk team voorlopig uit tot iemand het aanzet), days = hoeveel dagen vooraf de eerste mail gaat (0, 1, 2, 3, 5 of 7; op de dag zelf altijd). Leden kunnen zelf afwijken. Voor teamleads en leden met volledige toegang.",

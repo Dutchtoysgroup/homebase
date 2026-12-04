@@ -8,7 +8,7 @@ import { getSharedSpace } from "@/lib/spaces";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
-import { TransferWork } from "./TransferWork";
+import { WorkHandover } from "@/components/WorkHandover";
 import { DeadlineMail } from "./DeadlineMail";
 import { daysBeforeLabel } from "@/lib/digest-model";
 
@@ -152,10 +152,10 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
         <section className="section">
           <h2><ArrowRightLeft aria-hidden /> Werk overdragen</h2>
           <p className="muted">
-            Gaat iemand weg of wisselt het werk van eigenaar? Alle open items en subitems in deze ruimte waarin de ene collega
-            als persoon staat, komen op naam van de andere. Werk dat al klaar of gesloten is, blijft zoals het is.
+            Gaat iemand weg of wisselt het werk van eigenaar? In één keer gaan de open items en subitems, de automatiseringen
+            en de borden van de ene collega in deze ruimte naar de andere. Werk dat al klaar is, blijft zoals het is.
           </p>
-          <TransferWork spaceId={space.id} members={members.map((m) => ({ id: m.id, name: m.name }))} />
+          <WorkHandover spaceId={space.id} people={members.map((m) => ({ id: m.id, name: m.name }))} />
         </section>
       )}
 

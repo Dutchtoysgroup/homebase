@@ -2,9 +2,10 @@ import Link from "next/link";
 import { adminOverview } from "@/lib/admin";
 import { requireUser } from "@/lib/session";
 import { LEVEL_LABELS } from "@/lib/permissions";
-import { adminCreateTeam, adminSetActive, adminSetMember, adminTransfer, renameSharedSpace, saveOnboardingAction, trashSharedSpace } from "@/app/actions";
+import { adminCreateTeam, adminSetActive, adminSetMember, renameSharedSpace, saveOnboardingAction, trashSharedSpace } from "@/app/actions";
 import { getOnboarding } from "@/lib/onboarding";
 import { GiveOnboarding } from "@/components/GiveOnboarding";
+import { WorkHandover } from "@/components/WorkHandover";
 import { ArrowRight, ArrowRightLeft, ListChecks, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
@@ -24,6 +25,11 @@ const ACTIONS: Record<string, string> = {
   "teamruimte.verwijderd": "Verwijderde teamruimte",
   "teamruimte.teruggezet": "Zette teamruimte terug",
   "werk.overgedragen": "Droeg werk over",
+  "werk.vertrek_overgedragen": "Droeg werk over bij vertrek",
+  "teamruimte.werk_overgedragen": "Droeg werk in een teamruimte over",
+  "bord.eigenaar": "Wijzigde de eigenaar van een bord",
+  "bord.gearchiveerd": "Archiveerde een bord",
+  "bord.teruggezet": "Zette een bord terug uit het archief",
   "notion.import": "Importeerde uit Notion",
   "startchecklist.aangepast": "Paste de startchecklist aan",
   "startchecklist.uitgedeeld": "Gaf de startchecklist aan iedereen",
@@ -196,21 +202,14 @@ export default async function AdminPage() {
 
       <section className="section">
       <h2><ArrowRightLeft aria-hidden /> Werk overdragen bij vertrek</h2>
-      <p className="muted">Alle pagina&apos;s uit iemands privé-ruimte komen onder één nieuwe pagina &quot;Werk van …&quot; in een teamruimte waar je mag bewerken, of in je eigen privé-ruimte. Wil een collega het hebben, zet het dan in een teamruimte met die collega.</p>
-      <form action={adminTransfer} className="row">
-        <select name="fromUserId" aria-label="Van wie">
-          {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-        <span>naar</span>
-        <select name="toSpaceId" aria-label="Naar welke ruimte">
-          {teams.filter((t) => t.canEdit).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          {people.filter((p) => p.id === user.id && p.privateSpaceId).map((p) => <option key={p.privateSpaceId!} value={p.privateSpaceId!}>Mijn privé-ruimte</option>)}
-        </select>
-        <label className="row" style={{ gap: 4 }}>
-          <input type="checkbox" name="deactivate" /> account daarna uitzetten
-        </label>
-        <SubmitButton className="btn primary">Overdragen</SubmitButton>
-      </form>
+      <p className="muted">In één keer: open items en subitems, automatiseringen en borden in alle teamruimtes gaan naar een opvolger. Wat privé is, blijft privé, tenzij je de privé-ruimte uitdrukkelijk verhuist.</p>
+      <WorkHandover
+        people={people.map((p) => ({ id: p.id, name: p.name, active: p.active }))}
+        privateTargets={[
+          ...teams.filter((t) => t.canEdit).map((t) => ({ id: t.id, name: t.name })),
+          ...people.filter((p) => p.id === user.id && p.privateSpaceId).map((p) => ({ id: p.privateSpaceId!, name: "mijn privé-ruimte" })),
+        ]}
+      />
       </section>
 
 

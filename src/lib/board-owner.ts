@@ -79,19 +79,24 @@ export async function ownerCandidates(user: CurrentUser, boardId: string) {
   return ok.filter((p): p is { id: string; name: string } => !!p).sort((a, b) => a.name.localeCompare(b.name, "nl"));
 }
 
-export async function setBoardOwner(user: CurrentUser, boardId: string, newOwnerId: string, opts: { force?: boolean } = {}) {
+export async function setBoardOwner(user: CurrentUser, boardId: string, newOwnerId: string) {
   const { access, ownerId, canManage } = await loadBoard(user, boardId);
-  if (!canManage && !opts.force) throw new AccessError("Alleen de eigenaar en wie volledige toegang heeft, mogen de eigenaar wijzigen.");
+  if (!canManage) throw new AccessError("Alleen de eigenaar en wie volledige toegang heeft, mogen de eigenaar wijzigen.");
   if (newOwnerId === ownerId) return { ownerId };
   const target = await db.query.users.findFirst({ where: eq(users.id, newOwnerId), columns: { id: true, isAdmin: true, active: true, name: true, email: true } });
   if (!target?.active) throw new AccessError("Deze collega bestaat niet of het account staat uit.");
   const level = await getPageAccess(target, boardId).then((a) => a.level, () => null);
   if (!level || !can.edit(level)) throw new AccessError(`${target.name} mag dit bord niet bewerken. Deel het eerst, of kies iemand anders.`);
-  // Nieuwe eigenaar: de vraag "Archiveren?" mag opnieuw komen.
-  await db.update(pages).set({ ownerId: newOwnerId, staleNotifiedAt: null }).where(eq(pages.id, boardId));
-  await log(user, "bord.eigenaar", boardId, { from: ownerId, to: newOwnerId });
-  await notify({ userIds: [newOwnerId], actor: user, kind: "boardOwner", pageId: boardId, spaceId: access.page.spaceId });
+  await assignBoardOwner(user, { id: boardId, spaceId: access.page.spaceId, ownerId }, newOwnerId);
   return { ownerId: newOwnerId };
+}
+
+/** Het eigenlijke overzetten, zonder rechtencontrole (die doet de aanroeper: setBoardOwner, of Werk overdragen). */
+export async function assignBoardOwner(actor: CurrentUser, board: { id: string; spaceId: string; ownerId: string }, newOwnerId: string) {
+  // Nieuwe eigenaar: de vraag "Archiveren?" mag opnieuw komen.
+  await db.update(pages).set({ ownerId: newOwnerId, staleNotifiedAt: null }).where(eq(pages.id, board.id));
+  await log(actor, "bord.eigenaar", board.id, { from: board.ownerId, to: newOwnerId });
+  await notify({ userIds: [newOwnerId], actor, kind: "boardOwner", pageId: board.id, spaceId: board.spaceId });
 }
 
 export async function setBoardArchived(user: CurrentUser, boardId: string, archived: boolean) {
