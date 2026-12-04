@@ -7,7 +7,7 @@ import { SettingsHeader } from "@/components/SettingsHeader";
 import { UPDATE_REMINDERS, UPDATE_REMINDER_TEXT } from "@/lib/update-reminder";
 import { DEADLINE_MAILS, DEADLINE_MAIL_TEXT, DIGESTS, DIGEST_TEXT } from "@/lib/digest-model";
 import { listMutedBoards } from "@/lib/mail-mutes";
-import { clearAwayAction, removeCalendarFeedAction, resetCalendarFeedAction, saveAwayAction, setBoardMailMutedAction } from "@/app/actions";
+import { clearAwayAction, removeCalendarFeedAction, removePushDeviceAction, resetCalendarFeedAction, saveAwayAction, setBoardMailMutedAction } from "@/app/actions";
 import { getAway } from "@/lib/away";
 import { getNotificationMail } from "@/lib/notification-mail";
 import { MAIL_KINDS, mailKindLabel } from "@/lib/notification-mail-model";
@@ -17,12 +17,14 @@ import { getCalendarFeed } from "@/lib/agenda-feed";
 import { t } from "@/lib/teksten";
 import { CopyField } from "@/components/CopyField";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
+import { PushSettings } from "@/components/PushSettings";
+import { listPushDevices } from "@/lib/push";
 
 export const metadata = { title: "Instellingen" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [settings, muted, feed, away, colleagues, notifMail] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user)]);
+  const [settings, muted, feed, away, colleagues, notifMail, pushDevices] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user), listPushDevices(user)]);
   return (
     <article className="page page-plain">
       <SettingsHeader isAdmin={user.isAdmin}>Alleen voor jou. Ze gelden overal waar je inlogt, ook in de app.</SettingsHeader>
@@ -129,6 +131,30 @@ export default async function SettingsPage() {
           <SubmitButton className="btn primary">Opslaan</SubmitButton>
         </div>
       </form>
+
+      <section className="section" aria-labelledby="push">
+        <h2 id="push">{t("push.titel")}</h2>
+        <p className="muted settings-note">{t("push.uitleg")}</p>
+        <PushSettings />
+        {pushDevices.length > 0 && (
+          <>
+            <h3 className="settings-sub">{t("push.apparaten")}</h3>
+            <ul className="muted-boards">
+              {pushDevices.map((d) => (
+                <li key={d.id}>
+                  <span>
+                    {d.device} <span className="muted">{t("push.sinds", { datum: new Date(d.createdAt).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "medium" }) })}</span>
+                  </span>
+                  <form action={removePushDeviceAction}>
+                    <input type="hidden" name="id" value={d.id} />
+                    <SubmitButton className="btn ghost small">{t("push.verwijderen")}</SubmitButton>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
 
       {muted.length > 0 && (
         <section className="section" aria-labelledby="stil">

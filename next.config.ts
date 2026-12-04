@@ -26,6 +26,10 @@ const nextConfig: NextConfig = {
       { source: "/beheer", destination: "/instellingen/beheer", permanent: true },
     ];
   },
+  // De service worker (pushmeldingen, R23) altijd vers ophalen, anders blijft een oude versie hangen.
+  async headers() {
+    return [{ source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] }];
+  },
   // De Notion-import zet blokken op de server om met BlockNote; die pakketten (en jsdom) laden we als gewone
   // Node-pakketten in plaats van ze te bundelen, anders werken ze niet in servercomponenten en serveracties.
   serverExternalPackages: [

@@ -11,12 +11,13 @@ import { ConnectionBar } from "@/components/ConnectionBar";
 import { FocusEngine } from "@/components/focus/FocusEngine";
 import { ItemPanelHost } from "@/components/ItemPanel";
 import { requireUser } from "@/lib/session";
-import { getSettings } from "@/lib/settings";
+import { getSettings, tourDone } from "@/lib/settings";
+import { Tour } from "@/components/Tour";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
 
 export default async function WerkplekLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const { updateReminder } = await getSettings(user);
+  const [{ updateReminder }, seenTour] = await Promise.all([getSettings(user), tourDone(user)]);
   const sidebarWidth = clampSidebarWidth((await cookies()).get(SIDEBAR_COOKIE)?.value);
   return (
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>
@@ -32,6 +33,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
         <DesktopUpdate reminder={updateReminder} />
         {children}
       </div>
+      <Tour start={!seenTour} />
       <Suspense fallback={null}>
         <ItemPanelHost />
       </Suspense>

@@ -267,6 +267,20 @@
       "when": 1796379196489,
       "tag": "0037_meldingen_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796388207095,
+      "tag": "0038_pushmeldingen",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796412055821,
+      "tag": "0039_rondleiding",
+      "breakpoints": true
     }
   ]
 }

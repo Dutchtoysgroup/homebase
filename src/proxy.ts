@@ -44,6 +44,6 @@ export const config = {
     // Niet voor bestanden en niet voor de paden waar in- of uitgelogd wordt (die zetten zelf de cookie). Ook niet voor
     // uploads (api/files, api/import): Next.js buffert de body voor de proxy tot 10 MB, en een grotere upload kwam
     // daardoor kapot aan (een bijlage van 12 MB gaf een serverfout, terwijl 25 MB mag).
-    "/((?!_next/static|_next/image|icon.svg|favicon.ico|api/auth|api/files|api/import|auth/|desktop/login|agenda/|api/v1|api/mcp|mcp|oauth).*)",
+    "/((?!_next/static|_next/image|icon.svg|favicon.ico|sw.js|manifest.webmanifest|icons/|apple-icon|api/auth|api/files|api/import|auth/|desktop/login|agenda/|api/v1|api/mcp|mcp|oauth).*)",
   ],
 };

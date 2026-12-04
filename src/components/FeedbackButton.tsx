@@ -20,7 +20,7 @@ export function FeedbackButton({ enabled }: { enabled: boolean }) {
   };
   return (
     <>
-      <button ref={opener} type="button" className="side-link" onClick={() => setOpen(true)} aria-haspopup="dialog">
+      <button ref={opener} type="button" className="side-link" data-tour="feedback" onClick={() => setOpen(true)} aria-haspopup="dialog">
         <MessageSquarePlus className="icon" aria-hidden /> Feedback geven
       </button>
       {open && createPortal(<FeedbackDialog enabled={enabled} onClose={close} />, document.body)}

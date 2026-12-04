@@ -167,6 +167,12 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   - een snelle feedbackroute. De feedbackknop is er al.
 - **Voorstel:** maak dit onderdeel van fase 7. Meet daarnaast of mensen het gebruiken: actief per week, borden die
   bijgewerkt worden en het aantal open feedbackpunten.
+- **Gebouwd (versie 1.39.0):** de pagina **Gids** (in de zijbalk): een tabel van Monday naar Homebase (21 woorden,
+  met waar je het vindt), korte antwoorden op "hoe doe ik…", hoe je Homebase op je telefoon zet en pushmeldingen
+  aanzet, de woordenlijst en waar je hulp vraagt. Een **rondleiding** van zeven stappen langs de zijbalk start bij het
+  eerste bezoek (ook voor wie Homebase al gebruikt, één keer); hij blokkeert niets, Esc sluit hem, en de Gids start
+  hem opnieuw. Op een telefoon wijst hij de menuknop aan. Via de MCP: `get_guide`. Nog niet: per team een vaste
+  vraagbaak met naam (dat is een keuze van de teams), de overstapdag, en meten of mensen het gebruiken.
 
 ### 0.2 Techniek
 
@@ -428,6 +434,16 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   - Beslis dit vóór de proef.
   - De ondergrens is een mobiele webversie van Mijn werk, de Inbox en het itempaneel, met pushmeldingen.
   - Op een iPhone werken pushmeldingen alleen als je de site op het beginscherm zet. Dat moet in de gids.
+- **Gebouwd (versie 1.39.0):** Mijn werk, de meldingen, borden en het itempaneel werken op een telefoonscherm (de
+  zijbalk zit achter een menuknop, geen horizontaal scrollen, invoervelden zoomen op een iPhone niet in). Homebase kan
+  op het beginscherm (manifest en iconen) en heeft **pushmeldingen**: in Instellingen zet je ze per apparaat aan, met
+  een proefmelding en een lijst van je apparaten. Elke melding uit het belletje gaat dan ook als pushmelding, met de
+  rechten van de ontvanger. Alleen adressen van de pushdiensten van Google, Apple, Mozilla en Microsoft worden
+  aangenomen. Op een iPhone die Homebase nog niet op het beginscherm heeft, legt Instellingen uit hoe dat moet; het
+  meldingenpaneel wijst op een apparaat zonder push naar de instelling. De sleutels (VAPID) mogen in
+  `VAPID_PUBLIC_KEY` en `VAPID_PRIVATE_KEY` staan; anders maakt Homebase ze één keer zelf en bewaart ze in de
+  database. Ook via de API en MCP: `list_push_devices`, `remove_push_device`, `send_test_push`. Getest met een
+  nagebootst abonnement; een echte melding op een telefoon is nog niet geprobeerd (dat kan pas op productie).
 
 **R24. Externen spreken niet altijd Nederlands.**
 - EXIT werkt in 12 landen en met Simba Dickie in Duitsland, en influencers zitten ook in BE, FR en DE. De app is

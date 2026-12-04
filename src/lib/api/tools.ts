@@ -511,6 +511,43 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "get_guide",
+    description: "De gids van Homebase voor wie uit Monday komt: welk Monday-woord hier hoe heet en waar je het vindt (mondayWords), korte antwoorden op 'hoe doe ik…' (howTo), de woordenlijst (glossary) en hoe je Homebase op je telefoon zet. Gebruik dit om vragen als 'waar vind ik My Work' of 'hoe heet een workspace hier' te beantwoorden.",
+    input: z.object({}),
+    write: false,
+    run: async () => {
+      const tx = await import("@/lib/teksten");
+      return {
+        mondayWords: tx.MONDAY_WOORDEN,
+        howTo: tx.GIDS_HOE,
+        glossary: tx.WOORDENLIJST,
+        phone: [tx.t("gids.telefoonUitleg"), tx.t("gids.iphone"), tx.t("gids.android"), tx.t("gids.push")],
+        help: tx.t("gids.hulpTekst"),
+      };
+    },
+  }),
+  tool({
+    name: "list_push_devices",
+    description: "De apparaten waarop je pushmeldingen hebt aangezet (telefoon of browser), met id en sinds wanneer. Aanzetten kan alleen op het apparaat zelf, in Instellingen.",
+    input: z.object({}),
+    write: false,
+    run: async (user) => (await import("@/lib/push")).listPushDevices(user),
+  }),
+  tool({
+    name: "remove_push_device",
+    description: "Zet pushmeldingen uit op een apparaat (id uit list_push_devices).",
+    input: z.object({ id: uuid }),
+    write: true,
+    run: async (user, { id }) => ({ removed: await (await import("@/lib/push")).unsubscribePush(user, { id }) }),
+  }),
+  tool({
+    name: "send_test_push",
+    description: "Stuur een proefmelding naar al je apparaten met pushmeldingen. Geeft het aantal apparaten waar hij heen ging.",
+    input: z.object({}),
+    write: true,
+    run: async (user) => ({ sent: await (await import("@/lib/push")).sendTestPush(user) }),
+  }),
+  tool({
     name: "get_database",
     description: "Velden, weergaven en alle rijen van een database. Elke rij heeft `values` (op veld- en optienaam) en `props` (op id).",
     input: z.object({ databaseId: uuid }),

@@ -63,3 +63,13 @@ export async function setSettings(user: CurrentUser, patch: Partial<Settings>): 
   if (Object.keys(set).length) await db.update(users).set(set).where(eq(users.id, user.id));
   return getSettings(user);
 }
+
+/** De korte rondleiding (R4): al gezien? Leeg = hij start bij het volgende bezoek. */
+export async function tourDone(user: CurrentUser): Promise<boolean> {
+  const row = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { tourDoneAt: true } });
+  return Boolean(row?.tourDoneAt);
+}
+
+export async function setTourDone(user: CurrentUser, done: boolean): Promise<void> {
+  await db.update(users).set({ tourDoneAt: done ? new Date() : null }).where(eq(users.id, user.id));
+}

@@ -1063,3 +1063,30 @@ export async function unarchiveRowAction(rowId: string, toGroupId: string | null
   const user = await requireUser();
   return (await import("@/lib/archive")).unarchiveRow(user, id.parse(rowId), toGroupId);
 }
+
+// ---- Pushmeldingen (R23) ----
+
+export async function sendTestPushAction(): Promise<number> {
+  const user = await requireUser();
+  return (await import("@/lib/push")).sendTestPush(user);
+}
+
+export async function removePushDeviceAction(form: FormData) {
+  const user = await requireUser();
+  await (await import("@/lib/push")).unsubscribePush(user, { id: id.parse(str(form, "id")) });
+  revalidatePath("/instellingen");
+}
+
+// ---- Rondleiding (R4) ----
+
+export async function finishTourAction() {
+  const user = await requireUser();
+  await (await import("@/lib/settings")).setTourDone(user, true);
+}
+
+export async function restartTourAction() {
+  const user = await requireUser();
+  await (await import("@/lib/settings")).setTourDone(user, false);
+  revalidatePath("/", "layout");
+  redirect("/mijn-werk");
+}

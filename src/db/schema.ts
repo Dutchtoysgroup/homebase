@@ -87,6 +87,8 @@ export const users = app.table(
     awayUntil: date("away_until", { mode: "string" }),
     /** Wie je vervangt als je afwezig bent: krijgt dan ook je deadlinemails over items (R39). */
     standInId: uuid("stand_in_id"),
+    /** Wanneer iemand de korte rondleiding (R4) afrondde of wegklikte. Leeg = hij start bij het volgende bezoek. */
+    tourDoneAt: timestamp("tour_done_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("users_email_idx").on(t.email)],
@@ -658,6 +660,26 @@ export const importJobs = app.table("import_jobs", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
 });
+
+/**
+ * Pushmeldingen op een apparaat (R23): één rij per browser of telefoon die toestemming gaf. De sleutels zijn die van
+ * de browser zelf (openbaar en een gedeeld geheim per abonnement); verloopt een abonnement, dan ruimen we de rij op.
+ */
+export const pushSubscriptions = app.table(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    /** Korte omschrijving van het apparaat ("iPhone", "Chrome op Windows"), zodat je weet wat je uitzet. */
+    device: text("device").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("push_subscriptions_endpoint_idx").on(t.endpoint), index("push_subscriptions_user_idx").on(t.userId)],
+);
 
 export type User = typeof users.$inferSelect;
 export type Space = typeof spaces.$inferSelect;

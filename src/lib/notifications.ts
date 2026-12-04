@@ -42,16 +42,21 @@ export async function notify(input: {
       targets = ids.filter((id) => !skip.has(id));
     }
     if (!targets.length) return;
-    await db.insert(notifications).values(
-      targets.map((userId) => ({
-        userId,
-        actorId: input.actor.id,
-        kind: input.kind,
-        pageId: input.pageId ?? null,
-        spaceId: input.spaceId ?? null,
-        details: input.details ?? null,
-      })),
-    );
+    const made = await db
+      .insert(notifications)
+      .values(
+        targets.map((userId) => ({
+          userId,
+          actorId: input.actor.id,
+          kind: input.kind,
+          pageId: input.pageId ?? null,
+          spaceId: input.spaceId ?? null,
+          details: input.details ?? null,
+        })),
+      )
+      .returning({ id: notifications.id, userId: notifications.userId });
+    // Ook als pushmelding op telefoon en computer (R23). Niet wachten: de actie zelf hoeft daar niet op te wachten.
+    void import("./push").then((m) => m.pushNotifications(made)).catch((e) => console.error("Pushmelding mislukt", e));
   } catch (e) {
     console.error("Melding maken mislukt", e);
   }

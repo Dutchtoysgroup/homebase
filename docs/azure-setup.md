@@ -269,6 +269,15 @@ Na het uitrollen: in de Azure-portal bij `dtg-homebase-weu-ai` › *Beschikbaarh
 *Prestaties* de rest. Test de melding eenmalig door de app 10 minuten te stoppen (`az webapp stop`), in een rustig
 moment.
 
+## Pushmeldingen (R23)
+
+Pushmeldingen naar telefoon en browser werken zonder extra instelling: bij de eerste keer maakt Homebase een
+sleutelpaar (VAPID) en bewaart het in de database (`app_settings`, sleutel `vapid`). Wil je de sleutels liever in
+Azure beheren, zet dan `VAPID_PUBLIC_KEY` en `VAPID_PRIVATE_KEY` (maak ze met `npx web-push generate-vapid-keys`) en
+eventueel `VAPID_SUBJECT` (een mailadres). Andere sleutels maken bestaande abonnementen ongeldig; iedereen zet push
+dan opnieuw aan in Instellingen. De server stuurt alleen naar `fcm.googleapis.com`, `*.push.apple.com`,
+`updates.push.services.mozilla.com` en `*.notify.windows.com`.
+
 ## Nog open: uploads
 
 De app schrijft uploads naar `dtghomebaseweu` met zijn eigen identiteit (geen sleutels). Daarvoor moet iemand

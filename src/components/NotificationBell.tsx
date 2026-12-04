@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { t } from "@/lib/teksten";
 import { AlarmClock, AtSign, Pencil, Bell, CheckCheck, MessageSquare, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
 import { getNotifications, getUnreadNotificationCount, markNotificationsRead } from "@/app/actions";
 import type { NotificationItem } from "@/lib/notifications";
@@ -161,10 +163,36 @@ export function NotificationBell() {
                 })}
               </ul>
             )}
+            <PushHint onOpen={close} />
           </div>
         </Loader>
       )}
     </Popover>
+  );
+}
+
+/** Onderaan: pushmeldingen aanzetten (R23), alleen als dat op dit apparaat kan en nog niet aan staat. */
+function PushHint({ onOpen }: { onOpen: () => void }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (desktop() || !("serviceWorker" in navigator)) return;
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    if (!("PushManager" in window) && !ios) return;
+    if ("Notification" in window && Notification.permission === "denied") return;
+    void navigator.serviceWorker
+      .getRegistration("/")
+      .then((reg) => reg?.pushManager.getSubscription())
+      .then((sub) => setShow(!sub))
+      .catch(() => {});
+  }, []);
+  if (!show) return null;
+  return (
+    <p className="notif-push">
+      {t("push.hint")}{" "}
+      <Link href="/instellingen#push" onClick={onOpen}>
+        {t("push.hintLink")}
+      </Link>
+    </p>
   );
 }
 

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Download, House, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Kanban, Timer, NotebookText } from "lucide-react";
+import { BookOpen, Download, House, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Kanban, Timer, NotebookText } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { NotificationBell } from "./NotificationBell";
@@ -14,6 +14,7 @@ import { PageTree } from "./PageTree";
 import { SearchButton } from "./CommandPalette";
 import { HomebaseMark } from "./Logo";
 import { SubmitButton } from "@/components/SubmitButton";
+import { t } from "@/lib/teksten";
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/);
@@ -110,6 +111,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
       <div className="side-foot">
         <NavLink href="/prullenbak"><Trash2 className="icon" aria-hidden /> Prullenbak</NavLink>
         <span className="web-only"><NavLink href="/download"><Download className="icon" aria-hidden /> App downloaden</NavLink></span>
+        <NavLink href="/gids"><BookOpen className="icon" aria-hidden /> {t("gids.titel")}</NavLink>
         <NavLink href="/instellingen"><SlidersHorizontal className="icon" aria-hidden /> Instellingen</NavLink>
         <FeedbackButton enabled={feedbackEnabled()} />
         <div className="who">

@@ -1,0 +1,1 @@
+ALTER TABLE "app_homebase"."users" ADD COLUMN "tour_done_at" timestamp with time zone;

@@ -17,6 +17,58 @@ export const WOORDENLIJST = [
   { woord: "Taak", betekenis: "Verzamelwoord in Mijn werk: een to-do of een item" },
 ] as const;
 
+/**
+ * Gids "van Monday naar Homebase" (R4): welk Monday-woord hier hoe heet en waar je het vindt. Ook voor de MCP
+ * (get_guide), zodat Claude dezelfde antwoorden geeft.
+ */
+export const MONDAY_WOORDEN = [
+  { monday: "Workspace", homebase: "Ruimte", waar: "Links in de zijbalk: je privé-ruimte en de gedeelde ruimtes van je team." },
+  { monday: "Board", homebase: "Bord", waar: "Een pagina in een ruimte. Maak er een met + bij de ruimte, of typ /bord op een pagina." },
+  { monday: "Group", homebase: "Groep", waar: "De blokken op een bord. Nieuwe groep onderaan het bord; een archiefgroep staat standaard dicht." },
+  { monday: "Item", homebase: "Item", waar: "Een regel op een bord. Klik erop om het itempaneel te openen." },
+  { monday: "Subitem", homebase: "Subitem", waar: "Het pijltje voor een item klapt de subitems open; ze hebben hun eigen kolommen." },
+  { monday: "Column", homebase: "Kolom", waar: "Het plusje rechts in de kopregel van een bord. Zoek op wat je zoekt, bijvoorbeeld 'deadline' of 'status'." },
+  { monday: "Update", homebase: "Update", waar: "In het itempaneel, tabblad Updates. Noem iemand met @ om hem een melding te sturen." },
+  { monday: "My Work", homebase: "Mijn werk", waar: "Bovenaan in de zijbalk: alles wat aan jou is toegewezen, van alle borden, plus je to-do's." },
+  { monday: "Inbox / notifications", homebase: "Meldingen", waar: "Het belletje. Op je telefoon ook als pushmelding, zie hieronder." },
+  { monday: "Subscribe to item", homebase: "Volgen", waar: "Het belletje in het itempaneel of bovenaan een pagina." },
+  { monday: "Person column", homebase: "Persoon (Eigenaar)", waar: "Kolom Persoon. Wie erin staat, ziet het item in Mijn werk." },
+  { monday: "Status column", homebase: "Status", waar: "Kolom Status. De groepen Nog te doen, Bezig, Klaar en Gestopt tellen mee in Mijn werk en de voortgang." },
+  { monday: "Timeline / Gantt", homebase: "Tijdlijn", waar: "Een weergave (tabblad) boven het bord." },
+  { monday: "Calendar view", homebase: "Kalender", waar: "Een weergave boven het bord, of het blok Kalender over borden op een pagina (meerdere borden samen)." },
+  { monday: "Dashboard", homebase: "Pagina met blokken", waar: "Een gewone pagina met een kalender-, grafiek- of bordblok. Typ / op de pagina." },
+  { monday: "Form", homebase: "Formulier", waar: "Een weergave boven het bord. Elke inzending wordt een item." },
+  { monday: "Automations", homebase: "Automatiseringen", waar: "Knop Automatiseringen boven het bord." },
+  { monday: "Doc", homebase: "Pagina of Document", waar: "Een eigen pagina, of het tabblad Document in het itempaneel." },
+  { monday: "Archive", homebase: "Archiefgroep / prullenbak", waar: "Archiveren in het menu van een item, of Groep archiveren in het menu van een groep. Verwijderd staat 30 dagen in de prullenbak." },
+  { monday: "Export to Excel", homebase: "Exporteren naar Excel", waar: "Het downloadpijltje bovenaan een bord: Excel, alle items, subitems en updates." },
+  { monday: "Import", homebase: "Importeren uit Monday", waar: "Instellingen, Importeren: een Excel-export van een Monday-bord, met bijlagen." },
+] as const;
+
+/** Korte antwoorden op "hoe doe ik…" (R4). */
+export const GIDS_HOE = [
+  { vraag: "Een item toevoegen", antwoord: "Klik op + Item toevoegen onder een groep, of op Nieuw item bovenaan het bord. Enter = het volgende item." },
+  { vraag: "Iemand aan een item zetten", antwoord: "Klik in de kolom Persoon en kies een collega. Die krijgt een melding en ziet het item in Mijn werk." },
+  { vraag: "Een deadline zetten", antwoord: "Klik in de kolom Deadline. Je krijgt de dag ervoor en op de dag zelf een melding; mail als je dat aanzet." },
+  { vraag: "Iemand iets vragen", antwoord: "Open het item, tabblad Updates, en typ @ met de naam. Het antwoord komt in hetzelfde gesprek." },
+  { vraag: "Meerdere cellen tegelijk invullen", antwoord: "Het bord werkt als een spreadsheet: selecteer cellen met Shift of de muis, kopieer en plak (ook uit Excel), en vul omlaag met Ctrl+D." },
+  { vraag: "Alleen mijn items zien", antwoord: "Knop Persoon in de werkbalk boven het bord, of Mijn items. Bewaar het als weergave met + bij de tabbladen." },
+  { vraag: "Snel iets vinden", antwoord: "Ctrl+K (op een Mac ⌘K) zoekt in pagina's, borden, items en hun velden." },
+  { vraag: "Een bord als Excel bewaren", antwoord: "Het downloadpijltje bovenaan het bord, Excel. Alle items, subitems en updates." },
+  { vraag: "Afwezig melden", antwoord: "Instellingen, Afwezig: tot wanneer, en wie je vervangt. Collega's zien het bij je naam." },
+] as const;
+
+/** De rondleiding (R4): een paar stappen langs de zijbalk. `doel` is een data-tour-waarde; leeg = midden in beeld. */
+export const RONDLEIDING = [
+  { doel: "", titel: "Welkom bij Homebase", tekst: "Je werkplek voor borden, pagina's en je eigen to-do's. In een halve minuut zie je waar alles staat." },
+  { doel: "mijn-werk", titel: "Mijn werk", tekst: "Alles wat aan jou is toegewezen, van alle borden samen, plus je eigen to-do's. In Monday heette dit My Work." },
+  { doel: "zoeken", titel: "Zoeken", tekst: "Ctrl+K (op een Mac ⌘K) zoekt in alles en springt meteen naar een pagina, bord of item." },
+  { doel: "meldingen", titel: "Meldingen", tekst: "Het belletje is je inbox: @-vermeldingen, updates op wat je volgt en deadlines. Op je telefoon kun je ze als pushmelding krijgen." },
+  { doel: "ruimtes", titel: "Ruimtes en borden", tekst: "Je privé-ruimte en de gedeelde ruimtes van je team, met hun borden en pagina's. In Monday: workspaces." },
+  { doel: "gids", titel: "De gids", tekst: "Hoe heet iets uit Monday hier, en hoe doe je dat? Het staat in de gids. Daar start je deze rondleiding ook opnieuw." },
+  { doel: "feedback", titel: "Feedback", tekst: "Loop je ergens tegenaan of mis je iets? Laat het hier weten; je krijgt bericht als het is opgelost." },
+] as const;
+
 const nl = {
   // Updates (vraag 27: op pagina's en items heten berichten allebei "updates")
   "updates.titel": "Updates",
@@ -260,6 +312,49 @@ const nl = {
   "monday.soort.phone": "Telefoon",
   "monday.soort.checkbox": "Vinkje",
   "monday.soort.skip": "Niet overnemen",
+  "push.titel": "Pushmeldingen op je telefoon of computer",
+  "push.uitleg": "Elke melding uit het belletje komt dan ook als melding op dit apparaat, ook als Homebase dicht is. Je zet het per apparaat aan.",
+  "push.aan": "Aanzetten op dit apparaat",
+  "push.uit": "Uitzetten op dit apparaat",
+  "push.bezig": "Even geduld…",
+  "push.staatAan": "Staat aan op dit apparaat.",
+  "push.proef": "Proefmelding sturen",
+  "push.proefVerstuurd": "Proefmelding verstuurd naar {n} apparaten.",
+  "push.proefVerstuurd1": "Proefmelding verstuurd. Hij komt binnen een paar seconden binnen.",
+  "push.proefMislukt": "De proefmelding kwam niet aan. Zet pushmeldingen uit en weer aan op dit apparaat.",
+  "push.iphone": "Op een iPhone of iPad kan dit alleen als Homebase op je beginscherm staat. Open Homebase in Safari, tik op Deel (het vierkantje met de pijl) en kies Zet op beginscherm. Open Homebase daarna vanaf het beginscherm en zet hier pushmeldingen aan.",
+  "push.kanNiet": "Deze browser kan geen pushmeldingen tonen.",
+  "push.app": "In de Windows- en macOS-app krijg je meldingen al vanzelf. Pushmeldingen zijn voor je telefoon of een browser.",
+  "push.geblokkeerd": "Je browser blokkeert meldingen van Homebase. Sta ze toe in de instellingen van je browser (of van je telefoon) en probeer het opnieuw.",
+  "push.mislukt": "Aanzetten lukte niet: {fout}",
+  "push.geenAntwoord": "de pushdienst van je browser gaf geen antwoord. Probeer het later nog eens.",
+  "push.hint": "Meldingen ook op je telefoon?",
+  "push.hintLink": "Pushmeldingen aanzetten",
+  "gids.titel": "Gids",
+  "gids.intro": "Van Monday naar Homebase: hoe iets hier heet, waar je het vindt en hoe je het doet.",
+  "gids.woorden": "Van Monday naar Homebase",
+  "gids.kolomMonday": "In Monday",
+  "gids.kolomHomebase": "In Homebase",
+  "gids.kolomWaar": "Waar",
+  "gids.hoe": "Hoe doe ik…",
+  "gids.telefoon": "Op je telefoon",
+  "gids.telefoonUitleg": "Homebase werkt in de browser van je telefoon: Mijn werk, meldingen en items. Zet hem op je beginscherm, dan opent hij als een app.",
+  "gids.iphone": "iPhone: open Homebase in Safari, tik op Deel (het vierkantje met de pijl) en kies Zet op beginscherm. Pushmeldingen werken op een iPhone alleen zo.",
+  "gids.android": "Android: open Homebase in Chrome, tik op de drie puntjes en kies Toevoegen aan startscherm (of App installeren).",
+  "gids.push": "Zet daarna in Instellingen pushmeldingen aan, op dat apparaat zelf.",
+  "gids.pushLink": "Naar pushmeldingen",
+  "gids.woordenlijst": "Woorden in Homebase",
+  "gids.hulp": "Hulp nodig?",
+  "gids.hulpTekst": "Vraag het eerst aan je teamlead of de vaste vraagbaak van je team. Iets kapot of mis je iets? Gebruik de feedbackknop links onderin.",
+  "gids.rondleiding": "Rondleiding opnieuw starten",
+  "tour.volgende": "Volgende",
+  "tour.vorige": "Vorige",
+  "tour.klaar": "Klaar",
+  "tour.overslaan": "Overslaan",
+  "tour.stap": "{n} van {totaal}",
+  "push.apparaten": "Apparaten met pushmeldingen",
+  "push.verwijderen": "Uitzetten",
+  "push.sinds": "sinds {datum}",
 } as const;
 
 export type TekstKey = keyof typeof nl;

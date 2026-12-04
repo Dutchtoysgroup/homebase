@@ -2231,3 +2231,39 @@ button.mw-stat { cursor: pointer; }
 .monday-cols td.muted { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .monday-cols tr.is-skip td:first-child { color: var(--muted-foreground); text-decoration: line-through; }
 @media (max-width: 640px) { .monday-cols td.muted { display: none; } }
+
+/* Pushmeldingen (R23) */
+.push-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.push-on { color: var(--green-ink); font-weight: 600; margin-right: 4px; }
+.push-note { max-width: 62ch; }
+.notif-push { margin: 6px 0 0; padding: 10px 12px 4px; border-top: 1px solid var(--hairline); font-size: 13px; color: var(--muted-foreground); }
+
+/* Gids (R4) */
+.guide .page-head form { margin-top: 12px; }
+.guide-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.guide-table th, .guide-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+.guide-table thead th { font-size: 12px; color: var(--muted-foreground); font-weight: 600; }
+.guide-table tbody th { font-weight: 600; white-space: nowrap; }
+.guide-table td.muted { white-space: nowrap; }
+.guide-howto { display: grid; gap: 12px; margin: 8px 0 0; }
+.guide-howto dt { font-weight: 600; }
+.guide-howto dd { margin: 2px 0 0; color: var(--muted-foreground); }
+.guide-list { display: grid; gap: 8px; padding-left: 20px; }
+@media (max-width: 640px) {
+  .guide-table thead { display: none; }
+  .guide-table tr { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px 12px; border-bottom: 1px solid var(--hairline); }
+  .guide-table th, .guide-table td { border: 0; padding: 0; }
+  .guide-table td.muted { order: 0; }
+  .guide-table td:last-child { grid-column: 1 / -1; color: var(--muted-foreground); }
+}
+
+/* Rondleiding (R4): blokkeert niets, alleen het kaartje is klikbaar. */
+.tour-spot { position: fixed; z-index: 90; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 3px var(--primary), 0 0 0 9999px rgb(0 0 0 / 0.35); transition: all var(--response-fast, 160ms) ease; }
+.tour-dim { position: fixed; inset: 0; z-index: 90; pointer-events: none; background: rgb(0 0 0 / 0.35); }
+.tour-card { position: fixed; z-index: 91; background: var(--card); color: var(--foreground); border: 1px solid var(--hairline); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 16px 18px 14px; animation: pop-in var(--response-fast, 160ms) var(--ease-spring, ease); }
+.tour-card h2 { font-size: 17px; margin: 2px 28px 6px 0; }
+.tour-card p { margin: 0; line-height: 1.5; }
+.tour-count { font-size: 12px; color: var(--muted-foreground); }
+.tour-close { position: absolute; top: 8px; right: 8px; }
+.tour-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 14px; }
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-card { transition: none; animation: none; } }
