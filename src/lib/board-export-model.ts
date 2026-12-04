@@ -49,6 +49,7 @@ export function exportCell(p: Property, value: PropValue | undefined, ctx: Pick<
     case "date":
     case "createdTime":
     case "lastEditedTime":
+    case "completedTime":
       return typeof value === "string" ? value.replace("T", " ").slice(0, 16) : dateText(value) || null;
     case "relation": {
       const db = p.relation ? ctx.related[p.relation.databaseId] : undefined;

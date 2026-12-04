@@ -8,7 +8,7 @@ import type { DateValue, Option, Property, PropValue } from "./db-model";
  */
 
 /** Velden die je niet met de hand vult (berekend of automatisch): plakken en leegmaken slaan ze over. */
-const READ_ONLY = new Set<Property["type"]>(["formula", "rollup", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy", "files", "relation", "timeTracking"]);
+const READ_ONLY = new Set<Property["type"]>(["formula", "rollup", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy", "completedTime", "files", "relation", "timeTracking"]);
 export const isPastable = (p: Property) => !READ_ONLY.has(p.type);
 
 /** Tekst van het klembord (tabs en regels, zoals Excel en Google Sheets kopiëren) naar een raster. */

@@ -133,7 +133,7 @@ export interface ComputeResult {
 
 /** Vult de uitgerekende velden in voor alle rijen. Rijen zonder uitgerekende velden blijven hetzelfde object. */
 export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext): ComputeResult {
-  const computed = schema.properties.filter((p) => ["rollup", "formula", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy"].includes(p.type));
+  const computed = schema.properties.filter((p) => ["rollup", "formula", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy", "completedTime"].includes(p.type));
   const errors: Record<string, string> = {};
   if (!computed.length) return { rows, errors };
 
@@ -186,6 +186,8 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
       else if (p.type === "lastEditedTime") props[p.id] = { start: localStamp(row.updatedAt, ctx.timeZone) };
       else if (p.type === "createdBy") props[p.id] = row.createdBy ? [row.createdBy] : [];
       else if (p.type === "lastEditedBy") props[p.id] = row.updatedBy ? [row.updatedBy] : [];
+      // Afgerond op (R55): het tijdstip staat bij de rij (door de server gezet), hier in de tijdzone van de lezer.
+      else if (p.type === "completedTime") props[p.id] = typeof row.props[p.id] === "string" ? { start: localStamp(row.props[p.id] as string, ctx.timeZone) } : null;
       else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, ctx, relatedOf, childrenOf);
     }
     // Formules als laatste, op aanvraag en met bewaking tegen kringverwijzingen.

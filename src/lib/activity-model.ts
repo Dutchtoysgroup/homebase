@@ -37,7 +37,7 @@ export function changesOf(schema: DbSchema, before: { title: string; props: Prop
   if (patch.title !== undefined && patch.title !== before.title) out.push({ property: "title", before: before.title || null, after: patch.title || null });
   for (const [id, value] of Object.entries(patch.props ?? {})) {
     const p = schema.properties.find((x) => x.id === id);
-    if (!p || p.type === "formula" || p.type === "rollup" || p.type === "id" || p.type === "createdTime" || p.type === "lastEditedTime" || p.type === "createdBy" || p.type === "lastEditedBy") continue;
+    if (!p || p.type === "formula" || p.type === "rollup" || p.type === "id" || p.type === "createdTime" || p.type === "lastEditedTime" || p.type === "createdBy" || p.type === "lastEditedBy" || p.type === "completedTime") continue;
     if (!sameValue(before.props[id], value)) out.push({ property: id, before: norm(before.props[id]), after: norm(value) });
   }
   return out;

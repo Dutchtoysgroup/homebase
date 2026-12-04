@@ -42,6 +42,7 @@ import {
   type Property,
   renameInFormulas,
   withoutProperties,
+  completedPatch,
 } from "./db-model";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
 import type { RelatedDb } from "./db-compute";
@@ -568,6 +569,23 @@ export async function saveSchema(
         FROM (SELECT id, row_number() OVER (ORDER BY position, created_at) AS n FROM pages WHERE parent_id = ${databaseId} AND kind = 'row') s
         WHERE pages.id = s.id`);
     }
+    // Nieuw veld Afgerond op (R55): rijen die al klaar zijn, krijgen het moment waarop de status op klaar kwam, als
+    // het activiteitenlog dat weet. Anders blijft het leeg (geen gok).
+    const newDone = clean.properties.filter((p) => p.type === "completedTime" && !current.properties.some((c) => c.id === p.id));
+    if (newDone.length) {
+      const rows = await tx.select({ id: pages.id, props: pages.props }).from(pages).where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row")));
+      for (const r of rows) {
+        const props = (r.props ?? {}) as Props;
+        const level = schemaForLevel(clean, isSubitemRow(clean, props));
+        const status = firstOfType(level, "status");
+        if (!status || statusGroupOf(status, props[status.id] ?? null) !== "done") continue;
+        const [last] = await tx.execute<{ at: string }>(sql`
+          SELECT at FROM item_activity WHERE row_id = ${r.id} AND property = ${status.id} AND kind = 'updated' ORDER BY at DESC LIMIT 1`);
+        if (!last) continue;
+        const patch = Object.fromEntries(newDone.filter((p) => level.properties.some((l) => l.id === p.id)).map((p) => [p.id, new Date(last.at).toISOString()]));
+        if (Object.keys(patch).length) await tx.execute(sql`UPDATE pages SET props = coalesce(props, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb WHERE id = ${r.id}`);
+      }
+    }
   });
   // Wie niet alles ziet, krijgt ook nu alleen terug wat hij mag zien.
   return redactSchema(clean, savedPerms);
@@ -712,6 +730,7 @@ export async function createRow(
     if (gp && first) props[gp.id] = first.id;
   }
   await checkRelations(user, schema, props);
+  Object.assign(props, completedPatch(schema, {}, props as Props, new Date().toISOString()));
   const idProps = schema.properties.filter((p) => p.type === "id");
   const row = await db.transaction(async (tx) => {
     // ID's oplopend en uniek: tegelijk toegevoegde rijen wachten even op elkaar.
@@ -777,10 +796,12 @@ export async function updateRow(
   // De stand van vóór de wijziging: voor het activiteitenlog, toewijzingen en automatiseringen.
   const prior = await rowState(rowId);
   const before = prior?.props ?? {};
+  // Afgerond op (R55): bijhouden door de server, niet door wie aanpast.
+  const completed = completedPatch(schema, before as Props, { ...(before as Props), ...(patchProps as Props) }, new Date().toISOString());
   await db
     .update(pages)
     .set({
-      props: sql`coalesce(${pages.props}, '{}'::jsonb) || ${JSON.stringify(patchProps)}::jsonb`,
+      props: sql`coalesce(${pages.props}, '{}'::jsonb) || ${JSON.stringify({ ...patchProps, ...completed })}::jsonb`,
       ...(patch.title === undefined ? {} : { title: patch.title.slice(0, 300) }),
       updatedBy: user.id,
       updatedAt: new Date(),

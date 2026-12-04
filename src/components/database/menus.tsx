@@ -45,7 +45,7 @@ import {
   CalendarDays,
   ChartGantt,
   ClipboardList,
-  Undo2, NotebookText } from "lucide-react";
+  Undo2, NotebookText, CalendarCheck } from "lucide-react";
 import {
   COLORS,
   COLOR_LABELS,
@@ -106,6 +106,7 @@ export const TYPE_ICONS: Record<PropertyType, typeof Type> = {
   id: Fingerprint,
   createdTime: Clock,
   lastEditedTime: Clock,
+  completedTime: CalendarCheck,
   createdBy: UserRound,
   lastEditedBy: UserRound,
 };
@@ -536,6 +537,7 @@ function opsFor(type: PropertyType | "title"): FilterOp[] {
     case "date":
     case "createdTime":
     case "lastEditedTime":
+    case "completedTime":
       return ["today", "onOrBeforeToday", "overdue", "thisWeek", "next7", "isEmpty", "isNotEmpty"];
     case "person":
     case "createdBy":
@@ -696,7 +698,7 @@ export function ViewSettings({
   const [deleted, setDeleted] = useState<{ id: string; title: string; deletedAt: Date | null }[] | null>(null);
   const setView = (patch: Partial<View>) => onSave({ ...schema, views: schema.views.map((v) => (v.id === view.id ? { ...v, ...patch } : v)) });
   const groupable = groupableProperties(schema);
-  const dates = schema.properties.filter((p) => ["date", "createdTime", "lastEditedTime"].includes(p.type));
+  const dates = schema.properties.filter((p) => ["date", "createdTime", "lastEditedTime", "completedTime"].includes(p.type));
   const visible = view.visible ?? schema.properties.map((p) => p.id);
   const reset = () => { setPanel("main"); setConfirmDelete(false); setCopied(false); };
   const ro = !schemaEditable;

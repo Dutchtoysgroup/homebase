@@ -1344,8 +1344,13 @@ Dit staat in fase 2.
   *schrijf een update* kunnen *bij het hoofditem*; {item} blijft het subitem. Een automatisering op items draait niet
   meer voor subitems (zoals in Monday). Met twee recepten (*Subitem te laat* en *Subitem klaar*). Daarmee kunnen alle
   vier de actieve automatiseringen van Campagneplanning (#2 en #3 nu ook) en #3, #5 en #6 van Business Automation
-  Tasks. Kolom `board_automations.level`; in de MCP `level` en `on: "parent"` bij `save_board_automation`. Nog niet:
-  de slimme kolom *Afgerond op*.
+  Tasks. Kolom `board_automations.level`; in de MCP `level` en `on: "parent"` bij `save_board_automation`.
+- **Gebouwd (versie 1.39.0): de slimme kolom *Afgerond op*** (kolomkiezer, groep Automatisch). Komt de status in de
+  groep klaar (niet *gestopt*), dan zet de server het tijdstip; gaat hij terug, dan wordt het leeg. Zelf invullen kan
+  niet, ook niet via de API. Op een bord met subitems kijkt het veld naar de status van zijn eigen niveau. Voeg je de
+  kolom later toe, dan krijgen items die al klaar zijn het moment uit het activiteitenlog (anders blijft het leeg).
+  Telt als datum in filters, sorteren, de kalender en de export. Automatisering #8 van Campagneplanning ("zet Datum
+  afgerond") is daarmee overbodig. Type `completedTime`; code: `completedPatch` in `src/lib/db-model.ts`.
 
 **Borden en werkruimtes**
 

@@ -122,6 +122,7 @@ export function ValueDisplay({ property, value, people }: { property: Property; 
       );
     case "createdTime":
     case "lastEditedTime":
+    case "completedTime":
       return <span className="date-value muted">{formatDate(value as DateValue)}</span>;
     case "formula":
     case "rollup":

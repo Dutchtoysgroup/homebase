@@ -84,6 +84,7 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
     case "id":
     case "createdTime":
     case "lastEditedTime":
+    case "completedTime":
     case "createdBy":
     case "lastEditedBy":
       throw new PropError(`"${prop.name}" rekent Homebase zelf uit.`);

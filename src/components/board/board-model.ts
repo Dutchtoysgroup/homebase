@@ -47,6 +47,7 @@ export const COLUMN_CHOICES: ColumnChoice[] = [
   { key: "createdTime", type: "createdTime", label: "Gemaakt op", hint: "Wanneer het item gemaakt is", group: "Automatisch", also: "creation log" },
   { key: "createdBy", type: "createdBy", label: "Gemaakt door", hint: "Wie het item gemaakt heeft", group: "Automatisch", also: "creation log" },
   { key: "lastEditedTime", type: "lastEditedTime", label: "Laatst bewerkt", hint: "Wanneer het laatst iets veranderde", group: "Automatisch", also: "last updated" },
+  { key: "completedTime", type: "completedTime", label: "Afgerond op", hint: "Wanneer de status op klaar kwam; leeg als hij terug gaat", group: "Automatisch", also: "completion date datum afgerond klaar" },
   { key: "lastEditedBy", type: "lastEditedBy", label: "Laatst bewerkt door", hint: "Wie het laatst iets veranderde", group: "Automatisch", also: "last updated" },
   { key: "deadlineStatus", type: "date", label: "Deadline met status", hint: "Een deadline die rood wordt als hij verlopen is en het item nog niet klaar is", group: "Pakketjes", also: "date status combo" },
 ];

@@ -59,7 +59,7 @@ export function standardStatusOptions(): Option[] {
 
 export const PROPERTY_TYPES = [
   "text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place", "files",
-  "relation", "timeTracking", "rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy",
+  "relation", "timeTracking", "rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy", "completedTime",
 ] as const;
 export type PropertyType = (typeof PROPERTY_TYPES)[number];
 export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
@@ -85,17 +85,18 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
   lastEditedTime: "Laatst bewerkt om",
   createdBy: "Gemaakt door",
   lastEditedBy: "Laatst bewerkt door",
+  completedTime: "Afgerond op",
 };
 
 /** Velden die Homebase zelf uitrekent; je typt er niets in. */
-export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(["rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy", "timeTracking"]);
+export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(["rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy", "timeTracking", "completedTime"]);
 export const isComputed = (type: PropertyType) => COMPUTED_TYPES.has(type);
 
 /** Groepen in het menu "Type kiezen", zoals in Notion. */
 export const PROPERTY_TYPE_GROUPS: { label: string; types: PropertyType[] }[] = [
   { label: "Basis", types: ["text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place", "files"] },
   { label: "Gekoppeld en berekend", types: ["relation", "rollup", "formula", "id", "timeTracking"] },
-  { label: "Automatisch", types: ["createdTime", "lastEditedTime", "createdBy", "lastEditedBy"] },
+  { label: "Automatisch", types: ["createdTime", "lastEditedTime", "createdBy", "lastEditedBy", "completedTime"] },
 ];
 
 export const ROLLUP_FNS = ["count", "countNotEmpty", "sum", "average", "min", "max", "list", "percentChecked"] as const;
@@ -456,7 +457,8 @@ export function cleanValue(property: Property, value: unknown): PropValue {
     case "lastEditedTime":
     case "createdBy":
     case "lastEditedBy":
-      return null; // wordt uitgerekend, niet opgeslagen
+    case "completedTime":
+      return null; // wordt uitgerekend (Afgerond op: door de server bijgehouden), niet door jou ingevuld
     case "number":
       return typeof value === "number" && Number.isFinite(value) ? value : null;
     case "checkbox":
@@ -995,6 +997,28 @@ export function withDefaults(schema: DbSchema, props: Props): Props {
       const first = p.options?.find((o) => o.group === "todo") ?? p.options?.[0];
       if (first) out[p.id] = first.id;
     }
+  }
+  return out;
+}
+
+/**
+ * "Afgerond op" (R55): komt de status van een rij in de groep klaar, dan krijgt elk veld van dit type het tijdstip;
+ * gaat de status terug, dan wordt het leeg. Zo is er geen automatisering "zet datum afgerond" meer nodig. Kijkt naar de
+ * eerste statuskolom van het niveau van de rij (item of subitem). Geeft alleen wat er moet veranderen.
+ */
+export function completedPatch(schema: DbSchema, before: Props, after: Props, stamp: string): Props {
+  const fields = schema.properties.filter((p) => p.type === "completedTime");
+  if (!fields.length) return {};
+  const level = schemaForLevel(schema, isSubitemRow(schema, after));
+  const status = firstOfType(level, "status");
+  if (!status) return {};
+  const wasDone = statusGroupOf(status, before[status.id] ?? null) === "done";
+  const isDone = statusGroupOf(status, after[status.id] ?? null) === "done";
+  const out: Props = {};
+  for (const f of fields) {
+    if (!level.properties.some((p) => p.id === f.id)) continue;
+    if (isDone && (!wasDone || typeof after[f.id] !== "string")) out[f.id] = stamp;
+    else if (!isDone && after[f.id] != null) out[f.id] = null;
   }
   return out;
 }
