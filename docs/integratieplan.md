@@ -758,6 +758,9 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
 - **Voorstel:** kies vóór mijlpaal B één van de twee. Mijn advies: Electron houden, want die heeft updates,
   signering en de workflow al. Zet Tauri in een eigen branch of archiveer hem. Ben je echt van plan over te stappen,
   dan is dat een eigen project, los van dit plan.
+- **Gedaan (4 december):** Electron blijft. De Tauri-testversie is uit de repository gehaald; hij staat nog in de
+  geschiedenis (commit `6df0e62`, map `desktop-rust/`) en is met `git checkout 6df0e62 -- desktop-rust` terug te
+  halen.
 
 **R49. Wat als de verbinding wegvalt?**
 - Pagina's synchroniseren via Yjs en kunnen een korte onderbreking aan. Borden en Mijn werk niet: een wijziging die
