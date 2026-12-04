@@ -1743,6 +1743,14 @@ Een tabel `item_activity` legt elke kolomwijziging vast: wie, wat, van, naar en 
 - Hij wordt gevuld op de plek waar `updateRow` nu al automatiseringen en volgers aanroept.
 - Hij voedt het tabblad Activiteit, het log per bord, ongedaan maken en dashboards over tijd.
 - Verborgen kolommen blijven verborgen, ook in het log en voor externen.
+- **Gebouwd (versie 1.39.0):** tabel `item_activity`, gevuld in `createRow`, `updateRow`, `deleteRow` en
+  `restoreRow` (dus ook voor wijzigingen via de API, de MCP, notities en automatiseringen; die laatste met de naam van
+  de automatisering erbij). Eén regel per veld met van en naar; dezelfde persoon die binnen twee minuten hetzelfde
+  veld nog eens aanpast, krijgt geen nieuwe regel, en wie het terugzet naar de oude waarde, laat de regel verdwijnen.
+  In het itempaneel het tabblad **Activiteit**, en boven het bord de knop **Activiteit** met het log van het hele
+  bord. Per gewijzigd veld een knop **Terugzetten** (met dezelfde rechten als zelf aanpassen). Afgeschermde kolommen
+  en groepen blijven verborgen. API en MCP: `get_activity` en `revert_activity`. Nog niet: dashboards over tijd en
+  opruimen van heel oude regels.
 
 ### 4.7 Automatiseringen
 **Nieuwe triggers:**

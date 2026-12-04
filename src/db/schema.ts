@@ -662,6 +662,29 @@ export const importJobs = app.table("import_jobs", {
 });
 
 /**
+ * Activiteitenlog (4.6): elke wijziging aan een rij van een database of bord. Eén regel per veld: wie, welk veld (of
+ * "title" voor de naam), van, naar en wanneer. Snel na elkaar hetzelfde veld aanpassen wordt één regel. `via` noemt
+ * een automatisering of "terugzetten". Kolommen die je niet mag zien, blijven ook hier verborgen.
+ */
+export const itemActivity = app.table(
+  "item_activity",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    databaseId: uuid("database_id").notNull(),
+    rowId: uuid("row_id").notNull(),
+    actorId: uuid("actor_id"),
+    /** created, updated, deleted, restored */
+    kind: text("kind").notNull(),
+    property: text("property"),
+    before: jsonb("before"),
+    after: jsonb("after"),
+    via: text("via"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("item_activity_row_idx").on(t.rowId, t.at.desc()), index("item_activity_db_idx").on(t.databaseId, t.at.desc())],
+);
+
+/**
  * Pushmeldingen op een apparaat (R23): één rij per browser of telefoon die toestemming gaf. De sleutels zijn die van
  * de browser zelf (openbaar en een gedeeld geheim per abonnement); verloopt een abonnement, dan ruimen we de rij op.
  */

@@ -1318,6 +1318,20 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "get_activity",
+    description: "Het activiteitenlog: wie wat wanneer aanpaste, nieuwste eerst. Geef rowId (één item) of databaseId (een heel bord). Per regel: kind (created, updated, deleted, restored), field, from, to, via (automatisering of terugzetten), at en sentence (de zin zoals in de app). before = een tijdstip om verder terug te bladeren. Kolommen en groepen die je niet mag zien, staan er niet in.",
+    input: z.object({ rowId: uuid.optional(), databaseId: uuid.optional(), limit: z.number().int().min(1).max(200).optional(), before: z.iso.datetime().optional() }),
+    write: false,
+    run: async (user, i) => (await import("@/lib/activity")).listActivity(user, { rowId: i.rowId, databaseId: i.databaseId }, { limit: i.limit, before: i.before }),
+  }),
+  tool({
+    name: "revert_activity",
+    description: "Zet één wijziging uit het activiteitenlog terug (id uit get_activity, alleen als canRevert): het veld krijgt weer de waarde van daarvoor.",
+    input: z.object({ id: uuid }),
+    write: true,
+    run: async (user, { id }) => (await import("@/lib/activity")).revertActivity(user, id),
+  }),
+  tool({
     name: "list_deleted_rows",
     description: "Verwijderde rijen van een database, om terug te zetten met restore_row.",
     input: z.object({ databaseId: uuid }),

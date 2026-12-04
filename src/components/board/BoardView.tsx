@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Lock, Plus, Search, UserRound, Zap } from "lucide-react";
+import { History, Lock, Plus, Search, UserRound, Zap } from "lucide-react";
 import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, subitemsOf, type Option, type Row, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
@@ -11,6 +11,7 @@ import { TemplateMenu } from "@/components/database/TemplateMenu";
 import { useDatabase, useUndoShortcut } from "@/components/database/useDatabase";
 import { RulesDialog, type RuleTarget } from "./RulesDialog";
 import { AutomationsDialog } from "./AutomationsDialog";
+import { ActivityDialog } from "./ActivityDialog";
 import { showToast } from "@/components/Toast";
 import { restoreDatabaseRow } from "@/app/actions";
 import { t } from "@/lib/teksten";
@@ -37,6 +38,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [rules, setRules] = useState<RuleTarget | null>(null);
   const [automations, setAutomations] = useState(false);
+  const [activity, setActivity] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   /** Archiefgroepen staan standaard dicht; deze heb je in dit bezoek opengeklapt (R5). */
   const [openArchive, setOpenArchive] = useState<Set<string>>(new Set());
@@ -271,6 +273,9 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
           <button type="button" className="btn ghost small" onClick={() => setAutomations(true)}>
             <Zap aria-hidden /> Automatiseringen{access.automationCount ? ` (${access.automationCount})` : ""}
           </button>
+          <button type="button" className="btn ghost small" onClick={() => setActivity(true)}>
+            <History aria-hidden /> {t("activiteit.titel")}
+          </button>
           <span className="muted db-count">{itemCount} {itemCount === 1 ? "item" : "items"}</span>
           {!access.manage && (lockedCols.size > 0 || lockedGroups.size > 0) && (
             <span className="tag neutral" title="Op sommige kolommen of groepen staan rechten. Wie volledige toegang tot het bord heeft, beheert die.">
@@ -436,6 +441,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             onChanged={() => void api.reload()}
           />
         )}
+        {activity && <ActivityDialog boardId={databaseId} onClose={() => setActivity(false)} onReverted={() => void api.reload(true)} />}
         {rules && <RulesDialog boardId={databaseId} target={rules} onClose={() => setRules(null)} onSaved={() => void api.reload()} />}
       </div>
     </DbExtProvider>

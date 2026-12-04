@@ -171,7 +171,7 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
     today,
     appUrl: appUrl(),
   };
-  const set = (props: Props, title?: string) => dbs.updateRow(ctx.runner, item!.id, { props, title });
+  const set = (props: Props, title?: string) => dbs.updateRow(ctx.runner, item!.id, { props, title }, { via: ctx.input.name || "Automatisering" });
 
   switch (a.type) {
     case "setValue":

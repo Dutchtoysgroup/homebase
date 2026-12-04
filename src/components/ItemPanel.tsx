@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Bell, ChevronRight, CornerLeftUp, ExternalLink, FileText, ListTree, Maximize2, MessageSquare, Minimize2, NotebookText, X } from "lucide-react";
+import { Bell, ChevronRight, CornerLeftUp, ExternalLink, FileText, History, ListTree, Maximize2, MessageSquare, Minimize2, NotebookText, X } from "lucide-react";
+import { ActivityList } from "@/components/ActivityList";
+import { t } from "@/lib/teksten";
 import { addSubitemAction, getBacklinksAction, getItemPanel, openNote, setReminderAction } from "@/app/actions";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import type { Backlink } from "@/lib/backlinks";
@@ -159,6 +161,9 @@ function ItemPanel({ itemId }: { itemId: string }) {
             <button type="button" role="tab" aria-selected={tab === "document"} className={tab === "document" ? "active" : ""} onClick={() => pickTab("document")}>
               <FileText aria-hidden /> Document
             </button>
+            <button type="button" role="tab" aria-selected={tab === "activity"} className={tab === "activity" ? "active" : ""} onClick={() => pickTab("activity")}>
+              <History aria-hidden /> {t("activiteit.titel")}
+            </button>
             {data.database.isBoard && !data.parent && (
               <button type="button" role="tab" aria-selected={effectiveTab === "subitems"} className={effectiveTab === "subitems" ? "active" : ""} onClick={() => pickTab("subitems")}>
                 <ListTree aria-hidden /> Subitems{data.subitems.length > 0 && <span className="muted"> · {data.subitems.filter((s) => s.statusGroup !== "done" && s.statusGroup !== "closed").length} open</span>}
@@ -194,6 +199,11 @@ function ItemPanel({ itemId }: { itemId: string }) {
             </section>
           )}
           {effectiveTab === "document" && <ItemDocument key={`d-${data.id}`} itemId={data.id} />}
+          {effectiveTab === "activity" && (
+            <section className="item-panel-section" aria-label={t("activiteit.titel")}>
+              <ActivityList key={`a-${data.id}`} rowId={data.id} onReverted={() => (load(), announceRowsChanged())} />
+            </section>
+          )}
           {effectiveTab === "updates" && (
             <section className="item-panel-section" aria-label="Updates">
               <Comments key={`c-${data.id}`} pageId={data.id} variant="item" />
@@ -271,7 +281,7 @@ function ItemNotes({ itemId }: { itemId: string }) {
   );
 }
 
-type PanelTab = "updates" | "document" | "subitems";
+type PanelTab = "updates" | "document" | "subitems" | "activity";
 
 function readPref(key: string, fallback: string): string {
   try {

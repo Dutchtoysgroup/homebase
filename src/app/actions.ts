@@ -1090,3 +1090,21 @@ export async function restartTourAction() {
   revalidatePath("/", "layout");
   redirect("/mijn-werk");
 }
+
+// ---- Activiteitenlog (4.6) ----
+
+export async function getActivityAction(by: { rowId?: string; databaseId?: string }, before?: string) {
+  const user = await requireUser();
+  return commentAction(async () => ({
+    entries: await (await import("@/lib/activity")).listActivity(
+      user,
+      { rowId: by.rowId ? id.parse(by.rowId) : undefined, databaseId: by.databaseId ? id.parse(by.databaseId) : undefined },
+      { limit: 50, before: before ? z.iso.datetime().parse(before) : undefined },
+    ),
+  }));
+}
+
+export async function revertActivityAction(activityId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await import("@/lib/activity")).revertActivity(user, id.parse(activityId)));
+}

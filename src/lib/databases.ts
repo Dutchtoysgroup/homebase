@@ -736,7 +736,10 @@ export async function createRow(
       .returning(rowColumns);
     return r;
   });
-  if (!opts.quiet) await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props), schema);
+  if (!opts.quiet) {
+    await (await import("./activity")).recordEvent(user, databaseId, row.id, "created", viaForm ? "formulier" : null);
+    await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props), schema);
+  }
   if (schema.board && !opts.quiet) {
     await fireItemEvent(user, databaseId, row.id, { kind: "created", before: null, after: { title: row.title, props: (row.props as Props | null) ?? {} } });
     // Een automatisering kan het nieuwe item al hebben aangepast (eigenaar, status, groep): geef de stand van nu terug.
@@ -752,7 +755,13 @@ async function requireRow(user: CurrentUser, rowId: string) {
   return access;
 }
 
-export async function updateRow(user: CurrentUser, rowId: string, patch: { title?: string; props?: Record<string, unknown> }) {
+export async function updateRow(
+  user: CurrentUser,
+  rowId: string,
+  patch: { title?: string; props?: Record<string, unknown> },
+  /** `via`: voor het activiteitenlog, de naam van een automatisering of "terugzetten". */
+  opts: { via?: string } = {},
+) {
   const access = await requireRow(user, rowId);
   const schema = await loadSchema(access.page.parentId!);
   // Samenvoegen in de database zelf, zodat twee mensen die tegelijk verschillende cellen van dezelfde rij aanpassen elkaars wijziging niet wissen.
@@ -765,8 +774,9 @@ export async function updateRow(user: CurrentUser, rowId: string, patch: { title
   }
   await checkRelations(user, schema, patchProps);
   const hasPeople = schema.properties.some((p) => p.type === "person" && p.id in patchProps);
-  const prior = schema.board ? await rowState(rowId) : null;
-  const before = prior?.props ?? (hasPeople ? ((await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { props: true } }))?.props as Props | null) ?? {} : {});
+  // De stand van vóór de wijziging: voor het activiteitenlog, toewijzingen en automatiseringen.
+  const prior = await rowState(rowId);
+  const before = prior?.props ?? {};
   await db
     .update(pages)
     .set({
@@ -776,6 +786,11 @@ export async function updateRow(user: CurrentUser, rowId: string, patch: { title
       updatedAt: new Date(),
     })
     .where(eq(pages.id, rowId));
+  if (prior) {
+    const { changesOf } = await import("./activity-model");
+    const changes = changesOf(schema, prior, { title: patch.title === undefined ? undefined : patch.title.slice(0, 300), props: patchProps as Props });
+    await (await import("./activity")).recordChanges(user, access.page.parentId!, rowId, changes, opts.via);
+  }
   if (hasPeople) await notifyAssigned(user, rowId, access.page.parentId!, addedPeople(schema, before, patchProps), schema);
   const changed = [...(patch.title === undefined ? [] : ["Naam"]), ...schema.properties.filter((p) => p.id in patchProps).map((p) => p.name)];
   if (changed.length) await (await import("./follows")).notifyFollowersOfChange(user, rowId, changed);
@@ -796,6 +811,7 @@ export async function deleteRow(user: CurrentUser, rowId: string) {
     .update(pages)
     .set({ deletedAt: new Date(), deletedBy: user.id })
     .where(and(inArray(pages.id, ids), isNull(pages.deletedAt)));
+  await (await import("./activity")).recordEvent(user, access.page.parentId!, rowId, "deleted");
   if (prior) await fireItemEvent(user, access.page.parentId!, rowId, { kind: "deleted", before: prior, after: prior });
 }
 
@@ -828,6 +844,7 @@ export async function restoreRow(user: CurrentUser, rowId: string) {
   if (!row.deletedAt) return;
   const ids = await descendantIds(rowId);
   await db.update(pages).set({ deletedAt: null, deletedBy: null }).where(and(inArray(pages.id, ids), eq(pages.deletedAt, row.deletedAt)));
+  await (await import("./activity")).recordEvent(user, row.parentId, rowId, "restored");
 }
 
 export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: string | null) {
@@ -1202,4 +1219,13 @@ export async function relationTargets(user: CurrentUser) {
   }
   for (const p of sb.sharedWithMe) if (p.kind === "database") out.push({ id: p.id, title: p.title || "Naamloze database", spaceName: "Gedeeld met mij" });
   return out;
+}
+
+/** Schema en rechten binnen een database voor deze gebruiker (activiteitenlog en andere lezers). */
+export async function databaseScope(user: CurrentUser, databaseId: string) {
+  const access = await getPageAccess(user, databaseId);
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  const schema = await loadSchema(databaseId);
+  const { perms } = await boardPerms(user, databaseId, schema, access.level);
+  return { schema, perms, level: access.level };
 }
