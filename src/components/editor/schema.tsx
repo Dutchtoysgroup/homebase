@@ -23,16 +23,28 @@ export interface ChartProps {
   onlyOpen: boolean;
 }
 
+/** Kalender over borden (plan 4.8); `sources` is JSON (zie src/lib/calendar-block.ts). */
+export interface CalendarProps {
+  title: string;
+  sources: string;
+  colorBy: string;
+  label: string;
+  range: string;
+  weekends: boolean;
+}
+
 export const renderers: {
   mention: (props: MentionProps) => ReactNode;
   database: (props: { databaseId: string; viewId: string }) => ReactNode;
   chart: (props: { props: ChartProps; update: (patch: Partial<ChartProps>) => void; editable: boolean }) => ReactNode;
+  calendar: (props: { props: CalendarProps; update: (patch: Partial<CalendarProps>) => void; editable: boolean }) => ReactNode;
 } = {
   // Op de server (export, Markdown) is er geen browser-weergave; dan een korte tekst in plaats van niets, want
   // BlockNote verwacht bij elk blok een element.
   mention: ({ label }) => label,
   database: () => <p>[Database]</p>,
   chart: ({ props }) => <p>[Grafiek{props.title ? `: ${props.title}` : ""}]</p>,
+  calendar: ({ props }) => <p>[Kalender{props.title ? `: ${props.title}` : ""}]</p>,
 };
 
 const Mention = createReactInlineContentSpec(
@@ -97,9 +109,38 @@ const ChartBlock = createReactBlockSpec(
   },
 )();
 
+/** Kalender over borden (plan 4.8): de items van een of meer borden in één maand- of weekkalender. */
+const CalendarBlock = createReactBlockSpec(
+  {
+    type: "calendar",
+    propSchema: {
+      title: { default: "" },
+      sources: { default: "[]" },
+      colorBy: { default: "board" },
+      label: { default: "none" },
+      range: { default: "month" },
+      weekends: { default: true },
+    },
+    content: "none",
+  },
+  {
+    // Zoals het bord: klikken en slepen in de kalender zijn voor de kalender, niet voor de editor.
+    meta: { selectable: false },
+    render: ({ block, editor }) => (
+      <>
+        {renderers.calendar({
+          props: block.props as CalendarProps,
+          editable: editor.isEditable,
+          update: (patch) => editor.updateBlock(block, { props: patch as never }),
+        })}
+      </>
+    ),
+  },
+)();
+
 export const editorSchema = withMultiColumn(
   BlockNoteSchema.create({
-    blockSpecs: { ...defaultBlockSpecs, database: DatabaseBlock, chart: ChartBlock },
+    blockSpecs: { ...defaultBlockSpecs, database: DatabaseBlock, chart: ChartBlock, calendar: CalendarBlock },
     inlineContentSpecs: { ...defaultInlineContentSpecs, mention: Mention },
   }),
 );

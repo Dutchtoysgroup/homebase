@@ -1755,6 +1755,19 @@ Daarbij:
 - je sleept een item om de datum te verzetten;
 - met "+" maak je een item op die dag.
 
+**Gebouwd (versie 1.39.0):** het blok *Kalender over borden* (`/kalender`).
+- Per bord kies je de datumkolom van de items en apart die van de subitems (standaard de deadline van het bord;
+  ook een samentelling zoals *Volgende deadline*, of een periode zoals *Looptijd*), en welke groepen meedoen: alle
+  zonder archief, *de bovenste groep* (schuift mee) of een eigen keuze. Subitems horen bij de groep van hun hoofditem.
+- Kleur per bord, persoon (of combinatie van personen), status of groep, met legenda; subitems krijgen de kleur van
+  hun hoofditem. Achter de naam: niets, de eigenaar of het hoofditem. Maand of week, weekenden aan of uit, "+3 meer"
+  op een volle dag.
+- Klik opent het itempaneel, slepen verzet de datum (alleen met bewerkrecht op dat bord), "+" maakt een item op die
+  dag (in de eerste groep die meedoet). Elk bord wordt opgehaald met jouw rechten.
+- Via de API en MCP: een blok van type `calendar` in `write_page_content`.
+- Nog open: de kopregel met gedeelde filters voor alle blokken (punt 4), "alleen de laagste subitems", uren tonen en
+  itemnamen verbergen.
+
 **2. Grafiek over borden.** Het bestaande grafiekblok met meerdere borden als bron, en ook *over tijd* (uit het
 activiteitenlog).
 

@@ -302,7 +302,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "write_page_content",
-    description: "Schrijf de inhoud van een pagina: vervang alles (replace) of zet het achteraan (append). Geef Markdown, of BlockNote-blokken (zoals get_page met format=blocks ze geeft). Wordt samengevoegd met wat iemand tegelijk in de browser typt. Een grafiek voor een dashboard is een blok van type chart met props databaseId, kind (bar, donut of number), groupBy (veld-id), metric (count, sum:veld-id of avg:veld-id), title en onlyOpen.",
+    description: "Schrijf de inhoud van een pagina: vervang alles (replace) of zet het achteraan (append). Geef Markdown, of BlockNote-blokken (zoals get_page met format=blocks ze geeft). Wordt samengevoegd met wat iemand tegelijk in de browser typt. Een grafiek voor een dashboard is een blok van type chart met props databaseId, kind (bar, donut of number), groupBy (veld-id), metric (count, sum:veld-id of avg:veld-id), title en onlyOpen. Een kalender over borden is een blok van type calendar met props title, sources (JSON-tekst: een lijst van { databaseId, dateProperty (veld-id; leeg = de deadline van het bord), subitemDateProperty (veld-id, leeg = deadline van de subitems, null = geen subitems), groups (\"all\", \"top\" of een lijst met groep-id's) }, maximaal 10), colorBy (board, person, status of group), label (none, owner of parent), range (month of week) en weekends (true/false).",
     input: z.object({
       pageId: uuid,
       mode: z.enum(["replace", "append"]),

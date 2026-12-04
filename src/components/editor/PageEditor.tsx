@@ -29,6 +29,7 @@ import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events"
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
+import { CalendarBlockView } from "./CalendarBlock";
 import { ChartBlockView } from "./ChartBlock";
 import { TaskChip } from "./TaskChip";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
@@ -76,6 +77,7 @@ function MentionChip({ kind, targetId, label }: { kind: string; targetId: string
 renderers.mention = (props: MentionProps) => <MentionChip {...props} />;
 renderers.database = (props) => <DatabaseBlockView {...props} />;
 renderers.chart = (props) => <ChartBlockView {...props} />;
+renderers.calendar = (props) => <CalendarBlockView {...props} />;
 
 const dictionary = { ...coreLocales.nl, multi_column: multiColumnLocales.nl };
 
@@ -436,6 +438,14 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
           icon: menuIcon(ChartColumn),
           aliases: ["grafiek", "dashboard", "diagram", "chart", "taart", "staaf", "widget"],
           onItemClick: () => insertAfterCursor([{ type: "chart", props: {} }]),
+        },
+        {
+          title: "Kalender over borden",
+          subtext: "De items van een of meer borden in één kalender, op hun deadline (voor een dashboard)",
+          group: "Databases",
+          icon: menuIcon(CalendarDays),
+          aliases: ["kalender", "agenda", "calendar", "dashboard", "widget", "planning", "deadlines"],
+          onItemClick: () => insertAfterCursor([{ type: "calendar", props: {} }]),
         },
         {
           title: "Taak maken van deze regel",
