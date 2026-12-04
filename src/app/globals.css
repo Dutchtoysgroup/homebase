@@ -846,7 +846,8 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
   .page { width: calc(100% - 24px); margin: 12px auto 48px; padding: 32px 24px 48px; border-radius: 14px; }
 }
 @media (max-width: 760px) {
-  .shell { grid-template-columns: 1fr; }
+  /* Korte pagina's niet omlaag schuiven: de extra hoogte gaat niet naar de balk bovenaan. */
+  .shell { grid-template-columns: 1fr; align-content: start; }
   .sidebar-resizer { display: none; }
   .mobile-bar { display: flex; }
   .sidebar {
@@ -2282,3 +2283,37 @@ button.mw-stat { cursor: pointer; }
 .activity-empty { font-size: 13.5px; }
 .activity-dialog { width: min(640px, calc(100vw - 24px)); }
 .activity-dialog-body { max-height: min(70vh, 640px); overflow-y: auto; }
+
+/* Borden (4.10): het eigen scherm met al je borden */
+.boards-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.boards-search { flex: 1 1 240px; display: flex; align-items: center; gap: 6px; position: relative; }
+.boards-search svg { position: absolute; left: 10px; width: 15px; height: 15px; opacity: .55; pointer-events: none; }
+.boards-search input { width: 100%; padding-left: 32px; }
+.boards-bar .btn svg { width: 15px; height: 15px; }
+.boards-new { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 12px; padding: 14px; align-items: end; }
+.boards-new label { display: grid; gap: 4px; font-size: 13px; }
+.boards-new label span { color: var(--muted-foreground); }
+.boards-new-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+.boards-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hairline); }
+.boards-row { display: flex; align-items: center; gap: 12px; padding: 4px 4px; border-bottom: 1px solid var(--hairline); }
+.boards-row:hover { background: var(--secondary); }
+.boards-link { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; padding: 6px 4px; color: inherit; text-decoration: none; border-radius: 6px; }
+.boards-link:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.boards-icon { width: 22px; display: grid; place-items: center; font-size: 17px; flex: none; }
+.boards-icon svg { width: 17px; height: 17px; color: var(--muted-foreground); }
+.boards-name { display: grid; min-width: 0; }
+.boards-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boards-sub { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boards-fav { width: 14px; height: 14px; flex: none; color: var(--muted-foreground); }
+.boards-stats { display: flex; gap: 12px; align-items: center; font-size: 13px; flex: none; white-space: nowrap; }
+.boards-late { color: var(--destructive, #c94a3a); font-weight: 500; }
+.boards-mine { color: var(--primary); font-weight: 500; }
+.boards-when { min-width: 64px; text-align: right; }
+.boards-count { font-size: 13px; font-weight: 400; margin-left: 4px; }
+@media (max-width: 640px) {
+  .boards-new { grid-template-columns: 1fr; }
+  .boards-row { flex-wrap: wrap; gap: 2px 12px; padding: 6px 4px; }
+  .boards-link { flex-basis: 100%; padding-bottom: 0; }
+  .boards-stats { padding: 0 4px 4px 36px; gap: 10px; }
+  .boards-when { min-width: 0; }
+}

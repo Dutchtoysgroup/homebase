@@ -402,6 +402,16 @@ export async function newDatabase(form: FormData) {
   redirect(`/p/${page.id}`);
 }
 
+/** Nieuw bord vanaf het scherm Borden: in de wortel van een ruimte, met de bordindeling; opent het daarna. */
+export async function newBoardAction(form: FormData) {
+  const user = await requireUser();
+  const spaceId = id.parse(str(form, "spaceId"));
+  const title = z.string().trim().min(1).max(200).parse(str(form, "title"));
+  const page = await dbs.createDatabase(user, { parentId: null, spaceId }, { template: "bord", title });
+  revalidatePath("/", "layout");
+  redirect(`/p/${page.id}`);
+}
+
 /** Database midden op een pagina (R12): maakt hem als subpagina en geeft het id terug voor het blok in de editor. */
 export async function newInlineDatabase(parentId: string, template: string) {
   const user = await requireUser();

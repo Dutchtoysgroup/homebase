@@ -1833,6 +1833,13 @@ focustijd.
 - **Zijbalk:** Zoeken · **Mijn werk** · **Inbox** · Notities · Overzicht · Focus · Uren.
 - **Zoeken en Ctrl+K** laten zien wat elk resultaat is (pagina, bord, item, to-do, notitie) en tonen de status.
 - **Ctrl+K krijgt acties:** *Nieuwe to-do*, *Nieuwe notitie*, *Nieuw item op…*.
+- **Borden als eigen plek (besluit 4 december 2026, gebouwd in 1.39.0).** Borden staan niet meer in de paginaboom van
+  de zijbalk, maar hebben een eigen ingang **Borden**, direct onder Mijn werk. Dat scherm (`/borden`) toont al je
+  borden per ruimte (gedeelde ruimtes, privé, en *Gedeeld met mij*), met zoeken, sorteren op naam of laatst
+  bijgewerkt, je favoriete borden bovenaan en per bord het aantal open items, te late items en items van jou
+  (afgeschermde kolommen en groepen tellen niet mee). **Nieuw bord** vraagt een naam en een ruimte. Een bord dat op een
+  pagina staat, blijft daar gewoon zichtbaar; op Borden staat erbij op welke pagina. Ctrl+K kent *Borden* en *Nieuw
+  bord*; de rondleiding en de gids wijzen het aan. API en MCP: `list_boards`.
 
 ### 4.11 Externen: meekijken en meewerken, standaard niets
 **Uitgangspunt:** een externe ziet **niets**, behalve wat je expliciet met diegene deelt. Delen gebeurt altijd via

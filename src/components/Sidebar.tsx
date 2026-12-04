@@ -21,9 +21,22 @@ function initials(name: string) {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
 }
 
+/**
+ * Borden staan niet in de paginaboom maar op hun eigen plek (Borden, 4.10). Een bord op een pagina blijft gewoon op die
+ * pagina staan. Wat onder een bord hangt (zelden), schuift op naar de pagina erboven.
+ */
+function withoutBoards<T extends { id: string; parentId: string | null; board?: boolean }>(items: T[]): T[] {
+  const boards = new Map(items.filter((p) => p.board).map((p) => [p.id, p.parentId]));
+  if (!boards.size) return items;
+  const up = (id: string | null): string | null => (id && boards.has(id) ? up(boards.get(id) ?? null) : id);
+  return items.filter((p) => !p.board).map((p) => (p.parentId && boards.has(p.parentId) ? { ...p, parentId: up(p.parentId) } : p));
+}
+
 export async function Sidebar({ user }: { user: CurrentUser }) {
   const data = await getSidebar(user);
   const favoriteIds = data.favorites.map((f) => f.id);
+  // Gedeelde pagina's die geen bord zijn; gedeelde borden staan op Borden.
+  const sharedPages = data.sharedWithMe.filter((p) => !p.board);
   return (
     <nav className="sidebar" aria-label="Werkplek">
       <div className="brand-row">
@@ -38,6 +51,9 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <SearchButton />
         <NavLink href="/mijn-werk">
           <ListChecks className="icon" aria-hidden /> Mijn werk
+        </NavLink>
+        <NavLink href="/borden">
+          <Kanban className="icon" aria-hidden /> {t("borden.titel")}
         </NavLink>
         <NavLink href="/overzicht">
           <House className="icon" aria-hidden /> Overzicht
@@ -71,7 +87,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
               <SubmitButton className="add-btn" aria-label="Nieuwe privé-pagina" title="Nieuwe pagina"><Plus aria-hidden /></SubmitButton>
             </form>
           </h4>
-          <PageTree items={data.privateSpace.pages} canAdd favoriteIds={favoriteIds} />
+          <PageTree items={withoutBoards(data.privateSpace.pages)} canAdd favoriteIds={favoriteIds} />
         </section>
       )}
 
@@ -89,7 +105,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
               )}
             </span>
           </h4>
-          <PageTree items={pages} canAdd={can.edit(level)} canManage={can.manage(level)} favoriteIds={favoriteIds} />
+          <PageTree items={withoutBoards(pages)} canAdd={can.edit(level)} canManage={can.manage(level)} favoriteIds={favoriteIds} />
         </section>
       ))}
 
@@ -97,12 +113,12 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <NavLink href="/ruimte/nieuw" className="muted-link"><UsersRound className="icon" aria-hidden /> <span>Nieuwe gedeelde ruimte</span></NavLink>
       </div>
 
-      {data.sharedWithMe.length > 0 && (
+      {sharedPages.length > 0 && (
         <section className="side-section">
           <h4>Gedeeld met mij</h4>
-          {data.sharedWithMe.map((p) => (
+          {sharedPages.map((p) => (
             <NavLink key={p.id} href={`/p/${p.id}`}>
-              {p.board ? <Kanban className="icon" aria-hidden /> : <Users className="icon" aria-hidden />} <span><LiveTitle id={p.id} initial={p.title} /></span>
+              <Users className="icon" aria-hidden /> <span><LiveTitle id={p.id} initial={p.title} /></span>
             </NavLink>
           ))}
         </section>

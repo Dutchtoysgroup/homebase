@@ -1318,6 +1318,17 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "list_boards",
+    description: "Alle borden waar je bij kunt, per ruimte (zoals het scherm Borden): per bord id, title, parentTitle (de pagina waar het op staat), updatedAt, favorite en de getallen items, open, late (te laat) en mine (aan jou toegewezen). canCreate zegt of je in die ruimte een nieuw bord mag maken (create_database met template bord). Optioneel query om op titel te zoeken.",
+    input: z.object({ query: z.string().max(200).optional() }),
+    write: false,
+    run: async (user, { query }) => {
+      const spaces = await (await import("@/lib/board-list")).listBoards(user);
+      const q = query?.trim().toLocaleLowerCase("nl");
+      return q ? spaces.map((s) => ({ ...s, boards: s.boards.filter((b) => b.title.toLocaleLowerCase("nl").includes(q)) })).filter((s) => s.boards.length) : spaces;
+    },
+  }),
+  tool({
     name: "get_activity",
     description: "Het activiteitenlog: wie wat wanneer aanpaste, nieuwste eerst. Geef rowId (één item) of databaseId (een heel bord). Per regel: kind (created, updated, deleted, restored), field, from, to, via (automatisering of terugzetten), at en sentence (de zin zoals in de app). before = een tijdstip om verder terug te bladeren. Kolommen en groepen die je niet mag zien, staan er niet in.",
     input: z.object({ rowId: uuid.optional(), databaseId: uuid.optional(), limit: z.number().int().min(1).max(200).optional(), before: z.iso.datetime().optional() }),

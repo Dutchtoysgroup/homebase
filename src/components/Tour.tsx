@@ -15,6 +15,7 @@ import { finishTourAction } from "@/app/actions";
 const MENU = ".mobile-bar .menu-btn";
 const TARGETS: Record<string, string[]> = {
   "mijn-werk": ['.sidebar a[href="/mijn-werk"]', MENU],
+  borden: ['.sidebar a[href="/borden"]', MENU],
   zoeken: [".sidebar .search-link", MENU],
   meldingen: [".sidebar .bell", ".mobile-bar .bell"],
   ruimtes: [".sidebar .side-section", MENU],
