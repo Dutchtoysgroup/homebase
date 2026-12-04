@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Bell, Check, ChevronDown, ChevronRight, CornerDownRight, Plus, Sun } from "lucide-react";
-import { completeNoteTask, getMyWork, quickAddMyWork, undoCompleteNoteTask } from "@/app/actions";
+import { completeNoteTask, completionCheck, getMyWork, quickAddMyWork, undoCompleteNoteTask } from "@/app/actions";
 import { itemHref } from "@/components/ItemPanel";
 import { showToast } from "@/components/Toast";
 import { ROWS_CHANGED } from "@/components/database/useDatabase";
@@ -40,7 +40,17 @@ export function MyWork({ initial, today, unread, firstName }: { initial: Task[];
   const sections = useMemo(() => myWorkSections(shown, today), [shown, today]);
   const counts = useMemo(() => myWorkCounts(tasks, today), [tasks, today]);
 
+  // R38: bij een item eerst vragen als afvinken ook anderen raakt of er subitems open staan.
+  const [confirming, setConfirming] = useState<{ id: string; message: string } | null>(null);
+  const tryComplete = async (t: Task) => {
+    if (t.kind !== "item") return complete(t);
+    const message = await completionCheck(t.id).catch(() => null);
+    if (message) setConfirming({ id: t.id, message });
+    else void complete(t);
+  };
+
   const complete = async (t: Task) => {
+    setConfirming(null);
     setTasks((cur) => cur.filter((x) => x.id !== t.id));
     try {
       const r = await completeNoteTask(t.id);
@@ -134,7 +144,7 @@ export function MyWork({ initial, today, unread, firstName }: { initial: Task[];
                       aria-label={`${t.title || "Naamloos"} afvinken`}
                       disabled={!t.canEdit}
                       title={t.canEdit ? (t.kind === "item" ? "Afvinken: de status gaat naar klaar" : "Afvinken") : "Je mag dit item niet aanpassen"}
-                      onClick={() => void complete(t)}
+                      onClick={() => void tryComplete(t)}
                     >
                       <Check aria-hidden />
                     </button>
@@ -150,6 +160,13 @@ export function MyWork({ initial, today, unread, firstName }: { initial: Task[];
                     </div>
                     {t.kind === "item" && (t.statusName ? <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip c-gray mw-nostatus">Geen status</span>)}
                     {t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? "Vandaag" : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>}
+                    {confirming?.id === t.id && (
+                      <div className="mw-confirm" role="alert">
+                        <span>{confirming.message}</span>
+                        <button type="button" className="btn primary small" onClick={() => void complete(t)}>Toch afronden</button>
+                        <button type="button" className="btn ghost small" onClick={() => setConfirming(null)}>Annuleren</button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

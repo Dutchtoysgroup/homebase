@@ -658,10 +658,15 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "complete_task",
-    description: "Vink een taak af: status naar Klaar, of Klaar in je Notities. Een herhalende taak schuift door naar de volgende keer.",
+    description: "Vink een taak af: status naar Klaar, of Klaar in je Notities. Een herhalende taak schuift door naar de volgende keer. Bij een item met meer eigenaren of open subitems staat in note wat dat betekent (Klaar voor iedereen; subitems blijven open).",
     input: z.object({ rowId: uuid }),
     write: true,
-    run: async (user, { rowId }) => (await dbs.completeTask(user, rowId), { ok: true }),
+    run: async (user, { rowId }) => {
+      const { completionWarnings, completionMessage } = await import("@/lib/completion");
+      const note = completionMessage(await completionWarnings(user, rowId));
+      await dbs.completeTask(user, rowId);
+      return { ok: true, ...(note ? { note } : {}) };
+    },
   }),
   tool({
     name: "reschedule_task",

@@ -577,6 +577,10 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   Morgen, Deze week, Volgende week (tot 14 dagen), Later en Zonder datum (die laatste twee ingeklapt), en "Geen
   status" als grijs label. To-do's en items staan samen, met een filter. De regels staan in `src/lib/my-work-model.ts`.
   Nog niet gedaan: de waarschuwingen bij meerdere eigenaren en bij open subitems.
+- **Gebouwd (versie 1.39.0):** de waarschuwingen. Afvinken van een item in Mijn werk vraagt eerst, in de regel zelf:
+  "Dit zet het item op Klaar voor jou en Sven." en/of "3 subitems staan nog open; die blijven open.", met *Toch
+  afronden* en *Annuleren*. Zonder andere eigenaren en open subitems vinkt hij meteen af. `complete_task` in de API
+  geeft dezelfde zin terug als `note`. Code: `src/lib/completion.ts`.
 
 **R39. Afwezig zijn hoort erbij.**
 - Bij Monday is er waarschijnlijk een werkstatus (het huisje, vraag 14b). Wijs je een item toe aan iemand die twee

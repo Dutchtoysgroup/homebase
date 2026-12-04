@@ -2059,7 +2059,7 @@ button.mw-stat { cursor: pointer; }
 .mw-section h2 svg { width: 15px; height: 15px; }
 .mw-overdue h2 button { color: var(--c-red-fg); }
 .mw-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: 10px; background: var(--card); }
-.mw-row { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--hairline); }
+.mw-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--hairline); }
 .mw-row:last-child { border-bottom: 0; }
 .mw-row:hover { background: color-mix(in oklch, var(--secondary) 50%, var(--card)); }
 .mw-row .tt-check.square { border-radius: 4px; }
@@ -2098,3 +2098,7 @@ button.mw-stat { cursor: pointer; }
 .prop-usage { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--secondary); }
 .prop-usage ul { margin: 4px 0 6px; padding-left: 18px; font-size: 13px; }
 .prop-usage .pop-note { margin: 0; }
+
+/* R38: afvinken raakt anderen of laat subitems open */
+.mw-confirm { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 34px; padding: 8px 10px; border-radius: 8px; background: var(--orange-soft, var(--secondary)); font-size: 13px; }
+.mw-confirm span { flex: 1 1 240px; }

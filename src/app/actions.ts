@@ -133,6 +133,13 @@ export async function quickAddMyWork(text: string) {
   return { ok: true as const, id: row.id };
 }
 
+/** R38: wat afvinken verder doet (andere eigenaren, open subitems), om vooraf te vragen. */
+export async function completionCheck(pageId: string) {
+  const user = await requireUser();
+  const { completionWarnings, completionMessage } = await import("@/lib/completion");
+  return completionMessage(await completionWarnings(user, id.parse(pageId)));
+}
+
 /** Notities & taken: afvinken; een herhalende taak schuift door naar de volgende keer. */
 export async function completeNoteTask(pageId: string) {
   const user = await requireUser();
