@@ -857,6 +857,53 @@ export function newId(prefix = ""): string {
   return prefix + rand.replace(/-/g, "").slice(0, 10);
 }
 
+/**
+ * Velden weghalen, met alles wat ernaar wees in hetzelfde schema (R41): filters, sorteringen, kleuren, groeperen,
+ * datumveld, zichtbare velden, formuliervragen en de deadlinekolom van het bord. Samentellingen die erdoor niets meer
+ * hebben, blijven staan (ze tonen dan niets) zodat er niet nog een veld ongemerkt verdwijnt.
+ */
+export function withoutProperties(schema: DbSchema, ids: Iterable<string>): DbSchema {
+  const gone = new Set(ids);
+  if (!gone.size) return schema;
+  return {
+    ...schema,
+    properties: schema.properties.filter((p) => !gone.has(p.id)),
+    views: schema.views.map((v) => ({
+      ...v,
+      filters: v.filters.filter((f) => !gone.has(f.property)),
+      sorts: v.sorts.filter((x) => !gone.has(x.property)),
+      ...(v.colorRules ? { colorRules: v.colorRules.filter((r) => !gone.has(r.property)) } : {}),
+      ...(v.groupBy && gone.has(v.groupBy) ? { groupBy: null } : {}),
+      ...(v.dateProperty && gone.has(v.dateProperty) ? { dateProperty: null } : {}),
+      ...(v.visible ? { visible: v.visible.filter((x) => !gone.has(x)) } : {}),
+      ...(v.form ? { form: { ...v.form, questions: v.form.questions.filter((q) => !gone.has(q.property)) } } : {}),
+    })),
+    ...(schema.board?.dueProperty && gone.has(schema.board.dueProperty)
+      ? { board: { groupProperty: schema.board.groupProperty } }
+      : {}),
+  };
+}
+
+/**
+ * Hernoemen is veilig (R41): alles verwijst naar het id van een veld, behalve formules, die `prop("Naam")` gebruiken.
+ * Die schuiven hier mee naar de nieuwe naam.
+ */
+export function renameInFormulas(schema: DbSchema, renames: Map<string, string>): DbSchema {
+  if (!renames.size) return schema;
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return {
+    ...schema,
+    properties: schema.properties.map((p) => {
+      if (!p.formula) return p;
+      let expression = p.formula.expression;
+      for (const [from, to] of renames) {
+        expression = expression.replace(new RegExp(`prop\\(\\s*(["'])${esc(from)}\\1\\s*\\)`, "g"), () => `prop("${to.replace(/"/g, '\\"')}")`);
+      }
+      return expression === p.formula.expression ? p : { ...p, formula: { expression } };
+    }),
+  };
+}
+
 export function firstOfType(schema: DbSchema, type: PropertyType): Property | undefined {
   return schema.properties.find((p) => p.type === type);
 }

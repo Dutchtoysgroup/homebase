@@ -40,6 +40,8 @@ import {
   subitemProperty,
   type StatusGroup,
   type Property,
+  renameInFormulas,
+  withoutProperties,
 } from "./db-model";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
 import type { RelatedDb } from "./db-compute";
@@ -536,6 +538,16 @@ export async function saveSchema(
       const gp = clean.properties.find((p) => p.id === current.board!.groupProperty);
       if (gp?.type !== "select") throw new AccessError("De kolom Groep van een bord kan niet weg of van type veranderen.");
     }
+    // R41: een verdwenen veld laat niets achter dat ernaar wijst, en hernoemen neemt formules mee.
+    const keptProps = new Set(clean.properties.map((p) => p.id));
+    const removedProps = current.properties.filter((p) => !keptProps.has(p.id)).map((p) => p.id);
+    clean = withoutProperties(clean, removedProps);
+    const renames = new Map<string, string>();
+    for (const p of clean.properties) {
+      const before = current.properties.find((c) => c.id === p.id);
+      if (before && before.name !== p.name) renames.set(before.name, p.name);
+    }
+    clean = renameInFormulas(clean, renames);
     // Een formulier voor iedereen in Homebase openzetten mag alleen wie volledige toegang heeft.
     const openForms = (sch: DbSchema) => new Set(sch.views.filter((v) => v.type === "form" && v.form?.audience === "everyone").map((v) => v.id));
     const before = openForms(current);
@@ -547,6 +559,7 @@ export async function saveSchema(
       throw new AccessError("Deze database is vergrendeld. Vraag iemand met volledige toegang om velden of weergaven aan te passen.");
     }
     await tx.update(pages).set({ dbSchema: clean, updatedBy: user.id, updatedAt: new Date() }).where(eq(pages.id, databaseId));
+    if (removedProps.length) await (await import("./property-usage")).afterPropertiesRemoved(tx, databaseId, removedProps);
     // Nieuw ID-veld: bestaande rijen krijgen een nummer in de volgorde waarin ze staan.
     for (const p of clean.properties) {
       if (p.type !== "id" || current.properties.some((c) => c.id === p.id)) continue;

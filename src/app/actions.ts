@@ -626,6 +626,12 @@ export async function createFromTemplateAction(databaseId: string, templateId: s
   });
 }
 
+/** R41: wat er van een veld afhangt, vóór je het verwijdert. */
+export async function propertyUsageAction(databaseId: string, propertyId: string) {
+  const user = await requireUser();
+  return (await import("@/lib/property-usage")).propertyUsage(user, id.parse(databaseId), z.string().min(1).max(40).parse(propertyId));
+}
+
 export async function getBacklinksAction(pageId: string) {
   const user = await requireUser();
   return commentAction(async () => ({ links: await (await import("@/lib/backlinks")).getBacklinks(user, id.parse(pageId)) }));

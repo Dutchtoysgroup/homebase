@@ -609,6 +609,17 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   - Hernoemen is altijd veilig: alles verwijst naar het id van de kolom, niet naar de naam.
   - **Uitzondering:** de notitiekant zoekt velden nu op **naam** (Deadline, Klaar, Prioriteit; zie 1.5). Dat is precies
     waarom `board.dueProperty` en de andere instellingen in het plan staan. Die moeten er dus vóór de proef zijn.
+- **Gebouwd (versie 1.39.0):**
+  - Bij *Veld verwijderen* toont Homebase eerst wat er van het veld afhangt (`src/lib/property-usage.ts`): de
+    deadline- of statuskolom van taken, filters en sorteringen per weergave, formuliervragen, formules, samentellingen
+    (ook in databases die hierheen koppelen), automatiseringen, rechten op de kolom en grafieken of blokken op
+    pagina's. De groepkolom van een bord kan niet weg. Ook als API-tool `get_property_usage`.
+  - Verwijderen ruimt op de server op, ook via de API: verwijzingen in het schema gaan weg (`withoutProperties`, ook
+    `board.dueProperty`), regels per kolom gaan weg en automatiseringen die het veld noemen, gaan **uit**.
+  - Hernoemen is nu echt veilig: formules gebruiken `prop("Naam")`, die schuiven bij het opslaan mee naar de nieuwe
+    naam (`renameInFormulas`).
+  - Externe weergaven bestaan nog niet. Als ze komen (mijlpaal D), dan met een lijst zichtbare kolommen
+    (deny-by-default), zoals hierboven voorgesteld.
 
 #### 0.6.5 Wat er naar buiten moet (nieuw)
 

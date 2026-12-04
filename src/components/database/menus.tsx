@@ -71,9 +71,11 @@ import {
   type ViewType,
   isNotesDatabase,
   noteListProperty,
+  withoutProperties,
 } from "@/lib/db-model";
 import { FormulaError, parseFormula, referencedProps } from "@/lib/formula";
-import { getDeletedRows, getRelationTargets, restoreDatabaseRow } from "@/app/actions";
+import { getDeletedRows, getRelationTargets, propertyUsageAction, restoreDatabaseRow } from "@/app/actions";
+import type { PropertyUse } from "@/lib/property-usage";
 import { defaultForm } from "./FormView";
 import { Popover } from "./Popover";
 import type { People } from "./cells";
@@ -351,24 +353,22 @@ function NewPropertyForm({ schema, view, onSave }: { schema: DbSchema; view: Vie
   );
 }
 
+/** Een veld weghalen, met alles wat er in dit schema naar wees (zie withoutProperties). */
 export function removeProperty(schema: DbSchema, id: string): DbSchema {
-  return {
-    ...schema,
-    properties: schema.properties.filter((p) => p.id !== id),
-    views: schema.views.map((v) => ({
-      ...v,
-      filters: v.filters.filter((f) => f.property !== id),
-      sorts: v.sorts.filter((s) => s.property !== id),
-      colorRules: v.colorRules?.filter((r) => r.property !== id),
-      groupBy: v.groupBy === id ? null : v.groupBy,
-      dateProperty: v.dateProperty === id ? null : v.dateProperty,
-      visible: v.visible?.filter((x) => x !== id),
-    })),
-  };
+  return withoutProperties(schema, [id]);
 }
 
 export function PropertyEditor({ property, schema, view, onSave, close }: { property: Property; schema: DbSchema; view?: View; onSave: (s: DbSchema) => void; close?: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const { databaseId } = useDbExt();
+  // R41: bij de eerste klik op Verwijderen ophalen wat er van dit veld afhangt.
+  const [uses, setUses] = useState<PropertyUse[] | null>(null);
+  const askDelete = () => {
+    setConfirmDelete(true);
+    if (databaseId) propertyUsageAction(databaseId, property.id).then(setUses, () => setUses([]));
+    else setUses([]);
+  };
+  const blocked = uses?.some((u) => u.kind === "board") ?? false;
   const update = (patch: Partial<Property>) => onSave({ ...schema, properties: schema.properties.map((p) => (p.id === property.id ? { ...p, ...patch } : p)) });
   const updateOption = (id: string, patch: Partial<Option>) => update({ options: (property.options ?? []).map((o) => (o.id === id ? { ...o, ...patch } : o)) });
   const hasOptions = property.type === "select" || property.type === "multiSelect" || property.type === "status";
@@ -432,11 +432,31 @@ export function PropertyEditor({ property, schema, view, onSave, close }: { prop
           <Eye aria-hidden /> Verbergen in deze weergave
         </button>
       )}
+      {confirmDelete && (
+        <div className="prop-usage" role="status">
+          {uses === null ? (
+            <p className="muted pop-note">Even kijken wat dit veld gebruikt…</p>
+          ) : uses.length ? (
+            <>
+              <p className="pop-note"><strong>Dit veld wordt gebruikt:</strong></p>
+              <ul>{uses.map((u, i) => <li key={i}>{u.text}</li>)}</ul>
+              <p className="muted pop-note">
+                {blocked
+                  ? "Kies eerst een andere kolom voor de groepen."
+                  : "Filters, sorteringen en formuliervragen met dit veld verdwijnen; automatiseringen die het gebruiken, gaan uit. Formules en samentellingen tonen daarna niets meer."}
+              </p>
+            </>
+          ) : (
+            <p className="muted pop-note">Nergens anders gebruikt.</p>
+          )}
+        </div>
+      )}
       <button
         type="button"
         className="btn danger"
+        disabled={confirmDelete && (uses === null || blocked)}
         onClick={() => {
-          if (!confirmDelete) return setConfirmDelete(true);
+          if (!confirmDelete) return askDelete();
           onSave(removeProperty(schema, property.id));
           close?.();
         }}

@@ -2093,3 +2093,8 @@ button.mw-stat { cursor: pointer; }
 .task-chip-due, .task-chip-db { font-size: 12px; color: var(--muted-foreground); }
 .task-chip-db::before { content: "· "; }
 .task-chip-missing { color: var(--muted-foreground); text-decoration: line-through; padding: 0 6px; }
+
+/* R41: wat er van een veld afhangt, vóór verwijderen */
+.prop-usage { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--secondary); }
+.prop-usage ul { margin: 4px 0 6px; padding-left: 18px; font-size: 13px; }
+.prop-usage .pop-note { margin: 0; }

@@ -290,6 +290,14 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => writeContent(user, i.pageId, i),
   }),
   tool({
+    name: "get_property_usage",
+    description:
+      "Wat er van een veld (kolom) afhangt, vóór je het verwijdert: deadline- en statuskolom, weergaven, formulieren, formules, samentellingen (ook in andere databases), automatiseringen, regels per kolom en grafieken op pagina's. Bij verwijderen via update_database_schema ruimt Homebase verwijzingen in het schema op, gaan regels per kolom weg en gaan automatiseringen die het veld gebruiken uit.",
+    input: z.object({ databaseId: uuid, propertyId: z.string().min(1).max(40) }),
+    write: false,
+    run: async (user, i) => ({ uses: await (await import("@/lib/property-usage")).propertyUsage(user, i.databaseId, i.propertyId) }),
+  }),
+  tool({
     name: "convert_action_items",
     description:
       "Actiepunten uit een notitie of notulen: zet alle open vinkjes (- [ ]) in de tekst om naar taken. Zonder bord in de regel wordt het een to-do voor jezelf; met een @-verwijzing naar een bord een item op dat bord, met de genoemde collega's als eigenaar. 'morgen', 'vrijdag', '12-12' en '!hoog' in de tekst werken als datum en prioriteit. Elke omgezette regel wordt een live chip naar de taak. Geeft created en skipped (met de reden) terug.",
