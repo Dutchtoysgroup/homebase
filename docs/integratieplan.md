@@ -625,6 +625,17 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   dat er voor de gebruiker iets verandert. Pas daarna bouwen. Het itempaneel (4.2) wordt dan één onderdeel dat het bord,
   Mijn werk en de Inbox delen.
 
+  **Gebouwd (4 december, geen nieuwe versie: voor de gebruiker verandert er niets):**
+  - `BoardView.tsx` (1083 regels) is opgedeeld in `board/`: `BoardView.tsx` (werkbalk en weergaven, 280), `Group.tsx`
+    (groep, regels, itemmenu), `Subitems.tsx`, `columns.tsx` (kolomkoppen en kolom toevoegen), `cells.tsx` (label,
+    personen, samenvatting), `BoardViews.tsx` (tijdlijn en formulier) en `board-model.ts` (vaste waarden zonder React).
+  - `TickTickView.tsx` (1680 regels) is nu 85 regels. De logica staat in `notes/useNotesController.tsx`; de delen staan
+    in `notes/`: `NotesSide.tsx` (zijbalk), `NotesList.tsx` (midden), `NotesDetail.tsx` (rechts), `NotesWidget.tsx`
+    (blok op een pagina) en `shared.tsx` (types, vaste waarden en de verstelbare kolommen).
+  - Het itempaneel (4.2) was al één onderdeel (`ItemPanel.tsx`) dat het bord en Mijn werk delen.
+  - Nog groot: de logica van Notities (`useNotesController.tsx`, ruim 880 regels) en `Group.tsx` (400). Die delen we
+    verder op wanneer we er iets aan veranderen, in plaats van nu zonder aanleiding.
+
 **R48. Twee desktop-apps is er één te veel.**
 - Naast de Electron-app in `desktop/` staat een testversie in Tauri (`desktop-rust/`), zonder workflow en zonder
   release. Elke wijziging aan de schil (inlogdomeinen, `window.homebaseDesktop`, meldingen) moet je in principe in

@@ -1,0 +1,187 @@
+"use client";
+
+import Link from "next/link";
+import { Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, ExternalLink, MoreHorizontal, NotebookText, Pin, Users, SquareCheckBig, Trash2, X } from "lucide-react";
+import { dayLabel, dueDay, PRIORITY_NAMES, repeatLabel } from "@/lib/notes-model";
+import { updateAssignedTask } from "@/app/actions";
+import { EditorLoader } from "@/components/editor/EditorLoader";
+import { EditorSkeleton } from "@/components/Skeletons";
+import { showToast } from "@/components/Toast";
+import { Popover } from "../Popover";
+import { CheckButton, NoteTitle, PriorityMenu, ReminderMenu, reminderLabel, RepeatMenu } from "../notes-parts";
+import { noteDate } from "./shared";
+import type { NotesUi } from "./useNotesController";
+
+/** Rechts: de geopende notitie of taak, met velden, tekst en acties. */
+export function NotesDetail({ ui }: { ui: NotesUi }) {
+  const { apiOf, assigned, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
+  return (
+    <section className="tt-detail" aria-label={selected?.kind === "task" ? "Taak" : "Notitie"}>
+      {!selected ? (
+        <div className="tt-empty-detail">
+          <NotebookText aria-hidden />
+          <p className="muted">{editable ? (full ? "Kies iets uit de lijst, of druk op N voor iets nieuws." : "Kies iets uit de lijst, of maak iets nieuws.") : "Kies iets uit de lijst."}</p>
+        </div>
+      ) : (
+        <>
+          <div className="tt-detail-bar">
+            <button type="button" className="btn ghost small tt-back" onClick={() => select(null)} aria-label="Terug naar de lijst">
+              <ChevronLeft aria-hidden /> {listTitle}
+            </button>
+            {selected.kind === "task" && <CheckButton done={selected.done} priority={selected.priority} disabled={!editableOf(selected)} onToggle={() => void toggleDone(selected)} label={selected.done ? "Weer openzetten" : "Afvinken"} />}
+            {(datesFor(selected) || selected.due) && (
+              <label className={"tt-due-chip" + dueClass(selected)} title="Deadline">
+                <CalendarDays aria-hidden />
+                <span>{selected.due ? dayLabel(dueDay(selected.due)!, today) : "Deadline"}</span>
+                <input type="date" value={dueDay(selected.due) ?? ""} disabled={!editableOf(selected)} aria-label="Deadline" onChange={(e) => void setDue(selected, e.target.value || null)} />
+              </label>
+            )}
+            {selected.due && editableOf(selected) && (
+              <button type="button" className="btn ghost small tt-icon-btn" onClick={() => void setDue(selected, null)} aria-label="Deadline weghalen" title="Deadline weghalen">
+                <X aria-hidden />
+              </button>
+            )}
+            {editableOf(selected) && selected.source !== "assigned" && (
+              <Popover
+                label={`Prioriteit: ${PRIORITY_NAMES[selected.priority].toLowerCase()}`}
+                trigger={<Flag aria-hidden className={`tt-flag p-${selected.priority}`} />}
+                triggerClassName={"btn ghost small tt-icon-btn" + (selected.priority ? " set" : "")}
+                width={180}
+              >
+                {(close) => <PriorityMenu value={selected.priority} onChange={(p) => (close(), void setPriority(selected, p))} />}
+              </Popover>
+            )}
+            {editableOf(selected) && selected.source !== "assigned" && (
+              <Popover
+                label={selected.reminder ? `Herinnering ${reminderLabel(selected.reminder, today)}` : "Herinnering"}
+                trigger={
+                  <>
+                    <Bell aria-hidden />
+                    {selected.reminder && <span className="tt-reminder-label">{reminderLabel(selected.reminder, today)}</span>}
+                  </>
+                }
+                triggerClassName={"btn ghost small tt-reminder-btn" + (selected.reminder ? " set" : "")}
+                width={280}
+              >
+                {(close) => <ReminderMenu value={selected.reminder} due={selected.due} today={today} onChange={(v) => (close(), void setReminder(selected, v))} />}
+              </Popover>
+            )}
+            {editableOf(selected) && selected.source !== "assigned" && (selected.kind === "task" || selected.repeat) && (
+              <Popover
+                label={selected.repeat ? repeatLabel(selected.repeat, selected.due) : "Herhalen"}
+                trigger={
+                  <>
+                    <RepeatIcon aria-hidden />
+                    {selected.repeat && <span className="tt-reminder-label">{repeatLabel(selected.repeat, selected.due)}</span>}
+                  </>
+                }
+                triggerClassName={"btn ghost small tt-reminder-btn tt-repeat-btn" + (selected.repeat ? " set" : "")}
+                width={300}
+              >
+                {(close) => <RepeatMenu value={selected.repeat} due={selected.due} today={today} onChange={(r) => (close(), void setRepeat(selected, r))} />}
+              </Popover>
+            )}
+            {selected.source === "notes" && listProp ? (
+              <span className={"tt-chip-select" + (optionOf(selected) ? ` c-${optionOf(selected)!.color}` : "")}>
+                <select aria-label="Lijst" value={selected.listId ?? ""} disabled={!editable} onChange={(e) => moveToList(selected, e.target.value || null)}>
+                  <option value="">Postvak In</option>
+                  {options.map((o) => (
+                    <option key={o.id} value={o.id}>{o.name || "Naamloos"}</option>
+                  ))}
+                </select>
+              </span>
+            ) : selected.source === "todo" ? (
+              <span className="tt-chip-select tt-chip-static">
+                <SquareCheckBig aria-hidden /> {srcOf(selected)?.title || "To Do"}
+              </span>
+            ) : selected.source === "assigned" ? (
+              <span className="tt-chip-select tt-chip-static" title="Toegewezen op een bord of in een gedeelde database">
+                <Users aria-hidden /> {selected.tag?.name ?? "Bord"}
+              </span>
+            ) : null}
+            <span className="tt-detail-spacer" />
+            {selected.source === "notes" && editable && (pinProp || schemaEditable) && (
+              <button
+                type="button"
+                className={"btn ghost small tt-icon-btn" + (selected.pinned ? " on" : "")}
+                onClick={() => void togglePin(selected)}
+                aria-pressed={selected.pinned}
+                title={selected.pinned ? "Losmaken" : "Vastzetten"}
+                aria-label={selected.pinned ? "Losmaken" : "Vastzetten"}
+              >
+                <Pin aria-hidden />
+              </button>
+            )}
+            <Popover label="Meer" trigger={<MoreHorizontal aria-hidden />} triggerClassName="btn ghost small tt-icon-btn" width={230}>
+              {(close) => (
+                <ul className="opt-list">
+                  <li>
+                    <Link href={`/p/${selected.id}`} onClick={close}>
+                      <ExternalLink className="inline-icon" aria-hidden /> Openen als pagina
+                    </Link>
+                  </li>
+                  {editableOf(selected) && selected.source !== "assigned" && (
+                    <li>
+                      <button type="button" className="danger" onClick={() => (close(), remove(selected))}>
+                        <Trash2 className="inline-icon" aria-hidden /> Naar de prullenbak
+                      </button>
+                    </li>
+                  )}
+                  <li className="muted tt-menu-note">
+                    Gemaakt {noteDate(selected.createdAt)} · bewerkt {noteDate(liveTime[selected.id] ?? selected.updatedAt)}
+                  </li>
+                </ul>
+              )}
+            </Popover>
+            {wide && (
+              <button type="button" className="btn ghost small tt-icon-btn tt-close" onClick={() => select(null)} aria-label="Sluiten" title="Sluiten (Esc)">
+                <X aria-hidden />
+              </button>
+            )}
+          </div>
+          <div className="tt-sheet">
+            <NoteTitle
+              key={`t-${selected.id}`}
+              title={selectedTitle}
+              editable={editableOf(selected)}
+              done={selected.kind === "task" && selected.done}
+              autoFocus={focusOnOpen.current === "title"}
+              onSave={(title) =>
+                selected.source === "assigned"
+                  ? void updateAssignedTask(selected.id, { title }).then(() => assigned?.reload(), () => showToast("Opslaan is niet gelukt.", { error: true }))
+                  : apiOf(selected).updateRow(selected.id, { title })
+              }
+              onEnter={() => {
+                if (focusEditor.current) focusEditor.current();
+                else focusOnOpen.current = "body";
+              }}
+            />
+            {noteError ? (
+              <p className="db-error">{noteError}</p>
+            ) : note && note.id === selected.id && who.current ? (
+              <div className="tt-editor">
+                <EditorLoader
+                  key={note.id}
+                  pageId={note.id}
+                  initialState={note.state}
+                  editable={note.editable && editableOf(selected)}
+                  userName={who.current.userName}
+                  userId={who.current.userId}
+                  compact
+                  onDocChange={(doc, local) => onDocChange(note.id, doc, local)}
+                  onReady={(focus) => {
+                    focusEditor.current = focus;
+                    if (focusOnOpen.current === "body") requestAnimationFrame(() => focus());
+                    if (focusOnOpen.current !== "title") focusOnOpen.current = null;
+                  }}
+                />
+              </div>
+            ) : (
+              <EditorSkeleton />
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

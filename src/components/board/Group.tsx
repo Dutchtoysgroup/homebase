@@ -1,0 +1,403 @@
+"use client";
+
+import Link from "next/link";
+import { Fragment, useState } from "react";
+import { Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
+import { COLORS, COLOR_LABELS, type DbSchema, type Option, type Property, type Row } from "@/lib/db-model";
+import { type People } from "@/components/database/cells";
+import { CommentCount } from "@/components/database/views";
+import { itemHref } from "@/components/ItemPanel";
+import { Popover } from "@/components/database/Popover";
+import { type DatabaseApi } from "@/components/database/useDatabase";
+import { type RuleTarget } from "./RulesDialog";
+import { runButtonAction } from "@/app/actions";
+import { showToast } from "@/components/Toast";
+import { DRAG } from "./board-model";
+import { AddColumn, ColumnHeader } from "./columns";
+import { SubitemRows, SubitemToggle } from "./Subitems";
+import { BoardCell, Summary } from "./cells";
+
+/** Eén groep van een bord: de kop, de items als regels, slepen, en het menu per item. */
+
+// ---------------------------------------------------------------------------------------------
+// Groep
+// ---------------------------------------------------------------------------------------------
+
+interface Shared {
+  api: DatabaseApi;
+  schema: DbSchema;
+  columns: Property[];
+  /** De kolommen van de subitems. */
+  subColumns: Property[];
+  /** Heeft dit bord subitems? Dan kies je per kolom of hij bij items, subitems of allebei hoort. */
+  hasSubitems: boolean;
+  people: People;
+  roCols: Set<string>;
+  lockedCols: Set<string>;
+  manage: boolean;
+  onRules: (t: RuleTarget) => void;
+  buttons: { id: string; label: string }[];
+  /** Subitems per hoofditem, en welke hoofditems uitgeklapt zijn. */
+  subitems: Map<string, Row[]>;
+  expanded: Set<string>;
+  onExpand: (rowId: string) => void;
+  onAddSubitem: (parent: Row, title: string) => Promise<void>;
+  onDelete: (row: Row) => void;
+}
+
+export function Group({
+  api,
+  schema,
+  columns,
+  subColumns,
+  hasSubitems,
+  people,
+  roCols,
+  lockedCols,
+  manage,
+  onRules,
+  buttons,
+  subitems,
+  expanded,
+  onExpand,
+  onAddSubitem,
+  onDelete,
+  group,
+  groupProp,
+  rows,
+  allGroups,
+  editable,
+  schemaEditable,
+  locked,
+  collapsed,
+  onToggle,
+  onSaveGroup,
+  onDeleteGroup,
+  canMoveTo,
+}: Shared & {
+  group: Option;
+  groupProp: Property;
+  rows: Row[];
+  allGroups: Option[];
+  editable: boolean;
+  schemaEditable: boolean;
+  locked: boolean;
+  collapsed: boolean;
+  onToggle: () => void;
+  onSaveGroup?: (patch: Partial<Option>) => void;
+  onDeleteGroup?: () => void;
+  canMoveTo: (groupId: string) => boolean;
+}) {
+  const [adding, setAdding] = useState("");
+  const [over, setOver] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const colSpan = columns.length + 3;
+
+  const drop = (e: React.DragEvent, beforeId: string | null) => {
+    const id = e.dataTransfer.getData(DRAG);
+    setOver(null);
+    if (!id || !group.id || !canMoveTo(group.id)) return;
+    e.preventDefault();
+    const row = api.data?.rows.find((r) => r.id === id);
+    if (!row) return;
+    if (row.props[groupProp.id] !== group.id) void api.updateRow(id, { props: { [groupProp.id]: group.id } });
+    if (beforeId !== id) void api.moveRow(id, beforeId);
+  };
+  const acceptsDrop = Boolean(group.id) && canMoveTo(group.id);
+
+  return (
+    <section className={`mb-group g-${group.color}`} aria-label={group.name}>
+      <header className="mb-group-head">
+        <button type="button" className="icon-btn" aria-expanded={!collapsed} aria-label={collapsed ? `${group.name} openklappen` : `${group.name} dichtklappen`} onClick={onToggle}>
+          {collapsed ? <ChevronRight aria-hidden /> : <ChevronDown aria-hidden />}
+        </button>
+        {renaming ? (
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+            className="mb-group-input"
+            autoFocus
+            defaultValue={group.name}
+            aria-label="Naam van de groep"
+            onBlur={(e) => {
+              setRenaming(false);
+              const name = e.target.value.trim();
+              if (name && name !== group.name) onSaveGroup?.({ name: name.slice(0, 100) });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              if (e.key === "Escape") setRenaming(false);
+            }}
+          />
+        ) : (
+          <h2 className="mb-group-name" onDoubleClick={() => schemaEditable && onSaveGroup && setRenaming(true)}>
+            {group.name || "Naamloze groep"}
+          </h2>
+        )}
+        {locked && <Lock className="mb-lock" aria-label="Op deze groep staan rechten" />}
+        {!editable && group.id && <span className="tag neutral">Alleen lezen</span>}
+        <span className="muted mb-group-count">{rows.length} {rows.length === 1 ? "item" : "items"}</span>
+        {(schemaEditable || manage) && onSaveGroup && (
+          <Popover label={`Menu van ${group.name}`} triggerClassName="icon-btn" trigger={<MoreHorizontal aria-hidden />} width={240} onClose={() => setConfirmDelete(false)}>
+            {(close) => (
+              <div className="menu">
+                {schemaEditable && (
+                  <>
+                    <button type="button" className="menu-item" onClick={() => { close(); setRenaming(true); }}>
+                      <Pencil aria-hidden /> Naam wijzigen
+                    </button>
+                    <div className="mb-colors" role="group" aria-label="Kleur">
+                      {COLORS.map((c) => (
+                        <button key={c} type="button" className={`mb-swatch s-${c}`} aria-label={COLOR_LABELS[c]} aria-pressed={group.color === c} onClick={() => onSaveGroup({ color: c })}>
+                          {group.color === c && <Check aria-hidden />}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {manage && (
+                  <button type="button" className="menu-item" onClick={() => { close(); onRules({ targetType: "group", targetId: group.id, name: group.name }); }}>
+                    <ShieldCheck aria-hidden /> Wie ziet deze groep?
+                  </button>
+                )}
+                {schemaEditable && editable && onDeleteGroup && (
+                  <button
+                    type="button"
+                    className="menu-item danger"
+                    onClick={() => {
+                      if (!confirmDelete && rows.length) return setConfirmDelete(true);
+                      close();
+                      onDeleteGroup();
+                    }}
+                  >
+                    <Trash2 aria-hidden /> {confirmDelete ? `Ook ${rows.length} ${rows.length === 1 ? "item" : "items"} verwijderen?` : "Groep verwijderen"}
+                  </button>
+                )}
+              </div>
+            )}
+          </Popover>
+        )}
+      </header>
+
+      {!collapsed && (
+        <div className="mb-scroll">
+          <table className="mb-table">
+            <colgroup>
+              <col className="mb-c-handle" />
+              <col className="mb-c-title" />
+              {columns.map((c) => <col key={c.id} className={`mb-c-${c.type}`} />)}
+              <col className="mb-c-add" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="mb-edge" aria-hidden />
+                <th className="mb-title-h">Item</th>
+                {columns.map((c) => (
+                  <th key={c.id}>
+                    <ColumnHeader api={api} schema={schema} column={c} editable={Boolean(api.data?.canEditSchema) && (manage || !lockedCols.has(c.id))} locked={lockedCols.has(c.id)} readOnly={roCols.has(c.id)} manage={manage} onRules={onRules} hasSubitems={hasSubitems} />
+                  </th>
+                ))}
+                <th className="mb-add-col">{api.data?.canEditSchema && <AddColumn api={api} schema={schema} level={hasSubitems ? "item" : undefined} />}</th>
+              </tr>
+            </thead>
+            <tbody
+              onDragOver={(e) => {
+                if (acceptsDrop && e.dataTransfer.types.includes(DRAG)) e.preventDefault();
+              }}
+              onDrop={(e) => drop(e, null)}
+            >
+              {rows.map((row) => (
+                <Fragment key={row.id}>
+                <tr
+                  className={over === row.id ? "mb-drop-before" : undefined}
+                  onDragOver={(e) => {
+                    if (!acceptsDrop || !e.dataTransfer.types.includes(DRAG)) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setOver(row.id);
+                  }}
+                  onDragLeave={() => setOver((o) => (o === row.id ? null : o))}
+                  onDrop={(e) => {
+                    e.stopPropagation();
+                    drop(e, row.id);
+                  }}
+                >
+                  <td className="mb-edge">
+                    {editable && (
+                      <span
+                        className="mb-handle"
+                        draggable
+                        title="Slepen om te verplaatsen"
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(DRAG, row.id);
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                      >
+                        <GripVertical aria-hidden />
+                      </span>
+                    )}
+                  </td>
+                  <td className="mb-title">
+                    <div className="mb-title-wrap">
+                      <SubitemToggle count={subitems.get(row.id)?.length ?? 0} open={expanded.has(row.id)} canAdd={editable} onClick={() => onExpand(row.id)} />
+                      <ItemTitle row={row} editable={editable} onRename={(title) => void api.updateRow(row.id, { title })} />
+                    </div>
+                    <ItemMenu
+                      row={row}
+                      buttons={buttons}
+                      onButton={async (b) => {
+                        const r = await runButtonAction(b.id, row.id);
+                        showToast(r.ok ? (r.ran ? `${b.label}: gedaan` : r.message) : r.error, { error: !r.ok || !r.ran });
+                        void api.reload();
+                      }}
+                      groups={allGroups.filter((g) => g.id !== group.id && canMoveTo(g.id))}
+                      editable={editable}
+                      onMove={(gid) => void api.updateRow(row.id, { props: { [groupProp.id]: gid } })}
+                      onDelete={() => onDelete(row)}
+                    />
+                  </td>
+                  {columns.map((c) => (
+                    <td key={c.id} className={`mb-cell mb-t-${c.type}`}>
+                      <BoardCell
+                        rowId={row.id}
+                        column={c}
+                        value={row.props[c.id] ?? null}
+                        people={people}
+                        editable={editable && !roCols.has(c.id)}
+                        onChange={(value) => void api.updateRow(row.id, { props: { [c.id]: value } })}
+                        onCreateOption={(name) => api.createOption(c.id, name)}
+                      />
+                    </td>
+                  ))}
+                  <td />
+                </tr>
+                {expanded.has(row.id) && (
+                  <SubitemRows
+                    parent={row}
+                    rows={subitems.get(row.id) ?? []}
+                    api={api}
+                    schema={schema}
+                    columns={subColumns}
+                    people={people}
+                    roCols={roCols}
+                    lockedCols={lockedCols}
+                    manage={manage}
+                    onRules={onRules}
+                    editable={editable}
+                    colSpan={colSpan}
+                    onAdd={(title) => onAddSubitem(row, title)}
+                    onDelete={onDelete}
+                  />
+                )}
+                </Fragment>
+              ))}
+              {editable && group.id && (
+                <tr className="mb-add-row">
+                  <td className="mb-edge" />
+                  <td colSpan={colSpan - 1}>
+                    <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+                      className="mb-add-input"
+                      placeholder="+ Item toevoegen"
+                      aria-label={`Item toevoegen aan ${group.name}`}
+                      value={adding}
+                      onChange={(e) => setAdding(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && adding.trim()) {
+                          void api.addRow({ title: adding.trim(), props: { [groupProp.id]: group.id } });
+                          setAdding("");
+                        }
+                        if (e.key === "Escape") setAdding("");
+                      }}
+                      onBlur={() => {
+                        if (adding.trim()) void api.addRow({ title: adding.trim(), props: { [groupProp.id]: group.id } });
+                        setAdding("");
+                      }}
+                    />
+                  </td>
+                </tr>
+              )}
+            </tbody>
+            {rows.length > 0 && columns.some((c) => ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id]))) && (
+              <tfoot>
+                <tr>
+                  <td className="mb-edge" />
+                  <td />
+                  {columns.map((c) => (
+                    <td key={c.id}>
+                      <Summary column={c} rows={rows} />
+                    </td>
+                  ))}
+                  <td />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Items
+// ---------------------------------------------------------------------------------------------
+
+export function ItemTitle({ row, editable, onRename }: { row: Row; editable: boolean; onRename: (t: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return (
+      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+        className="cell-input"
+        autoFocus
+        defaultValue={row.title}
+        aria-label="Naam van het item"
+        onBlur={(e) => {
+          setEditing(false);
+          if (e.target.value !== row.title) onRename(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          if (e.key === "Escape") setEditing(false);
+        }}
+      />
+    );
+  }
+  return (
+    <span className="mb-title-inner">
+      <Link href={itemHref(row.id)} scroll={false} className="row-link" title="Openen in het paneel (velden, subitems en updates)">{row.title || "Naamloos"}</Link>
+      <CommentCount rowId={row.id} />
+      {editable && (
+        <button type="button" className="icon-btn rename" aria-label={`${row.title || "Naamloos"} hernoemen`} onClick={() => setEditing(true)}>
+          <Pencil aria-hidden />
+        </button>
+      )}
+    </span>
+  );
+}
+
+function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onDelete }: { row: Row; groups: Option[]; editable: boolean; buttons: { id: string; label: string }[]; onButton: (b: { id: string; label: string }) => void; onMove: (groupId: string) => void; onDelete: () => void }) {
+  if (!editable) return null;
+  return (
+    <Popover label={`Menu van ${row.title || "item"}`} triggerClassName="icon-btn mb-item-menu" trigger={<MoreHorizontal aria-hidden />} width={230}>
+      {(close) => (
+        <div className="menu">
+          <Link href={itemHref(row.id)} scroll={false} className="menu-item">Openen</Link>
+          <Link href={`/p/${row.id}`} className="menu-item">Openen als pagina</Link>
+          {buttons.map((b) => (
+            <button key={b.id} type="button" className="menu-item mb-run" onClick={() => { close(); onButton(b); }}>
+              <Zap aria-hidden /> {b.label}
+            </button>
+          ))}
+          {groups.length > 0 && <p className="muted pop-note mb-menu-label">Verplaatsen naar</p>}
+          {groups.map((g) => (
+            <button key={g.id} type="button" className="menu-item" onClick={() => { close(); onMove(g.id); }}>
+              <span className={`mb-dot s-${g.color}`} aria-hidden /> {g.name}
+            </button>
+          ))}
+          <button type="button" className="menu-item danger" onClick={() => { close(); onDelete(); }}>
+            <Trash2 aria-hidden /> Verwijderen
+          </button>
+        </div>
+      )}
+    </Popover>
+  );
+}
