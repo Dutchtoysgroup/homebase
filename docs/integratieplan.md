@@ -733,6 +733,14 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   - Een duidelijke balk "Geen verbinding – wijzigingen worden bewaard" en een wachtrij die opnieuw probeert.
   - Een mislukte wijziging is altijd zichtbaar, met "Opnieuw proberen".
   - Echt offline werken (in de trein) bouwen we niet. Dat zeggen we eerlijk in de gids.
+- **Gebouwd (versie 1.39.0):** een wachtrij in de browser (`src/lib/sync-queue.ts`) en een balk rechtsboven
+  (`ConnectionBar`). Zonder verbinding blijven wijzigingen op borden en tabellen (veld aanpassen, verplaatsen,
+  verwijderen) en afvinken in Mijn werk op het scherm staan, met "Geen verbinding – 2 wijziging(en) bewaard". Per veld
+  telt alleen de laatste waarde. Zodra de verbinding terug is, gaan ze in volgorde mee ("Weer verbonden – alles is
+  opgeslagen"); tot dan laadt het scherm niet opnieuw, zodat niets terugspringt. Weigert de server een wijziging, dan
+  staat die er met *Opnieuw proberen* en *Weggooien*. Een tabblad sluiten met wijzigingen in de wachtrij vraagt eerst.
+  Nieuw item toevoegen en velden of weergaven aanpassen gaan niet in de wachtrij (dat zou dubbel kunnen gaan): die
+  geven zonder verbinding een melding zoals voorheen.
 
 **R50. Engels is niet alleen voor externen.**
 - In de notities staat "Team China", en DTG is internationaal. Werken er collega's die geen Nederlands lezen op

@@ -8,6 +8,7 @@ import { completeNoteTask, completionCheck, getMyWork, quickAddMyWork, undoCompl
 import { itemHref } from "@/components/ItemPanel";
 import { showToast } from "@/components/Toast";
 import { ROWS_CHANGED } from "@/components/database/useDatabase";
+import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from "@/lib/sync-queue";
 import type { Task } from "@/lib/databases";
 import { myWorkCounts, myWorkSections, type MyWorkKey } from "@/lib/my-work-model";
 
@@ -23,7 +24,15 @@ export function MyWork({ initial, today, unread, firstName, teamHref = "/overzic
   const [busy, setBusy] = useState(false);
 
   const reload = useCallback(() => {
-    getMyWork().then(setTasks, () => {});
+    // Afgevinkt zonder verbinding (R49): niet opnieuw laden tot het is aangekomen, anders komt het terug.
+    if (hasPending()) return;
+    getMyWork().then(
+      (fresh) => {
+        if (!hasPending()) setTasks(fresh);
+        setOnlineAgain();
+      },
+      (e) => isNetworkError(e) && setOffline(),
+    );
   }, []);
   useEffect(() => {
     const refresh = () => document.visibilityState === "visible" && reload();
@@ -54,7 +63,12 @@ export function MyWork({ initial, today, unread, firstName, teamHref = "/overzic
     setConfirming(null);
     setTasks((cur) => cur.filter((x) => x.id !== t.id));
     try {
-      const r = await completeNoteTask(t.id);
+      const a = await attempt({ key: `done:${t.id}`, label: `${t.title || "Naamloos"} afvinken`, run: () => completeNoteTask(t.id) });
+      if (a.queued) {
+        showToast(tx("verbinding.afgevinktOffline", { titel: t.title || "Naamloos" }));
+        return;
+      }
+      const r = a.result;
       showToast(r.next ? `"${t.title || "Naamloos"}" afgevinkt; de volgende keer staat klaar` : `"${t.title || "Naamloos"}" afgevinkt`, {
         action: { label: "Ongedaan maken", run: () => void undoCompleteNoteTask(t.id, r.undo).then(reload) },
       });

@@ -17,6 +17,7 @@ import { cleanValue, newId, type Color, type DbSchema, type Option, type Props, 
 import type { DatabaseData } from "@/lib/databases";
 import { addGroupRows, applyChanges } from "@/lib/live-merge";
 import { liveConnected, watchDatabase } from "./live-client";
+import { enqueue, hasPending, isNetworkError, setOffline, setOnlineAgain, shouldQueue, supersede, type QueueJob } from "@/lib/sync-queue";
 
 /** Seintje dat er buiten dit scherm een rij is gewijzigd (bijvoorbeeld in het itempaneel). */
 export const ROWS_CHANGED = "homebase:rows-changed";
@@ -78,18 +79,26 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
 
   /** Opnieuw laden. Met force ook als er nog een opslag loopt (na een conflict of bij terugdraaien). */
   const reload = useCallback(async (force = false) => {
+    // Wijzigingen in de wachtrij (R49): niet opnieuw laden, dat zou ze op het scherm terugdraaien.
+    if (!force && hasPending()) {
+      syncPending.current = true;
+      return;
+    }
     try {
       const fresh = await getDatabaseData(databaseId, loadOpts());
-      if (force || inFlight.current === 0) setData(fresh);
+      if (force || (inFlight.current === 0 && !hasPending())) setData(fresh);
       setError(null);
-    } catch {
-      setError("Deze database kon niet geladen worden. Misschien heb je er geen toegang (meer) toe.");
+      setOnlineAgain();
+    } catch (e) {
+      // Geen verbinding: dat zegt de verbindingsbalk al.
+      if (isNetworkError(e)) setOffline();
+      else setError("Deze database kon niet geladen worden. Misschien heb je er geen toegang (meer) toe.");
     }
   }, [databaseId, loadOpts]);
 
   /** Alleen de wijzigingen sinds de vorige keer ophalen en samenvoegen. */
   const sync = useCallback(async () => {
-    if (inFlight.current > 0 || syncing.current) {
+    if (inFlight.current > 0 || syncing.current || hasPending()) {
       syncPending.current = true;
       return;
     }
@@ -108,9 +117,11 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
       if (merged) setData(merged);
       else await reload();
       setError(null);
-    } catch {
-      // Geen verbinding of geen toegang meer: de volgende keer opnieuw, of alles opnieuw laden.
-      await reload();
+      setOnlineAgain();
+    } catch (e) {
+      // Geen verbinding: de volgende keer opnieuw. Geen toegang meer of iets anders: alles opnieuw laden.
+      if (isNetworkError(e)) setOffline();
+      else await reload();
     } finally {
       syncing.current = false;
       if (syncPending.current && inFlight.current === 0) setTimeout(() => void syncRef.current(), SYNC_DEBOUNCE_MS);
@@ -171,12 +182,25 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
     [databaseId, lazyArchive],
   );
 
+  /**
+   * Een wijziging naar de server. Met `queue` (R49): zonder verbinding gaan die wijzigingen in de wachtrij in plaats
+   * van dat we herladen, en ze blijven op het scherm staan. Staat er al iets in de wachtrij, dan erachteraan.
+   */
   const run = useCallback(
-    async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    async <T,>(fn: () => Promise<T>, queue?: QueueJob[]): Promise<T | undefined> => {
+      if (queue?.length && shouldQueue()) {
+        enqueue(...queue);
+        return undefined;
+      }
       inFlight.current++;
       try {
         return await fn();
-      } catch {
+      } catch (e) {
+        if (queue?.length && isNetworkError(e)) {
+          setOffline();
+          enqueue(...queue);
+          return undefined;
+        }
         setError("Opslaan is niet gelukt. Ik heb de database opnieuw geladen; probeer het nog eens.");
         inFlight.current = 0;
         await reload();
@@ -204,7 +228,16 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
         });
         return { ...d, rows };
       });
-      return run(() => updateDatabaseRow(rowId, patch));
+      // Per veld een eigen plek in de wachtrij: een latere waarde voor hetzelfde veld vervangt de vorige.
+      const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
+      const jobs: QueueJob[] = [];
+      if (patch.title !== undefined) jobs.push({ key: `row:${rowId}:title`, label: `Naam van ${title}`, run: () => updateDatabaseRow(rowId, { title: patch.title }) });
+      for (const [k, v] of Object.entries(patch.props ?? {})) {
+        const name = dataRef.current?.schema.properties.find((p) => p.id === k)?.name ?? "Veld";
+        jobs.push({ key: `row:${rowId}:p:${k}`, label: `${name} van ${title}`, run: () => updateDatabaseRow(rowId, { props: { [k]: v } }) });
+      }
+      if (!shouldQueue()) supersede(jobs.map((j) => j.key));
+      return run(() => updateDatabaseRow(rowId, patch), jobs);
     },
     [run],
   );
@@ -222,7 +255,8 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
     (rowId: string) => {
       setData((d) => (d ? { ...d, rows: d.rows.filter((r) => r.id !== rowId) } : d));
       pushUndo({ label: "Rij teruggezet", run: async () => { await restoreDatabaseRow(rowId); await reload(true); } });
-      return run(() => deleteDatabaseRow(rowId));
+      const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
+      return run(() => deleteDatabaseRow(rowId), [{ key: `row:${rowId}:delete`, label: `${title} verwijderen`, run: () => deleteDatabaseRow(rowId) }]);
     },
     [run, pushUndo, reload],
   );
@@ -238,7 +272,8 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
         rest.splice(idx < 0 ? rest.length : idx, 0, moving);
         return { ...d, rows: rest };
       });
-      return run(() => moveDatabaseRow(rowId, beforeRowId));
+      const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
+      return run(() => moveDatabaseRow(rowId, beforeRowId), [{ key: `row:${rowId}:move`, label: `${title} verplaatsen`, run: () => moveDatabaseRow(rowId, beforeRowId) }]);
     },
     [run],
   );

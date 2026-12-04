@@ -54,6 +54,17 @@ const nl = {
   "afvinken.toch": "Toch afronden",
   "afvinken.annuleren": "Annuleren",
 
+  // Verbinding (R49)
+  "verbinding.weg": "Geen verbinding – wijzigingen worden bewaard",
+  "verbinding.wachtend": "Geen verbinding – {n} wijziging(en) bewaard. Ze gaan mee zodra je weer verbonden bent.",
+  "verbinding.bezig": "{n} wijziging(en) opslaan…",
+  "verbinding.terug": "Weer verbonden – alles is opgeslagen",
+  "verbinding.mislukt": "Niet opgeslagen: {wat}",
+  "verbinding.misluktMeer": "{n} wijzigingen niet opgeslagen",
+  "verbinding.opnieuw": "Opnieuw proberen",
+  "verbinding.weggooien": "Weggooien",
+  "verbinding.afgevinktOffline": "\"{titel}\" afgevinkt. Dit gaat mee zodra je weer verbonden bent.",
+
   // Afwezig (R39)
   "afwezig.tot": "afwezig tot {datum}",
   "afwezig.titel": "Afwezig",

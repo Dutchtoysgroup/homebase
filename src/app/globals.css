@@ -2132,3 +2132,17 @@ button.mw-stat { cursor: pointer; }
 .person-away { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; padding-left: 8px; }
 .person.is-away { opacity: .7; }
 .mb-avatar.is-away { opacity: .55; outline: 1px dashed var(--muted-foreground); outline-offset: 1px; }
+
+/* Verbindingsbalk (R49) */
+.conn-bar { position: fixed; right: 16px; top: 12px; z-index: 90; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; max-width: min(460px, calc(100vw - 32px)); padding: 8px 14px; border-radius: 12px; font-size: 14px; box-shadow: var(--shadow-lg); background: var(--card); color: var(--foreground); border: 1px solid var(--hairline-strong); }
+.conn-bar.is-offline { background: var(--warm-soft); }
+.conn-bar.is-error { background: var(--destructive-soft); }
+.conn-bar.is-error > svg:first-child { color: var(--destructive); }
+.conn-bar.is-ok > svg:first-child { color: var(--primary); }
+.conn-bar > span:first-of-type { flex: 1 1 200px; }
+.conn-bar > svg { flex-shrink: 0; }
+.conn-bar .conn-detail { color: var(--muted-foreground); font-size: 13px; }
+.conn-bar .btn { display: inline-flex; align-items: center; gap: 6px; }
+.conn-bar .spin { animation: conn-spin 1s linear infinite; }
+@keyframes conn-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .conn-bar .spin { animation: none; } }

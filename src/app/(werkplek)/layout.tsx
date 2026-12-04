@@ -7,6 +7,7 @@ import { SidebarResizer } from "@/components/SidebarResizer";
 import { PreloadEditor } from "@/components/Preload";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
 import { Toaster } from "@/components/Toast";
+import { ConnectionBar } from "@/components/ConnectionBar";
 import { FocusEngine } from "@/components/focus/FocusEngine";
 import { ItemPanelHost } from "@/components/ItemPanel";
 import { requireUser } from "@/lib/session";
@@ -22,6 +23,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
       <MobileNav />
       <CommandPalette />
       <Toaster />
+      <ConnectionBar />
       <FocusEngine />
       <PreloadEditor />
       <Sidebar user={user} />
