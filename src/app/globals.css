@@ -1128,10 +1128,10 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 .mb-table th.mb-title-h { text-align: left; padding-left: 10px; }
 .mb-table tr > :last-child { border-right: 0; }
 .mb-table tbody tr:hover td:not(.mb-edge) { background: color-mix(in oklch, var(--secondary) 60%, var(--card)); }
-.mb-c-handle { width: 26px; } .mb-c-title { width: 340px; } .mb-c-add { width: 44px; }
+.mb-c-handle { width: 46px; } .mb-c-title { width: 340px; } .mb-c-add { width: 44px; }
 .mb-table col { width: 150px; }
 .mb-table col.mb-c-person { width: 120px; } .mb-table col.mb-c-checkbox { width: 90px; } .mb-table col.mb-c-text { width: 200px; }
-.mb-table col.mb-c-handle { width: 26px; } .mb-table col.mb-c-title { width: 340px; } .mb-table col.mb-c-add { width: 44px; }
+.mb-table col.mb-c-handle { width: 46px; } .mb-table col.mb-c-title { width: 340px; } .mb-table col.mb-c-add { width: 44px; }
 
 /* R20: de hoofdtabel als spreadsheet. De kolom "toevoegen" vangt de rest van de breedte op. */
 .mb-table:not(.mb-subtable) col.mb-c-add { width: auto; }
@@ -1141,7 +1141,7 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 .mb-resize:hover::after, body.is-resizing .mb-resize:active::after { background: var(--primary); }
 body.is-resizing { cursor: col-resize; user-select: none; }
 .mb-table:not(.mb-subtable) > * > tr > .mb-edge { position: sticky; left: 0; z-index: 2; }
-.mb-table:not(.mb-subtable) > * > tr > .mb-title, .mb-table:not(.mb-subtable) > thead > tr > .mb-title-h { position: sticky; left: 26px; z-index: 2; box-shadow: 1px 0 0 var(--hairline); }
+.mb-table:not(.mb-subtable) > * > tr > .mb-title, .mb-table:not(.mb-subtable) > thead > tr > .mb-title-h { position: sticky; left: 46px; z-index: 2; box-shadow: 1px 0 0 var(--hairline); }
 .mb-scroll.is-tall { max-height: 70vh; overflow: auto; }
 .mb-scroll.is-tall > .mb-table > thead > tr > th { position: sticky; top: 0; z-index: 3; }
 .mb-scroll.is-tall > .mb-table > thead > tr > .mb-edge, .mb-scroll.is-tall > .mb-table > thead > tr > .mb-title-h { z-index: 4; }
@@ -1152,12 +1152,26 @@ body.is-resizing { cursor: col-resize; user-select: none; }
 .mb-table thead th { vertical-align: middle !important; }
 
 /* De gekleurde rand links, zoals bij Monday. */
-.mb-table .mb-edge { border-left: 6px solid var(--g); border-right: 0; background: var(--card); width: 26px; text-align: center; }
+.mb-table .mb-edge { border-left: 6px solid var(--g); border-right: 0; background: var(--card); width: 46px; text-align: center; white-space: nowrap; }
 .mb-table thead th:first-child { border-top-left-radius: 8px; }
 .mb-table tbody tr:last-child .mb-edge, .mb-table tfoot .mb-edge { border-bottom-left-radius: 0; }
 .mb-handle { display: inline-grid; place-items: center; cursor: grab; color: var(--muted-foreground); opacity: 0; }
 .mb-handle svg { width: 14px; height: 14px; }
 .mb-table tr:hover .mb-handle { opacity: .7; }
+.mb-select { width: 14px; height: 14px; margin: 0 2px 0 0; vertical-align: middle; accent-color: var(--primary); opacity: 0; cursor: pointer; }
+.mb-table tr:hover .mb-select, .mb-select:checked, .mb-select:indeterminate, .mb-select:focus-visible, .mb.has-selection .mb-select { opacity: 1; }
+.mb-table tbody tr.is-selected td:not(.mb-edge) { background: color-mix(in oklch, var(--primary) 9%, var(--card)); }
+.bulk-bar { position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; bottom: 20px; z-index: 40; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center; padding: 6px 8px 6px 14px; max-width: calc(100vw - 32px); background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg, 0 10px 30px rgb(0 0 0 / .15)); }
+.bulk-count { margin-right: 8px; font-size: 13.5px; white-space: nowrap; }
+.bulk-count b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; margin-right: 4px; border-radius: 11px; background: var(--primary); color: var(--primary-foreground); font-size: 12.5px; }
+.bulk-bar .btn svg { width: 15px; height: 15px; }
+.bulk-close { margin-left: 4px; }
+body:has(.bulk-bar) .toast-region { bottom: 84px; }
+.bulk-edit { display: grid; gap: 10px; padding: 4px; }
+.bulk-edit label { display: grid; gap: 4px; font-size: 13px; }
+.bulk-value { display: grid; gap: 6px; }
+.bulk-cell { min-height: 34px; border: 1px solid var(--border); border-radius: 8px; display: flex; align-items: center; padding: 0 4px; }
+.bulk-cell > * { flex: 1; }
 .mb-drop-before td { box-shadow: inset 0 2px 0 var(--g); }
 
 .mb-title { padding: 0 6px 0 10px !important; }
@@ -2456,3 +2470,5 @@ button.mw-stat { cursor: pointer; }
   border-radius: 6px; background-position: right 4px center; background-size: 12px;
 }
 .board-owner-line .board-follow select:hover { background-color: var(--hover); box-shadow: none; }
+.mb-itemname { border: 0; background: none; font: inherit; color: inherit; padding: 2px 4px; margin-left: -4px; border-radius: 5px; cursor: pointer; }
+.mb-itemname:hover { background: var(--hover); }

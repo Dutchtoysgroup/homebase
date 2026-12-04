@@ -569,7 +569,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number (numberFormat plain/euro/percent; numberUnit = eigen eenheid achter het getal, bv. \"stuks\"; numberSummary = wat er op een bord onder de groep staat: sum, avg, median, min, max, count of none), select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam of als https-link, bijvoorbeeld naar Box; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn; fn min/max werkt ook op datums (vroegste/laatste); onlyOpen: true telt alleen gekoppelde rijen die niet klaar of gestopt zijn, bv. fn min op een deadline = volgende deadline), en op een bord met subitems per veld level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy, completedTime (Afgerond op: Homebase zet het tijdstip als de status in de groep klaar komt en maakt het leeg als hij terug gaat; bij een nieuw veld krijgen items die al klaar zijn het moment uit het activiteitenlog). Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible, hidden (kolom-id's die de weergave verbergt; op een bord zijn de weergaven de tabbladen boven het bord) en colorRules. Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuwe rij krijgt als er niets is ingevuld. Op een bord kan een groep (een keuze van het groepveld) archive: true hebben: een archiefgroep, die in de app standaard dicht staat en zijn items pas laadt als je hem openklapt (get_database geeft wel altijd alle rijen).",
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number (numberFormat plain/euro/percent; numberUnit = eigen eenheid achter het getal, bv. \"stuks\"; numberSummary = wat er op een bord onder de groep staat: sum, avg, median, min, max, count of none), select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam of als https-link, bijvoorbeeld naar Box; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn; fn min/max werkt ook op datums (vroegste/laatste); onlyOpen: true telt alleen gekoppelde rijen die niet klaar of gestopt zijn, bv. fn min op een deadline = volgende deadline), en op een bord met subitems per veld level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy, completedTime (Afgerond op: Homebase zet het tijdstip als de status in de groep klaar komt en maakt het leeg als hij terug gaat; bij een nieuw veld krijgen items die al klaar zijn het moment uit het activiteitenlog). Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible, hidden (kolom-id's die de weergave verbergt; op een bord zijn de weergaven de tabbladen boven het bord), colorRules en mine (Mijn weergave: iedereen ziet alleen de items waar hij of zij in een persoonskolom staat, ook via subitems; zonder opgeslagen weergave met mine heeft elk bord een ingebouwd tabblad Mijn weergave). Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuwe rij krijgt als er niets is ingevuld. Een bord kan board.itemName hebben: hoe een item daar heet (bv. campagne); de knop en de eerste kolom heten dan zo. Op een bord kan een groep (een keuze van het groepveld) archive: true hebben: een archiefgroep, die in de app standaard dicht staat en zijn items pas laadt als je hem openklapt (get_database geeft wel altijd alle rijen).",
     input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
     run: async (user, i) => {
@@ -674,6 +674,29 @@ export const TOOLS: Tool[] = [
       if (a.page.kind !== "row" || !a.page.parentId) throw new AccessError("Dit is geen rij in een database.");
       await dbs.updateRow(user, i.rowId, { title: i.title, props: await rowProps(a.page.parentId, user, i.values) });
       return { ok: true };
+    },
+  }),
+  tool({
+    name: "update_rows",
+    description: "Meerdere rijen van één database in één keer aanpassen (zoals meerdere items selecteren op een bord): dezelfde velden krijgen bij elke rij dezelfde waarde, op veldnaam zoals bij update_row. Ook om items naar een andere groep te zetten (het groepveld). Een rij die je niet mag aanpassen, wordt overgeslagen en staat in skipped. Hoogstens 200 rijen.",
+    input: z.object({ databaseId: uuid, rowIds: z.array(uuid).min(1).max(200), values: z.record(z.string(), z.unknown()) }),
+    write: true,
+    run: async (user, i) => {
+      const props = await rowProps(i.databaseId, user, i.values);
+      const skipped: { rowId: string; reason: string }[] = [];
+      let updated = 0;
+      for (const rowId of [...new Set(i.rowIds)]) {
+        try {
+          const a = await access.getPageAccess(user, rowId);
+          if (a.page.kind !== "row" || a.page.parentId !== i.databaseId) throw new AccessError("Deze rij hoort niet bij deze database.");
+          await dbs.updateRow(user, rowId, { props });
+          updated++;
+        } catch (e) {
+          if (!(e instanceof AccessError)) throw e;
+          skipped.push({ rowId, reason: e.message });
+        }
+      }
+      return { updated, skipped };
     },
   }),
   tool({

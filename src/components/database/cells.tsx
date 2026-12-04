@@ -43,7 +43,9 @@ export function Chip({ option }: { option: Pick<Option, "name" | "color"> }) {
 function TimelineBar({ value }: { value: DateValue }) {
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
   const { pct, days } = timelineProgress(value.start, value.end!, today);
-  const short = (s: string) => formatDay(s.slice(0, 10)).replace(/ \d{4}$/, "");
+  // Over de jaargrens (dec → jan): het jaartal erbij, zoals in Monday. Anders kort.
+  const crosses = value.start.slice(0, 4) !== value.end!.slice(0, 4);
+  const short = (s: string) => (crosses ? `${formatDay(s.slice(0, 10)).replace(/ \d{4}$/, "")} '${s.slice(2, 4)}` : formatDay(s.slice(0, 10)).replace(/ \d{4}$/, ""));
   return (
     <span className="lt-bar" style={{ "--p": `${pct}%` } as React.CSSProperties} title={`${formatDate(value)} · ${days === 1 ? "1 dag" : `${days} dagen`} · ${pct}% verstreken`}>
       <span className="lt-fill" aria-hidden />

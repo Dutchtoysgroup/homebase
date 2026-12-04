@@ -143,6 +143,8 @@ export interface BoardTab {
   label: string;
   type: ViewType;
   view?: View;
+  /** Ingebouwde *Mijn weergave*: alleen jouw items. */
+  mine?: boolean;
 }
 
 /**
@@ -153,6 +155,11 @@ export function boardTabs(schema: DbSchema): BoardTab[] {
   const saved = schema.views.filter((v) => BOARD_VIEW_TYPES.includes(v.type));
   const tabs: BoardTab[] = saved.map((v) => ({ key: v.id, label: v.name || BOARD_VIEW_LABELS[v.type] || "Weergave", type: v.type, view: v }));
   if (!saved.some((v) => v.type === "table")) tabs.unshift({ key: "table", label: "Hoofdtabel", type: "table" });
+  // Mijn weergave staat er altijd, direct na de laatste tabel, tenzij een opgeslagen weergave hem al is.
+  if (!saved.some((v) => v.mine)) {
+    const at = tabs.map((t) => t.type).lastIndexOf("table") + 1;
+    tabs.splice(at, 0, { key: "mine", label: "Mijn weergave", type: "table", mine: true });
+  }
   if (!saved.some((v) => v.type === "timeline")) tabs.push({ key: "timeline", label: "Tijdlijn", type: "timeline" });
   if (!saved.some((v) => v.type === "form")) tabs.push({ key: "form", label: "Formulier", type: "form" });
   return tabs;
@@ -160,7 +167,7 @@ export function boardTabs(schema: DbSchema): BoardTab[] {
 
 /** Een tabblad op sleutel (een weergave-id of een ingebouwde naam), anders het eerste. Oude opgeslagen keuzes ("table") werken ook. */
 export function pickTab(tabs: BoardTab[], key: string | null): BoardTab {
-  return tabs.find((t) => t.key === key) ?? tabs.find((t) => !t.view && t.type === key) ?? tabs.find((t) => t.type === key) ?? tabs[0]!;
+  return tabs.find((t) => t.key === key) ?? (key === "mine" ? tabs.find((t) => t.view?.mine) : undefined) ?? tabs.find((t) => !t.view && t.type === key) ?? tabs.find((t) => t.type === key) ?? tabs[0]!;
 }
 
 /** Een nieuwe weergave voor een bord, met verstandige instellingen. */

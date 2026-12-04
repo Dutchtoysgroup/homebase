@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownUp, CalendarDays, ChartGantt, ClipboardList, EyeOff, Filter as FilterIcon, Kanban, Layers, MoreHorizontal, Plus, Save, Table2, Undo2, UserRound, X } from "lucide-react";
+import { ArrowDownUp, CalendarDays, ChartGantt, ClipboardList, EyeOff, Filter as FilterIcon, Kanban, Layers, Link2, MoreHorizontal, Plus, Save, Table2, Undo2, UserRound, X } from "lucide-react";
 import type { DbSchema, Property, View, ViewType } from "@/lib/db-model";
 import type { People } from "@/components/database/cells";
 import { FilterRow, TYPE_ICONS } from "@/components/database/menus";
 import { Popover } from "@/components/database/Popover";
 import { t } from "@/lib/teksten";
+import { showToast } from "@/components/Toast";
 import { BOARD_VIEW_LABELS, regroupOptions, type BoardTab } from "./board-model";
 import { initials } from "./BoardView";
 
@@ -45,7 +46,7 @@ export function ViewTabs({
             <button type="button" role="tab" aria-selected={on} className={"btn ghost small" + (on ? " active" : "")} onClick={() => onPick(tab)}>
               <Icon aria-hidden /> {tab.label}
             </button>
-            {on && canEdit && tab.view && <TabMenu tab={tab} onRename={onRename} onDelete={onDelete} canDelete={tabs.filter((x) => x.view).length > 1 || tab.type !== "table"} />}
+            {on && <TabMenu tab={tab} canEdit={canEdit && Boolean(tab.view)} onRename={onRename} onDelete={onDelete} canDelete={tabs.filter((x) => x.view).length > 1 || tab.type !== "table"} />}
           </span>
         );
       })}
@@ -69,30 +70,51 @@ export function ViewTabs({
   );
 }
 
-function TabMenu({ tab, onRename, onDelete, canDelete }: { tab: BoardTab; onRename: (tab: BoardTab, name: string) => void; onDelete: (tab: BoardTab) => void; canDelete: boolean }) {
+function TabMenu({ tab, canEdit, onRename, onDelete, canDelete }: { tab: BoardTab; canEdit: boolean; onRename: (tab: BoardTab, name: string) => void; onDelete: (tab: BoardTab) => void; canDelete: boolean }) {
+  /** Een link naar dit bord die meteen dit tabblad opent. Bij Mijn weergave ziet de ontvanger zijn eigen items. */
+  const copyLink = async (close: () => void) => {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.hash = "";
+    url.searchParams.set("weergave", tab.key);
+    close();
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      showToast(tab.mine || tab.view?.mine ? t("weergave.linkMijn") : t("weergave.linkGekopieerd"));
+    } catch {
+      showToast(url.toString());
+    }
+  };
   const [name, setName] = useState(tab.label);
   return (
     <Popover label={t("weergave.menu", { naam: tab.label })} trigger={<MoreHorizontal aria-hidden />} triggerClassName="icon-btn mb-tab-menu" width={240} onClose={() => setName(tab.label)}>
       {(close) => (
-        <form
-          className="pop-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name.trim() && name.trim() !== tab.label) onRename(tab, name.trim().slice(0, 60));
-            close();
-          }}
-        >
-          <label>
-            {t("weergave.naam")}
-            <input autoComplete="off" data-1p-ignore data-lpignore="true" className="pop-input" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
-          </label>
-          <button type="submit" className="btn primary small">{t("weergave.opslaan")}</button>
-          {canDelete && (
-            <button type="button" className="btn ghost small danger" onClick={() => { close(); onDelete(tab); }}>
-              {t("weergave.verwijderen")}
-            </button>
+        <div className="pop-form">
+          <button type="button" className="btn ghost small" onClick={() => void copyLink(close)}>
+            <Link2 aria-hidden /> {t("weergave.linkKopieren")}
+          </button>
+          {canEdit && (
+            <form
+              className="pop-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (name.trim() && name.trim() !== tab.label) onRename(tab, name.trim().slice(0, 60));
+                close();
+              }}
+            >
+              <label>
+                {t("weergave.naam")}
+                <input autoComplete="off" data-1p-ignore data-lpignore="true" className="pop-input" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
+              </label>
+              <button type="submit" className="btn primary small">{t("weergave.opslaan")}</button>
+              {canDelete && (
+                <button type="button" className="btn ghost small danger" onClick={() => { close(); onDelete(tab); }}>
+                  {t("weergave.verwijderen")}
+                </button>
+              )}
+            </form>
           )}
-        </form>
+        </div>
       )}
     </Popover>
   );

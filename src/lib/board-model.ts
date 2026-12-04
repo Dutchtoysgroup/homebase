@@ -158,6 +158,16 @@ export function checkItemChange(schema: DbSchema, perms: BoardPerms, changed: Pr
 }
 
 /**
+ * Hoe een item op dit bord heet (2.1): de eigen naam ("campagne"), anders "item". `cap` met hoofdletter, voor
+ * kopjes en knoppen. Met "toevoegen" erachter, zodat het voor de-woorden en het-woorden goed loopt.
+ */
+export function itemNameOf(schema: Pick<DbSchema, "board">): { name: string; cap: string; custom: boolean } {
+  const own = schema.board?.itemName?.trim();
+  const name = own || "item";
+  return { name, cap: name.charAt(0).toUpperCase() + name.slice(1), custom: Boolean(own) };
+}
+
+/**
  * Een schema dat iemand zonder volledige toegang opslaat, samenvoegen met het huidige. Hij kreeg een schema zonder
  * zijn verborgen kolommen en groepen; die mogen bij opslaan niet verdwijnen. Kolommen en groepen waar een regel op
  * staat, mag alleen iemand met volledige toegang anders inrichten: daarvan blijft de huidige versie staan.
@@ -166,11 +176,12 @@ export function mergeBoardSchema(current: DbSchema, incoming: DbSchema, perms: B
   if (!current.board) return incoming;
   // De groepkolom verandert hier niet; de kolombreedtes (R20) en de deadlinekolom (een datumkolom, 2.3) wel. Zonder
   // bord in wat binnenkomt (een oudere aanroep) blijft alles staan.
-  const { widths: _oldWidths, dueProperty: _oldDue, ...fixed } = current.board;
+  const { widths: _oldWidths, dueProperty: _oldDue, itemName: _oldName, ...fixed } = current.board;
   const widths = incoming.board ? incoming.board.widths : current.board.widths;
+  const itemName = incoming.board ? incoming.board.itemName : current.board.itemName;
   const wantedDue = incoming.board ? incoming.board.dueProperty : current.board.dueProperty;
   const dueProperty = wantedDue && incoming.properties.some((p) => p.id === wantedDue && p.type === "date") ? wantedDue : undefined;
-  const board = { ...fixed, ...(dueProperty ? { dueProperty } : {}), ...(widths ? { widths } : {}) };
+  const board = { ...fixed, ...(dueProperty ? { dueProperty } : {}), ...(widths ? { widths } : {}), ...(itemName ? { itemName } : {}) };
   if (perms.manage) return { ...incoming, board };
   const gp = board.groupProperty;
   const curById = new Map(current.properties.map((p) => [p.id, p]));

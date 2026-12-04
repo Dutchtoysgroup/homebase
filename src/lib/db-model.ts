@@ -326,6 +326,11 @@ const viewSchema = z.object({
   hidden: z.array(id).max(100).optional(),
   /** Voorwaardelijke kleur: de eerste regel die klopt, kleurt de rij of kaart. */
   colorRules: z.array(filterSchema.extend({ color: z.enum(COLORS) })).max(10).optional(),
+  /**
+   * *Mijn weergave* (2.1): iedereen ziet hier alleen de items waar hij of zij in een persoonskolom staat, ook als
+   * dat via een subitem is. Eén gedeelde weergave, met voor ieder een eigen inhoud.
+   */
+  mine: z.boolean().optional(),
 });
 export type View = z.infer<typeof viewSchema>;
 
@@ -365,6 +370,8 @@ export const dbSchemaSchema = z.object({
       dueProperty: id.optional(),
       /** Kolombreedtes in pixels (R20), per veld-id; "title" is de kolom met de naam van het item. */
       widths: z.record(z.string().max(40), z.number().int().min(60).max(800)).optional(),
+      /** Hoe een item op dit bord heet (2.1), bijvoorbeeld "campagne". Zonder: "item". */
+      itemName: z.string().trim().min(1).max(30).optional(),
     })
     .optional(),
 });

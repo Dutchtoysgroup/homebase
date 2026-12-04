@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { History, Lock, Plus, Search, UserRound, Zap } from "lucide-react";
 import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, subitemsOf, type Option, type Row, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
@@ -17,6 +17,8 @@ import { restoreDatabaseRow } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { BoardForm, BoardTimeline } from "./BoardViews";
 import { Group } from "./Group";
+import { itemNameOf } from "@/lib/board-model";
+import { BulkBar } from "./BulkBar";
 import { boardTabs, draftDiffers, newBoardView, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
 import { ViewTabs, Werkbalk } from "./Toolbar";
 import { BoardView as KanbanView, CalendarView } from "@/components/database/views";
@@ -48,9 +50,20 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const [drafts, setDrafts] = useState<Record<string, ViewDraft>>({});
   /** Werkbalk *Persoon*: alleen de items van deze persoon. */
   const [person, setPerson] = useState<string | null>(null);
+  /** Aangevinkte items (2.1: meerdere items tegelijk aanpassen). */
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const onSelect = useCallback((ids: string[], on: boolean) => {
+    setSelected((cur) => {
+      const next = new Set(cur);
+      for (const id of ids) if (on) next.add(id); else next.delete(id);
+      return next;
+    });
+  }, []);
+  const clearSelection = useCallback(() => setSelected(new Set()), []);
   useEffect(() => {
     try {
-      setTabKey(localStorage.getItem(`hb-board-layout-${databaseId}`));
+      // Een gedeelde link naar een weergave (?weergave=…) gaat voor wat je zelf het laatst koos.
+      setTabKey(new URLSearchParams(window.location.search).get("weergave") ?? localStorage.getItem(`hb-board-layout-${databaseId}`));
       setDrafts(JSON.parse(localStorage.getItem(DRAFTS_KEY(databaseId)) ?? "{}"));
     } catch {
       /* geen opslag */
@@ -165,7 +178,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   // Weergaven (tabbladen) en de werkbalk.
   const tabs = boardTabs(schema);
   const tab = pickTab(tabs, tabKey);
-  const savedView: View = tab.view ?? { id: tab.key, name: tab.label, type: tab.type, filters: [], sorts: [], groupBy: groupProp.id };
+  const savedView: View = tab.view ?? { id: tab.key, name: tab.label, type: tab.type, filters: [], sorts: [], groupBy: groupProp.id, ...(tab.mine ? { mine: true } : {}) };
   const draft = tab.view ? drafts[tab.view.id] : drafts[tab.key];
   const view = withDraft(savedView, draft);
   const dirty = draftDiffers(savedView, draft);
@@ -178,7 +191,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
         !isSubitem.has(r.id) &&
         (!q || r.title.toLowerCase().includes(q)) &&
         // "Alleen mijn items" en *Persoon*: ook een item waarvan iemand eigenaar is van een subitem.
-        (!mine || isMine(r) || (subitems.get(r.id) ?? []).some(isMine)) &&
+        (!(mine || view.mine) || isMine(r) || (subitems.get(r.id) ?? []).some(isMine)) &&
         (!person || hasPerson(r, person) || (subitems.get(r.id) ?? []).some((c) => hasPerson(c, person))),
     ),
     { ...view, groupBy: null },
@@ -189,7 +202,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const regroupBlocked = lockedGroups.size > 0 || roGroups.size > 0;
   const regroupBy = !regroupBlocked && view.type === "table" && view.groupBy && view.groupBy !== groupProp.id ? regroupOptions(schema, columns).find((p) => p.id === view.groupBy) : undefined;
   const hidden = new Set(view.type === "table" ? (view.hidden ?? []) : []);
-  const filtering = Boolean(q || mine || person || view.filters.length);
+  const filtering = Boolean(q || mine || view.mine || person || view.filters.length);
   const groups = groupProp.options ?? [];
   // Dichte archiefgroepen tellen mee, behalve als je zoekt of filtert (die items zijn dan niet doorzocht).
   const itemCount = visible.length + (filtering ? 0 : Object.values(access.archived ?? {}).reduce((n, c) => n + c, 0));
@@ -231,11 +244,13 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
     showToast(`"${row.title || "Naamloos"}" verwijderd`, { action: { label: "Ongedaan maken", run: () => void api.undo().then((l) => l && showToast(l)) } });
   };
 
-  const shared = { api, schema, columns: columns.filter((c) => !hidden.has(c.id)), subColumns, hasSubitems: Boolean(subProp), people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules, buttons: access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths: { ...(schema.board?.widths ?? {}), ...ownWidths }, onResize: resizeColumn };
+  const chosen = visible.filter((r) => selected.has(r.id));
+  const itemName = itemNameOf(schema);
+  const shared = { selected, onSelect, api, schema, columns: columns.filter((c) => !hidden.has(c.id)), subColumns, hasSubitems: Boolean(subProp), people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules, buttons: access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths: { ...(schema.board?.widths ?? {}), ...ownWidths }, onResize: resizeColumn };
 
   return (
     <DbExtProvider value={ext}>
-      <div className="mb" onKeyDown={(e) => e.stopPropagation()}>
+      <div className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => e.stopPropagation()}>
         <div className="mb-toolbar">
           <ViewTabs
             tabs={tabs}
@@ -255,15 +270,15 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             }}
           />
           {data.canEdit && firstEditableGroup && (
-            <button type="button" className="btn primary small" onClick={() => void api.addRow({ title: "Nieuw item", props: { [groupProp.id]: firstEditableGroup.id } })}>
-              <Plus aria-hidden /> Nieuw item
+            <button type="button" className="btn primary small" onClick={() => void api.addRow({ title: itemName.custom ? itemName.cap : "Nieuw item", props: { [groupProp.id]: firstEditableGroup.id } })}>
+              <Plus aria-hidden /> {itemName.custom ? t("itemnaam.knop", { naam: itemName.cap }) : "Nieuw item"}
             </button>
           )}
           <label className="mb-search">
             <Search aria-hidden />
             <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" placeholder="Zoeken" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Items zoeken" />
           </label>
-          {personCols.length > 0 && (
+          {personCols.length > 0 && !view.mine && (
             <button type="button" className={"btn ghost small" + (mine ? " active" : "")} aria-pressed={mine} onClick={() => setMine((m) => !m)}>
               <UserRound aria-hidden /> Mijn items
             </button>
@@ -301,7 +316,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
               if (tab.view) void api.saveSchema({ ...schema, views: schema.views.map((v) => (v.id === tab.view!.id ? withDraft(v, draft) : v)) });
               else {
                 // Een ingebouwd tabblad wordt zo een echte weergave.
-                const v = withDraft({ ...newBoardView(schema, tab.type), name: tab.label }, draft);
+                const v = withDraft({ ...newBoardView(schema, tab.type), name: tab.label, ...(tab.mine ? { mine: true } : {}) }, draft);
                 void api.saveSchema({ ...schema, views: [...schema.views, v] });
                 chooseTab(v.id);
               }
@@ -431,6 +446,19 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
           </button>
         )}
 
+        {view.type === "table" && chosen.length > 0 && data.canEdit && (
+          <BulkBar
+            api={api}
+            rows={chosen}
+            columns={columns}
+            readOnly={roCols}
+            people={data.people}
+            groupProp={groupProp}
+            groups={regroupBy ? [] : groups.filter((g) => !roGroups.has(g.id))}
+            subitems={subitems}
+            onClear={clearSelection}
+          />
+        )}
         {automations && (
           <AutomationsDialog
             boardId={databaseId}

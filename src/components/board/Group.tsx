@@ -14,6 +14,7 @@ import { archiveRowAction, runButtonAction, unarchiveRowAction } from "@/app/act
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
 import { DRAG, dueState, todayNl } from "./board-model";
+import { itemNameOf } from "@/lib/board-model";
 import { statusDueProperty } from "@/lib/notes-model";
 import { AddColumn, ColumnHeader } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
@@ -72,6 +73,9 @@ interface Shared {
   /** Kolombreedtes (R20): per veld-id, "title" voor de naam. */
   widths: Record<string, number>;
   onResize: (key: string, width: number | null) => void;
+  /** Meerdere items tegelijk (2.1): wat aangevinkt is, en aan- of uitvinken. */
+  selected: Set<string>;
+  onSelect: (rowIds: string[], on: boolean) => void;
 }
 
 const dueClass = (value: unknown, group: string | null, today: string) => {
@@ -82,7 +86,7 @@ const dueClass = (value: unknown, group: string | null, today: string) => {
 /** Standaardbreedtes van de kolommen (R20); zelf aan te passen met de greep in de kop. */
 const DEFAULT_WIDTH: Partial<Record<Property["type"], number>> = { person: 120, checkbox: 90, text: 200 };
 export const columnWidth = (widths: Record<string, number>, c: Property) => widths[c.id] ?? DEFAULT_WIDTH[c.type] ?? 150;
-const HANDLE_W = 26;
+const HANDLE_W = 46;
 const TITLE_W = 340;
 const ADD_W = 44;
 
@@ -143,6 +147,8 @@ export function Group({
   onDelete,
   widths,
   onResize,
+  selected,
+  onSelect,
   group,
   groupProp,
   rows,
@@ -321,8 +327,24 @@ export function Group({
             </colgroup>
             <thead>
               <tr>
-                <th className="mb-edge" aria-hidden />
-                <th className="mb-title-h">Item<ResizeHandle col="title" onResize={onResize} /></th>
+                <th className="mb-edge">
+                  {editable && shown.length > 0 && (
+                    <input
+                      type="checkbox"
+                      className="mb-select"
+                      aria-label={t("bulk.selecteerGroep", { groep: group.name || "Naamloos" })}
+                      checked={rows.every((r) => selected.has(r.id))}
+                      ref={(el) => {
+                        if (el) el.indeterminate = !rows.every((r) => selected.has(r.id)) && rows.some((r) => selected.has(r.id));
+                      }}
+                      onChange={(e) => onSelect(rows.map((r) => r.id), e.target.checked)}
+                    />
+                  )}
+                </th>
+                <th className="mb-title-h">
+                  <ItemNameHeader api={api} schema={schema} editable={Boolean(api.data?.canEditSchema) && manage} />
+                  <ResizeHandle col="title" onResize={onResize} />
+                </th>
                 {columns.map((c) => (
                   <th key={c.id}>
                     <ResizeHandle col={c.id} onResize={onResize} />
@@ -341,7 +363,7 @@ export function Group({
               {shown.map((row, r) => (
                 <Fragment key={row.id}>
                 <tr
-                  className={over === row.id ? "mb-drop-before" : undefined}
+                  className={[over === row.id ? "mb-drop-before" : "", selected.has(row.id) ? "is-selected" : ""].filter(Boolean).join(" ") || undefined}
                   onDragOver={(e) => {
                     if (!acceptsDrop || !e.dataTransfer.types.includes(DRAG)) return;
                     e.preventDefault();
@@ -355,6 +377,15 @@ export function Group({
                   }}
                 >
                   <td className="mb-edge">
+                    {editable && (
+                      <input
+                        type="checkbox"
+                        className="mb-select"
+                        aria-label={t("bulk.selecteer", { item: row.title || "Naamloos" })}
+                        checked={selected.has(row.id)}
+                        onChange={(e) => onSelect([row.id], e.target.checked)}
+                      />
+                    )}
                     {editable && (
                       <span
                         className="mb-handle"
@@ -446,8 +477,8 @@ export function Group({
                   <td colSpan={colSpan - 1}>
                     <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                       className="mb-add-input"
-                      placeholder="+ Item toevoegen"
-                      aria-label={`Item toevoegen aan ${group.name}`}
+                      placeholder={t("itemnaam.toevoegen", { naam: itemNameOf(schema).name })}
+                      aria-label={t("itemnaam.toevoegenAan", { naam: itemNameOf(schema).cap, groep: group.name })}
                       value={adding}
                       onChange={(e) => setAdding(e.target.value)}
                       onKeyDown={(e) => {
@@ -490,6 +521,42 @@ export function Group({
 // ---------------------------------------------------------------------------------------------
 // Items
 // ---------------------------------------------------------------------------------------------
+
+/**
+ * De kop van de eerste kolom: hoe een item op dit bord heet (2.1). Wie het bord volledig mag inrichten, kan het
+ * hier aanpassen ("campagne"); de knop Nieuw en "+ … toevoegen" gaan mee.
+ */
+function ItemNameHeader({ api, schema, editable }: { api: DatabaseApi; schema: DbSchema; editable: boolean }) {
+  const { cap, custom } = itemNameOf(schema);
+  const [draft, setDraft] = useState(custom ? cap : "");
+  if (!editable || !schema.board) return <>{cap}</>;
+  const save = (value: string) => {
+    const name = value.trim().toLowerCase().slice(0, 30);
+    const { itemName: _old, ...rest } = schema.board!;
+    void api.saveSchema({ ...schema, board: name && name !== "item" ? { ...rest, itemName: name } : rest });
+  };
+  return (
+    <Popover label={t("itemnaam.wijzigen")} trigger={cap} triggerClassName="mb-itemname" width={260} onClose={() => setDraft(custom ? cap : "")}>
+      {(close) => (
+        <form
+          className="pop-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(draft);
+            close();
+          }}
+        >
+          <label>
+            {t("itemnaam.vraag")}
+            <input autoComplete="off" data-1p-ignore className="pop-input" maxLength={30} placeholder="item" value={draft} autoFocus onChange={(e) => setDraft(e.target.value)} />
+          </label>
+          <p className="muted small">{t("itemnaam.uitleg")}</p>
+          <button type="submit" className="btn primary small">{t("weergave.opslaan")}</button>
+        </form>
+      )}
+    </Popover>
+  );
+}
 
 export function ItemTitle({ row, editable, onRename }: { row: Row; editable: boolean; onRename: (t: string) => void }) {
   const [editing, setEditing] = useState(false);

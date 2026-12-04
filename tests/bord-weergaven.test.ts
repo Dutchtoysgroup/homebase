@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { itemNameOf } from "@/lib/board-model";
 import { boardTabs, draftDiffers, newBoardView, pickTab, regroupOptions, withDraft } from "@/components/board/board-model";
 import type { DbSchema, View } from "@/lib/db-model";
 import { dbSchemaSchema } from "@/lib/db-model";
@@ -16,16 +17,23 @@ const schema = (views: Partial<View>[] = []) =>
   ({ properties: props, views: views.map((v) => ({ filters: [], sorts: [], ...v })), board: { groupProperty: "g" } }) as unknown as DbSchema;
 
 describe("tabbladen van een bord", () => {
-  it("zonder eigen weergaven: Hoofdtabel, Tijdlijn en Formulier", () => {
+  it("zonder eigen weergaven: Hoofdtabel, Mijn weergave, Tijdlijn en Formulier", () => {
     const tabs = boardTabs(schema());
-    expect(tabs.map((t) => [t.key, t.label])).toEqual([["table", "Hoofdtabel"], ["timeline", "Tijdlijn"], ["form", "Formulier"]]);
+    expect(tabs.map((t) => [t.key, t.label])).toEqual([["table", "Hoofdtabel"], ["mine", "Mijn weergave"], ["timeline", "Tijdlijn"], ["form", "Formulier"]]);
     expect(tabs.every((t) => !t.view)).toBe(true);
   });
 
   it("opgeslagen weergaven vervangen de ingebouwde en komen in hun volgorde", () => {
     const tabs = boardTabs(schema([{ id: "v1", name: "Alles", type: "table" }, { id: "v2", name: "", type: "board" }, { id: "v3", name: "Lijst", type: "list" as View["type"] }]));
-    expect(tabs.map((t) => t.label)).toEqual(["Alles", "Kanban", "Tijdlijn", "Formulier"]);
+    expect(tabs.map((t) => t.label)).toEqual(["Alles", "Mijn weergave", "Kanban", "Tijdlijn", "Formulier"]);
     expect(tabs[0]!.view?.id).toBe("v1");
+  });
+
+  it("een opgeslagen Mijn weergave vervangt de ingebouwde", () => {
+    const tabs = boardTabs(schema([{ id: "v1", name: "Alles", type: "table" }, { id: "v4", name: "Van mij", type: "table", mine: true }]));
+    expect(tabs.map((t) => t.label)).toEqual(["Alles", "Van mij", "Tijdlijn", "Formulier"]);
+    // Een gedeelde link ?weergave=mine opent dan die opgeslagen weergave.
+    expect(pickTab(tabs, "mine").key).toBe("v4");
   });
 
   it("kiest op id, op oude ingebouwde naam, en anders het eerste", () => {
@@ -74,5 +82,12 @@ describe("werkbalk: eigen aanpassingen", () => {
 
   it("de verborgen kolommen horen bij de weergave", () => {
     expect(valid({ ...view, hidden: ["n", "d"] }).hidden).toEqual(["n", "d"]);
+  });
+});
+
+describe("eigen naam voor een item", () => {
+  it("standaard item, anders de eigen naam met hoofdletter voor kopjes", () => {
+    expect(itemNameOf({ board: { groupProperty: "g" } })).toEqual({ name: "item", cap: "Item", custom: false });
+    expect(itemNameOf({ board: { groupProperty: "g", itemName: "campagne" } })).toEqual({ name: "campagne", cap: "Campagne", custom: true });
   });
 });

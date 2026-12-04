@@ -1166,8 +1166,18 @@ hem aan met wat collega's echt gebruiken.
 - Wat je in de werkbalk aanpast, geldt eerst alleen voor jou (bewaard in je browser). Met *Opslaan in weergave* zet
   je het voor iedereen vast; *Terugzetten* haalt je eigen aanpassingen weg.
 - Via de API en MCP gaat dit met `update_database_schema` (weergaven met `filters`, `sorts`, `groupBy` en `hidden`).
-- Nog open uit deze tabel: meerdere rijen in één keer aanpassen, *Mijn weergave* als persoonlijke weergave die je
-  kunt delen, en een eigen naam voor een item per bord.
+- Ook gebouwd (versie 1.39.0):
+  - **Meerdere items tegelijk**: een vinkje per item (en per groep alles), dan een balk onderin met *Waarde
+    aanpassen* (kies een kolom en vul één waarde in voor allemaal), *Verplaatsen* (naar een groep), *Archiveren* en
+    *Verwijderen* (subitems gaan mee), alles met Ongedaan maken; Esc wist de selectie. API en MCP: `update_rows`
+    (dezelfde waarden voor een lijst rijen; wat je niet mag aanpassen, staat in `skipped`).
+  - **Mijn weergave**: elk bord heeft een tabblad *Mijn weergave* met alleen de items waar jij in een persoonskolom
+    staat, ook via een subitem. Eén weergave voor iedereen, met voor ieder een eigen inhoud. Via ••• bij een
+    tabblad kopieer je een link die meteen die weergave opent (`?weergave=…`); wie de link naar Mijn weergave opent,
+    ziet zijn eigen items. Opslaan met de werkbalk maakt er een echte weergave van (veld `mine` op de weergave).
+  - **Eigen naam voor een item**: klik op de kop van de eerste kolom ("Item") en noem het bijvoorbeeld *campagne*;
+    de knop wordt *Campagne toevoegen* en onder elke groep staat *+ campagne toevoegen*. Veld `board.itemName`.
+  - De looptijdbalk zet het jaartal erbij als de periode over de jaargrens loopt.
 
 ### 2.2 Aanvullingen van Ricardo (2 december)
 
