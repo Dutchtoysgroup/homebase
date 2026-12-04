@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   { href: "/instellingen", label: "Algemeen" },
-  { href: "/instellingen/importeren", label: "Importeren uit Notion" },
+  { href: "/instellingen/importeren", label: "Importeren" },
   { href: "/instellingen/api", label: "API en MCP" },
 ];
 const ADMIN_TAB = { href: "/instellingen/beheer", label: "Beheer" };

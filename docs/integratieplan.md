@@ -130,6 +130,19 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   - Voor de proef zetten we monitoring, alerts bij uitval, een getest herstel uit back-up en een zwaarder plan
     (P0v3/P1v3) aan.
   - Elk bord is altijd volledig te exporteren naar Excel. Dan zit niemand vaster dan nu in Monday.
+- **Gebouwd (versie 1.39.0):**
+  - **Excel-export.** Op elke database en elk bord: *Exporteren › Excel (.xlsx), alle items*. Eén blad met alle items
+    en subitems (subitem direct onder zijn item, met groep, hoofditem, alle kolommen, aangemaakt en bijgewerkt), en
+    een blad met alle updates. Alleen wat jij mag zien. Via de API en MCP: `export_database_excel`. Zonder extra
+    pakket (een eigen kleine xlsx-schrijver, `src/lib/xlsx.ts`).
+  - **Monitoring en meldingen** in `infra/main.bicep`: Application Insights met Log Analytics, een
+    beschikbaarheidstest op de nieuwe route `/api/health` (server én database) vanaf drie plekken, en mails bij
+    onbereikbaar en bij veel serverfouten (`alertEmail`). Ook de health check van App Service gebruikt nu
+    `/api/health`. Uitrollen gaat met de hand (zie `docs/azure-setup.md`); dat moet nog gebeuren.
+  - **Gevonden:** uploads boven 10 MB gaven een serverfout, omdat Next.js de body voor de proxy afkapt. De uploads
+    (`api/files`, `api/import`) gaan nu buiten de proxy om; 25 MB werkt weer.
+  - **Nog open:** eigenaar en vervanger vastleggen, akkoord van management en IT, het zwaardere plan (P0v3/P1v3)
+    en een geteste terugzetting uit de back-up. Dat zijn afspraken, geen code.
 
 **R3. Bij de overstap gaan bestanden verloren als we niet oppassen.**
 - In een Excel-export van Monday staan bestanden als **links naar Monday-opslag**. Na het opzeggen werken die links
@@ -139,6 +152,11 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   - De import haalt elke bijlage op en zet hem in Homebase.
   - Werkt dat niet zonder inloggen, dan plannen we per bord een handmatige download.
   - Het activiteitenlog gaat niet mee. Dat zeggen we vooraf eerlijk.
+- **Gebouwd (versie 1.39.0):** de import uit Monday (zie 6.3). Elke bijlage-link uit de export haalt Homebase op en
+  zet hem in de eigen opslag. Alleen links naar Monday-opslag (`*.monday.com` en Monday's opslag bij Amazon), alleen
+  https, en redirects alleen binnen die adressen. Vraagt Monday om in te loggen (dan komt er een inlogpagina terug),
+  dan zoekt de import het bestand op naam in een zip met bijlagen die je erbij kunt uploaden. Lukt ook dat niet, dan
+  blijft de link op het item staan en noemt het log per item welke bestanden je met de hand moet overzetten.
 
 **R4. Er is geen plan voor de mensen, alleen voor de software.**
 - Collega's die al jaren in Monday werken, hebben het volgende nodig:
@@ -1957,6 +1975,22 @@ kies je in Homebase *Importeren uit Monday*:
 - updates worden updates, voor zover ze in de export staan.
 
 Automatiseringen, rechten en weergaven gaan niet mee. Die zetten we met een overstapchecklist per bord opnieuw op.
+
+**Gebouwd (versie 1.39.0):** *Instellingen › Importeren › Importeren uit Monday*.
+- Je kiest de Excel-export. Homebase laat eerst zien wat erin staat (items, subitems, groepen, bijlagen, updates) en
+  stelt per kolom een soort voor op naam en inhoud: persoon, status, keuze of meerdere keuzes, datum (ook een periode
+  zoals *Timeline*), getal, bestanden, link, e-mail, telefoon, vinkje of tekst. *Subitems*, *Item ID* en de
+  logkolommen van Monday gaan standaard niet mee. Per kolom kun je de soort aanpassen of de kolom overslaan.
+- Groepen worden groepen, subitems worden subitems met hun eigen kolommen (R6), statussen beginnen met de
+  standaardset en krijgen er de eigen labels van het bord bij (met een passende kleur en statusgroep). Personen
+  worden op naam (of een unieke voornaam) aan collega's gekoppeld; wie niet gevonden wordt, staat in het voorbeeld
+  en in het log.
+- Updates uit het tweede blad komen als reactie bij hun item ("Uit Monday (naam, datum): …"), zonder meldingen.
+  Ook het importeren zelf stuurt geen meldingen en start geen automatiseringen.
+- De import loopt op de achtergrond, net als die uit Notion; het log zegt wat er niet paste. Via de API en MCP:
+  `import_monday_board` (met `preview`) en `list_imports`.
+- Nog te doen: een echte export van *Campagneplanning* erdoorheen halen. Het voorbeeldbestand in de tests is
+  verzonnen, naar de opbouw van een Monday-export; wijkt een echte export af, dan passen we de lezer aan.
 
 ### 6.4 Wanneer is iedereen overtuigd? (voorstel)
 1. **Eén team werkt 4 weken alleen in Homebase**, met zijn echte borden. Dat gaat in de vorm van het testplan voor

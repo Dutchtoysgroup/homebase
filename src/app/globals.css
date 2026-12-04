@@ -2221,3 +2221,13 @@ button.mw-stat { cursor: pointer; }
 .mb-hide-list { max-height: 50vh; overflow-y: auto; }
 .mb-hide-list .check-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
 .mb-hide-list .check-row svg { width: 14px; height: 14px; color: var(--muted-foreground); }
+
+/* Import uit Monday (R3) */
+.monday-import { margin-top: 28px; }
+.monday-cols { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 6px 0 4px; }
+.monday-cols caption { text-align: left; font-weight: 600; padding: 4px 0; }
+.monday-cols th, .monday-cols td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--hairline); vertical-align: middle; }
+.monday-cols th { font-size: 12px; color: var(--muted-foreground); font-weight: 600; }
+.monday-cols td.muted { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.monday-cols tr.is-skip td:first-child { color: var(--muted-foreground); text-decoration: line-through; }
+@media (max-width: 640px) { .monday-cols td.muted { display: none; } }

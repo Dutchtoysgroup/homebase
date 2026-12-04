@@ -5,7 +5,7 @@ import { buildExport, exportHtml, exportMarkdown } from "@/lib/export";
 
 /**
  * Export van een pagina: ?format=pdf (afdrukbare pagina, opslaan als PDF via de browser), doc (Word) of md (Markdown);
- * &sub=1 neemt alle subpagina's mee.
+ * &sub=1 neemt alle subpagina's mee. Een database of bord kan ook als xlsx (Excel, R2): alle items, subitems en updates.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -16,6 +16,18 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const url = new URL(req.url);
   const format = url.searchParams.get("format") ?? "pdf";
   try {
+    if (format === "xlsx") {
+      const { boardWorkbook } = await import("@/lib/board-export");
+      const book = await boardWorkbook(user, id);
+      const name = book.title.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 80) || "bord";
+      return new NextResponse(new Uint8Array(book.data), {
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="${encodeURIComponent(name)}.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}.xlsx`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
     const exp = await buildExport(user, id, { subpages: url.searchParams.get("sub") === "1" });
     const file = (exp.title || "export").replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 80) || "export";
     const disposition = (ext: string) => `attachment; filename="${encodeURIComponent(file)}.${ext}"; filename*=UTF-8''${encodeURIComponent(file)}.${ext}`;

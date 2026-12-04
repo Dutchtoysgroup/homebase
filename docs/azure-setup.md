@@ -244,12 +244,30 @@ MGC=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --q
 MGS=$(az webapp config appsettings list -g EXITNotion-RG -n dtg-homebase-weu --query "[?name=='MAIL_GRAPH_CLIENT_SECRET'].value" -o tsv)
 az deployment group create -g EXITNotion-RG --template-file infra/main.bicep \
   --parameters authSecret="$AUTH" adminSsoSecret="$SSO" platformSecret="$PLAT" githubFeedbackToken="$GHF" \
-  mailGraphTenantId="$MGT" mailGraphClientId="$MGC" mailGraphClientSecret="$MGS" adminEmails="sdijk@dutchtoysgroup.com" assignStorageRole=false
+  mailGraphTenantId="$MGT" mailGraphClientId="$MGC" mailGraphClientSecret="$MGS" adminEmails="sdijk@dutchtoysgroup.com" assignStorageRole=false \
+  alertEmail="<adres van de beheerder>"
 ```
 
 `assignStorageRole=false`: met alleen **Contributor** op EXITNotion-RG mag je geen rollen toekennen. De rol
 voor de uploads staat daarom los (zie hieronder). Het domein en het certificaat zijn met de hand gekoppeld en
 staan niet in de Bicep; een nieuwe run laat ze staan.
+
+## Monitoring en meldingen (R2)
+
+De Bicep maakt naast de app ook:
+
+- **Application Insights** (`dtg-homebase-weu-ai`, met Log Analytics `dtg-homebase-weu-logs`, 30 dagen bewaard). De
+  app meet zichzelf via de agent van App Service (`ApplicationInsightsAgent_EXTENSION_VERSION=~3`): verzoeken,
+  fouten, trage pagina's en databaseaanroepen, zonder code in de app.
+- **Een beschikbaarheidstest** die elke 5 minuten vanuit Amsterdam, Dublin en Parijs `/api/health` opvraagt. Die
+  route geeft 200 als de server draait én de database antwoordt, anders 503. App Service gebruikt dezelfde route
+  als health check.
+- **Twee meldingen per mail** (alleen als `alertEmail` gezet is): *onbereikbaar* (minstens twee plekken falen binnen
+  5 minuten) en *serverfouten* (meer dan 10 keer een 5xx in 5 minuten).
+
+Na het uitrollen: in de Azure-portal bij `dtg-homebase-weu-ai` › *Beschikbaarheid* zie je de test; bij *Fouten* en
+*Prestaties* de rest. Test de melding eenmalig door de app 10 minuten te stoppen (`az webapp stop`), in een rustig
+moment.
 
 ## Nog open: uploads
 

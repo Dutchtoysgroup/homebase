@@ -66,6 +66,30 @@ param assignStorageRole bool = true
 @description('Storage-account voor uploads (3-24 tekens, kleine letters en cijfers).')
 param storageName string = 'dtghomebaseweu'
 
+@description('E-mailadres dat een mail krijgt als Homebase onbereikbaar is of veel fouten geeft (R2). Leeg = wel meten, geen mails.')
+param alertEmail string = ''
+
+// Monitoring (R2): logs en Application Insights. De app meet zichzelf via de agent van App Service (geen code nodig).
+resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: '${appName}-logs'
+  location: location
+  properties: {
+    sku: { name: 'PerGB2018' }
+    retentionInDays: 30
+  }
+}
+
+resource insights 'Microsoft.Insights/components@2020-02-02' = {
+  name: '${appName}-ai'
+  location: location
+  kind: 'web'
+  properties: {
+    Application_Type: 'web'
+    WorkspaceResourceId: logs.id
+    IngestionMode: 'LogAnalytics'
+  }
+}
+
 resource plan 'Microsoft.Web/serverfarms@2023-12-01' = {
   name: 'asp-homebase-weu'
   location: location
@@ -119,7 +143,8 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
       webSocketsEnabled: true
       ftpsState: 'Disabled'
       minTlsVersion: '1.2'
-      healthCheckPath: '/login'
+      // Server én database (src/app/api/health); App Service vervangt een instantie die hier blijft falen.
+      healthCheckPath: '/api/health'
       appSettings: [
         { name: 'NODE_ENV', value: 'production' }
         { name: 'TZ', value: 'Europe/Amsterdam' } // 'vandaag' bij taken en kalender in Nederlandse tijd
@@ -143,6 +168,8 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'MAIL_FROM_NAME', value: 'Homebase' }
         { name: 'AZURE_STORAGE_ACCOUNT', value: storage.name }
         { name: 'AZURE_STORAGE_CONTAINER', value: uploads.name }
+        { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: insights.properties.ConnectionString }
+        { name: 'ApplicationInsightsAgent_EXTENSION_VERSION', value: '~3' }
         // AUTH_DEV_LOGIN staat hier bewust NIET: de testlogin werkt nooit op Azure.
       ]
     }
@@ -173,9 +200,102 @@ resource blobContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
   }
 }
 
+// Beschikbaarheid van buitenaf: elke 5 minuten vanaf drie plekken in Europa /api/health opvragen.
+resource availability 'Microsoft.Insights/webtests@2022-06-15' = {
+  name: '${appName}-bereikbaar'
+  location: location
+  tags: { 'hidden-link:${insights.id}': 'Resource' }
+  kind: 'standard'
+  properties: {
+    SyntheticMonitorId: '${appName}-bereikbaar'
+    Name: 'Homebase bereikbaar'
+    Enabled: true
+    Frequency: 300
+    Timeout: 30
+    Kind: 'standard'
+    RetryEnabled: true
+    Locations: [
+      { Id: 'emea-nl-ams-azr' }
+      { Id: 'emea-gb-db3-azr' }
+      { Id: 'emea-fr-pra-edge' }
+    ]
+    Request: {
+      RequestUrl: '${appUrl}/api/health'
+      HttpVerb: 'GET'
+      ParseDependentRequests: false
+    }
+    ValidationRules: {
+      ExpectedHttpStatusCode: 200
+      SSLCheck: true
+      SSLCertRemainingLifetimeCheck: 14
+    }
+  }
+}
+
+resource alertGroup 'Microsoft.Insights/actionGroups@2023-01-01' = if (!empty(alertEmail)) {
+  name: '${appName}-meldingen'
+  location: 'global'
+  properties: {
+    groupShortName: 'homebase'
+    enabled: true
+    emailReceivers: [{ name: 'beheer', emailAddress: alertEmail, useCommonAlertSchema: true }]
+  }
+}
+
+// Mail als Homebase vanaf minstens twee plekken niet bereikbaar is (of de database niet antwoordt).
+resource downAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = if (!empty(alertEmail)) {
+  name: '${appName}-onbereikbaar'
+  location: 'global'
+  properties: {
+    description: 'Homebase is niet bereikbaar, of de database antwoordt niet (/api/health).'
+    severity: 1
+    enabled: true
+    scopes: [availability.id, insights.id]
+    evaluationFrequency: 'PT1M'
+    windowSize: 'PT5M'
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.WebtestLocationAvailabilityCriteria'
+      webTestId: availability.id
+      componentId: insights.id
+      failedLocationCount: 2
+    }
+    actions: [{ actionGroupId: alertGroup.id }]
+  }
+}
+
+// Mail bij veel serverfouten: meer dan 10 in 5 minuten.
+resource errorAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = if (!empty(alertEmail)) {
+  name: '${appName}-serverfouten'
+  location: 'global'
+  properties: {
+    description: 'Meer dan 10 serverfouten (5xx) in 5 minuten.'
+    severity: 2
+    enabled: true
+    scopes: [app.id]
+    evaluationFrequency: 'PT1M'
+    windowSize: 'PT5M'
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
+      allOf: [
+        {
+          name: 'Http5xx'
+          metricName: 'Http5xx'
+          metricNamespace: 'Microsoft.Web/sites'
+          operator: 'GreaterThan'
+          threshold: 10
+          timeAggregation: 'Total'
+          criterionType: 'StaticThresholdCriterion'
+        }
+      ]
+    }
+    actions: [{ actionGroupId: alertGroup.id }]
+  }
+}
+
 output appName string = app.name
 output appUrl string = appUrl
 output principalId string = app.identity.principalId
 output defaultHostName string = app.properties.defaultHostName
 output customDomainVerificationId string = app.properties.customDomainVerificationId
 output storageAccount string = storage.name
+output insightsName string = insights.name

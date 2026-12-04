@@ -135,7 +135,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         )}
         {!isDatabase && !page.deletedAt && <FollowButton key={`fo-${page.id}`} pageId={page.id} initial={following} />}
         {!isDatabase && <VersionHistory key={`h-${page.id}`} pageId={page.id} />}
-        <ExportMenu key={`e-${page.id}`} pageId={page.id} hasChildren={children.length > 0} />
+        <ExportMenu key={`e-${page.id}`} pageId={page.id} hasChildren={children.length > 0} isDatabase={isDatabase} />
         {!page.deletedAt && <FavoriteButton key={`f-${page.id}`} pageId={page.id} initial={!!fav} />}
       </header>
 

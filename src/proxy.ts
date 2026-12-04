@@ -41,7 +41,9 @@ export default async function proxy(req: NextRequest, ev: NextFetchEvent) {
 
 export const config = {
   matcher: [
-    // Niet voor bestanden en niet voor de paden waar in- of uitgelogd wordt (die zetten zelf de cookie).
-    "/((?!_next/static|_next/image|icon.svg|favicon.ico|api/auth|auth/|desktop/login|agenda/|api/v1|api/mcp|mcp|oauth).*)",
+    // Niet voor bestanden en niet voor de paden waar in- of uitgelogd wordt (die zetten zelf de cookie). Ook niet voor
+    // uploads (api/files, api/import): Next.js buffert de body voor de proxy tot 10 MB, en een grotere upload kwam
+    // daardoor kapot aan (een bijlage van 12 MB gaf een serverfout, terwijl 25 MB mag).
+    "/((?!_next/static|_next/image|icon.svg|favicon.ico|api/auth|api/files|api/import|auth/|desktop/login|agenda/|api/v1|api/mcp|mcp|oauth).*)",
   ],
 };

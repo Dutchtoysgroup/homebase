@@ -7,6 +7,7 @@ import * as access from "@/lib/access";
 import { AccessError, type CurrentUser } from "@/lib/access";
 import * as admin from "@/lib/admin";
 import * as dbs from "@/lib/databases";
+import { IMPORT_TYPES, type ImportType } from "@/lib/monday-import-model";
 import * as docs from "@/lib/docs";
 import { FeedbackError, feedbackInput, sendFeedback } from "@/lib/feedback";
 import * as spacesLib from "@/lib/spaces";
@@ -454,6 +455,59 @@ export const TOOLS: Tool[] = [
         { template, title: i.title ?? (template === "leeg" ? "Database" : DB_TEMPLATE_LABELS[template]) },
       );
       return { id: page.id, url: `/p/${page.id}` };
+    },
+  }),
+  tool({
+    name: "import_monday_board",
+    description:
+      "Importeer een bord uit Monday via de Excel-export (Monday: ••• › Exporteren › Exporteer bord naar Excel). Groepen, kolommen, items, subitems, bijlagen (Homebase haalt ze op; lukt dat niet, dan uit zipBase64 met de bijlagen, of anders blijft de link staan) en updates (als ze in de export staan). Met preview: true krijg je eerst wat erin staat en per kolom (index, name, type) de voorgestelde soort; geef bij het importeren in columns/subColumns [{index, type}] om soorten te veranderen (types: text, status, select, multiSelect, person, date, number, files, url, email, phone, checkbox, skip). De import loopt op de achtergrond: volg hem met list_imports.",
+    input: z.object({
+      ...target,
+      excelBase64: z.string().min(10).max(40_000_000).describe("Het .xlsx-bestand als base64"),
+      zipBase64: z.string().max(60_000_000).optional().describe("Optioneel: de bijlagen als zip, base64"),
+      title: z.string().max(200).optional(),
+      preview: z.boolean().optional(),
+      columns: z.array(z.object({ index: z.number().int().min(0), type: z.enum(IMPORT_TYPES as [ImportType, ...ImportType[]]) })).max(500).optional(),
+      subColumns: z.array(z.object({ index: z.number().int().min(0), type: z.enum(IMPORT_TYPES as [ImportType, ...ImportType[]]) })).max(500).optional(),
+    }),
+    write: true,
+    run: async (user, i) => {
+      const { previewMondayImport, startMondayImport } = await import("@/lib/monday-import");
+      const excel = Buffer.from(i.excelBase64, "base64");
+      if (i.preview) return previewMondayImport(user, excel);
+      const spaceId = i.parentId ? (await access.getPageAccess(user, i.parentId)).space.id : (i.spaceId ?? (await access.ensurePrivateSpace(user)).id);
+      const plan = (cols?: { index: number; type: ImportType }[]) => cols?.map((c) => ({ ...c, name: "", samples: [] }));
+      const { jobId } = await startMondayImport(user, {
+        excel,
+        attachments: i.zipBase64 ? Buffer.from(i.zipBase64, "base64") : null,
+        targetSpaceId: spaceId,
+        parentId: i.parentId ?? null,
+        title: i.title,
+        columns: plan(i.columns),
+        subColumns: plan(i.subColumns),
+      });
+      return { jobId, status: "bezig", next: "Volg de voortgang met list_imports; als hij klaar is, staat het bord in rootPageId." };
+    },
+  }),
+  tool({
+    name: "export_database_excel",
+    description: "Een database of bord als Excel-bestand (.xlsx, base64): één blad met alle items en subitems (met groep, hoofditem en alle kolommen) en een blad met alle updates. Alleen wat jij mag zien.",
+    input: z.object({ databaseId: uuid }),
+    write: false,
+    run: async (user, { databaseId }) => {
+      const { boardWorkbook } = await import("@/lib/board-export");
+      const book = await boardWorkbook(user, databaseId);
+      return { fileName: `${book.title.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 80) || "bord"}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64: book.data.toString("base64") };
+    },
+  }),
+  tool({
+    name: "list_imports",
+    description: "Je laatste imports (uit Notion en Monday): status (bezig, klaar, mislukt), aantallen, het log en rootPageId (het resultaat).",
+    input: z.object({}),
+    write: false,
+    run: async (user) => {
+      const { listImportJobs } = await import("@/lib/notion/jobs");
+      return (await listImportJobs(user)).map((j) => ({ id: j.id, status: j.status, source: j.source, rootPageId: j.rootPageId, stats: j.stats, error: j.error, log: j.log.slice(-50), createdAt: j.createdAt, finishedAt: j.finishedAt }));
     },
   }),
   tool({
