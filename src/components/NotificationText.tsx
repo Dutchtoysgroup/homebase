@@ -1,0 +1,43 @@
+import { AlarmClock, AtSign, MessageSquare, Pencil, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
+import type { NotificationItem } from "@/lib/notifications";
+import { excerpt, SHARE_LEVELS as LEVELS } from "@/lib/notification-text";
+
+/** Een melding als zin met opmaak en icoon, voor het belletje en de inbox (de desktop-apps: notification-text.ts). */
+
+export function ago(iso: string) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "zojuist";
+  if (s < 3600) return `${Math.floor(s / 60)} min geleden`;
+  if (s < 86_400) return `${Math.floor(s / 3600)} uur geleden`;
+  if (s < 172_800) return "gisteren";
+  return new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+}
+
+function quote(n: NotificationItem) {
+  const e = excerpt(n);
+  return e ? <span className="muted">: “{e}”</span> : null;
+}
+
+export function describe(n: NotificationItem) {
+  const who = n.actorName ?? "Iemand";
+  const page = n.pageTitle ? <b>{n.pageTitle}</b> : "een pagina waar je niet (meer) bij kunt";
+  switch (n.kind) {
+    case "mention":
+      return { icon: AtSign, text: <>{who} noemde je in {n.details?.comment ? "een update bij " : ""}{page}{quote(n)}</> };
+    case "change":
+      return { icon: Pencil, text: <>{who} wijzigde {page}{Array.isArray(n.details?.fields) ? <span className="muted">: {(n.details.fields as string[]).join(", ")}</span> : null}</> };
+    case "reminder":
+      return { icon: AlarmClock, text: <>{n.details?.when === "today" ? "Vandaag" : "Morgen"} is de deadline van {page}{n.details?.time ? ` (${String(n.details.time)})` : ""}</> };
+    case "comment":
+      return { icon: MessageSquare, text: <>{who} {n.details?.reply ? "antwoordde in" : "schreef een update bij"} {page}{quote(n)}</> };
+    case "share":
+      return { icon: Share2, text: <>{who} deelde {page} met je{n.details?.level ? ` (${LEVELS[String(n.details.level)] ?? n.details.level})` : ""}</> };
+    case "space":
+      return { icon: UsersRound, text: <>{who} voegde je toe aan de ruimte <b>{n.spaceName ?? "zonder naam"}</b></> };
+    case "assigned":
+      return { icon: UserPlus, text: <>{who} zette je bij {page}</> };
+    case "automation":
+      return { icon: Zap, text: <>{n.details?.message ? String(n.details.message) : <>Automatisering op {page}</>}</> };
+  }
+}
+

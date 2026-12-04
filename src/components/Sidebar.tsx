@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, Download, House, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Kanban, Timer, NotebookText } from "lucide-react";
+import { BookOpen, Download, House, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Kanban, Timer, NotebookText, Inbox } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { NotificationBell } from "./NotificationBell";
@@ -51,6 +51,9 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <SearchButton />
         <NavLink href="/mijn-werk">
           <ListChecks className="icon" aria-hidden /> Mijn werk
+        </NavLink>
+        <NavLink href="/inbox">
+          <Inbox className="icon" aria-hidden /> {t("inbox.titel")}
         </NavLink>
         <NavLink href="/borden">
           <Kanban className="icon" aria-hidden /> {t("borden.titel")}

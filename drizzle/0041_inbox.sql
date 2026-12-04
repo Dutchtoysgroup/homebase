@@ -1,0 +1,2 @@
+ALTER TABLE "app_homebase"."notifications" ADD COLUMN "saved_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "notifications_saved_idx" ON "app_homebase"."notifications" USING btree ("user_id","saved_at" DESC NULLS LAST) WHERE "app_homebase"."notifications"."saved_at" IS NOT NULL;

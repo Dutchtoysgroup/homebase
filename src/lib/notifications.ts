@@ -1,8 +1,9 @@
 import "server-only";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, pages, spaces, users } from "@/db/schema";
 import { getPageAccess, type CurrentUser } from "./access";
+import { can, type Level } from "./permissions";
 
 /**
  * Meldingen voor het belletje bovenin. Een melding maken mag de actie zelf nooit laten mislukken: fouten worden
@@ -67,25 +68,53 @@ export interface NotificationItem {
   kind: NotificationKind;
   createdAt: string;
   read: boolean;
+  /** Bewaard in de inbox (4.5). */
+  saved: boolean;
   actorName: string | null;
   pageId: string | null;
   pageTitle: string | null;
+  /** Is de pagina een item (rij), dan de database ervan: de melding opent dan het itempaneel op het bord. */
+  itemOf: string | null;
   spaceId: string | null;
   spaceName: string | null;
   details: Record<string, unknown> | null;
+  /** Gaat de melding over een update waar je meteen op kunt antwoorden? */
+  canReply: boolean;
 }
 
-export async function listNotifications(user: CurrentUser, limit = 30, opts: { ids?: string[] } = {}): Promise<NotificationItem[]> {
+/** De tabbladen van de inbox (4.5). */
+export const INBOX_TABS = ["all", "mentions", "assigned", "saved"] as const;
+export type InboxTab = (typeof INBOX_TABS)[number];
+
+export interface InboxQuery {
+  ids?: string[];
+  tab?: InboxTab;
+  unreadOnly?: boolean;
+  /** Voor verder bladeren: alleen meldingen van voor dit tijdstip. */
+  before?: string;
+}
+
+export async function listNotifications(user: CurrentUser, limit = 30, opts: InboxQuery = {}): Promise<NotificationItem[]> {
   if (opts.ids && !opts.ids.length) return [];
+  const where = [eq(notifications.userId, user.id)];
+  if (opts.ids) where.push(inArray(notifications.id, opts.ids));
+  if (opts.tab === "mentions") where.push(eq(notifications.kind, "mention"));
+  if (opts.tab === "assigned") where.push(eq(notifications.kind, "assigned"));
+  if (opts.tab === "saved") where.push(isNotNull(notifications.savedAt));
+  if (opts.unreadOnly) where.push(isNull(notifications.readAt));
+  if (opts.before) where.push(lt(notifications.createdAt, new Date(opts.before)));
   const rows = await db
     .select({
       id: notifications.id,
       kind: notifications.kind,
       createdAt: notifications.createdAt,
       readAt: notifications.readAt,
+      savedAt: notifications.savedAt,
       actorName: users.name,
       pageId: notifications.pageId,
       pageTitle: pages.title,
+      pageKind: pages.kind,
+      pageParent: pages.parentId,
       pageDeleted: pages.deletedAt,
       spaceId: notifications.spaceId,
       spaceName: spaces.name,
@@ -95,31 +124,66 @@ export async function listNotifications(user: CurrentUser, limit = 30, opts: { i
     .leftJoin(users, eq(users.id, notifications.actorId))
     .leftJoin(pages, eq(pages.id, notifications.pageId))
     .leftJoin(spaces, eq(spaces.id, notifications.spaceId))
-    .where(opts.ids ? and(eq(notifications.userId, user.id), inArray(notifications.id, opts.ids)) : eq(notifications.userId, user.id))
+    .where(and(...where))
     .orderBy(desc(notifications.createdAt))
     .limit(Math.min(Math.max(limit, 1), 100));
   // Een pagina waar je intussen niet meer bij kunt (of die weg is), noemen we niet bij naam.
-  const visible = new Map<string, boolean>();
+  const levels = new Map<string, Level | null>();
   await Promise.all(
     [...new Set(rows.flatMap((r) => (r.pageId ? [r.pageId] : [])))].map(async (id) => {
-      visible.set(id, await getPageAccess(user, id).then(() => true, () => false));
+      levels.set(id, await getPageAccess(user, id).then((a) => a.level, () => null));
     }),
   );
   return rows.map((r) => {
-    const canSee = r.pageId ? visible.get(r.pageId) === true && !r.pageDeleted : false;
+    const level = r.pageId ? levels.get(r.pageId) ?? null : null;
+    const canSee = level !== null && !r.pageDeleted;
+    const details = (r.details as Record<string, unknown> | null) ?? null;
     return {
       id: r.id,
       kind: r.kind as NotificationKind,
       createdAt: r.createdAt.toISOString(),
       read: Boolean(r.readAt),
+      saved: Boolean(r.savedAt),
       actorName: r.actorName,
       pageId: canSee ? r.pageId : null,
       pageTitle: r.pageId ? (canSee ? r.pageTitle || "Naamloos" : null) : null,
+      itemOf: canSee && r.pageKind === "row" ? r.pageParent : null,
       spaceId: r.spaceId,
       spaceName: r.spaceName,
-      details: (r.details as Record<string, unknown> | null) ?? null,
+      details,
+      canReply: canSee && can.comment(level!) && (r.kind === "mention" || r.kind === "comment") && typeof details?.commentId === "string",
     };
   });
+}
+
+/** Bewaren in de inbox, of weer weghalen uit Bewaard. */
+export async function setSaved(user: CurrentUser, id: string, saved: boolean) {
+  const [row] = await db
+    .update(notifications)
+    .set({ savedAt: saved ? new Date() : null })
+    .where(and(eq(notifications.id, id), eq(notifications.userId, user.id)))
+    .returning({ id: notifications.id });
+  if (!row) throw new Error("Deze melding bestaat niet (meer).");
+}
+
+/** Weer ongelezen maken, om later op terug te komen. */
+export async function markUnread(user: CurrentUser, ids: string[]) {
+  if (!ids.length) return;
+  await db.update(notifications).set({ readAt: null }).where(and(eq(notifications.userId, user.id), inArray(notifications.id, ids)));
+}
+
+/** Ongelezen per tabblad, voor de tellers in de inbox. */
+export async function unreadPerTab(user: CurrentUser): Promise<Record<InboxTab, number>> {
+  const [row] = await db
+    .select({
+      all: sql<number>`count(*) filter (where ${notifications.readAt} is null)::int`,
+      mentions: sql<number>`count(*) filter (where ${notifications.readAt} is null and ${notifications.kind} = 'mention')::int`,
+      assigned: sql<number>`count(*) filter (where ${notifications.readAt} is null and ${notifications.kind} = 'assigned')::int`,
+      saved: sql<number>`count(*) filter (where ${notifications.savedAt} is not null)::int`,
+    })
+    .from(notifications)
+    .where(eq(notifications.userId, user.id));
+  return { all: row?.all ?? 0, mentions: row?.mentions ?? 0, assigned: row?.assigned ?? 0, saved: row?.saved ?? 0 };
 }
 
 export async function unreadCount(user: CurrentUser): Promise<number> {

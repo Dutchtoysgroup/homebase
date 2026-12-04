@@ -1737,6 +1737,14 @@ Monday-kaart rechts in beeld, te openen vanuit het bord, Mijn werk, de Inbox, ee
   - een update vastzetten;
   - @team.
 - **Op desktop opent een melding het itempaneel.**
+- **Gebouwd (versie 1.39.0): de inbox.** Een eigen scherm **Inbox** (`/inbox`, in de zijbalk onder Mijn werk, en via
+  *Alle meldingen in de inbox* onderaan het belletje) met de tabbladen *Alles*, *Ik ben genoemd*, *Toegewezen* en
+  *Bewaard*, elk met het aantal ongelezen, plus *Alleen ongelezen* en *Alles gelezen*. Per melding: openen, gelezen of
+  weer ongelezen maken, bewaren (ster), en bij een update meteen antwoorden zonder de pagina te openen. Een melding
+  over een item opent nu het bord met het item in het itempaneel (ook vanuit het belletje en de pushmelding).
+  Kolom `notifications.saved_at`. API en MCP: `list_notifications` (met tab, unreadOnly en before) en
+  `update_notification` (gelezen en bewaard). Nog niet: een bord volgen in drie standen en voorkeuren per soort en
+  kanaal.
 
 ### 4.6 Activiteitenlog
 Een tabel `item_activity` legt elke kolomwijziging vast: wie, wat, van, naar en wanneer.

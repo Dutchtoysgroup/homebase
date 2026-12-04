@@ -46,7 +46,7 @@ describe("pushmeldingen (puur)", () => {
   });
 
   it("de melding: zelfde zin als het belletje, met een link en een ingekorte tekst", () => {
-    const p = pushPayload({ id: "n1", kind: "comment", createdAt: "", read: false, actorName: "Bob", pageId: "p1", pageTitle: "Lancering", spaceId: null, spaceName: null, details: { excerpt: "x".repeat(300), commentId: "c1" } });
+    const p = pushPayload({ id: "n1", kind: "comment", createdAt: "", read: false, actorName: "Bob", pageId: "p1", pageTitle: "Lancering", spaceId: null, spaceName: null, details: { excerpt: "x".repeat(300), commentId: "c1" }, saved: false, itemOf: null, canReply: true });
     expect(p.title).toBe("Bob schreef een update bij Lancering");
     expect(p.body.length).toBeLessThanOrEqual(180);
     expect(p.url).toBe("/p/p1#reactie-c1");

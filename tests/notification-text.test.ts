@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { notificationHref, notificationLine, notificationText } from "@/lib/notification-text";
 import type { NotificationItem } from "@/lib/notifications";
 
-const base: NotificationItem = { id: "1", kind: "mention", createdAt: new Date().toISOString(), read: false, actorName: "Liv", pageId: "p1", pageTitle: "Plan", spaceId: null, spaceName: null, details: null };
+const base: NotificationItem = { id: "1", kind: "mention", createdAt: new Date().toISOString(), read: false, actorName: "Liv", pageId: "p1", pageTitle: "Plan", spaceId: null, spaceName: null, details: null, saved: false, itemOf: null, canReply: false };
 
 describe("meldingen als tekst voor de desktop-apps", () => {
   it("beschrijft elke soort in gewone zinnen", () => {

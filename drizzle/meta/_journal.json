@@ -288,6 +288,13 @@
       "when": 1796413454003,
       "tag": "0040_activiteitenlog",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796415294734,
+      "tag": "0041_inbox",
+      "breakpoints": true
     }
   ]
 }

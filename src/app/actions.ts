@@ -968,6 +968,28 @@ export async function markNotificationsRead(ids?: string[]) {
   await markRead(user, ids ? z.array(id).max(100).parse(ids) : undefined);
 }
 
+/** De inbox (4.5): een tabblad, eventueel alleen ongelezen, en verder bladeren met before. */
+export async function getInboxAction(tab: string, unreadOnly: boolean, before?: string) {
+  const user = await requireUser();
+  const { INBOX_TABS, listNotifications, unreadPerTab } = await import("@/lib/notifications");
+  const query = { tab: z.enum(INBOX_TABS).parse(tab), unreadOnly: Boolean(unreadOnly), before: before ? z.iso.datetime().parse(before) : undefined };
+  const [items, counts] = await Promise.all([listNotifications(user, 40, query), unreadPerTab(user)]);
+  return { items, counts };
+}
+
+export async function setNotificationSavedAction(notificationId: string, saved: boolean) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    await (await import("@/lib/notifications")).setSaved(user, id.parse(notificationId), Boolean(saved));
+    return {};
+  });
+}
+
+export async function markNotificationsUnreadAction(ids: string[]) {
+  const user = await requireUser();
+  await (await import("@/lib/notifications")).markUnread(user, z.array(id).min(1).max(100).parse(ids));
+}
+
 // --- OAuth: toestemming voor een gekoppelde app (Claude-connector) ------------------------------
 
 export async function decideOAuth(form: FormData) {

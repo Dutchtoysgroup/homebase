@@ -162,8 +162,11 @@ export const notifications = app.table(
     readAt: timestamp("read_at", { withTimezone: true }),
     /** Meegegaan in een meldingenmail (R12), of bekeken en overgeslagen. Leeg = nog niet behandeld. */
     mailedAt: timestamp("mailed_at", { withTimezone: true }),
+    /** Bewaard in de inbox (4.5): blijft onder Bewaard staan, ook als hij gelezen is. */
+    savedAt: timestamp("saved_at", { withTimezone: true }),
   },
   (t) => [
+    index("notifications_saved_idx").on(t.userId, t.savedAt.desc()).where(sql`${t.savedAt} IS NOT NULL`),
     index("notifications_mail_idx").on(t.createdAt).where(sql`${t.mailedAt} IS NULL AND ${t.readAt} IS NULL`),
     index("notifications_user_idx").on(t.userId, t.createdAt.desc()),
     index("notifications_unread_idx").on(t.userId).where(sql`${t.readAt} IS NULL`),

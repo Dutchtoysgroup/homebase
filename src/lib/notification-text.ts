@@ -6,11 +6,13 @@ import type { NotificationItem } from "./notifications";
  */
 export const SHARE_LEVELS: Record<string, string> = { read: "lezen", comment: "reageren", edit: "bewerken", full: "volledige toegang" };
 
-export function notificationHref(n: Pick<NotificationItem, "kind" | "pageId" | "spaceId"> & { details?: NotificationItem["details"] }): string | null {
+export function notificationHref(n: Pick<NotificationItem, "kind" | "pageId" | "spaceId"> & { details?: NotificationItem["details"]; itemOf?: string | null }): string | null {
   // Herinnering op een notitie of taak: openen op het scherm Notities & taken.
   if (n.pageId && n.details?.note === true) return `/notities?notitie=${n.pageId}`;
   // Herinnering op een item van een bord: het bord, met het item in het paneel.
   if (n.pageId && n.kind === "reminder" && typeof n.details?.database === "string") return `/p/${n.details.database}?item=${n.pageId}`;
+  // Een item: het bord (of de database), met het item in het paneel (4.5).
+  if (n.pageId && n.itemOf) return `/p/${n.itemOf}?item=${n.pageId}`;
   if (n.pageId) return typeof n.details?.commentId === "string" ? `/p/${n.pageId}#reactie-${n.details.commentId}` : `/p/${n.pageId}`;
   if (n.kind === "space" && n.spaceId) return `/ruimte/${n.spaceId}`;
   return null;

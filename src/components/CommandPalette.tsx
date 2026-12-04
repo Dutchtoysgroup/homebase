@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CircleCheckBig, CornerDownLeft, FileText, House, Search, Trash2, UsersRound, NotebookText, ListChecks, Kanban, Plus } from "lucide-react";
+import { CircleCheckBig, CornerDownLeft, FileText, House, Search, Trash2, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox } from "lucide-react";
 import { quickSearch } from "@/app/actions";
 
 interface Item {
@@ -15,6 +15,7 @@ interface Item {
 
 const COMMANDS: Item[] = [
   { key: "c-mijn-werk", label: "Mijn werk", icon: <ListChecks aria-hidden />, href: "/mijn-werk" },
+  { key: "c-inbox", label: "Inbox", icon: <Inbox aria-hidden />, href: "/inbox" },
   { key: "c-borden", label: "Borden", icon: <Kanban aria-hidden />, href: "/borden" },
   { key: "c-nieuw-bord", label: "Nieuw bord", icon: <Plus aria-hidden />, href: "/borden?nieuw" },
   { key: "c-overzicht", label: "Overzicht", icon: <House aria-hidden />, href: "/overzicht" },

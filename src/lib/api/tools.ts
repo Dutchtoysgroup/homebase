@@ -1297,13 +1297,26 @@ export const TOOLS: Tool[] = [
   // --- Meldingen ------------------------------------------------------------------------------
   tool({
     name: "list_notifications",
-    description: "Je meldingen (nieuwste eerst): wie je noemde met @, een update bij jouw werk schreef, iets met je deelde, je aan een ruimte toevoegde of je in een persoonsveld zette. Met het aantal ongelezen.",
-    input: z.object({ limit: z.number().int().min(1).max(100).optional() }),
+    description: "Je inbox (nieuwste eerst): wie je noemde met @, een update bij jouw werk schreef, iets met je deelde, je aan een ruimte toevoegde of je in een persoonsveld zette. tab: all (standaard), mentions (Ik ben genoemd), assigned (Toegewezen) of saved (Bewaard); unreadOnly voor alleen ongelezen; before (tijdstip) om verder terug te bladeren. Per melding saved, itemOf (de database als het om een item gaat) en canReply: dan kun je antwoorden met add_comment, met parentId = details.commentId. Met het aantal ongelezen per tabblad.",
+    input: z.object({ limit: z.number().int().min(1).max(100).optional(), tab: z.enum(["all", "mentions", "assigned", "saved"]).optional(), unreadOnly: z.boolean().optional(), before: z.iso.datetime().optional() }),
     write: false,
-    run: async (user, { limit }) => {
-      const { listNotifications, unreadCount } = await import("@/lib/notifications");
-      const [items, unread] = await Promise.all([listNotifications(user, limit ?? 30), unreadCount(user)]);
-      return { unread, items };
+    run: async (user, { limit, tab, unreadOnly, before }) => {
+      const { listNotifications, unreadPerTab } = await import("@/lib/notifications");
+      const [items, counts] = await Promise.all([listNotifications(user, limit ?? 30, { tab, unreadOnly, before }), unreadPerTab(user)]);
+      return { unread: counts.all, counts, items };
+    },
+  }),
+  tool({
+    name: "update_notification",
+    description: "Eén melding in je inbox aanpassen: read (gelezen of weer ongelezen) en/of saved (bewaren onder Bewaard, of daar weghalen).",
+    input: z.object({ id: uuid, read: z.boolean().optional(), saved: z.boolean().optional() }),
+    write: true,
+    run: async (user, { id, read, saved }) => {
+      const { markRead, markUnread, setSaved } = await import("@/lib/notifications");
+      if (saved !== undefined) await setSaved(user, id, saved);
+      if (read === true) await markRead(user, [id]);
+      if (read === false) await markUnread(user, [id]);
+      return { ok: true };
     },
   }),
   tool({
