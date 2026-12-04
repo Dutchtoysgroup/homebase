@@ -577,6 +577,22 @@ export const mailMutes = app.table(
 );
 
 /**
+ * Persoonlijke herinneringen (R8): één motor voor to-do's, notities en items van borden. Een herinnering is van jou;
+ * je collega's zien hem niet. `at` is lokale tijd ("2026-12-04T09:00", of alleen een dag: dan om 09:00).
+ * Herhalen blijft een eigenschap van de taak zelf; schuift de deadline door, dan schuift de herinnering mee.
+ */
+export const reminders = app.table(
+  "reminders",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    at: text("at").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.pageId] }), index("reminders_at_idx").on(t.at), index("reminders_page_idx").on(t.pageId)],
+);
+
+/**
  * Wat er al verstuurd is aan herinneringen en overzichtsmails, zodat niets twee keer komt. `key` is bijvoorbeeld
  * "rem:<rij>:<dag>", "remmail:<dag>" of "digest:<periode>". Na 60 dagen opgeruimd.
  */

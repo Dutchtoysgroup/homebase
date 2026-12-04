@@ -204,7 +204,7 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
 - `min` en `max` werken alleen op getallen (`db-compute.ts:95`). *Volgende deadline* (vroegste open deadline van de
   subitems) kan dus nog niet.
 - **Voorstel:** `min` en `max` op datums, plus een filter "alleen open". Dat hoort bij fase 2.
-- **Gebouwd (versie 1.38.0):**
+- **Gebouwd (versie 1.39.0):**
   - *Kleinste of vroegste* en *Grootste of laatste* werken ook op datums (ook op een formule die een datum geeft).
   - Een samentelling kan *Alleen open rijen* tellen: niet in de statusgroep Klaar of Gestopt (zonder status: het vinkje
     Klaar niet aan).
@@ -220,6 +220,17 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
     herinneringen.
   - Herhalen blijft een eigenschap van de taak zelf en geldt dus voor iedereen. Dat zeggen we expliciet in de
     interface.
+- **Gebouwd (versie 1.39.0):** de tabel `item_user` bestond nog niet; het werd een eigen tabel `reminders` (persoon,
+  taak, tijdstip), met één motor (`src/lib/reminders.ts`, elke minuut).
+  - Het belletje staat bij elke taak en elk item: in Notities &amp; taken (ook bij *Toegewezen aan mij*) en in het
+    itempaneel. Ook op een item dat je niet mag aanpassen. Er komt geen veld bij op het bord.
+  - De melding van een item op een bord opent het bord met het item in het paneel; de mail linkt er ook heen.
+  - Geen herinnering voor wat al Klaar of Gestopt is, of waar je niet meer bij kunt.
+  - Herhalen: de deadline schuift door en de herinneringen van iedereen op die taak schuiven evenveel dagen mee;
+    *ongedaan maken* zet ze terug. Het menu Herhalen en het menu Herinnering zeggen dat ook.
+  - Migratie 0033 zet het oude veld *Herinnering* in ieders Notities, To Do en Kalender en taken over naar de tabel
+    en haalt het veld weg. Een herinnering die al verstuurd was, komt niet nog eens.
+  - API en MCP: `set_reminder` en `list_reminders`; `add_note` en `update_note` gebruiken dezelfde motor.
 
 **R9. Promoveren maakt privé ineens openbaar.**
 - Een to-do is privé. Wordt hij een item, dan ziet het team de tekst, de reacties en de **versiegeschiedenis** (oude

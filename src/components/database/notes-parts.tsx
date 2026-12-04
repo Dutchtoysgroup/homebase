@@ -433,7 +433,7 @@ export function ReminderMenu({ value, due, today, onChange }: { value: string | 
           <BellOff aria-hidden /> Geen herinnering
         </button>
       )}
-      <span className="muted pop-note">Je krijgt een melding in Homebase (en in de app), en een mail als dat aan staat in Instellingen.</span>
+      <span className="muted pop-note">Alleen voor jou: je krijgt een melding in Homebase (en in de app), en een mail als dat aan staat in Instellingen. Collega's zien je herinnering niet.</span>
     </div>
   );
 }
@@ -512,7 +512,10 @@ export function RepeatMenu({ value, due, today, onChange }: { value: Repeat | nu
           Niet meer herhalen
         </button>
       )}
-      <span className="muted pop-note">Afvinken zet de deadline op de volgende keer; het afgevinkte exemplaar komt in Voltooid.</span>
+      <span className="muted pop-note">
+        Afvinken zet de deadline op de volgende keer; het afgevinkte exemplaar komt in Voltooid. Herhalen hoort bij de taak
+        zelf en geldt voor iedereen die hem ziet. Een herinnering is alleen voor jou en schuift mee.
+      </span>
     </div>
   );
 }

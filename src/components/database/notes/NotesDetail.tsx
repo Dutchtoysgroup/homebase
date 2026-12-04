@@ -51,9 +51,10 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                 {(close) => <PriorityMenu value={selected.priority} onChange={(p) => (close(), void setPriority(selected, p))} />}
               </Popover>
             )}
-            {editableOf(selected) && selected.source !== "assigned" && (
+            {/* Een herinnering is persoonlijk (R8): ook op een item van een bord, en ook als je het item niet mag aanpassen. */}
+            {(
               <Popover
-                label={selected.reminder ? `Herinnering ${reminderLabel(selected.reminder, today)}` : "Herinnering"}
+                label={selected.reminder ? `Herinnering ${reminderLabel(selected.reminder, today)} (alleen voor jou)` : "Herinnering (alleen voor jou)"}
                 trigger={
                   <>
                     <Bell aria-hidden />

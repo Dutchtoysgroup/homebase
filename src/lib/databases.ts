@@ -900,6 +900,8 @@ export async function itemPanel(user: CurrentUser, rowId: string) {
     parent: parent ? { id: parent.id, title: parent.title } : null,
     subitems,
     ctx,
+    /** Jouw persoonlijke herinnering op dit item (R8). */
+    reminder: await (await import("./reminders")).reminderOf(user.id, rowId),
   };
 }
 export type ItemPanelData = Awaited<ReturnType<typeof itemPanel>>;

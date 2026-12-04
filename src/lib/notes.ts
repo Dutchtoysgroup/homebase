@@ -1,4 +1,5 @@
 import "server-only";
+import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminders";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
@@ -7,7 +8,7 @@ import { createDatabase, createRow, deleteRow, getDatabase, rowPreviews, saveSch
 import { personalDatabases } from "./personal";
 import { writeContent } from "./api/content";
 import { localParts } from "./automation-model";
-import { addDays, dayKey, firstOfType, isNotesDatabase, isSubitemRow, schemaForLevel, newId, noteListProperty, notePinProperty, notesViewOf, PIN_PROPERTY_NAME, type Color, type DbSchema, type Property, type Props, type View } from "./db-model";
+import { dayKey, firstOfType, isNotesDatabase, isSubitemRow, schemaForLevel, newId, noteListProperty, notePinProperty, notesViewOf, PIN_PROPERTY_NAME, type Color, type DbSchema, type Property, type Props, type View } from "./db-model";
 import {
   DONE_PROPERTY_NAME,
   DUE_PROPERTY_NAME,
@@ -16,13 +17,11 @@ import {
   noteDoneProperty,
   noteDueProperty,
   notePriorityProperty,
-  noteReminderProperty,
   notesItems,
   priorityOptions,
   priorityValue,
   PRIORITY_NAMES,
   PRIORITY_PROPERTY_NAME,
-  REMINDER_PROPERTY_NAME,
   REPEAT_PROPERTY_NAME,
   dueDay,
   formatRepeat,
@@ -152,12 +151,15 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
   const listProp = noteListProperty(data.schema, view);
   const options = listProp?.options ?? [];
   const folders = listProp?.folders ?? [];
-  const items = [
+  const loaded = [
     ...notesItems(data.schema, view, data.rows),
     ...(todo ? todoItems(todo.schema, todo.rows, TODO_LIST, todo.id) : []),
     ...(calendar ? todoItems(calendar.schema, calendar.rows, CALENDAR_LIST, calendar.id) : []),
     ...assigned,
   ];
+  // Herinneringen zijn persoonlijk (R8).
+  const mine = await remindersFor(user.id, loaded.map((i) => i.id));
+  const items = loaded.map((i) => ({ ...i, reminder: mine[i.id] ?? null }));
   const today = localToday();
   const extraLists = [
     ...(todo ? [{ key: TODO_LIST, name: todo.title || "To Do" }] : []),
@@ -230,7 +232,6 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
 /** Velden die pas nodig zijn als je ze gebruikt (zoals op het scherm): Vastgezet, Deadline, Klaar. */
 type Wanted = { name: string; type: Property["type"]; options?: Property["options"] };
 const PRIORITY_FIELD = (): Wanted => ({ name: PRIORITY_PROPERTY_NAME, type: "select", options: priorityOptions(() => newId("o")) });
-const REMINDER_FIELD: Wanted = { name: REMINDER_PROPERTY_NAME, type: "date" };
 const REPEAT_FIELD: Wanted = { name: REPEAT_PROPERTY_NAME, type: "text" };
 /** Vandaag in Nederland (herhalingen rekenen in dezelfde tijd als herinneringen). */
 const localToday = () => localParts(new Date()).day;
@@ -258,20 +259,20 @@ const deadlineValue = (d: string | null | undefined) => (d ? { start: d } : null
 export type PriorityName = "hoog" | "middel" | "laag" | "geen";
 const LEVEL: Record<PriorityName, Priority> = { hoog: 3, middel: 2, laag: 1, geen: 0 };
 
-/** Prioriteit, herinnering en herhaling zetten (de velden komen er zo nodig bij). Alleen in je eigen databases. */
+/**
+ * Prioriteit en herhaling zetten (de velden komen er zo nodig bij). Alleen in je eigen databases. Een herinnering is
+ * geen veld meer maar persoonlijk (R8, src/lib/reminders.ts).
+ */
 async function extraProps(user: CurrentUser, dbId: string, input: { priority?: PriorityName; reminder?: string | null; repeat?: string | null }): Promise<Props> {
   const wanted = [
     ...(input.priority !== undefined ? [PRIORITY_FIELD()] : []),
-    ...(input.reminder !== undefined ? [REMINDER_FIELD] : []),
     ...(input.repeat !== undefined ? [REPEAT_FIELD] : []),
   ];
   if (!wanted.length) return {};
   const schema = await ensureNoteFields(user, dbId, wanted);
   const props: Props = {};
   const prio = notePriorityProperty(schema);
-  const rem = noteReminderProperty(schema);
   if (input.priority !== undefined && prio) props[prio.id] = priorityValue(prio, LEVEL[input.priority]);
-  if (input.reminder !== undefined && rem) props[rem.id] = deadlineValue(input.reminder);
   const rp = noteRepeatProperty(schema);
   if (input.repeat !== undefined && rp) props[rp.id] = repeatText(input.repeat) ?? null;
   return props;
@@ -317,6 +318,7 @@ export async function addNote(
     row = await createRow(user, databaseId, { title: input.title, props });
   }
   if (input.markdown) await writeContent(user, row.id, { markdown: input.markdown, mode: "replace" });
+  if (input.reminder) await setReminder(user, row.id, input.reminder);
   return { id: row.id, url: `/notities?notitie=${row.id}` };
 }
 
@@ -370,11 +372,12 @@ export async function updateNote(
     }
     if (input.deadline !== undefined && date) props[date.id] = deadlineValue(input.deadline);
     if (input.list !== undefined || input.pinned !== undefined) throw new AccessError("Deze taak staat niet in je Notities: een lijst of vastzetten kan hier niet.");
-    if (role === "team" && (input.priority !== undefined || input.reminder !== undefined || input.repeat !== undefined))
-      throw new AccessError("Dit is een taak van een bord of gedeelde database: prioriteit, herinnering en herhaling stel je daar in.");
+    if (role === "team" && (input.priority !== undefined || input.repeat !== undefined))
+      throw new AccessError("Dit is een taak van een bord of gedeelde database: prioriteit en herhaling stel je daar in.");
     Object.assign(props, await extraProps(user, dbId, input));
     if (input.repeat && input.deadline === undefined && date && !(data.rows.find((r) => r.id === input.id)?.props[date.id] as { start?: string } | null)?.start) props[date.id] = { start: localToday() };
     await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
+    if (input.reminder !== undefined) await setReminder(user, input.id, input.reminder);
     return { ok: true };
   }
   const wanted: { name: string; type: Property["type"] }[] = [
@@ -405,6 +408,7 @@ export async function updateNote(
     if (d2 && !(current?.props[d2.id] as { start?: string } | null)?.start) props[d2.id] = { start: localToday() };
   }
   await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
+  if (input.reminder !== undefined) await setReminder(user, input.id, input.reminder);
   return { ok: true };
 }
 
@@ -448,25 +452,21 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   // Het ankerpunt (dag van de maand) onthouden, zodat de 31e na februari weer de 31e wordt.
   const anchored = anchoredRepeat(oldDue, rule, localToday());
   const next = nextDue(oldDue, anchored, localToday());
-  const remProp = noteReminderProperty(schema);
-  const oldRem = remProp ? ((row.props[remProp.id] as { start?: string } | null)?.start ?? null) : null;
-  let newRem: { start: string } | null = null;
-  if (oldRem && oldDue) {
-    const diff = Math.round((Date.parse(`${dueDay(next)}T12:00:00Z`) - Date.parse(`${dueDay(oldDue)}T12:00:00Z`)) / 86_400_000);
-    newRem = { start: addDays(oldRem.slice(0, 10), diff) + oldRem.slice(10) };
-  }
-  // Het afgevinkte exemplaar: dezelfde velden, zonder herhaling en herinnering.
-  const copy: Props = { ...row.props, ...doneValue(schema), [repProp!.id]: null, ...(remProp ? { [remProp.id]: null } : {}) };
+  // Herinneringen (van iedereen op deze taak) schuiven evenveel dagen mee als de deadline (R8).
+  const shift = oldDue ? Math.round((Date.parse(`${dueDay(next)}T12:00:00Z`) - Date.parse(`${dueDay(oldDue)}T12:00:00Z`)) / 86_400_000) : 0;
+  const oldRem = await reminderOf(user.id, id);
+  // Het afgevinkte exemplaar: dezelfde velden, zonder herhaling (en zonder herinnering: die hoort bij de taak zelf).
+  const copy: Props = { ...row.props, ...doneValue(schema), [repProp!.id]: null };
   // Stil: geen melding "toegewezen" en geen automatiseringen voor dit exemplaar (alleen geschiedenis).
   const created = await createRow(user, dbId, { title: row.title, props: copy }, undefined, { quiet: true });
   await updateRow(user, id, {
     props: {
       [dueProp.id]: { start: next },
-      ...(remProp && oldRem ? { [remProp.id]: newRem } : {}),
       ...(anchored !== rule ? { [repProp!.id]: formatRepeat(anchored) } : {}),
     },
   });
-  return { next, undo: { copyId: created.id, due: oldDue, reminder: oldRem } };
+  if (shift) await shiftReminders(id, shift);
+  return { next, undo: { copyId: created.id, due: oldDue, reminder: oldRem, shift } };
 }
 
 /** Wat nodig is om afvinken terug te draaien (de knop in de melding "Taak voltooid"). */
@@ -477,6 +477,8 @@ export interface CompleteUndo {
   copyId?: string;
   due?: string | null;
   reminder?: string | null;
+  /** Zoveel dagen schoven de herinneringen mee; terugdraaien schuift ze terug. */
+  shift?: number;
 }
 
 /**
@@ -503,11 +505,10 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
         : Boolean(box && copyRow?.props[box.id] === true);
     if (copyRow && isDone) await deleteRow(user, undo.copyId);
     const dueProp = useStatus ? statusDueProperty(schema) : noteDueProperty(schema);
-    const remProp = noteReminderProperty(schema);
     const props: Props = {};
     if (dueProp && undo.due !== undefined) props[dueProp.id] = deadlineValue(undo.due);
-    if (remProp && undo.reminder !== undefined) props[remProp.id] = deadlineValue(undo.reminder);
     if (Object.keys(props).length) await updateRow(user, id, { props });
+    if (undo.shift) await shiftReminders(id, -undo.shift);
     return { ok: true };
   }
   if (undo.status) {

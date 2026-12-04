@@ -31,8 +31,9 @@ export default async function SettingsPage() {
 
         <h2 id="meldingen">Herinneringen en mail</h2>
         <p className="muted settings-note">
-          Herinneringen gelden voor de taken in Notities &amp; taken: je eigen taken en, als dat hieronder aan staat, taken van borden
-          en gedeelde databases waar je bij staat. Mail gaat naar {user.email}. Deadlinemails over items waar jij eigenaar van bent
+          Een herinnering zet je zelf, met het belletje bij een taak of item (in Notities &amp; taken of in het itempaneel). Hij is alleen
+          voor jou. Daarnaast krijg je meldingen bij deadlines van je taken en, als dat hieronder aan staat, van taken op borden en in
+          gedeelde databases waar je bij staat. Mail gaat naar {user.email}. Deadlinemails over items waar jij eigenaar van bent
           volgen je team; die staan voorlopig uit tot de teamlead ze aanzet. De rest van de mail staat standaard uit.
         </p>
         <label className="setting">
@@ -56,7 +57,7 @@ export default async function SettingsPage() {
           <input type="checkbox" name="reminderEmail" defaultChecked={settings.reminderEmail} />
           <span>
             <b>Herinneringen over je to-do&apos;s ook per mail</b>
-            <span className="muted">Je eigen to-do&apos;s die vandaag en morgen af moeten, in de ochtendmail. Alleen als er iets is.</span>
+            <span className="muted">Je eigen herinneringen ook als mail, en je to-do&apos;s die vandaag en morgen af moeten in de ochtendmail. Alleen als er iets is.</span>
           </span>
         </label>
         <h3 className="settings-sub">Deadlinemails over items waar jij eigenaar van bent</h3>

@@ -9,6 +9,8 @@ export const SHARE_LEVELS: Record<string, string> = { read: "lezen", comment: "r
 export function notificationHref(n: Pick<NotificationItem, "kind" | "pageId" | "spaceId"> & { details?: NotificationItem["details"] }): string | null {
   // Herinnering op een notitie of taak: openen op het scherm Notities & taken.
   if (n.pageId && n.details?.note === true) return `/notities?notitie=${n.pageId}`;
+  // Herinnering op een item van een bord: het bord, met het item in het paneel.
+  if (n.pageId && n.kind === "reminder" && typeof n.details?.database === "string") return `/p/${n.details.database}?item=${n.pageId}`;
   if (n.pageId) return typeof n.details?.commentId === "string" ? `/p/${n.pageId}#reactie-${n.details.commentId}` : `/p/${n.pageId}`;
   if (n.kind === "space" && n.spaceId) return `/ruimte/${n.spaceId}`;
   return null;

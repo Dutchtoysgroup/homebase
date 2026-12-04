@@ -140,11 +140,26 @@ export async function completeNoteTask(pageId: string) {
 }
 
 /** Notities & taken: afvinken terugdraaien (de knop in de melding "Taak voltooid"). */
-export async function undoCompleteNoteTask(pageId: string, undo: { status?: string | null; copyId?: string; due?: string | null; reminder?: string | null }) {
+export async function undoCompleteNoteTask(pageId: string, undo: { status?: string | null; copyId?: string; due?: string | null; reminder?: string | null; shift?: number }) {
   const user = await requireUser();
   const when = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/).nullable().optional();
-  const parsed = z.object({ status: z.string().max(60).nullable().optional(), copyId: id.optional(), due: when, reminder: when }).strict().parse(undo);
+  const parsed = z
+    .object({ status: z.string().max(60).nullable().optional(), copyId: id.optional(), due: when, reminder: when, shift: z.number().int().min(-4000).max(4000).optional() })
+    .strict()
+    .parse(undo);
   return (await import("@/lib/notes")).undoCompleteNote(user, id.parse(pageId), parsed);
+}
+
+/** Je persoonlijke herinnering op een taak, notitie of item (R8). null haalt hem weg. */
+export async function setReminderAction(pageId: string, at: string | null) {
+  const user = await requireUser();
+  return (await import("@/lib/reminders")).setReminder(user, id.parse(pageId), at === null ? null : z.string().max(20).parse(at));
+}
+
+/** Al je herinneringen (rij-id → tijdstip), voor Notities & taken en het itempaneel. */
+export async function myRemindersAction(pageIds?: string[]) {
+  const user = await requireUser();
+  return (await import("@/lib/reminders")).remindersFor(user.id, pageIds ? z.array(id).max(2000).parse(pageIds) : undefined);
 }
 
 /** TickTick-weergave: de voorvertoningen in de notitielijst bijwerken. */

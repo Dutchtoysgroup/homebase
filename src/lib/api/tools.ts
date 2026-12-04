@@ -922,7 +922,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_note",
-    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM). repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud.",
+    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud.",
     input: z.object({
       title: z.string().min(1).max(300),
       list: z.string().max(100).optional(),
@@ -939,7 +939,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_note",
-    description: "Werk een notitie of taak bij: done (afvinken of weer openzetten), deadline (null = weghalen), priority (hoog, middel, laag, geen), reminder (moment voor een melding, YYYY-MM-DDTHH:MM; null = weghalen), repeat (herhaling, zie add_note), list (naam, of null/Postvak In), pinned, title. done: true bij een herhalende taak schuift de deadline door naar de volgende keer (en geeft next terug); het afgevinkte exemplaar komt in Voltooid. Werkt ook voor taken in je To Do (daar geen list en pinned).",
+    description: "Werk een notitie of taak bij: done (afvinken of weer openzetten), deadline (null = weghalen), priority (hoog, middel, laag, geen), reminder (moment voor een melding, YYYY-MM-DDTHH:MM; null = weghalen; alleen voor jou, ook op een taak van een bord), repeat (herhaling, zie add_note), list (naam, of null/Postvak In), pinned, title. done: true bij een herhalende taak schuift de deadline door naar de volgende keer (en geeft next terug); het afgevinkte exemplaar komt in Voltooid. Werkt ook voor taken in je To Do (daar geen list en pinned).",
     input: z.object({
       id: uuid,
       title: z.string().max(300).optional(),
@@ -953,6 +953,29 @@ export const TOOLS: Tool[] = [
     }),
     write: true,
     run: async (user, i) => (await import("@/lib/notes")).updateNote(user, i),
+  }),
+  tool({
+    name: "set_reminder",
+    description: "Zet je eigen herinnering op een taak, notitie of item (ook een item of subitem van een bord). at = YYYY-MM-DDTHH:MM, of alleen een dag (dan om 09:00); null haalt hem weg. Alleen jij krijgt de melding (en een mail als herinneringen per mail aan staan); collega's zien hem niet. Eén herinnering per taak; een nieuwe vervangt de oude. Schuift een herhalende taak door, dan schuift de herinnering mee.",
+    input: z.object({ pageId: uuid, at: dateArg.nullable() }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/reminders")).setReminder(user, i.pageId, i.at),
+  }),
+  tool({
+    name: "list_reminders",
+    description: "Al je eigen herinneringen: per taak of item het tijdstip, met titel.",
+    input: z.object({}),
+    write: false,
+    run: async (user) => {
+      const { remindersFor } = await import("@/lib/reminders");
+      const mine = await remindersFor(user.id);
+      const out: { pageId: string; title: string; at: string }[] = [];
+      for (const [pageId, at] of Object.entries(mine).sort((a, b) => a[1].localeCompare(b[1]))) {
+        const a = await access.getPageAccess(user, pageId).catch(() => null);
+        if (a && !a.page.deletedAt) out.push({ pageId, title: a.page.title || "Naamloos", at });
+      }
+      return { reminders: out };
+    },
   }),
   tool({
     name: "manage_note_lists",

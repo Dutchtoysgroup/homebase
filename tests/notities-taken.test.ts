@@ -24,7 +24,7 @@ import {
   type Repeat,
 } from "@/lib/notes-model";
 import { localParts } from "@/lib/automation-model";
-import { runNoteReminders } from "@/lib/note-reminders";
+import { runReminders as runNoteReminders } from "@/lib/reminders";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
@@ -463,7 +463,9 @@ describe("Kalender en taken, en borden met een vinkje Klaar (bugcheck groep A)",
     const legacy = await legacyWorkplace(me, { calendar: true });
     await db.update(users).set({ calendarPageId: legacy.calendar }).where(eq(users.id, me.id));
     const schema = (await getDatabase(me, legacy.calendar!)).schema;
-    await saveSchema(me, legacy.calendar!, { ...schema, properties: [...schema.properties, { id: newId("p"), name: "Herinnering", type: "date" }] }, schema);
+    void saveSchema;
+    void newId;
+    void schema;
     const row = await createRow(me, legacy.calendar!, { title: "Fotoshoot", props: {} });
     await updateNote(me, { id: row.id, reminder: "2026-12-02T09:00" });
     // 09:00 Nederlandse tijd = 08:00 UTC; één melding, ook als hij een minuut later nog eens draait.
@@ -486,7 +488,8 @@ describe("Kalender en taken, en borden met een vinkje Klaar (bugcheck groep A)",
     await sharePage(collega, team.id, me.id, "full");
 
     await expect(updateNote(me, { id: job.id, priority: "hoog" })).rejects.toBeInstanceOf(AccessError);
-    await expect(runTool(me, "update_note", { id: job.id, reminder: "2026-12-03T09:00" })).rejects.toThrow();
+    // Een herinnering mag wel (R8): die is persoonlijk en komt niet als veld op het bord.
+    await runTool(me, "update_note", { id: job.id, reminder: "2026-12-03T09:00" });
     expect((await getDatabase(collega, team.id)).schema.properties.map((p) => p.name)).not.toEqual(expect.arrayContaining(["Prioriteit"]));
     expect((await getDatabase(collega, team.id)).schema.properties.some((p) => ["Prioriteit", "Herinnering", "Deadline"].includes(p.name))).toBe(false);
 

@@ -5,9 +5,9 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import type * as Y from "yjs";
 import { Bell, Repeat as RepeatIcon, Columns3, Flag, CalendarDays, List as ListIcon, MoreHorizontal, Pin, SquareCheckBig } from "lucide-react";
 import { addDays, dayKey, firstOfType, newId, noteListProperty, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
-import { dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, noteReminderProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_NAMES, PRIORITY_PROPERTY_NAME, REMINDER_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem } from "@/lib/notes-model";
+import { dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_NAMES, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
-import { completeNoteTask, openNote, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
+import { completeNoteTask, myRemindersAction, openNote, setReminderAction, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
 import { playSound, soundsEnabled, unlockAudio } from "@/lib/sounds";
 import { setFocusTaskAction, startFocusAction } from "@/app/focus-actions";
 import { isRunning } from "@/lib/focus-model";
@@ -112,14 +112,30 @@ export function useNotesController(props: NotesProps) {
     return () => window.removeEventListener("popstate", onPop);
   }, [full]);
 
+  // --- Persoonlijke herinneringen (R8): niet in de rijen, maar per persoon op de server ------------------------
+  const [reminders, setReminders] = useState<Record<string, string>>({});
+  const loadReminders = useCallback(() => {
+    void myRemindersAction().then(setReminders, () => {});
+  }, []);
+  useEffect(() => {
+    loadReminders();
+    const t = setInterval(() => document.visibilityState === "visible" && loadReminders(), 60_000);
+    window.addEventListener("focus", loadReminders);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", loadReminders);
+    };
+  }, [loadReminders]);
+
   // --- Items uit beide bronnen ---------------------------------------------------------------------------------
   const items = useMemo(
-    () => [
-      ...notesItems(schema, view, rows),
-      ...sources.flatMap((x) => todoItems(x.schema, x.rows, x.listId, x.databaseId)),
-      ...(assigned?.show ? assigned.items : []),
-    ],
-    [schema, view, rows, sources, assigned],
+    () =>
+      [
+        ...notesItems(schema, view, rows),
+        ...sources.flatMap((x) => todoItems(x.schema, x.rows, x.listId, x.databaseId)),
+        ...(assigned?.show ? assigned.items : []),
+      ].map((i) => ({ ...i, reminder: reminders[i.id] ?? null })),
+    [schema, view, rows, sources, assigned, reminders],
   );
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const apiOf = (i: NoteItem) => srcOf(i)?.api ?? api;
@@ -292,7 +308,6 @@ export function useNotesController(props: NotesProps) {
     return r?.ok ? r.schema : null;
   };
   const priorityField = (): Wanted => ({ name: PRIORITY_PROPERTY_NAME, type: "select", options: priorityOptions(() => newId("o")) });
-  const REMINDER_FIELD: Wanted = { name: REMINDER_PROPERTY_NAME, type: "date" };
   const REPEAT_FIELD: Wanted = { name: REPEAT_PROPERTY_NAME, type: "text" };
 
   /** Herhaling zetten; zonder deadline begint hij vandaag. */
@@ -369,6 +384,8 @@ export function useNotesController(props: NotesProps) {
       try {
         const r = await completeNoteTask(i.id);
         await reload();
+        // Een herinnering schuift mee met de deadline.
+        if (r.next) loadReminders();
         const extra = r.next ? `volgende keer ${dayLabel(r.next.slice(0, 10), today).toLowerCase()}` : i.source === "assigned" ? `op ${i.tag?.name ?? "het bord"} nu Klaar` : undefined;
         celebrate(i, async () => {
           await undoCompleteNoteTask(i.id, {
@@ -377,6 +394,7 @@ export function useNotesController(props: NotesProps) {
             ...(r.undo.reminder !== undefined ? { reminder: r.undo.reminder?.slice(0, 16) ?? null } : {}),
           });
           await reload();
+          loadReminders();
         }, extra);
       } catch {
         showToast("Afvinken is niet gelukt. Probeer het opnieuw.", { error: true });
@@ -414,12 +432,27 @@ export function useNotesController(props: NotesProps) {
     if (prop) await apiOf(i).updateRow(i.id, { props: { [prop.id]: priorityValue(prop, level) } });
   };
 
+  /** Je eigen herinnering (R8): alleen jij krijgt hem, ook op een item van een bord. */
   const setReminder = async (i: NoteItem, value: string | null) => {
-    const s = await ensureFields([REMINDER_FIELD], i.source === "todo" ? i.listId! : "notes");
-    const prop = s && noteReminderProperty(s);
-    if (!prop) return;
-    await apiOf(i).updateRow(i.id, { props: { [prop.id]: value ? { start: value } : null } });
-    if (value) showToast(`Herinnering: ${reminderLabel(value, today).toLowerCase()}`);
+    const before = reminders[i.id] ?? null;
+    setReminders((cur) => {
+      const next = { ...cur };
+      if (value) next[i.id] = value.slice(0, 16);
+      else delete next[i.id];
+      return next;
+    });
+    try {
+      await setReminderAction(i.id, value ? value.slice(0, 16) : null);
+      if (value) showToast(`Herinnering: ${reminderLabel(value, today).toLowerCase()}`);
+    } catch {
+      setReminders((cur) => {
+        const next = { ...cur };
+        if (before) next[i.id] = before;
+        else delete next[i.id];
+        return next;
+      });
+      showToast("De herinnering kon niet worden opgeslagen. Probeer het opnieuw.", { error: true });
+    }
   };
 
   const moveToList = (i: NoteItem, optionId: string | null, feedback = false) => {
@@ -879,7 +912,7 @@ export function useNotesController(props: NotesProps) {
   const datesFor = (i: NoteItem) => i.kind === "task" || !(i.source === "notes" && optionOf(i));
   const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
-  return { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, deferredQuery, draft, setDraft, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REMINDER_FIELD, REPEAT_FIELD, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
+  return { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, deferredQuery, draft, setDraft, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
 }
 
 export type NotesUi = ReturnType<typeof useNotesController>;

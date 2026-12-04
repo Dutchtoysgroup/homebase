@@ -157,7 +157,6 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
   const due = noteDueProperty(schema);
   const done = noteDoneProperty(schema);
   const prio = notePriorityProperty(schema);
-  const rem = noteReminderProperty(schema);
   const rep = byName(schema, "Herhalen", "text");
   const options = listProp?.options ?? [];
   return rows.map((r) => {
@@ -178,7 +177,7 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
       updatedAt: r.updatedAt,
       tag: null,
       priority: priorityOf(prio, r.props[prio?.id ?? ""]),
-      reminder: rem ? ((r.props[rem.id] as DateValue | null | undefined)?.start ?? null) : null,
+      reminder: null, // persoonlijk: uit src/lib/reminders.ts (R8)
       repeat: rep ? parseRepeat(r.props[rep.id]) : null,
     };
   });
@@ -188,7 +187,6 @@ export function todoItems(schema: DbSchema, rows: Row[], listId: string = TODO_L
   const status = firstOfType(schema, "status");
   const list = schema.properties.find((p) => p.type === "select" && p.name.trim().toLowerCase() !== PRIORITY_PROPERTY_NAME.toLowerCase());
   const prio = notePriorityProperty(schema);
-  const rem = noteReminderProperty(schema);
   const rep = byName(schema, "Herhalen", "text");
   const date = statusDueProperty(schema);
   return rows.map((r) => {
@@ -207,7 +205,7 @@ export function todoItems(schema: DbSchema, rows: Row[], listId: string = TODO_L
       updatedAt: r.updatedAt,
       tag: opt ? { name: opt.name, color: opt.color } : null,
       priority: priorityOf(prio, r.props[prio?.id ?? ""]),
-      reminder: rem ? ((r.props[rem.id] as DateValue | null | undefined)?.start ?? null) : null,
+      reminder: null, // persoonlijk: uit src/lib/reminders.ts (R8)
       repeat: rep ? parseRepeat(r.props[rep.id]) : null,
     };
   });

@@ -3,8 +3,13 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ChevronRight, CornerLeftUp, ExternalLink, ListTree, X } from "lucide-react";
-import { addSubitemAction, getItemPanel } from "@/app/actions";
+import { Bell, ChevronRight, CornerLeftUp, ExternalLink, ListTree, X } from "lucide-react";
+import { addSubitemAction, getItemPanel, setReminderAction } from "@/app/actions";
+import { Popover } from "@/components/database/Popover";
+import { ReminderMenu, reminderLabel } from "@/components/database/notes-parts";
+import { showToast } from "@/components/Toast";
+import { dayKey, schemaForLevel } from "@/lib/db-model";
+import { statusDueProperty } from "@/lib/notes-model";
 import { LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { Comments } from "@/components/Comments";
 import { announceRowsChanged } from "@/components/database/useDatabase";
@@ -91,6 +96,7 @@ function ItemPanel({ itemId }: { itemId: string }) {
           )}
         </nav>
         <span className="spacer" />
+        {data && <ItemReminder data={data} onChange={(reminder) => setData((d) => (d ? { ...d, reminder } : d))} />}
         <Link className="btn ghost small" href={`/p/${itemId}`} title="Openen als pagina, met het document van dit item">
           <ExternalLink aria-hidden /> Openen als pagina
         </Link>
@@ -159,5 +165,39 @@ function ItemPanel({ itemId }: { itemId: string }) {
         </div>
       )}
     </aside>
+  );
+}
+
+/** Je eigen herinnering op dit item (R8): alleen jij krijgt hem, ook als je het item niet mag aanpassen. */
+function ItemReminder({ data, onChange }: { data: ItemPanelData; onChange: (v: string | null) => void }) {
+  const today = dayKey(new Date());
+  const scoped = schemaForLevel(data.ctx.schema, Boolean(data.parent));
+  const dueProp = statusDueProperty(scoped);
+  const due = dueProp ? (((data.ctx.props[dueProp.id] as { start?: string } | null) ?? null)?.start ?? null) : null;
+  const set = async (value: string | null) => {
+    const before = data.reminder;
+    onChange(value);
+    try {
+      await setReminderAction(data.id, value);
+      if (value) showToast(`Herinnering: ${reminderLabel(value, today).toLowerCase()}`);
+    } catch {
+      onChange(before);
+      showToast("De herinnering kon niet worden opgeslagen.", { error: true });
+    }
+  };
+  return (
+    <Popover
+      label={data.reminder ? `Herinnering ${reminderLabel(data.reminder, today)} (alleen voor jou)` : "Herinnering (alleen voor jou)"}
+      trigger={
+        <>
+          <Bell aria-hidden />
+          {data.reminder && <span className="tt-reminder-label">{reminderLabel(data.reminder, today)}</span>}
+        </>
+      }
+      triggerClassName={"btn ghost small tt-reminder-btn" + (data.reminder ? " set" : "")}
+      width={280}
+    >
+      {(close) => <ReminderMenu value={data.reminder} due={due} today={today} onChange={(v) => (close(), void set(v))} />}
+    </Popover>
   );
 }
