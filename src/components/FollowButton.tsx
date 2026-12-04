@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/teksten";
 import { useState, useTransition } from "react";
 import { Bell, BellOff } from "lucide-react";
 import { setFollowAction } from "@/app/actions";
@@ -15,7 +16,7 @@ export function FollowButton({ pageId, initial }: { pageId: string; initial: boo
       className={"btn ghost" + (on ? " active" : "")}
       aria-pressed={on}
       aria-label="Volgen"
-      title={on ? "Je krijgt meldingen bij reacties en wijzigingen. Klik om te stoppen." : "Meldingen krijgen bij reacties en wijzigingen"}
+      title={on ? t("volgen.aan") : t("volgen.uit")}
       onClick={() =>
         start(async () => {
           setOn(!on);

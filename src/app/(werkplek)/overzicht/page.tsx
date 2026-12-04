@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { t as tx } from "@/lib/teksten";
 import { ArrowRight, CalendarCheck, Kanban, Clock, FileText, Plus, Star, Table2, UsersRound } from "lucide-react";
 import { newPage } from "@/app/actions";
 import { getSidebar, recentPages } from "@/lib/access";
@@ -129,7 +130,9 @@ export default async function OverviewPage() {
               ))}
             </ul>
           ) : (
-            <p className="widget-empty">Nog geen gedeelde ruimtes. Maak er een voor je team of project.</p>
+            <p className="widget-empty">
+              {tx("overzicht.geenRuimtes")} <Link href="/ruimte/nieuw" className="btn small">{tx("overzicht.geenRuimtesKnop")}</Link>
+            </p>
           )}
         </section>
       </div>

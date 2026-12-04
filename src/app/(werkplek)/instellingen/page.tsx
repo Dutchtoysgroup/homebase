@@ -1,4 +1,5 @@
 import { requireUser } from "@/lib/session";
+import { WOORDENLIJST } from "@/lib/teksten";
 import { getSettings } from "@/lib/settings";
 import { saveSettings } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -124,6 +125,19 @@ export default async function SettingsPage() {
           </ul>
         </section>
       )}
+
+      <section className="section" aria-labelledby="woorden">
+        <h2 id="woorden">Woorden in Homebase</h2>
+        <p className="muted settings-note">Overal dezelfde woorden, zodat iedereen hetzelfde bedoelt.</p>
+        <dl className="glossary">
+          {WOORDENLIJST.map((w) => (
+            <div key={w.woord}>
+              <dt>{w.woord}</dt>
+              <dd>{w.betekenis}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
     </article>
   );
 }

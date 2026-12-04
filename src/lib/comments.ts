@@ -22,7 +22,7 @@ import type { DbSchema } from "./db-model";
 export const MAX_COMMENT = 5000;
 
 export const commentInput = z.object({
-  body: z.string().trim().min(1, "Schrijf eerst iets.").max(MAX_COMMENT, `Een reactie mag hoogstens ${MAX_COMMENT} tekens zijn.`),
+  body: z.string().trim().min(1, "Schrijf eerst iets.").max(MAX_COMMENT, `Een update mag hoogstens ${MAX_COMMENT} tekens zijn.`),
   parentId: z.uuid().nullish(),
   /** Reageren op een stuk tekst van de pagina: die tekst. */
   quote: z.string().trim().max(500).nullish(),
@@ -128,7 +128,7 @@ export async function openThreadCounts(pageIds: string[]): Promise<Record<string
 
 async function loadComment(commentId: string) {
   const [c] = await db.select().from(comments).where(eq(comments.id, commentId));
-  if (!c) throw new AccessError("Deze reactie bestaat niet (meer).");
+  if (!c) throw new AccessError("Deze update bestaat niet (meer).");
   return c;
 }
 
@@ -203,7 +203,7 @@ export async function editComment(user: CurrentUser, commentId: string, input: {
   const c = await loadComment(commentId);
   const { body, mentions = [] } = commentInput.pick({ body: true, mentions: true }).parse(input);
   const access = await getPageAccess(user, c.pageId);
-  if (c.authorId !== user.id || c.automation || !can.comment(access.level)) throw new AccessError("Je kunt alleen je eigen reacties aanpassen.");
+  if (c.authorId !== user.id || c.automation || !can.comment(access.level)) throw new AccessError("Je kunt alleen je eigen updates aanpassen.");
   const audience = await pageAudience(c.pageId);
   const mentioned = [...new Set(mentions)].filter((id) => audience.has(id));
   await db.update(comments).set({ body, mentions: mentioned, editedAt: new Date() }).where(eq(comments.id, commentId));
@@ -216,7 +216,7 @@ export async function deleteComment(user: CurrentUser, commentId: string) {
   const c = await loadComment(commentId);
   const access = await getPageAccess(user, c.pageId);
   const own = c.authorId === user.id && can.comment(access.level);
-  if (!own && !can.manage(access.level)) throw new AccessError("Je kunt alleen je eigen reacties verwijderen.");
+  if (!own && !can.manage(access.level)) throw new AccessError("Je kunt alleen je eigen updates verwijderen.");
   // Antwoorden gaan mee (cascade).
   await db.delete(comments).where(eq(comments.id, commentId));
 }

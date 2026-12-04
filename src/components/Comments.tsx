@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/teksten";
 import {
   useCallback,
   useEffect,
@@ -363,7 +364,7 @@ function Comment({
                 type="button"
                 className="icon-btn"
                 title="Aanpassen"
-                aria-label="Reactie aanpassen"
+                aria-label={t("updates.aanpassen")}
                 onClick={() => setEditing(true)}
               >
                 <Pencil />
@@ -374,12 +375,12 @@ function Comment({
                 type="button"
                 className="icon-btn"
                 title="Verwijderen"
-                aria-label="Reactie verwijderen"
+                aria-label={t("updates.verwijderen")}
                 onClick={() => {
                   const msg =
                     root && root.thread.replies.length
                       ? "Dit gesprek met alle antwoorden verwijderen?"
-                      : "Deze reactie verwijderen?";
+                      : t("updates.verwijderenVraag");
                   if (confirm(msg)) act(() => deleteCommentAction(c.id));
                 }}
               >
@@ -401,7 +402,7 @@ function Comment({
         {editing ? (
           <Composer
             pageId={pageId}
-            placeholder="Reactie aanpassen"
+            placeholder={t("updates.aanpassen")}
             initial={c.body}
             initialPeople={c.mentions.flatMap((id) =>
               people[id] ? [{ id, name: people[id] }] : [],
@@ -578,7 +579,7 @@ export function Comments({
   // Namen die als @-vermelding in de tekst kunnen staan.
   const names = useMemo(() => Object.values(data?.people ?? {}), [data]);
 
-  const label = variant === "item" ? "Updates" : "Reacties";
+  const label = t("updates.titel");
   if (!data) {
     return (
       <section className="comments" aria-label={label} aria-busy>
@@ -634,7 +635,7 @@ export function Comments({
         </>
       )}
       {open.length === 0 && !data.canComment && (
-        <p className="muted">Nog geen {label.toLowerCase()}.</p>
+        <p className="muted">{t("updates.geen")}</p>
       )}
       {resolved.length > 0 && (
         <>
@@ -694,7 +695,7 @@ function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "
           </div>
         ) : null
       }
-      placeholder={quote ? "Wat wil je hierover zeggen?" : variant === "item" ? "Schrijf een update…" : "Reageer op deze pagina…"}
+      placeholder={quote ? "Wat wil je hierover zeggen?" : variant === "item" ? t("updates.schrijfItem") : t("updates.schrijfPagina")}
       submitLabel={variant === "item" ? "Plaatsen" : "Reageren"}
       onSubmit={async (body, mentions) => {
         const r = await addCommentAction(pageId, { body, mentions, quote });

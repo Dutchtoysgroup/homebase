@@ -31,13 +31,13 @@ function describe(n: NotificationItem) {
   const page = n.pageTitle ? <b>{n.pageTitle}</b> : "een pagina waar je niet (meer) bij kunt";
   switch (n.kind) {
     case "mention":
-      return { icon: AtSign, text: <>{who} noemde je in {n.details?.comment ? "een reactie op " : ""}{page}{quote(n)}</> };
+      return { icon: AtSign, text: <>{who} noemde je in {n.details?.comment ? "een update bij " : ""}{page}{quote(n)}</> };
     case "change":
       return { icon: Pencil, text: <>{who} wijzigde {page}{Array.isArray(n.details?.fields) ? <span className="muted">: {(n.details.fields as string[]).join(", ")}</span> : null}</> };
     case "reminder":
       return { icon: AlarmClock, text: <>{n.details?.when === "today" ? "Vandaag" : "Morgen"} is de deadline van {page}{n.details?.time ? ` (${String(n.details.time)})` : ""}</> };
     case "comment":
-      return { icon: MessageSquare, text: <>{who} {n.details?.reply ? "antwoordde in" : "reageerde op"} {page}{quote(n)}</> };
+      return { icon: MessageSquare, text: <>{who} {n.details?.reply ? "antwoordde in" : "schreef een update bij"} {page}{quote(n)}</> };
     case "share":
       return { icon: Share2, text: <>{who} deelde {page} met je{n.details?.level ? ` (${LEVELS[String(n.details.level)] ?? n.details.level})` : ""}</> };
     case "space":

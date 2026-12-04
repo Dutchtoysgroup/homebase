@@ -678,7 +678,7 @@ export const TOOLS: Tool[] = [
 
   tool({
     name: "follow_page",
-    description: "Volg een pagina of item (following: true) of stop met volgen (false). Volgers krijgen een melding bij elke reactie en bij wijzigingen in de velden.",
+    description: "Volg een pagina of item (following: true) of stop met volgen (false). Volgers krijgen een melding bij elke update en bij wijzigingen in de velden.",
     input: z.object({ pageId: uuid, following: z.boolean().optional().describe("Standaard true") }),
     write: true,
     run: async (user, { pageId, following }) => (await import("@/lib/follows")).setFollow(user, pageId, following ?? true),
@@ -1058,7 +1058,7 @@ export const TOOLS: Tool[] = [
   // --- Reacties en updates --------------------------------------------------------------------
   tool({
     name: "list_comments",
-    description: "De reacties op een pagina, of de updates op een item van een bord of database: gesprekken met hun antwoorden, oudste eerst. Opgeloste gesprekken hebben resolvedAt.",
+    description: "De updates op een pagina of op een item van een bord of database: gesprekken met hun antwoorden, oudste eerst. Opgeloste gesprekken hebben resolvedAt.",
     input: z.object({ pageId: uuid }),
     write: false,
     run: async (user, { pageId }) => {
@@ -1069,7 +1069,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_comment",
-    description: "Reageer op een pagina of schrijf een update op een item. Met parentId antwoord je in een bestaand gesprek (en open je het weer als het opgelost was). Wie je in mention zet, krijgt een melding; zet @Naam dan ook in de tekst. Vraagt minstens 'Kan reageren'.",
+    description: "Schrijf een update op een pagina of een item. Met parentId antwoord je in een bestaand gesprek (en open je het weer als het opgelost was). Wie je in mention zet, krijgt een melding; zet @Naam dan ook in de tekst. Vraagt minstens 'Kan reageren'.",
     input: z.object({
       pageId: uuid,
       body: z.string().min(1).max(5000),
@@ -1086,7 +1086,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "edit_comment",
-    description: "Pas de tekst van je eigen reactie aan.",
+    description: "Pas de tekst van je eigen update aan.",
     input: z.object({ commentId: uuid, body: z.string().min(1).max(5000), mention: z.array(person).max(20).optional() }),
     write: true,
     run: async (user, i) => {
@@ -1097,7 +1097,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "delete_comment",
-    description: "Verwijder een reactie (je eigen, of elke reactie als je volledige toegang hebt). De eerste reactie van een gesprek neemt de antwoorden mee.",
+    description: "Verwijder een update (je eigen, of elke update als je volledige toegang hebt). De eerste update van een gesprek neemt de antwoorden mee.",
     input: z.object({ commentId: uuid }),
     write: true,
     run: async (user, { commentId }) => {
@@ -1108,7 +1108,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "resolve_comment",
-    description: "Zet het gesprek van deze reactie op opgelost, of (resolved: false) weer open.",
+    description: "Zet het gesprek van deze update op opgelost, of (resolved: false) weer open.",
     input: z.object({ commentId: uuid, resolved: z.boolean().optional().describe("Standaard true") }),
     write: true,
     run: async (user, { commentId, resolved }) => {
@@ -1121,7 +1121,7 @@ export const TOOLS: Tool[] = [
   // --- Meldingen ------------------------------------------------------------------------------
   tool({
     name: "list_notifications",
-    description: "Je meldingen (nieuwste eerst): wie je noemde met @, op je reageerde, iets met je deelde, je aan een ruimte toevoegde of je in een persoonsveld zette. Met het aantal ongelezen.",
+    description: "Je meldingen (nieuwste eerst): wie je noemde met @, een update bij jouw werk schreef, iets met je deelde, je aan een ruimte toevoegde of je in een persoonsveld zette. Met het aantal ongelezen.",
     input: z.object({ limit: z.number().int().min(1).max(100).optional() }),
     write: false,
     run: async (user, { limit }) => {

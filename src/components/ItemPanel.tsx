@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Bell, ChevronRight, CornerLeftUp, ExternalLink, ListTree, NotebookText, X } from "lucide-react";
-import { addSubitemAction, getBacklinksAction, getItemPanel, setReminderAction } from "@/app/actions";
+import { Bell, ChevronRight, CornerLeftUp, ExternalLink, FileText, ListTree, Maximize2, MessageSquare, Minimize2, NotebookText, X } from "lucide-react";
+import { addSubitemAction, getBacklinksAction, getItemPanel, openNote, setReminderAction } from "@/app/actions";
+import { EditorLoader } from "@/components/editor/EditorLoader";
 import type { Backlink } from "@/lib/backlinks";
 import { Popover } from "@/components/database/Popover";
 import { ReminderMenu, reminderLabel } from "@/components/database/notes-parts";
@@ -42,6 +43,22 @@ function ItemPanel({ itemId }: { itemId: string }) {
   const [data, setData] = useState<ItemPanelData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState("");
+  // Tabbladen (4.2, R16) en groot maken; allebei onthouden in deze browser.
+  const [tab, setTab] = useState<PanelTab>("updates");
+  const [wide, setWide] = useState(false);
+  // Pas na het laden lezen: het paneel wordt ook op de server getekend, en daar is geen opslag.
+  useEffect(() => {
+    setTab(readPref("hb-item-tab", "updates") as PanelTab);
+    setWide(readPref("hb-item-wide", "0") === "1");
+  }, []);
+  const pickTab = (t: PanelTab) => {
+    setTab(t);
+    writePref("hb-item-tab", t);
+  };
+  const toggleWide = () => {
+    writePref("hb-item-wide", wide ? "0" : "1");
+    setWide(!wide);
+  };
 
   const load = useCallback(() => {
     getItemPanel(itemId).then(
@@ -80,8 +97,9 @@ function ItemPanel({ itemId }: { itemId: string }) {
     announceRowsChanged();
   };
 
+  const effectiveTab: PanelTab = tab === "subitems" && !(data?.database.isBoard && !data?.parent) ? "updates" : tab;
   return (
-    <aside className="item-panel" aria-label="Item">
+    <aside className={"item-panel" + (wide ? " is-wide" : "")} aria-label="Item">
       <header className="item-panel-head">
         <nav className="crumbs item-panel-crumbs" aria-label="Waar dit item staat">
           {data && (
@@ -101,6 +119,9 @@ function ItemPanel({ itemId }: { itemId: string }) {
         <Link className="btn ghost small" href={`/p/${itemId}`} title="Openen als pagina, met het document van dit item">
           <ExternalLink aria-hidden /> Openen als pagina
         </Link>
+        <button type="button" className="icon-btn" aria-label={wide ? "Paneel smaller maken" : "Paneel groot maken"} title={wide ? "Smaller" : "Groot maken"} onClick={toggleWide}>
+          {wide ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+        </button>
         <button type="button" className="icon-btn" aria-label="Paneel sluiten" onClick={close}>
           <X aria-hidden />
         </button>
@@ -131,9 +152,22 @@ function ItemPanel({ itemId }: { itemId: string }) {
             canCreateOptions={data.ctx.canCreateOptions}
           />
 
-          {data.database.isBoard && !data.parent && (
+          <div className="item-tabs" role="tablist" aria-label="Wat tonen">
+            <button type="button" role="tab" aria-selected={tab === "updates"} className={tab === "updates" ? "active" : ""} onClick={() => pickTab("updates")}>
+              <MessageSquare aria-hidden /> Updates
+            </button>
+            <button type="button" role="tab" aria-selected={tab === "document"} className={tab === "document" ? "active" : ""} onClick={() => pickTab("document")}>
+              <FileText aria-hidden /> Document
+            </button>
+            {data.database.isBoard && !data.parent && (
+              <button type="button" role="tab" aria-selected={effectiveTab === "subitems"} className={effectiveTab === "subitems" ? "active" : ""} onClick={() => pickTab("subitems")}>
+                <ListTree aria-hidden /> Subitems{data.subitems.length > 0 && <span className="muted"> · {data.subitems.filter((s) => s.statusGroup !== "done" && s.statusGroup !== "closed").length} open</span>}
+              </button>
+            )}
+          </div>
+
+          {effectiveTab === "subitems" && (
             <section className="item-panel-section" aria-label="Subitems">
-              <h3><ListTree aria-hidden /> Subitems {data.subitems.length > 0 && <span className="muted">({data.subitems.filter((s) => s.statusGroup !== "done" && s.statusGroup !== "closed").length} open)</span>}</h3>
               {data.subitems.length > 0 && (
                 <ul className="item-panel-subs">
                   {data.subitems.map((s) => (
@@ -159,12 +193,13 @@ function ItemPanel({ itemId }: { itemId: string }) {
               )}
             </section>
           )}
-
+          {effectiveTab === "document" && <ItemDocument key={`d-${data.id}`} itemId={data.id} />}
+          {effectiveTab === "updates" && (
+            <section className="item-panel-section" aria-label="Updates">
+              <Comments key={`c-${data.id}`} pageId={data.id} variant="item" />
+            </section>
+          )}
           <ItemNotes key={`n-${data.id}`} itemId={data.id} />
-
-          <section className="item-panel-section" aria-label="Updates">
-            <Comments key={`c-${data.id}`} pageId={data.id} variant="item" />
-          </section>
         </div>
       )}
     </aside>
@@ -232,6 +267,43 @@ function ItemNotes({ itemId }: { itemId: string }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+type PanelTab = "updates" | "document" | "subitems";
+
+function readPref(key: string, fallback: string): string {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function writePref(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* geen opslag: dan niet onthouden */
+  }
+}
+
+/** Het document van het item (R16): dezelfde tekst als bij Openen als pagina, hier in het paneel. */
+function ItemDocument({ itemId }: { itemId: string }) {
+  const [doc, setDoc] = useState<Awaited<ReturnType<typeof openNote>> | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let stale = false;
+    openNote(itemId).then((d) => !stale && setDoc(d), () => !stale && setFailed(true));
+    return () => {
+      stale = true;
+    };
+  }, [itemId]);
+  if (failed) return <p className="muted">Het document kon niet geladen worden.</p>;
+  if (!doc) return <p className="muted">Laden…</p>;
+  return (
+    <section className="item-panel-section item-panel-doc" aria-label="Document">
+      <EditorLoader pageId={itemId} initialState={doc.state} editable={doc.editable} userName={doc.userName} userId={doc.userId} compact />
     </section>
   );
 }

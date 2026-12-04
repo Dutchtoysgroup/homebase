@@ -1,0 +1,63 @@
+/**
+ * Teksten van Homebase (R50): één plek voor wat gebruikers lezen, zodat er later een Engelse versie bij kan zonder
+ * honderd bestanden door te lopen. Nieuwe teksten komen hier; bestaande verhuizen hierheen als je ze toch aanraakt.
+ *
+ * Gebruik: `t("mijnWerk.leeg")`, of met invulwaarden `t("afvinken.ookVoor", { namen: "Sven" })` (in de tekst
+ * `{namen}`). Werkt op de server en in de browser. Schrijf in gewone taal, zoals in AGENTS.md staat.
+ *
+ * De woordenlijst (R15) staat bovenaan: gebruik deze woorden, en geen andere voor hetzelfde.
+ */
+
+export const WOORDENLIJST = [
+  { woord: "Notitie", betekenis: "Iets wat je vastlegt" },
+  { woord: "To-do", betekenis: "Iets kleins wat jij doet" },
+  { woord: "Item", betekenis: "Werk op een bord" },
+  { woord: "Subitem", betekenis: "Een deel van een item" },
+  { woord: "Update", betekenis: "Een bericht bij een item of pagina" },
+  { woord: "Taak", betekenis: "Verzamelwoord in Mijn werk: een to-do of een item" },
+] as const;
+
+const nl = {
+  // Updates (vraag 27: op pagina's en items heten berichten allebei "updates")
+  "updates.titel": "Updates",
+  "updates.geen": "Nog geen updates.",
+  "updates.schrijfItem": "Schrijf een update…",
+  "updates.schrijfPagina": "Schrijf een update over deze pagina…",
+  "updates.aanpassen": "Update aanpassen",
+  "updates.verwijderen": "Update verwijderen",
+  "updates.verwijderenVraag": "Deze update verwijderen?",
+  "updates.verwijderenMetAntwoorden": "Deze update en de antwoorden erop verwijderen?",
+  "updates.teLang": "Een update mag hoogstens {max} tekens zijn.",
+  "updates.bestaatNiet": "Deze update bestaat niet (meer).",
+  "updates.alleenEigenAanpassen": "Je kunt alleen je eigen updates aanpassen.",
+  "updates.alleenEigenVerwijderen": "Je kunt alleen je eigen updates verwijderen.",
+  "volgen.aan": "Je krijgt meldingen bij updates en wijzigingen. Klik om te stoppen.",
+  "volgen.uit": "Meldingen krijgen bij updates en wijzigingen",
+  "melding.update": "{wie} schreef een update bij {pagina}",
+  "melding.antwoord": "{wie} antwoordde in {pagina}",
+  "melding.genoemdInUpdate": "{wie} noemde je in een update",
+
+  // Lege schermen (R33): één zin en één knop
+  "mijnWerk.leeg": "Nog niets aan jou toegewezen. Bekijk de borden van je team, of zet hierboven je eerste to-do.",
+  "mijnWerk.leegKnop": "Naar de borden van je team",
+  "mijnWerk.leegFilterItems": "Geen items voor jou. Items waarin jij als persoon staat, komen hier.",
+  "mijnWerk.leegFilterTodos": "Geen to-do's. Typ hierboven wat je wilt doen.",
+  "bord.geenGroepen": "Dit bord heeft nog geen groepen.",
+  "bord.geenGroepenKnop": "Eerste groep maken",
+  "overzicht.geenRuimtes": "Nog geen gedeelde ruimtes. Maak er een voor je team of project.",
+  "overzicht.geenRuimtesKnop": "Gedeelde ruimte maken",
+
+  // Afvinken (R38)
+  "afvinken.ookVoor": "Dit zet het item op Klaar voor jou en {namen}.",
+  "afvinken.openSubitem": "1 subitem staat nog open; dat blijft open.",
+  "afvinken.openSubitems": "{n} subitems staan nog open; die blijven open.",
+  "afvinken.toch": "Toch afronden",
+  "afvinken.annuleren": "Annuleren",
+} as const;
+
+export type TekstKey = keyof typeof nl;
+
+/** De tekst bij een sleutel, met `{naam}` vervangen door de waarde. */
+export function t(key: TekstKey, vars: Record<string, string | number> = {}): string {
+  return nl[key].replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+}

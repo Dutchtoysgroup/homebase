@@ -2040,7 +2040,15 @@ a.chart-title:hover { text-decoration: underline; }
 .item-panel-subs li:hover { background: var(--secondary); }
 .item-panel-subs a { color: inherit; text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-panel-add { width: 100%; height: 34px; }
-@media (max-width: 760px) { .item-panel { width: 100vw; } }
+.item-panel.is-wide { width: min(1000px, calc(100vw - 48px)); }
+/* Tabbladen (4.2, R16): Updates, Document, Subitems */
+.item-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--hairline); margin-bottom: -6px; }
+.item-tabs button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; font: inherit; font-size: 13.5px; color: var(--muted-foreground); padding: 8px 10px; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.item-tabs button svg { width: 15px; height: 15px; }
+.item-tabs button:hover { color: var(--foreground); }
+.item-tabs button.active { color: var(--foreground); border-bottom-color: var(--primary); font-weight: 600; }
+.item-panel-doc .editor-wrap { margin: 0 -12px; }
+@media (max-width: 760px) { .item-panel, .item-panel.is-wide { width: 100vw; } }
 
 /* Mijn werk (R17, R38): to-do's en items samen, per periode. */
 .mw-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
@@ -2102,3 +2110,9 @@ button.mw-stat { cursor: pointer; }
 /* R38: afvinken raakt anderen of laat subitems open */
 .mw-confirm { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 34px; padding: 8px 10px; border-radius: 8px; background: var(--orange-soft, var(--secondary)); font-size: 13px; }
 .mw-confirm span { flex: 1 1 240px; }
+
+/* Woordenlijst (R15) in Instellingen */
+.glossary { display: grid; gap: 6px; margin: 8px 0 0; }
+.glossary > div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; }
+.glossary dt { font-weight: 600; }
+.glossary dd { margin: 0; color: var(--muted-foreground); }

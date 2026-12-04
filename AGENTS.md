@@ -65,7 +65,9 @@ npm run desktop:typecheck
 
 ## Overige afspraken
 
-- Teksten in de app zijn Nederlands, in gewone taal.
+- Teksten in de app zijn Nederlands, in gewone taal. Nieuwe teksten gaan via `src/lib/teksten.ts` (`t("sleutel")`),
+  zodat er later een Engelse versie bij kan; bestaande teksten verhuizen mee als je ze toch aanraakt. Gebruik de
+  woorden uit de woordenlijst daar (notitie, to-do, item, subitem, update; "taak" alleen als verzamelwoord).
 - Geen geheimen in de repository (de repo is openbaar). Sleutels staan in de GitHub-omgeving `productie`, in Azure en
   voor het signeren in de repo-secrets `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID` en
   `APPLE_API_ISSUER`.

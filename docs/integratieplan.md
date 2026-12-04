@@ -296,12 +296,16 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
 - "Stap" vervalt: het tabblad heet **Mijn to-do's**.
 - "Taak" gebruiken we alleen als verzamelwoord in Mijn werk.
 - Op pagina's heten berichten nu "reacties". Dat houden we zo, of we noemen ze ook "updates" (vraag 27).
+- **Gebouwd (versie 1.39.0):** de woordenlijst staat in `src/lib/teksten.ts` (`WOORDENLIJST`) en in Instellingen
+  onder *Woorden in Homebase*. Volgens vraag 27 heten berichten op pagina's nu ook **updates** (kop, invoerveld,
+  meldingen, mails en API-beschrijvingen). AGENTS.md vraagt deze woorden te gebruiken.
 
 **R16. "Notities" betekent twee dingen.**
 - Het tabblad in het itempaneel heet *Notities*, en het scherm met je notitielijsten ook.
 - **Voorstel:** het tabblad heet **Document**.
 - Het paneel krijgt bovendien een knop om het **groot te maken**. Een lang document lees je niet prettig in een smalle
   kolom.
+- **Gebouwd (versie 1.39.0):** zie 4.2.
 
 **R17. Waar begin je je dag?**
 - Er zijn nu vier kandidaten: Mijn werk, Overzicht, Inbox en `/` (je werkplekpagina). De zijbalk heeft zeven vaste
@@ -509,6 +513,12 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   werk: "Nog niets aan jou toegewezen. Bekijk de borden van je team." Bij het aanmaken van een account kies je een
   team, en dan word je meteen lid van de standaardborden van dat team. Onboarding bestaat al
   (`src/lib/onboarding.ts`), dus dit sluit daarop aan.
+  **Gebouwd (versie 1.39.0):** Mijn werk zegt "Nog niets aan jou toegewezen. Bekijk de borden van je team, of zet
+  hierboven je eerste to-do." met een knop naar je (eerste) teamruimte, of naar het Overzicht. Met het filter Items
+  of To-do's een eigen zin. Het Overzicht zonder gedeelde ruimtes heeft een knop *Gedeelde ruimte maken*. De andere
+  lege schermen hadden al een zin met wat je kunt doen (bord zonder groepen met *Nieuwe groep*, automatiseringen,
+  sjablonen, focus, meldingen). Nog niet: bij het eerste inloggen een team kiezen en meteen lid worden van de
+  standaardborden; dat hoort bij de onboarding van mijlpaal B.
 
 **Marketinglead die Monday al jaren gebruikt.**
 - Je wilt in één oogopslag zien hoe de campagnes ervoor staan: wat loopt achter en wie zit vol. Mijn werk gaat over
@@ -712,6 +722,10 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   dezelfde borden, dan is R24 (Engels alleen voor externen) te smal.
 - **Voorstel:** schrijf alle teksten vanaf nu via één vertaalbestand, ook als er voorlopig alleen Nederlands in staat.
   Achteraf alle teksten uit 100 bestanden halen is veel duurder.
+- **Gebouwd (versie 1.39.0):** `src/lib/teksten.ts` met `t("sleutel", { waarde })`, op de server en in de browser.
+  De nieuwe teksten van deze versie staan erin (updates, lege schermen, afvinken), en AGENTS.md zegt dat nieuwe
+  teksten daar komen. Bestaande teksten verhuizen mee als iemand ze toch aanraakt; een Engelse versie is na vraag 40
+  ("Nee") niet nodig.
 
 #### 0.6.8 Wat dit betekent voor de mijlpalen
 
@@ -1537,6 +1551,10 @@ Monday-kaart rechts in beeld, te openen vanuit het bord, Mijn werk, de Inbox, ee
   vanaf Mijn werk. Het toont waar het item staat (bord en groep), het hoofditem, alle velden, de subitems (met
   toevoegen) en de updates. *Openen als pagina* opent het document van het item. Nog niet gedaan: de tabbladen
   Notities, Mijn stappen, Bestanden en Activiteit.
+- **Gebouwd (versie 1.39.0):** tabbladen **Updates**, **Document** (de tekst van het item, met de gewone editor;
+  het tabblad heet Document en niet Notities, zie R16) en **Subitems** (alleen bij een item op een bord). Daaronder
+  **Notities**: pagina's en notities waarin het item staat (4.4). Een knop maakt het paneel groot (tot 1000 px);
+  tabblad en breedte onthoudt de browser. Nog niet: Mijn stappen (3.3), Bestanden en Activiteit (4.6).
 
 ### 4.3 Borden ín pagina's
 - **Een bord-blok toont de hoofdtabel van het bord.**

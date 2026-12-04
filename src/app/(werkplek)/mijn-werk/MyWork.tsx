@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Bell, Check, ChevronDown, ChevronRight, CornerDownRight, Plus, Sun } from "lucide-react";
+import { t as tx } from "@/lib/teksten";
 import { completeNoteTask, completionCheck, getMyWork, quickAddMyWork, undoCompleteNoteTask } from "@/app/actions";
 import { itemHref } from "@/components/ItemPanel";
 import { showToast } from "@/components/Toast";
@@ -14,7 +15,7 @@ type Filter = "all" | "item" | "todo";
 
 const shortDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
 
-export function MyWork({ initial, today, unread, firstName }: { initial: Task[]; today: string; unread: number; firstName: string }) {
+export function MyWork({ initial, today, unread, firstName, teamHref = "/overzicht" }: { initial: Task[]; today: string; unread: number; firstName: string; teamHref?: string }) {
   const [tasks, setTasks] = useState(initial);
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<Partial<Record<MyWorkKey, boolean>>>({});
@@ -121,7 +122,10 @@ export function MyWork({ initial, today, unread, firstName }: { initial: Task[];
 
       {sections.length === 0 && (
         <div className="empty-state">
-          Niets te doen. Items en subitems waarin jij als persoon staat, en je eigen to-do&apos;s, verschijnen hier.
+          {filter === "item" ? tx("mijnWerk.leegFilterItems") : filter === "todo" ? tx("mijnWerk.leegFilterTodos") : tx("mijnWerk.leeg")}
+          {filter !== "todo" && (
+            <Link href={teamHref} className="btn small">{tx("mijnWerk.leegKnop")}</Link>
+          )}
         </div>
       )}
 
@@ -163,8 +167,8 @@ export function MyWork({ initial, today, unread, firstName }: { initial: Task[];
                     {confirming?.id === t.id && (
                       <div className="mw-confirm" role="alert">
                         <span>{confirming.message}</span>
-                        <button type="button" className="btn primary small" onClick={() => void complete(t)}>Toch afronden</button>
-                        <button type="button" className="btn ghost small" onClick={() => setConfirming(null)}>Annuleren</button>
+                        <button type="button" className="btn primary small" onClick={() => void complete(t)}>{tx("afvinken.toch")}</button>
+                        <button type="button" className="btn ghost small" onClick={() => setConfirming(null)}>{tx("afvinken.annuleren")}</button>
                       </div>
                     )}
                   </li>

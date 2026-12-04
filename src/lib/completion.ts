@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { pages, users } from "@/db/schema";
 import { getPageAccess, type CurrentUser } from "./access";
 import { isRowOpen } from "./db-compute";
+import { t } from "./teksten";
 import { dbSchemaSchema, schemaForLevel, subitemProperty, type Props } from "./db-model";
 
 /**
@@ -56,9 +57,10 @@ export async function completionWarnings(user: CurrentUser, rowId: string): Prom
 export function completionMessage(w: CompletionWarnings): string | null {
   const parts: string[] = [];
   if (w.others.length) {
-    const names = w.others.length === 1 ? w.others[0] : `${w.others.slice(0, -1).join(", ")} en ${w.others.at(-1)}`;
-    parts.push(`Dit zet het item op Klaar voor jou en ${names}.`);
+    const namen = w.others.length === 1 ? w.others[0] : `${w.others.slice(0, -1).join(", ")} en ${w.others.at(-1)}`;
+    parts.push(t("afvinken.ookVoor", { namen }));
   }
-  if (w.openSubitems) parts.push(`${w.openSubitems} ${w.openSubitems === 1 ? "subitem staat" : "subitems staan"} nog open; die blijven open.`);
+  if (w.openSubitems === 1) parts.push(t("afvinken.openSubitem"));
+  else if (w.openSubitems) parts.push(t("afvinken.openSubitems", { n: w.openSubitems }));
   return parts.length ? parts.join(" ") : null;
 }
