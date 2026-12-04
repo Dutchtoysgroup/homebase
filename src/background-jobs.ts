@@ -11,6 +11,8 @@
  * - Paginageschiedenis (src/lib/versions.ts): versies ouder dan 90 dagen opruimen, eens per zes uur.
  * - Werkindex (src/lib/werkindex.ts): elke nacht tussen 03:00 en 04:00 opnieuw opbouwen en verschillen loggen (R11).
  *   Uit te zetten met WORK_INDEX_CHECK=off.
+ * - Stille borden (src/lib/board-owner.ts, R40): elk uur, alleen overdag; de eigenaar krijgt één keer de vraag
+ *   "Archiveren?" als een bord 90 dagen niet is bijgewerkt. Uit te zetten met STALE_BOARDS=off.
  */
 
 /** Herhaal een taak; sla een ronde over als de vorige nog loopt. */
@@ -95,6 +97,20 @@ export function startBackgroundJobs() {
         await runNightlyWorkIndexCheck();
       } catch (e) {
         console.error("Controle van de werkindex mislukt:", e instanceof Error ? e.message : e);
+      }
+    });
+  }
+  // Stille borden (R40): elk uur, maar alleen tussen 9 en 17 uur (geen pushmelding midden in de nacht).
+  if (process.env.STALE_BOARDS !== "off") {
+    every(3600_000, 15 * 60_000, async () => {
+      const hour = Number(new Date().toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", hour12: false }));
+      if (hour < 9 || hour >= 17) return;
+      try {
+        const { runStaleBoardCheck } = await import("./lib/board-owner");
+        const r = await runStaleBoardCheck();
+        if (r.sent) console.log(`Stille borden: ${r.sent} eigenaar(s) gevraagd om te archiveren.`);
+      } catch (e) {
+        console.error("Controle op stille borden mislukt:", e instanceof Error ? e.message : e);
       }
     });
   }

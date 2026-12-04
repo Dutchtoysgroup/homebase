@@ -300,6 +300,13 @@ export const pages = app.table(
      * wijzigingen in de tekst van een rij tellen niet mee.
      */
     changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Alleen bij borden (R40): de eigenaar. Leeg = de maker. */
+    ownerId: uuid("owner_id").references(() => users.id),
+    /** Alleen bij borden (R40): gearchiveerd. Staat dan onder Gearchiveerd op Borden, en niet meer in Mijn werk. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedBy: uuid("archived_by").references(() => users.id),
+    /** Alleen bij borden (R40): wanneer de eigenaar de vraag "Archiveren?" kreeg (of zei dat het bord nog in gebruik is). */
+    staleNotifiedAt: timestamp("stale_notified_at", { withTimezone: true }),
   },
   (t) => [
     index("pages_space_idx").on(t.spaceId),

@@ -29,6 +29,8 @@ import { LogTime } from "@/components/TimeControls";
 import { Backlinks } from "@/components/Backlinks";
 import { ExportMenu } from "@/components/ExportMenu";
 import { isFollowing } from "@/lib/follows";
+import { boardOwnerInfo } from "@/lib/board-owner";
+import { BoardOwnerBar } from "@/components/board/BoardOwnerBar";
 
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -87,6 +89,8 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   // pagina een doel (subpagina's kunnen dan nog via de zijbalk of / in de tekst).
   const [text] = isDatabase || isRow ? [] : await db.select({ t: pages.searchText }).from(pages).where(eq(pages.id, page.id));
   const following = isDatabase ? false : await isFollowing(user.id, page.id);
+  // R40: eigenaar en archiveren, alleen bij een bord.
+  const ownerInfo = dbData?.schema.board && !page.deletedAt ? await boardOwnerInfo(user, page.id).catch(() => null) : null;
   const isEmptyPage = !isDatabase && !isRow && !text?.t.trim() && children.length === 0;
   // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
   // pagina's die zelf op volle breedte staan.
@@ -171,6 +175,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           />
         )}
 
+        {ownerInfo && <BoardOwnerBar key={`own-${page.id}`} boardId={page.id} initial={ownerInfo} />}
         {dbData?.schema.board ? (
           <BoardView key={page.id} databaseId={page.id} initial={dbData} me={user.id} />
         ) : dbData ? (

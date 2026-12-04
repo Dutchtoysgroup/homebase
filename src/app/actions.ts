@@ -412,6 +412,43 @@ export async function newBoardAction(form: FormData) {
   redirect(`/p/${page.id}`);
 }
 
+/** R40: eigenaar en archiveren van een bord. */
+const boardOwnerLib = () => import("@/lib/board-owner");
+
+export async function boardOwnerCandidatesAction(boardId: string) {
+  const user = await requireUser();
+  return commentAction(async () => ({ people: await (await boardOwnerLib()).ownerCandidates(user, id.parse(boardId)) }));
+}
+
+export async function setBoardOwnerAction(boardId: string, ownerId: string) {
+  const user = await requireUser();
+  const r = await commentAction(async () => {
+    await (await boardOwnerLib()).setBoardOwner(user, id.parse(boardId), id.parse(ownerId));
+    return { info: await (await boardOwnerLib()).boardOwnerInfo(user, boardId) };
+  });
+  revalidatePath("/borden");
+  return r;
+}
+
+export async function setBoardArchivedAction(boardId: string, archived: boolean) {
+  const user = await requireUser();
+  const r = await commentAction(async () => {
+    await (await boardOwnerLib()).setBoardArchived(user, id.parse(boardId), archived);
+    return { info: await (await boardOwnerLib()).boardOwnerInfo(user, boardId) };
+  });
+  revalidatePath("/borden");
+  revalidatePath("/mijn-werk");
+  return r;
+}
+
+export async function keepBoardAction(boardId: string) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    await (await boardOwnerLib()).keepBoard(user, id.parse(boardId));
+    return { info: await (await boardOwnerLib()).boardOwnerInfo(user, boardId) };
+  });
+}
+
 /** Database midden op een pagina (R12): maakt hem als subpagina en geeft het id terug voor het blok in de editor. */
 export async function newInlineDatabase(parentId: string, template: string) {
   const user = await requireUser();

@@ -18,7 +18,7 @@ export default async function BoardsPage({ searchParams }: { searchParams: Promi
         <h1>{t("borden.titel")}</h1>
         <p className="muted">{t("borden.intro")}</p>
       </header>
-      <BoardsHome spaces={spaces} startNew={params.nieuw !== undefined} />
+      <BoardsHome spaces={spaces} startNew={params.nieuw !== undefined} me={user.id} />
     </article>
   );
 }

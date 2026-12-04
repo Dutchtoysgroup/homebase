@@ -9,7 +9,7 @@ import { can, type Level } from "./permissions";
  * Meldingen voor het belletje bovenin. Een melding maken mag de actie zelf nooit laten mislukken: fouten worden
  * gelogd en verder genegeerd. Je krijgt nooit een melding van je eigen actie.
  */
-export type NotificationKind = "mention" | "share" | "space" | "assigned" | "automation" | "comment" | "reminder" | "change";
+export type NotificationKind = "mention" | "share" | "space" | "assigned" | "automation" | "comment" | "reminder" | "change" | "boardOwner" | "staleBoard";
 
 export async function notify(input: {
   userIds: Iterable<string>;
@@ -99,7 +99,7 @@ export async function listNotifications(user: CurrentUser, limit = 30, opts: Inb
   const where = [eq(notifications.userId, user.id)];
   if (opts.ids) where.push(inArray(notifications.id, opts.ids));
   if (opts.tab === "mentions") where.push(eq(notifications.kind, "mention"));
-  if (opts.tab === "assigned") where.push(eq(notifications.kind, "assigned"));
+  if (opts.tab === "assigned") where.push(inArray(notifications.kind, ["assigned", "boardOwner"]));
   if (opts.tab === "saved") where.push(isNotNull(notifications.savedAt));
   if (opts.unreadOnly) where.push(isNull(notifications.readAt));
   if (opts.before) where.push(lt(notifications.createdAt, new Date(opts.before)));
@@ -178,7 +178,7 @@ export async function unreadPerTab(user: CurrentUser): Promise<Record<InboxTab, 
     .select({
       all: sql<number>`count(*) filter (where ${notifications.readAt} is null)::int`,
       mentions: sql<number>`count(*) filter (where ${notifications.readAt} is null and ${notifications.kind} = 'mention')::int`,
-      assigned: sql<number>`count(*) filter (where ${notifications.readAt} is null and ${notifications.kind} = 'assigned')::int`,
+      assigned: sql<number>`count(*) filter (where ${notifications.readAt} is null and ${notifications.kind} in ('assigned', 'boardOwner'))::int`,
       saved: sql<number>`count(*) filter (where ${notifications.savedAt} is not null)::int`,
     })
     .from(notifications)

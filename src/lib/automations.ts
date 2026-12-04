@@ -57,11 +57,11 @@ function parseStored(r: Stored): AutomationInput | null {
 }
 
 async function loadBoard(boardId: string) {
-  const [row] = await db.select({ kind: pages.kind, dbSchema: pages.dbSchema, title: pages.title, deletedAt: pages.deletedAt }).from(pages).where(eq(pages.id, boardId));
+  const [row] = await db.select({ kind: pages.kind, dbSchema: pages.dbSchema, title: pages.title, deletedAt: pages.deletedAt, archivedAt: pages.archivedAt }).from(pages).where(eq(pages.id, boardId));
   if (row?.kind !== "database" || row.deletedAt) return null;
   const schema = dbSchemaSchema.safeParse(row.dbSchema);
   if (!schema.success || !schema.data.board) return null;
-  return { schema: schema.data, title: row.title };
+  return { schema: schema.data, title: row.title, archived: !!row.archivedAt };
 }
 
 async function peopleMap() {
@@ -431,7 +431,8 @@ export async function runScheduledAutomations(now = new Date()) {
     if (local.time < t.time) continue;
     if (t.type === "recurring" && !recurringDue(t, local)) continue;
     const board = await loadBoard(r.pageId);
-    if (!board) continue;
+    // Gearchiveerd bord (R40): tijdautomatiseringen slapen tot het bord terug is.
+    if (!board || board.archived) continue;
     const skipToday = changedAfter(r, local, t.time);
     people ??= await peopleMap();
 

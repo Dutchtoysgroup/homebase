@@ -48,6 +48,10 @@ export function notificationText(n: NotificationItem): { title: string; body: st
       return { title: `${who} zette je ergens bij`, body: page };
     case "automation":
       return { title: `Automatisering${n.details?.automation ? `: ${String(n.details.automation)}` : ""}`, body: n.details?.message ? String(n.details.message) : page };
+    case "boardOwner":
+      return { title: `${who} maakte je eigenaar van een bord`, body: page };
+    case "staleBoard":
+      return { title: "Bord archiveren?", body: `${page} is ${String(n.details?.days ?? 90)} dagen niet bijgewerkt` };
     default:
       return { title: "Nieuwe melding", body: page };
   }
@@ -75,6 +79,10 @@ export function notificationLine(n: NotificationItem): string {
       return `${who} zette je bij ${page}`;
     case "automation":
       return n.details?.message ? String(n.details.message) : `Automatisering op ${page}`;
+    case "boardOwner":
+      return `${who} maakte je eigenaar van ${page}`;
+    case "staleBoard":
+      return `Archiveren? ${page} ligt stil`;
     default:
       return "Nieuwe melding";
   }

@@ -681,6 +681,18 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   - Een bord dat **90 dagen** niet is bijgewerkt, wordt gemeld bij die eigenaar met de vraag: "Archiveren?"
   - Teams beginnen nieuwe borden bij voorkeur vanuit **teamsjablonen** (4.9).
   - Gedeelde ruimtes per team (vraag 23), met een vaste plek voor borden.
+- **Gebouwd (versie 1.39.0):**
+  - Elk bord heeft een **eigenaar**, standaard de maker. Boven het bord staat "Eigenaar: Ann"; de eigenaar en wie
+    volledige toegang heeft, kiezen daar een andere eigenaar (alleen collega's die het bord mogen bewerken). De
+    nieuwe eigenaar krijgt een melding (in de inbox onder Toegewezen). Op Borden staat de eigenaar bij elk bord.
+  - Ligt een bord **90 dagen** stil (geen wijziging aan het bord of zijn items), dan krijgt de eigenaar één keer de
+    melding "Archiveren?", overdag. Boven het bord staat dan een balk met *Archiveren* en *Nog in gebruik*. De vraag
+    komt pas terug als het bord na een nieuwe wijziging weer 90 dagen stil ligt.
+  - **Archiveren**: het bord staat onder *Gearchiveerd* (dicht) op Borden, telt niet meer mee in Mijn werk en de
+    overzichtsmails, en zijn tijdautomatiseringen staan stil. Je kunt het gewoon openen en met *Terugzetten*
+    terughalen. Persoonlijke herinneringen blijven werken.
+  - API: `list_boards` (met `ownerName`, `archivedAt`, en `archived: true` voor het archief), `get_board_owner`,
+    `set_board_owner`, `archive_board` (ook `keep`). Code: `src/lib/board-owner.ts`.
 
 **R41. Een kolom verwijderen mag niet stil iets anders breken.**
 - Nu verwijdert `removeProperty` (`src/components/database/menus.tsx:338`) de kolom uit de weergaven van het bord zelf,

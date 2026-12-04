@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Kanban, Plus, Search, Star } from "lucide-react";
+import { Archive, Kanban, Plus, Search, Star } from "lucide-react";
 import { newBoardAction } from "@/app/actions";
 import type { BoardSpace, BoardSummary } from "@/lib/board-list";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -20,14 +20,17 @@ const when = (iso: string) => {
   return d.toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
 };
 
-function BoardRow({ b }: { b: BoardSummary }) {
+function BoardRow({ b, me }: { b: BoardSummary; me: string }) {
   return (
     <li className="boards-row">
       <Link href={`/p/${b.id}`} className="boards-link">
         <span className="boards-icon" aria-hidden>{b.icon ?? <Kanban />}</span>
         <span className="boards-name">
           <span className="boards-title">{b.title}</span>
-          {b.parentTitle && <span className="boards-sub muted">{t("borden.opPagina", { pagina: b.parentTitle })}</span>}
+          <span className="boards-sub muted">
+            {b.ownerId === me ? t("borden.eigenaarJij") : t("borden.eigenaar", { naam: b.ownerName })}
+            {b.parentTitle && <> · {t("borden.opPagina", { pagina: b.parentTitle })}</>}
+          </span>
         </span>
         {b.favorite && <Star className="boards-fav" aria-label={t("borden.favorieten")} />}
       </Link>
@@ -41,7 +44,10 @@ function BoardRow({ b }: { b: BoardSummary }) {
   );
 }
 
-export function BoardsHome({ spaces, startNew }: { spaces: BoardSpace[]; startNew: boolean }) {
+export function BoardsHome({ spaces: all, startNew, me }: { spaces: BoardSpace[]; startNew: boolean; me: string }) {
+  // Gearchiveerde borden (R40) staan apart, onderaan en dicht.
+  const spaces = useMemo(() => all.map((s) => ({ ...s, boards: s.boards.filter((b) => !b.archivedAt) })), [all]);
+  const archivedAll = useMemo(() => all.flatMap((s) => s.boards.filter((b) => b.archivedAt)), [all]);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("naam");
   const creatable = spaces.filter((s) => s.canCreate && s.id);
@@ -56,6 +62,7 @@ export function BoardsHome({ spaces, startNew }: { spaces: BoardSpace[]; startNe
     [needle, sort],
   );
   const favorites = order(spaces.flatMap((s) => s.boards.filter((b) => b.favorite)));
+  const archived = order(archivedAll);
   const shown = spaces.map((s) => ({ ...s, boards: order(s.boards) })).filter((s) => !needle || s.boards.length);
   const total = shown.reduce((n, s) => n + s.boards.length, 0);
 
@@ -103,7 +110,7 @@ export function BoardsHome({ spaces, startNew }: { spaces: BoardSpace[]; startNe
       {favorites.length > 0 && (
         <section className="section" aria-labelledby="borden-fav">
           <h2 id="borden-fav"><Star aria-hidden /> {t("borden.favorieten")}</h2>
-          <ul className="boards-list">{favorites.map((b) => <BoardRow key={b.id} b={b} />)}</ul>
+          <ul className="boards-list">{favorites.map((b) => <BoardRow key={b.id} b={b} me={me} />)}</ul>
         </section>
       )}
 
@@ -113,9 +120,19 @@ export function BoardsHome({ spaces, startNew }: { spaces: BoardSpace[]; startNe
             {s.icon && <span aria-hidden>{s.icon}</span>} {s.name}
             <span className="boards-count muted">{s.boards.length === 1 ? t("borden.een") : t("borden.aantal", { n: s.boards.length })}</span>
           </h2>
-          {s.boards.length ? <ul className="boards-list">{s.boards.map((b) => <BoardRow key={b.id} b={b} />)}</ul> : <p className="muted">{t("borden.geen")}</p>}
+          {s.boards.length ? <ul className="boards-list">{s.boards.map((b) => <BoardRow key={b.id} b={b} me={me} />)}</ul> : <p className="muted">{t("borden.geen")}</p>}
         </section>
       ))}
+
+      {archived.length > 0 && (
+        <details className="section boards-archive" open={!!needle}>
+          <summary>
+            <h2><Archive aria-hidden /> {t("borden.gearchiveerd")} <span className="boards-count muted">{archived.length === 1 ? t("borden.een") : t("borden.aantal", { n: archived.length })}</span></h2>
+          </summary>
+          <p className="muted">{t("borden.gearchiveerdUitleg")}</p>
+          <ul className="boards-list">{archived.map((b) => <BoardRow key={b.id} b={b} me={me} />)}</ul>
+        </details>
+      )}
     </>
   );
 }

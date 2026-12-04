@@ -1361,13 +1361,46 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "list_boards",
-    description: "Alle borden waar je bij kunt, per ruimte (zoals het scherm Borden): per bord id, title, parentTitle (de pagina waar het op staat), updatedAt, favorite en de getallen items, open, late (te laat) en mine (aan jou toegewezen). canCreate zegt of je in die ruimte een nieuw bord mag maken (create_database met template bord). Optioneel query om op titel te zoeken.",
-    input: z.object({ query: z.string().max(200).optional() }),
+    description: "Alle borden waar je bij kunt, per ruimte (zoals het scherm Borden): per bord id, title, parentTitle (de pagina waar het op staat), updatedAt, favorite, ownerId en ownerName (de eigenaar), archivedAt en de getallen items, open, late (te laat) en mine (aan jou toegewezen). canCreate zegt of je in die ruimte een nieuw bord mag maken (create_database met template bord). Optioneel query om op titel te zoeken. Gearchiveerde borden alleen met archived: true (dan alleen die).",
+    input: z.object({ query: z.string().max(200).optional(), archived: z.boolean().optional() }),
     write: false,
-    run: async (user, { query }) => {
+    run: async (user, { query, archived }) => {
       const spaces = await (await import("@/lib/board-list")).listBoards(user);
       const q = query?.trim().toLocaleLowerCase("nl");
-      return q ? spaces.map((s) => ({ ...s, boards: s.boards.filter((b) => b.title.toLocaleLowerCase("nl").includes(q)) })).filter((s) => s.boards.length) : spaces;
+      return spaces
+        .map((s) => ({ ...s, boards: s.boards.filter((b) => !!b.archivedAt === !!archived && (!q || b.title.toLocaleLowerCase("nl").includes(q))) }))
+        .filter((s) => !(q || archived) || s.boards.length);
+    },
+  }),
+  tool({
+    name: "get_board_owner",
+    description: "Eigenaar en archiefstatus van een bord (R40): ownerId, ownerName, archivedAt, lastActivity (laatste wijziging aan bord of items), stale (90 dagen niets gebeurd), canManage (mag jij eigenaar wijzigen en archiveren) en candidates (wie eigenaar kan worden: wie het bord mag bewerken).",
+    input: z.object({ boardId: uuid }),
+    write: false,
+    run: async (user, { boardId }) => {
+      const lib = await import("@/lib/board-owner");
+      const info = await lib.boardOwnerInfo(user, boardId);
+      return { ...info, candidates: info.canManage ? await lib.ownerCandidates(user, boardId) : [] };
+    },
+  }),
+  tool({
+    name: "set_board_owner",
+    description: "Maak een collega eigenaar van een bord (R40). Mag de eigenaar zelf en wie volledige toegang heeft. De nieuwe eigenaar moet het bord mogen bewerken en krijgt een melding.",
+    input: z.object({ boardId: uuid, ownerId: uuid }),
+    write: true,
+    run: async (user, { boardId, ownerId }) => (await import("@/lib/board-owner")).setBoardOwner(user, boardId, ownerId),
+  }),
+  tool({
+    name: "archive_board",
+    description: "Archiveer een bord (archived: true) of zet het terug (false) (R40). Een gearchiveerd bord staat onder Gearchiveerd op Borden, telt niet mee in Mijn werk en zijn tijdautomatiseringen staan stil; je kunt het gewoon openen. keep: true betekent \"nog in gebruik\": de vraag Archiveren? verdwijnt tot het bord weer 90 dagen stil ligt. Mag de eigenaar en wie volledige toegang heeft.",
+    input: z.object({ boardId: uuid, archived: z.boolean().optional(), keep: z.boolean().optional() }),
+    write: true,
+    run: async (user, { boardId, archived, keep }) => {
+      const lib = await import("@/lib/board-owner");
+      if (keep) await lib.keepBoard(user, boardId);
+      else if (archived !== undefined) await lib.setBoardArchived(user, boardId, archived);
+      else throw new (await import("@/lib/access")).AccessError("Geef archived of keep.");
+      return lib.boardOwnerInfo(user, boardId);
     },
   }),
   tool({

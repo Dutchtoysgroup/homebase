@@ -994,7 +994,7 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
     )
     SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title
     FROM pages r
-    JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL
+    JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
     JOIN spaces s ON s.id = r.space_id
     WHERE r.kind = 'row' AND r.deleted_at IS NULL
       AND (

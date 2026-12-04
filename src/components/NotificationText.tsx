@@ -1,4 +1,4 @@
-import { AlarmClock, AtSign, MessageSquare, Pencil, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
+import { Archive, AlarmClock, AtSign, Crown, MessageSquare, Pencil, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
 import type { NotificationItem } from "@/lib/notifications";
 import { excerpt, SHARE_LEVELS as LEVELS } from "@/lib/notification-text";
 
@@ -38,6 +38,10 @@ export function describe(n: NotificationItem) {
       return { icon: UserPlus, text: <>{who} zette je bij {page}</> };
     case "automation":
       return { icon: Zap, text: <>{n.details?.message ? String(n.details.message) : <>Automatisering op {page}</>}</> };
+    case "boardOwner":
+      return { icon: Crown, text: <>{who} maakte je eigenaar van het bord {page}</> };
+    case "staleBoard":
+      return { icon: Archive, text: <>Het bord {page} is {String(n.details?.days ?? 90)} dagen niet bijgewerkt. Archiveren?</> };
   }
 }
 

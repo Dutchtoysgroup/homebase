@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { boardRules, pages } from "@/db/schema";
+import { boardRules, pages, users } from "@/db/schema";
 import { getSidebar, type CurrentUser } from "./access";
 import { can, type Level } from "./permissions";
 import { isBoard, resolveBoardPerms, type BoardRule } from "./board-model";
@@ -21,6 +21,11 @@ export interface BoardSummary extends BoardStats {
   parentTitle: string | null;
   updatedAt: string;
   favorite: boolean;
+  /** R40: de eigenaar (standaard de maker). */
+  ownerId: string;
+  ownerName: string;
+  /** R40: gearchiveerd op (staat dan onder Gearchiveerd). */
+  archivedAt: string | null;
 }
 
 export interface BoardSpace {
@@ -45,7 +50,7 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
   // Borden in je ruimtes, en borden in (of onder) pagina's die met je gedeeld zijn.
   const inSpaces = spaceLevel.size
     ? await db
-        .select({ id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, spaceId: pages.spaceId, schema: pages.dbSchema, updatedAt: pages.updatedAt })
+        .select({ id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, spaceId: pages.spaceId, schema: pages.dbSchema, updatedAt: pages.updatedAt, ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`, archivedAt: pages.archivedAt })
         .from(pages)
         .where(and(inArray(pages.spaceId, [...spaceLevel.keys()]), eq(pages.kind, "database"), isNull(pages.deletedAt), sql`(${pages.dbSchema} -> 'board') IS NOT NULL`))
     : [];
@@ -64,7 +69,7 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
     const candidate = [...sharedLevel.keys()];
     inShared = candidate.length
       ? await db
-          .select({ id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, spaceId: pages.spaceId, schema: pages.dbSchema, updatedAt: pages.updatedAt })
+          .select({ id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, spaceId: pages.spaceId, schema: pages.dbSchema, updatedAt: pages.updatedAt, ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`, archivedAt: pages.archivedAt })
           .from(pages)
           .where(and(inArray(pages.id, candidate), eq(pages.kind, "database"), isNull(pages.deletedAt), sql`(${pages.dbSchema} -> 'board') IS NOT NULL`))
       : [];
@@ -73,11 +78,13 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
   if (!all.length) return spacesOf(sb, spaceLevel, []);
 
   const ids = all.map((b) => b.id);
-  const [rows, rules, parents] = await Promise.all([
+  const [rows, rules, parents, owners] = await Promise.all([
     db.select({ parentId: pages.parentId, props: pages.props }).from(pages).where(and(inArray(pages.parentId, ids), eq(pages.kind, "row"), isNull(pages.deletedAt))),
     db.select().from(boardRules).where(inArray(boardRules.pageId, ids)),
     db.select({ id: pages.id, title: pages.title, kind: pages.kind }).from(pages).where(inArray(pages.id, all.flatMap((b) => (b.parentId ? [b.parentId] : [])))),
+    db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [...new Set(all.map((b) => b.ownerId))])),
   ]);
+  const ownerName = new Map(owners.map((o) => [o.id, o.name]));
   const favorites = new Set(sb.favorites.map((f) => f.id));
   const day = today();
   const summaries = all.map((b): BoardSummary & { spaceId: string; shared: boolean } => {
@@ -92,6 +99,9 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
       parentTitle: parent && parent.kind !== "row" ? parent.title || "Naamloos" : null,
       updatedAt: b.updatedAt.toISOString(),
       favorite: favorites.has(b.id),
+      ownerId: b.ownerId,
+      ownerName: ownerName.get(b.ownerId) ?? "Onbekend",
+      archivedAt: b.archivedAt ? b.archivedAt.toISOString() : null,
       spaceId: b.spaceId,
       shared: !spaceLevel.has(b.spaceId),
       ...boardStats(b.schema as DbSchema, rows.filter((r) => r.parentId === b.id).map((r) => ({ props: r.props as Props | null })), perms, user.id, day),
