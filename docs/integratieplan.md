@@ -629,7 +629,7 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   - `BoardView.tsx` (1083 regels) is opgedeeld in `board/`: `BoardView.tsx` (werkbalk en weergaven, 280), `Group.tsx`
     (groep, regels, itemmenu), `Subitems.tsx`, `columns.tsx` (kolomkoppen en kolom toevoegen), `cells.tsx` (label,
     personen, samenvatting), `BoardViews.tsx` (tijdlijn en formulier) en `board-model.ts` (vaste waarden zonder React).
-  - `TickTickView.tsx` (1680 regels) is nu 85 regels. De logica staat in `notes/useNotesController.tsx`; de delen staan
+  - `TickTickView.tsx` (1680 regels) is nu 82 regels. De logica staat in `notes/useNotesController.tsx`; de delen staan
     in `notes/`: `NotesSide.tsx` (zijbalk), `NotesList.tsx` (midden), `NotesDetail.tsx` (rechts), `NotesWidget.tsx`
     (blok op een pagina) en `shared.tsx` (types, vaste waarden en de verstelbare kolommen).
   - Het itempaneel (4.2) was al één onderdeel (`ItemPanel.tsx`) dat het bord en Mijn werk delen.
