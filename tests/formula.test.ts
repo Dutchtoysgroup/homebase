@@ -223,3 +223,87 @@ describe("datums in formules: zomer- en wintertijd, en Nederlandse tijd op de se
     expect(view.rows.find((x) => x.id === r.id)!.props.c).toEqual({ start: stampIn(new Date(r.createdAt), "Europe/Amsterdam", true).start });
   });
 });
+
+describe("samentellingen met datums en alleen open (R7)", () => {
+  const SUB = "44444444-4444-4444-8444-444444444444";
+  const r = (id: string, title: string, props: Row["props"]): Row => ({ id, title, props, createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-01T10:00:00Z" });
+  const taken: DbSchema = {
+    properties: [
+      { id: "st", name: "Status", type: "status", options: [
+        { id: "todo", name: "Nog niet gestart", color: "gray", group: "todo" },
+        { id: "klaar", name: "Klaar", color: "green", group: "done" },
+        { id: "stop", name: "Geannuleerd", color: "gray", group: "closed" },
+      ] },
+      { id: "dl", name: "Deadline", type: "date" },
+      { id: "uren", name: "Uren", type: "number" },
+    ],
+    views: [{ id: "v", name: "Tabel", type: "table", filters: [], sorts: [] }],
+  };
+  const rows = [
+    r("a1111111-1111-4111-8111-111111111111", "Klaar en vroeg", { st: "klaar", dl: { start: "2026-12-01" }, uren: 1 }),
+    r("a2222222-2222-4222-8222-222222222222", "Open", { st: "todo", dl: { start: "2026-12-10T09:00" }, uren: 2 }),
+    r("a3333333-3333-4333-8333-333333333333", "Open en later", { st: "todo", dl: { start: "2026-12-20" }, uren: 4 }),
+    r("a4444444-4444-4444-8444-444444444444", "Gestopt", { st: "stop", dl: { start: "2026-12-05" }, uren: 8 }),
+  ];
+  const ctx = { people: {}, related: { [SUB]: { id: SUB, title: "Taken", schema: taken, rows } } };
+  const schemaWith = (fn: "min" | "max" | "count" | "sum", target: string, onlyOpen?: boolean): DbSchema => ({
+    properties: [
+      { id: "rel", name: "Taken", type: "relation", relation: { databaseId: SUB } },
+      { id: "x", name: "X", type: "rollup", rollup: { relation: "rel", target, fn, ...(onlyOpen ? { onlyOpen } : {}) } },
+    ],
+    views: [{ id: "v", name: "Tabel", type: "table", filters: [], sorts: [] }],
+  });
+  const value = (s: DbSchema) => computeRows([r("p", "Project", { rel: rows.map((x) => x.id) })], s, ctx).rows[0].props.x;
+
+  it("geeft de vroegste en laatste datum", () => {
+    expect(value(schemaWith("min", "dl"))).toEqual({ start: "2026-12-01" });
+    expect(value(schemaWith("max", "dl"))).toEqual({ start: "2026-12-20" });
+  });
+
+  it("volgende deadline: de vroegste van de open taken", () => {
+    expect(value(schemaWith("min", "dl", true))).toEqual({ start: "2026-12-10T09:00" });
+  });
+
+  it("alleen open telt ook bij aantal en som", () => {
+    expect(value(schemaWith("count", "title", true))).toBe(2);
+    expect(value(schemaWith("sum", "uren", true))).toBe(6);
+    expect(value(schemaWith("sum", "uren"))).toBe(15);
+  });
+
+  it("niets open: leeg", () => {
+    const allDone = { ...ctx, related: { [SUB]: { ...ctx.related[SUB], rows: [rows[0], rows[3]] } } };
+    expect(computeRows([r("p", "Project", { rel: [rows[0].id, rows[3].id] })], schemaWith("min", "dl", true), allDone).rows[0].props.x).toBeNull();
+  });
+
+  it("zonder status: het vinkje Klaar telt", async () => {
+    const { isRowOpen } = await import("@/lib/db-compute");
+    const todo: DbSchema = { properties: [{ id: "k", name: "Klaar", type: "checkbox" }], views: [] };
+    expect(isRowOpen(todo, { k: true })).toBe(false);
+    expect(isRowOpen(todo, {})).toBe(true);
+  });
+});
+
+describe("samentelling over de subitems van een bord (R7)", () => {
+  const BORD = "55555555-5555-4555-8555-555555555555";
+  const r = (id: string, title: string, props: Row["props"]): Row => ({ id, title, props, createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-01T10:00:00Z" });
+  const schema: DbSchema = {
+    properties: [
+      { id: "st", name: "Status", type: "status", options: [{ id: "todo", name: "Nog niet gestart", color: "gray", group: "todo" }, { id: "klaar", name: "Klaar", color: "green", group: "done" }] },
+      { id: "dl", name: "Deadline", type: "date" },
+      { id: "hoofd", name: "Hoofditem", type: "relation", subitems: true, relation: { databaseId: BORD } },
+      { id: "volgende", name: "Volgende deadline", type: "rollup", rollup: { relation: "hoofd", target: "dl", fn: "min", onlyOpen: true } },
+    ],
+    views: [{ id: "v", name: "Tabel", type: "table", filters: [], sorts: [] }],
+  };
+  const item = r("i", "Campagne", {});
+  const rows = [
+    item,
+    r("s1", "Banner", { hoofd: ["i"], st: "klaar", dl: { start: "2026-12-02" } }),
+    r("s2", "Mail", { hoofd: ["i"], st: "todo", dl: { start: "2026-12-12" } }),
+    r("s3", "Post", { hoofd: ["i"], st: "todo", dl: { start: "2026-12-08" } }),
+  ];
+  it("geeft op het hoofditem de vroegste open deadline van zijn subitems", () => {
+    const out = computeRows(rows, schema, { people: {}, related: { [BORD]: { id: BORD, title: "Bord", schema, rows } } }).rows;
+    expect(out[0].props.volgende).toEqual({ start: "2026-12-08" });
+  });
+});

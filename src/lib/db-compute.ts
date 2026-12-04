@@ -5,7 +5,24 @@
  * en tonen er gewoon mee werken.
  */
 import { evaluate, FormulaError, parseFormula, stampIn, toText, type FValue, type Node } from "./formula";
-import type { DbSchema, Property, PropValue, Props, Row } from "./db-model";
+import { firstOfType, isFinishedGroup, isSubitemRow, schemaForLevel, statusGroupOf, type DbSchema, type Property, type PropValue, type Props, type Row } from "./db-model";
+import { noteDoneProperty } from "./notes-model";
+
+/**
+ * Is deze rij nog open? Met een statusveld: niet in de groep Klaar of Gestopt. Zonder status: het vinkje Klaar niet
+ * aangevinkt (zoals bij to-do's). Een subitem kijkt naar zijn eigen statuskolom.
+ */
+export function isRowOpen(schema: DbSchema, props: Props): boolean {
+  const scoped = schemaForLevel(schema, isSubitemRow(schema, props));
+  const status = firstOfType(scoped, "status");
+  if (status) return !isFinishedGroup(statusGroupOf(status, props[status.id] ?? null));
+  const box = noteDoneProperty(scoped);
+  return !(box && props[box.id] === true);
+}
+
+/** De begindatum van een datumwaarde (ook van een formule die een datum geeft), anders null. */
+const dateStart = (v: unknown): string | null =>
+  v && typeof v === "object" && !Array.isArray(v) && typeof (v as { start?: unknown }).start === "string" ? (v as { start: string }).start : null;
 
 export interface RelatedDb {
   id: string;
@@ -76,17 +93,26 @@ function toProp(v: FValue): PropValue {
   return v.end ? { start: v.start, end: v.end } : { start: v.start };
 }
 
-function rollupValue(prop: Property, row: Row, schema: DbSchema, ctx: ComputeContext, relatedOf: (id: string) => RelatedDb | undefined): PropValue {
+/** Subitems per hoofditem, voor een samentelling via de subitemrelatie. */
+type ChildrenOf = (rel: RelatedDb, propId: string, parentId: string) => Row[];
+
+function rollupValue(prop: Property, row: Row, schema: DbSchema, ctx: ComputeContext, relatedOf: (id: string) => RelatedDb | undefined, childrenOf: ChildrenOf): PropValue {
   const cfg = prop.rollup;
   if (!cfg) return null;
   const relProp = schema.properties.find((p) => p.id === cfg.relation && p.type === "relation");
   const rel = relProp?.relation && relatedOf(relProp.relation.databaseId);
   if (!relProp || !rel) return null;
   const ids = (row.props[relProp.id] as string[] | undefined) ?? [];
-  const linked = ids.map((id) => rel.rows.find((r) => r.id === id)).filter((r): r is Row => !!r);
+  // Via de subitemrelatie (Hoofditem): op een hoofditem tellen zijn subitems mee (R7), bijvoorbeeld de volgende
+  // deadline van de subitems. Op een subitem wijst de relatie gewoon naar zijn hoofditem.
+  const found = relProp.subitems && !ids.length ? childrenOf(rel, relProp.id, row.id) : ids.map((id) => rel.rows.find((r) => r.id === id));
+  const linked = found.filter((r): r is Row => !!r && (!cfg.onlyOpen || isRowOpen(rel.schema, r.props)));
   const target = cfg.target === "title" ? undefined : rel.schema.properties.find((p) => p.id === cfg.target);
   const values = linked.map((r) => (cfg.target === "title" ? r.title : readable(target, r.props[cfg.target], { ...ctx, related: {} })));
   const nums = values.flatMap((v) => (Array.isArray(v) ? v : [v])).filter((v): v is number => typeof v === "number");
+  // Kleinste/grootste over datums (R7): de vroegste of laatste begindatum, bijvoorbeeld "volgende deadline".
+  const dates = values.map(dateStart).filter((d): d is string => d !== null).sort();
+  if ((cfg.fn === "min" || cfg.fn === "max") && dates.length && !nums.length) return { start: cfg.fn === "min" ? dates[0] : dates[dates.length - 1] };
   switch (cfg.fn) {
     case "count": return linked.length;
     case "countNotEmpty": return values.filter((v) => !(v === null || v === "" || v === false || (Array.isArray(v) && !v.length))).length;
@@ -137,6 +163,22 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
     return hit;
   };
 
+  const childIndex = new Map<string, Map<string, Row[]>>();
+  const childrenOf: ChildrenOf = (rel, propId, parentId) => {
+    const key = `${rel.id}:${propId}`;
+    let index = childIndex.get(key);
+    if (!index) {
+      index = new Map();
+      for (const r of rel.rows) {
+        const v = r.props[propId];
+        const parent = Array.isArray(v) && typeof v[0] === "string" ? v[0] : null;
+        if (parent && parent !== r.id) index.set(parent, [...(index.get(parent) ?? []), r]);
+      }
+      childIndex.set(key, index);
+    }
+    return index.get(parentId) ?? [];
+  };
+
   const out = rows.map((row) => {
     const props: Props = { ...row.props };
     for (const p of computed) {
@@ -144,7 +186,7 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
       else if (p.type === "lastEditedTime") props[p.id] = { start: localStamp(row.updatedAt, ctx.timeZone) };
       else if (p.type === "createdBy") props[p.id] = row.createdBy ? [row.createdBy] : [];
       else if (p.type === "lastEditedBy") props[p.id] = row.updatedBy ? [row.updatedBy] : [];
-      else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, ctx, relatedOf);
+      else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, ctx, relatedOf, childrenOf);
     }
     // Formules als laatste, op aanvraag en met bewaking tegen kringverwijzingen.
     const busy = new Set<string>();

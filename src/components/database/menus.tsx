@@ -203,13 +203,14 @@ export function PropertyConfig({ property, schema, onChange, live = false }: { p
     const relProp = relations.find((p) => p.id === property.rollup?.relation) ?? relations[0];
     const target = relProp?.relation && related[relProp.relation.databaseId];
     if (!relations.length) return <p className="muted pop-note">Voeg eerst een Relatie-veld toe; een samentelling rekent met de gekoppelde rijen.</p>;
-    const cfg = { relation: relProp!.id, target: property.rollup?.target ?? "title", fn: property.rollup?.fn ?? "count" };
+    const cfg = { relation: relProp!.id, target: property.rollup?.target ?? "title", fn: property.rollup?.fn ?? "count", ...(property.rollup?.onlyOpen ? { onlyOpen: true } : {}) };
+    const targetProp = target?.schema.properties.find((p) => p.id === cfg.target);
     return (
       <>
         <label>
           Via relatie
           <select value={cfg.relation} onChange={(e) => onChange({ rollup: { ...cfg, relation: e.target.value, target: "title" } })}>
-            {relations.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {relations.map((p) => <option key={p.id} value={p.id}>{p.subitems ? "Subitems" : p.name}</option>)}
           </select>
         </label>
         <label>
@@ -225,6 +226,21 @@ export function PropertyConfig({ property, schema, onChange, live = false }: { p
           <select value={cfg.fn} onChange={(e) => onChange({ rollup: { ...cfg, fn: e.target.value as (typeof ROLLUP_FNS)[number] } })}>
             {ROLLUP_FNS.map((f) => <option key={f} value={f}>{ROLLUP_FN_LABELS[f]}</option>)}
           </select>
+          {targetProp?.type === "date" && (cfg.fn === "min" || cfg.fn === "max") && (
+            <span className="muted pop-note">{cfg.fn === "min" ? "De vroegste datum, bijvoorbeeld de volgende deadline." : "De laatste datum."}</span>
+          )}
+        </label>
+        <label className="row-check">
+          <input
+            type="checkbox"
+            checked={Boolean(cfg.onlyOpen)}
+            onChange={(e) => {
+              const { onlyOpen: _drop, ...rest } = cfg;
+              void _drop;
+              onChange({ rollup: e.target.checked ? { ...rest, onlyOpen: true } : rest });
+            }}
+          />
+          Alleen open rijen (niet klaar of gestopt)
         </label>
       </>
     );

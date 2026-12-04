@@ -204,6 +204,13 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
 - `min` en `max` werken alleen op getallen (`db-compute.ts:95`). *Volgende deadline* (vroegste open deadline van de
   subitems) kan dus nog niet.
 - **Voorstel:** `min` en `max` op datums, plus een filter "alleen open". Dat hoort bij fase 2.
+- **Gebouwd (versie 1.38.0):**
+  - *Kleinste of vroegste* en *Grootste of laatste* werken ook op datums (ook op een formule die een datum geeft).
+  - Een samentelling kan *Alleen open rijen* tellen: niet in de statusgroep Klaar of Gestopt (zonder status: het vinkje
+    Klaar niet aan).
+  - Via de subitemrelatie rekent een samentelling op een item met zijn subitems. Op een bord met subitems staan bij
+    *Kolom toevoegen* nu **Volgende deadline** (vroegste open deadline van de subitems) en **Samentelling**.
+  - Ook via de API (`update_database_schema`: `onlyOpen`).
 
 **R8. Herinneringen en herhalen staan op twee plekken.**
 - Een to-do bewaart zijn herinnering in het veld "Herinnering" (op de rij). Een item krijgt een persoonlijke

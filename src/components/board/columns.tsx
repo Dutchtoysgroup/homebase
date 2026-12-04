@@ -1,7 +1,7 @@
 "use client";
 
-import { Lock, Plus, ShieldCheck } from "lucide-react";
-import { type DbSchema, type Property } from "@/lib/db-model";
+import { CalendarClock, Lock, Plus, ShieldCheck, Sigma } from "lucide-react";
+import { columnFits, newId, subitemProperty, type DbSchema, type Property } from "@/lib/db-model";
 import { PropertyEditor, TYPE_ICONS } from "@/components/database/menus";
 import { Popover } from "@/components/database/Popover";
 import { type DatabaseApi } from "@/components/database/useDatabase";
@@ -63,6 +63,12 @@ function LevelPicker({ column, onPick }: { column: Property; onPick: (level: Pro
 }
 
 export function AddColumn({ api, schema, level }: { api: DatabaseApi; schema: DbSchema; level?: Property["level"] }) {
+  // Bij de items van een bord met subitems: rekenen met de subitems (R7).
+  const subProp = level === "item" && api.data ? subitemProperty(schema, api.data.id) : null;
+  const subDates = schema.properties.filter((p) => p.type === "date" && columnFits(p, true) && p.level === "subitem");
+  const subDeadline = subDates.find((p) => p.name.trim().toLowerCase() === "deadline") ?? subDates[0];
+  const addRollup = (name: string, rollup: NonNullable<Property["rollup"]>) =>
+    void api.saveSchema(withColumn(schema, { id: newId("p"), name, type: "rollup", rollup, level: "item" }));
   return (
     <Popover label="Kolom toevoegen" triggerClassName="icon-btn" trigger={<Plus aria-hidden />} width={220}>
       {(close) => (
@@ -75,6 +81,26 @@ export function AddColumn({ api, schema, level }: { api: DatabaseApi; schema: Db
               </button>
             );
           })}
+          {subProp && subDeadline && (
+            <button
+              type="button"
+              className="menu-item"
+              title="De vroegste deadline van de subitems die nog niet klaar zijn"
+              onClick={() => { close(); addRollup("Volgende deadline", { relation: subProp.id, target: subDeadline.id, fn: "min", onlyOpen: true }); }}
+            >
+              <CalendarClock aria-hidden /> Volgende deadline
+            </button>
+          )}
+          {subProp && (
+            <button
+              type="button"
+              className="menu-item"
+              title="Rekenen met de subitems: aantal, som, vroegste datum en meer"
+              onClick={() => { close(); addRollup("Samentelling", { relation: subProp.id, target: "title", fn: "count" }); }}
+            >
+              <Sigma aria-hidden /> Samentelling
+            </button>
+          )}
         </div>
       )}
     </Popover>

@@ -105,8 +105,8 @@ export const ROLLUP_FN_LABELS: Record<RollupFn, string> = {
   countNotEmpty: "Aantal ingevuld",
   sum: "Som",
   average: "Gemiddelde",
-  min: "Kleinste",
-  max: "Grootste",
+  min: "Kleinste of vroegste",
+  max: "Grootste of laatste",
   list: "Alle waarden tonen",
   percentChecked: "Percentage aangevinkt",
 };
@@ -154,7 +154,8 @@ const propertySchema = z.object({
   /** Afhankelijkheden (tijdlijn): deze relatie naar de eigen database betekent "wacht op". */
   dependsOn: z.boolean().optional(),
   /** Samentelling: via welke relatie, welk veld daar (of "title"), en hoe. */
-  rollup: z.object({ relation: id, target: id, fn: z.enum(ROLLUP_FNS) }).optional(),
+  /** `onlyOpen`: alleen gekoppelde rijen die nog niet klaar of gestopt zijn (R7). */
+  rollup: z.object({ relation: id, target: id, fn: z.enum(ROLLUP_FNS), onlyOpen: z.boolean().optional() }).optional(),
   /** Formule, zie src/lib/formula.ts. */
   formula: z.object({ expression: z.string().max(2000) }).optional(),
   /** ID: voorvoegsel, bijvoorbeeld "TAAK" geeft TAAK-12. */
