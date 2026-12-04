@@ -23,6 +23,7 @@ import { Group } from "./Group";
  */
 
 const COLLAPSED_KEY = (id: string) => `homebase:bord:dicht:${id}`;
+const WIDTHS_KEY = (id: string) => `homebase:bord:breedtes:${id}`;
 
 export function BoardView({ databaseId, initial, me }: { databaseId: string; initial: DatabaseData; me: string }) {
   const api = useDatabase(databaseId, initial, { lazyArchive: true });
@@ -54,6 +55,43 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
     }
   }, [databaseId]);
   useUndoShortcut(api, databaseId, (label) => showToast(label));
+
+  /**
+   * Kolombreedtes (R20). Wie het bord mag inrichten, slaat ze op in het bord (voor iedereen); anderen houden hun
+   * eigen breedtes in deze browser.
+   */
+  const [ownWidths, setOwnWidths] = useState<Record<string, number>>({});
+  useEffect(() => {
+    try {
+      setOwnWidths(JSON.parse(localStorage.getItem(WIDTHS_KEY(databaseId)) ?? "{}"));
+    } catch {
+      /* geen opslag */
+    }
+  }, [databaseId]);
+  const resizeColumn = (key: string, width: number | null) => {
+    const schema = data?.schema;
+    if (!schema?.board) return;
+    const merge = (w: Record<string, number> | undefined) => {
+      const next = { ...(w ?? {}) };
+      if (width === null) delete next[key];
+      else next[key] = Math.round(Math.max(60, Math.min(800, width)));
+      return next;
+    };
+    if (data?.canEditSchema) {
+      const withWidths = (s: typeof schema) => (s.board ? { ...s, board: { ...s.board, widths: merge(s.board.widths) } } : s);
+      void api.saveSchema(withWidths(schema), { apply: withWidths, noUndo: true });
+      return;
+    }
+    setOwnWidths((cur) => {
+      const next = merge(cur);
+      try {
+        localStorage.setItem(WIDTHS_KEY(databaseId), JSON.stringify(next));
+      } catch {
+        /* geen opslag */
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     try {
@@ -152,7 +190,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
     showToast(`"${row.title || "Naamloos"}" verwijderd`, { action: { label: "Ongedaan maken", run: () => void api.undo().then((l) => l && showToast(l)) } });
   };
 
-  const shared = { api, schema, columns, subColumns, hasSubitems: Boolean(subProp), people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules, buttons: access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete };
+  const shared = { api, schema, columns, subColumns, hasSubitems: Boolean(subProp), people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules, buttons: access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths: { ...(schema.board?.widths ?? {}), ...ownWidths }, onResize: resizeColumn };
 
   return (
     <DbExtProvider value={ext}>

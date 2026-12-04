@@ -361,6 +361,23 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   - een cel naar beneden doortrekken;
   - een wijziging staat er direct (optimistisch), ook als de server nog bezig is.
 - **Voorstel:** dit komt in fase 2.
+- **Gebouwd (versie 1.39.0):**
+  - Klik op een cel of gebruik de pijltjes (Tab ook); Shift+pijltje of Shift+klik maakt een selectie. Enter bewerkt de
+    cel (bij de naam: hernoemen), Esc gaat terug.
+  - Ctrl/Cmd+C kopieert de selectie als tabel; Ctrl/Cmd+V plakt uit Excel of Google Sheets. Datums dag-eerst
+    (3-12-2026, 3 dec 2026), getallen op z'n Nederlands, personen op naam, e-mail of voornaam, ja/nee voor vinkjes.
+    Onbekende labels worden nieuwe labels; een onbekende status, persoon of datum wordt overgeslagen, met een melding.
+    Plak je meer regels dan er items zijn, dan komen er items bij (hoogstens 100 per keer).
+  - Ctrl/Cmd+D trekt de bovenste waarde door naar beneden; Delete maakt de selectie leeg. Alles wat meer dan één cel
+    verandert, krijgt één melding met *Ongedaan maken* (dat is ook het stuk dat bij R21 openstond).
+  - Kolombreedtes: sleep de rand van een kolomkop, dubbelklik voor de standaard. Wie het bord mag inrichten, bewaart ze
+    in het bord (voor iedereen); anderen in hun eigen browser. API: `set_board_column_width`.
+  - De naamkolom blijft staan bij horizontaal scrollen; een groep met veel items scrolt binnen zichzelf met de kop
+    vast.
+  - Optimistisch was er al (`useDatabase`); met R49 blijven wijzigingen ook bewaard zonder verbinding.
+  - Een bord midden op een pagina is in de editor niet meer als blok te selecteren: klikken en toetsen gaan naar de
+    tabel, en Delete in een cel haalt niet meer het hele bord van de pagina. Verwijderen kan via het blokmenu.
+  - Code: `src/lib/grid-model.ts` (omzetten, getest) en `src/components/board/grid.ts` (toetsenbord en selectie).
 
 **R21. Ongedaan maken en archiveren.**
 - Een groep verwijderen gooit nu alle items mee naar de prullenbak (`BoardView.tsx:270`). Ze zijn terug te zetten,
@@ -377,7 +394,7 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   én al zijn items terugzet, in plaats van stuk voor stuk uit de prullenbak. Verplaatsen naar een andere groep via het
   menu geeft ook een melding met *Ongedaan maken*. Automatiseringen hebben de actie *Archiveer het item* (dus "als de
   status Klaar wordt, archiveer het item" kan nu). API: `archive_item`, `unarchive_item`, `archive_group`. Code:
-  `src/lib/archive.ts`. Meerdere rijen tegelijk bewerken bestaat nog niet; die melding komt mee met R20.
+  `src/lib/archive.ts`. Meerdere cellen tegelijk bewerken (met *Ongedaan maken*) kwam met R20.
 
 **R22. "Geannuleerd" is niet hetzelfde als "Klaar".**
 - Op het bord met subitems staan *Geannuleerd* en *Volledig afgerond* naast elkaar. Homebase kent alleen de

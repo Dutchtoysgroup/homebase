@@ -17,6 +17,7 @@ import { DRAG } from "./board-model";
 import { AddColumn, ColumnHeader } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, Summary } from "./cells";
+import { useGrid } from "./grid";
 
 /** Eén groep van een bord: de kop, de items als regels, slepen, en het menu per item. */
 
@@ -67,6 +68,54 @@ interface Shared {
   onExpand: (rowId: string) => void;
   onAddSubitem: (parent: Row, title: string) => Promise<void>;
   onDelete: (row: Row) => void;
+  /** Kolombreedtes (R20): per veld-id, "title" voor de naam. */
+  widths: Record<string, number>;
+  onResize: (key: string, width: number | null) => void;
+}
+
+/** Standaardbreedtes van de kolommen (R20); zelf aan te passen met de greep in de kop. */
+const DEFAULT_WIDTH: Partial<Record<Property["type"], number>> = { person: 120, checkbox: 90, text: 200 };
+export const columnWidth = (widths: Record<string, number>, c: Property) => widths[c.id] ?? DEFAULT_WIDTH[c.type] ?? 150;
+const HANDLE_W = 26;
+const TITLE_W = 340;
+const ADD_W = 44;
+
+/** Greep aan de rechterkant van een kolomkop: slepen voor de breedte, dubbelklikken voor de standaard. */
+function ResizeHandle({ col, onResize }: { col: string; onResize: (key: string, width: number | null) => void }) {
+  return (
+    <span
+      className="mb-resize"
+      role="separator"
+      aria-orientation="vertical"
+      title={t("raster.breedte")}
+      onDoubleClick={() => onResize(col, null)}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const th = (e.currentTarget as HTMLElement).closest("th");
+        const table = th?.closest("table");
+        if (!th || !table) return;
+        const index = [...th.parentElement!.children].indexOf(th);
+        const colEl = table.querySelectorAll("col")[index] as HTMLTableColElement | undefined;
+        const startX = e.clientX;
+        const startW = th.getBoundingClientRect().width;
+        let w = startW;
+        const move = (ev: PointerEvent) => {
+          w = Math.max(60, Math.min(800, startW + ev.clientX - startX));
+          if (colEl) colEl.style.width = `${w}px`;
+        };
+        const up = () => {
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", up);
+          document.body.classList.remove("is-resizing");
+          if (Math.abs(w - startW) >= 2) onResize(col, w);
+        };
+        document.body.classList.add("is-resizing");
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+      }}
+    />
+  );
 }
 
 export function Group({
@@ -86,6 +135,8 @@ export function Group({
   onExpand,
   onAddSubitem,
   onDelete,
+  widths,
+  onResize,
   group,
   groupProp,
   rows,
@@ -122,6 +173,10 @@ export function Group({
   const colSpan = columns.length + 3;
   const { shown, hidden, sentinel, showMore } = useChunked(rows);
   const count = archived ?? rows.length;
+  const titleWidth = widths.title ?? TITLE_W;
+  const tableMin = HANDLE_W + titleWidth + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
+  const grid = useGrid({ api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined, visible: shown.length });
+  const cls = (base: string, extra: string) => [base, extra].filter(Boolean).join(" ");
 
   /** R21: naar de archiefgroep (die komt er zo nodig bij), met één klik terug. */
   const archiveItem = async (row: Row) => {
@@ -246,20 +301,21 @@ export function Group({
         <p className="muted mb-loading" role="status">{archived ? "Items laden…" : "Deze groep is leeg."}</p>
       )}
       {!collapsed && archived === undefined && (
-        <div className="mb-scroll">
-          <table className="mb-table">
+        <div className={rows.length > 25 ? "mb-scroll is-tall" : "mb-scroll"}>
+          <table className="mb-table" style={{ minWidth: tableMin }} {...grid.tableProps}>
             <colgroup>
-              <col className="mb-c-handle" />
-              <col className="mb-c-title" />
-              {columns.map((c) => <col key={c.id} className={`mb-c-${c.type}`} />)}
+              <col className="mb-c-handle" style={{ width: HANDLE_W }} />
+              <col className="mb-c-title" style={{ width: titleWidth }} />
+              {columns.map((c) => <col key={c.id} className={`mb-c-${c.type}`} style={{ width: columnWidth(widths, c) }} />)}
               <col className="mb-c-add" />
             </colgroup>
             <thead>
               <tr>
                 <th className="mb-edge" aria-hidden />
-                <th className="mb-title-h">Item</th>
+                <th className="mb-title-h">Item<ResizeHandle col="title" onResize={onResize} /></th>
                 {columns.map((c) => (
                   <th key={c.id}>
+                    <ResizeHandle col={c.id} onResize={onResize} />
                     <ColumnHeader api={api} schema={schema} column={c} editable={Boolean(api.data?.canEditSchema) && (manage || !lockedCols.has(c.id))} locked={lockedCols.has(c.id)} readOnly={roCols.has(c.id)} manage={manage} onRules={onRules} hasSubitems={hasSubitems} />
                   </th>
                 ))}
@@ -272,7 +328,7 @@ export function Group({
               }}
               onDrop={(e) => drop(e, null)}
             >
-              {shown.map((row) => (
+              {shown.map((row, r) => (
                 <Fragment key={row.id}>
                 <tr
                   className={over === row.id ? "mb-drop-before" : undefined}
@@ -303,7 +359,7 @@ export function Group({
                       </span>
                     )}
                   </td>
-                  <td className="mb-title">
+                  <td {...grid.cellProps(r, 0)} className={cls("mb-title", grid.cellProps(r, 0).className)}>
                     <div className="mb-title-wrap">
                       <SubitemToggle count={subitems.get(row.id)?.length ?? 0} open={expanded.has(row.id)} canAdd={editable} onClick={() => onExpand(row.id)} />
                       <ItemTitle row={row} editable={editable} onRename={(title) => void api.updateRow(row.id, { title })} />
@@ -329,8 +385,8 @@ export function Group({
                       onDelete={() => onDelete(row)}
                     />
                   </td>
-                  {columns.map((c) => (
-                    <td key={c.id} className={`mb-cell mb-t-${c.type}`}>
+                  {columns.map((c, i) => (
+                    <td key={c.id} {...grid.cellProps(r, i + 1)} className={cls(`mb-cell mb-t-${c.type}`, grid.cellProps(r, i + 1).className)}>
                       <BoardCell
                         rowId={row.id}
                         column={c}

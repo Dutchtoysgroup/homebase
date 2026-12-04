@@ -474,6 +474,23 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "set_board_column_width",
+    description: "Zet de breedte van een kolom in de hoofdtabel van een bord (in pixels, 60 tot 800), voor iedereen die het bord opent. column is een veld-id of veldnaam, of \"title\" voor de kolom met de naam van het item. width null zet de standaardbreedte terug.",
+    input: z.object({ databaseId: uuid, column: z.string().min(1), width: z.number().int().min(60).max(800).nullable() }),
+    write: true,
+    run: async (user, i) => {
+      const { schema } = await dbs.getDatabase(user, i.databaseId);
+      if (!schema.board) throw new AccessError("Kolombreedtes zijn er alleen op een bord.");
+      const key = i.column === "title" ? "title" : (schema.properties.find((p) => p.id === i.column) ?? schema.properties.find((p) => p.name.toLowerCase() === i.column.toLowerCase()))?.id;
+      if (!key) throw new AccessError(`Onbekend veld "${i.column}".`);
+      const widths = { ...(schema.board.widths ?? {}) };
+      if (i.width === null) delete widths[key];
+      else widths[key] = i.width;
+      const saved = await dbs.saveSchema(user, i.databaseId, { ...schema, board: { ...schema.board, widths } });
+      return { column: key, width: i.width, widths: saved.board?.widths ?? {} };
+    },
+  }),
+  tool({
     name: "add_database_option",
     description: "Voeg een optie toe aan een keuze-, meerkeuze- of statusveld.",
     input: z.object({

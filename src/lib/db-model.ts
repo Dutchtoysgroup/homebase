@@ -303,6 +303,8 @@ export const dbSchemaSchema = z.object({
       groupProperty: id,
       /** De datumkolom die als deadline telt (Mijn werk, herinneringen, verzetten). Zonder: zie statusDueProperty. */
       dueProperty: id.optional(),
+      /** Kolombreedtes in pixels (R20), per veld-id; "title" is de kolom met de naam van het item. */
+      widths: z.record(z.string().max(40), z.number().int().min(60).max(800)).optional(),
     })
     .optional(),
 });
@@ -878,8 +880,14 @@ export function withoutProperties(schema: DbSchema, ids: Iterable<string>): DbSc
       ...(v.visible ? { visible: v.visible.filter((x) => !gone.has(x)) } : {}),
       ...(v.form ? { form: { ...v.form, questions: v.form.questions.filter((q) => !gone.has(q.property)) } } : {}),
     })),
-    ...(schema.board?.dueProperty && gone.has(schema.board.dueProperty)
-      ? { board: { groupProperty: schema.board.groupProperty } }
+    ...(schema.board
+      ? {
+          board: {
+            ...schema.board,
+            dueProperty: schema.board.dueProperty && gone.has(schema.board.dueProperty) ? undefined : schema.board.dueProperty,
+            ...(schema.board.widths ? { widths: Object.fromEntries(Object.entries(schema.board.widths).filter(([k]) => !gone.has(k))) } : {}),
+          },
+        }
       : {}),
   };
 }

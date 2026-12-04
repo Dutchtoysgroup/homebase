@@ -1123,6 +1123,24 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 .mb-table col.mb-c-person { width: 120px; } .mb-table col.mb-c-checkbox { width: 90px; } .mb-table col.mb-c-text { width: 200px; }
 .mb-table col.mb-c-handle { width: 26px; } .mb-table col.mb-c-title { width: 340px; } .mb-table col.mb-c-add { width: 44px; }
 
+/* R20: de hoofdtabel als spreadsheet. De kolom "toevoegen" vangt de rest van de breedte op. */
+.mb-table:not(.mb-subtable) col.mb-c-add { width: auto; }
+.mb-table thead th { position: relative; }
+.mb-resize { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; z-index: 3; touch-action: none; }
+.mb-resize::after { content: ""; position: absolute; top: 6px; bottom: 6px; left: 3px; width: 2px; border-radius: 2px; background: transparent; }
+.mb-resize:hover::after, body.is-resizing .mb-resize:active::after { background: var(--primary); }
+body.is-resizing { cursor: col-resize; user-select: none; }
+.mb-table:not(.mb-subtable) > * > tr > .mb-edge { position: sticky; left: 0; z-index: 2; }
+.mb-table:not(.mb-subtable) > * > tr > .mb-title, .mb-table:not(.mb-subtable) > thead > tr > .mb-title-h { position: sticky; left: 26px; z-index: 2; box-shadow: 1px 0 0 var(--hairline); }
+.mb-scroll.is-tall { max-height: 70vh; overflow: auto; }
+.mb-scroll.is-tall > .mb-table > thead > tr > th { position: sticky; top: 0; z-index: 3; }
+.mb-scroll.is-tall > .mb-table > thead > tr > .mb-edge, .mb-scroll.is-tall > .mb-table > thead > tr > .mb-title-h { z-index: 4; }
+.mb-table td[data-c] { outline: none; position: relative; }
+.mb-table td[data-c].is-in-range::after, .mb-table td[data-c].is-active::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.mb-table td[data-c].is-in-range::after { background: color-mix(in oklch, var(--primary) 16%, transparent); }
+.mb-table td[data-c].is-active::after { box-shadow: inset 0 0 0 2px var(--primary); }
+.mb-table thead th { vertical-align: middle !important; }
+
 /* De gekleurde rand links, zoals bij Monday. */
 .mb-table .mb-edge { border-left: 6px solid var(--g); border-right: 0; background: var(--card); width: 26px; text-align: center; }
 .mb-table thead th:first-child { border-top-left-radius: 8px; }

@@ -65,6 +65,13 @@ const nl = {
   "archief.groepGearchiveerd": "Groep {groep} gearchiveerd: hij staat nu dicht en laadt pas als je hem openklapt",
   "archief.groepTerug": "Groep {groep} is weer een gewone groep",
   "archief.groepVerwijderd": "Groep {groep} verwijderd, met {n} item(s)",
+  "raster.leeg": "{n} cellen leeggemaakt",
+  "raster.doorgetrokken": "{n} cellen doorgetrokken",
+  "raster.gekopieerd": "{n} cellen gekopieerd",
+  "raster.geplakt": "{n} cellen geplakt",
+  "raster.nieuweItems": "{n} nieuwe item(s) toegevoegd",
+  "raster.overgeslagen": "{n} cel(len) overgeslagen: berekend veld, of een status, persoon of datum die Homebase niet herkent",
+  "raster.breedte": "Kolombreedte aanpassen (sleep, of dubbelklik voor standaard)",
 
   // Meldingen per mail (R12)
   "mailSoort.mention": "Iemand noemt je met @",

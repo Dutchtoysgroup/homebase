@@ -61,6 +61,11 @@ const DatabaseBlock = createReactBlockSpec(
     content: "none",
   },
   {
+    /**
+     * Niet selecteerbaar: klikken, toetsen en plakken in de tabel zijn voor de tabel (R20), niet voor de editor. Zo
+     * haalt Delete in een cel ook niet het hele blok weg. Verwijderen of verslepen kan via het blokmenu links.
+     */
+    meta: { selectable: false },
     render: ({ block }) => <>{renderers.database({ databaseId: block.props.databaseId, viewId: block.props.viewId })}</>,
   },
 )();
