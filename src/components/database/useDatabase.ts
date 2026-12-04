@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   addDatabaseRow,
   deleteDatabaseRow,
+  getDatabaseChangesAction,
   getDatabaseData,
+  getGroupRowsAction,
   moveDatabaseRow,
   saveDatabaseSchema,
   addDatabaseOption,
@@ -13,13 +15,20 @@ import {
 } from "@/app/actions";
 import { cleanValue, newId, type Color, type DbSchema, type Option, type Props, type Row } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
+import { addGroupRows, applyChanges } from "@/lib/live-merge";
+import { liveConnected, watchDatabase } from "./live-client";
 
 /** Seintje dat er buiten dit scherm een rij is gewijzigd (bijvoorbeeld in het itempaneel). */
 export const ROWS_CHANGED = "homebase:rows-changed";
 export const announceRowsChanged = () => window.dispatchEvent(new Event(ROWS_CHANGED));
 
 const OPTION_COLORS: Color[] = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"];
-const REFRESH_MS = 15_000;
+/** Zonder live verbinding: zo vaak vragen we zelf naar wijzigingen. */
+const POLL_MS = 15_000;
+/** Ook mét live verbinding af en toe alles opnieuw: vangt wat geen seintje geeft (rechten, reacties). */
+const FULL_RELOAD_MS = 5 * 60_000;
+/** Een reeks seintjes kort na elkaar wordt één keer ophalen. */
+const SYNC_DEBOUNCE_MS = 150;
 
 /** Eén stap terug (Cmd+Z / Ctrl+Z): weergaven, velden en verwijderde rijen. */
 export interface UndoStep {
@@ -37,13 +46,27 @@ export const isLastActive = (databaseId: string) => lastActive === databaseId;
 /**
  * Laadt een database en houdt hem bij. Wijzigingen zijn direct zichtbaar (optimistisch) en gaan daarna naar de server;
  * lukt dat niet, dan wordt de database opnieuw geladen en verschijnt een melding.
+ *
+ * Bijhouden (R5): bij een seintje van de live verbinding (of zonder verbinding elke 15 seconden) halen we alleen op
+ * wat er veranderde en voegen dat samen. Klopt er iets niet, dan alles opnieuw. Tijdens het opslaan wachten we even,
+ * zodat een oud antwoord je eigen wijziging niet terugdraait.
+ *
+ * `enabled: false`: niets laden of bijhouden (een bron die er niet is, zoals een ontbrekende To Do).
+ * `lazyArchive`: archiefgroepen van een bord pas laden als je ze openklapt (`openGroup`).
  */
-/** `enabled: false`: niets laden of bijhouden (een bron die er niet is, zoals een ontbrekende To Do). */
-export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { enabled?: boolean } = {}) {
+export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { enabled?: boolean; lazyArchive?: boolean } = {}) {
   const enabled = opts.enabled !== false;
+  const lazyArchive = Boolean(opts.lazyArchive);
   const [data, setData] = useState<DatabaseData | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(0);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const loadedGroups = useRef(new Set<string>());
+  const loadOpts = useCallback(() => (lazyArchive ? { lazyArchive: true, loadedGroups: [...loadedGroups.current] } : undefined), [lazyArchive]);
+  /** Er kwam een seintje terwijl we opsloegen of al aan het ophalen waren: daarna nog een keer. */
+  const syncPending = useRef(false);
+  const syncing = useRef(false);
   const undoStack = useRef<UndoStep[]>([]);
   const pushUndo = useCallback(
     (step: UndoStep) => {
@@ -56,30 +79,97 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
   /** Opnieuw laden. Met force ook als er nog een opslag loopt (na een conflict of bij terugdraaien). */
   const reload = useCallback(async (force = false) => {
     try {
-      const fresh = await getDatabaseData(databaseId);
+      const fresh = await getDatabaseData(databaseId, loadOpts());
       if (force || inFlight.current === 0) setData(fresh);
       setError(null);
     } catch {
       setError("Deze database kon niet geladen worden. Misschien heb je er geen toegang (meer) toe.");
     }
-  }, [databaseId]);
+  }, [databaseId, loadOpts]);
+
+  /** Alleen de wijzigingen sinds de vorige keer ophalen en samenvoegen. */
+  const sync = useCallback(async () => {
+    if (inFlight.current > 0 || syncing.current) {
+      syncPending.current = true;
+      return;
+    }
+    const current = dataRef.current;
+    if (!current?.cursor) return reload();
+    syncing.current = true;
+    syncPending.current = false;
+    try {
+      const changes = await getDatabaseChangesAction(databaseId, current.cursor, loadOpts());
+      // Intussen zelf iets opgeslagen of opnieuw geladen: dit antwoord is misschien al achterhaald.
+      if (inFlight.current > 0 || dataRef.current !== current) {
+        syncPending.current = true;
+        return;
+      }
+      const merged = applyChanges(current, changes);
+      if (merged) setData(merged);
+      else await reload();
+      setError(null);
+    } catch {
+      // Geen verbinding of geen toegang meer: de volgende keer opnieuw, of alles opnieuw laden.
+      await reload();
+    } finally {
+      syncing.current = false;
+      if (syncPending.current && inFlight.current === 0) setTimeout(() => void syncRef.current(), SYNC_DEBOUNCE_MS);
+    }
+  }, [databaseId, loadOpts, reload]);
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
 
   useEffect(() => {
     if (!enabled) return;
     if (!initial) void reload();
-    const refresh = () => {
-      if (document.visibilityState === "visible" && inFlight.current === 0) void reload();
+    const visible = () => document.visibilityState === "visible";
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const soon = () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        debounce = null;
+        void syncRef.current();
+      }, SYNC_DEBOUNCE_MS);
     };
-    const t = setInterval(refresh, REFRESH_MS);
-    window.addEventListener("focus", refresh);
-    // Het itempaneel (of een ander scherm) meldt dat er een rij is gewijzigd: meteen opnieuw ophalen.
-    window.addEventListener(ROWS_CHANGED, refresh);
+    const stopWatching = watchDatabase(databaseId, soon);
+    let lastFull = Date.now();
+    const tick = setInterval(() => {
+      if (!visible()) return;
+      if (Date.now() - lastFull > FULL_RELOAD_MS && inFlight.current === 0) {
+        lastFull = Date.now();
+        void reload();
+      } else if (!liveConnected()) soon();
+    }, POLL_MS);
+    const onFocus = () => visible() && soon();
+    window.addEventListener("focus", onFocus);
+    // Het itempaneel (of een ander scherm) meldt dat er een rij is gewijzigd: meteen ophalen.
+    window.addEventListener(ROWS_CHANGED, soon);
     return () => {
-      clearInterval(t);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener(ROWS_CHANGED, refresh);
+      stopWatching();
+      if (debounce) clearTimeout(debounce);
+      clearInterval(tick);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener(ROWS_CHANGED, soon);
     };
-  }, [reload, initial, enabled]);
+  }, [reload, initial, enabled, databaseId]);
+
+  /** Een archiefgroep openklappen: de items ervan ophalen (R5). Geeft de nieuw geladen rijen terug. */
+  const openGroup = useCallback(
+    async (groupId: string): Promise<Row[]> => {
+      if (!lazyArchive || loadedGroups.current.has(groupId)) return [];
+      loadedGroups.current.add(groupId);
+      try {
+        const extra = await getGroupRowsAction(databaseId, groupId);
+        setData((d) => (d ? addGroupRows(d, groupId, extra) : d));
+        return extra.rows;
+      } catch {
+        loadedGroups.current.delete(groupId);
+        setError("Deze groep kon niet geladen worden. Probeer het nog eens.");
+        return [];
+      }
+    },
+    [databaseId, lazyArchive],
+  );
 
   const run = useCallback(
     async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
@@ -93,6 +183,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
         return undefined;
       } finally {
         inFlight.current = Math.max(0, inFlight.current - 1);
+        if (inFlight.current === 0 && syncPending.current) setTimeout(() => void syncRef.current(), SYNC_DEBOUNCE_MS);
       }
     },
     [reload],
@@ -231,7 +322,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
     [data, databaseId, run],
   );
 
-  return { data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo };
+  return { data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, openGroup };
 }
 
 export type DatabaseApi = ReturnType<typeof useDatabase>;

@@ -14,3 +14,5 @@ if (process.env.NODE_ENV !== "production") globalForDb.sql = sql;
 export const db = drizzle(sql, { schema });
 export type Db = typeof db;
 export { schema };
+/** De ruwe verbinding, voor LISTEN (src/lib/live.ts). */
+export const pgClient = sql;

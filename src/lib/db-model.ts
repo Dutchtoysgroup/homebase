@@ -124,6 +124,11 @@ const optionSchema = z.object({
   kind: z.enum(["note", "task"]).optional(),
   folder: id.optional(),
   view: z.enum(["list", "board", "calendar"]).optional(),
+  /**
+   * Bord: archiefgroep (R5). Standaard dicht, en de items worden pas geladen als je hem openklapt, zodat een groot
+   * archief een bord niet traag maakt.
+   */
+  archive: z.boolean().optional(),
 });
 export type Option = z.infer<typeof optionSchema>;
 
@@ -323,6 +328,13 @@ export interface Row {
   updatedAt: string;
   createdBy?: string | null;
   updatedBy?: string | null;
+  /** Volgorde in de database (voor het samenvoegen van wijzigingen in de browser). */
+  position?: number;
+}
+
+/** Rijen in de volgorde van de database: positie, dan aanmaakmoment. */
+export function sortRows<T extends Row>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.createdAt.localeCompare(b.createdAt));
 }
 
 const FILE_REF = /^[0-9a-f-]{36}\/[^/\n]{1,255}$/i;

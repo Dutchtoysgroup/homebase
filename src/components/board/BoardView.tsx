@@ -23,7 +23,7 @@ import { Group } from "./Group";
 const COLLAPSED_KEY = (id: string) => `homebase:bord:dicht:${id}`;
 
 export function BoardView({ databaseId, initial, me }: { databaseId: string; initial: DatabaseData; me: string }) {
-  const api = useDatabase(databaseId, initial);
+  const api = useDatabase(databaseId, initial, { lazyArchive: true });
   const { data, error } = api;
   const [query, setQuery] = useState("");
   const [mine, setMine] = useState(false);
@@ -31,6 +31,8 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
   const [rules, setRules] = useState<RuleTarget | null>(null);
   const [automations, setAutomations] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  /** Archiefgroepen staan standaard dicht; deze heb je in dit bezoek opengeklapt (R5). */
+  const [openArchive, setOpenArchive] = useState<Set<string>>(new Set());
   /** Hoofdtabel of tijdlijn, zoals de weergaven bovenaan een bord in Monday. Onthouden per bord, per browser. */
   const [layout, setLayoutState] = useState<"table" | "timeline" | "form">("table");
   const setLayout = (l: "table" | "timeline" | "form") => {
@@ -108,6 +110,8 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
       (!mine || isMine(r) || (subitems.get(r.id) ?? []).some(isMine)),
   );
   const groups = groupProp.options ?? [];
+  // Dichte archiefgroepen tellen mee, behalve als je zoekt of filtert (die items zijn dan niet doorzocht).
+  const itemCount = visible.length + (q || mine ? 0 : Object.values(access.archived ?? {}).reduce((n, c) => n + c, 0));
   const orphans = visible.filter((r) => !groups.some((g) => g.id === r.props[groupProp.id]));
   const firstEditableGroup = groups.find((g) => !roGroups.has(g.id));
 
@@ -182,7 +186,7 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
           <button type="button" className="btn ghost small" onClick={() => setAutomations(true)}>
             <Zap aria-hidden /> Automatiseringen{access.automationCount ? ` (${access.automationCount})` : ""}
           </button>
-          <span className="muted db-count">{visible.length} {visible.length === 1 ? "item" : "items"}</span>
+          <span className="muted db-count">{itemCount} {itemCount === 1 ? "item" : "items"}</span>
           {!access.manage && (lockedCols.size > 0 || lockedGroups.size > 0) && (
             <span className="tag neutral" title="Op sommige kolommen of groepen staan rechten. Wie volledige toegang tot het bord heeft, beheert die.">
               <Lock aria-hidden /> Afgeschermd
@@ -218,15 +222,28 @@ export function BoardView({ databaseId, initial, me }: { databaseId: string; ini
             group={g}
             groupProp={groupProp}
             rows={visible.filter((r) => r.props[groupProp.id] === g.id)}
+            archived={access.archived?.[g.id]}
             allGroups={groups}
             editable={data.canEdit && !roGroups.has(g.id)}
             schemaEditable={data.canEditSchema && (access.manage || !lockedGroups.has(g.id))}
             locked={lockedGroups.has(g.id)}
-            collapsed={collapsed.has(g.id)}
-            onToggle={() => toggleCollapsed(g.id)}
+            collapsed={g.archive ? !openArchive.has(g.id) : collapsed.has(g.id)}
+            onToggle={() => {
+              if (!g.archive) return toggleCollapsed(g.id);
+              setOpenArchive((cur) => {
+                const next = new Set(cur);
+                if (next.has(g.id)) next.delete(g.id);
+                else next.add(g.id);
+                return next;
+              });
+              void api.openGroup(g.id);
+            }}
             onSaveGroup={(patch) => saveGroups(groups.map((x) => (x.id === g.id ? { ...x, ...patch } : x)))}
-            onDeleteGroup={() => {
-              for (const r of computed.rows.filter((x) => x.props[groupProp.id] === g.id)) void api.removeRow(r.id);
+            onDeleteGroup={async () => {
+              // Een dichte archiefgroep: eerst de items ophalen, anders blijven ze achter zonder groep.
+              const unloaded = access.archived?.[g.id] !== undefined ? await api.openGroup(g.id) : [];
+              const ids = new Set([...computed.rows.filter((x) => x.props[groupProp.id] === g.id), ...unloaded].map((r) => r.id));
+              for (const id of ids) void api.removeRow(id);
               void saveGroups(groups.filter((x) => x.id !== g.id));
             }}
             canMoveTo={(id) => data.canEdit && !roGroups.has(id)}

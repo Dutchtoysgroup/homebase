@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useState } from "react";
-import { Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Archive, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { COLORS, COLOR_LABELS, type DbSchema, type Option, type Property, type Row } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
 import { CommentCount } from "@/components/database/views";
@@ -18,6 +18,29 @@ import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, Summary } from "./cells";
 
 /** Eén groep van een bord: de kop, de items als regels, slepen, en het menu per item. */
+
+/**
+ * Zoveel items tegelijk op het scherm (R5). Scroll je naar het einde, dan komen de volgende erbij. Een groep met
+ * duizend items opent zo even snel als een groep met honderd.
+ */
+const CHUNK = 100;
+
+/** De eerste `CHUNK` rijen, en meer zodra de onderkant in beeld komt. */
+function useChunked<T>(rows: T[]) {
+  const [limit, setLimit] = useState(CHUNK);
+  const sentinel = useRef<HTMLTableRowElement | null>(null);
+  const more = rows.length > limit;
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!more || !el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setLimit((l) => l + CHUNK);
+    }, { rootMargin: "600px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [more, limit]);
+  return { shown: more ? rows.slice(0, limit) : rows, hidden: Math.max(0, rows.length - limit), sentinel, showMore: () => setLimit((l) => l + CHUNK) };
+}
 
 // ---------------------------------------------------------------------------------------------
 // Groep
@@ -74,6 +97,7 @@ export function Group({
   onSaveGroup,
   onDeleteGroup,
   canMoveTo,
+  archived,
 }: Shared & {
   group: Option;
   groupProp: Property;
@@ -87,12 +111,16 @@ export function Group({
   onSaveGroup?: (patch: Partial<Option>) => void;
   onDeleteGroup?: () => void;
   canMoveTo: (groupId: string) => boolean;
+  /** Archiefgroep waarvan de items nog niet geladen zijn: het aantal (R5). */
+  archived?: number;
 }) {
   const [adding, setAdding] = useState("");
   const [over, setOver] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const colSpan = columns.length + 3;
+  const { shown, hidden, sentinel, showMore } = useChunked(rows);
+  const count = archived ?? rows.length;
 
   const drop = (e: React.DragEvent, beforeId: string | null) => {
     const id = e.dataTransfer.getData(DRAG);
@@ -135,7 +163,8 @@ export function Group({
         )}
         {locked && <Lock className="mb-lock" aria-label="Op deze groep staan rechten" />}
         {!editable && group.id && <span className="tag neutral">Alleen lezen</span>}
-        <span className="muted mb-group-count">{rows.length} {rows.length === 1 ? "item" : "items"}</span>
+        {group.archive && <span className="tag neutral" title="Archiefgroep: de items worden pas geladen als je de groep openklapt."><Archive aria-hidden /> Archief</span>}
+        <span className="muted mb-group-count">{count} {count === 1 ? "item" : "items"}</span>
         {(schemaEditable || manage) && onSaveGroup && (
           <Popover label={`Menu van ${group.name}`} triggerClassName="icon-btn" trigger={<MoreHorizontal aria-hidden />} width={240} onClose={() => setConfirmDelete(false)}>
             {(close) => (
@@ -154,6 +183,16 @@ export function Group({
                     </div>
                   </>
                 )}
+                {schemaEditable && (
+                  <button
+                    type="button"
+                    className="menu-item"
+                    title="Een archiefgroep staat standaard dicht en laadt zijn items pas als je hem openklapt. Handig voor afgeronde items."
+                    onClick={() => { close(); onSaveGroup({ archive: !group.archive }); }}
+                  >
+                    <Archive aria-hidden /> {group.archive ? "Geen archiefgroep meer" : "Archiefgroep maken"}
+                  </button>
+                )}
                 {manage && (
                   <button type="button" className="menu-item" onClick={() => { close(); onRules({ targetType: "group", targetId: group.id, name: group.name }); }}>
                     <ShieldCheck aria-hidden /> Wie ziet deze groep?
@@ -164,12 +203,12 @@ export function Group({
                     type="button"
                     className="menu-item danger"
                     onClick={() => {
-                      if (!confirmDelete && rows.length) return setConfirmDelete(true);
+                      if (!confirmDelete && count) return setConfirmDelete(true);
                       close();
                       onDeleteGroup();
                     }}
                   >
-                    <Trash2 aria-hidden /> {confirmDelete ? `Ook ${rows.length} ${rows.length === 1 ? "item" : "items"} verwijderen?` : "Groep verwijderen"}
+                    <Trash2 aria-hidden /> {confirmDelete ? `Ook ${count} ${count === 1 ? "item" : "items"} verwijderen?` : "Groep verwijderen"}
                   </button>
                 )}
               </div>
@@ -178,7 +217,10 @@ export function Group({
         )}
       </header>
 
-      {!collapsed && (
+      {!collapsed && archived !== undefined && (
+        <p className="muted mb-loading" role="status">{archived ? "Items laden…" : "Deze groep is leeg."}</p>
+      )}
+      {!collapsed && archived === undefined && (
         <div className="mb-scroll">
           <table className="mb-table">
             <colgroup>
@@ -205,7 +247,7 @@ export function Group({
               }}
               onDrop={(e) => drop(e, null)}
             >
-              {rows.map((row) => (
+              {shown.map((row) => (
                 <Fragment key={row.id}>
                 <tr
                   className={over === row.id ? "mb-drop-before" : undefined}
@@ -290,6 +332,16 @@ export function Group({
                 )}
                 </Fragment>
               ))}
+              {hidden > 0 && (
+                <tr ref={sentinel} className="mb-more">
+                  <td className="mb-edge" />
+                  <td colSpan={colSpan - 1}>
+                    <button type="button" className="btn ghost small" onClick={showMore}>
+                      Nog {hidden} {hidden === 1 ? "item" : "items"} tonen
+                    </button>
+                  </td>
+                </tr>
+              )}
               {editable && group.id && (
                 <tr className="mb-add-row">
                   <td className="mb-edge" />

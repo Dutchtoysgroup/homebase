@@ -79,7 +79,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     manageable ? listColleagues() : Promise.resolve([]),
     db.query.favorites.findFirst({ where: and(eq(favorites.userId, user.id), eq(favorites.pageId, page.id)) }),
     space.ownerId ? db.query.users.findFirst({ where: eq(users.id, space.ownerId), columns: { name: true } }) : null,
-    isDatabase ? getDatabase(user, page.id) : Promise.resolve(null),
+    isDatabase ? getDatabase(user, page.id, { lazyArchive: true }) : Promise.resolve(null),
     isRow ? getRowContext(user, page.id) : Promise.resolve(null),
     db.query.users.findFirst({ where: eq(users.id, user.id), columns: { narrowPages: true } }),
   ]);

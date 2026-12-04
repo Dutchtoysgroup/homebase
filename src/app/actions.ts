@@ -339,9 +339,24 @@ export async function newNotesBlock() {
   return (await import("@/lib/notes")).notesBlockFor(user);
 }
 
-export async function getDatabaseData(databaseId: string) {
+const loadOptions = z.object({ lazyArchive: z.boolean().optional(), loadedGroups: z.array(z.string().max(40)).max(200).optional() }).optional();
+
+/** Zonder opties: alle rijen (grafieken, tabellen). Het bord geeft `lazyArchive` mee (R5). */
+export async function getDatabaseData(databaseId: string, opts?: dbs.LoadOptions) {
   const user = await requireUser();
-  return dbs.getDatabase(user, id.parse(databaseId));
+  return dbs.getDatabase(user, id.parse(databaseId), loadOptions.parse(opts) ?? {});
+}
+
+/** Alleen wat er sinds `since` veranderde (R5). */
+export async function getDatabaseChangesAction(databaseId: string, since: string, opts?: dbs.LoadOptions) {
+  const user = await requireUser();
+  return dbs.getDatabaseChanges(user, id.parse(databaseId), z.string().min(1).max(100).parse(since), loadOptions.parse(opts) ?? {});
+}
+
+/** De items van een archiefgroep die je openklapt (R5). */
+export async function getGroupRowsAction(databaseId: string, groupId: string) {
+  const user = await requireUser();
+  return dbs.getGroupRows(user, id.parse(databaseId), z.string().min(1).max(40).parse(groupId));
 }
 
 /** Geeft een conflict terug in plaats van te gooien: de browser past de wijziging dan toe op de nieuwste versie. */
