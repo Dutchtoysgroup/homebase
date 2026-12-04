@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
-import { comments, pages, users } from "@/db/schema";
+import { commentLikes, comments, pages, spaceMembers, spaces, updateReads, users } from "@/db/schema";
 import { AccessError, getPageAccess, pageAudience, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { notify } from "./notifications";
@@ -27,6 +27,8 @@ export const commentInput = z.object({
   /** Reageren op een stuk tekst van de pagina: die tekst. */
   quote: z.string().trim().max(500).nullish(),
   mentions: z.array(z.uuid()).max(50).optional(),
+  /** Teams (gedeelde ruimtes) die met @ genoemd zijn: hun leden krijgen een melding (4.5). */
+  teams: z.array(z.uuid()).max(10).optional(),
 });
 export type CommentInput = z.infer<typeof commentInput>;
 
@@ -47,21 +49,34 @@ export interface CommentItem {
   canEdit: boolean;
   /** Jij mag hem verwijderen (je eigen, of je hebt volledige toegang). */
   canDelete: boolean;
+  /** Genoemde teams (ruimte-id's). */
+  teams: string[];
+  /** Wie een duimpje gaf (namen), en of jij dat deed. */
+  likedBy: string[];
+  likedByMe: boolean;
+  /** Wie de update gezien heeft (namen, zonder de schrijver). */
+  seenBy: string[];
 }
 
 export interface CommentThread extends CommentItem {
   replies: CommentItem[];
+  /** Vastgezet bovenaan, en door wie. */
+  pinnedAt: string | null;
+  pinnedByName: string | null;
 }
 
 export interface CommentList {
   threads: CommentThread[];
   /** Jij mag reageren. */
   canComment: boolean;
-  /** Namen van wie in de reacties genoemd is (id → naam), om @-vermeldingen te markeren. */
+  /** Namen van wie (en welke teams) in de reacties genoemd is (id → naam), om @-vermeldingen te markeren. */
   people: Record<string, string>;
+  /** Jij mag gesprekken vastzetten (bewerkrecht). */
+  canPin: boolean;
 }
 
 const resolver = alias(users, "resolver");
+const pinner = alias(users, "pinner");
 
 export async function listComments(user: CurrentUser, pageId: string): Promise<CommentList> {
   const access = await getPageAccess(user, pageId);
@@ -79,12 +94,25 @@ export async function listComments(user: CurrentUser, pageId: string): Promise<C
       editedAt: comments.editedAt,
       resolvedAt: comments.resolvedAt,
       resolvedByName: resolver.name,
+      teamMentions: comments.teamMentions,
+      pinnedAt: comments.pinnedAt,
+      pinnedByName: pinner.name,
     })
     .from(comments)
     .innerJoin(users, eq(users.id, comments.authorId))
     .leftJoin(resolver, eq(resolver.id, comments.resolvedBy))
+    .leftJoin(pinner, eq(pinner.id, comments.pinnedBy))
     .where(eq(comments.pageId, pageId))
     .orderBy(asc(comments.createdAt));
+  const ids = rows.map((r) => r.id);
+  const [likes, reads] = await Promise.all([
+    ids.length
+      ? db.select({ commentId: commentLikes.commentId, userId: commentLikes.userId, name: users.name }).from(commentLikes).innerJoin(users, eq(users.id, commentLikes.userId)).where(inArray(commentLikes.commentId, ids)).orderBy(asc(commentLikes.createdAt))
+      : [],
+    ids.length
+      ? db.select({ userId: updateReads.userId, name: users.name, seenAt: updateReads.seenAt }).from(updateReads).innerJoin(users, eq(users.id, updateReads.userId)).where(eq(updateReads.pageId, pageId))
+      : [],
+  ]);
 
   const manage = can.manage(access.level);
   const item = (r: (typeof rows)[number]): CommentItem => ({
@@ -102,16 +130,77 @@ export async function listComments(user: CurrentUser, pageId: string): Promise<C
     resolvedByName: r.resolvedAt ? r.resolvedByName : null,
     canEdit: r.authorId === user.id && !r.automation,
     canDelete: r.authorId === user.id || manage,
+    teams: r.teamMentions ?? [],
+    likedBy: likes.filter((l) => l.commentId === r.id).map((l) => l.name),
+    likedByMe: likes.some((l) => l.commentId === r.id && l.userId === user.id),
+    seenBy: reads.filter((x) => x.userId !== r.authorId && x.seenAt >= r.createdAt).map((x) => x.name).sort((a, b) => a.localeCompare(b, "nl")),
   });
   const threads = new Map<string, CommentThread>();
-  for (const r of rows) if (!r.parentId) threads.set(r.id, { ...item(r), replies: [] });
+  for (const r of rows) {
+    if (!r.parentId) threads.set(r.id, { ...item(r), replies: [], pinnedAt: r.pinnedAt?.toISOString() ?? null, pinnedByName: r.pinnedAt ? r.pinnedByName : null });
+  }
   for (const r of rows) if (r.parentId) threads.get(r.parentId)?.replies.push(item(r));
   const mentionIds = [...new Set(rows.flatMap((r) => r.mentions ?? []))];
-  const people = mentionIds.length ? await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, mentionIds)) : [];
+  const teamIds = [...new Set(rows.flatMap((r) => r.teamMentions ?? []))];
+  const [people, teams] = await Promise.all([
+    mentionIds.length ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, mentionIds)) : [],
+    teamIds.length ? db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(inArray(spaces.id, teamIds)) : [],
+  ]);
+  // Vastgezette gesprekken eerst (laatst vastgezet bovenaan), daarna in volgorde.
+  const list = [...threads.values()];
+  const pinned = list.filter((t) => t.pinnedAt).sort((a, b) => b.pinnedAt!.localeCompare(a.pinnedAt!));
   return {
-    threads: [...threads.values()],
+    threads: [...pinned, ...list.filter((t) => !t.pinnedAt)],
     canComment: can.comment(access.level) && !access.page.deletedAt,
-    people: Object.fromEntries(people.map((p) => [p.id, p.name])),
+    people: Object.fromEntries([...people, ...teams].map((p) => [p.id, p.name])),
+    canPin: can.edit(access.level) && !access.page.deletedAt,
+  };
+}
+
+/** Je hebt de updates van deze pagina gezien (4.5: "gezien door"). Het scherm roept dit aan, de API niet. */
+export async function markUpdatesSeen(user: CurrentUser, pageId: string) {
+  await getPageAccess(user, pageId);
+  await db
+    .insert(updateReads)
+    .values({ pageId, userId: user.id })
+    .onConflictDoUpdate({ target: [updateReads.pageId, updateReads.userId], set: { seenAt: new Date() } });
+}
+
+/** Een duimpje geven of weer weghalen. Geeft terug of je het nu geeft. */
+export async function toggleLike(user: CurrentUser, commentId: string): Promise<{ liked: boolean }> {
+  const c = await loadComment(commentId);
+  const access = await getPageAccess(user, c.pageId);
+  if (!can.comment(access.level) || access.page.deletedAt) throw new AccessError("Je mag hier niet reageren.");
+  const removed = await db.delete(commentLikes).where(and(eq(commentLikes.commentId, commentId), eq(commentLikes.userId, user.id))).returning();
+  if (removed.length) return { liked: false };
+  await db.insert(commentLikes).values({ commentId, userId: user.id }).onConflictDoNothing();
+  return { liked: true };
+}
+
+/** Een gesprek bovenaan vastzetten, of losmaken. Vraagt bewerkrecht: iedereen ziet het. */
+export async function setPinned(user: CurrentUser, commentId: string, pinned: boolean) {
+  const c = await loadComment(commentId);
+  const access = await getPageAccess(user, c.pageId);
+  if (!can.edit(access.level) || access.page.deletedAt) throw new AccessError("Vastzetten kan alleen met bewerkrecht.");
+  const rootId = c.parentId ?? c.id;
+  await db.update(comments).set(pinned ? { pinnedAt: new Date(), pinnedBy: user.id } : { pinnedAt: null, pinnedBy: null }).where(eq(comments.id, rootId));
+}
+
+/**
+ * @team (4.5): de leden van genoemde teams die de pagina kunnen openen, zonder jezelf. Je kunt alleen teams noemen
+ * waar je zelf in zit.
+ */
+async function expandTeams(user: CurrentUser, teamIds: string[], audience: Set<string>): Promise<{ teams: { id: string; name: string; members: string[] }[] }> {
+  if (!teamIds.length) return { teams: [] };
+  const mine = await db
+    .select({ id: spaces.id, name: spaces.name })
+    .from(spaces)
+    .innerJoin(spaceMembers, and(eq(spaceMembers.spaceId, spaces.id), eq(spaceMembers.userId, user.id)))
+    .where(and(inArray(spaces.id, [...new Set(teamIds)]), eq(spaces.kind, "team"), isNull(spaces.deletedAt)));
+  if (!mine.length) return { teams: [] };
+  const members = await db.select({ spaceId: spaceMembers.spaceId, userId: spaceMembers.userId }).from(spaceMembers).where(inArray(spaceMembers.spaceId, mine.map((t) => t.id)));
+  return {
+    teams: mine.map((t) => ({ ...t, members: members.filter((m) => m.spaceId === t.id && m.userId !== user.id && audience.has(m.userId)).map((m) => m.userId) })),
   };
 }
 
@@ -150,7 +239,7 @@ export async function addComment(
   input: CommentInput,
   opts: { automation?: string; notify?: boolean } = {},
 ): Promise<{ id: string }> {
-  const { body, parentId, mentions = [], quote } = commentInput.parse(input);
+  const { body, parentId, mentions = [], quote, teams: teamInput = [] } = commentInput.parse(input);
   const access = await getPageAccess(user, pageId);
   if (access.page.deletedAt) throw new AccessError("Deze pagina staat in de prullenbak.");
   if (!can.comment(access.level)) throw new AccessError("Je mag hier niet reageren.");
@@ -165,10 +254,12 @@ export async function addComment(
   // Alleen vermeldingen van mensen die de pagina kunnen openen tellen mee.
   const audience = await pageAudience(pageId);
   const mentioned = [...new Set(mentions)].filter((id) => audience.has(id));
+  const { teams } = await expandTeams(user, teamInput, audience);
+  const teamOnly = [...new Set(teams.flatMap((t) => t.members))].filter((id) => !mentioned.includes(id));
 
   const [c] = await db
     .insert(comments)
-    .values({ pageId, parentId: rootId, authorId: user.id, body, mentions: mentioned, automation: opts.automation ?? null, quote: rootId ? null : quote || null })
+    .values({ pageId, parentId: rootId, authorId: user.id, body, mentions: mentioned, teamMentions: teams.map((t) => t.id), automation: opts.automation ?? null, quote: rootId ? null : quote || null })
     .returning({ id: comments.id });
 
   // Wie antwoordt op een opgelost gesprek, opent het weer.
@@ -178,6 +269,12 @@ export async function addComment(
     const excerpt = body.length > 140 ? body.slice(0, 139) + "…" : body;
     const details = { commentId: c.id, excerpt, ...(opts.automation ? { automation: opts.automation } : {}) };
     await notify({ userIds: mentioned, actor: user, kind: "mention", pageId, details: { ...details, comment: true } });
+    for (const t of teams) {
+      const ids = t.members.filter((id) => teamOnly.includes(id));
+      await notify({ userIds: ids, actor: user, kind: "mention", pageId, details: { ...details, comment: true, team: t.name } });
+      for (const id of ids) teamOnly.splice(teamOnly.indexOf(id), 1);
+    }
+    const reached = new Set([...mentioned, ...teams.flatMap((t) => t.members)]);
 
     const followers = new Set<string>();
     if (rootId) {
@@ -193,7 +290,7 @@ export async function addComment(
       for (const id of await rowPeople(pageId)) followers.add(id);
     }
     for (const id of await (await import("./follows")).followersOf(pageId)) followers.add(id);
-    const others = [...followers].filter((id) => audience.has(id) && !mentioned.includes(id));
+    const others = [...followers].filter((id) => audience.has(id) && !reached.has(id));
     await notify({ userIds: others, actor: user, kind: "comment", pageId, details: { ...details, reply: Boolean(rootId) } });
   }
   return c;

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { favorites, users } from "@/db/schema";
 import * as access from "@/lib/access";
-import { AccessError, type CurrentUser } from "@/lib/access";
+import { AccessError, getSidebar, type CurrentUser } from "@/lib/access";
 import * as admin from "@/lib/admin";
 import * as dbs from "@/lib/databases";
 import { IMPORT_TYPES, type ImportType } from "@/lib/monday-import-model";
@@ -1234,7 +1234,7 @@ export const TOOLS: Tool[] = [
   // --- Reacties en updates --------------------------------------------------------------------
   tool({
     name: "list_comments",
-    description: "De updates op een pagina of op een item van een bord of database: gesprekken met hun antwoorden, oudste eerst. Opgeloste gesprekken hebben resolvedAt.",
+    description: "De updates op een pagina of op een item van een bord of database: gesprekken met hun antwoorden, oudste eerst. Vastgezette gesprekken staan bovenaan (pinnedAt). Opgeloste gesprekken hebben resolvedAt. Per update likedBy (duim omhoog), seenBy (wie hem zag) en teams (genoemde teams).",
     input: z.object({ pageId: uuid }),
     write: false,
     run: async (user, { pageId }) => {
@@ -1252,12 +1252,39 @@ export const TOOLS: Tool[] = [
       parentId: uuid.optional().describe("Antwoord op dit gesprek (id van een reactie erin)"),
       quote: z.string().max(500).optional().describe("Reageer op dit stuk tekst van de pagina (alleen bij een nieuw gesprek)"),
       mention: z.array(person).max(20).optional().describe("Collega's om te noemen"),
+      mentionTeams: z.array(z.string().min(1).max(200)).max(10).optional().describe("Teams (gedeelde ruimtes waar je in zit) om te noemen, op naam of id: alle leden die de pagina kunnen openen krijgen een melding. Zet @Teamnaam ook in de tekst."),
     }),
     write: true,
     run: async (user, i) => {
       const { addComment } = await import("@/lib/comments");
       const mentions = await Promise.all((i.mention ?? []).map(colleagueId));
-      return addComment(user, i.pageId, { body: i.body, parentId: i.parentId ?? null, mentions, quote: i.quote ?? null });
+      let teams: string[] = [];
+      if (i.mentionTeams?.length) {
+        const { teamSpaces } = await getSidebar(user);
+        teams = i.mentionTeams.map((x) => {
+          const hit = teamSpaces.find((t) => t.space.id === x || t.space.name.toLowerCase() === x.trim().toLowerCase());
+          if (!hit) throw new AccessError(`Team "${x}" niet gevonden, of je zit er niet in.`);
+          return hit.space.id;
+        });
+      }
+      return addComment(user, i.pageId, { body: i.body, parentId: i.parentId ?? null, mentions, teams, quote: i.quote ?? null });
+    },
+  }),
+  tool({
+    name: "like_comment",
+    description: "Geef een update een duim omhoog, of haal hem weer weg (wisselt). Geeft liked terug. Vraagt minstens 'Kan reageren'.",
+    input: z.object({ commentId: uuid }),
+    write: true,
+    run: async (user, { commentId }) => (await import("@/lib/comments")).toggleLike(user, commentId),
+  }),
+  tool({
+    name: "pin_comment",
+    description: "Zet een gesprek (update) bovenaan vast, of maak het los met pinned=false. Vraagt bewerkrecht.",
+    input: z.object({ commentId: uuid, pinned: z.boolean().default(true) }),
+    write: true,
+    run: async (user, { commentId, pinned }) => {
+      await (await import("@/lib/comments")).setPinned(user, commentId, pinned);
+      return { ok: true };
     },
   }),
   tool({

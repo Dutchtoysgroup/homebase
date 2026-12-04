@@ -422,8 +422,35 @@ export const comments = app.table(
     /** Alleen op de eerste reactie van een gesprek. */
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     resolvedBy: uuid("resolved_by").references(() => users.id),
+    /** Teams (gedeelde ruimtes) die met @ genoemd zijn (4.5); hun leden staan ook in mentions. */
+    teamMentions: jsonb("team_mentions").$type<string[]>().notNull().default([]),
+    /** Vastgezet bovenaan (alleen op de eerste reactie van een gesprek). */
+    pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+    pinnedBy: uuid("pinned_by").references(() => users.id),
   },
   (t) => [index("comments_page_idx").on(t.pageId, t.createdAt), index("comments_parent_idx").on(t.parentId)],
+);
+
+/** Een duimpje op een update (4.5). */
+export const commentLikes = app.table(
+  "comment_likes",
+  {
+    commentId: uuid("comment_id").notNull().references(() => comments.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.commentId, t.userId] })],
+);
+
+/** Wanneer iemand de updates van een pagina of item voor het laatst zag (4.5: "gezien door"). */
+export const updateReads = app.table(
+  "update_reads",
+  {
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.userId] })],
 );
 
 /** Tijdtriggers die al zijn afgegaan (per item en dag, of per periode), zodat ze maar één keer draaien. */

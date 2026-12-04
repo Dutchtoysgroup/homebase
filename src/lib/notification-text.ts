@@ -29,7 +29,7 @@ export function notificationText(n: NotificationItem): { title: string; body: st
   switch (n.kind) {
     case "mention":
       return n.details?.comment
-        ? { title: `${who} noemde je in een update`, body: excerpt(n) ? `${page}: ${excerpt(n)}` : `In ${page}` }
+        ? { title: `${who} noemde ${n.details?.team ? `@${String(n.details.team)}` : "je"} in een update`, body: excerpt(n) ? `${page}: ${excerpt(n)}` : `In ${page}` }
         : { title: `${who} noemde je`, body: `In ${page}` };
     case "change":
       return { title: `${who} wijzigde ${page}`, body: Array.isArray(n.details?.fields) ? (n.details.fields as string[]).join(", ") : page };

@@ -23,7 +23,7 @@ export function describe(n: NotificationItem) {
   const page = n.pageTitle ? <b>{n.pageTitle}</b> : "een pagina waar je niet (meer) bij kunt";
   switch (n.kind) {
     case "mention":
-      return { icon: AtSign, text: <>{who} noemde je in {n.details?.comment ? "een update bij " : ""}{page}{quote(n)}</> };
+      return { icon: AtSign, text: <>{who} noemde {n.details?.team ? <b>@{String(n.details.team)}</b> : "je"} in {n.details?.comment ? "een update bij " : ""}{page}{quote(n)}</> };
     case "change":
       return { icon: Pencil, text: <>{who} wijzigde {page}{Array.isArray(n.details?.fields) ? <span className="muted">: {(n.details.fields as string[]).join(", ")}</span> : null}</> };
     case "reminder":

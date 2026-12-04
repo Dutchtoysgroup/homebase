@@ -1745,6 +1745,13 @@ Monday-kaart rechts in beeld, te openen vanuit het bord, Mijn werk, de Inbox, ee
   Kolom `notifications.saved_at`. API en MCP: `list_notifications` (met tab, unreadOnly en before) en
   `update_notification` (gelezen en bewaard). Nog niet: een bord volgen in drie standen en voorkeuren per soort en
   kanaal.
+- **Gebouwd (versie 1.39.0): betere updates.** Onder elke update een **duim omhoog** (met in de tooltip wie) en
+  **Gezien door** (wie de updates van die pagina of dat item opende na het schrijven, zonder de schrijver). Wie mag
+  bewerken, kan een gesprek **bovenaan vastzetten** ("Vastgezet door …"). **@team**: typ @ en de naam van een gedeelde
+  ruimte waar je zelf in zit; alle leden die de pagina kunnen openen, krijgen een melding ("… noemde @Social in een
+  update"), zonder dubbele meldingen. Tabellen `comment_likes` en `update_reads`, kolommen `comments.team_mentions`,
+  `pinned_at` en `pinned_by`. API en MCP: `add_comment` met `mentionTeams`, `like_comment`, `pin_comment`, en
+  `list_comments` geeft likedBy, seenBy, teams en pinnedAt. Nog niet: opmaak en bijlagen in updates.
 
 ### 4.6 Activiteitenlog
 Een tabel `item_activity` legt elke kolomwijziging vast: wie, wat, van, naar en wanneer.

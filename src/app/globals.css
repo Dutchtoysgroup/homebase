@@ -1306,7 +1306,7 @@ a.menu-item { text-decoration: none; }
 .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; margin-top: 2px; }
 .comment-body a { color: var(--accent-foreground); }
 .mention-chip { color: var(--accent-foreground); background: var(--accent); border-radius: 5px; padding: 0 3px; font-weight: 500; }
-.comment-reply { margin-top: 4px; margin-left: -9px; }
+.comment-reply { margin: 0; }
 .comment-reply-item { padding-left: 34px; }
 .comment-composer { display: grid; gap: 6px; }
 .comment-input { position: relative; }
@@ -2349,3 +2349,20 @@ button.mw-stat { cursor: pointer; }
   .inbox-tabs .tab { flex: none; }
   .inbox-reply { padding-left: 6px; flex-direction: column; align-items: stretch; }
 }
+
+/* Betere updates (4.5): duimpje, gezien door, vastzetten, @team */
+.comment-foot { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; margin: 4px 0 0 -9px; min-height: 0; }
+.comment-foot:empty { display: none; }
+.comment-like { gap: 4px; color: var(--muted-foreground); }
+.comment-like svg { width: 14px; height: 14px; }
+.comment-like.on { color: var(--primary); }
+.comment-like.on svg { fill: color-mix(in oklch, var(--primary) 25%, transparent); }
+.comment-like:disabled { opacity: 1; cursor: default; }
+.comment-seen { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; margin-left: auto; }
+.comment-seen svg { width: 13px; height: 13px; }
+.comment-thread.pinned { border-color: color-mix(in oklch, var(--primary) 35%, var(--hairline)); }
+.comment-pinned { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; }
+.comment-pinned svg { width: 13px; height: 13px; }
+.avatar.team { background: var(--accent); color: var(--accent-foreground); }
+.avatar.team svg { width: 13px; height: 13px; }
+.mention-team { font-size: 12px; margin-left: auto; padding-left: 8px; }

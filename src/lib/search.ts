@@ -113,8 +113,18 @@ export async function mentionTargets(user: CurrentUser, input: string, pageId?: 
     const { getPageAccess, pageAudience } = await import("./access");
     await getPageAccess(user, pageId);
     audience = [...(await pageAudience(pageId))].filter((id) => id !== user.id);
-    if (!audience.length) return { pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName, kind: p.kind })), people: [] };
+    if (!audience.length) return { pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName, kind: p.kind })), people: [], teams: [] };
   }
+  // @team (4.5): teams waar je zelf in zit en waarvan minstens één ander lid de pagina kan openen.
+  const teams = audience
+    ? await db.execute<{ id: string; name: string; members: number }>(sql`
+        SELECT s.id, s.name, count(DISTINCT o.user_id)::int AS members
+          FROM spaces s
+          JOIN space_members me ON me.space_id = s.id AND me.user_id = ${user.id}::uuid
+          JOIN space_members o ON o.space_id = s.id AND o.user_id IN (${sql.join(audience.map((a) => sql`${a}::uuid`), sql`, `)})
+         WHERE s.kind = 'team' AND s.deleted_at IS NULL AND s.name ILIKE ${like}
+         GROUP BY s.id, s.name ORDER BY s.name LIMIT 4`)
+    : [];
   const people = await db.execute<{ id: string; name: string }>(sql`
     SELECT id, name FROM users
      WHERE active AND (name ILIKE ${like} OR email ILIKE ${like})
@@ -123,5 +133,6 @@ export async function mentionTargets(user: CurrentUser, input: string, pageId?: 
   return {
     pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName, kind: p.kind })),
     people: people.map((p) => ({ id: p.id, name: p.name })),
+    teams: teams.map((t) => ({ id: t.id, name: t.name, members: Number(t.members) })),
   };
 }

@@ -13,11 +13,16 @@ import {
 import {
   Check,
   CornerDownRight,
+  Eye,
   MessageSquare,
   Pencil,
+  Pin,
+  PinOff,
   RotateCcw,
   Send,
+  ThumbsUp,
   Trash2,
+  UsersRound,
   Zap,
 } from "lucide-react";
 import {
@@ -26,7 +31,9 @@ import {
   editCommentAction,
   findMentionTargets,
   listCommentsAction,
+  pinCommentAction,
   resolveCommentAction,
+  toggleLikeAction,
 } from "@/app/actions";
 import type { CommentItem, CommentList, CommentThread } from "@/lib/comments";
 import { showToast } from "./Toast";
@@ -99,6 +106,8 @@ function Body({ text, names }: { text: string; names: string[] }) {
 interface Person {
   id: string;
   name: string;
+  /** Een team (gedeelde ruimte): de leden krijgen een melding. */
+  team?: { members: number };
 }
 
 /** Tekstvak met @-suggesties. Houdt bij wie er genoemd is; bij versturen tellen alleen namen die nog in de tekst staan. */
@@ -120,7 +129,7 @@ function Composer({
   initialPeople?: Person[];
   autoFocus?: boolean;
   submitLabel: string;
-  onSubmit: (body: string, mentions: string[]) => Promise<boolean>;
+  onSubmit: (body: string, mentions: string[], teams: string[]) => Promise<boolean>;
   onCancel?: () => void;
   /** Verandert dit, dan krijgt het tekstvak de focus (bij "reageren op tekst"). */
   focusKey?: number;
@@ -145,7 +154,7 @@ function Composer({
     let stale = false;
     const t = setTimeout(() => {
       findMentionTargets(query, pageId).then(
-        (r) => !stale && (setOptions(r.people), setActive(0)),
+        (r) => !stale && (setOptions([...(r.teams ?? []).map((x) => ({ id: x.id, name: x.name, team: { members: x.members } })), ...r.people]), setActive(0)),
         () => {},
       );
     }, 120);
@@ -187,11 +196,11 @@ function Composer({
   const submit = () => {
     const body = text.trim();
     if (!body || busy) return;
-    const mentions = people
-      .filter((p) => body.includes(`@${p.name}`))
-      .map((p) => p.id);
+    const named = people.filter((p) => body.includes(`@${p.name}`));
+    const mentions = named.filter((p) => !p.team).map((p) => p.id);
+    const teams = named.filter((p) => p.team).map((p) => p.id);
     start(async () => {
-      if (await onSubmit(body, mentions)) {
+      if (await onSubmit(body, mentions, teams)) {
         setText("");
         setPeople([]);
         if (ref.current) ref.current.style.height = "";
@@ -264,10 +273,11 @@ function Composer({
                     pick(p);
                   }}
                 >
-                  <span className="avatar small" aria-hidden>
-                    {initials(p.name)}
+                  <span className={"avatar small" + (p.team ? " team" : "")} aria-hidden>
+                    {p.team ? <UsersRound /> : initials(p.name)}
                   </span>
                   {p.name}
+                  {p.team && <span className="muted mention-team">{p.team.members === 1 ? t("updates.teamLid") : t("updates.teamLeden", { n: p.team.members })}</span>}
                 </button>
               </li>
             ))}
@@ -276,7 +286,7 @@ function Composer({
       </div>
       <div className="comment-composer-actions">
         <span className="muted hint">
-          @ om iemand te noemen · ⌘↵ om te versturen
+          {t("updates.hint")}
         </span>
         {onCancel && (
           <button type="button" className="btn ghost small" onClick={onCancel}>
@@ -303,13 +313,15 @@ function Comment({
   people,
   onChanged,
   root,
+  canComment,
 }: {
   c: CommentItem;
   pageId: string;
   names: string[];
   people: Record<string, string>;
   onChanged: () => void;
-  root?: { thread: CommentThread; canComment: boolean; onReply: () => void };
+  canComment: boolean;
+  root?: { thread: CommentThread; canComment: boolean; canPin: boolean; onReply: () => void };
 }) {
   const [editing, setEditing] = useState(false);
   const [, start] = useTransition();
@@ -342,6 +354,17 @@ function Comment({
           </time>
           {c.editedAt && <span className="muted">(aangepast)</span>}
           <span className="comment-tools">
+            {root?.canPin && (
+              <button
+                type="button"
+                className="icon-btn"
+                title={root.thread.pinnedAt ? t("updates.losmaken") : t("updates.vastzetten")}
+                aria-label={root.thread.pinnedAt ? t("updates.losmaken") : t("updates.vastzetten")}
+                onClick={() => act(() => pinCommentAction(c.id, !root.thread.pinnedAt))}
+              >
+                {root.thread.pinnedAt ? <PinOff /> : <Pin />}
+              </button>
+            )}
             {root?.canComment && (
               <button
                 type="button"
@@ -424,20 +447,56 @@ function Comment({
         ) : (
           <Body text={c.body} names={names} />
         )}
-        {root &&
-          !root.thread.resolvedAt &&
-          root.canComment &&
-          root.thread.replies.length === 0 && (
-            <button
-              type="button"
-              className="btn ghost small comment-reply"
-              onClick={root.onReply}
-            >
-              <CornerDownRight aria-hidden /> Antwoorden
-            </button>
-          )}
+        {!editing && (
+          <div className="comment-foot">
+            <LikeButton c={c} canLike={canComment} onChanged={onChanged} />
+            {root &&
+              !root.thread.resolvedAt &&
+              root.canComment &&
+              root.thread.replies.length === 0 && (
+                <button
+                  type="button"
+                  className="btn ghost small comment-reply"
+                  onClick={root.onReply}
+                >
+                  <CornerDownRight aria-hidden /> Antwoorden
+                </button>
+              )}
+            {c.seenBy.length > 0 && (
+              <span className="comment-seen muted" title={t("updates.gezienDoor", { wie: c.seenBy.join(", ") })}>
+                <Eye aria-hidden /> {c.seenBy.length === 1 ? t("updates.gezienDoor", { wie: c.seenBy[0]! }) : t("updates.gezienAantal", { n: c.seenBy.length })}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </div>
+  );
+}
+
+/** 👍 op een update: aantal, met in de tooltip wie. */
+function LikeButton({ c, canLike, onChanged }: { c: CommentItem; canLike: boolean; onChanged: () => void }) {
+  const [state, setState] = useState({ mine: c.likedByMe, n: c.likedBy.length });
+  useEffect(() => setState({ mine: c.likedByMe, n: c.likedBy.length }), [c.likedByMe, c.likedBy.length]);
+  if (!canLike && state.n === 0) return null;
+  const who = c.likedBy.length ? t("updates.duimVan", { wie: c.likedBy.join(", ") }) : t("updates.duim");
+  return (
+    <button
+      type="button"
+      className={"btn ghost small comment-like" + (state.mine ? " on" : "")}
+      aria-pressed={state.mine}
+      disabled={!canLike}
+      title={who}
+      aria-label={`${t("updates.duim")}${state.n ? ` (${state.n})` : ""}`}
+      onClick={async () => {
+        setState((x) => ({ mine: !x.mine, n: x.n + (x.mine ? -1 : 1) }));
+        const r = await toggleLikeAction(c.id);
+        if (!r.ok) showToast(r.error, { error: true });
+        onChanged();
+      }}
+    >
+      <ThumbsUp aria-hidden /> {state.n > 0 && <span>{state.n}</span>}
+    </button>
   );
 }
 
@@ -447,6 +506,7 @@ function Thread({
   names,
   people,
   canComment,
+  canPin,
   onChanged,
 }: {
   thread: CommentThread;
@@ -454,15 +514,21 @@ function Thread({
   names: string[];
   people: Record<string, string>;
   canComment: boolean;
+  canPin: boolean;
   onChanged: () => void;
 }) {
   const [replying, setReplying] = useState(false);
   const resolved = Boolean(thread.resolvedAt);
   return (
     <section
-      className={"comment-thread" + (resolved ? " resolved" : "")}
+      className={"comment-thread" + (resolved ? " resolved" : "") + (thread.pinnedAt ? " pinned" : "")}
       aria-label={`Gesprek van ${thread.authorName}`}
     >
+      {thread.pinnedAt && (
+        <p className="comment-pinned muted">
+          <Pin aria-hidden /> {thread.pinnedByName ? t("updates.vastgezetDoor", { wie: thread.pinnedByName }) : t("updates.vastgezet")}
+        </p>
+      )}
       {resolved && (
         <p className="comment-resolved muted">
           <Check aria-hidden /> Opgelost
@@ -475,7 +541,8 @@ function Thread({
         names={names}
         people={people}
         onChanged={onChanged}
-        root={{ thread, canComment, onReply: () => setReplying(true) }}
+        canComment={canComment && !resolved}
+        root={{ thread, canComment, canPin, onReply: () => setReplying(true) }}
       />
       {thread.replies.map((r) => (
         <div key={r.id} className="comment-reply-item">
@@ -485,6 +552,7 @@ function Thread({
             names={names}
             people={people}
             onChanged={onChanged}
+            canComment={canComment && !resolved}
           />
         </div>
       ))}
@@ -498,10 +566,11 @@ function Thread({
             onCancel={
               thread.replies.length ? undefined : () => setReplying(false)
             }
-            onSubmit={async (body, mentions) => {
+            onSubmit={async (body, mentions, teams) => {
               const r = await addCommentAction(pageId, {
                 body,
                 mentions,
+                teams,
                 parentId: thread.id,
               });
               if (!r.ok) {
@@ -537,6 +606,7 @@ export function Comments({
           threads: r.threads,
           canComment: r.canComment,
           people: r.people,
+          canPin: r.canPin,
         }),
       () => {},
     );
@@ -612,6 +682,7 @@ export function Comments({
               names={names}
               people={data.people}
               canComment={data.canComment}
+              canPin={data.canPin}
               onChanged={load}
             />
           ))}
@@ -626,6 +697,7 @@ export function Comments({
               names={names}
               people={data.people}
               canComment={data.canComment}
+              canPin={data.canPin}
               onChanged={load}
             />
           ))}
@@ -658,6 +730,7 @@ export function Comments({
                 names={names}
                 people={data.people}
                 canComment={data.canComment}
+                canPin={data.canPin}
                 onChanged={load}
               />
             ))}
@@ -697,8 +770,8 @@ function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "
       }
       placeholder={quote ? "Wat wil je hierover zeggen?" : variant === "item" ? t("updates.schrijfItem") : t("updates.schrijfPagina")}
       submitLabel={variant === "item" ? "Plaatsen" : "Reageren"}
-      onSubmit={async (body, mentions) => {
-        const r = await addCommentAction(pageId, { body, mentions, quote });
+      onSubmit={async (body, mentions, teams) => {
+        const r = await addCommentAction(pageId, { body, mentions, teams, quote });
         if (!r.ok) {
           showToast(r.error, { error: true });
           return false;

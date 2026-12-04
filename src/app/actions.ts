@@ -577,9 +577,25 @@ async function commentAction<T extends object>(run: () => Promise<T>): Promise<M
   }
 }
 
+/** De updates van een pagina of item, zoals het scherm ze toont: dat telt als gezien (4.5). */
 export async function listCommentsAction(pageId: string) {
   const user = await requireUser();
-  return commentAction(async () => (await commentsLib()).listComments(user, id.parse(pageId)));
+  return commentAction(async () => {
+    const lib = await commentsLib();
+    const list = await lib.listComments(user, id.parse(pageId));
+    if (list.threads.length) await lib.markUpdatesSeen(user, pageId);
+    return list;
+  });
+}
+
+export async function toggleLikeAction(commentId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await commentsLib()).toggleLike(user, id.parse(commentId)));
+}
+
+export async function pinCommentAction(commentId: string, pinned: boolean) {
+  const user = await requireUser();
+  return commentAction(async () => ((await (await commentsLib()).setPinned(user, id.parse(commentId), Boolean(pinned))), {}));
 }
 
 export async function addCommentAction(pageId: string, input: unknown) {
