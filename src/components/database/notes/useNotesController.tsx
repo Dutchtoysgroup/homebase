@@ -1,0 +1,885 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import type * as Y from "yjs";
+import { Bell, Repeat as RepeatIcon, Columns3, Flag, CalendarDays, List as ListIcon, MoreHorizontal, Pin, SquareCheckBig } from "lucide-react";
+import { addDays, dayKey, firstOfType, newId, noteListProperty, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
+import { dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, noteReminderProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_NAMES, PRIORITY_PROPERTY_NAME, REMINDER_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem } from "@/lib/notes-model";
+import { extractText } from "@/lib/yjs-text";
+import { completeNoteTask, openNote, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
+import { playSound, soundsEnabled, unlockAudio } from "@/lib/sounds";
+import { setFocusTaskAction, startFocusAction } from "@/app/focus-actions";
+import { isRunning } from "@/lib/focus-model";
+import { runFocus, useFocusState } from "@/components/focus/focus-store";
+import { showToast } from "@/components/Toast";
+import { Popover } from "../Popover";
+import { CheckButton, DRAG, DueLabel, ListMenu, reminderLabel } from "../notes-parts";
+import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored, TASK_FIELDS, VIEW_LABELS, Wanted, bytesToB64, isTyping, noteDate, readStored, useColumnWidths } from "./shared";
+
+/**
+ * De logica van Notities & taken (TickTickView): bronnen, filters, acties, toetsenbord en het cachen van notities.
+ * De weergavedelen in deze map (zijbalk, lijst, detail, widget) krijgen alles via `ui`.
+ */
+export function useNotesController(props: NotesProps) {
+  const { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList } = props;
+  const sources = useMemo(() => props.sources ?? [], [props.sources]);
+  const assigned = props.assigned;
+  const srcOf = (i: NoteItem) => (i.source === "todo" ? sources.find((x) => x.listId === i.listId) : undefined);
+  const srcByList = (key: string) => sources.find((x) => x.listId === key);
+  const full = mode === "full";
+  const router = useRouter();
+  const today = dayKey(new Date());
+  const listProp = noteListProperty(schema, view);
+  const pinProp = notePinProperty(schema);
+  const options: Option[] = useMemo(() => listProp?.options ?? [], [listProp]);
+  const folders = useMemo(() => listProp?.folders ?? [], [listProp]);
+  const fullHref = (noteId?: string) => `/notities?db=${databaseId}${noteId ? `&notitie=${noteId}` : ""}`;
+
+  const [list, setList] = useState<string>(initialList ?? "all");
+  const [sorts, setSorts] = useState<Record<string, Sort>>({});
+  const [legacySort, setLegacySort] = useState<Sort | null>(null);
+  const [views, setViews] = useState<Record<string, ListView>>({});
+  const [closed, setClosed] = useState<string[]>(["done-group"]);
+  const [selectedId, setSelectedId] = useState<string | null>(initialSelected ?? null);
+  const [sideOpen, setSideOpen] = useState(true);
+  const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const [draft, setDraft] = useState("");
+  const [newList, setNewList] = useState<{ kind: ItemKind | null; name: string } | null>(null);
+  const newListRef = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; from: HTMLElement | null } | null>(null);
+  const [justDone, setJustDone] = useState<Set<string>>(() => new Set());
+  const [dropOver, setDropOver] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [sound, setSound] = useState(true);
+  const [note, setNote] = useState<(CachedNote & { id: string }) | null>(null);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [liveText, setLiveText] = useState<Record<string, string>>({});
+  const [liveTime, setLiveTime] = useState<Record<string, string>>({});
+  const listRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const layout = useColumnWidths(rootRef);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const addRef = useRef<HTMLInputElement>(null);
+  const focusEditor = useRef<(() => void) | null>(null);
+  const focusOnOpen = useRef<"title" | "body" | null>(null);
+
+  // --- Onthouden (per database, in deze browser) -------------------------------------------------------------
+  useEffect(() => {
+    const s = readStored(databaseId);
+    if (s.list && !initialList) {
+      // Van vóór 1.25: "none" heet nu Postvak In, en lijsten hadden geen voorvoegsel.
+      const known = /^(list|folder):/.test(s.list) || SMART_LISTS.some((x) => x.key === s.list) || s.list === TODO_LIST || s.list === CALENDAR_LIST;
+      setList(s.list === "none" ? "inbox" : known ? s.list : `list:${s.list}`);
+    }
+    if (s.sort && SORT_ORDER.includes(s.sort)) setLegacySort(s.sort);
+    if (s.sorts) setSorts(Object.fromEntries(Object.entries(s.sorts).filter(([, v]) => SORT_ORDER.includes(v))));
+    setSound(soundsEnabled());
+    if (s.side === false) setSideOpen(false);
+    if (s.views) setViews(s.views);
+    if (s.closed) setClosed(s.closed);
+    if (mode === "page" && s.selected && window.matchMedia("(min-width: 900px)").matches) setSelectedId(s.selected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [databaseId, mode]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEY(databaseId), JSON.stringify({ list, sort: legacySort ?? undefined, sorts, side: sideOpen, views, closed, selected: selectedId ?? undefined } satisfies Stored));
+    } catch {
+      /* geen opslag beschikbaar */
+    }
+  }, [databaseId, list, legacySort, sorts, sideOpen, views, closed, selectedId]);
+  const toggleClosed = (key: string) => setClosed((c) => (c.includes(key) ? c.filter((x) => x !== key) : [...c, key]));
+
+  // --- De notitie in de URL (volle scherm) ---------------------------------------------------------------------
+  const select = useCallback(
+    (id: string | null) => {
+      setSelectedId(id);
+      if (!full) return;
+      const url = new URL(window.location.href);
+      const had = url.searchParams.get("notitie");
+      if (id) url.searchParams.set("notitie", id);
+      else url.searchParams.delete("notitie");
+      if (!had && id) window.history.pushState(null, "", url);
+      else window.history.replaceState(null, "", url);
+    },
+    [full],
+  );
+  useEffect(() => {
+    if (!full) return;
+    const onPop = () => setSelectedId(new URL(window.location.href).searchParams.get("notitie"));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [full]);
+
+  // --- Items uit beide bronnen ---------------------------------------------------------------------------------
+  const items = useMemo(
+    () => [
+      ...notesItems(schema, view, rows),
+      ...sources.flatMap((x) => todoItems(x.schema, x.rows, x.listId, x.databaseId)),
+      ...(assigned?.show ? assigned.items : []),
+    ],
+    [schema, view, rows, sources, assigned],
+  );
+  const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const apiOf = (i: NoteItem) => srcOf(i)?.api ?? api;
+  const editableOf = (i: NoteItem) => (i.source === "todo" ? Boolean(srcOf(i)?.editable) : i.source === "assigned" ? i.editable === true : editable);
+  const textOf = useCallback(
+    (i: NoteItem) =>
+      liveText[i.id] ?? (i.source === "todo" ? sources.find((x) => x.listId === i.listId)?.previews : i.source === "assigned" ? assigned?.previews : previews)?.[i.id] ?? "",
+    [liveText, previews, sources, assigned],
+  );
+  const optionOf = useCallback((i: NoteItem) => (i.source === "notes" ? options.find((o) => o.id === i.listId) : undefined), [options]);
+  const folderLists = useCallback((fid: string) => options.filter((o) => o.folder === fid).map((o) => o.id), [options]);
+
+  useEffect(() => {
+    if (list === ASSIGNED_LIST && assigned && !assigned.show) setList("all");
+  }, [list, assigned]);
+  const currentOption = list.startsWith("list:") ? options.find((o) => o.id === list.slice(5)) : undefined;
+  const isStatusList = list === TODO_LIST || list === CALENDAR_LIST;
+  const isTaskContext = isStatusList || list === ASSIGNED_LIST || list === "today" || list === "week" || (Boolean(currentOption) && listKind(currentOption) === "task");
+  const singleList = Boolean(currentOption) || isStatusList || list === ASSIGNED_LIST;
+  const listView: ListView = currentOption?.view ?? views[list] ?? "list";
+  const contextKind: ItemKind = isTaskContext ? "task" : "note";
+  const behaviour = KIND_BEHAVIOUR[contextKind];
+  const sort: Sort = sorts[list] ?? (contextKind === "note" ? legacySort : null) ?? behaviour.sort;
+  const setSort = (s: Sort) => setSorts((x) => ({ ...x, [list]: s }));
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const s of SMART_LISTS) c[s.key] = s.key === "done" ? 0 : filterItems(items, s.key, today).length;
+    for (const o of options) c[`list:${o.id}`] = items.filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length;
+    for (const f of folders) c[`folder:${f.id}`] = filterItems(items, `folder:${f.id}`, today, folderLists).length;
+    for (const x of sources) c[x.listId] = items.filter((i) => i.listId === x.listId && !i.done).length;
+    return c;
+  }, [items, options, folders, today, folderLists, sources]);
+
+  // De open notitie houdt zijn plek in de lijst zolang hij open is.
+  const frozen = useRef<{ id: string; at: string } | null>(null);
+  useEffect(() => {
+    const i = selectedId ? itemById.get(selectedId) : undefined;
+    frozen.current = i ? { id: i.id, at: frozen.current?.id === i.id ? frozen.current.at : i.updatedAt } : null;
+  }, [selectedId, itemById]);
+
+  const visibleItems = useMemo(() => {
+    const q = deferredQuery.trim().toLowerCase();
+    // Net afgevinkt: nog even op zijn plek (doorgestreept), zodat je ziet wat er gebeurde.
+    const pool = justDone.size ? items.map((i) => (justDone.has(i.id) && i.done ? { ...i, done: false } : i)) : items;
+    const base = filterItems(pool, list, today, folderLists).map((i) => (justDone.has(i.id) ? (itemById.get(i.id) ?? i) : i));
+    const found = q ? base.filter((i) => i.title.toLowerCase().includes(q) || textOf(i).toLowerCase().includes(q)) : base;
+    const at = (i: NoteItem) => (frozen.current?.id === i.id ? frozen.current.at : i.updatedAt);
+    const byDue = (a: NoteItem, b: NoteItem) => (a.due ?? "9999").localeCompare(b.due ?? "9999");
+    const effective: Sort = list === "today" || list === "week" ? "due" : sort;
+    const byPriority = (a: NoteItem, b: NoteItem) => b.priority - a.priority;
+    return [...found].sort((a, b) =>
+      effective === "title"
+        ? (a.title || "").localeCompare(b.title || "", "nl", { sensitivity: "base" })
+        : effective === "created"
+          ? b.createdAt.localeCompare(a.createdAt)
+          : effective === "due"
+            ? (list === "today" || list === "week" ? byPriority(a, b) : 0) || byDue(a, b) || byPriority(a, b) || at(b).localeCompare(at(a))
+            : effective === "priority"
+              ? byPriority(a, b) || byDue(a, b) || at(b).localeCompare(at(a))
+              : at(b).localeCompare(at(a)),
+    );
+  }, [items, list, today, folderLists, deferredQuery, sort, textOf, justDone, itemById]);
+
+  /** Groepen in de lijstweergave: vastgezet, per dag (Vandaag/7 dagen), open, voltooid. */
+  const groups = useMemo(() => {
+    const out: { key: string; label: string; items: NoteItem[]; collapsible?: boolean }[] = [];
+    if (list === "today" || list === "week") {
+      const overdue = visibleItems.filter((i) => dueDay(i.due)! < today);
+      if (overdue.length) out.push({ key: "overdue", label: "Te laat", items: overdue });
+      const days = [...new Set(visibleItems.map((i) => dueDay(i.due)!).filter((d) => d >= today))].sort();
+      for (const d of days) out.push({ key: d, label: dayLabel(d, today), items: visibleItems.filter((i) => dueDay(i.due) === d) });
+      return out;
+    }
+    const lingering = (i: NoteItem) => justDone.has(i.id);
+    const pinned = list === "pinned" || list === "done" ? [] : visibleItems.filter((i) => i.pinned && (!i.done || lingering(i)));
+    const done = singleList ? visibleItems.filter((i) => i.kind === "task" && i.done && !lingering(i)) : [];
+    const rest = visibleItems.filter((i) => !pinned.includes(i) && !done.includes(i));
+    if (pinned.length) out.push({ key: "pinned-group", label: "Vastgezet", items: pinned, collapsible: true });
+    if (rest.length) out.push({ key: "rest", label: pinned.length ? (isTaskContext ? "Taken" : "Notities") : "", items: rest });
+    if (done.length) out.push({ key: "done-group", label: "Voltooid", items: done, collapsible: true });
+    return out;
+  }, [visibleItems, list, today, singleList, isTaskContext, justDone]);
+  const ordered = useMemo(
+    () => (listView === "list" ? groups.flatMap((g) => (g.collapsible && closed.includes(g.key) ? [] : g.items)) : visibleItems),
+    [groups, closed, listView, visibleItems],
+  );
+  const selected = selectedId ? (itemById.get(selectedId) ?? null) : null;
+
+  // --- Notities openen: bewaren in de browser en de buren alvast ophalen ------------------------------------
+  const cache = useRef(new Map<string, CachedNote>());
+  const inflight = useRef(new Map<string, Promise<CachedNote>>());
+  const who = useRef<{ userName: string; userId: string } | null>(null);
+  const load = useCallback((id: string): Promise<CachedNote> => {
+    const hit = cache.current.get(id);
+    if (hit && who.current) return Promise.resolve(hit);
+    const busy = inflight.current.get(id);
+    if (busy) return busy;
+    const p = openNote(id)
+      .then((n) => {
+        who.current = { userName: n.userName, userId: n.userId };
+        if (!cache.current.has(id)) cache.current.set(id, { state: n.state, editable: n.editable });
+        return cache.current.get(id)!;
+      })
+      .finally(() => inflight.current.delete(id));
+    inflight.current.set(id, p);
+    return p;
+  }, []);
+  const prefetch = useCallback((id: string) => void load(id).catch(() => {}), [load]);
+
+  useEffect(() => {
+    focusEditor.current = null;
+    if (!selectedId || mode === "widget") {
+      setNote(null);
+      return;
+    }
+    let cancelled = false;
+    setNoteError(null);
+    const hit = cache.current.get(selectedId);
+    if (hit && who.current) setNote({ id: selectedId, ...hit });
+    else
+      load(selectedId).then(
+        (n) => !cancelled && setNote({ id: selectedId, ...n }),
+        () => !cancelled && setNoteError("Dit kon niet geopend worden. Misschien is het verwijderd."),
+      );
+    const i = ordered.findIndex((r) => r.id === selectedId);
+    for (const r of [ordered[i + 1], ordered[i - 1]]) if (r) prefetch(r.id);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, mode, load, prefetch]);
+
+  // "Titel krijgt focus" geldt alleen voor wat net gemaakt is.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (focusOnOpen.current === "title") focusOnOpen.current = null;
+    }, 100);
+    return () => clearTimeout(t);
+  }, [selectedId]);
+
+  // Wat er in de editor gebeurt: de bewaarde versie bijwerken en de lijst live laten meelopen.
+  const changeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onDocChange = useCallback((id: string, doc: Y.Doc, local: boolean) => {
+    if (local) setLiveTime((t) => ({ ...t, [id]: new Date().toISOString() }));
+    if (changeTimer.current) clearTimeout(changeTimer.current);
+    changeTimer.current = setTimeout(async () => {
+      const Yjs = await import("yjs");
+      const prev = cache.current.get(id);
+      cache.current.set(id, { state: bytesToB64(Yjs.encodeStateAsUpdate(doc)), editable: prev?.editable ?? true });
+      const text = extractText(doc).replace(/\s+/g, " ").trim().slice(0, PREVIEW);
+      setLiveText((t) => (t[id] === text ? t : { ...t, [id]: text }));
+    }, 250);
+  }, []);
+
+  // --- Velden die pas nodig zijn als je ze gebruikt (Vastgezet, Deadline, Klaar) ------------------------------
+  /** target: "notes" of de lijst van een extra bron (TODO_LIST, CALENDAR_LIST). */
+  const ensureFields = async (wanted: Wanted[], target: string = "notes"): Promise<DbSchema | null> => {
+    const extra = target !== "notes" ? srcByList(target) : undefined;
+    const src = extra ? { schema: extra.schema, api: extra.api, editable: extra.schemaEditable } : { schema, api, editable: schemaEditable };
+    const missing = (s: DbSchema) => wanted.filter((w) => !s.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
+    if (!missing(src.schema).length) return src.schema;
+    if (!src.editable) {
+      showToast("Je mag de velden van deze database niet aanpassen, dus dit kan hier niet.", { error: true });
+      return null;
+    }
+    const created = missing(src.schema).map((w) => ({ id: newId("p"), name: w.name, type: w.type, ...(w.options ? { options: w.options } : {}) }));
+    const add = (s: DbSchema): DbSchema => ({ ...s, properties: [...s.properties, ...created.filter((c) => missing(s).some((m) => m.name === c.name))] });
+    const r = await src.api.saveSchema(add(src.schema), { apply: add, noUndo: true });
+    return r?.ok ? r.schema : null;
+  };
+  const priorityField = (): Wanted => ({ name: PRIORITY_PROPERTY_NAME, type: "select", options: priorityOptions(() => newId("o")) });
+  const REMINDER_FIELD: Wanted = { name: REMINDER_PROPERTY_NAME, type: "date" };
+  const REPEAT_FIELD: Wanted = { name: REPEAT_PROPERTY_NAME, type: "text" };
+
+  /** Herhaling zetten; zonder deadline begint hij vandaag. */
+  const setRepeat = async (i: NoteItem, rule: Repeat | null) => {
+    const s = await ensureFields(i.source === "notes" && rule && !i.due ? [REPEAT_FIELD, ...TASK_FIELDS] : [REPEAT_FIELD], i.source === "todo" ? i.listId! : "notes");
+    const prop = s && noteRepeatProperty(s);
+    if (!s || !prop) return;
+    const props: Props = { [prop.id]: rule ? formatRepeat(rule) : null };
+    if (rule && !i.due) {
+      const due = i.source === "todo" ? statusDue(s) : noteDueProperty(s);
+      if (due) props[due.id] = { start: today };
+    }
+    await apiOf(i).updateRow(i.id, { props });
+    if (rule) showToast(repeatLabel(rule, i.due ?? today));
+  };
+
+  // --- Acties op items --------------------------------------------------------------------------------------
+  const setDue = async (i: NoteItem, day: string | null) => {
+    if (i.source === "assigned") {
+      try {
+        await updateAssignedTask(i.id, { deadline: day });
+        await assigned?.reload();
+      } catch {
+        showToast("Verzetten is niet gelukt. Mag je deze taak bewerken?", { error: true });
+      }
+      return;
+    }
+    const src = srcOf(i);
+    if (src) {
+      const date = statusDue(src.schema);
+      if (date) await src.api.updateRow(i.id, { props: { [date.id]: day ? { start: day } : null } });
+      return;
+    }
+    const s = await ensureFields(TASK_FIELDS);
+    const due = s && noteDueProperty(s);
+    if (due) await api.updateRow(i.id, { props: { [due.id]: day ? { start: day } : null } });
+  };
+
+  /** Even laten staan (doorgestreept) na afvinken; weg na anderhalve seconde of bij ongedaan maken. */
+  const linger = (id: string, on: boolean) =>
+    setJustDone((x) => {
+      if (on === x.has(id)) return x;
+      const next = new Set(x);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  /** Feedback na afvinken: pling, het rondje springt op, en een melding met een knopje om het terug te draaien. */
+  const celebrate = (i: NoteItem, undo: () => Promise<unknown>, extra?: string) => {
+    playSound("complete");
+    linger(i.id, true);
+    setTimeout(() => linger(i.id, false), 1500);
+    showToast(extra ? `Taak voltooid · ${extra}` : "Taak voltooid", {
+      success: true,
+      action: {
+        label: "Ongedaan maken",
+        icon: "undo",
+        run: () => {
+          linger(i.id, false);
+          void undo().then(
+            () => showToast(`"${i.title || "Naamloos"}" staat weer open`),
+            () => showToast("Terugdraaien is niet gelukt. Zet hem zelf weer open.", { error: true }),
+          );
+        },
+      },
+    });
+  };
+
+  const toggleDone = async (i: NoteItem) => {
+    // Herhalende taak of taak van een bord: via de server (die schuift de deadline door en bewaart een afgevinkt
+    // exemplaar, of zet de status op Klaar).
+    if (!i.done && (i.repeat || i.source === "assigned")) {
+      const reload = () => (i.source === "assigned" ? assigned?.reload() : apiOf(i).reload(true));
+      try {
+        const r = await completeNoteTask(i.id);
+        await reload();
+        const extra = r.next ? `volgende keer ${dayLabel(r.next.slice(0, 10), today).toLowerCase()}` : i.source === "assigned" ? `op ${i.tag?.name ?? "het bord"} nu Klaar` : undefined;
+        celebrate(i, async () => {
+          await undoCompleteNoteTask(i.id, {
+            ...r.undo,
+            ...(r.undo.due !== undefined ? { due: r.undo.due?.slice(0, 16) ?? null } : {}),
+            ...(r.undo.reminder !== undefined ? { reminder: r.undo.reminder?.slice(0, 16) ?? null } : {}),
+          });
+          await reload();
+        }, extra);
+      } catch {
+        showToast("Afvinken is niet gelukt. Probeer het opnieuw.", { error: true });
+      }
+      return;
+    }
+    const src = srcOf(i);
+    if (src) {
+      const status = firstOfType(src.schema, "status");
+      const target = status?.options?.find((o) => o.group === (i.done ? "todo" : "done"));
+      if (!status || !target) return;
+      const before = src.rows.find((r) => r.id === i.id)?.props[status.id] ?? null;
+      // Meteen feedback; het opslaan loopt erachteraan.
+      if (!i.done) celebrate(i, () => src.api.updateRow(i.id, { props: { [status.id]: before } }));
+      await src.api.updateRow(i.id, { props: { [status.id]: target.id } });
+      return;
+    }
+    const s = await ensureFields(TASK_FIELDS);
+    const done = s && noteDoneProperty(s);
+    if (!done) return;
+    if (!i.done) celebrate(i, () => api.updateRow(i.id, { props: { [done.id]: false } }));
+    await api.updateRow(i.id, { props: { [done.id]: !i.done } });
+  };
+
+  const togglePin = async (i: NoteItem) => {
+    if (i.source !== "notes") return;
+    const s = await ensureFields([{ name: PIN_PROPERTY_NAME, type: "checkbox" }]);
+    const pin = s && notePinProperty(s);
+    if (pin) await api.updateRow(i.id, { props: { [pin.id]: !i.pinned } });
+  };
+
+  const setPriority = async (i: NoteItem, level: Priority) => {
+    const s = await ensureFields([priorityField()], i.source === "todo" ? i.listId! : "notes");
+    const prop = s && notePriorityProperty(s);
+    if (prop) await apiOf(i).updateRow(i.id, { props: { [prop.id]: priorityValue(prop, level) } });
+  };
+
+  const setReminder = async (i: NoteItem, value: string | null) => {
+    const s = await ensureFields([REMINDER_FIELD], i.source === "todo" ? i.listId! : "notes");
+    const prop = s && noteReminderProperty(s);
+    if (!prop) return;
+    await apiOf(i).updateRow(i.id, { props: { [prop.id]: value ? { start: value } : null } });
+    if (value) showToast(`Herinnering: ${reminderLabel(value, today).toLowerCase()}`);
+  };
+
+  const moveToList = (i: NoteItem, optionId: string | null, feedback = false) => {
+    if (i.source !== "notes" || !listProp || i.listId === optionId) return;
+    const from = i.listId;
+    void api.updateRow(i.id, { props: { [listProp.id]: optionId } });
+    if (!feedback) return;
+    const target = optionId ? options.find((o) => o.id === optionId) : null;
+    // Het type volgt de lijst: van een notitielijst naar een takenlijst wordt het een taak (en andersom).
+    const kindNow = i.done ? "task" : target ? listKind(target) : i.due ? "task" : "note";
+    const change = kindNow !== i.kind ? (kindNow === "task" ? ", nu een taak" : ", nu een notitie") : "";
+    showToast(`Verplaatst naar ${target ? `"${target.name || "Naamloos"}"` : "Postvak In"}${change}`, {
+      action: { label: "Ongedaan maken", icon: "undo", run: () => void api.updateRow(i.id, { props: { [listProp.id]: from } }) },
+    });
+  };
+
+  const remove = (i: NoteItem) => {
+    const idx = ordered.findIndex((r) => r.id === i.id);
+    const next = ordered[idx + 1] ?? ordered[idx - 1] ?? null;
+    const a = apiOf(i);
+    void a.removeRow(i.id);
+    select(next && next.id !== i.id && window.matchMedia("(min-width: 900px)").matches ? next.id : null);
+    showToast(`"${i.title || "Naamloos"}" staat in de prullenbak`, {
+      action: { label: "Ongedaan maken", run: () => void a.undo().then((label) => label && showToast(label)) },
+    });
+  };
+
+  const creating = useRef(false);
+  /** Nieuw item in de lijst die open staat. In een takencontext herkent de titel datums ("morgen", "vrijdag", "op vr", "3-12"). */
+  const create = async (rawTitle: string, focus: "title" | "body" | "stay", explicitDay?: string | null) => {
+    if (creating.current) return;
+    const toTodo = isStatusList ? (srcByList(list) ?? null) : null;
+    if (toTodo ? !toTodo.editable : !editable) return;
+    creating.current = true;
+    try {
+      // Herhaling ("elke maandag", "elke werkdag", …) eerst, dan datum en prioriteit uit wat overblijft.
+      const repeated = isTaskContext && rawTitle ? parseQuickRepeat(rawTitle, today) : null;
+      const parsed: { title: string; day: string | null; priority?: Priority } = rawTitle
+        ? parseQuickAdd(repeated ? repeated.title : rawTitle, today, { dates: isTaskContext && !repeated })
+        : { title: rawTitle, day: null };
+      if (repeated) parsed.day = repeated.day;
+      const day = explicitDay ?? parsed.day ?? (list === "today" || list === "week" ? today : null);
+      let row: Row | undefined;
+      if (toTodo) {
+        const date = statusDue(toTodo.schema);
+        row = await toTodo.api.addRow({ title: parsed.title, props: date && day ? { [date.id]: { start: day } } : {} });
+      } else {
+        const p: Props = {};
+        let s: DbSchema | null = schema;
+        if (day || (currentOption && listKind(currentOption) === "task")) s = await ensureFields(TASK_FIELDS);
+        if (!s) return;
+        const due = noteDueProperty(s);
+        if (day && due) p[due.id] = { start: day };
+        if (listProp && currentOption) p[listProp.id] = currentOption.id;
+        if (list === "pinned") {
+          const ps = await ensureFields([{ name: PIN_PROPERTY_NAME, type: "checkbox" }]);
+          const pin = ps && notePinProperty(ps);
+          if (pin) p[pin.id] = true;
+        }
+        row = await api.addRow({ title: parsed.title, props: p });
+      }
+      if (!row) return;
+      if (parsed.priority) {
+        const target = toTodo ? toTodo.listId : "notes";
+        const ps = await ensureFields([priorityField()], target);
+        const prop = ps && notePriorityProperty(ps);
+        if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: priorityValue(prop, parsed.priority) } });
+      }
+      if (repeated) {
+        const target = toTodo ? toTodo.listId : "notes";
+        const rs = await ensureFields([REPEAT_FIELD], target);
+        const prop = rs && noteRepeatProperty(rs);
+        if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: formatRepeat(repeated.rule) } });
+      }
+      cache.current.set(row.id, { state: null, editable: true });
+      // "stay": een taak snel erbij zetten en in het invoerveld blijven voor de volgende (zoals in TickTick).
+      if (focus === "stay" && mode !== "widget") {
+        const id = row.id;
+        setTimeout(() => listRef.current?.querySelector<HTMLElement>(`[data-note="${id}"]`)?.scrollIntoView({ block: "nearest" }), 60);
+      } else {
+        focusOnOpen.current = focus === "stay" ? "body" : focus;
+        if (mode === "widget") router.push(fullHref(row.id));
+        else select(row.id);
+      }
+      if (repeated) showToast(`${repeatLabel(repeated.rule, repeated.day)}, eerste keer ${dayLabel(repeated.day, today).toLowerCase()}`);
+      else if (parsed.day) showToast(`Deadline: ${dayLabel(parsed.day, today).toLowerCase()}`);
+    } finally {
+      creating.current = false;
+    }
+  };
+
+  // --- Lijsten en mappen beheren (opties en mappen van het keuzeveld) ---------------------------------------
+  const saveListProp = (change: (p: Property) => Property, undoLabel = "Lijsten teruggezet") => {
+    if (!listProp) return;
+    const apply = (s: DbSchema): DbSchema => ({ ...s, properties: s.properties.map((p) => (p.id === listProp.id ? change(p) : p)) });
+    void api.saveSchema(apply(schema), { apply, undoLabel });
+  };
+  const patchList = (o: Option, patch: Partial<Option>) =>
+    saveListProp((p) => ({ ...p, options: (p.options ?? []).map((x) => (x.id === o.id ? { ...x, ...patch } : x)) }));
+  const addList = (name: string, kind: ItemKind, folder?: string) => {
+    const clean = name.trim().slice(0, 100);
+    if (!clean || !listProp) return;
+    const existing = options.find((o) => o.name.toLowerCase() === clean.toLowerCase());
+    if (existing) return setList(`list:${existing.id}`);
+    const option: Option = { id: newId("o"), name: clean, color: PALETTE[options.length % PALETTE.length], kind, ...(folder ? { folder } : {}) };
+    saveListProp((p) => ({ ...p, options: [...(p.options ?? []), option] }), `Lijst "${clean}" weggehaald`);
+    setList(`list:${option.id}`);
+  };
+  const deleteList = (o: Option) => {
+    saveListProp((p) => ({ ...p, options: (p.options ?? []).filter((x) => x.id !== o.id) }));
+    if (list === `list:${o.id}`) setList("all");
+    showToast(`Lijst "${o.name}" verwijderd; wat erin stond, staat nu in Postvak In`, {
+      action: { label: "Ongedaan maken", run: () => void api.undo().then((label) => label && showToast(label)) },
+    });
+  };
+  const addFolder = (name: string): string | null => {
+    if (!listProp) return null;
+    const id = newId("f");
+    saveListProp((p) => ({ ...p, folders: [...(p.folders ?? []), { id, name: name.slice(0, 60) }] }), `Map "${name}" weggehaald`);
+    return id;
+  };
+  const renameFolder = (id: string, name: string) => saveListProp((p) => ({ ...p, folders: (p.folders ?? []).map((f) => (f.id === id ? { ...f, name: name.slice(0, 60) } : f)) }));
+  const deleteFolder = (id: string) => {
+    saveListProp((p) => ({
+      ...p,
+      folders: (p.folders ?? []).filter((f) => f.id !== id),
+      options: (p.options ?? []).map((o) => (o.folder === id ? { ...o, folder: undefined } : o)),
+    }));
+    if (list === `folder:${id}`) setList("all");
+  };
+  const setListView = (v: ListView) => {
+    if (currentOption && schemaEditable) patchList(currentOption, { view: v });
+    else setViews((x) => ({ ...x, [list]: v }));
+  };
+
+  // --- Toetsenbord ----------------------------------------------------------------------------------------
+  const move = useCallback(
+    (dir: 1 | -1) => {
+      const i = ordered.findIndex((r) => r.id === selectedId);
+      const next = ordered[i < 0 ? 0 : Math.min(ordered.length - 1, Math.max(0, i + dir))];
+      if (!next) return;
+      select(next.id);
+      listRef.current?.querySelector<HTMLElement>(`[data-note="${next.id}"]`)?.focus();
+    },
+    [ordered, selectedId, select],
+  );
+  const backToList = useCallback(() => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (selectedId) listRef.current?.querySelector<HTMLElement>(`[data-note="${selectedId}"]`)?.focus();
+    if (!window.matchMedia("(min-width: 900px)").matches || listView !== "list") select(null);
+  }, [selectedId, select, listView]);
+
+  // Op het volle scherm overal: N nieuw, T snel toevoegen, / zoeken, ↑/↓ wisselen, spatie afvinken, Esc terug.
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape" && (document.activeElement?.closest(".tt-detail") || selectedId)) {
+        if (document.querySelector(".bn-suggestion-menu, [role='dialog']")) return;
+        e.preventDefault();
+        backToList();
+        return;
+      }
+      if (isTyping(e.target)) return;
+      if (e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        void create("", "title");
+      } else if (e.key === "t" || e.key === "T") {
+        e.preventDefault();
+        addRef.current?.focus();
+      } else if (e.key === "/") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      } else if (e.key === "ArrowDown" || e.key === "j") {
+        e.preventDefault();
+        move(1);
+      } else if (e.key === "ArrowUp" || e.key === "k") {
+        e.preventDefault();
+        move(-1);
+      } else if (e.key === "Enter" && selectedId && document.activeElement?.closest(".tt-notes")) {
+        e.preventDefault();
+        focusEditor.current?.();
+      } else if (e.key === " " && selected?.kind === "task" && document.activeElement?.closest(".tt-notes")) {
+        e.preventDefault();
+        void toggleDone(selected);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+  const onListKey = (e: React.KeyboardEvent) => {
+    if (full || isTyping(e.target)) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      move(e.key === "ArrowDown" ? 1 : -1);
+    }
+  };
+
+  // --- Focus (pomodoro) op een taak ----------------------------------------------------------------------------
+  const { focus: focusNow } = useFocusState();
+  const startFocusOn = async (i: NoteItem) => {
+    unlockAudio();
+    const t = focusNow?.timer ?? null;
+    // Loopt er al een focus, dan gaat die verder op deze taak.
+    if (t && isRunning(t) && t.phase === "focus") {
+      const r = await runFocus(setFocusTaskAction(i.id));
+      if (r) showToast(`Je focus loopt nu op "${i.title || "Naamloos"}"`, { href: "/focus", linkText: "Naar Focus" });
+      return;
+    }
+    const r = await runFocus(startFocusAction({ pageId: i.id }));
+    if (r) router.push("/focus");
+  };
+
+  // --- Rechtermuisknop en slepen naar de zijbalk ---------------------------------------------------------------
+  const openMenu = (id: string, e: React.MouseEvent | React.KeyboardEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget as HTMLElement;
+    const r = el.getBoundingClientRect();
+    const at = "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : { x: r.left + 24, y: r.bottom - 4 };
+    setMenu({ id, ...at, from: el });
+  };
+  const closeMenu = useCallback(
+    (refocus: boolean) => {
+      if (refocus) menu?.from?.focus?.();
+      setMenu(null);
+    },
+    [menu],
+  );
+  const menuItem = menu ? itemById.get(menu.id) : undefined;
+
+  /** Waar je een item op kunt laten vallen in de zijbalk, en wat er dan gebeurt. */
+  const dropAction = (key: string, i: NoteItem): { ok: true; run: () => void } | { ok: false; why: string } => {
+    if (!editableOf(i)) return { ok: false, why: "Je mag dit niet bewerken." };
+    const notesOnly = { ok: false as const, why: "Dit verplaatsen kan niet: zo'n taak blijft in zijn eigen lijst of op zijn bord." };
+    if (key.startsWith("list:")) return i.source === "notes" ? { ok: true, run: () => moveToList(i, key.slice(5), true) } : notesOnly;
+    if (key === "inbox") return i.source === "notes" ? { ok: true, run: () => moveToList(i, null, true) } : notesOnly;
+    if (key === "pinned")
+      return i.source === "notes"
+        ? { ok: true, run: () => void (!i.pinned && togglePin(i).then(() => showToast("Vastgezet", { action: { label: "Ongedaan maken", icon: "undo", run: () => void togglePin({ ...i, pinned: true }) } }))) }
+        : { ok: false, why: "Vastzetten kan alleen in je Notities." };
+    if (key === "today" || key === "week") {
+      if (i.kind !== "task") return { ok: false, why: "Een notitie heeft geen deadline. Zet hem eerst in een takenlijst." };
+      const day = key === "today" ? today : addDays(today, 1);
+      return { ok: true, run: () => void setDue(i, day).then(() => showToast(`Deadline: ${dayLabel(day, today).toLowerCase()}`)) };
+    }
+    if (key === "done") return i.kind === "task" ? { ok: true, run: () => void (!i.done && toggleDone(i)) } : { ok: false, why: "Alleen taken kun je afvinken." };
+    return { ok: false, why: "Hier kun je niets neerzetten." };
+  };
+  const dropProps = (key: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes(DRAG)) return;
+      const i = dragId ? itemById.get(dragId) : undefined;
+      // Bekend item dat hier niet kan: geen neerzet-plek tonen.
+      if (i && !dropAction(key, i).ok) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dropOver !== key) setDropOver(key);
+    },
+    onDragLeave: () => setDropOver((o) => (o === key ? null : o)),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setDropOver(null);
+      setDragId(null);
+      const i = itemById.get(e.dataTransfer.getData(DRAG));
+      if (!i) return;
+      const a = dropAction(key, i);
+      if (a.ok) a.run();
+      else showToast(a.why);
+    },
+  });
+
+  // --- Weergave van één item --------------------------------------------------------------------------------
+  const listTitle = (() => {
+    const smart = SMART_LISTS.find((s) => s.key === list);
+    if (smart) return smart.label;
+    if (isStatusList) return srcByList(list)?.title || (list === TODO_LIST ? "To Do" : "Kalender en taken");
+    if (currentOption) return currentOption.name || "Naamloos";
+    if (list.startsWith("folder:")) return folders.find((f) => f.id === list.slice(7))?.name ?? "Map";
+    return "Alles";
+  })();
+  const showListChip = !singleList;
+
+  const itemBody = (i: NoteItem, opts: { card?: boolean } = {}) => {
+    const opt = optionOf(i);
+    const text = i.kind === "note" || opts.card ? textOf(i) : "";
+    return (
+      <>
+        <span className="tt-note-title">
+          {i.kind === "task" && <CheckButton done={i.done} pop={justDone.has(i.id)} priority={i.priority} disabled={!editableOf(i)} onToggle={() => void toggleDone(i)} label={i.done ? "Weer openzetten" : "Afvinken"} />}
+          <span className={i.kind === "task" && i.done ? "done" : undefined}>{i.title || "Naamloos"}</span>
+          {i.kind === "note" && i.priority > 0 && <Flag aria-label={`Prioriteit ${PRIORITY_NAMES[i.priority].toLowerCase()}`} className={`tt-flag p-${i.priority}`} />}
+          {i.pinned && <Pin aria-label="Vastgezet" className="tt-pin-mark" />}
+        </span>
+        {text && <span className="tt-note-preview">{text}</span>}
+        <span className="tt-note-meta">
+          {i.kind === "task" ? <DueLabel due={i.due} today={today} done={i.done} /> : noteDate(sort === "created" ? i.createdAt : (liveTime[i.id] ?? i.updatedAt))}
+          {i.repeat && !i.done && (
+            <span className="tt-meta-chip" title={repeatLabel(i.repeat, i.due)}>
+              <RepeatIcon aria-label="Herhaalt" className="tt-meta-icon" />
+            </span>
+          )}
+          {i.reminder && !i.done && (
+            <span className="tt-meta-chip" title={`Herinnering ${reminderLabel(i.reminder, today)}`}>
+              <Bell aria-label="Herinnering" className="tt-meta-icon" />
+            </span>
+          )}
+          {showListChip && opt && (
+            <span className="tt-meta-chip">
+              <span className={`tt-dot c-${opt.color}`} aria-hidden />
+              {opt.name}
+            </span>
+          )}
+          {showListChip && i.source === "todo" && (
+            <span className="tt-meta-chip">
+              <SquareCheckBig aria-hidden className="tt-meta-icon" />
+              {srcOf(i)?.title || "To Do"}
+            </span>
+          )}
+          {i.tag && (
+            <span className="tt-meta-chip">
+              <span className={`tt-dot c-${i.tag.color}`} aria-hidden />
+              {i.tag.name}
+            </span>
+          )}
+        </span>
+      </>
+    );
+  };
+
+  const noteItem = (i: NoteItem) => {
+    if (mode === "widget")
+      return (
+        <li key={i.id}>
+          {/* In de editor komt een klik op een gewone link niet aan; daarom zelf navigeren. */}
+          <a href={fullHref(i.id)} className={"tt-note" + (i.kind === "task" ? " task" : "")} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (e.preventDefault(), router.push(fullHref(i.id)))}>
+            {itemBody(i)}
+          </a>
+        </li>
+      );
+    return (
+      <li key={i.id}>
+        <div
+          role="button"
+          tabIndex={0}
+          data-note={i.id}
+          aria-haspopup="menu"
+          draggable={editableOf(i)}
+          onDragStart={(e) => {
+            e.dataTransfer.setData(DRAG, i.id);
+            e.dataTransfer.effectAllowed = "move";
+            setDragId(i.id);
+          }}
+          onDragEnd={() => (setDragId(null), setDropOver(null))}
+          className={
+            "tt-note" +
+            (i.kind === "task" ? " task" : "") +
+            (i.id === selectedId ? " active" : "") +
+            (justDone.has(i.id) ? " just-done" : "") +
+            (dragId === i.id ? " dragging" : "") +
+            (menu?.id === i.id ? " menu-open" : "")
+          }
+          onClick={() => select(i.id)}
+          onContextMenu={(e) => openMenu(i.id, e)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !full) {
+              e.preventDefault();
+              select(i.id);
+            } else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) openMenu(i.id, e);
+          }}
+          onPointerEnter={() => prefetch(i.id)}
+          onFocus={() => prefetch(i.id)}
+          aria-current={i.id === selectedId ? "true" : undefined}
+        >
+          {itemBody(i)}
+        </div>
+      </li>
+    );
+  };
+
+  // --- Zijbalk ----------------------------------------------------------------------------------------------
+  const sideItem = (key: string, label: string, icon: React.ReactNode, count: number | undefined, menu?: React.ReactNode) => (
+    <li key={key} className="tt-list-row">
+      <button
+        type="button"
+        className={"tt-list" + (list === key ? " active" : "") + (dropOver === key ? " drop-ok" : "")}
+        onClick={() => setList(key)}
+        aria-current={list === key ? "true" : undefined}
+        {...(editable ? dropProps(key) : {})}
+      >
+        {icon}
+        <span className="tt-list-name">{label}</span>
+        <span className="tt-count">{count || ""}</span>
+      </button>
+      {menu}
+    </li>
+  );
+  const listMenu = (o: Option) =>
+    schemaEditable ? (
+      <Popover label={`Lijst ${o.name} aanpassen`} trigger={<MoreHorizontal aria-hidden />} triggerClassName="tt-list-menu" width={250}>
+        {(close) => <ListMenu option={o} folders={folders} onChange={(patch) => patchList(o, patch)} onNewFolder={addFolder} onDelete={() => (deleteList(o), close())} />}
+      </Popover>
+    ) : undefined;
+  const listIcon = (o: Option) =>
+    listKind(o) === "task" ? <SquareCheckBig aria-hidden className={`tt-list-icon tt-ink c-${o.color}`} /> : <span className={`tt-dot c-${o.color}`} aria-hidden />;
+  const looseLists = options.filter((o) => !o.folder || !folders.some((f) => f.id === o.folder));
+
+  const viewSwitch = (
+    <div className="tt-seg tt-view-switch" role="radiogroup" aria-label="Weergave">
+      {(["list", "board", "calendar"] as ListView[]).map((v) => {
+        const Icon = v === "list" ? ListIcon : v === "board" ? Columns3 : CalendarDays;
+        return (
+          <button key={v} type="button" role="radio" aria-checked={listView === v} className={listView === v ? "on" : ""} title={VIEW_LABELS[v]} aria-label={VIEW_LABELS[v]} onClick={() => setListView(v)}>
+            <Icon aria-hidden />
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  // Bord: één lijst (of Vandaag/7 dagen) op deadline; anders per lijst.
+  const byDue = singleList || list === "today" || list === "week" || list === "done";
+  const boardColumns: { key: string; label: string; color?: Option["color"] | null; items: NoteItem[] }[] = (() => {
+    if (byDue) return dueColumns(singleList ? filterItems(items, list, today) : visibleItems, today);
+    const cols: { key: string; label: string; color?: Option["color"] | null; items: NoteItem[] }[] = [];
+    if (list === "all") {
+      for (const x of sources) cols.push({ key: x.listId, label: x.title, items: visibleItems.filter((i) => i.listId === x.listId) });
+      if (assigned?.show) cols.push({ key: ASSIGNED_LIST, label: "Toegewezen aan mij", items: visibleItems.filter((i) => i.source === "assigned") });
+    }
+    for (const o of list.startsWith("folder:") ? options.filter((x) => x.folder === list.slice(7)) : options)
+      cols.push({ key: o.id, label: o.name || "Naamloos", color: o.color, items: visibleItems.filter((i) => i.listId === o.id) });
+    if (list !== "pinned" && !list.startsWith("folder:")) cols.push({ key: "inbox", label: "Postvak In", items: visibleItems.filter((i) => i.source === "notes" && i.listId === null) });
+    return cols;
+  })();
+  const onBoardDrop = (itemId: string, col: string) => {
+    const i = itemById.get(itemId);
+    if (!i) return;
+    if (byDue) {
+      if (col === "done") return void (!i.done && toggleDone(i));
+      if (col === "overdue") return;
+      if (i.done) void toggleDone(i);
+      const day = col === "today" ? today : col === "week" ? addDays(today, 1) : col === "later" ? addDays(today, 7) : null;
+      void setDue(i, day);
+      return;
+    }
+    if (i.source !== "notes" || col === TODO_LIST || col === CALENDAR_LIST || col === ASSIGNED_LIST) return void showToast("Dit verplaatsen kan niet: zo'n taak blijft in zijn eigen lijst of op zijn bord.");
+    moveToList(i, col === "inbox" ? null : col);
+  };
+
+  const calendarItems = list === "today" || list === "week" ? filterItems(items, "all", today) : singleList ? filterItems(items, list, today) : visibleItems;
+  const wide = listView !== "list";
+  const selectedTitle = (selected?.source === "todo" ? srcOf(selected)?.rows : selected?.source === "notes" ? rows : undefined)?.find((r) => r.id === selected?.id)?.title ?? selected?.title ?? "";
+  /**
+   * Of een deadline hier zinvol is: bij taken, en in Postvak In (een deadline maakt er een taak van). Een notitie in een
+   * notitielijst krijgt er geen; heeft hij er al een (van vroeger), dan kun je die nog zien en weghalen.
+   */
+  const datesFor = (i: NoteItem) => i.kind === "task" || !(i.source === "notes" && optionOf(i));
+  const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
+
+  return { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, deferredQuery, draft, setDraft, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REMINDER_FIELD, REPEAT_FIELD, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
+}
+
+export type NotesUi = ReturnType<typeof useNotesController>;

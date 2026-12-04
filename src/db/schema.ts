@@ -263,9 +263,17 @@ export const pages = app.table(
     /** Gevuld = in de prullenbak (R63). */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by").references(() => users.id),
+    /**
+     * Wanneer iets veranderde dat een bord of tabel laat zien (titel, velden, plek, prullenbak, schema), voor "alleen
+     * ophalen wat er veranderd is" (R5). Bijgehouden door een trigger in de database (migratie 0032), niet door de app;
+     * wijzigingen in de tekst van een rij tellen niet mee.
+     */
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("pages_space_idx").on(t.spaceId),
+    // Wat er in een database veranderde sinds een tijdstip (R5).
+    index("pages_parent_changed_idx").on(t.parentId, t.changedAt),
     index("pages_parent_idx").on(t.parentId),
     index("pages_search_idx").using("gin", t.searchVector),
     // "Recent bewerkt" op het overzicht: per ruimte, nieuwste eerst.

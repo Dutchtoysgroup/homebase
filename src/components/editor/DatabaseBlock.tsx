@@ -24,7 +24,7 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
     let stopped = false;
     setData(null);
     setFailed(false);
-    getDatabaseData(databaseId)
+    getDatabaseData(databaseId, { lazyArchive: true })
       .then((d) => !stopped && setData(d))
       .catch(() => !stopped && setFailed(true));
     return () => {

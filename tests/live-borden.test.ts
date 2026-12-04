@@ -1,0 +1,217 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, getDatabaseChanges, getGroupRows, moveRow, saveSchema, updateRow } from "@/lib/databases";
+import { setBoardRule } from "@/lib/boards";
+import { subscribeDatabases } from "@/lib/live";
+import { addGroupRows, applyChanges } from "@/lib/live-merge";
+import { pgClient } from "@/db";
+import type { DbSchema } from "@/lib/db-model";
+
+/** R5: alleen wijzigingen ophalen, live seintjes, archiefgroepen die pas laden als je ze openklapt. */
+
+const stamp = Date.now();
+let eva: CurrentUser, tom: CurrentUser;
+const cu = (u: CurrentUser) => ({ id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email });
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+let boardId: string;
+let schema: DbSchema;
+let ids: { groep: string; actief: string; klaar: string; status: string };
+
+beforeAll(async () => {
+  eva = cu(await upsertUserFromLogin({ entraOid: `l-eva-${stamp}`, email: `l-eva-${stamp}@test.local`, name: "Eva" }));
+  tom = cu(await upsertUserFromLogin({ entraOid: `l-tom-${stamp}`, email: `l-tom-${stamp}@test.local`, name: "Tom" }));
+  const space = (await getSidebar(eva)).privateSpace!;
+  boardId = (await createDatabase(eva, { spaceId: space.space.id }, { title: "Live bord", template: "bord" })).id;
+  schema = (await getDatabase(eva, boardId)).schema;
+  const groep = schema.properties.find((p) => p.id === schema.board!.groupProperty)!;
+  const status = schema.properties.find((p) => p.type === "status")!;
+  ids = { groep: groep.id, actief: groep.options![0].id, klaar: groep.options![1].id, status: status.id };
+  // De tweede groep wordt een archiefgroep.
+  const next: DbSchema = { ...schema, properties: schema.properties.map((p) => (p.id === groep.id ? { ...p, options: p.options!.map((o) => (o.id === ids.klaar ? { ...o, archive: true } : o)) } : p)) };
+  schema = await saveSchema(eva, boardId, next);
+  await sharePage(eva, boardId, tom.id, "edit");
+});
+
+afterAll(async () => {
+  await pgClient.unsafe("SELECT 1"); // verbinding netjes laten
+});
+
+describe("archiefgroepen (R5)", () => {
+  let oud: string, sub: string;
+
+  it("bewaart de archiefvlag op een groep", () => {
+    const groep = schema.properties.find((p) => p.id === ids.groep)!;
+    expect(groep.options!.find((o) => o.id === ids.klaar)!.archive).toBe(true);
+  });
+
+  it("stuurt een dichte archiefgroep niet mee, wel het aantal", async () => {
+    await createRow(eva, boardId, { title: "Lopend", props: { [ids.groep]: ids.actief } });
+    oud = (await createRow(eva, boardId, { title: "Afgerond", props: { [ids.groep]: ids.klaar } })).id;
+    await createRow(eva, boardId, { title: "Ook afgerond", props: { [ids.groep]: ids.klaar } });
+    // Een subitem hoort bij de groep van zijn hoofditem, ook al staat hij zelf in een andere groep.
+    sub = (await addSubitem(eva, oud, { title: "Deeltaak" })).id;
+    await updateRow(eva, sub, { props: { [ids.groep]: ids.actief } });
+
+    const lazy = await getDatabase(eva, boardId, { lazyArchive: true });
+    expect(lazy.rows.map((r) => r.title)).toEqual(["Lopend"]);
+    expect(lazy.board?.archived).toEqual({ [ids.klaar]: 2 }); // twee items; het subitem telt niet apart
+    expect(lazy.cursor).toMatch(/^\d{4}-/);
+
+    const all = await getDatabase(eva, boardId);
+    expect(all.rows).toHaveLength(4);
+    expect(all.board?.archived).toBeUndefined();
+  });
+
+  it("geeft de items van een archiefgroep als je hem openklapt, met subitems", async () => {
+    const g = await getGroupRows(eva, boardId, ids.klaar);
+    expect(g.rows.map((r) => r.title).sort()).toEqual(["Afgerond", "Deeltaak", "Ook afgerond"]);
+    const lazy = await getDatabase(eva, boardId, { lazyArchive: true });
+    const merged = addGroupRows(lazy, ids.klaar, g);
+    expect(merged.rows).toHaveLength(4);
+    expect(merged.board?.archived).toEqual({});
+    // Daarna telt de groep gewoon mee.
+    const opened = await getDatabase(eva, boardId, { lazyArchive: true, loadedGroups: [ids.klaar] });
+    expect(opened.rows).toHaveLength(4);
+  });
+
+  it("een groep die je niet mag zien, geeft niets", async () => {
+    await setBoardRule(eva, boardId, { targetType: "group", targetId: ids.klaar, viewers: [eva.id], editors: null });
+    expect((await getGroupRows(tom, boardId, ids.klaar)).rows).toEqual([]);
+    const lazy = await getDatabase(tom, boardId, { lazyArchive: true });
+    expect(lazy.board?.archived).toEqual({});
+    await setBoardRule(eva, boardId, { targetType: "group", targetId: ids.klaar, viewers: null, editors: null });
+  });
+});
+
+describe("alleen wijzigingen ophalen (R5)", () => {
+  it("geeft gewijzigde, nieuwe en verwijderde rijen, en het totaal", async () => {
+    const start = await getDatabase(eva, boardId, { lazyArchive: true });
+    await wait(10);
+    const changes0 = await getDatabaseChanges(eva, boardId, start.cursor!, { lazyArchive: true });
+    // Binnen de marge van 5 seconden komen recente rijen opnieuw mee; samenvoegen geeft hetzelfde.
+    expect(applyChanges(start, changes0)?.rows.map((r) => r.id)).toEqual(start.rows.map((r) => r.id));
+
+    const before = start.rows.find((r) => r.title === "Lopend")!;
+    await updateRow(tom, before.id, { title: "Lopend (bijgewerkt)" });
+    const nieuw = await createRow(tom, boardId, { title: "Nieuw van Tom", props: { [ids.groep]: ids.actief } });
+    const weg = await createRow(tom, boardId, { title: "Even", props: { [ids.groep]: ids.actief } });
+    await deleteRow(tom, weg.id);
+
+    const ch = await getDatabaseChanges(eva, boardId, start.cursor!, { lazyArchive: true });
+    expect(ch.schemaChanged).toBe(false);
+    expect(ch.rows.map((r) => r.title)).toEqual(expect.arrayContaining(["Lopend (bijgewerkt)", "Nieuw van Tom"]));
+    expect(ch.removed).toContain(weg.id);
+    const merged = applyChanges(start, ch)!;
+    expect(merged).not.toBeNull();
+    expect(merged.rows.map((r) => r.title)).toEqual(expect.arrayContaining(["Lopend (bijgewerkt)", "Nieuw van Tom"]));
+    expect(merged.rows.find((r) => r.id === weg.id)).toBeUndefined();
+    expect(merged.rows.length).toBe(ch.total);
+    expect(merged.cursor).toBe(ch.cursor);
+    // Volgorde zoals op de server.
+    const fresh = await getDatabase(eva, boardId, { lazyArchive: true });
+    expect(merged.rows.map((r) => r.id)).toEqual(fresh.rows.map((r) => r.id));
+    expect(nieuw.id).toBeTruthy();
+  });
+
+  it("volgt de volgorde na verplaatsen", async () => {
+    const start = await getDatabase(eva, boardId, { lazyArchive: true });
+    const last = start.rows[start.rows.length - 1];
+    await moveRow(eva, last.id, start.rows[0].id);
+    const merged = applyChanges(start, await getDatabaseChanges(eva, boardId, start.cursor!, { lazyArchive: true }))!;
+    expect(merged.rows[0].id).toBe(last.id);
+  });
+
+  it("een item naar het archief: weg uit de lijst, aantal omhoog", async () => {
+    const start = await getDatabase(eva, boardId, { lazyArchive: true });
+    const item = start.rows.find((r) => r.title === "Nieuw van Tom")!;
+    await updateRow(tom, item.id, { props: { [ids.groep]: ids.klaar } });
+    const ch = await getDatabaseChanges(eva, boardId, start.cursor!, { lazyArchive: true });
+    expect(ch.removed).toContain(item.id);
+    expect(ch.archived).toEqual({ [ids.klaar]: (start.board!.archived![ids.klaar] ?? 0) + 1 });
+    const merged = applyChanges(start, ch)!;
+    expect(merged.rows.find((r) => r.id === item.id)).toBeUndefined();
+    expect(merged.board?.archived?.[ids.klaar]).toBe(ch.archived![ids.klaar]);
+  });
+
+  it("schema gewijzigd of iets gemist: alles opnieuw laden", async () => {
+    const start = await getDatabase(eva, boardId, { lazyArchive: true });
+    const ch = await getDatabaseChanges(eva, boardId, start.cursor!, { lazyArchive: true });
+    // Een rij die de browser kwijt is, merkt het totaal op.
+    expect(applyChanges({ ...start, rows: start.rows.slice(1) }, { ...ch, rows: [], removed: [] })).toBeNull();
+    await saveSchema(eva, boardId, { ...start.schema, views: start.schema.views.map((v) => ({ ...v, name: v.name + " 2" })) });
+    const after = await getDatabaseChanges(eva, boardId, start.cursor!, { lazyArchive: true });
+    expect(after.schemaChanged).toBe(true);
+    expect(applyChanges(start, after)).toBeNull();
+  });
+
+  it("niets veranderd: geen rijen buiten de marge", async () => {
+    const start = await getDatabase(eva, boardId, { lazyArchive: true });
+    const [at, version] = start.cursor!.split("|");
+    const later = `${new Date(Date.parse(at) + 60_000).toISOString()}|${version}`;
+    const ch = await getDatabaseChanges(eva, boardId, later, { lazyArchive: true });
+    expect(ch.rows).toEqual([]);
+    expect(ch.removed).toEqual([]);
+    expect(ch.total).toBe(start.rows.length);
+  });
+
+  it("een veld dat er niet toe doet (inhoud) verschuift changed_at niet", async () => {
+    const row = (await getDatabase(eva, boardId)).rows[0];
+    const [before] = await pgClient`SELECT changed_at::text AS changed_at FROM pages WHERE id = ${row.id}`;
+    await pgClient`UPDATE pages SET search_text = 'iets' WHERE id = ${row.id}`;
+    const [after] = await pgClient`SELECT changed_at::text AS changed_at FROM pages WHERE id = ${row.id}`;
+    expect(after.changed_at).toBe(before.changed_at);
+  });
+});
+
+describe("live seintjes (R5)", () => {
+  it("meldt een wijziging aan wie luistert, en niet meer na afmelden", async () => {
+    const seen: string[] = [];
+    const off = await subscribeDatabases([boardId], (id) => seen.push(id));
+    const row = (await getDatabase(eva, boardId)).rows[0];
+    await updateRow(eva, row.id, { title: "Live!" });
+    for (let i = 0; i < 40 && !seen.length; i++) await wait(25);
+    expect(seen).toContain(boardId);
+    off();
+    seen.length = 0;
+    await updateRow(eva, row.id, { title: "Stil" });
+    await wait(200);
+    expect(seen).toEqual([]);
+  });
+
+  it("geen seintje als er niets veranderde", async () => {
+    const seen: string[] = [];
+    const off = await subscribeDatabases([boardId], (id) => seen.push(id));
+    const row = (await getDatabase(eva, boardId)).rows[0];
+    await pgClient`UPDATE pages SET search_text = 'nog iets' WHERE id = ${row.id}`;
+    await wait(200);
+    off();
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("snelheid (R5)", () => {
+  it("een bord met 1000 items: wijzigingen ophalen blijft snel", async () => {
+    const space = (await getSidebar(eva)).privateSpace!;
+    const big = (await createDatabase(eva, { spaceId: space.space.id }, { title: "Groot bord", template: "bord" })).id;
+    const s = (await getDatabase(eva, big)).schema;
+    const gp = s.board!.groupProperty;
+    const [g1, g2] = s.properties.find((p) => p.id === gp)!.options!;
+    await pgClient`
+      INSERT INTO pages (space_id, parent_id, kind, title, props, position, created_by)
+      SELECT space_id, id, 'row', 'Item ' || n, jsonb_build_object(${gp}::text, CASE WHEN n % 2 = 0 THEN ${g1.id}::text ELSE ${g2.id}::text END), n, created_by
+      FROM pages, generate_series(1, 1000) AS n WHERE id = ${big}`;
+    let t = performance.now();
+    const full = await getDatabase(eva, big);
+    const fullMs = performance.now() - t;
+    expect(full.rows).toHaveLength(1000);
+    await updateRow(eva, full.rows[10].id, { title: "Aangepast" });
+    t = performance.now();
+    const ch = await getDatabaseChanges(eva, big, `${new Date(Date.now() + 10_000).toISOString()}|${full.cursor!.split("|")[1]}`);
+    const deltaMs = performance.now() - t;
+    expect(ch.total).toBe(1000);
+    expect(fullMs).toBeLessThan(1000);
+    expect(deltaMs).toBeLessThan(1000);
+    console.log(`1000 items: alles laden ${fullMs.toFixed(0)} ms, wijzigingen ${deltaMs.toFixed(0)} ms`);
+  });
+});

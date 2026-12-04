@@ -1,0 +1,77 @@
+"use client";
+
+/**
+ * Eén live verbinding per tabblad (R5) voor alle databases die nu open staan (bord, blokken op een pagina, Notities).
+ * Komt er een database bij of gaat er een weg, dan wordt de verbinding opnieuw geopend met de nieuwe lijst.
+ *
+ * Werkt de verbinding niet (geen toegang, server zonder live, een proxy die het blokkeert), dan merkt `useDatabase`
+ * dat via `liveConnected()` en vraagt het zelf af en toe naar wijzigingen.
+ */
+type Fn = () => void;
+
+const subs = new Map<string, Set<Fn>>();
+let source: EventSource | null = null;
+let openKey = "";
+let reopenTimer: ReturnType<typeof setTimeout> | null = null;
+let connected = false;
+let seenReady = false;
+
+export const liveConnected = () => connected;
+
+function notifyAll() {
+  for (const set of subs.values()) for (const fn of set) fn();
+}
+
+function open() {
+  reopenTimer = null;
+  const ids = [...subs.keys()].sort();
+  const key = ids.join(",");
+  if (key === openKey && source && source.readyState !== EventSource.CLOSED) return;
+  source?.close();
+  source = null;
+  connected = false;
+  openKey = key;
+  seenReady = false;
+  if (!ids.length || typeof EventSource === "undefined") return;
+  const es = new EventSource(`/api/live?${ids.map((id) => `db=${id}`).join("&")}`);
+  source = es;
+  es.addEventListener("ready", () => {
+    connected = true;
+    // Na een onderbreking kan er iets gemist zijn: iedereen haalt even de wijzigingen op.
+    if (seenReady) notifyAll();
+    seenReady = true;
+  });
+  es.addEventListener("change", (e) => {
+    for (const fn of subs.get((e as MessageEvent<string>).data) ?? []) fn();
+  });
+  es.onerror = () => {
+    connected = false;
+    // Dicht (bijvoorbeeld 401 of 404): de browser probeert het niet zelf opnieuw. Over een minuut nog eens.
+    if (es.readyState === EventSource.CLOSED && source === es) {
+      openKey = "";
+      reopenTimer ??= setTimeout(open, 60_000);
+    }
+  };
+}
+
+function scheduleOpen() {
+  if (reopenTimer) clearTimeout(reopenTimer);
+  reopenTimer = setTimeout(open, 50);
+}
+
+/** Seintje bij elke wijziging in deze database. Geeft een functie terug om te stoppen. */
+export function watchDatabase(databaseId: string, fn: Fn): () => void {
+  let set = subs.get(databaseId);
+  const isNew = !set;
+  if (!set) subs.set(databaseId, (set = new Set()));
+  set.add(fn);
+  if (isNew) scheduleOpen();
+  return () => {
+    const s = subs.get(databaseId);
+    s?.delete(fn);
+    if (s && !s.size) {
+      subs.delete(databaseId);
+      scheduleOpen();
+    }
+  };
+}

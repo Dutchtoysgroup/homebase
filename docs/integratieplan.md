@@ -165,6 +165,23 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   - archiefgroepen pas laden als je ze openklapt.
 - Doel: een bord met 1000 rijen staat er binnen 1 seconde.
 - Dit moet klaar zijn vóór de proef met marketing.
+- **Gebouwd (versie 1.38.0):**
+  - **Live seintjes.** Een trigger op `pages` houdt `changed_at` bij (alleen bij titel, velden, plek, positie,
+    verwijderen en schema) en roept `pg_notify('homebase_db', <databaseId>)` aan (migratie 0032). Elke server luistert
+    met één verbinding (`src/lib/live.ts`) en stuurt een seintje naar de open schermen via `/api/live` (server-sent
+    events; één verbinding per tabblad, `live-client.ts`). Er gaat alleen een id mee, geen inhoud. Zo werkt het ook
+    met meer servers.
+  - **Alleen wijzigingen ophalen.** Bij een seintje vraagt het scherm `getDatabaseChanges` op: de rijen die sinds de
+    vorige keer veranderden (met 5 seconden marge), wat er weg is, en hoeveel rijen er hoort te zijn. Klopt het aantal
+    niet, of veranderde het schema, dan laadt het scherm alles opnieuw. Zonder live verbinding vraagt het elke 15
+    seconden, en elke 5 minuten laadt het alles opnieuw (voor wat geen seintje geeft, zoals rechten en reacties).
+  - **Archiefgroepen.** In het menu van een groep: *Archiefgroep maken*. Zo'n groep staat dicht, toont alleen het
+    aantal, en laadt zijn items pas als je hem openklapt. Subitems gaan mee met de groep van hun hoofditem. De API
+    (`get_database`) geeft wel altijd alle rijen.
+  - **Lange groepen** tekenen 100 items tegelijk; scroll je naar het einde, dan komen de volgende erbij (geen volledige
+    virtualisatie; dat bleek niet nodig).
+  - Gemeten met 1000 items: alles laden 22 ms op de server, wijzigingen ophalen 6 ms; in de browser (productiebuild)
+    staat de eerste regel er na ongeveer 0,5 seconde, met 200 getekende regels in plaats van 1000. Doel gehaald.
 
 **R6. Subitems met eigen kolommen: kies het eenvoudigste model.**
 - In 5.3 staat nu "een verborgen subitem-database per bord". Dat zet extra druk op:
@@ -624,6 +641,17 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
 - **Voorstel:** begin fase 0 met het opdelen van beide in kleinere stukken (werkbalk, rij, cel, groep, paneel), zonder
   dat er voor de gebruiker iets verandert. Pas daarna bouwen. Het itempaneel (4.2) wordt dan één onderdeel dat het bord,
   Mijn werk en de Inbox delen.
+
+  **Gebouwd (4 december, geen nieuwe versie: voor de gebruiker verandert er niets):**
+  - `BoardView.tsx` (1083 regels) is opgedeeld in `board/`: `BoardView.tsx` (werkbalk en weergaven, 280), `Group.tsx`
+    (groep, regels, itemmenu), `Subitems.tsx`, `columns.tsx` (kolomkoppen en kolom toevoegen), `cells.tsx` (label,
+    personen, samenvatting), `BoardViews.tsx` (tijdlijn en formulier) en `board-model.ts` (vaste waarden zonder React).
+  - `TickTickView.tsx` (1680 regels) is nu 82 regels. De logica staat in `notes/useNotesController.tsx`; de delen staan
+    in `notes/`: `NotesSide.tsx` (zijbalk), `NotesList.tsx` (midden), `NotesDetail.tsx` (rechts), `NotesWidget.tsx`
+    (blok op een pagina) en `shared.tsx` (types, vaste waarden en de verstelbare kolommen).
+  - Het itempaneel (4.2) was al één onderdeel (`ItemPanel.tsx`) dat het bord en Mijn werk delen.
+  - Nog groot: de logica van Notities (`useNotesController.tsx`, ruim 880 regels) en `Group.tsx` (400). Die delen we
+    verder op wanneer we er iets aan veranderen, in plaats van nu zonder aanleiding.
 
 **R48. Twee desktop-apps is er één te veel.**
 - Naast de Electron-app in `desktop/` staat een testversie in Tauri (`desktop-rust/`), zonder workflow en zonder

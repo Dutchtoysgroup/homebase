@@ -66,6 +66,71 @@ export interface DatabaseData {
   time?: Record<string, import("./time-tracking").TimeTotals>;
   /** Alleen bij notities (TickTick-weergave of een notitiedatabase): het begin van de tekst per rij, voor de notitielijst. */
   previews?: Record<string, string>;
+  /** Vanaf hier vraagt de browser de wijzigingen op (R5). Ondoorzichtig: tijdstip van de server en versie van het schema. */
+  cursor?: string;
+}
+
+/** Hoe het bord geladen wordt (R5). Zonder opties: alles, zoals de API, Notities en grafieken het nodig hebben. */
+export interface LoadOptions {
+  /** Archiefgroepen niet meesturen, behalve `loadedGroups` (het bord in de browser). */
+  lazyArchive?: boolean;
+  loadedGroups?: string[];
+}
+
+/** De archiefgroepen die nu niet mee hoeven. */
+function skippedGroups(schema: DbSchema, opts: LoadOptions): Set<string> {
+  if (!opts.lazyArchive || !schema.board) return new Set();
+  const gp = schema.properties.find((p) => p.id === schema.board!.groupProperty);
+  const loaded = new Set(opts.loadedGroups ?? []);
+  return new Set((gp?.options ?? []).filter((o) => o.archive && !loaded.has(o.id)).map((o) => o.id));
+}
+
+/**
+ * Bij welke groep een rij hoort voor archiefgroepen (R5): een subitem hoort bij de groep van zijn hoofditem, ook als
+ * hij zelf (nog) in een andere groep staat. Zo gaan subitems mee in en uit het archief. `known`: de rijen van het bord
+ * (props per id) waar de hoofditems in staan. Moet hetzelfde rekenen als de SQL in groupCounts.
+ */
+function groupResolver(schema: DbSchema, databaseId: string, known: Map<string, Props | null | undefined>) {
+  const gp = schema.board?.groupProperty;
+  const sub = subitemProperty(schema, databaseId);
+  const str = (v: unknown) => (typeof v === "string" ? v : null);
+  return (props: Props | null | undefined): string => {
+    if (!gp) return "";
+    const ref = sub ? props?.[sub.id] : null;
+    const parentId = Array.isArray(ref) && typeof ref[0] === "string" ? ref[0] : null;
+    const parent = parentId ? known.get(parentId) : null;
+    return str(parent?.[gp]) ?? str(props?.[gp]) ?? "";
+  };
+}
+
+/** Id en velden van alle rijen (zonder inhoud): genoeg om te tellen en om hoofditems op te zoeken (R5). */
+async function rowIndex(databaseId: string): Promise<Map<string, Props | null>> {
+  const found = await db
+    .select({ id: pages.id, props: pages.props })
+    .from(pages)
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+  return new Map(found.map((r) => [r.id, r.props as Props | null]));
+}
+
+/**
+ * Tellen wat de browser hoort te hebben (R5): `total` = de rijen die je ziet buiten de dichte archiefgroepen (precies
+ * wat getDatabase meestuurt), `archived` = het aantal per dichte archiefgroep.
+ */
+function tally(schema: DbSchema, databaseId: string, perms: BoardPerms, skip: Set<string>, index: Map<string, Props | null>) {
+  const groupFor = groupResolver(schema, databaseId, index);
+  // Het aantal bij een dichte groep telt alleen items, net als een open groep (subitems staan onder hun item).
+  const sub = subitemProperty(schema, databaseId);
+  const isSubitem = (props: Props | null) => Boolean(sub && Array.isArray(props?.[sub.id]) && (props[sub.id] as unknown[]).length);
+  let total = 0;
+  const archived: Record<string, number> = {};
+  for (const g of skip) if (perms.manage || !perms.hiddenGroups.has(g)) archived[g] = 0;
+  for (const props of index.values()) {
+    if (!canSeeRow(schema, perms, props)) continue;
+    const g = groupFor(props);
+    if (!skip.has(g)) total++;
+    else if (g in archived && !isSubitem(props)) archived[g]++;
+  }
+  return { total, archived, groupFor };
 }
 
 /** Zoveel tekens van de inhoud per notitie in de lijst. */
@@ -95,6 +160,8 @@ export interface BoardAccess {
   buttons: { id: string; label: string }[];
   /** Aantal automatiseringen op dit bord. */
   automationCount: number;
+  /** Archiefgroepen waarvan de items (nog) niet zijn meegestuurd, met het aantal items (R5). */
+  archived?: Record<string, number>;
 }
 
 /** Wat deze gebruiker binnen een bord mag. Geen bord = geen beperkingen. */
@@ -143,11 +210,12 @@ function asAccessError<T>(fn: () => T): T {
 
 const rowColumns = {
   id: pages.id, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt,
-  createdBy: pages.createdBy, updatedBy: pages.updatedBy,
+  createdBy: pages.createdBy, updatedBy: pages.updatedBy, position: pages.position,
 };
 
-function toRow(r: { id: string; title: string; props: unknown; createdAt: Date; updatedAt: Date; createdBy?: string | null; updatedBy?: string | null }): Row {
+function toRow(r: { id: string; title: string; props: unknown; createdAt: Date; updatedAt: Date; createdBy?: string | null; updatedBy?: string | null; position?: number }): Row {
   return {
+    ...(r.position !== undefined ? { position: r.position } : {}),
     id: r.id,
     title: r.title,
     props: (r.props as Props | null) ?? {},
@@ -261,15 +329,20 @@ export async function notePreviews(user: CurrentUser, databaseId: string): Promi
   return rowPreviews(rows.map((r) => r.id));
 }
 
-export async function getDatabase(user: CurrentUser, databaseId: string): Promise<DatabaseData> {
+export async function getDatabase(user: CurrentUser, databaseId: string, opts: LoadOptions = {}): Promise<DatabaseData> {
   const access = await getPageAccessCached(user, databaseId);
   if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  const cursor = await makeCursor(databaseId);
   const fullSchema = await loadSchema(databaseId);
-  const [allRows, people, { perms, rules }] = await Promise.all([
-    rowsOf(databaseId).then((r) => r.map(toRow)),
+  const skip = skippedGroups(fullSchema, opts);
+  const [everyRow, people, { perms, rules }] = await Promise.all([
+    rowsOf(databaseId).then((found) => found.map(toRow)),
     db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name)),
     boardPerms(user, databaseId, fullSchema, access.level),
   ]);
+  // Dichte archiefgroepen (R5): die items gaan niet mee, alleen het aantal.
+  const counted = skip.size ? tally(fullSchema, databaseId, perms, skip, new Map(everyRow.map((r) => [r.id, r.props]))) : null;
+  const allRows = counted ? everyRow.filter((r) => !skip.has(counted.groupFor(r.props))) : everyRow;
   // Bord: wat je niet mag zien, gaat niet mee (ook niet naar de browser of de API).
   const schema = redactSchema(fullSchema, perms);
   const rows = redactRows(allRows, fullSchema, perms);
@@ -297,9 +370,109 @@ export async function getDatabase(user: CurrentUser, databaseId: string): Promis
             lockedGroups: rules.filter((r) => r.targetType === "group" && !perms.hiddenGroups.has(r.targetId)).map((r) => r.targetId),
             ...(perms.manage ? { rules } : {}),
             ...(await automationSummary(user, databaseId, fullSchema, perms)),
+            ...(counted ? { archived: counted.archived } : {}),
           },
         }
       : {}),
+    cursor,
+  };
+}
+
+/** De items van één (archief)groep, als je hem openklapt (R5). */
+export async function getGroupRows(user: CurrentUser, databaseId: string, groupId: string) {
+  const access = await getPageAccessCached(user, databaseId);
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  const fullSchema = await loadSchema(databaseId);
+  const gp = fullSchema.board?.groupProperty;
+  if (!gp) throw new AccessError("Dit is geen bord.");
+  const { perms } = await boardPerms(user, databaseId, fullSchema, access.level);
+  if (!perms.manage && perms.hiddenGroups.has(groupId)) return { rows: [] as Row[], commentCounts: {} as Record<string, number> };
+  // Ook subitems waarvan het hoofditem in deze groep staat (groupResolver).
+  const all = (await rowsOf(databaseId)).map(toRow);
+  const groupFor = groupResolver(fullSchema, databaseId, new Map(all.map((r) => [r.id, r.props])));
+  const rows = redactRows(all.filter((r) => groupFor(r.props) === groupId), fullSchema, perms);
+  const ids = rows.map((r) => r.id);
+  const schema = redactSchema(fullSchema, perms);
+  return {
+    rows,
+    commentCounts: ids.length ? await (await import("./comments")).openThreadCounts(ids) : {},
+    ...(ids.length && schema.properties.some((p) => p.type === "timeTracking") ? { time: await (await import("./time-tracking")).timeTotals(user, ids) } : {}),
+  };
+}
+
+/** Wat er sinds `since` veranderde in een database (R5): de browser voegt het samen met wat hij al heeft. */
+export interface DatabaseChanges {
+  cursor: string;
+  /** Gewijzigde of nieuwe rijen die je ziet, zoals ze nu zijn. */
+  rows: Row[];
+  /** Rijen die weg zijn: verwijderd, verplaatst naar een (niet geladen) archiefgroep of niet meer zichtbaar voor jou. */
+  removed: string[];
+  /** Zoveel rijen hoort de browser na het samenvoegen te hebben; klopt het niet, dan laadt hij alles opnieuw. */
+  total: number;
+  /** Het schema (velden, weergaven, groepen) veranderde: alles opnieuw laden. */
+  schemaChanged: boolean;
+  commentCounts: Record<string, number>;
+  previews?: Record<string, string>;
+  time?: Record<string, import("./time-tracking").TimeTotals>;
+  archived?: Record<string, number>;
+}
+
+/**
+ * Het tijdstip van de server plus de versie van het schema (changed_at van de database zelf, tot op de microseconde).
+ * Een rij die tijdens het ophalen verandert, komt de volgende keer mee door de marge hieronder.
+ */
+async function makeCursor(databaseId: string): Promise<string> {
+  const [r] = await db.execute<{ now: string; schema_at: string | null }>(
+    sql`SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now, (SELECT changed_at::text FROM pages WHERE id = ${databaseId}) AS schema_at`,
+  );
+  return `${r.now}|${r.schema_at ?? ""}`;
+}
+
+/** Marge voor transacties die vóór `since` begonnen maar pas later zichtbaar werden. Dubbel ophalen kan geen kwaad. */
+const CHANGE_OVERLAP_MS = 5_000;
+
+export async function getDatabaseChanges(user: CurrentUser, databaseId: string, since: string, opts: LoadOptions = {}): Promise<DatabaseChanges> {
+  const access = await getPageAccessCached(user, databaseId);
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  const [at, schemaAt] = since.split("|");
+  const from = new Date(new Date(at).getTime() - CHANGE_OVERLAP_MS);
+  if (Number.isNaN(from.getTime())) throw new AccessError("Ongeldig tijdstip.");
+  const cursor = await makeCursor(databaseId);
+  // Het schema (of de titel) veranderde, of de database is weg: dan laadt de browser alles opnieuw.
+  if (!schemaAt || cursor.split("|")[1] !== schemaAt || access.page.deletedAt) {
+    return { cursor, rows: [], removed: [], total: 0, commentCounts: {}, schemaChanged: true };
+  }
+  const fullSchema = await loadSchema(databaseId);
+  const skip = skippedGroups(fullSchema, opts);
+  const [changed, { perms }, index] = await Promise.all([
+    db
+      .select({ ...rowColumns, deletedAt: pages.deletedAt, parentId: pages.parentId })
+      .from(pages)
+      .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), sql`${pages.changedAt} > ${from.toISOString()}`)),
+    boardPerms(user, databaseId, fullSchema, access.level),
+    rowIndex(databaseId),
+  ]);
+  const { total, archived, groupFor } = tally(fullSchema, databaseId, perms, skip, index);
+  const rows: Row[] = [];
+  const removed: string[] = [];
+  for (const r of changed) {
+    const row = toRow(r);
+    if (r.deletedAt || !canSeeRow(fullSchema, perms, row.props) || skip.has(groupFor(row.props))) removed.push(row.id);
+    else rows.push(row);
+  }
+  const visible = redactRows(rows, fullSchema, perms);
+  const ids = visible.map((r) => r.id);
+  const schema = redactSchema(fullSchema, perms);
+  return {
+    cursor,
+    rows: visible,
+    removed,
+    total,
+    schemaChanged: false,
+    commentCounts: ids.length ? await (await import("./comments")).openThreadCounts(ids) : {},
+    ...(ids.length && (schema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title)) ? { previews: await rowPreviews(ids) } : {}),
+    ...(ids.length && schema.properties.some((p) => p.type === "timeTracking") ? { time: await (await import("./time-tracking")).timeTotals(user, ids) } : {}),
+    ...(skip.size ? { archived } : {}),
   };
 }
 

@@ -1106,6 +1106,9 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 .mb-group-name { margin: 0; font-size: 17px; font-weight: 600; color: var(--g); cursor: default; letter-spacing: -0.01em; }
 .mb-group-input { font-size: 16px; font-weight: 600; height: 30px !important; color: var(--g); }
 .mb-group-count { font-size: 12.5px; }
+.mb-group-head .tag svg { width: 12px; height: 12px; }
+.mb-loading { padding: 10px 14px; font-size: 13px; }
+.mb-more td { padding: 6px 4px; }
 .mb-lock { width: 13px; height: 13px; color: var(--muted-foreground); flex: none; }
 
 .mb-scroll { overflow-x: auto; border-radius: 10px; }
