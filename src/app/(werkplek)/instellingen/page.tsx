@@ -9,6 +9,8 @@ import { DEADLINE_MAILS, DEADLINE_MAIL_TEXT, DIGESTS, DIGEST_TEXT } from "@/lib/
 import { listMutedBoards } from "@/lib/mail-mutes";
 import { clearAwayAction, removeCalendarFeedAction, resetCalendarFeedAction, saveAwayAction, setBoardMailMutedAction } from "@/app/actions";
 import { getAway } from "@/lib/away";
+import { getNotificationMail } from "@/lib/notification-mail";
+import { MAIL_KINDS, mailKindLabel } from "@/lib/notification-mail-model";
 import { listColleagues } from "@/lib/access";
 import { shortDay } from "@/lib/away-model";
 import { getCalendarFeed } from "@/lib/agenda-feed";
@@ -20,7 +22,7 @@ export const metadata = { title: "Instellingen" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [settings, muted, feed, away, colleagues] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues()]);
+  const [settings, muted, feed, away, colleagues, notifMail] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user)]);
   return (
     <article className="page page-plain">
       <SettingsHeader isAdmin={user.isAdmin}>Alleen voor jou. Ze gelden overal waar je inlogt, ook in de app.</SettingsHeader>
@@ -42,7 +44,8 @@ export default async function SettingsPage() {
           Een herinnering zet je zelf, met het belletje bij een taak of item (in Notities &amp; taken of in het itempaneel). Hij is alleen
           voor jou. Daarnaast krijg je meldingen bij deadlines van je taken en, als dat hieronder aan staat, van taken op borden en in
           gedeelde databases waar je bij staat. Mail gaat naar {user.email}. Deadlinemails over items waar jij eigenaar van bent
-          volgen je team; die staan voorlopig uit tot de teamlead ze aanzet. De rest van de mail staat standaard uit.
+          volgen je team; die staan voorlopig uit tot de teamlead ze aanzet. Meldingen die je niet binnen 10 minuten in
+          Homebase ziet, krijg je gebundeld per mail; welke, kies je hieronder. De overzichtsmail staat standaard uit.
         </p>
         <label className="setting">
           <input type="checkbox" name="showAssigned" defaultChecked={settings.showAssigned} />
@@ -76,6 +79,19 @@ export default async function SettingsPage() {
               <span>
                 <b>{DEADLINE_MAIL_TEXT[d].label}</b>
                 <span className="muted">{DEADLINE_MAIL_TEXT[d].help}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <h3 className="settings-sub">{t("meldingMail.titel")}</h3>
+        <p className="muted settings-note">{t("meldingMail.uitleg")}</p>
+        <input type="hidden" name="notificationMailForm" value="1" />
+        <div className="setting-group" aria-label={t("meldingMail.titel")}>
+          {MAIL_KINDS.map((k) => (
+            <label key={k} className="setting">
+              <input type="checkbox" name={`mail_${k}`} defaultChecked={notifMail[k]} />
+              <span>
+                <b>{mailKindLabel(k)}</b>
               </span>
             </label>
           ))}

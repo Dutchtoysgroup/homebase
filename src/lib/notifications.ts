@@ -70,7 +70,8 @@ export interface NotificationItem {
   details: Record<string, unknown> | null;
 }
 
-export async function listNotifications(user: CurrentUser, limit = 30): Promise<NotificationItem[]> {
+export async function listNotifications(user: CurrentUser, limit = 30, opts: { ids?: string[] } = {}): Promise<NotificationItem[]> {
+  if (opts.ids && !opts.ids.length) return [];
   const rows = await db
     .select({
       id: notifications.id,
@@ -89,7 +90,7 @@ export async function listNotifications(user: CurrentUser, limit = 30): Promise<
     .leftJoin(users, eq(users.id, notifications.actorId))
     .leftJoin(pages, eq(pages.id, notifications.pageId))
     .leftJoin(spaces, eq(spaces.id, notifications.spaceId))
-    .where(eq(notifications.userId, user.id))
+    .where(opts.ids ? and(eq(notifications.userId, user.id), inArray(notifications.id, opts.ids)) : eq(notifications.userId, user.id))
     .orderBy(desc(notifications.createdAt))
     .limit(Math.min(Math.max(limit, 1), 100));
   // Een pagina waar je intussen niet meer bij kunt (of die weg is), noemen we niet bij naam.

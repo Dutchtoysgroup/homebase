@@ -6,6 +6,8 @@
  * - Herinneringen en overzichtsmails (src/lib/digest.ts): elk kwartier. Uit te zetten met REMINDERS_POLL=off.
  * - Persoonlijke herinneringen op taken, notities en items (src/lib/reminders.ts): elke minuut. Ook uit met
  *   REMINDERS_POLL=off.
+ * - Meldingen per mail, gebundeld (src/lib/notification-mail.ts, R12): elke minuut. Uit te zetten met
+ *   NOTIFICATION_MAIL=off.
  * - Paginageschiedenis (src/lib/versions.ts): versies ouder dan 90 dagen opruimen, eens per zes uur.
  * - Werkindex (src/lib/werkindex.ts): elke nacht tussen 03:00 en 04:00 opnieuw opbouwen en verschillen loggen (R11).
  *   Uit te zetten met WORK_INDEX_CHECK=off.
@@ -60,6 +62,18 @@ export function startBackgroundJobs() {
         if (r.sent) console.log(`Herinneringen: ${r.sent} melding(en), ${r.mails} mail(s).`);
       } catch (e) {
         console.error("Herinneringen mislukt:", e instanceof Error ? e.message : e);
+      }
+    });
+  }
+  // Meldingen per mail (R12): elke minuut kijken wat 10 minuten ongelezen bleef; hoogstens één mail per kwartier.
+  if (process.env.NOTIFICATION_MAIL !== "off") {
+    every(60_000, 45_000, async () => {
+      try {
+        const { runNotificationMails } = await import("./lib/notification-mail");
+        const r = await runNotificationMails();
+        if (r.mails || r.failed) console.log(`Meldingenmail: ${r.mails} mail(s) met ${r.notifications} melding(en), ${r.failed} mislukt.`);
+      } catch (e) {
+        console.error("Meldingenmail mislukt:", e instanceof Error ? e.message : e);
       }
     });
   }

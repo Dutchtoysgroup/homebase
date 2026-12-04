@@ -264,6 +264,14 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   - Maximaal één mail per kwartier per persoon, gegroepeerd per item.
   - Geen mail als je de melding binnen 10 minuten al in de app hebt gezien.
   - Een afmeldlink per soort melding.
+- **Gebouwd (versie 1.39.0):** meldingen per mail (`src/lib/notification-mail.ts`), elke minuut bekeken. Een melding
+  gaat pas per mail als hij na 10 minuten nog ongelezen is; hoogstens één mail per persoon per kwartier, met de
+  meldingen gegroepeerd per item of pagina, en onderaan per soort die erin staat een afmeldlink (`/mail/uit/<soort>`,
+  met een bevestigknop). Per soort aan of uit in Instellingen, en via `update_settings` (`notificationMail`).
+  Standaard aan: @-vermeldingen, updates en antwoorden, toegewezen worden, delen, gedeelde ruimtes en automatiseringen;
+  wijzigingen op gevolgde pagina's staan uit (het standaardpakket uit het plan). Meldingen ouder dan een dag en
+  pagina's waar je niet meer bij kunt, gaan niet mee. Bij het uitrollen beginnen we bij nul: bestaande meldingen gaan
+  niet alsnog per mail. Uit te zetten met `NOTIFICATION_MAIL=off`.
 
 **R13. Nieuwe schermen achter een schakelaar.**
 - Mijn werk vervangt Notities & taken. Wie daar nu dagelijks in werkt, wil niet halverwege een week een ander scherm.

@@ -81,6 +81,8 @@ export const users = app.table(
     /** Focus: de timer die loopt of klaarstaat (FocusTimer). Leeg = niets. */
     focusTimer: jsonb("focus_timer"),
     onboardingPageId: uuid("onboarding_page_id"),
+    /** Meldingen per mail (R12): per soort aan of uit. Leeg of een ontbrekende soort = de standaard. */
+    notificationMail: jsonb("notification_mail"),
     /** Afwezig tot en met deze dag (R39), bijvoorbeeld vakantie. Leeg = aanwezig. */
     awayUntil: date("away_until", { mode: "string" }),
     /** Wie je vervangt als je afwezig bent: krijgt dan ook je deadlinemails over items (R39). */
@@ -156,8 +158,11 @@ export const notifications = app.table(
     details: jsonb("details"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     readAt: timestamp("read_at", { withTimezone: true }),
+    /** Meegegaan in een meldingenmail (R12), of bekeken en overgeslagen. Leeg = nog niet behandeld. */
+    mailedAt: timestamp("mailed_at", { withTimezone: true }),
   },
   (t) => [
+    index("notifications_mail_idx").on(t.createdAt).where(sql`${t.mailedAt} IS NULL AND ${t.readAt} IS NULL`),
     index("notifications_user_idx").on(t.userId, t.createdAt.desc()),
     index("notifications_unread_idx").on(t.userId).where(sql`${t.readAt} IS NULL`),
   ],

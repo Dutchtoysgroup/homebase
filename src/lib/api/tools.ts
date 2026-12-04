@@ -142,10 +142,10 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_settings",
-    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, en showAssigned (taken van borden tonen in Notities & taken).",
+    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken) en notificationMail (welke meldingen ook per mail komen).",
     input: z.object({}),
     write: false,
-    run: async (user) => (await import("@/lib/settings")).getSettings(user),
+    run: async (user) => ({ ...(await (await import("@/lib/settings")).getSettings(user)), notificationMail: await (await import("@/lib/notification-mail")).getNotificationMail(user) }),
   }),
   tool({
     name: "get_away",
@@ -174,9 +174,17 @@ export const TOOLS: Tool[] = [
       deadlineMail: z.enum(["team", "aan", "uit"]).optional().describe("Deadlinemails over items waar jij in een personenkolom staat: team = zoals het team van het bord het instelde (standaard; voorlopig uit tot de teamlead ze aanzet), aan = altijd (ook voor borden in je privé-ruimte, 3 dagen ervoor en op de dag zelf), uit = nooit"),
       digest: z.enum(["uit", "dagelijks", "wekelijks"]).optional().describe("Overzichtsmail: uit (standaard), dagelijks op werkdagen of wekelijks op maandag, om 8 uur"),
       showAssigned: z.boolean().optional().describe("Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken, Overzicht, herinneringen en my_tasks (standaard aan)"),
+      notificationMail: z
+        .object(Object.fromEntries(["mention", "comment", "assigned", "share", "space", "automation", "change"].map((k) => [k, z.boolean().optional()])) as Record<"mention" | "comment" | "assigned" | "share" | "space" | "automation" | "change", z.ZodOptional<z.ZodBoolean>>)
+        .optional()
+        .describe("Meldingen per mail (gebundeld: pas als je ze 10 minuten niet in Homebase zag, hoogstens één mail per kwartier), per soort aan of uit: mention (@), comment (updates en antwoorden), assigned, share, space, automation (standaard aan) en change (wijzigingen op gevolgde pagina's, standaard uit)"),
     }),
     write: true,
-    run: async (user, i) => (await import("@/lib/settings")).setSettings(user, i),
+    run: async (user, { notificationMail, ...rest }) => {
+      const settings = await (await import("@/lib/settings")).setSettings(user, rest);
+      const mail = await import("@/lib/notification-mail");
+      return { ...settings, notificationMail: notificationMail ? await mail.setNotificationMail(user, notificationMail) : await mail.getNotificationMail(user) };
+    },
   }),
   tool({
     name: "get_overview",

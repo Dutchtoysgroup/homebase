@@ -260,6 +260,13 @@
       "when": 1796377796746,
       "tag": "0036_afwezig",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796379196489,
+      "tag": "0037_meldingen_mail",
+      "breakpoints": true
     }
   ]
 }

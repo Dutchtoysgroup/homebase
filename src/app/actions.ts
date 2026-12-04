@@ -233,7 +233,23 @@ export async function saveSettings(form: FormData) {
     digest: parseDigest(form.get("digest")),
     showAssigned: form.get("showAssigned") === "on",
   });
+  // Meldingen per mail (R12): alleen als het formulier die vakjes had.
+  if (form.get("notificationMailForm") === "1") {
+    const { MAIL_KINDS } = await import("@/lib/notification-mail-model");
+    await (await import("@/lib/notification-mail")).setNotificationMail(user, Object.fromEntries(MAIL_KINDS.map((k) => [k, form.get(`mail_${k}`) === "on"])));
+  }
   revalidatePath("/", "layout");
+}
+
+/** De afmeldlink onder een meldingenmail (R12): één soort aan of uit. */
+export async function setNotificationMailKindAction(form: FormData) {
+  const user = await requireUser();
+  const { isMailKind } = await import("@/lib/notification-mail-model");
+  const kind = str(form, "kind");
+  if (!isMailKind(kind)) return;
+  await (await import("@/lib/notification-mail")).setNotificationMail(user, { [kind]: str(form, "on") === "true" });
+  revalidatePath("/instellingen");
+  revalidatePath("/mail/uit/[soort]", "page");
 }
 
 /** Notities & taken: taken van borden en gedeelde databases wel of niet tonen. */
