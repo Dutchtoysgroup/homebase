@@ -7,6 +7,8 @@
  * - Persoonlijke herinneringen op taken, notities en items (src/lib/reminders.ts): elke minuut. Ook uit met
  *   REMINDERS_POLL=off.
  * - Paginageschiedenis (src/lib/versions.ts): versies ouder dan 90 dagen opruimen, eens per zes uur.
+ * - Werkindex (src/lib/werkindex.ts): elke nacht tussen 03:00 en 04:00 opnieuw opbouwen en verschillen loggen (R11).
+ *   Uit te zetten met WORK_INDEX_CHECK=off.
  */
 
 /** Herhaal een taak; sla een ronde over als de vorige nog loopt. */
@@ -71,6 +73,17 @@ export function startBackgroundJobs() {
       console.error("Opruimen van oude versies mislukt:", e instanceof Error ? e.message : e);
     }
   });
+  // Werkindex: elk uur kijken of het 03:00 is; dan opnieuw opbouwen en verschillen loggen (R11).
+  if (process.env.WORK_INDEX_CHECK !== "off") {
+    every(3600_000, 10 * 60_000, async () => {
+      try {
+        const { runNightlyWorkIndexCheck } = await import("./lib/werkindex");
+        await runNightlyWorkIndexCheck();
+      } catch (e) {
+        console.error("Controle van de werkindex mislukt:", e instanceof Error ? e.message : e);
+      }
+    });
+  }
   if (process.env.FEEDBACK_MAIL_POLL !== "off") {
     every(10 * 60_000, 60_000, async () => {
       try {

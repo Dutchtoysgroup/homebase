@@ -251,6 +251,11 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   verouderd.
 - **Voorstel:** één schrijfpad voor rijen, plus een nachtelijke controle die de index herbouwt en verschillen logt.
   Een ontbrekende deadlinemail is precies het soort fout dat het vertrouwen van collega's kost.
+- **Gebouwd (versie 1.39.0):** het ene schrijfpad bestond al: de trigger uit migratie 0029 houdt `row_assignees` bij
+  voor elke manier van opslaan (scherm, API, automatiseringen, imports); de app schrijft er zelf nergens in. Nieuw is
+  `src/lib/werkindex.ts`: elke nacht tussen 03:00 en 04:00 bouwt de server de index opnieuw op uit de rijen, met
+  dezelfde regel als de trigger, herstelt wat ontbreekt of te veel is (in één transactie, één server tegelijk via een
+  advisory lock) en logt het aantal verschillen met een paar voorbeelden. Uit te zetten met `WORK_INDEX_CHECK=off`.
 
 **R12. Mail: bundelen, niet spammen.**
 - Bij een mail per update, per @ en per toewijzing gaan er bij 30 items al snel tientallen mails per dag de deur uit.
