@@ -21,15 +21,16 @@ import {
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
-import { CalendarCheck, CalendarDays, ChartColumn, Kanban, MessageSquarePlus, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
-import { findMentionTargets, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate } from "@/app/actions";
+import { findBoardTargets, findMentionTargets, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
 import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
 import { ChartBlockView } from "./ChartBlock";
+import { TaskChip } from "./TaskChip";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay } from "./templates";
 
@@ -49,6 +50,7 @@ const menuIcon = (Icon: LucideIcon) => <Icon size={18} />;
 
 function MentionChip({ kind, targetId, label }: { kind: string; targetId: string; label: string }) {
   const router = useRouter();
+  if (kind === "task") return <TaskChip targetId={targetId} label={label} />;
   if (kind === "page") {
     return (
       <a
@@ -298,6 +300,75 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
     };
   }, [doc, pageId]);
 
+  // --- Actiepunten (4.4): een regel met een vinkje wordt een to-do of een item ---------------
+  type AnyBlock = { id: string; type: string; props: Record<string, unknown>; content?: unknown; children: AnyBlock[] };
+  const convertBlock = useCallback(
+    async (block: AnyBlock): Promise<string | null> => {
+      const parts = Array.isArray(block.content) ? (block.content as { type: string; text?: string; props?: Record<string, string> }[]) : [];
+      if (parts.some((c) => c.type === "mention" && c.props?.kind === "task")) return null;
+      const line = { text: "", people: [] as string[], pages: [] as string[] };
+      for (const c of parts) {
+        if (c.type === "text") line.text += c.text ?? "";
+        else if (c.type === "link") line.text += ((c as unknown as { content?: { text?: string }[] }).content ?? []).map((x) => x.text ?? "").join("");
+        else if (c.type === "mention" && c.props?.kind === "person") line.people.push(c.props.targetId);
+        else if (c.type === "mention" && c.props?.kind === "page") line.pages.push(c.props.targetId);
+      }
+      if (!line.text.trim()) return "Typ eerst wat er moet gebeuren.";
+      const r = await makeActionItem(pageId, line).catch(() => ({ ok: false as const, error: "Het actiepunt kon niet gemaakt worden. Probeer het opnieuw." }));
+      if (!r.ok) return r.error;
+      editor.updateBlock(block.id, {
+        type: "paragraph",
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        content: [{ type: "mention", props: { kind: "task", targetId: r.id, label: r.title } }, " "] as any,
+      });
+      return null;
+    },
+    [editor, pageId],
+  );
+  const convertCurrentLine = useCallback(async () => {
+    const block = editor.getTextCursorPosition().block as unknown as AnyBlock;
+    if (block.type !== "checkListItem" && block.type !== "paragraph" && block.type !== "bulletListItem" && block.type !== "numberedListItem") {
+      alertOnce("Een actiepunt maak je van een regel met tekst, het liefst met een vinkje ervoor.");
+      return;
+    }
+    const error = await convertBlock(block);
+    if (error) alertOnce(error);
+  }, [editor, convertBlock]);
+  const convertAllOpen = useCallback(async () => {
+    const open: AnyBlock[] = [];
+    const walk = (blocks: AnyBlock[]) => {
+      for (const b of blocks) {
+        if (b.type === "checkListItem" && b.props.checked !== true) open.push(b);
+        walk(b.children ?? []);
+      }
+    };
+    walk(editor.document as unknown as AnyBlock[]);
+    if (!open.length) return alertOnce("Er staan geen open vinkjes in deze tekst.");
+    const errors: string[] = [];
+    let made = 0;
+    for (const b of open) {
+      const error = await convertBlock(b);
+      if (error) errors.push(error);
+      else made++;
+    }
+    if (errors.length) alertOnce(`${made} actiepunt${made === 1 ? "" : "en"} gemaakt. Niet gelukt bij ${errors.length}: ${[...new Set(errors)].join(" ")}`);
+  }, [editor, convertBlock]);
+  // Ctrl+Enter (Cmd+Enter) op een regel met een vinkje: maak er een taak van.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || !editable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (editor.getTextCursorPosition().block.type !== "checkListItem") return;
+      e.preventDefault();
+      e.stopPropagation();
+      void convertCurrentLine();
+    };
+    el.addEventListener("keydown", onKey, true);
+    return () => el.removeEventListener("keydown", onKey, true);
+  }, [editor, editable, convertCurrentLine]);
+
   // --- Menu's -------------------------------------------------------------------------------
   const slashItems = useCallback(
     async (query: string) => {
@@ -367,6 +438,22 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
           onItemClick: () => insertAfterCursor([{ type: "chart", props: {} }]),
         },
         {
+          title: "Taak maken van deze regel",
+          subtext: "Wordt een to-do, of een item als er een bord in staat (# of @). Sneltoets: Ctrl+Enter",
+          group: "Actiepunten",
+          icon: menuIcon(CircleCheckBig),
+          aliases: ["taak", "actiepunt", "actie", "todo", "to-do", "item", "maak taak"],
+          onItemClick: () => void convertCurrentLine(),
+        },
+        {
+          title: "Actiepunten uit deze tekst",
+          subtext: "Alle open vinkjes in één keer omzetten naar taken en items",
+          group: "Actiepunten",
+          icon: menuIcon(ListChecks),
+          aliases: ["actiepunten", "taken", "omzetten", "notulen", "acties"],
+          onItemClick: () => void convertAllOpen(),
+        },
+        {
           title: "Logboekdag",
           subtext: "Kopje met de datum van vandaag en een lijstje",
           group: "EXIT",
@@ -388,25 +475,28 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
         query,
       );
     },
-    [editor, pageId],
+    [editor, pageId, convertCurrentLine, convertAllOpen],
   );
 
   const mentionItems = useCallback(
     async (query: string): Promise<DefaultReactSuggestionItem[]> => {
-      const { pages, people } = await findMentionTargets(query, pageId);
-      const insert = (kind: "page" | "person", targetId: string, label: string) => () =>
+      // Op een regel met een vinkje (een actiepunt in wording) kan elke collega eigenaar worden.
+      const action = editor.getTextCursorPosition().block.type === "checkListItem";
+      const { pages, people } = await findMentionTargets(query, pageId, { anyone: action });
+      const insert = (kind: "page" | "person" | "task", targetId: string, label: string) => () =>
         editor.insertInlineContent([{ type: "mention", props: { kind, targetId, label } }, " "]);
       return [
+        // Een rij (taak of item) wordt een live chip met vinkje en status; de rest een gewone verwijzing.
         ...pages.map((p) => ({
           title: p.title,
-          subtext: p.spaceName,
-          group: "Pagina's",
-          onItemClick: insert("page", p.id, p.title),
+          subtext: p.kind === "row" ? `taak of item · ${p.spaceName}` : p.spaceName,
+          group: "Pagina's, taken en items",
+          onItemClick: insert(p.kind === "row" ? "task" : "page", p.id, p.title),
         })),
         ...people.map((p) => ({
           title: p.name,
-          subtext: "krijgt een melding",
-          group: "Collega's die deze pagina kunnen openen",
+          subtext: action ? "wordt eigenaar van het actiepunt" : "krijgt een melding",
+          group: action ? "Collega's" : "Collega's die deze pagina kunnen openen",
           onItemClick: insert("person", p.id, p.name),
         })),
       ];
@@ -414,10 +504,25 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
     [editor, pageId],
   );
 
+  // # : een bord noemen, voor een actiepunt dat een item moet worden.
+  const boardItems = useCallback(
+    async (query: string): Promise<DefaultReactSuggestionItem[]> => {
+      const boards = await findBoardTargets(query);
+      return boards.map((b) => ({
+        title: b.title,
+        subtext: b.isBoard ? "bord" : "database",
+        group: "Borden",
+        icon: menuIcon(b.isBoard ? Kanban : Table2),
+        onItemClick: () => editor.insertInlineContent([{ type: "mention", props: { kind: "page", targetId: b.id, label: b.title } }, " "]),
+      }));
+    },
+    [editor],
+  );
+
   const someoneEditing = others.filter((o) => o.editing);
 
   return (
-    <div className={"editor-wrap" + (compact ? " editor-compact" : "")}>
+    <div ref={wrapRef} className={"editor-wrap" + (compact ? " editor-compact" : "")}>
       <div className="editor-status" aria-live="polite">
         {someoneEditing.length > 0 && (
           <span className="presence">
@@ -443,6 +548,7 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
         />
         <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
         <SuggestionMenuController triggerCharacter="@" getItems={mentionItems} />
+        <SuggestionMenuController triggerCharacter="#" getItems={boardItems} />
       </BlockNoteView>
     </div>
   );

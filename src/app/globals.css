@@ -2080,3 +2080,16 @@ button.mw-stat { cursor: pointer; }
 .settings-sub { margin: 10px 0 0; font-size: 14px; font-weight: 600; }
 .muted-boards { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .muted-boards li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--card); }
+
+/* Actiepunten (4.4): live chip van een taak of item in een notitie */
+.task-chip { display: inline-flex; align-items: center; gap: 5px; background: var(--secondary); color: var(--foreground); border: 1px solid var(--border); padding: 0 6px 0 4px; font-weight: 400; vertical-align: baseline; line-height: 1.6; cursor: default; }
+.task-chip .chip { font-size: 11px; padding: 0 6px; line-height: 1.5; }
+.task-chip-check { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--muted-foreground); background: var(--background); display: inline-grid; place-items: center; padding: 0; cursor: pointer; color: #fff; flex: none; }
+.task-chip-check:disabled { cursor: default; opacity: .6; }
+.task-chip.is-done .task-chip-check { background: var(--primary); border-color: var(--primary); }
+.task-chip-title { border: 0; background: none; padding: 0; font: inherit; font-weight: 500; color: inherit; cursor: pointer; text-align: left; }
+.task-chip-title:hover { text-decoration: underline; }
+.task-chip.is-done .task-chip-title { text-decoration: line-through; color: var(--muted-foreground); }
+.task-chip-due, .task-chip-db { font-size: 12px; color: var(--muted-foreground); }
+.task-chip-db::before { content: "· "; }
+.task-chip-missing { color: var(--muted-foreground); text-decoration: line-through; padding: 0 6px; }

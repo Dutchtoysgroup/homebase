@@ -168,9 +168,50 @@ export async function refreshNotePreviews(databaseId: string) {
   return dbs.notePreviews(user, id.parse(databaseId));
 }
 
-export async function findMentionTargets(query: string, pageId?: string) {
+export async function findMentionTargets(query: string, pageId?: string, opts: { anyone?: boolean } = {}) {
   const user = await requireUser();
-  return mentionTargets(user, z.string().max(100).parse(query), pageId ? id.parse(pageId) : undefined);
+  return mentionTargets(user, z.string().max(100).parse(query), pageId ? id.parse(pageId) : undefined, { anyone: opts.anyone === true });
+}
+
+// --- Actiepunten uit notities (4.4) ---------------------------------------------------------
+
+/** Eén regel met een vinkje wordt een to-do of een item (Ctrl+Enter in de editor). */
+export async function makeActionItem(sourcePageId: string, line: { text: string; people?: string[]; pages?: string[] }) {
+  const user = await requireUser();
+  const parsed = z
+    .object({ text: z.string().max(1000), people: z.array(id).max(20).optional(), pages: z.array(id).max(20).optional() })
+    .parse(line);
+  try {
+    const r = await (await import("@/lib/action-items")).createActionItem(user, id.parse(sourcePageId), parsed);
+    return { ok: true as const, ...r };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
+/** De live chips: hoe de taken er nu voor staan. */
+export async function taskChipsAction(ids: string[]) {
+  const user = await requireUser();
+  return (await import("@/lib/action-items")).taskChips(user, z.array(id).max(200).parse(ids));
+}
+
+/** Het menu achter #: borden en databases waar je een item op kunt zetten. */
+export async function findBoardTargets(query: string) {
+  const user = await requireUser();
+  return (await import("@/lib/action-items")).boardTargets(user, z.string().max(100).parse(query));
+}
+
+/** Het vinkje in een chip: afvinken (een herhalende taak schuift door) of weer openzetten. */
+export async function setTaskDone(pageId: string, done: boolean) {
+  const user = await requireUser();
+  try {
+    await (await import("@/lib/notes")).updateNote(user, { id: id.parse(pageId), done: Boolean(done) });
+    return { ok: true as const };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
 }
 
 export async function saveSettings(form: FormData) {

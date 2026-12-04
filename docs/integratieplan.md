@@ -1536,6 +1536,19 @@ Monday-kaart rechts in beeld, te openen vanuit het bord, Mijn werk, de Inbox, ee
 - **Alles in één keer.** *Actiepunten uit deze notitie* zet alle open checkboxen tegelijk om (R41).
 - **Gekoppelde notities.** Een notitie kan bij een item horen. Het item toont hem onder Notities.
 - **Itemchips en to-do-chips met `@`.** In de editor vindt `@` ook to-do's en items, met hun status.
+- **Gebouwd (versie 1.39.0):**
+  - Op een regel met een vinkje maakt `Ctrl+Enter` (of `/taak`) er een taak van. Zonder bord een to-do voor jezelf;
+    met een bord (`#` opent een lijst met borden waar je in mag schrijven, `@bord` werkt ook) een item op dat bord,
+    met de genoemde collega's als eigenaar. Op zo'n regel toont `@` alle collega's (zij krijgen geen melding van de
+    notitie zelf, wel "toegewezen" van het bord). "morgen", "vrijdag", "12-12" en "!hoog" werken als bij snel invoeren.
+    Een collega zonder bord kan niet: dan zegt Homebase dat er een bord bij moet.
+  - De regel wordt een **live chip** (verwijzing van soort `task`): vinkje, titel, status en deadline, zoals het nu
+    is. Afvinken kan in de chip; klik op de titel opent het itempaneel. Alle chips halen hun stand samen op
+    (`taskChips`), opnieuw bij focus en elke minuut.
+  - `/Actiepunten uit deze tekst` zet alle open vinkjes in één keer om. Ook via de API en de MCP:
+    `convert_action_items` (pagina) en `create_action_item` (één regel). Code: `src/lib/action-items.ts`.
+  - `@` vindt ook taken en items; die komen erin als chip.
+  - Gekoppelde notities: het itempaneel toont onder **Notities** de pagina's en notities waarin het item staat.
 
 ### 4.5 Inbox en notificaties
 - **Inbox** met de tabbladen *Alles*, *Ik ben genoemd*, *Toegewezen* en *Bewaard*. Je antwoordt direct, markeert

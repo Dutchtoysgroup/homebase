@@ -9,7 +9,7 @@ import { createReactBlockSpec, createReactInlineContentSpec } from "@blocknote/r
 import { withMultiColumn } from "@blocknote/xl-multi-column";
 
 export interface MentionProps {
-  kind: "page" | "person";
+  kind: "page" | "person" | "task";
   targetId: string;
   label: string;
 }
@@ -39,7 +39,7 @@ const Mention = createReactInlineContentSpec(
   {
     type: "mention",
     propSchema: {
-      kind: { default: "page" as "page" | "person" },
+      kind: { default: "page" as "page" | "person" | "task" },
       targetId: { default: "" },
       label: { default: "" },
     },

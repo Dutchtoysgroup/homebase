@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Bell, ChevronRight, CornerLeftUp, ExternalLink, ListTree, X } from "lucide-react";
-import { addSubitemAction, getItemPanel, setReminderAction } from "@/app/actions";
+import { Bell, ChevronRight, CornerLeftUp, ExternalLink, ListTree, NotebookText, X } from "lucide-react";
+import { addSubitemAction, getBacklinksAction, getItemPanel, setReminderAction } from "@/app/actions";
+import type { Backlink } from "@/lib/backlinks";
 import { Popover } from "@/components/database/Popover";
 import { ReminderMenu, reminderLabel } from "@/components/database/notes-parts";
 import { showToast } from "@/components/Toast";
@@ -159,6 +160,8 @@ function ItemPanel({ itemId }: { itemId: string }) {
             </section>
           )}
 
+          <ItemNotes key={`n-${data.id}`} itemId={data.id} />
+
           <section className="item-panel-section" aria-label="Updates">
             <Comments key={`c-${data.id}`} pageId={data.id} variant="item" />
           </section>
@@ -199,5 +202,36 @@ function ItemReminder({ data, onChange }: { data: ItemPanelData; onChange: (v: s
     >
       {(close) => <ReminderMenu value={data.reminder} due={due} today={today} onChange={(v) => (close(), void set(v))} />}
     </Popover>
+  );
+}
+
+/**
+ * Notities bij dit item (4.4): pagina's en notities waarin het item staat, bijvoorbeeld als actiepunt uit notulen.
+ * Alleen wat je zelf kunt openen; niets als er niets is.
+ */
+function ItemNotes({ itemId }: { itemId: string }) {
+  const [links, setLinks] = useState<Backlink[] | null>(null);
+  useEffect(() => {
+    let stale = false;
+    getBacklinksAction(itemId).then((r) => !stale && r.ok && setLinks(r.links.filter((l) => l.via === "tekst")), () => {});
+    return () => {
+      stale = true;
+    };
+  }, [itemId]);
+  if (!links?.length) return null;
+  return (
+    <section className="item-panel-section" aria-label="Notities">
+      <h3><NotebookText aria-hidden /> Notities</h3>
+      <ul className="item-panel-subs">
+        {links.map((l) => (
+          <li key={l.id}>
+            <Link href={`/p/${l.id}`}>
+              {l.icon ? <span aria-hidden>{l.icon} </span> : null}
+              {l.title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

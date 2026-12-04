@@ -8,6 +8,8 @@ export interface SearchHit {
   title: string;
   spaceName: string;
   spaceKind: "private" | "team";
+  /** page, database of row (een rij is een taak of item). */
+  kind: string;
   /** Stukje tekst rond de treffer, met <b>…</b> om de gevonden woorden. Alleen tags <b> en </b>; de rest is ge-escaped. */
   snippet: string;
   updatedAt: Date;
@@ -46,6 +48,7 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
     title: string;
     space_name: string;
     space_kind: "private" | "team";
+    kind: string;
     snippet: string;
     updated_at: Date;
   }>(sql`
@@ -55,7 +58,7 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
       SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
     ),
     query AS (SELECT to_tsquery('dutch', ${tsq}) AS q)
-    SELECT p.id, p.title, s.name AS space_name, s.kind AS space_kind, p.updated_at,
+    SELECT p.id, p.title, p.kind::text AS kind, s.name AS space_name, s.kind AS space_kind, p.updated_at,
            ts_headline('dutch', left(p.search_text, 5000), query.q,
              'StartSel=[[[, StopSel=]]], MaxWords=18, MinWords=6, MaxFragments=1') AS snippet
     FROM pages p
@@ -85,6 +88,7 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
     title: r.title,
     spaceName: r.space_kind === "private" ? "Privé" : r.space_name,
     spaceKind: r.space_kind,
+    kind: r.kind,
     // Eerst escapen, dan pas onze eigen markeringen omzetten naar <b>.
     snippet: escapeHtml(r.snippet ?? "").replaceAll("[[[", "<b>").replaceAll("]]]", "</b>"),
     updatedAt: new Date(r.updated_at),
@@ -96,16 +100,20 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
  * Wat je met @ kunt noemen: pagina's waar je bij kunt, en mensen die deze pagina kunnen openen (op een privé-pagina
  * dus alleen jijzelf, op een gedeelde pagina de leden en wie hem gedeeld kreeg). Wie je noemt, krijgt een melding.
  */
-export async function mentionTargets(user: CurrentUser, input: string, pageId?: string) {
+export async function mentionTargets(user: CurrentUser, input: string, pageId?: string, opts: { anyone?: boolean } = {}) {
   const q = input.trim();
   const pagesFound = q ? await searchPages(user, q, 8) : [];
   const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
   let audience: string[] | null = null;
-  if (pageId) {
+  if (pageId && opts.anyone) {
+    // Een actiepunt (regel met een vinkje): elke collega kan eigenaar worden; zij krijgen geen melding van de notitie.
+    const { getPageAccess } = await import("./access");
+    await getPageAccess(user, pageId);
+  } else if (pageId) {
     const { getPageAccess, pageAudience } = await import("./access");
     await getPageAccess(user, pageId);
     audience = [...(await pageAudience(pageId))].filter((id) => id !== user.id);
-    if (!audience.length) return { pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName })), people: [] };
+    if (!audience.length) return { pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName, kind: p.kind })), people: [] };
   }
   const people = await db.execute<{ id: string; name: string }>(sql`
     SELECT id, name FROM users
@@ -113,7 +121,7 @@ export async function mentionTargets(user: CurrentUser, input: string, pageId?: 
        ${audience ? sql`AND id IN (${sql.join(audience.map((a) => sql`${a}::uuid`), sql`, `)})` : sql``}
      ORDER BY name LIMIT 8`);
   return {
-    pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName })),
+    pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName, kind: p.kind })),
     people: people.map((p) => ({ id: p.id, name: p.name })),
   };
 }

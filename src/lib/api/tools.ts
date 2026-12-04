@@ -290,6 +290,28 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => writeContent(user, i.pageId, i),
   }),
   tool({
+    name: "convert_action_items",
+    description:
+      "Actiepunten uit een notitie of notulen: zet alle open vinkjes (- [ ]) in de tekst om naar taken. Zonder bord in de regel wordt het een to-do voor jezelf; met een @-verwijzing naar een bord een item op dat bord, met de genoemde collega's als eigenaar. 'morgen', 'vrijdag', '12-12' en '!hoog' in de tekst werken als datum en prioriteit. Elke omgezette regel wordt een live chip naar de taak. Geeft created en skipped (met de reden) terug.",
+    input: z.object({ pageId: uuid }),
+    write: true,
+    run: async (user, { pageId }) => (await import("@/lib/action-items")).convertActionItems(user, pageId),
+  }),
+  tool({
+    name: "create_action_item",
+    description:
+      "Eén actiepunt maken, zoals Ctrl+Enter op een regel in een notitie: zonder boardId een to-do voor jezelf, met boardId een item op dat bord met assignees (gebruikers-id's) als eigenaar. Datum en prioriteit mogen in de tekst ('morgen', '!hoog').",
+    input: z.object({
+      text: z.string().min(1).max(300),
+      boardId: uuid.optional(),
+      assignees: z.array(uuid).max(20).optional(),
+      sourcePageId: uuid.optional().describe("De notitie waar het actiepunt uit komt (optioneel)"),
+    }),
+    write: true,
+    run: async (user, i) =>
+      (await import("@/lib/action-items")).createActionItem(user, i.sourcePageId ?? null, { text: i.text, people: i.assignees, pages: i.boardId ? [i.boardId] : [] }),
+  }),
+  tool({
     name: "move_page",
     description: "Verplaats een pagina (met subpagina's) onder een andere pagina of naar de wortel van een ruimte. Vereist volledige toegang op de pagina en bewerkrecht op het doel.",
     input: z.object({ pageId: uuid, ...target }),

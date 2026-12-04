@@ -1,0 +1,99 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { createPage, ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createDatabase, getDatabase } from "@/lib/databases";
+import { boardTargets, convertActionItems, createActionItem, taskChips } from "@/lib/action-items";
+import { readContent, writeContent } from "@/lib/api/content";
+import { runTool } from "@/lib/api/tools";
+import { completeNote } from "@/lib/notes";
+
+/** 4.4: actiepunten uit notities worden to-do's of items, met een live chip in de tekst. */
+
+const stamp = Date.now();
+let ik: CurrentUser, collega: CurrentUser, bord: string, notitie: string, spaceId: string;
+
+beforeAll(async () => {
+  const person = async (name: string): Promise<CurrentUser> => {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `ap-${name}-${stamp}@test.local`, name });
+    return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+  };
+  ik = await person("ik");
+  collega = await person("collega");
+  spaceId = (await ensurePrivateSpace(ik)).id;
+  bord = (await createDatabase(ik, { spaceId }, { title: `Campagnes ${stamp}`, template: "bord" })).id;
+  await sharePage(ik, bord, collega.id, "edit");
+  notitie = (await createPage(ik, { spaceId, title: "Overleg" })).id;
+});
+
+describe("één actiepunt", () => {
+  it("zonder bord: een to-do voor jezelf, met datum uit de tekst", async () => {
+    const r = await createActionItem(ik, notitie, { text: "Offerte opvragen morgen" });
+    expect(r).toMatchObject({ kind: "todo", title: "Offerte opvragen" });
+    const [chip] = await taskChips(ik, [r.id]);
+    expect(chip).toMatchObject({ title: "Offerte opvragen", done: false });
+    expect(chip.missing).toBeFalsy();
+  });
+
+  it("met een bord en een collega: een item met eigenaar", async () => {
+    const r = await createActionItem(ik, notitie, { text: "Banner maken ", people: [collega.id], pages: [notitie, bord] });
+    expect(r).toMatchObject({ kind: "item", databaseId: bord, title: "Banner maken" });
+    const data = await getDatabase(ik, bord);
+    const person = data.schema.properties.find((p) => p.type === "person")!;
+    expect(data.rows.find((x) => x.id === r.id)!.props[person.id]).toEqual([collega.id]);
+    // De collega ziet de chip ook, en hij gaat mee met de status.
+    const [chip] = await taskChips(collega, [r.id]);
+    expect(chip).toMatchObject({ done: false, database: { id: bord } });
+    await completeNote(collega, r.id);
+    expect((await taskChips(ik, [r.id]))[0]).toMatchObject({ done: true, status: { group: "done" } });
+  });
+
+  it("een collega zonder bord kan niet", async () => {
+    await expect(createActionItem(ik, notitie, { text: "Bellen", people: [collega.id] })).rejects.toThrow(/bord/);
+  });
+
+  it("wat je niet kunt zien, is 'missing'", async () => {
+    const r = await createActionItem(ik, notitie, { text: "Privé dingetje" });
+    expect((await taskChips(collega, [r.id]))[0]).toEqual({ id: r.id, missing: true });
+  });
+
+  it("# vindt borden waar je in mag schrijven", async () => {
+    expect(await boardTargets(ik, `Campagnes ${stamp}`)).toEqual([{ id: bord, title: `Campagnes ${stamp}`, isBoard: true }]);
+  });
+});
+
+describe("alle open vinkjes in één keer", () => {
+  it("zet ze om, laat afgevinkte en mislukte staan, en schrijft chips in de tekst", async () => {
+    const page = (await createPage(ik, { spaceId, title: "Notulen" })).id;
+    await writeContent(ik, page, {
+      mode: "replace",
+      blocks: [
+        { type: "checkListItem", props: { checked: false }, content: "Persbericht schrijven vrijdag" },
+        { type: "checkListItem", props: { checked: true }, content: "Al gedaan" },
+        {
+          type: "checkListItem",
+          props: { checked: false },
+          content: [
+            { type: "text", text: "Fotos kiezen ", styles: {} },
+            { type: "mention", props: { kind: "person", targetId: collega.id, label: "collega" } },
+            { type: "mention", props: { kind: "page", targetId: bord, label: "Campagnes" } },
+          ],
+        },
+        { type: "checkListItem", props: { checked: false }, content: [{ type: "text", text: "Zonder bord ", styles: {} }, { type: "mention", props: { kind: "person", targetId: collega.id, label: "collega" } }] },
+      ],
+    });
+    const r = await convertActionItems(ik, page);
+    expect(r.created.map((c) => [c.title, c.kind])).toEqual([["Persbericht schrijven", "todo"], ["Fotos kiezen", "item"]]);
+    expect(r.skipped).toHaveLength(1);
+    const { blocks } = (await readContent(ik, page, "blocks")) as { blocks: { type: string; props: Record<string, unknown>; content: { type: string; props?: Record<string, unknown> }[] }[] };
+    expect(blocks.map((b) => b.type)).toEqual(["paragraph", "checkListItem", "paragraph", "checkListItem"]);
+    expect(blocks[0].content[0]).toMatchObject({ type: "mention", props: { kind: "task", targetId: r.created[0].id } });
+    // Nog een keer: niets meer te doen (de chips tellen niet opnieuw).
+    expect((await convertActionItems(ik, page)).created).toHaveLength(0);
+  });
+
+  it("via de API", async () => {
+    const page = (await createPage(ik, { spaceId, title: "API" })).id;
+    await writeContent(ik, page, { mode: "replace", markdown: "- [ ] Mail sturen\n- [x] Klaar" });
+    const r = (await runTool(ik, "convert_action_items", { pageId: page })) as { created: { title: string }[] };
+    expect(r.created.map((c) => c.title)).toEqual(["Mail sturen"]);
+  });
+});
