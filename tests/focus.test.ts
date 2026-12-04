@@ -254,7 +254,8 @@ describe("focus: server, API en MCP", () => {
 
   it("niemand keek: een afgelopen focus wordt bij het volgende verzoek afgerond; 50 minuten = 2 pomo's", async () => {
     const me = await person("weg");
-    const now = Date.now();
+    // Een vast moment midden op de dag: met "nu" ging de test 's avonds mis, omdat 3 uur later al morgen is.
+    const now = new Date("2026-06-15T08:00:00Z").getTime();
     let f = await saveFocusSettings(me, { focusMinutes: 50, shortBreakMinutes: 10, dailyGoal: 6 }, now);
     expect(f.settings).toMatchObject({ focusMinutes: 50, shortBreakMinutes: 10 });
     await startFocus(me, {}, now);
