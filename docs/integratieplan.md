@@ -699,6 +699,12 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
     voorbeeld als dat kan.
   - **Kleine bijlagen** zoals screenshots en een pdf van een offerte mogen in Homebase.
   - Bij de import (R3) gaan Monday-bijlagen naar Homebase-opslag, want Box-mappen per item aanmaken is te veel werk.
+- **Gebouwd (versie 1.39.0):** een bestandenkolom neemt naast uploads ook **links** (alleen https), met een eigen
+  knop in de cel. Een link naar Box heet in de cel *Box-map* of *Box-bestand*, een SharePoint-link krijgt de
+  bestandsnaam. Boven 25 MB zegt de melding nu dat werkbestanden in Box horen en dat je de link toevoegt met de
+  linkknop. Via de API (`add_row`, `update_row`) kun je ook links zetten; een ongeldige waarde geeft nu een fout in
+  plaats van stil te verdwijnen. Een voorbeeld van een Box-bestand in Homebase kan niet zonder inloggen bij Box; dat
+  laten we zo.
 
 **R44. Zoeken moet ook veldwaarden en updates vinden.**
 - Zoeken kijkt nu naar de titel en de tekst van de pagina (`search_vector` in `drizzle/0001_editor.sql`), niet naar

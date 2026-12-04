@@ -2,13 +2,15 @@
 
 import { awayLabel } from "@/lib/away-model";
 import { useEffect, useRef, useState } from "react";
-import { Check, Mail, MapPin, Paperclip, Phone, Play, Plus, Search, Square } from "lucide-react";
+import { Check, FolderOpen, Link2, Mail, MapPin, Paperclip, Phone, Play, Plus, Search, Square } from "lucide-react";
+import { t } from "@/lib/teksten";
 import { startTimerAction, stopTimerAction } from "@/app/actions";
 import { formatDuration } from "@/lib/time-format";
 import {
   COLOR_LABELS,
   isComputed,
-  parseFileRef,
+  describeFileValue,
+  isFileLink,
   type DateValue,
   type Option,
   type PropValue,
@@ -530,11 +532,12 @@ function FileChips({ refs, onRemove }: { refs: string[]; onRemove?: (ref: string
   return (
     <span className="chips files-chips">
       {refs.map((ref) => {
-        const f = parseFileRef(ref);
+        const f = describeFileValue(ref);
+        const Icon = f.kind === "upload" ? Paperclip : f.kind === "box" || f.kind === "sharepoint" ? FolderOpen : Link2;
         return (
-          <span key={ref} className="file-chip">
-            <a href={`/api/files/${f.id}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title={f.name}>
-              <Paperclip className="inline-icon" aria-hidden />
+          <span key={ref} className={`file-chip file-${f.kind}`}>
+            <a href={f.href} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title={f.kind === "upload" ? f.name : f.href}>
+              <Icon className="inline-icon" aria-hidden />
               {f.name}
             </a>
             {onRemove && (
@@ -555,6 +558,17 @@ function FilesCell({ value, onChange, rowId, property }: CellProps & { rowId: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [linking, setLinking] = useState(false);
+  const [link, setLink] = useState("");
+  const addLink = () => {
+    const url = link.trim();
+    if (!url) return setLinking(false);
+    if (!isFileLink(url)) return setError(t("bestanden.linkFout"));
+    setError(null);
+    setLink("");
+    setLinking(false);
+    if (!refs.includes(url)) onChange([...refs, url]);
+  };
   const upload = async (list: FileList | null) => {
     if (!list?.length) return;
     setBusy(true);
@@ -579,9 +593,37 @@ function FilesCell({ value, onChange, rowId, property }: CellProps & { rowId: st
   return (
     <span className="files-cell" onClick={(e) => e.stopPropagation()}>
       <FileChips refs={refs} onRemove={(ref) => onChange(refs.filter((r) => r !== ref))} />
-      <button type="button" className="icon-btn files-add" aria-label={`Bestand toevoegen aan ${property.name}`} title="Bestand toevoegen" disabled={busy} onClick={() => input.current?.click()}>
+      <button type="button" className="icon-btn files-add" aria-label={`Bestand uploaden naar ${property.name}`} title={t("bestanden.uploaden")} disabled={busy} onClick={() => input.current?.click()}>
         {busy ? "…" : <Plus aria-hidden />}
       </button>
+      <button type="button" className="icon-btn files-add" aria-label={`Link toevoegen aan ${property.name}`} title={`${t("bestanden.linkToevoegen")}. ${t("bestanden.uitleg")}`} onClick={() => setLinking((v) => !v)}>
+        <Link2 aria-hidden />
+      </button>
+      {linking && (
+        <input
+          className="files-link-input"
+          type="url"
+          autoFocus
+          autoComplete="off"
+          data-1p-ignore
+          data-lpignore="true"
+          placeholder={t("bestanden.linkPlaats")}
+          aria-label={t("bestanden.linkPlaats")}
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addLink();
+            }
+            if (e.key === "Escape") {
+              setLink("");
+              setLinking(false);
+            }
+          }}
+          onBlur={addLink}
+        />
+      )}
       <input ref={input} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
       {error && <span className="cell-error" role="alert">{error}</span>}
     </span>

@@ -8,7 +8,7 @@
  * ({kolom:Status}), en een logboek per automatisering.
  */
 import { z } from "zod";
-import { FILTER_OPS, dayOf, type DateValue, type DbSchema, type PropValue, type Property, type Props } from "./db-model";
+import { FILTER_OPS, dayOf, describeFileValue, type DateValue, type DbSchema, type PropValue, type Property, type Props } from "./db-model";
 
 const id = z.string().min(1).max(40);
 const uuid = z.uuid();
@@ -291,6 +291,8 @@ export function valueText(property: Property, value: PropValue | undefined, peop
       const v = value as DateValue;
       return longDay(day) + (v.start.length === 16 ? ` ${v.start.slice(11)}` : "");
     }
+    case "files":
+      return ((value as string[]) ?? []).map((v) => (describeFileValue(v).kind === "upload" ? describeFileValue(v).name : v)).join(", ");
     default:
       return Array.isArray(value) ? value.join(", ") : String(value);
   }

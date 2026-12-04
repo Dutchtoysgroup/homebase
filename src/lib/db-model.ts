@@ -341,10 +341,45 @@ export function sortRows<T extends Row>(rows: T[]): T[] {
 }
 
 const FILE_REF = /^[0-9a-f-]{36}\/[^/\n]{1,255}$/i;
+/** Een link in een bestandenveld (R43): werkbestanden staan in Box (of SharePoint), op het item staat de link. */
+const FILE_LINK = /^https:\/\/[^\s/]+\.[^\s/]+(\/\S*)?$/i;
+export const isFileLink = (v: string) => v.length <= 2000 && FILE_LINK.test(v);
+/** Mag dit in een bestandenveld: een geüpload bestand ("bestand-id/naam") of een https-link. */
+export const isFileValue = (v: unknown): v is string => typeof v === "string" && (FILE_REF.test(v) || isFileLink(v));
+
 /** "bestand-id/naam" uit elkaar halen. */
 export function parseFileRef(ref: string): { id: string; name: string } {
   const i = ref.indexOf("/");
   return { id: ref.slice(0, i), name: ref.slice(i + 1) };
+}
+
+/** Een waarde uit een bestandenveld om te tonen: waar hij heen gaat, hoe hij heet, en of het een upload of een link is. */
+export function describeFileValue(ref: string): { href: string; name: string; kind: "upload" | "box" | "sharepoint" | "link" } {
+  if (!isFileLink(ref)) {
+    const f = parseFileRef(ref);
+    return { href: `/api/files/${f.id}`, name: f.name, kind: "upload" };
+  }
+  let url: URL;
+  try {
+    url = new URL(ref);
+  } catch {
+    return { href: ref, name: ref, kind: "link" };
+  }
+  const host = url.hostname.replace(/^www\./, "");
+  const last = (() => {
+    const seg = url.pathname.split("/").filter(Boolean).pop() ?? "";
+    try {
+      return decodeURIComponent(seg);
+    } catch {
+      return seg;
+    }
+  })();
+  if (/(^|\.)box\.com$/.test(host) || /(^|\.)boxcloud\.com$/.test(host)) {
+    const what = /\/folder\//.test(url.pathname) ? "map" : /\/(file|s)\//.test(url.pathname) ? "bestand" : "link";
+    return { href: ref, name: `Box-${what}`, kind: "box" };
+  }
+  if (/(^|\.)sharepoint\.com$/.test(host)) return { href: ref, name: /\.[a-z0-9]{2,5}$/i.test(last) ? last : "SharePoint", kind: "sharepoint" };
+  return { href: ref, name: last && last.length < 80 ? `${host}/${last}` : host, kind: "link" };
 }
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/);
@@ -402,8 +437,9 @@ export function cleanValue(property: Property, value: unknown): PropValue {
     case "email":
       return typeof value === "string" ? value.trim().slice(0, 254) : null;
     case "files":
-      // Elk bestand als "bestand-id/naam" (het bestand zelf staat in de tabel files, bij de pagina van de rij).
-      return Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string" && FILE_REF.test(v)))].slice(0, 30) : [];
+      // Elk bestand als "bestand-id/naam" (het bestand zelf staat in de tabel files, bij de pagina van de rij), of als
+      // https-link naar Box of SharePoint (R43).
+      return Array.isArray(value) ? [...new Set(value.filter(isFileValue))].slice(0, 30) : [];
     case "relation":
       return Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v)))].slice(0, 100) : [];
     case "id":

@@ -1,4 +1,4 @@
-import { isComputed, PROPERTY_TYPE_LABELS, textTooLong, validDate, type DbSchema, type Props, type PropValue } from "@/lib/db-model";
+import { isComputed, isFileValue, PROPERTY_TYPE_LABELS, textTooLong, validDate, type DbSchema, type Props, type PropValue } from "@/lib/db-model";
 import { formatId, readable, type ComputeContext } from "@/lib/db-compute";
 
 /**
@@ -71,9 +71,12 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
       ];
     }
     case "files": {
-      // Bestanden komen via de app (upload); via de API alleen bestaande verwijzingen ("bestand-id/naam") of leegmaken.
-      const list = (Array.isArray(raw) ? raw : [raw]).filter((v): v is string => typeof v === "string" && /^[0-9a-f-]{36}\/[^/\n]{1,255}$/i.test(v));
-      return list;
+      // Uploaden kan alleen in de app; via de API bestaande verwijzingen ("bestand-id/naam"), https-links (bv. Box, R43)
+      // of leegmaken.
+      const list = (Array.isArray(raw) ? raw : [raw]).filter((v) => v !== null && v !== "");
+      const bad = list.find((v) => !isFileValue(v));
+      if (bad !== undefined) throw new PropError(`Veld "${prop.name}" verwacht bestanden ("bestand-id/naam") of https-links, niet ${JSON.stringify(bad).slice(0, 80)}.`);
+      return list as string[];
     }
     case "timeTracking":
     case "rollup":

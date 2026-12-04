@@ -1,4 +1,5 @@
 import "server-only";
+import { t } from "./teksten";
 import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { files, importJobs, pages, spaces } from "@/db/schema";
@@ -24,7 +25,7 @@ const INLINE_TYPES = new Set([
 export async function saveUpload(user: CurrentUser, pageId: string, file: File) {
   const access = await requirePageLevel(user, pageId, can.edit);
   if (access.page.deletedAt) throw new AccessError("Deze pagina staat in de prullenbak.");
-  if (file.size > MAX_UPLOAD_BYTES) throw new AccessError("Dit bestand is groter dan 25 MB. Zet het in Box en plak de link.");
+  if (file.size > MAX_UPLOAD_BYTES) throw new AccessError(t("bestanden.teGroot"));
   if (file.size === 0) throw new AccessError("Dit bestand is leeg.");
   const contentType = file.type || "application/octet-stream";
   const key = await storage.put(Buffer.from(await file.arrayBuffer()), contentType);
