@@ -68,6 +68,20 @@ describe("kalenderblok: items", () => {
     expect(undated).toBe(1);
   });
 
+  it("alleen de laagste subitems: een item met subitems toont alleen die subitems", () => {
+    const { events } = calendarEvents([board({ databaseId: DB })], { colorBy: "board", label: "none", lowest: true });
+    expect(events.map((e) => e.title)).toEqual(["Post LinkedIn"]);
+    // Staan subitems uit, dan blijft het item gewoon staan.
+    const off = calendarEvents([board({ databaseId: DB, subitemDateProperty: null })], { colorBy: "board", label: "none", lowest: true });
+    expect(off.events.map((e) => e.title)).toEqual(["Nieuwsbrief"]);
+  });
+
+  it("een eindtijd op dezelfde dag komt mee", () => {
+    const withEnd = rows.map((r) => (r.id === "s" ? { ...r, props: { ...r.props, pub: { start: "2026-12-09T10:00", end: "2026-12-09T11:30" } } } : r));
+    const { events } = calendarEvents([board({ databaseId: DB }, { rows: withEnd })], { colorBy: "board", label: "none" });
+    expect(events[1]).toMatchObject({ time: "10:00", endTime: "11:30" });
+  });
+
   it("een andere datumkolom geeft een periode; subitems kunnen uit", () => {
     const { events } = calendarEvents([board({ databaseId: DB, dateProperty: "lt", subitemDateProperty: null })], { colorBy: "board", label: "none" });
     expect(events).toHaveLength(1);

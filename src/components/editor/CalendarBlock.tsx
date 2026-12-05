@@ -95,7 +95,7 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
       }),
     [sources, loaded, pageFilter],
   );
-  const { events, legend, undated } = useMemo(() => calendarEvents(boards, { colorBy: props.colorBy as ColorBy, label: props.label as LabelBy }), [boards, props.colorBy, props.label]);
+  const { events, legend, undated } = useMemo(() => calendarEvents(boards, { colorBy: props.colorBy as ColorBy, label: props.label as LabelBy, lowest: props.lowest === true }), [boards, props.colorBy, props.label, props.lowest]);
   const days = useMemo(() => calendarDays(anchor, range, props.weekends !== false), [anchor, range, props.weekends]);
   const failed = sources.filter((s) => loaded[s.databaseId] === "error");
   const writable = boards.filter((b) => b.canEdit && (b.source.dateProperty ?? defaultDateColumn(b.schema, false)));
@@ -218,9 +218,10 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
                       }}
                       onDragEnd={() => (dragging.current = null)}
                     >
-                      {ev.time && ev.start === day && <span className="cal-time">{ev.time}</span>}
-                      {ev.title}
-                      {ev.label && <span className="calblock-label"> | {ev.label}</span>}
+                      {props.times !== false && ev.time && ev.start === day && <span className="cal-time">{ev.time}{ev.endTime ? `–${ev.endTime}` : ""}</span>}
+                      {props.hideNames ? <span className="sr-only">{ev.title}</span> : ev.title}
+                      {ev.label && <span className="calblock-label">{props.hideNames ? ev.label : ` | ${ev.label}`}</span>}
+                      {props.hideNames && !ev.label && <span aria-hidden>&nbsp;</span>}
                     </Link>
                   ))}
                   {!all && items.length > MAX_PER_DAY && (
@@ -325,6 +326,15 @@ function CalendarSettings({ props, sources, loaded, update }: { props: CalendarP
       </label>
       <label className="row-check">
         <input type="checkbox" checked={props.weekends !== false} onChange={(e) => update({ weekends: e.target.checked })} /> {t("kalenderblok.weekenden")}
+      </label>
+      <label className="row-check">
+        <input type="checkbox" checked={props.times !== false} onChange={(e) => update({ times: e.target.checked })} /> {t("kalenderblok.tijden")}
+      </label>
+      <label className="row-check">
+        <input type="checkbox" checked={props.hideNames === true} onChange={(e) => update({ hideNames: e.target.checked })} /> {t("kalenderblok.namenVerbergen")}
+      </label>
+      <label className="row-check">
+        <input type="checkbox" checked={props.lowest === true} onChange={(e) => update({ lowest: e.target.checked })} /> {t("kalenderblok.laagste")}
       </label>
 
       <fieldset className="calblock-sources">

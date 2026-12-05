@@ -67,6 +67,9 @@ export const calendarSettingsSchema = z.object({
   label: z.enum(LABEL_BY),
   range: z.enum(["month", "week"]),
   weekends: z.boolean(),
+  times: z.boolean().optional(),
+  hideNames: z.boolean().optional(),
+  lowest: z.boolean().optional(),
 });
 export type CalendarSettings = z.infer<typeof calendarSettingsSchema>;
 
@@ -139,6 +142,8 @@ export interface CalendarEvent {
   end: string;
   /** Tijd bij een begin met tijd ("09:30"). */
   time?: string;
+  /** Eindtijd op dezelfde dag ("11:00"), voor "09:30–11:00". */
+  endTime?: string;
   color: Color;
   /** Extra tekst achter de naam: eigenaar of hoofditem. */
   label?: string;
@@ -172,7 +177,7 @@ function asDate(v: unknown): DateValue | null {
  * Alle items van de borden als kalenderitems, met kleur en label. Subitems krijgen de kleur van hun hoofditem en
  * horen bij de groep van hun hoofditem. Een item zonder datum staat er niet in.
  */
-export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy; label: LabelBy }): { events: CalendarEvent[]; legend: LegendEntry[]; undated: number } {
+export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy; label: LabelBy; lowest?: boolean }): { events: CalendarEvent[]; legend: LegendEntry[]; undated: number } {
   const events: CalendarEvent[] = [];
   const legend = new Map<string, LegendEntry>();
   let undated = 0;
@@ -213,7 +218,17 @@ export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy
       return color;
     };
 
+    // "Alleen de laagste subitems" (zoals in Monday): een item met subitems toont alleen zijn subitems.
+    const hasChildren = new Set<string>();
+    if (opts.lowest && subProp && subDate) {
+      for (const r of b.rows) {
+        const p = (r.props[subProp.id] as string[] | null)?.[0];
+        if (p && p !== r.id && byId.has(p)) hasChildren.add(p);
+      }
+    }
+
     for (const row of b.rows) {
+      if (hasChildren.has(row.id)) continue;
       const sub = isSubitemRow(b.schema, row.props);
       const parentId = sub && subProp ? ((row.props[subProp.id] as string[])[0] ?? null) : null;
       const parent = parentId ? byId.get(parentId) : undefined;
@@ -241,6 +256,7 @@ export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy
         start,
         end: end < start ? start : end,
         ...(value.start.length > 10 ? { time: value.start.slice(11, 16) } : {}),
+        ...(value.start.length > 10 && value.end && value.end.length > 10 && value.end.slice(0, 10) === start ? { endTime: value.end.slice(11, 16) } : {}),
         color: colorOf(groupRow, groupRow === row ? cols : itemCols),
         ...(label ? { label } : {}),
         subitem: sub,

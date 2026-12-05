@@ -31,6 +31,12 @@ export interface CalendarProps {
   label: string;
   range: string;
   weekends: boolean;
+  /** Tijden tonen bij items met een tijd (standaard aan). */
+  times: boolean;
+  /** Itemnamen verbergen: alleen een gekleurd blokje (met de naam als tip), of het label. */
+  hideNames: boolean;
+  /** Alleen de laagste subitems: een item met subitems toont alleen zijn subitems. */
+  lowest: boolean;
 }
 
 export const renderers: {
@@ -120,6 +126,9 @@ const CalendarBlock = createReactBlockSpec(
       label: { default: "none" },
       range: { default: "month" },
       weekends: { default: true },
+      times: { default: true },
+      hideNames: { default: false },
+      lowest: { default: false },
     },
     content: "none",
   },

@@ -1914,7 +1914,8 @@ Daarbij:
 - Klik opent het itempaneel, slepen verzet de datum (alleen met bewerkrecht op dat bord), "+" maakt een item op die
   dag (in de eerste groep die meedoet). Elk bord wordt opgehaald met jouw rechten.
 - Via de API en MCP: een blok van type `calendar` in `write_page_content`.
-- Nog open: "alleen de laagste subitems", uren tonen en itemnamen verbergen.
+- Extra's (ook gebouwd): *Tijden tonen* (met eindtijd op dezelfde dag, "10:00–11:30"), *Itemnamen verbergen* (alleen
+  kleur en label, de naam als tip) en *Alleen de laagste subitems* (een item met subitems toont alleen die subitems).
 
 **2. Grafiek over borden.** Het bestaande grafiekblok met meerdere borden als bron, en ook *over tijd* (uit het
 activiteitenlog).
