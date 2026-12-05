@@ -1,4 +1,5 @@
 import "server-only";
+import { maskTeamsUrl } from "./teams";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -268,6 +269,16 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
       for (const u of to) await sendMail(cfg, { to: u.email, subject, ...mail });
       return `e-mail naar ${to.map((u) => u.name).join(", ")}`;
     }
+    case "teams": {
+      const { isTeamsWorkflowUrl, teamsPayload } = await import("./teams");
+      if (!isTeamsWorkflowUrl(a.url)) throw new AccessError("De Teams-link klopt niet (meer).");
+      const link = item && !ctx.deleted ? `${appUrl()}/p/${item.id}` : `${appUrl()}/p/${ctx.boardId}`;
+      const body = teamsPayload({ message: renderTemplate(a.message || "{item} is bijgewerkt", tctx).slice(0, 1000), boardTitle: ctx.boardTitle, itemTitle: tctx.item?.title ?? null, link, automation: ctx.input.name || "Automatisering" });
+      // Geen omleidingen volgen: de server post alleen naar de Microsoft-host die gecontroleerd is.
+      const res = await fetch(a.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "manual", signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`Teams antwoordde met ${res.status}. Klopt de link van de workflow nog?`);
+      return `bericht naar Teams${a.channel ? ` (${a.channel})` : ""}`;
+    }
     case "createItem": {
       const target = a.boardId ?? ctx.boardId;
       const targetBoard = target === ctx.boardId ? { schema: ctx.schema } : await loadTarget(target);
@@ -526,7 +537,11 @@ export async function listAutomations(user: CurrentUser, boardId: string) {
       hidden++;
       continue;
     }
-    out.push({ ...toAutomation(r, a, names), canChange: can.edit(access.level) && (r.createdBy === user.id || can.manage(access.level)) });
+    const canChange = can.edit(access.level) && (r.createdBy === user.id || can.manage(access.level));
+    const shown = toAutomation(r, a, names);
+    // De link van een Teams-workflow is geheim (wie hem heeft, kan in het kanaal posten): alleen voor wie mag wijzigen.
+    if (!canChange) shown.actions = shown.actions.map((x) => (x.type === "teams" ? { ...x, url: maskTeamsUrl(x.url) } : x));
+    out.push({ ...shown, canChange });
   }
   return { automations: out, hidden, canCreate: can.edit(access.level) && !access.page.deletedAt, canManage: can.manage(access.level) };
 }

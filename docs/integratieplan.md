@@ -526,6 +526,8 @@ De nieuwe voorstellen lopen door vanaf **R28**. Eerst twee correcties op de eers
   1. Juridisch laten bevestigen dat de openbare repo genoeg is.
   2. Een commerciële BlockNote XL-licentie nemen.
   3. Het kolommenblok vervangen door een eigen variant.
+- **Besluit (5 december 2026):** geen actie nu. Externen werken er weinig en licht mee; dat hoeft deze gevolgen nu niet
+  te hebben. We komen erop terug als het toch een probleem blijkt.
 
   Mijn advies: route 3 als het klein blijft. Route 2 als jullie meer XL-onderdelen willen, zoals de PDF-export.
   Externen zien in hun eigen scherm (4.11) toch geen pagina's met kolommen. Juridisch telt waarschijnlijk niet wat ze
@@ -576,7 +578,8 @@ De nieuwe voorstellen lopen door vanaf **R28**. Eerst twee correcties op de eers
   - verandert er in Homebase zelf niets. Boven het bord staat *Niet via API en MCP*.
   - Via de API kan het alleen dicht (`block_api_access`); weer openzetten kan alleen in Homebase zelf, zodat een
     AI-assistent zichzelf nooit toegang geeft.
-  - Nog open: het besluit of dit standaard aan moet (vraag 33), en externe weergaven (komen met R35).
+  - **Besluit (5 december 2026):** standaard blijft alles open; wie wil, schermt een bord of ruimte af. Externe
+    weergaven komen met R35.
 
 #### 0.6.2 Een week met vijf mensen (nieuw)
 
@@ -620,6 +623,7 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
   - de updates.
 
   Het bordscherm voor externen blijft een optie voor leveranciers die er echt mee samenwerken.
+- **Besluit (5 december 2026):** er is nog geen eerste externe. Externen (R35 en mijlpaal D) wachten tot dat wel zo is.
 
 **R&D-projectleider (waterval).**
 - Een stap schuift drie dagen op. Wat gebeurt er met de stappen die erop wachten? Schuiven die mee? Telt het weekend
@@ -2039,6 +2043,20 @@ Met "meldingen in Teams" bedoel ik Microsoft Teams, dat jullie al de hele dag op
 Monday heeft deze koppeling ook. Collega's die op dit moment Monday-meldingen in Teams krijgen, missen die dus bij de
 overstap. Technisch loopt het via Microsoft Graph (de mail gaat daar al via) of via een Teams-workflow per kanaal. Of
 het mag, hangt af van het beleid van het moederbedrijf voor de Teams-omgeving.
+
+**Besluit (5 december 2026): alleen kanaalberichten.** Persoonlijke chatmeldingen via Graph komen er niet, want die
+vragen extra rechten in Azure.
+
+**Gebouwd (versie 1.39.0):** de actie *Stuur een bericht naar een Teams-kanaal* in automatiseringen.
+- In Teams maak je bij het kanaal een workflow *Post to a channel when a webhook request is received* (⋯ → Workflows).
+  De link daarvan plak je in de actie, met een naam voor het kanaal en het bericht (met `{item}`, `{bord}`, `{wie}`,
+  `{kolom:Naam}` enzovoort).
+- Het bericht is een kaart met de naam van het item en het bord, de tekst en een knop *Openen in Homebase*.
+- Werkt ook bij terugkerende automatiseringen voor het hele bord en na *item verwijderd*.
+- Veiligheid: de server post alleen naar https-links van Microsoft (`*.logic.azure.com`, `*.powerplatform.com`,
+  `*.webhook.office.com`) en volgt geen omleidingen. De link is geheim: wie de automatisering niet mag wijzigen, ziet
+  alleen de host. Geeft Teams een fout, dan staat die in het logboek van de automatisering.
+- Via de API en MCP: actie `teams {url, channel?, message}` in `save_board_automation`.
 
 ---
 

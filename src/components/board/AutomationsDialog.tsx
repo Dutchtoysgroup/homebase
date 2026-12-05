@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, History, Pencil, Play, Plus, Sparkles, Trash2, X, Zap } from "lucide-react";
+import { isTeamsWorkflowUrl } from "@/lib/teams";
+import { t } from "@/lib/teksten";
 import {
   automationLogAction,
   automationTargetBoards,
@@ -736,11 +738,12 @@ function ActionEditor({
       delete: { type: "delete" },
       addUpdate: { type: "addUpdate", text: "{wie} heeft dit item bijgewerkt." },
       rename: { type: "rename", name: "{item}" },
+      teams: { type: "teams", url: "", channel: "", message: "{item} op het bord {bord} is bijgewerkt door {wie}." },
     };
     onChange(next[type]);
   };
   const available = (Object.keys(ACTION_LABELS) as ActionType[]).filter((t) => {
-    if (boardLevel && !["notify", "email", "createItem"].includes(t)) return false;
+    if (boardLevel && !["notify", "email", "createItem", "teams"].includes(t)) return false;
     if ((t === "setDate" || t === "shiftDate") && !of("date").length) return false;
     if (t === "increment" && !of("number").length) return false;
     if (t === "assign" && !of("person").length) return false;
@@ -802,6 +805,25 @@ function ActionEditor({
             <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-label="Onderwerp" placeholder="Onderwerp" value={x.subject} maxLength={150} onChange={(e) => onChange({ ...x, subject: e.target.value })} />
           )}
           <textarea aria-label="Bericht" rows={x.type === "email" ? 4 : 2} maxLength={x.type === "email" ? 5000 : 500} value={x.message} onChange={(e) => onChange({ ...x, message: e.target.value })} />
+        </div>
+      )}
+      {x.type === "teams" && (
+        <div className="au-wide">
+          <input
+            type="url"
+            autoComplete="off"
+            data-1p-ignore
+            data-lpignore="true"
+            aria-label={t("teams.link")}
+            placeholder={t("teams.linkVoorbeeld")}
+            value={x.url}
+            maxLength={2000}
+            onChange={(e) => onChange({ ...x, url: e.target.value.trim() })}
+          />
+          {x.url && !isTeamsWorkflowUrl(x.url) && <p className="au-error">{t("teams.linkFout")}</p>}
+          <input autoComplete="off" aria-label={t("teams.kanaal")} placeholder={t("teams.kanaal")} value={x.channel ?? ""} maxLength={80} onChange={(e) => onChange({ ...x, channel: e.target.value })} />
+          <textarea aria-label="Bericht" rows={2} maxLength={1000} value={x.message} onChange={(e) => onChange({ ...x, message: e.target.value })} />
+          <p className="muted pop-note">{t("teams.uitleg")}</p>
         </div>
       )}
       {x.type === "createItem" && (

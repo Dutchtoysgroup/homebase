@@ -8,6 +8,7 @@
  * ({kolom:Status}), en een logboek per automatisering.
  */
 import { z } from "zod";
+import { isTeamsWorkflowUrl } from "./teams";
 import { FILTER_OPS, dayOf, describeFileValue, isSubitemRow, type DateValue, type DbSchema, type PropValue, type Property, type Props } from "./db-model";
 
 const id = z.string().min(1).max(40);
@@ -120,6 +121,13 @@ export const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("delete") }),
   z.object({ type: z.literal("addUpdate"), text: text(5000), on: z.literal("parent").optional() }),
   z.object({ type: z.literal("rename"), name: text(300) }),
+  /** 4.12: bericht in een Teams-kanaal, via de link van een Teams-workflow bij dat kanaal. */
+  z.object({
+    type: z.literal("teams"),
+    url: z.string().max(2000).refine(isTeamsWorkflowUrl, "Plak de link van een Teams-workflow (https://…logic.azure.com/… of …powerplatform.com/…)."),
+    channel: text(80).optional(),
+    message: text(1000),
+  }),
 ]);
 export type Action = z.infer<typeof actionSchema>;
 export type ActionType = Action["type"];
@@ -140,6 +148,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   delete: "Verwijder het item",
   addUpdate: "Schrijf een update op het item",
   rename: "Hernoem het item",
+  teams: "Stuur een bericht naar een Teams-kanaal",
 };
 
 /** R55: acties die bij een automatisering op subitems ook het hoofditem kunnen aanpassen (`on: "parent"`). */
@@ -147,7 +156,7 @@ export const PARENT_ACTIONS: ReadonlySet<ActionType> = new Set(["setValue", "cle
 export const onParent = (x: Action | Condition) => "on" in x && x.on === "parent";
 
 /** Acties die zonder item kunnen (terugkerend voor het hele bord, of nadat een item verwijderd is). */
-export const BOARD_ACTIONS: ReadonlySet<ActionType> = new Set(["notify", "email", "createItem"]);
+export const BOARD_ACTIONS: ReadonlySet<ActionType> = new Set(["notify", "email", "createItem", "teams"]);
 
 export const automationInput = z.object({
   name: text(120).default(""),
@@ -445,6 +454,8 @@ function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, s
       return "schrijf een update op het item";
     case "rename":
       return `hernoem het item naar "${a.name}"`;
+    case "teams":
+      return `stuur een bericht naar Teams${a.channel ? ` (${a.channel})` : ""}`;
   }
 }
 
