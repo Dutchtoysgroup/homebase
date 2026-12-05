@@ -624,6 +624,8 @@ Ik heb het plan doorgelopen alsof ik vijf verschillende mensen ben. Per persoon:
 
   Het bordscherm voor externen blijft een optie voor leveranciers die er echt mee samenwerken.
 - **Besluit (5 december 2026):** er is nog geen eerste externe. Externen (R35 en mijlpaal D) wachten tot dat wel zo is.
+  Het gaat bovendien om hooguit één persoon, nooit om influencers of grote groepen (zie 4.11). Een taakscherm of
+  externe weergaven komen er dus niet; delen met een gewoon account is genoeg.
 
 **R&D-projectleider (waterval).**
 - Een stap schuift drie dagen op. Wat gebeurt er met de stappen die erop wachten? Schuiven die mee? Telt het weekend
@@ -1964,6 +1966,12 @@ focustijd.
   bord*; de rondleiding en de gids wijzen het aan. API en MCP: `list_boards`.
 
 ### 4.11 Externen: meekijken en meewerken, standaard niets
+> **Schaal van externen (5 december 2026, van Ricardo):** er komen **nooit** influencers of grote groepen externen bij.
+> Het gaat letterlijk om **één persoon**. Alles over externen in dit plan (4.11, R29–R31, R35, mijlpaal D en fase 5) is
+> daarom veel te groot opgezet. Als die ene persoon erbij komt, is een gewoon account met een gedeelde pagina of een
+> gedeeld bord genoeg, met de rechten die er al zijn. Geen externe weergaven, aparte inlogcode, taakscherm of
+> testset. Ook de licentievraag (R28) en de AVG-vraag (R31) worden daarmee klein.
+
 **Uitgangspunt:** een externe ziet **niets**, behalve wat je expliciet met diegene deelt. Delen gebeurt altijd via
 een **externe weergave**, nooit via een ruimte of een pagina.
 
@@ -2110,7 +2118,7 @@ Het is een ruwe schatting voor één ontwikkelaar met Claude Code.
 | **2b. Projecten (R&D)** | Waterval/Gantt: afhankelijkheden met pijlen, mijlpalen, kritieke pad, basislijn en voortgang per fase, voortbouwend op "Wacht op" en de bestaande tijdlijn. Nodig vóór R&D overstapt, niet vóór marketing | n.v.t. | L |
 | **3. Notities → werk** | Actiepunten, chips, gekoppelde notities | n.v.t. | M |
 | **4. Samenwerken** | Inbox, bord volgen, meldingsvoorkeuren met mail bij @ en antwoorden, deadlineherinneringen als persoonlijke instelling (3 dagen ervoor en op de dag), betere updates, activiteitenlog, Teams-meldingen (als dat mag) | Een melding opent het itempaneel; de badge telt de Inbox | L |
-| **5. Externen** | Externe weergaven, inlogcode, beheer, auditlog, testset en rechtentest | Domein voor externen buiten `IN_APP_HOSTS` laten | L |
+| **5. Externen** | Vervalt grotendeels: het gaat om één persoon (zie 4.11). Een gewoon account met een gedeelde pagina of een gedeeld bord is genoeg | n.v.t. | S |
 | **6. Automatiseren en overzien** | Nieuwe triggers en acties, receptengalerij, dashboards, workload, hubsjablonen | n.v.t. | L |
 | **7. Overstap** | Pariteit afronden, import uit Monday-Excel, proefperiode met collega's (6.2–6.4) | n.v.t. | M |
 
