@@ -33,7 +33,8 @@ describe("startchecklist", () => {
     await setOnboarding(admin, { ...(await getOnboarding()), enabled: false });
     const nina = cu(await upsertUserFromLogin({ entraOid: null, email: `o-nina-${stamp}@test.local`, name: "Nina", onboarding: true }));
     expect((await db.query.users.findFirst({ where: eq(users.id, nina.id) }))?.onboardingPageId).toBeNull();
-  });
+    // Ruimer dan de standaard 5 s: "aan iedereen geven" loopt over alle gebruikers in de gedeelde testdatabase.
+  }, 60_000);
 
   it("vult een checklist die wel is aangemaakt maar nooit gevuld, bij de volgende keer inloggen", async () => {
     const admin = cu(await upsertUserFromLogin({ entraOid: null, email: `o-admin2-${stamp}@test.local`, name: "Beheer", isAdmin: true }));
