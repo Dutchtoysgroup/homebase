@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { ArrowRightLeft, Crown, MailCheck, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowRightLeft, Crown, MailCheck, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
 import { renameSharedSpace, setSharedSpaceMember, setTeamLeadAction, trashSharedSpace } from "@/app/actions";
 import { AccessError, listColleagues } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
@@ -10,6 +10,8 @@ import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
 import { WorkHandover } from "@/components/WorkHandover";
 import { DeadlineMail } from "./DeadlineMail";
+import { ApiAccess } from "./ApiAccess";
+import { t } from "@/lib/teksten";
 import { daysBeforeLabel } from "@/lib/digest-model";
 
 export const metadata = { title: "Ruimte beheren" };
@@ -146,6 +148,12 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
         ) : (
           <p>{space.deadlineMail ? daysBeforeLabel(space.deadlineMailDays) + "." : "Staat (nog) uit voor dit team."}</p>
         )}
+      </section>
+
+      <section className="section">
+        <h2><ShieldOff aria-hidden /> {t("api.ruimteTitel")}</h2>
+        <p className="muted">{t("api.ruimteUitleg")}</p>
+        {canManage ? <ApiAccess spaceId={space.id} blocked={space.apiBlocked} /> : <p>{space.apiBlocked ? t("api.afschermen") + "." : "Beschikbaar via de API en de MCP, met ieders eigen rechten."}</p>}
       </section>
 
       {canManage && members.length > 1 && (

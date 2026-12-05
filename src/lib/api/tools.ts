@@ -17,6 +17,8 @@ import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
 import { COLORS, type Props } from "@/lib/db-model";
 import { readContent, writeContent } from "./content";
+import { runViaApi, stripBlocked } from "@/lib/api-scope";
+import { apiBlockedIds } from "@/lib/api-block";
 import { PropError, readableProps, resolveProps } from "./props";
 import { computeRows } from "@/lib/db-compute";
 import { TIME_ZONE } from "@/lib/automation-model";
@@ -1590,6 +1592,20 @@ export const TOOLS: Tool[] = [
     },
   }),
 
+  tool({
+    name: "block_api_access",
+    description:
+      "Maak een ruimte (spaceId) of een bord of database (databaseId) niet beschikbaar via de API en de MCP, ook niet met jouw sleutel (R32). Daarna kun je er via de API niets meer mee, en verdwijnt het uit zoekresultaten, overzichten en meldingen in de API. Weer beschikbaar maken kan alleen in Homebase zelf (bij het bord: Eigenaar → API en MCP; bij een ruimte: de pagina van de ruimte). Mag wie de ruimte of het bord beheert.",
+    input: z.object({ spaceId: uuid.optional(), databaseId: uuid.optional() }).refine((i) => Boolean(i.spaceId) !== Boolean(i.databaseId), "Geef óf spaceId óf databaseId."),
+    write: true,
+    run: async (user, i) => {
+      const m = await import("@/lib/api-access");
+      if (i.spaceId) await m.setSpaceApiBlocked(user, i.spaceId, true);
+      else await m.setBoardApiBlocked(user, i.databaseId!, true);
+      return { ok: true, message: "Niet meer beschikbaar via de API en de MCP." };
+    },
+  }),
+
   // --- Feedback -------------------------------------------------------------------------------
   tool({
     name: "send_feedback",
@@ -1659,7 +1675,11 @@ export async function runTool(user: CurrentUser, name: string, args: unknown): P
   const parsed = t.input.safeParse(args ?? {});
   if (!parsed.success) throw new ToolError(`Ongeldige invoer: ${z.prettifyError(parsed.error)}`);
   try {
-    return await t.run(user, parsed.data);
+    // R32: binnen de API-scope blijven afgeschermde ruimtes en borden dicht, en vallen ze uit elk antwoord weg.
+    return await runViaApi(async () => {
+      const out = await t.run(user, parsed.data);
+      return stripBlocked(out, await apiBlockedIds());
+    });
   } catch (e) {
     if (e instanceof AccessError) throw new ToolError(e.message || "Geen toegang.", 403);
     if (e instanceof FeedbackError) throw new ToolError(e.message, e.status);

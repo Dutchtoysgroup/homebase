@@ -237,6 +237,8 @@ export const spaces = app.table(
     deadlineMail: boolean("deadline_mail").notNull().default(false),
     /** Hoeveel dagen vóór de deadline de eerste mail gaat (0 = alleen op de dag zelf). Op de dag zelf altijd. */
     deadlineMailDays: integer("deadline_mail_days").notNull().default(3),
+    /** R32: de hele ruimte is niet bereikbaar via de API en de MCP (ook niet met een geldige sleutel). */
+    apiBlocked: boolean("api_blocked").notNull().default(false),
   },
   (t) => [index("spaces_owner_idx").on(t.ownerId)],
 );
@@ -272,6 +274,8 @@ export const pages = app.table(
     icon: text("icon"),
     /** Pagina over de volle breedte van het scherm, zoals in Notion. */
     fullWidth: boolean("full_width").notNull().default(false),
+    /** R32: dit bord (of deze pagina) en alles eronder is niet bereikbaar via de API en de MCP. */
+    apiBlocked: boolean("api_blocked").notNull().default(false),
     /** Volgorde tussen broertjes en zusjes. */
     position: doublePrecision("position").notNull().default(0),
     /** Losse kenmerken, zoals { type: "welcome" } voor de welkomstpagina die nog gevuld moet worden. */

@@ -2397,6 +2397,9 @@ button.mw-stat { cursor: pointer; }
 .board-owner-line { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted-foreground); }
 .board-owner-line > svg { width: 14px; height: 14px; }
 .board-owner-line b { color: var(--foreground); font-weight: 500; }
+.board-api-off { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-foreground); }
+.board-api-off svg { width: 14px; height: 14px; }
+.board-api-setting { margin-top: 10px; }
 .board-owner-trigger { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: inherit; font: inherit; padding: 2px 6px; margin-left: -6px; border-radius: 6px; cursor: pointer; }
 .board-owner-trigger:hover, .board-owner-trigger[aria-expanded="true"] { background: var(--hover); }
 .board-owner-trigger svg { width: 14px; height: 14px; }

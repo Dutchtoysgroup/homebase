@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { auditLog, boardRules, favorites, pageGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
 import { groupOf, isBoard, resolveBoardPerms, type BoardRule } from "./board-model";
+import { API_BLOCKED_MESSAGE, viaApi } from "./api-scope";
 
 export class AccessError extends Error {
   constructor(message = "Je hebt hier geen toegang toe.") {
@@ -122,6 +123,7 @@ export async function getSpaceAccess(user: CurrentUser, spaceId: string) {
   const space = await db.query.spaces.findFirst({ where: eq(spaces.id, spaceId) });
   if (!space) throw new AccessError("Deze ruimte bestaat niet.");
   if (space.deletedAt) throw new AccessError("Deze ruimte staat in de prullenbak. Zet hem eerst terug.");
+  if (space.apiBlocked && viaApi()) throw new AccessError(API_BLOCKED_MESSAGE);
   const result = resolveAccess({
     user,
     space: { kind: space.kind, ownerId: space.ownerId },
@@ -160,10 +162,13 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
   ]);
   if (!space) throw new AccessError("Deze pagina bestaat niet.");
   if (space.deletedAt) throw new AccessError("Deze pagina hoort bij een ruimte in de prullenbak.");
+  // R32: afgeschermd voor de API en MCP. Pas na de leesrechten melden, zodat dit niet verraadt dat iets bestaat.
+  const apiBlocked = viaApi() && (space.apiBlocked || chain.some((p) => p.apiBlocked));
 
   const spaceInput = { user, space: { kind: space.kind, ownerId: space.ownerId }, membership };
   const result = resolveAccess({ ...spaceInput, grants: grantRows.map((g) => g.level) });
   if (!can.read(result.level)) throw new AccessError();
+  if (apiBlocked) throw new AccessError(API_BLOCKED_MESSAGE);
   const viaSpace = can.read(resolveAccess({ ...spaceInput, grants: [] }).level);
 
   // Een item op een bord (of een pagina daaronder): groepen kunnen afgeschermd zijn (src/lib/board-model.ts).

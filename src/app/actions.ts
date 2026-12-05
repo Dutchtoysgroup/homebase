@@ -432,6 +432,23 @@ export async function setBoardOwnerAction(boardId: string, ownerId: string) {
   return r;
 }
 
+/** R32: bord niet beschikbaar via API en MCP (of weer wel). */
+export async function setBoardApiBlockedAction(boardId: string, blocked: boolean) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    await (await import("@/lib/api-access")).setBoardApiBlocked(user, id.parse(boardId), blocked);
+    return { info: await (await boardOwnerLib()).boardOwnerInfo(user, boardId) };
+  });
+}
+
+/** R32: ruimte niet beschikbaar via API en MCP (of weer wel). */
+export async function setSpaceApiBlockedAction(spaceId: string, blocked: boolean) {
+  const user = await requireUser();
+  const r = await commentAction(async () => (await import("@/lib/api-access")).setSpaceApiBlocked(user, id.parse(spaceId), blocked));
+  revalidatePath("/", "layout");
+  return r;
+}
+
 export async function setBoardArchivedAction(boardId: string, archived: boolean) {
   const user = await requireUser();
   const r = await commentAction(async () => {

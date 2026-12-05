@@ -330,6 +330,13 @@
       "when": 1796418493886,
       "tag": "0046_bijlagen_in_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796421074261,
+      "tag": "0047_api_afscherming",
+      "breakpoints": true
     }
   ]
 }

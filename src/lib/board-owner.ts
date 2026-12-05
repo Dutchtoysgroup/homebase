@@ -29,6 +29,9 @@ export interface BoardOwnerInfo {
   /** Mag jij de eigenaar wijzigen en archiveren? */
   canManage: boolean;
   isOwner: boolean;
+  /** R32: dit bord is niet beschikbaar via de API en MCP (zelf), of via zijn ruimte of een pagina erboven. */
+  apiBlocked: boolean;
+  apiBlockedInherited: boolean;
 }
 
 async function log(actor: CurrentUser, action: string, pageId: string, details: Record<string, unknown>) {
@@ -65,6 +68,8 @@ export async function boardOwnerInfo(user: CurrentUser, boardId: string): Promis
     stale: !archivedAt && Date.now() - last.getTime() > STALE_DAYS * 86_400_000,
     canManage,
     isOwner: ownerId === user.id,
+    apiBlocked: access.page.apiBlocked,
+    apiBlockedInherited: access.space.apiBlocked || access.ancestors.some((a) => a.apiBlocked),
   };
 }
 

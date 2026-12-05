@@ -568,6 +568,15 @@ De nieuwe voorstellen lopen door vanaf **R28**. Eerst twee correcties op de eers
   - Neem de MCP expliciet mee in het akkoord van R2.
   - Bouw een schakelaar per ruimte of bord: "niet beschikbaar via API/MCP".
   - Externe weergaven zijn standaard nooit bereikbaar via de MCP.
+- **Gebouwd (versie 1.39.0): de schakelaar.** Bij een bord (Eigenaar → *Niet beschikbaar via API en MCP*) en bij een
+  gedeelde ruimte (pagina van de ruimte → *API en MCP*). Mag wie het bord of de ruimte beheert (bij een bord ook de
+  eigenaar). Staat hij aan, dan:
+  - weigert elke API- en MCP-aanroep het bord of de ruimte met alles erin, ook met iemands eigen sleutel;
+  - verdwijnt het uit elk API-antwoord: zoeken, overzicht, Mijn werk, meldingen (een vangnet over alle tools);
+  - verandert er in Homebase zelf niets. Boven het bord staat *Niet via API en MCP*.
+  - Via de API kan het alleen dicht (`block_api_access`); weer openzetten kan alleen in Homebase zelf, zodat een
+    AI-assistent zichzelf nooit toegang geeft.
+  - Nog open: het besluit of dit standaard aan moet (vraag 33), en externe weergaven (komen met R35).
 
 #### 0.6.2 Een week met vijf mensen (nieuw)
 

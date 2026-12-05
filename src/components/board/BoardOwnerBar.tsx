@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Archive, ArchiveRestore, BellRing, ChevronDown, Crown } from "lucide-react";
-import { boardOwnerCandidatesAction, keepBoardAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction } from "@/app/actions";
+import { Archive, ArchiveRestore, BellRing, ChevronDown, Crown, ShieldOff } from "lucide-react";
+import { boardOwnerCandidatesAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction } from "@/app/actions";
 import type { BoardFollowLevel } from "@/lib/follows";
 import type { BoardOwnerInfo } from "@/lib/board-owner";
 import { STALE_DAYS } from "@/lib/board-owner-model";
@@ -76,6 +76,7 @@ export function BoardOwnerBar({ boardId, initial, follow: initialFollow }: { boa
                 }}
                 pick={(ownerId) => void run(setBoardOwnerAction(boardId, ownerId)).then(close)}
                 archive={() => void run(setBoardArchivedAction(boardId, true)).then(close)}
+                setApi={(blocked) => void run(setBoardApiBlockedAction(boardId, blocked))}
               />
             )}
           </Popover>
@@ -83,6 +84,14 @@ export function BoardOwnerBar({ boardId, initial, follow: initialFollow }: { boa
           <span>
             {t("bord.eigenaar")}: <b>{info.ownerName}</b>
           </span>
+        )}
+        {(info.apiBlocked || info.apiBlockedInherited) && (
+          <>
+            <span className="board-owner-sep" aria-hidden>·</span>
+            <span className="board-api-off" title={info.apiBlocked ? t("api.afschermenUitleg") : t("api.afgeschermdRuimte")}>
+              <ShieldOff aria-hidden /> {t("api.afgeschermdBord")}
+            </span>
+          </>
         )}
         <span className="board-owner-sep" aria-hidden>·</span>
         <BellRing aria-hidden />
@@ -114,7 +123,7 @@ export function BoardOwnerBar({ boardId, initial, follow: initialFollow }: { boa
   );
 }
 
-function OwnerPanel({ info, people, busy, load, pick, archive }: { info: BoardOwnerInfo; people: { id: string; name: string }[] | null; busy: boolean; load: () => void; pick: (id: string) => void; archive: () => void }) {
+function OwnerPanel({ info, people, busy, load, pick, archive, setApi }: { info: BoardOwnerInfo; people: { id: string; name: string }[] | null; busy: boolean; load: () => void; pick: (id: string) => void; archive: () => void; setApi: (blocked: boolean) => void }) {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -140,6 +149,13 @@ function OwnerPanel({ info, people, busy, load, pick, archive }: { info: BoardOw
           <p className="muted small">{t("bord.archiverenUitleg")}</p>
         </>
       )}
+      <label className="setting board-api-setting">
+        <input type="checkbox" checked={info.apiBlocked} disabled={busy} onChange={(e) => setApi(e.target.checked)} />
+        <span>
+          <b>{t("api.afschermen")}</b>
+          <span className="muted small">{info.apiBlockedInherited && !info.apiBlocked ? t("api.afgeschermdRuimte") : t("api.afschermenUitleg")}</span>
+        </span>
+      </label>
     </div>
   );
 }

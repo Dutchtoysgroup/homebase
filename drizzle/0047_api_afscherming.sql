@@ -1,0 +1,2 @@
+ALTER TABLE "app_homebase"."pages" ADD COLUMN "api_blocked" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "app_homebase"."spaces" ADD COLUMN "api_blocked" boolean DEFAULT false NOT NULL;
