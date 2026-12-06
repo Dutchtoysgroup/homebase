@@ -340,5 +340,13 @@ export function useGrid(opts: {
     };
   }, [tableEl]);
 
-  return { cellProps, tableProps, active };
+  /** Wat er van de actieve cel en de selectie op regel `r` valt (zodat een regel weet of hij opnieuw moet). */
+  const rowKey = (r: number) => {
+    const a = active && active.r === r ? `a${active.c}` : "";
+    const multi = range && (range.r2 > range.r1 || range.c2 > range.c1);
+    const inR = range && r >= range.r1 && r <= range.r2 ? `s${range.c1}-${range.c2}${multi ? "m" : ""}` : "";
+    return a + inR;
+  };
+
+  return { cellProps, tableProps, active, rowKey };
 }

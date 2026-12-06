@@ -1,6 +1,6 @@
 {
   "name": "homebase",
-  "version": "1.45.0",
+  "version": "1.45.1",
   "private": true,
   "description": "Eigen werkplek in de stijl van Notion voor de stagiairs van EXIT Toys",
   "type": "module",
@@ -18,7 +18,8 @@
     "db:seed": "node --env-file-if-exists=.env.local --experimental-strip-types scripts/seed.ts",
     "db:local": "bash scripts/local-db.sh",
     "release": "node scripts/bump-version.mjs",
-    "desktop:typecheck": "npm --prefix desktop run typecheck"
+    "desktop:typecheck": "npm --prefix desktop run typecheck",
+    "test:snelheid": "bash scripts/snelheid/run.sh"
   },
   "dependencies": {
     "@azure/identity": "^4.14.1",

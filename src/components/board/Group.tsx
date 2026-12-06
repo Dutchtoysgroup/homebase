@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Archive, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
@@ -27,11 +27,17 @@ import { useGrid } from "./grid";
  * Zoveel items tegelijk op het scherm (R5). Scroll je naar het einde, dan komen de volgende erbij. Een groep met
  * duizend items opent zo even snel als een groep met honderd.
  */
-const CHUNK = 100;
+const CHUNK = 60;
+/**
+ * Bij openen minder: de eerste 30 per groep vullen het scherm ruim, en het bord is zo eerder klaar om te gebruiken
+ * (snelheidstest december 2026: een bord met 1000 items). Scroll je naar het einde van een groep, dan komen er telkens
+ * 60 bij.
+ */
+const FIRST_CHUNK = 30;
 
-/** De eerste `CHUNK` rijen, en meer zodra de onderkant in beeld komt. */
+/** De eerste `FIRST_CHUNK` rijen, en meer zodra de onderkant in beeld komt. */
 function useChunked<T>(rows: T[]) {
-  const [limit, setLimit] = useState(CHUNK);
+  const [limit, setLimit] = useState(FIRST_CHUNK);
   const sentinel = useRef<HTMLTableRowElement | null>(null);
   const more = rows.length > limit;
   useEffect(() => {
@@ -223,6 +229,30 @@ export function Group({
   };
   const acceptsDrop = Boolean(group.id) && canMoveTo(group.id);
 
+  // Regels tekenen alleen opnieuw als er voor die regel iets veranderde (snelheid bij 1000 items). Wat ze verder nodig
+  // hebben (acties, de raster-eigenschappen), halen ze via deze ref op: die is bij elke keer tekenen bijgewerkt.
+  const h = useRef<RowHandlers>(null!);
+  h.current = {
+    api,
+    cellProps: grid.cellProps,
+    roCols,
+    onSelect,
+    onExpand,
+    onDelete,
+    archiveItem: group.archive ? undefined : archiveItem,
+    buttons,
+    moveTargets: allGroups.filter((g) => g.id !== group.id && canMoveTo(g.id)),
+    groupProp,
+    groupId: group.id,
+    allGroups,
+    acceptsDrop,
+    setOver,
+    drop,
+  };
+  const colsKey = columns.map((c) => c.id).join(",");
+  const roKey = [...roCols].sort().join(",");
+  const menuKey = `${buttons.map((b) => b.id + b.label).join(",")}|${h.current.moveTargets.map((g) => g.id + g.name).join(",")}|${group.archive ? 1 : 0}`;
+
   return (
     <section className={`mb-group g-${group.color}`} aria-label={group.name}>
       <header className="mb-group-head">
@@ -362,85 +392,26 @@ export function Group({
             >
               {shown.map((row, r) => (
                 <Fragment key={row.id}>
-                <tr
-                  className={[over === row.id ? "mb-drop-before" : "", selected.has(row.id) ? "is-selected" : ""].filter(Boolean).join(" ") || undefined}
-                  onDragOver={(e) => {
-                    if (!acceptsDrop || !e.dataTransfer.types.includes(DRAG)) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setOver(row.id);
-                  }}
-                  onDragLeave={() => setOver((o) => (o === row.id ? null : o))}
-                  onDrop={(e) => {
-                    e.stopPropagation();
-                    drop(e, row.id);
-                  }}
-                >
-                  <td className="mb-edge">
-                    {editable && (
-                      <input
-                        type="checkbox"
-                        className="mb-select"
-                        aria-label={t("bulk.selecteer", { item: row.title || "Naamloos" })}
-                        checked={selected.has(row.id)}
-                        onChange={(e) => onSelect([row.id], e.target.checked)}
-                      />
-                    )}
-                    {editable && (
-                      <span
-                        className="mb-handle"
-                        draggable
-                        title="Slepen om te verplaatsen"
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData(DRAG, row.id);
-                          e.dataTransfer.effectAllowed = "move";
-                        }}
-                      >
-                        <GripVertical aria-hidden />
-                      </span>
-                    )}
-                  </td>
-                  <td {...grid.cellProps(r, 0)} className={cls("mb-title", grid.cellProps(r, 0).className)}>
-                    <div className="mb-title-wrap">
-                      <SubitemToggle count={subitems.get(row.id)?.length ?? 0} open={expanded.has(row.id)} canAdd={editable} onClick={() => onExpand(row.id)} />
-                      <ItemTitle row={row} editable={editable} onRename={(title) => void api.updateRow(row.id, { title })} />
-                    </div>
-                    <ItemMenu
-                      row={row}
-                      buttons={buttons}
-                      onButton={async (b) => {
-                        const r = await runButtonAction(b.id, row.id);
-                        showToast(r.ok ? (r.ran ? `${b.label}: gedaan` : r.message) : r.error, { error: !r.ok || !r.ran });
-                        void api.reload();
-                      }}
-                      groups={allGroups.filter((g) => g.id !== group.id && canMoveTo(g.id))}
-                      editable={editable}
-                      onMove={(gid) => {
-                        void api.updateRow(row.id, { props: { [groupProp.id]: gid } });
-                        const to = allGroups.find((g) => g.id === gid)?.name ?? "";
-                        showToast(t("archief.verplaatst", { item: row.title || "Naamloos", groep: to }), {
-                          action: { label: t("ongedaan"), run: () => void api.updateRow(row.id, { props: { [groupProp.id]: group.id || null } }) },
-                        });
-                      }}
-                      onArchive={group.archive ? undefined : () => void archiveItem(row)}
-                      onDelete={() => onDelete(row)}
-                    />
-                  </td>
-                  {columns.map((c, i) => (
-                    <td key={c.id} {...grid.cellProps(r, i + 1)} className={cls(`mb-cell mb-t-${c.type}`, [grid.cellProps(r, i + 1).className, c.id === dueId && dueClass(row.props[c.id], statusGroupOf(statusCol, row.props[statusCol?.id ?? ""] ?? null), today)].filter(Boolean).join(" "))}>
-                      <BoardCell
-                        rowId={row.id}
-                        column={c}
-                        value={row.props[c.id] ?? null}
-                        people={people}
-                        editable={editable && !roCols.has(c.id)}
-                        onChange={(value) => void api.updateRow(row.id, { props: { [c.id]: value } })}
-                        onCreateOption={(name) => api.createOption(c.id, name)}
-                      />
-                    </td>
-                  ))}
-                  <td />
-                </tr>
+                <ItemRow
+                  row={row}
+                  r={r}
+                  h={h}
+                  columns={columns}
+                  colsKey={colsKey}
+                  schema={schema}
+                  people={people}
+                  editable={editable}
+                  roKey={roKey}
+                  dueId={dueId}
+                  statusId={statusCol?.id}
+                  today={today}
+                  selected={selected.has(row.id)}
+                  over={over === row.id}
+                  expanded={expanded.has(row.id)}
+                  subCount={subitems.get(row.id)?.length ?? 0}
+                  gridKey={grid.rowKey(r)}
+                  menuKey={menuKey}
+                />
                 {expanded.has(row.id) && (
                   <SubitemRows
                     parent={row}
@@ -623,3 +594,161 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onArchive,
     </Popover>
   );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Eén regel
+// ---------------------------------------------------------------------------------------------
+
+interface RowHandlers {
+  api: DatabaseApi;
+  cellProps: (r: number, c: number) => Record<string, unknown> & { className: string };
+  roCols: Set<string>;
+  onSelect: (rowIds: string[], on: boolean) => void;
+  onExpand: (rowId: string) => void;
+  onDelete: (row: Row) => void;
+  archiveItem?: (row: Row) => void;
+  buttons: { id: string; label: string }[];
+  moveTargets: Option[];
+  groupProp: Property;
+  groupId: string;
+  allGroups: Option[];
+  acceptsDrop: boolean;
+  setOver: React.Dispatch<React.SetStateAction<string | null>>;
+  drop: (e: React.DragEvent, beforeId: string | null) => void;
+}
+
+interface ItemRowProps {
+  row: Row;
+  r: number;
+  h: MutableRefObject<RowHandlers>;
+  columns: Property[];
+  /** Welke kolommen er staan; samen met `schema` genoeg om te weten of de kolommen veranderden. */
+  colsKey: string;
+  schema: DbSchema;
+  people: People;
+  editable: boolean;
+  roKey: string;
+  dueId?: string;
+  statusId?: string;
+  today: string;
+  selected: boolean;
+  over: boolean;
+  expanded: boolean;
+  subCount: number;
+  /** De actieve cel en selectie in het raster, voor zover ze deze regel raken. */
+  gridKey: string;
+  /** Knoppen, groepen om naartoe te verplaatsen en of dit de archiefgroep is (voor het menu). */
+  menuKey: string;
+}
+
+const sameRow = (a: Row, b: Row) => a === b || (a.title === b.title && a.updatedAt === b.updatedAt && JSON.stringify(a.props) === JSON.stringify(b.props));
+
+const ItemRow = memo(
+  function ItemRow({ row, r, h, columns, people, editable, dueId, statusId, today, selected, over, expanded, subCount }: ItemRowProps) {
+    const { api, cellProps, roCols, groupProp, groupId, allGroups } = h.current;
+    const statusCol = statusId ? columns.find((c) => c.id === statusId) : undefined;
+    const cls = (base: string, extra: string) => [base, extra].filter(Boolean).join(" ");
+    return (
+      <tr
+        className={[over ? "mb-drop-before" : "", selected ? "is-selected" : ""].filter(Boolean).join(" ") || undefined}
+        onDragOver={(e) => {
+          if (!h.current.acceptsDrop || !e.dataTransfer.types.includes(DRAG)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          h.current.setOver(row.id);
+        }}
+        onDragLeave={() => h.current.setOver((o) => (o === row.id ? null : o))}
+        onDrop={(e) => {
+          e.stopPropagation();
+          h.current.drop(e, row.id);
+        }}
+      >
+        <td className="mb-edge">
+          {editable && (
+            <input
+              type="checkbox"
+              className="mb-select"
+              aria-label={t("bulk.selecteer", { item: row.title || "Naamloos" })}
+              checked={selected}
+              onChange={(e) => h.current.onSelect([row.id], e.target.checked)}
+            />
+          )}
+          {editable && (
+            <span
+              className="mb-handle"
+              draggable
+              title="Slepen om te verplaatsen"
+              onDragStart={(e) => {
+                e.dataTransfer.setData(DRAG, row.id);
+                e.dataTransfer.effectAllowed = "move";
+              }}
+            >
+              <GripVertical aria-hidden />
+            </span>
+          )}
+        </td>
+        <td {...cellProps(r, 0)} className={cls("mb-title", cellProps(r, 0).className)}>
+          <div className="mb-title-wrap">
+            <SubitemToggle count={subCount} open={expanded} canAdd={editable} onClick={() => h.current.onExpand(row.id)} />
+            <ItemTitle row={row} editable={editable} onRename={(title) => void h.current.api.updateRow(row.id, { title })} />
+          </div>
+          <ItemMenu
+            row={row}
+            buttons={h.current.buttons}
+            onButton={async (b) => {
+              const res = await runButtonAction(b.id, row.id);
+              showToast(res.ok ? (res.ran ? `${b.label}: gedaan` : res.message) : res.error, { error: !res.ok || !res.ran });
+              void h.current.api.reload();
+            }}
+            groups={h.current.moveTargets}
+            editable={editable}
+            onMove={(gid) => {
+              void api.updateRow(row.id, { props: { [groupProp.id]: gid } });
+              const to = allGroups.find((g) => g.id === gid)?.name ?? "";
+              showToast(t("archief.verplaatst", { item: row.title || "Naamloos", groep: to }), {
+                action: { label: t("ongedaan"), run: () => void h.current.api.updateRow(row.id, { props: { [groupProp.id]: groupId || null } }) },
+              });
+            }}
+            onArchive={h.current.archiveItem ? () => void h.current.archiveItem?.(row) : undefined}
+            onDelete={() => h.current.onDelete(row)}
+          />
+        </td>
+        {columns.map((c, i) => (
+          <td
+            key={c.id}
+            {...cellProps(r, i + 1)}
+            className={cls(`mb-cell mb-t-${c.type}`, [cellProps(r, i + 1).className, c.id === dueId && dueClass(row.props[c.id], statusGroupOf(statusCol, row.props[statusCol?.id ?? ""] ?? null), today)].filter(Boolean).join(" "))}
+          >
+            <BoardCell
+              rowId={row.id}
+              column={c}
+              value={row.props[c.id] ?? null}
+              people={people}
+              editable={editable && !roCols.has(c.id)}
+              onChange={(value) => void h.current.api.updateRow(row.id, { props: { [c.id]: value } })}
+              onCreateOption={(name) => h.current.api.createOption(c.id, name)}
+            />
+          </td>
+        ))}
+        <td />
+      </tr>
+    );
+  },
+  (a, b) =>
+    a.r === b.r &&
+    a.colsKey === b.colsKey &&
+    a.schema === b.schema &&
+    a.people === b.people &&
+    a.editable === b.editable &&
+    a.roKey === b.roKey &&
+    a.dueId === b.dueId &&
+    a.statusId === b.statusId &&
+    a.today === b.today &&
+    a.selected === b.selected &&
+    a.over === b.over &&
+    a.expanded === b.expanded &&
+    a.subCount === b.subCount &&
+    a.gridKey === b.gridKey &&
+    a.menuKey === b.menuKey &&
+    sameRow(a.row, b.row),
+);

@@ -202,10 +202,32 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   - **Archiefgroepen.** In het menu van een groep: *Archiefgroep maken*. Zo'n groep staat dicht, toont alleen het
     aantal, en laadt zijn items pas als je hem openklapt. Subitems gaan mee met de groep van hun hoofditem. De API
     (`get_database`) geeft wel altijd alle rijen.
-  - **Lange groepen** tekenen 100 items tegelijk; scroll je naar het einde, dan komen de volgende erbij (geen volledige
-    virtualisatie; dat bleek niet nodig).
+  - **Lange groepen** tekenen eerst 30 items en daarna telkens 60 (sinds 1.45.1; eerst 100); scroll je naar het
+    einde, dan komen de volgende erbij (geen volledige virtualisatie; dat bleek niet nodig).
   - Gemeten met 1000 items: alles laden 22 ms op de server, wijzigingen ophalen 6 ms; in de browser (productiebuild)
     staat de eerste regel er na ongeveer 0,5 seconde, met 200 getekende regels in plaats van 1000. Doel gehaald.
+  - **Snelheidstest (versie 1.45.1).** Sinds 1.38 kwamen er veel functies bij (kolommen, subitems, werkbalk, bordkop);
+    een nieuwe meting gaf 1,2 à 1,4 seconde tot de eerste regels. Daarom:
+    - een groep tekent eerst 30 items en daarna telkens 60 (was 100);
+    - een regel tekent alleen opnieuw als zijn eigen gegevens, de kolommen of zijn selectie veranderen (`ItemRow` met
+      `memo` in `Group.tsx`, `rowKey` in `grid.ts`); inklappen of aanvinken tekent geen 150 regels meer opnieuw;
+    - tekst, link, e-mail en telefoon blijven op één regel (afgekapt met …), zoals in Monday.
+  - Gemeten met 1000 items, 300 subitems en 10 kolommen, productiebuild, 4 kernen:
+
+    | | Vóór | Na | Na, cpu 4× trager |
+    |---|---|---|---|
+    | Eerste regels zichtbaar | 1,15–1,37 s | 0,55–0,85 s | 1,65–1,87 s |
+    | Te gebruiken (knoppen reageren) | 2,4–2,6 s | 1,0–1,3 s | 3,1–3,9 s |
+    | Getekende regels / DOM-knopen | 520 / 33.700 | 170 / 10.500 | |
+    | Langste blokkade | 937 ms | 230–300 ms | |
+    | Groep inklappen | ca. 800 ms | ca. 200 ms | ca. 930 ms |
+    | Item aanvinken | | 140–200 ms | ca. 770 ms |
+    | Zoeken | 150–200 ms | 70–90 ms | ca. 300 ms |
+
+    De server doet 25 ms over het hele bord; de pagina is 130 KB (ingepakt). **Doel gehaald** op een gewone laptop.
+    Op een trage of drukke laptop (4× trager) staat het bord er binnen 2 seconden.
+  - **Zelf meten:** `bash scripts/snelheid/run.sh` (wist de testdatabase, bouwt de productieversie en meet in
+    Chromium; met `run.sh 4` vier keer trager). Uitkomst in `$TMPDIR/homebase-snelheid/meting.json`.
 
 **R6. Subitems met eigen kolommen: kies het eenvoudigste model.**
 - In 5.3 staat nu "een verborgen subitem-database per bord". Dat zet extra druk op:
@@ -307,7 +329,7 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
 - Er zijn veel unittests. Voor borden zijn ook nodig:
   - **end-to-end-tests in de browser** (Playwright staat al klaar in de omgeving) voor de belangrijkste stromen: item
     maken, status zetten, afvinken in Mijn werk en een deadlinemail;
-  - een snelheidstest met een groot bord;
+  - een snelheidstest met een groot bord (**gebouwd**, `scripts/snelheid/`, zie R5);
   - de rechtenmatrix voor externen (4.11).
 
 ### 0.3 Eindgebruiker en UX

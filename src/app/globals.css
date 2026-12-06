@@ -2758,3 +2758,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mb-werkbalk:has(.mb-view-tools:not(:empty)) > :not(.mb-new) .lbl,
   .mb-werkbalk:has(.mb-view-tools:not(:empty)) .mb-view-tools .lbl { display: none; }
 }
+
+/* Een bord houdt elke regel op één hoogte, zoals Monday: lange tekst en links eindigen op "…" (bij openen zie je alles). */
+.mb-table td:is(.mb-t-text, .mb-t-url, .mb-t-email, .mb-t-phone) .cell-button { display: block; width: 100%; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-table td:is(.mb-t-text, .mb-t-url, .mb-t-email, .mb-t-phone) .cell-button * { white-space: nowrap; }
