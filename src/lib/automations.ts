@@ -1,5 +1,6 @@
 import "server-only";
 import { maskTeamsUrl } from "./teams";
+import { maskWebhookUrl } from "./webhook-model";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -19,6 +20,7 @@ import {
   onParent,
   localParts,
   recurringDue,
+  valueText,
   referencedTargets,
   renderTemplate,
   triggerSchema,
@@ -32,7 +34,8 @@ import {
   type Trigger,
 } from "./automation-model";
 import { resolveBoardPerms } from "./board-model";
-import { addDays, dayOf, dbSchemaSchema, isComputed, matches, schemaForLevel, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
+import { addDays, dayOf, dbSchemaSchema, isComputed, isSubitemRow, matches, schemaForLevel, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
+import { noteDoneProperty } from "./notes-model";
 import { can } from "./permissions";
 
 /**
@@ -306,8 +309,101 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
     case "rename":
       await set({}, renderTemplate(a.name, tctx).slice(0, 300));
       break;
+    case "complete": {
+      const scoped = schemaForLevel(ctx.schema, isSubitemRow(ctx.schema, item!.props));
+      const status = scoped.properties.find((p) => p.type === "status" && p.id !== ctx.schema.board?.groupProperty);
+      if (status) {
+        const done = status.options?.find((o) => o.group === "done");
+        if (!done) throw new AccessError(`"${status.name}" heeft geen optie in de groep Klaar.`);
+        if (item!.props[status.id] === done.id) return `overgeslagen (${describeAction(a, ctx.schema, ctx.people)}: staat al op klaar)`;
+        await set({ [status.id]: done.id });
+        break;
+      }
+      const box = noteDoneProperty(scoped);
+      if (!box) throw new AccessError("Dit bord heeft geen status en geen vinkje Klaar.");
+      if (item!.props[box.id] === true) return `overgeslagen (${describeAction(a, ctx.schema, ctx.people)}: staat al op klaar)`;
+      await set({ [box.id]: true });
+      break;
+    }
+    case "todo": {
+      const to = await recipientsOf(a.to, ctx);
+      if (!to.length) return "to-do: niemand die het item mag zien";
+      const notes = await import("./notes");
+      let day = a.dateColumn && tctx.item ? dayOf(tctx.item.props[a.dateColumn] ?? null) : null;
+      if (!day && typeof a.days === "number") day = addDays(today, a.days);
+      const title = renderTemplate(a.title || "{item}", tctx).slice(0, 300).trim() || "To-do";
+      // Een link met het id van het item: zo staat de to-do bij het item onder Notities (verwijzingen).
+      const md = (s: string) => s.replace(/([\\[\]()*_`#<>])/g, "\\$1");
+      const where = tctx.item && !ctx.deleted ? ` bij [${md(tctx.item.title || "Naamloos")}](${appUrl()}/p/${tctx.item.id})` : "";
+      const markdown = `Van de automatisering "${md(ctx.input.name || "Automatisering")}" op het bord [${md(ctx.boardTitle || "Bord")}](${appUrl()}/p/${ctx.boardId})${where}.`;
+      for (const u of to) await notes.quickAddTask(u, title, day, markdown);
+      return `to-do "${title}" voor ${to.map((u) => u.name).join(", ")}`;
+    }
+    case "meeting": {
+      const { mailConfig, sendMail } = await import("./mail");
+      const cfg = mailConfig();
+      if (!cfg) throw new AccessError("Mail versturen staat op deze server niet ingesteld.");
+      const when = item!.props[a.dateColumn] as DateValue | null;
+      if (!when?.start) return `overgeslagen (${describeAction(a, ctx.schema, ctx.people)}: datum is leeg)`;
+      const to = await recipientsOf(a.to, ctx);
+      if (!to.length) return "uitnodiging: niemand die het item mag zien";
+      const { buildInvite } = await import("./ics");
+      const subject = renderTemplate(a.title || "{item}", tctx).slice(0, 150).trim() || "Afspraak";
+      const message = renderTemplate(a.message, tctx);
+      const link = `${appUrl()}/p/${item!.id}`;
+      const invite = buildInvite({
+        // Vast per automatisering en item: een nieuwe datum werkt dezelfde afspraak bij.
+        uid: `${ctx.automation.id}.${item!.id}@homebase`,
+        sequence: Math.max(0, Math.floor((ctx.now.getTime() - Date.UTC(2026, 0, 1)) / 1000)),
+        organizer: { name: cfg.fromName, email: cfg.from },
+        attendees: to.map((u) => ({ name: u.name, email: u.email })),
+        title: subject,
+        description: `${message}\n\n${link}`.trim(),
+        url: link,
+        start: when.start,
+        end: when.end ?? null,
+        minutes: a.minutes,
+        now: ctx.now,
+      });
+      const mail = automationMail({ subject, message, boardTitle: ctx.boardTitle, itemTitle: tctx.item?.title ?? null, link, automation: ctx.input.name || "Automatisering" });
+      for (const u of to) await sendMail(cfg, { to: u.email, subject, ...mail, invite });
+      return `uitnodiging naar ${to.map((u) => u.name).join(", ")}`;
+    }
+    case "webhook": {
+      const { isWebhookUrl, webhookPayload } = await import("./webhook-model");
+      if (!isWebhookUrl(a.url)) throw new AccessError("Het webhook-adres is niet (meer) toegestaan.");
+      const { postWebhook } = await import("./webhook");
+      const link = (id: string) => `${appUrl()}/p/${id}`;
+      const payload = webhookPayload(
+        {
+          automation: { id: ctx.automation.id, name: ctx.input.name || "Automatisering" },
+          board: { id: ctx.boardId, title: ctx.boardTitle, url: link(ctx.boardId) },
+          item: tctx.item ? { id: tctx.item.id, title: tctx.item.title, url: link(tctx.item.id), values: await visibleValues(ctx, tctx.item.props) } : null,
+          actor: { name: ctx.actor.name },
+          message: renderTemplate(a.message || "{item} is bijgewerkt door {wie}.", tctx).slice(0, 1000),
+        },
+        ctx.now,
+      );
+      const status = await postWebhook(a.url, payload, a.secret || null);
+      if (status < 200 || status >= 300) throw new Error(`De webhook antwoordde met ${status}.`);
+      break;
+    }
   }
   return describeAction(a, ctx.schema, ctx.people);
+}
+
+/** De waarden van een item als tekst per kolomnaam, zonder kolommen die de eigenaar van de automatisering niet ziet. */
+async function visibleValues(ctx: RunContext, props: Props): Promise<Record<string, string>> {
+  const access = await getPageAccess(ctx.runner, ctx.boardId);
+  const perms = resolveBoardPerms(await loadBoardRules(ctx.boardId), ctx.runner.id, can.manage(access.level));
+  const scoped = schemaForLevel(ctx.schema, isSubitemRow(ctx.schema, props));
+  const out: Record<string, string> = {};
+  for (const p of scoped.properties) {
+    if (perms.hiddenColumns.has(p.id) || p.type === "relation" || out[p.name] !== undefined) continue;
+    const text = valueText(p, props[p.id], ctx.people);
+    if (text) out[p.name] = text.slice(0, 2000);
+  }
+  return out;
 }
 
 async function loadTarget(boardId: string) {
@@ -540,7 +636,12 @@ export async function listAutomations(user: CurrentUser, boardId: string) {
     const canChange = can.edit(access.level) && (r.createdBy === user.id || can.manage(access.level));
     const shown = toAutomation(r, a, names);
     // De link van een Teams-workflow is geheim (wie hem heeft, kan in het kanaal posten): alleen voor wie mag wijzigen.
-    if (!canChange) shown.actions = shown.actions.map((x) => (x.type === "teams" ? { ...x, url: maskTeamsUrl(x.url) } : x));
+    // Net zo voor het adres en de sleutel van een webhook.
+    if (!canChange) {
+      shown.actions = shown.actions.map((x) =>
+        x.type === "teams" ? { ...x, url: maskTeamsUrl(x.url) } : x.type === "webhook" ? { ...x, url: maskWebhookUrl(x.url), secret: x.secret ? "••••" : undefined } : x,
+      );
+    }
     out.push({ ...shown, canChange });
   }
   return { automations: out, hidden, canCreate: can.edit(access.level) && !access.page.deletedAt, canManage: can.manage(access.level) };
@@ -583,6 +684,11 @@ async function validate(user: CurrentUser, boardId: string, a: AutomationInput, 
       if (x.type === "increment" && p.type !== "number") throw new AccessError(`"${p.name}" is geen getalkolom.`);
       if (x.type === "assign" && p.type !== "person") throw new AccessError(`"${p.name}" is geen persoonskolom.`);
     }
+    if ((x.type === "todo" || x.type === "meeting") && x.dateColumn) {
+      const p = schema.properties.find((q) => q.id === x.dateColumn);
+      if (!p || p.type !== "date") throw new AccessError(`"${p?.name ?? "Deze kolom"}" is geen datumkolom.`);
+    }
+    if (x.type === "meeting" && !x.to.users.length && !x.to.columns.length && !x.to.creator && !x.to.actor) throw new AccessError("Kies wie de uitnodiging krijgt.");
     if (x.type === "createItem" && x.boardId && x.boardId !== boardId) {
       const target = await getPageAccess(user, x.boardId).catch(() => null);
       if (!target || target.page.kind !== "database" || !can.edit(target.level)) throw new AccessError("Je mag op het gekozen doelbord geen items maken.");
@@ -600,7 +706,7 @@ async function validate(user: CurrentUser, boardId: string, a: AutomationInput, 
   const boardLevel = (t.type === "recurring" && !t.perItem) || t.type === "itemDeleted";
   if (boardLevel) {
     const bad = a.actions.find((x) => !BOARD_ACTIONS.has(x.type));
-    if (bad) throw new AccessError(`"${describeAction(bad, schema)}" heeft een item nodig. ${t.type === "recurring" ? 'Zet "voor elk item" aan, of kies een melding, e-mail of nieuw item.' : "Na verwijderen kan alleen een melding, e-mail of nieuw item."}`);
+    if (bad) throw new AccessError(`"${describeAction(bad, schema)}" heeft een item nodig. ${t.type === "recurring" ? 'Zet "voor elk item" aan, of kies een melding, e-mail, to-do, webhook of nieuw item.' : "Na verwijderen kan alleen een melding, e-mail, to-do, webhook of nieuw item."}`);
     if (t.type === "recurring" && a.conditions.length) throw new AccessError('Voorwaarden gelden per item; zet "voor elk item" aan om ze te gebruiken.');
   }
   // R55: op subitems. Het bord moet subitems hebben; kolommen moeten bij het juiste niveau horen.
@@ -618,6 +724,7 @@ async function validate(user: CurrentUser, boardId: string, a: AutomationInput, 
   for (const x of a.actions) {
     if (onParent(x) && !PARENT_ACTIONS.has(x.type)) throw new AccessError(`"${describeAction(x, schema)}" kan niet op het hoofditem.`);
     if (sub && !onParent(x) && (x.type === "moveToGroup" || x.type === "archive")) throw new AccessError("Een subitem zit niet zelf in een groep; verplaats of archiveer het hoofditem.");
+    if ((x.type === "todo" || x.type === "meeting") && x.dateColumn && !fits(sub, x.dateColumn)) throw new AccessError(`"${name(x.dateColumn)}" hoort niet bij de ${sub ? "subitems" : "items"}.`);
     if ("column" in x && !fits(sub && !onParent(x), x.column)) throw new AccessError(`"${name(x.column)}" hoort niet bij ${onParent(x) ? "het hoofditem" : sub ? "de subitems" : "de items"}.`);
   }
   for (const x of a.actions) actionSchema.parse(x);

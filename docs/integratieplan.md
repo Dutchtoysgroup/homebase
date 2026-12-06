@@ -1882,6 +1882,27 @@ Een tabel `item_activity` legt elke kolomwijziging vast: wie, wat, van, naar en 
 
 Daarnaast komt er een **galerij met recepten** voor de hele werkplek.
 
+**Gebouwd (versie 1.40.0): de nieuwe acties.** Teams stond er al (4.12); erbij kwamen:
+- **Zet het item op klaar**: de status naar de eerste optie in de groep Klaar (of het vinkje Klaar). Bij een
+  automatisering op subitems ook *bij het hoofditem*, dus "als een subitem klaar is, zet het hoofditem op klaar".
+- **Maak een to-do**: in de Notities van de ontvangers (personen uit een kolom, de maker, wie het startte of vaste
+  collega's), alleen voor wie het item mag zien. Met de datum uit een datumkolom, vandaag + een aantal dagen, of
+  zonder datum. In de to-do staat een link naar het item, dus het item toont hem onder Notities (alleen voor de
+  eigenaar van de to-do). Kan ook zonder item (elke week een to-do).
+- **Stuur een uitnodiging voor Outlook**: een mail met een echte uitnodiging (iCalendar, *Accepteren* in Outlook) op
+  de datum van een kolom. Met tijd en eindtijd, met tijd en een duur, of de hele dag (bij een periode meer dagen).
+  Per automatisering en item is het dezelfde afspraak: draait hij opnieuw met een andere datum, dan schuift de
+  afspraak mee. Gaat via de mailbox van Homebase (Graph met Mail.Send, als MIME-bericht; of SMTP), dus er is geen
+  extra recht in Azure nodig. De organisator is de mailbox van Homebase.
+- **Roep een webhook aan**: een POST met JSON (bord, item met zijn kolommen als tekst, wie het startte, een bericht)
+  naar een https-adres op internet, voor Power Automate, Zapier of Make. Met een geheime sleutel staat de
+  HMAC-handtekening in de kop `X-Homebase-Signature`. Kolommen die de eigenaar van de automatisering niet ziet, gaan
+  niet mee. Tegen misbruik van de server: alleen https op poort 443, geen interne adressen (ook niet via DNS: het
+  opgezochte adres wordt gecontroleerd én gebruikt), geen omleidingen, 10 seconden. Adres en sleutel zijn alleen te
+  zien voor wie de automatisering mag wijzigen.
+- Via de API en MCP: `complete`, `todo`, `meeting` en `webhook` in `save_board_automation`.
+- *Een notitie koppelen* is vervallen: een notitie die naar een item verwijst, staat al bij dat item onder Notities.
+
 ### 4.8 Dashboards zijn pagina's (Notion × Monday)
 In Monday is een dashboard een apart soort ding. In Homebase wordt een dashboard **een gewone pagina met live
 blokken**. Je bouwt *Planning & opvolging* dus zelf, zoals je een Notion-pagina bouwt. Je kunt er tekst, uitleg en

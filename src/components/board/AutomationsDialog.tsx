@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, History, Pencil, Play, Plus, Sparkles, Trash2, X, Zap } from "lucide-react";
 import { isTeamsWorkflowUrl } from "@/lib/teams";
+import { isWebhookUrl } from "@/lib/webhook-model";
 import { t } from "@/lib/teksten";
 import {
   automationLogAction,
@@ -15,6 +16,7 @@ import {
 } from "@/app/actions";
 import {
   ACTION_LABELS,
+  BOARD_ACTIONS,
   PARENT_ACTIONS,
   PLACEHOLDERS,
   TRIGGER_LABELS,
@@ -739,11 +741,16 @@ function ActionEditor({
       addUpdate: { type: "addUpdate", text: "{wie} heeft dit item bijgewerkt." },
       rename: { type: "rename", name: "{item}" },
       teams: { type: "teams", url: "", channel: "", message: "{item} op het bord {bord} is bijgewerkt door {wie}." },
+      complete: { type: "complete" },
+      todo: { type: "todo", to: { users: [], columns: persons[0] && !boardLevel ? [persons[0].id] : [], actor: !persons[0] || boardLevel }, title: "{item}", dateColumn: boardLevel ? null : (of("date")[0]?.id ?? null), days: null },
+      meeting: { type: "meeting", to: { users: [], columns: persons[0] ? [persons[0].id] : [], creator: !persons[0] }, dateColumn: of("date")[0]?.id ?? first, title: "{item}", minutes: 30, message: "Afspraak voor {item} op het bord {bord}." },
+      webhook: { type: "webhook", url: "", secret: "", message: "{item} is bijgewerkt door {wie}." },
     };
     onChange(next[type]);
   };
   const available = (Object.keys(ACTION_LABELS) as ActionType[]).filter((t) => {
-    if (boardLevel && !["notify", "email", "createItem", "teams"].includes(t)) return false;
+    if (boardLevel && !BOARD_ACTIONS.has(t)) return false;
+    if (t === "meeting" && !of("date").length) return false;
     if ((t === "setDate" || t === "shiftDate") && !of("date").length) return false;
     if (t === "increment" && !of("number").length) return false;
     if (t === "assign" && !of("person").length) return false;
@@ -824,6 +831,57 @@ function ActionEditor({
           <input autoComplete="off" aria-label={t("teams.kanaal")} placeholder={t("teams.kanaal")} value={x.channel ?? ""} maxLength={80} onChange={(e) => onChange({ ...x, channel: e.target.value })} />
           <textarea aria-label="Bericht" rows={2} maxLength={1000} value={x.message} onChange={(e) => onChange({ ...x, message: e.target.value })} />
           <p className="muted pop-note">{t("teams.uitleg")}</p>
+        </div>
+      )}
+      {x.type === "complete" && <span className="muted">{t("autoActie.klaarUitleg")}</span>}
+      {x.type === "todo" && (
+        <div className="au-wide">
+          <RecipientsPicker to={x.to} persons={persons} people={people} boardLevel={boardLevel} onChange={(to) => onChange({ ...x, to })} />
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-label={t("autoActie.todoTitel")} placeholder={t("autoActie.todoTitel")} value={x.title} maxLength={300} onChange={(e) => onChange({ ...x, title: e.target.value })} />
+          <div className="au-fields">
+            <select
+              aria-label={t("autoActie.todoGeenDatum")}
+              value={x.dateColumn ? `col:${x.dateColumn}` : typeof x.days === "number" ? "days" : ""}
+              onChange={(e) => {
+                const v = e.target.value;
+                onChange({ ...x, dateColumn: v.startsWith("col:") ? v.slice(4) : null, days: v === "days" ? (x.days ?? 0) : null });
+              }}
+            >
+              <option value="">{t("autoActie.todoGeenDatum")}</option>
+              {!boardLevel && of("date").map((c) => <option key={c.id} value={`col:${c.id}`}>{t("autoActie.todoKolom", { kolom: c.name })}</option>)}
+              <option value="days">{t("autoActie.todoDagen")} …</option>
+            </select>
+            {!x.dateColumn && typeof x.days === "number" && (
+              <>
+                <input type="number" className="au-num" aria-label={t("autoActie.dagen")} value={x.days} onChange={(e) => onChange({ ...x, days: Math.trunc(Number(e.target.value) || 0) })} />
+                <span className="muted">{t("autoActie.dagen")}</span>
+              </>
+            )}
+          </div>
+          <p className="muted pop-note">{t("autoActie.todoUitleg")}</p>
+        </div>
+      )}
+      {x.type === "meeting" && (
+        <div className="au-wide">
+          <RecipientsPicker to={x.to} persons={persons} people={people} boardLevel={boardLevel} onChange={(to) => onChange({ ...x, to })} />
+          <div className="au-fields">
+            <span className="muted">{t("autoActie.afspraakOp")}</span>
+            <ColumnSelect columns={of("date")} value={x.dateColumn} onChange={(dateColumn) => onChange({ ...x, dateColumn })} />
+            <input type="number" className="au-num" min={5} max={600} aria-label={t("autoActie.afspraakMinuten")} value={x.minutes} onChange={(e) => onChange({ ...x, minutes: Math.min(600, Math.max(5, Math.trunc(Number(e.target.value) || 30))) })} />
+            <span className="muted">{t("autoActie.afspraakMinuten")}</span>
+          </div>
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-label={t("autoActie.afspraakTitel")} placeholder={t("autoActie.afspraakTitel")} value={x.title} maxLength={150} onChange={(e) => onChange({ ...x, title: e.target.value })} />
+          <textarea aria-label="Bericht" rows={2} maxLength={2000} value={x.message} onChange={(e) => onChange({ ...x, message: e.target.value })} />
+          <p className="muted pop-note">{t("autoActie.afspraakUitleg")}</p>
+        </div>
+      )}
+      {x.type === "webhook" && (
+        <div className="au-wide">
+          <input type="url" autoComplete="off" data-1p-ignore data-lpignore="true" aria-label={t("autoActie.webhookAdres")} placeholder={t("autoActie.webhookAdres")} value={x.url} maxLength={2000} onChange={(e) => onChange({ ...x, url: e.target.value.trim() })} />
+          {x.url && !isWebhookUrl(x.url) && <p className="au-error">{t("autoActie.webhookFout")}</p>}
+          <input type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" aria-label={t("autoActie.webhookSleutel")} placeholder={t("autoActie.webhookSleutel")} value={x.secret ?? ""} maxLength={200} onChange={(e) => onChange({ ...x, secret: e.target.value })} />
+          <textarea aria-label="Bericht" rows={2} maxLength={1000} value={x.message ?? ""} onChange={(e) => onChange({ ...x, message: e.target.value })} />
+          <p className="muted pop-note">{t("autoActie.webhookUitleg")}</p>
         </div>
       )}
       {x.type === "createItem" && (

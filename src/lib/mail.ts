@@ -44,6 +44,23 @@ export interface Mail {
   text: string;
   html: string;
   inlineImages?: readonly InlineImage[];
+  /** Een uitnodiging (iCalendar met METHOD:REQUEST): Outlook toont de mail als afspraak met *Accepteren*. */
+  invite?: string;
+}
+
+/** De mail als MIME-bericht (voor een uitnodiging: met een text/calendar-deel, zoals Outlook dat verwacht). */
+export async function mimeOf(cfg: MailConfig, mail: Mail): Promise<Buffer> {
+  const { default: MailComposer } = await import("nodemailer/lib/mail-composer");
+  return new MailComposer({
+    from: { name: cfg.fromName, address: cfg.from },
+    to: mail.to,
+    subject: mail.subject,
+    text: mail.text,
+    html: mail.html,
+    ...(mail.invite ? { icalEvent: { method: "REQUEST", filename: "uitnodiging.ics", content: mail.invite } } : {}),
+  })
+    .compile()
+    .build();
 }
 
 export class MailError extends Error {}
@@ -72,6 +89,19 @@ async function getGraphToken(cfg: Extract<MailConfig, { via: "graph" }>): Promis
 }
 
 export async function sendMail(cfg: MailConfig, mail: Mail): Promise<void> {
+  if (cfg.via === "graph" && mail.invite) {
+    // Graph neemt ook een volledig MIME-bericht aan (base64, als text/plain); alleen zo komt de uitnodiging goed aan.
+    const token = await getGraphToken(cfg);
+    const res = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(cfg.from)}/sendMail`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "text/plain" },
+      body: (await mimeOf(cfg, mail)).toString("base64"),
+      signal: AbortSignal.timeout(30_000),
+      cache: "no-store",
+    });
+    if (res.status !== 202) throw new MailError(`Graph gaf status ${res.status} bij een uitnodiging`);
+    return;
+  }
   if (cfg.via === "graph") {
     const token = await getGraphToken(cfg);
     const res = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(cfg.from)}/sendMail`, {
@@ -124,6 +154,7 @@ export async function sendMail(cfg: MailConfig, mail: Mail): Promise<void> {
     text: mail.text,
     html: mail.html,
     attachments: mail.inlineImages?.map((img) => ({ filename: img.name, content: img.base64, encoding: "base64", contentType: img.contentType, cid: img.contentId })),
+    ...(mail.invite ? { icalEvent: { method: "REQUEST", filename: "uitnodiging.ics", content: mail.invite } } : {}),
   });
 }
 

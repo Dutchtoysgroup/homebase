@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { isTeamsWorkflowUrl } from "./teams";
+import { isWebhookUrl } from "./webhook-model";
 import { FILTER_OPS, dayOf, describeFileValue, isSubitemRow, type DateValue, type DbSchema, type PropValue, type Property, type Props } from "./db-model";
 
 const id = z.string().min(1).max(40);
@@ -128,6 +129,37 @@ export const actionSchema = z.discriminatedUnion("type", [
     channel: text(80).optional(),
     message: text(1000),
   }),
+  /** 4.7: het item (of met on: "parent" het hoofditem) op klaar: de Klaar-optie van de status, of het vinkje Klaar. */
+  z.object({ type: z.literal("complete"), on: z.literal("parent").optional() }),
+  /**
+   * 4.7: een to-do in de Notities van de ontvangers (alleen wie het item mag zien), met een link naar het item. Het
+   * item toont de to-do dan onder Notities. Datum: uit een datumkolom van het item, anders vandaag + days, anders geen.
+   */
+  z.object({
+    type: z.literal("todo"),
+    to: recipientsSchema,
+    title: text(300),
+    dateColumn: id.nullable().optional(),
+    days: z.number().int().min(-3650).max(3650).nullable().optional(),
+  }),
+  /** 4.7: een uitnodiging in Outlook (per mail) op de datum van een kolom van het item. */
+  z.object({
+    type: z.literal("meeting"),
+    to: recipientsSchema,
+    dateColumn: id,
+    title: text(150),
+    /** Duur als de datum een begintijd heeft maar geen eindtijd. */
+    minutes: z.number().int().min(5).max(600).default(30),
+    message: text(2000),
+  }),
+  /** 4.7: een webhook (POST met JSON) naar een https-adres op internet, bijvoorbeeld Power Automate, Zapier of Make. */
+  z.object({
+    type: z.literal("webhook"),
+    url: z.string().max(2000).refine(isWebhookUrl, "Gebruik een https-adres op internet (geen intern adres, geen andere poort)."),
+    /** Ondertekent het bericht (kop X-Homebase-Signature). */
+    secret: text(200).optional(),
+    message: text(1000).optional(),
+  }),
 ]);
 export type Action = z.infer<typeof actionSchema>;
 export type ActionType = Action["type"];
@@ -149,14 +181,18 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   addUpdate: "Schrijf een update op het item",
   rename: "Hernoem het item",
   teams: "Stuur een bericht naar een Teams-kanaal",
+  complete: "Zet het item op klaar",
+  todo: "Maak een to-do",
+  meeting: "Stuur een uitnodiging voor Outlook",
+  webhook: "Roep een webhook aan",
 };
 
 /** R55: acties die bij een automatisering op subitems ook het hoofditem kunnen aanpassen (`on: "parent"`). */
-export const PARENT_ACTIONS: ReadonlySet<ActionType> = new Set(["setValue", "clear", "setDate", "moveToGroup", "archive", "addUpdate"]);
+export const PARENT_ACTIONS: ReadonlySet<ActionType> = new Set(["setValue", "clear", "setDate", "moveToGroup", "archive", "addUpdate", "complete"]);
 export const onParent = (x: Action | Condition) => "on" in x && x.on === "parent";
 
 /** Acties die zonder item kunnen (terugkerend voor het hele bord, of nadat een item verwijderd is). */
-export const BOARD_ACTIONS: ReadonlySet<ActionType> = new Set(["notify", "email", "createItem", "teams"]);
+export const BOARD_ACTIONS: ReadonlySet<ActionType> = new Set(["notify", "email", "createItem", "teams", "todo", "webhook"]);
 
 export const automationInput = z.object({
   name: text(120).default(""),
@@ -456,6 +492,21 @@ function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, s
       return `hernoem het item naar "${a.name}"`;
     case "teams":
       return `stuur een bericht naar Teams${a.channel ? ` (${a.channel})` : ""}`;
+    case "complete":
+      return "zet het item op klaar";
+    case "todo":
+      return `maak een to-do "${a.title || "{item}"}" voor ${describeRecipients(a.to, schema, people)}${a.dateColumn ? ` op ${colName(schema, a.dateColumn)}` : typeof a.days === "number" ? ` op ${a.days === 0 ? "vandaag" : a.days > 0 ? `vandaag + ${a.days} dagen` : `vandaag − ${-a.days} dagen`}` : ""}`;
+    case "meeting":
+      return `nodig ${describeRecipients(a.to, schema, people)} uit in Outlook op ${colName(schema, a.dateColumn)}`;
+    case "webhook": {
+      let host = "";
+      try {
+        host = new URL(a.url).host;
+      } catch {
+        /* hoort niet: het adres is gecontroleerd */
+      }
+      return `roep een webhook aan${host ? ` (${host})` : ""}`;
+    }
   }
 }
 
@@ -515,7 +566,8 @@ export function referencedTargets(a: Pick<AutomationInput, "trigger" | "conditio
     if ("column" in x) columns.add(x.column);
     if (x.type === "moveToGroup") groups.add(x.group);
     if ((x.type === "createItem" && !x.boardId) || x.type === "duplicate") if (x.group) groups.add(x.group);
-    if (x.type === "notify" || x.type === "email") x.to.columns.forEach((c) => columns.add(c));
+    if (x.type === "notify" || x.type === "email" || x.type === "todo" || x.type === "meeting") x.to.columns.forEach((c) => columns.add(c));
+    if ((x.type === "todo" || x.type === "meeting") && x.dateColumn) columns.add(x.dateColumn);
     if (x.type === "setValue" && x.column === gp && typeof x.value === "string") groups.add(x.value);
   }
   if (gp) columns.delete(gp);

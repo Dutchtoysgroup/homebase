@@ -326,15 +326,15 @@ export async function addNote(
  * Een taak maken voor "snel iets erbij" (add_task, vroeger in je To Do): in je To Do als je die nog hebt, anders in de
  * eerste takenlijst van je Notities.
  */
-export async function quickAddTask(user: CurrentUser, title: string, day: string | null) {
+export async function quickAddTask(user: CurrentUser, title: string, day: string | null, markdown?: string) {
   const p = await personalDatabases(user);
   if (p.todo) {
     const todo = await getDatabase(user, p.todo);
-    return addNote(user, { title, list: todo.title, deadline: day });
+    return addNote(user, { title, list: todo.title, deadline: day, markdown });
   }
   const notes = await notesDatabaseFor(user);
   const list = defaultTaskList((await getDatabase(user, notes)).schema);
-  return addNote(user, { title, list: list?.name, deadline: day });
+  return addNote(user, { title, list: list?.name, deadline: day, markdown });
 }
 
 /** Notitie of taak bijwerken: afvinken, deadline, lijst, vastzetten, titel, prioriteit, herinnering, herhaling. */

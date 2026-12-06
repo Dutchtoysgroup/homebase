@@ -6,6 +6,7 @@ import { calendarFeeds } from "@/db/schema";
 import { getUser, type CurrentUser } from "./access";
 import { myTasks, type Task } from "./databases";
 import { dutchMoment } from "./time-tracking";
+import { dateOnly, esc, fold, nextDay, utcStamp } from "./ics";
 
 /**
  * Persoonlijke agendafeed (R42): Mijn werk als ICS, om één keer in Outlook (of een andere agenda) te abonneren.
@@ -69,38 +70,6 @@ export async function userForFeedToken(token: string): Promise<CurrentUser | nul
 }
 
 // ---- ICS ----
-
-/** Tekst veilig maken voor ICS (RFC 5545 §3.3.11). */
-const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
-
-/** Regels langer dan 75 octetten vouwen (RFC 5545 §3.1). */
-function fold(line: string): string {
-  const bytes = Buffer.from(line, "utf8");
-  if (bytes.length <= 75) return line;
-  const parts: string[] = [];
-  let cur = "";
-  let len = 0;
-  for (const ch of line) {
-    const n = Buffer.byteLength(ch, "utf8");
-    if (len + n > (parts.length ? 74 : 75)) {
-      parts.push(cur);
-      cur = "";
-      len = 0;
-    }
-    cur += ch;
-    len += n;
-  }
-  parts.push(cur);
-  return parts.join("\r\n ");
-}
-
-const utcStamp = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-const dateOnly = (day: string) => day.replace(/-/g, "");
-function nextDay(day: string): string {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-}
 
 /** De feed als ICS-tekst. Taken zonder datum blijven eruit. */
 export function buildIcs(tasks: Task[], now = new Date()): string {
