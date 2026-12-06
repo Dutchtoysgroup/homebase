@@ -22,6 +22,7 @@ import { Cell, Chip, ValueDisplay, formatDay, type People } from "./cells";
 import { AddPropertyButton, PropertyHeader } from "./menus";
 import type { DatabaseApi } from "./useDatabase";
 import { useDbExt } from "./context";
+import { ViewTools } from "./toolbar-slot";
 
 export interface ViewProps {
   api: DatabaseApi;
@@ -440,14 +441,21 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
   const cols = showWeekends ? 7 : 5;
   return (
     <div className={`calendar cal-${range}`}>
-      <div className="cal-bar">
-        <strong className="cal-label">{label}</strong>
+      <ViewTools
+        fallback={(tools) => (
+          <div className="cal-bar">
+            <strong className="cal-label">{label}</strong>
+            {tools}
+          </div>
+        )}
+      >
         <div className="row">
+          <strong className="cal-label in-toolbar">{label}</strong>
           <button type="button" className="btn ghost small" aria-label={range === "week" ? "Vorige week" : "Vorige maand"} onClick={() => step(-1)}><ChevronLeft aria-hidden /></button>
           <button type="button" className="btn ghost small" onClick={() => setAnchor(ctx.today)}>Vandaag</button>
           <button type="button" className="btn ghost small" aria-label={range === "week" ? "Volgende week" : "Volgende maand"} onClick={() => step(1)}><ChevronRight aria-hidden /></button>
         </div>
-      </div>
+      </ViewTools>
       <div className="cal-grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {WEEKDAYS.slice(0, cols).map((d) => (
           <div key={d} className="cal-weekday">{d}</div>

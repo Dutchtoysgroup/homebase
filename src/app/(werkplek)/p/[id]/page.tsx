@@ -30,7 +30,6 @@ import { Backlinks } from "@/components/Backlinks";
 import { ExportMenu } from "@/components/ExportMenu";
 import { boardFollowLevel, isFollowing } from "@/lib/follows";
 import { boardOwnerInfo } from "@/lib/board-owner";
-import { BoardOwnerBar } from "@/components/board/BoardOwnerBar";
 
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -92,6 +91,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   // R40: eigenaar en archiveren, alleen bij een bord.
   const ownerInfo = dbData?.schema.board && !page.deletedAt ? await boardOwnerInfo(user, page.id).catch(() => null) : null;
   const followLevel = ownerInfo ? await boardFollowLevel(user.id, page.id) : "mentions";
+  const isBoard = Boolean(dbData?.schema.board);
   const isEmptyPage = !isDatabase && !isRow && !text?.t.trim() && children.length === 0;
   // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
   // pagina's die zelf op volle breedte staan.
@@ -141,10 +141,10 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         {!isDatabase && !page.deletedAt && <FollowButton key={`fo-${page.id}`} pageId={page.id} initial={following} />}
         {!isDatabase && <VersionHistory key={`h-${page.id}`} pageId={page.id} />}
         <ExportMenu key={`e-${page.id}`} pageId={page.id} hasChildren={children.length > 0} isDatabase={isDatabase} />
-        {!page.deletedAt && <FavoriteButton key={`f-${page.id}`} pageId={page.id} initial={!!fav} />}
+        {!page.deletedAt && !isBoard && <FavoriteButton key={`f-${page.id}`} pageId={page.id} initial={!!fav} />}
       </header>
 
-      <article className={"page" + widthClass}>
+      <article className={"page" + widthClass + (isBoard ? " page-board" : "")}>
         {page.deletedAt && (
           <div className="banner admin" role="status">
             <Trash2 aria-hidden />
@@ -158,8 +158,9 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           </div>
         )}
 
-        {!isRow && <IconPicker key={`icon-${page.id}`} pageId={page.id} initial={page.icon} editable={editable} />}
-        <TitleEditor pageId={page.id} initial={page.title} editable={editable} />
+        {/* Een bord heeft zijn eigen titelregel (BoardHeader), zonder emoji. */}
+        {!isRow && !isBoard && <IconPicker key={`icon-${page.id}`} pageId={page.id} initial={page.icon} editable={editable} />}
+        {!isBoard && <TitleEditor pageId={page.id} initial={page.title} editable={editable} />}
 
         {rowCtx && (
           <RowProperties
@@ -176,9 +177,22 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           />
         )}
 
-        {ownerInfo && <BoardOwnerBar key={`own-${page.id}`} boardId={page.id} initial={ownerInfo} follow={followLevel} />}
         {dbData?.schema.board ? (
-          <BoardView key={page.id} databaseId={page.id} initial={dbData} me={user.id} />
+          <BoardView
+            key={page.id}
+            databaseId={page.id}
+            initial={dbData}
+            me={user.id}
+            header={{
+              boardId: page.id,
+              title: page.title,
+              editable,
+              favorite: !!fav,
+              owner: ownerInfo,
+              follow: followLevel,
+              share: manageable && !page.deletedAt ? { grants: grants.map((g) => ({ userId: g.userId, name: g.name, level: g.level })), colleagues: colleagues.filter((c) => c.id !== user.id).map((c) => ({ id: c.id, name: c.name })) } : null,
+            }}
+          />
         ) : dbData ? (
           <DatabaseView key={page.id} databaseId={page.id} initial={dbData} me={user.id} />
         ) : (
@@ -241,7 +255,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           </div>
         )}
 
-        {manageable && !page.deletedAt && (
+        {manageable && !page.deletedAt && !isBoard && (
           <div className="page-actions">
             <details className="panel">
               <summary><Share2 aria-hidden /> Delen {grants.length > 0 && <span className="tag neutral">{grants.length}</span>}</summary>

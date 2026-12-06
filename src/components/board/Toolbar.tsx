@@ -37,13 +37,13 @@ export function ViewTabs({
   onDelete: (tab: BoardTab) => void;
 }) {
   return (
-    <div className="segmented mb-tabs" role="tablist" aria-label={t("weergave.tabbladen")}>
+    <div className="mb-tabs" role="tablist" aria-label={t("weergave.tabbladen")}>
       {tabs.map((tab) => {
         const Icon = TAB_ICONS[tab.type] ?? Table2;
         const on = tab.key === active.key;
         return (
           <span key={tab.key} className={"mb-tab" + (on ? " active" : "")}>
-            <button type="button" role="tab" aria-selected={on} className={"btn ghost small" + (on ? " active" : "")} onClick={() => onPick(tab)}>
+            <button type="button" role="tab" aria-selected={on} className="mb-tab-btn" onClick={() => onPick(tab)}>
               <Icon aria-hidden /> {tab.label}
             </button>
             {on && <TabMenu tab={tab} canEdit={canEdit && Boolean(tab.view)} onRename={onRename} onDelete={onDelete} canDelete={tabs.filter((x) => x.view).length > 1 || tab.type !== "table"} />}
@@ -51,7 +51,7 @@ export function ViewTabs({
         );
       })}
       {canEdit && (
-        <Popover label={t("weergave.toevoegen")} trigger={<Plus aria-hidden />} triggerClassName="icon-btn" width={220}>
+        <Popover label={t("weergave.toevoegen")} trigger={<Plus aria-hidden />} triggerClassName="icon-btn mb-tab-add" width={220}>
           {(close) => (
             <div className="menu">
               {(["table", "board", "calendar", "timeline"] as ViewType[]).map((type) => {
@@ -126,6 +126,7 @@ export function Werkbalk({
   columns,
   people,
   personIds,
+  me,
   person,
   onPerson,
   onChange,
@@ -143,6 +144,7 @@ export function Werkbalk({
   people: People;
   /** Wie er op dit bord als persoon staat. */
   personIds: string[];
+  me: string;
   person: string | null;
   onPerson: (id: string | null) => void;
   onChange: (patch: Partial<View>) => void;
@@ -160,10 +162,13 @@ export function Werkbalk({
   const name = (id: string) => people.find((p) => p.id === id)?.name ?? "Onbekend";
   const count = (n: number) => (n ? <span className="mb-badge">{n}</span> : null);
   return (
-    <div className="mb-werkbalk" role="toolbar" aria-label={t("werkbalk.naam")}>
-      <Popover label={t("werkbalk.persoon")} trigger={<>{person ? <span className="mb-avatar small">{initials(name(person))}</span> : <UserRound aria-hidden />} {t("werkbalk.persoon")}</>} triggerClassName={"btn ghost small" + (person ? " active" : "")} width={260}>
+    <>
+      <Popover label={t("werkbalk.persoon")} trigger={<>{person ? <span className="mb-avatar small">{initials(name(person))}</span> : <UserRound aria-hidden />} <span className="lbl">{person === me ? t("werkbalk.mijnItems") : t("werkbalk.persoon")}</span></>} triggerClassName={"btn ghost small" + (person ? " active" : "")} width={260}>
         {(close) => (
           <div className="pop-form">
+            <button type="button" className={"btn small mb-mine" + (person === me ? " active" : " ghost")} aria-pressed={person === me} onClick={() => { onPerson(person === me ? null : me); close(); }}>
+              <UserRound aria-hidden /> {t("werkbalk.mijnItems")}
+            </button>
             <p className="muted pop-note">{t("werkbalk.persoonUitleg")}</p>
             <div className="mb-person-pick">
               {personIds.map((id) => (
@@ -178,7 +183,7 @@ export function Werkbalk({
         )}
       </Popover>
 
-      <Popover label={t("werkbalk.filter")} trigger={<><FilterIcon aria-hidden /> {t("werkbalk.filter")} {count(view.filters.length)}</>} triggerClassName={"btn ghost small" + (view.filters.length ? " active" : "")} width={420}>
+      <Popover label={t("werkbalk.filter")} trigger={<><FilterIcon aria-hidden /> <span className="lbl">{t("werkbalk.filter")}</span> {count(view.filters.length)}</>} triggerClassName={"btn ghost small" + (view.filters.length ? " active" : "")} width={420}>
         <div className="pop-form">
           {view.filters.map((f, i) => (
             <FilterRow key={i} filter={f} schema={filterSchema} people={people} onChange={(nf) => onChange({ filters: view.filters.map((x, j) => (j === i ? nf : x)) })} onRemove={() => onChange({ filters: view.filters.filter((_, j) => j !== i) })} />
@@ -188,7 +193,7 @@ export function Werkbalk({
         </div>
       </Popover>
 
-      <Popover label={t("werkbalk.sorteren")} trigger={<><ArrowDownUp aria-hidden /> {t("werkbalk.sorteren")} {count(view.sorts.length)}</>} triggerClassName={"btn ghost small" + (view.sorts.length ? " active" : "")} width={340}>
+      <Popover label={t("werkbalk.sorteren")} trigger={<><ArrowDownUp aria-hidden /> <span className="lbl">{t("werkbalk.sorteren")}</span> {count(view.sorts.length)}</>} triggerClassName={"btn ghost small" + (view.sorts.length ? " active" : "")} width={340}>
         <div className="pop-form">
           {view.sorts.map((s, i) => (
             <div key={i} className="filter-row">
@@ -208,7 +213,7 @@ export function Werkbalk({
         </div>
       </Popover>
 
-      <Popover label={t("werkbalk.verbergen")} trigger={<><EyeOff aria-hidden /> {t("werkbalk.verbergen")} {count(hidden.size)}</>} triggerClassName={"btn ghost small" + (hidden.size ? " active" : "")} width={260}>
+      <Popover label={t("werkbalk.verbergen")} trigger={<><EyeOff aria-hidden /> <span className="lbl">{t("werkbalk.verbergen")}</span> {count(hidden.size)}</>} triggerClassName={"btn ghost small" + (hidden.size ? " active" : "")} width={260}>
         <div className="pop-form mb-hide-list">
           {columns.map((c) => {
             const Icon = TYPE_ICONS[c.type];
@@ -223,7 +228,7 @@ export function Werkbalk({
         </div>
       </Popover>
 
-      <Popover label={t("werkbalk.groeperen")} trigger={<><Layers aria-hidden /> {t("werkbalk.groeperen")}</>} triggerClassName={"btn ghost small" + (groupBy ? " active" : "")} width={280}>
+      <Popover label={t("werkbalk.groeperen")} trigger={<><Layers aria-hidden /> <span className="lbl">{t("werkbalk.groeperen")}</span></>} triggerClassName={"btn ghost small" + (groupBy ? " active" : "")} width={280}>
         <div className="pop-form">
           <label>
             {t("werkbalk.groeperenOp")}
@@ -241,14 +246,14 @@ export function Werkbalk({
         <span className="mb-draft">
           {canSave && (
             <button type="button" className="btn primary small" onClick={onSave} title={t("werkbalk.opslaanUitleg")}>
-              <Save aria-hidden /> {t("werkbalk.opslaan")}
+              <Save aria-hidden /> <span className="lbl">{t("werkbalk.opslaan")}</span>
             </button>
           )}
           <button type="button" className="btn ghost small" onClick={onReset} title={t("werkbalk.terugUitleg")}>
-            <Undo2 aria-hidden /> {t("werkbalk.terug")}
+            <Undo2 aria-hidden /> <span className="lbl">{t("werkbalk.terug")}</span>
           </button>
         </span>
       )}
-    </div>
+    </>
   );
 }

@@ -1153,9 +1153,6 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 .g-purple { --g: var(--s-purple); } .g-pink { --g: var(--s-pink); } .g-red { --g: var(--s-red); }
 
 .mb { display: grid; gap: 22px; margin-top: 8px; }
-.mb-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mb-toolbar .spacer { flex: 1; }
-.mb-toolbar .tag svg { width: 12px; height: 12px; }
 .mb-search { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--card); }
 .mb-search svg { width: 14px; height: 14px; color: var(--muted-foreground); }
 .mb-search input { border: 0 !important; background: none !important; box-shadow: none !important; height: 26px !important; padding: 0 !important; width: 160px; font-size: 13.5px; }
@@ -2392,10 +2389,14 @@ button.mw-stat { cursor: pointer; }
 .mb-table td.mb-due-done::before { content: "✓"; position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--primary); font-weight: 700; font-size: 13px; }
 
 /* Weergaven en werkbalk van een bord (plan 2.1). */
-.mb-tabs { flex-wrap: wrap; }
-.mb-tab { display: inline-flex; align-items: center; }
-.mb-tab-menu { width: 22px; height: 22px; margin-left: -4px; }
-.mb-werkbalk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: -4px 0 10px; }
+.mb-tab { display: inline-flex; align-items: center; border-bottom: 2px solid transparent; flex: none; }
+.mb-tab.active { border-bottom-color: var(--primary); }
+.mb-tab-menu { width: 22px; height: 22px; margin-left: -6px; margin-right: 2px; }
+.mb-tab-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border: 0; background: none; font: inherit; font-size: 13.5px; color: var(--muted-foreground); white-space: nowrap; cursor: pointer; border-radius: 6px 6px 0 0; }
+.mb-tab-btn:hover { background: var(--hover); color: var(--foreground); }
+.mb-tab.active .mb-tab-btn { color: var(--foreground); font-weight: 600; }
+.mb-tab-btn svg { width: 15px; height: 15px; }
+.mb-tab-add { flex: none; margin: 0 0 6px 4px; }
 .mb-werkbalk .btn.active { background: color-mix(in oklch, var(--primary) 12%, transparent); color: var(--foreground); }
 .mb-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: var(--primary-foreground, white); font-size: 11px; font-weight: 600; }
 .mb-draft { display: inline-flex; gap: 4px; margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--hairline); }
@@ -2660,3 +2661,100 @@ button.mw-stat { cursor: pointer; }
 .closure-days li { display: flex; gap: 6px; align-items: center; }
 .closure-days input[type="date"] { flex: none; width: 160px; }
 .closure-days input[type="text"] { flex: 1; min-width: 0; }
+
+/* Bordkop in de stijl van Monday: titelregel, tabbladen met Automatiseren, en de werkbalk met Nieuw item. */
+.mb-head { margin: 0 0 2px; }
+.mb-head .banner { margin-bottom: 10px; }
+.mb-head .error { color: var(--destructive); font-size: 13px; margin: 4px 0 0; }
+.mb-head-line { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mb-head-title { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1; }
+.mb-head-title > div:first-child { min-width: 0; display: flex; }
+.mb-head-title .title-status:empty { display: none; }
+.page-board { padding-top: 28px; }
+.mb-head .mb-title {
+  font-family: var(--body); font-weight: 700; font-size: 26px; line-height: 1.25; letter-spacing: -0.02em; color: var(--foreground);
+  margin: 0 0 0 -6px; padding: 2px 6px; min-width: 0; max-width: 100%;
+}
+/* Even breed als de titel: een onzichtbare kopie bepaalt de breedte, het invoerveld ligt eroverheen. */
+.mb-head .title-sizer { display: inline-grid; overflow: hidden; border-radius: 8px; }
+.mb-head .title-sizer::after { content: attr(data-value) "  "; visibility: hidden; white-space: pre; grid-area: 1 / 1; overflow: hidden; }
+.mb-head .title-sizer > input {
+  grid-area: 1 / 1; width: 100%; min-width: 0; font: inherit; letter-spacing: inherit; color: inherit; text-overflow: ellipsis;
+  padding: 0 !important; margin: 0; height: auto !important; border: 0 !important; background: transparent !important; box-shadow: none !important; outline: none;
+}
+.mb-head .title-sizer:hover { box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+.mb-head .title-sizer:focus-within { box-shadow: inset 0 0 0 1.5px var(--primary); }
+h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-head-chevron { flex: none; }
+.mb-head-chevron svg { width: 18px; height: 18px; }
+.fav-star { flex: none; color: var(--muted-foreground); }
+.fav-star.active { color: var(--warm); }
+.mb-head-flag { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 12.5px; color: var(--muted-foreground); white-space: nowrap; }
+.mb-head-flag svg { width: 14px; height: 14px; }
+.mb-head-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.mb-share-trigger { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.mb-faces { display: inline-flex; padding-left: 6px; }
+.mb-faces .mb-avatar { margin-left: -6px; border: 2px solid var(--card); width: 26px; height: 26px; }
+.mb-share-btn { pointer-events: none; }
+.mb-share-trigger:hover .mb-share-btn, .mb-share-trigger[aria-expanded="true"] .mb-share-btn { background: var(--secondary); }
+.mb-share { gap: 8px; }
+.mb-share-row { display: flex; align-items: center; gap: 8px; }
+.mb-share-name { flex: 1; min-width: 0; font-size: 13.5px; }
+.mb-share-add { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--hairline); }
+.mb-share-add select { flex: 1; min-width: 120px; }
+.mb-info-owner { display: flex; align-items: center; gap: 6px; font-size: 13.5px !important; }
+.mb-info-owner svg { width: 15px; height: 15px; color: var(--muted-foreground); }
+.mb-more details.panel { border: 0; box-shadow: none; background: none; border-radius: 6px; }
+.mb-more details.panel > summary { padding: 7px 8px; font-size: 14px; font-weight: 400; gap: 10px; }
+.mb-more details.panel > summary svg { width: 16px; height: 16px; }
+.mb-more details.panel > div { padding: 4px 8px 8px; }
+.mb-more-follow select { flex: 1; min-width: 0; border: 0 !important; background-color: transparent !important; box-shadow: none !important; padding-left: 0 !important; font-size: 14px; }
+.mb-more-check { cursor: pointer; }
+.mb-more-check input { margin: 0 2px; }
+.mb-more form { margin: 0; }
+.menu-heading { margin: 6px 8px 4px; padding-top: 6px; border-top: 1px solid var(--hairline); font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+.menu > .menu-heading:first-child { border-top: 0; padding-top: 0; }
+
+.mb-tabs-line { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; border-bottom: 1px solid var(--hairline); }
+.mb-tabs { display: flex; align-items: flex-end; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.mb-tabs::-webkit-scrollbar { display: none; }
+.mb-tabs-right { display: flex; align-items: center; gap: 4px; flex: none; padding-bottom: 4px; }
+.mb-tabs-right .tag svg { width: 12px; height: 12px; }
+.mb-auto-count { margin-left: 2px; color: var(--muted-foreground); }
+.mb-auto-count::before { content: "/ "; }
+
+.mb-werkbalk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 12px 0 12px; }
+.mb-new { display: inline-flex; flex: none; margin-right: 6px; }
+.mb-new .mb-new-main { border-radius: 8px 0 0 8px; }
+.mb-new .mb-new-more { border-radius: 0 8px 8px 0; padding: 0 7px; border-left: 1px solid color-mix(in oklch, var(--primary-foreground) 35%, transparent); }
+.mb-new .mb-new-more svg { width: 15px; height: 15px; }
+.mb-werkbalk .mb-search input { width: 180px; }
+.mb-werkbalk .mb-search .icon-btn { width: 20px; height: 20px; }
+.mb-mine { justify-self: start; }
+.mb-view-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.mb-view-tools:empty { display: none; }
+.mb-view-tools > .row { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.mb-view-tools .segmented { margin-right: 2px; }
+.mb-view-tools .cal-label { font-size: 14px; margin-right: 6px; white-space: nowrap; }
+.cal-bar .cal-label.in-toolbar { display: none; }
+
+@media (max-width: 700px) {
+  .mb-head .mb-title, .mb-head input.mb-title { font-size: 21px; }
+  .mb-head .lbl, .mb-tabs-right .lbl, .mb-werkbalk .lbl { display: none; }
+  .mb-faces { display: none; }
+  .mb-head-line { gap: 4px; }
+  .mb-tabs-line { margin-top: 4px; }
+  .mb-werkbalk { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 10px -12px 10px 0; padding-right: 12px; }
+  .mb-werkbalk::-webkit-scrollbar { display: none; }
+  .mb-werkbalk > * { flex: none; }
+  .mb-werkbalk .mb-search input { width: 130px; }
+  .mb-view-tools { margin-left: 8px; }
+}
+
+/* Past de werkbalk met de knoppen van een weergave niet op één regel, dan alleen pictogrammen (behalve Nieuw item). */
+.mb { container: mb / inline-size; }
+.mb-zoom { height: 30px !important; padding: 0 28px 0 10px !important; font-size: 13.5px; width: auto; }
+@container mb (max-width: 1120px) {
+  .mb-werkbalk:has(.mb-view-tools:not(:empty)) > :not(.mb-new) .lbl,
+  .mb-werkbalk:has(.mb-view-tools:not(:empty)) .mb-view-tools .lbl { display: none; }
+}

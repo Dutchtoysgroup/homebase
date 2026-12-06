@@ -5,7 +5,8 @@ import { saveTitle } from "@/app/actions";
 import { publishTitle, useDocumentTitle } from "@/lib/live-titles";
 
 /** Paginatitel die automatisch wordt opgeslagen (R29). */
-export function TitleEditor({ pageId, initial, editable }: { pageId: string; initial: string; editable: boolean }) {
+/** `autoSize`: zo breed als de titel zelf (de titelregel van een bord), met de opmaak van `className` op de buitenkant. */
+export function TitleEditor({ pageId, initial, editable, className = "title-input", autoSize = false }: { pageId: string; initial: string; editable: boolean; className?: string; autoSize?: boolean }) {
   const [value, setValue] = useState(initial);
   const [status, setStatus] = useState<"" | "bezig" | "opgeslagen" | "fout">("");
   const [, startTransition] = useTransition();
@@ -32,13 +33,13 @@ export function TitleEditor({ pageId, initial, editable }: { pageId: string; ini
     });
   }
 
-  if (!editable) return <h1 className="title-input">{initial || "Naamloos"}</h1>;
+  if (!editable) return <h1 className={className}>{initial || "Naamloos"}</h1>;
 
-  return (
-    <div>
+  const input = (
       <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
         id="page-title"
-        className="title-input"
+        className={autoSize ? undefined : className}
+        size={autoSize ? 1 : undefined}
         value={value}
         placeholder="Naamloos"
         aria-label="Paginatitel"
@@ -58,6 +59,16 @@ export function TitleEditor({ pageId, initial, editable }: { pageId: string; ini
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
         }}
       />
+  );
+  return (
+    <div>
+      {autoSize ? (
+        <span className={className + " title-sizer"} data-value={value || "Naamloos"}>
+          {input}
+        </span>
+      ) : (
+        input
+      )}
       {/* De editor toont al "Opgeslagen"; hier alleen een melding als de titel niet is opgeslagen. */}
       <div className="title-status" aria-live="polite">
         {status === "fout" && "De titel is niet opgeslagen. Controleer je verbinding en probeer het opnieuw."}

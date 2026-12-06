@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { History, Lock, Plus, Search, UserRound, Zap } from "lucide-react";
+import { ChevronDown, History, Layers, Lock, Plus, Search, X, Zap } from "lucide-react";
 import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, subitemsOf, type Option, type Row, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
@@ -21,6 +21,9 @@ import { itemNameOf } from "@/lib/board-model";
 import { BulkBar } from "./BulkBar";
 import { boardTabs, draftDiffers, newBoardView, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
 import { ViewTabs, Werkbalk } from "./Toolbar";
+import { BoardHeader, type BoardHeaderProps } from "./BoardHeader";
+import { Popover } from "@/components/database/Popover";
+import { ToolbarSlotProvider } from "@/components/database/toolbar-slot";
 import { filterPageRows, pageFilterActive, type PageFilter } from "@/lib/page-filter";
 import { BoardView as KanbanView, CalendarView } from "@/components/database/views";
 
@@ -34,11 +37,13 @@ const WIDTHS_KEY = (id: string) => `homebase:bord:breedtes:${id}`;
 const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
 
 /** `pageFilter`: de gedeelde filters uit de kopregel van de pagina waar dit bord als blok op staat (4.8 punt 4). */
-export function BoardView({ databaseId, initial, me, pageFilter }: { databaseId: string; initial: DatabaseData; me: string; pageFilter?: PageFilter }) {
+export function BoardView({ databaseId, initial, me, pageFilter, header }: { databaseId: string; initial: DatabaseData; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps }) {
   const api = useDatabase(databaseId, initial, { lazyArchive: true });
   const { data, error } = api;
   const [query, setQuery] = useState("");
-  const [mine, setMine] = useState(false);
+  const [searching, setSearching] = useState(false);
+  /** Hier zet een weergave (tijdlijn, kalender) zijn eigen knoppen neer, rechts in de werkbalk. */
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [rules, setRules] = useState<RuleTarget | null>(null);
   const [automations, setAutomations] = useState(false);
@@ -193,8 +198,8 @@ export function BoardView({ databaseId, initial, me, pageFilter }: { databaseId:
       (r) =>
         !isSubitem.has(r.id) &&
         (!q || r.title.toLowerCase().includes(q)) &&
-        // "Alleen mijn items" en *Persoon*: ook een item waarvan iemand eigenaar is van een subitem.
-        (!(mine || view.mine) || isMine(r) || (subitems.get(r.id) ?? []).some(isMine)) &&
+        // Mijn weergave en *Persoon* (met Mijn items): ook een item waarvan iemand eigenaar is van een subitem.
+        (!view.mine || isMine(r) || (subitems.get(r.id) ?? []).some(isMine)) &&
         (!person || hasPerson(r, person) || (subitems.get(r.id) ?? []).some((c) => hasPerson(c, person))),
     ),
     { ...view, groupBy: null },
@@ -205,10 +210,8 @@ export function BoardView({ databaseId, initial, me, pageFilter }: { databaseId:
   const regroupBlocked = lockedGroups.size > 0 || roGroups.size > 0;
   const regroupBy = !regroupBlocked && view.type === "table" && view.groupBy && view.groupBy !== groupProp.id ? regroupOptions(schema, columns).find((p) => p.id === view.groupBy) : undefined;
   const hidden = new Set(view.type === "table" ? (view.hidden ?? []) : []);
-  const filtering = Boolean(q || mine || view.mine || person || view.filters.length || pageActive);
+  const filtering = Boolean(q || view.mine || person || view.filters.length || pageActive);
   const groups = groupProp.options ?? [];
-  // Dichte archiefgroepen tellen mee, behalve als je zoekt of filtert (die items zijn dan niet doorzocht).
-  const itemCount = visible.length + (filtering ? 0 : Object.values(access.archived ?? {}).reduce((n, c) => n + c, 0));
   const orphans = visible.filter((r) => !groups.some((g) => g.id === r.props[groupProp.id]));
   const firstEditableGroup = groups.find((g) => !roGroups.has(g.id));
 
@@ -253,8 +256,10 @@ export function BoardView({ databaseId, initial, me, pageFilter }: { databaseId:
 
   return (
     <DbExtProvider value={ext}>
+      <ToolbarSlotProvider value={slot}>
       <div className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => e.stopPropagation()}>
-        <div className="mb-toolbar">
+        {header && <BoardHeader {...header} onActivity={() => setActivity(true)} />}
+        <div className="mb-tabs-line">
           <ViewTabs
             tabs={tabs}
             active={tab}
@@ -272,35 +277,73 @@ export function BoardView({ databaseId, initial, me, pageFilter }: { databaseId:
               showToast(t("weergave.verwijderd", { naam: x.label }), { action: { label: t("ongedaan"), run: () => void api.undo().then((l) => l && showToast(l)) } });
             }}
           />
+          <span className="mb-tabs-right">
+            {!access.manage && (lockedCols.size > 0 || lockedGroups.size > 0) && (
+              <span className="tag neutral" title={t("bordkop.afgeschermdUitleg")}>
+                <Lock aria-hidden /> <span className="lbl">{t("bordkop.afgeschermd")}</span>
+              </span>
+            )}
+            {/* Zonder titelregel (een bord als blok op een pagina) staat Activiteit hier. */}
+            {!header && (
+              <button type="button" className="btn ghost small" onClick={() => setActivity(true)} title={t("activiteit.titel")}>
+                <History aria-hidden /> <span className="lbl">{t("activiteit.titel")}</span>
+              </button>
+            )}
+            <button type="button" className="btn ghost small" onClick={() => setAutomations(true)} title={t("bordkop.automatiseren")}>
+              <Zap aria-hidden /> <span className="lbl">{t("bordkop.automatiseren")}</span>
+              {access.automationCount ? <span className="mb-auto-count">{access.automationCount}</span> : null}
+            </button>
+          </span>
+        </div>
+        <div className="mb-werkbalk" role="toolbar" aria-label={t("werkbalk.naam")}>
           {data.canEdit && firstEditableGroup && (
-            <button type="button" className="btn primary small" onClick={() => void api.addRow({ title: itemName.custom ? itemName.cap : "Nieuw item", props: { [groupProp.id]: firstEditableGroup.id } })}>
-              <Plus aria-hidden /> {itemName.custom ? t("itemnaam.knop", { naam: itemName.cap }) : "Nieuw item"}
-            </button>
-          )}
-          <label className="mb-search">
-            <Search aria-hidden />
-            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" placeholder="Zoeken" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Items zoeken" />
-          </label>
-          {personCols.length > 0 && !view.mine && (
-            <button type="button" className={"btn ghost small" + (mine ? " active" : "")} aria-pressed={mine} onClick={() => setMine((m) => !m)}>
-              <UserRound aria-hidden /> Mijn items
-            </button>
-          )}
-          <span className="spacer" />
-          <TemplateMenu databaseId={databaseId} schema={schema} canEdit={data.canEdit} schemaEditable={Boolean(data.canEditSchema)} extra={firstEditableGroup ? { [groupProp.id]: firstEditableGroup.id } : {}} onChanged={() => void api.reload(true)} />
-          <button type="button" className="btn ghost small" onClick={() => setAutomations(true)}>
-            <Zap aria-hidden /> Automatiseringen{access.automationCount ? ` (${access.automationCount})` : ""}
-          </button>
-          <button type="button" className="btn ghost small" onClick={() => setActivity(true)}>
-            <History aria-hidden /> {t("activiteit.titel")}
-          </button>
-          <span className="muted db-count">{itemCount} {itemCount === 1 ? "item" : "items"}</span>
-          {!access.manage && (lockedCols.size > 0 || lockedGroups.size > 0) && (
-            <span className="tag neutral" title="Op sommige kolommen of groepen staan rechten. Wie volledige toegang tot het bord heeft, beheert die.">
-              <Lock aria-hidden /> Afgeschermd
+            <span className="mb-new">
+              <button type="button" className="btn primary small mb-new-main" onClick={() => void api.addRow({ title: itemName.custom ? itemName.cap : "Nieuw item", props: { [groupProp.id]: firstEditableGroup.id } })}>
+                <Plus aria-hidden /> <span className="lbl">{itemName.custom ? t("itemnaam.knop", { naam: itemName.cap }) : t("bordkop.nieuwItem")}</span>
+              </button>
+              <Popover label={t("bordkop.nieuwMeer")} triggerClassName="btn primary small mb-new-more" width={280} trigger={<ChevronDown aria-hidden />}>
+                {(close) => (
+                  <div className="menu">
+                    {data.canEditSchema && (
+                      <button type="button" className="menu-item" onClick={() => { close(); addGroup(); if (view.type !== "table") chooseTab("table"); }}>
+                        <Layers aria-hidden /> {t("bordkop.nieuweGroep")}
+                      </button>
+                    )}
+                    <TemplateMenu databaseId={databaseId} schema={schema} canEdit={data.canEdit} schemaEditable={Boolean(data.canEditSchema)} extra={{ [groupProp.id]: firstEditableGroup.id }} onChanged={() => void api.reload(true)} inline />
+                  </div>
+                )}
+              </Popover>
             </span>
           )}
-        </div>
+          {searching || query ? (
+            <label className="mb-search">
+              <Search aria-hidden />
+              <input
+                autoComplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore
+                data-form-type="other"
+                placeholder={t("bordkop.zoeken")}
+                value={query}
+                autoFocus
+                onChange={(e) => setQuery(e.target.value)}
+                onBlur={() => !query && setSearching(false)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setQuery("");
+                    setSearching(false);
+                  }
+                }}
+                aria-label={t("bordkop.zoekenLabel")}
+              />
+              {query && <button type="button" className="icon-btn" aria-label={t("bordkop.zoekenWissen")} onClick={() => { setQuery(""); setSearching(false); }}><X aria-hidden /></button>}
+            </label>
+          ) : (
+            <button type="button" className="btn ghost small" onClick={() => setSearching(true)} title={t("bordkop.zoeken")}>
+              <Search aria-hidden /> <span className="lbl">{t("bordkop.zoeken")}</span>
+            </button>
+          )}
         {(view.type === "table" || view.type === "board" || view.type === "calendar" || view.type === "timeline") && (
           <Werkbalk
             schema={schema}
@@ -308,6 +351,7 @@ export function BoardView({ databaseId, initial, me, pageFilter }: { databaseId:
             columns={columns}
             people={data.people}
             personIds={personIds}
+            me={me}
             person={person}
             onPerson={setPerson}
             onChange={(patch) => saveDrafts({ ...drafts, [savedView.id]: { ...(draft ?? {}), ...patch } })}
@@ -333,6 +377,8 @@ export function BoardView({ databaseId, initial, me, pageFilter }: { databaseId:
             regroupBlocked={regroupBlocked}
           />
         )}
+          <span className="mb-view-tools" ref={setSlot} />
+        </div>
         {error && (
           <p className="db-error" role="alert">
             {error} <button type="button" className="btn ghost small" onClick={() => api.setError(null)}>Sluiten</button>
@@ -475,6 +521,7 @@ export function BoardView({ databaseId, initial, me, pageFilter }: { databaseId:
         {activity && <ActivityDialog boardId={databaseId} onClose={() => setActivity(false)} onReverted={() => void api.reload(true)} />}
         {rules && <RulesDialog boardId={databaseId} target={rules} onClose={() => setRules(null)} onSaved={() => void api.reload()} />}
       </div>
+      </ToolbarSlotProvider>
     </DbExtProvider>
   );
 }

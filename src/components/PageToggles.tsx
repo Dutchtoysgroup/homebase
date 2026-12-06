@@ -11,15 +11,16 @@ function form(fields: Record<string, string>) {
 }
 
 /** Favoriet: de ster verandert meteen; de zijbalk volgt zodra de server klaar is. */
-export function FavoriteButton({ pageId, initial }: { pageId: string; initial: boolean }) {
+export function FavoriteButton({ pageId, initial, compact = false }: { pageId: string; initial: boolean; compact?: boolean }) {
   const [fav, setFav] = useOptimistic(initial);
   const [, start] = useTransition();
   return (
     <button
       type="button"
-      className={"btn ghost" + (fav ? " active" : "")}
+      className={(compact ? "icon-btn fav-star" : "btn ghost") + (fav ? " active" : "")}
       aria-pressed={fav}
       aria-label="Favoriet"
+      title={compact ? "Favoriet" : undefined}
       onClick={() =>
         start(async () => {
           setFav(!fav);
@@ -27,7 +28,8 @@ export function FavoriteButton({ pageId, initial }: { pageId: string; initial: b
         })
       }
     >
-      <Star aria-hidden /> <span className="btn-label">Favoriet</span>
+      <Star aria-hidden fill={compact && fav ? "currentColor" : "none"} />
+      {!compact && <span className="btn-label"> Favoriet</span>}
     </button>
   );
 }

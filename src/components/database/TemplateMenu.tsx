@@ -19,6 +19,7 @@ export function TemplateMenu({
   schemaEditable,
   extra = {},
   onChanged,
+  inline = false,
 }: {
   databaseId: string;
   schema: DbSchema;
@@ -27,15 +28,15 @@ export function TemplateMenu({
   /** Waarden voor de nieuwe rij (een bord geeft de eerste groep mee). */
   extra?: Props;
   onChanged: () => void;
+  /** Zonder eigen knop: de sjablonen staan direct in een menu dat al open is (het pijltje bij Nieuw item). */
+  inline?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const templates = schema.templates ?? [];
   if (!canEdit) return null;
-  return (
-    <Popover label="Nieuw uit sjabloon" trigger={<><LayoutTemplate aria-hidden /> Sjablonen{templates.length ? ` (${templates.length})` : ""}</>} triggerClassName="btn ghost small" width={280}>
-      {(close) => (
-        <div className="menu">
+  const body = (close: () => void) => (
+        <>
           {templates.length === 0 && (
             <p className="muted pop-note" style={{ margin: 6 }}>
               Nog geen sjablonen. Open een rij en kies onderaan <b>Als sjabloon bewaren</b>: zijn velden en tekst worden dan het begin van elke nieuwe rij.
@@ -112,8 +113,18 @@ export function TemplateMenu({
               )}
             </div>
           ))}
-        </div>
-      )}
+        </>
+  );
+  if (inline)
+    return (
+      <>
+        <p className="menu-heading">Sjablonen</p>
+        {body(() => {})}
+      </>
+    );
+  return (
+    <Popover label="Nieuw uit sjabloon" trigger={<><LayoutTemplate aria-hidden /> Sjablonen{templates.length ? ` (${templates.length})` : ""}</>} triggerClassName="btn ghost small" width={280}>
+      {(close) => <div className="menu">{body(close)}</div>}
     </Popover>
   );
 }

@@ -7,6 +7,7 @@ import { showToast } from "@/components/Toast";
 import { CalendarPlus, ChevronLeft, ChevronRight, Link2, SlidersHorizontal } from "lucide-react";
 import { baselineAction, clearBaselineAction, closureDaysAction, saveBaselineAction } from "@/app/actions";
 import { Popover } from "./Popover";
+import { useInToolbar, ViewTools } from "./toolbar-slot";
 import { t } from "@/lib/teksten";
 import {
   calendarFor,
@@ -122,6 +123,7 @@ export function TimelineView({
   const dateProp = schema.properties.find((p) => p.id === view.dateProperty);
   const colorProp = schema.properties.find((p) => p.id === view.groupBy && (p.type === "select" || p.type === "status"));
   const [scale, setScale] = useState<TimelineScale>(view.timelineScale ?? "week");
+  const inToolbar = useInToolbar();
   const [anchor, setAnchor] = useState(ctx.today);
   const [drag, setDragState] = useState<Drag | null>(null);
   // Ook in een ref: pointer-events van rand en balk lopen door elkaar heen, en de state is pas na een render bij.
@@ -255,24 +257,43 @@ export function TimelineView({
 
   return (
     <div className="timeline">
-      <div className="cal-bar">
-        <strong className="cal-label">{MONTHS_LONG[Number(anchor.slice(5, 7)) - 1]} {anchor.slice(0, 4)}</strong>
-        <div className="row">
-          <div className="segmented" role="group" aria-label={t("tijdlijn.zoomen")}>
-            {TIMELINE_SCALES.map((s) => (
-              <button key={s} type="button" className={"btn ghost small" + (s === scale ? " active" : "")} aria-pressed={s === scale} onClick={() => setScale(s)}>
-                {TIMELINE_SCALE_LABELS[s]}
-              </button>
-            ))}
+      <ViewTools
+        fallback={(tools) => (
+          <div className="cal-bar">
+            <strong className="cal-label">{MONTHS_LONG[Number(anchor.slice(5, 7)) - 1]} {anchor.slice(0, 4)}</strong>
+            {tools}
           </div>
+        )}
+      >
+        <div className="row">
+          {inToolbar ? (
+            <select className="mb-zoom" aria-label={t("tijdlijn.zoomen")} value={scale} onChange={(e) => setScale(e.target.value as typeof scale)}>
+              {TIMELINE_SCALES.map((s) => <option key={s} value={s}>{TIMELINE_SCALE_LABELS[s]}</option>)}
+            </select>
+          ) : (
+            <div className="segmented" role="group" aria-label={t("tijdlijn.zoomen")}>
+              {TIMELINE_SCALES.map((s) => (
+                <button key={s} type="button" className={"btn ghost small" + (s === scale ? " active" : "")} aria-pressed={s === scale} onClick={() => setScale(s)}>
+                  {TIMELINE_SCALE_LABELS[s]}
+                </button>
+              ))}
+            </div>
+          )}
           {setup && (
             <Popover
               label={t("tijdlijn.planning")}
               triggerClassName="btn ghost small"
               width={320}
-              trigger={<><SlidersHorizontal aria-hidden /> {t("tijdlijn.planning")}</>}
+              trigger={<><SlidersHorizontal aria-hidden /> <span className="lbl">{t("tijdlijn.planning")}</span></>}
             >
               <div className="tl-settings">
+                {depProp && (
+                  <p className="muted tl-note">
+                    {t("tijdlijn.uitlegVeld", { veld: depProp.name })}
+                    {setup?.lagProp ? ` ${t("tijdlijn.uitlegWachttijd", { veld: setup.lagProp.name })}` : ""}
+                    {cal.workdays ? ` ${t("tijdlijn.uitlegWerkdagen")}` : ""}
+                  </p>
+                )}
                 <label className="tl-setting">
                   <input type="checkbox" checked={showCritical} onChange={(e) => setShowCritical(e.target.checked)} />
                   <span>
@@ -376,14 +397,14 @@ export function TimelineView({
                 })
               }
             >
-              <Link2 aria-hidden /> {t("tijdlijn.afhankelijkheden")}
+              <Link2 aria-hidden /> <span className="lbl">{t("tijdlijn.afhankelijkheden")}</span>
             </button>
           )}
           <button type="button" className="btn ghost small" aria-label={t("tijdlijn.eerder")} onClick={() => step(-1)}><ChevronLeft aria-hidden /></button>
           <button type="button" className="btn ghost small" onClick={() => setAnchor(ctx.today)}>{t("tijdlijn.vandaag")}</button>
           <button type="button" className="btn ghost small" aria-label={t("tijdlijn.later")} onClick={() => step(1)}><ChevronRight aria-hidden /></button>
         </div>
-      </div>
+      </ViewTools>
 
       {confirm && (
         <div className="tl-confirm" role="alertdialog" aria-live="polite">
@@ -536,13 +557,6 @@ export function TimelineView({
         </div>
       </div>
 
-      {depProp && (
-        <p className="muted tl-note">
-          {t("tijdlijn.uitlegVeld", { veld: depProp.name })}
-          {setup?.lagProp ? ` ${t("tijdlijn.uitlegWachttijd", { veld: setup.lagProp.name })}` : ""}
-          {cal.workdays ? ` ${t("tijdlijn.uitlegWerkdagen")}` : ""}
-        </p>
-      )}
       {cp && (
         <p className="tl-legend muted">
           <span className="tl-key critical" aria-hidden /> {t("tijdlijn.legendaKritiek", { eind: cp.end ?? "" })}
