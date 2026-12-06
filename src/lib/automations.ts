@@ -706,7 +706,37 @@ export async function listAutomations(user: CurrentUser, boardId: string) {
     }
     out.push({ ...shown, canChange });
   }
-  return { automations: out, hidden, canCreate: can.edit(access.level) && !access.page.deletedAt, canManage: can.manage(access.level) };
+  return { automations: out, hidden, canCreate: can.edit(access.level) && !access.page.deletedAt, canManage: can.manage(access.level), me: user.id };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Recepten (plan 4.7; de recepten zelf staan in src/lib/automation-recipes.ts)
+// ---------------------------------------------------------------------------------------------
+
+async function recipeState(user: CurrentUser, boardId: string) {
+  const { access, schema } = await boardFor(user, boardId);
+  const { recipesFor, recipeSignature } = await import("./automation-recipes");
+  const rows = await db.select().from(boardAutomations).where(eq(boardAutomations.pageId, boardId));
+  const active = new Set(rows.map(parseStored).filter((a): a is AutomationInput => Boolean(a)).map(recipeSignature));
+  const recipes = recipesFor(schema, { boardId, me: user.id }).map((r) => ({ ...r, active: active.has(recipeSignature(r.draft)) }));
+  return { recipes, canCreate: can.edit(access.level) && !access.page.deletedAt, title: access.page.title };
+}
+
+/** De recepten die op dit bord passen, en of ze er al aan staan. */
+export async function boardRecipes(user: CurrentUser, boardId: string) {
+  const { recipes, canCreate, title } = await recipeState(user, boardId);
+  return { boardId, boardTitle: title, canCreate, recipes: recipes.map(({ draft: _d, ...r }) => r) };
+}
+
+/** Een recept met één klik aanzetten. Recepten met een link (Teams, webhook) gaan via de bouwer. */
+export async function addRecipe(user: CurrentUser, boardId: string, recipeId: string) {
+  const { recipes, canCreate } = await recipeState(user, boardId);
+  if (!canCreate) throw new AccessError("Je mag dit bord niet bewerken, dus ook geen automatiseringen maken.");
+  const r = recipes.find((x) => x.id === recipeId);
+  if (!r) throw new AccessError("Dit recept past niet op dit bord (er mist bijvoorbeeld een datumkolom, subitems of de kolom Wacht op).");
+  if (r.needsInput) throw new AccessError("Voor dit recept moet je nog een link invullen. Open het bij Automatiseringen op het bord.");
+  if (r.active) throw new AccessError("Dit recept staat al aan op dit bord.");
+  return saveAutomation(user, boardId, r.draft);
 }
 
 /** Knoppen voor de items van een bord (alleen aanstaande knop-automatiseringen die jij mag zien). */

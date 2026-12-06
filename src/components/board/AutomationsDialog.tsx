@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, History, Pencil, Play, Plus, Sparkles, Trash2, X, Zap } from "lucide-react";
 import { isTeamsWorkflowUrl } from "@/lib/teams";
 import { isWebhookUrl } from "@/lib/webhook-model";
+import { CATEGORY_LABELS, RECIPE_CATEGORIES, recipeSignature, recipesFor, type Recipe } from "@/lib/automation-recipes";
 import { t } from "@/lib/teksten";
 
 /** In TriggerEditor heet de trigger zelf al `t`. */
@@ -12,6 +13,7 @@ import {
   automationLogAction,
   automationTargetBoards,
   deleteAutomationAction,
+  addRecipeAction,
   listAutomationsAction,
   runAutomationNowAction,
   saveAutomationAction,
@@ -64,7 +66,7 @@ export function AutomationsDialog({
   onChanged: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [list, setList] = useState<{ automations: Listed[]; hidden: number; canCreate: boolean } | null>(null);
+  const [list, setList] = useState<{ automations: Listed[]; hidden: number; canCreate: boolean; me: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id?: string; draft: AutomationInput } | null>(null);
   const [log, setLog] = useState<{ automation: Listed; runs: Run[] | null } | null>(null);
@@ -74,7 +76,7 @@ export function AutomationsDialog({
   const load = async () => {
     const r = await listAutomationsAction(boardId);
     if (!r.ok) return setError(r.error);
-    setList({ automations: r.automations, hidden: r.hidden, canCreate: r.canCreate });
+    setList({ automations: r.automations, hidden: r.hidden, canCreate: r.canCreate, me: r.me });
   };
 
   useEffect(() => {
@@ -205,14 +207,14 @@ export function AutomationsDialog({
               <button type="button" className="btn primary" onClick={() => setEditing({ draft: blank(schema) })}>
                 <Plus aria-hidden /> Zelf een automatisering bouwen
               </button>
-              <h3 className="au-h3"><Sparkles aria-hidden /> Recepten</h3>
-              <div className="au-recipes">
-                {recipes(schema).map((r) => (
-                  <button key={r.title} type="button" className="au-recipe" onClick={() => setEditing({ draft: r.draft })}>
-                    {r.title}
-                  </button>
-                ))}
-              </div>
+              <h3 className="au-h3"><Sparkles aria-hidden /> {t("recepten.titel")}</h3>
+              <RecipeList
+                recipes={recipesFor(schema, { boardId, me: list.me })}
+                active={new Set(list.automations.map(recipeSignature))}
+                onAdd={(r) => act(() => addRecipeAction(boardId, r.id), t("recepten.aan"))}
+                onEdit={(r) => setEditing({ draft: r.draft })}
+              />
+              <p className="muted pop-note"><a href="/automatiseringen">{t("recepten.galerijLink")}</a></p>
             </>
           )}
         </div>
@@ -267,52 +269,53 @@ function blank(schema: DbSchema): AutomationInput {
   };
 }
 
-function recipes(schema: DbSchema): { title: string; draft: AutomationInput }[] {
-  const status = firstOf(schema, "status");
-  const person = firstOf(schema, "person");
-  const date = firstOf(schema, "date");
-  const groups = groupOptions(schema);
-  const done = status?.options?.find((o) => o.group === "done");
-  const stuck = status?.options?.find((o) => /vast|stuck|geblokkeerd/i.test(o.name)) ?? status?.options?.find((o) => o.group === "doing");
-  const lastGroup = groups.at(-1);
-  const toPeople: Recipients = { users: [], columns: person ? [person.id] : [], creator: !person };
-  const out: { title: string; draft: AutomationInput }[] = [];
-  const add = (title: string, draft: Omit<AutomationInput, "enabled" | "conditions"> & Partial<Pick<AutomationInput, "conditions">>) =>
-    out.push({ title, draft: { enabled: true, conditions: [], ...draft } });
-  if (status && done && lastGroup) add(`Als ${status.name} verandert naar ${done.name}, verplaats het item naar ${lastGroup.name}`, { name: "Klaar opruimen", trigger: { type: "columnChanged", column: status.id, to: done.id }, actions: [{ type: "moveToGroup", group: lastGroup.id }] });
-  if (person) add(`Als een item gemaakt wordt, maak de maker ${person.name}`, { name: "Maker wordt eigenaar", trigger: { type: "itemCreated" }, actions: [{ type: "assign", column: person.id, who: "creator", mode: "add" }] });
-  if (status && stuck) add(`Als ${status.name} verandert naar ${stuck.name}, stuur een melding`, { name: "Vastgelopen melden", trigger: { type: "columnChanged", column: status.id, to: stuck.id }, actions: [{ type: "notify", to: toPeople, message: "{item} is vastgelopen. Kun jij even kijken?" }] });
-  if (date) add(`Een dag vóór de datum in ${date.name}, stuur om 9:00 een herinnering`, { name: "Herinnering", trigger: { type: "dateArrives", column: date.id, offsetDays: -1, time: "09:00" }, actions: [{ type: "notify", to: toPeople, message: "Morgen: {item}" }] });
-  if (date && status && done) add(`Als de datum in ${date.name} voorbij is en het item niet klaar is, mail de eigenaar`, { name: "Verlopen", trigger: { type: "dateArrives", column: date.id, offsetDays: 1, time: "09:00" }, conditions: [{ property: status.id, op: "notDone" }], actions: [{ type: "email", to: toPeople, subject: "Verlopen: {item}", message: "De datum van {item} op het bord {bord} is voorbij, en het staat nog op {kolom:" + status.name + "}." }] });
-  if (person) add(`Als iemand wordt toegewezen bij ${person.name}, stuur een e-mail`, { name: "Toegewezen mailen", trigger: { type: "personAssigned", column: person.id }, actions: [{ type: "email", to: { users: [], columns: [person.id] }, subject: "Je staat bij {item}", message: "{wie} zette je bij {item} op het bord {bord}." }] });
-  if (groups[0]) add(`Elke maandag om 9:00, maak een item "Weekplanning" in ${groups[0].name}`, { name: "Weekplanning", trigger: { type: "recurring", every: "week", weekday: 1, time: "09:00" }, actions: [{ type: "createItem", group: groups[0].id, name: "Weekplanning {datum}" }] });
-  if (status && done) add(`Knop "Afronden": zet ${status.name} op ${done.name} en schrijf een update`, { name: "Afronden", trigger: { type: "button", label: "Afronden" }, actions: [{ type: "setValue", column: status.id, value: done.id }, { type: "addUpdate", text: "Afgerond door {wie}." }] });
-  if (date && status && done) add(`Elke werkdag om 8:30: items die vandaag moeten en niet klaar zijn, krijgen een melding`, { name: "Vandaag te doen", trigger: { type: "recurring", every: "weekday", time: "08:30", perItem: true }, conditions: [{ property: date.id, op: "today" }, { property: status.id, op: "notDone" }], actions: [{ type: "notify", to: toPeople, message: "Vandaag: {item}" }] });
-  // R55: op een bord met subitems ook recepten voor subitems, met het hoofditem erbij (zoals in Monday).
-  const subCols = schema.properties.filter((p) => p.level === "subitem");
-  const subStatus = subCols.find((p) => p.type === "status");
-  const subDate = subCols.find((p) => p.type === "date");
-  const subPerson = subCols.find((p) => p.type === "person");
-  const subDone = subStatus?.options?.find((o) => o.group === "done");
-  if (subStatus && subDate && status) {
-    add(`Elke werkdag om 9:00: subitems waarvan ${subDate.name} voorbij is terwijl het hoofditem nog loopt, krijgen een melding`, {
-      name: "Subitem te laat",
-      level: "subitem",
-      trigger: { type: "recurring", every: "weekday", time: "09:00", perItem: true },
-      conditions: [{ property: subDate.id, op: "overdue" }, { property: subStatus.id, op: "notDone" }, { property: status.id, op: "notDone", on: "parent" }],
-      actions: [{ type: "notify", to: { users: [], columns: subPerson ? [subPerson.id] : [], creator: !subPerson }, message: "{item} is te laat ({kolom:" + subDate.name + "})." }],
-    });
-  }
-  if (subStatus && subDone) {
-    add(`Als een subitem op ${subDone.name} komt, schrijf een update op het hoofditem`, {
-      name: "Subitem klaar",
-      level: "subitem",
-      trigger: { type: "columnChanged", column: subStatus.id, to: subDone.id },
-      actions: [{ type: "addUpdate", text: "Subitem {item} is klaar ({wie}).", on: "parent" }],
-    });
-  }
-  add("Als een item verwijderd wordt, meld het aan de maker", { name: "Verwijderd melden", trigger: { type: "itemDeleted" }, actions: [{ type: "notify", to: { users: [], columns: [], creator: true }, message: "{wie} verwijderde {item} van {bord}." }] });
-  return out;
+/** Recepten per categorie: met één klik aan, of eerst aanpassen in de bouwer. */
+function RecipeList({ recipes, active, onAdd, onEdit }: { recipes: Recipe[]; active: Set<string>; onAdd: (r: Recipe) => void; onEdit: (r: Recipe) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  return (
+    <div className="au-recipe-groups">
+      {RECIPE_CATEGORIES.map((c) => {
+        const list = recipes.filter((r) => r.category === c);
+        if (!list.length) return null;
+        return (
+          <section key={c}>
+            <h4 className="au-recipe-cat">{CATEGORY_LABELS[c]}</h4>
+            <div className="au-recipes">
+              {list.map((r) => {
+                const on = active.has(recipeSignature(r.draft));
+                return (
+                  <div key={r.id} className={"au-recipe" + (on ? " on" : "")}>
+                    <p>{r.title}</p>
+                    <div className="au-recipe-actions">
+                      {on ? (
+                        <span className="au-recipe-state">{t("recepten.staatAan")}</span>
+                      ) : r.needsInput ? (
+                        <button type="button" className="btn small primary" onClick={() => onEdit(r)}>{t("recepten.invullen")}</button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn small primary"
+                          disabled={busy === r.id}
+                          onClick={async () => {
+                            setBusy(r.id);
+                            await onAdd(r);
+                            setBusy(null);
+                          }}
+                        >
+                          {t("recepten.aanzetten")}
+                        </button>
+                      )}
+                      {!r.needsInput && <button type="button" className="btn small ghost" onClick={() => onEdit(r)}>{t("recepten.aanpassen")}</button>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

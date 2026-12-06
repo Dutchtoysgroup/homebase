@@ -1919,6 +1919,19 @@ Daarnaast komt er een **galerij met recepten** voor de hele werkplek.
 - *Een externe wijzigt iets* is vervallen, net als fase 5 (zie 4.11).
 - Via de API en MCP: `updateAdded`, `formSubmitted`, `subitemsDone` en `dependencyDone` in `save_board_automation`.
 
+**Gebouwd (versie 1.42.0): de receptengalerij.** 21 recepten in zes groepen (opvolgen; herinneren en deadlines;
+samenwerken; subitems en afhankelijkheden; opruimen en afronden; Outlook, Teams en andere apps), in
+`src/lib/automation-recipes.ts`.
+- Een recept past zich aan het bord aan (de status-, personen- en datumkolom en de groepen van dat bord) en staat er
+  alleen bij als het bord het nodige heeft: subitems, de kolom *Wacht op* of een formulier.
+- **Met één klik aan** (*Aanzetten*), of eerst aanpassen in de bouwer. Recepten met een link (Teams, webhook) gaan
+  altijd via de bouwer. Een recept dat al aanstaat (ook als je hetzelfde zelf bouwde) staat er als *Staat aan*.
+- **Op het bord**: Automatiseringen › Recepten, per groep.
+- **Voor de hele werkplek**: de pagina *Recepten voor automatiseringen* (`/automatiseringen`, via Ctrl+K en via de
+  link onder de recepten op een bord). Kies een bord en zet recepten aan; wat niet past, staat eronder met de reden.
+- Via de API en MCP: `list_automation_recipes` (zonder bord de hele galerij, met bord wat past en wat aanstaat) en
+  `add_automation_recipe`.
+
 ### 4.8 Dashboards zijn pagina's (Notion × Monday)
 In Monday is een dashboard een apart soort ding. In Homebase wordt een dashboard **een gewone pagina met live
 blokken**. Je bouwt *Planning & opvolging* dus zelf, zoals je een Notion-pagina bouwt. Je kunt er tekst, uitleg en

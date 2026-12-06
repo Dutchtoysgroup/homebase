@@ -774,6 +774,27 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "list_automation_recipes",
+    description:
+      "Recepten voor automatiseringen: kant-en-klare regels (zoals 'als alle subitems klaar zijn, zet het item op klaar'). Zonder boardId de hele galerij; met boardId alleen de recepten die op dat bord passen, met de kolommen van dat bord in de zin en active: true als hij er al aan staat. needsInput: er moet nog een link in (Teams, webhook); maak die met save_board_automation.",
+    input: z.object({ boardId: uuid.optional() }),
+    write: false,
+    run: async (user, i) => {
+      if (!i.boardId) {
+        const { RECIPE_CATALOG, CATEGORY_LABELS } = await import("@/lib/automation-recipes");
+        return { recipes: RECIPE_CATALOG.map((r) => ({ ...r, category: CATEGORY_LABELS[r.category] })) };
+      }
+      return (await import("@/lib/automations")).boardRecipes(user, i.boardId);
+    },
+  }),
+  tool({
+    name: "add_automation_recipe",
+    description: "Zet een recept (id uit list_automation_recipes) aan op een bord. Het draait daarna met jouw rechten, net als een automatisering die je zelf bouwt. Kan niet bij recepten met needsInput of als hij er al aan staat.",
+    input: z.object({ boardId: uuid, recipeId: z.string().min(1).max(60) }),
+    write: true,
+    run: async (user, i) => (await import("@/lib/automations")).addRecipe(user, i.boardId, i.recipeId),
+  }),
+  tool({
     name: "save_board_automation",
     description: [
       "Maak (zonder automationId) of wijzig een automatisering op een bord: als <trigger>, en alleen als <conditions>, dan <actions>. Gebruik de id's van kolommen, groepen (keuzes van de kolom Groep) en opties uit get_database. De automatisering draait met jouw rechten.",

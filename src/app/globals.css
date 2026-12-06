@@ -1301,8 +1301,19 @@ a.menu-item { text-decoration: none; }
 .au-h3 { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 8px 0 0; }
 .au-h3 svg { width: 15px; height: 15px; color: var(--accent-foreground); }
 .au-recipes { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
-.au-recipe { text-align: left; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--card); font: inherit; font-size: 13px; line-height: 1.4; cursor: pointer; color: inherit; }
-.au-recipe:hover { border-color: var(--s-blue); background: color-mix(in oklch, var(--s-blue) 6%, var(--card)); }
+.au-recipe { display: flex; flex-direction: column; gap: 8px; text-align: left; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--card); font-size: 13px; line-height: 1.4; color: inherit; }
+.au-recipe:hover { border-color: var(--s-blue); }
+.au-recipe > p { margin: 0; }
+.au-recipe.on { border-color: color-mix(in oklch, var(--s-green) 45%, var(--hairline)); background: color-mix(in oklch, var(--s-green) 6%, var(--card)); }
+.au-recipe-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; }
+.au-recipe-state { font-size: 12px; font-weight: 600; color: color-mix(in oklch, var(--s-green) 70%, var(--foreground)); }
+.au-recipe-groups { display: grid; gap: 14px; }
+.au-recipe-cat { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted-foreground); }
+.recipes-page .recipes-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 18px; }
+.recipes-page .recipes-pick select { min-width: min(100%, 320px); }
+.recipes-page .au-recipe-groups { gap: 22px; }
+.recipes-page .recipes-missing { margin-top: 22px; }
+.recipes-page .recipes-missing li { margin: 2px 0; }
 .au-builder { gap: 14px; }
 .au-field { display: grid; gap: 4px; font-size: 12.5px; font-weight: 500; color: var(--muted-foreground); }
 .au-step { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--hairline); border-radius: 12px; }

@@ -622,6 +622,16 @@ export async function runButtonAction(automationId: string, rowId: string) {
 }
 
 /** Borden waar een automatisering een item op kan maken (voor "maak een item op een ander bord"). */
+export async function boardRecipesAction(boardId: string) {
+  const user = await requireUser();
+  return boardAction(async () => (await automations()).boardRecipes(user, id.parse(boardId)));
+}
+
+export async function addRecipeAction(boardId: string, recipeId: string) {
+  const user = await requireUser();
+  return boardAction(async () => (await automations()).addRecipe(user, id.parse(boardId), z.string().max(60).parse(recipeId)));
+}
+
 export async function automationTargetBoards() {
   const user = await requireUser();
   const targets = await dbs.relationTargets(user);
