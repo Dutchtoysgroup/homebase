@@ -2027,6 +2027,16 @@ bovenaan een kopregel.
 **Overzicht** wordt je persoonlijke versie hiervan: Mijn werk vandaag (af te vinken), je deadlines, recente updates en
 focustijd.
 
+**Gebouwd (versie 1.43.0):** Overzicht is je persoonlijke dashboard.
+- Bovenaan een strook: te laat, vandaag, nog deze week en je focustijd van vandaag.
+- **Vandaag**: wat te laat is en vandaag moet (to-do's en items, subitems gaan voor), af te vinken zoals in Mijn werk:
+  bij een item eerst de vraag als afvinken anderen raakt of er subitems open staan, met *Ongedaan maken*.
+- **Je deadlines**: de komende 7 dagen.
+- **Updates op jouw werk**: de nieuwste updates van anderen op items waar jij bij staat of die je volgt (niet je eigen).
+  API en MCP: `my_recent_updates`.
+- **Focustijd**: deze week, per dag.
+- Daaronder zoals voorheen: recent bewerkt, favorieten en gedeelde ruimtes.
+
 ### 4.9 Sjablonen: je eigen omgeving bouwen
 - **Hubsjablonen**: een pagina met borden, automatiseringen en een formulier, als één geheel. Voorbeelden: Campagne,
   Contentplanning, Influencers, Fotoshoot, Productlancering.

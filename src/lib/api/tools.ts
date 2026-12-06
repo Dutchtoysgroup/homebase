@@ -1500,6 +1500,13 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => (await import("@/lib/charts")).boardChart(user, i),
   }),
   tool({
+    name: "my_recent_updates",
+    description: "De nieuwste updates van anderen op items waar jij in een personenkolom staat of die je volgt (zoals op Overzicht), nieuwste eerst. Per update: rowId, rowTitle, boardTitle, authorName (of automation), excerpt, at en reply (een antwoord in een gesprek). limit standaard 6, hoogstens 30.",
+    input: z.object({ limit: z.number().int().min(1).max(30).optional() }),
+    write: false,
+    run: async (user, { limit }) => (await import("@/lib/work")).myRecentUpdates(user, limit),
+  }),
+  tool({
     name: "get_board_work",
     description:
       "De werkblokken van een dashboardpagina, over een of meer borden (maximaal 10), met jouw rechten. kind: person (het open werk van people, per periode zoals Mijn werk: te laat, vandaag, morgen, deze week, volgende week, later, zonder datum; subitems gaan voor hun hoofditem), workload (per persoon: open, te laat en de komende 7 dagen; met people alleen die personen), battery (per bord hoeveel items te doen, bezig, klaar of gesloten zijn, en het percentage klaar), deadlines (open werk met een deadline deze week; overdue: true zet wat te laat is erbij, standaard aan) of updates (de nieuwste updates op items, limit standaard 10). people: gebruikers-id's of @me (standaard @me). De deadline is de deadlinekolom van het bord.",

@@ -1,7 +1,7 @@
 import "server-only";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { comments, pages, users } from "@/db/schema";
+import { comments, pageFollows, pages, rowAssignees, users } from "@/db/schema";
 import type { CurrentUser } from "./access";
 import { canSeeRow } from "./board-model";
 import { commentExcerpt } from "./comment-format";
@@ -106,4 +106,52 @@ export async function boardWork(user: CurrentUser, input: BoardWorkInput) {
       return { kind: input.kind, overdue: d.overdue.map((i) => brief(i, names)), week: d.week.map((i) => brief(i, names)) };
     }
   }
+}
+
+/**
+ * Updates van anderen op items waar jij in een personenkolom staat of die je volgt (Overzicht, plan 4.8): nieuwste
+ * eerst. Items die je niet (meer) mag zien, vallen weg.
+ */
+export async function myRecentUpdates(user: CurrentUser, limit = 6): Promise<BoardUpdate[]> {
+  const n = Math.min(Math.max(limit, 1), 30);
+  const board = sql<string>`(select b.title from app_homebase.pages b where b.id = ${pages.parentId})`;
+  const rows = await db
+    .select({ c: comments, rowTitle: pages.title, boardId: pages.parentId, boardTitle: board, props: pages.props, author: users.name })
+    .from(comments)
+    .innerJoin(pages, and(eq(pages.id, comments.pageId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+    .innerJoin(users, eq(users.id, comments.authorId))
+    .where(
+      and(
+        ne(comments.authorId, user.id),
+        or(
+          inArray(comments.pageId, db.select({ id: rowAssignees.rowId }).from(rowAssignees).where(eq(rowAssignees.userId, user.id))),
+          inArray(comments.pageId, db.select({ id: pageFollows.pageId }).from(pageFollows).where(eq(pageFollows.userId, user.id))),
+        ),
+      ),
+    )
+    .orderBy(desc(comments.createdAt))
+    .limit(n * 4);
+  const { databaseScope } = await import("./databases");
+  const scopes = new Map<string, Awaited<ReturnType<typeof databaseScope>> | null>();
+  const out: BoardUpdate[] = [];
+  for (const r of rows) {
+    if (!r.boardId) continue;
+    if (!scopes.has(r.boardId)) scopes.set(r.boardId, await databaseScope(user, r.boardId).catch(() => null));
+    const scope = scopes.get(r.boardId);
+    if (!scope || !canSeeRow(scope.schema, scope.perms, (r.props as Props | null) ?? {})) continue;
+    out.push({
+      id: r.c.id,
+      boardId: r.boardId,
+      boardTitle: r.boardTitle || "Naamloos",
+      rowId: r.c.pageId,
+      rowTitle: r.rowTitle || "Naamloos",
+      authorName: r.author,
+      automation: r.c.automation,
+      excerpt: commentExcerpt(r.c.body),
+      at: r.c.createdAt.toISOString(),
+      reply: Boolean(r.c.parentId),
+    });
+    if (out.length >= n) break;
+  }
+  return out;
 }

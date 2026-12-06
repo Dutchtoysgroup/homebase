@@ -133,3 +133,25 @@ describe("werkblokken (server)", () => {
     await updateRow(ann, poster.id, { title: "Poster (definitief)" });
   });
 });
+
+describe("Overzicht: updates op jouw werk", () => {
+  it("updates van anderen op items waar je bij staat of die je volgt; eigen updates en verborgen items niet", async () => {
+    const { myRecentUpdates } = await import("@/lib/work");
+    const { setFollow } = await import("@/lib/follows");
+    const id = (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Shoot", template: "bord" })).id;
+    const s = (await getDatabase(ann, id)).schema as DbSchema;
+    const owner = s.properties.find((p) => p.type === "person" && p.level !== "subitem")!.id;
+    await sharePage(ann, id, bob.id, "edit");
+    const mine = await createRow(ann, id, { title: "Locatie", props: { [owner]: [bob.id] } });
+    const followed = await createRow(ann, id, { title: "Catering" });
+    const other = await createRow(ann, id, { title: "Vervoer" });
+    await setFollow(bob, followed.id, true);
+    await addComment(ann, mine.id, { body: "Locatie is rond." });
+    await addComment(ann, followed.id, { body: "Lunch besteld." });
+    await addComment(ann, other.id, { body: "Busje geregeld." });
+    await addComment(bob, mine.id, { body: "Top, dank je." });
+    const got = (await myRecentUpdates(bob, 10)).filter((u) => u.boardId === id);
+    expect(got.map((u) => u.excerpt)).toEqual(["Lunch besteld.", "Locatie is rond."]);
+    expect(got[0]).toMatchObject({ rowTitle: "Catering", authorName: "Ann", boardTitle: "Shoot" });
+  });
+});
