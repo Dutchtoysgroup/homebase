@@ -215,7 +215,8 @@ describe("focus: server, API en MCP", () => {
 
   it("een hele ronde: starten met taak, pauzeren, afronden (1 pomo), pauze overslaan, eerder stoppen", async () => {
     const me = await person("ronde");
-    const now = Date.now();
+    // Vaste tijd midden op de dag: met de echte klok viel "vandaag" na 23:10 over middernacht (CI rond 23:40).
+    const now = new Date("2026-06-15T08:00:00Z").getTime();
     const task = await addNote(me, { title: "Moodboard", deadline: null, list: undefined });
     expect((await getFocus(me, now)).timer).toBeNull();
 
