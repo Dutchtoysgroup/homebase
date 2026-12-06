@@ -197,6 +197,14 @@ async function fireItemEvent(user: CurrentUser, boardId: string, rowId: string, 
   }
 }
 
+/** 4.7: er kwam een update bij een item van een bord (vanuit src/lib/comments.ts). */
+export async function fireCommentEvent(user: CurrentUser, rowId: string) {
+  const [row] = await db.select({ parentId: pages.parentId, kind: pages.kind, title: pages.title, props: pages.props, deletedAt: pages.deletedAt }).from(pages).where(eq(pages.id, rowId));
+  if (row?.kind !== "row" || !row.parentId || row.deletedAt) return;
+  const state = { title: row.title, props: (row.props as Props | null) ?? {} };
+  await fireItemEvent(user, row.parentId, rowId, { kind: "comment", before: state, after: state });
+}
+
 async function rowState(rowId: string) {
   const [r] = await db.select({ title: pages.title, props: pages.props }).from(pages).where(eq(pages.id, rowId));
   return r ? { title: r.title, props: (r.props as Props | null) ?? {} } : null;
@@ -761,7 +769,7 @@ export async function createRow(
     await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props), schema);
   }
   if (schema.board && !opts.quiet) {
-    await fireItemEvent(user, databaseId, row.id, { kind: "created", before: null, after: { title: row.title, props: (row.props as Props | null) ?? {} } });
+    await fireItemEvent(user, databaseId, row.id, { kind: "created", before: null, after: { title: row.title, props: (row.props as Props | null) ?? {} }, ...(viaForm ? { viaForm: true } : {}) });
     // Een automatisering kan het nieuwe item al hebben aangepast (eigenaar, status, groep): geef de stand van nu terug.
     const now = await rowState(row.id);
     if (now) return { ...toRow({ ...row, ...now }), props: redactProps(now.props, perms) };

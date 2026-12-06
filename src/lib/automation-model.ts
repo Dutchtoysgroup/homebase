@@ -44,6 +44,14 @@ export const triggerSchema = z.discriminatedUnion("type", [
   }),
   /** Een knop op het item (menu ⋯ en de itempagina). */
   z.object({ type: z.literal("button"), label: text(60) }),
+  /** 4.7: iemand schrijft een update op het item (niet de updates van automatiseringen zelf). */
+  z.object({ type: z.literal("updateAdded") }),
+  /** 4.7: er komt een item binnen via een formulier van dit bord. */
+  z.object({ type: z.literal("formSubmitted") }),
+  /** 4.7: het laatste open subitem van een item gaat op klaar (draait op het hoofditem). */
+  z.object({ type: z.literal("subitemsDone") }),
+  /** 4.7: alles waar het item op wacht (kolom *Wacht op*) is klaar. */
+  z.object({ type: z.literal("dependencyDone") }),
 ]);
 export type Trigger = z.infer<typeof triggerSchema>;
 export type TriggerType = Trigger["type"];
@@ -58,7 +66,14 @@ export const TRIGGER_LABELS: Record<TriggerType, string> = {
   dateArrives: "Als een datum eraan komt",
   recurring: "Elke dag, week of maand",
   button: "Als iemand op een knop klikt",
+  updateAdded: "Als er een update bij komt",
+  formSubmitted: "Als er een formulier binnenkomt",
+  subitemsDone: "Als alle subitems klaar zijn",
+  dependencyDone: "Als alles waar een item op wacht klaar is",
 };
+
+/** Triggers die alleen op items kunnen (niet bij een automatisering op subitems). */
+export const ITEM_ONLY_TRIGGERS: ReadonlySet<TriggerType> = new Set(["button", "formSubmitted", "subitemsDone"]);
 
 /** Triggers zonder item (bij "recurring" zonder perItem): alleen acties die geen item nodig hebben. */
 export const isTimed = (t: Trigger) => t.type === "dateArrives" || t.type === "recurring";
@@ -226,9 +241,15 @@ export interface Automation extends AutomationInput {
 // ---------------------------------------------------------------------------------------------
 
 export interface ItemEvent {
-  kind: "created" | "updated" | "deleted";
+  /**
+   * created, updated, deleted: het item zelf. comment: er kwam een update bij. subitemsDone en dependencyDone leidt
+   * src/lib/automations.ts af uit een wijziging van een ander item (een subitem, of iets waar dit item op wacht).
+   */
+  kind: "created" | "updated" | "deleted" | "comment" | "subitemsDone" | "dependencyDone";
   before: { title: string; props: Props } | null;
   after: { title: string; props: Props };
+  /** Het item kwam binnen via een formulier. */
+  viaForm?: boolean;
 }
 
 /** Een waarde als sleutel om "van" en "naar" mee te vergelijken: optie-id, "true"/"false", of "" voor leeg. */
@@ -271,6 +292,14 @@ export function eventMatches(trigger: Trigger, schema: DbSchema, ev: ItemEvent):
       const added = ((after[trigger.column] as string[] | null) ?? []).filter((p) => !old.has(p));
       return trigger.person ? added.includes(trigger.person) : added.length > 0;
     }
+    case "updateAdded":
+      return ev.kind === "comment";
+    case "formSubmitted":
+      return ev.kind === "created" && ev.viaForm === true;
+    case "subitemsDone":
+      return ev.kind === "subitemsDone";
+    case "dependencyDone":
+      return ev.kind === "dependencyDone";
     default:
       return false;
   }
@@ -434,6 +463,14 @@ export function describeTrigger(t: Trigger, schema: DbSchema, people: Record<str
     }
     case "button":
       return `Als iemand op de knop "${t.label || "Uitvoeren"}" klikt`;
+    case "updateAdded":
+      return "Als er een update bij een item komt";
+    case "formSubmitted":
+      return "Als er een formulier binnenkomt";
+    case "subitemsDone":
+      return "Als alle subitems van een item klaar zijn";
+    case "dependencyDone":
+      return "Als alles waar een item op wacht klaar is";
   }
 }
 

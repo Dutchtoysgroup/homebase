@@ -5,6 +5,9 @@ import { ArrowLeft, History, Pencil, Play, Plus, Sparkles, Trash2, X, Zap } from
 import { isTeamsWorkflowUrl } from "@/lib/teams";
 import { isWebhookUrl } from "@/lib/webhook-model";
 import { t } from "@/lib/teksten";
+
+/** In TriggerEditor heet de trigger zelf al `t`. */
+const t_ = t;
 import {
   automationLogAction,
   automationTargetBoards,
@@ -17,6 +20,7 @@ import {
 import {
   ACTION_LABELS,
   BOARD_ACTIONS,
+  ITEM_ONLY_TRIGGERS,
   PARENT_ACTIONS,
   PLACEHOLDERS,
   TRIGGER_LABELS,
@@ -32,7 +36,7 @@ import {
   type Trigger,
   type TriggerType,
 } from "@/lib/automation-model";
-import { COLOR_LABELS, isComputed, schemaForLevel, type DbSchema, type FilterOp, type Property } from "@/lib/db-model";
+import { COLOR_LABELS, dependencyProperty, isComputed, schemaForLevel, type DbSchema, type FilterOp, type Property } from "@/lib/db-model";
 import type { People } from "@/components/database/cells";
 
 type Listed = Automation & { canChange: boolean };
@@ -394,7 +398,7 @@ function Builder({
 
       <section className="au-step">
         <h3><span className="au-badge when">Als</span> trigger</h3>
-        <TriggerEditor trigger={a.trigger} schema={schema} columns={columns} groups={groups} people={people} onChange={setTrigger} />
+        <TriggerEditor trigger={a.trigger} schema={schema} columns={columns} groups={groups} people={people} sub={sub} hasSub={hasSub} hasDeps={Boolean(dependencyProperty(schema, boardId))} onChange={setTrigger} />
       </section>
 
       <section className="au-step">
@@ -478,7 +482,7 @@ function Builder({
 
 // --- Trigger ---------------------------------------------------------------------------------
 
-function TriggerEditor({ trigger: t, schema, columns, groups, people, onChange }: { trigger: Trigger; schema: DbSchema; columns: Property[]; groups: { id: string; name: string }[]; people: People; onChange: (t: Trigger) => void }) {
+function TriggerEditor({ trigger: t, schema, columns, groups, people, sub, hasSub, hasDeps, onChange }: { trigger: Trigger; schema: DbSchema; columns: Property[]; groups: { id: string; name: string }[]; people: People; sub: boolean; hasSub: boolean; hasDeps: boolean; onChange: (t: Trigger) => void }) {
   const dates = columns.filter((c) => c.type === "date");
   const persons = columns.filter((c) => c.type === "person");
   const changeType = (type: TriggerType) => {
@@ -493,6 +497,10 @@ function TriggerEditor({ trigger: t, schema, columns, groups, people, onChange }
       dateArrives: { type: "dateArrives", column: dates[0]?.id ?? first, offsetDays: 0, time: "09:00" },
       recurring: { type: "recurring", every: "week", weekday: 1, time: "09:00" },
       button: { type: "button", label: "Uitvoeren" },
+      updateAdded: { type: "updateAdded" },
+      formSubmitted: { type: "formSubmitted" },
+      subitemsDone: { type: "subitemsDone" },
+      dependencyDone: { type: "dependencyDone" },
     };
     onChange(next[type]);
   };
@@ -501,6 +509,7 @@ function TriggerEditor({ trigger: t, schema, columns, groups, people, onChange }
       <select aria-label="Trigger" value={t.type} onChange={(e) => changeType(e.target.value as TriggerType)}>
         {(Object.keys(TRIGGER_LABELS) as TriggerType[])
           .filter((k) => (k !== "dateArrives" || dates.length) && (k !== "personAssigned" || persons.length))
+          .filter((k) => !(sub && ITEM_ONLY_TRIGGERS.has(k)) && (k !== "subitemsDone" || hasSub) && (k !== "dependencyDone" || hasDeps))
           .map((k) => <option key={k} value={k}>{TRIGGER_LABELS[k]}</option>)}
       </select>
       {t.type === "columnChanged" && (
@@ -565,6 +574,10 @@ function TriggerEditor({ trigger: t, schema, columns, groups, people, onChange }
           </label>
         </>
       )}
+      {t.type === "updateAdded" && <span className="muted">{t_("autoTrigger.updateUitleg")}</span>}
+      {t.type === "formSubmitted" && <span className="muted">{t_("autoTrigger.formulierUitleg")}</span>}
+      {t.type === "subitemsDone" && <span className="muted">{t_("autoTrigger.subitemsUitleg")}</span>}
+      {t.type === "dependencyDone" && <span className="muted">{t_("autoTrigger.wachtUitleg")}</span>}
       {t.type === "button" && (
         <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-label="Tekst op de knop" value={t.label} maxLength={60} placeholder="Tekst op de knop" onChange={(e) => onChange({ ...t, label: e.target.value })} />
       )}

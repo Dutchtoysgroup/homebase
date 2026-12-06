@@ -1903,6 +1903,22 @@ Daarnaast komt er een **galerij met recepten** voor de hele werkplek.
 - Via de API en MCP: `complete`, `todo`, `meeting` en `webhook` in `save_board_automation`.
 - *Een notitie koppelen* is vervallen: een notitie die naar een item verwijst, staat al bij dat item onder Notities.
 
+**Gebouwd (versie 1.41.0): de nieuwe triggers.**
+- **Als er een update bij komt**: een nieuwe update van iemand op het item. Een antwoord in een gesprek telt niet,
+  en een update die een automatisering zelf schrijft ook niet (anders start hij zichzelf).
+- **Als er een formulier binnenkomt**: alleen items die via een formulier van het bord binnenkomen. *Als een item
+  gemaakt wordt* gaat daarbij ook af, zoals voorheen.
+- **Als alle subitems klaar zijn**: zodra het laatste open subitem op klaar gaat, één keer, en draait op het
+  hoofditem. Samen met *Zet het item op klaar* is dat de Monday-regel "als alle subitems klaar zijn, zet het item op
+  klaar". Alleen bij een automatisering op items, op een bord met subitems.
+- **Als alles waar een item op wacht klaar is**: met de kolom *Wacht op* (afhankelijkheden in de tijdlijn). Gaat af
+  op het wachtende item als het laatste waar het op wacht klaar is. Met *Stuur een melding* of *Zet een kolom op een
+  waarde* weet de volgende dan dat hij kan beginnen.
+- Beide "klaar"-triggers kijken naar dezelfde regel als de rest van Homebase: de status staat in de groep Klaar (of
+  het vinkje Klaar staat aan).
+- *Een externe wijzigt iets* is vervallen, net als fase 5 (zie 4.11).
+- Via de API en MCP: `updateAdded`, `formSubmitted`, `subitemsDone` en `dependencyDone` in `save_board_automation`.
+
 ### 4.8 Dashboards zijn pagina's (Notion × Monday)
 In Monday is een dashboard een apart soort ding. In Homebase wordt een dashboard **een gewone pagina met live
 blokken**. Je bouwt *Planning & opvolging* dus zelf, zoals je een Notion-pagina bouwt. Je kunt er tekst, uitleg en

@@ -322,6 +322,8 @@ export async function addComment(
     const others = [...followers].filter((id) => audience.has(id) && !reached.has(id));
     await notify({ userIds: others, actor: user, kind: "comment", pageId, details: { ...details, reply: Boolean(rootId) } });
   }
+  // 4.7: trigger "Als er een update bij komt" (een nieuwe update, geen antwoord, en niet van een automatisering zelf).
+  if (!rootId && !opts.automation) await (await import("./databases")).fireCommentEvent(user, pageId);
   return c;
 }
 

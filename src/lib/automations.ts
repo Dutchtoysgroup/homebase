@@ -13,6 +13,7 @@ import {
   automationInput,
   conditionSchema,
   describeAction,
+  describeTrigger,
   eventMatches,
   isTimed,
   itemDayFor,
@@ -34,8 +35,9 @@ import {
   type Trigger,
 } from "./automation-model";
 import { resolveBoardPerms } from "./board-model";
-import { addDays, dayOf, dbSchemaSchema, isComputed, isSubitemRow, matches, schemaForLevel, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
+import { addDays, dayOf, dbSchemaSchema, dependencyProperty, isComputed, isSubitemRow, matches, schemaForLevel, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
 import { noteDoneProperty } from "./notes-model";
+import { isRowOpen } from "./db-compute";
 import { can } from "./permissions";
 
 /**
@@ -475,15 +477,75 @@ export async function onItemEvent(input: { boardId: string; rowId: string; actor
   const board = await loadBoard(input.boardId);
   if (!board) return;
   const people = await peopleMap();
-  const today = localParts(new Date()).day;
-  for (const r of list) {
-    const a = parseStored(r);
-    if (!a || isTimed(a.trigger) || a.trigger.type === "button") continue;
-    if (!eventMatches(a.trigger, board.schema, input.event)) continue;
-    if (!(await applies(a, board.schema, input.event.after, r.createdBy, today))) continue;
-    const ctx = await contextFor(r, a, input.boardId, board, input.actor, input.rowId, people);
-    if (ctx) await execute({ ...ctx, deleted: input.event.kind === "deleted" });
+  const parsed = list.map((r) => ({ r, a: parseStored(r) })).filter((x): x is { r: Stored; a: AutomationInput } => Boolean(x.a));
+  await dispatch(parsed, input.boardId, board, people, input.actor, input.rowId, input.event);
+  // 4.7: ging dit item net op klaar, dan kan dat een hoofditem ("alle subitems klaar") of een wachtend item ("alles
+  // waar het op wacht is klaar") laten afgaan. Alleen uitzoeken als er zo'n automatisering is.
+  const wants = (type: string) => parsed.some((x) => x.a.trigger.type === type);
+  if (input.event.kind !== "updated" || !input.event.before || (!wants("subitemsDone") && !wants("dependencyDone"))) return;
+  if (!isRowOpen(board.schema, input.event.before.props) || isRowOpen(board.schema, input.event.after.props)) return;
+  if (wants("subitemsDone")) {
+    const parentId = parentIdOf(board.schema, input.event.after.props);
+    const parent = parentId ? await itemRow(parentId) : null;
+    if (parent && !parent.deletedAt && (await allFinished(board.schema, input.boardId, await subitemIds(board.schema, input.boardId, parent.id)))) {
+      await dispatch(parsed, input.boardId, board, people, input.actor, parent.id, { kind: "subitemsDone", before: null, after: { title: parent.title, props: parent.props } });
+    }
   }
+  const dep = wants("dependencyDone") ? dependencyProperty(board.schema, input.boardId) : null;
+  if (dep) {
+    const waiting = await db
+      .select({ id: pages.id, title: pages.title, props: pages.props })
+      .from(pages)
+      .where(and(eq(pages.parentId, input.boardId), eq(pages.kind, "row"), isNull(pages.deletedAt), sql`${pages.props} -> ${dep.id} @> ${JSON.stringify([input.rowId])}::jsonb`));
+    for (const w of waiting) {
+      const props = (w.props as Props | null) ?? {};
+      const deps = Array.isArray(props[dep.id]) ? (props[dep.id] as string[]) : [];
+      if (await allFinished(board.schema, input.boardId, deps)) {
+        await dispatch(parsed, input.boardId, board, people, input.actor, w.id, { kind: "dependencyDone", before: null, after: { title: w.title, props } });
+      }
+    }
+  }
+}
+
+/** Alle automatiseringen van het bord die op deze gebeurtenis passen, uitvoeren. */
+async function dispatch(
+  list: { r: Stored; a: AutomationInput }[],
+  boardId: string,
+  board: { schema: DbSchema; title: string },
+  people: Record<string, string>,
+  actor: CurrentUser,
+  rowId: string,
+  event: ItemEvent,
+) {
+  const today = localParts(new Date()).day;
+  for (const { r, a } of list) {
+    if (isTimed(a.trigger) || a.trigger.type === "button") continue;
+    if (!eventMatches(a.trigger, board.schema, event)) continue;
+    if (!(await applies(a, board.schema, event.after, r.createdBy, today))) continue;
+    const ctx = await contextFor(r, a, boardId, board, actor, rowId, people);
+    if (ctx) await execute({ ...ctx, deleted: event.kind === "deleted" });
+  }
+}
+
+/** De subitems van een item (niet verwijderd). */
+async function subitemIds(schema: DbSchema, boardId: string, parentId: string): Promise<string[]> {
+  const sub = schema.properties.find((p) => p.type === "relation" && p.subitems);
+  if (!sub) return [];
+  const rows = await db
+    .select({ id: pages.id })
+    .from(pages)
+    .where(and(eq(pages.parentId, boardId), eq(pages.kind, "row"), isNull(pages.deletedAt), sql`${pages.props} -> ${sub.id} @> ${JSON.stringify([parentId])}::jsonb`));
+  return rows.map((r) => r.id).filter((id) => id !== parentId);
+}
+
+/** Zijn al deze items klaar (en is er minstens één)? Verwijderde items tellen niet mee. */
+async function allFinished(schema: DbSchema, boardId: string, ids: string[]): Promise<boolean> {
+  if (!ids.length) return false;
+  const rows = await db
+    .select({ props: pages.props })
+    .from(pages)
+    .where(and(inArray(pages.id, ids), eq(pages.parentId, boardId), isNull(pages.deletedAt)));
+  return rows.length > 0 && rows.every((r) => !isRowOpen(schema, (r.props as Props | null) ?? {}));
 }
 
 /** Een knop op een item: wie mag bewerken, mag hem indrukken. */
@@ -714,6 +776,9 @@ async function validate(user: CurrentUser, boardId: string, a: AutomationInput, 
   if (sub && !schema.properties.some((p) => p.type === "relation" && p.subitems)) throw new AccessError("Dit bord heeft geen subitems.");
   if (!sub && (a.conditions.some(onParent) || a.actions.some(onParent))) throw new AccessError("Het hoofditem gebruiken kan alleen bij een automatisering op subitems.");
   if (sub && t.type === "button") throw new AccessError("Een knop staat op items, niet op subitems.");
+  if (sub && (t.type === "formSubmitted" || t.type === "subitemsDone")) throw new AccessError(`"${describeTrigger(t, schema)}" gaat over items; kies "Draait op: items".`);
+  if (t.type === "subitemsDone" && !schema.properties.some((p) => p.type === "relation" && p.subitems)) throw new AccessError("Dit bord heeft geen subitems.");
+  if (t.type === "dependencyDone" && !dependencyProperty(schema, boardId)) throw new AccessError('Dit bord heeft geen kolom "Wacht op". Zet afhankelijkheden aan in de tijdlijn, of voeg die kolom toe.');
   const fits = (level: boolean, column: string) => column === gp.id || column === "title" || schemaForLevel(schema, level).properties.some((p) => p.id === column);
   const name = (column: string) => schema.properties.find((p) => p.id === column)?.name ?? column;
   if ("column" in t && !fits(sub, t.column)) throw new AccessError(`"${name(t.column)}" hoort niet bij de ${sub ? "subitems" : "items"}.`);
