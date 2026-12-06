@@ -101,6 +101,16 @@ export function filterPageRows<T extends Row>(rows: T[], schema: DbSchema, datab
   return rows.filter((r) => keep.has(r.id));
 }
 
+/** De extra borden van een grafiekblok (JSON-lijst met id's); kapot of leeg geeft []. */
+export function chartBoards(raw: unknown): string[] {
+  try {
+    const list = JSON.parse(String(raw ?? "[]"));
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** De borden en databases die de live blokken van een pagina gebruiken, in volgorde van de pagina. */
 export function liveBoardIds(blocks: unknown[]): { ids: string[]; calendars: number; live: number } {
   const ids: string[] = [];
@@ -113,6 +123,10 @@ export function liveBoardIds(blocks: unknown[]): { ids: string[]; calendars: num
       if (b.type === "database" || b.type === "chart") {
         live++;
         add(b.props?.databaseId);
+        if (b.type === "chart") chartBoards(b.props?.boards).forEach(add);
+      } else if (b.type === "work") {
+        live++;
+        chartBoards(b.props?.boards).forEach(add);
       } else if (b.type === "calendar") {
         live++;
         calendars++;

@@ -1240,6 +1240,18 @@ export async function getActivityAction(by: { rowId?: string; databaseId?: strin
   }));
 }
 
+/** Statuswijzigingen van een bord sinds `since`, voor het verloop per week in een grafiek (4.8 punt 2). */
+export async function getStatusChangesAction(databaseId: string, since: string) {
+  const user = await requireUser();
+  return (await import("@/lib/activity")).statusChanges(user, id.parse(databaseId), z.iso.datetime().parse(since));
+}
+
+/** Recente updates op items van deze borden, voor het werkblok Recente updates (4.8 punt 3). */
+export async function recentBoardUpdatesAction(boardIds: string[], limit?: number) {
+  const user = await requireUser();
+  return (await import("@/lib/work")).recentBoardUpdates(user, z.array(id).max(10).parse(boardIds), z.number().int().min(1).max(50).optional().parse(limit));
+}
+
 export async function revertActivityAction(activityId: string) {
   const user = await requireUser();
   return commentAction(async () => (await import("@/lib/activity")).revertActivity(user, id.parse(activityId)));

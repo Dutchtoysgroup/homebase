@@ -21,6 +21,14 @@ export interface ChartProps {
   groupBy: string;
   metric: string;
   onlyOpen: boolean;
+  /** Extra borden (JSON-lijst met id's): de grafiek telt over alle borden (plan 4.8 punt 2). */
+  boards: string;
+  /** Staven per bord in stukjes (bij meer borden). */
+  split: boolean;
+  /** Bij een verloop: open, created of done. */
+  measure: string;
+  /** Bij een verloop: het aantal weken. */
+  weeks: number;
 }
 
 /** Kalender over borden (plan 4.8); `sources` is JSON (zie src/lib/calendar-block.ts). */
@@ -39,11 +47,24 @@ export interface CalendarProps {
   lowest: boolean;
 }
 
+/** Werkblok (plan 4.8 punt 3): werk van een persoon of team, workload, statusbatterij, deadlines of updates. */
+export interface WorkProps {
+  kind: string;
+  title: string;
+  /** JSON-lijst met bord-id's. */
+  boards: string;
+  /** JSON-lijst met gebruikers-id's of "@me". */
+  people: string;
+  overdue: boolean;
+  limit: number;
+}
+
 export const renderers: {
   mention: (props: MentionProps) => ReactNode;
   database: (props: { databaseId: string; viewId: string }) => ReactNode;
   chart: (props: { props: ChartProps; update: (patch: Partial<ChartProps>) => void; editable: boolean }) => ReactNode;
   calendar: (props: { props: CalendarProps; update: (patch: Partial<CalendarProps>) => void; editable: boolean }) => ReactNode;
+  work: (props: { props: WorkProps; update: (patch: Partial<WorkProps>) => void; editable: boolean }) => ReactNode;
 } = {
   // Op de server (export, Markdown) is er geen browser-weergave; dan een korte tekst in plaats van niets, want
   // BlockNote verwacht bij elk blok een element.
@@ -51,6 +72,7 @@ export const renderers: {
   database: () => <p>[Database]</p>,
   chart: ({ props }) => <p>[Grafiek{props.title ? `: ${props.title}` : ""}]</p>,
   calendar: ({ props }) => <p>[Kalender{props.title ? `: ${props.title}` : ""}]</p>,
+  work: ({ props }) => <p>[Werkblok{props.title ? `: ${props.title}` : ""}]</p>,
 };
 
 const Mention = createReactInlineContentSpec(
@@ -99,6 +121,10 @@ const ChartBlock = createReactBlockSpec(
       groupBy: { default: "" },
       metric: { default: "count" },
       onlyOpen: { default: false },
+      boards: { default: "[]" },
+      split: { default: false },
+      measure: { default: "open" },
+      weeks: { default: 12 },
     },
     content: "none",
   },
@@ -147,9 +173,38 @@ const CalendarBlock = createReactBlockSpec(
   },
 )();
 
+/** Werkblok (plan 4.8 punt 3). */
+const WorkBlock = createReactBlockSpec(
+  {
+    type: "work",
+    propSchema: {
+      kind: { default: "deadlines" },
+      title: { default: "" },
+      boards: { default: "[]" },
+      people: { default: '["@me"]' },
+      overdue: { default: true },
+      limit: { default: 10 },
+    },
+    content: "none",
+  },
+  {
+    // Klikken in het blok (links, instellingen) is voor het blok, niet voor de editor.
+    meta: { selectable: false },
+    render: ({ block, editor }) => (
+      <>
+        {renderers.work({
+          props: block.props as WorkProps,
+          editable: editor.isEditable,
+          update: (patch) => editor.updateBlock(block, { props: patch as never }),
+        })}
+      </>
+    ),
+  },
+)();
+
 export const editorSchema = withMultiColumn(
   BlockNoteSchema.create({
-    blockSpecs: { ...defaultBlockSpecs, database: DatabaseBlock, chart: ChartBlock, calendar: CalendarBlock },
+    blockSpecs: { ...defaultBlockSpecs, database: DatabaseBlock, chart: ChartBlock, calendar: CalendarBlock, work: WorkBlock },
     inlineContentSpecs: { ...defaultInlineContentSpecs, mention: Mention },
   }),
 );

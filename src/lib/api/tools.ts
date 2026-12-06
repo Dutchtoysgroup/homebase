@@ -318,7 +318,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "write_page_content",
-    description: "Schrijf de inhoud van een pagina: vervang alles (replace) of zet het achteraan (append). Geef Markdown, of BlockNote-blokken (zoals get_page met format=blocks ze geeft). Wordt samengevoegd met wat iemand tegelijk in de browser typt. Een grafiek voor een dashboard is een blok van type chart met props databaseId, kind (bar, donut of number), groupBy (veld-id), metric (count, sum:veld-id of avg:veld-id), title en onlyOpen. Een kalender over borden is een blok van type calendar met props title, sources (JSON-tekst: een lijst van { databaseId, dateProperty (veld-id; leeg = de deadline van het bord), subitemDateProperty (veld-id, leeg = deadline van de subitems, null = geen subitems), groups (\"all\", \"top\" of een lijst met groep-id's) }, maximaal 10), colorBy (board, person, status of group), label (none, owner of parent), range (month of week), weekends (true/false), times (tijden tonen, standaard true), hideNames (itemnamen verbergen) en lowest (alleen de laagste subitems: een item met subitems toont alleen zijn subitems).",
+    description: "Schrijf de inhoud van een pagina: vervang alles (replace) of zet het achteraan (append). Geef Markdown, of BlockNote-blokken (zoals get_page met format=blocks ze geeft). Wordt samengevoegd met wat iemand tegelijk in de browser typt. Een grafiek voor een dashboard is een blok van type chart met props databaseId (het eerste bord), boards (JSON-tekst: een lijst met de id's van extra borden, maximaal 9; hun velden volgen het eerste bord op id of naam), kind (bar, donut, number of trend), groupBy (veld-id, @board = per bord of @statusGroup = per statusgroep), metric (count, sum:veld-id of avg:veld-id), split (true: staven per bord in stukjes), measure en weeks (bij trend: open, created of done; 8, 12 of 26 weken), title en onlyOpen. Uitrekenen zonder blok: get_board_chart. Een werkblok is een blok van type work met props kind (person, workload, battery, deadlines of updates), title, boards (JSON-tekst: lijst met bord-id's, maximaal 10), people (JSON-tekst: gebruikers-id's of @me = wie de pagina bekijkt; bij person en workload), overdue (bij deadlines: ook wat te laat is) en limit (bij updates). Uitrekenen zonder blok: get_board_work. Een kalender over borden is een blok van type calendar met props title, sources (JSON-tekst: een lijst van { databaseId, dateProperty (veld-id; leeg = de deadline van het bord), subitemDateProperty (veld-id, leeg = deadline van de subitems, null = geen subitems), groups (\"all\", \"top\" of een lijst met groep-id's) }, maximaal 10), colorBy (board, person, status of group), label (none, owner of parent), range (month of week), weekends (true/false), times (tijden tonen, standaard true), hideNames (itemnamen verbergen) en lowest (alleen de laagste subitems: een item met subitems toont alleen zijn subitems).",
     input: z.object({
       pageId: uuid,
       mode: z.enum(["replace", "append"]),
@@ -1482,6 +1482,36 @@ export const TOOLS: Tool[] = [
     input: z.object({ rowId: uuid.optional(), databaseId: uuid.optional(), limit: z.number().int().min(1).max(200).optional(), before: z.iso.datetime().optional() }),
     write: false,
     run: async (user, i) => (await import("@/lib/activity")).listActivity(user, { rowId: i.rowId, databaseId: i.databaseId }, { limit: i.limit, before: i.before }),
+  }),
+  tool({
+    name: "get_board_chart",
+    description:
+      "Reken een grafiek uit over een of meer borden (maximaal 10), zoals het grafiekblok op een dashboardpagina. kind: bar of donut (per groep), number (één getal) of trend (verloop per week uit het activiteitenlog). groupBy: een veld-id van het eerste bord (de andere borden volgen op dezelfde id of dezelfde naam), @board (per bord) of @statusGroup (Te doen, Bezig, Klaar; standaard). metric: count, sum:veld-id of avg:veld-id. onlyOpen: alleen wat niet klaar is. Bij trend: measure open (open items aan het eind van elke week), created (nieuwe items per week) of done (items die die week klaar kwamen), en weeks (8, 12 of 26). Geeft points (label, value, en perBoard bij meer borden) en total, of bij trend per week (maandag) een value. skipped = borden zonder het gekozen veld. Telt alleen items (geen subitems), tenzij het veld over subitems gaat. Met jouw rechten.",
+    input: z.object({
+      boardIds: z.array(uuid).min(1).max(10),
+      kind: z.enum(["bar", "donut", "number", "trend"]),
+      groupBy: z.string().max(80).optional(),
+      metric: z.string().max(80).optional(),
+      onlyOpen: z.boolean().optional(),
+      measure: z.enum(["open", "created", "done"]).optional(),
+      weeks: z.union([z.literal(8), z.literal(12), z.literal(26)]).optional(),
+    }),
+    write: false,
+    run: async (user, i) => (await import("@/lib/charts")).boardChart(user, i),
+  }),
+  tool({
+    name: "get_board_work",
+    description:
+      "De werkblokken van een dashboardpagina, over een of meer borden (maximaal 10), met jouw rechten. kind: person (het open werk van people, per periode zoals Mijn werk: te laat, vandaag, morgen, deze week, volgende week, later, zonder datum; subitems gaan voor hun hoofditem), workload (per persoon: open, te laat en de komende 7 dagen; met people alleen die personen), battery (per bord hoeveel items te doen, bezig, klaar of gesloten zijn, en het percentage klaar), deadlines (open werk met een deadline deze week; overdue: true zet wat te laat is erbij, standaard aan) of updates (de nieuwste updates op items, limit standaard 10). people: gebruikers-id's of @me (standaard @me). De deadline is de deadlinekolom van het bord.",
+    input: z.object({
+      kind: z.enum(["person", "workload", "battery", "deadlines", "updates"]),
+      boardIds: z.array(uuid).min(1).max(10),
+      people: z.array(z.union([uuid, z.literal("@me")])).max(50).optional(),
+      overdue: z.boolean().optional(),
+      limit: z.number().int().min(1).max(50).optional(),
+    }),
+    write: false,
+    run: async (user, i) => (await import("@/lib/work")).boardWork(user, i),
   }),
   tool({
     name: "revert_activity",

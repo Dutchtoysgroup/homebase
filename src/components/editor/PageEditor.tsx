@@ -21,7 +21,7 @@ import {
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
-import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, ListTodo, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { findBoardTargets, findMentionTargets, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate } from "@/app/actions";
 import { FRAGMENT } from "@/lib/yjs-text";
@@ -32,6 +32,7 @@ import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
 import { CalendarBlockView } from "./CalendarBlock";
 import { ChartBlockView } from "./ChartBlock";
+import { WorkBlockView } from "./WorkBlock";
 import { PageFilterBar } from "./PageFilterBar";
 import { pageFilterStore } from "./page-filter-store";
 import { liveBoardIds } from "@/lib/page-filter";
@@ -83,6 +84,7 @@ renderers.mention = (props: MentionProps) => <MentionChip {...props} />;
 renderers.database = (props) => <DatabaseBlockView {...props} />;
 renderers.chart = (props) => <ChartBlockView {...props} />;
 renderers.calendar = (props) => <CalendarBlockView {...props} />;
+renderers.work = (props) => <WorkBlockView {...props} />;
 
 const dictionary = { ...coreLocales.nl, multi_column: multiColumnLocales.nl };
 
@@ -438,7 +440,7 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
         dbItem("leeg", ["leeg"]),
         {
           title: "Grafiek",
-          subtext: "Telt rijen van een database per status, keuze of persoon (voor een dashboard)",
+          subtext: "Telt items van een of meer borden per status, keuze, persoon of bord, of het verloop per week (voor een dashboard)",
           group: "Databases",
           icon: menuIcon(ChartColumn),
           aliases: ["grafiek", "dashboard", "diagram", "chart", "taart", "staaf", "widget"],
@@ -452,6 +454,14 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
           aliases: ["kalender", "agenda", "calendar", "dashboard", "widget", "planning", "deadlines"],
           onItemClick: () => insertAfterCursor([{ type: "calendar", props: {} }]),
         },
+        ...(["person", "workload", "battery", "deadlines", "updates"] as const).map((kind) => ({
+          title: t(`werkblok.soort.${kind}`),
+          subtext: t(`werkblok.menu.${kind}`),
+          group: "Databases",
+          icon: menuIcon({ person: ListTodo, workload: Users, battery: BatteryMedium, deadlines: CalendarClock, updates: MessageSquare }[kind]),
+          aliases: ["dashboard", "widget", "werkblok", ...t(`werkblok.zoek.${kind}`).split(" ")],
+          onItemClick: () => insertAfterCursor([{ type: "work", props: { kind } }]),
+        })),
         {
           title: "Taak maken van deze regel",
           subtext: "Wordt een to-do, of een item als er een bord in staat (# of @). Sneltoets: Ctrl+Enter",

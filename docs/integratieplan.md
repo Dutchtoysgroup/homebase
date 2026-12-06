@@ -1976,8 +1976,38 @@ Daarbij:
 **2. Grafiek over borden.** Het bestaande grafiekblok met meerdere borden als bron, en ook *over tijd* (uit het
 activiteitenlog).
 
+**Gebouwd (versie 1.43.0):** het grafiekblok telt over **meer borden** (tot 10). De kolommen van het eerste bord zijn
+leidend; de andere borden doen mee met een kolom met dezelfde id of dezelfde naam (keuze en status tellen als
+hetzelfde), zodat "Status" of "Eigenaar" over losse borden heen klopt. Een bord zonder die kolom telt niet mee en het
+blok zegt welk. Nieuw bij *Per*: **Bord** en **Statusgroep** (te doen, bezig, klaar), die op elk bord bestaan. Staven
+kunnen **per bord in stukjes**. Een gemiddelde over borden rekent met alle getallen samen. De grafiek telt items; een
+kolom van de subitems telt subitems (voorheen telden subitems als "Leeg" mee).
+- **Verloop per week** (nieuwe soort): open items aan het eind van elke week, nieuwe items per week, of items die die
+  week klaar kwamen, over de laatste 8, 12 of 26 weken. Uit het activiteitenlog: alleen statuswijzigingen die van
+  "niet klaar" naar "klaar" gaan (of terug) tellen; wat vóór het log gebeurde, telt als de stand van nu. Met jouw
+  rechten: een verborgen statuskolom of items die je niet mag zien, tellen niet mee.
+- De kopregel van de pagina kent de extra borden, en de gedeelde filters gelden ook hier.
+- API en MCP: blok `chart` met de nieuwe props `boards`, `split`, `measure` en `weeks`; uitrekenen zonder blok met
+  `get_board_chart`.
+
 **3. Werkblokken.** Mijn werk voor een persoon of team, workload per persoon, statusbatterij per bord, deadlines deze
 week en recente updates.
+
+**Gebouwd (versie 1.43.0):** één bloktype *werkblok* met vijf soorten, elk in het /-menu, over de borden die je kiest
+(tot 10) en met jouw rechten:
+- **Werk van een persoon**: het open werk van *Ik (wie kijkt)* (iedereen ziet zijn eigen werk), een collega of een
+  paar collega's samen (een team), per periode zoals Mijn werk (te laat, vandaag, morgen, deze week, volgende week,
+  later, zonder datum). Subitems gaan voor hun hoofditem, net als in Mijn werk.
+- **Workload per persoon**: open, te laat en de komende 7 dagen, als staaf (te laat in rood). Leeg = iedereen met werk
+  op die borden.
+- **Statusbatterij**: per bord hoeveel items te doen, bezig en klaar zijn, met het percentage klaar.
+- **Deadlines deze week**: open items en subitems met een deadline van maandag tot en met zondag (de deadlinekolom van
+  het bord), met wat te laat is erboven (uit te zetten).
+- **Recente updates**: de nieuwste updates en antwoorden op items van die borden (5, 10 of 20).
+- Klik op een item en het itempaneel opent. De gedeelde filters van de pagina gelden ook hier (niet voor updates).
+- Nog niet: een team kiezen als geheel (nu kies je de personen).
+- API en MCP: blok `work` (props kind, title, boards, people, overdue, limit); uitrekenen zonder blok met
+  `get_board_work`.
 
 **4. Kopregel van de pagina.** Bovenaan staan de **gekoppelde borden** van de pagina. Een nieuw bord kan meteen naar
 alle blokken. Daaronder staan de gedeelde filters voor alle blokken: personen, een tekstfilter en een periode. Dat is

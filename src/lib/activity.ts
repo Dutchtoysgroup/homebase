@@ -1,11 +1,12 @@
 import "server-only";
-import { and, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { itemActivity, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { canSeeRow } from "./board-model";
-import type { Props } from "./db-model";
+import { firstOfType, isFinishedGroup, schemaForLevel, statusGroupOf, type Props } from "./db-model";
+import type { StatusChange } from "./chart-model";
 import { COALESCE_MS, activitySentence, activityValue, fieldName, sameValue, type ActivityChange, type ActivityKind } from "./activity-model";
 import { t } from "./teksten";
 
@@ -144,4 +145,33 @@ export async function revertActivity(user: CurrentUser, activityId: string) {
   if (a.property === "title") await updateRow(user, a.rowId, { title: typeof before === "string" ? before : "" }, { via: "terugzetten" });
   else await updateRow(user, a.rowId, { props: { [a.property]: before } }, { via: "terugzetten" });
   return { rowId: a.rowId };
+}
+
+/**
+ * De statuswijzigingen van de items van een bord sinds `since`, oud naar nieuw, als "klaar of niet" (voor het verloop
+ * per week in een grafiek, plan 4.8 punt 2). Met de rechten van wie kijkt: een verborgen statuskolom geeft niets,
+ * items die je niet mag zien staan er niet in.
+ */
+export async function statusChanges(user: CurrentUser, databaseId: string, since: string): Promise<Record<string, StatusChange[]>> {
+  const { databaseScope } = await import("./databases");
+  const { schema, perms } = await databaseScope(user, databaseId);
+  const status = firstOfType(schemaForLevel(schema, false), "status");
+  if (!status || perms.hiddenColumns.has(status.id)) return {};
+  const rows = await db
+    .select({ rowId: itemActivity.rowId, before: itemActivity.before, after: itemActivity.after, at: itemActivity.at, props: pages.props })
+    .from(itemActivity)
+    .innerJoin(pages, and(eq(pages.id, itemActivity.rowId), isNull(pages.deletedAt)))
+    .where(and(eq(itemActivity.databaseId, databaseId), eq(itemActivity.kind, "updated"), eq(itemActivity.property, status.id), gte(itemActivity.at, new Date(since))))
+    .orderBy(asc(itemActivity.at))
+    .limit(20_000);
+  const done = (v: unknown) => isFinishedGroup(statusGroupOf(status, (v ?? null) as Props[string]));
+  const out: Record<string, StatusChange[]> = {};
+  for (const r of rows) {
+    if (!canSeeRow(schema, perms, (r.props as Props | null) ?? {})) continue;
+    const before = done(r.before);
+    const after = done(r.after);
+    if (before === after) continue;
+    (out[r.rowId] ??= []).push({ at: r.at.toISOString(), before, after });
+  }
+  return out;
 }

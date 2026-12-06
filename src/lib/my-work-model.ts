@@ -21,7 +21,7 @@ export interface MyWorkSection {
   items: Task[];
 }
 
-const LABELS: Record<MyWorkKey, string> = {
+export const MY_WORK_LABELS: Record<MyWorkKey, string> = {
   overdue: "Te laat",
   today: "Vandaag",
   tomorrow: "Morgen",
@@ -30,7 +30,7 @@ const LABELS: Record<MyWorkKey, string> = {
   later: "Later",
   none: "Zonder datum",
 };
-const ORDER: MyWorkKey[] = ["overdue", "today", "tomorrow", "week", "soon", "later", "none"];
+export const MY_WORK_ORDER: MyWorkKey[] = ["overdue", "today", "tomorrow", "week", "soon", "later", "none"];
 
 /** In welk vak hoort een taak? `week` = tot en met 7 dagen vooruit, `soon` = tot en met 14 dagen. */
 export function bucketOf(day: string | null, today: string): MyWorkKey {
@@ -50,9 +50,9 @@ export function withoutCoveredParents(tasks: Task[]): Task[] {
 }
 
 export function myWorkSections(tasks: Task[], today: string): MyWorkSection[] {
-  const map = new Map<MyWorkKey, Task[]>(ORDER.map((k) => [k, []]));
+  const map = new Map<MyWorkKey, Task[]>(MY_WORK_ORDER.map((k) => [k, []]));
   for (const t of withoutCoveredParents(tasks)) map.get(bucketOf(t.day, today))!.push(t);
-  return ORDER.map((key) => ({ key, label: LABELS[key], collapsed: key === "later" || key === "none", items: map.get(key)! })).filter((s) => s.items.length > 0);
+  return MY_WORK_ORDER.map((key) => ({ key, label: MY_WORK_LABELS[key], collapsed: key === "later" || key === "none", items: map.get(key)! })).filter((s) => s.items.length > 0);
 }
 
 /** De strook bovenaan: hoeveel is er te laat en hoeveel moet vandaag. */
