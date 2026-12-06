@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import type { CurrentUser } from "./access";
+import { firstOfType, isSubitemRow, notesViewOf, schemaForLevel, type DbSchema, type Props } from "./db-model";
 
 export interface SearchHit {
   id: string;
@@ -135,4 +136,64 @@ export async function mentionTargets(user: CurrentUser, input: string, pageId?: 
     people: people.map((p) => ({ id: p.id, name: p.name })),
     teams: teams.map((t) => ({ id: t.id, name: t.name, members: Number(t.members) })),
   };
+}
+
+/** Wat een zoekresultaat is (4.10): pagina, bord, database, item, subitem, to-do of notitie. */
+export type HitType = "page" | "board" | "database" | "item" | "subitem" | "todo" | "note";
+
+export interface HitInfo {
+  type: HitType;
+  /** De status (items) of "Klaar" (afgevinkte to-do's), anders leeg. */
+  status: { label: string; color: string } | null;
+  /** Waar hij opent: een pagina, of het itempaneel voor items, to-do's en notities. */
+  href: string;
+}
+
+/** Zoekresultaten aanvullen met hun soort en status, voor Ctrl+K en de zoekpagina. */
+export async function describeHits(user: CurrentUser, hits: Pick<SearchHit, "id" | "kind">[]): Promise<Record<string, HitInfo>> {
+  const out: Record<string, HitInfo> = {};
+  const rowIds = hits.filter((h) => h.kind === "row").map((h) => h.id);
+  const rows = rowIds.length
+    ? await db.execute<{ id: string; parent_id: string | null; props: Props | null }>(sql`SELECT id, parent_id, props FROM pages WHERE id IN (${sql.join(rowIds.map((x) => sql`${x}::uuid`), sql`, `)})`)
+    : [];
+  const dbIds = [...new Set([...hits.filter((h) => h.kind === "database").map((h) => h.id), ...rows.map((r) => r.parent_id).filter((x): x is string => Boolean(x))])];
+  const schemas = new Map<string, DbSchema>();
+  if (dbIds.length) {
+    const found = await db.execute<{ id: string; db_schema: DbSchema | null }>(sql`SELECT id, db_schema FROM pages WHERE id IN (${sql.join(dbIds.map((x) => sql`${x}::uuid`), sql`, `)})`);
+    for (const f of found) if (f.db_schema) schemas.set(f.id, f.db_schema);
+  }
+  const { personalDatabases } = await import("./personal");
+  const own = await personalDatabases(user);
+  const { notesItems, noteDoneProperty } = await import("./notes-model");
+  const { databaseScope } = await import("./databases");
+  const hidden = new Map<string, Set<string>>();
+  for (const h of hits) {
+    if (h.kind === "page") out[h.id] = { type: "page", status: null, href: `/p/${h.id}` };
+    else if (h.kind === "database") out[h.id] = { type: schemas.get(h.id)?.board ? "board" : "database", status: null, href: `/p/${h.id}` };
+  }
+  for (const r of rows) {
+    const schema = r.parent_id ? schemas.get(r.parent_id) : undefined;
+    const props = r.props ?? {};
+    const href = `?item=${r.id}`;
+    if (!schema) {
+      out[r.id] = { type: "item", status: null, href };
+      continue;
+    }
+    const doneBox = noteDoneProperty(schema);
+    const done = Boolean(doneBox && props[doneBox.id] === true) ? { label: "Klaar", color: "green" } : null;
+    if (r.parent_id === own.notes) {
+      const [item] = notesItems(schema, notesViewOf(schema), [{ id: r.id, title: "", props, createdAt: "", updatedAt: "" }]);
+      out[r.id] = { type: item?.kind === "task" ? "todo" : "note", status: done, href };
+    } else if (r.parent_id === own.todo || r.parent_id === own.calendar) {
+      out[r.id] = { type: "todo", status: done, href };
+    } else {
+      const sub = isSubitemRow(schema, props);
+      const status = firstOfType(schemaForLevel(schema, sub), "status");
+      // Een statuskolom die jij op dit bord niet mag zien, blijft ook hier verborgen.
+      if (status && !hidden.has(r.parent_id!)) hidden.set(r.parent_id!, await databaseScope(user, r.parent_id!).then((x) => x.perms.hiddenColumns, () => new Set<string>([status.id])));
+      const option = status && !hidden.get(r.parent_id!)?.has(status.id) ? status.options?.find((o) => o.id === props[status.id]) : undefined;
+      out[r.id] = { type: sub ? "subitem" : "item", status: option ? { label: option.name, color: option.color } : done, href };
+    }
+  }
+  return out;
 }

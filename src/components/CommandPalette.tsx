@@ -1,17 +1,36 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CircleCheckBig, CornerDownLeft, FileText, House, Search, Trash2, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap } from "lucide-react";
-import { quickSearch } from "@/app/actions";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import { CircleCheckBig, CornerDownLeft, FileText, House, Search, Trash2, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
+import { addDatabaseRow, boardsForNewItem, quickAddMyWork, quickAddNoteAction, quickSearch } from "@/app/actions";
+import { showToast } from "@/components/Toast";
+import { t } from "@/lib/teksten";
 
 interface Item {
   key: string;
   label: string;
   hint?: string;
   icon: React.ReactNode;
-  href: string;
+  /** Wat het is (zoekresultaten): pagina, bord, item, to-do, notitie. */
+  type?: string;
+  status?: { label: string; color: string } | null;
+  href?: string;
+  run?: () => void;
+  /** Kopje in de lijst. */
+  group?: "results" | "goto" | "make" | "boards";
 }
+
+type HitType = "page" | "board" | "database" | "item" | "subitem" | "todo" | "note";
+const HIT_ICONS: Record<HitType, React.ReactNode> = {
+  page: <FileText aria-hidden />,
+  board: <Kanban aria-hidden />,
+  database: <Table2 aria-hidden />,
+  item: <SquareCheck aria-hidden />,
+  subitem: <CornerDownRight aria-hidden />,
+  todo: <CircleCheckBig aria-hidden />,
+  note: <StickyNote aria-hidden />,
+};
 
 const COMMANDS: Item[] = [
   { key: "c-mijn-werk", label: "Mijn werk", icon: <ListChecks aria-hidden />, href: "/mijn-werk" },
@@ -26,16 +45,24 @@ const COMMANDS: Item[] = [
   { key: "c-prullenbak", label: "Prullenbak", icon: <Trash2 aria-hidden />, href: "/prullenbak" },
 ];
 
+/** Waar het palet mee bezig is: zoeken, of een van de maak-acties (4.10). */
+type Mode = { kind: "search" } | { kind: "todo" } | { kind: "note" } | { kind: "pickBoard"; title: string } | { kind: "item"; board: { id: string; title: string } };
+type Board = { id: string; title: string; spaceName: string; favorite: boolean; updatedAt: string };
+
 /**
- * Snelzoeken: Ctrl+K (Cmd+K op een Mac) of de zoekknop in de zijbalk. Zoekt terwijl je typt in titels en tekst,
- * met pijltjes en Enter te bedienen. "Alle resultaten" opent de gewone zoekpagina.
+ * Snelzoeken en snel maken: Ctrl+K (Cmd+K op een Mac) of de zoekknop in de zijbalk. Zoekt terwijl je typt in titels en
+ * tekst en toont wat elk resultaat is (pagina, bord, item, to-do, notitie) met de status. Maakt ook een to-do, een
+ * notitie of een item op een bord (plan 4.10). Met pijltjes en Enter te bedienen; Backspace in een leeg veld gaat terug.
  */
 export function CommandPalette() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<Mode>({ kind: "search" });
   const [hits, setHits] = useState<Item[]>([]);
+  const [boards, setBoards] = useState<Board[] | null>(null);
   const [active, setActive] = useState(0);
+  const [busy, setBusy] = useState(false);
   const [pending, startTransition] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
@@ -61,34 +88,145 @@ export function CommandPalette() {
       setQuery("");
       setHits([]);
       setActive(0);
+      setMode({ kind: "search" });
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
 
+  // Zoeken alleen in de zoekstand.
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
+    if (mode.kind !== "search" || q.length < 2) {
       setHits([]);
       return;
     }
     const mine = ++seq.current;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       startTransition(async () => {
         const result = await quickSearch(q).catch(() => []);
         if (mine !== seq.current) return; // er is intussen verder getypt
-        setHits(result.map((h) => ({ key: h.id, label: h.title || "Naamloos", hint: h.spaceName, icon: <FileText aria-hidden />, href: `/p/${h.id}` })));
+        setHits(
+          result.map((h) => ({
+            key: h.id,
+            label: h.title || "Naamloos",
+            hint: h.spaceName,
+            type: t(`palet.soort.${h.type}`),
+            status: h.status,
+            icon: HIT_ICONS[h.type as HitType] ?? <FileText aria-hidden />,
+            href: h.href.startsWith("?") ? `${window.location.pathname}${h.href}` : h.href,
+          })),
+        );
         setActive(0);
       });
     }, 160);
-    return () => clearTimeout(t);
-  }, [query]);
+    return () => clearTimeout(timer);
+  }, [query, mode.kind]);
+
+  // De borden pas ophalen als iemand "Nieuw item op…" kiest.
+  useEffect(() => {
+    if (mode.kind === "pickBoard" && !boards) boardsForNewItem().then(setBoards, () => setBoards([]));
+  }, [mode.kind, boards]);
+
+  const enter = (next: Mode, text = "") => {
+    setMode(next);
+    setQuery(text);
+    setActive(0);
+  };
+
+  // Na het wisselen van stand meteen weer in het invoerveld, zodat wat je typt niet verloren gaat.
+  useLayoutEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [mode, open]);
+
+  const done = () => {
+    setOpen(false);
+    setBusy(false);
+  };
+
+  const addTodo = async (text: string) => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      const r = await quickAddMyWork(text.trim());
+      if (!r.ok) {
+        showToast(r.error, { error: true });
+        setBusy(false);
+        return;
+      }
+      showToast(t("palet.todoGemaakt"), { action: { label: t("palet.openen"), run: () => router.push(`${window.location.pathname}?item=${r.id}`) } });
+      done();
+    } catch {
+      showToast(t("palet.mislukt"), { error: true });
+      setBusy(false);
+    }
+  };
+
+  const addNote = async (text: string) => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      const r = await quickAddNoteAction(text.trim());
+      done();
+      router.push(r.url);
+    } catch {
+      showToast(t("palet.mislukt"), { error: true });
+      setBusy(false);
+    }
+  };
+
+  const addItem = async (board: { id: string; title: string }, text: string) => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      const row = await addDatabaseRow(board.id, { title: text.trim() });
+      done();
+      showToast(t("palet.itemGemaakt", { bord: board.title }));
+      router.push(`${window.location.pathname}?item=${row.id}`, { scroll: false });
+    } catch {
+      showToast(t("palet.itemMislukt", { bord: board.title }), { error: true });
+      setBusy(false);
+    }
+  };
 
   const items = useMemo((): Item[] => {
-    const q = query.trim().toLowerCase();
-    const commands = q ? COMMANDS.filter((c) => c.label.toLowerCase().includes(q)) : COMMANDS;
-    const all: Item | null = q.length >= 2 ? { key: "c-alles", label: `Alle resultaten voor "${query.trim()}"`, icon: <Search aria-hidden />, href: `/zoeken?q=${encodeURIComponent(query.trim())}` } : null;
-    return [...hits, ...commands, ...(all ? [all] : [])];
-  }, [hits, query]);
+    const q = query.trim();
+    const ql = q.toLowerCase();
+    if (mode.kind === "todo") return q ? [{ key: "a-todo", label: t("palet.todoMaken", { titel: q }), icon: <CircleCheckBig aria-hidden />, run: () => void addTodo(q) }] : [];
+    if (mode.kind === "note") return q ? [{ key: "a-note", label: t("palet.notitieMaken", { titel: q }), icon: <StickyNote aria-hidden />, run: () => void addNote(q) }] : [];
+    if (mode.kind === "item") return q ? [{ key: "a-item", label: t("palet.itemMaken", { titel: q, bord: mode.board.title }), icon: <SquareCheck aria-hidden />, run: () => void addItem(mode.board, q) }] : [];
+    if (mode.kind === "pickBoard") {
+      const list = (boards ?? [])
+        .filter((b) => !ql || b.title.toLowerCase().includes(ql) || b.spaceName.toLowerCase().includes(ql))
+        .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 30);
+      return list.map((b) => ({
+        group: "boards" as const,
+        key: `b-${b.id}`,
+        label: b.title,
+        hint: b.spaceName,
+        icon: <Kanban aria-hidden />,
+        run: () => (mode.title ? void addItem(b, mode.title) : enter({ kind: "item", board: b })),
+      }));
+    }
+    const actions: Item[] = q
+      ? [
+          { key: "a-todo", label: t("palet.todoMaken", { titel: q }), icon: <CircleCheckBig aria-hidden />, run: () => void addTodo(q) },
+          { key: "a-note", label: t("palet.notitieMaken", { titel: q }), icon: <StickyNote aria-hidden />, run: () => void addNote(q) },
+          { key: "a-item", label: t("palet.itemOpMet", { titel: q }), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: q }) },
+        ]
+      : [
+          { key: "a-todo", label: t("palet.nieuweTodo"), icon: <CircleCheckBig aria-hidden />, run: () => enter({ kind: "todo" }) },
+          { key: "a-note", label: t("palet.nieuweNotitie"), icon: <StickyNote aria-hidden />, run: () => enter({ kind: "note" }) },
+          { key: "a-item", label: t("palet.nieuwItem"), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: "" }) },
+        ];
+    const commands = q ? COMMANDS.filter((c) => c.label.toLowerCase().includes(ql)) : COMMANDS;
+    const all: Item | null = q.length >= 2 ? { key: "c-alles", label: t("palet.alleResultaten", { q }), icon: <Search aria-hidden />, href: `/zoeken?q=${encodeURIComponent(q)}` } : null;
+    const make = actions.map((a) => ({ ...a, group: "make" as const }));
+    const goto = [...commands, ...(all ? [all] : [])].map((c) => ({ ...c, group: "goto" as const }));
+    const found = hits.map((h) => ({ ...h, group: "results" as const }));
+    return q ? [...found, ...goto, ...make] : [...make, ...goto];
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- de acties lezen de laatste stand bij het kiezen
+  }, [hits, query, mode, boards, busy]);
 
   // De gekozen treffer alvast laden, zodat hij na Enter direct opent.
   const activeHref = items[active]?.href;
@@ -98,41 +236,69 @@ export function CommandPalette() {
 
   function go(item: Item | undefined) {
     if (!item) return;
+    if (item.run) return item.run();
+    if (!item.href) return;
     setOpen(false);
-    router.push(item.href);
+    router.push(item.href, { scroll: !item.href.includes("?item=") });
   }
 
   if (!open) return null;
+  const placeholder =
+    mode.kind === "todo"
+      ? t("palet.todoPlaceholder")
+      : mode.kind === "note"
+        ? t("palet.notitiePlaceholder")
+        : mode.kind === "pickBoard"
+          ? t("palet.bordPlaceholder")
+          : mode.kind === "item"
+            ? t("palet.itemPlaceholder", { bord: mode.board.title })
+            : t("palet.placeholder");
+  const modeLabel =
+    mode.kind === "todo" ? t("palet.nieuweTodo") : mode.kind === "note" ? t("palet.nieuweNotitie") : mode.kind === "pickBoard" ? t("palet.nieuwItem") : mode.kind === "item" ? mode.board.title : null;
+  const heading = (g: Item["group"]) =>
+    g === "results" ? t("palet.resultaten") : g === "make" ? t("palet.maken") : g === "boards" ? t("palet.kiesBord") : g === "goto" ? (query.trim() ? t("palet.gaNaar") : t("palet.snelNaar")) : null;
   return (
     <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Snelzoeken">
+      <div className="palette" role="dialog" aria-modal="true" aria-label={t("palet.titel")}>
         <div className="palette-input">
           <Search aria-hidden />
+          {modeLabel && (
+            <span className="palette-mode">
+              {modeLabel}
+              <button type="button" aria-label={t("palet.terug")} onClick={() => enter({ kind: "search" })}>
+                <X aria-hidden />
+              </button>
+            </span>
+          )}
           <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
             ref={inputRef}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Zoek een pagina of ga naar…"
-            aria-label="Zoeken"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+            }}
+            placeholder={placeholder}
+            aria-label={placeholder}
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-list"
             aria-activedescendant={items[active] ? `pal-${items[active].key}` : undefined}
+            disabled={busy}
             onKeyDown={(e) => {
               if (e.key === "Escape") setOpen(false);
+              else if (e.key === "Backspace" && !query && mode.kind !== "search") { e.preventDefault(); enter({ kind: "search" }); }
               else if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, items.length - 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
               else if (e.key === "Enter") { e.preventDefault(); go(items[active]); }
             }}
           />
-          {pending && <span className="palette-spinner" aria-hidden />}
+          {(pending || busy) && <span className="palette-spinner" aria-hidden />}
           <kbd>Esc</kbd>
         </div>
         <ul className="palette-list" id="palette-list" role="listbox">
-          {hits.length > 0 && <li className="palette-group" role="presentation">Pagina&apos;s</li>}
           {items.map((item, i) => (
             <li key={item.key} role="presentation">
-              {i === hits.length && <div className="palette-group">{query.trim() ? "Ga naar" : "Snel naar"}</div>}
+              {item.group && item.group !== items[i - 1]?.group && <div className="palette-group">{heading(item.group)}</div>}
               <button
                 type="button"
                 id={`pal-${item.key}`}
@@ -140,18 +306,24 @@ export function CommandPalette() {
                 aria-selected={i === active}
                 className="palette-item"
                 onMouseMove={() => setActive(i)}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => go(item)}
               >
                 {item.icon}
                 <span className="grow">{item.label}</span>
+                {item.status && <span className={`chip c-${item.status.color} palette-status`}>{item.status.label}</span>}
+                {item.type && <span className="palette-type">{item.type}</span>}
                 {item.hint && <span className="muted hint">{item.hint}</span>}
                 {i === active && <CornerDownLeft className="enter" aria-hidden />}
               </button>
             </li>
           ))}
-          {query.trim().length >= 2 && !pending && hits.length === 0 && (
-            <li className="palette-empty" role="presentation">Geen pagina&apos;s gevonden.</li>
+          {mode.kind === "search" && query.trim().length >= 2 && !pending && hits.length === 0 && (
+            <li className="palette-empty" role="presentation">{t("palet.geenResultaten")}</li>
           )}
+          {mode.kind === "pickBoard" && boards && items.length === 0 && <li className="palette-empty" role="presentation">{t("palet.geenBorden")}</li>}
+          {mode.kind === "todo" && <li className="palette-empty palette-help" role="presentation">{t("palet.todoUitleg")}</li>}
+          {mode.kind !== "search" && mode.kind !== "pickBoard" && <li className="palette-empty palette-help" role="presentation">{t("palet.terugUitleg")}</li>}
         </ul>
       </div>
     </div>
@@ -162,7 +334,7 @@ export function CommandPalette() {
 export function SearchButton() {
   return (
     <button type="button" className="side-link search-link" onClick={() => window.dispatchEvent(new Event("homebase:search"))}>
-      <Search className="icon" aria-hidden /> Zoeken <kbd>Ctrl K</kbd>
+      <Search className="icon" aria-hidden /> {t("palet.zoeken")} <kbd>Ctrl K</kbd>
     </button>
   );
 }

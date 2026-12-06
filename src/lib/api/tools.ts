@@ -12,7 +12,7 @@ import * as docs from "@/lib/docs";
 import { FeedbackError, feedbackInput, sendFeedback } from "@/lib/feedback";
 import * as spacesLib from "@/lib/spaces";
 import { can } from "@/lib/permissions";
-import { searchPages } from "@/lib/search";
+import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
 import { COLORS, type Props } from "@/lib/db-model";
@@ -226,11 +226,14 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "search_pages",
-    description: "Zoek in titels, inhoud, veldwaarden (tekst, keuzes en personen op naam) en updates van alle pagina's, items en rijen waar je bij kunt (Nederlandse zoekfunctie, woorden als voorvoegsel).",
+    description: "Zoek in titels, inhoud, veldwaarden (tekst, keuzes en personen op naam) en updates van alle pagina's, items en rijen waar je bij kunt (Nederlandse zoekfunctie, woorden als voorvoegsel). Elk resultaat heeft type (page, board, database, item, subitem, todo, note) en, bij items en to-do's, de status als je die kolom mag zien.",
     input: z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(50).optional() }),
     write: false,
-    run: async (user, { query, limit }) =>
-      (await searchPages(user, query, limit ?? 20)).map((h) => ({ ...h, snippet: h.snippet.replace(/<\/?b>/g, "**") })),
+    run: async (user, { query, limit }) => {
+      const hits = await searchPages(user, query, limit ?? 20);
+      const info = await describeHits(user, hits);
+      return hits.map((h) => ({ ...h, snippet: h.snippet.replace(/<\/?b>/g, "**"), type: info[h.id]?.type ?? "page", status: info[h.id]?.status?.label ?? null }));
+    },
   }),
   tool({
     name: "list_colleagues",

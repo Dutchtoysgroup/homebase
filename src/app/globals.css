@@ -495,7 +495,8 @@ kbd {
 .search-hits { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 2px; }
 .hit { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; text-decoration: none; transition: background-color var(--response-instant); }
 .hit:hover { background: var(--secondary); }
-.hit-title { font-weight: 600; font-size: 15px; }
+.hit-title { font-weight: 600; font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hit-title .palette-type, .hit-title .palette-status { font-weight: 500; }
 .hit-meta { font-size: 12.5px; }
 .hit-snippet { font-size: 14px; color: var(--muted-foreground); }
 .hit-snippet b { color: var(--foreground); background: var(--warm-soft); border-radius: 3px; padding: 0 2px; font-weight: 600; }
@@ -879,6 +880,14 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 .palette-item[aria-selected="true"] { background: var(--accent); color: var(--accent-foreground); }
 .palette-item[aria-selected="true"] > svg { color: var(--accent-foreground); }
 .palette-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.palette-type { flex: none; font-size: 11.5px; padding: 1px 6px; border-radius: 5px; background: var(--secondary); color: var(--muted-foreground); }
+.palette-item[aria-selected="true"] .palette-type { background: color-mix(in oklch, var(--accent-foreground) 12%, transparent); color: inherit; }
+.palette-status { flex: none; font-size: 11.5px; }
+.palette-mode { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 2px 4px 2px 9px; border-radius: 999px; background: var(--accent); color: var(--accent-foreground); font-size: 12.5px; font-weight: 500; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette-mode button { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.palette-mode button:hover { background: color-mix(in oklch, var(--accent-foreground) 12%, transparent); }
+.palette-mode svg { width: 12px; height: 12px; }
+.palette-help { font-size: 12.5px; }
 .palette-item .hint { font-size: 12.5px; flex: none; }
 .palette-item .enter { width: 14px; height: 14px; }
 .palette-empty { padding: 14px 10px; color: var(--muted-foreground); font-size: 14px; }
@@ -2593,3 +2602,10 @@ button.mw-stat { cursor: pointer; }
 .board-owner-line .board-follow select:hover { background-color: var(--hover); box-shadow: none; }
 .mb-itemname { border: 0; background: none; font: inherit; color: inherit; padding: 2px 4px; margin-left: -4px; border-radius: 5px; cursor: pointer; }
 .mb-itemname:hover { background: var(--hover); }
+
+/* Ctrl+K op een smal scherm: de titel krijgt de ruimte, de ruimtenaam valt weg. */
+@media (max-width: 600px) {
+  .palette-item .hint {
+    display: none;
+  }
+}

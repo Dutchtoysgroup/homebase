@@ -2047,6 +2047,13 @@ focustijd.
 - **Zijbalk:** Zoeken · **Mijn werk** · **Inbox** · Notities · Overzicht · Focus · Uren.
 - **Zoeken en Ctrl+K** laten zien wat elk resultaat is (pagina, bord, item, to-do, notitie) en tonen de status.
 - **Ctrl+K krijgt acties:** *Nieuwe to-do*, *Nieuwe notitie*, *Nieuw item op…*.
+
+**Gebouwd (versie 1.43.0):** Ctrl+K, de zoekpagina en de API-tool `search_pages` tonen bij elk resultaat wat het is
+(pagina, bord, database, item, subitem, to-do, notitie) en bij items en to-do's de status, alleen als je die kolom mag
+zien. Items en to-do's openen in het zijpaneel. Ctrl+K heeft een blok **Maken**: *Nieuwe to-do* (met "morgen", "12 dec"
+en "!!" zoals in Mijn werk), *Nieuwe notitie* (opent de notitie) en *Nieuw item op…* (kies een bord, typ de naam, het
+item opent). Wat je al getypt hebt, kun je direct maken (*To-do maken: …*). Backspace in een leeg veld gaat terug naar
+zoeken. Via de API bestonden deze acties al (`add_task`, `add_note`, `add_row`).
 - **Borden als eigen plek (besluit 4 december 2026, gebouwd in 1.39.0).** Borden staan niet meer in de paginaboom van
   de zijbalk, maar hebben een eigen ingang **Borden**, direct onder Mijn werk. Dat scherm (`/borden`) toont al je
   borden per ruimte (gedeelde ruimtes, privé, en *Gedeeld met mij*), met zoeken, sorteren op naam of laatst

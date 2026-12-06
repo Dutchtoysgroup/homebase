@@ -1005,7 +1005,26 @@ export async function transferAllWorkAction(input: {
 export async function quickSearch(query: string) {
   const user = await requireUser();
   const hits = await searchPages(user, z.string().max(200).parse(query), 8);
-  return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.spaceName }));
+  const info = await (await import("@/lib/search")).describeHits(user, hits);
+  return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.spaceName, type: info[h.id]?.type ?? "page", status: info[h.id]?.status ?? null, href: info[h.id]?.href ?? `/p/${h.id}` }));
+}
+
+/** Ctrl+K: een notitie maken met alleen een titel (in Postvak In). */
+export async function quickAddNoteAction(title: string) {
+  const user = await requireUser();
+  return (await import("@/lib/notes")).addNote(user, { title: z.string().trim().min(1).max(300).parse(title) });
+}
+
+/** Ctrl+K: je borden (niet gearchiveerd), voor "Nieuw item op…". Zonder bewerkrecht weigert het toevoegen zelf. */
+export async function boardsForNewItem() {
+  const user = await requireUser();
+  const { listBoards } = await import("@/lib/board-list");
+  const spaces = await listBoards(user);
+  return spaces.flatMap((s) =>
+    s.boards
+      .filter((b) => !b.archivedAt)
+      .map((b) => ({ id: b.id, title: b.title || "Naamloos", spaceName: s.name, favorite: b.favorite, updatedAt: b.updatedAt })),
+  );
 }
 
 // --- API-sleutels (API en MCP) ---------------------------------------------------------------

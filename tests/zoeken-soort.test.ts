@@ -1,0 +1,41 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { createPage, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { addSubitem, createDatabase, createRow, getDatabase, updateRow } from "@/lib/databases";
+import { addNote, quickAddTask } from "@/lib/notes";
+import { describeHits, searchPages } from "@/lib/search";
+import type { DbSchema } from "@/lib/db-model";
+
+/** Plan 4.10: zoeken en Ctrl+K tonen wat elk resultaat is (pagina, bord, item, to-do, notitie), met de status. */
+
+const stamp = Date.now();
+let ann: CurrentUser;
+beforeAll(async () => {
+  const u = await upsertUserFromLogin({ entraOid: null, email: `zs-ann-${stamp}@test.local`, name: "Ann" });
+  ann = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+});
+
+describe("soort en status van zoekresultaten", () => {
+  it("pagina, bord, item met status, subitem, to-do en notitie", async () => {
+    const word = `zebra${stamp}`;
+    const space = (await ensurePrivateSpace(ann)).id;
+    const page = await createPage(ann, { spaceId: space, title: `Plan ${word}` });
+    const board = (await createDatabase(ann, { spaceId: space }, { title: `Bord ${word}`, template: "bord" })).id;
+    const schema = (await getDatabase(ann, board)).schema as DbSchema;
+    const status = schema.properties.find((p) => p.type === "status" && p.level !== "subitem" && p.id !== schema.board?.groupProperty)!;
+    const bezig = status.options!.find((o) => o.group === "doing")!;
+    const item = await createRow(ann, board, { title: `Item ${word}` });
+    await updateRow(ann, item.id, { props: { [status.id]: bezig.id } });
+    const sub = await addSubitem(ann, item.id, { title: `Sub ${word}` });
+    const todo = await quickAddTask(ann, `Bellen ${word}`, null);
+    const note = await addNote(ann, { title: `Idee ${word}` });
+
+    const hits = await searchPages(ann, word, 20);
+    const info = await describeHits(ann, hits);
+    expect(info[page.id]).toMatchObject({ type: "page", href: `/p/${page.id}` });
+    expect(info[board]).toMatchObject({ type: "board" });
+    expect(info[item.id]).toMatchObject({ type: "item", status: { label: bezig.name }, href: `?item=${item.id}` });
+    expect(info[sub.id]).toMatchObject({ type: "subitem" });
+    expect(info[(todo as { id: string }).id]?.type).toBe("todo");
+    expect(info[note.id]).toMatchObject({ type: "note", status: null });
+  });
+});
