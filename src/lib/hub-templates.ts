@@ -6,7 +6,7 @@
  */
 import { newId, type Color, type DbSchema, type Property, type View } from "./db-model";
 
-export const HUB_TEMPLATES = ["campagne", "contentplanning", "influencers", "fotoshoot", "productlancering"] as const;
+export const HUB_TEMPLATES = ["campagne", "contentplanning", "influencers", "fotoshoot", "productlancering", "project"] as const;
 export type HubTemplateId = (typeof HUB_TEMPLATES)[number];
 
 type ColumnType = "text" | "number" | "select" | "multiSelect" | "date" | "person" | "url" | "email" | "checkbox" | "files";
@@ -30,6 +30,11 @@ interface BoardDef {
   form?: { name: string; title: string; description: string; thanks: string; questions: { column: string; label?: string; required?: boolean }[] };
   /** Recepten (src/lib/automation-recipes.ts) die meteen aan gaan. */
   recipes: string[];
+  /**
+   * Waterval (fase 2b): kolommen Wacht op, Wachttijd en Mijlpaal, alleen werkdagen, en een tijdlijn als eerste
+   * weergave na de hoofdtabel.
+   */
+  waterfall?: boolean;
 }
 
 export interface HubDef {
@@ -203,6 +208,27 @@ export const HUB_DEFS: Record<HubTemplateId, HubDef> = {
       },
     ],
   },
+  project: {
+    id: "project",
+    name: "Project (waterval)",
+    icon: "🧭",
+    description: "Een project in fases met afhankelijkheden, mijlpalen, werkdagen, het kritieke pad en een basislijn.",
+    intro:
+      "De planning van dit project als waterval. Zet in Wacht op wat eerst klaar moet zijn, vink mijlpalen aan, en leg bij de start een basislijn vast (Tijdlijn › Planning). Dan zie je later precies wat er uitloopt.",
+    boards: [
+      {
+        title: "Projectplanning",
+        groups: [["Fase 1: Ontwerp", "blue"], ["Fase 2: Ontwikkeling", "purple"], ["Fase 3: Productie", "orange"], ["Fase 4: Lancering", "green"]],
+        dateName: "Periode",
+        columns: [
+          { name: "Voortgang", type: "number", numberUnit: "%" },
+          { name: "Documenten", type: "files" },
+        ],
+        recipes: ["wachten-klaar", "vastgelopen-melden", "herinnering-dag-ervoor"],
+        waterfall: true,
+      },
+    ],
+  },
 };
 
 const option = (name: string, color: Color) => ({ id: newId("o"), name, color });
@@ -211,7 +237,7 @@ const option = (name: string, color: Color) => ({ id: newId("o"), name, color })
  * Het schema van een bord uit een sjabloon, gebouwd op een gewoon nieuw bord (Groep, Eigenaar, Status, Deadline):
  * de groepen, de extra kolommen, een kanban per status, een kalender op de datum en eventueel een formulier.
  */
-export function hubBoardSchema(base: DbSchema, def: BoardDef): DbSchema {
+export function hubBoardSchema(base: DbSchema, def: BoardDef, databaseId?: string): DbSchema {
   const groupId = base.board?.groupProperty;
   const group = base.properties.find((p) => p.id === groupId);
   const status = base.properties.find((p) => p.type === "status");
@@ -228,6 +254,15 @@ export function hubBoardSchema(base: DbSchema, def: BoardDef): DbSchema {
     ...(c.numberFormat ? { numberFormat: c.numberFormat } : {}),
     ...(c.numberUnit ? { numberUnit: c.numberUnit } : {}),
   }));
+  const plan: Property[] =
+    def.waterfall && databaseId
+      ? [
+          { id: newId("p"), name: "Wacht op", type: "relation", relation: { databaseId }, dependsOn: true },
+          { id: newId("p"), name: "Wachttijd", type: "number", numberUnit: "werkdagen" },
+          { id: newId("p"), name: "Mijlpaal", type: "checkbox" },
+        ]
+      : [];
+  extra.push(...plan);
   const properties: Property[] = [
     { ...group, options: groupOptions },
     owner,
@@ -240,6 +275,7 @@ export function hubBoardSchema(base: DbSchema, def: BoardDef): DbSchema {
   const main = base.views[0];
   const views: View[] = [
     { ...main, visible: [owner.id, status.id, date.id, ...extra.map((p) => p.id)] },
+    ...(plan.length ? [{ id: newId("v"), name: "Waterval", type: "timeline" as const, dateProperty: date.id, timelineScale: "week" as const, groupBy: group.id, filters: [], sorts: [] }] : []),
     { id: newId("v"), name: "Kanban", type: "board", groupBy: status.id, filters: [], sorts: [] },
     { id: newId("v"), name: "Kalender", type: "calendar", dateProperty: date.id, calendarRange: "month", showWeekends: false, filters: [], sorts: [] },
   ];
@@ -263,7 +299,12 @@ export function hubBoardSchema(base: DbSchema, def: BoardDef): DbSchema {
       },
     });
   }
-  return { ...base, properties, views };
+  return {
+    ...base,
+    properties,
+    views,
+    ...(plan.length ? { schedule: { workdays: true, lagProperty: plan[1].id, milestoneProperty: plan[2].id } } : {}),
+  };
 }
 
 /** Het formulier van een bord uit een sjabloon (voor de link op de hubpagina). */

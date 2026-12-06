@@ -374,6 +374,17 @@ export const dbSchemaSchema = z.object({
       itemName: z.string().trim().min(1).max(30).optional(),
     })
     .optional(),
+  /**
+   * Planning (fase 2b, zie src/lib/schedule-model.ts): rekenen in werkdagen (weekend en sluitingsdagen tellen niet),
+   * een getalkolom met de wachttijd na wat een item op wacht, en een vinkjeskolom voor mijlpalen.
+   */
+  schedule: z
+    .object({
+      workdays: z.boolean().optional(),
+      lagProperty: id.optional(),
+      milestoneProperty: id.optional(),
+    })
+    .optional(),
 });
 export type DbSchema = z.infer<typeof dbSchemaSchema>;
 

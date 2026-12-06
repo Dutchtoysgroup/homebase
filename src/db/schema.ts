@@ -399,6 +399,17 @@ export const boardAutomations = app.table(
   (t) => [index("board_automations_page_idx").on(t.pageId)],
 );
 
+/**
+ * Basislijn van een bord (fase 2b): het vastgelegde plan, per item begin en eind. Eén per bord; opnieuw vastleggen
+ * vervangt hem. De tijdlijn toont hem als grijze balk onder de echte planning.
+ */
+export const boardBaselines = app.table("board_baselines", {
+  pageId: uuid("page_id").primaryKey().references(() => pages.id, { onDelete: "cascade" }),
+  rows: jsonb("rows").$type<Record<string, { start: string; end: string }>>().notNull(),
+  takenBy: uuid("taken_by").notNull().references(() => users.id),
+  takenAt: timestamp("taken_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Logboek: wat een automatisering deed (of waarom niet). Wordt na 60 dagen opgeruimd. */
 export const automationRuns = app.table(
   "automation_runs",

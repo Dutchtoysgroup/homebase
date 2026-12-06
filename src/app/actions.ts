@@ -1291,3 +1291,38 @@ export async function revertActivityAction(activityId: string) {
   const user = await requireUser();
   return commentAction(async () => (await import("@/lib/activity")).revertActivity(user, id.parse(activityId)));
 }
+
+/** Planning (fase 2b): sluitingsdagen en de basislijn voor de tijdlijn. */
+const scheduleLib = () => import("@/lib/schedule");
+
+export async function closureDaysAction() {
+  await requireUser();
+  return (await scheduleLib()).closureDays();
+}
+
+export async function baselineAction(boardId: string) {
+  const user = await requireUser();
+  return (await scheduleLib()).getBaseline(user, id.parse(boardId)).catch(() => null);
+}
+
+export async function saveBaselineAction(boardId: string, dateProperty: string | null) {
+  const user = await requireUser();
+  return menuAction(async () => {
+    const lib = await scheduleLib();
+    const r = await lib.saveBaseline(user, id.parse(boardId), dateProperty);
+    return { items: r.items, baseline: await lib.getBaseline(user, boardId) };
+  });
+}
+
+export async function clearBaselineAction(boardId: string) {
+  const user = await requireUser();
+  return menuAction(async () => {
+    await (await scheduleLib()).clearBaseline(user, id.parse(boardId));
+    return {};
+  });
+}
+
+export async function setClosureDaysAction(days: { date: string; name: string }[]) {
+  const user = await requireUser();
+  return menuAction(async () => ({ days: await (await scheduleLib()).setClosureDays(user, days) }));
+}

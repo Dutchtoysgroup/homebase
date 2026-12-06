@@ -4,9 +4,12 @@ import { requireUser } from "@/lib/session";
 import { LEVEL_LABELS } from "@/lib/permissions";
 import { adminCreateTeam, adminSetActive, adminSetMember, renameSharedSpace, saveOnboardingAction, trashSharedSpace } from "@/app/actions";
 import { getOnboarding } from "@/lib/onboarding";
+import { closureDays } from "@/lib/schedule";
+import { ClosureDays } from "@/components/ClosureDays";
+import { t } from "@/lib/teksten";
 import { GiveOnboarding } from "@/components/GiveOnboarding";
 import { WorkHandover } from "@/components/WorkHandover";
-import { ArrowRight, ArrowRightLeft, ListChecks, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, CalendarOff, ListChecks, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
@@ -49,7 +52,7 @@ export default async function AdminPage() {
       </article>
     );
   }
-  const [{ people, teams, recentLog }, onboarding] = await Promise.all([adminOverview(user), getOnboarding()]);
+  const [{ people, teams, recentLog }, onboarding, closures] = await Promise.all([adminOverview(user), getOnboarding(), closureDays()]);
   const names = new Map(people.map((p) => [p.id, p.name]));
   const stats = [
     { label: "Actieve gebruikers", value: people.filter((p) => p.active).length, icon: UserCheck },
@@ -198,6 +201,12 @@ export default async function AdminPage() {
           <GiveOnboarding />
         </div>
       </form>
+      </section>
+
+      <section className="section">
+      <h2><CalendarOff aria-hidden /> {t("sluiting.titel")}</h2>
+      <p className="muted">{t("sluiting.uitleg")}</p>
+      <ClosureDays initial={closures} />
       </section>
 
       <section className="section">

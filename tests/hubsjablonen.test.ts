@@ -35,7 +35,13 @@ describe("hubsjablonen", () => {
       const groups = d.schema.properties.find((p) => p.id === d.schema.board?.groupProperty)!.options!.map((o) => o.name);
       expect(groups).toEqual(bd.groups.map(([n]) => n));
       for (const c of bd.columns) expect(d.schema.properties.some((p) => p.name === c.name && p.type === c.type)).toBe(true);
-      expect(d.schema.views.map((v) => v.type)).toEqual(["table", "board", "calendar", ...(bd.form ? ["form"] : [])]);
+      expect(d.schema.views.map((v) => v.type)).toEqual(["table", ...(bd.waterfall ? ["timeline"] : []), "board", "calendar", ...(bd.form ? ["form"] : [])]);
+      if (bd.waterfall) {
+        expect(d.schema.schedule?.workdays).toBe(true);
+        const dep = d.schema.properties.find((p) => p.type === "relation" && p.dependsOn);
+        expect(dep?.relation?.databaseId).toBe(b.id);
+        expect(d.schema.properties.find((p) => p.id === d.schema.schedule?.milestoneProperty)?.type).toBe("checkbox");
+      }
       const n = (await db.select().from(boardAutomations).where(eq(boardAutomations.pageId, b.id))).length;
       expect(n).toBe(bd.recipes.length);
       autos += n;

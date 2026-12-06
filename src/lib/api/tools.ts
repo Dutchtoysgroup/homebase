@@ -19,6 +19,7 @@ import { COLORS, type Props } from "@/lib/db-model";
 import { readContent, writeContent } from "./content";
 import { runViaApi, stripBlocked } from "@/lib/api-scope";
 import { apiBlockedIds } from "@/lib/api-block";
+import { HUB_TEMPLATES } from "@/lib/hub-templates";
 import { PropError, readableProps, resolveProps } from "./props";
 import { computeRows } from "@/lib/db-compute";
 import { TIME_ZONE } from "@/lib/automation-model";
@@ -406,8 +407,48 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "get_board_schedule",
+    description: "De planning van een bord als waterval: per item begin, eind, duur (in werkdagen als het bord Alleen werkdagen heeft), waar het op wacht, wachttijd, speling, of het op het kritieke pad ligt, of het te vroeg begint, of het een mijlpaal is, en de basislijn met de afwijking (lateVsBaseline: positief = later klaar). Plus begin en eind van het project. dateProperty = veld-id van de datumkolom (standaard die van de tijdlijn of de eerste).",
+    input: z.object({ boardId: uuid, dateProperty: z.string().max(40).optional() }),
+    write: false,
+    run: async (user, { boardId, dateProperty }) => (await import("@/lib/schedule")).boardSchedule(user, boardId, dateProperty),
+  }),
+  tool({
+    name: "reschedule_board_item",
+    description: "Verzet een item op een bord: start en/of end (JJJJ-MM-DD). Alleen start = verplaatsen met dezelfde duur. Wat erop wacht (kolom Wacht op) en anders te vroeg zou beginnen, schuift mee, met dezelfde duur en de wachttijd; zet moveDependents op false om alleen dit item te verzetten. Met Alleen werkdagen valt een begin nooit in het weekend of op een sluitingsdag. Geeft terug wat er verschoof. Vraag de gebruiker eerst of wat erop wacht mee moet.",
+    input: z.object({ rowId: uuid, start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), moveDependents: z.boolean().optional() }),
+    write: true,
+    run: async (user, { rowId, ...i }) => (await import("@/lib/schedule")).rescheduleItem(user, rowId, i),
+  }),
+  tool({
+    name: "set_board_baseline",
+    description: "Basislijn van een bord: action save legt de huidige planning vast (per item begin en eind; bewerkrecht nodig), clear haalt hem weg (volledige toegang). Zie get_board_schedule voor de afwijking.",
+    input: z.object({ boardId: uuid, action: z.enum(["save", "clear"]), dateProperty: z.string().max(40).optional() }),
+    write: true,
+    run: async (user, { boardId, action, dateProperty }) => {
+      const lib = await import("@/lib/schedule");
+      if (action === "clear") return lib.clearBaseline(user, boardId).then(() => ({ ok: true }));
+      return lib.saveBaseline(user, boardId, dateProperty);
+    },
+  }),
+  tool({
+    name: "get_closure_days",
+    description: "De sluitingsdagen van het bedrijf (datum en naam). Op borden met Alleen werkdagen tellen ze niet mee, net als het weekend.",
+    input: z.object({}),
+    write: false,
+    run: async () => (await import("@/lib/schedule")).closureDays(),
+  }),
+  tool({
+    name: "set_closure_days",
+    description: "Vervang de sluitingsdagen (alleen beheerders): de hele lijst, elk { date: JJJJ-MM-DD, name }. Hooguit 200.",
+    input: z.object({ days: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), name: z.string().max(80).default("") })).max(200) }),
+    write: true,
+    adminOnly: true,
+    run: async (user, { days }) => (await import("@/lib/schedule")).setClosureDays(user, days),
+  }),
+  tool({
     name: "list_hub_templates",
-    description: "De hubsjablonen (Campagne, Contentplanning, Influencers, Fotoshoot, Productlancering): per sjabloon de borden met hun groepen, kolommen, formulier en de automatiseringen (recepten) die meteen aan gaan. Aanmaken met create_from_hub_template.",
+    description: "De hubsjablonen (Campagne, Contentplanning, Influencers, Fotoshoot, Productlancering, Project als waterval): per sjabloon de borden met hun groepen, kolommen, formulier en de automatiseringen (recepten) die meteen aan gaan. Aanmaken met create_from_hub_template.",
     input: z.object({}),
     write: false,
     run: async () => (await import("@/lib/hubs")).hubTemplateList(),
@@ -416,7 +457,7 @@ export const TOOLS: Tool[] = [
     name: "create_from_hub_template",
     description: "Maak een hubsjabloon aan: een pagina met de borden van het sjabloon eronder, met hun groepen, kolommen, weergaven (kanban, kalender), formulier en automatiseringen, en op de pagina de deadlines van deze week, de stand van zaken, de formulieren en de borden. only: \"board\" = alleen het eerste bord (zoals de galerij bij Nieuw bord). Geef spaceId (bovenaan in een ruimte) of parentId (onder een pagina). title = eigen naam.",
     input: z.object({
-      template: z.enum(["campagne", "contentplanning", "influencers", "fotoshoot", "productlancering"]),
+      template: z.enum(HUB_TEMPLATES),
       spaceId: uuid.optional(),
       parentId: uuid.optional(),
       title: z.string().max(200).optional(),
@@ -597,7 +638,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number (numberFormat plain/euro/percent; numberUnit = eigen eenheid achter het getal, bv. \"stuks\"; numberSummary = wat er op een bord onder de groep staat: sum, avg, median, min, max, count of none), select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam of als https-link, bijvoorbeeld naar Box; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn; fn min/max werkt ook op datums (vroegste/laatste); onlyOpen: true telt alleen gekoppelde rijen die niet klaar of gestopt zijn, bv. fn min op een deadline = volgende deadline), en op een bord met subitems per veld level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy, completedTime (Afgerond op: Homebase zet het tijdstip als de status in de groep klaar komt en maakt het leeg als hij terug gaat; bij een nieuw veld krijgen items die al klaar zijn het moment uit het activiteitenlog). Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible, hidden (kolom-id's die de weergave verbergt; op een bord zijn de weergaven de tabbladen boven het bord), colorRules en mine (Mijn weergave: iedereen ziet alleen de items waar hij of zij in een persoonskolom staat, ook via subitems; zonder opgeslagen weergave met mine heeft elk bord een ingebouwd tabblad Mijn weergave). Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuwe rij krijgt als er niets is ingevuld. Een bord kan board.itemName hebben: hoe een item daar heet (bv. campagne); de knop en de eerste kolom heten dan zo. Op een bord kan een groep (een keuze van het groepveld) archive: true hebben: een archiefgroep, die in de app standaard dicht staat en zijn items pas laadt als je hem openklapt (get_database geeft wel altijd alle rijen).",
+    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number (numberFormat plain/euro/percent; numberUnit = eigen eenheid achter het getal, bv. \"stuks\"; numberSummary = wat er op een bord onder de groep staat: sum, avg, median, min, max, count of none), select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam of als https-link, bijvoorbeeld naar Box; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn; fn min/max werkt ook op datums (vroegste/laatste); onlyOpen: true telt alleen gekoppelde rijen die niet klaar of gestopt zijn, bv. fn min op een deadline = volgende deadline), en op een bord met subitems per veld level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy, completedTime (Afgerond op: Homebase zet het tijdstip als de status in de groep klaar komt en maakt het leeg als hij terug gaat; bij een nieuw veld krijgen items die al klaar zijn het moment uit het activiteitenlog). Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible, hidden (kolom-id's die de weergave verbergt; op een bord zijn de weergaven de tabbladen boven het bord), colorRules en mine (Mijn weergave: iedereen ziet alleen de items waar hij of zij in een persoonskolom staat, ook via subitems; zonder opgeslagen weergave met mine heeft elk bord een ingebouwd tabblad Mijn weergave). Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuwe rij krijgt als er niets is ingevuld. Een bord kan board.itemName hebben: hoe een item daar heet (bv. campagne); de knop en de eerste kolom heten dan zo. Planning (waterval): schedule.workdays (alleen werkdagen: weekend en sluitingsdagen tellen niet mee), schedule.lagProperty (veld-id van een getalkolom met de wachttijd in dagen na wat een item op wacht; negatief = overlap) en schedule.milestoneProperty (veld-id van een vinkjeskolom: aangevinkt = mijlpaal, een ruit op de tijdlijn). Op een bord kan een groep (een keuze van het groepveld) archive: true hebben: een archiefgroep, die in de app standaard dicht staat en zijn items pas laadt als je hem openklapt (get_database geeft wel altijd alle rijen).",
     input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
     run: async (user, i) => {

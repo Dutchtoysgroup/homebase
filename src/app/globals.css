@@ -1626,7 +1626,7 @@ a.menu-item { text-decoration: none; }
 .tl-arrows { position: absolute; inset: 0 auto auto 0; width: 100%; z-index: 1; pointer-events: none; overflow: visible; color: var(--muted-foreground); }
 .tl-arrows path { fill: none; stroke: currentColor; stroke-width: 1.4; opacity: .7; }
 .tl-arrows path.late { stroke: var(--destructive); color: var(--destructive); opacity: 1; stroke-dasharray: 3 3; }
-.tl-bar.conflict { outline: 2px solid var(--destructive); outline-offset: 1px; }
+.tl-bar.conflict { outline: 2px dashed var(--destructive); outline-offset: 2px; }
 .tl-note { font-size: 12.5px; margin: 8px 0 0; }
 
 /* Tijdregistratie */
@@ -2630,3 +2630,33 @@ button.mw-stat { cursor: pointer; }
     display: none;
   }
 }
+
+/* Tijdlijn als waterval (fase 2b) */
+.tl-settings { display: grid; gap: 10px; padding: 12px; }
+.tl-setting { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.tl-setting > span { display: grid; gap: 2px; }
+.tl-setting .muted { font-size: 12px; line-height: 1.35; }
+.tl-setting input { margin-top: 2px; flex: none; }
+.tl-setting-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 22px; }
+.tl-settings > .btn { justify-self: start; }
+.tl-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--c-yellow-bg); color: var(--foreground); font-size: 13.5px; }
+.tl-confirm > span { flex: 1 1 260px; display: grid; gap: 2px; }
+.tl-confirm-names { font-size: 12.5px; }
+.tl-off { position: absolute; top: 0; bottom: 0; background: color-mix(in oklch, var(--muted-foreground) 9%, transparent); z-index: 0; pointer-events: none; }
+.tl-off.closed { background: repeating-linear-gradient(135deg, color-mix(in oklch, var(--muted-foreground) 14%, transparent) 0 4px, transparent 4px 8px); }
+.tl-bar.critical { box-shadow: 0 0 0 2px var(--destructive); }
+.tl-bar.milestone { width: 22px; background: none !important; border: 0; overflow: visible; justify-content: flex-start; }
+.tl-bar.milestone .tl-diamond { width: 14px; height: 14px; margin-left: 4px; transform: rotate(45deg); background: currentColor; border-radius: 2px; flex: none; }
+.tl-bar.milestone.critical { box-shadow: none; }
+.tl-bar.milestone.critical .tl-diamond { background: var(--destructive); }
+.tl-bar.milestone .tl-bar-label { overflow: visible; padding-left: 10px; color: var(--foreground); font-weight: 600; }
+.tl-base { position: absolute; bottom: 2px; height: 4px; border-radius: 2px; background: color-mix(in oklch, var(--muted-foreground) 55%, transparent); z-index: 1; }
+.tl-arrows g.critical path { stroke: var(--destructive); color: var(--destructive); opacity: 1; stroke-width: 1.8; }
+.tl-arrows g.late path { stroke: var(--destructive); color: var(--destructive); opacity: 1; stroke-dasharray: 3 3; }
+.tl-arrows .tl-lag { font-size: 10.5px; fill: var(--muted-foreground); stroke: none; font-weight: 600; }
+.tl-legend { display: flex; align-items: center; gap: 6px; font-size: 12.5px; margin: 6px 0 0; }
+.tl-key { display: inline-block; width: 18px; height: 8px; border-radius: 3px; box-shadow: 0 0 0 2px var(--destructive); }
+.closure-days ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; max-width: 560px; }
+.closure-days li { display: flex; gap: 6px; align-items: center; }
+.closure-days input[type="date"] { flex: none; width: 160px; }
+.closure-days input[type="text"] { flex: 1; min-width: 0; }

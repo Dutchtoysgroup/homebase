@@ -2233,6 +2233,29 @@ Het is een ruwe schatting voor één ontwikkelaar met Claude Code.
 
 Fase 0 kan meteen. Fase 1 levert het meeste op.
 
+**Fase 2b gebouwd (versie 1.44.0):** de tijdlijn is een waterval.
+- **Afhankelijkheden met wachttijd.** *Wacht op* bestond al; een getalkolom *Wachttijd* zegt hoeveel (werk)dagen een
+  item na het eind van zijn voorganger begint (negatief = overlap). De pijl toont de wachttijd (*+2*).
+- **Mijlpalen.** Een vinkjeskolom *Mijlpaal*: een aangevinkt item is een ruit op de tijdlijn.
+- **Werkdagen en sluitingsdagen (R36).** Per bord *Alleen werkdagen* (Tijdlijn › Planning): weekenden en
+  sluitingsdagen tellen niet mee in duur, wachttijd en doorschuiven, en zijn grijs (sluitingsdagen gestreept).
+  Beheerders zetten de sluitingsdagen voor heel Homebase op de beheerpagina.
+- **Doorschuiven met een vraag.** Verschuif je een item waar iets op wacht, dan vraagt de tijdlijn: *"Ook de 4
+  stappen die op Ontwerp wachten 3 werkdagen opschuiven?"* Ja schuift ze naar hun vroegste begin met dezelfde duur;
+  nee laat ze staan (wat te vroeg begint, krijgt een gestippelde rode rand). Naar voren trekken gebeurt nooit vanzelf.
+- **Kritieke pad.** Aan te zetten per bekijker: de stappen zonder speling krijgen een rode rand en rode pijlen; bij
+  elke balk staat de speling. De legenda noemt de einddatum van het project.
+- **Basislijn.** *Basislijn vastleggen* bewaart per item begin en eind (één basislijn per bord, opnieuw vastleggen
+  vervangt hem). Aangezet staat hij als grijze streep onder elke balk, met "3 werkdagen later dan de basislijn".
+- **Hubsjabloon *Project (waterval)*** met fases als groepen, Wacht op, Wachttijd, Mijlpaal, alleen werkdagen en een
+  tijdlijn *Waterval*, plus de recepten *Je kunt beginnen* (als alles waar een item op wacht klaar is), *Vastgelopen*
+  en de herinnering.
+- **API en MCP:** `get_board_schedule` (per item duur, speling, kritiek, mijlpaal, basislijn en afwijking),
+  `reschedule_board_item` (met of zonder meeschuiven), `set_board_baseline`, `get_closure_days` en
+  `set_closure_days`; in het schema `schedule.workdays`, `schedule.lagProperty` en `schedule.milestoneProperty`.
+- **Nog open, voor de laptopsessie met R&D:** andere soorten afhankelijkheden dan einde → begin (begin → begin),
+  voortgang per fase als balk, en of de basislijn per fase of per project moet. Dat bouwen we als R&D erom vraagt.
+
 **Proefcasus, zoals Liv's werkplek dat was voor Notion.**
 - Na fase 2 bouwen we *Campagneplanning* (met subitems) en *Planning & opvolging* na in Homebase, vanuit een
   Excel-export.

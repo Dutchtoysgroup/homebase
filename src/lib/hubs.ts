@@ -35,7 +35,7 @@ export function hubTemplateList() {
       name: d.name,
       icon: d.icon,
       description: d.description,
-      boards: d.boards.map((b) => ({ title: b.title, groups: b.groups.map(([n]) => n), columns: ["Eigenaar", "Status", b.dateName ?? "Deadline", ...b.columns.map((c) => c.name)], form: b.form?.title ?? null, recipes: b.recipes })),
+      boards: d.boards.map((b) => ({ title: b.title, groups: b.groups.map(([n]) => n), columns: ["Eigenaar", "Status", b.dateName ?? "Deadline", ...b.columns.map((c) => c.name), ...(b.waterfall ? ["Wacht op", "Wachttijd", "Mijlpaal"] : [])], waterfall: Boolean(b.waterfall), form: b.form?.title ?? null, recipes: b.recipes })),
     };
   });
 }
@@ -43,7 +43,7 @@ export function hubTemplateList() {
 async function makeBoard(user: CurrentUser, target: { spaceId?: string; parentId?: string | null }, def: (typeof HUB_DEFS)[HubTemplateId]["boards"][number], title: string) {
   const page = await createDatabase(user, target, { template: "bord", title });
   const base = (await getDatabase(user, page.id)).schema;
-  const schema = hubBoardSchema(base, def);
+  const schema = hubBoardSchema(base, def, page.id);
   await saveSchema(user, page.id, schema);
   const { addRecipe } = await import("./automations");
   let automations = 0;
