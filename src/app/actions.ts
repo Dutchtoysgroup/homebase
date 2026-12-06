@@ -476,6 +476,33 @@ export async function setBoardArchivedAction(boardId: string, archived: boolean)
   return r;
 }
 
+/** Overstapchecklist (fase 7): ophalen, starten, een punt afvinken, sluiten of weer openen. */
+const checklistLib = () => import("@/lib/board-checklist");
+
+export async function boardChecklistAction(boardId: string) {
+  const user = await requireUser();
+  return commentAction(async () => ({ checklist: await (await checklistLib()).getBoardChecklist(user, id.parse(boardId)) }));
+}
+
+export async function startBoardChecklistAction(boardId: string) {
+  const user = await requireUser();
+  return commentAction(async () => ({ checklist: await (await checklistLib()).startBoardChecklist(user, id.parse(boardId)) }));
+}
+
+export async function setBoardChecklistItemAction(boardId: string, item: string, done: boolean) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const { CHECKLIST_ITEM_IDS } = await import("@/lib/board-checklist-model");
+    const itemId = z.enum(CHECKLIST_ITEM_IDS).parse(item);
+    return { checklist: await (await checklistLib()).setChecklistItem(user, id.parse(boardId), itemId, Boolean(done)) };
+  });
+}
+
+export async function closeBoardChecklistAction(boardId: string, closed: boolean) {
+  const user = await requireUser();
+  return commentAction(async () => ({ checklist: await (await checklistLib()).closeBoardChecklist(user, id.parse(boardId), Boolean(closed)) }));
+}
+
 /** 4.5: een bord volgen in drie standen. */
 export async function setBoardFollowAction(boardId: string, level: string) {
   const user = await requireUser();

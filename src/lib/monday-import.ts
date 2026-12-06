@@ -10,6 +10,8 @@ import { buildImport, MondayFormatError, parseMondayExport, planColumns, type Co
 import { can } from "./permissions";
 import { MAX_UPLOAD_BYTES, storage } from "./storage";
 import { readXlsx, readZip, ZipError } from "./xlsx";
+import { notesFromImport } from "./board-checklist-model";
+import { createChecklistForImport } from "./board-checklist";
 
 /**
  * Import uit Monday (plan 6.3, R3): een Excel-export van een bord wordt een bord in Homebase, met groepen, kolommen,
@@ -258,7 +260,12 @@ export async function startMondayImport(actor: CurrentUser, input: MondayImportI
         for (const m of missing.slice(0, 100)) log(`- ${m}`);
       }
       log("Niet meegenomen: automatiseringen, rechten, weergaven en het activiteitenlog (die staan niet in de export).");
-      log("Import klaar.");
+      await createChecklistForImport(
+        actor.id,
+        page.id,
+        notesFromImport({ unknownPeople: plan.unknownPeople, skipped: plan.skipped, missingFiles: missing }),
+      );
+      log("Import klaar. Op het bord staat een overstapchecklist met wat je nog opnieuw opzet.");
       if (flushTimer) clearTimeout(flushTimer);
       await flush();
       await db.update(importJobs).set({ status: "klaar", rootPageId: page.id, stats, finishedAt: new Date() }).where(eq(importJobs.id, job.id));

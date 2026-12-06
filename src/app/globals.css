@@ -2691,6 +2691,25 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fav-star.active { color: var(--warm); }
 .mb-head-flag { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 12.5px; color: var(--muted-foreground); white-space: nowrap; }
 .mb-head-flag svg { width: 14px; height: 14px; }
+/* Overstapchecklist (fase 7): knopje met voortgang naast de naam, en de lijst in een pop-up. */
+.mb-checklist-chip { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--card, transparent); color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.mb-checklist-chip:hover, .mb-checklist-chip[aria-expanded="true"] { background: var(--hover); }
+.mb-checklist-chip svg { width: 14px; height: 14px; color: var(--primary); }
+.mb-checklist-chip.done svg { color: var(--green); }
+.mb-checklist { display: grid; gap: 10px; padding: 4px; }
+.mb-checklist > p { margin: 0; }
+.mb-checklist-bar { height: 6px; border-radius: 3px; background: var(--secondary); overflow: hidden; }
+.mb-checklist-bar > span { display: block; height: 100%; background: var(--green); transition: width .2s; }
+.mb-checklist > ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.mb-checklist > ul > li { display: grid; gap: 4px; }
+.mb-checklist label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.mb-checklist label input { margin-top: 3px; }
+.mb-checklist label > span { display: grid; gap: 1px; }
+.mb-checklist li.is-done b { text-decoration: line-through; color: var(--muted-foreground); }
+.mb-checklist-auto { display: inline-flex; align-items: center; gap: 2px; font-size: 11.5px; color: var(--green); }
+.mb-checklist-auto svg { width: 12px; height: 12px; }
+.mb-checklist-details { margin: 0 0 0 26px; padding-left: 14px; font-size: 12.5px; }
+.mb-checklist li > .btn { justify-self: start; margin-left: 24px; }
 .mb-head-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .mb-share-trigger { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .mb-faces { display: inline-flex; padding-left: 6px; }

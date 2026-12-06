@@ -258,7 +258,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
     <DbExtProvider value={ext}>
       <ToolbarSlotProvider value={slot}>
       <div className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => e.stopPropagation()}>
-        {header && <BoardHeader {...header} onActivity={() => setActivity(true)} />}
+        {header && <BoardHeader {...header} onActivity={() => setActivity(true)} onAutomations={() => setAutomations(true)} />}
         <div className="mb-tabs-line">
           <ViewTabs
             tabs={tabs}

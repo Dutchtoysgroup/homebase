@@ -9,6 +9,7 @@ import { listComments } from "@/lib/comments";
 import { getDatabase } from "@/lib/databases";
 import { isSubitemRow } from "@/lib/db-model";
 import { isMondayFileUrl, previewMondayImport, startMondayImport } from "@/lib/monday-import";
+import { getBoardChecklist } from "@/lib/board-checklist";
 import { buildImport, guessType, matchPerson, MondayFormatError, parseMondayDate, parseMondayExport, planColumns } from "@/lib/monday-import-model";
 import { readXlsx, readZip, writeXlsx, writeZip } from "@/lib/xlsx";
 
@@ -199,6 +200,12 @@ describe("import uit Monday in de database (R3)", () => {
     const job = await db.query.importJobs.findFirst({ where: eq(importJobs.id, jobId) });
     expect(job?.stats).toMatchObject({ bestanden: 0, links: 1 });
     expect(job?.log.join("\n")).toContain("Lentecampagne: briefing.pdf");
+    // Overstapchecklist: met de onbekende persoon en de bijlage die niet mee kon.
+    const list = (await getBoardChecklist(liv, job!.rootPageId!))!;
+    expect(list.source).toBe("monday");
+    expect(list.items.find((i) => i.id === "personen")?.details).toEqual(["Onbekend Iemand"]);
+    expect(list.items.find((i) => i.id === "bijlagen")?.details).toEqual(["Lentecampagne: briefing.pdf"]);
+    expect(list.items.map((i) => i.id)).toContain("monday");
   });
 
   it("pakt bijlagen uit een zip als de link niet werkt", async () => {

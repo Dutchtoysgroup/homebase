@@ -30,6 +30,7 @@ import { Backlinks } from "@/components/Backlinks";
 import { ExportMenu } from "@/components/ExportMenu";
 import { boardFollowLevel, isFollowing } from "@/lib/follows";
 import { boardOwnerInfo } from "@/lib/board-owner";
+import { getBoardChecklist } from "@/lib/board-checklist";
 
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -91,6 +92,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   // R40: eigenaar en archiveren, alleen bij een bord.
   const ownerInfo = dbData?.schema.board && !page.deletedAt ? await boardOwnerInfo(user, page.id).catch(() => null) : null;
   const followLevel = ownerInfo ? await boardFollowLevel(user.id, page.id) : "mentions";
+  const checklist = ownerInfo?.canManage ? await getBoardChecklist(user, page.id).catch(() => null) : null;
   const isBoard = Boolean(dbData?.schema.board);
   const isEmptyPage = !isDatabase && !isRow && !text?.t.trim() && children.length === 0;
   // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
@@ -189,6 +191,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
               editable,
               favorite: !!fav,
               owner: ownerInfo,
+              checklist,
               follow: followLevel,
               share: manageable && !page.deletedAt ? { grants: grants.map((g) => ({ userId: g.userId, name: g.name, level: g.level })), colleagues: colleagues.filter((c) => c.id !== user.id).map((c) => ({ id: c.id, name: c.name })) } : null,
             }}

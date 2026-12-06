@@ -375,6 +375,22 @@ export const boardRules = app.table(
   (t) => [primaryKey({ columns: [t.pageId, t.targetType, t.targetId] })],
 );
 
+/**
+ * Overstapchecklist per bord (fase 7, plan 6.3): wat je na een import uit Monday opnieuw opzet. Wat Homebase zelf kan
+ * zien (gedeeld, weergaven, deadline, automatiseringen) vinkt vanzelf af; de rest vink je zelf af (`done`). `notes`
+ * bewaart wat de import niet kon overzetten. Zie src/lib/board-checklist-model.ts.
+ */
+export const boardChecklists = app.table("board_checklists", {
+  pageId: uuid("page_id").primaryKey().references(() => pages.id, { onDelete: "cascade" }),
+  source: text("source", { enum: ["monday", "hand"] }).notNull(),
+  notes: jsonb("notes").$type<{ unknownPeople?: string[]; skippedColumns?: { name: string; count: number }[]; missingFiles?: string[] }>().notNull().default({}),
+  done: jsonb("done").$type<string[]>().notNull().default([]),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  createdBy: uuid("created_by").notNull().references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Automatiseringen op een bord (zie src/lib/automation-model.ts en src/lib/automations.ts). */
 export const boardAutomations = app.table(
   "board_automations",

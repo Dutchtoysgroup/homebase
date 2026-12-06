@@ -1,5 +1,5 @@
-import { defineConfig, mergeConfig } from "vitest/config";
-import basis from "../../vitest.config";
+import { defineConfig } from "vitest/config";
+import basis from "../../vitest.config.ts";
 
-// Alleen het vullen van het grote bord; hoort niet bij `npm test`.
-export default mergeConfig(basis, defineConfig({ test: { include: ["scripts/snelheid/*.test.ts"] } }));
+// Alleen het vullen van het grote bord; hoort niet bij `npm test`. (Niet mergeConfig: die voegt include samen.)
+export default defineConfig({ ...basis, test: { ...basis.test, include: ["scripts/snelheid/*.test.ts"] } });

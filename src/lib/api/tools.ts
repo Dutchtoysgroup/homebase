@@ -8,6 +8,7 @@ import { AccessError, getSidebar, type CurrentUser } from "@/lib/access";
 import * as admin from "@/lib/admin";
 import * as dbs from "@/lib/databases";
 import { IMPORT_TYPES, type ImportType } from "@/lib/monday-import-model";
+import { CHECKLIST_ITEM_IDS } from "@/lib/board-checklist-model";
 import * as docs from "@/lib/docs";
 import { FeedbackError, feedbackInput, sendFeedback } from "@/lib/feedback";
 import * as spacesLib from "@/lib/spaces";
@@ -1541,6 +1542,28 @@ export const TOOLS: Tool[] = [
       else if (archived !== undefined) await lib.setBoardArchived(user, boardId, archived);
       else throw new (await import("@/lib/access")).AccessError("Geef archived of keep.");
       return lib.boardOwnerInfo(user, boardId);
+    },
+  }),
+  tool({
+    name: "get_board_checklist",
+    description:
+      "De overstapchecklist van een bord (fase 7): wat je na een import uit Monday opnieuw opzet. Geeft null als het bord er geen heeft. Per punt: id (eigenaar, delen, personen, kolommen, bijlagen, deadline, weergaven, automatiseringen, collegas, monday), done, auto (vanzelf afgevinkt: het bord is gedeeld, heeft meer dan één weergave, een deadlinekolom of een automatisering) en details (bijvoorbeeld namen die de import niet vond). Plus doneCount, total, closed en canManage.",
+    input: z.object({ boardId: uuid }),
+    write: false,
+    run: async (user, { boardId }) => (await import("@/lib/board-checklist")).getBoardChecklist(user, boardId),
+  }),
+  tool({
+    name: "update_board_checklist",
+    description:
+      "Werk de overstapchecklist van een bord bij. action: start (een checklist beginnen, of een gesloten checklist weer openen), check of uncheck (één punt, met item), close (klaar of niet meer nodig; blijft bewaard) of reopen. Mag de eigenaar en wie volledige toegang heeft. Geeft de checklist terug.",
+    input: z.object({ boardId: uuid, action: z.enum(["start", "check", "uncheck", "close", "reopen"]), item: z.enum(CHECKLIST_ITEM_IDS).optional() }),
+    write: true,
+    run: async (user, { boardId, action, item }) => {
+      const lib = await import("@/lib/board-checklist");
+      if (action === "start") return lib.startBoardChecklist(user, boardId);
+      if (action === "close" || action === "reopen") return lib.closeBoardChecklist(user, boardId, action === "close");
+      if (!item) throw new AccessError("Geef bij check en uncheck het punt (item).");
+      return lib.setChecklistItem(user, boardId, item, action === "check");
     },
   }),
   tool({

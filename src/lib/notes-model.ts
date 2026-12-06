@@ -91,7 +91,7 @@ const byName = (schema: DbSchema, name: string, type: Property["type"]) =>
 export const noteDueProperty = (schema: DbSchema) => byName(schema, DUE_PROPERTY_NAME, "date");
 export const noteDoneProperty = (schema: DbSchema) => byName(schema, DONE_PROPERTY_NAME, "checkbox");
 /** Namen die op een deadline wijzen, van sterk naar zwak. */
-const DUE_NAMES = ["deadline", "due date", "volgende deadline", "einddatum", "uiterlijk", "datum"];
+export const DUE_NAMES = ["deadline", "due date", "volgende deadline", "einddatum", "uiterlijk", "datum"];
 
 /**
  * Het deadlineveld van een database met status (To Do, Kalender en taken, borden). Een bord kan het zelf aanwijzen

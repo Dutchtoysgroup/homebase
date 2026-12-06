@@ -2303,7 +2303,7 @@ kies je in Homebase *Importeren uit Monday*:
 - items worden items, en subitems worden subitems;
 - updates worden updates, voor zover ze in de export staan.
 
-Automatiseringen, rechten en weergaven gaan niet mee. Die zetten we met een overstapchecklist per bord opnieuw op.
+Automatiseringen, rechten en weergaven gaan niet mee. Die zetten we met een overstapchecklist per bord opnieuw op. (**Gebouwd**, zie hieronder.)
 
 **Gebouwd (versie 1.39.0):** *Instellingen › Importeren › Importeren uit Monday*.
 - Je kiest de Excel-export. Homebase laat eerst zien wat erin staat (items, subitems, groepen, bijlagen, updates) en
@@ -2318,6 +2318,16 @@ Automatiseringen, rechten en weergaven gaan niet mee. Die zetten we met een over
   Ook het importeren zelf stuurt geen meldingen en start geen automatiseringen.
 - De import loopt op de achtergrond, net als die uit Notion; het log zegt wat er niet paste. Via de API en MCP:
   `import_monday_board` (met `preview`) en `list_imports`.
+- **Overstapchecklist (versie 1.46.0).** Na een import staat er in de bordkop een knopje *Overstap 3/10* met wat je
+  nog opnieuw opzet: eigenaar kiezen, delen met je team, personen koppelen, kolommen nalopen en bijlagen overzetten
+  (deze drie alleen als de import er iets over meldde, met de namen, kolommen en bestanden erbij), deadlinekolom,
+  weergaven, automatiseringen (met een knop naar de recepten, die passen bij de kolommen van het bord), collega's
+  laten weten en het Monday-bord op alleen-lezen. Wat Homebase zelf ziet, vinkt vanzelf af: gedeeld met meer mensen,
+  een extra weergave, een deadlinekolom (gekozen of zo genoemd) en een automatisering. De rest vink je zelf af.
+  Alleen de eigenaar en wie volledige toegang heeft, zien en bewerken de lijst. *Klaar, verbergen* bewaart hem; via
+  ⋯ › *Overstapchecklist* open je hem weer, of start je er een voor een bord dat niet uit Monday komt. Tabel
+  `board_checklists`, code in `src/lib/board-checklist.ts`. Via de API en MCP: `get_board_checklist` en
+  `update_board_checklist`.
 - Nog te doen: een echte export van *Campagneplanning* erdoorheen halen. Het voorbeeldbestand in de tests is
   verzonnen, naar de opbouw van een Monday-export; wijkt een echte export af, dan passen we de lezer aan.
 

@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Archive, ArchiveRestore, BellRing, ChevronDown, ChevronLeft, Copy, Crown, History, MoreHorizontal, ShieldOff, Trash2, UserPlus } from "lucide-react";
-import { duplicatePageAction, boardOwnerCandidatesAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction, share, trash, unshare } from "@/app/actions";
+import { Archive, ArchiveRestore, BellRing, ChevronDown, ChevronLeft, Copy, Crown, History, ListChecks, MoreHorizontal, ShieldOff, Trash2, UserPlus } from "lucide-react";
+import { duplicatePageAction, boardOwnerCandidatesAction, startBoardChecklistAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction, share, trash, unshare } from "@/app/actions";
 import type { BoardFollowLevel } from "@/lib/follows";
 import type { BoardOwnerInfo } from "@/lib/board-owner";
+import type { BoardChecklist } from "@/lib/board-checklist";
+import { ChecklistChip } from "./BoardChecklist";
 import { STALE_DAYS } from "@/lib/board-owner-model";
 import { LEVEL_LABELS, type Level } from "@/lib/permissions";
 import { Popover } from "@/components/database/Popover";
@@ -33,10 +35,25 @@ export interface BoardHeaderProps {
   follow: BoardFollowLevel;
   /** Alleen bij volledige toegang: wie het bord apart gedeeld heeft, en met wie je het nog kunt delen. */
   share: { grants: { userId: string; name: string; level: Level }[]; colleagues: { id: string; name: string }[] } | null;
+  /** De overstapchecklist (fase 7), als het bord er een heeft. */
+  checklist?: BoardChecklist | null;
 }
 
-export function BoardHeader({ boardId, title, editable, favorite, owner, follow: initialFollow, share: sharing, onActivity }: BoardHeaderProps & { onActivity: () => void }) {
+export function BoardHeader({
+  boardId,
+  title,
+  editable,
+  favorite,
+  owner,
+  follow: initialFollow,
+  share: sharing,
+  checklist: initialChecklist,
+  onActivity,
+  onAutomations,
+}: BoardHeaderProps & { onActivity: () => void; onAutomations: () => void }) {
   const [info, setInfo] = useState(owner);
+  const [checklist, setChecklist] = useState(initialChecklist ?? null);
+  useEffect(() => setChecklist(initialChecklist ?? null), [initialChecklist]);
   const [follow, setFollow] = useState(initialFollow);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +103,9 @@ export function BoardHeader({ boardId, title, editable, favorite, owner, follow:
             </Popover>
           )}
           <FavoriteButton pageId={boardId} initial={favorite} compact />
+          {checklist && !checklist.closed && checklist.canManage && !info?.archivedAt && (
+            <ChecklistChip boardId={boardId} checklist={checklist} onChange={setChecklist} onAutomations={onAutomations} />
+          )}
           {info && (info.apiBlocked || info.apiBlockedInherited) && (
             <span className="mb-head-flag" title={info.apiBlocked ? t("api.afschermenUitleg") : t("api.afgeschermdRuimte")}>
               <ShieldOff aria-hidden /> <span className="lbl">{t("api.afgeschermdBord")}</span>
@@ -138,6 +158,18 @@ export function BoardHeader({ boardId, title, editable, favorite, owner, follow:
                 archive={() => void run(setBoardArchivedAction(boardId, true)).then((ok) => ok && close())}
                 setApi={(blocked) => void run(setBoardApiBlockedAction(boardId, blocked))}
                 canTrash={Boolean(sharing)}
+                checklistOpen={Boolean(checklist && !checklist.closed)}
+                startChecklist={() => {
+                  setBusy(true);
+                  void startBoardChecklistAction(boardId)
+                    .then((r) => {
+                      if (r.ok) {
+                        setChecklist(r.checklist);
+                        close();
+                      } else setError(r.error);
+                    })
+                    .finally(() => setBusy(false));
+                }}
               />
             )}
           </Popover>
@@ -216,6 +248,8 @@ function MoreMenu({
   archive,
   setApi,
   canTrash,
+  checklistOpen,
+  startChecklist,
 }: {
   boardId: string;
   info: BoardOwnerInfo | null;
@@ -226,6 +260,8 @@ function MoreMenu({
   archive: () => void;
   setApi: (blocked: boolean) => void;
   canTrash: boolean;
+  checklistOpen: boolean;
+  startChecklist: () => void;
 }) {
   const [mode, setMode] = useState<"menu" | "duplicate">("menu");
   if (mode === "duplicate")
@@ -257,6 +293,11 @@ function MoreMenu({
       {info?.canManage && !info.archivedAt && (
         <button type="button" className="menu-item" disabled={busy} onClick={archive} title={t("bord.archiverenUitleg")}>
           <Archive aria-hidden /> {t("bord.archiveren")}
+        </button>
+      )}
+      {info?.canManage && !info.archivedAt && !checklistOpen && (
+        <button type="button" className="menu-item" disabled={busy} onClick={startChecklist} title={t("overstap.startenUitleg")}>
+          <ListChecks aria-hidden /> {t("overstap.starten")}
         </button>
       )}
       {info?.canManage && (
