@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { feedback, itemActivity, pages, userActivityDays, users } from "@/db/schema";
 import { AccessError, type CurrentUser } from "./access";
 import { addDays } from "./db-model";
-import { dayInNl, fillWeeks, lastWeeks, USAGE_WEEKS } from "./usage-model";
+import { dayInNl, fillWeeks, lastWeeks, USAGE_WEEKS, usageEnabled } from "./usage-model";
 
 /**
  * Gebruik meten (R4): wordt Homebase gebruikt? Voor beheerders, als aantallen per week: actieve collega's, borden
@@ -19,6 +19,7 @@ let prunedOn = "";
 
 /** Noteer dat iemand vandaag actief was (app of API). Faalt stil: meten mag nooit een pagina laten mislukken. */
 export async function recordActive(userId: string, via: "app" | "api"): Promise<void> {
+  if (!usageEnabled()) return;
   const day = dayInNl();
   const key = `${userId}:${via}`;
   if (seen.get(key) === day) return;
@@ -45,6 +46,7 @@ const isBoardSql = sql`${pages.kind} = 'database' and ${pages.dbSchema} -> 'boar
 
 export async function usageStatistics(actor: CurrentUser, opts: { today?: string } = {}) {
   if (!actor.isAdmin || !actor.active) throw new AccessError("Alleen beheerders mogen dit.");
+  if (!usageEnabled()) throw new AccessError("Gebruik meten staat uit.");
   const today = opts.today ?? dayInNl();
   const weeks = lastWeeks(today, USAGE_WEEKS);
   const from = weeks[0]!;

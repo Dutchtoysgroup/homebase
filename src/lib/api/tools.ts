@@ -9,6 +9,7 @@ import * as admin from "@/lib/admin";
 import * as dbs from "@/lib/databases";
 import { IMPORT_TYPES, type ImportType } from "@/lib/monday-import-model";
 import { CHECKLIST_ITEM_IDS } from "@/lib/board-checklist-model";
+import { usageEnabled } from "@/lib/usage-model";
 import * as docs from "@/lib/docs";
 import { FeedbackError, feedbackInput, sendFeedback } from "@/lib/feedback";
 import * as spacesLib from "@/lib/spaces";
@@ -1816,7 +1817,7 @@ export const TOOLS: Tool[] = [
 ];
 
 export function toolsFor(user: CurrentUser): Tool[] {
-  return TOOLS.filter((t) => !t.adminOnly || user.isAdmin);
+  return TOOLS.filter((t) => (!t.adminOnly || user.isAdmin) && (t.name !== "admin_usage" || usageEnabled()));
 }
 
 export class ToolError extends Error {

@@ -462,7 +462,7 @@ const nl = {
   "gebruik.titel": "Gebruik",
   "privacy.gebruik": "Beheerders zien op welke dagen je Homebase gebruikte, om te meten of het werkt. Niet wat je deed of bekeek.",
   "gebruik.uitleg": "Wordt Homebase gebruikt? Aantallen per week. Per collega houden we alleen bij op welke dagen die Homebase gebruikte, niet wat die deed of bekeek.",
-  "gebruik.sinds": "Actieve collega's worden bijgehouden sinds versie 1.47.0; weken daarvoor staan op 0.",
+  "gebruik.sinds": "Actieve collega's worden bijgehouden sinds gebruik meten aan staat; weken daarvoor staan op 0.",
   "gebruik.actiefDezeWeek": "Actief deze week",
   "gebruik.vanTotaal": "van {totaal}",
   "gebruik.actiefVorigeWeek": "Actief vorige week",

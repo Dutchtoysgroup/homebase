@@ -7,6 +7,14 @@ import { addDays, weekStart } from "./db-model";
 
 export const USAGE_WEEKS = 8;
 
+/**
+ * Staat uit, tenzij GEBRUIK_METEN=aan. Uit: er wordt niets bijgehouden, Beheer toont geen blok Gebruik, de
+ * privacymelding noemt het niet en de MCP-tool admin_usage bestaat niet. De tabel blijft gewoon staan (leeg).
+ */
+export function usageEnabled(): boolean {
+  return process.env.GEBRUIK_METEN === "aan";
+}
+
 /** Vandaag in Nederland, als YYYY-MM-DD. */
 export function dayInNl(d: Date = new Date()): string {
   return d.toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { adminOverview } from "@/lib/admin";
 import { usageStatistics } from "@/lib/usage";
+import { usageEnabled } from "@/lib/usage-model";
 import { UsageOverview } from "@/components/UsageOverview";
 import { requireUser } from "@/lib/session";
 import { LEVEL_LABELS } from "@/lib/permissions";
@@ -57,7 +58,7 @@ export default async function AdminPage() {
       </article>
     );
   }
-  const [{ people, teams, recentLog }, onboarding, closures, usage] = await Promise.all([adminOverview(user), getOnboarding(), closureDays(), usageStatistics(user)]);
+  const [{ people, teams, recentLog }, onboarding, closures, usage] = await Promise.all([adminOverview(user), getOnboarding(), closureDays(), usageEnabled() ? usageStatistics(user) : null]);
   const names = new Map(people.map((p) => [p.id, p.name]));
   const stats = [
     { label: "Actieve gebruikers", value: people.filter((p) => p.active).length, icon: UserCheck },
@@ -78,17 +79,19 @@ export default async function AdminPage() {
         ))}
       </div>
 
+      {usage && (
       <section className="section">
       <h2><Activity aria-hidden /> {t("gebruik.titel")}</h2>
       <UsageOverview weeks={usage.weeks} activeUsers={usage.activeUsers} boards={usage.boards} feedback={usage.feedback} />
       </section>
+      )}
 
       <section className="section">
       <h2><Users aria-hidden /> Gebruikers</h2>
       <div className="tablewrap">
         <table className="list">
           <thead>
-            <tr><th>Naam</th><th>{t("gebruik.laatstActief")}</th><th>Laatst ingelogd</th><th>Pagina&apos;s</th><th>Status</th><th></th></tr>
+            <tr><th>Naam</th>{usage && <th>{t("gebruik.laatstActief")}</th>}<th>Laatst ingelogd</th><th>Pagina&apos;s</th><th>Status</th><th></th></tr>
           </thead>
           <tbody>
             {people.map((p) => (
@@ -97,7 +100,7 @@ export default async function AdminPage() {
                   <span style={{ fontWeight: 500 }}>{p.name}</span> {p.isAdmin && <span className="tag">Beheerder</span>}
                   <div className="muted" style={{ fontSize: 12.5 }}>{p.email}</div>
                 </td>
-                <td className="muted">{usage.lastActive[p.id] ? fmtDay(usage.lastActive[p.id]!) : t("gebruik.nietGemeten")}</td>
+                {usage && <td className="muted">{usage.lastActive[p.id] ? fmtDay(usage.lastActive[p.id]!) : t("gebruik.nietGemeten")}</td>}
                 <td className="muted">{fmt(p.lastLoginAt)}</td>
                 <td className="muted">{p.pageCount ?? 0}</td>
                 <td>{p.active ? <span className="tag">Actief</span> : <span className="tag neutral">Uitgezet</span>}</td>

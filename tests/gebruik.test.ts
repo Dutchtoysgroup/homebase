@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { feedback, userActivityDays } from "@/db/schema";
@@ -6,7 +6,7 @@ import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow } from "@/lib/databases";
 import { createSharedSpace } from "@/lib/spaces";
 import { forgetRecorded, recordActive, usageStatistics } from "@/lib/usage";
-import { dayInNl, fillWeeks, lastWeeks } from "@/lib/usage-model";
+import { dayInNl, fillWeeks, lastWeeks, usageEnabled } from "@/lib/usage-model";
 import { runTool } from "@/lib/api/tools";
 
 /** Gebruik meten (R4). */
@@ -35,6 +35,18 @@ describe("gebruik (database)", () => {
 
   beforeAll(async () => {
     [admin, ann] = await Promise.all([cu("Admin", true), cu("Ann")]);
+    forgetRecorded();
+  });
+  afterAll(() => vi.unstubAllEnvs());
+
+  it("staat standaard uit: niets bijhouden, geen overzicht, geen tool", async () => {
+    vi.stubEnv("GEBRUIK_METEN", "");
+    expect(usageEnabled()).toBe(false);
+    await recordActive(ann.id, "app");
+    expect(await db.select().from(userActivityDays).where(eq(userActivityDays.userId, ann.id))).toEqual([]);
+    await expect(usageStatistics(admin)).rejects.toThrow(/staat uit/);
+    await expect(runTool(admin, "admin_usage", {})).rejects.toThrow(/Onbekende tool/);
+    vi.stubEnv("GEBRUIK_METEN", "aan");
     forgetRecorded();
   });
 
