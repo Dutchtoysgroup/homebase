@@ -172,7 +172,16 @@ met een voorstel. **R** staat voor een voorstel dat ik graag akkoord zie voordat
   aanzet, de woordenlijst en waar je hulp vraagt. Een **rondleiding** van zeven stappen langs de zijbalk start bij het
   eerste bezoek (ook voor wie Homebase al gebruikt, één keer); hij blokkeert niets, Esc sluit hem, en de Gids start
   hem opnieuw. Op een telefoon wijst hij de menuknop aan. Via de MCP: `get_guide`. Nog niet: per team een vaste
-  vraagbaak met naam (dat is een keuze van de teams), de overstapdag, en meten of mensen het gebruiken.
+  vraagbaak met naam (dat is een keuze van de teams) en de overstapdag.
+- **Gebouwd (versie 1.47.0): meten of mensen het gebruiken.** Op *Instellingen › Beheer* staat bovenaan **Gebruik**:
+  actieve collega's deze week en vorige week (van het aantal accounts dat aan staat), borden die vorige week zijn
+  bijgewerkt (van alle borden die niet gearchiveerd zijn), en open feedback (met wat in 4 weken is opgelost en wat
+  niet aankwam). Daaronder een tabel over 8 weken: actief, borden bijgewerkt, wijzigingen aan items en nieuwe
+  feedback. In de lijst met gebruikers staat *Laatst actief*.
+  - "Actief" = die dag Homebase geopend (app) of de API/MCP gebruikt. Per collega per dag één regel
+    (`user_activity_days`), niet wat iemand deed of bekeek; na 400 dagen opgeruimd. Bijgehouden vanaf 1.47.0.
+  - Borden en wijzigingen komen uit het activiteitenlog, feedback uit de feedbacktabel.
+  - Via de MCP (alleen beheerders): `admin_usage`. Code: `src/lib/usage.ts`.
 
 ### 0.2 Techniek
 

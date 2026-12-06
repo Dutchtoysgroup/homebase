@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { adminOverview } from "@/lib/admin";
+import { usageStatistics } from "@/lib/usage";
+import { UsageOverview } from "@/components/UsageOverview";
 import { requireUser } from "@/lib/session";
 import { LEVEL_LABELS } from "@/lib/permissions";
 import { adminCreateTeam, adminSetActive, adminSetMember, renameSharedSpace, saveOnboardingAction, trashSharedSpace } from "@/app/actions";
@@ -9,7 +11,7 @@ import { ClosureDays } from "@/components/ClosureDays";
 import { t } from "@/lib/teksten";
 import { GiveOnboarding } from "@/components/GiveOnboarding";
 import { WorkHandover } from "@/components/WorkHandover";
-import { ArrowRight, ArrowRightLeft, CalendarOff, ListChecks, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
+import { Activity, ArrowRight, ArrowRightLeft, CalendarOff, ListChecks, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
@@ -33,6 +35,7 @@ const ACTIONS: Record<string, string> = {
   "bord.eigenaar": "Wijzigde de eigenaar van een bord",
   "bord.gearchiveerd": "Archiveerde een bord",
   "bord.teruggezet": "Zette een bord terug uit het archief",
+  "bord.overstap": "Werkte de overstapchecklist van een bord bij",
   "notion.import": "Importeerde uit Notion",
   "startchecklist.aangepast": "Paste de startchecklist aan",
   "startchecklist.uitgedeeld": "Gaf de startchecklist aan iedereen",
@@ -40,6 +43,8 @@ const ACTIONS: Record<string, string> = {
 
 const fmt = (d: Date | null) =>
   d ? d.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Amsterdam" }) : "nooit";
+
+const fmtDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("nl-NL", { dateStyle: "medium", timeZone: "Europe/Amsterdam" });
 
 export default async function AdminPage() {
   const user = await requireUser();
@@ -52,7 +57,7 @@ export default async function AdminPage() {
       </article>
     );
   }
-  const [{ people, teams, recentLog }, onboarding, closures] = await Promise.all([adminOverview(user), getOnboarding(), closureDays()]);
+  const [{ people, teams, recentLog }, onboarding, closures, usage] = await Promise.all([adminOverview(user), getOnboarding(), closureDays(), usageStatistics(user)]);
   const names = new Map(people.map((p) => [p.id, p.name]));
   const stats = [
     { label: "Actieve gebruikers", value: people.filter((p) => p.active).length, icon: UserCheck },
@@ -74,11 +79,16 @@ export default async function AdminPage() {
       </div>
 
       <section className="section">
+      <h2><Activity aria-hidden /> {t("gebruik.titel")}</h2>
+      <UsageOverview weeks={usage.weeks} activeUsers={usage.activeUsers} boards={usage.boards} feedback={usage.feedback} />
+      </section>
+
+      <section className="section">
       <h2><Users aria-hidden /> Gebruikers</h2>
       <div className="tablewrap">
         <table className="list">
           <thead>
-            <tr><th>Naam</th><th>Laatst ingelogd</th><th>Pagina&apos;s</th><th>Status</th><th></th></tr>
+            <tr><th>Naam</th><th>{t("gebruik.laatstActief")}</th><th>Laatst ingelogd</th><th>Pagina&apos;s</th><th>Status</th><th></th></tr>
           </thead>
           <tbody>
             {people.map((p) => (
@@ -87,6 +97,7 @@ export default async function AdminPage() {
                   <span style={{ fontWeight: 500 }}>{p.name}</span> {p.isAdmin && <span className="tag">Beheerder</span>}
                   <div className="muted" style={{ fontSize: 12.5 }}>{p.email}</div>
                 </td>
+                <td className="muted">{usage.lastActive[p.id] ? fmtDay(usage.lastActive[p.id]!) : t("gebruik.nietGemeten")}</td>
                 <td className="muted">{fmt(p.lastLoginAt)}</td>
                 <td className="muted">{p.pageCount ?? 0}</td>
                 <td>{p.active ? <span className="tag">Actief</span> : <span className="tag neutral">Uitgezet</span>}</td>

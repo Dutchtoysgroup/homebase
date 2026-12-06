@@ -1774,6 +1774,15 @@ export const TOOLS: Tool[] = [
     run: async (user) => admin.adminOverview(user),
   }),
   tool({
+    name: "admin_usage",
+    description:
+      "Beheer: wordt Homebase gebruikt (R4)? Per week (laatste 8 weken, maandag als datum, deze week loopt nog): active (collega's die Homebase gebruikten, via de app of API/MCP, elk één keer), activeApp, activeApi, boardsUpdated (borden met een nieuw of gewijzigd item), itemChanges en feedbackNew. Verder activeUsers (accounts die aan staan), boards (borden die niet gearchiveerd of verwijderd zijn), feedback (open, failed, resolvedLast4Weeks) en lastActive (laatste actieve dag per gebruiker-id). Geen inzage in wat iemand deed of bekeek.",
+    input: z.object({}),
+    write: false,
+    adminOnly: true,
+    run: async (user) => (await import("@/lib/usage")).usageStatistics(user),
+  }),
+  tool({
     name: "admin_set_user_active",
     description: "Beheer: zet een account aan of uit.",
     input: z.object({ person, active: z.boolean() }),
@@ -1822,6 +1831,7 @@ export async function runTool(user: CurrentUser, name: string, args: unknown): P
   if (!t) throw new ToolError(`Onbekende tool "${name}".`, 404);
   const parsed = t.input.safeParse(args ?? {});
   if (!parsed.success) throw new ToolError(`Ongeldige invoer: ${z.prettifyError(parsed.error)}`);
+  void (await import("@/lib/usage")).recordActive(user.id, "api");
   try {
     // R32: binnen de API-scope blijven afgeschermde ruimtes en borden dicht, en vallen ze uit elk antwoord weg.
     return await runViaApi(async () => {

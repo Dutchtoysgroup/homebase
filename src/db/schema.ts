@@ -713,6 +713,21 @@ export const sentLog = app.table(
   (t) => [primaryKey({ columns: [t.userId, t.key] })],
 );
 
+/**
+ * Gebruik meten (R4): per collega per dag één regel "was actief", via de app of via de API/MCP. Niet wat iemand deed
+ * of bekeek; alleen dat. Voor het overzicht Gebruik op Beheer (alleen aantallen per week). Wordt na 400 dagen
+ * opgeruimd. Zie src/lib/usage.ts.
+ */
+export const userActivityDays = app.table(
+  "user_activity_days",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    via: text("via", { enum: ["app", "api"] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day, t.via] }), index("user_activity_days_day_idx").on(t.day)],
+);
+
 /** Wie een pagina nu open heeft, voor de melding "Nikki is deze pagina ook aan het bewerken". */
 export const pagePresence = app.table(
   "page_presence",

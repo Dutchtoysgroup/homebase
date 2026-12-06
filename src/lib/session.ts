@@ -16,5 +16,7 @@ export const requireUser = cache(async (opts: { allowWithoutPrivacy?: boolean } 
   const user = await getUser(id);
   if (!user || !user.active) redirect("/login?fout=uitgezet");
   if (!user.privacyAcceptedAt && !opts.allowWithoutPrivacy) redirect("/privacy");
+  // R4: "was vandaag actief" (eens per dag per proces; wacht er niet op).
+  void import("./usage").then((u) => u.recordActive(user.id, "app"));
   return { id: user.id, isAdmin: user.isAdmin, active: user.active, name: user.name, email: user.email };
 });

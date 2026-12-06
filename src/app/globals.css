@@ -467,6 +467,16 @@ details.panel > div { padding: 4px 16px 16px; display: grid; gap: 10px; }
 .stat-label { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; color: var(--muted-foreground); }
 .stat-label svg { width: 15px; height: 15px; }
 .stat-value { font-size: 28px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+/* Gebruik (R4) op Beheer: getal met een dun balkje, één kleur. */
+.usage-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
+.usage-table td { vertical-align: middle; }
+.usage-week { white-space: nowrap; }
+.usage-week > span { display: block; }
+.usage-cell { display: grid; grid-template-columns: 3ch minmax(40px, 120px); align-items: center; gap: 8px; }
+.usage-num { font-variant-numeric: tabular-nums; text-align: right; }
+.usage-track { height: 8px; }
+.usage-bar { display: block; height: 8px; border-radius: 0 4px 4px 0; background: var(--primary); }
+.usage-current td { color: var(--muted-foreground); }
 
 /* Lijsten en tabellen (beheer, prullenbak) */
 .section { margin-top: 36px; }
