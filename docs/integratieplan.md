@@ -2043,6 +2043,18 @@ focustijd.
 - **Bord dupliceren**, met of zonder items, inclusief rechten en automatiseringen.
 - **Een galerij** bij "Nieuw bord".
 
+**Gebouwd (versie 1.43.0):** vijf hubsjablonen: **Campagne** (Campagneplanning en Campagne-aanvragen), **Contentplanning**,
+**Influencers**, **Fotoshoot** (Shootplanning en Shotlist) en **Productlancering**. Elk bord krijgt eigen groepen en
+kolommen, een kanban per status, een kalender, een formulier waar dat past, en recepten uit de receptengalerij die meteen
+aan staan (herinnering, vastgelopen, to-do bij toewijzen, melding bij een formulier, weekplanning). De hubpagina toont
+de deadlines van deze week en de stand van zaken over alle borden, de link naar het formulier, en de borden zelf.
+**Nieuw bord** op Borden is een galerij: een leeg bord of een sjabloon, en bij een sjabloon *alleen het bord* of *de
+hele omgeving*. **Dupliceren** boven elk bord: met of zonder items, met of zonder automatiseringen (ze draaien op de
+kopie met de rechten van wie dupliceert), en met volledige toegang ook de rechten (afgeschermde kolommen en groepen, en
+met wie het bord gedeeld is). Zonder items mag ook wie het bord met afgeschermde kolommen alleen deels ziet de opzet
+kopiëren. Een pagina dupliceren neemt de automatiseringen van de borden eronder nu ook mee. API en MCP:
+`list_hub_templates`, `create_from_hub_template`, en `duplicate_page` met `rows`, `automations` en `permissions`.
+
 ### 4.10 Zoeken en navigatie
 - **Zijbalk:** Zoeken · **Mijn werk** · **Inbox** · Notities · Overzicht · Focus · Uren.
 - **Zoeken en Ctrl+K** laten zien wat elk resultaat is (pagina, bord, item, to-do, notitie) en tonen de status.

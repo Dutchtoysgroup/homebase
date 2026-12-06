@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as Y from "yjs";
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { files, pages } from "@/db/schema";
+import { boardAutomations, boardRules, files, pageGrants, pages } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, ensurePrivateSpace, getPageAccess, getSpaceAccess, requirePageLevel, type CurrentUser } from "./access";
 import { remapDoc, remapJson } from "./id-remap";
@@ -20,6 +20,24 @@ export interface DuplicateResult {
   count: number;
   /** De kopie staat in je privé-ruimte omdat je naast het origineel niets mag maken. */
   inPrivateSpace: boolean;
+  /** Meegekopieerde automatiseringen. */
+  automations: number;
+  /** Meegekopieerde rechten: regels voor kolommen en groepen, en met wie het gedeeld is. */
+  rules: number;
+  grants: number;
+}
+
+/** Wat er meegaat bij dupliceren (plan 4.9). */
+export interface DuplicateOptions {
+  /** De items (rijen) van borden en databases. Standaard ja; zonder items krijg je een leeg bord met dezelfde opzet. */
+  rows?: boolean;
+  /** De automatiseringen van de borden. Standaard ja. */
+  automations?: boolean;
+  /**
+   * De rechten: wie welke kolommen en groepen ziet en aanpast, en met wie het bovenste bord of de bovenste pagina
+   * gedeeld is. Standaard nee; alleen wie volledige toegang tot het origineel heeft, kan ze meenemen.
+   */
+  permissions?: boolean;
 }
 
 /** Titel van de kopie: "Plan" wordt "Plan (kopie)". Een naamloze pagina blijft naamloos. */
@@ -72,11 +90,14 @@ async function placeFor(user: CurrentUser, page: { spaceId: string; parentId: st
 
 /**
  * Dupliceert een pagina of database met alles eronder: subpagina's, databases met hun rijen, de inhoud en de
- * bestanden (R74). Lezen is genoeg; de kopie komt naast het origineel als je daar mag bewerken, en anders in je
- * privé-ruimte. Gedeelde rechten en favorieten gaan niet mee. Verwijzingen binnen de kopie (database-blokken,
- * relaties tussen rijen, bestanden) wijzen naar de kopie.
+ * bestanden (R74), en de automatiseringen van de borden (4.9). Lezen is genoeg; de kopie komt naast het origineel als
+ * je daar mag bewerken, en anders in je privé-ruimte. Favorieten gaan niet mee, rechten alleen als je dat vraagt en
+ * volledige toegang hebt. Verwijzingen binnen de kopie (database-blokken, relaties tussen rijen, bestanden, borden in
+ * automatiseringen) wijzen naar de kopie. Zonder items (`rows: false`) blijven rijen en alles eronder achter.
  */
-export async function duplicatePage(user: CurrentUser, pageId: string): Promise<DuplicateResult> {
+export async function duplicatePage(user: CurrentUser, pageId: string, opts: DuplicateOptions = {}): Promise<DuplicateResult> {
+  const withRows = opts.rows ?? true;
+  const withAutomations = opts.automations ?? true;
   const source = await getPageAccess(user, pageId);
   if (source.page.deletedAt || source.ancestors.some((a) => a.deletedAt)) {
     throw new AccessError("Deze pagina staat in de prullenbak. Zet hem eerst terug.");
@@ -88,7 +109,7 @@ export async function duplicatePage(user: CurrentUser, pageId: string): Promise<
       SELECT id, 0 AS depth FROM pages WHERE id = ${pageId}
       UNION ALL
       SELECT p.id, t.depth + 1 FROM pages p JOIN tree t ON p.parent_id = t.id
-      WHERE p.deleted_at IS NULL AND t.depth < 100
+      WHERE p.deleted_at IS NULL AND t.depth < 100 AND (${withRows} OR p.kind <> 'row')
     )
     SELECT id, depth FROM tree ORDER BY depth`);
   if (tree.length > MAX_DUPLICATE_PAGES) {
@@ -99,15 +120,24 @@ export async function duplicatePage(user: CurrentUser, pageId: string): Promise<
 
   // Borden met afgeschermde kolommen of groepen: een kopie zou alles zichtbaar maken. Alleen wie het hele bord mag
   // zien (volledige toegang) kan het dupliceren.
+  // Zonder items valt er niets af te schermen, dan mag iedereen die het bord ziet de opzet kopiëren.
   const restricted = await db.execute<{ page_id: string }>(sql`SELECT DISTINCT page_id FROM board_rules WHERE page_id IN (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})`);
-  for (const r of restricted) {
-    const a = await getPageAccess(user, r.page_id);
-    if (!can.manage(a.level)) throw new AccessError("Hier zit een bord in met afgeschermde kolommen of groepen. Alleen wie volledige toegang tot dat bord heeft, kan het dupliceren.");
+  if (withRows) {
+    for (const r of restricted) {
+      const a = await getPageAccess(user, r.page_id);
+      if (!can.manage(a.level)) throw new AccessError("Hier zit een bord in met afgeschermde kolommen of groepen. Alleen wie volledige toegang tot dat bord heeft, kan het met items dupliceren.");
+    }
+  }
+  if (opts.permissions && !can.manage(source.level)) {
+    throw new AccessError("Alleen wie volledige toegang heeft, kan de rechten meekopiëren. Dupliceer zonder rechten.");
   }
 
-  const [rows, fileRows] = await Promise.all([
+  const [rows, fileRows, ruleRows, automationRows, grantRows] = await Promise.all([
     db.select().from(pages).where(inArray(pages.id, ids)),
     db.select().from(files).where(inArray(files.pageId, ids)),
+    opts.permissions ? db.select().from(boardRules).where(inArray(boardRules.pageId, ids)) : Promise.resolve([]),
+    withAutomations ? db.select().from(boardAutomations).where(inArray(boardAutomations.pageId, ids)) : Promise.resolve([]),
+    opts.permissions ? db.select().from(pageGrants).where(eq(pageGrants.pageId, pageId)) : Promise.resolve([]),
   ]);
   rows.sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
 
@@ -147,6 +177,7 @@ export async function duplicatePage(user: CurrentUser, pageId: string): Promise<
     };
   });
 
+  const root = copies[0];
   await db.transaction(async (tx) => {
     // Ouders eerst (op diepte gesorteerd), in brokken zodat één query niet te groot wordt.
     for (let i = 0; i < copies.length; i += 100) await tx.insert(pages).values(copies.slice(i, i + 100));
@@ -165,8 +196,42 @@ export async function duplicatePage(user: CurrentUser, pageId: string): Promise<
         })),
       );
     }
+    if (ruleRows.length) {
+      await tx.insert(boardRules).values(ruleRows.map((r) => ({ ...r, pageId: map.get(r.pageId)!, updatedBy: user.id, updatedAt: now })));
+    }
+    if (grantRows.length) {
+      // Wie het origineel gedeeld kreeg, krijgt de kopie ook, behalve jij zelf (de kopie is van jou).
+      const others = grantRows.filter((g) => g.userId !== user.id);
+      if (others.length) await tx.insert(pageGrants).values(others.map((g) => ({ pageId: root.id, userId: g.userId, level: g.level, grantedBy: user.id, createdAt: now })));
+    }
+    if (automationRows.length) {
+      // De kopie draait met jouw rechten, en begint met een schoon logboek. Borden binnen de kopie wijzen naar de kopie.
+      await tx.insert(boardAutomations).values(
+        automationRows.map((a) => ({
+          pageId: map.get(a.pageId)!,
+          name: a.name,
+          enabled: a.enabled,
+          trigger: remapJson(a.trigger, map),
+          conditions: remapJson(a.conditions, map),
+          actions: remapJson(a.actions, map),
+          level: a.level,
+          createdBy: user.id,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      );
+    }
   });
 
-  const root = copies[0];
-  return { id: root.id, title: root.title, spaceId: root.spaceId, parentId: root.parentId, count: copies.length, inPrivateSpace: place.fallback };
+  return {
+    id: root.id,
+    title: root.title,
+    spaceId: root.spaceId,
+    parentId: root.parentId,
+    count: copies.length,
+    inPrivateSpace: place.fallback,
+    automations: automationRows.length,
+    rules: ruleRows.length,
+    grants: grantRows.filter((g) => g.userId !== user.id).length,
+  };
 }

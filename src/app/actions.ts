@@ -324,12 +324,17 @@ async function menuAction<T extends object>(run: () => Promise<T>): Promise<Menu
   }
 }
 
-export async function duplicatePageAction(pageId: string) {
+export async function duplicatePageAction(pageId: string, opts: { rows?: boolean; automations?: boolean; permissions?: boolean } = {}) {
   const user = await requireUser();
   return menuAction(async () => {
     const { duplicatePage } = await import("@/lib/duplicate");
-    const copy = await duplicatePage(user, id.parse(pageId));
-    return { id: copy.id, title: copy.title, parentId: copy.parentId, inPrivateSpace: copy.inPrivateSpace };
+    const copy = await duplicatePage(user, id.parse(pageId), {
+      rows: opts.rows !== false,
+      automations: opts.automations !== false,
+      permissions: opts.permissions === true,
+    });
+    revalidatePath("/borden");
+    return { id: copy.id, title: copy.title, parentId: copy.parentId, inPrivateSpace: copy.inPrivateSpace, automations: copy.automations };
   });
 }
 
@@ -408,6 +413,17 @@ export async function newDatabase(form: FormData) {
 export async function newBoardAction(form: FormData) {
   const user = await requireUser();
   const spaceId = id.parse(str(form, "spaceId"));
+  const template = str(form, "template");
+  // Galerij (plan 4.9): een leeg bord, of een sjabloon als los bord of als hele omgeving (pagina met borden).
+  if (template) {
+    const { HUB_TEMPLATES } = await import("@/lib/hub-templates");
+    const { createHub } = await import("@/lib/hubs");
+    const which = z.enum(HUB_TEMPLATES).parse(template);
+    const title = z.string().trim().max(200).parse(str(form, "title"));
+    const r = await createHub(user, { template: which, spaceId, title: title || undefined, only: str(form, "scope") === "hub" ? undefined : "board" });
+    revalidatePath("/", "layout");
+    redirect(`/p/${r.id}`);
+  }
   const title = z.string().trim().min(1).max(200).parse(str(form, "title"));
   const page = await dbs.createDatabase(user, { parentId: null, spaceId }, { template: "bord", title });
   revalidatePath("/", "layout");

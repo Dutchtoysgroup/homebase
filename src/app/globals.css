@@ -2476,6 +2476,23 @@ button.mw-stat { cursor: pointer; }
 .boards-new label { display: grid; gap: 4px; font-size: 13px; }
 .boards-new label span { color: var(--muted-foreground); }
 .boards-new-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+/* Galerij bij Nieuw bord (4.9) */
+.boards-gallery, .boards-scope { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; min-width: 0; }
+.boards-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.boards-gallery legend { font-size: 13px; color: var(--muted-foreground); margin-bottom: 6px; padding: 0; }
+.boards-new .gallery-card { position: relative; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; column-gap: 10px; row-gap: 2px; align-items: start; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; cursor: pointer; background: var(--background); }
+.boards-new .gallery-card:hover { background: var(--secondary); }
+.boards-new .gallery-card.on { border-color: var(--accent-foreground); box-shadow: 0 0 0 1px var(--accent-foreground); background: var(--accent); }
+.boards-new .gallery-card:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 1px; }
+.gallery-card input { position: absolute; opacity: 0; pointer-events: none; }
+.gallery-card .gallery-icon { grid-row: 1 / span 2; font-size: 22px; line-height: 1; width: 26px; display: grid; place-items: center; }
+.gallery-card .gallery-icon svg { width: 20px; height: 20px; color: var(--muted-foreground); }
+.boards-new .gallery-card b { color: var(--foreground); font-size: 14px; }
+.boards-new .gallery-card span.muted { color: var(--muted-foreground); font-size: 12.5px; line-height: 1.35; }
+.boards-scope { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.boards-new .boards-scope label { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: 8px; cursor: pointer; }
+.boards-new .boards-scope label > span { display: grid; gap: 2px; color: var(--foreground); }
+.boards-new .boards-scope input { margin-top: 3px; }
 .boards-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hairline); }
 .boards-row { display: flex; align-items: center; gap: 12px; padding: 4px 4px; border-bottom: 1px solid var(--hairline); }
 .boards-row:hover { background: var(--secondary); }
@@ -2515,9 +2532,13 @@ button.mw-stat { cursor: pointer; }
 .board-owner-panel label { display: grid; gap: 4px; font-size: 13px; font-weight: 500; }
 .board-owner-panel .btn { justify-self: start; }
 .board-owner-panel p { margin: 0; font-size: 12px; }
+.duplicate-panel label.setting { display: flex; align-items: flex-start; gap: 8px; padding: 0; margin: 0; border: 0; background: none; box-shadow: none; }
+.duplicate-panel label.setting > span { display: grid; gap: 2px; }
+.duplicate-panel label.setting input { margin-top: 2px; flex: none; }
 .board-owner .error { color: var(--destructive); font-size: 13px; margin: 4px 0 0; }
 @media (max-width: 640px) {
   .boards-new { grid-template-columns: 1fr; }
+  .boards-scope { grid-template-columns: 1fr; }
   .boards-row { flex-wrap: wrap; gap: 2px 12px; padding: 6px 4px; }
   .boards-link { flex-basis: 100%; padding-bottom: 0; }
   .boards-stats { padding: 0 4px 4px 36px; gap: 10px; }

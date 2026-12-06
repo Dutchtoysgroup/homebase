@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Archive, ArchiveRestore, BellRing, ChevronDown, Crown, ShieldOff } from "lucide-react";
-import { boardOwnerCandidatesAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction } from "@/app/actions";
+import { useRouter } from "next/navigation";
+import { Archive, ArchiveRestore, BellRing, ChevronDown, Copy, Crown, ShieldOff } from "lucide-react";
+import { duplicatePageAction, boardOwnerCandidatesAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction } from "@/app/actions";
 import type { BoardFollowLevel } from "@/lib/follows";
 import type { BoardOwnerInfo } from "@/lib/board-owner";
 import { STALE_DAYS } from "@/lib/board-owner-model";
 import { Popover } from "@/components/database/Popover";
+import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
 
 /**
@@ -94,6 +96,10 @@ export function BoardOwnerBar({ boardId, initial, follow: initialFollow }: { boa
           </>
         )}
         <span className="board-owner-sep" aria-hidden>·</span>
+        <Popover label={t("dupliceren.titel")} triggerClassName="board-owner-trigger" width={320} trigger={<><Copy aria-hidden /> {t("dupliceren.knop")}</>}>
+          {(close) => <DuplicatePanel boardId={boardId} canManage={info.canManage} close={close} />}
+        </Popover>
+        <span className="board-owner-sep" aria-hidden>·</span>
         <BellRing aria-hidden />
         <label className="board-follow">
           <span className="sr-only">{t("bord.volgen")}</span>
@@ -156,6 +162,56 @@ function OwnerPanel({ info, people, busy, load, pick, archive, setApi }: { info:
           <span className="muted small">{info.apiBlockedInherited && !info.apiBlocked ? t("api.afgeschermdRuimte") : t("api.afschermenUitleg")}</span>
         </span>
       </label>
+    </div>
+  );
+}
+
+/** Bord dupliceren (plan 4.9): met of zonder items, automatiseringen en (met volledige toegang) de rechten. */
+function DuplicatePanel({ boardId, canManage, close }: { boardId: string; canManage: boolean; close: () => void }) {
+  const router = useRouter();
+  const [rows, setRows] = useState(true);
+  const [automations, setAutomations] = useState(true);
+  const [permissions, setPermissions] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    const r = await duplicatePageAction(boardId, { rows, automations, permissions }).catch(() => ({ ok: false as const, error: t("dupliceren.mislukt") }));
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    close();
+    showToast(r.inPrivateSpace ? t("dupliceren.klaarPrive", { titel: r.title }) : t("dupliceren.klaar", { titel: r.title }));
+    router.push(`/p/${r.id}`);
+  };
+  return (
+    <div className="board-owner-panel duplicate-panel">
+      <p className="muted small">{t("dupliceren.uitleg")}</p>
+      <label className="setting">
+        <input type="checkbox" checked={rows} disabled={busy} onChange={(e) => setRows(e.target.checked)} />
+        <span>
+          <b>{t("dupliceren.items")}</b>
+          <span className="muted small">{t("dupliceren.itemsUitleg")}</span>
+        </span>
+      </label>
+      <label className="setting">
+        <input type="checkbox" checked={automations} disabled={busy} onChange={(e) => setAutomations(e.target.checked)} />
+        <span>
+          <b>{t("dupliceren.automatiseringen")}</b>
+          <span className="muted small">{t("dupliceren.automatiseringenUitleg")}</span>
+        </span>
+      </label>
+      <label className="setting">
+        <input type="checkbox" checked={permissions} disabled={busy || !canManage} onChange={(e) => setPermissions(e.target.checked)} />
+        <span>
+          <b>{t("dupliceren.rechten")}</b>
+          <span className="muted small">{canManage ? t("dupliceren.rechtenUitleg") : t("dupliceren.rechtenNiet")}</span>
+        </span>
+      </label>
+      <button type="button" className="btn primary" disabled={busy} onClick={() => void go()}>
+        <Copy aria-hidden /> {busy ? t("dupliceren.bezig") : t("dupliceren.knop")}
+      </button>
+      {error && <p className="error" role="alert">{error}</p>}
     </div>
   );
 }

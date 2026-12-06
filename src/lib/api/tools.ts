@@ -397,12 +397,35 @@ export const TOOLS: Tool[] = [
   tool({
     name: "duplicate_page",
     description:
-      "Dupliceer een pagina of database met alles eronder (subpagina's, rijen, inhoud en bestanden). De kopie heet \"<titel> (kopie)\" en komt direct onder het origineel als je daar mag bewerken, anders bovenaan in je privé-ruimte. Gedeelde rechten en favorieten gaan niet mee. Lezen van het origineel is genoeg.",
-    input: z.object({ pageId: uuid }),
+      "Dupliceer een pagina, bord of database met alles eronder (subpagina's, items, inhoud, bestanden en de automatiseringen van de borden). De kopie heet \"<titel> (kopie)\" en komt direct onder het origineel als je daar mag bewerken, anders bovenaan in je privé-ruimte. rows: false = zonder items (alleen de opzet: kolommen, groepen, weergaven, sjablonen). automations: false = zonder automatiseringen. permissions: true = ook de rechten (wie welke kolommen en groepen ziet en aanpast, en met wie het gedeeld is); dat kan alleen met volledige toegang. Favorieten gaan nooit mee. Lezen van het origineel is genoeg.",
+    input: z.object({ pageId: uuid, rows: z.boolean().optional(), automations: z.boolean().optional(), permissions: z.boolean().optional() }),
     write: true,
-    run: async (user, { pageId }) => {
+    run: async (user, { pageId, rows, automations, permissions }) => {
       const { duplicatePage } = await import("@/lib/duplicate");
-      return duplicatePage(user, pageId);
+      return duplicatePage(user, pageId, { rows, automations, permissions });
+    },
+  }),
+  tool({
+    name: "list_hub_templates",
+    description: "De hubsjablonen (Campagne, Contentplanning, Influencers, Fotoshoot, Productlancering): per sjabloon de borden met hun groepen, kolommen, formulier en de automatiseringen (recepten) die meteen aan gaan. Aanmaken met create_from_hub_template.",
+    input: z.object({}),
+    write: false,
+    run: async () => (await import("@/lib/hubs")).hubTemplateList(),
+  }),
+  tool({
+    name: "create_from_hub_template",
+    description: "Maak een hubsjabloon aan: een pagina met de borden van het sjabloon eronder, met hun groepen, kolommen, weergaven (kanban, kalender), formulier en automatiseringen, en op de pagina de deadlines van deze week, de stand van zaken, de formulieren en de borden. only: \"board\" = alleen het eerste bord (zoals de galerij bij Nieuw bord). Geef spaceId (bovenaan in een ruimte) of parentId (onder een pagina). title = eigen naam.",
+    input: z.object({
+      template: z.enum(["campagne", "contentplanning", "influencers", "fotoshoot", "productlancering"]),
+      spaceId: uuid.optional(),
+      parentId: uuid.optional(),
+      title: z.string().max(200).optional(),
+      only: z.enum(["board"]).optional(),
+    }),
+    write: true,
+    run: async (user, i) => {
+      if (!i.spaceId && !i.parentId) throw new access.AccessError("Geef spaceId of parentId mee.");
+      return (await import("@/lib/hubs")).createHub(user, i);
     },
   }),
   tool({
