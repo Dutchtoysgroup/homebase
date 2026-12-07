@@ -9,7 +9,7 @@ import { NotesList } from "./notes/NotesList";
 import { NotesDetail } from "./notes/NotesDetail";
 import { NotesWidget } from "./notes/NotesWidget";
 
-export type { AssignedSource, NotesMode, NotesProps, TodoSource } from "./notes/shared";
+export type { AssignedSource, NotesMode, NotesProps, SharedSource, TodoSource } from "./notes/shared";
 export { noteDate } from "./notes/shared";
 
 /**
@@ -54,10 +54,10 @@ export function TickTickView(props: NotesProps) {
           caps={{
             edit: editableOf(menuItem),
             dates: datesFor(menuItem),
-            priority: menuItem.source !== "assigned",
+            priority: menuItem.source !== "assigned" && menuItem.source !== "shared",
             pin: menuItem.source === "notes" && editable && Boolean(pinProp || schemaEditable),
             lists: menuItem.source === "notes" && listProp ? options : null,
-            remove: menuItem.source !== "assigned",
+            remove: menuItem.source !== "assigned" && menuItem.source !== "shared",
             focus: menuItem.kind === "task" && !menuItem.done,
           }}
           actions={{

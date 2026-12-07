@@ -1,14 +1,15 @@
 import "server-only";
 import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminders";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
-import { pages, users } from "@/db/schema";
+import { pageGrants, pages, users } from "@/db/schema";
 import { AccessError, ensurePrivateSpace, getPageAccess, type CurrentUser } from "./access";
-import { createDatabase, createRow, deleteRow, getDatabase, rowPreviews, saveSchema, updateRow, type Task } from "./databases";
+import { createDatabase, createRow, deleteRow, getDatabase, loadSchema, rowPreviews, saveSchema, updateRow, type Task } from "./databases";
+import { can } from "./permissions";
 import { personalDatabases } from "./personal";
 import { writeContent } from "./api/content";
 import { localParts } from "./automation-model";
-import { dayKey, firstOfType, isNotesDatabase, isSubitemRow, schemaForLevel, newId, noteListProperty, notePinProperty, notesViewOf, PIN_PROPERTY_NAME, type Color, type DbSchema, type Property, type Props, type View } from "./db-model";
+import { dayKey, dbSchemaSchema, firstOfType, isNotesDatabase, isSubitemRow, schemaForLevel, newId, noteListProperty, notePinProperty, notesViewOf, PIN_PROPERTY_NAME, type Color, type DbSchema, type Property, type Props, type View } from "./db-model";
 import {
   DONE_PROPERTY_NAME,
   DUE_PROPERTY_NAME,
@@ -32,6 +33,7 @@ import {
   repeatLabel,
   type Priority,
   ASSIGNED_LIST,
+  SHARED_LIST,
   CALENDAR_LIST,
   statusDueProperty,
   TODO_LIST,
@@ -104,7 +106,7 @@ async function roleOf(user: CurrentUser, dbId: string): Promise<"notes" | "own" 
 
 const SMART_NAMES: Record<string, SmartKey> = {
   alles: "all", vandaag: "today", "volgende 7 dagen": "week", week: "week", "postvak in": "inbox", "zonder lijst": "inbox", vastgezet: "pinned", voltooid: "done",
-  "toegewezen aan mij": "assigned", toegewezen: "assigned",
+  "toegewezen aan mij": "assigned", toegewezen: "assigned", gedeeld: "shared", "gedeeld met mij": "shared",
 };
 
 /** Toegewezen taken (borden en gedeelde databases) als items, als je die wilt zien. */
@@ -134,6 +136,101 @@ export function assignedItem(t: Task): NoteItem {
   };
 }
 
+/** Voornaam, voor labels als "Van Ann". */
+const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+
+/**
+ * Gedeelde notities en to-do's (de slimme lijst Gedeeld). `items`: wat collega's uit hun eigen Notities, To Do of
+ * Kalender en taken met jou delen; je kunt niet bij hun lijst, alleen bij dat ene item. `mine`: welke van je eigen
+ * items je hebt gedeeld, en met wie.
+ */
+export async function sharedNotes(user: CurrentUser): Promise<{ items: NoteItem[]; mine: Record<string, string[]> }> {
+  const granted = await db
+    .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt, level: pageGrants.level })
+    .from(pageGrants)
+    .innerJoin(pages, eq(pages.id, pageGrants.pageId))
+    .where(and(eq(pageGrants.userId, user.id), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+  const parentIds = [...new Set(granted.flatMap((r) => (r.parentId ? [r.parentId] : [])))];
+  const [owners, parents] = parentIds.length
+    ? await Promise.all([
+        db
+          .select({ id: users.id, name: users.name, notes: users.notesPageId, todo: users.todoPageId, calendar: users.calendarPageId })
+          .from(users)
+          .where(or(inArray(users.notesPageId, parentIds), inArray(users.todoPageId, parentIds), inArray(users.calendarPageId, parentIds))),
+        db.select({ id: pages.id, dbSchema: pages.dbSchema }).from(pages).where(and(inArray(pages.id, parentIds), eq(pages.kind, "database"), isNull(pages.deletedAt))),
+      ])
+    : [[], []];
+  const items: NoteItem[] = [];
+  for (const r of granted) {
+    const owner = owners.find((o) => o.id !== user.id && [o.notes, o.todo, o.calendar].includes(r.parentId));
+    const parent = parents.find((p) => p.id === r.parentId);
+    if (!owner || !parent) continue; // geen notitie of to-do (bijvoorbeeld een los item van een bord)
+    const schema = dbSchemaSchema.parse(parent.dbSchema);
+    const row = { id: r.id, title: r.title, props: (r.props as Props | null) ?? {}, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() };
+    const [item] = owner.notes === r.parentId ? notesItems(schema, notesViewOf(schema), [row]) : todoItems(schema, [row]);
+    if (!item) continue;
+    items.push({ ...item, source: "shared", listId: SHARED_LIST, dbId: r.parentId!, pinned: false, tag: { name: `Van ${firstName(owner.name)}`, color: "gray" }, editable: can.edit(r.level) });
+  }
+
+  const own = await personalDatabases(user);
+  const ownIds = [own.notes, own.todo, own.calendar].filter((x): x is string => Boolean(x));
+  const mine: Record<string, string[]> = {};
+  if (ownIds.length) {
+    const rows = await db
+      .select({ pageId: pageGrants.pageId, name: users.name })
+      .from(pageGrants)
+      .innerJoin(pages, eq(pages.id, pageGrants.pageId))
+      .innerJoin(users, eq(users.id, pageGrants.userId))
+      .where(and(inArray(pages.parentId, ownIds), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+      .orderBy(asc(users.name));
+    for (const r of rows) (mine[r.pageId] ??= []).push(r.name);
+  }
+  return { items, mine };
+}
+
+/** Mag je bij de database (lijst) van dit item, of is alleen het item met je gedeeld? */
+async function canOpenList(user: CurrentUser, dbId: string) {
+  return getPageAccess(user, dbId).then(
+    () => true,
+    (e) => {
+      if (e instanceof AccessError) return false;
+      throw e;
+    },
+  );
+}
+
+/**
+ * Een gedeelde notitie of to-do van een collega aanpassen: titel, afvinken en deadline (met de velden die de
+ * eigenaar al heeft). Lijst, vastzetten, prioriteit en herhaling horen bij de eigenaar. Je herinnering is van jou.
+ */
+async function updateSharedItem(
+  user: CurrentUser,
+  id: string,
+  dbId: string,
+  input: { title?: string; done?: boolean; deadline?: string | null; list?: string | null; pinned?: boolean; priority?: PriorityName; reminder?: string | null; repeat?: string | null },
+) {
+  if (input.list !== undefined || input.pinned !== undefined || input.priority !== undefined || input.repeat !== undefined)
+    throw new AccessError("Deze notitie is met je gedeeld: de lijst, vastzetten, prioriteit en herhaling stelt de eigenaar in.");
+  const schema = await loadSchema(dbId);
+  const status = firstOfType(schema, "status");
+  const props: Props = {};
+  if (input.done !== undefined) {
+    const target = status?.options?.find((o) => o.group === (input.done ? "done" : "todo"));
+    const box = noteDoneProperty(schema);
+    if (status && target) props[status.id] = target.id;
+    else if (box) props[box.id] = input.done;
+    else throw new AccessError("Deze notitie kan niet worden afgevinkt. Vraag de eigenaar om er een taak van te maken.");
+  }
+  if (input.deadline !== undefined) {
+    const due = status ? statusDueProperty(schema) : noteDueProperty(schema);
+    if (!due) throw new AccessError("Deze notitie heeft geen deadline. Vraag de eigenaar om er een taak van te maken.");
+    props[due.id] = deadlineValue(input.deadline);
+  }
+  await updateRow(user, id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
+  if (input.reminder !== undefined) await setReminder(user, id, input.reminder);
+  return { ok: true };
+}
+
 /**
  * Notities en taken voor de API en MCP, net als op het scherm: je notities plus (standaard) je To Do, Kalender en
  * taken, en de taken die je op borden zijn toegewezen (als dat aan staat).
@@ -141,11 +238,12 @@ export function assignedItem(t: Task): NoteItem {
 export async function listNotes(user: CurrentUser, opts: { databaseId?: string; list?: string; query?: string; limit?: number } = {}) {
   const databaseId = await notesDatabaseFor(user, opts.databaseId, { create: false });
   const personal = opts.databaseId ? null : await personalDatabases(user);
-  const [data, todo, calendar, assigned] = await Promise.all([
+  const [data, todo, calendar, assigned, shared] = await Promise.all([
     getDatabase(user, databaseId),
     personal?.todo ? getDatabase(user, personal.todo).catch(() => null) : null,
     personal?.calendar ? getDatabase(user, personal.calendar).catch(() => null) : null,
     personal?.showAssigned ? assignedItems(user) : [],
+    personal ? sharedNotes(user) : { items: [], mine: {} as Record<string, string[]> },
   ]);
   const view = notesViewOf(data.schema);
   const listProp = noteListProperty(data.schema, view);
@@ -156,10 +254,11 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     ...(todo ? todoItems(todo.schema, todo.rows, TODO_LIST, todo.id) : []),
     ...(calendar ? todoItems(calendar.schema, calendar.rows, CALENDAR_LIST, calendar.id) : []),
     ...assigned,
+    ...shared.items,
   ];
   // Herinneringen zijn persoonlijk (R8).
   const mine = await remindersFor(user.id, loaded.map((i) => i.id));
-  const items = loaded.map((i) => ({ ...i, reminder: mine[i.id] ?? null }));
+  const items = loaded.map((i) => ({ ...i, reminder: mine[i.id] ?? null, ...(shared.mine[i.id] ? { sharedWith: shared.mine[i.id] } : {}) }));
   const today = localToday();
   const extraLists = [
     ...(todo ? [{ key: TODO_LIST, name: todo.title || "To Do" }] : []),
@@ -180,19 +279,19 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     else if (folder) key = `folder:${folder.id}`;
     else
       throw new AccessError(
-        `Lijst "${opts.list}" bestaat niet. Kies uit: ${["Vandaag", "Volgende 7 dagen", "Postvak In", "Vastgezet", ...(personal?.showAssigned ? ["Toegewezen aan mij"] : []), "Voltooid", ...extraLists.map((l) => l.name), ...options.map((o) => o.name), ...folders.map((f) => f.name)].join(", ")}.`,
+        `Lijst "${opts.list}" bestaat niet. Kies uit: ${["Vandaag", "Volgende 7 dagen", "Postvak In", "Vastgezet", ...(personal?.showAssigned ? ["Toegewezen aan mij"] : []), "Gedeeld", "Voltooid", ...extraLists.map((l) => l.name), ...options.map((o) => o.name), ...folders.map((f) => f.name)].join(", ")}.`,
       );
   }
   const previews = {
     ...(data.previews ?? (await rowPreviews(data.rows.map((r) => r.id)))),
-    ...(await rowPreviews([...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned].map((r) => r.id))),
+    ...(await rowPreviews([...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned, ...shared.items].map((r) => r.id))),
   };
   const q = opts.query?.trim().toLowerCase();
   const found = filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id))
     .filter((i) => (q ? i.title.toLowerCase().includes(q) || (previews[i.id] ?? "").toLowerCase().includes(q) : true))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt.localeCompare(a.updatedAt));
   const listName = (i: NoteItem) =>
-    i.source === "assigned" ? (i.tag?.name ?? null) : (extraLists.find((l) => l.key === i.listId)?.name ?? options.find((o) => o.id === i.listId)?.name ?? null);
+    i.source === "assigned" ? (i.tag?.name ?? null) : i.source === "shared" ? null : (extraLists.find((l) => l.key === i.listId)?.name ?? options.find((o) => o.id === i.listId)?.name ?? null);
   return {
     databaseId,
     todoDatabaseId: todo?.id ?? null,
@@ -217,6 +316,9 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
       type: i.kind,
       list: listName(i),
       assigned: i.source === "assigned" || undefined,
+      // Gedeeld: van wie (een notitie van een collega) of met wie (je eigen notitie).
+      sharedBy: i.source === "shared" ? i.tag?.name.replace(/^Van /, "") : undefined,
+      sharedWith: i.sharedWith,
       deadline: i.due,
       done: i.kind === "task" ? i.done : undefined,
       priority: PRIORITY_NAMES[i.priority].toLowerCase(),
@@ -342,6 +444,10 @@ export async function updateNote(
   user: CurrentUser,
   input: { id: string; title?: string; done?: boolean; deadline?: string | null; list?: string | null; pinned?: boolean; priority?: PriorityName; reminder?: string | null; repeat?: string | null },
 ) {
+  // Met je gedeeld, zonder toegang tot de lijst van de eigenaar: alleen dit item.
+  const shared = await getPageAccess(user, input.id);
+  if (shared.page.kind === "row" && shared.page.parentId && !(await canOpenList(user, shared.page.parentId)))
+    return updateSharedItem(user, input.id, shared.page.parentId, input);
   // Afvinken van een herhalende taak: de deadline schuift door (zie completeNote).
   if (input.done === true) {
     const r = await completeNote(user, input.id);
@@ -422,6 +528,10 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   const access = await getPageAccess(user, id);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
   const dbId = access.page.parentId;
+  if (!(await canOpenList(user, dbId))) {
+    await updateSharedItem(user, id, dbId, { done: true });
+    return { next: null, undo: {} };
+  }
   const useStatus = (await roleOf(user, dbId)) !== "notes";
   const data = await getDatabase(user, dbId);
   const row = data.rows.find((r) => r.id === id);
@@ -489,6 +599,7 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
   const access = await getPageAccess(user, id);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
   const dbId = access.page.parentId;
+  if (!(await canOpenList(user, dbId))) return updateSharedItem(user, id, dbId, { done: false });
   if (undo.copyId) {
     const copy = await getPageAccess(user, undo.copyId);
     // Alleen een rij uit dezelfde database, die nog afgevinkt is: zo kan dit niets anders weggooien.
@@ -527,6 +638,7 @@ export async function rescheduleNote(user: CurrentUser, id: string, day: string)
   const access = await getPageAccess(user, id);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
   const dbId = access.page.parentId;
+  if (!(await canOpenList(user, dbId))) return updateSharedItem(user, id, dbId, { deadline: day });
   const role = await roleOf(user, dbId);
   const data = await getDatabase(user, dbId);
   const schema = role === "notes" ? await ensureNoteFields(user, dbId, TASK_FIELDS) : data.schema;

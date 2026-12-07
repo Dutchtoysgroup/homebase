@@ -1276,7 +1276,7 @@ export const TOOLS: Tool[] = [
   // --- Notities (TickTick-scherm) ---------------------------------------------------------------
   tool({
     name: "list_notes",
-    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Voltooid. query zoekt in titel en tekst. Inhoud lees je met get_page.",
+    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Toegewezen aan mij, Gedeeld (notities die collega's met je delen, met sharedBy, en je eigen gedeelde notities, met sharedWith), Voltooid. query zoekt in titel en tekst. Inhoud lees je met get_page.",
     input: z.object({ databaseId: uuid.optional(), list: z.string().max(100).optional(), query: z.string().max(200).optional(), limit: z.number().int().min(1).max(500).optional() }),
     write: false,
     run: async (user, i) => (await import("@/lib/notes")).listNotes(user, i),

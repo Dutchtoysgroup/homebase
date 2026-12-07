@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowDownUp, ChevronDown, Maximize2, PanelLeft, Search, SquarePen } from "lucide-react";
-import { ASSIGNED_LIST } from "@/lib/notes-model";
+import { ASSIGNED_LIST, SHARED_LIST } from "@/lib/notes-model";
 import { NotesBoard, NotesCalendar, QuickAdd } from "../notes-parts";
 import { SORT_LABELS, SORT_ORDER } from "./shared";
 import type { NotesUi } from "./useNotesController";
@@ -40,7 +40,7 @@ export function NotesList({ ui }: { ui: NotesUi }) {
           </Link>
         )}
       </div>
-      {(isStatusList ? srcByList(list)?.editable : editable) && list !== "done" && list !== ASSIGNED_LIST && (
+      {(isStatusList ? srcByList(list)?.editable : editable) && list !== "done" && list !== ASSIGNED_LIST && list !== SHARED_LIST && (
         <QuickAdd
           inputRef={addRef}
           value={draft}

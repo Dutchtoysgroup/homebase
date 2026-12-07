@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type * as Y from "yjs";
-import { Bell, Repeat as RepeatIcon, Columns3, Flag, CalendarDays, List as ListIcon, MoreHorizontal, Pin, SquareCheckBig } from "lucide-react";
+import { Bell, Repeat as RepeatIcon, Columns3, Flag, CalendarDays, List as ListIcon, MoreHorizontal, Pin, Share2, SquareCheckBig } from "lucide-react";
 import { addDays, dayKey, firstOfType, newId, noteListProperty, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
 import { dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_NAMES, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
@@ -25,6 +25,10 @@ export function useNotesController(props: NotesProps) {
   const { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList } = props;
   const sources = useMemo(() => props.sources ?? [], [props.sources]);
   const assigned = props.assigned;
+  const shared = props.shared;
+  /** Een item dat niet in je eigen lijsten staat (toegewezen op een bord, of met je gedeeld): via de server. */
+  const remote = (i: NoteItem) => i.source === "assigned" || i.source === "shared";
+  const reloadRemote = (i: NoteItem) => (i.source === "shared" ? shared?.reload() : assigned?.reload());
   const srcOf = (i: NoteItem) => (i.source === "todo" ? sources.find((x) => x.listId === i.listId) : undefined);
   const srcByList = (key: string) => sources.find((x) => x.listId === key);
   const full = mode === "full";
@@ -134,16 +138,19 @@ export function useNotesController(props: NotesProps) {
         ...notesItems(schema, view, rows),
         ...sources.flatMap((x) => todoItems(x.schema, x.rows, x.listId, x.databaseId)),
         ...(assigned?.show ? assigned.items : []),
-      ].map((i) => ({ ...i, reminder: reminders[i.id] ?? null })),
-    [schema, view, rows, sources, assigned, reminders],
+        ...(shared?.items ?? []),
+      ].map((i) => ({ ...i, reminder: reminders[i.id] ?? null, ...(shared?.mine[i.id] ? { sharedWith: shared.mine[i.id] } : {}) })),
+    [schema, view, rows, sources, assigned, shared, reminders],
   );
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const apiOf = (i: NoteItem) => srcOf(i)?.api ?? api;
-  const editableOf = (i: NoteItem) => (i.source === "todo" ? Boolean(srcOf(i)?.editable) : i.source === "assigned" ? i.editable === true : editable);
+  const editableOf = (i: NoteItem) => (i.source === "todo" ? Boolean(srcOf(i)?.editable) : remote(i) ? i.editable === true : editable);
   const textOf = useCallback(
     (i: NoteItem) =>
-      liveText[i.id] ?? (i.source === "todo" ? sources.find((x) => x.listId === i.listId)?.previews : i.source === "assigned" ? assigned?.previews : previews)?.[i.id] ?? "",
-    [liveText, previews, sources, assigned],
+      liveText[i.id] ??
+      (i.source === "todo" ? sources.find((x) => x.listId === i.listId)?.previews : i.source === "assigned" ? assigned?.previews : i.source === "shared" ? shared?.previews : previews)?.[i.id] ??
+      "",
+    [liveText, previews, sources, assigned, shared],
   );
   const optionOf = useCallback((i: NoteItem) => (i.source === "notes" ? options.find((o) => o.id === i.listId) : undefined), [options]);
   const folderLists = useCallback((fid: string) => options.filter((o) => o.folder === fid).map((o) => o.id), [options]);
@@ -326,12 +333,12 @@ export function useNotesController(props: NotesProps) {
 
   // --- Acties op items --------------------------------------------------------------------------------------
   const setDue = async (i: NoteItem, day: string | null) => {
-    if (i.source === "assigned") {
+    if (remote(i)) {
       try {
         await updateAssignedTask(i.id, { deadline: day });
-        await assigned?.reload();
+        await reloadRemote(i);
       } catch {
-        showToast("Verzetten is niet gelukt. Mag je deze taak bewerken?", { error: true });
+        showToast(i.source === "shared" ? "Verzetten is niet gelukt. Heeft deze notitie een deadline?" : "Verzetten is niet gelukt. Mag je deze taak bewerken?", { error: true });
       }
       return;
     }
@@ -379,8 +386,8 @@ export function useNotesController(props: NotesProps) {
   const toggleDone = async (i: NoteItem) => {
     // Herhalende taak of taak van een bord: via de server (die schuift de deadline door en bewaart een afgevinkt
     // exemplaar, of zet de status op Klaar).
-    if (!i.done && (i.repeat || i.source === "assigned")) {
-      const reload = () => (i.source === "assigned" ? assigned?.reload() : apiOf(i).reload(true));
+    if (!i.done && (i.repeat || remote(i))) {
+      const reload = () => (remote(i) ? reloadRemote(i) : apiOf(i).reload(true));
       try {
         const r = await completeNoteTask(i.id);
         await reload();
@@ -398,6 +405,16 @@ export function useNotesController(props: NotesProps) {
         }, extra);
       } catch {
         showToast("Afvinken is niet gelukt. Probeer het opnieuw.", { error: true });
+      }
+      return;
+    }
+    // Weer openzetten van een gedeeld item: ook via de server.
+    if (remote(i)) {
+      try {
+        await undoCompleteNoteTask(i.id, {});
+        await reloadRemote(i);
+      } catch {
+        showToast("Openzetten is niet gelukt. Probeer het opnieuw.", { error: true });
       }
       return;
     }
@@ -772,12 +789,25 @@ export function useNotesController(props: NotesProps) {
               {srcOf(i)?.title || "To Do"}
             </span>
           )}
-          {i.tag && (
-            <span className="tt-meta-chip">
-              <span className={`tt-dot c-${i.tag.color}`} aria-hidden />
-              {i.tag.name}
+          {i.source === "shared" ? (
+            <span className="tt-meta-chip" title="Met je gedeeld">
+              <Share2 aria-hidden className="tt-meta-icon" />
+              {i.tag?.name}
             </span>
+          ) : (
+            i.tag && (
+              <span className="tt-meta-chip">
+                <span className={`tt-dot c-${i.tag.color}`} aria-hidden />
+                {i.tag.name}
+              </span>
+            )
           )}
+          {i.sharedWith?.length ? (
+            <span className="tt-meta-chip" title={`Gedeeld met ${i.sharedWith.join(", ")}`}>
+              <Share2 aria-hidden className="tt-meta-icon" />
+              {i.sharedWith.length === 1 ? `Met ${i.sharedWith[0]!.split(/\s+/)[0]}` : `Met ${i.sharedWith.length}`}
+            </span>
+          ) : null}
         </span>
       </>
     );
@@ -912,7 +942,7 @@ export function useNotesController(props: NotesProps) {
   const datesFor = (i: NoteItem) => i.kind === "task" || !(i.source === "notes" && optionOf(i));
   const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
-  return { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, deferredQuery, draft, setDraft, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
+  return { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, deferredQuery, draft, setDraft, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
 }
 
 export type NotesUi = ReturnType<typeof useNotesController>;

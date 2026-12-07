@@ -278,7 +278,8 @@ async function nextPosition(parentId: string) {
   return (row?.max ?? 0) + 1;
 }
 
-async function loadSchema(databaseId: string): Promise<DbSchema> {
+/** Het schema van een database, zonder rechtencontrole: alleen voor wie al bij een rij ervan mag (zoals een gedeelde notitie). */
+export async function loadSchema(databaseId: string): Promise<DbSchema> {
   const [row] = await db.select({ kind: pages.kind, dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId));
   if (row?.kind !== "database") throw new AccessError("Dit is geen database.");
   return dbSchemaSchema.parse(row.dbSchema);

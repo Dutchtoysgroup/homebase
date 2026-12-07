@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { notesViewOf } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
 import { CALENDAR_LIST, TODO_LIST, type NoteItem } from "@/lib/notes-model";
-import { getAssignedTasks, setShowAssigned } from "@/app/actions";
-import { TickTickView, type AssignedSource, type TodoSource } from "./TickTickView";
+import { getAssignedTasks, getSharedNotes, setShowAssigned } from "@/app/actions";
+import { TickTickView, type AssignedSource, type SharedSource, type TodoSource } from "./TickTickView";
 import { useDatabase, useUndoShortcut, type DatabaseApi } from "./useDatabase";
 import { showToast } from "@/components/Toast";
 
@@ -24,6 +24,7 @@ export function NotesApp({
   calendar: calendarInitial,
   extraPreviews,
   assigned: assignedInitial,
+  shared: sharedInitial,
   showAssigned: showInitial,
   personal,
   initialSelected,
@@ -35,6 +36,8 @@ export function NotesApp({
   calendar: DatabaseData | null;
   extraPreviews?: Record<string, string>;
   assigned: NoteItem[];
+  /** Gedeelde notities (met jou gedeeld, en welke van je eigen items gedeeld zijn). */
+  shared: { items: NoteItem[]; mine: Record<string, string[]> };
   showAssigned: boolean;
   /** Je eigen Notities (dan horen To Do, Kalender en toegewezen taken erbij). */
   personal: boolean;
@@ -94,6 +97,30 @@ export function NotesApp({
   );
   const assignedSource: AssignedSource | undefined = personal ? { show, items: assigned, previews: extraPreviews, reload: reloadAssigned, onToggle } : undefined;
 
+  // Gedeelde notities: ook van de server, mee met de toegewezen taken bijgewerkt.
+  const [shared, setShared] = useState(sharedInitial);
+  const [sharedPreviews, setSharedPreviews] = useState<Record<string, string>>({});
+  const reloadShared = useCallback(async () => {
+    try {
+      const r = await getSharedNotes();
+      setShared({ items: r.items, mine: r.mine });
+      setSharedPreviews(r.previews);
+    } catch {
+      /* volgende keer opnieuw */
+    }
+  }, []);
+  useEffect(() => {
+    if (!personal) return;
+    const refresh = () => document.visibilityState === "visible" && void reloadShared();
+    const t = setInterval(refresh, ASSIGNED_REFRESH_MS);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [personal, reloadShared]);
+  const sharedSource: SharedSource | undefined = personal ? { items: shared.items, mine: shared.mine, previews: { ...extraPreviews, ...sharedPreviews }, reload: reloadShared } : undefined;
+
   const error = api.error ?? (todoInitial ? todoApi.error : null) ?? (calendarInitial ? calendarApi.error : null);
   return (
     <>
@@ -118,6 +145,7 @@ export function NotesApp({
         previews={data.previews}
         sources={sources}
         assigned={assignedSource}
+        shared={sharedSource}
         initialSelected={initialSelected}
         initialList={initialList}
       />

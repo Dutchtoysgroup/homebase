@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, ExternalLink, MoreHorizontal, NotebookText, Pin, Users, SquareCheckBig, Trash2, X } from "lucide-react";
+import { Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, ExternalLink, MoreHorizontal, NotebookText, Pin, Share2, Users, SquareCheckBig, Trash2, X } from "lucide-react";
 import { dayLabel, dueDay, PRIORITY_NAMES, repeatLabel } from "@/lib/notes-model";
 import { updateAssignedTask } from "@/app/actions";
 import { EditorLoader } from "@/components/editor/EditorLoader";
@@ -15,7 +15,7 @@ import type { NotesUi } from "./useNotesController";
 
 /** Rechts: de geopende notitie of taak, met velden, tekst en acties. */
 export function NotesDetail({ ui }: { ui: NotesUi }) {
-  const { apiOf, assigned, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
+  const { apiOf, assigned, shared, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
   return (
     <section className="tt-detail" aria-label={selected?.kind === "task" ? "Taak" : "Notitie"}>
       {!selected ? (
@@ -42,7 +42,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                 <X aria-hidden />
               </button>
             )}
-            {editableOf(selected) && selected.source !== "assigned" && (
+            {editableOf(selected) && selected.source !== "assigned" && selected.source !== "shared" && (
               <Popover
                 label={`Prioriteit: ${PRIORITY_NAMES[selected.priority].toLowerCase()}`}
                 trigger={<Flag aria-hidden className={`tt-flag p-${selected.priority}`} />}
@@ -68,7 +68,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                 {(close) => <ReminderMenu value={selected.reminder} due={selected.due} today={today} onChange={(v) => (close(), void setReminder(selected, v))} />}
               </Popover>
             )}
-            {editableOf(selected) && selected.source !== "assigned" && (selected.kind === "task" || selected.repeat) && (
+            {editableOf(selected) && selected.source !== "assigned" && selected.source !== "shared" && (selected.kind === "task" || selected.repeat) && (
               <Popover
                 label={selected.repeat ? repeatLabel(selected.repeat, selected.due) : "Herhalen"}
                 trigger={
@@ -96,6 +96,10 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
               <span className="tt-chip-select tt-chip-static">
                 <SquareCheckBig aria-hidden /> {srcOf(selected)?.title || "To Do"}
               </span>
+            ) : selected.source === "shared" ? (
+              <span className="tt-chip-select tt-chip-static" title="Met je gedeeld: de lijst van je collega zie je niet, alleen deze notitie">
+                <Share2 aria-hidden /> {selected.tag?.name ?? "Gedeeld"}
+              </span>
             ) : selected.source === "assigned" ? (
               <span className="tt-chip-select tt-chip-static" title="Toegewezen op een bord of in een gedeelde database">
                 <Users aria-hidden /> {selected.tag?.name ?? "Bord"}
@@ -103,7 +107,9 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
             ) : null}
             <span className="tt-detail-spacer" />
             {/* Delen met collega's: alleen je eigen notities en to-do's; wie mag delen, bepaalt de server. */}
-            {editableOf(selected) && selected.source !== "assigned" && <ShareMenu key={`share-${selected.id}`} pageId={selected.id} />}
+            {editableOf(selected) && (selected.source === "notes" || selected.source === "todo") && (
+              <ShareMenu key={`share-${selected.id}`} pageId={selected.id} initialCount={selected.sharedWith?.length ?? 0} onChange={() => void shared?.reload()} />
+            )}
             {selected.source === "notes" && editable && (pinProp || schemaEditable) && (
               <button
                 type="button"
@@ -124,7 +130,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                       <ExternalLink className="inline-icon" aria-hidden /> Openen als pagina
                     </Link>
                   </li>
-                  {editableOf(selected) && selected.source !== "assigned" && (
+                  {editableOf(selected) && selected.source !== "assigned" && selected.source !== "shared" && (
                     <li>
                       <button type="button" className="danger" onClick={() => (close(), remove(selected))}>
                         <Trash2 className="inline-icon" aria-hidden /> Naar de prullenbak
@@ -151,8 +157,11 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
               done={selected.kind === "task" && selected.done}
               autoFocus={focusOnOpen.current === "title"}
               onSave={(title) =>
-                selected.source === "assigned"
-                  ? void updateAssignedTask(selected.id, { title }).then(() => assigned?.reload(), () => showToast("Opslaan is niet gelukt.", { error: true }))
+                selected.source === "assigned" || selected.source === "shared"
+                  ? void updateAssignedTask(selected.id, { title }).then(
+                      () => (selected.source === "shared" ? shared?.reload() : assigned?.reload()),
+                      () => showToast("Opslaan is niet gelukt.", { error: true }),
+                    )
                   : apiOf(selected).updateRow(selected.id, { title })
               }
               onEnter={() => {

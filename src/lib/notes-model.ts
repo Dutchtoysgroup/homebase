@@ -44,12 +44,17 @@ export const TODO_LIST = "todo";
 export const CALENDAR_LIST = "calendar";
 /** Taken van borden en gedeelde databases waar je bij een persoonsveld staat (als dat aan staat). */
 export const ASSIGNED_LIST = "assigned";
+/** Notities en to-do's die met jou gedeeld zijn, en die jij zelf hebt gedeeld. */
+export const SHARED_LIST = "shared";
 
 export type ItemKind = "note" | "task";
-/** notes = je Notities; todo = een database met status en datum (To Do, Kalender en taken); assigned = toegewezen. */
-export type ItemSource = "notes" | "todo" | "assigned";
+/**
+ * notes = je Notities; todo = een database met status en datum (To Do, Kalender en taken); assigned = toegewezen;
+ * shared = een notitie of to-do van een collega, met jou gedeeld (je kunt niet bij diens lijst, alleen bij dit item).
+ */
+export type ItemSource = "notes" | "todo" | "assigned" | "shared";
 export type ListView = "list" | "board" | "calendar";
-export type SmartKey = "all" | "today" | "week" | "inbox" | "pinned" | "assigned" | "done";
+export type SmartKey = "all" | "today" | "week" | "inbox" | "pinned" | "assigned" | "shared" | "done";
 export const SMART_LISTS: { key: SmartKey; label: string }[] = [
   { key: "all", label: "Alles" },
   { key: "today", label: "Vandaag" },
@@ -57,6 +62,7 @@ export const SMART_LISTS: { key: SmartKey; label: string }[] = [
   { key: "inbox", label: "Postvak In" },
   { key: "pinned", label: "Vastgezet" },
   { key: "assigned", label: "Toegewezen aan mij" },
+  { key: "shared", label: "Gedeeld" },
   { key: "done", label: "Voltooid" },
 ];
 
@@ -82,8 +88,10 @@ export interface NoteItem {
   reminder: string | null;
   /** Herhaling (alleen taken). */
   repeat: Repeat | null;
-  /** Bij toegewezen items: mag je dit item aanpassen (rechten op het bord)? Zonder: zoals de bron. */
+  /** Bij toegewezen en gedeelde items: mag je dit item aanpassen? Zonder: zoals de bron. */
   editable?: boolean;
+  /** Je eigen notitie of to-do die je met collega's hebt gedeeld: met wie (namen). */
+  sharedWith?: string[];
 }
 
 const byName = (schema: DbSchema, name: string, type: Property["type"]) =>
@@ -243,6 +251,8 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
       return items.filter((i) => i.kind === "task" && i.done);
     case "assigned":
       return items.filter((i) => i.source === "assigned" && open(i));
+    case "shared":
+      return items.filter((i) => (i.source === "shared" || Boolean(i.sharedWith?.length)) && open(i));
     case TODO_LIST:
     case CALENDAR_LIST:
       return items.filter((i) => i.listId === key);

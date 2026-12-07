@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarCheck, CalendarRange, CircleCheckBig, Inbox, Layers, Pin, Users } from "lucide-react";
+import { CalendarCheck, CalendarRange, CircleCheckBig, Inbox, Layers, Pin, Share2, Users } from "lucide-react";
 import { type DbSchema, type Option, type Property, type Row, type View } from "@/lib/db-model";
 import { DONE_PROPERTY_NAME, DUE_PROPERTY_NAME, type ListView, type NoteItem, type SmartKey } from "@/lib/notes-model";
 import type { DatabaseApi } from "../useDatabase";
@@ -20,7 +20,7 @@ export const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "
 export const PREVIEW = 160;
 export const WIDGET_ROWS = 6;
 export const PALETTE = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"] as const;
-export const SMART_ICONS: Record<SmartKey, typeof Inbox> = { all: Layers, today: CalendarCheck, week: CalendarRange, inbox: Inbox, pinned: Pin, assigned: Users, done: CircleCheckBig };
+export const SMART_ICONS: Record<SmartKey, typeof Inbox> = { all: Layers, today: CalendarCheck, week: CalendarRange, inbox: Inbox, pinned: Pin, assigned: Users, shared: Share2, done: CircleCheckBig };
 export type Wanted = { name: string; type: Property["type"]; options?: Option[] };
 export const TASK_FIELDS: Wanted[] = [
   { name: DUE_PROPERTY_NAME, type: "date" },
@@ -84,6 +84,14 @@ export interface AssignedSource {
   onToggle: (show: boolean) => void;
 }
 
+/** Gedeelde notities: van collega's met jou gedeeld (`items`), en welke van je eigen items je hebt gedeeld (`mine`). */
+export interface SharedSource {
+  items: NoteItem[];
+  mine: Record<string, string[]>;
+  previews?: Record<string, string>;
+  reload: () => Promise<void> | void;
+}
+
 export interface NotesProps {
   mode: NotesMode;
   api: DatabaseApi;
@@ -97,6 +105,7 @@ export interface NotesProps {
   previews?: Record<string, string>;
   sources?: TodoSource[];
   assigned?: AssignedSource;
+  shared?: SharedSource;
   /** Alleen "full": de lijst uit de URL (?lijst=today). */
   initialList?: string | null;
   /** Alleen "full": de notitie uit de URL. */

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { AccessError } from "@/lib/access";
 import { getDatabase, rowPreviews } from "@/lib/databases";
-import { assignedItems, notesDatabaseFor } from "@/lib/notes";
+import { assignedItems, notesDatabaseFor, sharedNotes } from "@/lib/notes";
 import { personalDatabases } from "@/lib/personal";
 import { requireUser } from "@/lib/session";
 import { NotesApp } from "@/components/database/NotesApp";
@@ -9,7 +9,7 @@ import { NotesApp } from "@/components/database/NotesApp";
 export const metadata = { title: "Notities & taken" };
 
 const UUID = /^[0-9a-f-]{36}$/i;
-const LIST = /^(all|today|week|inbox|pinned|assigned|done|todo|calendar|(list|folder):[A-Za-z0-9_-]{1,40})$/;
+const LIST = /^(all|today|week|inbox|pinned|assigned|shared|done|todo|calendar|(list|folder):[A-Za-z0-9_-]{1,40})$/;
 
 /**
  * Notities & taken: je ene plek voor notities en taken, in de stijl van TickTick. Standaard je eigen Notities, met
@@ -28,14 +28,16 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     throw e;
   }
   const personal = requested ? null : await personalDatabases(user);
-  const [data, todo, calendar, assigned] = await Promise.all([
+  const [data, todo, calendar, assigned, shared] = await Promise.all([
     getDatabase(user, databaseId),
     personal?.todo ? getDatabase(user, personal.todo).catch(() => null) : null,
     personal?.calendar ? getDatabase(user, personal.calendar).catch(() => null) : null,
     personal?.showAssigned ? assignedItems(user).catch(() => []) : [],
+    // Gedeelde notities (slimme lijst Gedeeld): alleen bij je eigen Notities.
+    personal ? sharedNotes(user).catch(() => ({ items: [], mine: {} })) : { items: [], mine: {} },
   ]);
-  const extraPreviews = await rowPreviews([...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned].map((r) => r.id));
-  const all = [...data.rows, ...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned];
+  const extraPreviews = await rowPreviews([...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned, ...shared.items].map((r) => r.id));
+  const all = [...data.rows, ...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned, ...shared.items];
   const selected = params.notitie && UUID.test(params.notitie) && all.some((r) => r.id === params.notitie) ? params.notitie : null;
   return (
     <article className="notes-page">
@@ -47,6 +49,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
         calendar={calendar}
         extraPreviews={extraPreviews}
         assigned={assigned}
+        shared={shared}
         showAssigned={Boolean(personal?.showAssigned)}
         personal={!requested}
         initialSelected={selected}

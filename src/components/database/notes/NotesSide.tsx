@@ -14,7 +14,8 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
   return (
     <nav className="tt-side" aria-label="Lijsten">
       <ul>
-        {SMART_LISTS.filter((s) => s.key !== "done" && (s.key !== "assigned" || assigned?.show)).map((s) => {
+        {/* Gedeeld verschijnt pas als er iets gedeeld is (of als je er net in staat). */}
+        {SMART_LISTS.filter((s) => s.key !== "done" && (s.key !== "assigned" || assigned?.show) && (s.key !== "shared" || counts.shared > 0 || list === "shared")).map((s) => {
           const Icon = SMART_ICONS[s.key];
           return sideItem(s.key, s.label, <Icon aria-hidden className="tt-list-icon" />, counts[s.key]);
         })}

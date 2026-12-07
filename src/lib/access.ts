@@ -228,6 +228,9 @@ export interface SidebarSpace {
   pages: TreePage[];
 }
 
+/** Hoort deze pagina als item bij iemands eigen Notities, To Do of Kalender en taken? */
+const personalListSql = sql<boolean>`exists (select 1 from ${users} u where ${pages.parentId} in (u.notes_page_id, u.todo_page_id, u.calendar_page_id))`;
+
 /** Is deze pagina een bord? (database met `board` in het schema) */
 const isBoardSql = sql<boolean>`(${pages.dbSchema} -> 'board') IS NOT NULL`;
 const treeColumns = { id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, position: pages.position, kind: pages.kind, board: isBoardSql };
@@ -249,7 +252,7 @@ const sidebarFor = cache(async (userId: string) => {
       .orderBy(asc(spaces.name)),
     // Pagina's die met mij gedeeld zijn in ruimtes waar ik zelf geen toegang toe heb.
     db
-      .select({ ...treeColumns, level: pageGrants.level, spaceId: pages.spaceId })
+      .select({ ...treeColumns, level: pageGrants.level, spaceId: pages.spaceId, note: sql<boolean>`${pages.kind} = 'row' AND ${personalListSql}` })
       .from(pageGrants)
       .innerJoin(pages, eq(pages.id, pageGrants.pageId))
       .where(and(eq(pageGrants.userId, userId), isNull(pages.deletedAt)))
@@ -479,8 +482,15 @@ export async function sharePage(user: CurrentUser, pageId: string, targetUserId:
     .insert(pageGrants)
     .values({ pageId, userId: targetUserId, level, grantedBy: user.id })
     .onConflictDoUpdate({ target: [pageGrants.pageId, pageGrants.userId], set: { level, grantedBy: user.id } });
+  // Een notitie of to-do uit iemands eigen lijst: de melding opent hem in Notities & taken.
+  const note = await isPersonalListItem(pageId);
   const { notify } = await import("./notifications");
-  await notify({ userIds: [targetUserId], actor: user, kind: "share", pageId, details: { level } });
+  await notify({ userIds: [targetUserId], actor: user, kind: "share", pageId, details: { level, ...(note ? { note: true } : {}) } });
+}
+
+async function isPersonalListItem(pageId: string) {
+  const [row] = await db.select({ note: personalListSql }).from(pages).where(and(eq(pages.id, pageId), eq(pages.kind, "row")));
+  return Boolean(row?.note);
 }
 
 export async function unsharePage(user: CurrentUser, pageId: string, targetUserId: string) {

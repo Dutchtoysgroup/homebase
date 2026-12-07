@@ -270,6 +270,15 @@ export async function updateAssignedTask(pageId: string, patch: { deadline?: str
   return (await import("@/lib/notes")).updateNote(user, { id: id.parse(pageId), deadline, title });
 }
 
+/** Notities & taken: de gedeelde notities opnieuw ophalen (met jou gedeeld, en door jou gedeeld). */
+export async function getSharedNotes() {
+  const user = await requireUser();
+  const lib = await import("@/lib/notes");
+  const shared = await lib.sharedNotes(user);
+  const { rowPreviews } = await import("@/lib/databases");
+  return { ...shared, previews: await rowPreviews(shared.items.map((i) => i.id)) };
+}
+
 /** Notities & taken: de toegewezen taken opnieuw ophalen (borden en gedeelde databases). */
 export async function getAssignedTasks() {
   const user = await requireUser();

@@ -120,7 +120,8 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <section className="side-section">
           <h4>Gedeeld met mij</h4>
           {sharedPages.map((p) => (
-            <NavLink key={p.id} href={`/p/${p.id}`}>
+            // Een gedeelde notitie of to-do opent in Notities & taken (als pagina kan daar via ⋯).
+            <NavLink key={p.id} href={p.note ? `/notities?notitie=${p.id}` : `/p/${p.id}`}>
               <Users className="icon" aria-hidden /> <span><LiveTitle id={p.id} initial={p.title} /></span>
             </NavLink>
           ))}
