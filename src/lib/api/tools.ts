@@ -511,8 +511,15 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "get_page_sharing",
+    description: "Met wie een pagina, notitie of to-do gedeeld is (en met welk niveau), plus de collega's met wie je nog kunt delen. Vereist volledige toegang.",
+    input: z.object({ pageId: uuid }),
+    write: false,
+    run: async (user, i) => access.pageSharing(user, i.pageId),
+  }),
+  tool({
     name: "share_page",
-    description: "Deel een pagina (met subpagina's) met een collega, of wijzig diens niveau. Vereist volledige toegang.",
+    description: "Deel een pagina (met subpagina's), een notitie of een to-do met een collega, of wijzig diens niveau. Vereist volledige toegang (bij je eigen notities heb je die). De collega krijgt een melding.",
     input: z.object({ pageId: uuid, person, level }),
     write: true,
     run: async (user, i) => (await access.sharePage(user, i.pageId, await colleagueId(i.person), i.level), { ok: true }),

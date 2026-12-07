@@ -391,6 +391,32 @@ export async function unshare(form: FormData) {
   revalidatePath(`/p/${pageId}`);
 }
 
+/** Delen vanuit een scherm dat zelf geen pagina is (Notities & taken): geeft steeds de nieuwe stand terug. */
+export async function pageSharingAction(pageId: string) {
+  const user = await requireUser();
+  return commentAction(async () => ({ sharing: await access.pageSharing(user, id.parse(pageId)) }));
+}
+
+export async function sharePageAction(pageId: string, userId: string, level: string) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const page = id.parse(pageId);
+    await access.sharePage(user, page, id.parse(userId), grantLevel.parse(level));
+    revalidatePath(`/p/${page}`);
+    return { sharing: await access.pageSharing(user, page) };
+  });
+}
+
+export async function unsharePageAction(pageId: string, userId: string) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const page = id.parse(pageId);
+    await access.unsharePage(user, page, id.parse(userId));
+    revalidatePath(`/p/${page}`);
+    return { sharing: await access.pageSharing(user, page) };
+  });
+}
+
 // --- Databases (R30–R34) ---------------------------------------------------------------------
 
 const dbTemplate = z.enum(DB_TEMPLATES);

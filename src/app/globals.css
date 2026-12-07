@@ -2731,6 +2731,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-share-name { flex: 1; min-width: 0; font-size: 13.5px; }
 .mb-share-add { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--hairline); }
 .mb-share-add select { flex: 1; min-width: 120px; }
+.share-error { color: var(--destructive); }
 .mb-info-owner { display: flex; align-items: center; gap: 6px; font-size: 13.5px !important; }
 .mb-info-owner svg { width: 15px; height: 15px; color: var(--muted-foreground); }
 .mb-more details.panel { border: 0; box-shadow: none; background: none; border-radius: 6px; }

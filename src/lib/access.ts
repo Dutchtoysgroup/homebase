@@ -488,6 +488,21 @@ export async function unsharePage(user: CurrentUser, pageId: string, targetUserI
   await db.delete(pageGrants).where(and(eq(pageGrants.pageId, pageId), eq(pageGrants.userId, targetUserId)));
 }
 
+/**
+ * Met wie een pagina gedeeld is, en met wie nog niet: voor de knop Delen buiten de pagina zelf (zoals bij een notitie
+ * op Notities & taken). Alleen voor wie mag delen.
+ */
+export async function pageSharing(user: CurrentUser, pageId: string) {
+  await requirePageLevel(user, pageId, can.manage);
+  const [grants, colleagues] = await Promise.all([listGrants(pageId), listColleagues()]);
+  const granted = new Set(grants.map((g) => g.userId));
+  return {
+    grants: grants.map((g) => ({ userId: g.userId, name: g.name, level: g.level })),
+    colleagues: colleagues.filter((c) => c.id !== user.id && !granted.has(c.id)).map((c) => ({ id: c.id, name: c.name })),
+  };
+}
+export type PageSharing = Awaited<ReturnType<typeof pageSharing>>;
+
 export async function listGrants(pageId: string) {
   return db
     .select({ userId: users.id, name: users.name, email: users.email, level: pageGrants.level })

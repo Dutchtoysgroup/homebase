@@ -137,8 +137,11 @@ export async function listNotifications(user: CurrentUser, limit = 30, opts: Inb
     .limit(Math.min(Math.max(limit, 1), 100));
   // Een pagina waar je intussen niet meer bij kunt (of die weg is), noemen we niet bij naam.
   const levels = new Map<string, Level | null>();
+  // Bij een item ook de database erboven: een los gedeeld item (zoals een notitie uit iemands privélijst) opent dan als
+  // eigen pagina, niet in het paneel van een bord of lijst waar je niet bij kunt.
+  const ids = rows.flatMap((r) => [...(r.pageId ? [r.pageId] : []), ...(r.pageKind === "row" && r.pageParent ? [r.pageParent] : [])]);
   await Promise.all(
-    [...new Set(rows.flatMap((r) => (r.pageId ? [r.pageId] : [])))].map(async (id) => {
+    [...new Set(ids)].map(async (id) => {
       levels.set(id, await getPageAccess(user, id).then((a) => a.level, () => null));
     }),
   );
@@ -155,7 +158,7 @@ export async function listNotifications(user: CurrentUser, limit = 30, opts: Inb
       actorName: r.actorName,
       pageId: canSee ? r.pageId : null,
       pageTitle: r.pageId ? (canSee ? r.pageTitle || "Naamloos" : null) : null,
-      itemOf: canSee && r.pageKind === "row" ? r.pageParent : null,
+      itemOf: canSee && r.pageKind === "row" && r.pageParent && levels.get(r.pageParent) ? r.pageParent : null,
       spaceId: r.spaceId,
       spaceName: r.spaceName,
       details,

@@ -7,6 +7,7 @@ import { updateAssignedTask } from "@/app/actions";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import { EditorSkeleton } from "@/components/Skeletons";
 import { showToast } from "@/components/Toast";
+import { ShareMenu } from "@/components/ShareMenu";
 import { Popover } from "../Popover";
 import { CheckButton, NoteTitle, PriorityMenu, ReminderMenu, reminderLabel, RepeatMenu } from "../notes-parts";
 import { noteDate } from "./shared";
@@ -101,6 +102,8 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
               </span>
             ) : null}
             <span className="tt-detail-spacer" />
+            {/* Delen met collega's: alleen je eigen notities en to-do's; wie mag delen, bepaalt de server. */}
+            {editableOf(selected) && selected.source !== "assigned" && <ShareMenu key={`share-${selected.id}`} pageId={selected.id} />}
             {selected.source === "notes" && editable && (pinProp || schemaEditable) && (
               <button
                 type="button"

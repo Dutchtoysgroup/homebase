@@ -899,7 +899,15 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
   const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
   const people = await (await import("./away")).activePeople();
   let perms: BoardPerms = NO_LIMITS;
-  const dbLevel = (await getPageAccessCached(user, access.page.parentId)).level;
+  // Een losse rij kan gedeeld zijn zonder de database erboven (bijvoorbeeld een notitie uit iemands privélijst).
+  // Dan geen rechten op de database: de rijpagina laadt gewoon, alleen zonder nieuwe keuzes en met de bordregels.
+  const dbLevel = await getPageAccessCached(user, access.page.parentId).then(
+    (a) => a.level,
+    (e) => {
+      if (e instanceof AccessError) return "none" as const;
+      throw e;
+    },
+  );
   if (full.board) perms = (await boardPerms(user, access.page.parentId, full, dbLevel)).perms;
   const schema = redactSchema(full, perms);
   // Relatievelden: de gekoppelde rijen (titels en keuzes). Bij een relatie naar de eigen database: de broertjes.
