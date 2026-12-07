@@ -66,7 +66,9 @@ describe("herinneringen: versturen", () => {
     await quickAddTodo(liv, "Nog eentje", "2026-11-30");
     await runReminders(now, { send });
     expect((await listNotifications(liv)).filter((n) => n.kind === "reminder")).toHaveLength(2);
-  });
+    // runReminders loopt alle collega's in de gedeelde testdatabase langs; naast de rest van de tests duurt dat in CI
+    // soms langer dan de standaard 5 seconden.
+  }, 30_000);
 
   it("doet niets vóór 8 uur", async () => {
     expect(await runReminders(new Date("2026-11-30T05:00:00Z"), { send: async () => {} })).toEqual({ reminders: 0, mails: 0, failed: 0 });
