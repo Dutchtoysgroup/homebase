@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { getUser, type CurrentUser } from "./access";
+import { getUserCached, type CurrentUser } from "./access";
 
 /**
  * De ingelogde gebruiker, vers uit de database (zodat uitzetten of beheerdersrechten direct gelden).
@@ -13,7 +13,7 @@ export const requireUser = cache(async (opts: { allowWithoutPrivacy?: boolean } 
   const session = await auth();
   const id = session?.user?.id;
   if (!id) redirect("/login");
-  const user = await getUser(id);
+  const user = await getUserCached(id);
   if (!user || !user.active) redirect("/login?fout=uitgezet");
   if (!user.privacyAcceptedAt && !opts.allowWithoutPrivacy) redirect("/privacy");
   // R4: "was vandaag actief" (eens per dag per proces; wacht er niet op).

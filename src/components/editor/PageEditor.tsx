@@ -1,6 +1,7 @@
 "use client";
 
 import "@blocknote/mantine/style.css";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as Y from "yjs";
@@ -8,7 +9,7 @@ import { Awareness } from "y-protocols/awareness";
 import { combineByGroup } from "@blocknote/core";
 import { filterSuggestionItems } from "@blocknote/core/extensions";
 import { withCollaboration } from "@blocknote/core/yjs";
-import * as coreLocales from "@blocknote/core/locales";
+import { nl as coreNl } from "@blocknote/core/locales";
 import { BlockNoteView } from "@blocknote/mantine";
 import {
   FormattingToolbar,
@@ -30,10 +31,11 @@ import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events"
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
-import { CalendarBlockView } from "./CalendarBlock";
-import { ChartBlockView } from "./ChartBlock";
-import { WorkBlockView } from "./WorkBlock";
 import { PageFilterBar } from "./PageFilterBar";
+
+const CalendarBlockView = dynamic(() => import("./CalendarBlock").then((m) => m.CalendarBlockView), { ssr: false });
+const ChartBlockView = dynamic(() => import("./ChartBlock").then((m) => m.ChartBlockView), { ssr: false });
+const WorkBlockView = dynamic(() => import("./WorkBlock").then((m) => m.WorkBlockView), { ssr: false });
 import { pageFilterStore } from "./page-filter-store";
 import { liveBoardIds } from "@/lib/page-filter";
 import { parseSources } from "@/lib/calendar-block";
@@ -86,7 +88,7 @@ renderers.chart = (props) => <ChartBlockView {...props} />;
 renderers.calendar = (props) => <CalendarBlockView {...props} />;
 renderers.work = (props) => <WorkBlockView {...props} />;
 
-const dictionary = { ...coreLocales.nl, multi_column: multiColumnLocales.nl };
+const dictionary = { ...coreNl, multi_column: multiColumnLocales.nl };
 
 // --- Hulpfuncties -------------------------------------------------------------------------
 
@@ -112,6 +114,7 @@ type SaveState = "opgeslagen" | "bezig" | "fout";
 export interface PageEditorProps {
   pageId: string;
   initialState: string | null;
+  initialUpdatedAt?: string | null;
   editable: boolean;
   userName: string;
   userId: string;
@@ -123,7 +126,7 @@ export interface PageEditorProps {
   onReady?: (focus: () => void) => void;
 }
 
-export default function PageEditor({ pageId, initialState, editable, userName, userId, compact, onDocChange, onReady }: PageEditorProps) {
+export default function PageEditor({ pageId, initialState, initialUpdatedAt, editable, userName, userId, compact, onDocChange, onReady }: PageEditorProps) {
   editorUser.id = userId;
   const doc = useMemo(() => {
     const d = new Y.Doc();
@@ -186,6 +189,8 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flushing = useRef(false);
   const lastLocalEdit = useRef(0);
+  const knownUpdatedAt = useRef<string | null>(initialUpdatedAt ?? null);
+  knownUpdatedAt.current = knownUpdatedAt.current ?? initialUpdatedAt ?? null;
 
   const flush = useCallback(async () => {
     if (flushing.current || !pending.current.length) return;
@@ -195,6 +200,7 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
     setSaveState("bezig");
     try {
       await pushDocUpdate(pageId, toB64(Y.mergeUpdates(batch)));
+      knownUpdatedAt.current = null;
       setSaveState(pending.current.length ? "bezig" : "opgeslagen");
     } catch (e) {
       pending.current = [...batch, ...pending.current];
@@ -281,9 +287,15 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
       if (stopped) return;
       if (document.visibilityState !== "visible") return schedule();
       try {
-        const res = await pullDocUpdates(pageId, toB64(Y.encodeStateVector(doc)), Date.now() - lastLocalEdit.current < 30_000);
+        const res = await pullDocUpdates(
+          pageId,
+          toB64(Y.encodeStateVector(doc)),
+          Date.now() - lastLocalEdit.current < 30_000,
+          knownUpdatedAt.current,
+        );
         if (stopped) return;
         if (res.update) Y.applyUpdate(doc, fromB64(res.update), REMOTE);
+        if (res.updatedAt) knownUpdatedAt.current = res.updatedAt;
         setOthers(res.others);
         const busy = res.others.length > 0 || Boolean(res.update) || Date.now() - lastLocalEdit.current < 60_000;
         delay = busy ? POLL_MS : Math.min(Math.round(delay * 1.5), POLL_MAX_MS);
@@ -300,7 +312,8 @@ export default function PageEditor({ pageId, initialState, editable, userName, u
     };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("focus", wake);
-    void pull();
+    // Niet direct bij openen opnieuw ophalen: de SSR gaf de nieuwste versie net mee; eerst rustig laten hydrateren.
+    timer = setTimeout(pull, initialUpdatedAt ? 1500 : 0);
     return () => {
       stopped = true;
       clearTimeout(timer);

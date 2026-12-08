@@ -33,7 +33,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
         <DesktopUpdate reminder={updateReminder} />
         {children}
       </div>
-      <Tour start={!seenTour} />
+      {!seenTour && <Tour start />}
       <Suspense fallback={null}>
         <ItemPanelHost />
       </Suspense>

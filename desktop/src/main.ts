@@ -314,7 +314,7 @@ function setupUpdater() {
     }
   });
   const check = () => autoUpdater.checkForUpdates().catch(() => undefined);
-  void check();
+  setTimeout(check, 5_000);
   setInterval(check, UPDATE_EVERY_MS);
 }
 
@@ -422,7 +422,7 @@ async function openNewPage() {
   openInApp(href ?? "/");
 }
 
-ipcMain.on("homebase:notifications-refresh", () => void refreshMeldingen());
+ipcMain.on("homebase:notifications-refresh", () => void refreshMeldingen(true));
 
 // --- Inloggen via de browser -------------------------------------------------------------------
 /** Wisselt de code uit de browser in het venster in; NextAuth zet de inlogcookie dan in de cookie-opslag van de app. */

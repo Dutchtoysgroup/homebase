@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
@@ -19,6 +20,9 @@ export const awayUntilNow = sql<string | null>`CASE WHEN ${users.awayUntil} >= $
 export function activePeople() {
   return db.select({ id: users.id, name: users.name, awayUntil: awayUntilNow }).from(users).where(eq(users.active, true)).orderBy(asc(users.name));
 }
+
+/** Zelfde als activePeople, maar binnen één serverweergave maar één keer opgevraagd. */
+export const activePeopleCached = cache(activePeople);
 
 export type Away = { awayUntil: string | null; standIn: { id: string; name: string } | null };
 

@@ -130,8 +130,9 @@ export function redactProps(props: Props, perms: BoardPerms): Props {
 
 /** Items zoals deze gebruiker ze mag zien: zonder items in verborgen groepen, zonder waarden van verborgen kolommen. */
 export function redactRows(rows: Row[], schema: DbSchema, perms: BoardPerms): Row[] {
-  if (!schema.board || perms.manage) return rows;
-  return rows.filter((r) => canSeeRow(schema, perms, r.props)).map((r) => ({ ...r, props: redactProps(r.props, perms) }));
+  if (!schema.board || perms.manage || (!perms.hiddenGroups.size && !perms.hiddenColumns.size)) return rows;
+  const visible = perms.hiddenGroups.size ? rows.filter((r) => canSeeRow(schema, perms, r.props)) : rows;
+  return perms.hiddenColumns.size ? visible.map((r) => ({ ...r, props: redactProps(r.props, perms) })) : visible;
 }
 
 export class BoardPermissionError extends Error {}

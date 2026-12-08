@@ -25,6 +25,16 @@ export async function loadDoc(user: CurrentUser, pageId: string): Promise<string
   return row?.doc ? toBase64(row.doc) : null;
 }
 
+/** Haalt het document én of er tekst op de pagina staat in één database-ronde op (zonder de hele searchText te sturen). */
+export async function loadDocWithMeta(user: CurrentUser, pageId: string): Promise<{ doc: string | null; hasText: boolean }> {
+  await getPageAccessCached(user, pageId);
+  const [row] = await db
+    .select({ doc: pages.doc, hasText: sql<boolean>`length(btrim(${pages.searchText})) > 0` })
+    .from(pages)
+    .where(eq(pages.id, pageId));
+  return { doc: row?.doc ? toBase64(row.doc) : null, hasText: Boolean(row?.hasText) };
+}
+
 /**
  * Een notitie openen in de TickTick-weergave: het document en of je mag bewerken, in één ronde. Dezelfde
  * rechtencontrole als het openen van de pagina zelf.
@@ -109,33 +119,45 @@ export interface PullResult {
   update: string | null;
   /** Andere mensen die de pagina nu open hebben. */
   others: { name: string; editing: boolean }[];
+  /** Laatste wijziging van de pagina, om bij ongewijzigde polls het doc over te slaan. */
+  updatedAt?: string;
 }
 
 /**
  * Haalt wijzigingen van anderen op sinds `stateVectorB64`, en meldt dat deze gebruiker de pagina open heeft.
  */
-export async function pullDoc(user: CurrentUser, pageId: string, stateVectorB64: string | null, editing: boolean): Promise<PullResult> {
-  await getPageAccess(user, pageId);
+export async function pullDoc(
+  user: CurrentUser,
+  pageId: string,
+  stateVectorB64: string | null,
+  editing: boolean,
+  knownUpdatedAt?: string | null,
+): Promise<PullResult> {
+  const access = await getPageAccess(user, pageId);
+  const updatedAt = access.page.updatedAt.toISOString();
+  const unchanged = Boolean(knownUpdatedAt && stateVectorB64 && knownUpdatedAt === updatedAt);
 
-  await db
-    .insert(pagePresence)
-    .values({ pageId, userId: user.id, editing, seenAt: new Date() })
-    .onConflictDoUpdate({ target: [pagePresence.pageId, pagePresence.userId], set: { editing, seenAt: new Date() } });
-
-  const others = await db
-    .select({ name: users.name, editing: pagePresence.editing })
-    .from(pagePresence)
-    .innerJoin(users, eq(users.id, pagePresence.userId))
-    .where(
-      and(
-        eq(pagePresence.pageId, pageId),
-        ne(pagePresence.userId, user.id),
-        gt(pagePresence.seenAt, sql`now() - make_interval(secs => ${PRESENCE_WINDOW_SECONDS})`),
+  const [, others, docRow] = await Promise.all([
+    db
+      .insert(pagePresence)
+      .values({ pageId, userId: user.id, editing, seenAt: new Date() })
+      .onConflictDoUpdate({ target: [pagePresence.pageId, pagePresence.userId], set: { editing, seenAt: new Date() } }),
+    db
+      .select({ name: users.name, editing: pagePresence.editing })
+      .from(pagePresence)
+      .innerJoin(users, eq(users.id, pagePresence.userId))
+      .where(
+        and(
+          eq(pagePresence.pageId, pageId),
+          ne(pagePresence.userId, user.id),
+          gt(pagePresence.seenAt, sql`now() - make_interval(secs => ${PRESENCE_WINDOW_SECONDS})`),
+        ),
       ),
-    );
+    unchanged ? Promise.resolve([]) : db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId)),
+  ]);
 
-  const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
   let update: string | null = null;
+  const row = docRow[0];
   if (row?.doc) {
     const doc = new Y.Doc();
     Y.applyUpdate(doc, new Uint8Array(row.doc));
@@ -144,7 +166,7 @@ export async function pullDoc(user: CurrentUser, pageId: string, stateVectorB64:
     if (diff.byteLength > 2) update = toBase64(diff);
     doc.destroy();
   }
-  return { update, others };
+  return { update, others, updatedAt };
 }
 
 /**

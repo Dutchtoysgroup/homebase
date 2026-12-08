@@ -50,6 +50,24 @@ export async function timeTotals(user: CurrentUser, pageIds: string[]): Promise<
   );
 }
 
+/** Zelfde totalen voor alle rijen van een database via een JOIN, zodat hij parallel met rowsOf kan draaien. */
+export async function timeTotalsForDatabase(user: CurrentUser, databaseId: string): Promise<Record<string, TimeTotals>> {
+  const rows = await db
+    .select({
+      pageId: timeEntries.pageId,
+      seconds: sql<number>`coalesce(sum(extract(epoch from (coalesce(${timeEntries.endedAt}, now()) - ${timeEntries.startedAt}))) filter (where not (${timeEntries.endedAt} is null and ${timeEntries.userId} = ${user.id})), 0)::float`,
+      mine: sql<string | null>`max(case when ${timeEntries.endedAt} is null and ${timeEntries.userId} = ${user.id} then ${timeEntries.startedAt} end)`,
+      others: sql<number>`count(*) filter (where ${timeEntries.endedAt} is null and ${timeEntries.userId} <> ${user.id})::int`,
+    })
+    .from(timeEntries)
+    .innerJoin(pages, eq(pages.id, timeEntries.pageId))
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+    .groupBy(timeEntries.pageId);
+  return Object.fromEntries(
+    rows.map((r) => [r.pageId, { seconds: Math.round(r.seconds), mine: r.mine ? new Date(r.mine).toISOString() : null, others: r.others }]),
+  );
+}
+
 async function requireRowEdit(user: CurrentUser, pageId: string) {
   const access = await getPageAccess(user, pageId);
   if (access.page.kind !== "row") throw new AccessError("Tijd houd je bij op een rij of item.");

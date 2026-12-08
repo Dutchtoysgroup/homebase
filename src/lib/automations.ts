@@ -751,6 +751,25 @@ export async function boardButtons(user: CurrentUser, boardId: string, schema: D
   });
 }
 
+/** Laadt de ruwe automatiseringen van een bord (kan parallel met rijen en rechten). */
+export async function loadBoardAutomations(boardId: string) {
+  return db.select().from(boardAutomations).where(eq(boardAutomations.pageId, boardId));
+}
+
+export function summarizeBoardAutomations(rows: Stored[], schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
+  const buttons = rows.flatMap((r) => {
+    if (!r.enabled) return [];
+    const a = parseStored(r);
+    return a && a.trigger.type === "button" && visibleTo(a, schema, perms) ? [{ id: r.id, label: a.trigger.label || "Uitvoeren" }] : [];
+  });
+  return { buttons, automationCount: rows.length };
+}
+
+/** Aantal automatiseringen én zichtbare knoppen in één database-ronde (voor het openen van een bord). */
+export async function boardAutomationSummary(boardId: string, schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
+  return summarizeBoardAutomations(await loadBoardAutomations(boardId), schema, perms);
+}
+
 /** Controleert of de gebruiker alles waarnaar de automatisering verwijst, mag gebruiken. */
 async function validate(user: CurrentUser, boardId: string, a: AutomationInput, schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
   const gp = schema.properties.find((p) => p.id === schema.board!.groupProperty)!;

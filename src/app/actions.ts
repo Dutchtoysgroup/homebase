@@ -77,9 +77,15 @@ export async function pushDocUpdate(pageId: string, update: string) {
   await docs.applyDocUpdate(user, id.parse(pageId), b64.parse(update));
 }
 
-export async function pullDocUpdates(pageId: string, stateVector: string | null, editing: boolean) {
+export async function pullDocUpdates(pageId: string, stateVector: string | null, editing: boolean, knownUpdatedAt?: string | null) {
   const user = await requireUser();
-  return docs.pullDoc(user, id.parse(pageId), stateVector === null ? null : b64.parse(stateVector), Boolean(editing));
+  return docs.pullDoc(
+    user,
+    id.parse(pageId),
+    stateVector === null ? null : b64.parse(stateVector),
+    Boolean(editing),
+    knownUpdatedAt ? z.string().max(40).parse(knownUpdatedAt) : null,
+  );
 }
 
 /** TickTick-weergave: een notitie openen in de editor rechts. */
@@ -572,7 +578,7 @@ export async function newNotesBlock() {
   return (await import("@/lib/notes")).notesBlockFor(user);
 }
 
-const loadOptions = z.object({ lazyArchive: z.boolean().optional(), loadedGroups: z.array(z.string().max(40)).max(200).optional() }).optional();
+const loadOptions = z.object({ lazyArchive: z.boolean().optional(), loadedGroups: z.array(z.string().max(40)).max(200).optional(), omitSelfRelated: z.boolean().optional() }).optional();
 
 /** Zonder opties: alle rijen (grafieken, tabellen). Het bord geeft `lazyArchive` mee (R5). */
 export async function getDatabaseData(databaseId: string, opts?: dbs.LoadOptions) {

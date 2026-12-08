@@ -853,8 +853,11 @@ function sortKey(row: Row, property: string, schema: DbSchema, ctx: Context): st
   return (v ?? "").toString().toLowerCase();
 }
 
+const NL_COLLATOR = new Intl.Collator("nl", { sensitivity: "base", numeric: true });
+
 export function applyView(rows: Row[], view: View, schema: DbSchema, ctx: Context): Row[] {
-  let out = rows.filter((r) => view.filters.every((f) => matches(r, f, schema, ctx)));
+  if (!view.filters.length && !view.sorts.length) return rows;
+  let out = view.filters.length ? rows.filter((r) => view.filters.every((f) => matches(r, f, schema, ctx))) : rows;
   if (view.sorts.length) {
     out = [...out].sort((a, b) => {
       for (const s of view.sorts) {
@@ -865,7 +868,7 @@ export function applyView(rows: Row[], view: View, schema: DbSchema, ctx: Contex
         const eb = kb === "" ? 1 : 0;
         if (ea !== eb) return ea - eb;
         // Tekst op zijn Nederlands (Émile bij de e, hoofdletters maken niet uit).
-        const c = typeof ka === "string" && typeof kb === "string" ? ka.localeCompare(kb, "nl", { sensitivity: "base", numeric: true }) : ka < kb ? -1 : ka > kb ? 1 : 0;
+        const c = typeof ka === "string" && typeof kb === "string" ? NL_COLLATOR.compare(ka, kb) : ka < kb ? -1 : ka > kb ? 1 : 0;
         if (c) return s.dir === "asc" ? c : -c;
       }
       return 0;

@@ -2,7 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { AccessError, type CurrentUser } from "./access";
+import { AccessError, getUserCached, type CurrentUser } from "./access";
 import { UPDATE_REMINDERS, type UpdateReminder } from "./update-reminder";
 import { DIGESTS, parseDeadlineMail, type DeadlineMail, type Digest } from "./digest-model";
 
@@ -34,10 +34,7 @@ export function parseDigest(v: unknown): Digest {
 }
 
 export async function getSettings(user: CurrentUser): Promise<Settings> {
-  const row = await db.query.users.findFirst({
-    where: eq(users.id, user.id),
-    columns: { narrowPages: true, updateReminder: true, deadlineReminders: true, reminderEmail: true, deadlineMail: true, digest: true, showAssigned: true },
-  });
+  const row = await getUserCached(user.id);
   if (!row) throw new AccessError("Dit account bestaat niet.");
   return {
     narrowPages: row.narrowPages,
@@ -60,13 +57,37 @@ export async function setSettings(user: CurrentUser, patch: Partial<Settings>): 
   if (patch.deadlineMail !== undefined) set.deadlineMail = parseDeadlineMail(patch.deadlineMail);
   if (patch.digest !== undefined) set.digest = parseDigest(patch.digest);
   if (patch.showAssigned !== undefined) set.showAssigned = patch.showAssigned;
-  if (Object.keys(set).length) await db.update(users).set(set).where(eq(users.id, user.id));
+  if (Object.keys(set).length) {
+    const [row] = await db
+      .update(users)
+      .set(set)
+      .where(eq(users.id, user.id))
+      .returning({
+        narrowPages: users.narrowPages,
+        updateReminder: users.updateReminder,
+        deadlineReminders: users.deadlineReminders,
+        reminderEmail: users.reminderEmail,
+        deadlineMail: users.deadlineMail,
+        digest: users.digest,
+        showAssigned: users.showAssigned,
+      });
+    if (!row) throw new AccessError("Dit account bestaat niet.");
+    return {
+      narrowPages: row.narrowPages,
+      updateReminder: parseUpdateReminder(row.updateReminder),
+      deadlineReminders: row.deadlineReminders,
+      reminderEmail: row.reminderEmail,
+      deadlineMail: parseDeadlineMail(row.deadlineMail),
+      digest: parseDigest(row.digest),
+      showAssigned: row.showAssigned,
+    };
+  }
   return getSettings(user);
 }
 
 /** De korte rondleiding (R4): al gezien? Leeg = hij start bij het volgende bezoek. */
 export async function tourDone(user: CurrentUser): Promise<boolean> {
-  const row = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { tourDoneAt: true } });
+  const row = await getUserCached(user.id);
   return Boolean(row?.tourDoneAt);
 }
 

@@ -112,7 +112,7 @@ const SMART_NAMES: Record<string, SmartKey> = {
 /** Toegewezen taken (borden en gedeelde databases) als items, als je die wilt zien. */
 export async function assignedItems(user: CurrentUser): Promise<NoteItem[]> {
   const { myTasks } = await import("./databases");
-  return (await myTasks(user)).filter((t) => t.source === "assigned").map(assignedItem);
+  return (await myTasks(user, { onlyAssigned: true })).map(assignedItem);
 }
 export function assignedItem(t: Task): NoteItem {
   const at = new Date().toISOString();
@@ -145,46 +145,57 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
  * items je hebt gedeeld, en met wie.
  */
 export async function sharedNotes(user: CurrentUser): Promise<{ items: NoteItem[]; mine: Record<string, string[]> }> {
-  const granted = await db
-    .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt, level: pageGrants.level })
-    .from(pageGrants)
-    .innerJoin(pages, eq(pages.id, pageGrants.pageId))
-    .where(and(eq(pageGrants.userId, user.id), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+  const [granted, own] = await Promise.all([
+    db
+      .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt, level: pageGrants.level })
+      .from(pageGrants)
+      .innerJoin(pages, eq(pages.id, pageGrants.pageId))
+      .where(and(eq(pageGrants.userId, user.id), eq(pages.kind, "row"), isNull(pages.deletedAt))),
+    personalDatabases(user),
+  ]);
   const parentIds = [...new Set(granted.flatMap((r) => (r.parentId ? [r.parentId] : [])))];
-  const [owners, parents] = parentIds.length
-    ? await Promise.all([
-        db
+  const ownIds = [own.notes, own.todo, own.calendar].filter((x): x is string => Boolean(x));
+  const [owners, parents, mineRows] = await Promise.all([
+    parentIds.length
+      ? db
           .select({ id: users.id, name: users.name, notes: users.notesPageId, todo: users.todoPageId, calendar: users.calendarPageId })
           .from(users)
-          .where(or(inArray(users.notesPageId, parentIds), inArray(users.todoPageId, parentIds), inArray(users.calendarPageId, parentIds))),
-        db.select({ id: pages.id, dbSchema: pages.dbSchema }).from(pages).where(and(inArray(pages.id, parentIds), eq(pages.kind, "database"), isNull(pages.deletedAt))),
-      ])
-    : [[], []];
+          .where(or(inArray(users.notesPageId, parentIds), inArray(users.todoPageId, parentIds), inArray(users.calendarPageId, parentIds)))
+      : Promise.resolve([]),
+    parentIds.length
+      ? db.select({ id: pages.id, dbSchema: pages.dbSchema }).from(pages).where(and(inArray(pages.id, parentIds), eq(pages.kind, "database"), isNull(pages.deletedAt)))
+      : Promise.resolve([]),
+    ownIds.length
+      ? db
+          .select({ pageId: pageGrants.pageId, name: users.name })
+          .from(pageGrants)
+          .innerJoin(pages, eq(pages.id, pageGrants.pageId))
+          .innerJoin(users, eq(users.id, pageGrants.userId))
+          .where(and(inArray(pages.parentId, ownIds), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+          .orderBy(asc(users.name))
+      : Promise.resolve([]),
+  ]);
+  const schemaByParent = new Map(parents.map((p) => [p.id, dbSchemaSchema.parse(p.dbSchema)]));
+  const ownerByDb = new Map<string, (typeof owners)[number]>();
+  for (const o of owners) {
+    if (o.id === user.id) continue;
+    if (o.notes) ownerByDb.set(o.notes, o);
+    if (o.todo) ownerByDb.set(o.todo, o);
+    if (o.calendar) ownerByDb.set(o.calendar, o);
+  }
   const items: NoteItem[] = [];
   for (const r of granted) {
-    const owner = owners.find((o) => o.id !== user.id && [o.notes, o.todo, o.calendar].includes(r.parentId));
-    const parent = parents.find((p) => p.id === r.parentId);
-    if (!owner || !parent) continue; // geen notitie of to-do (bijvoorbeeld een los item van een bord)
-    const schema = dbSchemaSchema.parse(parent.dbSchema);
+    if (!r.parentId) continue;
+    const owner = ownerByDb.get(r.parentId);
+    const schema = schemaByParent.get(r.parentId);
+    if (!owner || !schema) continue; // geen notitie of to-do (bijvoorbeeld een los item van een bord)
     const row = { id: r.id, title: r.title, props: (r.props as Props | null) ?? {}, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() };
     const [item] = owner.notes === r.parentId ? notesItems(schema, notesViewOf(schema), [row]) : todoItems(schema, [row]);
     if (!item) continue;
-    items.push({ ...item, source: "shared", listId: SHARED_LIST, dbId: r.parentId!, pinned: false, tag: { name: `Van ${firstName(owner.name)}`, color: "gray" }, editable: can.edit(r.level) });
+    items.push({ ...item, source: "shared", listId: SHARED_LIST, dbId: r.parentId, pinned: false, tag: { name: `Van ${firstName(owner.name)}`, color: "gray" }, editable: can.edit(r.level) });
   }
-
-  const own = await personalDatabases(user);
-  const ownIds = [own.notes, own.todo, own.calendar].filter((x): x is string => Boolean(x));
   const mine: Record<string, string[]> = {};
-  if (ownIds.length) {
-    const rows = await db
-      .select({ pageId: pageGrants.pageId, name: users.name })
-      .from(pageGrants)
-      .innerJoin(pages, eq(pages.id, pageGrants.pageId))
-      .innerJoin(users, eq(users.id, pageGrants.userId))
-      .where(and(inArray(pages.parentId, ownIds), eq(pages.kind, "row"), isNull(pages.deletedAt)))
-      .orderBy(asc(users.name));
-    for (const r of rows) (mine[r.pageId] ??= []).push(r.name);
-  }
+  for (const r of mineRows) (mine[r.pageId] ??= []).push(r.name);
   return { items, mine };
 }
 

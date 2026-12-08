@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pages, rowAssignees, spaces, users } from "@/db/schema";
+import { boardRules, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, getPageAccessCached } from "./access";
 import {
@@ -21,6 +21,7 @@ import {
 import {
   addDays,
   cleanValue,
+  columnFits,
   textTooLong,
   dayOf,
   dbSchemaSchema,
@@ -78,6 +79,10 @@ export interface LoadOptions {
   /** Archiefgroepen niet meesturen, behalve `loadedGroups` (het bord in de browser). */
   lazyArchive?: boolean;
   loadedGroups?: string[];
+  /** Zelf-relatie (zoals subitems) niet dubbel over de lijn sturen; de browser vult hem zelf uit `rows`. */
+  omitSelfRelated?: boolean;
+  /** Altijd tekst-voorvertoningen meegeven in één query met de rijen (o.a. To Do / Kalender op /notities). */
+  includePreviews?: boolean;
 }
 
 /** De archiefgroepen die nu niet mee hoeven. */
@@ -174,10 +179,9 @@ async function boardPerms(user: CurrentUser, databaseId: string, schema: DbSchem
   return { perms: resolveBoardPerms(rules, user.id, can.manage(level)), rules };
 }
 
-async function automationSummary(user: CurrentUser, boardId: string, schema: DbSchema, perms: BoardPerms) {
-  const { boardButtons } = await import("./automations");
-  const [{ n }] = await db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM board_automations WHERE page_id = ${boardId}`);
-  return { buttons: await boardButtons(user, boardId, schema, perms), automationCount: n };
+async function automationSummary(boardId: string, schema: DbSchema, perms: BoardPerms) {
+  const { boardAutomationSummary } = await import("./automations");
+  return boardAutomationSummary(boardId, schema, perms);
 }
 
 /** Kolommen en groepen met een regel: die richt alleen iemand met volledige toegang anders in. */
@@ -245,10 +249,36 @@ async function rowsOf(databaseId: string) {
     .orderBy(asc(pages.position), asc(pages.createdAt));
 }
 
+async function rowsWithPreviewsOf(databaseId: string) {
+  return db
+    .select({
+      ...rowColumns,
+      preview: sql<string>`left(regexp_replace(${pages.searchText}, '\\s+', ' ', 'g'), ${PREVIEW_CHARS})`,
+    })
+    .from(pages)
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+    .orderBy(asc(pages.position), asc(pages.createdAt));
+}
+
+function parseSchema(page: { kind: string; dbSchema: unknown }): DbSchema {
+  if (page.kind !== "database") throw new AccessError("Dit is geen database.");
+  return dbSchemaSchema.parse(page.dbSchema);
+}
+
 /** Gekoppelde databases die deze gebruiker mag lezen. Geen toegang = niet meegegeven (titels tonen dan "…"). */
-async function relatedFor(user: CurrentUser, schema: DbSchema, selfId: string, selfRows: Row[], selfTitle: string) {
-  const ids = [...new Set(schema.properties.flatMap((p) => (p.type === "relation" && p.relation ? [p.relation.databaseId] : [])))];
+async function relatedFor(
+  user: CurrentUser,
+  schema: DbSchema,
+  selfId: string,
+  selfRows: Row[],
+  selfTitle: string,
+  opts: { omitSelf?: boolean; onlyDbIds?: Set<string> } = {},
+) {
+  const ids = [...new Set(schema.properties.flatMap((p) => (p.type === "relation" && p.relation ? [p.relation.databaseId] : [])))].filter(
+    (id) => (!opts.omitSelf || id !== selfId) && (!opts.onlyDbIds || opts.onlyDbIds.has(id)),
+  );
   const related: Record<string, RelatedDb> = {};
+  if (!ids.length) return related;
   await Promise.all(
     ids.map(async (id) => {
       if (id === selfId) {
@@ -259,9 +289,9 @@ async function relatedFor(user: CurrentUser, schema: DbSchema, selfId: string, s
       try {
         const a = await getPageAccessCached(user, id);
         if (a.page.kind !== "database" || a.page.deletedAt) return;
-        const relSchema = await loadSchema(id);
-        const { perms } = await boardPerms(user, id, relSchema, a.level);
-        related[id] = { id, title: a.page.title, schema: redactSchema(relSchema, perms), rows: redactRows((await rowsOf(id)).map(toRow), relSchema, perms), canCreate: can.edit(a.level) };
+        const relSchema = parseSchema(a.page);
+        const [{ perms }, relRows] = await Promise.all([boardPerms(user, id, relSchema, a.level), rowsOf(id)]);
+        related[id] = { id, title: a.page.title, schema: redactSchema(relSchema, perms), rows: redactRows(relRows.map(toRow), relSchema, perms), canCreate: can.edit(a.level) };
       } catch {
         /* geen toegang */
       }
@@ -329,30 +359,39 @@ export async function createDatabase(
 export async function hasDefaultTemplate(user: CurrentUser, databaseId: string): Promise<boolean> {
   const access = await getPageAccessCached(user, databaseId);
   if (access.page.kind !== "database") return false;
-  return Boolean((await loadSchema(databaseId)).templates?.some((t) => t.default));
+  return Boolean(parseSchema(access.page).templates?.some((t) => t.default));
 }
 
 /** De notitielijst bijwerken na het bewerken: alleen de voorvertoningen, zonder de hele database opnieuw te laden. */
 export async function notePreviews(user: CurrentUser, databaseId: string): Promise<Record<string, string>> {
   const access = await getPageAccessCached(user, databaseId);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
-  const fullSchema = await loadSchema(databaseId);
-  const { perms } = await boardPerms(user, databaseId, fullSchema, access.level);
-  const rows = redactRows((await rowsOf(databaseId)).map(toRow), fullSchema, perms);
-  return rowPreviews(rows.map((r) => r.id));
+  const fullSchema = parseSchema(access.page);
+  const [{ perms }, found] = await Promise.all([boardPerms(user, databaseId, fullSchema, access.level), rowsWithPreviewsOf(databaseId)]);
+  const out: Record<string, string> = {};
+  for (const r of found) {
+    if (!canSeeRow(fullSchema, perms, r.props as Props | null)) continue;
+    const t = r.preview.trim();
+    if (t) out[r.id] = t;
+  }
+  return out;
 }
 
 export async function getDatabase(user: CurrentUser, databaseId: string, opts: LoadOptions = {}): Promise<DatabaseData> {
   const access = await getPageAccessCached(user, databaseId);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
-  const cursor = await makeCursor(databaseId);
-  const fullSchema = await loadSchema(databaseId);
+  const fullSchema = parseSchema(access.page);
   const skip = skippedGroups(fullSchema, opts);
-  const [everyRow, people, { perms, rules }] = await Promise.all([
-    rowsOf(databaseId).then((found) => found.map(toRow)),
-    import("./away").then((m) => m.activePeople()),
+  const wantPreviews = Boolean(opts.includePreviews) || fullSchema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title);
+  const hasTime = fullSchema.properties.some((p) => p.type === "timeTracking");
+  const [cursor, rawRows, people, { perms, rules }, rawCommentCounts, rawTime, rawAutomations] = await Promise.all([
+    makeCursor(databaseId),
+    wantPreviews ? rowsWithPreviewsOf(databaseId) : rowsOf(databaseId),
+    import("./away").then((m) => m.activePeopleCached()),
     boardPerms(user, databaseId, fullSchema, access.level),
+    import("./comments").then((m) => m.openThreadCountsForDatabase(databaseId)),
+    hasTime ? import("./time-tracking").then((m) => m.timeTotalsForDatabase(user, databaseId)) : Promise.resolve(undefined),
+    fullSchema.board ? import("./automations").then((m) => m.loadBoardAutomations(databaseId)) : Promise.resolve(undefined),
   ]);
+  const everyRow = rawRows.map(toRow);
   // Dichte archiefgroepen (R5): die items gaan niet mee, alleen het aantal.
   const counted = skip.size ? tally(fullSchema, databaseId, perms, skip, new Map(everyRow.map((r) => [r.id, r.props]))) : null;
   const allRows = counted ? everyRow.filter((r) => !skip.has(counted.groupFor(r.props))) : everyRow;
@@ -360,6 +399,45 @@ export async function getDatabase(user: CurrentUser, databaseId: string, opts: L
   const schema = redactSchema(fullSchema, perms);
   const rows = redactRows(allRows, fullSchema, perms);
   const canEdit = can.edit(access.level) && !access.page.deletedAt;
+
+  const filteredOut = rows.length !== everyRow.length;
+  const visibleIds = filteredOut || wantPreviews ? new Set(rows.map((r) => r.id)) : null;
+
+  let previews: Record<string, string> | undefined;
+  if (wantPreviews) {
+    previews = {};
+    for (const r of rawRows as { id: string; preview?: string }[]) {
+      if (filteredOut && !visibleIds!.has(r.id)) continue;
+      const t = r.preview?.trim();
+      if (t) previews[r.id] = t;
+    }
+  }
+
+  let commentCounts = rawCommentCounts;
+  if (filteredOut) {
+    commentCounts = {};
+    for (const [id, n] of Object.entries(rawCommentCounts)) if (visibleIds!.has(id)) commentCounts[id] = n;
+  }
+
+  let time = schema.properties.some((p) => p.type === "timeTracking") ? rawTime : undefined;
+  if (time && filteredOut) {
+    const kept: typeof time = {};
+    for (const [id, t] of Object.entries(time)) if (visibleIds!.has(id)) kept[id] = t;
+    time = kept;
+  }
+
+  const autoSum =
+    fullSchema.board && rawAutomations
+      ? (await import("./automations")).summarizeBoardAutomations(rawAutomations, fullSchema, perms)
+      : undefined;
+
+  const hasRelation = schema.properties.some(
+    (p) => p.type === "relation" && p.relation?.databaseId && (!opts.omitSelfRelated || p.relation.databaseId !== databaseId),
+  );
+  const related = hasRelation
+    ? await relatedFor(user, schema, databaseId, rows, access.page.title, { omitSelf: opts.omitSelfRelated })
+    : {};
+
   return {
     id: databaseId,
     title: access.page.title,
@@ -369,11 +447,11 @@ export async function getDatabase(user: CurrentUser, databaseId: string, opts: L
     canEditSchema: canEdit && (!schema.locked || can.manage(access.level)),
     canManage: can.manage(access.level),
     people,
-    related: await relatedFor(user, schema, databaseId, rows, access.page.title),
-    commentCounts: await (await import("./comments")).openThreadCounts(rows.map((r) => r.id)),
-    ...(schema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title) ? { previews: await rowPreviews(rows.map((r) => r.id)) } : {}),
-    ...(schema.properties.some((p) => p.type === "timeTracking") ? { time: await (await import("./time-tracking")).timeTotals(user, rows.map((r) => r.id)) } : {}),
-    ...(fullSchema.board
+    related,
+    commentCounts,
+    ...(previews !== undefined ? { previews } : {}),
+    ...(time !== undefined ? { time } : {}),
+    ...(fullSchema.board && autoSum
       ? {
           board: {
             manage: perms.manage,
@@ -382,7 +460,7 @@ export async function getDatabase(user: CurrentUser, databaseId: string, opts: L
             lockedColumns: rules.filter((r) => r.targetType === "column" && !perms.hiddenColumns.has(r.targetId)).map((r) => r.targetId),
             lockedGroups: rules.filter((r) => r.targetType === "group" && !perms.hiddenGroups.has(r.targetId)).map((r) => r.targetId),
             ...(perms.manage ? { rules } : {}),
-            ...(await automationSummary(user, databaseId, fullSchema, perms)),
+            ...autoSum,
             ...(counted ? { archived: counted.archived } : {}),
           },
         }
@@ -394,22 +472,25 @@ export async function getDatabase(user: CurrentUser, databaseId: string, opts: L
 /** De items van één (archief)groep, als je hem openklapt (R5). */
 export async function getGroupRows(user: CurrentUser, databaseId: string, groupId: string) {
   const access = await getPageAccessCached(user, databaseId);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
-  const fullSchema = await loadSchema(databaseId);
+  const fullSchema = parseSchema(access.page);
   const gp = fullSchema.board?.groupProperty;
   if (!gp) throw new AccessError("Dit is geen bord.");
-  const { perms } = await boardPerms(user, databaseId, fullSchema, access.level);
+  const [{ perms }, allRaw] = await Promise.all([boardPerms(user, databaseId, fullSchema, access.level), rowsOf(databaseId)]);
   if (!perms.manage && perms.hiddenGroups.has(groupId)) return { rows: [] as Row[], commentCounts: {} as Record<string, number> };
   // Ook subitems waarvan het hoofditem in deze groep staat (groupResolver).
-  const all = (await rowsOf(databaseId)).map(toRow);
+  const all = allRaw.map(toRow);
   const groupFor = groupResolver(fullSchema, databaseId, new Map(all.map((r) => [r.id, r.props])));
   const rows = redactRows(all.filter((r) => groupFor(r.props) === groupId), fullSchema, perms);
   const ids = rows.map((r) => r.id);
   const schema = redactSchema(fullSchema, perms);
+  const [commentCounts, time] = await Promise.all([
+    ids.length ? import("./comments").then((m) => m.openThreadCounts(ids)) : Promise.resolve({}),
+    ids.length && schema.properties.some((p) => p.type === "timeTracking") ? import("./time-tracking").then((m) => m.timeTotals(user, ids)) : Promise.resolve(undefined),
+  ]);
   return {
     rows,
-    commentCounts: ids.length ? await (await import("./comments")).openThreadCounts(ids) : {},
-    ...(ids.length && schema.properties.some((p) => p.type === "timeTracking") ? { time: await (await import("./time-tracking")).timeTotals(user, ids) } : {}),
+    commentCounts,
+    ...(time !== undefined ? { time } : {}),
   };
 }
 
@@ -446,45 +527,66 @@ const CHANGE_OVERLAP_MS = 5_000;
 
 export async function getDatabaseChanges(user: CurrentUser, databaseId: string, since: string, opts: LoadOptions = {}): Promise<DatabaseChanges> {
   const access = await getPageAccessCached(user, databaseId);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  const fullSchema = parseSchema(access.page);
   const [at, schemaAt] = since.split("|");
   const from = new Date(new Date(at).getTime() - CHANGE_OVERLAP_MS);
   if (Number.isNaN(from.getTime())) throw new AccessError("Ongeldig tijdstip.");
-  const cursor = await makeCursor(databaseId);
-  // Het schema (of de titel) veranderde, of de database is weg: dan laadt de browser alles opnieuw.
-  if (!schemaAt || cursor.split("|")[1] !== schemaAt || access.page.deletedAt) {
-    return { cursor, rows: [], removed: [], total: 0, commentCounts: {}, schemaChanged: true };
-  }
-  const fullSchema = await loadSchema(databaseId);
   const skip = skippedGroups(fullSchema, opts);
-  const [changed, { perms }, index] = await Promise.all([
+  const [cursor, { perms }, changed] = await Promise.all([
+    makeCursor(databaseId),
+    boardPerms(user, databaseId, fullSchema, access.level),
     db
       .select({ ...rowColumns, deletedAt: pages.deletedAt, parentId: pages.parentId })
       .from(pages)
       .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), sql`${pages.changedAt} > ${from.toISOString()}`)),
-    boardPerms(user, databaseId, fullSchema, access.level),
-    rowIndex(databaseId),
   ]);
-  const { total, archived, groupFor } = tally(fullSchema, databaseId, perms, skip, index);
+  // Het schema (of de titel) veranderde, of de database is weg: dan laadt de browser alles opnieuw.
+  if (!schemaAt || cursor.split("|")[1] !== schemaAt || access.page.deletedAt) {
+    return { cursor, rows: [], removed: [], total: 0, commentCounts: {}, schemaChanged: true };
+  }
+  const needsTally = skip.size > 0 || (!perms.manage && perms.hiddenGroups.size > 0);
+  let total: number;
+  let archived: Record<string, number> = {};
+  let groupFor: ((props: Props | null | undefined) => string) | null = null;
+  if (needsTally) {
+    const index = await rowIndex(databaseId);
+    const t = tally(fullSchema, databaseId, perms, skip, index);
+    total = t.total;
+    archived = t.archived;
+    groupFor = t.groupFor;
+  } else {
+    const [cnt] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(pages)
+      .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+    total = cnt?.n ?? 0;
+  }
   const rows: Row[] = [];
   const removed: string[] = [];
   for (const r of changed) {
     const row = toRow(r);
-    if (r.deletedAt || !canSeeRow(fullSchema, perms, row.props) || skip.has(groupFor(row.props))) removed.push(row.id);
+    if (r.deletedAt || !canSeeRow(fullSchema, perms, row.props) || (groupFor && skip.has(groupFor(row.props)))) removed.push(row.id);
     else rows.push(row);
   }
   const visible = redactRows(rows, fullSchema, perms);
   const ids = visible.map((r) => r.id);
   const schema = redactSchema(fullSchema, perms);
+  const [commentCounts, previews, time] = ids.length
+    ? await Promise.all([
+        import("./comments").then((m) => m.openThreadCounts(ids)),
+        schema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title) ? rowPreviews(ids) : Promise.resolve(undefined),
+        schema.properties.some((p) => p.type === "timeTracking") ? import("./time-tracking").then((m) => m.timeTotals(user, ids)) : Promise.resolve(undefined),
+      ])
+    : [{}, undefined, undefined];
   return {
     cursor,
     rows: visible,
     removed,
     total,
     schemaChanged: false,
-    commentCounts: ids.length ? await (await import("./comments")).openThreadCounts(ids) : {},
-    ...(ids.length && (schema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title)) ? { previews: await rowPreviews(ids) } : {}),
-    ...(ids.length && schema.properties.some((p) => p.type === "timeTracking") ? { time: await (await import("./time-tracking")).timeTotals(user, ids) } : {}),
+    commentCounts,
+    ...(previews !== undefined ? { previews } : {}),
+    ...(time !== undefined ? { time } : {}),
     ...(skip.size ? { archived } : {}),
   };
 }
@@ -896,38 +998,70 @@ export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: str
 export async function getRowContext(user: CurrentUser, rowId: string) {
   const access = await getPageAccessCached(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) return null;
-  const full = await loadSchema(access.page.parentId);
-  const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
-  const people = await (await import("./away")).activePeople();
-  let perms: BoardPerms = NO_LIMITS;
-  // Een losse rij kan gedeeld zijn zonder de database erboven (bijvoorbeeld een notitie uit iemands privélijst).
-  // Dan geen rechten op de database: de rijpagina laadt gewoon, alleen zonder nieuwe keuzes en met de bordregels.
-  const dbLevel = await getPageAccessCached(user, access.page.parentId).then(
-    (a) => a.level,
-    (e) => {
-      if (e instanceof AccessError) return "none" as const;
-      throw e;
-    },
-  );
-  if (full.board) perms = (await boardPerms(user, access.page.parentId, full, dbLevel)).perms;
+  const dbId = access.page.parentId;
+  const parentMeta = access.ancestors.at(-1)?.id === dbId ? access.ancestors.at(-1)! : null;
+  const [full, people, dbLevel] = await Promise.all([
+    parentMeta ? Promise.resolve(parseSchema(parentMeta)) : loadSchema(dbId),
+    import("./away").then((m) => m.activePeopleCached()),
+    // Een losse rij kan gedeeld zijn zonder de database erboven (bijvoorbeeld een notitie uit iemands privélijst).
+    // Dan geen rechten op de database: de rijpagina laadt gewoon, alleen zonder nieuwe keuzes en met de bordregels.
+    getPageAccessCached(user, dbId).then(
+      (a) => a.level,
+      (e) => {
+        if (e instanceof AccessError) return "none" as const;
+        throw e;
+      },
+    ),
+  ]);
+  const perms = full.board ? (await boardPerms(user, dbId, full, dbLevel)).perms : NO_LIMITS;
   const schema = redactSchema(full, perms);
-  // Relatievelden: de gekoppelde rijen (titels en keuzes). Bij een relatie naar de eigen database: de broertjes.
-  const relations = schema.properties.filter((p) => p.type === "relation" && p.relation);
-  let related: Record<string, RelatedDb> = {};
-  if (relations.length) {
-    const parent = await db.select({ title: pages.title }).from(pages).where(eq(pages.id, access.page.parentId));
-    const selfRows = relations.some((p) => p.relation!.databaseId === access.page.parentId)
-      ? redactRows((await rowsOf(access.page.parentId)).map(toRow), full, perms)
-      : [];
-    related = await relatedFor(user, schema, access.page.parentId, selfRows, parent[0]?.title ?? "");
-  }
+  const rawProps = (access.page.props as Props | null) ?? {};
+  const redactedProps = redactProps(rawProps, perms);
+  const isSub = isSubitemRow(schema, redactedProps);
+
+  // Relatievelden: alleen ophalen wat deze rij echt toont (een normaal item toont het verborgen veld Hoofditem niet).
+  const visibleRelations = schema.properties.filter(
+    (p) =>
+      p.type === "relation" &&
+      p.relation &&
+      !(p.subitems && !(Array.isArray(redactedProps[p.id]) && (redactedProps[p.id] as unknown[]).length)) &&
+      columnFits(p, isSub),
+  );
+  const selfRelations = visibleRelations.filter((p) => p.relation!.databaseId === dbId);
+  const onlySubitemSelf = selfRelations.length > 0 && selfRelations.every((p) => p.subitems);
+  const otherDbIds = new Set(visibleRelations.map((p) => p.relation!.databaseId).filter((id) => id !== dbId));
+
+  const loadRelated = async (): Promise<Record<string, RelatedDb>> => {
+    if (!visibleRelations.length) return {};
+    const parentTitle = parentMeta?.title ?? (await db.select({ title: pages.title }).from(pages).where(eq(pages.id, dbId)))[0]?.title ?? "";
+    const out = otherDbIds.size ? await relatedFor(user, schema, dbId, [], parentTitle, { omitSelf: true, onlyDbIds: otherDbIds }) : {};
+    if (selfRelations.length) {
+      let selfRows: Row[];
+      if (onlySubitemSelf) {
+        const linkedIds = [...new Set(selfRelations.flatMap((p) => (Array.isArray(redactedProps[p.id]) ? (redactedProps[p.id] as string[]) : [])))];
+        const found = linkedIds.length
+          ? await db.select(rowColumns).from(pages).where(and(inArray(pages.id, linkedIds), eq(pages.parentId, dbId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+          : [];
+        selfRows = redactRows(found.map(toRow), full, perms);
+      } else {
+        selfRows = redactRows((await rowsOf(dbId)).map(toRow), full, perms);
+      }
+      out[dbId] = { id: dbId, title: parentTitle, schema, rows: selfRows, canCreate: can.edit(dbLevel) };
+    }
+    return out;
+  };
+
+  const [related, time] = await Promise.all([
+    loadRelated(),
+    schema.properties.some((p) => p.type === "timeTracking") ? import("./time-tracking").then((m) => m.timeTotals(user, [rowId])) : Promise.resolve({}),
+  ]);
   return {
-    databaseId: access.page.parentId,
+    databaseId: dbId,
     schema,
-    props: redactProps((row?.props as Props | null) ?? {}, perms),
+    props: redactedProps,
     people,
     related,
-    time: schema.properties.some((p) => p.type === "timeTracking") ? await (await import("./time-tracking")).timeTotals(user, [rowId]) : {},
+    time,
     /** Bord: kolommen die je ziet maar niet mag aanpassen. */
     readOnly: [...perms.readOnlyColumns],
     /** Nieuwe keuzes maken vanuit een cel: niet in een vergrendelde database, behalve met volledige toegang. */
@@ -942,35 +1076,73 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
 export async function itemPanel(user: CurrentUser, rowId: string) {
   const access = await getPageAccessCached(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
-  const ctx = (await getRowContext(user, rowId))!;
-  const data = await getDatabase(user, ctx.databaseId);
-  const schema = data.schema;
-  const row = data.rows.find((r) => r.id === rowId);
+  const dbId = access.page.parentId;
+  const parentMeta = access.ancestors.at(-1)?.id === dbId ? access.ancestors.at(-1)! : null;
+  const [ctx, reminder, dbMeta] = await Promise.all([
+    getRowContext(user, rowId).then((x) => x!),
+    import("./reminders").then((m) => m.reminderOf(user.id, rowId)),
+    parentMeta
+      ? Promise.resolve({ title: parentMeta.title, dbSchema: parentMeta.dbSchema })
+      : db.select({ title: pages.title, dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, dbId)).then((r) => r[0] ?? { title: "", dbSchema: null }),
+  ]);
+  const schema = ctx.schema;
+  const props = ctx.props;
   const groupProp = schema.board ? schema.properties.find((p) => p.id === schema.board!.groupProperty) : undefined;
-  const group = groupProp?.options?.find((o) => o.id === row?.props[groupProp.id]);
-  const subProp = subitemProperty(schema, ctx.databaseId);
-  const parentId = subProp && Array.isArray(row?.props[subProp.id]) ? ((row!.props[subProp.id] as string[])[0] ?? null) : null;
-  const parent = parentId ? data.rows.find((r) => r.id === parentId) : undefined;
-  const subStatus = firstOfType(schemaForLevel(schema, true), "status");
-  const subitems = subProp && !parentId
-    ? data.rows
-        .filter((r) => Array.isArray(r.props[subProp.id]) && (r.props[subProp.id] as string[])[0] === rowId)
+  const group = groupProp?.options?.find((o) => o.id === props[groupProp.id]);
+  const subProp = subitemProperty(schema, dbId);
+  const parentId = subProp && Array.isArray(props[subProp.id]) ? ((props[subProp.id] as string[])[0] ?? null) : null;
+
+  let parent: { id: string; title: string } | null = null;
+  let subitems: { id: string; title: string; statusName: string | null; statusColor: string | null; statusGroup: StatusGroup | null }[] = [];
+  if (subProp) {
+    const fullSchema = dbMeta.dbSchema ? dbSchemaSchema.parse(dbMeta.dbSchema) : schema;
+    const dbLevel = await getPageAccessCached(user, dbId).then((a) => a.level, () => "none" as const);
+    const { perms } = fullSchema.board ? await boardPerms(user, dbId, fullSchema, dbLevel) : { perms: NO_LIMITS };
+    if (parentId) {
+      const cachedParent = ctx.related[dbId]?.rows.find((r) => r.id === parentId);
+      if (cachedParent) {
+        parent = { id: cachedParent.id, title: cachedParent.title };
+      } else {
+        const [pRow] = await db
+          .select({ id: pages.id, title: pages.title, props: pages.props })
+          .from(pages)
+          .where(and(eq(pages.id, parentId), eq(pages.parentId, dbId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+        if (pRow && canSeeRow(fullSchema, perms, pRow.props as Props | null)) parent = { id: pRow.id, title: pRow.title };
+      }
+    } else {
+      const subRows = await db
+        .select({ id: pages.id, title: pages.title, props: pages.props })
+        .from(pages)
+        .where(
+          and(
+            eq(pages.parentId, dbId),
+            eq(pages.kind, "row"),
+            isNull(pages.deletedAt),
+            sql`${pages.props} -> ${subProp.id} @> ${JSON.stringify([rowId])}::jsonb`,
+          ),
+        )
+        .orderBy(asc(pages.position), asc(pages.createdAt));
+      const subStatus = firstOfType(schemaForLevel(schema, true), "status");
+      subitems = subRows
+        .filter((r) => canSeeRow(fullSchema, perms, r.props as Props | null))
         .map((r) => {
-          const o = subStatus?.options?.find((x) => x.id === r.props[subStatus.id]);
+          const rProps = redactProps((r.props as Props | null) ?? {}, perms);
+          const o = subStatus?.options?.find((x) => x.id === rProps[subStatus.id]);
           return { id: r.id, title: r.title, statusName: o?.name ?? null, statusColor: o?.color ?? null, statusGroup: o?.group ?? null };
-        })
-    : [];
+        });
+    }
+  }
   return {
     id: rowId,
     title: access.page.title,
     editable: can.edit(access.level) && !access.page.deletedAt,
-    database: { id: ctx.databaseId, title: data.title, isBoard: Boolean(schema.board) },
+    database: { id: dbId, title: dbMeta.title, isBoard: Boolean(schema.board) },
     group: group ? { name: group.name, color: group.color } : null,
-    parent: parent ? { id: parent.id, title: parent.title } : null,
+    parent,
     subitems,
     ctx,
     /** Jouw persoonlijke herinnering op dit item (R8). */
-    reminder: await (await import("./reminders")).reminderOf(user.id, rowId),
+    reminder,
   };
 }
 export type ItemPanelData = Awaited<ReturnType<typeof itemPanel>>;
@@ -1012,91 +1184,134 @@ export interface Task {
  * je bij een persoonsveld staat. "Open" = status niet in de groep Klaar, of in je Notities: Klaar niet aangevinkt.
  * Bron voor Overzicht, herinneringen, de overzichtsmail en de MCP-tool my_tasks.
  */
-export async function myTasks(user: CurrentUser): Promise<Task[]> {
+export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean } = {}): Promise<Task[]> {
   const { personalDatabases } = await import("./personal");
   const { noteDoneProperty, noteDueProperty, noteIsTask, statusDueProperty, listKind, PRIORITY_PROPERTY_NAME } = await import("./notes-model");
   const { noteListProperty, notesViewOf } = await import("./db-model");
   const p = await personalDatabases(user);
+  if (opts.onlyAssigned && !p.showAssigned) return [];
   const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
   const personalIds = [...ownIds, ...(p.notes ? [p.notes] : [])];
-  type TaskRow = { id: string; title: string; props: Props | null; db_id: string; db_title: string; db_schema: DbSchema };
-  /**
-   * Rijen die deze gebruiker mag zien (eigen ruimte, lid van de ruimte, of gedeeld), met een extra voorwaarde. Het
-   * schema van de database komt er hierna één keer per database bij (niet per rij: dat waren duizenden kopieën).
-   */
-  const visibleRows = (where: ReturnType<typeof sql>, tail: ReturnType<typeof sql> = sql``) =>
-    db.execute<Omit<TaskRow, "db_schema">>(sql`
-    WITH RECURSIVE granted AS (
-      SELECT g.page_id AS id FROM page_grants g WHERE g.user_id = ${user.id}
-      UNION
-      SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
-    )
-    SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title
-    FROM pages r
-    JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
-    JOIN spaces s ON s.id = r.space_id
-    WHERE r.kind = 'row' AND r.deleted_at IS NULL
-      AND (
-        (s.kind = 'private' AND s.owner_id = ${user.id})
-        OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
-        OR r.id IN (SELECT id FROM granted)
-      )
-      AND ${where}
-    ${tail}`);
-  const inPersonal = personalIds.length ? sql`r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}`), sql`, `)})` : sql`false`;
-  // Je eigen databases helemaal (zonder grens: met veel notities en afgevinkte exemplaren van herhalende taken vielen
-  // er anders taken weg). Uit je Notities alleen wat een open taak kan zijn (in een takenlijst, met een deadline of met
-  // het vinkje Klaar, en niet afgevinkt), zoals hieronder: gewone notities hoeven niet mee.
-  let notesFilter = sql`true`;
-  if (p.notes) {
-    const [n] = await db.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, p.notes));
-    const parsed = dbSchemaSchema.safeParse(n?.dbSchema);
-    if (parsed.success) {
-      const due = noteDueProperty(parsed.data);
-      const done = noteDoneProperty(parsed.data);
-      const listProp = noteListProperty(parsed.data, notesViewOf(parsed.data));
-      const taskLists = (listProp?.options ?? []).filter((o) => listKind(o) === "task").map((o) => o.id);
-      const isTask = sql.join(
-        [
-          due ? sql`jsonb_typeof(r.props->${due.id}) = 'object'` : sql`false`,
-          done ? sql`jsonb_typeof(r.props->${done.id}) = 'boolean'` : sql`false`,
-          listProp && taskLists.length ? sql`r.props->>${listProp.id} IN (${sql.join(taskLists.map((x) => sql`${x}`), sql`, `)})` : sql`false`,
-        ],
-        sql` OR `,
-      );
-      const notDone = done ? sql`coalesce(r.props->>${done.id}, '') <> 'true'` : sql`true`;
-      notesFilter = sql`(d.id <> ${p.notes} OR ((${isTask}) AND ${notDone}))`;
-    }
-  }
-  // Eén keer door de rijen: je eigen databases (zonder grens) en, als dat aan staat, wat je elders is toegewezen.
-  const found = await visibleRows(
-    sql`((${inPersonal} AND ${notesFilter}) OR ${p.showAssigned ? sql`(NOT ${inPersonal} AND r.id = ANY(ARRAY(SELECT a.row_id FROM ${rowAssignees} a WHERE a.user_id = ${user.id})))` : sql`false`})`,
-    sql`ORDER BY r.updated_at DESC`,
-  );
-  const personalSet = new Set(personalIds);
-  const own = found.filter((r) => personalSet.has(r.db_id));
-  // Toegewezen elders: via de werkindex (row_assignees), dus alleen rijen waar je echt in staat.
-  const assigned = found.filter((r) => !personalSet.has(r.db_id));
-  const dbIds = [...new Set([...own, ...assigned].map((r) => r.db_id))];
-  const schemaOf = new Map(
-    dbIds.length ? (await db.select({ id: pages.id, dbSchema: pages.dbSchema }).from(pages).where(inArray(pages.id, dbIds))).map((d) => [d.id, d.dbSchema as DbSchema]) : [],
-  );
-  const rows: TaskRow[] = [...own, ...assigned].map((r) => ({ ...r, db_schema: schemaOf.get(r.db_id)! }));
+  type TaskRow = { id: string; title: string; props: Props | null; db_id: string; db_title: string; db_schema: DbSchema; updated_at?: Date | string };
+  type RawTaskRow = Omit<TaskRow, "db_schema">;
 
-  // Borden met regels: alleen items en kolommen die jij mag zien. En per database: mag je er iets in aanpassen?
-  const boardIds = new Set(rows.filter((r) => r.db_schema?.board).map((r) => r.db_id));
+  // Je eigen databases en de aan jou toegewezen items uit andere borden lopen parallel, elk via hun eigen index.
+  const ownPromise: Promise<{ rows: RawTaskRow[]; parsedNotesSchema: DbSchema | null }> =
+    !opts.onlyAssigned && personalIds.length
+      ? (async () => {
+          let notesFilter = sql`true`;
+          let parsedNotesSchema: DbSchema | null = null;
+          if (p.notes) {
+            const [n] = await db.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, p.notes));
+            const parsed = dbSchemaSchema.safeParse(n?.dbSchema);
+            if (parsed.success) {
+              parsedNotesSchema = parsed.data;
+              const due = noteDueProperty(parsed.data);
+              const done = noteDoneProperty(parsed.data);
+              const listProp = noteListProperty(parsed.data, notesViewOf(parsed.data));
+              const taskLists = (listProp?.options ?? []).filter((o) => listKind(o) === "task").map((o) => o.id);
+              const isTask = sql.join(
+                [
+                  due ? sql`jsonb_typeof(r.props->${due.id}) = 'object'` : sql`false`,
+                  done ? sql`jsonb_typeof(r.props->${done.id}) = 'boolean'` : sql`false`,
+                  listProp && taskLists.length ? sql`r.props->>${listProp.id} IN (${sql.join(taskLists.map((x) => sql`${x}`), sql`, `)})` : sql`false`,
+                ],
+                sql` OR `,
+              );
+              const notDone = done ? sql`coalesce(r.props->>${done.id}, '') <> 'true'` : sql`true`;
+              notesFilter = sql`(d.id <> ${p.notes} OR ((${isTask}) AND ${notDone}))`;
+            }
+          }
+          const rows = await db.execute<RawTaskRow>(sql`
+            SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at
+            FROM pages r
+            JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
+            WHERE r.kind = 'row' AND r.deleted_at IS NULL
+              AND r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}::uuid`), sql`, `)})
+              AND ${notesFilter}
+            ORDER BY r.updated_at DESC`);
+          return { rows: [...rows], parsedNotesSchema };
+        })()
+      : Promise.resolve({ rows: [], parsedNotesSchema: null });
+
+  const inPersonal = personalIds.length ? sql`r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}::uuid`), sql`, `)})` : sql`false`;
+  const assignedPromise: Promise<RawTaskRow[]> = p.showAssigned
+    ? db
+        .execute<RawTaskRow>(sql`
+          WITH RECURSIVE granted AS (
+            SELECT g.page_id AS id FROM page_grants g WHERE g.user_id = ${user.id}
+            UNION
+            SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
+          )
+          SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at
+          FROM ${rowAssignees} a
+          JOIN pages r ON r.id = a.row_id AND r.kind = 'row' AND r.deleted_at IS NULL
+          JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
+          JOIN spaces s ON s.id = r.space_id
+          WHERE a.user_id = ${user.id}
+            AND NOT ${inPersonal}
+            AND (
+              (s.kind = 'private' AND s.owner_id = ${user.id})
+              OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
+              OR r.id IN (SELECT id FROM granted)
+            )
+          ORDER BY r.updated_at DESC`)
+        .then((r) => [...r])
+    : Promise.resolve([]);
+
+  const [{ rows: own, parsedNotesSchema }, assigned] = await Promise.all([ownPromise, assignedPromise]);
+  if (!own.length && !assigned.length) return [];
+  const dbIds = [...new Set([...own, ...assigned].map((r) => r.db_id))];
+  const [allRules, accessList] = await Promise.all([
+    db
+      .select({ pageId: boardRules.pageId, targetType: boardRules.targetType, targetId: boardRules.targetId, viewers: boardRules.viewers, editors: boardRules.editors })
+      .from(boardRules)
+      .where(inArray(boardRules.pageId, dbIds)),
+    Promise.all(dbIds.map((id) => getPageAccessCached(user, id).catch(() => null))),
+  ]);
+  const schemaOf = new Map<string, DbSchema>();
+  dbIds.forEach((id, idx) => {
+    const s = accessList[idx]?.page.dbSchema;
+    if (s) schemaOf.set(id, s as DbSchema);
+  });
+  const rows: TaskRow[] = [...own, ...assigned]
+    .filter((r) => schemaOf.has(r.db_id))
+    .map((r) => ({ ...r, db_schema: schemaOf.get(r.db_id)! }));
+
+  const rulesByBoard = new Map<string, BoardRule[]>();
+  for (const r of allRules) {
+    const list = rulesByBoard.get(r.pageId) ?? [];
+    list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: r.editors ?? null });
+    rulesByBoard.set(r.pageId, list);
+  }
   const permsOf = new Map<string, BoardPerms>();
   const editOf = new Map<string, boolean>();
-  await Promise.all(
-    dbIds.map(async (id) => {
-      const a = await getPageAccess(user, id).catch(() => null);
-      editOf.set(id, a ? can.edit(a.level) : false);
-      if (!boardIds.has(id)) return;
-      const rules = await loadBoardRules(id);
-      if (!rules.length) return;
-      permsOf.set(id, resolveBoardPerms(rules, user.id, a ? can.manage(a.level) : false));
-    }),
-  );
+  const redactedSchemaOf = new Map<string, DbSchema>();
+  const parsedNotesOf = new Map<string, DbSchema | null>();
+  dbIds.forEach((id, idx) => {
+    const a = accessList[idx];
+    editOf.set(id, a ? can.edit(a.level) : false);
+    const raw = schemaOf.get(id);
+    let perms: BoardPerms = NO_LIMITS;
+    if (raw?.board) {
+      const rules = rulesByBoard.get(id);
+      if (rules?.length) {
+        perms = resolveBoardPerms(rules, user.id, a ? can.manage(a.level) : false);
+        permsOf.set(id, perms);
+      }
+    }
+    if (raw) {
+      const red = redactSchema(raw, perms);
+      redactedSchemaOf.set(id, red);
+      if (id === p.notes) {
+        if (parsedNotesSchema && perms === NO_LIMITS) parsedNotesOf.set(id, parsedNotesSchema);
+        else {
+          const res = dbSchemaSchema.safeParse(red);
+          parsedNotesOf.set(id, res.success ? res.data : null);
+        }
+      }
+    }
+  });
 
   const notName = (name: string) => (x: { name: string }) => x.name.trim().toLowerCase() !== name.toLowerCase();
   const tasks: Task[] = [];
@@ -1104,18 +1319,19 @@ export async function myTasks(user: CurrentUser): Promise<Task[]> {
     const perms = permsOf.get(r.db_id) ?? NO_LIMITS;
     if (!canSeeRow(r.db_schema, perms, r.props)) continue;
     // Een subitem kijkt naar de subitemkolommen (eigen status, eigenaar en deadline), een item naar de itemkolommen.
-    const schema = schemaForLevel(redactSchema(r.db_schema, perms), isSubitemRow(r.db_schema, r.props));
+    const red = redactedSchemaOf.get(r.db_id) ?? r.db_schema;
+    const schema = schemaForLevel(red, isSubitemRow(r.db_schema, r.props));
     const props = redactProps(r.props ?? {}, perms);
     const source: Task["source"] = r.db_id === p.notes ? "notes" : ownIds.includes(r.db_id) ? "own" : "assigned";
     let date: Property | undefined | null;
     let list: Property | undefined | null;
     if (source === "notes") {
       // Alleen taken: in een takenlijst, of met een deadline of het vinkje Klaar. Afgevinkt telt niet.
-      const parsed = dbSchemaSchema.safeParse(schema);
-      if (!parsed.success) continue;
-      const done = noteDoneProperty(parsed.data);
-      date = noteDueProperty(parsed.data);
-      list = noteListProperty(parsed.data, notesViewOf(parsed.data));
+      const parsed = parsedNotesOf.get(r.db_id);
+      if (!parsed) continue;
+      const done = noteDoneProperty(parsed);
+      date = noteDueProperty(parsed);
+      list = noteListProperty(parsed, notesViewOf(parsed));
       const opt = list?.options?.find((o) => o.id === props[list!.id]);
       // Dezelfde regel als op het scherm Notities (noteIsTask); afgevinkt telt hier niet mee als open taak.
       if (done && props[done.id] === true) continue;

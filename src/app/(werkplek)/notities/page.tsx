@@ -20,23 +20,28 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   const params = await searchParams;
   const requested = params.db && UUID.test(params.db) ? params.db : null;
+  const personal = requested ? null : await personalDatabases(user);
   let databaseId: string;
   try {
-    databaseId = await notesDatabaseFor(user, requested);
+    databaseId = requested ? await notesDatabaseFor(user, requested) : (personal?.notes ?? (await notesDatabaseFor(user, null)));
   } catch (e) {
     if (e instanceof AccessError) notFound();
     throw e;
   }
-  const personal = requested ? null : await personalDatabases(user);
   const [data, todo, calendar, assigned, shared] = await Promise.all([
-    getDatabase(user, databaseId),
-    personal?.todo ? getDatabase(user, personal.todo).catch(() => null) : null,
-    personal?.calendar ? getDatabase(user, personal.calendar).catch(() => null) : null,
+    getDatabase(user, databaseId, { omitSelfRelated: true }),
+    personal?.todo ? getDatabase(user, personal.todo, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
+    personal?.calendar ? getDatabase(user, personal.calendar, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
     personal?.showAssigned ? assignedItems(user).catch(() => []) : [],
     // Gedeelde notities (slimme lijst Gedeeld): alleen bij je eigen Notities.
     personal ? sharedNotes(user).catch(() => ({ items: [], mine: {} })) : { items: [], mine: {} },
   ]);
-  const extraPreviews = await rowPreviews([...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned, ...shared.items].map((r) => r.id));
+  const externalIds = [...assigned, ...shared.items].map((r) => r.id);
+  const extraPreviews = {
+    ...(todo?.previews ?? {}),
+    ...(calendar?.previews ?? {}),
+    ...(externalIds.length ? await rowPreviews(externalIds) : {}),
+  };
   const all = [...data.rows, ...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned, ...shared.items];
   const selected = params.notitie && UUID.test(params.notitie) && all.some((r) => r.id === params.notitie) ? params.notitie : null;
   return (

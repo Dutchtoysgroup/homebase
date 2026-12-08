@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { favorites, pages, users } from "@/db/schema";
-import { AccessError, childPages, getPageAccessCached, listColleagues, listGrants } from "@/lib/access";
+import { users } from "@/db/schema";
+import { AccessError, childPages, getPageAccessCached, getSidebar, getUserCached, listColleaguesCached, listGrants } from "@/lib/access";
 import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { newDatabase, newPage, newPageFromTemplate, restore, share, trash, unshare } from "@/app/actions";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { getDatabase, getRowContext } from "@/lib/databases";
+import { isBoard as isBoardSchema } from "@/lib/board-model";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_LABELS } from "@/lib/page-templates";
 import { fillTemplate, pendingTemplate } from "@/lib/api/content";
@@ -18,7 +19,7 @@ import { EditorLoader } from "@/components/editor/EditorLoader";
 import { FavoriteButton } from "@/components/PageToggles";
 import { LiveTitle } from "@/lib/live-titles";
 import { MovePanel } from "@/components/MovePanel";
-import { loadDoc } from "@/lib/docs";
+import { loadDocWithMeta } from "@/lib/docs";
 import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Share2, Table2, Trash2 } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Comments } from "@/components/Comments";
@@ -69,32 +70,36 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
 
   const isDatabase = page.kind === "database";
   const isRow = page.kind === "row";
+  const boardPage = isDatabase && isBoardSchema(page.dbSchema);
+  const canManageBoard = manageable || (page.ownerId ?? page.createdBy) === user.id;
   // Sjabloonpagina die nog niet gevuld is (normaal gebeurt dat al bij aanmaken): nu op de server vullen, vóór het
   // laden van het document. Dan hangt het niet af van hoe lang de browser de pagina open houdt.
   if (editable && !isDatabase && pendingTemplate(page.content)) {
     await fillTemplate(user, page.id).catch((e) => console.error("Sjabloonpagina vullen mislukt", page.id, e));
   }
-  const [docState, children, grants, colleagues, fav, owner, dbData, rowCtx, me] = await Promise.all([
-    isDatabase ? Promise.resolve(null) : loadDoc(user, page.id),
+  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist] = await Promise.all([
+    isDatabase ? Promise.resolve(null) : loadDocWithMeta(user, page.id),
     childPages(page.id),
     manageable ? listGrants(page.id) : Promise.resolve([]),
-    manageable ? listColleagues() : Promise.resolve([]),
-    db.query.favorites.findFirst({ where: and(eq(favorites.userId, user.id), eq(favorites.pageId, page.id)) }),
-    space.ownerId ? db.query.users.findFirst({ where: eq(users.id, space.ownerId), columns: { name: true } }) : null,
-    isDatabase ? getDatabase(user, page.id, { lazyArchive: true }) : Promise.resolve(null),
+    manageable ? listColleaguesCached() : Promise.resolve([]),
+    getSidebar(user),
+    space.kind === "private" && space.ownerId && space.ownerId !== user.id
+      ? db.query.users.findFirst({ where: eq(users.id, space.ownerId), columns: { name: true } })
+      : Promise.resolve(null),
+    isDatabase ? getDatabase(user, page.id, { lazyArchive: true, omitSelfRelated: true }) : Promise.resolve(null),
     isRow ? getRowContext(user, page.id) : Promise.resolve(null),
-    db.query.users.findFirst({ where: eq(users.id, user.id), columns: { narrowPages: true } }),
+    getUserCached(user.id),
+    isDatabase || page.deletedAt ? Promise.resolve(false) : isFollowing(user.id, page.id),
+    boardPage && !page.deletedAt ? boardOwnerInfo(user, page.id).catch(() => null) : Promise.resolve(null),
+    boardPage && !page.deletedAt ? boardFollowLevel(user.id, page.id) : Promise.resolve("mentions" as const),
+    boardPage && !page.deletedAt && canManageBoard ? getBoardChecklist(user, page.id).catch(() => null) : Promise.resolve(null),
   ]);
+  const docState = docMeta?.doc ?? null;
+  const fav = !page.deletedAt && sidebar.favorites.some((f) => f.id === page.id);
+  const isBoard = Boolean(dbData?.schema.board);
   // Knoppen voor subpagina, sjabloon, bord en database alleen op een lege pagina: staat er al iets, dan heeft de
   // pagina een doel (subpagina's kunnen dan nog via de zijbalk of / in de tekst).
-  const [text] = isDatabase || isRow ? [] : await db.select({ t: pages.searchText }).from(pages).where(eq(pages.id, page.id));
-  const following = isDatabase ? false : await isFollowing(user.id, page.id);
-  // R40: eigenaar en archiveren, alleen bij een bord.
-  const ownerInfo = dbData?.schema.board && !page.deletedAt ? await boardOwnerInfo(user, page.id).catch(() => null) : null;
-  const followLevel = ownerInfo ? await boardFollowLevel(user.id, page.id) : "mentions";
-  const checklist = ownerInfo?.canManage ? await getBoardChecklist(user, page.id).catch(() => null) : null;
-  const isBoard = Boolean(dbData?.schema.board);
-  const isEmptyPage = !isDatabase && !isRow && !text?.t.trim() && children.length === 0;
+  const isEmptyPage = !isDatabase && !isRow && !docMeta?.hasText && children.length === 0;
   // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
   // pagina's die zelf op volle breedte staan.
   const widthClass = !me?.narrowPages || page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "";
@@ -203,6 +208,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             key={page.id}
             pageId={page.id}
             initialState={docState}
+            initialUpdatedAt={page.updatedAt.toISOString()}
             editable={editable}
             userName={user.name}
             userId={user.id}

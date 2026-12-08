@@ -324,7 +324,26 @@ export const pages = app.table(
     index("pages_space_updated_idx").on(t.spaceId, t.updatedAt.desc()),
     // Prullenbak: alleen verwijderde pagina's, nieuwste eerst; klein, want de meeste pagina's staan er niet in.
     index("pages_deleted_idx").on(t.deletedAt.desc()).where(sql`${t.deletedAt} IS NOT NULL`),
+    // Rijen van een database of subpagina's, gesorteerd op positie en aanmaakdatum (zonder prullenbak).
+    index("pages_parent_active_idx").on(t.parentId, t.position, t.createdAt).where(sql`${t.deletedAt} IS NULL AND ${t.parentId} IS NOT NULL`),
+    // Zijbalk en bordenoverzicht: alleen levende pagina's en databases (zonder databaserijen).
+    index("pages_space_tree_idx").on(t.spaceId, t.position, t.createdAt).where(sql`${t.deletedAt} IS NULL AND ${t.kind} <> 'row'`),
   ],
+);
+
+/**
+ * Verwijzingenindex (backlinks): welke pagina of rij verwijst naar welke pagina (in de tekst of via een relatieveld).
+ * Bijgehouden door een trigger in de database, zodat getBacklinks een snelle indexopzoeking doet in plaats van alle
+ * binaire documenten te scannen.
+ */
+export const pageLinks = app.table(
+  "page_links",
+  {
+    sourceId: uuid("source_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull(),
+    via: text("via", { enum: ["tekst", "relatie"] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.targetId, t.sourceId, t.via] }), index("page_links_source_idx").on(t.sourceId)],
 );
 
 /**
@@ -472,7 +491,11 @@ export const comments = app.table(
     /** Bijlagen: bestanden op de pagina ("id/naam") of https-links (Box, SharePoint), zoals in een bestandsveld. */
     attachments: jsonb("attachments").$type<string[]>().notNull().default([]),
   },
-  (t) => [index("comments_page_idx").on(t.pageId, t.createdAt), index("comments_parent_idx").on(t.parentId)],
+  (t) => [
+    index("comments_page_idx").on(t.pageId, t.createdAt),
+    index("comments_parent_idx").on(t.parentId),
+    index("comments_open_threads_idx").on(t.pageId).where(sql`${t.parentId} IS NULL AND ${t.resolvedAt} IS NULL`),
+  ],
 );
 
 /** Een duimpje op een update (4.5). */
@@ -625,7 +648,11 @@ export const timeEntries = app.table(
     note: text("note"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("time_entries_page_idx").on(t.pageId), index("time_entries_user_idx").on(t.userId, t.startedAt)],
+  (t) => [
+    index("time_entries_page_idx").on(t.pageId),
+    index("time_entries_user_idx").on(t.userId, t.startedAt),
+    index("time_entries_running_idx").on(t.userId).where(sql`${t.endedAt} IS NULL`),
+  ],
 );
 
 /** Focus (pomodoro): afgeronde focussessies, alleen zichtbaar voor jezelf. Pomo's: 25 min = 1, 50 min = 2, eerder gestopt = 0. */
@@ -737,7 +764,7 @@ export const pagePresence = app.table(
     editing: boolean("editing").notNull().default(false),
     seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.pageId, t.userId] })],
+  (t) => [primaryKey({ columns: [t.pageId, t.userId] }), index("page_presence_page_seen_idx").on(t.pageId, t.seenAt)],
 );
 
 /** Imports uit Notion (blok 3). Het Notion-token wordt nooit opgeslagen; alleen de voortgang en het logboek. */

@@ -2,7 +2,7 @@ import "server-only";
 import { count, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, boardAutomations, boardChecklists } from "@/db/schema";
-import { AccessError, getPageAccess, pageAudience, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, getPageAccessCached, pageAudience, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { DUE_NAMES, statusDueProperty } from "./notes-model";
@@ -15,8 +15,8 @@ import type { DbSchema } from "./db-model";
  * starten, afvinken en sluiten mogen de eigenaar en wie volledige toegang heeft (net als eigenaar en archiveren).
  */
 
-async function loadBoard(user: CurrentUser, boardId: string) {
-  const access = await getPageAccess(user, boardId);
+async function loadBoard(user: CurrentUser, boardId: string, cached = false) {
+  const access = cached ? await getPageAccessCached(user, boardId) : await getPageAccess(user, boardId);
   if (access.page.kind !== "database" || !isBoard(access.page.dbSchema)) throw new AccessError("Dit is geen bord.");
   const ownerId = access.page.ownerId ?? access.page.createdBy;
   return { access, canManage: ownerId === user.id || can.manage(access.level) };
@@ -33,7 +33,7 @@ export type BoardChecklist = ChecklistState & { canManage: boolean };
 
 /** De checklist van een bord, of null als er (nog) geen is. */
 export async function getBoardChecklist(user: CurrentUser, boardId: string): Promise<BoardChecklist | null> {
-  const { access, canManage } = await loadBoard(user, boardId);
+  const { access, canManage } = await loadBoard(user, boardId, true);
   const row = await db.query.boardChecklists.findFirst({ where: eq(boardChecklists.pageId, boardId) });
   if (!row) return null;
   const schema = access.page.dbSchema as DbSchema;

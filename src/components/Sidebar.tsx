@@ -7,6 +7,7 @@ import { FeedbackButton } from "./FeedbackButton";
 import { feedbackEnabled } from "@/lib/feedback";
 import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
+import { unreadCountCached } from "@/lib/notifications";
 import { can } from "@/lib/permissions";
 import { NavLink } from "./NavLink";
 import { FocusNav } from "./focus/FocusNav";
@@ -33,7 +34,7 @@ function withoutBoards<T extends { id: string; parentId: string | null; board?: 
 }
 
 export async function Sidebar({ user }: { user: CurrentUser }) {
-  const data = await getSidebar(user);
+  const [data, unread] = await Promise.all([getSidebar(user), unreadCountCached(user)]);
   const favoriteIds = data.favorites.map((f) => f.id);
   // Gedeelde pagina's die geen bord zijn; gedeelde borden staan op Borden.
   const sharedPages = data.sharedWithMe.filter((p) => !p.board);
@@ -44,7 +45,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
           <HomebaseMark size={26} title="" />
           <span>Homebase</span>
         </Link>
-        <NotificationBell />
+        <NotificationBell initialUnread={unread} />
       </div>
 
       <div className="side-group">

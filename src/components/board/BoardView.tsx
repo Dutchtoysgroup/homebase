@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { ChevronDown, History, Layers, Lock, Plus, Search, X, Zap } from "lucide-react";
 import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, subitemsOf, type Option, type Row, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
@@ -9,29 +10,42 @@ import { TableSkeleton } from "@/components/Skeletons";
 import { DbExtProvider, type DbExt } from "@/components/database/context";
 import { TemplateMenu } from "@/components/database/TemplateMenu";
 import { useDatabase, useUndoShortcut } from "@/components/database/useDatabase";
-import { RulesDialog, type RuleTarget } from "./RulesDialog";
-import { AutomationsDialog } from "./AutomationsDialog";
-import { ActivityDialog } from "./ActivityDialog";
+import type { RuleTarget } from "./RulesDialog";
 import { showToast } from "@/components/Toast";
 import { restoreDatabaseRow } from "@/app/actions";
 import { t } from "@/lib/teksten";
-import { BoardForm, BoardTimeline } from "./BoardViews";
 import { Group } from "./Group";
 import { itemNameOf } from "@/lib/board-model";
-import { BulkBar } from "./BulkBar";
 import { boardTabs, draftDiffers, newBoardView, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
 import { ViewTabs, Werkbalk } from "./Toolbar";
 import { BoardHeader, type BoardHeaderProps } from "./BoardHeader";
 import { Popover } from "@/components/database/Popover";
 import { ToolbarSlotProvider } from "@/components/database/toolbar-slot";
 import { filterPageRows, pageFilterActive, type PageFilter } from "@/lib/page-filter";
-import { BoardView as KanbanView, CalendarView } from "@/components/database/views";
+
+const RulesDialog = dynamic(() => import("./RulesDialog").then((m) => m.RulesDialog), { ssr: false });
+const AutomationsDialog = dynamic(() => import("./AutomationsDialog").then((m) => m.AutomationsDialog), { ssr: false });
+const ActivityDialog = dynamic(() => import("./ActivityDialog").then((m) => m.ActivityDialog), { ssr: false });
+const BulkBar = dynamic(() => import("./BulkBar").then((m) => m.BulkBar), { ssr: false });
+const BoardTimeline = dynamic(() => import("./BoardViews").then((m) => m.BoardTimeline), {
+  loading: () => <TableSkeleton rows={5} />,
+});
+const BoardForm = dynamic(() => import("./BoardViews").then((m) => m.BoardForm), {
+  loading: () => <TableSkeleton rows={4} />,
+});
+const KanbanView = dynamic(() => import("@/components/database/views").then((m) => m.BoardView), {
+  loading: () => <TableSkeleton rows={5} />,
+});
+const CalendarView = dynamic(() => import("@/components/database/views").then((m) => m.CalendarView), {
+  loading: () => <TableSkeleton rows={5} />,
+});
 
 /**
  * Een bord in de stijl van Monday: groepen onder elkaar, items als regels, kolommen die je direct invult.
  * Wat je niet mag zien, stuurt de server niet mee; wat je niet mag aanpassen, staat hier op slot.
  */
 
+const EMPTY_ROWS: Row[] = [];
 const COLLAPSED_KEY = (id: string) => `homebase:bord:dicht:${id}`;
 const WIDTHS_KEY = (id: string) => `homebase:bord:breedtes:${id}`;
 const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
@@ -106,30 +120,33 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
       /* geen opslag */
     }
   }, [databaseId]);
-  const resizeColumn = (key: string, width: number | null) => {
-    const schema = data?.schema;
-    if (!schema?.board) return;
-    const merge = (w: Record<string, number> | undefined) => {
-      const next = { ...(w ?? {}) };
-      if (width === null) delete next[key];
-      else next[key] = Math.round(Math.max(60, Math.min(800, width)));
-      return next;
-    };
-    if (data?.canEditSchema) {
-      const withWidths = (s: typeof schema) => (s.board ? { ...s, board: { ...s.board, widths: merge(s.board.widths) } } : s);
-      void api.saveSchema(withWidths(schema), { apply: withWidths, noUndo: true });
-      return;
-    }
-    setOwnWidths((cur) => {
-      const next = merge(cur);
-      try {
-        localStorage.setItem(WIDTHS_KEY(databaseId), JSON.stringify(next));
-      } catch {
-        /* geen opslag */
+  const resizeColumn = useCallback(
+    (key: string, width: number | null) => {
+      const schema = data?.schema;
+      if (!schema?.board) return;
+      const merge = (w: Record<string, number> | undefined) => {
+        const next = { ...(w ?? {}) };
+        if (width === null) delete next[key];
+        else next[key] = Math.round(Math.max(60, Math.min(800, width)));
+        return next;
+      };
+      if (data?.canEditSchema) {
+        const withWidths = (s: typeof schema) => (s.board ? { ...s, board: { ...s.board, widths: merge(s.board.widths) } } : s);
+        void api.saveSchema(withWidths(schema), { apply: withWidths, noUndo: true });
+        return;
       }
-      return next;
-    });
-  };
+      setOwnWidths((cur) => {
+        const next = merge(cur);
+        try {
+          localStorage.setItem(WIDTHS_KEY(databaseId), JSON.stringify(next));
+        } catch {
+          /* geen opslag */
+        }
+        return next;
+      });
+    },
+    [api, data?.canEditSchema, data?.schema, databaseId],
+  );
 
   useEffect(() => {
     try {
@@ -138,81 +155,225 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
       /* geen opslag */
     }
   }, [databaseId]);
-  const toggleCollapsed = (id: string) =>
-    setCollapsed((cur) => {
-      const next = new Set(cur);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      try {
-        localStorage.setItem(COLLAPSED_KEY(databaseId), JSON.stringify([...next]));
-      } catch {
-        /* geen opslag */
-      }
-      return next;
-    });
+  const toggleCollapsed = useCallback(
+    (id: string) =>
+      setCollapsed((cur) => {
+        const next = new Set(cur);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        try {
+          localStorage.setItem(COLLAPSED_KEY(databaseId), JSON.stringify([...next]));
+        } catch {
+          /* geen opslag */
+        }
+        return next;
+      }),
+    [databaseId],
+  );
 
+  const deferredQuery = useDeferredValue(query);
   const people = useMemo(() => Object.fromEntries((data?.people ?? []).map((p) => [p.id, p.name])), [data?.people]);
   const computed = useMemo(() => (data ? computeRows(data.rows, data.schema, { people, related: data.related ?? {} }) : null), [data, people]);
   const ext: DbExt = useMemo(
     () => ({ databaseId, related: data?.related ?? {}, errors: computed?.errors ?? {}, colorOf: () => null, schemaEditable: Boolean(data?.canEditSchema), commentCounts: data?.commentCounts, time: data?.time, reload: () => void api.reload(true) }),
-    [databaseId, data, computed],
+    [databaseId, data, computed, api],
   );
 
-  if (!data || !computed || !data.schema.board) {
-    return <div className="mb">{error ? <p className="db-error">{error}</p> : <TableSkeleton rows={5} />}</div>;
-  }
+  const schema = data?.schema;
+  const groupProp = useMemo(() => (schema?.board ? schema.properties.find((p) => p.id === schema.board!.groupProperty) : undefined), [schema]);
+  const subProp = useMemo(() => (schema ? subitemProperty(schema, databaseId) : null), [schema, databaseId]);
+  const { columns, subColumns, personCols } = useMemo(() => {
+    if (!schema || !groupProp) return { columns: [], subColumns: [], personCols: [] };
+    const all = schema.properties.filter((p) => p.id !== groupProp.id && p.id !== subProp?.id);
+    return {
+      columns: all.filter((p) => columnFits(p, false)),
+      subColumns: all.filter((p) => columnFits(p, true)),
+      personCols: all.filter((c) => c.type === "person"),
+    };
+  }, [schema, groupProp, subProp]);
 
-  const schema = data.schema;
-  const groupProp = schema.properties.find((p) => p.id === schema.board!.groupProperty)!;
-  const subProp = subitemProperty(schema, databaseId);
-  const allColumns = schema.properties.filter((p) => p.id !== groupProp.id && p.id !== subProp?.id);
-  // Items en subitems hebben elk hun eigen kolommen (een kolom zonder niveau hoort bij allebei).
-  const columns = allColumns.filter((p) => columnFits(p, false));
-  const subColumns = allColumns.filter((p) => columnFits(p, true));
-  const subitems = subitemsOf(computed.rows, subProp);
-  const isSubitem = new Set([...subitems.values()].flat().map((r) => r.id));
-  const access: NonNullable<DatabaseData["board"]> = data.board ?? { manage: data.canManage, readOnlyColumns: [], readOnlyGroups: [], lockedColumns: [], lockedGroups: [], buttons: [], automationCount: 0 };
-  const roCols = new Set(access.readOnlyColumns);
-  const roGroups = new Set(access.readOnlyGroups);
-  const lockedCols = new Set(access.manage ? (access.rules ?? []).filter((r) => r.targetType === "column").map((r) => r.targetId) : access.lockedColumns);
-  const lockedGroups = new Set(access.manage ? (access.rules ?? []).filter((r) => r.targetType === "group").map((r) => r.targetId) : access.lockedGroups);
-  const personCols = allColumns.filter((c) => c.type === "person");
-  const isMine = (r: Row) => personCols.some((c) => ((r.props[c.id] as string[] | null) ?? []).includes(me));
+  const { subitems, isSubitem } = useMemo(() => {
+    if (!computed) return { subitems: new Map<string, Row[]>(), isSubitem: new Set<string>() };
+    const map = subitemsOf(computed.rows, subProp);
+    const set = new Set<string>();
+    for (const list of map.values()) for (const r of list) set.add(r.id);
+    return { subitems: map, isSubitem: set };
+  }, [computed, subProp]);
 
-  const hasPerson = (r: Row, id: string) => personCols.some((c) => ((r.props[c.id] as string[] | null) ?? []).includes(id));
-  const personIds = [...new Set(computed.rows.flatMap((r) => personCols.flatMap((c) => (r.props[c.id] as string[] | null) ?? [])))].filter((id) => data.people.some((p) => p.id === id));
+  const access: NonNullable<DatabaseData["board"]> = useMemo(
+    () => data?.board ?? { manage: Boolean(data?.canManage), readOnlyColumns: [], readOnlyGroups: [], lockedColumns: [], lockedGroups: [], buttons: [], automationCount: 0 },
+    [data?.board, data?.canManage],
+  );
+  const roCols = useMemo(() => new Set(access.readOnlyColumns), [access.readOnlyColumns]);
+  const roGroups = useMemo(() => new Set(access.readOnlyGroups), [access.readOnlyGroups]);
+  const lockedCols = useMemo(
+    () => new Set(access.manage ? (access.rules ?? []).filter((r) => r.targetType === "column").map((r) => r.targetId) : access.lockedColumns),
+    [access],
+  );
+  const lockedGroups = useMemo(
+    () => new Set(access.manage ? (access.rules ?? []).filter((r) => r.targetType === "group").map((r) => r.targetId) : access.lockedGroups),
+    [access],
+  );
+
+  const personIds = useMemo(() => {
+    if (!computed || !data) return [];
+    const known = new Set(data.people.map((p) => p.id));
+    const seen = new Set<string>();
+    for (const r of computed.rows) {
+      for (const c of personCols) {
+        const list = r.props[c.id] as string[] | null;
+        if (!list) continue;
+        for (const id of list) if (known.has(id)) seen.add(id);
+      }
+    }
+    return [...seen];
+  }, [computed, data, personCols]);
 
   // Weergaven (tabbladen) en de werkbalk.
-  const tabs = boardTabs(schema);
-  const tab = pickTab(tabs, tabKey);
-  const savedView: View = tab.view ?? { id: tab.key, name: tab.label, type: tab.type, filters: [], sorts: [], groupBy: groupProp.id, ...(tab.mine ? { mine: true } : {}) };
-  const draft = tab.view ? drafts[tab.view.id] : drafts[tab.key];
-  const view = withDraft(savedView, draft);
-  const dirty = draftDiffers(savedView, draft);
-  const ctx = { today: todayNl(), me, people };
+  const tabs = useMemo(() => (schema ? boardTabs(schema) : []), [schema]);
+  const tab = useMemo(() => (tabs.length ? pickTab(tabs, tabKey) : null), [tabs, tabKey]);
+  const savedView: View | null = useMemo(
+    () => (tab && groupProp ? (tab.view ?? { id: tab.key, name: tab.label, type: tab.type, filters: [], sorts: [], groupBy: groupProp.id, ...(tab.mine ? { mine: true } : {}) }) : null),
+    [tab, groupProp],
+  );
+  const draft = tab ? (tab.view ? drafts[tab.view.id] : drafts[tab.key]) : undefined;
+  const view = useMemo(() => (savedView ? withDraft(savedView, draft) : null), [savedView, draft]);
+  const dirty = savedView ? draftDiffers(savedView, draft) : false;
+  const ctx = useMemo(() => ({ today: todayNl(), me, people }), [me, people]);
 
-  const q = query.trim().toLowerCase();
+  const q = deferredQuery.trim().toLowerCase();
   const pageActive = Boolean(pageFilter && pageFilterActive(pageFilter));
-  const visible = applyView(
-    (pageActive ? filterPageRows(computed.rows, schema, databaseId, pageFilter!) : computed.rows).filter(
+  const visible = useMemo(() => {
+    if (!computed || !schema || !view) return [];
+    const hasPerson = (r: Row, id: string) => personCols.some((c) => ((r.props[c.id] as string[] | null) ?? []).includes(id));
+    const isMine = (r: Row) => hasPerson(r, me);
+    const base = pageActive ? filterPageRows(computed.rows, schema, databaseId, pageFilter!) : computed.rows;
+    const filtered = base.filter(
       (r) =>
         !isSubitem.has(r.id) &&
         (!q || r.title.toLowerCase().includes(q)) &&
         // Mijn weergave en *Persoon* (met Mijn items): ook een item waarvan iemand eigenaar is van een subitem.
         (!view.mine || isMine(r) || (subitems.get(r.id) ?? []).some(isMine)) &&
         (!person || hasPerson(r, person) || (subitems.get(r.id) ?? []).some((c) => hasPerson(c, person))),
-    ),
-    { ...view, groupBy: null },
-    schema,
-    ctx,
-  );
+    );
+    return applyView(filtered, { ...view, groupBy: null }, schema, ctx);
+  }, [computed, schema, view, personCols, me, pageActive, pageFilter, databaseId, isSubitem, q, subitems, person, ctx]);
+
   // Groeperen op een andere kolom (werkbalk). Niet op een bord met rechten per groep.
   const regroupBlocked = lockedGroups.size > 0 || roGroups.size > 0;
-  const regroupBy = !regroupBlocked && view.type === "table" && view.groupBy && view.groupBy !== groupProp.id ? regroupOptions(schema, columns).find((p) => p.id === view.groupBy) : undefined;
-  const hidden = new Set(view.type === "table" ? (view.hidden ?? []) : []);
-  const filtering = Boolean(q || view.mine || person || view.filters.length || pageActive);
-  const groups = groupProp.options ?? [];
-  const orphans = visible.filter((r) => !groups.some((g) => g.id === r.props[groupProp.id]));
+  const regroupBy = useMemo(
+    () => (!regroupBlocked && schema && view?.type === "table" && view.groupBy && groupProp && view.groupBy !== groupProp.id ? regroupOptions(schema, columns).find((p) => p.id === view.groupBy) : undefined),
+    [regroupBlocked, schema, view, groupProp, columns],
+  );
+  const visibleColumns = useMemo(() => {
+    const hidden = new Set(view?.type === "table" ? (view.hidden ?? []) : []);
+    return hidden.size ? columns.filter((c) => !hidden.has(c.id)) : columns;
+  }, [columns, view]);
+  const groups = useMemo(() => groupProp?.options ?? [], [groupProp]);
+  const { rowsByGroup, orphans } = useMemo(() => {
+    const map = new Map<string, Row[]>();
+    const valid = new Set(groups.map((g) => g.id));
+    const missing: Row[] = [];
+    if (groupProp) {
+      for (const r of visible) {
+        const gid = r.props[groupProp.id];
+        if (typeof gid === "string" && valid.has(gid)) {
+          let list = map.get(gid);
+          if (!list) map.set(gid, (list = []));
+          list.push(r);
+        } else {
+          missing.push(r);
+        }
+      }
+    }
+    return { rowsByGroup: map, orphans: missing };
+  }, [visible, groups, groupProp]);
+
+  const regroupRows = useMemo(() => {
+    if (!regroupBy) return null;
+    const valid = new Set((regroupBy.options ?? []).map((o) => o.id));
+    const map = new Map<string, Row[]>();
+    for (const r of visible) {
+      const val = r.props[regroupBy.id];
+      const key = typeof val === "string" && valid.has(val) ? val : "";
+      let list = map.get(key);
+      if (!list) map.set(key, (list = []));
+      list.push(r);
+    }
+    return map;
+  }, [regroupBy, visible]);
+
+  const onExpand = useCallback(
+    (rowId: string) =>
+      setExpanded((cur) => {
+        const next = new Set(cur);
+        if (next.has(rowId)) next.delete(rowId);
+        else next.add(rowId);
+        return next;
+      }),
+    [],
+  );
+  /** Subitem toevoegen. De eerste keer maakt dat het verborgen veld "Hoofditem" aan (een relatie naar dit bord). */
+  const onAddSubitem = useCallback(
+    async (parent: Row, title: string) => {
+      if (!schema || !groupProp) return;
+      let prop = subProp;
+      if (!prop) {
+        // De eerste keer: subitems krijgen hun eigen kolommen (Eigenaar, Status, Deadline), zoals in Monday.
+        const started = startSubitems(schema, databaseId);
+        prop = started.prop;
+        const r = await api.saveSchema(started.schema, { undoLabel: "Subitems weggehaald" });
+        if (!r || !r.ok) return;
+      }
+      await api.addRow({ title, props: { [prop.id]: [parent.id], [groupProp.id]: parent.props[groupProp.id] ?? null } });
+    },
+    [schema, groupProp, subProp, databaseId, api],
+  );
+  /** Een item weg = zijn subitems ook weg, zoals in Monday. */
+  const onDelete = useCallback(
+    (row: Row) => {
+      for (const c of subitems.get(row.id) ?? []) void api.removeRow(c.id);
+      void api.removeRow(row.id);
+      showToast(`"${row.title || "Naamloos"}" verwijderd`, { action: { label: "Ongedaan maken", run: () => void api.undo().then((l) => l && showToast(l)) } });
+    },
+    [subitems, api],
+  );
+
+  const widths = useMemo(() => ({ ...(schema?.board?.widths ?? {}), ...ownWidths }), [schema?.board?.widths, ownWidths]);
+  const chosen = useMemo(() => (selected.size ? visible.filter((r) => selected.has(r.id)) : []), [visible, selected]);
+  const shared = useMemo(
+    () =>
+      schema && data
+        ? {
+            selected,
+            onSelect,
+            api,
+            schema,
+            columns: visibleColumns,
+            subColumns,
+            hasSubitems: Boolean(subProp),
+            people: data.people,
+            roCols,
+            lockedCols,
+            manage: access.manage,
+            onRules: setRules,
+            buttons: access.buttons,
+            subitems,
+            expanded,
+            onExpand,
+            onAddSubitem,
+            onDelete,
+            widths,
+            onResize: resizeColumn,
+          }
+        : null,
+    [selected, onSelect, api, schema, data, visibleColumns, subColumns, subProp, roCols, lockedCols, access.manage, access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths, resizeColumn],
+  );
+
+  if (!data || !computed || !schema?.board || !groupProp || !tab || !savedView || !view || !shared) {
+    return <div className="mb">{error ? <p className="db-error">{error}</p> : <TableSkeleton rows={5} />}</div>;
+  }
+
   const firstEditableGroup = groups.find((g) => !roGroups.has(g.id));
 
   const saveGroups = (options: Option[]) =>
@@ -224,35 +385,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
     void saveGroups([{ id: newId("o"), name: "Nieuwe groep", color }, ...groups]);
   };
 
-  const onExpand = (rowId: string) =>
-    setExpanded((cur) => {
-      const next = new Set(cur);
-      if (next.has(rowId)) next.delete(rowId);
-      else next.add(rowId);
-      return next;
-    });
-  /** Subitem toevoegen. De eerste keer maakt dat het verborgen veld "Hoofditem" aan (een relatie naar dit bord). */
-  const onAddSubitem = async (parent: Row, title: string) => {
-    let prop = subProp;
-    if (!prop) {
-      // De eerste keer: subitems krijgen hun eigen kolommen (Eigenaar, Status, Deadline), zoals in Monday.
-      const started = startSubitems(schema, databaseId);
-      prop = started.prop;
-      const r = await api.saveSchema(started.schema, { undoLabel: "Subitems weggehaald" });
-      if (!r || !r.ok) return;
-    }
-    await api.addRow({ title, props: { [prop.id]: [parent.id], [groupProp.id]: parent.props[groupProp.id] ?? null } });
-  };
-  /** Een item weg = zijn subitems ook weg, zoals in Monday. */
-  const onDelete = (row: Row) => {
-    for (const c of subitems.get(row.id) ?? []) void api.removeRow(c.id);
-    void api.removeRow(row.id);
-    showToast(`"${row.title || "Naamloos"}" verwijderd`, { action: { label: "Ongedaan maken", run: () => void api.undo().then((l) => l && showToast(l)) } });
-  };
-
-  const chosen = visible.filter((r) => selected.has(r.id));
   const itemName = itemNameOf(schema);
-  const shared = { selected, onSelect, api, schema, columns: columns.filter((c) => !hidden.has(c.id)), subColumns, hasSubitems: Boolean(subProp), people: data.people, roCols, lockedCols, manage: access.manage, onRules: setRules, buttons: access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths: { ...(schema.board?.widths ?? {}), ...ownWidths }, onResize: resizeColumn };
 
   return (
     <DbExtProvider value={ext}>
@@ -403,8 +536,8 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
         )}
         {view.type === "board" && <KanbanView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
         {view.type === "calendar" && <CalendarView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
-        {view.type === "table" && regroupBy && [...(regroupBy.options ?? []), { id: "", name: `Zonder ${regroupBy.name.toLowerCase()}`, color: "gray" as const }].map((g) => {
-          const rowsIn = visible.filter((r) => (g.id ? r.props[regroupBy.id] === g.id : !regroupBy.options?.some((o) => o.id === r.props[regroupBy.id])));
+        {view.type === "table" && regroupBy && regroupRows && [...(regroupBy.options ?? []), { id: "", name: `Zonder ${regroupBy.name.toLowerCase()}`, color: "gray" as const }].map((g) => {
+          const rowsIn = regroupRows.get(g.id) ?? [];
           // Zoals in Monday: alleen groepen met items.
           if (!rowsIn.length) return null;
           return (
@@ -424,13 +557,14 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             />
           );
         })}
-        {view.type === "table" && !regroupBy && groups.map((g) => (
+        {view.type === "table" && !regroupBy && groups.map((g, gi) => (
           <Group
             key={g.id}
             {...shared}
             group={g}
             groupProp={groupProp}
-            rows={visible.filter((r) => r.props[groupProp.id] === g.id)}
+            rows={rowsByGroup.get(g.id) ?? EMPTY_ROWS}
+            initialChunk={gi === 0 ? 20 : 4}
             archived={access.archived?.[g.id]}
             allGroups={groups}
             editable={data.canEdit && !roGroups.has(g.id)}

@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getDatabaseData } from "@/app/actions";
-import { DatabaseView } from "@/components/database/DatabaseView";
-import { LazyBoardView as BoardView } from "@/components/database/Lazy";
+import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView } from "@/components/database/Lazy";
 import { TableSkeleton } from "@/components/Skeletons";
 import type { DatabaseData } from "@/lib/databases";
 import { pageFilterStore, usePageFilter } from "./page-filter-store";
@@ -25,7 +24,7 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
     let stopped = false;
     setData(null);
     setFailed(false);
-    getDatabaseData(databaseId, { lazyArchive: true })
+    getDatabaseData(databaseId, { lazyArchive: true, omitSelfRelated: true })
       .then((d) => !stopped && setData(d))
       .catch(() => !stopped && setFailed(true));
     return () => {

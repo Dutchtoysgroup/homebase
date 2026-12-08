@@ -21,11 +21,41 @@ import {
   type PropValue,
   type Property,
 } from "@/lib/db-model";
-import { formatId } from "@/lib/db-compute";
+import { formatId, rowIndex } from "@/lib/db-compute";
 import { Popover } from "./Popover";
 import { useDbExt } from "./context";
 
 export type People = { id: string; name: string; awayUntil?: string | null }[];
+
+const peopleIndexCache = new WeakMap<People, Map<string, People[number]>>();
+/** O(1)-opzoekkaart voor collega's, gecacht op de lijst-referentie. */
+export function peopleIndex(people: People): Map<string, People[number]> {
+  let map = peopleIndexCache.get(people);
+  if (!map) {
+    map = new Map(people.map((p) => [p.id, p]));
+    peopleIndexCache.set(people, map);
+  }
+  return map;
+}
+
+let cachedToday = "";
+let cachedTodayAt = 0;
+let cachedYear = 0;
+function todayAmsterdam(): string {
+  const now = Date.now();
+  if (!cachedToday || now - cachedTodayAt > 60_000) {
+    const d = new Date(now);
+    cachedToday = d.toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+    cachedYear = d.getFullYear();
+    cachedTodayAt = now;
+  }
+  return cachedToday;
+}
+function currentYear(): number {
+  const now = Date.now();
+  if (!cachedYear || now - cachedTodayAt > 60_000) todayAmsterdam();
+  return cachedYear;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Weergave
@@ -41,7 +71,7 @@ export function Chip({ option }: { option: Pick<Option, "name" | "color"> }) {
 
 /** Een looptijd als balk die vol loopt met de verstreken tijd, zoals de Timeline-kolom in Monday. */
 function TimelineBar({ value }: { value: DateValue }) {
-  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+  const today = todayAmsterdam();
   const { pct, days } = timelineProgress(value.start, value.end!, today);
   // Over de jaargrens (dec → jan): het jaartal erbij, zoals in Monday. Anders kort.
   const crosses = value.start.slice(0, 4) !== value.end!.slice(0, 4);
@@ -108,7 +138,7 @@ const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "
 
 export function formatDay(value: string): string {
   const [y, m, d] = value.slice(0, 10).split("-").map(Number);
-  const sameYear = y === new Date().getFullYear();
+  const sameYear = y === currentYear();
   const time = value.length === 16 ? ` ${value.slice(11)}` : "";
   return `${d} ${MONTHS[m - 1]}${sameYear ? "" : ` ${y}`}${time}`;
 }
@@ -138,11 +168,12 @@ export function ValueDisplay({ property, value, people, fit }: { property: Prope
         </span>
       );
     }
-    case "person":
+    case "person": {
+      const byId = peopleIndex(people);
       return (
         <span className="chips">
           {(value as string[]).map((id) => {
-            const p = people.find((x) => x.id === id);
+            const p = byId.get(id);
             const away = p?.awayUntil ? awayLabel(p.awayUntil) : null;
             return (
               <span key={id} className={away ? "person is-away" : "person"} title={away ? `${p!.name}, ${away}` : undefined}>
@@ -152,6 +183,7 @@ export function ValueDisplay({ property, value, people, fit }: { property: Prope
           })}
         </span>
       );
+    }
     case "date": {
       const d = value as DateValue;
       if (fit && d.end) return <TimelineBar value={d} />;
@@ -187,12 +219,14 @@ export function ValueDisplay({ property, value, people, fit }: { property: Prope
     case "id":
       return <span className="num muted">{formatId(property, value)}</span>;
     case "createdBy":
-    case "lastEditedBy":
+    case "lastEditedBy": {
+      const byId = peopleIndex(people);
       return (
         <span className="chips">
-          {(value as string[]).map((id) => <span key={id} className="person">{people.find((p) => p.id === id)?.name ?? "Onbekend"}</span>)}
+          {(value as string[]).map((id) => <span key={id} className="person">{byId.get(id)?.name ?? "Onbekend"}</span>)}
         </span>
       );
+    }
     case "createdTime":
     case "lastEditedTime":
     case "completedTime":
@@ -219,10 +253,11 @@ function ComputedValue({ property, value }: { property: Property; value: PropVal
 function RelationDisplay({ property, value }: { property: Property; value: string[] }) {
   const { related } = useDbExt();
   const rel = property.relation && related[property.relation.databaseId];
+  const byId = rel ? rowIndex(rel.rows) : null;
   return (
     <span className="chips">
       {value.map((id) => {
-        const found = rel?.rows.find((r) => r.id === id);
+        const found = byId?.get(id);
         // Een verwijderde (of voor jou verborgen) rij niet tonen; zonder toegang tot de database alleen "…".
         if (rel && !found) return null;
         const title = rel ? found!.title || "Naamloos" : "…";

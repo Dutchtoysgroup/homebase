@@ -153,7 +153,18 @@ async function checkPage(user: CurrentUser, pageId: string | null | undefined) {
 
 /** Stand van zaken: instellingen, timer, taak en cijfers (rondt af wat al voorbij is). */
 export async function getFocus(user: CurrentUser, now = Date.now()): Promise<FocusSnapshot> {
-  return (await withTimer(user, now, ({ timer }) => ({ timer }))).focus;
+  if (!user.active) throw new AccessError();
+  // Snelle alleen-lezen weg (geen FOR UPDATE-transactie) als er geen timer loopt of hij nog niet is afgelopen.
+  const [row] = await db
+    .select({ settings: users.focusSettings, timer: users.focusTimer })
+    .from(users)
+    .where(eq(users.id, user.id));
+  if (!row) throw new AccessError("Dit account bestaat niet.");
+  const settings = parseFocusSettings(row.settings);
+  const timer = parseTimer(row.timer);
+  const needsSettle = Boolean(timer && isRunning(timer) && advance(timer, settings, now, false).next !== timer);
+  if (!needsSettle) return snapshot(user, timer, settings, now);
+  return (await withTimer(user, now, ({ timer: t }) => ({ timer: t }))).focus;
 }
 
 /**

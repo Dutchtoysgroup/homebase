@@ -16,9 +16,9 @@ import { Bone } from "./Skeletons";
 const POLL_MS = 45_000;
 
 /** Het belletje: ongelezen meldingen tellen, en bij openen de laatste 40 tonen. */
-export function NotificationBell() {
+export function NotificationBell({ initialUnread }: { initialUnread?: number } = {}) {
   const router = useRouter();
-  const [unread, setUnread] = useState(0);
+  const [unread, setUnread] = useState(initialUnread ?? 0);
   const [items, setItems] = useState<NotificationItem[] | null>(null);
 
   const refreshCount = useCallback(() => {
@@ -30,7 +30,7 @@ export function NotificationBell() {
   const tellDesktop = () => desktop()?.refreshNotifications?.();
 
   useEffect(() => {
-    refreshCount();
+    if (initialUnread === undefined) refreshCount();
     const t = setInterval(refreshCount, POLL_MS);
     window.addEventListener("focus", refreshCount);
     // De desktop-app ziet nieuwe meldingen soms eerder (of heeft er een gelezen gemarkeerd): dan de teller bijwerken.
@@ -40,7 +40,7 @@ export function NotificationBell() {
       window.removeEventListener("focus", refreshCount);
       off?.();
     };
-  }, [refreshCount]);
+  }, [initialUnread, refreshCount]);
 
   const load = () =>
     getNotifications().then(

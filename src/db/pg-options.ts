@@ -34,6 +34,7 @@ export function pgOptions(url: string, max: number) {
   const entra = process.env.DATABASE_AUTH === "entra";
   return {
     max,
+    idle_timeout: 60,
     ssl: entra || url.includes("sslmode=require") ? ("require" as const) : undefined,
     connection: { search_path: APP_SCHEMA },
     onnotice: () => {},

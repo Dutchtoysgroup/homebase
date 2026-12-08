@@ -22,21 +22,24 @@ export interface Backlink {
 export async function getBacklinks(user: CurrentUser, pageId: string, limit = 30): Promise<Backlink[]> {
   await getPageAccess(user, pageId);
   const rows = await db.execute<{ id: string; title: string; icon: string | null; kind: string; via: "tekst" | "relatie" }>(sql`
-    SELECT id, title, icon, kind::text AS kind,
-           CASE WHEN doc IS NOT NULL AND position(convert_to(${pageId}, 'UTF8') in doc) > 0 THEN 'tekst' ELSE 'relatie' END AS via
-      FROM app_homebase.pages
-     WHERE deleted_at IS NULL AND id <> ${pageId}::uuid AND parent_id IS DISTINCT FROM ${pageId}::uuid
-       AND (
-         (doc IS NOT NULL AND position(convert_to(${pageId}, 'UTF8') in doc) > 0)
-         OR (kind = 'row' AND props IS NOT NULL AND props::text LIKE ${"%" + pageId + "%"})
-       )
-     ORDER BY updated_at DESC
+    SELECT p.id, p.title, p.icon, p.kind::text AS kind,
+           CASE WHEN bool_or(l.via = 'tekst') THEN 'tekst' ELSE 'relatie' END AS via
+      FROM app_homebase.page_links l
+      JOIN app_homebase.pages p ON p.id = l.source_id
+     WHERE l.target_id = ${pageId}::uuid
+       AND p.deleted_at IS NULL
+       AND p.id <> ${pageId}::uuid
+       AND p.parent_id IS DISTINCT FROM ${pageId}::uuid
+     GROUP BY p.id, p.title, p.icon, p.kind, p.updated_at
+     ORDER BY p.updated_at DESC
      LIMIT 200`);
+  if (!rows.length) return [];
+  const checks = await Promise.all(rows.map((r) => getPageAccessCached(user, r.id).then(() => true, () => false)));
   const out: Backlink[] = [];
-  for (const r of rows) {
-    if (out.length >= limit) break;
-    const ok = await getPageAccessCached(user, r.id).then(() => true, () => false);
-    if (ok) out.push({ id: r.id, title: r.title || "Naamloos", icon: r.icon, kind: r.kind, via: r.via });
+  for (let i = 0; i < rows.length && out.length < limit; i++) {
+    if (!checks[i]) continue;
+    const r = rows[i]!;
+    out.push({ id: r.id, title: r.title || "Naamloos", icon: r.icon, kind: r.kind, via: r.via });
   }
   return out;
 }

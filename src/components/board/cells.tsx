@@ -1,10 +1,10 @@
 "use client";
 
 import { awayLabel } from "@/lib/away-model";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Check, Search, UserRound } from "lucide-react";
 import { NUMBER_SUMMARY_LABELS, dayKey, formatNumberValue, summarizeNumbers, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
-import { Cell, type People } from "@/components/database/cells";
+import { Cell, peopleIndex, type People } from "@/components/database/cells";
 import { useDbExt } from "@/components/database/context";
 import { Popover } from "@/components/database/Popover";
 import { initials } from "./BoardView";
@@ -51,10 +51,11 @@ function LabelCell({ column, value, editable, onChange }: { column: Property; va
 
 function Avatars({ ids, people }: { ids: string[]; people: People }) {
   if (!ids.length) return <span className="mb-avatar empty" aria-label="Niemand"><UserRound aria-hidden /></span>;
+  const byId = peopleIndex(people);
   return (
     <span className="mb-avatars">
       {ids.slice(0, 3).map((id) => {
-        const p = people.find((x) => x.id === id);
+        const p = byId.get(id);
         const name = p?.name ?? "Onbekend";
         const away = p?.awayUntil ? awayLabel(p.awayUntil) : null;
         return <span key={id} className={away ? "mb-avatar is-away" : "mb-avatar"} title={away ? `${name}, ${away}` : name}>{initials(name)}</span>;
@@ -88,10 +89,23 @@ function PeopleCell({ column, value, people, editable, onChange }: { column: Pro
 }
 
 /** Onderaan een groep: de verdeling van een status of label, of de som van een getal. */
-export function Summary({ column, rows }: { column: Property; rows: Row[] }) {
+export const Summary = memo(function Summary({ column, rows }: { column: Property; rows: Row[] }) {
   if (column.type === "status" || column.type === "select") {
-    const counts = (column.options ?? []).map((o) => ({ o, n: rows.filter((r) => r.props[column.id] === o.id).length })).filter((x) => x.n);
-    const empty = rows.length - counts.reduce((a, b) => a + b.n, 0);
+    const map = new Map<string, number>();
+    for (const r of rows) {
+      const v = r.props[column.id];
+      if (typeof v === "string") map.set(v, (map.get(v) ?? 0) + 1);
+    }
+    const counts: { o: Option; n: number }[] = [];
+    let matched = 0;
+    for (const o of column.options ?? []) {
+      const n = map.get(o.id) ?? 0;
+      if (n) {
+        counts.push({ o, n });
+        matched += n;
+      }
+    }
+    const empty = rows.length - matched;
     return (
       <div className="mb-battery" role="img" aria-label={counts.map((c) => `${c.o.name}: ${c.n}`).join(", ") || "Leeg"}>
         {counts.map(({ o, n }) => <span key={o.id} className={`s-${o.color}`} style={{ flexGrow: n }} title={`${o.name}: ${n}`} />)}
@@ -112,11 +126,19 @@ export function Summary({ column, rows }: { column: Property; rows: Row[] }) {
     );
   }
   if (column.type === "date") {
-    const days = rows.map((r) => (r.props[column.id] as { start?: string } | null)?.start?.slice(0, 10)).filter(Boolean).sort() as string[];
-    if (!days.length) return null;
+    let minDay = "";
+    let maxDay = "";
+    let late = 0;
     const today = dayKey(new Date());
-    const late = days.filter((d) => d < today).length;
-    return <div className="mb-sum muted" title="Eerste en laatste datum">{days[0]!.slice(5).split("-").reverse().join("-")} → {days.at(-1)!.slice(5).split("-").reverse().join("-")}{late ? ` · ${late} verlopen` : ""}</div>;
+    for (const r of rows) {
+      const d = (r.props[column.id] as { start?: string } | null)?.start?.slice(0, 10);
+      if (!d) continue;
+      if (!minDay || d < minDay) minDay = d;
+      if (!maxDay || d > maxDay) maxDay = d;
+      if (d < today) late++;
+    }
+    if (!minDay) return null;
+    return <div className="mb-sum muted" title="Eerste en laatste datum">{minDay.slice(5).split("-").reverse().join("-")} → {maxDay.slice(5).split("-").reverse().join("-")}{late ? ` · ${late} verlopen` : ""}</div>;
   }
   return null;
-}
+});

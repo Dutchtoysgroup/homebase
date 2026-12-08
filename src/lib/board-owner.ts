@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, users } from "@/db/schema";
-import { AccessError, getPageAccess, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, getPageAccessCached, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { notify } from "./notifications";
@@ -41,29 +41,31 @@ async function log(actor: CurrentUser, action: string, pageId: string, details: 
 /** Laatste wijziging aan een bord of zijn items (rijen tellen mee, ook verwijderde). */
 const lastActivitySql = sql<Date>`greatest(${pages.updatedAt}, coalesce((SELECT max(r.updated_at) FROM app_homebase.pages r WHERE r.parent_id = ${pages.id} AND r.kind = 'row'), ${pages.updatedAt}))`;
 
-async function loadBoard(user: CurrentUser, boardId: string) {
-  const access = await getPageAccess(user, boardId);
+async function loadBoard(user: CurrentUser, boardId: string, cached = false) {
+  const access = cached ? await getPageAccessCached(user, boardId) : await getPageAccess(user, boardId);
   if (access.page.kind !== "database" || !isBoard(access.page.dbSchema)) throw new AccessError("Dit is geen bord.");
   const ownerId = access.page.ownerId ?? access.page.createdBy;
   return { access, ownerId, canManage: ownerId === user.id || can.manage(access.level) };
 }
 
 export async function boardOwnerInfo(user: CurrentUser, boardId: string): Promise<BoardOwnerInfo> {
-  const { access, ownerId, canManage } = await loadBoard(user, boardId);
+  const { access, ownerId, canManage } = await loadBoard(user, boardId, true);
+  const needIds = [
+    ...(ownerId === user.id ? [] : [ownerId]),
+    ...(access.page.archivedBy && access.page.archivedBy !== user.id ? [access.page.archivedBy] : []),
+  ];
   const [[row], names] = await Promise.all([
     db.select({ last: lastActivitySql }).from(pages).where(eq(pages.id, boardId)),
-    db
-      .select({ id: users.id, name: users.name })
-      .from(users)
-      .where(inArray(users.id, [ownerId, ...(access.page.archivedBy ? [access.page.archivedBy] : [])])),
+    needIds.length ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, needIds)) : Promise.resolve([]),
   ]);
+  const nameOf = (id: string) => (id === user.id ? user.name : names.find((n) => n.id === id)?.name);
   const last = new Date(row?.last ?? access.page.updatedAt);
   const archivedAt = access.page.archivedAt;
   return {
     ownerId,
-    ownerName: names.find((n) => n.id === ownerId)?.name ?? "Onbekend",
+    ownerName: nameOf(ownerId) ?? "Onbekend",
     archivedAt: archivedAt ? archivedAt.toISOString() : null,
-    archivedByName: access.page.archivedBy ? names.find((n) => n.id === access.page.archivedBy)?.name ?? null : null,
+    archivedByName: access.page.archivedBy ? nameOf(access.page.archivedBy) ?? null : null,
     lastActivity: last.toISOString(),
     stale: !archivedAt && Date.now() - last.getTime() > STALE_DAYS * 86_400_000,
     canManage,

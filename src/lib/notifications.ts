@@ -1,8 +1,9 @@
 import "server-only";
+import { cache } from "react";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, pages, spaces, users } from "@/db/schema";
-import { getPageAccess, type CurrentUser } from "./access";
+import { getPageAccessCached, type CurrentUser } from "./access";
 import { can, type Level } from "./permissions";
 
 /**
@@ -142,7 +143,7 @@ export async function listNotifications(user: CurrentUser, limit = 30, opts: Inb
   const ids = rows.flatMap((r) => [...(r.pageId ? [r.pageId] : []), ...(r.pageKind === "row" && r.pageParent ? [r.pageParent] : [])]);
   await Promise.all(
     [...new Set(ids)].map(async (id) => {
-      levels.set(id, await getPageAccess(user, id).then((a) => a.level, () => null));
+      levels.set(id, await getPageAccessCached(user, id).then((a) => a.level, () => null));
     }),
   );
   return rows.map((r) => {
@@ -204,6 +205,8 @@ export async function unreadCount(user: CurrentUser): Promise<number> {
     .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt)));
   return row?.n ?? 0;
 }
+
+export const unreadCountCached = cache(unreadCount);
 
 /** Gelezen markeren: deze id's, of (zonder id's) alles. */
 export async function markRead(user: CurrentUser, ids?: string[]) {

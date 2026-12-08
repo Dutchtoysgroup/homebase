@@ -44,44 +44,57 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
   if (!tsq || !user.active) return [];
   const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
 
-  const rows = await db.execute<{
-    id: string;
-    title: string;
-    space_name: string;
-    space_kind: "private" | "team";
-    kind: string;
-    snippet: string;
-    updated_at: Date;
-  }>(sql`
-    WITH RECURSIVE granted AS (
-      SELECT g.page_id AS id FROM page_grants g WHERE g.user_id = ${user.id}
-      UNION
-      SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
-    ),
-    query AS (SELECT to_tsquery('dutch', ${tsq}) AS q)
-    SELECT p.id, p.title, p.kind::text AS kind, s.name AS space_name, s.kind AS space_kind, p.updated_at,
-           ts_headline('dutch', left(concat_ws(' ', nullif(p.search_text, ''), nullif(p.extra_text, '')), 5000), query.q,
-             'StartSel=[[[, StopSel=]]], MaxWords=18, MinWords=6, MaxFragments=1') AS snippet
-    FROM pages p
-    JOIN spaces s ON s.id = p.space_id
-    CROSS JOIN query
-    WHERE p.deleted_at IS NULL
-      AND (
-        (s.kind = 'private' AND s.owner_id = ${user.id})
-        OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
-        OR p.id IN (SELECT id FROM granted)
-      )
-      AND (p.search_vector @@ query.q OR p.title ILIKE ${like})
-    ORDER BY ts_rank(p.search_vector, query.q) DESC, p.updated_at DESC
-    LIMIT ${limit}`);
+  const [rows, guarded] = await Promise.all([
+    db.execute<{
+      id: string;
+      parent_id: string | null;
+      title: string;
+      space_name: string;
+      space_kind: "private" | "team";
+      kind: string;
+      snippet: string;
+      updated_at: Date;
+    }>(sql`
+      WITH RECURSIVE granted AS (
+        SELECT g.page_id AS id FROM page_grants g WHERE g.user_id = ${user.id}
+        UNION
+        SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
+      ),
+      query AS (SELECT to_tsquery('dutch', ${tsq}) AS q)
+      SELECT p.id, p.parent_id, p.title, p.kind::text AS kind, s.name AS space_name, s.kind AS space_kind, p.updated_at,
+             ts_headline('dutch', left(concat_ws(' ', nullif(p.search_text, ''), nullif(p.extra_text, '')), 5000), query.q,
+               'StartSel=[[[, StopSel=]]], MaxWords=18, MinWords=6, MaxFragments=1') AS snippet
+      FROM pages p
+      JOIN spaces s ON s.id = p.space_id
+      CROSS JOIN query
+      WHERE p.deleted_at IS NULL
+        AND (
+          (s.kind = 'private' AND s.owner_id = ${user.id})
+          OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
+          OR p.id IN (SELECT id FROM granted)
+        )
+        AND (p.search_vector @@ query.q OR p.title ILIKE ${like})
+      ORDER BY ts_rank(p.search_vector, query.q) DESC, p.updated_at DESC
+      LIMIT ${limit}`),
+    db.execute<{ id: string }>(sql`SELECT DISTINCT page_id AS id FROM board_rules WHERE target_type = 'group' AND viewers IS NOT NULL`),
+  ]);
 
-  // Items in afgeschermde groepen van een bord: alleen tonen als je ze echt mag openen.
+  // Items in afgeschermde groepen van een bord: alleen controleren als een treffer onder zo'n bord valt.
   let visible = [...rows];
-  const guarded = await db.execute<{ id: string }>(sql`SELECT DISTINCT page_id AS id FROM board_rules WHERE target_type = 'group' AND viewers IS NOT NULL`);
   if (guarded.length && rows.length) {
-    const { getPageAccess } = await import("./access");
-    const ok = await Promise.all(rows.map((r) => getPageAccess(user, r.id).then(() => true, () => false)));
-    visible = rows.filter((_, i) => ok[i]);
+    const guardedSet = new Set(guarded.map((g) => g.id));
+    const needsCheck = rows.some((r) => (r.kind === "row" && r.parent_id && guardedSet.has(r.parent_id)) || (r.kind !== "database" && r.parent_id !== null && r.kind !== "row"));
+    if (needsCheck) {
+      const { getPageAccessCached } = await import("./access");
+      const ok = await Promise.all(
+        rows.map((r) => {
+          if (r.kind === "database") return Promise.resolve(true);
+          if (r.kind === "row" && (!r.parent_id || !guardedSet.has(r.parent_id))) return Promise.resolve(true);
+          return getPageAccessCached(user, r.id).then(() => true, () => false);
+        }),
+      );
+      visible = rows.filter((_, i) => ok[i]);
+    }
   }
 
   return visible.map((r) => ({
@@ -152,21 +165,40 @@ export interface HitInfo {
 /** Zoekresultaten aanvullen met hun soort en status, voor Ctrl+K en de zoekpagina. */
 export async function describeHits(user: CurrentUser, hits: Pick<SearchHit, "id" | "kind">[]): Promise<Record<string, HitInfo>> {
   const out: Record<string, HitInfo> = {};
+  const { personalDatabases } = await import("./personal");
   const rowIds = hits.filter((h) => h.kind === "row").map((h) => h.id);
-  const rows = rowIds.length
-    ? await db.execute<{ id: string; parent_id: string | null; props: Props | null }>(sql`SELECT id, parent_id, props FROM pages WHERE id IN (${sql.join(rowIds.map((x) => sql`${x}::uuid`), sql`, `)})`)
-    : [];
+  const [rows, own] = await Promise.all([
+    rowIds.length
+      ? db.execute<{ id: string; parent_id: string | null; props: Props | null }>(sql`SELECT id, parent_id, props FROM pages WHERE id IN (${sql.join(rowIds.map((x) => sql`${x}::uuid`), sql`, `)})`)
+      : Promise.resolve([]),
+    personalDatabases(user),
+  ]);
   const dbIds = [...new Set([...hits.filter((h) => h.kind === "database").map((h) => h.id), ...rows.map((r) => r.parent_id).filter((x): x is string => Boolean(x))])];
   const schemas = new Map<string, DbSchema>();
   if (dbIds.length) {
     const found = await db.execute<{ id: string; db_schema: DbSchema | null }>(sql`SELECT id, db_schema FROM pages WHERE id IN (${sql.join(dbIds.map((x) => sql`${x}::uuid`), sql`, `)})`);
     for (const f of found) if (f.db_schema) schemas.set(f.id, f.db_schema);
   }
-  const { personalDatabases } = await import("./personal");
-  const own = await personalDatabases(user);
   const { notesItems, noteDoneProperty } = await import("./notes-model");
   const { databaseScope } = await import("./databases");
+  const scopeIds = new Set<string>();
+  for (const r of rows) {
+    if (!r.parent_id || r.parent_id === own.notes || r.parent_id === own.todo || r.parent_id === own.calendar) continue;
+    const schema = schemas.get(r.parent_id);
+    if (!schema) continue;
+    const sub = isSubitemRow(schema, r.props ?? {});
+    if (firstOfType(schemaForLevel(schema, sub), "status")) scopeIds.add(r.parent_id);
+  }
   const hidden = new Map<string, Set<string>>();
+  if (scopeIds.size) {
+    await Promise.all(
+      [...scopeIds].map(async (dbId) => {
+        const schema = schemas.get(dbId);
+        const fallback = new Set(schema?.properties.filter((p) => p.type === "status").map((p) => p.id) ?? []);
+        hidden.set(dbId, await databaseScope(user, dbId).then((x) => x.perms.hiddenColumns, () => fallback));
+      }),
+    );
+  }
   for (const h of hits) {
     if (h.kind === "page") out[h.id] = { type: "page", status: null, href: `/p/${h.id}` };
     else if (h.kind === "database") out[h.id] = { type: schemas.get(h.id)?.board ? "board" : "database", status: null, href: `/p/${h.id}` };
@@ -190,7 +222,6 @@ export async function describeHits(user: CurrentUser, hits: Pick<SearchHit, "id"
       const sub = isSubitemRow(schema, props);
       const status = firstOfType(schemaForLevel(schema, sub), "status");
       // Een statuskolom die jij op dit bord niet mag zien, blijft ook hier verborgen.
-      if (status && !hidden.has(r.parent_id!)) hidden.set(r.parent_id!, await databaseScope(user, r.parent_id!).then((x) => x.perms.hiddenColumns, () => new Set<string>([status.id])));
       const option = status && !hidden.get(r.parent_id!)?.has(status.id) ? status.options?.find((o) => o.id === props[status.id]) : undefined;
       out[r.id] = { type: sub ? "subitem" : "item", status: option ? { label: option.name, color: option.color } : done, href };
     }
