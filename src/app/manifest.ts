@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "Homebase",
     description: "Werkplek voor plannen, notuleren en ideeën uitwerken bij EXIT Toys",
     lang: "nl",
-    start_url: "/mijn-werk",
+    start_url: "/overzicht",
     scope: "/",
     display: "standalone",
     background_color: "#f6f8f2",

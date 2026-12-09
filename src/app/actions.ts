@@ -1401,7 +1401,8 @@ export async function restartTourAction() {
   const user = await requireUser();
   await (await import("@/lib/settings")).setTourDone(user, false);
   revalidatePath("/", "layout");
-  redirect("/mijn-werk");
+  // De rondleiding begint bij Overzicht, het startpunt.
+  redirect("/overzicht");
 }
 
 // ---- Activiteitenlog (4.6) ----
