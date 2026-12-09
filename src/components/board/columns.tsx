@@ -27,7 +27,7 @@ export function ColumnHeader({ api, schema, column, editable, locked, readOnly, 
   );
   if (!editable && !manage) return label;
   return (
-    <Popover label={`Kolom ${column.name}`} triggerClassName="mb-col-btn" trigger={label} width={300}>
+    <Popover label={`Kolom ${column.name}`} triggerClassName="mb-col-btn" trigger={label} width={360}>
       {(close) => (
         <div className="pop-form">
           {manage && (

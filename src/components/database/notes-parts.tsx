@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Trash2 } from "lucide-react";
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
 import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, sameRepeat, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
+import { DateTimeInput } from "@/components/DateInput";
 
 /** Rond afvinkrondje zoals in TickTick. */
 export function CheckButton({ done, disabled, onToggle, label, priority = 0, pop = false }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string; priority?: Priority; pop?: boolean }) {
@@ -424,7 +425,7 @@ export function ReminderMenu({ value, due, today, onChange }: { value: string | 
       <label className="tt-field">
         Zelf kiezen
         <span className="tt-reminder-custom">
-          <input type="datetime-local" value={custom} min={`${today}T00:00`} onChange={(e) => setCustom(e.target.value)} aria-label="Dag en tijd van de herinnering" />
+          <DateTimeInput value={custom} min={today} onChange={setCustom} aria-label="Dag en tijd van de herinnering" />
           <button type="button" className="btn small" disabled={!custom} onClick={() => custom && onChange(custom.slice(0, 16))}>Zetten</button>
         </span>
       </label>

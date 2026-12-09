@@ -14,6 +14,7 @@ import { Popover } from "../Popover";
 import { CheckButton, NoteTitle, PriorityMenu, ReminderMenu, reminderLabel, RepeatMenu } from "../notes-parts";
 import { noteDate } from "./shared";
 import type { NotesUi } from "./useNotesController";
+import { DateInput } from "@/components/DateInput";
 
 /** Rechts: de geopende notitie of taak, met velden, tekst en acties. */
 export function NotesDetail({ ui }: { ui: NotesUi }) {
@@ -36,7 +37,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
               <label className={"tt-due-chip" + dueClass(selected)} title="Deadline">
                 <CalendarDays aria-hidden />
                 <span>{selected.due ? dayLabel(dueDay(selected.due)!, today) : "Deadline"}</span>
-                <input type="date" value={dueDay(selected.due) ?? ""} disabled={!editableOf(selected)} aria-label="Deadline" onChange={(e) => void setDue(selected, e.target.value || null)} />
+                <DateInput value={dueDay(selected.due) ?? ""} disabled={!editableOf(selected)} aria-label="Deadline" onChange={(d) => void setDue(selected, d || null)} />
               </label>
             )}
             {selected.due && editableOf(selected) && (

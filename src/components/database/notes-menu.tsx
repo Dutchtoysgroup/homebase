@@ -91,7 +91,7 @@ export function NoteMenu({
   }, [view]);
 
   useEffect(() => {
-    const onDown = (e: MouseEvent) => !panel.current?.contains(e.target as Node) && onClose(false);
+    const onDown = (e: MouseEvent) => !panel.current?.contains(e.target as Node) && !(e.target as Element).closest?.("[data-nested-pop]") && onClose(false);
     const onAway = () => onClose(false);
     document.addEventListener("mousedown", onDown);
     window.addEventListener("resize", onAway);

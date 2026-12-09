@@ -62,10 +62,12 @@ export function Popover({
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (panel.current?.contains(t) || btn.current?.contains(t)) return;
+      // Een keuzelijst die vanuit dit venster openklapt (bv. ColorSelect) staat erbuiten, maar hoort erbij.
+      if ((t as Element).closest?.("[data-nested-pop]")) return;
       close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !(e.target as Element | null)?.closest?.("[data-nested-pop]")) {
         e.stopPropagation();
         close();
         btn.current?.focus();

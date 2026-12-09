@@ -404,6 +404,7 @@ pre { max-width: 100%; overflow-x: auto; }
 .pf-period.active { border-color: var(--primary); }
 .pf-dates { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .pf-dates input { height: 30px; font-size: 13px; padding: 0 6px; width: auto; }
+.pf-dates .date-input { width: 128px; }
 .pf-people { max-height: 300px; overflow: auto; }
 .pf-people label.menu-item { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .pf-add-menu { display: grid; gap: 4px; }
@@ -594,6 +595,41 @@ kbd {
 .c-pink { background: var(--c-pink-bg); color: var(--c-pink-fg); }
 .c-red { background: var(--c-red-bg); color: var(--c-red-fg); }
 
+/* Alleen de tekstkleur (kleurnamen in hun eigen kleur). */
+.fg-gray { color: var(--c-gray-fg); } .fg-brown { color: var(--c-brown-fg); } .fg-orange { color: var(--c-orange-fg); }
+.fg-yellow { color: var(--c-yellow-fg); } .fg-green { color: var(--c-green-fg); } .fg-blue { color: var(--c-blue-fg); }
+.fg-purple { color: var(--c-purple-fg); } .fg-pink { color: var(--c-pink-fg); } .fg-red { color: var(--c-red-fg); }
+
+/* Kleurkeuze (ColorSelect): staal + naam in de eigen kleur, in het veld en in de lijst. */
+.color-select {
+  display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; min-width: 104px;
+  border: 0; border-radius: 10px; font: inherit; font-size: 13.5px; cursor: pointer; color: var(--foreground);
+  background: color-mix(in oklch, var(--foreground) 4%, var(--card)); box-shadow: inset 0 0 0 1px var(--hairline);
+  transition: box-shadow var(--response-fast), background-color var(--response-fast);
+}
+.color-select:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+.color-select:focus-visible, .color-select[aria-expanded="true"] {
+  outline: none; background: var(--card);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ring) 70%, transparent), 0 0 0 4px color-mix(in oklch, var(--ring) 14%, transparent);
+}
+.color-select:disabled { opacity: .55; cursor: not-allowed; }
+.color-select .color-name { flex: 1; text-align: left; font-weight: 500; }
+.color-chevron { width: 14px; height: 14px; color: var(--muted-foreground); flex: none; }
+.color-swatch {
+  width: 12px; height: 12px; border-radius: 4px; flex: none;
+  background: color-mix(in oklch, currentColor 80%, transparent);
+}
+.color-menu { padding: 4px; display: grid; gap: 1px; z-index: 1010; }
+.color-option {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 7px;
+  background: none; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.color-option .color-name { flex: 1; font-weight: 500; }
+.color-option:hover, .color-option:focus-visible { background: var(--secondary); outline: none; }
+.color-option[aria-selected="true"] { background: color-mix(in oklch, var(--foreground) 5%, transparent); }
+.color-check { width: 14px; display: inline-grid; place-items: center; color: var(--muted-foreground); }
+.color-check svg { width: 14px; height: 14px; }
+
 /* Vaste kopgroottes in de editor (BlockNote rekent anders met 3em/2em/1.3em). */
 .bn-editor .bn-block-content[data-content-type="heading"][data-level="1"] { --level: 30px; }
 .bn-editor .bn-block-content[data-content-type="heading"][data-level="2"] { --level: 23px; }
@@ -708,11 +744,59 @@ tr:hover .title-cell .rename, .title-cell .rename:focus-visible { opacity: 1; }
 .multi-pick-list { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; max-height: 220px; overflow-y: auto; }
 .multi-pick-item { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
 .multi-pick-item:hover { background: var(--hover, rgba(0, 0, 0, 0.04)); }
-.opt-edit-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 4px; align-items: center; }
+.opt-edit-row { display: grid; grid-template-columns: minmax(110px, 1fr) auto auto auto; gap: 4px; align-items: center; }
+.opt-edit-row .color-select { min-width: 0; width: 92px; gap: 6px; padding: 0 6px 0 8px; }
+.opt-edit-row select { width: 100px; padding-left: 10px; }
 .filter-row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .filter-row .pop-input { flex: 1; min-width: 80px; width: auto; }
-.date-panel { display: grid; gap: 8px; }
-.date-panel label { display: grid; gap: 3px; font-size: 12.5px; font-weight: 500; color: var(--muted-foreground); }
+/* Eigen datum- en tijdveld (DateInput): altijd dd-mm-jjjj en 24 uur, met een Nederlandse kalender. */
+.date-input { position: relative; display: inline-flex; align-items: center; width: 148px; max-width: 100%; vertical-align: middle; }
+/* De rechterruimte is voor de kalenderknop; ook als een formulier de opvulling van velden anders zet. */
+.date-input > input { width: 100%; min-width: 0; padding-right: 32px !important; font-variant-numeric: tabular-nums; }
+.date-input-btn {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; display: grid; place-items: center;
+  border: 0; border-radius: 7px; background: none; color: var(--muted-foreground); cursor: pointer;
+}
+.date-input-btn:hover:not(:disabled), .date-input-btn[aria-expanded="true"] { background: var(--secondary); color: var(--foreground); }
+.date-input-btn:disabled { opacity: .4; cursor: not-allowed; }
+.date-input-btn svg { width: 15px; height: 15px; }
+.time-input { width: 76px; text-align: left; font-variant-numeric: tabular-nums; }
+.datetime-input { display: inline-flex; gap: 6px; align-items: center; min-width: 0; }
+.datetime-input .date-input { flex: 1; min-width: 132px; }
+.cal-pop { padding: 10px; z-index: 1010; }
+.cal-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cal-pop-head strong { font-size: 13.5px; font-weight: 600; text-transform: capitalize; }
+.cal-pop-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-pop-wd { text-align: center; font-size: 11px; font-weight: 500; color: var(--muted-foreground); padding: 2px 0 4px; }
+.cal-pop-day {
+  height: 32px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13px; color: var(--foreground);
+  cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.cal-pop-day:hover:not(:disabled) { background: var(--secondary); }
+.cal-pop-day:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.cal-pop-day.out { color: color-mix(in oklch, var(--muted-foreground) 60%, transparent); }
+.cal-pop-day.today { font-weight: 700; color: var(--primary); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 35%, transparent); }
+.cal-pop-day.on, .cal-pop-day.on:hover { background: var(--primary); color: var(--primary-foreground); font-weight: 600; box-shadow: none; }
+.cal-pop-day:disabled { opacity: .3; cursor: not-allowed; }
+.cal-pop-foot { display: flex; justify-content: flex-start; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--hairline); }
+
+/* Datumkiezer: velden bovenaan, daaronder de schakelaars, onderaan de acties; elk blok door een fijne lijn gescheiden. */
+.date-panel { display: grid; gap: 0; }
+.date-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 4px 8px 12px; }
+.date-fields.with-time { grid-template-columns: minmax(0, 1fr) 76px; }
+.date-field .date-input { width: 100%; }
+.date-field { display: grid; gap: 5px; min-width: 0; }
+.date-field > span { font-size: 12px; font-weight: 500; color: var(--muted-foreground); line-height: 1; }
+.date-field input { width: 100%; min-width: 0; height: 34px; padding: 0 8px 0 10px; font-variant-numeric: tabular-nums; }
+.date-toggles { display: grid; gap: 1px; padding: 6px 0; border-top: 1px solid var(--hairline); }
+.date-toggle {
+  display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 7px;
+  font-size: 13.5px; color: var(--foreground); cursor: pointer; user-select: none;
+}
+.date-toggle:hover { background: var(--secondary); }
+.date-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--hairline); }
+.date-actions .btn.small { padding: 0 8px; }
+.date-actions .btn.ghost.danger:hover { background: var(--destructive-soft); color: var(--destructive); }
 
 /* Bord */
 .board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
@@ -1942,7 +2026,7 @@ a.chart-title:hover { text-decoration: underline; }
 .tt-reminder-label { font-size: 12.5px; font-weight: 500; white-space: nowrap; }
 .tt-reminder { display: grid; gap: 10px; }
 .tt-reminder-custom { display: flex; gap: 6px; }
-.tt-reminder-custom input { flex: 1; min-width: 0; }
+.tt-reminder-custom .datetime-input { flex: 1; min-width: 0; }
 
 /* Herhalen */
 .tt-repeat-btn.set { background: var(--c-purple-bg); color: var(--c-purple-fg); }
@@ -2180,7 +2264,7 @@ a.chart-title:hover { text-decoration: underline; }
 .focus-add .tt-seg { justify-self: start; background: var(--card); }
 .focus-add .tt-seg button.on { background: var(--secondary); }
 .focus-add-times { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
-.focus-add input[type="date"], .focus-add input[type="time"] { height: 32px; border-radius: 8px; border: 1px solid var(--hairline-strong); background: var(--card); color: var(--foreground); font: inherit; padding: 0 8px; min-width: 0; }
+.focus-add .date-input input, .focus-add .time-input { height: 32px; border-radius: 8px; border: 1px solid var(--hairline-strong); background: var(--card); color: var(--foreground); font: inherit; padding: 0 8px; min-width: 0; }
 .focus-add .focus-task { justify-content: flex-start; }
 .focus-add-preview { margin: 0; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .focus-add-preview.warn { color: var(--muted-foreground); }
@@ -2414,6 +2498,7 @@ button.mw-stat { cursor: pointer; }
 .away-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .away-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted-foreground); }
 .away-form input, .away-form select { font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--card); color: var(--foreground); min-width: 180px; }
+.away-form .date-input { width: 180px; }
 .away-now { margin: 0; font-size: 14px; font-weight: 600; }
 .person-away { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; padding-left: 8px; }
 .person.is-away { opacity: .7; }
@@ -2719,7 +2804,7 @@ button.mw-stat { cursor: pointer; }
 .tl-key { display: inline-block; width: 18px; height: 8px; border-radius: 3px; box-shadow: 0 0 0 2px var(--destructive); }
 .closure-days ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; max-width: 560px; }
 .closure-days li { display: flex; gap: 6px; align-items: center; }
-.closure-days input[type="date"] { flex: none; width: 160px; }
+.closure-days .date-input { flex: none; width: 160px; }
 .closure-days input[type="text"] { flex: 1; min-width: 0; }
 
 /* Bordkop in de stijl van Monday: titelregel, tabbladen met Automatiseren, en de werkbalk met Nieuw item. */

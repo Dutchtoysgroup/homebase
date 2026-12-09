@@ -48,8 +48,6 @@ import {
   ClipboardList,
   Undo2, NotebookText, CalendarCheck } from "lucide-react";
 import {
-  COLORS,
-  COLOR_LABELS,
   NUMBER_FORMATS,
   NUMBER_SUMMARIES,
   NUMBER_SUMMARY_LABELS,
@@ -82,6 +80,7 @@ import { getDeletedRows, getRelationTargets, propertyUsageAction, restoreDatabas
 import type { PropertyUse } from "@/lib/property-usage";
 import { defaultForm } from "./FormView";
 import { Popover } from "./Popover";
+import { ColorSelect } from "./ColorSelect";
 import type { People } from "./cells";
 import { useDbExt } from "./context";
 
@@ -417,9 +416,7 @@ export function PropertyEditor({ property, schema, view, onSave, close }: { prop
           {(property.options ?? []).map((o) => (
             <div key={o.id} className="opt-edit-row">
               <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" defaultValue={o.name} aria-label="Naam van de keuze" onBlur={(e) => e.target.value.trim() && updateOption(o.id, { name: e.target.value.trim() })} />
-              <select aria-label="Kleur" value={o.color} onChange={(e) => updateOption(o.id, { color: e.target.value as Option["color"] })}>
-                {COLORS.map((c) => <option key={c} value={c}>{COLOR_LABELS[c]}</option>)}
-              </select>
+              <ColorSelect label={`Kleur van ${o.name}`} value={o.color} onChange={(color) => updateOption(o.id, { color })} />
               {property.type === "status" && (
                 <select aria-label="Groep" value={o.group ?? "todo"} onChange={(e) => updateOption(o.id, { group: e.target.value as Option["group"] })}>
                   {STATUS_GROUPS.map((g) => <option key={g} value={g}>{STATUS_GROUP_LABELS[g]}</option>)}
@@ -502,7 +499,7 @@ export function PropertyHeader({ property, schema, view, editable, onSave }: { p
   const label = <span className="th-label"><Icon className="th-icon" aria-hidden />{property.name}</span>;
   if (!editable) return label;
   return (
-    <Popover label={`Veld ${property.name}`} trigger={label} triggerClassName="th-button" width={320}>
+    <Popover label={`Veld ${property.name}`} trigger={label} triggerClassName="th-button" width={360}>
       {(close) => <PropertyEditor property={property} schema={schema} view={view} onSave={onSave} close={close} />}
     </Popover>
   );
@@ -900,9 +897,7 @@ export function ViewSettings({
                   onChange={(nf) => setView({ colorRules: (view.colorRules ?? []).map((x, j) => (j === i ? { ...x, ...nf } : x)) })}
                   onRemove={() => setView({ colorRules: (view.colorRules ?? []).filter((_, j) => j !== i) })}
                   extra={
-                    <select aria-label="Kleur" value={r.color} disabled={ro} onChange={(e) => setView({ colorRules: (view.colorRules ?? []).map((x, j) => (j === i ? { ...x, color: e.target.value as Color } : x)) })}>
-                      {COLORS.map((c) => <option key={c} value={c}>{COLOR_LABELS[c]}</option>)}
-                    </select>
+                    <ColorSelect value={r.color} disabled={ro} onChange={(color) => setView({ colorRules: (view.colorRules ?? []).map((x, j) => (j === i ? { ...x, color } : x)) })} />
                   }
                 />
               ))}
