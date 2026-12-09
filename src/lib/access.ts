@@ -14,7 +14,7 @@ export class AccessError extends Error {
 }
 
 /** Een pagina zonder de (mogelijk grote) inhoud en zoekvelden. */
-export type PageMeta = Omit<Page, "doc" | "searchText" | "searchVector" | "extraText">;
+export type PageMeta = Omit<Page, "doc" | "docSv" | "searchText" | "searchVector" | "extraText">;
 
 export type CurrentUser = Pick<User, "id" | "isAdmin" | "active" | "name" | "email">;
 
@@ -275,6 +275,106 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
   }
 
   return { page, space, ancestors: chain.slice(1).reverse(), ...result, viaSpace };
+}
+
+/**
+ * Rechten voor een lijst pagina-id's in één SQL-ronde (plus hooguit één query voor bordregels).
+ * Gebruikt door meldingen, verwijzingen en zoeken om N×getPageAccess te vermijden.
+ */
+export async function batchPageAccess(user: CurrentUser, pageIds: string[]): Promise<Map<string, Level>> {
+  const unique = [...new Set(pageIds)];
+  const levels = new Map<string, Level>();
+  if (!unique.length || !user.active) return levels;
+
+  type BatchRow = {
+    root_id: string;
+    id: string;
+    kind: PageMeta["kind"];
+    db_schema: unknown;
+    props: unknown;
+    api_blocked: boolean;
+    depth: number;
+    grant_level: GrantLevel | null;
+    s_kind: Space["kind"] | null;
+    s_owner_id: string | null;
+    s_deleted_at: Date | string | null;
+    s_api_blocked: boolean | null;
+    membership_level: Level | null;
+  };
+  const rows = await db.execute<BatchRow>(sql`
+    WITH RECURSIVE chain AS (
+      SELECT p.id AS root_id, p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.api_blocked, 0 AS depth
+        FROM app_homebase.pages p
+       WHERE p.id IN (${sql.join(unique.map((id) => sql`${id}::uuid`), sql`, `)})
+      UNION ALL
+      SELECT c.root_id, p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.api_blocked, c.depth + 1
+        FROM app_homebase.pages p
+        JOIN chain c ON p.id = c.parent_id
+       WHERE c.depth < 100
+    )
+    SELECT c.root_id, c.id, c.kind, c.db_schema, c.props, c.api_blocked, c.depth,
+           g.level AS grant_level,
+           s.kind AS s_kind, s.owner_id AS s_owner_id, s.deleted_at AS s_deleted_at, s.api_blocked AS s_api_blocked,
+           sm.level AS membership_level
+      FROM chain c
+      LEFT JOIN app_homebase.page_grants g ON g.page_id = c.id AND g.user_id = ${user.id}
+      LEFT JOIN app_homebase.spaces s ON c.depth = 0 AND s.id = c.space_id
+      LEFT JOIN app_homebase.space_members sm ON c.depth = 0 AND sm.space_id = c.space_id AND sm.user_id = ${user.id}
+     ORDER BY c.root_id, c.depth`);
+
+  const byRoot = new Map<string, BatchRow[]>();
+  for (const r of rows) {
+    const list = byRoot.get(r.root_id);
+    if (list) list.push(r);
+    else byRoot.set(r.root_id, [r]);
+  }
+
+  const pendingBoardChecks: { rootId: string; boardId: string; boardSchema: unknown; rowProps: unknown; level: Level }[] = [];
+  const api = viaApi();
+
+  for (const [rootId, chain] of byRoot) {
+    const first = chain[0];
+    if (!first.s_kind || first.s_deleted_at) continue;
+    if (api && (first.s_api_blocked || chain.some((c) => c.api_blocked))) continue;
+    const spaceInput = { user, space: { kind: first.s_kind, ownerId: first.s_owner_id }, membership: first.membership_level ?? null };
+    const grants = chain.filter((c) => c.grant_level).map((c) => ({ pageId: c.id, level: c.grant_level! }));
+    const res = resolveAccess({ ...spaceInput, grants: grants.map((g) => g.level) });
+    if (!can.read(res.level)) continue;
+
+    const i = chain.findIndex((p, n) => p.kind === "row" && chain[n + 1]?.kind === "database" && isBoard(chain[n + 1].db_schema));
+    if (i >= 0) {
+      const board = chain[i + 1];
+      const boardIds = new Set(chain.slice(i + 1).map((p) => p.id));
+      const boardLevel = resolveAccess({ ...spaceInput, grants: grants.filter((g) => boardIds.has(g.pageId)).map((g) => g.level) }).level;
+      if (!can.manage(boardLevel)) {
+        pendingBoardChecks.push({ rootId, boardId: board.id, boardSchema: board.db_schema, rowProps: chain[i].props, level: res.level });
+        continue;
+      }
+    }
+    levels.set(rootId, res.level);
+  }
+
+  if (pendingBoardChecks.length) {
+    const boardIds = [...new Set(pendingBoardChecks.map((p) => p.boardId))];
+    const ruleRows = await db
+      .select({ pageId: boardRules.pageId, targetType: boardRules.targetType, targetId: boardRules.targetId, viewers: boardRules.viewers, editors: boardRules.editors })
+      .from(boardRules)
+      .where(and(inArray(boardRules.pageId, boardIds), eq(boardRules.targetType, "group")));
+    const rulesByBoard = new Map<string, BoardRule[]>();
+    for (const r of ruleRows) {
+      const list = rulesByBoard.get(r.pageId) ?? [];
+      list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: r.editors ?? null });
+      rulesByBoard.set(r.pageId, list);
+    }
+    for (const item of pendingBoardChecks) {
+      const perms = resolveBoardPerms(rulesByBoard.get(item.boardId) ?? [], user.id, false);
+      const group = groupOf(item.boardSchema as never, item.rowProps as never);
+      if (group && perms.hiddenGroups.has(group)) continue;
+      levels.set(item.rootId, group && perms.readOnlyGroups.has(group) && can.edit(item.level) ? "comment" : item.level);
+    }
+  }
+
+  return levels;
 }
 
 /** Rechtenregels van een bord, eventueel alleen voor kolommen of groepen. */

@@ -111,13 +111,35 @@ function groupResolver(schema: DbSchema, databaseId: string, known: Map<string, 
   };
 }
 
-/** Id en velden van alle rijen (zonder inhoud): genoeg om te tellen en om hoofditems op te zoeken (R5). */
-async function rowIndex(databaseId: string): Promise<Map<string, Props | null>> {
+/** Id en alleen de groeps- en subitem-velden van rijen: bespaart volledige JSONB-overdracht bij live-updates (R5). */
+async function rowIndex(databaseId: string, schema: DbSchema): Promise<Map<string, Props | null>> {
+  const gp = schema.board?.groupProperty;
+  const sub = subitemProperty(schema, databaseId);
   const found = await db
-    .select({ id: pages.id, props: pages.props })
+    .select({
+      id: pages.id,
+      g: gp ? sql<string | null>`${pages.props} ->> ${gp}` : sql<string | null>`NULL`,
+      p: sub ? sql<string | null>`${pages.props} -> ${sub.id} ->> 0` : sql<string | null>`NULL`,
+    })
     .from(pages)
     .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
-  return new Map(found.map((r) => [r.id, r.props as Props | null]));
+  return new Map(
+    found.map((r) => {
+      const props: Props = {};
+      if (gp && r.g !== null) props[gp] = r.g;
+      if (sub && r.p !== null) props[sub.id] = [r.p];
+      return [r.id, props];
+    }),
+  );
+}
+
+/** Alleen het aantal rijen als er geen archiefgroepen of verborgen groepen zijn (R5 snelle weg). */
+async function countActiveRows(databaseId: string): Promise<number> {
+  const [r] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(pages)
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+  return r?.n ?? 0;
 }
 
 /**
@@ -549,17 +571,13 @@ export async function getDatabaseChanges(user: CurrentUser, databaseId: string, 
   let archived: Record<string, number> = {};
   let groupFor: ((props: Props | null | undefined) => string) | null = null;
   if (needsTally) {
-    const index = await rowIndex(databaseId);
+    const index = await rowIndex(databaseId, fullSchema);
     const t = tally(fullSchema, databaseId, perms, skip, index);
     total = t.total;
     archived = t.archived;
     groupFor = t.groupFor;
   } else {
-    const [cnt] = await db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(pages)
-      .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
-    total = cnt?.n ?? 0;
+    total = await countActiveRows(databaseId);
   }
   const rows: Row[] = [];
   const removed: string[] = [];
@@ -894,7 +912,8 @@ export async function updateRow(
   opts: { via?: string } = {},
 ) {
   const access = await requireRow(user, rowId);
-  const schema = await loadSchema(access.page.parentId!);
+  const parentDb = access.ancestors.at(-1);
+  const schema = parentDb?.kind === "database" ? dbSchemaSchema.parse(parentDb.dbSchema) : await loadSchema(access.page.parentId!);
   // Samenvoegen in de database zelf, zodat twee mensen die tegelijk verschillende cellen van dezelfde rij aanpassen elkaars wijziging niet wissen.
   const patchProps = cleanProps(schema, patch.props ?? {});
   if (schema.board) {
@@ -905,12 +924,12 @@ export async function updateRow(
   }
   await checkRelations(user, schema, patchProps);
   const hasPeople = schema.properties.some((p) => p.type === "person" && p.id in patchProps);
-  // De stand van vóór de wijziging: voor het activiteitenlog, toewijzingen en automatiseringen.
-  const prior = await rowState(rowId);
-  const before = prior?.props ?? {};
+  // De stand van vóór de wijziging: al opgehaald in requireRow (scheelt een extra SELECT).
+  const prior = { title: access.page.title, props: (access.page.props as Props | null) ?? {} };
+  const before = prior.props;
   // Afgerond op (R55): bijhouden door de server, niet door wie aanpast.
-  const completed = completedPatch(schema, before as Props, { ...(before as Props), ...(patchProps as Props) }, new Date().toISOString());
-  await db
+  const completed = completedPatch(schema, before, { ...before, ...patchProps }, new Date().toISOString());
+  const [updated] = await db
     .update(pages)
     .set({
       props: sql`coalesce(${pages.props}, '{}'::jsonb) || ${JSON.stringify({ ...patchProps, ...completed })}::jsonb`,
@@ -918,18 +937,16 @@ export async function updateRow(
       updatedBy: user.id,
       updatedAt: new Date(),
     })
-    .where(eq(pages.id, rowId));
-  if (prior) {
-    const { changesOf } = await import("./activity-model");
-    const changes = changesOf(schema, prior, { title: patch.title === undefined ? undefined : patch.title.slice(0, 300), props: patchProps as Props });
-    await (await import("./activity")).recordChanges(user, access.page.parentId!, rowId, changes, opts.via);
-  }
+    .where(eq(pages.id, rowId))
+    .returning({ title: pages.title, props: pages.props });
+  const { changesOf } = await import("./activity-model");
+  const changes = changesOf(schema, prior, { title: patch.title === undefined ? undefined : patch.title.slice(0, 300), props: patchProps });
+  await (await import("./activity")).recordChanges(user, access.page.parentId!, rowId, changes, opts.via);
   if (hasPeople) await notifyAssigned(user, rowId, access.page.parentId!, addedPeople(schema, before, patchProps), schema);
   const changed = [...(patch.title === undefined ? [] : ["Naam"]), ...schema.properties.filter((p) => p.id in patchProps).map((p) => p.name)];
   if (changed.length) await (await import("./follows")).notifyFollowersOfChange(user, rowId, changed);
-  if (schema.board && prior) {
-    const after = await rowState(rowId);
-    if (after) await fireItemEvent(user, access.page.parentId!, rowId, { kind: "updated", before: prior, after });
+  if (schema.board && updated) {
+    await fireItemEvent(user, access.page.parentId!, rowId, { kind: "updated", before: prior, after: { title: updated.title, props: (updated.props as Props | null) ?? {} } });
   }
 }
 

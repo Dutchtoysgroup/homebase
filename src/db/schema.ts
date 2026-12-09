@@ -172,6 +172,7 @@ export const notifications = app.table(
     index("notifications_mail_idx").on(t.createdAt).where(sql`${t.mailedAt} IS NULL AND ${t.readAt} IS NULL`),
     index("notifications_user_idx").on(t.userId, t.createdAt.desc()),
     index("notifications_unread_idx").on(t.userId).where(sql`${t.readAt} IS NULL`),
+    index("notifications_created_brin").using("brin", t.createdAt),
   ],
 );
 
@@ -282,6 +283,8 @@ export const pages = app.table(
     content: jsonb("content"),
     /** De inhoud van de editor als Yjs-document (zie src/lib/docs.ts). Leeg = lege pagina. */
     doc: bytea("doc"),
+    /** Korte Yjs-statusvector (~20 bytes, blijft inline): pullDoc ziet zo zonder `doc` te lezen of er iets nieuws is. */
+    docSv: bytea("doc_sv"),
     /** Platte tekst van de inhoud, voor zoeken (R70). Wordt bij elke opslag opnieuw bepaald. */
     searchText: text("search_text").notNull().default(""),
     /**
@@ -315,32 +318,32 @@ export const pages = app.table(
     staleNotifiedAt: timestamp("stale_notified_at", { withTimezone: true }),
   },
   (t) => [
-    index("pages_space_idx").on(t.spaceId),
-    // Wat er in een database veranderde sinds een tijdstip (R5).
+    // Wat er in een database veranderde sinds een tijdstip (R5) en voor boom-/FK-opzoekingen op parent_id.
     index("pages_parent_changed_idx").on(t.parentId, t.changedAt),
-    index("pages_parent_idx").on(t.parentId),
-    index("pages_search_idx").using("gin", t.searchVector),
-    // "Recent bewerkt" op het overzicht: per ruimte, nieuwste eerst.
-    index("pages_space_updated_idx").on(t.spaceId, t.updatedAt.desc()),
+    // Actieve rijen en subpagina's in volgorde zonder extra sorteer stap; slaat prullenbak en wortelpagina's over.
+    index("pages_parent_active_idx").on(t.parentId, t.position, t.createdAt).where(sql`${t.deletedAt} IS NULL AND ${t.parentId} IS NOT NULL`),
+    // Zijbalk en bordenoverzicht: alleen levende pagina's en databases (geen databaserijen, dus ~95% kleiner).
+    index("pages_space_tree_idx").on(t.spaceId, t.position, t.createdAt).where(sql`${t.deletedAt} IS NULL AND ${t.kind} <> 'row'`),
+    // "Recent bewerkt" op het overzicht: alleen levende pagina's/databases, zodat rijbewerkingen HOT-updates blijven.
+    index("pages_space_updated_idx").on(t.spaceId, t.updatedAt.desc()).where(sql`${t.deletedAt} IS NULL AND ${t.kind} <> 'row'`),
+    // Zoeken (R70): alleen levende pagina's; verwijderde pagina's nemen geen ruimte in de GIN-index in.
+    index("pages_search_idx").using("gin", t.searchVector).where(sql`${t.deletedAt} IS NULL`),
     // Prullenbak: alleen verwijderde pagina's, nieuwste eerst; klein, want de meeste pagina's staan er niet in.
     index("pages_deleted_idx").on(t.deletedAt.desc()).where(sql`${t.deletedAt} IS NOT NULL`),
-    // Rijen van een database of subpagina's, gesorteerd op positie en aanmaakdatum (zonder prullenbak).
-    index("pages_parent_active_idx").on(t.parentId, t.position, t.createdAt).where(sql`${t.deletedAt} IS NULL AND ${t.parentId} IS NOT NULL`),
-    // Zijbalk en bordenoverzicht: alleen levende pagina's en databases (zonder databaserijen).
-    index("pages_space_tree_idx").on(t.spaceId, t.position, t.createdAt).where(sql`${t.deletedAt} IS NULL AND ${t.kind} <> 'row'`),
   ],
 );
 
 /**
- * Verwijzingenindex (backlinks): welke pagina of rij verwijst naar welke pagina (in de tekst of via een relatieveld).
- * Bijgehouden door een trigger in de database, zodat getBacklinks een snelle indexopzoeking doet in plaats van alle
- * binaire documenten te scannen.
+ * Verwijzingenindex (backlinks): welke pagina of rij verwijst naar welke pagina (in tekst of via een relatieveld).
+ * Bijgehouden door een trigger in de database (migraties 0051 en 0052), zodat getBacklinks geen volledige tabelscan met
+ * TOAST-decompressie op alle `doc`-kolommen meer hoeft te doen. De trigger staat sinds migratie 0052 alleen
+ * verwijzingen naar bestaande pagina's toe (target_id is een foreign key), dus geen losse uuid's van gebruikers e.d.
  */
 export const pageLinks = app.table(
   "page_links",
   {
     sourceId: uuid("source_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
-    targetId: uuid("target_id").notNull(),
+    targetId: uuid("target_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
     via: text("via", { enum: ["tekst", "relatie"] }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.targetId, t.sourceId, t.via] }), index("page_links_source_idx").on(t.sourceId)],
@@ -431,7 +434,10 @@ export const boardAutomations = app.table(
     runCount: integer("run_count").notNull().default(0),
     lastError: text("last_error"),
   },
-  (t) => [index("board_automations_page_idx").on(t.pageId)],
+  (t) => [
+    index("board_automations_page_idx").on(t.pageId),
+    index("board_automations_timed_idx").on(t.pageId).where(sql`${t.enabled} = true AND (${t.trigger} ->> 'type') IN ('dateArrives', 'recurring')`),
+  ],
 );
 
 /**
@@ -457,7 +463,7 @@ export const automationRuns = app.table(
     message: text("message").notNull(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("automation_runs_automation_idx").on(t.automationId, t.at.desc())],
+  (t) => [index("automation_runs_automation_idx").on(t.automationId, t.at.desc()), index("automation_runs_at_brin").using("brin", t.at)],
 );
 
 /**
@@ -528,7 +534,7 @@ export const automationFired = app.table(
     key: text("key").notNull(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.automationId, t.key] })],
+  (t) => [primaryKey({ columns: [t.automationId, t.key] }), index("automation_fired_at_brin").using("brin", t.at)],
 );
 
 export const favorites = app.table(
@@ -630,7 +636,7 @@ export const pageVersions = app.table(
     /** Bewaard omdat iemand een oudere versie terugzette (zodat dat ook weer terug kan). */
     reason: text("reason"),
   },
-  (t) => [index("page_versions_page_idx").on(t.pageId, t.createdAt.desc())],
+  (t) => [index("page_versions_page_idx").on(t.pageId, t.createdAt.desc()), index("page_versions_created_brin").using("brin", t.createdAt)],
 );
 
 /**
@@ -737,7 +743,7 @@ export const sentLog = app.table(
     key: text("key").notNull(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+  (t) => [primaryKey({ columns: [t.userId, t.key] }), index("sent_log_at_brin").using("brin", t.at)],
 );
 
 /**

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { mailMutes, notifications, pages, sentLog, spaces, users } from "@/db/schema";
 import type { CurrentUser } from "./access";
@@ -139,9 +139,6 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
     }
   }
   if (send) await standInMails({ today, send, result, loadRules, rules });
-
-  // Oude regels opruimen.
-  await db.delete(sentLog).where(lt(sentLog.at, sql`now() - interval '60 days'`));
   return result;
 }
 

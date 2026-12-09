@@ -1,14 +1,14 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { getPageAccess, getPageAccessCached, type CurrentUser } from "./access";
+import { batchPageAccess, getPageAccess, type CurrentUser } from "./access";
 
 /**
  * Verwijzingen naar een pagina (zoals de backlinks van Notion): pagina's met een @-verwijzing of link naar deze
  * pagina in hun tekst, en rijen die er via een relatieveld naar wijzen. Alleen wat jij zelf kunt openen.
  *
- * De tekst staat als Yjs-document (binair) in de database; verwijzingen bewaren het pagina-id als gewone tekst, dus
- * zoeken op dat id in de bytes is genoeg.
+ * Gebruikt de geindexeerde tabel `page_links` (bijgehouden via triggers uit migraties 0051 en 0052) in plaats van een
+ * volledige tabelscan met TOAST-decompressie op `pages.doc`.
  */
 
 export interface Backlink {
@@ -34,12 +34,11 @@ export async function getBacklinks(user: CurrentUser, pageId: string, limit = 30
      ORDER BY p.updated_at DESC
      LIMIT 200`);
   if (!rows.length) return [];
-  const checks = await Promise.all(rows.map((r) => getPageAccessCached(user, r.id).then(() => true, () => false)));
+  const levels = await batchPageAccess(user, rows.map((r) => r.id));
   const out: Backlink[] = [];
-  for (let i = 0; i < rows.length && out.length < limit; i++) {
-    if (!checks[i]) continue;
-    const r = rows[i]!;
-    out.push({ id: r.id, title: r.title || "Naamloos", icon: r.icon, kind: r.kind, via: r.via });
+  for (const r of rows) {
+    if (out.length >= limit) break;
+    if (levels.has(r.id)) out.push({ id: r.id, title: r.title || "Naamloos", icon: r.icon, kind: r.kind, via: r.via });
   }
   return out;
 }

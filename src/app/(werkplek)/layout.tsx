@@ -10,14 +10,18 @@ import { Toaster } from "@/components/Toast";
 import { ConnectionBar } from "@/components/ConnectionBar";
 import { FocusEngine } from "@/components/focus/FocusEngine";
 import { ItemPanelHost } from "@/components/ItemPanel";
+import { getUserCached } from "@/lib/access";
 import { requireUser } from "@/lib/session";
-import { getSettings, tourDone } from "@/lib/settings";
+import { parseUpdateReminder } from "@/lib/settings";
 import { Tour } from "@/components/Tour";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
 
 export default async function WerkplekLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const [{ updateReminder }, seenTour] = await Promise.all([getSettings(user), tourDone(user)]);
+  // Hergebruikt de gecachte gebruikersregel uit requireUser: scheelt twee extra queries per paginaweergave.
+  const fullUser = await getUserCached(user.id);
+  const updateReminder = parseUpdateReminder(fullUser?.updateReminder);
+  const seenTour = Boolean(fullUser?.tourDoneAt);
   const sidebarWidth = clampSidebarWidth((await cookies()).get(SIDEBAR_COOKIE)?.value);
   return (
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>

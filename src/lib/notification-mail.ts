@@ -33,11 +33,12 @@ export async function runNotificationMails(now = new Date(), opts: { send?: Send
 
   const seenBefore = new Date(now.getTime() - SEEN_WINDOW_MS);
   const dayAgo = new Date(now.getTime() - 24 * 3600_000);
-  // Te oud voor een mail: als behandeld markeren, dan kijken we er niet meer naar.
+  // Te oud voor een mail: alleen ongelezen meldingen markeren zodat de partiële index notifications_mail_idx gebruikt
+  // wordt en al gelezen meldingen niet onnodig opnieuw worden weggeschreven.
   await db
     .update(notifications)
     .set({ mailedAt: now })
-    .where(and(isNull(notifications.mailedAt), lte(notifications.createdAt, dayAgo)));
+    .where(and(isNull(notifications.mailedAt), isNull(notifications.readAt), lte(notifications.createdAt, dayAgo)));
 
   const due = await db
     .select({ id: notifications.id, userId: notifications.userId, kind: notifications.kind, pageId: notifications.pageId })

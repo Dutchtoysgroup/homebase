@@ -47,8 +47,8 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
   const [rows, guarded] = await Promise.all([
     db.execute<{
       id: string;
-      parent_id: string | null;
       title: string;
+      parent_id: string | null;
       space_name: string;
       space_kind: "private" | "team";
       kind: string;
@@ -60,41 +60,45 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
         UNION
         SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
       ),
-      query AS (SELECT to_tsquery('dutch', ${tsq}) AS q)
-      SELECT p.id, p.parent_id, p.title, p.kind::text AS kind, s.name AS space_name, s.kind AS space_kind, p.updated_at,
-             ts_headline('dutch', left(concat_ws(' ', nullif(p.search_text, ''), nullif(p.extra_text, '')), 5000), query.q,
+      query AS (SELECT to_tsquery('dutch', ${tsq}) AS q),
+      hits AS (
+        SELECT p.id, p.title, p.parent_id, p.kind::text AS kind, s.name AS space_name, s.kind AS space_kind,
+               p.updated_at, p.search_text, p.extra_text,
+               ts_rank(p.search_vector, query.q) AS rank
+        FROM pages p
+        JOIN spaces s ON s.id = p.space_id
+        CROSS JOIN query
+        WHERE p.deleted_at IS NULL
+          AND s.deleted_at IS NULL
+          AND (
+            (s.kind = 'private' AND s.owner_id = ${user.id})
+            OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
+            OR p.id IN (SELECT id FROM granted)
+          )
+          AND (p.search_vector @@ query.q OR p.title ILIKE ${like})
+        ORDER BY rank DESC, p.updated_at DESC
+        LIMIT ${limit}
+      )
+      -- ts_headline (duur) alleen voor de uiteindelijke treffers, niet voor elke rij die aan de zoekvraag voldoet.
+      SELECT h.id, h.title, h.parent_id, h.kind, h.space_name, h.space_kind, h.updated_at,
+             ts_headline('dutch', left(concat_ws(' ', nullif(h.search_text, ''), nullif(h.extra_text, '')), 5000), query.q,
                'StartSel=[[[, StopSel=]]], MaxWords=18, MinWords=6, MaxFragments=1') AS snippet
-      FROM pages p
-      JOIN spaces s ON s.id = p.space_id
+      FROM hits h
       CROSS JOIN query
-      WHERE p.deleted_at IS NULL
-        AND (
-          (s.kind = 'private' AND s.owner_id = ${user.id})
-          OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
-          OR p.id IN (SELECT id FROM granted)
-        )
-        AND (p.search_vector @@ query.q OR p.title ILIKE ${like})
-      ORDER BY ts_rank(p.search_vector, query.q) DESC, p.updated_at DESC
-      LIMIT ${limit}`),
-    db.execute<{ id: string }>(sql`SELECT DISTINCT page_id AS id FROM board_rules WHERE target_type = 'group' AND viewers IS NOT NULL`),
+      ORDER BY h.rank DESC, h.updated_at DESC`),
+    // Tegelijk: bestaat er überhaupt een afgeschermde bordgroep? Zo niet, dan hoeft er niets extra gecontroleerd.
+    db.execute<{ id: number }>(sql`SELECT 1 AS id FROM board_rules WHERE target_type = 'group' AND viewers IS NOT NULL LIMIT 1`),
   ]);
 
-  // Items in afgeschermde groepen van een bord: alleen controleren als een treffer onder zo'n bord valt.
+  // Items in afgeschermde groepen van een bord (of pagina's daaronder): alleen tonen als je ze echt mag openen.
+  // Alles met een bovenliggende pagina kan onder zo'n bord hangen; dat controleren we in één ronde.
   let visible = [...rows];
-  if (guarded.length && rows.length) {
-    const guardedSet = new Set(guarded.map((g) => g.id));
-    const needsCheck = rows.some((r) => (r.kind === "row" && r.parent_id && guardedSet.has(r.parent_id)) || (r.kind !== "database" && r.parent_id !== null && r.kind !== "row"));
-    if (needsCheck) {
-      const { getPageAccessCached } = await import("./access");
-      const ok = await Promise.all(
-        rows.map((r) => {
-          if (r.kind === "database") return Promise.resolve(true);
-          if (r.kind === "row" && (!r.parent_id || !guardedSet.has(r.parent_id))) return Promise.resolve(true);
-          return getPageAccessCached(user, r.id).then(() => true, () => false);
-        }),
-      );
-      visible = rows.filter((_, i) => ok[i]);
-    }
+  const checkable = guarded.length ? rows.filter((r) => r.kind === "row" || r.parent_id !== null) : [];
+  if (checkable.length) {
+    const { batchPageAccess } = await import("./access");
+    const allowed = await batchPageAccess(user, checkable.map((r) => r.id));
+    const checkSet = new Set(checkable.map((r) => r.id));
+    visible = rows.filter((r) => !checkSet.has(r.id) || allowed.has(r.id));
   }
 
   return visible.map((r) => ({

@@ -6,6 +6,7 @@ import { pagePresence, pageVersions, pages, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser } from "./access";
 import { extractText, FRAGMENT, fromBase64, personMentions, toBase64 } from "./yjs-text";
+import { compressVersionDoc } from "./doc-codec";
 
 /**
  * Pagina-inhoud als Yjs-document.
@@ -18,6 +19,22 @@ import { extractText, FRAGMENT, fromBase64, personMentions, toBase64 } from "./y
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const PRESENCE_WINDOW_SECONDS = 20;
+/** Schrijf aanwezigheid pas opnieuw als status verandert of de vorige heartbeat >8s geleden was (blijft ruim binnen 20s). */
+const PRESENCE_THROTTLE_SECONDS = 8;
+
+/** Controleert op basis van twee korte statusvectoren (~20 bytes) of de server iets heeft wat de browser mist. */
+export function serverHasNewUpdates(serverSv: Buffer | Uint8Array, clientSvB64: string): boolean {
+  try {
+    const server = Y.decodeStateVector(new Uint8Array(serverSv));
+    const client = Y.decodeStateVector(fromBase64(clientSvB64));
+    for (const [clientId, clock] of server) {
+      if ((client.get(clientId) ?? 0) < clock) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 export async function loadDoc(user: CurrentUser, pageId: string): Promise<string | null> {
   await getPageAccessCached(user, pageId);
@@ -89,7 +106,7 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
       if (!recent) {
         await tx.insert(pageVersions).values({
           pageId,
-          doc: Buffer.from(row.doc),
+          doc: compressVersionDoc(row.doc),
           title: row.title ?? "",
           editedBy: row.updated_by,
           editedAt: new Date(row.updated_at),
@@ -100,9 +117,10 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
     if (before) newMentions = [...personMentions(doc)].filter((id) => !before.has(id));
     const state = Y.encodeStateAsUpdate(doc);
     if (state.byteLength > MAX_DOC_BYTES) throw new AccessError("Deze pagina is te groot geworden. Verdeel hem over subpagina's.");
+    const sv = Buffer.from(Y.encodeStateVector(doc));
     await tx
       .update(pages)
-      .set({ doc: Buffer.from(state), searchText: extractText(doc), updatedAt: new Date(), updatedBy: user.id })
+      .set({ doc: Buffer.from(state), docSv: sv, searchText: extractText(doc), updatedAt: new Date(), updatedBy: user.id })
       .where(eq(pages.id, pageId));
     doc.destroy();
   });
@@ -125,6 +143,7 @@ export interface PullResult {
 
 /**
  * Haalt wijzigingen van anderen op sinds `stateVectorB64`, en meldt dat deze gebruiker de pagina open heeft.
+ * Leest `pages.doc` (mogelijk groot / TOAST) alleen als de korte statusvector `doc_sv` aangeeft dat er echt iets nieuws is.
  */
 export async function pullDoc(
   user: CurrentUser,
@@ -137,11 +156,15 @@ export async function pullDoc(
   const updatedAt = access.page.updatedAt.toISOString();
   const unchanged = Boolean(knownUpdatedAt && stateVectorB64 && knownUpdatedAt === updatedAt);
 
-  const [, others, docRow] = await Promise.all([
+  const [, others, metaRows] = await Promise.all([
     db
       .insert(pagePresence)
       .values({ pageId, userId: user.id, editing, seenAt: new Date() })
-      .onConflictDoUpdate({ target: [pagePresence.pageId, pagePresence.userId], set: { editing, seenAt: new Date() } }),
+      .onConflictDoUpdate({
+        target: [pagePresence.pageId, pagePresence.userId],
+        set: { editing, seenAt: new Date() },
+        where: sql`${pagePresence.editing} IS DISTINCT FROM EXCLUDED.editing OR ${pagePresence.seenAt} < now() - make_interval(secs => ${PRESENCE_THROTTLE_SECONDS})`,
+      }),
     db
       .select({ name: users.name, editing: pagePresence.editing })
       .from(pagePresence)
@@ -153,14 +176,32 @@ export async function pullDoc(
           gt(pagePresence.seenAt, sql`now() - make_interval(secs => ${PRESENCE_WINDOW_SECONDS})`),
         ),
       ),
-    unchanged ? Promise.resolve([]) : db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId)),
+    // Ongewijzigd sinds de vorige poll (zelfde updatedAt): niets uit `pages` nodig.
+    unchanged
+      ? Promise.resolve([])
+      : db
+          .select({ docSv: pages.docSv, hasDoc: sql<boolean>`${pages.doc} IS NOT NULL` })
+          .from(pages)
+          .where(eq(pages.id, pageId)),
   ]);
 
+  const meta = metaRows[0];
+  if (unchanged || !meta?.hasDoc) return { update: null, others, updatedAt };
+  // De korte statusvector zegt al dat de browser alles heeft: `doc` (mogelijk groot, TOAST) niet lezen.
+  if (stateVectorB64 && meta.docSv && !serverHasNewUpdates(meta.docSv, stateVectorB64)) {
+    return { update: null, others, updatedAt };
+  }
+
+  const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
   let update: string | null = null;
-  const row = docRow[0];
   if (row?.doc) {
     const doc = new Y.Doc();
     Y.applyUpdate(doc, new Uint8Array(row.doc));
+    if (!meta.docSv) {
+      // Oudere pagina zonder doc_sv: eenmalig invullen zodat volgende polls `doc` kunnen overslaan.
+      const sv = Buffer.from(Y.encodeStateVector(doc));
+      void db.update(pages).set({ docSv: sv }).where(eq(pages.id, pageId)).catch(() => {});
+    }
     const diff = stateVectorB64 ? Y.encodeStateAsUpdate(doc, fromBase64(stateVectorB64)) : Y.encodeStateAsUpdate(doc);
     // Een lege diff is 2 bytes; dan is er niets nieuws.
     if (diff.byteLength > 2) update = toBase64(diff);

@@ -34,6 +34,7 @@ export function pgOptions(url: string, max: number) {
   const entra = process.env.DATABASE_AUTH === "entra";
   return {
     max,
+    // Sluit inactieve verbindingen na 60s zodat de database minder geheugen en CU's vasthoudt in rust.
     idle_timeout: 60,
     ssl: entra || url.includes("sslmode=require") ? ("require" as const) : undefined,
     connection: { search_path: APP_SCHEMA },

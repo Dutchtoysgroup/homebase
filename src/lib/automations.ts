@@ -2,7 +2,7 @@ import "server-only";
 import { maskTeamsUrl } from "./teams";
 import { maskWebhookUrl } from "./webhook-model";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { automationFired, automationRuns, boardAutomations, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser } from "./access";
@@ -589,7 +589,8 @@ export async function runScheduledAutomations(now = new Date()) {
   const list = await db
     .select()
     .from(boardAutomations)
-    .where(and(eq(boardAutomations.enabled, true), sql`${boardAutomations.trigger}->>'type' IN ('dateArrives', 'recurring')`));
+    .where(and(eq(boardAutomations.enabled, true), sql`(${boardAutomations.trigger} ->> 'type') IN ('dateArrives', 'recurring')`));
+  if (!list.length) return { ran: 0 };
   const local = localParts(now);
   let ran = 0;
   let people: Record<string, string> | null = null;
@@ -599,20 +600,27 @@ export async function runScheduledAutomations(now = new Date()) {
     const t = a.trigger as Extract<Trigger, { type: "dateArrives" | "recurring" }>;
     if (local.time < t.time) continue;
     if (t.type === "recurring" && !recurringDue(t, local)) continue;
-    const board = await loadBoard(r.pageId);
-    // Gearchiveerd bord (R40): tijdautomatiseringen slapen tot het bord terug is.
-    if (!board || board.archived) continue;
     const skipToday = changedAfter(r, local, t.time);
-    people ??= await peopleMap();
-
-    const rows = (await db
-      .select({ id: pages.id, title: pages.title, props: pages.props })
-      .from(pages)
-      .where(and(eq(pages.parentId, r.pageId), eq(pages.kind, "row"), isNull(pages.deletedAt)))) as { id: string; title: string; props: Props | null }[];
 
     if (t.type === "recurring") {
-      if (!(await claim(r.id, `p:${local.day}`)) || skipToday) continue;
+      const fireKey = `p:${local.day}`;
+      // Eerst licht controleren of hij vandaag al liep, voordat we het hele bord en alle rijen laden.
+      const [already] = await db
+        .select({ k: automationFired.key })
+        .from(automationFired)
+        .where(and(eq(automationFired.automationId, r.id), eq(automationFired.key, fireKey)))
+        .limit(1);
+      if (already) continue;
+      const board = await loadBoard(r.pageId);
+      // Gearchiveerd bord (R40): tijdautomatiseringen slapen tot het bord terug is.
+      if (!board || board.archived) continue;
+      if (!(await claim(r.id, fireKey)) || skipToday) continue;
+      people ??= await peopleMap();
       if (t.perItem) {
+        const rows = (await db
+          .select({ id: pages.id, title: pages.title, props: pages.props })
+          .from(pages)
+          .where(and(eq(pages.parentId, r.pageId), eq(pages.kind, "row"), isNull(pages.deletedAt)))) as { id: string; title: string; props: Props | null }[];
         for (const row of rows) {
           if (!(await applies(a, board.schema, { title: row.title, props: row.props ?? {} }, r.createdBy, local.day))) continue;
           const ctx = await contextFor(r, a, r.pageId, board, null, row.id, people, now);
@@ -631,6 +639,23 @@ export async function runScheduledAutomations(now = new Date()) {
     }
 
     const itemDay = itemDayFor(local.day, t.offsetDays);
+    // Filter datum en "al afgegaan" direct in SQL: op rustige minuten komen 0 rijen terug zonder het hele bord te laden.
+    const rows = (await db
+      .select({ id: pages.id, title: pages.title, props: pages.props })
+      .from(pages)
+      .where(
+        and(
+          eq(pages.parentId, r.pageId),
+          eq(pages.kind, "row"),
+          isNull(pages.deletedAt),
+          sql`left(${pages.props} -> ${t.column} ->> 'start', 10) = ${itemDay}`,
+          sql`NOT EXISTS (SELECT 1 FROM app_homebase.automation_fired f WHERE f.automation_id = ${r.id} AND f.key = ${pages.id}::text || ':' || ${itemDay})`,
+        ),
+      )) as { id: string; title: string; props: Props | null }[];
+    if (!rows.length) continue;
+    const board = await loadBoard(r.pageId);
+    if (!board || board.archived) continue;
+    people ??= await peopleMap();
     for (const row of rows) {
       const props = row.props ?? {};
       if (dayOf(props[t.column] ?? null) !== itemDay || !levelFits(a, board.schema, props)) continue;
@@ -642,9 +667,6 @@ export async function runScheduledAutomations(now = new Date()) {
       ran++;
     }
   }
-  // Opruimen: logboek na 60 dagen, "al afgegaan" na 400 dagen.
-  await db.delete(automationRuns).where(lt(automationRuns.at, new Date(now.getTime() - 60 * 86_400_000)));
-  await db.delete(automationFired).where(lt(automationFired.at, new Date(now.getTime() - 400 * 86_400_000)));
   return { ran };
 }
 
