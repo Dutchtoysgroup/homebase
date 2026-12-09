@@ -92,6 +92,12 @@ export interface SharedSource {
   reload: () => Promise<void> | void;
 }
 
+export interface ItemLinksSource {
+  /** Per to-do-id: het item op een bord waar hij bij hoort. */
+  links: Record<string, { id: string; title: string }>;
+  set: (todoId: string, title: string, item: { id: string; title: string } | null) => Promise<void>;
+}
+
 export interface NotesProps {
   mode: NotesMode;
   api: DatabaseApi;
@@ -106,6 +112,8 @@ export interface NotesProps {
   sources?: TodoSource[];
   assigned?: AssignedSource;
   shared?: SharedSource;
+  /** To-do's bij een item (1.50): bij welk item je eigen to-do's horen, en dat aanpassen. Alleen bij je eigen Notities. */
+  itemLinks?: ItemLinksSource;
   /** Alleen "full": de lijst uit de URL (?lijst=today). */
   initialList?: string | null;
   /** Alleen "full": de notitie uit de URL. */

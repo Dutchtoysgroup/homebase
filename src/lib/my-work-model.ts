@@ -9,6 +9,9 @@ import type { Task } from "./databases";
  * - Subitems gaan voor: sta je bij een open subitem, dan zie je het subitem (met het hoofditem als context) en niet ook
  *   nog het hoofditem zelf.
  * - Standaard zie je wat binnen 14 dagen speelt of te laat is. Later en Zonder datum zijn ingeklapt.
+ * - To-do's bij een item (1.50): een to-do zonder eigen datum staat onder zijn item. Staat het item zelf niet in de
+ *   lijst (niet aan jou toegewezen, of weggefilterd), dan krijgt het onder Zonder datum een kopje met de to-do's eronder.
+ *   Een to-do met een eigen datum staat bij die dag, met de naam van het item erbij.
  */
 
 export type MyWorkKey = "overdue" | "today" | "tomorrow" | "week" | "soon" | "later" | "none";
@@ -19,6 +22,12 @@ export interface MyWorkSection {
   /** Standaard ingeklapt (Later en Zonder datum). */
   collapsed: boolean;
   items: Task[];
+  /** To-do's zonder eigen datum onder hun item, per item-id (1.50). */
+  under: Record<string, Task[]>;
+  /** Items die zelf niet in de lijst staan maar waar wel to-do's onder hangen: alleen een kopje (alleen Zonder datum). */
+  heads: { id: string; title: string }[];
+  /** Hoeveel taken er in dit vak staan, de to-do's onder een item meegeteld. */
+  count: number;
 }
 
 export const MY_WORK_LABELS: Record<MyWorkKey, string> = {
@@ -49,10 +58,40 @@ export function withoutCoveredParents(tasks: Task[]): Task[] {
   return tasks.filter((t) => !covered.has(t.id));
 }
 
+/**
+ * To-do's bij een item (1.50): welke to-do's onder hun item komen te staan (geen eigen datum), en bij welk item. De rest
+ * blijft gewoon een eigen regel.
+ */
+export function nestTodos(tasks: Task[]): { top: Task[]; under: Map<string, Task[]>; heads: { id: string; title: string }[] } {
+  const present = new Set(tasks.filter((t) => t.kind === "item").map((t) => t.id));
+  const under = new Map<string, Task[]>();
+  const heads = new Map<string, string>();
+  const top: Task[] = [];
+  for (const t of tasks) {
+    if (t.kind !== "todo" || !t.forItemId || t.day) {
+      top.push(t);
+      continue;
+    }
+    if (!present.has(t.forItemId)) heads.set(t.forItemId, t.forItemTitle || "Naamloos");
+    const list = under.get(t.forItemId) ?? [];
+    list.push(t);
+    under.set(t.forItemId, list);
+  }
+  return { top, under, heads: [...heads].map(([id, title]) => ({ id, title })) };
+}
+
 export function myWorkSections(tasks: Task[], today: string): MyWorkSection[] {
+  const { top, under, heads } = nestTodos(withoutCoveredParents(tasks));
   const map = new Map<MyWorkKey, Task[]>(MY_WORK_ORDER.map((k) => [k, []]));
-  for (const t of withoutCoveredParents(tasks)) map.get(bucketOf(t.day, today))!.push(t);
-  return MY_WORK_ORDER.map((key) => ({ key, label: MY_WORK_LABELS[key], collapsed: key === "later" || key === "none", items: map.get(key)! })).filter((s) => s.items.length > 0);
+  for (const t of top) map.get(bucketOf(t.day, today))!.push(t);
+  return MY_WORK_ORDER.map((key) => {
+    const items = map.get(key)!;
+    const sectionHeads = key === "none" ? heads : [];
+    const ids = [...items.filter((t) => t.kind === "item").map((t) => t.id), ...sectionHeads.map((h) => h.id)];
+    const sectionUnder = Object.fromEntries(ids.flatMap((id) => (under.has(id) ? [[id, under.get(id)!]] : [])));
+    const count = items.length + Object.values(sectionUnder).reduce((n, l) => n + l.length, 0);
+    return { key, label: MY_WORK_LABELS[key], collapsed: key === "later" || key === "none", items, under: sectionUnder, heads: sectionHeads, count };
+  }).filter((s) => s.count > 0);
 }
 
 /** De strook bovenaan: hoeveel is er te laat en hoeveel moet vandaag. */

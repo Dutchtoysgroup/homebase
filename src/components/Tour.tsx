@@ -14,6 +14,7 @@ import { finishTourAction } from "@/app/actions";
 // Op een telefoon staat de zijbalk achter de menuknop: dan wijzen we die aan.
 const MENU = ".mobile-bar .menu-btn";
 const TARGETS: Record<string, string[]> = {
+  overzicht: ['.sidebar a[href="/overzicht"]', MENU],
   "mijn-werk": ['.sidebar a[href="/mijn-werk"]', MENU],
   borden: ['.sidebar a[href="/borden"]', MENU],
   zoeken: [".sidebar .search-link", MENU],

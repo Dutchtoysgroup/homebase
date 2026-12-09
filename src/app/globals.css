@@ -2412,6 +2412,47 @@ button.mw-stat { cursor: pointer; }
 .mw-nostatus { opacity: .8; }
 .mw-day { font-size: 12.5px; color: var(--muted-foreground); white-space: nowrap; min-width: 56px; text-align: right; }
 .mw-day.late { color: var(--c-red-fg); font-weight: 600; }
+/* Naam aanpassen in de rij en het menu achter de puntjes (1.50). */
+.mw-title-input { font: inherit; font-weight: 500; height: 26px; padding: 0 6px; margin: -3px 0 -3px -7px; border: 1px solid var(--ring, var(--border)); border-radius: 6px; background: var(--background); min-width: 0; }
+.mw-row .mw-menu, .mw-row .mw-add-todo { opacity: 0; }
+.mw-row:hover > .mw-menu, .mw-row:hover > .mw-add-todo, .mw-row > .mw-menu:focus-visible, .mw-row > .mw-add-todo:focus-visible, .mw-row > .mw-menu[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .mw-row .mw-menu, .mw-row .mw-add-todo { opacity: 1; } }
+/* To-do's bij een item (1.50): jouw to-do's onder het item, ingesprongen. */
+.mw-for-item { color: var(--muted-foreground); text-decoration: none; }
+.mw-for-item:hover { text-decoration: underline; }
+.mw-fold { display: inline-flex; align-items: center; gap: 3px; border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; color: var(--muted-foreground); cursor: pointer; }
+.mw-fold:hover { color: var(--foreground); }
+.mw-fold svg { width: 13px; height: 13px; }
+.mw-sub { flex-basis: 100%; list-style: none; margin: 2px 0 -4px 30px; padding: 0 0 0 12px; border-left: 2px solid var(--hairline); }
+.mw-sub .mw-row { padding: 5px 4px 5px 0; border-bottom: 0; gap: 10px; }
+.mw-sub .mw-row:hover { background: none; }
+.mw-sub .mw-row:hover > .mw-menu { opacity: 1; }
+.mw-sub .mw-title { font-weight: 400; font-size: 14px; }
+.mw-subadd svg { width: 15px; height: 15px; color: var(--muted-foreground); flex: none; }
+.mw-subadd input { flex: 1; min-width: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; height: 26px; padding: 0; font-size: 14px; }
+.mw-head .mw-head-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; color: var(--muted-foreground); }
+.mw-head .mw-head-icon svg { width: 15px; height: 15px; }
+.mw-head .mw-add-todo { opacity: 1; }
+/* Notities & taken: de to-do hoort bij een item (1.50). */
+.tt-item-btn .tt-reminder-label { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-for-item-line { display: flex; align-items: center; gap: 5px; margin: -2px 0 10px; font-size: 13px; }
+.tt-for-item-line svg { width: 13px; height: 13px; flex: none; }
+.tt-link-btn { border: 0; background: none; padding: 0; font: inherit; color: var(--foreground); cursor: pointer; text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 3px; }
+.tt-link-btn:hover { text-decoration-color: currentColor; }
+.tt-for-item { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Item kiezen voor een to-do (Mijn werk, Notities & taken). */
+.item-picker { display: grid; gap: 2px; }
+.item-picker-search { display: flex; align-items: center; gap: 6px; padding: 0 8px; margin-bottom: 4px; border: 1px solid var(--hairline); border-radius: 7px; }
+.item-picker-search svg { width: 14px; height: 14px; color: var(--muted-foreground); flex: none; }
+.item-picker-search input { flex: 1; min-width: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; height: 32px; padding: 0; }
+.item-picker-head { margin: 4px 8px 2px; font-size: 12px; }
+.item-picker-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+.item-picker-list .menu-item { width: 100%; display: grid; gap: 1px; justify-items: start; text-align: left; height: auto; padding-top: 6px; padding-bottom: 6px; }
+.item-picker-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.item-picker-board { font-size: 12px; }
+.item-picker-empty { margin: 6px 8px; font-size: 13px; }
+.item-picker-note { margin: 6px 8px 2px; font-size: 12px; }
+.item-picker-unlink { border-top: 1px solid var(--hairline); margin-top: 4px; }
 
 /* Instellingen: tussenkopjes en borden zonder mail (R53). */
 .settings-sub { margin: 10px 0 0; font-size: 14px; font-weight: 600; }

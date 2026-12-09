@@ -126,19 +126,60 @@ export async function getMyWork() {
   return dbs.myTasks(user);
 }
 
-/** Mijn werk: snel een to-do erbij (tekst zoals "Briefing sturen morgen !!"). */
-export async function quickAddMyWork(text: string) {
+/**
+ * Mijn werk: snel een to-do erbij (tekst zoals "Briefing sturen morgen !!"). Met `itemId` hoort de to-do bij dat item
+ * op een bord (1.50); alleen jij ziet hem.
+ */
+export async function quickAddMyWork(text: string, itemId?: string) {
   const user = await requireUser();
   const { parseQuickAdd, PRIORITY_NAMES } = await import("@/lib/notes-model");
   const { localParts } = await import("@/lib/automation-model");
   const parsed = parseQuickAdd(z.string().min(1).max(300).parse(text), localParts(new Date()).day);
   if (!parsed.title.trim()) return { ok: false as const, error: "Typ eerst wat je wilt doen." };
-  const row = await dbs.quickAddTodo(user, parsed.title, parsed.day);
+  const notes = await import("@/lib/notes");
+  let row: { id: string };
+  try {
+    row = itemId ? await notes.addTodoForItem(user, id.parse(itemId), parsed.title, parsed.day) : await dbs.quickAddTodo(user, parsed.title, parsed.day);
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
   if (parsed.priority) {
     const priority = PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag";
-    await (await import("@/lib/notes")).updateNote(user, { id: row.id, priority }).catch(() => {});
+    await notes.updateNote(user, { id: row.id, priority }).catch(() => {});
   }
   return { ok: true as const, id: row.id };
+}
+
+/** Mijn werk: de naam van een to-do of item aanpassen, direct in de lijst. */
+export async function renameMyWork(pageId: string, title: string) {
+  const user = await requireUser();
+  const value = z.string().trim().min(1).max(500).parse(title);
+  try {
+    await (await import("@/lib/notes")).updateNote(user, { id: id.parse(pageId), title: value });
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+  return { ok: true as const };
+}
+
+/** To-do's bij een item (1.50): een eigen to-do bij een item zetten, of eraf halen (itemId null). */
+export async function setTodoItem(todoId: string, itemId: string | null) {
+  const user = await requireUser();
+  try {
+    const r = await (await import("@/lib/notes")).setTodoItem(user, id.parse(todoId), itemId === null ? null : id.parse(itemId));
+    return { ok: true as const, item: r.item };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
+/** Items om een to-do bij te zetten: zoeken op naam (leeg = de items die aan jou zijn toegewezen). */
+export async function findItemsForTodo(query: string) {
+  const user = await requireUser();
+  return (await import("@/lib/notes")).itemsForTodo(user, z.string().max(200).parse(query));
 }
 
 /** R38: wat afvinken verder doet (andere eigenaren, open subitems), om vooraf te vragen. */
@@ -1360,7 +1401,8 @@ export async function restartTourAction() {
   const user = await requireUser();
   await (await import("@/lib/settings")).setTourDone(user, false);
   revalidatePath("/", "layout");
-  redirect("/mijn-werk");
+  // De rondleiding begint bij Overzicht, het startpunt.
+  redirect("/overzicht");
 }
 
 // ---- Activiteitenlog (4.6) ----

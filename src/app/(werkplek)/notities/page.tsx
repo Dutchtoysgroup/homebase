@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { AccessError } from "@/lib/access";
 import { getDatabase, rowPreviews } from "@/lib/databases";
-import { assignedItems, notesDatabaseFor, sharedNotes } from "@/lib/notes";
+import { assignedItems, notesDatabaseFor, sharedNotes, todoItemLinks } from "@/lib/notes";
 import { personalDatabases } from "@/lib/personal";
 import { requireUser } from "@/lib/session";
 import { NotesApp } from "@/components/database/NotesApp";
@@ -28,13 +28,15 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     if (e instanceof AccessError) notFound();
     throw e;
   }
-  const [data, todo, calendar, assigned, shared] = await Promise.all([
+  const [data, todo, calendar, assigned, shared, itemLinks] = await Promise.all([
     getDatabase(user, databaseId, { omitSelfRelated: true }),
     personal?.todo ? getDatabase(user, personal.todo, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
     personal?.calendar ? getDatabase(user, personal.calendar, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
     personal?.showAssigned ? assignedItems(user).catch(() => []) : [],
     // Gedeelde notities (slimme lijst Gedeeld): alleen bij je eigen Notities.
     personal ? sharedNotes(user).catch(() => ({ items: [], mine: {} })) : { items: [], mine: {} },
+    // To-do's bij een item (1.50): alleen bij je eigen Notities.
+    personal ? todoItemLinks(user).catch(() => ({})) : {},
   ]);
   const externalIds = [...assigned, ...shared.items].map((r) => r.id);
   const extraPreviews = {
@@ -57,6 +59,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
         shared={shared}
         showAssigned={Boolean(personal?.showAssigned)}
         personal={!requested}
+        itemLinks={itemLinks}
         initialSelected={selected}
         initialList={params.lijst && LIST.test(params.lijst) ? params.lijst : null}
       />

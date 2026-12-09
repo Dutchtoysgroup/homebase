@@ -5,7 +5,7 @@ import { NavLink } from "@/components/NavLink";
 import { elapsedMs, formatClock, isRunning, remainingMs } from "@/lib/focus-model";
 import { useFocusState, useTick } from "./focus-store";
 
-/** "Focus" in de zijbalk, onder Uren. Loopt er iets, dan staat de resterende tijd erachter (groen in de pauze). */
+/** "Focus" in de zijbalk, boven Uren. Loopt er iets, dan staat de resterende tijd erachter (groen in de pauze). */
 export function FocusNav() {
   const { focus } = useFocusState();
   const t = focus?.timer ?? null;

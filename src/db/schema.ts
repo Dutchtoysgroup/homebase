@@ -322,6 +322,11 @@ export const pages = app.table(
     archivedBy: uuid("archived_by").references(() => users.id),
     /** Alleen bij borden (R40): wanneer de eigenaar de vraag "Archiveren?" kreeg (of zei dat het bord nog in gebruik is). */
     staleNotifiedAt: timestamp("stale_notified_at", { withTimezone: true }),
+    /**
+     * Alleen bij je eigen to-do's (Notities, To Do): het item op een bord waar deze to-do bij hoort (1.50). Staat op de
+     * to-do zelf, in je privé-database: het bord en je teamgenoten zien er niets van.
+     */
+    forItemId: uuid("for_item_id").references((): AnyPgColumn => pages.id, { onDelete: "set null" }),
   },
   (t) => [
     // Wat er in een database veranderde sinds een tijdstip (R5) en voor boom-/FK-opzoekingen op parent_id.
@@ -336,6 +341,8 @@ export const pages = app.table(
     index("pages_search_idx").using("gin", t.searchVector).where(sql`${t.deletedAt} IS NULL`),
     // Prullenbak: alleen verwijderde pagina's, nieuwste eerst; klein, want de meeste pagina's staan er niet in.
     index("pages_deleted_idx").on(t.deletedAt.desc()).where(sql`${t.deletedAt} IS NOT NULL`),
+    // To-do's bij een item (1.50): klein, want alleen gekoppelde to-do's; ook nodig voor ON DELETE SET NULL.
+    index("pages_for_item_idx").on(t.forItemId).where(sql`${t.forItemId} IS NOT NULL`),
   ],
 );
 
