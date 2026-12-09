@@ -15,7 +15,7 @@ import {
   upsertUserFromLogin,
   type CurrentUser,
 } from "@/lib/access";
-import { adminOverview, createTeamSpace, setTeamMember, setUserActive, transferWork } from "@/lib/admin";
+import { adminOverview, createTeamSpace, setTeamMember, setUserActive } from "@/lib/admin";
 
 let liv: CurrentUser, nikki: CurrentUser, beheerder: CurrentUser;
 const asCurrent = (u: { id: string; isAdmin: boolean; active: boolean; name: string; email: string }): CurrentUser => ({
@@ -103,7 +103,7 @@ describe("teamruimtes, verplaatsen (R52) en overdragen (R81)", () => {
     await expect(movePage(liv, a.id, { parentId: b.id })).rejects.toThrow(/eigen subpagina/);
   });
 
-  it("telt leden en pagina's in het beheerdersoverzicht goed", async () => {
+  it("telt leden in het beheerdersoverzicht goed, zonder gegevens per persoon", async () => {
     const team = await createTeamSpace(beheerder, `Telling ${stamp}`);
     await setTeamMember(beheerder, team.id, liv.id, "read");
     const overview = await adminOverview(beheerder);
@@ -114,32 +114,24 @@ describe("teamruimtes, verplaatsen (R52) en overdragen (R81)", () => {
     const dicht = await createSharedSpace(liv, `Dicht ${stamp}`);
     expect((await adminOverview(beheerder)).teams.map((t) => t.id)).not.toContain(dicht.id);
     await expect(setTeamMember(beheerder, dicht.id, beheerder.id, "full")).rejects.toBeInstanceOf(AccessError);
-    await expect(transferWork(beheerder, { fromUserId: nikki.id, toSpaceId: dicht.id, deactivate: false })).rejects.toBeInstanceOf(AccessError);
-    // Ook niet naar de privé-ruimte van een collega.
-    await expect(transferWork(beheerder, { fromUserId: nikki.id, toSpaceId: await privateSpaceId(liv), deactivate: false })).rejects.toBeInstanceOf(AccessError);
+    // Geen gegevens per persoon over gebruik: geen laatste login, geen aantal pagina's.
     const livRow = overview.people.find((p) => p.id === liv.id)!;
-    const [{ count }] = await db.execute<{ count: number }>(
-      sql`select count(*)::int as count from pages where space_id = ${livRow.privateSpaceId} and deleted_at is null`,
-    );
-    expect(livRow.pageCount).toBe(count);
+    expect(Object.keys(livRow).sort()).toEqual(["active", "email", "id", "isAdmin", "isTest", "name"]);
   });
 
-  it("draagt alle privé-pagina's over naar een teamruimte en zet het account uit", async () => {
+  it("kan nooit de privé-ruimte van een collega overdragen, ook niet als beheerder", async () => {
     const vertrekker = asCurrent(
       await upsertUserFromLogin({ entraOid: `weg-${stamp}`, email: `weg-${stamp}@test.local`, name: "Vertrekker" }),
     );
     const sp = await privateSpaceId(vertrekker);
     const p1 = await createPage(vertrekker, { spaceId: sp, title: "Logboek" });
-    await createPage(vertrekker, { parentId: p1.id, title: "Week 1" });
     const team = await createTeamSpace(beheerder, `Archief ${stamp}`);
-
-    const [{ before }] = await db.execute<{ before: number }>(sql`select count(*)::int as before from pages where space_id = ${sp}`);
-    const result = await transferWork(beheerder, { fromUserId: vertrekker.id, toSpaceId: team.id, deactivate: true });
-    expect(result.count).toBe(before); // alles: welkomstpagina, werkplek en de twee eigen pagina's
-    const [container] = await db.select().from(pages).where(eq(pages.id, result.containerId));
-    expect(container).toMatchObject({ title: "Werk van Vertrekker", spaceId: team.id });
-    const [moved] = await db.select().from(pages).where(eq(pages.id, p1.id));
-    expect(moved).toMatchObject({ spaceId: team.id, parentId: container.id });
+    const { toolsFor, runTool } = await import("@/lib/api/tools");
+    expect(toolsFor(beheerder).map((t) => t.name)).not.toContain("admin_transfer_work");
+    // Een oud veld wordt genegeerd: de pagina blijft in de privé-ruimte.
+    await runTool(beheerder, "transfer_work_on_leaving", { from: vertrekker.id, to: liv.email, privatePagesTo: team.id, deactivate: true });
+    const [still] = await db.select().from(pages).where(eq(pages.id, p1.id));
+    expect(still.spaceId).toBe(sp);
     const [space] = await db.select().from(spaces).where(eq(spaces.id, sp));
     expect(space.kind).toBe("private");
   });

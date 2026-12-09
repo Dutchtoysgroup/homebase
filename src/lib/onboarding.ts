@@ -6,7 +6,7 @@ import { appSettings, auditLog, pages, pageVersions, users } from "@/db/schema";
 import { AccessError, ensurePrivateSpace, type CurrentUser } from "./access";
 
 /**
- * Startchecklist voor nieuwe stagiairs: bij de eerste keer inloggen krijgt iedereen in zijn privé-ruimte een pagina
+ * Startchecklist voor nieuwe collega's: bij de eerste keer inloggen krijgt iedereen in zijn privé-ruimte een pagina
  * met afvinkbare stappen. Beheerders passen de titel en de stappen aan in Beheer, kunnen hem uitzetten, en kunnen
  * hem ook geven aan wie hem nog niet heeft.
  */

@@ -2,7 +2,7 @@ import "server-only";
 import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminders";
 import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
-import { pageGrants, pages, users } from "@/db/schema";
+import { effectivePageGrants, pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
 import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, type CurrentUser } from "./access";
 import { createDatabase, createRow, deleteRow, getDatabase, loadSchema, rowPreviews, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
@@ -150,15 +150,15 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 export async function sharedNotes(user: CurrentUser): Promise<{ items: NoteItem[]; mine: Record<string, string[]> }> {
   const [granted, own] = await Promise.all([
     db
-      .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt, level: pageGrants.level })
-      .from(pageGrants)
-      .innerJoin(pages, eq(pages.id, pageGrants.pageId))
-      .where(and(eq(pageGrants.userId, user.id), eq(pages.kind, "row"), isNull(pages.deletedAt))),
+      .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt, level: effectivePageGrants.level })
+      .from(effectivePageGrants)
+      .innerJoin(pages, eq(pages.id, effectivePageGrants.pageId))
+      .where(and(eq(effectivePageGrants.userId, user.id), eq(pages.kind, "row"), isNull(pages.deletedAt))),
     personalDatabases(user),
   ]);
   const parentIds = [...new Set(granted.flatMap((r) => (r.parentId ? [r.parentId] : [])))];
   const ownIds = [own.notes, own.todo, own.calendar].filter((x): x is string => Boolean(x));
-  const [owners, parents, mineRows] = await Promise.all([
+  const [owners, parents, mineRows, mineTeams] = await Promise.all([
     parentIds.length
       ? db
           .select({ id: users.id, name: users.name, notes: users.notesPageId, todo: users.todoPageId, calendar: users.calendarPageId })
@@ -176,6 +176,16 @@ export async function sharedNotes(user: CurrentUser): Promise<{ items: NoteItem[
           .innerJoin(users, eq(users.id, pageGrants.userId))
           .where(and(inArray(pages.parentId, ownIds), eq(pages.kind, "row"), isNull(pages.deletedAt)))
           .orderBy(asc(users.name))
+      : Promise.resolve([]),
+    // Gedeeld met een team (V2): de teamnaam telt als één ontvanger.
+    ownIds.length
+      ? db
+          .select({ pageId: pageTeamGrants.pageId, name: spaces.name })
+          .from(pageTeamGrants)
+          .innerJoin(pages, eq(pages.id, pageTeamGrants.pageId))
+          .innerJoin(spaces, eq(spaces.id, pageTeamGrants.spaceId))
+          .where(and(inArray(pages.parentId, ownIds), eq(pages.kind, "row"), isNull(pages.deletedAt), isNull(spaces.deletedAt)))
+          .orderBy(asc(spaces.name))
       : Promise.resolve([]),
   ]);
   const schemaByParent = new Map(parents.map((p) => [p.id, dbSchemaSchema.parse(p.dbSchema)]));
@@ -198,6 +208,7 @@ export async function sharedNotes(user: CurrentUser): Promise<{ items: NoteItem[
     items.push({ ...item, source: "shared", listId: SHARED_LIST, dbId: r.parentId, pinned: false, tag: { name: `Van ${firstName(owner.name)}`, color: "gray" }, editable: can.edit(r.level) });
   }
   const mine: Record<string, string[]> = {};
+  for (const r of mineTeams) (mine[r.pageId] ??= []).push(`Team ${r.name}`);
   for (const r of mineRows) (mine[r.pageId] ??= []).push(r.name);
   return { items, mine };
 }
@@ -250,6 +261,7 @@ async function updateSharedItem(
  * taken, en de taken die je op borden zijn toegewezen (als dat aan staat).
  */
 export async function listNotes(user: CurrentUser, opts: { databaseId?: string; list?: string; query?: string; limit?: number } = {}) {
+  if (!opts.databaseId) await (await import("./notes-migrate")).migrateOldTaskLists(user);
   const databaseId = await notesDatabaseFor(user, opts.databaseId, { create: false });
   const personal = opts.databaseId ? null : await personalDatabases(user);
   const [data, todo, calendar, assigned, shared] = await Promise.all([

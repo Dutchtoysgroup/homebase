@@ -10,7 +10,7 @@ import { inputSchema, runTool, ToolError, toolsFor } from "./tools";
 
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS =
-  "Homebase is de werkplek van de stagiairs van EXIT Toys (pagina's, databases, taken, gedeelde ruimtes). " +
+  "Homebase is de werkplek van EXIT Toys (pagina's, borden, notities en to-do's, teams). " +
   "Je werkt namens de gebruiker en kunt precies wat die kan. Begin met get_overview om ruimtes en pagina-id's te vinden, " +
   "of search_pages. Pagina-inhoud lees je met get_page en schrijf je met write_page_content (Markdown). " +
   "Rijen in databases vul je op veldnaam; opties op naam. Privé-ruimtes van anderen zijn ook voor beheerders niet zichtbaar.";

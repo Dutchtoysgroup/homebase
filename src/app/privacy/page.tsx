@@ -20,7 +20,7 @@ export default async function PrivacyPage() {
           <li><Lock aria-hidden /><span>Je hebt een eigen privé-ruimte. Niemand anders ziet die, ook beheerders niet, tenzij jij iets deelt.</span></li>
           <li><KeyRound aria-hidden /><span>Zet hier <b>geen wachtwoorden of inloggegevens</b> neer. Gebruik daarvoor een wachtwoordmanager.</span></li>
           {usageEnabled() && <li><Activity aria-hidden /><span>{t("privacy.gebruik")}</span></li>}
-          <li><FolderOpen aria-hidden /><span>Bestanden blijven in Box. Projecten waar collega&apos;s op wachten blijven in Monday.</span></li>
+          <li><FolderOpen aria-hidden /><span>{t("privacy.bestandenEnTeams")}</span></li>
         </ul>
         <form action={acceptPrivacy}>
           <SubmitButton className="btn primary" style={{ width: "100%" }}>Begrepen, aan de slag <ArrowRight aria-hidden /></SubmitButton>

@@ -63,7 +63,7 @@ export async function usageStatistics(actor: CurrentUser, opts: { today?: string
       .where(and(gte(userActivityDays.day, from), via ? eq(userActivityDays.via, via) : undefined))
       .groupBy(dayWeek);
 
-  const [active, activeApp, activeApi, boardsUpdated, itemChanges, feedbackNew, [boards], [people], [open], [failed], [resolved], lastActive] = await Promise.all([
+  const [active, activeApp, activeApi, boardsUpdated, itemChanges, feedbackNew, [boards], [people], [open], [failed], [resolved]] = await Promise.all([
     activeBy(),
     activeBy("app"),
     activeBy("api"),
@@ -88,10 +88,6 @@ export async function usageStatistics(actor: CurrentUser, opts: { today?: string
       .select({ n: count() })
       .from(feedback)
       .where(and(isNotNull(feedback.resolvedAt), sql`${feedback.resolvedAt} >= ${addDays(today, -28)}::date`)),
-    db
-      .select({ userId: userActivityDays.userId, day: sql<string>`to_char(max(${userActivityDays.day}), 'YYYY-MM-DD')` })
-      .from(userActivityDays)
-      .groupBy(userActivityDays.userId),
   ]);
 
   return {
@@ -99,7 +95,5 @@ export async function usageStatistics(actor: CurrentUser, opts: { today?: string
     activeUsers: people?.n ?? 0,
     boards: boards?.n ?? 0,
     feedback: { open: open?.n ?? 0, failed: failed?.n ?? 0, resolvedLast4Weeks: resolved?.n ?? 0 },
-    /** Laatste dag dat iemand actief was, per gebruiker-id. */
-    lastActive: Object.fromEntries(lastActive.map((r) => [r.userId, r.day])) as Record<string, string>,
   };
 }

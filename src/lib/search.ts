@@ -56,7 +56,7 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
       updated_at: Date;
     }>(sql`
       WITH RECURSIVE granted AS (
-        SELECT g.page_id AS id FROM page_grants g WHERE g.user_id = ${user.id}
+        SELECT g.page_id AS id FROM effective_page_grants g WHERE g.user_id = ${user.id}
         UNION
         SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
       ),

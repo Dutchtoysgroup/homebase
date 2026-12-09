@@ -238,7 +238,9 @@ describe("notities en taken: server, API en MCP", () => {
     const voltooid = await listNotes(noa, { list: "Voltooid" });
     expect(voltooid.notes.map((n) => n.id).sort()).toEqual([reel.id, bellen.id].sort());
     expect(voltooid.notes.find((n) => n.id === bellen.id)?.deadline).toBeNull();
-    await expect(updateNote(noa, { id: bellen.id, pinned: true })).rejects.toBeInstanceOf(AccessError);
+    // Sinds V7 is de oude To Do een gewone takenlijst in je Notities: ook vastzetten werkt.
+    expect(await todoDatabaseFor(noa)).toBeNull();
+    await updateNote(noa, { id: bellen.id, pinned: true });
 
     // Verplaatsen naar Postvak In en lijst verwijderen.
     await updateNote(noa, { id: reel.id, list: null, done: false });

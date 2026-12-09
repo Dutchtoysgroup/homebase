@@ -86,7 +86,7 @@ describe("gebruik (database)", () => {
     expect(now.feedbackNew).toBe(was.feedbackNew + 1);
     expect(after.feedback.open).toBe(before.feedback.open + 1);
     expect(after.boards).toBe(before.boards + 1);
-    expect(after.lastActive[admin.id]).toBe(dayInNl());
+    expect(after).not.toHaveProperty("lastActive"); // nooit iets per persoon
 
     const viaApi = (await runTool(admin, "admin_usage", {})) as { weeks: unknown[] };
     expect(viaApi.weeks).toHaveLength(8);

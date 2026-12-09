@@ -34,8 +34,6 @@ export interface OffboardingPreview extends OffboardingScope {
   boards: { id: string; title: string; archived: boolean }[];
   /** Persoonlijke herinneringen op items: die gaan niet mee (privé). */
   privateReminders: number;
-  /** Alleen voor beheerders: pagina's in de privé-ruimte (incl. notities en to-do's). */
-  privatePages: number | null;
   isAdmin: boolean;
 }
 
@@ -43,7 +41,6 @@ export interface OffboardingResult {
   items: { moved: number; skipped: number; notAllowed: number };
   automations: { moved: number; skipped: string[] };
   boards: { moved: number; skipped: string[] };
-  privatePages: { containerId: string; count: number } | null;
   deactivated: boolean;
 }
 
@@ -135,13 +132,6 @@ export async function offboardingPreview(actor: CurrentUser, fromUserId: string,
         .from(boardAutomations)
         .where(and(eq(boardAutomations.createdBy, from.id), inArray(boardAutomations.pageId, boardIds)))
     : [];
-  let privatePages: number | null = null;
-  if (actor.isAdmin && !opts.spaceId) {
-    const [p] = await db.execute<{ n: number }>(sql`
-      SELECT count(*)::int AS n FROM ${pages} p JOIN ${spaces} s ON s.id = p.space_id
-      WHERE s.kind = 'private' AND s.owner_id = ${from.id} AND p.deleted_at IS NULL AND p.kind <> 'row'`);
-    privatePages = p?.n ?? 0;
-  }
   const title = new Map(boards.map((b) => [b.id, b.title || "Naamloos"]));
   return {
     ...scope,
@@ -150,7 +140,6 @@ export async function offboardingPreview(actor: CurrentUser, fromUserId: string,
     automations: autos.map((a) => ({ id: a.id, name: a.name || "Naamloos", boardId: a.boardId, boardTitle: title.get(a.boardId) ?? "" })),
     boards: boards.filter((b) => b.ownerId === from.id).map((b) => ({ id: b.id, title: b.title || "Naamloos", archived: !!b.archivedAt })),
     privateReminders: rem?.n ?? 0,
-    privatePages,
     isAdmin: actor.isAdmin,
   };
 }
@@ -164,15 +153,13 @@ export async function transferAllWork(
     items?: boolean;
     automations?: boolean;
     boards?: boolean;
-    /** Alleen beheerders: de privé-ruimte verhuizen naar deze ruimte (zie admin.transferWork). */
-    privatePagesTo?: string | null;
     /** Alleen beheerders: het account daarna uitzetten. */
     deactivate?: boolean;
   },
 ): Promise<OffboardingResult> {
   const scope = await scopeFor(actor, input.spaceId);
   if (input.fromUserId === input.toUserId) throw new AccessError("Kies een andere collega om het werk aan over te dragen.");
-  if ((input.privatePagesTo || input.deactivate) && !actor.isAdmin) throw new AccessError("Alleen beheerders mogen de privé-ruimte verhuizen of een account uitzetten.");
+  if (input.deactivate && !actor.isAdmin) throw new AccessError("Alleen beheerders mogen een account uitzetten.");
   const [from, to] = await Promise.all([person(input.fromUserId), person(input.toUserId)]);
   if (!to.active) throw new AccessError("Het account van de opvolger staat uit.");
 
@@ -187,19 +174,9 @@ export async function transferAllWork(
     items: { moved: 0, skipped: 0, notAllowed: 0 },
     automations: { moved: 0, skipped: [] },
     boards: { moved: 0, skipped: [] },
-    privatePages: null,
     deactivated: false,
   };
 
-  // 0. Eerst (als een beheerder dat kiest) de privé-ruimte verhuizen: borden daarin kunnen dan meteen mee.
-  if (input.privatePagesTo) {
-    const { transferWork } = await import("./admin");
-    result.privatePages = await transferWork(actor, { fromUserId: from.id, toSpaceId: input.privatePagesTo, deactivate: false });
-    if (!scope.spaces.some((s) => s.id === input.privatePagesTo)) {
-      const [s] = await db.select({ id: spaces.id, name: spaces.name, kind: spaces.kind }).from(spaces).where(eq(spaces.id, input.privatePagesTo));
-      if (s?.kind === "team") scope.spaces.push({ id: s.id, name: s.name });
-    }
-  }
   const ids = scope.spaces.map((s) => s.id);
 
   // 1. Open items en subitems. Door wie het mag; anders (alleen bij een beheerder) door de opvolger zelf, die het
@@ -269,7 +246,7 @@ export async function transferAllWork(
     action: "werk.vertrek_overgedragen",
     subjectUserId: from.id,
     spaceId: input.spaceId ?? null,
-    details: { to: to.id, items: result.items, automations: result.automations.moved, boards: result.boards.moved, privatePages: result.privatePages?.count ?? null, deactivated: result.deactivated },
+    details: { to: to.id, items: result.items, automations: result.automations.moved, boards: result.boards.moved, deactivated: result.deactivated },
   });
   return result;
 }
@@ -282,7 +259,6 @@ export function describeResult(r: OffboardingResult, toName: string): string[] {
   if (r.items.notAllowed) out.push(`${n(r.items.notAllowed, "item", "items")} niet overgedragen: ${toName} mag dat bord niet bewerken.`);
   if (r.automations.moved || r.automations.skipped.length) out.push(`${n(r.automations.moved, "automatisering", "automatiseringen")} overgezet.${r.automations.skipped.length ? ` Niet: ${r.automations.skipped.join(", ")}.` : ""}`);
   if (r.boards.moved || r.boards.skipped.length) out.push(`${toName} is eigenaar van ${n(r.boards.moved, "bord", "borden")}.${r.boards.skipped.length ? ` Niet: ${r.boards.skipped.join(", ")}.` : ""}`);
-  if (r.privatePages) out.push(`${n(r.privatePages.count, "pagina", "pagina's")} uit de privé-ruimte verhuisd.`);
   if (r.deactivated) out.push("Het account staat uit.");
   return out;
 }

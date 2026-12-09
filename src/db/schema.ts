@@ -390,6 +390,32 @@ export const pageGrants = app.table(
 );
 
 /**
+ * Een pagina, bord of notitie delen met een team (V2). Wie lid is van het team, heeft dit niveau; wie lid wordt, krijgt
+ * het vanzelf, wie vertrekt, verliest het. Lezen gaat via de view `effective_page_grants` (zie hieronder), die dit en
+ * het delen per persoon samenvoegt tot één niveau per persoon (het hoogste).
+ */
+export const pageTeamGrants = app.table(
+  "page_team_grants",
+  {
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    spaceId: uuid("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+    level: accessLevel("level").notNull(),
+    grantedBy: uuid("granted_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.spaceId] }), index("page_team_grants_space_idx").on(t.spaceId)],
+);
+
+/** Delen per persoon en per team samen: per pagina en persoon het hoogste niveau. Alleen lezen (migratie 0055). */
+export const effectivePageGrants = app
+  .view("effective_page_grants", {
+    pageId: uuid("page_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    level: accessLevel("level").notNull(),
+  })
+  .existing();
+
+/**
  * Rechten binnen een bord (zie src/lib/board-model.ts): per kolom of groep wie hem ziet en wie hem aanpast.
  * Staat los van het schema, zodat alleen wie volledige toegang heeft ze kan wijzigen. Geen regel = geen beperking.
  */

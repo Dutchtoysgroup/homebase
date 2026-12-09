@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Share2 } from "lucide-react";
-import { pageSharingAction, sharePageAction, unsharePageAction } from "@/app/actions";
+import { Share2, UsersRound } from "lucide-react";
+import { pageSharingAction, shareTeamAction, sharePageAction, unshareTeamAction, unsharePageAction } from "@/app/actions";
 import type { PageSharing } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
 import { Popover } from "@/components/database/Popover";
@@ -10,7 +10,9 @@ import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
 
 const GRANT_LEVELS = ["read", "comment", "edit", "full"] as const;
+type GrantLevel = (typeof GRANT_LEVELS)[number];
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+export const shareCount = (s: Pick<PageSharing, "grants" | "teamGrants">) => s.grants.length + s.teamGrants.length;
 
 /**
  * Knop Delen voor een pagina buiten de pagina zelf, zoals een notitie op Notities & taken. Haalt bij openen de stand
@@ -23,7 +25,7 @@ export function ShareMenu({
   className = "btn ghost small tt-reminder-btn",
 }: {
   pageId: string;
-  /** Met hoeveel collega's al gedeeld (zolang het menu nog niet open is geweest). */
+  /** Met hoeveel collega's en teams al gedeeld (zolang het menu nog niet open is geweest). */
   initialCount?: number;
   /** Na delen of stoppen, bijvoorbeeld om de lijst Gedeeld bij te werken. */
   onChange?: () => void;
@@ -35,33 +37,50 @@ export function ShareMenu({
     <Popover
       label={count ? t("delen.aantal", { aantal: count }) : t("delen.titel")}
       triggerClassName={className + (count ? " set" : "")}
-      width={340}
+      width={360}
       trigger={
         <>
           <Share2 aria-hidden /> <span className="tt-reminder-label">{count ? count : t("delen.knop")}</span>
         </>
       }
     >
-      <SharePanel key={pageId} pageId={pageId} onCount={setCount} onChange={onChange} />
+      <SharePanel key={pageId} pageId={pageId} onCount={setCount} onChange={onChange} intro={t("delen.uitleg")} />
     </Popover>
   );
 }
 
-function SharePanel({ pageId, onCount, onChange }: { pageId: string; onCount: (n: number) => void; onChange?: () => void }) {
+/**
+ * Delen met een collega of een team (V2), voor pagina's, borden en notities. Eén keuzelijst: kies je een naam of
+ * team, dan is het meteen gedeeld met "Kan bewerken" (twee klikken vanaf de knop Delen). Het niveau pas je daarna per
+ * regel aan. Een team is een gedeelde ruimte; wie er later lid van wordt, kan er vanzelf bij.
+ */
+export function SharePanel({
+  pageId,
+  onCount,
+  onChange,
+  intro,
+  empty = t("delen.niemand"),
+}: {
+  pageId: string;
+  onCount?: (n: number) => void;
+  onChange?: () => void;
+  /** Uitleg bovenaan (bijvoorbeeld bij een privénotitie). */
+  intro?: string;
+  /** Tekst als er nog met niemand gedeeld is. */
+  empty?: string;
+}) {
   const [sharing, setSharing] = useState<PageSharing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [userId, setUserId] = useState("");
-  const [level, setLevel] = useState<(typeof GRANT_LEVELS)[number]>("edit");
 
   const apply = (r: Awaited<ReturnType<typeof pageSharingAction>>) => {
     if (!r.ok) {
       setError(r.error);
       return false;
     }
+    setError(null);
     setSharing(r.sharing);
-    onCount(r.sharing.grants.length);
-    setUserId((u) => (r.sharing.colleagues.some((c) => c.id === u) ? u : r.sharing.colleagues[0]?.id ?? ""));
+    onCount?.(shareCount(r.sharing));
     return true;
   };
 
@@ -74,54 +93,105 @@ function SharePanel({ pageId, onCount, onChange }: { pageId: string; onCount: (n
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageId]);
 
-  const add = async () => {
-    if (!userId || busy) return;
-    const name = sharing?.colleagues.find((c) => c.id === userId)?.name ?? "";
+  const run = async (action: () => ReturnType<typeof pageSharingAction>, message: string, success = true) => {
+    if (busy) return;
     setBusy(true);
-    const ok = apply(await sharePageAction(pageId, userId, level));
+    const ok = apply(await action());
     setBusy(false);
     if (ok) {
-      showToast(t("delen.gedeeld", { naam: name }), { success: true });
+      showToast(message, success ? { success: true } : undefined);
       onChange?.();
     }
   };
 
-  const remove = async (id: string, name: string) => {
-    setBusy(true);
-    const ok = apply(await unsharePageAction(pageId, id));
-    setBusy(false);
-    if (ok) {
-      showToast(t("delen.gestopt", { naam: name }));
-      onChange?.();
+  const pick = (value: string) => {
+    if (!sharing || !value) return;
+    const [kind, id] = value.split(":") as ["team" | "user", string];
+    if (kind === "team") {
+      const name = sharing.teams.find((x) => x.id === id)?.name ?? "";
+      void run(() => shareTeamAction(pageId, id, "edit"), t("delen.gedeeldTeam", { naam: name }));
+    } else {
+      const name = sharing.colleagues.find((x) => x.id === id)?.name ?? "";
+      void run(() => sharePageAction(pageId, id, "edit"), t("delen.gedeeld", { naam: name }));
     }
   };
 
-  if (error) return <p className="pop-note share-error">{error}</p>;
+  if (error && !sharing) return <p className="pop-note share-error">{error}</p>;
   if (!sharing) return <p className="muted pop-note">{t("delen.laden")}</p>;
+  const nothing = !sharing.grants.length && !sharing.teamGrants.length;
+  const choices = sharing.teams.length + sharing.colleagues.length;
   return (
     <div className="pop-form mb-share">
-      <p className="muted pop-note">{t("delen.uitleg")}</p>
-      {sharing.grants.length === 0 && <p className="muted pop-note">{t("delen.niemand")}</p>}
-      {sharing.grants.map((g) => (
-        <div key={g.userId} className="mb-share-row">
-          <span className="mb-avatar small" aria-hidden>{initials(g.name)}</span>
-          <span className="mb-share-name">{g.name} <span className="muted">· {LEVEL_LABELS[g.level]}</span></span>
-          <button type="button" className="btn ghost small" disabled={busy} onClick={() => void remove(g.userId, g.name)}>{t("delen.stop")}</button>
-        </div>
-      ))}
-      {sharing.colleagues.length > 0 ? (
-        <div className="mb-share-add">
-          <select aria-label={t("delen.collega")} value={userId} onChange={(e) => setUserId(e.target.value)}>
-            {sharing.colleagues.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <select aria-label={t("delen.rechten")} value={level} onChange={(e) => setLevel(e.target.value as (typeof GRANT_LEVELS)[number])}>
-            {GRANT_LEVELS.map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
-          </select>
-          <button type="button" className="btn primary small" disabled={busy || !userId} onClick={() => void add()}>{t("delen.knop")}</button>
-        </div>
+      {intro && <p className="muted pop-note">{intro}</p>}
+      {error && <p className="pop-note share-error">{error}</p>}
+      {choices > 0 ? (
+        <select
+          className="mb-share-pick"
+          aria-label={t("delen.kies")}
+          value=""
+          disabled={busy}
+          onChange={(e) => pick(e.target.value)}
+        >
+          <option value="">{t("delen.kies")}</option>
+          {sharing.teams.length > 0 && (
+            <optgroup label={t("delen.teams")}>
+              {sharing.teams.map((x) => <option key={x.id} value={`team:${x.id}`}>{x.icon ? `${x.icon} ` : ""}{x.name}</option>)}
+            </optgroup>
+          )}
+          {sharing.colleagues.length > 0 && (
+            <optgroup label={t("delen.collegas")}>
+              {sharing.colleagues.map((c) => <option key={c.id} value={`user:${c.id}`}>{c.name}</option>)}
+            </optgroup>
+          )}
+        </select>
       ) : (
         <p className="muted pop-note">{t("delen.alleCollegas")}</p>
       )}
+      {nothing ? <p className="muted pop-note">{empty}</p> : <p className="muted pop-note small">{t("delen.snel")}</p>}
+      {sharing.teamGrants.map((g) => (
+        <ShareRow
+          key={g.spaceId}
+          avatar={<span className="mb-avatar small team" aria-hidden>{g.icon || <UsersRound />}</span>}
+          name={g.name}
+          sub={t("delen.teamLabel")}
+          level={g.level}
+          busy={busy}
+          onLevel={(l) => void run(() => shareTeamAction(pageId, g.spaceId, l), t("delen.niveauGewijzigd", { naam: g.name, niveau: LEVEL_LABELS[l] }))}
+          onStop={() => void run(() => unshareTeamAction(pageId, g.spaceId), t("delen.gestopt", { naam: g.name }), false)}
+        />
+      ))}
+      {sharing.grants.map((g) => (
+        <ShareRow
+          key={g.userId}
+          avatar={<span className="mb-avatar small" aria-hidden>{initials(g.name)}</span>}
+          name={g.name}
+          level={g.level}
+          busy={busy}
+          onLevel={(l) => void run(() => sharePageAction(pageId, g.userId, l), t("delen.niveauGewijzigd", { naam: g.name, niveau: LEVEL_LABELS[l] }))}
+          onStop={() => void run(() => unsharePageAction(pageId, g.userId), t("delen.gestopt", { naam: g.name }), false)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ShareRow({ avatar, name, sub, level, busy, onLevel, onStop }: {
+  avatar: React.ReactNode;
+  name: string;
+  sub?: string;
+  level: GrantLevel;
+  busy: boolean;
+  onLevel: (l: GrantLevel) => void;
+  onStop: () => void;
+}) {
+  return (
+    <div className="mb-share-row">
+      {avatar}
+      <span className="mb-share-name">{name}{sub && <span className="muted"> · {sub}</span>}</span>
+      <select aria-label={t("delen.niveau", { naam: name })} value={level} disabled={busy} onChange={(e) => onLevel(e.target.value as GrantLevel)}>
+        {GRANT_LEVELS.map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
+      </select>
+      <button type="button" className="btn ghost small" disabled={busy} onClick={onStop}>{t("delen.stop")}</button>
     </div>
   );
 }

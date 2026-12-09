@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as Y from "yjs";
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { boardAutomations, boardRules, files, pageGrants, pages } from "@/db/schema";
+import { boardAutomations, boardRules, files, pageGrants, pageTeamGrants, pages } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, ensurePrivateSpace, getPageAccess, getSpaceAccess, requirePageLevel, type CurrentUser } from "./access";
 import { remapDoc, remapJson } from "./id-remap";
@@ -132,12 +132,13 @@ export async function duplicatePage(user: CurrentUser, pageId: string, opts: Dup
     throw new AccessError("Alleen wie volledige toegang heeft, kan de rechten meekopiëren. Dupliceer zonder rechten.");
   }
 
-  const [rows, fileRows, ruleRows, automationRows, grantRows] = await Promise.all([
+  const [rows, fileRows, ruleRows, automationRows, grantRows, teamGrantRows] = await Promise.all([
     db.select().from(pages).where(inArray(pages.id, ids)),
     db.select().from(files).where(inArray(files.pageId, ids)),
     opts.permissions ? db.select().from(boardRules).where(inArray(boardRules.pageId, ids)) : Promise.resolve([]),
     withAutomations ? db.select().from(boardAutomations).where(inArray(boardAutomations.pageId, ids)) : Promise.resolve([]),
     opts.permissions ? db.select().from(pageGrants).where(eq(pageGrants.pageId, pageId)) : Promise.resolve([]),
+    opts.permissions ? db.select().from(pageTeamGrants).where(eq(pageTeamGrants.pageId, pageId)) : Promise.resolve([]),
   ]);
   rows.sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
 
@@ -203,6 +204,9 @@ export async function duplicatePage(user: CurrentUser, pageId: string, opts: Dup
       // Wie het origineel gedeeld kreeg, krijgt de kopie ook, behalve jij zelf (de kopie is van jou).
       const others = grantRows.filter((g) => g.userId !== user.id);
       if (others.length) await tx.insert(pageGrants).values(others.map((g) => ({ pageId: root.id, userId: g.userId, level: g.level, grantedBy: user.id, createdAt: now })));
+    }
+    if (teamGrantRows.length) {
+      await tx.insert(pageTeamGrants).values(teamGrantRows.map((g) => ({ pageId: root.id, spaceId: g.spaceId, level: g.level, grantedBy: user.id, createdAt: now })));
     }
     if (automationRows.length) {
       // De kopie draait met jouw rechten, en begint met een schoon logboek. Borden binnen de kopie wijzen naar de kopie.

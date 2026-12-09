@@ -1,8 +1,8 @@
 {
   "name": "homebase-desktop",
   "productName": "Homebase",
-  "version": "1.51.2",
-  "description": "Homebase als app voor Windows en macOS: de werkplek van de stagiairs van EXIT Toys",
+  "version": "1.52.0",
+  "description": "Homebase als app voor Windows en macOS: de werkplek van EXIT Toys",
   "author": "Dutch Toys Group",
   "license": "UNLICENSED",
   "private": true,

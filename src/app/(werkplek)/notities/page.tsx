@@ -1,3 +1,4 @@
+import { migrateOldTaskLists } from "@/lib/notes-migrate";
 import { notFound } from "next/navigation";
 import { AccessError } from "@/lib/access";
 import { getDatabase, rowPreviews } from "@/lib/databases";
@@ -20,6 +21,8 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   const params = await searchParams;
   const requested = params.db && UUID.test(params.db) ? params.db : null;
+  // Oude To Do en Kalender en taken worden eenmalig lijsten in je Notities (V7).
+  if (!requested) await migrateOldTaskLists(user);
   const personal = requested ? null : await personalDatabases(user);
   let databaseId: string;
   try {

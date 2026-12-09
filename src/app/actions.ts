@@ -465,6 +465,27 @@ export async function sharePageAction(pageId: string, userId: string, level: str
   });
 }
 
+/** Delen met een team (V2): alle leden, ook wie er later bij komt. */
+export async function shareTeamAction(pageId: string, spaceId: string, level: string) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const page = id.parse(pageId);
+    await access.sharePageWithTeam(user, page, id.parse(spaceId), grantLevel.parse(level));
+    revalidatePath(`/p/${page}`);
+    return { sharing: await access.pageSharing(user, page) };
+  });
+}
+
+export async function unshareTeamAction(pageId: string, spaceId: string) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const page = id.parse(pageId);
+    await access.unsharePageWithTeam(user, page, id.parse(spaceId));
+    revalidatePath(`/p/${page}`);
+    return { sharing: await access.pageSharing(user, page) };
+  });
+}
+
 export async function unsharePageAction(pageId: string, userId: string) {
   const user = await requireUser();
   return commentAction(async () => {
@@ -1136,7 +1157,6 @@ export async function transferAllWorkAction(input: {
   items: boolean;
   automations: boolean;
   boards: boolean;
-  privatePagesTo?: string | null;
   deactivate?: boolean;
 }) {
   const user = await requireUser();
@@ -1149,7 +1169,6 @@ export async function transferAllWorkAction(input: {
       items: input.items,
       automations: input.automations,
       boards: input.boards,
-      privatePagesTo: input.privatePagesTo ? id.parse(input.privatePagesTo) : null,
       deactivate: !!input.deactivate,
     });
     const to = await access.getUser(input.toUserId);

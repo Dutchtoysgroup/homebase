@@ -61,6 +61,14 @@ const person = z.string().min(1).describe("Collega: id, e-mailadres of naam");
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
+/** Een team (gedeelde ruimte) waar je zelf lid van bent, op id of naam. */
+async function teamId(user: CurrentUser, team: string): Promise<string> {
+  const mine = await access.myTeams(user);
+  const hit = mine.find((x) => x.id === team) ?? mine.find((x) => x.name.trim().toLowerCase() === team.trim().toLowerCase());
+  if (!hit) throw new ToolError(`Geen team "${team}" waar je lid van bent. Kies uit: ${mine.map((x) => x.name).join(", ") || "(geen)"}.`);
+  return hit.id;
+}
+
 async function colleagueId(ref: string): Promise<string> {
   const all = await access.listColleagues();
   const n = ref.trim().toLowerCase();
@@ -512,24 +520,34 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_page_sharing",
-    description: "Met wie een pagina, notitie of to-do gedeeld is (en met welk niveau), plus de collega's met wie je nog kunt delen. Vereist volledige toegang.",
+    description: "Met wie een pagina, bord, notitie of to-do gedeeld is: collega's (grants) en teams (teamGrants), elk met hun niveau, plus de collega's (colleagues) en teams (teams) waarmee je nog kunt delen. Vereist volledige toegang.",
     input: z.object({ pageId: uuid }),
     write: false,
     run: async (user, i) => access.pageSharing(user, i.pageId),
   }),
   tool({
     name: "share_page",
-    description: "Deel een pagina (met subpagina's), een notitie of een to-do met een collega, of wijzig diens niveau. Vereist volledige toegang (bij je eigen notities heb je die). De collega krijgt een melding.",
-    input: z.object({ pageId: uuid, person, level }),
+    description: "Deel een pagina (met subpagina's), een bord, een notitie of een to-do met een collega (person) of met een team (team: naam of id van een team waar je zelf lid van bent), of wijzig het niveau. Met een team delen geldt voor alle leden, ook wie er later bij komt. Vereist volledige toegang (bij je eigen notities heb je die). De ontvangers krijgen een melding.",
+    input: z.object({ pageId: uuid, person: person.optional(), team: z.string().min(1).optional(), level }),
     write: true,
-    run: async (user, i) => (await access.sharePage(user, i.pageId, await colleagueId(i.person), i.level), { ok: true }),
+    run: async (user, i) => {
+      if (Boolean(i.person) === Boolean(i.team)) throw new ToolError("Geef een collega (person) of een team (team), niet allebei.");
+      if (i.team) await access.sharePageWithTeam(user, i.pageId, await teamId(user, i.team), i.level);
+      else await access.sharePage(user, i.pageId, await colleagueId(i.person!), i.level);
+      return { ok: true };
+    },
   }),
   tool({
     name: "unshare_page",
-    description: "Stop met delen van een pagina met een collega.",
-    input: z.object({ pageId: uuid, person }),
+    description: "Stop met delen van een pagina met een collega (person) of een team (team).",
+    input: z.object({ pageId: uuid, person: person.optional(), team: z.string().min(1).optional() }),
     write: true,
-    run: async (user, i) => (await access.unsharePage(user, i.pageId, await colleagueId(i.person)), { ok: true }),
+    run: async (user, i) => {
+      if (Boolean(i.person) === Boolean(i.team)) throw new ToolError("Geef een collega (person) of een team (team), niet allebei.");
+      if (i.team) await access.unsharePageWithTeam(user, i.pageId, await teamId(user, i.team));
+      else await access.unsharePage(user, i.pageId, await colleagueId(i.person!));
+      return { ok: true };
+    },
   }),
 
   // --- Databases -------------------------------------------------------------------------------
@@ -1109,14 +1127,14 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_onboarding",
-    description: "De startchecklist voor nieuwe stagiairs (titel, uitleg, stappen, aan of uit). Aanpassen kan een beheerder met set_onboarding.",
+    description: "De startchecklist voor nieuwe collega's (titel, uitleg, stappen, aan of uit). Aanpassen kan een beheerder met set_onboarding.",
     input: z.object({}),
     write: false,
     run: async () => (await import("@/lib/onboarding")).getOnboarding(),
   }),
   tool({
     name: "set_onboarding",
-    description: "Pas de startchecklist voor nieuwe stagiairs aan (alleen beheerders).",
+    description: "Pas de startchecklist voor nieuwe collega's aan (alleen beheerders).",
     input: z.object({ enabled: z.boolean(), title: z.string().min(1).max(120), intro: z.string().max(500), items: z.array(z.string().min(1).max(200)).max(40) }),
     write: true,
     adminOnly: true,
@@ -1735,7 +1753,7 @@ export const TOOLS: Tool[] = [
 
   tool({
     name: "preview_work_handover",
-    description: "Werk overdragen bij vertrek (R37), eerst bekijken: wat er van een collega overgaat binnen de teamruimtes die je beheert (beheerder: alle teamruimtes; met spaceId alleen die ruimte). Geeft openItems (open items en subitems), automations (die de collega maakte), boards (waarvan de collega eigenaar is), privateReminders (persoonlijke herinneringen op items: gaan niet mee, privé) en voor beheerders privatePages (pagina's in de privé-ruimte).",
+    description: "Werk overdragen bij vertrek (R37), eerst bekijken: wat er van een collega overgaat binnen de teamruimtes die je beheert (beheerder: alle teamruimtes; met spaceId alleen die ruimte). Geeft openItems (open items en subitems), automations (die de collega maakte), boards (waarvan de collega eigenaar is), privateReminders (persoonlijke herinneringen op items: gaan niet mee, privé).",
     input: z.object({ person, spaceId: uuid.optional() }),
     write: false,
     // Wie al vertrokken is (account uit), staat niet meer bij de collega's: dan op id.
@@ -1743,13 +1761,13 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "transfer_work_on_leaving",
-    description: "Werk overdragen bij vertrek (R37), in één keer: binnen de teamruimtes die je beheert (beheerder: alle; met spaceId alleen die ruimte) gaan open items en subitems (items), de automatiseringen (automations) en het eigenaarschap van borden (boards) naar de opvolger, alleen waar die het bord mag bewerken. Elk onderdeel staat standaard aan. Privé blijft privé: persoonlijke herinneringen gaan niet mee. Alleen beheerders: privatePagesTo (de privé-ruimte verhuizen naar een ruimte, alleen als de collega daarmee instemt) en deactivate (account uitzetten). Geeft per onderdeel wat er gebeurde, en lines als korte zinnen.",
-    input: z.object({ from: person, to: person, spaceId: uuid.optional(), items: z.boolean().optional(), automations: z.boolean().optional(), boards: z.boolean().optional(), privatePagesTo: uuid.optional(), deactivate: z.boolean().optional() }),
+    description: "Werk overdragen bij vertrek (R37), in één keer: binnen de teamruimtes die je beheert (beheerder: alle; met spaceId alleen die ruimte) gaan open items en subitems (items), de automatiseringen (automations) en het eigenaarschap van borden (boards) naar de opvolger, alleen waar die het bord mag bewerken. Elk onderdeel staat standaard aan. Privé blijft privé: persoonlijke herinneringen gaan niet mee. De privé-ruimte gaat nooit mee. Alleen beheerders: deactivate (account uitzetten). Geeft per onderdeel wat er gebeurde, en lines als korte zinnen.",
+    input: z.object({ from: person, to: person, spaceId: uuid.optional(), items: z.boolean().optional(), automations: z.boolean().optional(), boards: z.boolean().optional(), deactivate: z.boolean().optional() }),
     write: true,
     run: async (user, i) => {
       const lib = await import("@/lib/offboarding");
       const [from, to] = await Promise.all([isUuid(i.from) ? i.from : colleagueId(i.from), colleagueId(i.to)]);
-      const result = await lib.transferAllWork(user, { fromUserId: from, toUserId: to, spaceId: i.spaceId, items: i.items, automations: i.automations, boards: i.boards, privatePagesTo: i.privatePagesTo ?? null, deactivate: i.deactivate });
+      const result = await lib.transferAllWork(user, { fromUserId: from, toUserId: to, spaceId: i.spaceId, items: i.items, automations: i.automations, boards: i.boards, deactivate: i.deactivate });
       const toUser = await (await import("@/lib/access")).getUser(to);
       return { ...result, lines: lib.describeResult(result, toUser?.name ?? "de opvolger") };
     },
@@ -1800,7 +1818,7 @@ export const TOOLS: Tool[] = [
   // --- Beheer (alleen beheerders) ---------------------------------------------------------------
   tool({
     name: "admin_overview",
-    description: "Beheer: alle gebruikers (met aantal pagina's), de teamruimtes waar je zelf lid van bent en het beheerlog. Geen inzage in privé-pagina's of in ruimtes waar je niet voor bent uitgenodigd.",
+    description: "Beheer: alle gebruikers (naam, e-mail, beheerder, actief), de teamruimtes waar je zelf lid van bent en het beheerlog. Geen inzage in privé-pagina's of in ruimtes waar je niet voor bent uitgenodigd.",
     input: z.object({}),
     write: false,
     adminOnly: true,
@@ -1809,7 +1827,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "admin_usage",
     description:
-      "Beheer: wordt Homebase gebruikt (R4)? Per week (laatste 8 weken, maandag als datum, deze week loopt nog): active (collega's die Homebase gebruikten, via de app of API/MCP, elk één keer), activeApp, activeApi, boardsUpdated (borden met een nieuw of gewijzigd item), itemChanges en feedbackNew. Verder activeUsers (accounts die aan staan), boards (borden die niet gearchiveerd of verwijderd zijn), feedback (open, failed, resolvedLast4Weeks) en lastActive (laatste actieve dag per gebruiker-id). Geen inzage in wat iemand deed of bekeek.",
+      "Beheer: wordt Homebase gebruikt (R4)? Per week (laatste 8 weken, maandag als datum, deze week loopt nog): active (collega's die Homebase gebruikten, via de app of API/MCP, elk één keer), activeApp, activeApi, boardsUpdated (borden met een nieuw of gewijzigd item), itemChanges en feedbackNew. Verder activeUsers (accounts die aan staan), boards (borden die niet gearchiveerd of verwijderd zijn), feedback (open, failed, resolvedLast4Weeks) Alleen totalen: nooit iets per persoon.",
     input: z.object({}),
     write: false,
     adminOnly: true,
@@ -1859,14 +1877,6 @@ export const TOOLS: Tool[] = [
     write: true,
     adminOnly: true,
     run: async (user, i) => (await import("@/lib/test-users")).createTestUser(user, i),
-  }),
-  tool({
-    name: "admin_transfer_work",
-    description: "Beheer: draag bij vertrek alle pagina's uit iemands privé-ruimte over naar een ruimte (een gedeelde ruimte waar je zelf mag bewerken, of je eigen privé-ruimte; nooit de privé-ruimte van een collega), en zet het account eventueel uit.",
-    input: z.object({ person, toSpaceId: uuid, deactivate: z.boolean() }),
-    write: true,
-    adminOnly: true,
-    run: async (user, i) => admin.transferWork(user, { fromUserId: await colleagueId(i.person), toSpaceId: i.toSpaceId, deactivate: i.deactivate }),
   }),
 ];
 

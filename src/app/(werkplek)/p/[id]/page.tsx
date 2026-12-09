@@ -3,10 +3,12 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { AccessError, childPages, getPageAccessCached, getSidebar, getUserCached, listColleaguesCached, listGrants } from "@/lib/access";
+import { AccessError, childPages, getPageAccessCached, getSidebar, getUserCached, listColleaguesCached, listGrants, listTeamGrants } from "@/lib/access";
 import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
-import { newDatabase, newPage, newPageFromTemplate, restore, share, trash, unshare } from "@/app/actions";
+import { newDatabase, newPage, newPageFromTemplate, restore, trash } from "@/app/actions";
+import { SharePanel } from "@/components/ShareMenu";
+import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { getDatabase, getRowContext } from "@/lib/databases";
 import { isBoard as isBoardSchema } from "@/lib/board-model";
@@ -119,7 +121,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     }),
   );
   const spaceLabel = space.kind === "private" ? (space.ownerId === user.id ? "Privé" : `Privé van ${owner?.name ?? "collega"}`) : space.name;
-  const grantedIds = new Set(grants.map((g) => g.userId));
+  const teamGrants = manageable && !page.deletedAt ? await listTeamGrants(page.id) : [];
 
   return (
     <>
@@ -198,7 +200,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
               owner: ownerInfo,
               checklist,
               follow: followLevel,
-              share: manageable && !page.deletedAt ? { grants: grants.map((g) => ({ userId: g.userId, name: g.name, level: g.level })), colleagues: colleagues.filter((c) => c.id !== user.id).map((c) => ({ id: c.id, name: c.name })) } : null,
+              share: manageable && !page.deletedAt ? { grants: grants.map((g) => ({ userId: g.userId, name: g.name, level: g.level })), teamGrants: teamGrants.map((g) => ({ name: g.name, icon: g.icon })), colleagues: colleagues.filter((c) => c.id !== user.id).map((c) => ({ id: c.id, name: c.name })) } : null,
             }}
           />
         ) : dbData ? (
@@ -267,34 +269,9 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         {manageable && !page.deletedAt && !isBoard && (
           <div className="page-actions">
             <details className="panel">
-              <summary><Share2 aria-hidden /> Delen {grants.length > 0 && <span className="tag neutral">{grants.length}</span>}</summary>
+              <summary><Share2 aria-hidden /> Delen {grants.length + teamGrants.length > 0 && <span className="tag neutral">{grants.length + teamGrants.length}</span>}</summary>
               <div>
-                {grants.length === 0 && <p className="muted" style={{ margin: 0 }}>Nog met niemand gedeeld. Subpagina&apos;s worden automatisch mee gedeeld.</p>}
-                {grants.map((g) => (
-                  <form key={g.userId} action={unshare} className="row">
-                    <input type="hidden" name="pageId" value={page.id} />
-                    <input type="hidden" name="userId" value={g.userId} />
-                    <span style={{ flex: 1 }}>{g.name} · <span className="muted">{LEVEL_LABELS[g.level]}</span></span>
-                    <SubmitButton className="btn small">Stop delen</SubmitButton>
-                  </form>
-                ))}
-                <form action={share} className="row">
-                  <input type="hidden" name="pageId" value={page.id} />
-                  <select name="userId" id="share-user" aria-label="Collega" required>
-                    {colleagues
-                      .filter((c) => c.id !== user.id && !grantedIds.has(c.id))
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                  </select>
-                  <select name="level" id="share-level" aria-label="Rechten" defaultValue="edit">
-                    <option value="read">Kan lezen</option>
-                    <option value="comment">Kan reageren</option>
-                    <option value="edit">Kan bewerken</option>
-                    <option value="full">Volledige toegang</option>
-                  </select>
-                  <SubmitButton className="btn primary">Delen</SubmitButton>
-                </form>
+                <SharePanel pageId={page.id} empty={t("delen.uitlegPagina")} />
               </div>
             </details>
 

@@ -1,6 +1,6 @@
 # Homebase
 
-Eigen werkplek in de stijl van Notion voor de stagiairs van EXIT Toys: plannen, notuleren en ideeën uitwerken.
+Eigen werkplek in de stijl van Notion voor EXIT Toys: plannen, notuleren en ideeën uitwerken.
 Draait op Azure op **https://homebase.dashboard-exit.com**. Je logt in met je account van het EXIT-dashboard
 (via admin.dashboard-exit.com, dezelfde aanmelding als het contractregister en Zipchat).
 

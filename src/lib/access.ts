@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { and, asc, desc, eq, inArray, isNull, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog, boardRules, favorites, pageGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
+import { auditLog, boardRules, effectivePageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
 import { groupOf, isBoard, resolveBoardPerms, type BoardRule } from "./board-model";
 import { API_BLOCKED_MESSAGE, viaApi } from "./api-scope";
@@ -254,7 +254,7 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
       sm.level AS membership_level
     FROM chain c
     JOIN pages p ON p.id = c.id
-    LEFT JOIN page_grants g ON g.page_id = p.id AND g.user_id = ${user.id}
+    LEFT JOIN LATERAL (SELECT e.level FROM effective_page_grants e WHERE e.page_id = p.id AND e.user_id = ${user.id}) g ON true
     LEFT JOIN spaces s ON s.id = p.space_id AND c.depth = 0
     LEFT JOIN space_members sm ON sm.space_id = p.space_id AND sm.user_id = ${user.id} AND c.depth = 0
     ORDER BY c.depth`);
@@ -347,7 +347,7 @@ export async function batchPageAccess(user: CurrentUser, pageIds: string[]): Pro
            s.kind AS s_kind, s.owner_id AS s_owner_id, s.deleted_at AS s_deleted_at, s.api_blocked AS s_api_blocked,
            sm.level AS membership_level
       FROM chain c
-      LEFT JOIN app_homebase.page_grants g ON g.page_id = c.id AND g.user_id = ${user.id}
+      LEFT JOIN LATERAL (SELECT e.level FROM app_homebase.effective_page_grants e WHERE e.page_id = c.id AND e.user_id = ${user.id}) g ON true
       LEFT JOIN app_homebase.spaces s ON c.depth = 0 AND s.id = c.space_id
       LEFT JOIN app_homebase.space_members sm ON c.depth = 0 AND sm.space_id = c.space_id AND sm.user_id = ${user.id}
      ORDER BY c.root_id, c.depth`);
@@ -473,10 +473,10 @@ const sidebarFor = cache(async (userId: string) => {
       .orderBy(asc(spaces.name)),
     // Pagina's die met mij gedeeld zijn in ruimtes waar ik zelf geen toegang toe heb.
     db
-      .select({ ...treeColumns, level: pageGrants.level, spaceId: pages.spaceId, note: sql<boolean>`${pages.kind} = 'row' AND ${personalListSql}` })
-      .from(pageGrants)
-      .innerJoin(pages, eq(pages.id, pageGrants.pageId))
-      .where(and(eq(pageGrants.userId, userId), isNull(pages.deletedAt)))
+      .select({ ...treeColumns, level: effectivePageGrants.level, spaceId: pages.spaceId, note: sql<boolean>`${pages.kind} = 'row' AND ${personalListSql}` })
+      .from(effectivePageGrants)
+      .innerJoin(pages, eq(pages.id, effectivePageGrants.pageId))
+      .where(and(eq(effectivePageGrants.userId, userId), isNull(pages.deletedAt)))
       .orderBy(asc(pages.title)),
     db
       .select(treeColumns)
@@ -730,16 +730,76 @@ export async function unsharePage(user: CurrentUser, pageId: string, targetUserI
 }
 
 /**
+ * Delen met een team (V2): alle leden van een gedeelde ruimte krijgen dit niveau, ook wie er later bij komt. Alleen
+ * met een team waar je zelf lid van bent, en alleen als je de pagina mag delen. Een team in de prullenbak telt niet.
+ * De leden (behalve jij) krijgen een melding.
+ */
+export async function sharePageWithTeam(user: CurrentUser, pageId: string, spaceId: string, level: GrantLevel) {
+  const access = await requirePageLevel(user, pageId, can.manage);
+  const [team] = await db
+    .select({ id: spaces.id, kind: spaces.kind, deletedAt: spaces.deletedAt })
+    .from(spaces)
+    .innerJoin(spaceMembers, and(eq(spaceMembers.spaceId, spaces.id), eq(spaceMembers.userId, user.id)))
+    .where(eq(spaces.id, spaceId));
+  if (!team || team.kind !== "team" || team.deletedAt) throw new AccessError("Je kunt alleen delen met een team waar je zelf lid van bent.");
+  if (access.space.id === spaceId) throw new AccessError("Deze pagina staat al in dit team.");
+  const existing = await db.query.pageTeamGrants.findFirst({ where: and(eq(pageTeamGrants.pageId, pageId), eq(pageTeamGrants.spaceId, spaceId)) });
+  await db
+    .insert(pageTeamGrants)
+    .values({ pageId, spaceId, level, grantedBy: user.id })
+    .onConflictDoUpdate({ target: [pageTeamGrants.pageId, pageTeamGrants.spaceId], set: { level, grantedBy: user.id } });
+  if (existing) return; // alleen het niveau veranderd: geen nieuwe melding
+  const members = await db
+    .select({ id: spaceMembers.userId })
+    .from(spaceMembers)
+    .innerJoin(users, eq(users.id, spaceMembers.userId))
+    .where(and(eq(spaceMembers.spaceId, spaceId), eq(users.active, true)));
+  const userIds = members.map((m) => m.id).filter((id) => id !== user.id);
+  if (!userIds.length) return;
+  const note = await isPersonalListItem(pageId);
+  const { notify } = await import("./notifications");
+  await notify({ userIds, actor: user, kind: "share", pageId, details: { level, team: spaceId, ...(note ? { note: true } : {}) } });
+}
+
+export async function unsharePageWithTeam(user: CurrentUser, pageId: string, spaceId: string) {
+  await requirePageLevel(user, pageId, can.manage);
+  await db.delete(pageTeamGrants).where(and(eq(pageTeamGrants.pageId, pageId), eq(pageTeamGrants.spaceId, spaceId)));
+}
+
+/** De teams waarmee een pagina gedeeld is. */
+export async function listTeamGrants(pageId: string) {
+  return db
+    .select({ spaceId: spaces.id, name: spaces.name, icon: spaces.icon, level: pageTeamGrants.level })
+    .from(pageTeamGrants)
+    .innerJoin(spaces, eq(spaces.id, pageTeamGrants.spaceId))
+    .where(and(eq(pageTeamGrants.pageId, pageId), isNull(spaces.deletedAt)))
+    .orderBy(asc(spaces.name));
+}
+
+/** De teams waar je lid van bent: de keuzes om mee te delen. */
+export async function myTeams(user: Pick<CurrentUser, "id">) {
+  return db
+    .select({ id: spaces.id, name: spaces.name, icon: spaces.icon })
+    .from(spaceMembers)
+    .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
+    .where(and(eq(spaceMembers.userId, user.id), eq(spaces.kind, "team"), isNull(spaces.deletedAt)))
+    .orderBy(asc(spaces.name));
+}
+
+/**
  * Met wie een pagina gedeeld is, en met wie nog niet: voor de knop Delen buiten de pagina zelf (zoals bij een notitie
  * op Notities & taken). Alleen voor wie mag delen.
  */
 export async function pageSharing(user: CurrentUser, pageId: string) {
-  await requirePageLevel(user, pageId, can.manage);
-  const [grants, colleagues] = await Promise.all([listGrants(pageId), listColleagues()]);
+  const access = await requirePageLevel(user, pageId, can.manage);
+  const [grants, colleagues, teamGrants, teams] = await Promise.all([listGrants(pageId), listColleagues(), listTeamGrants(pageId), myTeams(user)]);
   const granted = new Set(grants.map((g) => g.userId));
+  const sharedTeams = new Set(teamGrants.map((g) => g.spaceId));
   return {
     grants: grants.map((g) => ({ userId: g.userId, name: g.name, level: g.level })),
     colleagues: colleagues.filter((c) => c.id !== user.id && !granted.has(c.id)).map((c) => ({ id: c.id, name: c.name })),
+    teamGrants: teamGrants.map((g) => ({ spaceId: g.spaceId, name: g.name, icon: g.icon, level: g.level })),
+    teams: teams.filter((t) => !sharedTeams.has(t.id) && t.id !== access.space.id).map((t) => ({ id: t.id, name: t.name, icon: t.icon })),
   };
 }
 export type PageSharing = Awaited<ReturnType<typeof pageSharing>>;
@@ -860,7 +920,7 @@ export async function pageAudience(pageId: string): Promise<Set<string>> {
       UNION
       SELECT sm.user_id AS id FROM space_members sm JOIN target_space ts ON sm.space_id = ts.id WHERE ts.kind = 'team'
       UNION
-      SELECT pg.user_id AS id FROM page_grants pg JOIN chain c ON pg.page_id = c.id
+      SELECT e.user_id AS id FROM chain c CROSS JOIN LATERAL (SELECT user_id FROM effective_page_grants WHERE page_id = c.id) e
     )
     SELECT u.id FROM users u JOIN candidate_ids ci ON ci.id = u.id WHERE u.active = true`);
   return new Set(rows.map((u) => u.id));

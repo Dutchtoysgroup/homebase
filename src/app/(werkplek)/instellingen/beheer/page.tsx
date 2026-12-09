@@ -83,7 +83,6 @@ export default async function AdminPage() {
   const stats = [
     { label: "Actieve gebruikers", value: people.filter((p) => p.active).length, icon: UserCheck },
     { label: "Teamruimtes", value: teams.length, icon: UsersRound },
-    { label: "Pagina's", value: people.reduce((n, p) => n + (p.pageCount ?? 0), 0), icon: FileText },
   ];
 
   return (
@@ -111,7 +110,7 @@ export default async function AdminPage() {
       <div className="tablewrap">
         <table className="list">
           <thead>
-            <tr><th>Naam</th>{usage && <th>{t("gebruik.laatstActief")}</th>}<th>Laatst ingelogd</th><th>Pagina&apos;s</th><th>Status</th><th></th></tr>
+            <tr><th>Naam</th><th>Status</th><th></th></tr>
           </thead>
           <tbody>
             {people.map((p) => (
@@ -121,9 +120,6 @@ export default async function AdminPage() {
                   {p.isTest && <span className="tag neutral">{t("testgebruikers.tag")}</span>}
                   <div className="muted" style={{ fontSize: 12.5 }}>{p.email}</div>
                 </td>
-                {usage && <td className="muted">{usage.lastActive[p.id] ? fmtDay(usage.lastActive[p.id]!) : t("gebruik.nietGemeten")}</td>}
-                <td className="muted">{fmt(p.lastLoginAt)}</td>
-                <td className="muted">{p.pageCount ?? 0}</td>
                 <td>{p.active ? <span className="tag">Actief</span> : <span className="tag neutral">Uitgezet</span>}</td>
                 <td style={{ textAlign: "right" }}>
                   {p.id !== user.id && (
@@ -264,14 +260,14 @@ export default async function AdminPage() {
       </section>
 
       <section className="section">
-      <h2><ListChecks aria-hidden /> Startchecklist voor nieuwe stagiairs</h2>
+      <h2><ListChecks aria-hidden /> Startchecklist voor nieuwe collega&apos;s</h2>
       <p className="muted">
         Wie voor het eerst inlogt, krijgt in zijn privé-ruimte een pagina met deze stappen om af te vinken. Aanpassen geldt voor nieuwe
-        stagiairs; wie de lijst al heeft, houdt zijn eigen versie.
+        collega&apos;s; wie de lijst al heeft, houdt zijn eigen versie.
       </p>
       <form action={saveOnboardingAction} className="onboarding-form">
         <label className="row-check">
-          <input type="checkbox" name="enabled" defaultChecked={onboarding.enabled} /> Nieuwe stagiairs krijgen de checklist
+          <input type="checkbox" name="enabled" defaultChecked={onboarding.enabled} /> Nieuwe collega&apos;s krijgen de checklist
         </label>
         <label>
           Titel
@@ -300,14 +296,8 @@ export default async function AdminPage() {
 
       <section className="section">
       <h2><ArrowRightLeft aria-hidden /> Werk overdragen bij vertrek</h2>
-      <p className="muted">In één keer: open items en subitems, automatiseringen en borden in alle teamruimtes gaan naar een opvolger. Wat privé is, blijft privé, tenzij je de privé-ruimte uitdrukkelijk verhuist.</p>
-      <WorkHandover
-        people={people.map((p) => ({ id: p.id, name: p.name, active: p.active }))}
-        privateTargets={[
-          ...teams.filter((t) => t.canEdit).map((t) => ({ id: t.id, name: t.name })),
-          ...people.filter((p) => p.id === user.id && p.privateSpaceId).map((p) => ({ id: p.privateSpaceId!, name: "mijn privé-ruimte" })),
-        ]}
-      />
+      <p className="muted">In één keer: open items en subitems, automatiseringen en borden in alle teamruimtes gaan naar een opvolger. Wat privé is, blijft altijd privé.</p>
+      <WorkHandover people={people.map((p) => ({ id: p.id, name: p.name, active: p.active }))} />
       </section>
 
 

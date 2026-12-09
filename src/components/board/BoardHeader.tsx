@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Archive, ArchiveRestore, BellRing, ChevronDown, ChevronLeft, Copy, Crown, History, ListChecks, MoreHorizontal, ShieldOff, Trash2, UserPlus } from "lucide-react";
-import { duplicatePageAction, boardOwnerCandidatesAction, startBoardChecklistAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction, share, trash, unshare } from "@/app/actions";
+import { Archive, ArchiveRestore, BellRing, ChevronDown, ChevronLeft, Copy, Crown, History, ListChecks, MoreHorizontal, ShieldOff, Trash2, UserPlus, UsersRound } from "lucide-react";
+import { duplicatePageAction, boardOwnerCandidatesAction, startBoardChecklistAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction, trash } from "@/app/actions";
+import { SharePanel } from "@/components/ShareMenu";
 import type { BoardFollowLevel } from "@/lib/follows";
 import type { BoardOwnerInfo } from "@/lib/board-owner";
 import type { BoardChecklist } from "@/lib/board-checklist";
 import { ChecklistChip } from "./BoardChecklist";
 import { STALE_DAYS } from "@/lib/board-owner-model";
-import { LEVEL_LABELS, type Level } from "@/lib/permissions";
+import type { Level } from "@/lib/permissions";
 import { Popover } from "@/components/database/Popover";
 import { TitleEditor } from "@/components/TitleEditor";
 import { FavoriteButton } from "@/components/PageToggles";
@@ -36,7 +37,7 @@ export interface BoardHeaderProps {
   owner: BoardOwnerInfo | null;
   follow: BoardFollowLevel;
   /** Alleen bij volledige toegang: wie het bord apart gedeeld heeft, en met wie je het nog kunt delen. */
-  share: { grants: { userId: string; name: string; level: Level }[]; colleagues: { id: string; name: string }[] } | null;
+  share: { grants: { userId: string; name: string; level: Level }[]; teamGrants?: { name: string; icon: string | null }[]; colleagues: { id: string; name: string }[] } | null;
   /** De overstapchecklist (fase 7), als het bord er een heeft. */
   checklist?: BoardChecklist | null;
 }
@@ -129,8 +130,9 @@ export function BoardHeader({
               width={360}
               trigger={
                 <>
-                  {grants.length > 0 && (
+                  {grants.length + (sharing.teamGrants?.length ?? 0) > 0 && (
                     <span className="mb-faces" aria-hidden>
+                      {(sharing.teamGrants ?? []).slice(0, 2).map((g) => <span key={g.name} className="mb-avatar small team" title={g.name}>{g.icon || <UsersRound />}</span>)}
                       {grants.slice(0, 3).map((g) => <span key={g.userId} className="mb-avatar small" title={g.name}>{initials(g.name)}</span>)}
                       {grants.length > 3 && <span className="mb-avatar small more">+{grants.length - 3}</span>}
                     </span>
@@ -139,7 +141,7 @@ export function BoardHeader({
                 </>
               }
             >
-              <SharePanel boardId={boardId} grants={grants} colleagues={sharing.colleagues} />
+              <SharePanel pageId={boardId} empty={t("bordkop.nietGedeeld")} />
             </Popover>
           )}
           <Popover label={t("bordkop.meer")} triggerClassName="icon-btn" width={330} trigger={<MoreHorizontal aria-hidden />}>
@@ -206,38 +208,6 @@ function InfoPanel({ boardId, info, busy, pick }: { boardId: string; info: Board
         </label>
       )}
       <p className="muted small">{t("bord.eigenaarUitleg", { dagen: STALE_DAYS })}</p>
-    </div>
-  );
-}
-
-/** Delen, zoals Uitnodigen in Monday. Werkt met dezelfde formulieren als onder een gewone pagina. */
-function SharePanel({ boardId, grants, colleagues }: { boardId: string; grants: { userId: string; name: string; level: Level }[]; colleagues: { id: string; name: string }[] }) {
-  const granted = new Set(grants.map((g) => g.userId));
-  const rest = colleagues.filter((c) => !granted.has(c.id));
-  return (
-    <div className="pop-form mb-share">
-      {grants.length === 0 && <p className="muted pop-note">{t("bordkop.nietGedeeld")}</p>}
-      {grants.map((g) => (
-        <form key={g.userId} action={unshare} className="mb-share-row">
-          <input type="hidden" name="pageId" value={boardId} />
-          <input type="hidden" name="userId" value={g.userId} />
-          <span className="mb-avatar small" aria-hidden>{initials(g.name)}</span>
-          <span className="mb-share-name">{g.name} <span className="muted">· {LEVEL_LABELS[g.level]}</span></span>
-          <SubmitButton className="btn ghost small">{t("bordkop.stopDelen")}</SubmitButton>
-        </form>
-      ))}
-      {rest.length > 0 && (
-        <form action={share} className="mb-share-add">
-          <input type="hidden" name="pageId" value={boardId} />
-          <select name="userId" aria-label={t("bordkop.collega")} required>
-            {rest.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <select name="level" aria-label={t("bordkop.rechten")} defaultValue="edit">
-            {(["read", "comment", "edit", "full"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
-          </select>
-          <SubmitButton className="btn primary small">{t("bordkop.delen")}</SubmitButton>
-        </form>
-      )}
     </div>
   );
 }

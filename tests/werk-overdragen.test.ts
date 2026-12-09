@@ -58,7 +58,7 @@ describe("werk overdragen (teamlead)", () => {
     expect(p.automations.map((a) => a.name)).toEqual(["Klaar melden"]);
     expect(p.boards.map((b) => b.title)).toEqual(["Campagnes"]);
     expect(p.privateReminders).toBe(1);
-    expect(p.privatePages).toBeNull();
+    expect(p).not.toHaveProperty("privatePages");
     await expect(offboardingPreview(member, leaver.id)).rejects.toThrow(/beheert geen/);
     await expect(offboardingPreview(lead, leaver.id, { spaceId: other })).rejects.toThrow();
   });
@@ -97,7 +97,7 @@ describe("werk overdragen (beheerder)", () => {
     await setSharedSpaceMember(leaver, other, next.id, "edit");
     const p = await offboardingPreview(admin, leaver.id);
     expect(p.spaces.map((x) => x.id)).toEqual(expect.arrayContaining([team, other]));
-    expect(p.privatePages).toBeGreaterThanOrEqual(0);
+    expect(p).not.toHaveProperty("privatePages"); // de privé-ruimte telt nooit mee
     const r = (await runTool(admin, "transfer_work_on_leaving", { from: leaver.id, to: next.email, deactivate: true })) as { items: { moved: number }; boards: { moved: number }; deactivated: boolean; lines: string[] };
     expect(r.items.moved).toBe(1);
     expect(r.boards.moved).toBe(1);
