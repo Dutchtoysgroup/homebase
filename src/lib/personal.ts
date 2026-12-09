@@ -1,8 +1,9 @@
 import "server-only";
+import { cache } from "react";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, spaces, users } from "@/db/schema";
-import type { CurrentUser } from "./access";
+import { getUserCached, type CurrentUser } from "./access";
 import { isNotesDatabase } from "./db-model";
 
 /**
@@ -21,11 +22,8 @@ export interface PersonalDatabases {
   showAssigned: boolean;
 }
 
-export async function personalDatabases(user: Pick<CurrentUser, "id">): Promise<PersonalDatabases> {
-  const me = await db.query.users.findFirst({
-    where: eq(users.id, user.id),
-    columns: { notesPageId: true, todoPageId: true, calendarPageId: true, showAssigned: true },
-  });
+export const personalDatabases = cache(async (user: Pick<CurrentUser, "id">): Promise<PersonalDatabases> => {
+  const me = await getUserCached(user.id);
   if (!me) return { notes: null, todo: null, calendar: null, showAssigned: false };
   const ids = [me.notesPageId, me.todoPageId, me.calendarPageId].filter((x): x is string => Boolean(x));
   const alive = new Set(
@@ -56,4 +54,4 @@ export async function personalDatabases(user: Pick<CurrentUser, "id">): Promise<
     if (Object.keys(patch).length) await db.update(users).set(patch).where(eq(users.id, user.id));
   }
   return { notes, todo: keep(me.todoPageId), calendar, showAssigned: me.showAssigned };
-}
+});

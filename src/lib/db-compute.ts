@@ -5,8 +5,30 @@
  * en tonen er gewoon mee werken.
  */
 import { evaluate, FormulaError, parseFormula, stampIn, toText, type FValue, type Node } from "./formula";
-import { firstOfType, isFinishedGroup, isSubitemRow, schemaForLevel, statusGroupOf, type DbSchema, type Property, type PropValue, type Props, type Row } from "./db-model";
+import { firstOfType, isFinishedGroup, isSubitemRow, schemaForLevel, statusGroupOf, type DbSchema, type Option, type Property, type PropValue, type Props, type Row } from "./db-model";
 import { noteDoneProperty } from "./notes-model";
+
+const rowIndexCache = new WeakMap<Row[], Map<string, Row>>();
+/** O(1)-opzoekkaart per rijen-array (gecacht per referentie). */
+export function rowIndex(rows: Row[]): Map<string, Row> {
+  let map = rowIndexCache.get(rows);
+  if (!map) {
+    map = new Map(rows.map((r) => [r.id, r]));
+    rowIndexCache.set(rows, map);
+  }
+  return map;
+}
+
+const optionIndexCache = new WeakMap<Option[], Map<string, Option>>();
+function optionIndex(options: Option[] | undefined): Map<string, Option> | null {
+  if (!options?.length) return null;
+  let map = optionIndexCache.get(options);
+  if (!map) {
+    map = new Map(options.map((o) => [o.id, o]));
+    optionIndexCache.set(options, map);
+  }
+  return map;
+}
 
 /**
  * Is deze rij nog open? Met een statusveld: niet in de groep Klaar of Gestopt. Zonder status: het vinkje Klaar niet
@@ -66,9 +88,12 @@ export function readable(prop: Property | undefined, value: PropValue | undefine
   switch (prop.type) {
     case "select":
     case "status":
-      return prop.options?.find((o) => o.id === value)?.name ?? null;
-    case "multiSelect":
-      return (Array.isArray(value) ? value : []).map((id) => prop.options?.find((o) => o.id === id)?.name ?? "").filter(Boolean);
+      return optionIndex(prop.options)?.get(String(value))?.name ?? null;
+    case "multiSelect": {
+      const idx = optionIndex(prop.options);
+      if (!idx) return [];
+      return (Array.isArray(value) ? value : []).map((id) => idx.get(String(id))?.name ?? "").filter(Boolean);
+    }
     case "person":
     case "createdBy":
     case "lastEditedBy":
@@ -79,8 +104,9 @@ export function readable(prop: Property | undefined, value: PropValue | undefine
       // Geen toegang tot de gekoppelde database: alleen dat er iets gekoppeld is. Wel toegang: alleen wat er (nog) is;
       // een verwijderde (of voor jou verborgen) rij telt niet mee, net als in de samentelling "aantal".
       if (!rel) return ids.map(() => "…");
+      const byId = rowIndex(rel.rows);
       return ids.flatMap((id) => {
-        const r = rel.rows.find((x) => x.id === id);
+        const r = byId.get(id);
         return r ? [r.title || "Naamloos"] : [];
       });
     }
@@ -107,7 +133,8 @@ function rollupValue(prop: Property, row: Row, schema: DbSchema, ctx: ComputeCon
   const ids = (row.props[relProp.id] as string[] | undefined) ?? [];
   // Via de subitemrelatie (Hoofditem): op een hoofditem tellen zijn subitems mee (R7), bijvoorbeeld de volgende
   // deadline van de subitems. Op een subitem wijst de relatie gewoon naar zijn hoofditem.
-  const found = relProp.subitems && !ids.length ? childrenOf(rel, relProp.id, row.id) : ids.map((id) => rel.rows.find((r) => r.id === id));
+  const byId = rowIndex(rel.rows);
+  const found = relProp.subitems && !ids.length ? childrenOf(rel, relProp.id, row.id) : ids.map((id) => byId.get(id));
   const linked = found.filter((r): r is Row => !!r && (!cfg.onlyOpen || isRowOpen(rel.schema, r.props)));
   const target = cfg.target === "title" ? undefined : rel.schema.properties.find((p) => p.id === cfg.target);
   const values = linked.map((r) => (cfg.target === "title" ? r.title : readable(target, r.props[cfg.target], { ...ctx, related: {} })));
@@ -174,7 +201,11 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
       for (const r of rel.rows) {
         const v = r.props[propId];
         const parent = Array.isArray(v) && typeof v[0] === "string" ? v[0] : null;
-        if (parent && parent !== r.id) index.set(parent, [...(index.get(parent) ?? []), r]);
+        if (parent && parent !== r.id) {
+          let list = index.get(parent);
+          if (!list) index.set(parent, (list = []));
+          list.push(r);
+        }
       }
       childIndex.set(key, index);
     }

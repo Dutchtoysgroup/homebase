@@ -20,8 +20,8 @@ dataplatformserver.
 
 ## Inloggen
 
-Homebase heeft geen eigen wachtwoorden en gebruikt geen Entra-app-registratie meer. Het loopt zoals bij het
-contractregister en Zipchat:
+Homebase heeft geen eigen wachtwoorden. Tot 17-12-2026 loopt het nog zoals bij het contractregister en Zipchat
+(daarna alleen met Microsoft, zie hieronder):
 
 ```
 homebase /auth/login     → cookie hb_sso_state, door naar
@@ -76,9 +76,42 @@ browser /desktop/login/klaar → "Je bent ingelogd in de Homebase-app"
 - Code: `src/lib/desktop-login.ts`, `src/app/desktop/login/`, `src/app/login/BrowserLogin.tsx` en in de app
   `desktop/src/browser-login.ts`.
 
-De oude Entra-app-registratie **Homebase** (`92440268-297c-4dff-b6f6-3280bd24e3e1`) wordt niet meer gebruikt en
-kan weg. De code voor Entra staat nog in `src/auth.ts`, maar is alleen actief als `AUTH_MICROSOFT_ENTRA_ID_*` is
-gezet.
+### Inloggen met Microsoft (overstap december 2026, vanaf 1.49.0)
+
+De eigen SSO hierboven gaat per donderdag 17-12-2026 met pensioen (gedeelde regels:
+`dtg-data-platform/docs/entra-login-migratie.md`). Tot die datum werken beide routes naast elkaar. Homebase gebruikt
+geen Easy Auth maar de Auth.js-provider `microsoft-entra-id`, omdat de desktop-app een eigen code-uitwisseling heeft.
+
+```
+homebase /login          → knop "Inloggen met Microsoft" (serveractie loginMicrosoft, met ?next= als terugkeeradres)
+login.microsoftonline.com → app-registratie Homebase (92440268-297c-4dff-b6f6-3280bd24e3e1), toewijzing vereist,
+                            groep Homebase-Access
+homebase /api/auth/callback/microsoft-entra-id
+                         → account in app_homebase.users: op entra_oid, anders op e-mail (hoofdletterongevoelig,
+                           Roberts twee adressen tellen als één), en het entra_oid wordt opgeslagen
+```
+
+- **App-settings:** `AUTH_MICROSOFT_ENTRA_ID_ID` (client-id), `AUTH_MICROSOFT_ENTRA_ID_SECRET` (Key Vault
+  `kv-dtg-data-platform`, secret `entra-homebase-client-secret`) en `AUTH_MICROSOFT_ENTRA_ID_ISSUER`
+  (`https://login.microsoftonline.com/5323d8ff-1618-481e-ab65-bb393bf89fd5/v2.0`). Zonder ID en issuer staat de knop uit.
+- **Redirect-URI's** in de app-registratie: `https://homebase.dashboard-exit.com/api/auth/callback/microsoft-entra-id`
+  en dezelfde op `dtg-homebase-weu.azurewebsites.net`.
+- **Wie erin mag:** lid van Homebase-Access (Entra controleert dat; de app niet nog eens). Een nieuw account is een
+  gewone gebruiker. **Beheerder** word je alleen via `ADMIN_EMAILS`; `ADMIN_GROUP_ID` wordt niet (meer) gebruikt.
+- **Melding:** wie via de oude route is ingelogd (en op de inlogpagina) ziet een balk met de knop "Inloggen met
+  Microsoft", tot de datum in `OUDE_LOGIN_TOT` (ISO, standaard `2026-12-17`). Code: `src/lib/oude-login.ts`.
+- **Desktop-app:** de browser-login hierboven werkt ook met Microsoft; de app onthoudt via welke route de browser was
+  ingelogd (`desktop_login_codes.login_via`). Wie in het venster inlogt, blijft op `login.microsoftonline.com` in het
+  venster (IN_APP_HOSTS in `desktop/src/main.ts`).
+- **Open paden:** `src/proxy.ts` slaat `api/auth` (dus ook de Entra-callback), `auth/`, `desktop/login`, `api/v1`,
+  `api/mcp`, `mcp`, `oauth` en `agenda/` over. De proxy is geen toegangspoort; elke pagina controleert zelf de sessie.
+
+### Bekijk als testgebruiker
+
+Beheer → Testgebruikers: een beheerder maakt een testgebruiker (naam, eventueel beheerder, en lid van teamruimtes),
+zonder login of Microsoft-account. Met *Bekijk als* zie je Homebase met precies die rechten; een balk bovenin zegt
+"Je bekijkt als …" met *Terug naar mezelf*. Elke wissel staat in het beheerlog, en elke actie die je in die tijd doet
+ook, op jouw naam. Code: `src/lib/test-users.ts`, `src/lib/session.ts`.
 
 ## API en MCP
 

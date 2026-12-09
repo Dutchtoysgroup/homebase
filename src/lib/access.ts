@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, boardRules, favorites, pageGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
@@ -14,14 +14,26 @@ export class AccessError extends Error {
 }
 
 /** Een pagina zonder de (mogelijk grote) inhoud en zoekvelden. */
-export type PageMeta = Omit<Page, "doc" | "searchText" | "searchVector" | "extraText">;
-const { doc: _doc, searchText: _st, searchVector: _sv, extraText: _et, ...pageMetaColumns } = getTableColumns(pages);
+export type PageMeta = Omit<Page, "doc" | "docSv" | "searchText" | "searchVector" | "extraText">;
 
 export type CurrentUser = Pick<User, "id" | "isAdmin" | "active" | "name" | "email">;
 
 // ---------------------------------------------------------------------------
 // Gebruikers en privé-ruimtes
 // ---------------------------------------------------------------------------
+
+/**
+ * Adressen die bij dezelfde persoon horen (regel 4 van de overstap naar Microsoft): Robert logt soms in met zijn
+ * DTG-adres en soms met dat van Webresultaten. Kleine letters.
+ */
+const EMAIL_ALIASSEN: string[][] = [["robert@dutchtoysgroup.com", "robert@webresultaten.nl"]];
+
+/** Het adres zelf plus de adressen die bij dezelfde persoon horen, in kleine letters; het adres zelf eerst. */
+export function emailAliassen(email: string): string[] {
+  const e = email.trim().toLowerCase();
+  const groep = EMAIL_ALIASSEN.find((g) => g.includes(e)) ?? [];
+  return [e, ...groep.filter((a) => a !== e)];
+}
 
 /** Maakt of werkt een gebruiker bij na het inloggen, en zorgt dat hij een privé-ruimte heeft (R02). */
 export async function upsertUserFromLogin(input: {
@@ -35,21 +47,36 @@ export async function upsertUserFromLogin(input: {
   onboarding?: boolean;
 }): Promise<User> {
   const email = input.email.toLowerCase();
-  // Via SSO eerst op het Marketing-id, en anders op e-mail: zo krijgt een bestaand account (bijvoorbeeld van
-  // vóór de SSO, of een andere schrijfwijze van de naam) zijn id erbij in plaats van een tweede account.
-  const existing = input.entraOid
-    ? await db.query.users.findFirst({ where: eq(users.entraOid, input.entraOid) })
-    : ((input.marketingId ? await db.query.users.findFirst({ where: eq(users.marketingId, input.marketingId) }) : undefined) ??
-      (await db.query.users.findFirst({ where: eq(users.email, email) })));
+  // Adressen van testgebruikers (src/lib/test-users.ts) zijn nooit een login.
+  if (email.endsWith("@homebase.test")) throw new AccessError("Met dit adres kun je niet inloggen.");
+  // Eerst op de id van de route (Entra-object-id of Marketing-id), en anders op e-mail (zonder hoofdlettergevoel, en
+  // met de vaste aliassen, zie EMAIL_ALIASSEN): zo krijgt een bestaand account zijn id erbij in plaats van een tweede
+  // account. Testgebruikers (Bekijk als) koppelen nooit aan een login.
+  const byEmail = async () => {
+    const kandidaten = emailAliassen(email);
+    const rows = await db
+      .select()
+      .from(users)
+      .where(and(inArray(sql`lower(${users.email})`, kandidaten), eq(users.isTest, false)));
+    // Het adres waarmee je inlogt gaat voor; anders het eerste alias in de vaste volgorde.
+    return rows.sort((a, b) => kandidaten.indexOf(a.email.toLowerCase()) - kandidaten.indexOf(b.email.toLowerCase()))[0];
+  };
+  const existing =
+    (input.entraOid ? await db.query.users.findFirst({ where: eq(users.entraOid, input.entraOid) }) : undefined) ??
+    (input.marketingId ? await db.query.users.findFirst({ where: eq(users.marketingId, input.marketingId) }) : undefined) ??
+    (await byEmail());
 
   let user: User;
   if (existing) {
+    // Via een alias gevonden: het adres van het account laten staan (het andere adres hoort bij dezelfde persoon).
+    const sameAddress = existing.email.toLowerCase() === email || !emailAliassen(email).includes(existing.email.toLowerCase());
     [user] = await db
       .update(users)
       .set({
-        email,
+        ...(sameAddress ? { email } : {}),
         name: input.name || existing.name,
         ...(input.marketingId ? { marketingId: input.marketingId } : {}),
+        ...(input.entraOid ? { entraOid: input.entraOid } : {}),
         lastLoginAt: new Date(),
         ...(input.isAdmin === undefined ? {} : { isAdmin: input.isAdmin }),
       })
@@ -92,42 +119,99 @@ export async function getUser(id: string): Promise<User | undefined> {
   return db.query.users.findFirst({ where: eq(users.id, id) });
 }
 
+/** Zelfde als getUser, maar binnen één serverweergave maar één keer per gebruiker opgevraagd. */
+export const getUserCached = cache(getUser);
+
 // ---------------------------------------------------------------------------
 // Rechten
 // ---------------------------------------------------------------------------
 
-/** De pagina zelf plus alle bovenliggende pagina's, van de pagina omhoog naar de wortel. */
-async function pageChain(pageId: string): Promise<PageMeta[]> {
-  const rows = await db.execute<{ id: string; depth: number }>(sql`
-    WITH RECURSIVE chain AS (
-      SELECT id, parent_id, 0 AS depth FROM pages WHERE id = ${pageId}
-      UNION ALL
-      SELECT p.id, p.parent_id, c.depth + 1 FROM pages p JOIN chain c ON p.id = c.parent_id WHERE c.depth < 100
-    )
-    SELECT id, depth FROM chain ORDER BY depth`);
-  const ids = rows.map((r) => r.id);
-  if (!ids.length) return [];
-  const found = await db.select(pageMetaColumns).from(pages).where(inArray(pages.id, ids));
-  return ids.map((id) => found.find((p) => p.id === id)!).filter(Boolean);
+const toDate = (v: Date | string): Date => (v instanceof Date ? v : new Date(v));
+const toOptDate = (v: Date | string | null): Date | null => (v === null ? null : toDate(v));
+
+type AccessChainRow = {
+  id: string;
+  space_id: string;
+  parent_id: string | null;
+  kind: Page["kind"];
+  db_schema: unknown;
+  props: unknown;
+  title: string;
+  icon: string | null;
+  full_width: boolean;
+  api_blocked: boolean;
+  position: number;
+  content: unknown;
+  created_by: string;
+  updated_by: string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+  deleted_at: Date | string | null;
+  deleted_by: string | null;
+  changed_at: Date | string;
+  owner_id: string | null;
+  archived_at: Date | string | null;
+  archived_by: string | null;
+  stale_notified_at: Date | string | null;
+  grant_level: GrantLevel | null;
+  s_id: string | null;
+  s_kind: Space["kind"] | null;
+  s_name: string | null;
+  s_icon: string | null;
+  s_owner_id: string | null;
+  s_created_at: Date | string | null;
+  s_deleted_at: Date | string | null;
+  s_deleted_by: string | null;
+  s_deadline_mail: boolean | null;
+  s_deadline_mail_days: number | null;
+  s_api_blocked: boolean | null;
+  membership_level: Level | null;
 }
 
-async function membershipLevel(userId: string, spaceId: string): Promise<Level | null> {
-  const m = await db.query.spaceMembers.findFirst({
-    where: and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)),
-  });
-  return m?.level ?? null;
+function rowToPageMeta(r: AccessChainRow): PageMeta {
+  return {
+    id: r.id,
+    spaceId: r.space_id,
+    parentId: r.parent_id,
+    kind: r.kind,
+    dbSchema: r.db_schema,
+    props: r.props,
+    title: r.title,
+    icon: r.icon,
+    fullWidth: r.full_width,
+    apiBlocked: r.api_blocked,
+    position: Number(r.position),
+    content: r.content,
+    createdBy: r.created_by,
+    updatedBy: r.updated_by,
+    createdAt: toDate(r.created_at),
+    updatedAt: toDate(r.updated_at),
+    deletedAt: toOptDate(r.deleted_at),
+    deletedBy: r.deleted_by,
+    changedAt: toDate(r.changed_at),
+    ownerId: r.owner_id,
+    archivedAt: toOptDate(r.archived_at),
+    archivedBy: r.archived_by,
+    staleNotifiedAt: toOptDate(r.stale_notified_at),
+  };
 }
 
 /** Niveau op ruimteniveau, voor het maken van pagina's in de wortel van een ruimte. */
 export async function getSpaceAccess(user: CurrentUser, spaceId: string) {
-  const space = await db.query.spaces.findFirst({ where: eq(spaces.id, spaceId) });
+  const [row] = await db
+    .select({ space: spaces, membership: spaceMembers.level })
+    .from(spaces)
+    .leftJoin(spaceMembers, and(eq(spaceMembers.spaceId, spaces.id), eq(spaceMembers.userId, user.id)))
+    .where(eq(spaces.id, spaceId))
+    .limit(1);
+  const space = row?.space;
   if (!space) throw new AccessError("Deze ruimte bestaat niet.");
   if (space.deletedAt) throw new AccessError("Deze ruimte staat in de prullenbak. Zet hem eerst terug.");
   if (space.apiBlocked && viaApi()) throw new AccessError(API_BLOCKED_MESSAGE);
   const result = resolveAccess({
     user,
     space: { kind: space.kind, ownerId: space.ownerId },
-    membership: await membershipLevel(user.id, space.id),
+    membership: row.membership ?? null,
     grants: [],
   });
   return { space, ...result };
@@ -146,22 +230,55 @@ export interface PageAccess {
 /**
  * Bepaalt wat de gebruiker met een pagina mag. Gooit AccessError als de gebruiker de pagina niet mag zien.
  * Beheerders krijgen hier niets extra's: zie regel 5 in permissions.ts.
+ * Haalt keten, ruimte, lidmaatschap en gedeelde rechten in één enkele database-ronde op.
  */
 export async function getPageAccess(user: CurrentUser, pageId: string): Promise<PageAccess> {
-  const chain = await pageChain(pageId);
-  if (!chain.length) throw new AccessError("Deze pagina bestaat niet.");
-  const page = chain[0];
-  // Ruimte, gedeelde rechten en lidmaatschap tegelijk ophalen: scheelt twee rondes naar de database.
-  const [space, grantRows, membership] = await Promise.all([
-    db.query.spaces.findFirst({ where: eq(spaces.id, page.spaceId) }),
-    db
-      .select({ pageId: pageGrants.pageId, level: pageGrants.level })
-      .from(pageGrants)
-      .where(and(eq(pageGrants.userId, user.id), inArray(pageGrants.pageId, chain.map((p) => p.id)))),
-    membershipLevel(user.id, page.spaceId),
-  ]);
-  if (!space) throw new AccessError("Deze pagina bestaat niet.");
+  const rows = await db.execute<AccessChainRow>(sql`
+    WITH RECURSIVE chain AS (
+      SELECT id, parent_id, 0 AS depth FROM pages WHERE id = ${pageId}
+      UNION ALL
+      SELECT p.id, p.parent_id, c.depth + 1 FROM pages p JOIN chain c ON p.id = c.parent_id WHERE c.depth < 100
+    )
+    SELECT
+      p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.title, p.icon,
+      p.full_width, p.api_blocked, p.position, p.content, p.created_by, p.updated_by,
+      p.created_at, p.updated_at, p.deleted_at, p.deleted_by, p.changed_at,
+      p.owner_id, p.archived_at, p.archived_by, p.stale_notified_at,
+      g.level AS grant_level,
+      s.id AS s_id, s.kind AS s_kind, s.name AS s_name, s.icon AS s_icon,
+      s.owner_id AS s_owner_id, s.created_at AS s_created_at, s.deleted_at AS s_deleted_at,
+      s.deleted_by AS s_deleted_by, s.deadline_mail AS s_deadline_mail,
+      s.deadline_mail_days AS s_deadline_mail_days, s.api_blocked AS s_api_blocked,
+      sm.level AS membership_level
+    FROM chain c
+    JOIN pages p ON p.id = c.id
+    LEFT JOIN page_grants g ON g.page_id = p.id AND g.user_id = ${user.id}
+    LEFT JOIN spaces s ON s.id = p.space_id AND c.depth = 0
+    LEFT JOIN space_members sm ON sm.space_id = p.space_id AND sm.user_id = ${user.id} AND c.depth = 0
+    ORDER BY c.depth`);
+  if (!rows.length) throw new AccessError("Deze pagina bestaat niet.");
+  const first = rows[0]!;
+  if (!first.s_id || !first.s_kind || first.s_name === null) throw new AccessError("Deze pagina bestaat niet.");
+  const space: Space = {
+    id: first.s_id,
+    kind: first.s_kind,
+    name: first.s_name,
+    icon: first.s_icon,
+    ownerId: first.s_owner_id,
+    createdAt: toDate(first.s_created_at!),
+    deletedAt: toOptDate(first.s_deleted_at),
+    deletedBy: first.s_deleted_by,
+    deadlineMail: Boolean(first.s_deadline_mail),
+    deadlineMailDays: Number(first.s_deadline_mail_days ?? 3),
+    apiBlocked: Boolean(first.s_api_blocked),
+  };
   if (space.deletedAt) throw new AccessError("Deze pagina hoort bij een ruimte in de prullenbak.");
+
+  const chain = rows.map(rowToPageMeta);
+  const page = chain[0]!;
+  const grantRows = rows.filter((r) => r.grant_level !== null).map((r) => ({ pageId: r.id, level: r.grant_level! }));
+  const membership = first.membership_level ?? null;
+
   // R32: afgeschermd voor de API en MCP. Pas na de leesrechten melden, zodat dit niet verraadt dat iets bestaat.
   const apiBlocked = viaApi() && (space.apiBlocked || chain.some((p) => p.apiBlocked));
 
@@ -174,18 +291,118 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
   // Een item op een bord (of een pagina daaronder): groepen kunnen afgeschermd zijn (src/lib/board-model.ts).
   const i = chain.findIndex((p, n) => p.kind === "row" && chain[n + 1]?.kind === "database" && isBoard(chain[n + 1].dbSchema));
   if (i >= 0) {
-    const board = chain[i + 1];
+    const board = chain[i + 1]!;
     const boardIds = new Set(chain.slice(i + 1).map((p) => p.id));
     const boardLevel = resolveAccess({ ...spaceInput, grants: grantRows.filter((g) => boardIds.has(g.pageId)).map((g) => g.level) }).level;
     if (!can.manage(boardLevel)) {
       const perms = resolveBoardPerms(await loadBoardRules(board.id, "group"), user.id, false);
-      const group = groupOf(board.dbSchema as never, chain[i].props as never);
+      const group = groupOf(board.dbSchema as never, chain[i]!.props as never);
       if (group && perms.hiddenGroups.has(group)) throw new AccessError();
       if (group && perms.readOnlyGroups.has(group) && can.edit(result.level)) result.level = "comment";
     }
   }
 
   return { page, space, ancestors: chain.slice(1).reverse(), ...result, viaSpace };
+}
+
+/**
+ * Rechten voor een lijst pagina-id's in één SQL-ronde (plus hooguit één query voor bordregels).
+ * Gebruikt door meldingen, verwijzingen en zoeken om N×getPageAccess te vermijden.
+ */
+export async function batchPageAccess(user: CurrentUser, pageIds: string[]): Promise<Map<string, Level>> {
+  const unique = [...new Set(pageIds)];
+  const levels = new Map<string, Level>();
+  if (!unique.length || !user.active) return levels;
+
+  type BatchRow = {
+    root_id: string;
+    id: string;
+    kind: PageMeta["kind"];
+    db_schema: unknown;
+    props: unknown;
+    api_blocked: boolean;
+    depth: number;
+    grant_level: GrantLevel | null;
+    s_kind: Space["kind"] | null;
+    s_owner_id: string | null;
+    s_deleted_at: Date | string | null;
+    s_api_blocked: boolean | null;
+    membership_level: Level | null;
+  };
+  const rows = await db.execute<BatchRow>(sql`
+    WITH RECURSIVE chain AS (
+      SELECT p.id AS root_id, p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.api_blocked, 0 AS depth
+        FROM app_homebase.pages p
+       WHERE p.id IN (${sql.join(unique.map((id) => sql`${id}::uuid`), sql`, `)})
+      UNION ALL
+      SELECT c.root_id, p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.api_blocked, c.depth + 1
+        FROM app_homebase.pages p
+        JOIN chain c ON p.id = c.parent_id
+       WHERE c.depth < 100
+    )
+    SELECT c.root_id, c.id, c.kind, c.db_schema, c.props, c.api_blocked, c.depth,
+           g.level AS grant_level,
+           s.kind AS s_kind, s.owner_id AS s_owner_id, s.deleted_at AS s_deleted_at, s.api_blocked AS s_api_blocked,
+           sm.level AS membership_level
+      FROM chain c
+      LEFT JOIN app_homebase.page_grants g ON g.page_id = c.id AND g.user_id = ${user.id}
+      LEFT JOIN app_homebase.spaces s ON c.depth = 0 AND s.id = c.space_id
+      LEFT JOIN app_homebase.space_members sm ON c.depth = 0 AND sm.space_id = c.space_id AND sm.user_id = ${user.id}
+     ORDER BY c.root_id, c.depth`);
+
+  const byRoot = new Map<string, BatchRow[]>();
+  for (const r of rows) {
+    const list = byRoot.get(r.root_id);
+    if (list) list.push(r);
+    else byRoot.set(r.root_id, [r]);
+  }
+
+  const pendingBoardChecks: { rootId: string; boardId: string; boardSchema: unknown; rowProps: unknown; level: Level }[] = [];
+  const api = viaApi();
+
+  for (const [rootId, chain] of byRoot) {
+    const first = chain[0];
+    if (!first.s_kind || first.s_deleted_at) continue;
+    if (api && (first.s_api_blocked || chain.some((c) => c.api_blocked))) continue;
+    const spaceInput = { user, space: { kind: first.s_kind, ownerId: first.s_owner_id }, membership: first.membership_level ?? null };
+    const grants = chain.filter((c) => c.grant_level).map((c) => ({ pageId: c.id, level: c.grant_level! }));
+    const res = resolveAccess({ ...spaceInput, grants: grants.map((g) => g.level) });
+    if (!can.read(res.level)) continue;
+
+    const i = chain.findIndex((p, n) => p.kind === "row" && chain[n + 1]?.kind === "database" && isBoard(chain[n + 1].db_schema));
+    if (i >= 0) {
+      const board = chain[i + 1];
+      const boardIds = new Set(chain.slice(i + 1).map((p) => p.id));
+      const boardLevel = resolveAccess({ ...spaceInput, grants: grants.filter((g) => boardIds.has(g.pageId)).map((g) => g.level) }).level;
+      if (!can.manage(boardLevel)) {
+        pendingBoardChecks.push({ rootId, boardId: board.id, boardSchema: board.db_schema, rowProps: chain[i].props, level: res.level });
+        continue;
+      }
+    }
+    levels.set(rootId, res.level);
+  }
+
+  if (pendingBoardChecks.length) {
+    const boardIds = [...new Set(pendingBoardChecks.map((p) => p.boardId))];
+    const ruleRows = await db
+      .select({ pageId: boardRules.pageId, targetType: boardRules.targetType, targetId: boardRules.targetId, viewers: boardRules.viewers, editors: boardRules.editors })
+      .from(boardRules)
+      .where(and(inArray(boardRules.pageId, boardIds), eq(boardRules.targetType, "group")));
+    const rulesByBoard = new Map<string, BoardRule[]>();
+    for (const r of ruleRows) {
+      const list = rulesByBoard.get(r.pageId) ?? [];
+      list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: r.editors ?? null });
+      rulesByBoard.set(r.pageId, list);
+    }
+    for (const item of pendingBoardChecks) {
+      const perms = resolveBoardPerms(rulesByBoard.get(item.boardId) ?? [], user.id, false);
+      const group = groupOf(item.boardSchema as never, item.rowProps as never);
+      if (group && perms.hiddenGroups.has(group)) continue;
+      levels.set(item.rootId, group && perms.readOnlyGroups.has(group) && can.edit(item.level) ? "comment" : item.level);
+    }
+  }
+
+  return levels;
 }
 
 /** Rechtenregels van een bord, eventueel alleen voor kolommen of groepen. */
@@ -242,7 +459,7 @@ const treeColumns = { id: pages.id, title: pages.title, icon: pages.icon, parent
 export const getSidebar = cache(async (user: CurrentUser) => sidebarFor(user.id));
 
 const sidebarFor = cache(async (userId: string) => {
-  const [own, teams, shared, favs] = await Promise.all([
+  const [own, teams, shared, favs, allPages] = await Promise.all([
     db.query.spaces.findFirst({ where: and(eq(spaces.kind, "private"), eq(spaces.ownerId, userId)) }),
     db
       .select({ space: spaces, level: spaceMembers.level })
@@ -263,20 +480,30 @@ const sidebarFor = cache(async (userId: string) => {
       .innerJoin(pages, eq(pages.id, favorites.pageId))
       .where(and(eq(favorites.userId, userId), isNull(pages.deletedAt)))
       .orderBy(asc(favorites.createdAt)),
+    // Alle niet-rij pagina's van eigen privé-ruimte + teamruimtes in dezelfde eerste ronde.
+    db
+      .select({ ...treeColumns, spaceId: pages.spaceId })
+      .from(pages)
+      .where(
+        and(
+          isNull(pages.deletedAt),
+          ne(pages.kind, "row"),
+          sql`(${pages.spaceId} IN (SELECT id FROM app_homebase.spaces WHERE kind = 'private' AND owner_id = ${userId}::uuid AND deleted_at IS NULL) OR ${pages.spaceId} IN (SELECT space_id FROM app_homebase.space_members WHERE user_id = ${userId}::uuid))`,
+        ),
+      )
+      .orderBy(asc(pages.position), asc(pages.createdAt)),
   ]);
 
   const spaceIds = [own?.id, ...teams.map((t) => t.space.id)].filter(Boolean) as string[];
   const memberSpaceIds = new Set(spaceIds);
-  const allPages = spaceIds.length
-    ? await db
-        .select({ ...treeColumns, spaceId: pages.spaceId })
-        .from(pages)
-        // Rijen van databases staan niet in de zijbalk; die zie je in de database zelf.
-        .where(and(inArray(pages.spaceId, spaceIds), isNull(pages.deletedAt), ne(pages.kind, "row")))
-        .orderBy(asc(pages.position), asc(pages.createdAt))
-    : [];
-  const pagesOf = (spaceId: string): TreePage[] =>
-    allPages.filter((p) => p.spaceId === spaceId).map(({ spaceId: _s, ...p }) => p);
+  const pagesBySpace = new Map<string, TreePage[]>();
+  for (const { spaceId, ...p } of allPages) {
+    if (!memberSpaceIds.has(spaceId)) continue;
+    let list = pagesBySpace.get(spaceId);
+    if (!list) pagesBySpace.set(spaceId, (list = []));
+    list.push(p);
+  }
+  const pagesOf = (spaceId: string): TreePage[] => pagesBySpace.get(spaceId) ?? [];
 
   return {
     privateSpace: own ? ({ space: own, level: "full", pages: pagesOf(own.id) } satisfies SidebarSpace) : null,
@@ -568,6 +795,8 @@ export async function listColleagues() {
     .orderBy(asc(users.name));
 }
 
+export const listColleaguesCached = cache(listColleagues);
+
 export async function childPages(pageId: string) {
   return db
     .select(treeColumns)
@@ -613,16 +842,22 @@ export async function moveTargets(user: CurrentUser, pageId: string): Promise<{ 
  * de pagina (of een bovenliggende pagina) gedeeld is. Alleen actieve accounts. Voor @-vermelden en meldingen.
  */
 export async function pageAudience(pageId: string): Promise<Set<string>> {
-  const chain = await pageChain(pageId);
-  if (!chain.length) return new Set();
-  const space = await db.query.spaces.findFirst({ where: eq(spaces.id, chain[0].spaceId) });
-  if (!space) return new Set();
-  const [members, grants] = await Promise.all([
-    space.kind === "team" ? db.select({ id: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, space.id)) : Promise.resolve([]),
-    db.select({ id: pageGrants.userId }).from(pageGrants).where(inArray(pageGrants.pageId, chain.map((p) => p.id))),
-  ]);
-  const ids = new Set([...(space.ownerId ? [space.ownerId] : []), ...members.map((m) => m.id), ...grants.map((g) => g.id)]);
-  if (!ids.size) return ids;
-  const active = await db.select({ id: users.id }).from(users).where(and(inArray(users.id, [...ids]), eq(users.active, true)));
-  return new Set(active.map((u) => u.id));
+  const rows = await db.execute<{ id: string }>(sql`
+    WITH RECURSIVE chain AS (
+      SELECT id, parent_id, space_id, 0 AS depth FROM pages WHERE id = ${pageId}
+      UNION ALL
+      SELECT p.id, p.parent_id, p.space_id, c.depth + 1 FROM pages p JOIN chain c ON p.id = c.parent_id WHERE c.depth < 100
+    ),
+    target_space AS (
+      SELECT s.id, s.kind, s.owner_id FROM chain c JOIN spaces s ON s.id = c.space_id WHERE c.depth = 0
+    ),
+    candidate_ids AS (
+      SELECT owner_id AS id FROM target_space WHERE owner_id IS NOT NULL
+      UNION
+      SELECT sm.user_id AS id FROM space_members sm JOIN target_space ts ON sm.space_id = ts.id WHERE ts.kind = 'team'
+      UNION
+      SELECT pg.user_id AS id FROM page_grants pg JOIN chain c ON pg.page_id = c.id
+    )
+    SELECT u.id FROM users u JOIN candidate_ids ci ON ci.id = u.id WHERE u.active = true`);
+  return new Set(rows.map((u) => u.id));
 }

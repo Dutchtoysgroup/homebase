@@ -30,7 +30,9 @@ contextBridge.exposeInMainWorld("homebaseDesktop", {
   // Vanaf 1.4.0: een pagina in een eigen venster openen (paginamenu in de zijbalk). Alleen paden binnen Homebase.
   openWindow: (path: string) => ipcRenderer.send("homebase:open-window", String(path)),
   // Vanaf 1.5.0: inloggen via de gewone browser (src/browser-login.ts, src/app/login/BrowserLogin.tsx).
-  loginInBrowser: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke("homebase:login-in-browser"),
+  // Vanaf 1.49.0 met { via: "microsoft" }: de browser gaat dan meteen naar Microsoft in plaats van naar het inlogscherm.
+  loginInBrowser: (opts?: { via?: string }): Promise<{ ok: boolean; message?: string }> =>
+    ipcRenderer.invoke("homebase:login-in-browser", opts?.via === "microsoft" ? "microsoft" : null),
   // Vanaf 1.9.0: hoe vaak de app een systeemmelding geeft over een update (instelling op /instellingen).
   setUpdateReminder: (reminder: string) => ipcRenderer.send("homebase:update-reminder", String(reminder)),
   // Vanaf 1.33.0: de focus-timer in de menubalk (macOS) of de taakbalk (Windows), en de knoppen in dat menu.

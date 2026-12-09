@@ -35,9 +35,9 @@ const CHUNK = 60;
  */
 const FIRST_CHUNK = 30;
 
-/** De eerste `FIRST_CHUNK` rijen, en meer zodra de onderkant in beeld komt. */
-function useChunked<T>(rows: T[]) {
-  const [limit, setLimit] = useState(FIRST_CHUNK);
+/** De eerste `initialChunk` rijen, en meer zodra de onderkant in beeld komt. */
+function useChunked<T>(rows: T[], initialChunk = FIRST_CHUNK) {
+  const [limit, setLimit] = useState(initialChunk);
   const sentinel = useRef<HTMLTableRowElement | null>(null);
   const more = rows.length > limit;
   useEffect(() => {
@@ -134,7 +134,7 @@ function ResizeHandle({ col, onResize }: { col: string; onResize: (key: string, 
   );
 }
 
-export function Group({
+export const Group = memo(function Group({
   api,
   schema,
   columns,
@@ -168,6 +168,7 @@ export function Group({
   onDeleteGroup,
   canMoveTo,
   archived,
+  initialChunk,
 }: Shared & {
   group: Option;
   groupProp: Property;
@@ -183,13 +184,15 @@ export function Group({
   canMoveTo: (groupId: string) => boolean;
   /** Archiefgroep waarvan de items nog niet geladen zijn: het aantal (R5). */
   archived?: number;
+  /** Aantal rijen bij eerste weergave; groepen onder de vouw beginnen kleiner voor snellere SSR en hydratatie. */
+  initialChunk?: number;
 }) {
   const [adding, setAdding] = useState("");
   const [over, setOver] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const colSpan = columns.length + 3;
-  const { shown, hidden, sentinel, showMore } = useChunked(rows);
+  const { shown, hidden, sentinel, showMore } = useChunked(rows, initialChunk);
   const count = archived ?? rows.length;
   const titleWidth = widths.title ?? TITLE_W;
   const tableMin = HANDLE_W + titleWidth + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
@@ -487,7 +490,7 @@ export function Group({
       )}
     </section>
   );
-}
+});
 
 // ---------------------------------------------------------------------------------------------
 // Items

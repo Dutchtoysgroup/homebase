@@ -65,7 +65,9 @@ export function PageTree({
     for (const item of items) {
       // Pagina's waarvan de ouder niet zichtbaar is, tonen we in de wortel.
       const key = item.parentId && ids.has(item.parentId) ? item.parentId : null;
-      map.set(key, [...(map.get(key) ?? []), item]);
+      let list = map.get(key);
+      if (!list) map.set(key, (list = []));
+      list.push(item);
     }
     return map;
   }, [items]);

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { signIn, signOut } from "@/auth";
-import { requireUser } from "@/lib/session";
+import { requireRealUser, requireUser } from "@/lib/session";
 import * as access from "@/lib/access";
 import * as admin from "@/lib/admin";
 import * as docs from "@/lib/docs";
@@ -26,8 +26,10 @@ function str(form: FormData, key: string) {
 
 // --- Inloggen -------------------------------------------------------------------------------
 
-export async function loginMicrosoft() {
-  await signIn("microsoft-entra-id", { redirectTo: "/" });
+/** Inloggen met Microsoft (Auth.js-provider microsoft-entra-id). `next` = terugkeeradres, bijvoorbeeld /desktop/login?…. */
+export async function loginMicrosoft(form?: FormData) {
+  const { safeNext } = await import("@/lib/sso");
+  await signIn("microsoft-entra-id", { redirectTo: safeNext(form ? str(form, "next") : null) ?? "/" });
 }
 
 export async function loginDev(form: FormData) {
@@ -77,9 +79,15 @@ export async function pushDocUpdate(pageId: string, update: string) {
   await docs.applyDocUpdate(user, id.parse(pageId), b64.parse(update));
 }
 
-export async function pullDocUpdates(pageId: string, stateVector: string | null, editing: boolean) {
+export async function pullDocUpdates(pageId: string, stateVector: string | null, editing: boolean, knownUpdatedAt?: string | null) {
   const user = await requireUser();
-  return docs.pullDoc(user, id.parse(pageId), stateVector === null ? null : b64.parse(stateVector), Boolean(editing));
+  return docs.pullDoc(
+    user,
+    id.parse(pageId),
+    stateVector === null ? null : b64.parse(stateVector),
+    Boolean(editing),
+    knownUpdatedAt ? z.string().max(40).parse(knownUpdatedAt) : null,
+  );
 }
 
 /** TickTick-weergave: een notitie openen in de editor rechts. */
@@ -572,7 +580,7 @@ export async function newNotesBlock() {
   return (await import("@/lib/notes")).notesBlockFor(user);
 }
 
-const loadOptions = z.object({ lazyArchive: z.boolean().optional(), loadedGroups: z.array(z.string().max(40)).max(200).optional() }).optional();
+const loadOptions = z.object({ lazyArchive: z.boolean().optional(), loadedGroups: z.array(z.string().max(40)).max(200).optional(), omitSelfRelated: z.boolean().optional() }).optional();
 
 /** Zonder opties: alle rijen (grafieken, tabellen). Het bord geeft `lazyArchive` mee (R5). */
 export async function getDatabaseData(databaseId: string, opts?: dbs.LoadOptions) {
@@ -947,6 +955,37 @@ export async function adminSetMember(form: FormData) {
     level === "remove" ? null : grantLevel.parse(level),
   );
   revalidatePath("/", "layout");
+}
+
+// --- Bekijk als testgebruiker (src/lib/test-users.ts) ---------------------------------------
+// Altijd met de echte gebruiker (requireRealUser), ook als je op dat moment als iemand anders kijkt.
+
+export async function createTestUserAction(form: FormData) {
+  const real = await requireRealUser();
+  const { createTestUser } = await import("@/lib/test-users");
+  const teams = form
+    .getAll("spaceId")
+    .map(String)
+    .filter((s) => id.safeParse(s).success)
+    .map((spaceId) => ({ spaceId, level: grantLevel.parse(str(form, `level-${spaceId}`) || "edit") }));
+  await createTestUser(real, { name: str(form, "name"), isAdmin: form.get("isAdmin") === "on", teams });
+  revalidatePath("/instellingen/beheer");
+}
+
+export async function startViewAsAction(form: FormData) {
+  const real = await requireRealUser();
+  const { startViewAs } = await import("@/lib/test-users");
+  await startViewAs(real, id.parse(str(form, "userId")));
+  revalidatePath("/", "layout");
+  redirect("/");
+}
+
+export async function stopViewAsAction() {
+  const real = await requireRealUser();
+  const { stopViewAs } = await import("@/lib/test-users");
+  await stopViewAs(real);
+  revalidatePath("/", "layout");
+  redirect("/instellingen/beheer");
 }
 
 /** Notion-import starten. Geeft een fout als tekst terug (in productie verbergt Next gegooide fouten, issue #6). */

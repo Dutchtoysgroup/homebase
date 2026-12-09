@@ -224,6 +224,17 @@ export async function openThreadCounts(pageIds: string[]): Promise<Record<string
   return Object.fromEntries(rows.map((r) => [r.pageId, r.n]));
 }
 
+/** Zelfde telling maar direct via de database-id: voorkomt een grote IN(...)-lijst en kan parallel met rowsOf draaien. */
+export async function openThreadCountsForDatabase(databaseId: string): Promise<Record<string, number>> {
+  const rows = await db
+    .select({ pageId: comments.pageId, n: sql<number>`count(*)::int` })
+    .from(comments)
+    .innerJoin(pages, eq(pages.id, comments.pageId))
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt), isNull(comments.parentId), isNull(comments.resolvedAt)))
+    .groupBy(comments.pageId);
+  return Object.fromEntries(rows.map((r) => [r.pageId, r.n]));
+}
+
 /**
  * Bijlagen controleren: een geüpload bestand moet bij deze pagina horen (anders zou je via een update een bestand
  * van een pagina kunnen tonen die de lezers niet mogen zien); een link moet https zijn. Dubbele gaan eruit.

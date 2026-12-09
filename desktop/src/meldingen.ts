@@ -16,6 +16,8 @@ export type Feed = { userId: string; unread: number; items: Melding[] };
 export type FeedState = Feed | "uit" | null;
 
 const POLL_MS = 45_000;
+/** Korte afkoeltijd zodat snelle focus/load-gebeurtenissen achter elkaar niet dubbel ophalen. */
+const MIN_REFRESH_GAP_MS = 3_000;
 /** Meer nieuwe meldingen tegelijk dan dit worden één samenvattende melding. */
 const MAX_LOS = 3;
 const KEEP_SEEN = 500;
@@ -32,6 +34,8 @@ export interface MeldingenDeps {
 
 let deps: MeldingenDeps;
 let state: FeedState = null;
+let lastKey = "";
+let lastFetchAt = 0;
 let seen: Seen | null = null;
 let busy = false;
 let again = false;
@@ -53,11 +57,10 @@ function loadSeen(): Seen | null {
 
 function saveSeen() {
   if (!seen) return;
-  try {
-    fs.writeFileSync(seenFile(), JSON.stringify({ userId: seen.userId, ids: seen.ids.slice(-KEEP_SEEN) }));
-  } catch {
+  const payload = JSON.stringify({ userId: seen.userId, ids: seen.ids.slice(-KEEP_SEEN) });
+  void fs.promises.writeFile(seenFile(), payload).catch(() => {
     /* niet erg: hoogstens een melding die nog eens komt na herstarten */
-  }
+  });
 }
 
 export function feedState(): FeedState {
@@ -89,13 +92,15 @@ async function api(pathname: string, init?: RequestInit) {
 }
 
 /** Meldingen ophalen; tegelijke aanvragen worden er één (met nog een ronde erna als dat nodig is). */
-export async function refresh(): Promise<void> {
+export async function refresh(force = false): Promise<void> {
   if (!deps) return;
+  if (!force && Date.now() - lastFetchAt < MIN_REFRESH_GAP_MS) return;
   if (busy) {
     again = true;
     return;
   }
   busy = true;
+  lastFetchAt = Date.now();
   try {
     if (!net.isOnline()) return;
     const r = await api("/api/desktop/notifications");
@@ -111,7 +116,7 @@ export async function refresh(): Promise<void> {
     busy = false;
     if (again) {
       again = false;
-      void refresh();
+      void refresh(true);
     }
   }
 }
@@ -168,7 +173,10 @@ function show(content: { title: string; body: string }, onClick: () => void) {
 }
 
 function update(next: FeedState) {
+  const key = next === "uit" || next === null ? String(next) : `${next.userId}:${next.unread}:${next.items.map((m) => `${m.id}:${m.read ? 1 : 0}`).join(",")}`;
   state = next;
+  if (key === lastKey) return;
+  lastKey = key;
   const unread = next && next !== "uit" ? next.unread : 0;
   setBadge(unread);
   deps.getWindow()?.webContents.send("homebase:notifications", { unread });
@@ -194,7 +202,7 @@ export async function markRead(ids?: string[]) {
   } catch {
     /* volgende ronde gaat het vanzelf goed */
   }
-  await refresh();
+  await refresh(true);
 }
 
 /** Lege pagina in je privé-ruimte; geeft het adres terug, of null als dat niet lukte (niet ingelogd, offline). */

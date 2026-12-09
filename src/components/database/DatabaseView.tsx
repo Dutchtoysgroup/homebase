@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { TableSkeleton } from "@/components/Skeletons";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -13,10 +14,17 @@ import { showToast } from "@/components/Toast";
 import type { DbSchema, View } from "@/lib/db-model";
 import { DbExtProvider, type DbExt } from "./context";
 import { BoardView, CalendarView, GalleryView, ListView, TableView } from "./views";
-import { TimelineView } from "./TimelineView";
-import { FormView } from "./FormView";
-import { TickTickView } from "./TickTickView";
 import { TemplateMenu } from "./TemplateMenu";
+
+const TimelineView = dynamic(() => import("./TimelineView").then((m) => m.TimelineView), {
+  loading: () => <TableSkeleton rows={4} />,
+});
+const FormView = dynamic(() => import("./FormView").then((m) => m.FormView), {
+  loading: () => <TableSkeleton rows={3} />,
+});
+const TickTickView = dynamic(() => import("./TickTickView").then((m) => m.TickTickView), {
+  loading: () => <TableSkeleton rows={4} />,
+});
 
 const VIEW_KEY = (id: string) => `homebase:view:${id}`;
 

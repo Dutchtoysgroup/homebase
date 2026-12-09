@@ -79,14 +79,19 @@ export function startBackgroundJobs() {
       }
     });
   }
-  // Paginageschiedenis: versies ouder dan 90 dagen opruimen, eens per zes uur.
+  // Periodiek onderhoud: oude versies, prullenbak (>30d), logboeken, verlopen codes en oude gelezen meldingen opruimen (eens per zes uur).
   every(6 * 3600_000, 5 * 60_000, async () => {
     try {
-      const { pruneVersions } = await import("./lib/versions");
-      const n = await pruneVersions();
-      if (n) console.log(`Paginageschiedenis: ${n} oude versie(s) opgeruimd.`);
+      const { runDatabaseMaintenance } = await import("./lib/maintenance");
+      const r = await runDatabaseMaintenance();
+      const total = r.versions + r.automationRuns + r.automationFired + r.sentLog + r.presence + r.notifications + r.authTokens;
+      if (total) {
+        console.log(
+          `Database-onderhoud: ${r.versions} versie(s), ${r.automationRuns} log(s), ${r.notifications} oude melding(en), ${r.presence} aanwezigheid, ${r.sentLog} verzendlog(s), ${r.authTokens} verlopen code(s) opgeruimd.`,
+        );
+      }
     } catch (e) {
-      console.error("Opruimen van oude versies mislukt:", e instanceof Error ? e.message : e);
+      console.error("Database-onderhoud mislukt:", e instanceof Error ? e.message : e);
     }
   });
   // Werkindex: elk uur kijken of het 03:00 is; dan opnieuw opbouwen en verschillen loggen (R11).

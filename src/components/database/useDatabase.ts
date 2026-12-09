@@ -15,7 +15,7 @@ import {
 } from "@/app/actions";
 import { cleanValue, newId, type Color, type DbSchema, type Option, type Props, type Row } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
-import { addGroupRows, applyChanges } from "@/lib/live-merge";
+import { addGroupRows, applyChanges, withSelfRelated } from "@/lib/live-merge";
 import { liveConnected, watchDatabase } from "./live-client";
 import { enqueue, hasPending, isNetworkError, setOffline, setOnlineAgain, shouldQueue, supersede, type QueueJob } from "@/lib/sync-queue";
 
@@ -58,13 +58,16 @@ export const isLastActive = (databaseId: string) => lastActive === databaseId;
 export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { enabled?: boolean; lazyArchive?: boolean } = {}) {
   const enabled = opts.enabled !== false;
   const lazyArchive = Boolean(opts.lazyArchive);
-  const [data, setData] = useState<DatabaseData | null>(initial ?? null);
+  const [data, setData] = useState<DatabaseData | null>(() => (initial ? withSelfRelated(initial) : null));
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(0);
   const dataRef = useRef(data);
   dataRef.current = data;
   const loadedGroups = useRef(new Set<string>());
-  const loadOpts = useCallback(() => (lazyArchive ? { lazyArchive: true, loadedGroups: [...loadedGroups.current] } : undefined), [lazyArchive]);
+  const loadOpts = useCallback(
+    () => (lazyArchive ? { lazyArchive: true, loadedGroups: [...loadedGroups.current], omitSelfRelated: true } : { omitSelfRelated: true }),
+    [lazyArchive],
+  );
   /** Er kwam een seintje terwijl we opsloegen of al aan het ophalen waren: daarna nog een keer. */
   const syncPending = useRef(false);
   const syncing = useRef(false);
@@ -85,7 +88,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
       return;
     }
     try {
-      const fresh = await getDatabaseData(databaseId, loadOpts());
+      const fresh = withSelfRelated(await getDatabaseData(databaseId, loadOpts()));
       if (force || (inFlight.current === 0 && !hasPending())) setData(fresh);
       setError(null);
       setOnlineAgain();
@@ -226,7 +229,8 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
           }
           return { ...r, title: patch.title ?? r.title, props };
         });
-        return { ...d, rows };
+        const self = d.related[d.id];
+        return self ? { ...d, rows, related: { ...d.related, [d.id]: { ...self, rows } } } : { ...d, rows };
       });
       // Per veld een eigen plek in de wachtrij: een latere waarde voor hetzelfde veld vervangt de vorige.
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
@@ -245,7 +249,13 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
   const addRow = useCallback(
     async (input: { title?: string; props?: Props }) => {
       const row = await run(() => addDatabaseRow(databaseId, input));
-      if (row) setData((d) => (d ? { ...d, rows: [...d.rows, row as Row] } : d));
+      if (row)
+        setData((d) => {
+          if (!d) return d;
+          const rows = [...d.rows, row as Row];
+          const self = d.related[d.id];
+          return self ? { ...d, rows, related: { ...d.related, [d.id]: { ...self, rows } } } : { ...d, rows };
+        });
       return row as Row | undefined;
     },
     [databaseId, run],
@@ -253,7 +263,12 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
 
   const removeRow = useCallback(
     (rowId: string) => {
-      setData((d) => (d ? { ...d, rows: d.rows.filter((r) => r.id !== rowId) } : d));
+      setData((d) => {
+        if (!d) return d;
+        const rows = d.rows.filter((r) => r.id !== rowId);
+        const self = d.related[d.id];
+        return self ? { ...d, rows, related: { ...d.related, [d.id]: { ...self, rows } } } : { ...d, rows };
+      });
       pushUndo({ label: "Rij teruggezet", run: async () => { await restoreDatabaseRow(rowId); await reload(true); } });
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
       return run(() => deleteDatabaseRow(rowId), [{ key: `row:${rowId}:delete`, label: `${title} verwijderen`, run: () => deleteDatabaseRow(rowId) }]);
@@ -270,7 +285,8 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
         const rest = d.rows.filter((r) => r.id !== rowId);
         const idx = beforeRowId ? rest.findIndex((r) => r.id === beforeRowId) : rest.length;
         rest.splice(idx < 0 ? rest.length : idx, 0, moving);
-        return { ...d, rows: rest };
+        const self = d.related[d.id];
+        return self ? { ...d, rows: rest, related: { ...d.related, [d.id]: { ...self, rows: rest } } } : { ...d, rows: rest };
       });
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
       return run(() => moveDatabaseRow(rowId, beforeRowId), [{ key: `row:${rowId}:move`, label: `${title} verplaatsen`, run: () => moveDatabaseRow(rowId, beforeRowId) }]);
@@ -291,7 +307,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
         pushUndo({
           label: opts.undoLabel ?? "Wijziging teruggedraaid",
           run: async () => {
-            const fresh = await getDatabaseData(databaseId);
+            const fresh = await getDatabaseData(databaseId, { omitSelfRelated: true });
             const r = await saveDatabaseSchema(databaseId, base, fresh.schema);
             if (!r.ok) throw new Error(r.error);
             await reload(true);
@@ -301,7 +317,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
       return run(async () => {
         let r = await saveDatabaseSchema(databaseId, next, base);
         if (!r.ok && r.conflict && opts.apply) {
-          const fresh = await getDatabaseData(databaseId);
+          const fresh = await getDatabaseData(databaseId, { omitSelfRelated: true });
           r = await saveDatabaseSchema(databaseId, opts.apply(fresh.schema), fresh.schema);
         }
         if (!r.ok) {

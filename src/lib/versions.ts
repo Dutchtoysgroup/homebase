@@ -6,6 +6,7 @@ import { pages, pageVersions, users } from "@/db/schema";
 import { AccessError, getPageAccess, renamePage, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { FRAGMENT } from "./yjs-text";
+import { decompressVersionDoc } from "./doc-codec";
 
 /**
  * Paginageschiedenis, zoals in Notion: eerdere standen van de inhoud bekijken en terugzetten.
@@ -67,7 +68,7 @@ const editor = async () => (await import("./api/content")).editor();
 function blocksOf(ed: Awaited<ReturnType<typeof editor>>, state: Buffer) {
   const doc = new Y.Doc();
   try {
-    Y.applyUpdate(doc, new Uint8Array(state));
+    Y.applyUpdate(doc, new Uint8Array(decompressVersionDoc(state)));
     return ed.yDocToBlocks(doc, FRAGMENT);
   } finally {
     doc.destroy();

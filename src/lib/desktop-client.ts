@@ -19,7 +19,7 @@ export interface HomebaseDesktop {
    * Vanaf 1.5.0: inloggen via de gewone browser (src/lib/desktop-login.ts). Opent de browser en geeft meteen antwoord;
    * na het inloggen laadt de app zelf de werkplek. Ontbreekt in oudere apps: die loggen in het venster in.
    */
-  loginInBrowser?(): Promise<{ ok: boolean; message?: string }>;
+  loginInBrowser?(opts?: { via?: "microsoft" }): Promise<{ ok: boolean; message?: string }>;
   /** Vanaf 1.9.0: hoe vaak de app een systeemmelding geeft over een update (instelling). Ontbreekt in oudere apps. */
   setUpdateReminder?(reminder: "elke" | "tien" | "dagelijks"): void;
   /**

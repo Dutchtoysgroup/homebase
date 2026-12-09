@@ -1,9 +1,10 @@
 import "server-only";
+import { cache } from "react";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, pages, spaces, users } from "@/db/schema";
-import { getPageAccess, type CurrentUser } from "./access";
-import { can, type Level } from "./permissions";
+import { batchPageAccess, type CurrentUser } from "./access";
+import { can } from "./permissions";
 
 /**
  * Meldingen voor het belletje bovenin. Een melding maken mag de actie zelf nooit laten mislukken: fouten worden
@@ -136,15 +137,11 @@ export async function listNotifications(user: CurrentUser, limit = 30, opts: Inb
     .orderBy(desc(notifications.createdAt))
     .limit(Math.min(Math.max(limit, 1), 100));
   // Een pagina waar je intussen niet meer bij kunt (of die weg is), noemen we niet bij naam.
-  const levels = new Map<string, Level | null>();
   // Bij een item ook de database erboven: een los gedeeld item (zoals een notitie uit iemands privélijst) opent dan als
   // eigen pagina, niet in het paneel van een bord of lijst waar je niet bij kunt.
+  // In één SQL-ronde voor alle unieke pagina-id's (in plaats van N×getPageAccess bij elke 45s-poll).
   const ids = rows.flatMap((r) => [...(r.pageId ? [r.pageId] : []), ...(r.pageKind === "row" && r.pageParent ? [r.pageParent] : [])]);
-  await Promise.all(
-    [...new Set(ids)].map(async (id) => {
-      levels.set(id, await getPageAccess(user, id).then((a) => a.level, () => null));
-    }),
-  );
+  const levels = await batchPageAccess(user, ids);
   return rows.map((r) => {
     const level = r.pageId ? levels.get(r.pageId) ?? null : null;
     const canSee = level !== null && !r.pageDeleted;
@@ -204,6 +201,8 @@ export async function unreadCount(user: CurrentUser): Promise<number> {
     .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt)));
   return row?.n ?? 0;
 }
+
+export const unreadCountCached = cache(unreadCount);
 
 /** Gelezen markeren: deze id's, of (zonder id's) alles. */
 export async function markRead(user: CurrentUser, ids?: string[]) {

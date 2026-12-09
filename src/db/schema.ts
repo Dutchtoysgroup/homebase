@@ -49,6 +49,10 @@ export const users = app.table(
     name: text("name").notNull(),
     isAdmin: boolean("is_admin").notNull().default(false),
     active: boolean("active").notNull().default(true),
+    /** Testgebruiker voor "Bekijk als" (regel 8 van de Entra-overstap): geen login, alleen door een beheerder te bekijken. */
+    isTest: boolean("is_test").notNull().default(false),
+    /** Bij een beheerder: de testgebruiker als wie hij nu kijkt (src/lib/test-users.ts). Leeg = zichzelf. */
+    viewingAsId: uuid("viewing_as_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
     /** Moment waarop iemand de privacymelding (beheerders kunnen alles inzien) heeft gezien. */
     privacyAcceptedAt: timestamp("privacy_accepted_at", { withTimezone: true }),
     /** De persoonlijke To Do-database (R36), aangemaakt met de stagiair-werkplek (R10). */
@@ -112,6 +116,8 @@ export const desktopLoginCodes = app.table("desktop_login_codes", {
   codeChallenge: text("code_challenge").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   usedAt: timestamp("used_at", { withTimezone: true }),
+  /** Hoe de browser was ingelogd toen de code werd gemaakt ("microsoft-entra-id", "sso", ...): de app neemt die route over. */
+  loginVia: text("login_via"),
 });
 
 /**
@@ -172,6 +178,7 @@ export const notifications = app.table(
     index("notifications_mail_idx").on(t.createdAt).where(sql`${t.mailedAt} IS NULL AND ${t.readAt} IS NULL`),
     index("notifications_user_idx").on(t.userId, t.createdAt.desc()),
     index("notifications_unread_idx").on(t.userId).where(sql`${t.readAt} IS NULL`),
+    index("notifications_created_brin").using("brin", t.createdAt),
   ],
 );
 
@@ -282,6 +289,8 @@ export const pages = app.table(
     content: jsonb("content"),
     /** De inhoud van de editor als Yjs-document (zie src/lib/docs.ts). Leeg = lege pagina. */
     doc: bytea("doc"),
+    /** Korte Yjs-statusvector (~20 bytes, blijft inline): pullDoc ziet zo zonder `doc` te lezen of er iets nieuws is. */
+    docSv: bytea("doc_sv"),
     /** Platte tekst van de inhoud, voor zoeken (R70). Wordt bij elke opslag opnieuw bepaald. */
     searchText: text("search_text").notNull().default(""),
     /**
@@ -315,16 +324,35 @@ export const pages = app.table(
     staleNotifiedAt: timestamp("stale_notified_at", { withTimezone: true }),
   },
   (t) => [
-    index("pages_space_idx").on(t.spaceId),
-    // Wat er in een database veranderde sinds een tijdstip (R5).
+    // Wat er in een database veranderde sinds een tijdstip (R5) en voor boom-/FK-opzoekingen op parent_id.
     index("pages_parent_changed_idx").on(t.parentId, t.changedAt),
-    index("pages_parent_idx").on(t.parentId),
-    index("pages_search_idx").using("gin", t.searchVector),
-    // "Recent bewerkt" op het overzicht: per ruimte, nieuwste eerst.
-    index("pages_space_updated_idx").on(t.spaceId, t.updatedAt.desc()),
+    // Actieve rijen en subpagina's in volgorde zonder extra sorteer stap; slaat prullenbak en wortelpagina's over.
+    index("pages_parent_active_idx").on(t.parentId, t.position, t.createdAt).where(sql`${t.deletedAt} IS NULL AND ${t.parentId} IS NOT NULL`),
+    // Zijbalk en bordenoverzicht: alleen levende pagina's en databases (geen databaserijen, dus ~95% kleiner).
+    index("pages_space_tree_idx").on(t.spaceId, t.position, t.createdAt).where(sql`${t.deletedAt} IS NULL AND ${t.kind} <> 'row'`),
+    // "Recent bewerkt" op het overzicht: alleen levende pagina's/databases, zodat rijbewerkingen HOT-updates blijven.
+    index("pages_space_updated_idx").on(t.spaceId, t.updatedAt.desc()).where(sql`${t.deletedAt} IS NULL AND ${t.kind} <> 'row'`),
+    // Zoeken (R70): alleen levende pagina's; verwijderde pagina's nemen geen ruimte in de GIN-index in.
+    index("pages_search_idx").using("gin", t.searchVector).where(sql`${t.deletedAt} IS NULL`),
     // Prullenbak: alleen verwijderde pagina's, nieuwste eerst; klein, want de meeste pagina's staan er niet in.
     index("pages_deleted_idx").on(t.deletedAt.desc()).where(sql`${t.deletedAt} IS NOT NULL`),
   ],
+);
+
+/**
+ * Verwijzingenindex (backlinks): welke pagina of rij verwijst naar welke pagina (in tekst of via een relatieveld).
+ * Bijgehouden door een trigger in de database (migraties 0051 en 0052), zodat getBacklinks geen volledige tabelscan met
+ * TOAST-decompressie op alle `doc`-kolommen meer hoeft te doen. De trigger staat sinds migratie 0052 alleen
+ * verwijzingen naar bestaande pagina's toe (target_id is een foreign key), dus geen losse uuid's van gebruikers e.d.
+ */
+export const pageLinks = app.table(
+  "page_links",
+  {
+    sourceId: uuid("source_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    via: text("via", { enum: ["tekst", "relatie"] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.targetId, t.sourceId, t.via] }), index("page_links_source_idx").on(t.sourceId)],
 );
 
 /**
@@ -412,7 +440,10 @@ export const boardAutomations = app.table(
     runCount: integer("run_count").notNull().default(0),
     lastError: text("last_error"),
   },
-  (t) => [index("board_automations_page_idx").on(t.pageId)],
+  (t) => [
+    index("board_automations_page_idx").on(t.pageId),
+    index("board_automations_timed_idx").on(t.pageId).where(sql`${t.enabled} = true AND (${t.trigger} ->> 'type') IN ('dateArrives', 'recurring')`),
+  ],
 );
 
 /**
@@ -438,7 +469,7 @@ export const automationRuns = app.table(
     message: text("message").notNull(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("automation_runs_automation_idx").on(t.automationId, t.at.desc())],
+  (t) => [index("automation_runs_automation_idx").on(t.automationId, t.at.desc()), index("automation_runs_at_brin").using("brin", t.at)],
 );
 
 /**
@@ -472,7 +503,11 @@ export const comments = app.table(
     /** Bijlagen: bestanden op de pagina ("id/naam") of https-links (Box, SharePoint), zoals in een bestandsveld. */
     attachments: jsonb("attachments").$type<string[]>().notNull().default([]),
   },
-  (t) => [index("comments_page_idx").on(t.pageId, t.createdAt), index("comments_parent_idx").on(t.parentId)],
+  (t) => [
+    index("comments_page_idx").on(t.pageId, t.createdAt),
+    index("comments_parent_idx").on(t.parentId),
+    index("comments_open_threads_idx").on(t.pageId).where(sql`${t.parentId} IS NULL AND ${t.resolvedAt} IS NULL`),
+  ],
 );
 
 /** Een duimpje op een update (4.5). */
@@ -505,7 +540,7 @@ export const automationFired = app.table(
     key: text("key").notNull(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.automationId, t.key] })],
+  (t) => [primaryKey({ columns: [t.automationId, t.key] }), index("automation_fired_at_brin").using("brin", t.at)],
 );
 
 export const favorites = app.table(
@@ -607,7 +642,7 @@ export const pageVersions = app.table(
     /** Bewaard omdat iemand een oudere versie terugzette (zodat dat ook weer terug kan). */
     reason: text("reason"),
   },
-  (t) => [index("page_versions_page_idx").on(t.pageId, t.createdAt.desc())],
+  (t) => [index("page_versions_page_idx").on(t.pageId, t.createdAt.desc()), index("page_versions_created_brin").using("brin", t.createdAt)],
 );
 
 /**
@@ -625,7 +660,11 @@ export const timeEntries = app.table(
     note: text("note"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("time_entries_page_idx").on(t.pageId), index("time_entries_user_idx").on(t.userId, t.startedAt)],
+  (t) => [
+    index("time_entries_page_idx").on(t.pageId),
+    index("time_entries_user_idx").on(t.userId, t.startedAt),
+    index("time_entries_running_idx").on(t.userId).where(sql`${t.endedAt} IS NULL`),
+  ],
 );
 
 /** Focus (pomodoro): afgeronde focussessies, alleen zichtbaar voor jezelf. Pomo's: 25 min = 1, 50 min = 2, eerder gestopt = 0. */
@@ -710,7 +749,7 @@ export const sentLog = app.table(
     key: text("key").notNull(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+  (t) => [primaryKey({ columns: [t.userId, t.key] }), index("sent_log_at_brin").using("brin", t.at)],
 );
 
 /**
@@ -737,7 +776,7 @@ export const pagePresence = app.table(
     editing: boolean("editing").notNull().default(false),
     seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.pageId, t.userId] })],
+  (t) => [primaryKey({ columns: [t.pageId, t.userId] }), index("page_presence_page_seen_idx").on(t.pageId, t.seenAt)],
 );
 
 /** Imports uit Notion (blok 3). Het Notion-token wordt nooit opgeslagen; alleen de voortgang en het logboek. */

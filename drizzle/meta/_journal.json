@@ -358,6 +358,27 @@
       "when": 1796589149728,
       "tag": "0050_gebruik",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796680792203,
+      "tag": "0051_snelheid_indexen",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796814178070,
+      "tag": "0052_db_prestaties",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796814737280,
+      "tag": "0053_bekijk_als_entra",
+      "breakpoints": true
     }
   ]
 }

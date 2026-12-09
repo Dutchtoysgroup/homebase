@@ -8,7 +8,7 @@ if (!url) throw new Error("DATABASE_URL ontbreekt. Zie .env.example.");
 
 // Eén verbinding-pool per proces; bij hot reload in development hergebruiken.
 const globalForDb = globalThis as unknown as { sql?: postgres.Sql };
-const sql = globalForDb.sql ?? postgres(url, pgOptions(url, 10));
+const sql = globalForDb.sql ?? postgres(url, pgOptions(url, 20));
 if (process.env.NODE_ENV !== "production") globalForDb.sql = sql;
 
 export const db = drizzle(sql, { schema });

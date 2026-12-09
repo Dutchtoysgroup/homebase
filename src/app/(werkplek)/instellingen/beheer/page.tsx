@@ -5,14 +5,24 @@ import { usageEnabled } from "@/lib/usage-model";
 import { UsageOverview } from "@/components/UsageOverview";
 import { requireUser } from "@/lib/session";
 import { LEVEL_LABELS } from "@/lib/permissions";
-import { adminCreateTeam, adminSetActive, adminSetMember, renameSharedSpace, saveOnboardingAction, trashSharedSpace } from "@/app/actions";
+import {
+  adminCreateTeam,
+  adminSetActive,
+  adminSetMember,
+  createTestUserAction,
+  renameSharedSpace,
+  saveOnboardingAction,
+  startViewAsAction,
+  trashSharedSpace,
+} from "@/app/actions";
+import { listTestUsers } from "@/lib/test-users";
 import { getOnboarding } from "@/lib/onboarding";
 import { closureDays } from "@/lib/schedule";
 import { ClosureDays } from "@/components/ClosureDays";
 import { t } from "@/lib/teksten";
 import { GiveOnboarding } from "@/components/GiveOnboarding";
 import { WorkHandover } from "@/components/WorkHandover";
-import { Activity, ArrowRight, ArrowRightLeft, CalendarOff, ListChecks, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
+import { Activity, ArrowRight, ArrowRightLeft, CalendarOff, Eye, FlaskConical, ListChecks, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
@@ -40,6 +50,10 @@ const ACTIONS: Record<string, string> = {
   "notion.import": "Importeerde uit Notion",
   "startchecklist.aangepast": "Paste de startchecklist aan",
   "startchecklist.uitgedeeld": "Gaf de startchecklist aan iedereen",
+  "testgebruiker.gemaakt": "Maakte een testgebruiker",
+  "bekijkals.gestart": "Begon Bekijk als",
+  "bekijkals.gestopt": "Stopte Bekijk als",
+  "bekijkals.actie": "Deed iets tijdens Bekijk als",
 };
 
 const fmt = (d: Date | null) =>
@@ -58,7 +72,13 @@ export default async function AdminPage() {
       </article>
     );
   }
-  const [{ people, teams, recentLog }, onboarding, closures, usage] = await Promise.all([adminOverview(user), getOnboarding(), closureDays(), usageEnabled() ? usageStatistics(user) : null]);
+  const [{ people, teams, recentLog }, onboarding, closures, usage, testUsers] = await Promise.all([
+    adminOverview(user),
+    getOnboarding(),
+    closureDays(),
+    usageEnabled() ? usageStatistics(user) : null,
+    listTestUsers(user),
+  ]);
   const names = new Map(people.map((p) => [p.id, p.name]));
   const stats = [
     { label: "Actieve gebruikers", value: people.filter((p) => p.active).length, icon: UserCheck },
@@ -97,7 +117,8 @@ export default async function AdminPage() {
             {people.map((p) => (
               <tr key={p.id}>
                 <td>
-                  <span style={{ fontWeight: 500 }}>{p.name}</span> {p.isAdmin && <span className="tag">Beheerder</span>}
+                  <span style={{ fontWeight: 500 }}>{p.name}</span> {p.isAdmin && <span className="tag">Beheerder</span>}{" "}
+                  {p.isTest && <span className="tag neutral">{t("testgebruikers.tag")}</span>}
                   <div className="muted" style={{ fontSize: 12.5 }}>{p.email}</div>
                 </td>
                 {usage && <td className="muted">{usage.lastActive[p.id] ? fmtDay(usage.lastActive[p.id]!) : t("gebruik.nietGemeten")}</td>}
@@ -118,6 +139,60 @@ export default async function AdminPage() {
           </tbody>
         </table>
       </div>
+      </section>
+
+      <section className="section">
+      <h2><FlaskConical aria-hidden /> {t("testgebruikers.titel")}</h2>
+      <p className="muted">{t("testgebruikers.uitleg")}</p>
+      {testUsers.length === 0 ? (
+        <div className="empty-state">{t("testgebruikers.geen")}</div>
+      ) : (
+        <div className="test-users">
+          {testUsers.map((tu) => (
+            <form key={tu.id} action={startViewAsAction} className="row">
+              <input type="hidden" name="userId" value={tu.id} />
+              <span style={{ flex: 1 }}>
+                <span style={{ fontWeight: 500 }}>{tu.name}</span> {tu.isAdmin && <span className="tag">Beheerder</span>}{" "}
+                {!tu.active && <span className="tag neutral">Uitgezet</span>}
+              </span>
+              <SubmitButton className="btn small" disabled={!tu.active}>
+                <Eye aria-hidden /> {t("bekijkAls.knop")}
+              </SubmitButton>
+            </form>
+          ))}
+        </div>
+      )}
+      <form action={createTestUserAction} className="test-user-form">
+        <input
+          autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+          type="text" name="name" placeholder={t("testgebruikers.naamVoorbeeld")} aria-label={t("testgebruikers.naam")}
+          required maxLength={80}
+        />
+        <label className="row-check">
+          <input type="checkbox" name="isAdmin" /> {t("testgebruikers.beheerder")}
+        </label>
+        {teams.some((tm) => tm.canManage) && (
+          <fieldset>
+            <legend>{t("testgebruikers.ruimtes")}</legend>
+            {teams.filter((tm) => tm.canManage).map((tm) => (
+              <div key={tm.id} className="row">
+                <label className="row-check" style={{ flex: 1 }}>
+                  <input type="checkbox" name="spaceId" value={tm.id} /> {tm.icon && <span aria-hidden>{tm.icon}</span>} {tm.name}
+                </label>
+                <select name={`level-${tm.id}`} aria-label={`Rechten in ${tm.name}`} defaultValue="edit">
+                  <option value="read">{LEVEL_LABELS.read}</option>
+                  <option value="comment">{LEVEL_LABELS.comment}</option>
+                  <option value="edit">{LEVEL_LABELS.edit}</option>
+                  <option value="full">{LEVEL_LABELS.full}</option>
+                </select>
+              </div>
+            ))}
+          </fieldset>
+        )}
+        <div className="row">
+          <SubmitButton className="btn primary">{t("testgebruikers.maken")}</SubmitButton>
+        </div>
+      </form>
       </section>
 
       <section className="section">

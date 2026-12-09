@@ -31,6 +31,8 @@ export type BrowserLoginDeps = {
   focus: () => void;
   /** Query voor de klaar-pagina als het lukt (bijvoorbeeld app=1 om een knop naar de app te tonen). */
   doneQuery: () => string;
+  /** Vanaf 1.49.0: "microsoft" = in de browser meteen naar de aanmelding van Microsoft (als je daar nog niet bent ingelogd). */
+  via?: "microsoft";
 };
 
 type Pending = { server: http.Server; port: number; state: string; verifier: string; url: string; timer: NodeJS.Timeout };
@@ -70,7 +72,7 @@ export async function startBrowserLogin(deps: BrowserLoginDeps): Promise<{ ok: b
     return { ok: false, message: "De app kon het inloggen via de browser niet starten." };
   }
   const port = (server.address() as AddressInfo).port;
-  const url = `${deps.home}/desktop/login?${new URLSearchParams({ poort: String(port), state, challenge })}`;
+  const url = `${deps.home}/desktop/login?${new URLSearchParams({ poort: String(port), state, challenge, ...(deps.via ? { via: deps.via } : {}) })}`;
   pending = { server, port, state, verifier, url, timer: setTimeout(stop, WAIT_MS) };
   deps.openExternal(url);
   return { ok: true };

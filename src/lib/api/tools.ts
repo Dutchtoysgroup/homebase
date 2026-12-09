@@ -1814,6 +1814,28 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => (await admin.setTeamMember(user, i.spaceId, await colleagueId(i.person), i.level), { ok: true }),
   }),
   tool({
+    name: "admin_list_test_users",
+    description:
+      "Beheer: de testgebruikers voor Bekijk als (naam en rechten, zonder login). Bekijk als zelf kan alleen in de app, niet via de API.",
+    input: z.object({}),
+    write: false,
+    adminOnly: true,
+    run: async (user) => (await import("@/lib/test-users")).listTestUsers(user),
+  }),
+  tool({
+    name: "admin_create_test_user",
+    description:
+      "Beheer: maak een testgebruiker (naam, eventueel beheerder, en lid van gedeelde ruimtes waar je zelf volledige toegang hebt). Hij kan niet inloggen; een beheerder bekijkt Homebase als hem via Beheer, Bekijk als.",
+    input: z.object({
+      name: z.string().min(1).max(80),
+      isAdmin: z.boolean().optional(),
+      teams: z.array(z.object({ spaceId: uuid, level })).max(20).optional(),
+    }),
+    write: true,
+    adminOnly: true,
+    run: async (user, i) => (await import("@/lib/test-users")).createTestUser(user, i),
+  }),
+  tool({
     name: "admin_transfer_work",
     description: "Beheer: draag bij vertrek alle pagina's uit iemands privé-ruimte over naar een ruimte (een gedeelde ruimte waar je zelf mag bewerken, of je eigen privé-ruimte; nooit de privé-ruimte van een collega), en zet het account eventueel uit.",
     input: z.object({ person, toSpaceId: uuid, deactivate: z.boolean() }),

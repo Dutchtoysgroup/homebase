@@ -367,6 +367,15 @@ pre { max-width: 100%; overflow-x: auto; }
 .banner.admin svg { color: var(--warm); }
 .banner.info { background: var(--info-soft); }
 .banner.error { background: var(--destructive-soft); color: var(--destructive); }
+/* Overstap naar Microsoft en Bekijk als: balken bovenin de werkplek (src/components/OudeLoginMelding, BekijkAlsBalk). */
+.banner .grow { flex: 1 1 280px; min-width: 0; margin: 0; line-height: 1.45; }
+.main > .oude-login, .main > .bekijk-als { margin: 10px 16px 0; }
+.auth-card .oude-login { margin-bottom: 0; text-align: left; }
+.banner .btn.icon { width: 26px; padding: 0; justify-content: center; }
+.test-users { display: grid; gap: 8px; }
+.test-user-form { display: grid; gap: 10px; margin-top: 12px; max-width: 560px; }
+.test-user-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
+.test-user-form legend { font-size: 13px; color: var(--muted-foreground); margin-bottom: 4px; }
 .muted { color: var(--muted-foreground); }
 .tag {
   display: inline-flex; align-items: center; gap: 5px; height: 24px; font-size: 12px; font-weight: 600; padding: 0 9px;
