@@ -1242,6 +1242,12 @@ zoeken. Via de API bestonden deze acties al (`add_task`, `add_note`, `add_row`).
   (afgeschermde kolommen en groepen tellen niet mee). **Nieuw bord** vraagt een naam en een ruimte. Een bord dat op een
   pagina staat, blijft daar gewoon zichtbaar; op Borden staat erbij op welke pagina. Ctrl+K kent *Borden* en *Nieuw
   bord*; de rondleiding en de gids wijzen het aan. API en MCP: `list_boards`.
+- **Snel wisselen tussen borden (9 december 2026, gebouwd in 1.51.0).** **Borden** in de zijbalk klapt open tot een
+  lijst zoals de werkruimtes in Monday: per ruimte (gedeelde ruimtes, Privé, Gedeeld met mij) de borden, en een pagina
+  waar borden op staan als map (Marketing › CRO › Project LP's). Gearchiveerde borden staan er niet in. Het open bord is
+  gemarkeerd en zijn mappen gaan open; wat je dichtklapt, onthoudt de browser. Vanaf 12 borden staat er een zoekveld
+  boven. In de kop van een bord staat een wisselknop (eerst de borden van dezelfde ruimte, typen zoekt) en Ctrl+K toont
+  zonder zoekterm je vijf recente borden. Navigatie alleen, dus geen nieuwe API-tool: `list_boards` bestond al.
 
 ### 4.11 Externen: meekijken en meewerken, standaard niets
 > **Schaal van externen (5 december 2026, van Ricardo):** er komen **nooit** influencers of grote groepen externen bij.

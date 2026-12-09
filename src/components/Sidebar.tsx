@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, Download, House, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Kanban, Timer, NotebookText, Inbox } from "lucide-react";
+import { BookOpen, Download, House, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Timer, NotebookText, Inbox } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { NotificationBell } from "./NotificationBell";
@@ -12,6 +12,8 @@ import { can } from "@/lib/permissions";
 import { NavLink } from "./NavLink";
 import { FocusNav } from "./focus/FocusNav";
 import { PageTree } from "./PageTree";
+import { BoardNav } from "./BoardNav";
+import { boardNavFromSidebar } from "@/lib/board-nav-model";
 import { SearchButton } from "./CommandPalette";
 import { HomebaseMark } from "./Logo";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -38,6 +40,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
   const favoriteIds = data.favorites.map((f) => f.id);
   // Gedeelde pagina's die geen bord zijn; gedeelde borden staan op Borden.
   const sharedPages = data.sharedWithMe.filter((p) => !p.board);
+  const boardGroups = boardNavFromSidebar(data);
   return (
     <nav className="sidebar" aria-label="Werkplek">
       <div className="brand-row">
@@ -57,9 +60,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <NavLink href="/mijn-werk">
           <ListChecks className="icon" aria-hidden /> Mijn werk
         </NavLink>
-        <NavLink href="/borden">
-          <Kanban className="icon" aria-hidden /> {t("borden.titel")}
-        </NavLink>
+        <BoardNav groups={boardGroups} />
         <NavLink href="/notities">
           <NotebookText className="icon" aria-hidden /> Notities &amp; taken
         </NavLink>

@@ -1174,6 +1174,14 @@ export async function quickAddNoteAction(title: string) {
 }
 
 /** Ctrl+K: je borden (niet gearchiveerd), voor "Nieuw item op…". Zonder bewerkrecht weigert het toevoegen zelf. */
+/** Voor de bordwissel in de kop van een bord: alle borden waar je bij kunt, per ruimte, met de mappen erboven. */
+export async function boardSwitchList() {
+  const user = await requireUser();
+  const data = await access.getSidebar(user);
+  const { boardNavFromSidebar, flattenBoards } = await import("@/lib/board-nav-model");
+  return boardNavFromSidebar(data).map((g) => ({ key: g.key, name: g.name, icon: g.icon, boards: flattenBoards(g.nodes) }));
+}
+
 export async function boardsForNewItem() {
   const user = await requireUser();
   const { listBoards } = await import("@/lib/board-list");

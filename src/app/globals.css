@@ -267,6 +267,60 @@ html[data-resizing], html[data-resizing] * { cursor: col-resize !important; user
 .twisty[aria-expanded="true"] svg { transform: rotate(90deg); }
 .twisty:hover { background: var(--secondary); color: var(--foreground); }
 .twisty.empty { visibility: hidden; }
+
+/* Bordenlijst in de zijbalk (BoardNav): Borden met een pijltje, daaronder per ruimte de borden en mappen. */
+.board-nav { display: grid; gap: 1px; grid-template-columns: minmax(0, 1fr); }
+.board-nav-head { display: flex; align-items: center; min-width: 0; }
+.board-nav-head .side-link { flex: 1; min-width: 0; }
+.board-nav-toggle {
+  flex: none; width: 26px; height: 26px; margin-left: 2px; border: 0; border-radius: 7px; background: none; padding: 0;
+  display: inline-grid; place-items: center; color: var(--muted-foreground); cursor: pointer;
+}
+.board-nav-toggle svg { width: 14px; height: 14px; transition: transform var(--response-fast) var(--ease-spring); }
+.board-nav-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.board-nav-toggle:hover, .board-nav-toggle:focus-visible { background: var(--secondary); color: var(--foreground); }
+.board-nav-list { display: grid; gap: 1px; grid-template-columns: minmax(0, 1fr); margin: 1px 0 6px 17px; padding-left: 4px; border-left: 1px solid var(--hairline); }
+.board-nav-group { display: grid; gap: 1px; grid-template-columns: minmax(0, 1fr); }
+.board-nav-group + .board-nav-group { margin-top: 4px; }
+.board-nav-space, .board-nav-folder {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; border: 0; background: none; padding: 0; text-align: left;
+  font: inherit; color: inherit; cursor: pointer; white-space: nowrap;
+}
+.board-nav-space > span:last-child, .board-nav-folder > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.board-nav-space .twisty, .board-nav-folder .twisty { margin-right: -5px; }
+.board-nav-space[aria-expanded="true"] .twisty svg, .board-nav-folder[aria-expanded="true"] .twisty svg { transform: rotate(90deg); }
+.board-nav-space {
+  min-height: 28px; padding-left: 4px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--muted-foreground);
+  letter-spacing: .01em;
+}
+.board-nav-space .side-section-icon { margin-right: -4px; }
+.board-nav-space:hover { background: var(--secondary); color: var(--foreground); }
+.board-nav-folder { min-height: 32px; padding-right: 8px; }
+.board-nav-folder .icon { width: 16px; height: 16px; flex: none; color: var(--muted-foreground); }
+.board-nav-space:focus-visible, .board-nav-folder:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 8px; }
+.board-nav-list > .board-nav-group > .tree, .board-nav-list > div > .tree { margin: 0; padding: 0; border: 0; }
+.board-nav-search {
+  display: flex; align-items: center; gap: 6px; height: 30px; margin: 2px 0 4px; padding: 0 8px; border-radius: 8px;
+  background: color-mix(in oklch, var(--foreground) 4%, transparent); color: var(--muted-foreground);
+}
+.board-nav-search svg { width: 14px; height: 14px; flex: none; }
+.board-nav-search input { flex: 1; min-width: 0; height: 28px !important; padding: 0 !important; border: 0; background: none !important; box-shadow: none !important; font-size: 13px; }
+/* Bordwissel in de kop van een bord. */
+.mb-head-switch { color: var(--muted-foreground); }
+.board-switch { display: grid; gap: 2px; }
+.board-switch .board-nav-search { margin: 0 0 4px; }
+.board-switch-list { display: grid; gap: 1px; max-height: min(60vh, 420px); overflow-y: auto; }
+.board-switch-group + .board-switch-group { margin-top: 6px; }
+.board-switch-head { margin: 4px 8px 2px; font-size: 11.5px; font-weight: 600; color: var(--muted-foreground); }
+.board-switch-item {
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 8px; text-decoration: none;
+  color: var(--foreground); font-size: 13.5px; min-width: 0;
+}
+.board-switch-item svg { width: 15px; height: 15px; flex: none; color: var(--muted-foreground); }
+.board-switch-item:hover, .board-switch-item:focus-visible { background: var(--secondary); outline: none; }
+.board-switch-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.board-switch-path { margin-left: auto; flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted-foreground); }
+.board-nav-empty { margin: 4px 8px; font-size: 12.5px; color: var(--muted-foreground); }
 .add-btn {
   border: 0; background: none; cursor: pointer; color: var(--muted-foreground); border-radius: 6px;
   width: 24px; height: 24px; display: inline-grid; place-items: center; padding: 0;

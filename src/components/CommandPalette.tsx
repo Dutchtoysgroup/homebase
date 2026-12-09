@@ -6,6 +6,7 @@ import { CircleCheckBig, CornerDownLeft, FileText, House, Search, Trash2, UsersR
 import { addDatabaseRow, boardsForNewItem, quickAddMyWork, quickAddNoteAction, quickSearch } from "@/app/actions";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
+import { recentBoards, type RecentBoard } from "@/lib/recent-boards";
 
 interface Item {
   key: string;
@@ -18,7 +19,7 @@ interface Item {
   href?: string;
   run?: () => void;
   /** Kopje in de lijst. */
-  group?: "results" | "goto" | "make" | "boards";
+  group?: "results" | "goto" | "make" | "boards" | "recent";
 }
 
 type HitType = "page" | "board" | "database" | "item" | "subitem" | "todo" | "note";
@@ -61,6 +62,7 @@ export function CommandPalette() {
   const [mode, setMode] = useState<Mode>({ kind: "search" });
   const [hits, setHits] = useState<Item[]>([]);
   const [boards, setBoards] = useState<Board[] | null>(null);
+  const [recent, setRecent] = useState<RecentBoard[]>([]);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -85,6 +87,9 @@ export function CommandPalette() {
 
   useEffect(() => {
     if (open) {
+      // Recente borden, behalve het bord dat je nu open hebt.
+      const here = /^\/p\/([0-9a-f-]{36})/.exec(window.location.pathname)?.[1];
+      setRecent(recentBoards().filter((b) => b.id !== here).slice(0, 5));
       setQuery("");
       setHits([]);
       setActive(0);
@@ -224,9 +229,10 @@ export function CommandPalette() {
     const make = actions.map((a) => ({ ...a, group: "make" as const }));
     const goto = [...commands, ...(all ? [all] : [])].map((c) => ({ ...c, group: "goto" as const }));
     const found = hits.map((h) => ({ ...h, group: "results" as const }));
-    return q ? [...found, ...goto, ...make] : [...make, ...goto];
+    const recentItems = recent.map((b) => ({ group: "recent" as const, key: `r-${b.id}`, label: b.title || "Naamloos", icon: <Kanban aria-hidden />, href: `/p/${b.id}` }));
+    return q ? [...found, ...goto, ...make] : [...recentItems, ...make, ...goto];
     // eslint-disable-next-line react-hooks/exhaustive-deps -- de acties lezen de laatste stand bij het kiezen
-  }, [hits, query, mode, boards, busy]);
+  }, [hits, query, mode, boards, busy, recent]);
 
   // De gekozen treffer alvast laden, zodat hij na Enter direct opent.
   const activeHref = items[active]?.href;
@@ -256,7 +262,7 @@ export function CommandPalette() {
   const modeLabel =
     mode.kind === "todo" ? t("palet.nieuweTodo") : mode.kind === "note" ? t("palet.nieuweNotitie") : mode.kind === "pickBoard" ? t("palet.nieuwItem") : mode.kind === "item" ? mode.board.title : null;
   const heading = (g: Item["group"]) =>
-    g === "results" ? t("palet.resultaten") : g === "make" ? t("palet.maken") : g === "boards" ? t("palet.kiesBord") : g === "goto" ? (query.trim() ? t("palet.gaNaar") : t("palet.snelNaar")) : null;
+    g === "recent" ? t("palet.recenteBorden") : g === "results" ? t("palet.resultaten") : g === "make" ? t("palet.maken") : g === "boards" ? t("palet.kiesBord") : g === "goto" ? (query.trim() ? t("palet.gaNaar") : t("palet.snelNaar")) : null;
   return (
     <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
       <div className="palette" role="dialog" aria-modal="true" aria-label={t("palet.titel")}>

@@ -18,6 +18,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
 import { initials } from "./BoardView";
+import { BoardSwitcher } from "./BoardSwitcher";
+import { rememberBoard } from "@/lib/recent-boards";
 
 /**
  * De titelregel van een bord, zoals in Monday: de naam met een pijltje (wie de eigenaar is), een ster voor favoriet,
@@ -58,6 +60,8 @@ export function BoardHeader({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setInfo(owner), [owner]);
+  // Voor "Recente borden" in Ctrl+K.
+  useEffect(() => rememberBoard(boardId, title), [boardId, title]);
 
   const run = async (p: Promise<{ ok: true; info: BoardOwnerInfo } | { ok: false; error: string }>) => {
     setBusy(true);
@@ -103,6 +107,7 @@ export function BoardHeader({
             </Popover>
           )}
           <FavoriteButton pageId={boardId} initial={favorite} compact />
+          <BoardSwitcher boardId={boardId} />
           {checklist && !checklist.closed && checklist.canManage && !info?.archivedAt && (
             <ChecklistChip boardId={boardId} checklist={checklist} onChange={setChecklist} onAutomations={onAutomations} />
           )}
