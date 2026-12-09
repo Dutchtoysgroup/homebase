@@ -22,6 +22,9 @@ import {
   sameRepeat,
   type NoteItem,
   type Repeat,
+  moveFolder,
+  moveListOption,
+  stepListOption,
 } from "@/lib/notes-model";
 import { localParts } from "@/lib/automation-model";
 import { runReminders as runNoteReminders } from "@/lib/reminders";
@@ -672,5 +675,63 @@ describe("opruimronde: één regel voor taken en de goede deadlinekolom", () => 
     expect(statusDueProperty({ ...base, board: { groupProperty: "g", dueProperty: "pub" } })?.id).toBe("pub");
     const zonderNaam = { ...base, properties: base.properties.filter((p) => p.id !== "dl") };
     expect(statusDueProperty(zonderNaam)?.id).toBe("pub");
+  });
+});
+
+describe("lijsten en mappen slepen (1.51)", () => {
+  const o = (id: string, folder?: string) => ({ id, name: id.toUpperCase(), color: "blue" as const, ...(folder ? { folder } : {}) });
+  const ids = (list: { id: string; folder?: string }[]) => list.map((x) => (x.folder ? `${x.id}@${x.folder}` : x.id));
+  const start = [o("a"), o("b"), o("c", "f1"), o("d", "f1"), o("test")];
+
+  it("een lijst vóór of na een andere lijst, en dan in diens map", () => {
+    expect(ids(moveListOption(start, "test", { before: "a" }))).toEqual(["test", "a", "b", "c@f1", "d@f1"]);
+    expect(ids(moveListOption(start, "a", { after: "c" }))).toEqual(["b", "c@f1", "a@f1", "d@f1", "test"]);
+    // Uit de map: vóór een lijst zonder map.
+    expect(ids(moveListOption(start, "d", { before: "b" }))).toEqual(["a", "d", "b", "c@f1", "test"]);
+  });
+
+  it("op een map: onderaan in die map; onbekend doel laat alles staan", () => {
+    expect(ids(moveListOption(start, "test", { intoFolder: "f1" }))).toEqual(["a", "b", "c@f1", "d@f1", "test@f1"]);
+    expect(ids(moveListOption(start, "a", { intoFolder: "f2" }))).toEqual(["b", "c@f1", "d@f1", "test", "a@f2"]);
+    expect(moveListOption(start, "test", { before: "zz" })).toBe(start);
+    expect(moveListOption(start, "zz", { before: "a" })).toBe(start);
+  });
+
+  it("omhoog en omlaag blijft binnen de eigen groep", () => {
+    expect(ids(stepListOption(start, "test", -1))).toEqual(["a", "test", "b", "c@f1", "d@f1"]);
+    expect(ids(stepListOption(start, "a", -1))).toEqual(ids(start));
+    expect(ids(stepListOption(start, "c", 1))).toEqual(["a", "b", "d@f1", "c@f1", "test"]);
+    expect(ids(stepListOption(start, "d", 1))).toEqual(ids(start));
+    // Een map die niet meer bestaat telt als geen map.
+    const stale = [o("a"), o("x", "weg"), o("b")];
+    expect(ids(stepListOption(stale, "b", -1, []))).toEqual(["a", "b", "x@weg"]);
+  });
+
+  it("mappen vóór of na een andere map", () => {
+    const folders = [{ id: "f1", name: "Een" }, { id: "f2", name: "Twee" }, { id: "f3", name: "Drie" }];
+    expect(moveFolder(folders, "f3", { before: "f1" }).map((f) => f.id)).toEqual(["f3", "f1", "f2"]);
+    expect(moveFolder(folders, "f1", { after: "f2" }).map((f) => f.id)).toEqual(["f2", "f1", "f3"]);
+  });
+
+  it("via de MCP: move_list en move_folder", async () => {
+    const u = await upsertUserFromLogin({ entraOid: `sleep-${Date.now()}`, email: `sleep-${Date.now()}@test.local`, name: "Sleep" });
+    const me: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const lists = async () => {
+      const dbId = await notesDatabaseFor(me);
+      const schema = (await getDatabase(me, dbId)).schema;
+      const p = noteListProperty(schema, notesViewOf(schema))!;
+      return { names: (p.options ?? []).map((x) => x.name), folders: (p.folders ?? []).map((f) => f.name), folderOf: (n: string) => p.folders?.find((f) => f.id === p.options?.find((x) => x.name === n)?.folder)?.name ?? null };
+    };
+    await runTool(me, "manage_note_lists", { action: "create_list", name: "Testlijstje", type: "task" });
+    const first = (await lists()).names[0]!;
+    await runTool(me, "manage_note_lists", { action: "move_list", name: "Testlijstje", before: first });
+    expect((await lists()).names[0]).toBe("Testlijstje");
+    await runTool(me, "manage_note_lists", { action: "create_folder", name: "Stage" });
+    await runTool(me, "manage_note_lists", { action: "create_folder", name: "Privé" });
+    await runTool(me, "manage_note_lists", { action: "move_list", name: "Testlijstje", folder: "Stage" });
+    expect((await lists()).folderOf("Testlijstje")).toBe("Stage");
+    await runTool(me, "manage_note_lists", { action: "move_folder", name: "Privé", before: "Stage" });
+    expect((await lists()).folders).toEqual(["Privé", "Stage"]);
+    await expect(runTool(me, "manage_note_lists", { action: "move_list", name: "Testlijstje" })).rejects.toThrow(/before, after of folder/);
   });
 });

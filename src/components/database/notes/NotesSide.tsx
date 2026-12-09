@@ -10,7 +10,7 @@ import type { NotesUi } from "./useNotesController";
 
 /** De zijbalk: slimme lijsten, je lijsten en mappen, en slepen naar een lijst. */
 export function NotesSide({ ui }: { ui: NotesUi }) {
-  const { addFolder, addList, assigned, closed, counts, deleteFolder, editable, folders, list, listIcon, listMenu, listProp, looseLists, newList, newListRef, options, renameFolder, schemaEditable, setList, setNewList, setSound, sideItem, sound, sources, toggleClosed } = ui;
+  const { addFolder, addList, assigned, closed, counts, deleteFolder, editable, folders, list, listIcon, listMenu, listProp, looseLists, moveFolderTo, newList, newListRef, options, renameFolder, reorderClass, reorderProps, schemaEditable, setList, setNewList, setSound, sideItem, sound, sources, toggleClosed } = ui;
   return (
     <nav className="tt-side" aria-label="Lijsten">
       <ul>
@@ -24,12 +24,17 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
       <ul>
         {sources.map((x) => sideItem(x.listId, x.title, x.listId === CALENDAR_LIST ? <CalendarDays aria-hidden className="tt-list-icon" /> : <SquareCheckBig aria-hidden className="tt-list-icon" />, counts[x.listId]))}
         {looseLists.map((o) => sideItem(`list:${o.id}`, o.name || "Naamloos", listIcon(o), counts[`list:${o.id}`], listMenu(o)))}
-        {folders.map((f) => {
+        {folders.map((f, n) => {
           const open = !closed.includes(`folder:${f.id}`);
           const inFolder = options.filter((o) => o.folder === f.id);
+          // Omhoog/Omlaag voor de map (1.51): vóór de vorige of na de volgende.
+          const step = (dir: -1 | 1) => {
+            const other = folders[n + dir];
+            if (other) moveFolderTo(f.id, dir < 0 ? { before: other.id } : { after: other.id });
+          };
           return (
             <li key={f.id} className="tt-folder">
-              <div className="tt-list-row">
+              <div className={"tt-list-row" + reorderClass("folder", f.id)} {...reorderProps("folder", f.id)}>
                 <button type="button" className={"tt-list" + (list === `folder:${f.id}` ? " active" : "")} onClick={() => setList(`folder:${f.id}`)}>
                   <span
                     role="button"
@@ -48,7 +53,7 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
                 </button>
                 {schemaEditable && (
                   <Popover label={`Map ${f.name} aanpassen`} trigger={<MoreHorizontal aria-hidden />} triggerClassName="tt-list-menu" width={230}>
-                    {(close) => <FolderMenu name={f.name} onRename={(n) => renameFolder(f.id, n)} onDelete={() => (deleteFolder(f.id), close())} />}
+                    {(close) => <FolderMenu name={f.name} onRename={(name) => renameFolder(f.id, name)} onDelete={() => (deleteFolder(f.id), close())} onMove={step} />}
                   </Popover>
                 )}
               </div>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Trash2 } from "lucide-react";
+import { t } from "@/lib/teksten";
+import { ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Trash2 } from "lucide-react";
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
 import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, sameRepeat, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
 import { DateTimeInput } from "@/components/DateInput";
@@ -74,12 +75,15 @@ export function ListMenu({
   onChange,
   onNewFolder,
   onDelete,
+  onMove,
 }: {
   option: Option;
   folders: { id: string; name: string }[];
   onChange: (patch: Partial<Option>) => void;
   onNewFolder: (name: string) => string | null;
   onDelete: () => void;
+  /** Een plek omhoog of omlaag in de zijbalk (1.51); slepen kan ook. */
+  onMove?: (dir: -1 | 1) => void;
 }) {
   const [name, setName] = useState(option.name);
   const [folderName, setFolderName] = useState<string | null>(null);
@@ -133,6 +137,7 @@ export function ListMenu({
           />
         )}
       </label>
+      {onMove && <MoveButtons what="lijst" onMove={onMove} />}
       <button type="button" className="btn ghost small danger" onClick={onDelete}>
         <Trash2 aria-hidden /> Lijst verwijderen
       </button>
@@ -140,8 +145,23 @@ export function ListMenu({
   );
 }
 
+/** Omhoog en Omlaag, voor wie niet sleept (toetsenbord, telefoon). */
+function MoveButtons({ what, onMove }: { what: "lijst" | "map"; onMove: (dir: -1 | 1) => void }) {
+  return (
+    <div className="tt-move" role="group" aria-label={t(what === "lijst" ? "lijsten.volgordeLijst" : "lijsten.volgordeMap")}>
+      <button type="button" className="btn ghost small" onClick={() => onMove(-1)}>
+        <ArrowUp aria-hidden /> {t("lijsten.omhoog")}
+      </button>
+      <button type="button" className="btn ghost small" onClick={() => onMove(1)}>
+        <ArrowDown aria-hidden /> {t("lijsten.omlaag")}
+      </button>
+      <span className="muted pop-note">{t(what === "lijst" ? "lijsten.slepenLijst" : "lijsten.slepenMap")}</span>
+    </div>
+  );
+}
+
 /** Map aanpassen: naam, verwijderen (de lijsten blijven, maar zonder map). */
-export function FolderMenu({ name, onRename, onDelete }: { name: string; onRename: (name: string) => void; onDelete: () => void }) {
+export function FolderMenu({ name, onRename, onDelete, onMove }: { name: string; onRename: (name: string) => void; onDelete: () => void; onMove?: (dir: -1 | 1) => void }) {
   const [value, setValue] = useState(name);
   return (
     <div className="tt-list-edit">
@@ -152,6 +172,7 @@ export function FolderMenu({ name, onRename, onDelete }: { name: string; onRenam
         onBlur={() => value.trim() && value.trim() !== name && onRename(value.trim())}
         onKeyDown={(e) => e.key === "Enter" && value.trim() && onRename(value.trim())}
       />
+      {onMove && <MoveButtons what="map" onMove={onMove} />}
       <button type="button" className="btn ghost small danger" onClick={onDelete}>
         <Trash2 aria-hidden /> Map verwijderen
       </button>

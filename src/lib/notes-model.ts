@@ -597,3 +597,63 @@ export function parseQuickRepeat(text: string, today: string): { title: string; 
   }
   return null;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Volgorde van lijsten en mappen (1.51): slepen in de zijbalk, Omhoog/Omlaag in het lijstmenu, en manage_note_lists.
+// ---------------------------------------------------------------------------------------------
+
+/** Waar een lijst of map naartoe gaat: vóór of na een andere, of (alleen een lijst) onderaan in een map. */
+export type ListMove = { before: string } | { after: string } | { intoFolder: string };
+
+/**
+ * Een lijst verplaatsen. Vóór of na een andere lijst: dan komt hij ook in de map van die lijst (of erbuiten). Onderaan
+ * een map: na de laatste lijst van die map. De volgorde in de zijbalk is gewoon de volgorde van de opties.
+ */
+export function moveListOption(options: Option[], id: string, to: ListMove): Option[] {
+  const moving = options.find((o) => o.id === id);
+  if (!moving) return options;
+  const rest = options.filter((o) => o.id !== id);
+  if ("intoFolder" in to) {
+    const last = rest.map((o) => o.folder).lastIndexOf(to.intoFolder);
+    const at = last === -1 ? rest.length : last + 1;
+    return [...rest.slice(0, at), { ...moving, folder: to.intoFolder }, ...rest.slice(at)];
+  }
+  const targetId = "before" in to ? to.before : to.after;
+  const idx = rest.findIndex((o) => o.id === targetId);
+  if (idx === -1) return options;
+  const target = rest[idx]!;
+  const { folder: _old, ...plain } = moving;
+  const placed: Option = target.folder ? { ...plain, folder: target.folder } : plain;
+  const at = "before" in to ? idx : idx + 1;
+  return [...rest.slice(0, at), placed, ...rest.slice(at)];
+}
+
+/** Een map verplaatsen, vóór of na een andere map. */
+export function moveFolder<F extends { id: string }>(folders: F[], id: string, to: { before: string } | { after: string }): F[] {
+  const moving = folders.find((f) => f.id === id);
+  if (!moving) return folders;
+  const rest = folders.filter((f) => f.id !== id);
+  const targetId = "before" in to ? to.before : to.after;
+  const idx = rest.findIndex((f) => f.id === targetId);
+  if (idx === -1) return folders;
+  const at = "before" in to ? idx : idx + 1;
+  return [...rest.slice(0, at), moving, ...rest.slice(at)];
+}
+
+/**
+ * Omhoog of omlaag in de zijbalk (voor het toetsenbord en de telefoon, waar slepen niet gaat): een plek op binnen
+ * dezelfde groep (zonder map, of dezelfde map). Bovenaan of onderaan blijft hij staan.
+ */
+export function stepListOption(options: Option[], id: string, dir: -1 | 1, folderIds?: string[]): Option[] {
+  const moving = options.find((o) => o.id === id);
+  if (!moving) return options;
+  // Een lijst in een map die niet meer bestaat, staat in de zijbalk tussen de lijsten zonder map.
+  const groupOf = (o: Option) => (o.folder && (!folderIds || folderIds.includes(o.folder)) ? o.folder : "");
+  const group = options.filter((o) => groupOf(o) === groupOf(moving));
+  const neighbour = group[group.findIndex((o) => o.id === id) + dir];
+  if (!neighbour) return options;
+  // Alleen de plek verandert, de map niet (ook niet als de buurman in een map staat die niet meer bestaat).
+  const rest = options.filter((o) => o.id !== id);
+  const at = rest.findIndex((o) => o.id === neighbour.id) + (dir < 0 ? 0 : 1);
+  return [...rest.slice(0, at), moving, ...rest.slice(at)];
+}

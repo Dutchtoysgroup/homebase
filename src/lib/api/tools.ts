@@ -1364,10 +1364,12 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "manage_note_lists",
-    description: "Lijsten en mappen op het scherm Notities & taken beheren. create_list (name, type note|task, color, folder, view list|board|calendar, waarbij board de weergave Kolommen is), update_list (name, en newName/type/color/folder/view; folder null = uit de map), delete_list (de items komen in Postvak In), create_folder, rename_folder (name, newName), delete_folder (de lijsten blijven, zonder map). Kleuren: gray, brown, orange, yellow, green, blue, purple, pink, red.",
+    description: "Lijsten en mappen op het scherm Notities & taken beheren. create_list (name, type note|task, color, folder, view list|board|calendar, waarbij board de weergave Kolommen is), update_list (name, en newName/type/color/folder/view; folder null = uit de map), delete_list (de items komen in Postvak In), create_folder, rename_folder (name, newName), delete_folder (de lijsten blijven, zonder map), move_list (name, en before of after = naam van een andere lijst; de lijst komt dan ook in de map van die lijst; of alleen folder = onderaan in die map), move_folder (name, before of after = naam van een andere map). Kleuren: gray, brown, orange, yellow, green, blue, purple, pink, red.",
     input: z.object({
-      action: z.enum(["create_list", "update_list", "delete_list", "create_folder", "rename_folder", "delete_folder"]),
+      action: z.enum(["create_list", "update_list", "delete_list", "create_folder", "rename_folder", "delete_folder", "move_list", "move_folder"]),
       name: z.string().min(1).max(100),
+      before: z.string().min(1).max(100).optional(),
+      after: z.string().min(1).max(100).optional(),
       newName: z.string().min(1).max(100).optional(),
       type: z.enum(["note", "task"]).optional(),
       color: z.enum(COLORS).optional(),

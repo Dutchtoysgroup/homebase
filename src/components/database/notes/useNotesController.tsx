@@ -5,7 +5,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import type * as Y from "yjs";
 import { Bell, Repeat as RepeatIcon, Columns3, CornerDownRight, Flag, CalendarDays, List as ListIcon, MoreHorizontal, Pin, Share2, SquareCheckBig } from "lucide-react";
 import { addDays, dayKey, firstOfType, newId, noteListProperty, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
-import { dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_NAMES, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem } from "@/lib/notes-model";
+import { dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_NAMES, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
 import { completeNoteTask, myRemindersAction, openNote, setReminderAction, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
 import { playSound, soundsEnabled, unlockAudio } from "@/lib/sounds";
@@ -15,6 +15,9 @@ import { runFocus, useFocusState } from "@/components/focus/focus-store";
 import { showToast } from "@/components/Toast";
 import { Popover } from "../Popover";
 import { CheckButton, DRAG, DueLabel, ListMenu, reminderLabel } from "../notes-parts";
+
+/** Eigen sleep-type voor lijsten en mappen in de zijbalk (niet te verwarren met een notitie of taak slepen). */
+const LIST_DRAG = "application/x-homebase-lijst";
 import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored, TASK_FIELDS, VIEW_LABELS, Wanted, bytesToB64, isTyping, noteDate, readStored, useColumnWidths } from "./shared";
 
 /**
@@ -59,6 +62,9 @@ export function useNotesController(props: NotesProps) {
   const [justDone, setJustDone] = useState<Set<string>>(() => new Set());
   const [dropOver, setDropOver] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  // Lijsten en mappen slepen in de zijbalk (1.51): wat er gesleept wordt, en waar hij zou landen.
+  const [listDrag, setListDrag] = useState<{ kind: "list" | "folder"; id: string } | null>(null);
+  const [listDrop, setListDrop] = useState<{ key: string; place: "before" | "after" | "inside" } | null>(null);
   const [sound, setSound] = useState(true);
   const [note, setNote] = useState<(CachedNote & { id: string }) | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -603,6 +609,67 @@ export function useNotesController(props: NotesProps) {
     }));
     if (list === `folder:${id}`) setList("all");
   };
+  /** Een lijst naar een andere plek (slepen of Omhoog/Omlaag); met Ongedaan maken (Ctrl+Z of de melding). */
+  const moveList = (id: string, to: ListMove) => saveListProp((p) => ({ ...p, options: moveListOption(p.options ?? [], id, to) }), "Volgorde van de lijsten teruggezet");
+  const stepList = (o: Option, dir: -1 | 1) =>
+    saveListProp((p) => ({ ...p, options: stepListOption(p.options ?? [], o.id, dir, (p.folders ?? []).map((f) => f.id)) }), "Volgorde van de lijsten teruggezet");
+  const moveFolderTo = (id: string, to: { before: string } | { after: string }) =>
+    saveListProp((p) => ({ ...p, folders: moveFolder(p.folders ?? [], id, to) }), "Volgorde van de mappen teruggezet");
+
+  /**
+   * Slepen om de volgorde te veranderen. Een lijst kan vóór of na een andere lijst (ook in of uit een map) en op de
+   * kop van een map (onderaan in die map). Een map kan alleen vóór of na een andere map. Eigen dataTransfer-type, zodat
+   * het niet botst met notities en taken naar een lijst slepen.
+   */
+  const reorderProps = (kind: "list" | "folder", id: string) => {
+    if (!schemaEditable || !listProp) return {};
+    const key = `${kind}:${id}`;
+    return {
+      draggable: true,
+      onDragStart: (e: React.DragEvent) => {
+        e.stopPropagation();
+        e.dataTransfer.setData(LIST_DRAG, key);
+        e.dataTransfer.effectAllowed = "move";
+        setListDrag({ kind, id });
+      },
+      onDragEnd: () => (setListDrag(null), setListDrop(null)),
+      onDragOver: (e: React.DragEvent) => {
+        if (!listDrag || !e.dataTransfer.types.includes(LIST_DRAG)) return;
+        if (listDrag.kind === "folder" && kind !== "folder") return;
+        if (listDrag.kind === kind && listDrag.id === id) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        const r = e.currentTarget.getBoundingClientRect();
+        const place = listDrag.kind === "list" && kind === "folder" ? "inside" : e.clientY - r.top < r.height / 2 ? "before" : "after";
+        if (listDrop?.key !== key || listDrop.place !== place) setListDrop({ key, place });
+      },
+      onDragLeave: (e: React.DragEvent) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setListDrop((d) => (d?.key === key ? null : d));
+      },
+      onDrop: (e: React.DragEvent) => {
+        if (!listDrag || !e.dataTransfer.types.includes(LIST_DRAG)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const place = listDrop?.key === key ? listDrop.place : null;
+        const dragged = listDrag;
+        setListDrag(null);
+        setListDrop(null);
+        if (!place) return;
+        if (dragged.kind === "folder") {
+          if (kind === "folder" && place !== "inside") moveFolderTo(dragged.id, place === "before" ? { before: id } : { after: id });
+        } else if (kind === "folder") moveList(dragged.id, { intoFolder: id });
+        else moveList(dragged.id, place === "before" ? { before: id } : { after: id });
+      },
+    };
+  };
+  /** De klassen voor de sleep-aanwijzing: wordt gesleept, of komt ervoor, erna of erin. */
+  const reorderClass = (kind: "list" | "folder", id: string) => {
+    const key = `${kind}:${id}`;
+    return (listDrag && `${listDrag.kind}:${listDrag.id}` === key ? " reordering" : "") + (listDrop?.key === key ? ` drop-${listDrop.place}` : "");
+  };
+
   const setListView = (v: ListView) => {
     if (currentOption && schemaEditable) patchList(currentOption, { view: v });
     else setViews((x) => ({ ...x, [list]: v }));
@@ -874,7 +941,7 @@ export function useNotesController(props: NotesProps) {
 
   // --- Zijbalk ----------------------------------------------------------------------------------------------
   const sideItem = (key: string, label: string, icon: React.ReactNode, count: number | undefined, menu?: React.ReactNode) => (
-    <li key={key} className="tt-list-row">
+    <li key={key} className={"tt-list-row" + (key.startsWith("list:") ? reorderClass("list", key.slice(5)) : "")} {...(key.startsWith("list:") ? reorderProps("list", key.slice(5)) : {})}>
       <button
         type="button"
         className={"tt-list" + (list === key ? " active" : "") + (dropOver === key ? " drop-ok" : "")}
@@ -892,7 +959,7 @@ export function useNotesController(props: NotesProps) {
   const listMenu = (o: Option) =>
     schemaEditable ? (
       <Popover label={`Lijst ${o.name} aanpassen`} trigger={<MoreHorizontal aria-hidden />} triggerClassName="tt-list-menu" width={250}>
-        {(close) => <ListMenu option={o} folders={folders} onChange={(patch) => patchList(o, patch)} onNewFolder={addFolder} onDelete={() => (deleteList(o), close())} />}
+        {(close) => <ListMenu option={o} folders={folders} onChange={(patch) => patchList(o, patch)} onNewFolder={addFolder} onDelete={() => (deleteList(o), close())} onMove={(dir) => stepList(o, dir)} />}
       </Popover>
     ) : undefined;
   const listIcon = (o: Option) =>
@@ -951,7 +1018,7 @@ export function useNotesController(props: NotesProps) {
   const datesFor = (i: NoteItem) => i.kind === "task" || !(i.source === "notes" && optionOf(i));
   const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
-  return { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, deferredQuery, draft, setDraft, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
+  return { mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, deferredQuery, draft, setDraft, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
 }
 
 export type NotesUi = ReturnType<typeof useNotesController>;

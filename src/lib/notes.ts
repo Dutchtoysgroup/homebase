@@ -38,6 +38,9 @@ import {
   statusDueProperty,
   TODO_LIST,
   todoItems,
+  moveFolder,
+  moveListOption,
+  type ListMove,
   type NoteItem,
   type SmartKey,
 } from "./notes-model";
@@ -777,8 +780,11 @@ export async function rescheduleNote(user: CurrentUser, id: string, day: string)
 export async function manageNoteLists(
   user: CurrentUser,
   input: {
-    action: "create_list" | "update_list" | "delete_list" | "create_folder" | "rename_folder" | "delete_folder";
+    action: "create_list" | "update_list" | "delete_list" | "create_folder" | "rename_folder" | "delete_folder" | "move_list" | "move_folder";
     name: string;
+    /** move_list en move_folder (1.51): vóór of na deze lijst of map (op naam). */
+    before?: string;
+    after?: string;
     newName?: string;
     type?: "note" | "task";
     color?: Color;
@@ -858,6 +864,30 @@ export async function manageNoteLists(
     case "delete_folder": {
       const f = findFolder();
       next = { ...listProp, folders: folders.filter((x) => x.id !== f.id), options: options.map((o) => (o.folder === f.id ? { ...o, folder: undefined } : o)) };
+      break;
+    }
+    case "move_list": {
+      const o = findOpt();
+      const other = (n: string) => {
+        const x = options.find((y) => y.name.toLowerCase() === n.trim().toLowerCase());
+        if (!x || x.id === o.id) throw new AccessError(`Lijst "${n}" bestaat niet.`);
+        return x.id;
+      };
+      const into = folderId(input.folder);
+      const to: ListMove | null = input.before ? { before: other(input.before) } : input.after ? { after: other(input.after) } : into ? { intoFolder: into } : null;
+      if (!to) throw new AccessError("Geef before, after of folder mee.");
+      next = { ...listProp, options: moveListOption(options, o.id, to) };
+      break;
+    }
+    case "move_folder": {
+      const f = findFolder();
+      const other = (n: string) => {
+        const x = folders.find((y) => y.name.toLowerCase() === n.trim().toLowerCase());
+        if (!x || x.id === f.id) throw new AccessError(`Map "${n}" bestaat niet.`);
+        return x.id;
+      };
+      if (!input.before && !input.after) throw new AccessError("Geef before of after mee.");
+      next = { ...listProp, folders: moveFolder(folders, f.id, input.before ? { before: other(input.before) } : { after: other(input.after!) }) };
       break;
     }
   }
