@@ -38,11 +38,11 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
     if (data) pageFilterStore.report({ id: databaseId, title: data.title, people: data.people });
   }, [data, databaseId]);
 
-  if (!databaseId) return <div className="db-block muted">Database ontbreekt.</div>;
+  if (!databaseId) return <div className="db-block muted">Bord ontbreekt.</div>;
   if (failed) {
     return (
       <div className="db-block" contentEditable={false}>
-        <p className="db-error">Deze database kon niet geladen worden. Misschien heb je er geen toegang (meer) toe.</p>
+        <p className="db-error">Dit bord kon niet geladen worden. Misschien heb je er geen toegang (meer) toe.</p>
       </div>
     );
   }

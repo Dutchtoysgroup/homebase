@@ -283,7 +283,7 @@ async function rowsWithPreviewsOf(databaseId: string) {
 }
 
 function parseSchema(page: { kind: string; dbSchema: unknown }): DbSchema {
-  if (page.kind !== "database") throw new AccessError("Dit is geen database.");
+  if (page.kind !== "database") throw new AccessError("Dit is geen bord.");
   return dbSchemaSchema.parse(page.dbSchema);
 }
 
@@ -333,7 +333,7 @@ async function nextPosition(parentId: string) {
 /** Het schema van een database, zonder rechtencontrole: alleen voor wie al bij een rij ervan mag (zoals een gedeelde notitie). */
 export async function loadSchema(databaseId: string): Promise<DbSchema> {
   const [row] = await db.select({ kind: pages.kind, dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId));
-  if (row?.kind !== "database") throw new AccessError("Dit is geen database.");
+  if (row?.kind !== "database") throw new AccessError("Dit is geen bord.");
   return dbSchemaSchema.parse(row.dbSchema);
 }
 
@@ -350,7 +350,7 @@ export async function createDatabase(
   let parentId: string | null = null;
   if (target.parentId) {
     const parent = await requirePageLevel(user, target.parentId, can.edit);
-    if (parent.page.kind === "database") throw new AccessError("Een database kan niet direct in een andere database.");
+    if (parent.page.kind === "database") throw new AccessError("Een bord kan niet direct in een ander bord.");
     spaceId = parent.space.id;
     parentId = parent.page.id;
   } else if (target.spaceId) {
@@ -358,7 +358,7 @@ export async function createDatabase(
     const access = await getSpaceAccess(user, target.spaceId);
     if (!can.edit(access.level)) throw new AccessError("Je mag in deze ruimte geen pagina's maken.");
     spaceId = access.space.id;
-  } else throw new AccessError("Geef aan waar de database moet komen.");
+  } else throw new AccessError("Geef aan waar het bord moet komen.");
 
   const template = opts.template ?? "leeg";
   const [page] = await db
@@ -612,7 +612,7 @@ export async function getDatabaseChanges(user: CurrentUser, databaseId: string, 
 /** Velden en weergaven opslaan. Waarden van verwijderde velden blijven in de rijen staan, maar worden niet meer getoond. */
 export class SchemaConflictError extends Error {
   constructor() {
-    super("Iemand anders heeft deze database net aangepast. Herlaad en probeer het opnieuw.");
+    super("Iemand anders heeft dit bord net aangepast. Herlaad en probeer het opnieuw.");
   }
 }
 
@@ -634,7 +634,7 @@ export async function saveSchema(
   opts: { templates?: boolean } = {},
 ) {
   const access = await requirePageLevel(user, databaseId, can.edit);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen bord.");
   let clean = dbSchemaSchema.parse(schema);
   // De prullenbak van weergaven houdt de server zelf bij (bij verwijderen); die telt niet mee voor een conflict, anders
   // botst de volgende wijziging na het verwijderen van een weergave met jezelf.
@@ -643,10 +643,10 @@ export async function saveSchema(
   // Een relatie mag alleen naar een database die jij kunt lezen.
   for (const p of clean.properties) {
     if (p.type !== "relation") continue;
-    if (!p.relation) throw new AccessError(`Kies bij "${p.name}" met welke database hij koppelt.`);
+    if (!p.relation) throw new AccessError(`Kies bij "${p.name}" met welk bord hij koppelt.`);
     if (p.relation.databaseId === databaseId) continue;
     const target = await getPageAccessCached(user, p.relation.databaseId).catch(() => null);
-    if (target?.page.kind !== "database") throw new AccessError(`"${p.name}" wijst naar een database die je niet kunt openen.`);
+    if (target?.page.kind !== "database") throw new AccessError(`"${p.name}" wijst naar een bord dat je niet kunt openen.`);
   }
   let savedPerms: BoardPerms = NO_LIMITS;
   await db.transaction(async (tx) => {
@@ -687,7 +687,7 @@ export async function saveSchema(
     }
     // Vergrendeld: alleen wie volledige toegang heeft, past velden en weergaven aan (en zet het slot om).
     if ((current.locked || Boolean(clean.locked) !== Boolean(current.locked)) && !can.manage(access.level)) {
-      throw new AccessError("Deze database is vergrendeld. Vraag iemand met volledige toegang om velden of weergaven aan te passen.");
+      throw new AccessError("Dit bord is vergrendeld. Vraag iemand met volledige toegang om kolommen of weergaven aan te passen.");
     }
     await tx.update(pages).set({ dbSchema: clean, updatedBy: user.id, updatedAt: new Date() }).where(eq(pages.id, databaseId));
     if (removedProps.length) await (await import("./property-usage")).afterPropertiesRemoved(tx, databaseId, removedProps);
@@ -724,7 +724,7 @@ export async function saveSchema(
 /** Eén keuze toevoegen aan een veld, zonder de rest van het schema mee te sturen (vanuit een cel of rijpagina). */
 export async function addOption(user: CurrentUser, databaseId: string, propertyId: string, option: unknown) {
   const access = await requirePageLevel(user, databaseId, can.edit);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen bord.");
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId)).for("update");
     const current = dbSchemaSchema.parse(row?.dbSchema);
@@ -734,7 +734,7 @@ export async function addOption(user: CurrentUser, databaseId: string, propertyI
     }
     // Vergrendeld: een nieuwe keuze is ook het veld aanpassen; dat mag alleen wie volledige toegang heeft (zoals saveSchema).
     if (current.locked && !can.manage(access.level)) {
-      throw new AccessError("Deze database is vergrendeld. Vraag iemand met volledige toegang om een nieuwe keuze toe te voegen.");
+      throw new AccessError("Dit bord is vergrendeld. Vraag iemand met volledige toegang om een nieuwe keuze toe te voegen.");
     }
     const next = dbSchemaSchema.parse({
       ...current,
@@ -846,7 +846,7 @@ export async function createRow(
   const access = viaForm
     ? { space: { id: viaForm.spaceId }, page: { kind: "database" as const, deletedAt: null }, level: "edit" as const }
     : await requirePageLevel(user, databaseId, can.edit);
-  if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError("Hier kun je geen rij toevoegen.");
+  if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError("Hier kun je geen item toevoegen.");
   const schema = await loadSchema(databaseId);
   const given = cleanProps(schema, input.props ?? {});
   // Een formulier vraagt alleen wat de maker erin zette; rechten per kolom gelden daar niet.
@@ -900,7 +900,7 @@ export async function createRow(
 
 async function requireRow(user: CurrentUser, rowId: string) {
   const access = await requirePageLevel(user, rowId, can.edit);
-  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen rij in een database.");
+  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item in een bord.");
   return access;
 }
 
@@ -968,7 +968,7 @@ export async function deleteRow(user: CurrentUser, rowId: string) {
 /** Verwijderde rijen van een database (de bovenste, zonder wat eronder hing), om terug te zetten. */
 export async function deletedRows(user: CurrentUser, databaseId: string) {
   const access = await getPageAccess(user, databaseId);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen bord.");
   const schema = await loadSchema(databaseId);
   const { perms } = await boardPerms(user, databaseId, schema, access.level);
   const rows = await db
@@ -983,7 +983,7 @@ export async function deletedRows(user: CurrentUser, databaseId: string) {
 /** Rij terugzetten: bewerkrechten op de database volstaan, net als bij verwijderen. */
 export async function restoreRow(user: CurrentUser, rowId: string) {
   const row = await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { parentId: true, kind: true, deletedAt: true, props: true } });
-  if (row?.kind !== "row" || !row.parentId) throw new AccessError("Dit is geen rij in een database.");
+  if (row?.kind !== "row" || !row.parentId) throw new AccessError("Dit is geen item in een bord.");
   const dbAccess = await requirePageLevel(user, row.parentId, can.edit);
   const schema = await loadSchema(row.parentId);
   if (schema.board) {
@@ -1501,16 +1501,16 @@ export async function relationTargets(user: CurrentUser) {
   const out: { id: string; title: string; spaceName: string }[] = [];
   for (const s of [sb.privateSpace, ...sb.teamSpaces]) {
     if (!s) continue;
-    for (const p of s.pages) if (p.kind === "database") out.push({ id: p.id, title: p.title || "Naamloze database", spaceName: s.space.kind === "private" ? "Privé" : s.space.name });
+    for (const p of s.pages) if (p.kind === "database") out.push({ id: p.id, title: p.title || "Naamloos bord", spaceName: s.space.kind === "private" ? "Privé" : s.space.name });
   }
-  for (const p of sb.sharedWithMe) if (p.kind === "database") out.push({ id: p.id, title: p.title || "Naamloze database", spaceName: "Gedeeld met mij" });
+  for (const p of sb.sharedWithMe) if (p.kind === "database") out.push({ id: p.id, title: p.title || "Naamloos bord", spaceName: "Gedeeld met mij" });
   return out;
 }
 
 /** Schema en rechten binnen een database voor deze gebruiker (activiteitenlog en andere lezers). */
 export async function databaseScope(user: CurrentUser, databaseId: string) {
   const access = await getPageAccess(user, databaseId);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen database.");
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen bord.");
   const schema = await loadSchema(databaseId);
   const { perms } = await boardPerms(user, databaseId, schema, access.level);
   return { schema, perms, level: access.level };

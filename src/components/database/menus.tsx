@@ -115,10 +115,10 @@ export const TYPE_ICONS: Record<PropertyType, typeof Type> = {
 };
 
 const TYPE_HINTS: Partial<Record<PropertyType, string>> = {
-  relation: "Koppel rijen aan rijen in een andere database",
-  rollup: "Tel of reken met velden van gekoppelde rijen",
-  formula: "Reken met andere velden, zoals prop(\"Prijs\") * 2",
-  id: "Oplopend nummer per rij, zoals TAAK-12",
+  relation: "Koppel items aan items in een ander bord",
+  rollup: "Tel of reken met kolommen van gekoppelde items",
+  formula: "Reken met andere kolommen, zoals prop(\"Prijs\") * 2",
+  id: "Oplopend nummer per item, zoals TAAK-12",
   place: "Adres, opent in Google Maps",
 };
 
@@ -222,8 +222,8 @@ export function PropertyConfig({ property, schema, onChange, live = false }: { p
       <label>
         Gekoppeld aan
         <select value={property.relation?.databaseId ?? ""} onChange={(e) => e.target.value && onChange({ relation: { databaseId: e.target.value } })}>
-          <option value="">{targets ? "Kies een database…" : "Laden…"}</option>
-          {databaseId && <option value={databaseId}>Deze database</option>}
+          <option value="">{targets ? "Kies een bord…" : "Laden…"}</option>
+          {databaseId && <option value={databaseId}>Dit bord</option>}
           {(targets ?? []).filter((t) => t.id !== databaseId).map((t) => <option key={t.id} value={t.id}>{t.title} · {t.spaceName}</option>)}
         </select>
       </label>
@@ -233,7 +233,7 @@ export function PropertyConfig({ property, schema, onChange, live = false }: { p
     const relations = schema.properties.filter((p) => p.type === "relation" && p.relation);
     const relProp = relations.find((p) => p.id === property.rollup?.relation) ?? relations[0];
     const target = relProp?.relation && related[relProp.relation.databaseId];
-    if (!relations.length) return <p className="muted pop-note">Voeg eerst een Relatie-veld toe; een samentelling rekent met de gekoppelde rijen.</p>;
+    if (!relations.length) return <p className="muted pop-note">Voeg eerst een Relatie-kolom toe; een samentelling rekent met de gekoppelde items.</p>;
     const cfg = { relation: relProp!.id, target: property.rollup?.target ?? "title", fn: property.rollup?.fn ?? "count", ...(property.rollup?.onlyOpen ? { onlyOpen: true } : {}) };
     const targetProp = target?.schema.properties.find((p) => p.id === cfg.target);
     return (
@@ -250,7 +250,7 @@ export function PropertyConfig({ property, schema, onChange, live = false }: { p
             <option value="title">Naam</option>
             {(target?.schema.properties ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          {!target && <span className="muted pop-note">Sla de relatie eerst op, of je hebt geen toegang tot die database.</span>}
+          {!target && <span className="muted pop-note">Sla de relatie eerst op, of je hebt geen toegang tot dat bord.</span>}
         </label>
         <label>
           Berekening
@@ -295,7 +295,7 @@ function FormulaEditor({ property, schema, onChange, live }: { property: Propert
     try {
       const names = new Set(schema.properties.map((p) => p.name.toLowerCase()));
       const unknown = [...referencedProps(parseFormula(draft))].filter((n) => !names.has(n.toLowerCase()) && !["naam", "titel"].includes(n.toLowerCase()));
-      return unknown.length ? { ok: false, msg: `Onbekend veld: ${unknown.join(", ")}` } : { ok: true, msg: "Klopt." };
+      return unknown.length ? { ok: false, msg: `Onbekende kolom: ${unknown.join(", ")}` } : { ok: true, msg: "Klopt." };
     } catch (e) {
       return { ok: false, msg: e instanceof FormulaError ? e.message : "De formule klopt niet." };
     }
@@ -339,7 +339,7 @@ function FormulaEditor({ property, schema, onChange, live }: { property: Propert
 
 export function AddPropertyButton({ schema, view, onSave }: { schema: DbSchema; view: View; onSave: (s: DbSchema) => void }) {
   return (
-    <Popover label="Veld toevoegen" trigger={<Plus size={15} aria-hidden />} triggerClassName="add-col" width={340}>
+    <Popover label="Kolom toevoegen" trigger={<Plus size={15} aria-hidden />} triggerClassName="add-col" width={340}>
       {(close) => <NewPropertyForm schema={schema} view={view} onSave={(s) => { onSave(s); close(); }} />}
     </Popover>
   );
@@ -462,15 +462,15 @@ export function PropertyEditor({ property, schema, view, onSave, close }: { prop
       {confirmDelete && (
         <div className="prop-usage" role="status">
           {uses === null ? (
-            <p className="muted pop-note">Even kijken wat dit veld gebruikt…</p>
+            <p className="muted pop-note">Even kijken wat deze kolom gebruikt…</p>
           ) : uses.length ? (
             <>
-              <p className="pop-note"><strong>Dit veld wordt gebruikt:</strong></p>
+              <p className="pop-note"><strong>Deze kolom wordt gebruikt:</strong></p>
               <ul>{uses.map((u, i) => <li key={i}>{u.text}</li>)}</ul>
               <p className="muted pop-note">
                 {blocked
                   ? "Kies eerst een andere kolom voor de groepen."
-                  : "Filters, sorteringen en formuliervragen met dit veld verdwijnen; automatiseringen die het gebruiken, gaan uit. Formules en samentellingen tonen daarna niets meer."}
+                  : "Filters, sorteringen en formuliervragen met deze kolom verdwijnen; automatiseringen die hem gebruiken, gaan uit. Formules en samentellingen tonen daarna niets meer."}
               </p>
             </>
           ) : (
@@ -488,7 +488,7 @@ export function PropertyEditor({ property, schema, view, onSave, close }: { prop
           close?.();
         }}
       >
-        <Trash2 aria-hidden /> {confirmDelete ? "Zeker weten? Klik nog eens" : "Veld verwijderen"}
+        <Trash2 aria-hidden /> {confirmDelete ? "Zeker weten? Klik nog eens" : "Kolom verwijderen"}
       </button>
     </div>
   );
@@ -499,7 +499,7 @@ export function PropertyHeader({ property, schema, view, editable, onSave }: { p
   const label = <span className="th-label"><Icon className="th-icon" aria-hidden />{property.name}</span>;
   if (!editable) return label;
   return (
-    <Popover label={`Veld ${property.name}`} trigger={label} triggerClassName="th-button" width={360}>
+    <Popover label={`Kolom ${property.name}`} trigger={label} triggerClassName="th-button" width={360}>
       {(close) => <PropertyEditor property={property} schema={schema} view={view} onSave={onSave} close={close} />}
     </Popover>
   );
@@ -767,7 +767,7 @@ export function ViewSettings({
                   <select value={noteListProperty(schema, view)?.id ?? ""} disabled={ro} onChange={(e) => setView({ groupBy: e.target.value || null })}>
                     {schema.properties.filter((p) => p.type === "select").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
-                  {!schema.properties.some((p) => p.type === "select") && <span className="muted pop-note">Voeg eerst een veld van het type Keuze toe; de opties worden de lijsten.</span>}
+                  {!schema.properties.some((p) => p.type === "select") && <span className="muted pop-note">Voeg eerst een kolom van het type Keuze toe; de opties worden de lijsten.</span>}
                 </label>
               )}
               {view.type === "timeline" && (
@@ -777,7 +777,7 @@ export function ViewSettings({
                     <select value={view.dateProperty ?? ""} disabled={ro} onChange={(e) => setView({ dateProperty: e.target.value || null })}>
                       {dates.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
-                    {!dates.length && <span className="muted pop-note">Voeg eerst een veld van het type Datum toe.</span>}
+                    {!dates.length && <span className="muted pop-note">Voeg eerst een kolom van het type Datum toe.</span>}
                   </label>
                   <label>
                     Kleur van de balken
@@ -795,7 +795,7 @@ export function ViewSettings({
                     <select value={view.dateProperty ?? ""} disabled={ro} onChange={(e) => setView({ dateProperty: e.target.value || null })}>
                       {dates.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
-                    {!dates.length && <span className="muted pop-note">Voeg eerst een veld van het type Datum toe.</span>}
+                    {!dates.length && <span className="muted pop-note">Voeg eerst een kolom van het type Datum toe.</span>}
                   </label>
                   <div className="row">
                     <label>
@@ -887,7 +887,7 @@ export function ViewSettings({
         if (panel === "color")
           return (
             <Sub title="Voorwaardelijke kleur" back={() => setPanel("main")}>
-              <p className="muted pop-note">Rijen en kaarten krijgen de kleur van de eerste regel die klopt.</p>
+              <p className="muted pop-note">Items en kaarten krijgen de kleur van de eerste regel die klopt.</p>
               {(view.colorRules ?? []).map((r, i) => (
                 <FilterRow
                   key={i}
@@ -936,7 +936,7 @@ export function ViewSettings({
           const p = schema.properties.find((x) => x.id === fieldId);
           return (
             <Sub title={p?.name ?? "Veld"} back={() => setPanel("fields")}>
-              {p ? <PropertyEditor property={p} schema={schema} onSave={(s) => { onSave(s); if (!s.properties.some((x) => x.id === p.id)) setPanel("fields"); }} /> : <p className="muted">Dit veld bestaat niet meer.</p>}
+              {p ? <PropertyEditor property={p} schema={schema} onSave={(s) => { onSave(s); if (!s.properties.some((x) => x.id === p.id)) setPanel("fields"); }} /> : <p className="muted">Deze kolom bestaat niet meer.</p>}
             </Sub>
           );
         }
@@ -967,9 +967,9 @@ export function ViewSettings({
           );
         if (panel === "deleted")
           return (
-            <Sub title="Verwijderde rijen" back={() => setPanel("main")}>
+            <Sub title="Verwijderde items" back={() => setPanel("main")}>
               {!deleted && <span className="skeleton" style={{ height: 30 }} />}
-              {deleted?.length === 0 && <p className="muted pop-note">Geen verwijderde rijen.</p>}
+              {deleted?.length === 0 && <p className="muted pop-note">Geen verwijderde items.</p>}
               {deleted?.map((r) => (
                 <div key={r.id} className="vis-row">
                   <span className="grow">{r.title || "Naamloos"}</span>
@@ -986,7 +986,7 @@ export function ViewSettings({
                   </button>
                 </div>
               ))}
-              <p className="muted pop-note">Na 30 dagen in de prullenbak zijn rijen definitief weg.</p>
+              <p className="muted pop-note">Na 30 dagen in de prullenbak zijn items definitief weg.</p>
             </Sub>
           );
 
@@ -1047,7 +1047,7 @@ export function ViewSettings({
             <MenuItem icon={List} label="Eigenschappen bewerken" hint={schema.properties.length} onClick={() => setPanel("fields")} />
             <MenuItem
               icon={Trash2}
-              label="Verwijderde rijen"
+              label="Verwijderde items"
               hint=""
               onClick={() => {
                 setPanel("deleted");
@@ -1058,11 +1058,11 @@ export function ViewSettings({
             {canManage && (
               <MenuItem
                 icon={schema.locked ? LockOpen : Lock}
-                label={schema.locked ? "Database ontgrendelen" : "Database vergrendelen"}
+                label={schema.locked ? "Bord ontgrendelen" : "Bord vergrendelen"}
                 onClick={() => onSave({ ...schema, locked: !schema.locked })}
               />
             )}
-            {!schemaEditable && <p className="muted pop-note">Deze database is vergrendeld: velden en weergaven past alleen iemand met volledige toegang aan.</p>}
+            {!schemaEditable && <p className="muted pop-note">Dit bord is vergrendeld: kolommen en weergaven past alleen iemand met volledige toegang aan.</p>}
           </div>
         );
       }}
@@ -1072,7 +1072,7 @@ export function ViewSettings({
 
 function NewPropertyInline({ schema, view, onSave }: { schema: DbSchema; view: View; onSave: (s: DbSchema) => void }) {
   const [open, setOpen] = useState(false);
-  if (!open) return <button type="button" className="btn ghost small" onClick={() => setOpen(true)}><Plus aria-hidden /> Nieuw veld</button>;
+  if (!open) return <button type="button" className="btn ghost small" onClick={() => setOpen(true)}><Plus aria-hidden /> Nieuw kolom</button>;
   return <NewPropertyForm schema={schema} view={view} onSave={(s) => { onSave(s); setOpen(false); }} />;
 }
 

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Bell, Check, ChevronDown, ChevronRight, CornerDownRight, Link2, MoreHorizontal, Pencil, Plus, Sun, Unlink } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { AlertCircle, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, Link2, MoreHorizontal, Pencil, Plus, Sun, Unlink } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { completeNoteTask, completionCheck, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, undoCompleteNoteTask } from "@/app/actions";
 import { itemHref } from "@/components/ItemPanel";
@@ -18,7 +18,14 @@ type Filter = "all" | "item" | "todo";
 
 const shortDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
 
-export function MyWork({ initial, today, unread, firstName, teamHref = "/overzicht" }: { initial: Task[]; today: string; unread: number; firstName: string; teamHref?: string }) {
+function greeting(hour: number) {
+  if (hour < 6) return tx("overzicht.goedenacht");
+  if (hour < 12) return tx("overzicht.goedemorgen");
+  if (hour < 18) return tx("overzicht.goedemiddag");
+  return tx("overzicht.goedenavond");
+}
+
+export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { initial: Task[]; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
   const [tasks, setTasks] = useState(initial);
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<Partial<Record<MyWorkKey, boolean>>>({});
@@ -266,9 +273,9 @@ export function MyWork({ initial, today, unread, firstName, teamHref = "/overzic
   return (
     <article className="page page-plain page-wide my-work">
       <header className="page-head">
-        <h1>Mijn werk</h1>
+        <h1>{firstName ? `${greeting(hour)}, ${firstName}` : "Mijn werk"}</h1>
         <p className="muted">
-          {firstName ? `${firstName}, ` : ""}
+          {firstName ? "Mijn werk · " : ""}
           {now.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })}
         </p>
       </header>
@@ -276,12 +283,15 @@ export function MyWork({ initial, today, unread, firstName, teamHref = "/overzic
       <div className="mw-strip" role="list" aria-label="Je dag">
         <span role="listitem" className={"mw-stat" + (counts.overdue ? " late" : "")}><AlertCircle aria-hidden /> <strong>{counts.overdue}</strong> te laat</span>
         <span role="listitem" className="mw-stat"><Sun aria-hidden /> <strong>{counts.today}</strong> vandaag</span>
+        <span role="listitem" className="mw-stat"><CalendarClock aria-hidden /> <strong>{counts.restOfWeek}</strong> {tx("overzicht.dezeWeekAantal")}</span>
         {/* Opent de meldingen (de bel bovenaan de zijbalk). */}
         <button type="button" role="listitem" className="mw-stat" onClick={() => document.querySelector<HTMLElement>(".brand-row button, .brand-row [role='button']")?.click()}>
           <Bell aria-hidden /> <strong>{unread}</strong> ongelezen {unread === 1 ? "melding" : "meldingen"}
         </button>
       </div>
 
+      <div className="mw-layout">
+      <div className="mw-main-col">
       <div className="mw-bar">
         <div className="mw-add">
           <Plus aria-hidden />
@@ -343,6 +353,9 @@ export function MyWork({ initial, today, unread, firstName, teamHref = "/overzic
           </section>
         );
       })}
+      </div>
+      {side}
+      </div>
     </article>
   );
 }

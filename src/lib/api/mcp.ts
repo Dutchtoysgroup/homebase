@@ -13,7 +13,7 @@ const INSTRUCTIONS =
   "Homebase is de werkplek van EXIT Toys (pagina's, borden, notities en to-do's, teams). " +
   "Je werkt namens de gebruiker en kunt precies wat die kan. Begin met get_overview om ruimtes en pagina-id's te vinden, " +
   "of search_pages. Pagina-inhoud lees je met get_page en schrijf je met write_page_content (Markdown). " +
-  "Rijen in databases vul je op veldnaam; opties op naam. Privé-ruimtes van anderen zijn ook voor beheerders niet zichtbaar.";
+  "Items in borden vul je op kolomnaam; opties op naam. Privé-ruimtes van anderen zijn ook voor beheerders niet zichtbaar.";
 
 type JsonRpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 type Reply = { jsonrpc: "2.0"; id: string | number | null; result?: unknown; error?: { code: number; message: string } };

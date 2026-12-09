@@ -62,7 +62,7 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
           );
         })}
       </ul>
-      {!listProp && <p className="muted tt-hint">Voeg een veld van het type Keuze toe; de opties worden je lijsten.</p>}
+      {!listProp && <p className="muted tt-hint">Voeg een kolom van het type Keuze toe; de opties worden je lijsten.</p>}
       {listProp && schemaEditable && editable && (
         <div className="tt-side-add">
           {newList === null ? (
@@ -146,7 +146,7 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
                 <label className="tt-check-label tt-setting">
                   <input type="checkbox" checked={assigned.show} onChange={(e) => assigned.onToggle(e.target.checked)} />
                   <span>
-                    <b>Taken van borden en gedeelde databases tonen</b>
+                    <b>Taken van borden en gedeelde borden tonen</b>
                     <span className="muted">
                       Wat je daar is toegewezen, staat dan ook hier (Toegewezen aan mij, Vandaag, Volgende 7 dagen), op Overzicht en in je herinneringen. Afvinken
                       en verzetten kan hier; de taak blijft op het bord.

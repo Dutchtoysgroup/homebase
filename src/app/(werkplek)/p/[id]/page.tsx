@@ -244,17 +244,13 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
               </select>
               <SubmitButton className="btn ghost small"><LayoutTemplate aria-hidden /> Uit sjabloon</SubmitButton>
             </form>
-            <form action={newDatabase}>
-              <input type="hidden" name="parentId" value={page.id} />
-              <input type="hidden" name="template" value="bord" />
-              <SubmitButton className="btn ghost small"><Kanban aria-hidden /> Bord</SubmitButton>
-            </form>
+            {/* V6: één knop voor een bord; een tabel met eigen kolommen is het sjabloon "Leeg bord". */}
             <form action={newDatabase} className="row">
               <input type="hidden" name="parentId" value={page.id} />
-              <select name="template" aria-label="Soort database" id="db-template">
-                {DB_TEMPLATES.filter((t) => t !== "bord").map((t) => <option key={t} value={t}>{DB_TEMPLATE_LABELS[t]}</option>)}
+              <select name="template" aria-label="Soort bord" id="db-template" defaultValue="bord">
+                {DB_TEMPLATES.map((t) => <option key={t} value={t}>{DB_TEMPLATE_LABELS[t]}</option>)}
               </select>
-              <SubmitButton className="btn ghost small"><Table2 aria-hidden /> Database</SubmitButton>
+              <SubmitButton className="btn ghost small"><Kanban aria-hidden /> Bord</SubmitButton>
             </form>
           </div>
         )}

@@ -54,7 +54,7 @@ async function loadForm(user: CurrentUser, databaseId: string, viewId: string) {
   // Toegang: lid van de database, of het formulier staat open voor iedereen in Homebase.
   const access = await getPageAccess(user, databaseId).catch(() => null);
   if (!user.active) throw new AccessError();
-  if (!access && view.form.audience !== "everyone") throw new AccessError("Dit formulier is alleen voor wie de database kan openen.");
+  if (!access && view.form.audience !== "everyone") throw new AccessError("Dit formulier is alleen voor wie het bord kan openen.");
   return { page, schema, view, form: view.form, canEdit: Boolean(access && can.edit(access.level)) };
 }
 
@@ -72,7 +72,7 @@ export async function getForm(user: CurrentUser, databaseId: string, viewId: str
   return {
     databaseId,
     viewId: view.id,
-    databaseTitle: page.title || "Naamloze database",
+    databaseTitle: page.title || "Naamloos bord",
     title: form.title || page.title || "Formulier",
     description: form.description,
     thanks: form.thanks ?? null,

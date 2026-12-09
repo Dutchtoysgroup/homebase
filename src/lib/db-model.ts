@@ -235,7 +235,7 @@ export const FORM_TYPES: ReadonlySet<PropertyType> = new Set(["text", "number", 
 export const FORM_AUDIENCES = ["members", "everyone"] as const;
 export type FormAudience = (typeof FORM_AUDIENCES)[number];
 export const FORM_AUDIENCE_LABELS: Record<FormAudience, string> = {
-  members: "Iedereen die deze database kan openen",
+  members: "Iedereen die dit bord kan openen",
   everyone: "Iedereen in Homebase",
 };
 
@@ -498,7 +498,7 @@ export function maxTextLength(type: PropertyType): number | undefined {
 export function textTooLong(property: Pick<Property, "name" | "type">, value: unknown): string | null {
   const max = maxTextLength(property.type);
   if (max === undefined || typeof value !== "string" || value.length <= max) return null;
-  return `Veld "${property.name}" is te lang: ${value.length.toLocaleString("nl-NL")} tekens, maximaal ${max.toLocaleString("nl-NL")}. Er is niets opgeslagen.`;
+  return `Kolom "${property.name}" is te lang: ${value.length.toLocaleString("nl-NL")} tekens, maximaal ${max.toLocaleString("nl-NL")}. Er is niets opgeslagen.`;
 }
 
 /** Controleert en normaliseert een waarde voor een veld. Ongeldige waarden worden null. */

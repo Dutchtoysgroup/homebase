@@ -170,7 +170,7 @@ export function DatabaseView({
     >
       {inline && view.type !== "ticktick" && (
         <div className="db-inline-title">
-          <Link href={`/p/${databaseId}`}>{data.title || "Naamloze database"}</Link>
+          <Link href={`/p/${databaseId}`}>{data.title || "Naamloos bord"}</Link>
         </div>
       )}
       {/* Notitieblok op een pagina: eigen kop, zonder tabbladen en instellingen. */}
@@ -194,7 +194,7 @@ export function DatabaseView({
         </div>
         <span className="muted db-count">{rows.length} {rows.length === 1 ? "item" : "items"}</span>
         <TemplateMenu databaseId={databaseId} schema={data.schema} canEdit={data.canEdit} schemaEditable={ext.schemaEditable} extra={defaultsFromView(view, data.schema, ctx)} onChanged={() => void api.reload(true)} />
-        {data.schema.locked && <span className="tag neutral" title="Velden en weergaven kan alleen iemand met volledige toegang aanpassen">Vergrendeld</span>}
+        {data.schema.locked && <span className="tag neutral" title="Kolommen en weergaven kan alleen iemand met volledige toegang aanpassen">Vergrendeld</span>}
         {data.canEdit && (
           <ViewSettings
             schema={data.schema}

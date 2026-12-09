@@ -34,15 +34,15 @@ const ACTIONS: Record<string, string> = {
   "beheerder.inzage": "Bekeek als beheerder (vóór 29-11-2026)",
   "gebruiker.uitgezet": "Zette account uit",
   "gebruiker.aangezet": "Zette account aan",
-  "teamruimte.gemaakt": "Maakte teamruimte",
-  "teamruimte.lid": "Wijzigde lid van teamruimte",
-  "teamruimte.hernoemd": "Hernoemde teamruimte",
-  "teamruimte.icoon": "Wijzigde icoon van teamruimte",
-  "teamruimte.verwijderd": "Verwijderde teamruimte",
-  "teamruimte.teruggezet": "Zette teamruimte terug",
+  "teamruimte.gemaakt": "Maakte team",
+  "teamruimte.lid": "Wijzigde lid van team",
+  "teamruimte.hernoemd": "Hernoemde team",
+  "teamruimte.icoon": "Wijzigde icoon van team",
+  "teamruimte.verwijderd": "Verwijderde team",
+  "teamruimte.teruggezet": "Zette team terug",
   "werk.overgedragen": "Droeg werk over",
   "werk.vertrek_overgedragen": "Droeg werk over bij vertrek",
-  "teamruimte.werk_overgedragen": "Droeg werk in een teamruimte over",
+  "teamruimte.werk_overgedragen": "Droeg werk in een team over",
   "bord.eigenaar": "Wijzigde de eigenaar van een bord",
   "bord.gearchiveerd": "Archiveerde een bord",
   "bord.teruggezet": "Zette een bord terug uit het archief",
@@ -87,7 +87,7 @@ export default async function AdminPage() {
 
   return (
     <article className="page page-plain">
-      <SettingsHeader isAdmin>Gebruikers, teamruimtes en het beheerlog van Homebase. Privé-ruimtes zijn ook voor beheerders privé.</SettingsHeader>
+      <SettingsHeader isAdmin>Gebruikers, teams en het beheerlog van Homebase. Privé-ruimtes zijn ook voor beheerders privé.</SettingsHeader>
 
       <div className="stats">
         {stats.map(({ label, value, icon: Icon }) => (
@@ -192,9 +192,9 @@ export default async function AdminPage() {
       </section>
 
       <section className="section">
-      <h2><UsersRound aria-hidden /> Teamruimtes</h2>
-      <p className="muted">Alleen de teamruimtes waar je zelf lid van bent. Ruimtes van anderen blijven ook voor beheerders dicht.</p>
-      {teams.length === 0 && <div className="empty-state">Je bent nog geen lid van een teamruimte.</div>}
+      <h2><UsersRound aria-hidden /> Teams</h2>
+      <p className="muted">Alleen de teams waar je zelf lid van bent. Ruimtes van anderen blijven ook voor beheerders dicht.</p>
+      {teams.length === 0 && <div className="empty-state">Je bent nog geen lid van een team.</div>}
       <div style={{ display: "grid", gap: 8 }}>
       {teams.map((t) => (
         <details className="panel" key={t.id}>
@@ -254,8 +254,8 @@ export default async function AdminPage() {
       ))}
       </div>
       <form action={adminCreateTeam} className="row" style={{ marginTop: 12 }}>
-        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="name" id="team-name" placeholder="Bijvoorbeeld Social Media Hub" aria-label="Naam van de teamruimte" required style={{ flex: "1 1 260px", maxWidth: 360 }} />
-        <SubmitButton className="btn">Teamruimte maken</SubmitButton>
+        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="name" id="team-name" placeholder="Bijvoorbeeld Social Media Hub" aria-label="Naam van het team" required style={{ flex: "1 1 260px", maxWidth: 360 }} />
+        <SubmitButton className="btn">Team maken</SubmitButton>
       </form>
       </section>
 
@@ -296,7 +296,7 @@ export default async function AdminPage() {
 
       <section className="section">
       <h2><ArrowRightLeft aria-hidden /> Werk overdragen bij vertrek</h2>
-      <p className="muted">In één keer: open items en subitems, automatiseringen en borden in alle teamruimtes gaan naar een opvolger. Wat privé is, blijft altijd privé.</p>
+      <p className="muted">In één keer: open items en subitems, automatiseringen en borden in alle teams gaan naar een opvolger. Wat privé is, blijft altijd privé.</p>
       <WorkHandover people={people.map((p) => ({ id: p.id, name: p.name, active: p.active }))} />
       </section>
 

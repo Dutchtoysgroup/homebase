@@ -37,7 +37,7 @@ function withDefault(templates: Template[], id: string, isDefault: boolean | und
 async function changeTemplates(user: CurrentUser, databaseId: string, change: (schema: DbSchema) => Template[]) {
   for (let attempt = 1; ; attempt++) {
     const data = await getDatabase(user, databaseId);
-    if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van deze database niet aanpassen.");
+    if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van dit bord niet aanpassen.");
     const templates = change(data.schema);
     try {
       await saveSchema(user, databaseId, { ...data.schema, templates: templates.length ? templates : undefined }, data.schema, { templates: true });
@@ -59,12 +59,12 @@ export function defaultTemplate(schema: DbSchema): Template | undefined {
  */
 export async function saveRowAsTemplate(user: CurrentUser, rowId: string, name: string, opts: { title?: string; isDefault?: boolean } = {}) {
   const access = await getPageAccess(user, rowId);
-  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Alleen een rij van een database kan een sjabloon worden.");
+  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Alleen een item van een bord kan een sjabloon worden.");
   const databaseId = access.page.parentId;
   const data = await getDatabase(user, databaseId);
-  if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van deze database niet aanpassen.");
+  if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van dit bord niet aanpassen.");
   const row = data.rows.find((r) => r.id === rowId);
-  if (!row) throw new AccessError("Deze rij bestaat niet (meer).");
+  if (!row) throw new AccessError("Dit item bestaat niet (meer).");
   const schema = data.schema;
   // Alleen gewone velden; berekende velden, het ID en de koppeling naar een hoofditem horen niet in een sjabloon.
   const props = Object.fromEntries(
@@ -81,7 +81,7 @@ export async function saveRowAsTemplate(user: CurrentUser, rowId: string, name: 
   await changeTemplates(user, databaseId, (fresh) => {
     if (nameTaken(fresh.templates ?? [], finalName)) throw new AccessError(`Er is al een sjabloon "${finalName}". Kies een andere naam, of pas dat sjabloon aan.`);
     const templates = withDefault([...(fresh.templates ?? []), template], template.id, opts.isDefault);
-    if (templates.length > 20) throw new AccessError("Een database kan hoogstens 20 sjablonen hebben.");
+    if (templates.length > 20) throw new AccessError("Een bord kan hoogstens 20 sjablonen hebben.");
     return templates;
   });
   return { databaseId, template: { id: template.id, name: template.name, title: template.title, default: Boolean(opts.isDefault) } };
@@ -124,7 +124,7 @@ export async function deleteTemplate(user: CurrentUser, databaseId: string, temp
 export async function createFromTemplate(user: CurrentUser, databaseId: string, templateId: string | undefined, extra: Record<string, unknown> = {}, title?: string) {
   const data = await getDatabase(user, databaseId);
   const t = templateId ? (data.schema.templates ?? []).find((x) => x.id === templateId) : defaultTemplate(data.schema);
-  if (!t) throw new AccessError(templateId ? "Dit sjabloon bestaat niet (meer)." : "Deze database heeft geen standaardsjabloon.");
+  if (!t) throw new AccessError(templateId ? "Dit sjabloon bestaat niet (meer)." : "Dit bord heeft geen standaardsjabloon.");
   const today = new Date().toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", day: "numeric", month: "long", year: "numeric" });
   const row = await createRow(user, databaseId, { title: title?.trim() ? title : (t.title || t.name).replace(/\{datum\}/g, today), props: { ...t.props, ...extra } });
   if (t.blocks?.length) {

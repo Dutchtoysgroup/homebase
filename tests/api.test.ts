@@ -77,7 +77,7 @@ describe("tools", () => {
     expect(rows.find((r) => r.id === row.id)?.values[status.name]).toBe(firstOption);
 
     await expect(runTool(liv, "add_row", { databaseId: dbPage.id, values: { [status.name]: "Bestaat niet" } })).rejects.toThrow(/geen optie/);
-    await expect(runTool(liv, "add_row", { databaseId: dbPage.id, values: { Onzin: 1 } })).rejects.toThrow(/Onbekend veld/);
+    await expect(runTool(liv, "add_row", { databaseId: dbPage.id, values: { Onzin: 1 } })).rejects.toThrow(/Onbekende kolom/);
 
     await run(liv, "add_database_option", { databaseId: dbPage.id, property: status.name, name: "Wacht op klant", color: "orange", group: "doing" });
     await run(liv, "update_row", { rowId: row.id, values: { [status.name]: "wacht op klant" } });
@@ -94,7 +94,7 @@ describe("tools", () => {
       rows: [{ title: "Een", values: { [status.name]: status.options![0].name } }, { title: "Twee" }, { title: "Drie" }],
     });
     expect(ok.added).toBe(3);
-    await expect(runTool(liv, "add_rows", { databaseId: dbPage.id, rows: [{ title: "Vier" }, { title: "Vijf", values: { Onzin: 1 } }] })).rejects.toThrow(/Rij 2 \(Vijf\)/);
+    await expect(runTool(liv, "add_rows", { databaseId: dbPage.id, rows: [{ title: "Vier" }, { title: "Vijf", values: { Onzin: 1 } }] })).rejects.toThrow(/Item 2 \(Vijf\)/);
     expect((await run<{ rows: unknown[] }>(liv, "get_database", { databaseId: dbPage.id })).rows).toHaveLength(3);
   });
 

@@ -55,7 +55,7 @@ describe("Mijn werk: regels (R38)", () => {
 
   it("telt te laat, vandaag, items en to-do's", () => {
     const c = myWorkCounts([task({ day: "2026-12-01" }), task({ day: TODAY, kind: "todo" }), task({ day: TODAY })], TODAY);
-    expect(c).toEqual({ overdue: 1, today: 2, items: 2, todos: 1 });
+    expect(c).toEqual({ overdue: 1, today: 2, restOfWeek: 0, items: 2, todos: 1 });
   });
 });
 

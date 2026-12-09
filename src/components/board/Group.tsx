@@ -554,7 +554,7 @@ export function ItemTitle({ row, editable, onRename }: { row: Row; editable: boo
   }
   return (
     <span className="mb-title-inner">
-      <Link href={itemHref(row.id)} scroll={false} className="row-link" title="Openen in het paneel (velden, subitems en updates)">{row.title || "Naamloos"}</Link>
+      <Link href={itemHref(row.id)} scroll={false} className="row-link" title="Openen in het paneel (kolommen, subitems en updates)">{row.title || "Naamloos"}</Link>
       <CommentCount rowId={row.id} />
       {editable && (
         <button type="button" className="icon-btn rename" aria-label={`${row.title || "Naamloos"} hernoemen`} onClick={() => setEditing(true)}>

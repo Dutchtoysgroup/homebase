@@ -210,7 +210,7 @@ export type ConvertResult = { created: ActionResult[]; skipped: { text: string; 
 export async function convertActionItems(user: CurrentUser, pageId: string): Promise<ConvertResult> {
   const access = await getPageAccess(user, pageId);
   if (!can.edit(access.level) || access.page.deletedAt) throw new AccessError("Je kunt deze pagina niet bewerken.");
-  if (access.page.kind === "database") throw new AccessError("Een database heeft geen tekst.");
+  if (access.page.kind === "database") throw new AccessError("Een bord heeft geen tekst.");
   const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
   const doc = new Y.Doc();
   const result: ConvertResult = { created: [], skipped: [] };

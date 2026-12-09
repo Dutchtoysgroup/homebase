@@ -8,8 +8,8 @@ import { newId, standardStatusOptions, type DbSchema, type Option, type Property
 export const DB_TEMPLATES = ["leeg", "bord", "taken", "todo", "contentkalender", "notities", "projecten"] as const;
 export type DbTemplate = (typeof DB_TEMPLATES)[number];
 export const DB_TEMPLATE_LABELS: Record<DbTemplate, string> = {
-  leeg: "Lege database",
-  bord: "Bord",
+  leeg: "Leeg bord",
+  bord: "Bord met groepen",
   taken: "Kalender en taken",
   todo: "To Do",
   contentkalender: "Contentkalender",

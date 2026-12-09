@@ -53,7 +53,7 @@ export default async function SettingsPage() {
         <label className="setting">
           <input type="checkbox" name="showAssigned" defaultChecked={settings.showAssigned} />
           <span>
-            <b>Taken van borden en gedeelde databases tonen</b>
+            <b>Taken van borden en gedeelde borden tonen</b>
             <span className="muted">
               Wat je op een bord of in een gedeelde database is toegewezen, staat dan ook in Notities &amp; taken (Toegewezen aan mij, Vandaag,
               Volgende 7 dagen), op Overzicht en in je herinneringen. Afvinken en verzetten kan daar ook; de taak blijft op het bord.

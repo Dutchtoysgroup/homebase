@@ -49,7 +49,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
         <h2><b>{name}</b> wil Homebase gebruiken</h2>
         <p className="muted" style={{ margin: 0 }}>Ingelogd als {user.name} ({user.email}).</p>
         <ul>
-          <li><FileText aria-hidden /><span>Mag alles wat jij in Homebase kunt: pagina&apos;s lezen en schrijven, databases vullen, taken afvinken en delen.</span></li>
+          <li><FileText aria-hidden /><span>Mag alles wat jij in Homebase kunt: pagina&apos;s lezen en schrijven, borden vullen, taken afvinken en delen.</span></li>
           <li><Lock aria-hidden /><span>Ziet niets wat jij niet ziet. Privé-ruimtes van anderen blijven dicht.</span></li>
           <li><KeyRound aria-hidden /><span>Intrekken kan altijd: zijbalk → <b>API en MCP</b> → Gekoppelde apps.</span></li>
         </ul>

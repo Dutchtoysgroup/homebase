@@ -12,7 +12,7 @@ import { can } from "./permissions";
 export async function setBoardMailMuted(user: CurrentUser, databaseId: string, muted: boolean) {
   if (!user.active) throw new AccessError();
   const access = await getPageAccess(user, databaseId);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen bord of database.");
+  if (access.page.kind !== "database") throw new AccessError("Dit is geen bord.");
   if (!can.read(access.level)) throw new AccessError("Je hebt geen toegang tot dit bord.");
   if (muted) await db.insert(mailMutes).values({ userId: user.id, databaseId }).onConflictDoNothing();
   else await db.delete(mailMutes).where(and(eq(mailMutes.userId, user.id), eq(mailMutes.databaseId, databaseId)));

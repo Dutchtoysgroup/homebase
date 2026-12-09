@@ -19,7 +19,7 @@ export function SaveAsTemplate({ rowId, title }: { rowId: string; title: string 
         setBusy(true);
         const r = await saveRowAsTemplateAction(rowId, name);
         setBusy(false);
-        showToast(r.ok ? `Sjabloon "${r.template.name}" bewaard. Je vindt het bij Sjablonen boven de database.` : r.error, { error: !r.ok });
+        showToast(r.ok ? `Sjabloon "${r.template.name}" bewaard. Je vindt het bij Sjablonen boven het bord.` : r.error, { error: !r.ok });
       }}
     >
       <LayoutTemplate aria-hidden /> Als sjabloon bewaren

@@ -561,7 +561,7 @@ export async function createPage(user: CurrentUser, target: { spaceId?: string; 
   let parentId: string | null = null;
   if (target.parentId) {
     const parent = await requirePageLevel(user, target.parentId, can.edit);
-    if (parent.page.kind === "database") throw new AccessError("Voeg in een database een rij toe in plaats van een subpagina.");
+    if (parent.page.kind === "database") throw new AccessError("Voeg in een bord een item toe in plaats van een subpagina.");
     spaceId = parent.space.id;
     parentId = parent.page.id;
   } else if (target.spaceId) {
@@ -672,13 +672,13 @@ export async function listTrash(user: CurrentUser) {
 /** Een pagina met subpagina's verplaatsen, ook naar een andere ruimte (R52). */
 export async function movePage(user: CurrentUser, pageId: string, target: { spaceId?: string; parentId?: string | null }) {
   const source = await requirePageLevel(user, pageId, can.manage);
-  if (source.page.kind === "row") throw new AccessError("Een rij blijft in zijn database.");
+  if (source.page.kind === "row") throw new AccessError("Een item blijft in zijn bord.");
   let targetSpaceId: string;
   let targetLevel: Level;
   let isDescendant = false;
   if (target.parentId) {
     const t = await getPageAccess(user, target.parentId);
-    if (t.page.kind !== "page") throw new AccessError("Je kunt een pagina niet in een database of rij zetten.");
+    if (t.page.kind !== "page") throw new AccessError("Je kunt een pagina niet in een bord of item zetten.");
     targetSpaceId = t.space.id;
     targetLevel = t.level;
     isDescendant = (await descendantIds(pageId)).includes(target.parentId);

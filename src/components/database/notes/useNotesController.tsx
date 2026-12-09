@@ -315,7 +315,7 @@ export function useNotesController(props: NotesProps) {
     const missing = (s: DbSchema) => wanted.filter((w) => !s.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
     if (!missing(src.schema).length) return src.schema;
     if (!src.editable) {
-      showToast("Je mag de velden van deze database niet aanpassen, dus dit kan hier niet.", { error: true });
+      showToast("Je mag de kolommen van dit bord niet aanpassen, dus dit kan hier niet.", { error: true });
       return null;
     }
     const created = missing(src.schema).map((w) => ({ id: newId("p"), name: w.name, type: w.type, ...(w.options ? { options: w.options } : {}) }));

@@ -104,7 +104,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                 <Share2 aria-hidden /> {selected.tag?.name ?? "Gedeeld"}
               </span>
             ) : selected.source === "assigned" ? (
-              <span className="tt-chip-select tt-chip-static" title="Toegewezen op een bord of in een gedeelde database">
+              <span className="tt-chip-select tt-chip-static" title="Toegewezen op een bord of in een gedeeld bord">
                 <Users aria-hidden /> {selected.tag?.name ?? "Bord"}
               </span>
             ) : null}

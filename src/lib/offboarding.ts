@@ -61,7 +61,7 @@ async function scopeFor(actor: CurrentUser, spaceId?: string): Promise<Offboardi
     list = list.filter((s) => s.id === spaceId);
     if (!list.length) throw new AccessError("Alleen teamleads en leden met volledige toegang mogen werk in deze ruimte overdragen.");
   }
-  if (!list.length) throw new AccessError("Je beheert geen gedeelde ruimte, dus je kunt geen werk overdragen.");
+  if (!list.length) throw new AccessError("Je beheert geen team, dus je kunt geen werk overdragen.");
   return { spaces: list.sort((a, b) => a.name.localeCompare(b.name, "nl")) };
 }
 

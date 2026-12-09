@@ -80,7 +80,7 @@ export async function writeContent(
   }
   // Rechten vooraf, zodat iemand zonder bewerkrecht geen omzetwerk laat doen; applyDocUpdate controleert opnieuw.
   const access = await getPageAccess(user, pageId);
-  if (access.page.kind === "database") throw new AccessError("Een database heeft geen tekst; gebruik de rijen.");
+  if (access.page.kind === "database") throw new AccessError("Een bord heeft geen tekst; gebruik de items.");
 
   const ed = await editor();
   const incoming = input.markdown !== undefined ? await ed.tryParseMarkdownToBlocks(input.markdown) : input.blocks!;

@@ -104,7 +104,7 @@ export type CellParse =
  */
 export function parseCellText(property: Property, text: string, people: { id: string; name: string; email?: string }[]): CellParse {
   const s = text.trim();
-  if (!isPastable(property)) return { ok: false, reason: "berekend veld" };
+  if (!isPastable(property)) return { ok: false, reason: "berekende kolom" };
   if (!s) return { ok: true, value: property.type === "checkbox" ? false : null };
   const byName = (name: string): Option | undefined => property.options?.find((o) => o.name.trim().toLowerCase() === name.trim().toLowerCase());
   switch (property.type) {

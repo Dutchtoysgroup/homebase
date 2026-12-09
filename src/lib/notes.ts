@@ -60,7 +60,7 @@ function rowSchema(data: { schema: DbSchema; rows: { id: string; props: Props }[
 export async function notesDatabaseFor(user: CurrentUser, requested?: string | null, opts: { create?: boolean } = { create: true }): Promise<string> {
   if (requested) {
     const access = await getPageAccess(user, requested);
-    if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError("Dit is geen database met notities.");
+    if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError("Dit is geen bord met notities.");
     return requested;
   }
   const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { notesPageId: true } });
@@ -79,7 +79,7 @@ export async function notesDatabaseFor(user: CurrentUser, requested?: string | n
     .where(and(eq(pages.spaceId, space.id), eq(pages.kind, "database"), isNull(pages.deletedAt)))
     .orderBy(asc(pages.createdAt));
   const found = candidates.find((c) => c.title.trim().toLowerCase() === "notities") ?? candidates.find((c) => isNotesDatabase(c.title));
-  if (!found && !opts.create) throw new AccessError("Je hebt nog geen database Notities. Open Notities in Homebase, of maak er een met create_database.");
+  if (!found && !opts.create) throw new AccessError("Je hebt nog geen Notities. Open Notities in Homebase, of maak er een met create_database.");
   const id = found?.id ?? (await createDatabase(user, { spaceId: space.id }, { title: "Notities", template: "notities" })).id;
   await db.update(users).set({ notesPageId: id }).where(eq(users.id, user.id));
   return id;
@@ -300,7 +300,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     if (opt) key = `list:${opt.id}`;
     else if (extra) key = extra.key;
     else if (SMART_NAMES[wanted] === "assigned" && !personal?.showAssigned)
-      throw new AccessError("Taken van borden en gedeelde databases staan uit. Zet ze aan met update_settings (showAssigned: true).");
+      throw new AccessError("Taken van borden en gedeelde borden staan uit. Zet ze aan met update_settings (showAssigned: true).");
     else if (SMART_NAMES[wanted]) key = SMART_NAMES[wanted];
     else if (folder) key = `folder:${folder.id}`;
     else
@@ -375,7 +375,7 @@ async function ensureNoteFields(user: CurrentUser, databaseId: string, wanted: W
   const data = await getDatabase(user, databaseId);
   const missing = wanted.filter((w) => !data.schema.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
   if (!missing.length) return data.schema;
-  if (!data.canEditSchema) throw new AccessError("Je mag de velden van deze database niet aanpassen.");
+  if (!data.canEditSchema) throw new AccessError("Je mag de kolommen van dit bord niet aanpassen.");
   return saveSchema(user, databaseId, { ...data.schema, properties: [...data.schema.properties, ...missing.map((m) => ({ id: newId("p"), name: m.name, type: m.type, ...(m.options ? { options: m.options } : {}) }))] }, data.schema);
 }
 const TASK_FIELDS: Wanted[] = [
@@ -618,7 +618,7 @@ export async function updateNote(
     if (input.deadline !== undefined && date) props[date.id] = deadlineValue(input.deadline);
     if (input.list !== undefined || input.pinned !== undefined) throw new AccessError("Deze taak staat niet in je Notities: een lijst of vastzetten kan hier niet.");
     if (role === "team" && (input.priority !== undefined || input.repeat !== undefined))
-      throw new AccessError("Dit is een taak van een bord of gedeelde database: prioriteit en herhaling stel je daar in.");
+      throw new AccessError("Dit is een taak van een bord of gedeeld bord: prioriteit en herhaling stel je daar in.");
     Object.assign(props, await extraProps(user, dbId, input));
     if (input.repeat && input.deadline === undefined && date && !(data.rows.find((r) => r.id === input.id)?.props[date.id] as { start?: string } | null)?.start) props[date.id] = { start: localToday() };
     await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
@@ -639,7 +639,7 @@ export async function updateNote(
   if (input.pinned !== undefined && pin) props[pin.id] = input.pinned;
   if (input.list !== undefined) {
     const listProp = noteListProperty(schema, notesViewOf(schema));
-    if (!listProp) throw new AccessError("Deze database heeft geen lijsten.");
+    if (!listProp) throw new AccessError("Dit bord heeft geen lijsten.");
     const name = input.list?.trim().toLowerCase();
     const opt = name && name !== "postvak in" ? listProp.options?.find((o) => o.name.toLowerCase() === name) : undefined;
     if (name && name !== "postvak in" && !opt) throw new AccessError(`Lijst "${input.list}" bestaat niet.`);
@@ -680,7 +680,7 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   const doneOption = status?.options?.find((o) => o.group === "done");
   // Een database van het team zonder status: het vinkje Klaar dat er al is (er komt niets bij).
   const teamBox = useStatus && !status ? noteDoneProperty(scoped) : null;
-  if (useStatus && !teamBox && (!status || !doneOption)) throw new AccessError("Deze database heeft geen status met Klaar.");
+  if (useStatus && !teamBox && (!status || !doneOption)) throw new AccessError("Dit bord heeft geen status met Klaar.");
   const doneValue = (schema: DbSchema): Props => {
     if (teamBox) return { [teamBox.id]: true };
     if (useStatus) return { [status!.id]: doneOption!.id };
@@ -696,7 +696,7 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
     return { next: null, undo: { status: before } };
   }
   const dueProp = useStatus ? statusDueProperty(scoped) : noteDueProperty(schema);
-  if (!dueProp) throw new AccessError("Deze database heeft geen datumveld voor de deadline.");
+  if (!dueProp) throw new AccessError("Dit bord heeft geen datumkolom voor de deadline.");
   const oldDue = (row.props[dueProp.id] as { start?: string } | null)?.start ?? null;
   // Het ankerpunt (dag van de maand) onthouden, zodat de 31e na februari weer de 31e wordt.
   const anchored = anchoredRepeat(oldDue, rule, localToday());
@@ -782,7 +782,7 @@ export async function rescheduleNote(user: CurrentUser, id: string, day: string)
   const data = await getDatabase(user, dbId);
   const schema = role === "notes" ? await ensureNoteFields(user, dbId, TASK_FIELDS) : data.schema;
   const due = role === "notes" ? noteDueProperty(schema) : statusDueProperty(rowSchema(data, id));
-  if (!due) throw new AccessError("Deze database heeft geen datumveld.");
+  if (!due) throw new AccessError("Dit bord heeft geen datumkolom.");
   const current = (data.rows.find((r) => r.id === id)?.props[due.id] as { start?: string } | null)?.start ?? "";
   await updateRow(user, id, { props: { [due.id]: { start: day + (current.length === 16 ? current.slice(10) : "") } } });
   return { ok: true };
@@ -807,9 +807,9 @@ export async function manageNoteLists(
 ) {
   const databaseId = await notesDatabaseFor(user, input.databaseId);
   const data = await getDatabase(user, databaseId);
-  if (!data.canEditSchema) throw new AccessError("Je mag de lijsten van deze database niet aanpassen.");
+  if (!data.canEditSchema) throw new AccessError("Je mag de lijsten van dit bord niet aanpassen.");
   const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
-  if (!listProp) throw new AccessError("Deze database heeft geen keuzeveld voor lijsten.");
+  if (!listProp) throw new AccessError("Dit bord heeft geen keuzekolom voor lijsten.");
   const options = listProp.options ?? [];
   const folders = listProp.folders ?? [];
   const name = input.name.trim();

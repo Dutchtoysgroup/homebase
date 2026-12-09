@@ -97,7 +97,7 @@ export function updateTray(state: FeedState) {
 
   items.push(
     { type: "separator" },
-    { label: "Overzicht", click: () => actions.open("/overzicht") },
+    { label: "Mijn werk", click: () => actions.open("/mijn-werk") },
     { label: "Notities & taken", click: () => actions.open("/notities") },
     { label: "Focus", click: () => actions.open("/focus") },
     { label: "Zoeken…", click: () => actions.search() },

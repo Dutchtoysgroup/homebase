@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CircleCheckBig, CornerDownLeft, FileText, House, Search, Trash2, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
+import { CircleCheckBig, CornerDownLeft, FileText, Search, Trash2, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
 import { addDatabaseRow, boardsForNewItem, quickAddMyWork, quickAddNoteAction, quickSearch } from "@/app/actions";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
@@ -39,10 +39,9 @@ const COMMANDS: Item[] = [
   { key: "c-borden", label: "Borden", icon: <Kanban aria-hidden />, href: "/borden" },
   { key: "c-nieuw-bord", label: "Nieuw bord", icon: <Plus aria-hidden />, href: "/borden?nieuw" },
   { key: "c-recepten", label: "Recepten voor automatiseringen", icon: <Zap aria-hidden />, href: "/automatiseringen" },
-  { key: "c-overzicht", label: "Overzicht", icon: <House aria-hidden />, href: "/overzicht" },
   { key: "c-notities", label: "Notities & taken", icon: <NotebookText aria-hidden />, href: "/notities" },
   { key: "c-vandaag", label: "Vandaag (Notities & taken)", icon: <CircleCheckBig aria-hidden />, href: "/notities?lijst=today" },
-  { key: "c-ruimte", label: "Nieuwe gedeelde ruimte", icon: <UsersRound aria-hidden />, href: "/ruimte/nieuw" },
+  { key: "c-ruimte", label: "Nieuw team", icon: <UsersRound aria-hidden />, href: "/ruimte/nieuw" },
   { key: "c-prullenbak", label: "Prullenbak", icon: <Trash2 aria-hidden />, href: "/prullenbak" },
 ];
 

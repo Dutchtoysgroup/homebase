@@ -95,7 +95,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
     } catch (e) {
       // Geen verbinding: dat zegt de verbindingsbalk al.
       if (isNetworkError(e)) setOffline();
-      else setError("Deze database kon niet geladen worden. Misschien heb je er geen toegang (meer) toe.");
+      else setError("Dit bord kon niet geladen worden. Misschien heb je er geen toegang (meer) toe.");
     }
   }, [databaseId, loadOpts]);
 
@@ -204,7 +204,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
           enqueue(...queue);
           return undefined;
         }
-        setError("Opslaan is niet gelukt. Ik heb de database opnieuw geladen; probeer het nog eens.");
+        setError("Opslaan is niet gelukt. Ik heb het bord opnieuw geladen; probeer het nog eens.");
         inFlight.current = 0;
         await reload();
         return undefined;
@@ -269,7 +269,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
         const self = d.related[d.id];
         return self ? { ...d, rows, related: { ...d.related, [d.id]: { ...self, rows } } } : { ...d, rows };
       });
-      pushUndo({ label: "Rij teruggezet", run: async () => { await restoreDatabaseRow(rowId); await reload(true); } });
+      pushUndo({ label: "Item teruggezet", run: async () => { await restoreDatabaseRow(rowId); await reload(true); } });
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
       return run(() => deleteDatabaseRow(rowId), [{ key: `row:${rowId}:delete`, label: `${title} verwijderen`, run: () => deleteDatabaseRow(rowId) }]);
     },
@@ -322,7 +322,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
         }
         if (!r.ok) {
           await reload(true);
-          setError(r.conflict ? "Iemand anders paste deze database net aan. Ik heb hem opnieuw geladen; probeer het nog eens." : r.error);
+          setError(r.conflict ? "Iemand anders paste dit bord net aan. Ik heb hem opnieuw geladen; probeer het nog eens." : r.error);
           return r;
         }
         setData((d) => (d ? { ...d, schema: r.schema } : d));
@@ -340,7 +340,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
       await step.run();
       return step.label;
     } catch {
-      setError("Terugdraaien is niet gelukt. Ik heb de database opnieuw geladen.");
+      setError("Terugdraaien is niet gelukt. Ik heb het bord opnieuw geladen.");
       await reload(true);
       return null;
     }

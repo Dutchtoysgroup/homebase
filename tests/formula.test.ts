@@ -108,7 +108,7 @@ describe("uitgerekende velden", () => {
     };
     const { errors } = computeRows([row("r1", "x", {})], loop, ctx);
     expect(errors.a ?? errors.b).toMatch(/zichzelf/);
-    expect(errors.c).toMatch(/geen veld/);
+    expect(errors.c).toMatch(/geen kolom/);
   });
 
   it("geeft het volgende ID-nummer", () => {

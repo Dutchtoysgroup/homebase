@@ -400,9 +400,9 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         editor.insertBlocks(blocks as any, at, "after");
       };
       const dbItem = (template: DbTemplate, aliases: string[]): DefaultReactSuggestionItem => ({
-        title: template === "leeg" ? "Database" : `Database: ${DB_TEMPLATE_LABELS[template]}`,
-        subtext: template === "leeg" ? "Lege tabel met eigen velden" : "Tabel, bord of kalender, midden op de pagina",
-        group: "Databases",
+        title: template === "leeg" ? "Bord" : template === "bord" ? DB_TEMPLATE_LABELS.bord : `Bord: ${DB_TEMPLATE_LABELS[template]}`,
+        subtext: template === "leeg" ? "Lege tabel met eigen kolommen" : "Tabel, bord of kalender, midden op de pagina",
+        group: "Borden",
         icon: menuIcon(DB_TEMPLATE_ICONS[template]),
         aliases: ["database", "tabel", "kalender", ...aliases],
         onItemClick: async () => {
@@ -410,14 +410,14 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
             const databaseId = await newInlineDatabase(pageId, template);
             insertAfterCursor([{ type: "database", props: { databaseId } }]);
           } catch {
-            alertOnce("De database kon niet gemaakt worden. Heb je bewerkrechten op deze pagina?");
+            alertOnce("Het bord kon niet gemaakt worden. Heb je bewerkrechten op deze pagina?");
           }
         },
       });
       const boardItem: DefaultReactSuggestionItem = {
         title: "Bord",
         subtext: "Items in groepen met eigenaar, status en datum, zoals in Monday",
-        group: "Databases",
+        group: "Borden",
         icon: menuIcon(DB_TEMPLATE_ICONS.bord),
         aliases: ["bord", "board", "monday", "project", "projecten", "planning"],
         onItemClick: async () => {
@@ -437,7 +437,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         {
           title: "Mijn notities",
           subtext: "Je notities als blok: vastgezet en recent, snel iets toevoegen",
-          group: "Databases",
+          group: "Borden",
           icon: menuIcon(NotebookPen),
           aliases: ["notities", "notes", "ticktick", "mijn notities"],
           onItemClick: async () => {
@@ -454,7 +454,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         {
           title: "Grafiek",
           subtext: "Telt items van een of meer borden per status, keuze, persoon of bord, of het verloop per week (voor een dashboard)",
-          group: "Databases",
+          group: "Borden",
           icon: menuIcon(ChartColumn),
           aliases: ["grafiek", "dashboard", "diagram", "chart", "taart", "staaf", "widget"],
           onItemClick: () => insertAfterCursor([{ type: "chart", props: {} }]),
@@ -462,7 +462,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         {
           title: "Kalender over borden",
           subtext: "De items van een of meer borden in één kalender, op hun deadline (voor een dashboard)",
-          group: "Databases",
+          group: "Borden",
           icon: menuIcon(CalendarDays),
           aliases: ["kalender", "agenda", "calendar", "dashboard", "widget", "planning", "deadlines"],
           onItemClick: () => insertAfterCursor([{ type: "calendar", props: {} }]),
@@ -470,7 +470,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         ...(["person", "workload", "battery", "deadlines", "updates"] as const).map((kind) => ({
           title: t(`werkblok.soort.${kind}`),
           subtext: t(`werkblok.menu.${kind}`),
-          group: "Databases",
+          group: "Borden",
           icon: menuIcon({ person: ListTodo, workload: Users, battery: BatteryMedium, deadlines: CalendarClock, updates: MessageSquare }[kind]),
           aliases: ["dashboard", "widget", "werkblok", ...t(`werkblok.zoek.${kind}`).split(" ")],
           onItemClick: () => insertAfterCursor([{ type: "work", props: { kind } }]),

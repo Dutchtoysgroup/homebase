@@ -81,7 +81,7 @@ export async function listActivity(user: CurrentUser, by: { rowId?: string; data
     if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
     databaseId = access.page.parentId;
   }
-  if (!databaseId) throw new AccessError("Geef een item of een database op.");
+  if (!databaseId) throw new AccessError("Geef een item of een bord op.");
   const { databaseScope } = await import("./databases");
   const { schema, perms, level } = await databaseScope(user, databaseId);
   const rows = await db

@@ -125,7 +125,7 @@ function FeedbackDialog({ enabled, onClose }: { enabled: boolean; onClose: () =>
                 maxLength={L.title}
                 minLength={L.titleMin}
                 required
-                placeholder={kind === "bug" ? "Bijvoorbeeld: opslaan lukt niet in een database" : kind === "feature" ? "Bijvoorbeeld: taken kunnen herhalen" : "Waar gaat het over?"}
+                placeholder={kind === "bug" ? "Bijvoorbeeld: opslaan lukt niet in een bord" : kind === "feature" ? "Bijvoorbeeld: taken kunnen herhalen" : "Waar gaat het over?"}
                 autoComplete="off"
               />
             </label>

@@ -82,7 +82,7 @@ export async function propertyUsage(user: CurrentUser, databaseId: string, prope
       const rel = s.properties.find((r) => r.id === p.rollup!.relation);
       if (rel?.relation?.databaseId !== databaseId) continue;
       const visible = await getPageAccessCached(user, o.id).then(() => true, () => false);
-      uses.push({ kind: "rollup", text: visible ? `Samentelling "${p.name}" in "${o.title || "Naamloos"}"` : "Een samentelling in een database die je niet kunt openen" });
+      uses.push({ kind: "rollup", text: visible ? `Samentelling "${p.name}" in "${o.title || "Naamloos"}"` : "Een samentelling in een bord dat je niet kunt openen" });
     }
   }
 

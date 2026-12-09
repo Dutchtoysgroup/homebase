@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
 
 /**
- * Startpunt (1.50): Overzicht, je dag in één oogopslag, bovenaan in de zijbalk. Daarvoor was dat Mijn werk (R17); dat
- * staat er direct onder. Het logo, inloggen en het openen van de desktop-app komen allemaal hier uit.
+ * Startpunt: Mijn werk (V4, 1.53), het enige startscherm, bovenaan in de zijbalk. Het logo, inloggen en het openen
+ * van de desktop-app komen allemaal hier uit.
  */
 export default function Home() {
-  redirect("/overzicht");
+  redirect("/mijn-werk");
 }

@@ -28,7 +28,7 @@ export async function setSpaceApiBlocked(user: CurrentUser, spaceId: string, blo
 export async function setBoardApiBlocked(user: CurrentUser, databaseId: string, blocked: boolean) {
   if (viaApi() && !blocked) throw new AccessError(REOPEN_IN_APP);
   const access = await getPageAccess(user, databaseId);
-  if (access.page.kind !== "database") throw new AccessError("Dit kan alleen bij een bord of database.");
+  if (access.page.kind !== "database") throw new AccessError("Dit kan alleen bij een bord.");
   const owner = (access.page.ownerId ?? access.page.createdBy) === user.id;
   if (!owner && !can.manage(access.level)) throw new AccessError("Alleen de eigenaar en wie volledige toegang heeft, mogen dit aanpassen.");
   if (access.page.apiBlocked !== blocked) {

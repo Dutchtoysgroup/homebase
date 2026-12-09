@@ -80,7 +80,7 @@ describe("MCP: pagina-inhoud lezen en schrijven", () => {
     const databaseId = await textDatabase();
     const r = await call("write_page_content", { pageId: databaseId, mode: "replace", markdown: "x" });
     expect(r.isError).toBe(true);
-    expect(r.content[0].text).toMatch(/database heeft geen tekst/);
+    expect(r.content[0].text).toMatch(/bord heeft geen tekst/);
   });
 });
 

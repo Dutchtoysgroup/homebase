@@ -14,7 +14,7 @@ import { AccessError, ensurePrivateSpace, type CurrentUser } from "./access";
 export const DEFAULT_ONBOARDING = {
   enabled: true,
   title: "Je eerste weken bij EXIT",
-  intro: "Vink af wat je gedaan hebt. Vragen? Stel ze aan je begeleider of in de teamruimte.",
+  intro: "Vink af wat je gedaan hebt. Vragen? Stel ze aan je begeleider of in het team.",
   items: [
     "Kennismaken met je begeleider en je buddy",
     "Inloggen in Box, Monday, Canva en Adobe",

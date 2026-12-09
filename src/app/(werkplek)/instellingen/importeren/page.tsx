@@ -33,14 +33,14 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
       <ImportForm
         targets={[
           ...(sidebar.privateSpace ? [{ id: sidebar.privateSpace.space.id, label: "Mijn privé-ruimte" }] : []),
-          ...teams.map((t) => ({ id: t.id, label: `Teamruimte ${t.name}` })),
+          ...teams.map((t) => ({ id: t.id, label: `Team ${t.name}` })),
         ]}
       />
 
       <MondayImportForm
         targets={[
           ...(sidebar.privateSpace ? [{ id: sidebar.privateSpace.space.id, label: "Mijn privé-ruimte" }] : []),
-          ...teams.map((t) => ({ id: t.id, label: `Teamruimte ${t.name}` })),
+          ...teams.map((t) => ({ id: t.id, label: `Team ${t.name}` })),
         ]}
       />
 

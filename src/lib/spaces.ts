@@ -40,7 +40,7 @@ export async function createSharedSpace(actor: CurrentUser, name: string) {
 /** Een gedeelde ruimte met zijn leden. Leden mogen meekijken wie erin zit; beheerders ook. */
 export async function getSharedSpace(actor: CurrentUser, spaceId: string) {
   const access = await getSpaceAccess(actor, spaceId);
-  if (access.space.kind !== "team") throw new AccessError("Dit is geen gedeelde ruimte.");
+  if (access.space.kind !== "team") throw new AccessError("Dit is geen team.");
   if (!can.read(access.level)) throw new AccessError("Je bent geen lid van deze ruimte.");
   const members = await db
     .select({ id: users.id, name: users.name, email: users.email, level: spaceMembers.level, role: spaceMembers.role })
@@ -54,7 +54,7 @@ export async function getSharedSpace(actor: CurrentUser, spaceId: string) {
 
 async function requireManager(actor: CurrentUser, spaceId: string) {
   const access = await getSpaceAccess(actor, spaceId);
-  if (access.space.kind !== "team") throw new AccessError("Dit is geen gedeelde ruimte.");
+  if (access.space.kind !== "team") throw new AccessError("Dit is geen team.");
   if (!can.manage(access.level)) throw new AccessError("Alleen leden met volledige toegang mogen de ruimte beheren.");
   return access;
 }
@@ -93,7 +93,7 @@ export async function trashSharedSpace(actor: CurrentUser, spaceId: string) {
 /** Teamruimte terugzetten, met precies de pagina's die samen met de ruimte zijn verwijderd. */
 export async function restoreSharedSpace(actor: CurrentUser, spaceId: string) {
   const space = await db.query.spaces.findFirst({ where: eq(spaces.id, spaceId) });
-  if (space?.kind !== "team") throw new AccessError("Dit is geen gedeelde ruimte.");
+  if (space?.kind !== "team") throw new AccessError("Dit is geen team.");
   if (!(await mayManageTeamSpace(actor, spaceId))) throw new AccessError("Alleen leden met volledige toegang mogen de ruimte terugzetten.");
   const at = space.deletedAt;
   if (!at) return;

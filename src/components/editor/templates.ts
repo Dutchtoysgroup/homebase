@@ -135,7 +135,7 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
     case "dashboard":
       // Drie grafieken naast en onder elkaar; klik op het tandwieltje om een database te kiezen.
       return [
-        p(t("Kies bij elke grafiek (tandwieltje) welke database hij telt. Voeg er meer toe met /grafiek.", { italic: true })),
+        p(t("Kies bij elke grafiek (tandwieltje) welk bord hij telt. Voeg er meer toe met /grafiek.", { italic: true })),
         {
           type: "columnList",
           children: [
@@ -163,7 +163,7 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
       return [
         p("Dit is je eigen werkplek. Alleen jij ziet hem, tenzij je iets deelt."),
         h(2, "Zo werk je hier"),
-        bullet(t("Typ / ", { bold: true }), "voor een menu met alle bloktypes: kopjes, lijsten, tabellen, afbeeldingen, kolommen en databases."),
+        bullet(t("Typ / ", { bold: true }), "voor een menu met alle bloktypes: kopjes, lijsten, tabellen, afbeeldingen, kolommen en borden."),
         bullet(t("Typ @ ", { bold: true }), "om naar een pagina of collega te verwijzen."),
         bullet(t("Sneltoetsen: ", { bold: true }), "# voor een kopje, - voor een lijst, 1. voor een genummerde lijst, [] voor een checkbox."),
         bullet(t("Slepen: ", { bold: true }), "pak een blok vast bij ⋮⋮ links ervan. Sleep het naast een ander blok voor kolommen."),

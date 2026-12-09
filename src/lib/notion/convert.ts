@@ -270,13 +270,13 @@ export function mapDatabase(db: Json, ctx: Pick<ConvertContext, "skip">): DbMapp
     const optMap = new Map<string, string>();
     // Binnen de grenzen van ons schema blijven (zie dbSchemaSchema): anders is de database na het importeren niet meer te openen.
     if (fields.length >= MAX_FIELDS) {
-      ctx.skip(`databasevelden boven de ${MAX_FIELDS}`);
+      ctx.skip(`Notion-velden boven de ${MAX_FIELDS}`);
       continue;
     }
-    name = name.trim().slice(0, 100) || "Naamloos veld";
+    name = name.trim().slice(0, 100) || "Naamloze kolom";
     const opts = (list: Json[] | undefined, group?: (o: Json, i: number) => StatusGroup): Option[] => {
       const all = list ?? [];
-      if (all.length > MAX_OPTIONS) ctx.skip(`keuzes boven de ${MAX_OPTIONS} in één veld`);
+      if (all.length > MAX_OPTIONS) ctx.skip(`keuzes boven de ${MAX_OPTIONS} in één kolom`);
       return all.slice(0, MAX_OPTIONS).map((o, i) => {
         const oid = newId("o");
         optMap.set(o.id, oid);
@@ -306,7 +306,7 @@ export function mapDatabase(db: Json, ctx: Pick<ConvertContext, "skip">): DbMapp
     else if (t === "url") property = { id, name, type: "url" };
     else if (AS_TEXT.has(t)) property = { id, name, type: "text" };
     else {
-      ctx.skip(`databasevelden van het type ${t}`);
+      ctx.skip(`Notion-velden van het type ${t}`);
       continue;
     }
     fields.push({ notionName, notionType: t, property });

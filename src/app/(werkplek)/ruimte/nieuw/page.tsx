@@ -3,14 +3,14 @@ import { createSharedSpace } from "@/app/actions";
 import { requireUser } from "@/lib/session";
 import { SubmitButton } from "@/components/SubmitButton";
 
-export const metadata = { title: "Nieuwe gedeelde ruimte" };
+export const metadata = { title: "Nieuw team" };
 
 export default async function NewSpacePage() {
   await requireUser();
   return (
     <article className="page page-plain">
       <header className="page-head">
-        <h1>Nieuwe gedeelde ruimte</h1>
+        <h1>Nieuw team</h1>
         <p className="muted">
           Een plek voor een team of project, zoals de Social Media Hub. Je krijgt zelf volledige toegang en voegt daarna
           collega&apos;s toe.

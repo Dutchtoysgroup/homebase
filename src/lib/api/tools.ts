@@ -192,7 +192,7 @@ export const TOOLS: Tool[] = [
       reminderEmail: z.boolean().optional().describe("Herinneringen over je eigen to-do's (vandaag en morgen) ook per mail, één mail per ochtend (standaard uit)"),
       deadlineMail: z.enum(["team", "aan", "uit"]).optional().describe("Deadlinemails over items waar jij in een personenkolom staat: team = zoals het team van het bord het instelde (standaard; voorlopig uit tot de teamlead ze aanzet), aan = altijd (ook voor borden in je privé-ruimte, 3 dagen ervoor en op de dag zelf), uit = nooit"),
       digest: z.enum(["uit", "dagelijks", "wekelijks"]).optional().describe("Overzichtsmail: uit (standaard), dagelijks op werkdagen of wekelijks op maandag, om 8 uur"),
-      showAssigned: z.boolean().optional().describe("Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken, Overzicht, herinneringen en my_tasks (standaard aan)"),
+      showAssigned: z.boolean().optional().describe("Taken van borden en gedeelde borden waar je bij staat ook tonen in Notities & taken, Overzicht, herinneringen en my_tasks (standaard aan)"),
       notificationPush: z
         .object(Object.fromEntries(["mention", "comment", "assigned", "share", "space", "automation", "change", "reminder"].map((k) => [k, z.boolean().optional()])) as Record<"mention" | "comment" | "assigned" | "share" | "space" | "automation" | "change" | "reminder", z.ZodOptional<z.ZodBoolean>>)
         .optional()
@@ -237,7 +237,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "search_pages",
-    description: "Zoek in titels, inhoud, veldwaarden (tekst, keuzes en personen op naam) en updates van alle pagina's, items en rijen waar je bij kunt (Nederlandse zoekfunctie, woorden als voorvoegsel). Elk resultaat heeft type (page, board, database, item, subitem, todo, note) en, bij items en to-do's, de status als je die kolom mag zien.",
+    description: "Zoek in titels, inhoud, veldwaarden (tekst, keuzes en personen op naam) en updates van alle pagina's, items en items waar je bij kunt (Nederlandse zoekfunctie, woorden als voorvoegsel). Elk resultaat heeft type (page, board, bord, item, subitem, todo, note) en, bij items en to-do's, de status als je die kolom mag zien.",
     input: z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(50).optional() }),
     write: false,
     run: async (user, { query, limit }) => {
@@ -248,7 +248,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "list_colleagues",
-    description: "Actieve collega's in Homebase (id, naam, e-mail, en awayUntil als iemand afwezig is), om mee te delen of in een persoonsveld te zetten.",
+    description: "Actieve collega's in Homebase (id, naam, e-mail, en awayUntil als iemand afwezig is), om mee te delen of in een persoonskolom te zetten.",
     input: z.object({}),
     write: false,
     run: async () => access.listColleagues(),
@@ -257,7 +257,7 @@ export const TOOLS: Tool[] = [
   // --- Pagina's --------------------------------------------------------------------------------
   tool({
     name: "get_page",
-    description: "Een pagina met zijn inhoud (standaard als Markdown), subpagina's, kruimelpad en je rechten. Voor een database: de velden en rijen. Voor een rij: ook de veldwaarden. Wie volledige toegang heeft, ziet ook met wie de pagina gedeeld is.",
+    description: "Een pagina met zijn inhoud (standaard als Markdown), subpagina's, kruimelpad en je rechten. Voor een bord: de kolommen en items. Voor een item: ook de veldwaarden. Wie volledige toegang heeft, ziet ook met wie de pagina gedeeld is.",
     input: z.object({
       pageId: uuid,
       format: z.enum(["markdown", "blocks"]).optional().describe("markdown (standaard, verliest kolommen en verwijzingen) of blocks (BlockNote-JSON, verliest niets)"),
@@ -332,7 +332,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "write_page_content",
-    description: "Schrijf de inhoud van een pagina: vervang alles (replace) of zet het achteraan (append). Geef Markdown, of BlockNote-blokken (zoals get_page met format=blocks ze geeft). Wordt samengevoegd met wat iemand tegelijk in de browser typt. Een grafiek voor een dashboard is een blok van type chart met props databaseId (het eerste bord), boards (JSON-tekst: een lijst met de id's van extra borden, maximaal 9; hun velden volgen het eerste bord op id of naam), kind (bar, donut, number of trend), groupBy (veld-id, @board = per bord of @statusGroup = per statusgroep), metric (count, sum:veld-id of avg:veld-id), split (true: staven per bord in stukjes), measure en weeks (bij trend: open, created of done; 8, 12 of 26 weken), title en onlyOpen. Uitrekenen zonder blok: get_board_chart. Een werkblok is een blok van type work met props kind (person, workload, battery, deadlines of updates), title, boards (JSON-tekst: lijst met bord-id's, maximaal 10), people (JSON-tekst: gebruikers-id's of @me = wie de pagina bekijkt; bij person en workload), overdue (bij deadlines: ook wat te laat is) en limit (bij updates). Uitrekenen zonder blok: get_board_work. Een kalender over borden is een blok van type calendar met props title, sources (JSON-tekst: een lijst van { databaseId, dateProperty (veld-id; leeg = de deadline van het bord), subitemDateProperty (veld-id, leeg = deadline van de subitems, null = geen subitems), groups (\"all\", \"top\" of een lijst met groep-id's) }, maximaal 10), colorBy (board, person, status of group), label (none, owner of parent), range (month of week), weekends (true/false), times (tijden tonen, standaard true), hideNames (itemnamen verbergen) en lowest (alleen de laagste subitems: een item met subitems toont alleen zijn subitems).",
+    description: "Schrijf de inhoud van een pagina: vervang alles (replace) of zet het achteraan (append). Geef Markdown, of BlockNote-blokken (zoals get_page met format=blocks ze geeft). Wordt samengevoegd met wat iemand tegelijk in de browser typt. Een grafiek voor een dashboard is een blok van type chart met props databaseId (het eerste bord), boards (JSON-tekst: een lijst met de id's van extra borden, maximaal 9; hun kolommen volgen het eerste bord op id of naam), kind (bar, donut, number of trend), groupBy (kolom-id, @board = per bord of @statusGroup = per statusgroep), metric (count, sum:kolom-id of avg:kolom-id), split (true: staven per bord in stukjes), measure en weeks (bij trend: open, created of done; 8, 12 of 26 weken), title en onlyOpen. Uitrekenen zonder blok: get_board_chart. Een werkblok is een blok van type work met props kind (person, workload, battery, deadlines of updates), title, boards (JSON-tekst: lijst met bord-id's, maximaal 10), people (JSON-tekst: gebruikers-id's of @me = wie de pagina bekijkt; bij person en workload), overdue (bij deadlines: ook wat te laat is) en limit (bij updates). Uitrekenen zonder blok: get_board_work. Een kalender over borden is een blok van type calendar met props title, sources (JSON-tekst: een lijst van { databaseId, dateProperty (kolom-id; leeg = de deadline van het bord), subitemDateProperty (kolom-id, leeg = deadline van de subitems, null = geen subitems), groups (\"all\", \"top\" of een lijst met groep-id's) }, maximaal 10), colorBy (board, person, status of group), label (none, owner of parent), range (month of week), weekends (true/false), times (tijden tonen, standaard true), hideNames (itemnamen verbergen) en lowest (alleen de laagste subitems: een item met subitems toont alleen zijn subitems).",
     input: z.object({
       pageId: uuid,
       mode: z.enum(["replace", "append"]),
@@ -367,7 +367,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "get_property_usage",
     description:
-      "Wat er van een veld (kolom) afhangt, vóór je het verwijdert: deadline- en statuskolom, weergaven, formulieren, formules, samentellingen (ook in andere databases), automatiseringen, regels per kolom en grafieken op pagina's. Bij verwijderen via update_database_schema ruimt Homebase verwijzingen in het schema op, gaan regels per kolom weg en gaan automatiseringen die het veld gebruiken uit.",
+      "Wat er van een kolom (kolom) afhangt, vóór je het verwijdert: deadline- en statuskolom, weergaven, formulieren, formules, samentellingen (ook in andere borden), automatiseringen, regels per kolom en grafieken op pagina's. Bij verwijderen via update_database_schema ruimt Homebase verwijzingen in het schema op, gaan regels per kolom weg en gaan automatiseringen die de kolom gebruiken uit.",
     input: z.object({ databaseId: uuid, propertyId: z.string().min(1).max(40) }),
     write: false,
     run: async (user, i) => ({ uses: await (await import("@/lib/property-usage")).propertyUsage(user, i.databaseId, i.propertyId) }),
@@ -408,7 +408,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "duplicate_page",
     description:
-      "Dupliceer een pagina, bord of database met alles eronder (subpagina's, items, inhoud, bestanden en de automatiseringen van de borden). De kopie heet \"<titel> (kopie)\" en komt direct onder het origineel als je daar mag bewerken, anders bovenaan in je privé-ruimte. rows: false = zonder items (alleen de opzet: kolommen, groepen, weergaven, sjablonen). automations: false = zonder automatiseringen. permissions: true = ook de rechten (wie welke kolommen en groepen ziet en aanpast, en met wie het gedeeld is); dat kan alleen met volledige toegang. Favorieten gaan nooit mee. Lezen van het origineel is genoeg.",
+      "Dupliceer een pagina of bord met alles eronder (subpagina's, items, inhoud, bestanden en de automatiseringen van de borden). De kopie heet \"<titel> (kopie)\" en komt direct onder het origineel als je daar mag bewerken, anders bovenaan in je privé-ruimte. rows: false = zonder items (alleen de opzet: kolommen, groepen, weergaven, sjablonen). automations: false = zonder automatiseringen. permissions: true = ook de rechten (wie welke kolommen en groepen ziet en aanpast, en met wie het gedeeld is); dat kan alleen met volledige toegang. Favorieten gaan nooit mee. Lezen van het origineel is genoeg.",
     input: z.object({ pageId: uuid, rows: z.boolean().optional(), automations: z.boolean().optional(), permissions: z.boolean().optional() }),
     write: true,
     run: async (user, { pageId, rows, automations, permissions }) => {
@@ -418,7 +418,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_board_schedule",
-    description: "De planning van een bord als waterval: per item begin, eind, duur (in werkdagen als het bord Alleen werkdagen heeft), waar het op wacht, wachttijd, speling, of het op het kritieke pad ligt, of het te vroeg begint, of het een mijlpaal is, en de basislijn met de afwijking (lateVsBaseline: positief = later klaar). Plus begin en eind van het project. dateProperty = veld-id van de datumkolom (standaard die van de tijdlijn of de eerste).",
+    description: "De planning van een bord als waterval: per item begin, eind, duur (in werkdagen als het bord Alleen werkdagen heeft), waar het op wacht, wachttijd, speling, of het op het kritieke pad ligt, of het te vroeg begint, of het een mijlpaal is, en de basislijn met de afwijking (lateVsBaseline: positief = later klaar). Plus begin en eind van het project. dateProperty = kolom-id van de datumkolom (standaard die van de tijdlijn of de eerste).",
     input: z.object({ boardId: uuid, dateProperty: z.string().max(40).optional() }),
     write: false,
     run: async (user, { boardId, dateProperty }) => (await import("@/lib/schedule")).boardSchedule(user, boardId, dateProperty),
@@ -495,14 +495,14 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "list_trash",
-    description: "Pagina's in de prullenbak die je mag terugzetten. Gedeelde ruimtes in de prullenbak: list_trashed_spaces.",
+    description: "Pagina's in de prullenbak die je mag terugzetten. Teams in de prullenbak: list_trashed_spaces.",
     input: z.object({}),
     write: false,
     run: async (user) => access.listTrash(user),
   }),
   tool({
     name: "list_trashed_spaces",
-    description: "Gedeelde ruimtes in de prullenbak die je mag terugzetten (met restore_shared_space).",
+    description: "Teams in de prullenbak die je mag terugzetten (met restore_shared_space).",
     input: z.object({}),
     write: false,
     run: async (user) => spacesLib.listTrashedSpaces(user),
@@ -553,7 +553,7 @@ export const TOOLS: Tool[] = [
   // --- Databases -------------------------------------------------------------------------------
   tool({
     name: "create_database",
-    description: `Maak een database (tabel, bord, kalender) als pagina. Sjablonen: ${DB_TEMPLATES.join(", ")}. Met template "bord" krijg je een bord in de stijl van Monday: items in groepen (de keuzes van de kolom Groep), met kolommen Eigenaar, Status en Datum. Op een bord kun je per kolom en per groep afschermen wie hem ziet of aanpast (set_board_permission).`,
+    description: `Maak een bord als pagina (tabel, kalender of met groepen). Sjablonen: ${DB_TEMPLATES.join(", ")}. Met template "bord" krijg je een bord in de stijl van Monday: items in groepen (de keuzes van de kolom Groep), met kolommen Eigenaar, Status en Datum. Op een bord kun je per kolom en per groep afschermen wie hem ziet of aanpast (set_board_permission).`,
     input: z.object({ ...target, template: z.enum(DB_TEMPLATES).optional(), title: z.string().max(300).optional() }),
     write: true,
     run: async (user, i) => {
@@ -561,7 +561,7 @@ export const TOOLS: Tool[] = [
       const page = await dbs.createDatabase(
         user,
         await where(user, i),
-        { template, title: i.title ?? (template === "leeg" ? "Database" : DB_TEMPLATE_LABELS[template]) },
+        { template, title: i.title ?? (template === "leeg" || template === "bord" ? "Bord" : DB_TEMPLATE_LABELS[template]) },
       );
       return { id: page.id, url: `/p/${page.id}` };
     },
@@ -600,7 +600,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "export_database_excel",
-    description: "Een database of bord als Excel-bestand (.xlsx, base64): één blad met alle items en subitems (met groep, hoofditem en alle kolommen) en een blad met alle updates. Alleen wat jij mag zien.",
+    description: "Een bord als Excel-bestand (.xlsx, base64): één blad met alle items en subitems (met groep, hoofditem en alle kolommen) en een blad met alle updates. Alleen wat jij mag zien.",
     input: z.object({ databaseId: uuid }),
     write: false,
     run: async (user, { databaseId }) => {
@@ -658,14 +658,14 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_database",
-    description: "Velden, weergaven en alle rijen van een database. Elke rij heeft `values` (op veld- en optienaam) en `props` (op id).",
+    description: "Kolommen, weergaven en alle items van een bord. Elke item heeft `values` (op kolom- en optienaam) en `props` (op id).",
     input: z.object({ databaseId: uuid }),
     write: false,
     run: async (user, { databaseId }) => databaseView(user, databaseId),
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de velden en weergaven van een database (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number (numberFormat plain/euro/percent; numberUnit = eigen eenheid achter het getal, bv. \"stuks\"; numberSummary = wat er op een bord onder de groep staat: sum, avg, median, min, max, count of none), select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam of als https-link, bijvoorbeeld naar Box; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen database met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn; fn min/max werkt ook op datums (vroegste/laatste); onlyOpen: true telt alleen gekoppelde rijen die niet klaar of gestopt zijn, bv. fn min op een deadline = volgende deadline), en op een bord met subitems per veld level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy, completedTime (Afgerond op: Homebase zet het tijdstip als de status in de groep klaar komt en maakt het leeg als hij terug gaat; bij een nieuw veld krijgen items die al klaar zijn het moment uit het activiteitenlog). Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible, hidden (kolom-id's die de weergave verbergt; op een bord zijn de weergaven de tabbladen boven het bord), colorRules en mine (Mijn weergave: iedereen ziet alleen de items waar hij of zij in een persoonskolom staat, ook via subitems; zonder opgeslagen weergave met mine heeft elk bord een ingebouwd tabblad Mijn weergave). Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuwe rij krijgt als er niets is ingevuld. Een bord kan board.itemName hebben: hoe een item daar heet (bv. campagne); de knop en de eerste kolom heten dan zo. Planning (waterval): schedule.workdays (alleen werkdagen: weekend en sluitingsdagen tellen niet mee), schedule.lagProperty (veld-id van een getalkolom met de wachttijd in dagen na wat een item op wacht; negatief = overlap) en schedule.milestoneProperty (veld-id van een vinkjeskolom: aangevinkt = mijlpaal, een ruit op de tijdlijn). Op een bord kan een groep (een keuze van het groepveld) archive: true hebben: een archiefgroep, die in de app standaard dicht staat en zijn items pas laadt als je hem openklapt (get_database geeft wel altijd alle rijen).",
+    description: "Vervang de kolommen en weergaven van een bord (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number (numberFormat plain/euro/percent; numberUnit = eigen eenheid achter het getal, bv. \"stuks\"; numberSummary = wat er op een bord onder de groep staat: sum, avg, median, min, max, count of none), select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam of als https-link, bijvoorbeeld naar Box; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen bord met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn; fn min/max werkt ook op datums (vroegste/laatste); onlyOpen: true telt alleen gekoppelde items die niet klaar of gestopt zijn, bv. fn min op een deadline = volgende deadline), en op een bord met subitems per kolom level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy, completedTime (Afgerond op: Homebase zet het tijdstip als de status in de groep klaar komt en maakt het leeg als hij terug gaat; bij een nieuw kolom krijgen items die al klaar zijn het moment uit het activiteitenlog). Weergaven: table, board, calendar, form (formulier, zie get_form), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible, hidden (kolom-id's die de weergave verbergt; op een bord zijn de weergaven de tabbladen boven het bord), colorRules en mine (Mijn weergave: iedereen ziet alleen de items waar hij of zij in een persoonskolom staat, ook via subitems; zonder opgeslagen weergave met mine heeft elk bord een ingebouwd tabblad Mijn weergave). Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuw item krijgt als er niets is ingevuld. Een bord kan board.itemName hebben: hoe een item daar heet (bv. campagne); de knop en de eerste kolom heten dan zo. Planning (waterval): schedule.workdays (alleen werkdagen: weekend en sluitingsdagen tellen niet mee), schedule.lagProperty (kolom-id van een getalkolom met de wachttijd in dagen na wat een item op wacht; negatief = overlap) en schedule.milestoneProperty (kolom-id van een vinkjeskolom: aangevinkt = mijlpaal, een ruit op de tijdlijn). Op een bord kan een groep (een keuze van het groepveld) archive: true hebben: een archiefgroep, die in de app standaard dicht staat en zijn items pas laadt als je hem openklapt (get_database geeft wel altijd alle items).",
     input: z.object({ databaseId: uuid, schema: z.object({ properties: z.array(z.unknown()), views: z.array(z.unknown()), locked: z.boolean().optional() }) }),
     write: true,
     run: async (user, i) => {
@@ -675,14 +675,14 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "set_board_column_width",
-    description: "Zet de breedte van een kolom in de hoofdtabel van een bord (in pixels, 60 tot 800), voor iedereen die het bord opent. column is een veld-id of veldnaam, of \"title\" voor de kolom met de naam van het item. width null zet de standaardbreedte terug.",
+    description: "Zet de breedte van een kolom in de hoofdtabel van een bord (in pixels, 60 tot 800), voor iedereen die het bord opent. column is een kolom-id of kolomnaam, of \"title\" voor de kolom met de naam van het item. width null zet de standaardbreedte terug.",
     input: z.object({ databaseId: uuid, column: z.string().min(1), width: z.number().int().min(60).max(800).nullable() }),
     write: true,
     run: async (user, i) => {
       const { schema } = await dbs.getDatabase(user, i.databaseId);
       if (!schema.board) throw new AccessError("Kolombreedtes zijn er alleen op een bord.");
       const key = i.column === "title" ? "title" : (schema.properties.find((p) => p.id === i.column) ?? schema.properties.find((p) => p.name.toLowerCase() === i.column.toLowerCase()))?.id;
-      if (!key) throw new AccessError(`Onbekend veld "${i.column}".`);
+      if (!key) throw new AccessError(`Onbekende kolom "${i.column}".`);
       const widths = { ...(schema.board.widths ?? {}) };
       if (i.width === null) delete widths[key];
       else widths[key] = i.width;
@@ -692,10 +692,10 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_database_option",
-    description: "Voeg een optie toe aan een keuze-, meerkeuze- of statusveld.",
+    description: "Voeg een optie toe aan een keuze-, meerkeuze- of statuskolom.",
     input: z.object({
       databaseId: uuid,
-      property: z.string().min(1).describe("Veld-id of veldnaam"),
+      property: z.string().min(1).describe("Kolom-id of kolomnaam"),
       name: z.string().min(1).max(100),
       color: z.enum(COLORS).optional(),
       group: z.enum(["todo", "doing", "done", "closed"]).optional().describe("Alleen voor status: te doen, bezig, klaar of gesloten (zoals Geannuleerd: niet open en niet klaar)"),
@@ -704,14 +704,14 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => {
       const data = await dbs.getDatabase(user, i.databaseId);
       const prop = data.schema.properties.find((p) => p.id === i.property) ?? data.schema.properties.find((p) => p.name.toLowerCase() === i.property.toLowerCase());
-      if (!prop) throw new AccessError(`Onbekend veld "${i.property}".`);
+      if (!prop) throw new AccessError(`Onbekende kolom "${i.property}".`);
       const option = { id: `opt_${crypto.randomUUID().slice(0, 8)}`, name: i.name, color: i.color ?? "gray", ...(i.group ? { group: i.group } : {}) };
       return dbs.addOption(user, i.databaseId, prop.id, option);
     },
   }),
   tool({
     name: "add_row",
-    description: "Voeg een rij toe aan een database. `values` mag op veldnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD, relaties als rij-id of titel, bestanden als https-link (werkbestanden staan in Box; hier komt de link). Formules, samentellingen, ID en gemaakt/bewerkt rekent Homebase zelf uit. Tekstvelden mogen tot 100.000 tekens; is een waarde langer, dan krijg je een fout en wordt er niets opgeslagen.",
+    description: "Voeg een item toe aan een bord. `values` mag op kolomnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD, relaties als item-id of titel, bestanden als https-link (werkbestanden staan in Box; hier komt de link). Formules, samentellingen, ID en gemaakt/bewerkt rekent Homebase zelf uit. Tekstkolommen mogen tot 100.000 tekens; is een waarde langer, dan krijg je een fout en wordt er niets opgeslagen.",
     input: z.object({ databaseId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
     write: true,
     run: async (user, i) => dbs.createRow(user, i.databaseId, { title: i.title, props: await rowProps(i.databaseId, user, i.values) }),
@@ -729,7 +729,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_rows",
-    description: "Voeg veel rijen tegelijk toe (tot 200), bijvoorbeeld bij een overstap uit Notion of Excel. Elke rij is { title, values } zoals bij add_row. Eerst worden alle rijen gecontroleerd; klopt er één niet, dan wordt er niets toegevoegd en krijg je per rij de fout. Sjablonen worden niet toegepast.",
+    description: "Voeg veel items tegelijk toe (tot 200), bijvoorbeeld bij een overstap uit Notion of Excel. Elke item is { title, values } zoals bij add_row. Eerst worden alle items gecontroleerd; klopt er één niet, dan wordt er niets toegevoegd en krijg je per item de fout. Sjablonen worden niet toegepast.",
     input: z.object({
       databaseId: uuid,
       rows: z.array(z.object({ title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() })).min(1).max(200),
@@ -746,7 +746,7 @@ export const TOOLS: Tool[] = [
           return null;
         }
       });
-      if (errors.length) throw new AccessError(`Er is niets toegevoegd: ${errors.length} van de ${i.rows.length} rijen kloppen niet. ${errors.slice(0, 10).map((e) => `Rij ${e.index + 1}${e.title ? ` (${e.title})` : ""}: ${e.error}`).join(" · ")}`);
+      if (errors.length) throw new AccessError(`Er is niets toegevoegd: ${errors.length} van de ${i.rows.length} items kloppen niet. ${errors.slice(0, 10).map((e) => `Item ${e.index + 1}${e.title ? ` (${e.title})` : ""}: ${e.error}`).join(" · ")}`);
       const created: { id: string; title: string }[] = [];
       for (const [index, r] of prepared.entries()) {
         try {
@@ -754,7 +754,7 @@ export const TOOLS: Tool[] = [
           created.push({ id: row.id, title: row.title });
         } catch (e) {
           // Halverwege mis (bijvoorbeeld rechten veranderd): zeg precies wat er wel staat.
-          throw new AccessError(`Rij ${index + 1} kon niet worden toegevoegd (${e instanceof Error ? e.message : String(e)}). De ${created.length} rijen ervoor staan er wel: ${created.map((c) => c.id).join(", ")}`);
+          throw new AccessError(`Item ${index + 1} kon niet worden toegevoegd (${e instanceof Error ? e.message : String(e)}). De ${created.length} items ervoor staan er wel: ${created.map((c) => c.id).join(", ")}`);
         }
       }
       return { added: created.length, rows: created };
@@ -762,19 +762,19 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_row",
-    description: "Wijzig de titel en/of velden van een rij. Alleen de genoemde velden veranderen. Tekstvelden mogen tot 100.000 tekens; is een waarde langer, dan krijg je een fout en verandert er niets.",
+    description: "Wijzig de titel en/of kolommen van een item. Alleen de genoemde kolommen veranderen. Tekstkolommen mogen tot 100.000 tekens; is een waarde langer, dan krijg je een fout en verandert er niets.",
     input: z.object({ rowId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
     write: true,
     run: async (user, i) => {
       const a = await access.getPageAccess(user, i.rowId);
-      if (a.page.kind !== "row" || !a.page.parentId) throw new AccessError("Dit is geen rij in een database.");
+      if (a.page.kind !== "row" || !a.page.parentId) throw new AccessError("Dit is geen item in een bord.");
       await dbs.updateRow(user, i.rowId, { title: i.title, props: await rowProps(a.page.parentId, user, i.values) });
       return { ok: true };
     },
   }),
   tool({
     name: "update_rows",
-    description: "Meerdere rijen van één database in één keer aanpassen (zoals meerdere items selecteren op een bord): dezelfde velden krijgen bij elke rij dezelfde waarde, op veldnaam zoals bij update_row. Ook om items naar een andere groep te zetten (het groepveld). Een rij die je niet mag aanpassen, wordt overgeslagen en staat in skipped. Hoogstens 200 rijen.",
+    description: "Meerdere items van één bord in één keer aanpassen (zoals meerdere items selecteren op een bord): dezelfde kolommen krijgen bij elk item dezelfde waarde, op kolomnaam zoals bij update_row. Ook om items naar een andere groep te zetten (het groepveld). Een item die je niet mag aanpassen, wordt overgeslagen en staat in skipped. Hoogstens 200 items.",
     input: z.object({ databaseId: uuid, rowIds: z.array(uuid).min(1).max(200), values: z.record(z.string(), z.unknown()) }),
     write: true,
     run: async (user, i) => {
@@ -784,7 +784,7 @@ export const TOOLS: Tool[] = [
       for (const rowId of [...new Set(i.rowIds)]) {
         try {
           const a = await access.getPageAccess(user, rowId);
-          if (a.page.kind !== "row" || a.page.parentId !== i.databaseId) throw new AccessError("Deze rij hoort niet bij deze database.");
+          if (a.page.kind !== "row" || a.page.parentId !== i.databaseId) throw new AccessError("Dit item hoort niet bij dit bord.");
           await dbs.updateRow(user, rowId, { props });
           updated++;
         } catch (e) {
@@ -797,14 +797,14 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "delete_row",
-    description: "Verwijder een rij (gaat naar de prullenbak).",
+    description: "Verwijder een item (gaat naar de prullenbak).",
     input: z.object({ rowId: uuid }),
     write: true,
     run: async (user, { rowId }) => (await dbs.deleteRow(user, rowId), { ok: true }),
   }),
   tool({
     name: "move_row",
-    description: "Zet een rij vóór een andere rij (of achteraan met beforeRowId null).",
+    description: "Zet een item vóór een ander item (of achteraan met beforeRowId null).",
     input: z.object({ rowId: uuid, beforeRowId: uuid.nullable() }),
     write: true,
     run: async (user, i) => (await dbs.moveRow(user, i.rowId, i.beforeRowId), { ok: true }),
@@ -952,7 +952,7 @@ export const TOOLS: Tool[] = [
   // --- Mijn taken ------------------------------------------------------------------------------
   tool({
     name: "my_tasks",
-    description: "Je openstaande taken, zoals Vandaag en Volgende 7 dagen op het scherm Notities & taken: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en (als showAssigned aan staat) taken van borden en gedeelde databases waar je bij staat. source: own, notes of assigned. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Voor notities, lijsten en filters: list_notes.",
+    description: "Je openstaande taken, zoals Vandaag en Volgende 7 dagen op het scherm Notities & taken: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en (als showAssigned aan staat) taken van borden en gedeelde borden waar je bij staat. source: own, notes of assigned. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Voor notities, lijsten en filters: list_notes.",
     input: z.object({}),
     write: false,
     run: async (user) => dbs.myTasks(user),
@@ -1033,7 +1033,7 @@ export const TOOLS: Tool[] = [
 
   tool({
     name: "follow_page",
-    description: "Volg een pagina of item (following: true) of stop met volgen (false). Volgers krijgen een melding bij elke update en bij wijzigingen in de velden.",
+    description: "Volg een pagina of item (following: true) of stop met volgen (false). Volgers krijgen een melding bij elke update en bij wijzigingen in de kolommen.",
     input: z.object({ pageId: uuid, following: z.boolean().optional().describe("Standaard true") }),
     write: true,
     run: async (user, { pageId, following }) => (await import("@/lib/follows")).setFollow(user, pageId, following ?? true),
@@ -1054,7 +1054,7 @@ export const TOOLS: Tool[] = [
 
   tool({
     name: "get_backlinks",
-    description: "Pagina's die naar deze pagina verwijzen: met een @-verwijzing of link in hun tekst, of rijen met een relatie ernaar. Alleen wat je zelf kunt openen.",
+    description: "Pagina's die naar deze pagina verwijzen: met een @-verwijzing of link in hun tekst, of items met een relatie ernaar. Alleen wat je zelf kunt openen.",
     input: z.object({ pageId: uuid }),
     write: false,
     run: async (user, { pageId }) => ({ links: await (await import("@/lib/backlinks")).getBacklinks(user, pageId) }),
@@ -1063,14 +1063,14 @@ export const TOOLS: Tool[] = [
   // --- Sjablonen voor rijen ---------------------------------------------------------------------
   tool({
     name: "save_row_as_template",
-    description: "Bewaar een rij (met zijn velden en de tekst op zijn pagina) als sjabloon in zijn database. De sjablonen staan in get_database onder templates. `title` is de naam die nieuwe rijen krijgen (standaard de naam van de rij); daarin wordt {datum} vervangen door de datum van vandaag. Met default: true wordt het het standaardsjabloon: elke nieuwe rij die iemand in de app maakt, begint ermee.",
+    description: "Bewaar een item (met zijn kolommen en de tekst op zijn pagina) als sjabloon in zijn bord. De sjablonen staan in get_database onder templates. `title` is de naam die nieuwe items krijgen (standaard de naam van het item); daarin wordt {datum} vervangen door de datum van vandaag. Met default: true wordt het het standaardsjabloon: elke nieuwe item die iemand in de app maakt, begint ermee.",
     input: z.object({ rowId: uuid, name: z.string().min(1).max(100), title: z.string().max(300).optional(), default: z.boolean().optional() }),
     write: true,
     run: async (user, i) => (await import("@/lib/row-templates")).saveRowAsTemplate(user, i.rowId, i.name, { title: i.title, isDefault: i.default }),
   }),
   tool({
     name: "update_row_template",
-    description: "Pas een sjabloon aan: naam, titel voor nieuwe rijen ({datum} = vandaag), standaardwaarden (values, op veldnaam zoals bij add_row; vervangt alle waarden van het sjabloon) of default (true = standaardsjabloon, false = niet meer). De tekst van een sjabloon verander je door er een rij van te maken, die aan te passen en opnieuw te bewaren.",
+    description: "Pas een sjabloon aan: naam, titel voor nieuwe items ({datum} = vandaag), standaardwaarden (values, op kolomnaam zoals bij add_row; vervangt alle waarden van het sjabloon) of default (true = standaardsjabloon, false = niet meer). De tekst van een sjabloon verander je door er een item van te maken, die aan te passen en opnieuw te bewaren.",
     input: z.object({
       databaseId: uuid,
       templateId: z.string().min(1).max(40),
@@ -1090,7 +1090,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_row_from_template",
-    description: "Maak een nieuwe rij uit een sjabloon van de database (velden en tekst). Zonder templateId: het standaardsjabloon. Met title en values (op veldnaam, zoals bij add_row) overschrijf je de naam en waarden van het sjabloon.",
+    description: "Maak een nieuw item uit een sjabloon van het bord (kolommen en tekst). Zonder templateId: het standaardsjabloon. Met title en values (op kolomnaam, zoals bij add_row) overschrijf je de naam en waarden van het sjabloon.",
     input: z.object({
       databaseId: uuid,
       templateId: z.string().min(1).max(40).optional(),
@@ -1108,7 +1108,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "delete_row_template",
-    description: "Verwijder een sjabloon uit een database.",
+    description: "Verwijder een sjabloon uit een bord.",
     input: z.object({ databaseId: uuid, templateId: z.string().min(1).max(40) }),
     write: true,
     run: async (user, i) => ((await (await import("@/lib/row-templates")).deleteTemplate(user, i.databaseId, i.templateId)), { ok: true }),
@@ -1116,7 +1116,7 @@ export const TOOLS: Tool[] = [
 
   tool({
     name: "export_page",
-    description: "Een pagina als één Markdown-document, met subpages: true ook alle subpagina's en databases eronder (bijvoorbeeld een stageverslag). In de app kan het ook als PDF of Word.",
+    description: "Een pagina als één Markdown-document, met subpages: true ook alle subpagina's en borden eronder (bijvoorbeeld een stageverslag). In de app kan het ook als PDF of Word.",
     input: z.object({ pageId: uuid, subpages: z.boolean().optional() }),
     write: false,
     run: async (user, { pageId, subpages }) => {
@@ -1144,7 +1144,7 @@ export const TOOLS: Tool[] = [
   // --- Urenregistratie --------------------------------------------------------------------------
   tool({
     name: "start_timer",
-    description: "Start je timer op een rij of item (voor de tijdregistratie). Een andere lopende timer van jou stopt eerst.",
+    description: "Start je timer op een item (voor de tijdregistratie). Een andere lopende timer van jou stopt eerst.",
     input: z.object({ rowId: uuid }),
     write: true,
     run: async (user, { rowId }) => (await import("@/lib/time-tracking")).startTimer(user, rowId),
@@ -1158,7 +1158,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "log_time",
-    description: "Vul achteraf tijd in op een rij of item: aantal minuten op een dag.",
+    description: "Vul achteraf tijd in op een item: aantal minuten op een dag.",
     input: z.object({ rowId: uuid, minutes: z.number().int().min(1).max(1440), day, note: z.string().max(300).optional() }),
     write: true,
     run: async (user, i) => (await import("@/lib/time-tracking")).logTime(user, i.rowId, { minutes: i.minutes, day: i.day, note: i.note }),
@@ -1298,7 +1298,7 @@ export const TOOLS: Tool[] = [
   // --- Formulieren ------------------------------------------------------------------------------
   tool({
     name: "get_form",
-    description: "Een formulier van een database (een weergave van het type form): titel, uitleg en vragen met hun veld-id, soort, keuzes en of ze verplicht zijn. Formulieren maak en wijzig je met update_database_schema (view.type \"form\", view.form met title, description, questions [{property, label, required}], audience members/everyone, closed).",
+    description: "Een formulier van een bord (een weergave van het type form): titel, uitleg en vragen met hun kolom-id, soort, keuzes en of ze verplicht zijn. Formulieren maak en wijzig je met update_database_schema (view.type \"form\", view.form met title, description, questions [{property, label, required}], audience members/everyone, closed).",
     input: z.object({ databaseId: uuid, viewId: z.string().min(1).max(40) }),
     write: false,
     run: async (user, { databaseId, viewId }) => {
@@ -1308,7 +1308,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "submit_form",
-    description: "Vul een formulier in; dat maakt een nieuwe rij. answers per veld-id uit get_form (\"title\" voor de naam). Waarden zoals bij add_row: keuzes als optie-id, datums als {start}, personen als lijst van id's.",
+    description: "Vul een formulier in; dat maakt een nieuw item. answers per kolom-id uit get_form (\"title\" voor de naam). Waarden zoals bij add_row: keuzes als optie-id, datums als {start}, personen als lijst van id's.",
     input: z.object({ databaseId: uuid, viewId: z.string().min(1).max(40), answers: z.record(z.string().max(40), z.unknown()) }),
     write: true,
     run: async (user, { databaseId, viewId, answers }) => (await import("@/lib/forms")).submitForm(user, databaseId, viewId, answers),
@@ -1427,7 +1427,7 @@ export const TOOLS: Tool[] = [
   // --- Reacties en updates --------------------------------------------------------------------
   tool({
     name: "list_comments",
-    description: "De updates op een pagina of op een item van een bord of database: gesprekken met hun antwoorden, oudste eerst. Vastgezette gesprekken staan bovenaan (pinnedAt). Opgeloste gesprekken hebben resolvedAt. Per update likedBy (duim omhoog), seenBy (wie hem zag), teams (genoemde teams) en attachments (bijlagen: \"bestand-id/naam\", te openen via /api/files/bestand-id, of een https-link). body is Markdown (zie add_comment).",
+    description: "De updates op een pagina of op een item van een bord: gesprekken met hun antwoorden, oudste eerst. Vastgezette gesprekken staan bovenaan (pinnedAt). Opgeloste gesprekken hebben resolvedAt. Per update likedBy (duim omhoog), seenBy (wie hem zag), teams (genoemde teams) en attachments (bijlagen: \"bestand-id/naam\", te openen via /api/files/bestand-id, of een https-link). body is Markdown (zie add_comment).",
     input: z.object({ pageId: uuid }),
     write: false,
     run: async (user, { pageId }) => {
@@ -1446,7 +1446,7 @@ export const TOOLS: Tool[] = [
       parentId: uuid.optional().describe("Antwoord op dit gesprek (id van een reactie erin)"),
       quote: z.string().max(500).optional().describe("Reageer op dit stuk tekst van de pagina (alleen bij een nieuw gesprek)"),
       mention: z.array(person).max(20).optional().describe("Collega's om te noemen"),
-      mentionTeams: z.array(z.string().min(1).max(200)).max(10).optional().describe("Teams (gedeelde ruimtes waar je in zit) om te noemen, op naam of id: alle leden die de pagina kunnen openen krijgen een melding. Zet @Teamnaam ook in de tekst."),
+      mentionTeams: z.array(z.string().min(1).max(200)).max(10).optional().describe("Teams waar je in zit, om te noemen, op naam of id: alle leden die de pagina kunnen openen krijgen een melding. Zet @Teamnaam ook in de tekst."),
     }),
     write: true,
     run: async (user, i) => {
@@ -1518,7 +1518,7 @@ export const TOOLS: Tool[] = [
   // --- Meldingen ------------------------------------------------------------------------------
   tool({
     name: "list_notifications",
-    description: "Je inbox (nieuwste eerst): wie je noemde met @, een update bij jouw werk schreef, iets met je deelde, je aan een ruimte toevoegde of je in een persoonsveld zette. tab: all (standaard), mentions (Ik ben genoemd), assigned (Toegewezen) of saved (Bewaard); unreadOnly voor alleen ongelezen; before (tijdstip) om verder terug te bladeren. Per melding saved, itemOf (de database als het om een item gaat) en canReply: dan kun je antwoorden met add_comment, met parentId = details.commentId. Met het aantal ongelezen per tabblad.",
+    description: "Je inbox (nieuwste eerst): wie je noemde met @, een update bij jouw werk schreef, iets met je deelde, je aan een ruimte toevoegde of je in een persoonskolom zette. tab: all (standaard), mentions (Ik ben genoemd), assigned (Toegewezen) of saved (Bewaard); unreadOnly voor alleen ongelezen; before (tijdstip) om verder terug te bladeren. Per melding saved, itemOf (het bord als het om een item gaat) en canReply: dan kun je antwoorden met add_comment, met parentId = details.commentId. Met het aantal ongelezen per tabblad.",
     input: z.object({ limit: z.number().int().min(1).max(100).optional(), tab: z.enum(["all", "mentions", "assigned", "saved"]).optional(), unreadOnly: z.boolean().optional(), before: z.iso.datetime().optional() }),
     write: false,
     run: async (user, { limit, tab, unreadOnly, before }) => {
@@ -1627,7 +1627,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "get_board_chart",
     description:
-      "Reken een grafiek uit over een of meer borden (maximaal 10), zoals het grafiekblok op een dashboardpagina. kind: bar of donut (per groep), number (één getal) of trend (verloop per week uit het activiteitenlog). groupBy: een veld-id van het eerste bord (de andere borden volgen op dezelfde id of dezelfde naam), @board (per bord) of @statusGroup (Te doen, Bezig, Klaar; standaard). metric: count, sum:veld-id of avg:veld-id. onlyOpen: alleen wat niet klaar is. Bij trend: measure open (open items aan het eind van elke week), created (nieuwe items per week) of done (items die die week klaar kwamen), en weeks (8, 12 of 26). Geeft points (label, value, en perBoard bij meer borden) en total, of bij trend per week (maandag) een value. skipped = borden zonder het gekozen veld. Telt alleen items (geen subitems), tenzij het veld over subitems gaat. Met jouw rechten.",
+      "Reken een grafiek uit over een of meer borden (maximaal 10), zoals het grafiekblok op een dashboardpagina. kind: bar of donut (per groep), number (één getal) of trend (verloop per week uit het activiteitenlog). groupBy: een kolom-id van het eerste bord (de andere borden volgen op dezelfde id of dezelfde naam), @board (per bord) of @statusGroup (Te doen, Bezig, Klaar; standaard). metric: count, sum:kolom-id of avg:kolom-id. onlyOpen: alleen wat niet klaar is. Bij trend: measure open (open items aan het eind van elke week), created (nieuwe items per week) of done (items die die week klaar kwamen), en weeks (8, 12 of 26). Geeft points (label, value, en perBoard bij meer borden) en total, of bij trend per week (maandag) een value. skipped = borden zonder het gekozen kolom. Telt alleen items (geen subitems), tenzij de kolom over subitems gaat. Met jouw rechten.",
     input: z.object({
       boardIds: z.array(uuid).min(1).max(10),
       kind: z.enum(["bar", "donut", "number", "trend"]),
@@ -1663,21 +1663,21 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "revert_activity",
-    description: "Zet één wijziging uit het activiteitenlog terug (id uit get_activity, alleen als canRevert): het veld krijgt weer de waarde van daarvoor.",
+    description: "Zet één wijziging uit het activiteitenlog terug (id uit get_activity, alleen als canRevert): de kolom krijgt weer de waarde van daarvoor.",
     input: z.object({ id: uuid }),
     write: true,
     run: async (user, { id }) => (await import("@/lib/activity")).revertActivity(user, id),
   }),
   tool({
     name: "list_deleted_rows",
-    description: "Verwijderde rijen van een database, om terug te zetten met restore_row.",
+    description: "Verwijderde items van een bord, om terug te zetten met restore_row.",
     input: z.object({ databaseId: uuid }),
     write: false,
     run: async (user, { databaseId }) => dbs.deletedRows(user, databaseId),
   }),
   tool({
     name: "restore_row",
-    description: "Zet een verwijderde rij terug in zijn database.",
+    description: "Zet een verwijderde item terug in zijn bord.",
     input: z.object({ rowId: uuid }),
     write: true,
     run: async (user, { rowId }) => (await dbs.restoreRow(user, rowId), { ok: true }),
@@ -1686,7 +1686,7 @@ export const TOOLS: Tool[] = [
   // --- Gedeelde ruimtes ------------------------------------------------------------------------
   tool({
     name: "create_shared_space",
-    description: "Maak een gedeelde ruimte; jij krijgt volledige toegang en kunt collega's toevoegen.",
+    description: "Maak een team; jij krijgt volledige toegang en kunt collega's toevoegen.",
     input: z.object({ name: z.string().min(1).max(80) }),
     write: true,
     run: async (user, { name }) => {
@@ -1696,56 +1696,64 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_shared_space",
-    description: "Een gedeelde ruimte (team) met zijn leden, hun niveau en hun rol (member of lead = teamlead), en in space de teamstandaard voor deadlinemails (deadlineMail aan/uit, deadlineMailDays dagen vooraf).",
+    description: "Een team met zijn leden, hun niveau en hun rol (member of lead = teamlead), en in space de teamstandaard voor deadlinemails (deadlineMail aan/uit, deadlineMailDays dagen vooraf).",
     input: z.object({ spaceId: uuid }),
     write: false,
     run: async (user, { spaceId }) => spacesLib.getSharedSpace(user, spaceId),
   }),
   tool({
+    name: "get_team_overview",
+    description:
+      "Teamoverzicht van een team waar je lid van bent (zoals bovenaan de teampagina): alleen borden in het team en borden die met het team gedeeld zijn, met jouw rechten. Per bord open, te laat en procent klaar; open werk per teamlid (open, te laat, deze week); wat te laat is en de deadlines van deze week (elk hoogstens 15); de nieuwste updates. Wat niet met het team gedeeld is, telt nergens mee. team = id of naam.",
+    input: z.object({ team: z.string().min(1).max(200) }),
+    write: false,
+    run: async (user, { team }) => (await import("@/lib/team-overview")).teamOverview(user, await teamId(user, team)),
+  }),
+  tool({
     name: "rename_shared_space",
-    description: "Hernoem een gedeelde ruimte (volledige toegang nodig).",
+    description: "Hernoem een team (volledige toegang nodig).",
     input: z.object({ spaceId: uuid, name: z.string().min(1).max(80) }),
     write: true,
     run: async (user, i) => (await spacesLib.renameSharedSpace(user, i.spaceId, i.name), { ok: true }),
   }),
   tool({
     name: "set_shared_space_icon",
-    description: "Geef een gedeelde ruimte een emoji als icoon (null haalt hem weg). Voor leden met volledige toegang en beheerders.",
+    description: "Geef een team een emoji als icoon (null haalt hem weg). Voor leden met volledige toegang en beheerders.",
     input: z.object({ spaceId: uuid, icon: z.string().min(1).max(16).nullable() }),
     write: true,
     run: async (user, i) => (await spacesLib.setSharedSpaceIcon(user, i.spaceId, i.icon), { ok: true }),
   }),
   tool({
     name: "trash_shared_space",
-    description: "Verplaats een gedeelde ruimte met al zijn pagina's naar de prullenbak (30 dagen terug te zetten). Voor leden met volledige toegang en beheerders.",
+    description: "Verplaats een team met al zijn pagina's naar de prullenbak (30 dagen terug te zetten). Voor leden met volledige toegang en beheerders.",
     input: z.object({ spaceId: uuid }),
     write: true,
     run: async (user, { spaceId }) => (await spacesLib.trashSharedSpace(user, spaceId), { ok: true }),
   }),
   tool({
     name: "restore_shared_space",
-    description: "Zet een gedeelde ruimte uit de prullenbak terug, met de pagina's die samen met de ruimte zijn verwijderd.",
+    description: "Zet een team uit de prullenbak terug, met de pagina's die samen met de ruimte zijn verwijderd.",
     input: z.object({ spaceId: uuid }),
     write: true,
     run: async (user, { spaceId }) => (await spacesLib.restoreSharedSpace(user, spaceId), { ok: true }),
   }),
   tool({
     name: "set_shared_space_member",
-    description: "Voeg een collega toe aan een gedeelde ruimte, wijzig diens niveau, of haal hem eruit (level null).",
+    description: "Voeg een collega toe aan een team, wijzig diens niveau, of haal hem eruit (level null).",
     input: z.object({ spaceId: uuid, person, level: level.nullable() }),
     write: true,
     run: async (user, i) => (await spacesLib.setSharedSpaceMember(user, i.spaceId, await colleagueId(i.person), i.level), { ok: true }),
   }),
   tool({
     name: "set_team_lead",
-    description: "Maak een lid van een gedeelde ruimte teamlead (lead: true) of weer gewoon lid (false). Een teamlead krijgt volledige toegang en mag open werk van leden overdragen. Volledige toegang nodig.",
+    description: "Maak een lid van een team teamlead (lead: true) of weer gewoon lid (false). Een teamlead krijgt volledige toegang en mag open werk van leden overdragen. Volledige toegang nodig.",
     input: z.object({ spaceId: uuid, person, lead: z.boolean() }),
     write: true,
     run: async (user, i) => (await spacesLib.setTeamLead(user, i.spaceId, await colleagueId(i.person), i.lead), { ok: true }),
   }),
   tool({
     name: "transfer_team_work",
-    description: "Draag het open werk van een lid over aan een ander lid van dezelfde gedeelde ruimte, bijvoorbeeld bij een vertrek: in elk item en subitem in de ruimte komt de nieuwe persoon op de plek van de oude in de personenkolommen. Klaar of gesloten werk blijft staan. Voor teamleads en leden met volledige toegang. Geeft het aantal overgedragen (moved) en overgeslagen (skipped) items.",
+    description: "Draag het open werk van een lid over aan een ander lid van dezelfde team, bijvoorbeeld bij een vertrek: in elk item en subitem in de ruimte komt de nieuwe persoon op de plek van de oude in de personenkolommen. Klaar of gesloten werk blijft staan. Voor teamleads en leden met volledige toegang. Geeft het aantal overgedragen (moved) en overgeslagen (skipped) items.",
     input: z.object({ spaceId: uuid, from: person, to: person }),
     write: true,
     run: async (user, i) => spacesLib.transferTeamWork(user, i.spaceId, await colleagueId(i.from), await colleagueId(i.to)),
@@ -1753,7 +1761,7 @@ export const TOOLS: Tool[] = [
 
   tool({
     name: "preview_work_handover",
-    description: "Werk overdragen bij vertrek (R37), eerst bekijken: wat er van een collega overgaat binnen de teamruimtes die je beheert (beheerder: alle teamruimtes; met spaceId alleen die ruimte). Geeft openItems (open items en subitems), automations (die de collega maakte), boards (waarvan de collega eigenaar is), privateReminders (persoonlijke herinneringen op items: gaan niet mee, privé).",
+    description: "Werk overdragen bij vertrek (R37), eerst bekijken: wat er van een collega overgaat binnen de teams die je beheert (beheerder: alle teams; met spaceId alleen die ruimte). Geeft openItems (open items en subitems), automations (die de collega maakte), boards (waarvan de collega eigenaar is), privateReminders (persoonlijke herinneringen op items: gaan niet mee, privé).",
     input: z.object({ person, spaceId: uuid.optional() }),
     write: false,
     // Wie al vertrokken is (account uit), staat niet meer bij de collega's: dan op id.
@@ -1761,7 +1769,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "transfer_work_on_leaving",
-    description: "Werk overdragen bij vertrek (R37), in één keer: binnen de teamruimtes die je beheert (beheerder: alle; met spaceId alleen die ruimte) gaan open items en subitems (items), de automatiseringen (automations) en het eigenaarschap van borden (boards) naar de opvolger, alleen waar die het bord mag bewerken. Elk onderdeel staat standaard aan. Privé blijft privé: persoonlijke herinneringen gaan niet mee. De privé-ruimte gaat nooit mee. Alleen beheerders: deactivate (account uitzetten). Geeft per onderdeel wat er gebeurde, en lines als korte zinnen.",
+    description: "Werk overdragen bij vertrek (R37), in één keer: binnen de teams die je beheert (beheerder: alle; met spaceId alleen die ruimte) gaan open items en subitems (items), de automatiseringen (automations) en het eigenaarschap van borden (boards) naar de opvolger, alleen waar die het bord mag bewerken. Elk onderdeel staat standaard aan. Privé blijft privé: persoonlijke herinneringen gaan niet mee. De privé-ruimte gaat nooit mee. Alleen beheerders: deactivate (account uitzetten). Geeft per onderdeel wat er gebeurde, en lines als korte zinnen.",
     input: z.object({ from: person, to: person, spaceId: uuid.optional(), items: z.boolean().optional(), automations: z.boolean().optional(), boards: z.boolean().optional(), deactivate: z.boolean().optional() }),
     write: true,
     run: async (user, i) => {
@@ -1774,14 +1782,14 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "set_team_deadline_mail",
-    description: "Stel de standaard voor deadlinemails van een team (gedeelde ruimte) in: on = krijgen eigenaren van items een mail (voor elk team voorlopig uit tot iemand het aanzet), days = hoeveel dagen vooraf de eerste mail gaat (0, 1, 2, 3, 5 of 7; op de dag zelf altijd). Leden kunnen zelf afwijken. Voor teamleads en leden met volledige toegang.",
+    description: "Stel de standaard voor deadlinemails van een team in: on = krijgen eigenaren van items een mail (voor elk team voorlopig uit tot iemand het aanzet), days = hoeveel dagen vooraf de eerste mail gaat (0, 1, 2, 3, 5 of 7; op de dag zelf altijd). Leden kunnen zelf afwijken. Voor teamleads en leden met volledige toegang.",
     input: z.object({ spaceId: uuid, on: z.boolean().optional(), days: z.number().int().optional() }),
     write: true,
     run: async (user, i) => spacesLib.setTeamDeadlineMail(user, i.spaceId, { on: i.on, days: i.days }),
   }),
   tool({
     name: "set_board_mail_muted",
-    description: "Geen deadlinemails meer over een bord of database (muted: true), of weer wel (false). Meldingen in Homebase blijven. Zonder databaseId: de lijst van borden waar je geen mails meer over krijgt.",
+    description: "Geen deadlinemails meer over een bord (muted: true), of weer wel (false). Meldingen in Homebase blijven. Zonder databaseId: de lijst van borden waar je geen mails meer over krijgt.",
     input: z.object({ databaseId: uuid.optional(), muted: z.boolean().optional() }),
     write: true,
     run: async (user, i) => {
@@ -1794,7 +1802,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "block_api_access",
     description:
-      "Maak een ruimte (spaceId) of een bord of database (databaseId) niet beschikbaar via de API en de MCP, ook niet met jouw sleutel (R32). Daarna kun je er via de API niets meer mee, en verdwijnt het uit zoekresultaten, overzichten en meldingen in de API. Weer beschikbaar maken kan alleen in Homebase zelf (bij het bord: Eigenaar → API en MCP; bij een ruimte: de pagina van de ruimte). Mag wie de ruimte of het bord beheert.",
+      "Maak een ruimte (spaceId) of een bord (databaseId) niet beschikbaar via de API en de MCP, ook niet met jouw sleutel (R32). Daarna kun je er via de API niets meer mee, en verdwijnt het uit zoekresultaten, overzichten en meldingen in de API. Weer beschikbaar maken kan alleen in Homebase zelf (bij het bord: Eigenaar → API en MCP; bij een ruimte: de pagina van de ruimte). Mag wie de ruimte of het bord beheert.",
     input: z.object({ spaceId: uuid.optional(), databaseId: uuid.optional() }).refine((i) => Boolean(i.spaceId) !== Boolean(i.databaseId), "Geef óf spaceId óf databaseId."),
     write: true,
     run: async (user, i) => {
@@ -1818,7 +1826,7 @@ export const TOOLS: Tool[] = [
   // --- Beheer (alleen beheerders) ---------------------------------------------------------------
   tool({
     name: "admin_overview",
-    description: "Beheer: alle gebruikers (naam, e-mail, beheerder, actief), de teamruimtes waar je zelf lid van bent en het beheerlog. Geen inzage in privé-pagina's of in ruimtes waar je niet voor bent uitgenodigd.",
+    description: "Beheer: alle gebruikers (naam, e-mail, beheerder, actief), de teams waar je zelf lid van bent en het beheerlog. Geen inzage in privé-pagina's of in ruimtes waar je niet voor bent uitgenodigd.",
     input: z.object({}),
     write: false,
     adminOnly: true,
@@ -1850,7 +1858,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "admin_set_team_member",
-    description: "Beheer: voeg iemand toe aan een gedeelde ruimte, wijzig diens niveau of haal hem eruit (level null). Alleen in ruimtes waar je zelf volledige toegang hebt.",
+    description: "Beheer: voeg iemand toe aan een team, wijzig diens niveau of haal hem eruit (level null). Alleen in ruimtes waar je zelf volledige toegang hebt.",
     input: z.object({ spaceId: uuid, person, level: level.nullable() }),
     write: true,
     adminOnly: true,
@@ -1868,7 +1876,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "admin_create_test_user",
     description:
-      "Beheer: maak een testgebruiker (naam, eventueel beheerder, en lid van gedeelde ruimtes waar je zelf volledige toegang hebt). Hij kan niet inloggen; een beheerder bekijkt Homebase als hem via Beheer, Bekijk als.",
+      "Beheer: maak een testgebruiker (naam, eventueel beheerder, en lid van teams waar je zelf volledige toegang hebt). Hij kan niet inloggen; een beheerder bekijkt Homebase als hem via Beheer, Bekijk als.",
     input: z.object({
       name: z.string().min(1).max(80),
       isAdmin: z.boolean().optional(),

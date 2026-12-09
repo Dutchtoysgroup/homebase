@@ -15,7 +15,7 @@ export default async function TrashPage() {
     <article className="page page-plain">
       <header className="page-head">
         <h1>Prullenbak</h1>
-        <p className="muted">Verwijderde pagina&apos;s en gedeelde ruimtes, met wat erin stond. Na 30 dagen worden ze definitief opgeruimd.</p>
+        <p className="muted">Verwijderde pagina&apos;s en teams, met wat erin stond. Na 30 dagen worden ze definitief opgeruimd.</p>
       </header>
       {items.length === 0 && spaces.length === 0 && <div className="empty-state"><Trash2 aria-hidden />De prullenbak is leeg.</div>}
       {spaces.length > 0 && <div className="tablewrap" style={{ marginBottom: 16 }}>

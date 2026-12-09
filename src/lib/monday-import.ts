@@ -137,7 +137,7 @@ export interface MondayImportInput {
 export async function startMondayImport(actor: CurrentUser, input: MondayImportInput, deps: { fetchImpl?: typeof fetch } = {}): Promise<{ jobId: string; done: Promise<void> }> {
   if (!actor.active) throw new AccessError("Je account staat uit.");
   const { space, level } = await getSpaceAccess(actor, input.targetSpaceId);
-  if (!can.edit(level)) throw new AccessError("Je kunt alleen importeren in je eigen privé-ruimte of een teamruimte waar je mag bewerken.");
+  if (!can.edit(level)) throw new AccessError("Je kunt alleen importeren in je eigen privé-ruimte of een team waar je mag bewerken.");
   if (input.parentId) {
     const parent = await getPageAccess(actor, input.parentId);
     if (parent.space.id !== space.id || !can.edit(parent.level)) throw new AccessError("Je mag onder deze pagina niets maken.");

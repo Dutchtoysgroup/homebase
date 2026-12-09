@@ -100,7 +100,7 @@ export async function importFromNotion(opts: {
     } catch (e) {
       // Gekoppelde databases (linked views) kan de API niet lezen.
       if (e instanceof NotionError && (e.status === 404 || e.status === 400)) {
-        skip("gekoppelde databases (alleen een weergave van een andere database)");
+        skip("gekoppelde databases in Notion (alleen een weergave van een andere database)");
         return;
       }
       throw e;
@@ -118,7 +118,7 @@ export async function importFromNotion(opts: {
     };
     if (!add(node)) return;
     const rows = await client.queryDatabase(id);
-    log(`Database: ${node.title || "Naamloos"} (${rows.length} rijen)`);
+    log(`Bord: ${node.title || "Naamloos"} (${rows.length} items)`);
     for (const row of rows) {
       const rowNode: Node = { notionId: row.id, kind: "row", title: pageTitle(row), icon: icon(row), parent: id, blocks: [], page: row };
       if (!add(rowNode)) continue;
@@ -146,7 +146,7 @@ export async function importFromNotion(opts: {
       await visit(opts.rootId, "database", null, 0);
     } else throw e;
   }
-  log(`Opgehaald: ${nodes.size} pagina's en rijen (${client.requests} verzoeken aan Notion).`);
+  log(`Opgehaald: ${nodes.size} pagina's en items (${client.requests} verzoeken aan Notion).`);
 
   // --- Pagina's aanmaken -------------------------------------------------------------------
   // Gaat er vanaf hier iets mis, dan gaat alles wat al is aangemaakt naar de prullenbak (geen halve import).
@@ -285,7 +285,7 @@ export async function startNotionImport(
   if (!input.token.trim()) throw new AccessError("Plak het token van je Notion-integratie.");
   // Alleen in je eigen privé-ruimte of een teamruimte waar je zelf mag bewerken; nooit in de ruimte van een ander.
   const { space: target, level } = await getSpaceAccess(actor, input.targetSpaceId);
-  if (!can.edit(level)) throw new AccessError("Je kunt alleen importeren in je eigen privé-ruimte of een teamruimte waar je mag bewerken.");
+  if (!can.edit(level)) throw new AccessError("Je kunt alleen importeren in je eigen privé-ruimte of een team waar je mag bewerken.");
 
   // Eerst controleren of het token klopt en de pagina gedeeld is, zodat je dat meteen hoort (issue #6) in plaats van
   // pas in het log van een mislukte taak.

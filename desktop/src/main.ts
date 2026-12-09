@@ -417,7 +417,7 @@ function buildMenu() {
       label: "Ga",
       submenu: [
         { label: "Werkplek", accelerator: "CmdOrCtrl+Shift+H", click: () => openInApp("/") },
-        { label: "Overzicht", click: () => openInApp("/overzicht") },
+        { label: "Mijn werk", click: () => openInApp("/mijn-werk") },
         { label: "Notities & taken", accelerator: "CmdOrCtrl+Shift+T", click: () => openInApp("/notities") },
         { label: "Focus", accelerator: "CmdOrCtrl+Shift+F", click: () => openInApp("/focus") },
         { label: "Nieuwe pagina", accelerator: "CmdOrCtrl+Alt+N", click: () => void openNewPage() },

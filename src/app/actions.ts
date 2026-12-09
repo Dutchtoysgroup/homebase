@@ -308,7 +308,7 @@ export async function setShowAssigned(show: boolean) {
   const user = await requireUser();
   await (await import("@/lib/settings")).setSettings(user, { showAssigned: Boolean(show) });
   revalidatePath("/notities");
-  revalidatePath("/overzicht");
+  revalidatePath("/mijn-werk");
 }
 
 /** Notities & taken: een toegewezen taak (bord of gedeelde database) verzetten of hernoemen. */
@@ -509,7 +509,7 @@ export async function newDatabase(form: FormData) {
   const spaceId = form.get("spaceId") ? id.parse(str(form, "spaceId")) : undefined;
   const template = dbTemplate.parse(str(form, "template") || "leeg");
   const { DB_TEMPLATE_LABELS } = await import("@/lib/db-templates");
-  const page = await dbs.createDatabase(user, { parentId, spaceId }, { template, title: template === "leeg" ? "" : DB_TEMPLATE_LABELS[template] });
+  const page = await dbs.createDatabase(user, { parentId, spaceId }, { template, title: template === "leeg" ? "" : template === "bord" ? "Bord" : DB_TEMPLATE_LABELS[template] });
   revalidatePath("/", "layout");
   redirect(`/p/${page.id}`);
 }
@@ -631,7 +631,7 @@ export async function newInlineDatabase(parentId: string, template: string) {
   const user = await requireUser();
   const t = dbTemplate.parse(template);
   const { DB_TEMPLATE_LABELS } = await import("@/lib/db-templates");
-  const page = await dbs.createDatabase(user, { parentId: id.parse(parentId) }, { template: t, title: t === "leeg" ? "Database" : DB_TEMPLATE_LABELS[t] });
+  const page = await dbs.createDatabase(user, { parentId: id.parse(parentId) }, { template: t, title: t === "leeg" || t === "bord" ? "Bord" : DB_TEMPLATE_LABELS[t] });
   revalidatePath("/", "layout");
   return page.id;
 }
@@ -1428,8 +1428,8 @@ export async function restartTourAction() {
   const user = await requireUser();
   await (await import("@/lib/settings")).setTourDone(user, false);
   revalidatePath("/", "layout");
-  // De rondleiding begint bij Overzicht, het startpunt.
-  redirect("/overzicht");
+  // De rondleiding begint bij Mijn werk, het startpunt.
+  redirect("/mijn-werk");
 }
 
 // ---- Activiteitenlog (4.6) ----

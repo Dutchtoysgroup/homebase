@@ -70,7 +70,7 @@ export async function timeTotalsForDatabase(user: CurrentUser, databaseId: strin
 
 async function requireRowEdit(user: CurrentUser, pageId: string) {
   const access = await getPageAccess(user, pageId);
-  if (access.page.kind !== "row") throw new AccessError("Tijd houd je bij op een rij of item.");
+  if (access.page.kind !== "row") throw new AccessError("Tijd houd je bij op een item.");
   if (!can.edit(access.level) || access.page.deletedAt) throw new AccessError("Je mag dit item niet bewerken.");
   return access;
 }
@@ -147,7 +147,7 @@ export async function myWeek(user: CurrentUser, weekStart: string, now = new Dat
   const rows = await db2;
   const parentIds = [...new Set(rows.map((r) => r.parentId).filter((x): x is string => Boolean(x)))];
   const parents = parentIds.length ? await db.select({ id: pages.id, title: pages.title }).from(pages).where(inArray(pages.id, parentIds)) : [];
-  const parentTitle = new Map(parents.map((p) => [p.id, p.title || "Naamloze database"]));
+  const parentTitle = new Map(parents.map((p) => [p.id, p.title || "Naamloos bord"]));
   const local = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
   const entries: WeekEntry[] = rows.map((r) => ({
     id: r.id,

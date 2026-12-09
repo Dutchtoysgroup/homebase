@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { ArrowRightLeft, Crown, MailCheck, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowRightLeft, Crown, MailCheck, Settings2, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
 import { renameSharedSpace, setSharedSpaceMember, setTeamLeadAction, trashSharedSpace } from "@/app/actions";
 import { AccessError, listColleagues } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
@@ -13,8 +13,10 @@ import { DeadlineMail } from "./DeadlineMail";
 import { ApiAccess } from "./ApiAccess";
 import { t } from "@/lib/teksten";
 import { daysBeforeLabel } from "@/lib/digest-model";
+import { teamOverview } from "@/lib/team-overview";
+import { TeamOverviewView } from "./TeamOverview";
 
-export const metadata = { title: "Ruimte beheren" };
+export const metadata = { title: "Team" };
 
 const LEVEL_OPTIONS = ["read", "comment", "edit", "full"] as const;
 
@@ -39,7 +41,10 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
   const { space, canManage, members } = data;
   const leads = members.filter((m) => m.role === "lead");
   const memberIds = new Set(members.map((m) => m.id));
-  const candidates = canManage ? (await listColleagues()).filter((c) => !memberIds.has(c.id)) : [];
+  const [candidates, overview] = await Promise.all([
+    canManage ? listColleagues().then((all) => all.filter((c) => !memberIds.has(c.id))) : Promise.resolve([]),
+    teamOverview(user, space.id),
+  ]);
 
   return (
     <article className="page page-plain">
@@ -49,15 +54,20 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
           <h1>{space.name}</h1>
         </div>
         <p className="muted">
-          Gedeelde ruimte · {members.length} {members.length === 1 ? "lid" : "leden"}
-          {leads.length > 0 && <> · Teamlead: {leads.map((l) => l.name).join(", ")}</>}. Leden zien alle pagina&apos;s in deze ruimte.
+          Team · {members.length} {members.length === 1 ? "lid" : "leden"}
+          {leads.length > 0 && <> · Teamlead: {leads.map((l) => l.name).join(", ")}</>}. Leden zien alle pagina&apos;s en borden in dit team.
         </p>
       </header>
+
+      {/* V3: eerst hoe het werk ervoor staat, daaronder het beheer. */}
+      <TeamOverviewView data={overview} now={new Date()} />
+
+      <h2 className="team-beheer"><Settings2 aria-hidden /> {t("teamOverzicht.beheer")}</h2>
 
       {canManage && (
         <form action={renameSharedSpace} className="row" style={{ marginBottom: 8 }}>
           <input type="hidden" name="spaceId" value={space.id} />
-          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="name" defaultValue={space.name} aria-label="Naam van de ruimte" required maxLength={80} style={{ flex: "1 1 260px", maxWidth: 360 }} />
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="name" defaultValue={space.name} aria-label="Naam van het team" required maxLength={80} style={{ flex: "1 1 260px", maxWidth: 360 }} />
           <SubmitButton className="btn">Naam opslaan</SubmitButton>
         </form>
       )}
@@ -131,7 +141,7 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
               <SubmitButton className="btn primary">Toevoegen</SubmitButton>
             </form>
           ) : (
-            <div className="empty-state">Iedereen die al eens heeft ingelogd, zit al in deze ruimte.</div>
+            <div className="empty-state">Iedereen die al eens heeft ingelogd, zit al in dit team.</div>
           )}
           <p className="muted" style={{ fontSize: 13 }}>Een collega verschijnt hier na de eerste keer inloggen in Homebase.</p>
         </section>
@@ -161,7 +171,7 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
           <h2><ArrowRightLeft aria-hidden /> Werk overdragen</h2>
           <p className="muted">
             Gaat iemand weg of wisselt het werk van eigenaar? In één keer gaan de open items en subitems, de automatiseringen
-            en de borden van de ene collega in deze ruimte naar de andere. Werk dat al klaar is, blijft zoals het is.
+            en de borden van de ene collega in dit team naar de andere. Werk dat al klaar is, blijft zoals het is.
           </p>
           <WorkHandover spaceId={space.id} people={members.map((m) => ({ id: m.id, name: m.name }))} />
         </section>
@@ -169,14 +179,14 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
 
       {canManage && (
         <section className="section">
-          <h2><Trash2 aria-hidden /> Ruimte verwijderen</h2>
+          <h2><Trash2 aria-hidden /> Team verwijderen</h2>
           <p className="muted">
-            De ruimte gaat met al zijn pagina&apos;s naar de prullenbak en verdwijnt bij alle leden uit de zijbalk. Je kunt hem
-            30 dagen lang terugzetten vanuit de prullenbak; daarna is hij definitief weg.
+            Het team gaat met al zijn pagina&apos;s en borden naar de prullenbak en verdwijnt bij alle leden uit de zijbalk. Je kunt het
+            30 dagen lang terugzetten vanuit de prullenbak; daarna is het definitief weg.
           </p>
           <form action={trashSharedSpace}>
             <input type="hidden" name="spaceId" value={space.id} />
-            <ConfirmSubmit><Trash2 aria-hidden /> Ruimte verwijderen</ConfirmSubmit>
+            <ConfirmSubmit><Trash2 aria-hidden /> Team verwijderen</ConfirmSubmit>
           </form>
         </section>
       )}

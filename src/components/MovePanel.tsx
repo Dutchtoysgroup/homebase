@@ -41,7 +41,7 @@ export function MovePanel({ pageId }: { pageId: string }) {
             <SubmitButton className="btn">Verplaatsen</SubmitButton>
           </form>
         )}
-        <p className="muted" style={{ margin: 0, fontSize: 14 }}>Subpagina&apos;s gaan mee. Ook naar een gedeelde ruimte, zoals de Social Media Hub.</p>
+        <p className="muted" style={{ margin: 0, fontSize: 14 }}>Subpagina&apos;s gaan mee. Ook naar een team, zoals de Social Media Hub.</p>
       </div>
     </details>
   );

@@ -102,7 +102,7 @@ export async function duplicatePage(user: CurrentUser, pageId: string, opts: Dup
   if (source.page.deletedAt || source.ancestors.some((a) => a.deletedAt)) {
     throw new AccessError("Deze pagina staat in de prullenbak. Zet hem eerst terug.");
   }
-  if (source.page.kind === "row") throw new AccessError("Een rij dupliceer je niet los; hij hoort bij zijn database.");
+  if (source.page.kind === "row") throw new AccessError("Een item dupliceer je niet los; het hoort bij zijn bord.");
 
   const tree = await db.execute<{ id: string; depth: number }>(sql`
     WITH RECURSIVE tree AS (
@@ -113,7 +113,7 @@ export async function duplicatePage(user: CurrentUser, pageId: string, opts: Dup
     )
     SELECT id, depth FROM tree ORDER BY depth`);
   if (tree.length > MAX_DUPLICATE_PAGES) {
-    throw new AccessError(`Deze pagina heeft meer dan ${MAX_DUPLICATE_PAGES} subpagina's en rijen. Dupliceer een deel ervan.`);
+    throw new AccessError(`Deze pagina heeft meer dan ${MAX_DUPLICATE_PAGES} subpagina's en items. Dupliceer een deel ervan.`);
   }
   const depth = new Map(tree.map((r) => [r.id, r.depth]));
   const ids = tree.map((r) => r.id);

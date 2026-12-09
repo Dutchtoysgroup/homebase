@@ -83,7 +83,7 @@ describe("activiteitenlog (server)", () => {
     expect((await getDatabase(ann, board)).rows.find((r) => r.id === row.id)!.props[c.status]).toBe(s.start);
     const [latest] = await listActivity(ann, { rowId: row.id });
     expect(latest!.sentence).toBe('Ann wijzigde Status van "Volledig afgerond" naar "Nog niet gestart" (teruggezet)');
-    await expect(revertActivity(ann, (await listActivity(ann, { rowId: row.id })).at(-1)!.id)).rejects.toThrow(/gewijzigd veld/);
+    await expect(revertActivity(ann, (await listActivity(ann, { rowId: row.id })).at(-1)!.id)).rejects.toThrow(/gewijzigde kolom/);
   });
 
   it("verwijderen, terugzetten en automatiseringen", async () => {

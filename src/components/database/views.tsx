@@ -50,7 +50,7 @@ function NewRowInput({ onCreate, onCancel, placeholder = "Naam…" }: { onCreate
       autoFocus
       value={title}
       placeholder={placeholder}
-      aria-label="Naam van de nieuwe rij"
+      aria-label="Naam van het nieuwe item"
       onChange={(e) => setTitle(e.target.value)}
       onBlur={() => (title.trim() ? onCreate(title.trim()) : onCancel())}
       onKeyDown={(e) => {
@@ -220,7 +220,7 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
   const groupProp = schema.properties.find((p) => p.id === view.groupBy);
   const [adding, setAdding] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  if (!groupProp) return <p className="muted empty-db">Kies bij Weergave een veld (Keuze of Status) voor de kolommen.</p>;
+  if (!groupProp) return <p className="muted empty-db">Kies bij Weergave een kolom (Keuze of Status) voor de kolommen.</p>;
   const groups = groupRows(rows, groupProp, Object.fromEntries(people.map((p) => [p.id, p.name]))).filter((g) => g.key || g.rows.length);
   const cardProps = visibleProps(schema, view).filter((p) => p.id !== groupProp.id);
 
@@ -406,7 +406,7 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
     return showWeekends ? all : all.filter((_, i) => i % 7 < 5);
   }, [anchor, range, showWeekends]);
 
-  if (!dateProp) return <p className="muted empty-db">Kies bij Weergave een datumveld voor de kalender.</p>;
+  if (!dateProp) return <p className="muted empty-db">Kies bij Weergave een datumkolom voor de kalender.</p>;
 
   const itemsOn = (day: string) =>
     rows.filter((r) => {

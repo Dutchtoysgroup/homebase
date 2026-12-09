@@ -21,7 +21,7 @@ export function resolveProps(schema: DbSchema, input: Record<string, unknown>, p
   const out: Props = {};
   for (const [key, raw] of Object.entries(input)) {
     const prop = schema.properties.find((p) => p.id === key) ?? schema.properties.find((p) => norm(p.name) === norm(key));
-    if (!prop) throw new PropError(`Onbekend veld "${key}". Velden: ${schema.properties.map((p) => p.name).join(", ")}.`);
+    if (!prop) throw new PropError(`Onbekende kolom "${key}". Kolommen: ${schema.properties.map((p) => p.name).join(", ")}.`);
     if (isComputed(prop.type)) throw new PropError(`"${prop.name}" (${PROPERTY_TYPE_LABELS[prop.type]}) rekent Homebase zelf uit; die kun je niet invullen.`);
     out[prop.id] = resolveValue(prop, raw, people, related);
   }
@@ -31,7 +31,7 @@ export function resolveProps(schema: DbSchema, input: Record<string, unknown>, p
 function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people: Person[], related: RelatedRows): PropValue {
   if (raw === null) return prop.type === "multiSelect" || prop.type === "person" ? [] : prop.type === "checkbox" ? false : null;
   const option = (v: unknown) => {
-    if (typeof v !== "string") throw new PropError(`Veld "${prop.name}" verwacht een optie (tekst).`);
+    if (typeof v !== "string") throw new PropError(`Kolom "${prop.name}" verwacht een optie (tekst).`);
     const o = (prop.options ?? []).find((x) => x.id === v) ?? (prop.options ?? []).find((x) => norm(x.name) === norm(v));
     if (!o) {
       const names = (prop.options ?? []).map((x) => x.name).join(", ") || "(nog geen opties)";
@@ -40,7 +40,7 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
     return o.id;
   };
   const person = (v: unknown) => {
-    if (typeof v !== "string") throw new PropError(`Veld "${prop.name}" verwacht personen (id, e-mail of naam).`);
+    if (typeof v !== "string") throw new PropError(`Kolom "${prop.name}" verwacht personen (id, e-mail of naam).`);
     const p = people.find((x) => x.id === v) ?? people.find((x) => x.email && norm(x.email) === norm(v)) ?? people.find((x) => norm(x.name) === norm(v));
     if (!p) throw new PropError(`Collega "${v}" niet gevonden voor "${prop.name}".`);
     return p.id;
@@ -51,7 +51,7 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
     case "phone":
     case "email":
     case "place":
-      if (typeof raw !== "string") throw new PropError(`Veld "${prop.name}" verwacht tekst.`);
+      if (typeof raw !== "string") throw new PropError(`Kolom "${prop.name}" verwacht tekst.`);
       {
         const tooLong = textTooLong(prop, raw);
         if (tooLong) throw new PropError(tooLong);
@@ -62,9 +62,9 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
       return [
         ...new Set(
           (Array.isArray(raw) ? raw : [raw]).map((v) => {
-            if (typeof v !== "string") throw new PropError(`Veld "${prop.name}" verwacht rijen (id of titel).`);
+            if (typeof v !== "string") throw new PropError(`Kolom "${prop.name}" verwacht items (id of titel).`);
             const r = rows.find((x) => x.id === v) ?? rows.find((x) => norm(x.title) === norm(v));
-            if (!r) throw new PropError(`Rij "${v}" niet gevonden in de gekoppelde database van "${prop.name}".`);
+            if (!r) throw new PropError(`Item "${v}" niet gevonden in het gekoppelde bord van "${prop.name}".`);
             return r.id;
           }),
         ),
@@ -75,7 +75,7 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
       // of leegmaken.
       const list = (Array.isArray(raw) ? raw : [raw]).filter((v) => v !== null && v !== "");
       const bad = list.find((v) => !isFileValue(v));
-      if (bad !== undefined) throw new PropError(`Veld "${prop.name}" verwacht bestanden ("bestand-id/naam") of https-links, niet ${JSON.stringify(bad).slice(0, 80)}.`);
+      if (bad !== undefined) throw new PropError(`Kolom "${prop.name}" verwacht bestanden ("bestand-id/naam") of https-links, niet ${JSON.stringify(bad).slice(0, 80)}.`);
       return list as string[];
     }
     case "timeTracking":
@@ -89,10 +89,10 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
     case "lastEditedBy":
       throw new PropError(`"${prop.name}" rekent Homebase zelf uit.`);
     case "number":
-      if (typeof raw !== "number" || !Number.isFinite(raw)) throw new PropError(`Veld "${prop.name}" verwacht een getal.`);
+      if (typeof raw !== "number" || !Number.isFinite(raw)) throw new PropError(`Kolom "${prop.name}" verwacht een getal.`);
       return raw;
     case "checkbox":
-      if (typeof raw !== "boolean") throw new PropError(`Veld "${prop.name}" verwacht true of false.`);
+      if (typeof raw !== "boolean") throw new PropError(`Kolom "${prop.name}" verwacht true of false.`);
       return raw;
     case "select":
     case "status":
@@ -104,7 +104,7 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
     case "date": {
       const v = typeof raw === "string" ? { start: raw } : (raw as { start?: unknown; end?: unknown });
       // Ook een datum die niet bestaat (31 februari, 25:00) weigeren, met een melding in plaats van stil leeg laten.
-      if (!v || !validDate(v.start)) throw new PropError(`Veld "${prop.name}" verwacht een bestaande datum als "2026-12-03" of "2026-12-03T10:00".`);
+      if (!v || !validDate(v.start)) throw new PropError(`Kolom "${prop.name}" verwacht een bestaande datum als "2026-12-03" of "2026-12-03T10:00".`);
       if (v.end !== undefined && v.end !== null && !validDate(v.end)) throw new PropError(`Einddatum van "${prop.name}" klopt niet.`);
       if (typeof v.end === "string" && v.end.slice(0, 10) < (v.start as string).slice(0, 10)) throw new PropError(`De einddatum van "${prop.name}" ligt vóór het begin.`);
       return v.end ? { start: v.start as string, end: v.end as string } : { start: v.start as string };

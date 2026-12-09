@@ -40,7 +40,7 @@ export function FormView({ api, schema, view, people, canManage, databaseTitle }
   const save = (patch: Partial<FormConfig>) =>
     api.saveSchema({ ...schema, views: schema.views.map((v: View) => (v.id === view.id ? { ...v, form: { ...form, ...patch } } : v)) });
 
-  const nameOf = (property: string) => (property === "title" ? "Naam" : schema.properties.find((p) => p.id === property)?.name ?? "Onbekend veld");
+  const nameOf = (property: string) => (property === "title" ? "Naam" : schema.properties.find((p) => p.id === property)?.name ?? "Onbekende kolom");
   const used = new Set(form.questions.map((q) => q.property));
   const available = [
     ...(used.has("title") ? [] : [{ id: "title", name: "Naam" }]),
@@ -133,7 +133,7 @@ export function FormView({ api, schema, view, people, canManage, databaseTitle }
                 </select>
               </label>
             )}
-            {available.length === 0 && form.questions.length < 2 && <p className="muted">Voeg velden toe aan de database om er vragen van te maken.</p>}
+            {available.length === 0 && form.questions.length < 2 && <p className="muted">Voeg kolommen toe aan het bord om er vragen van te maken.</p>}
           </fieldset>
 
           <div className="row form-settings">
@@ -164,7 +164,7 @@ export function FormView({ api, schema, view, people, canManage, databaseTitle }
         </section>
       )}
       <section className="form-preview" aria-label="Voorbeeld van het formulier">
-        {schemaEditable && <p className="muted form-preview-label">Voorbeeld (versturen maakt echt een rij aan)</p>}
+        {schemaEditable && <p className="muted form-preview-label">Voorbeeld (versturen maakt echt een item aan)</p>}
         <h2 className="form-title">{previewInfo.title}</h2>
         <FormFill form={previewInfo} preview />
       </section>

@@ -37,7 +37,7 @@ export interface VersionList {
 
 export async function listVersions(user: CurrentUser, pageId: string, limit = 100): Promise<VersionList> {
   const access = await getPageAccess(user, pageId);
-  if (access.page.kind === "database") throw new AccessError("Een database heeft geen tekst en dus geen geschiedenis.");
+  if (access.page.kind === "database") throw new AccessError("Een bord heeft geen tekst en dus geen geschiedenis.");
   const [rows, [cur]] = await Promise.all([
     db
       .select({ id: pageVersions.id, title: pageVersions.title, editedAt: pageVersions.editedAt, name: users.name, reason: pageVersions.reason })

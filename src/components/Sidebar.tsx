@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, Download, House, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Timer, NotebookText, Inbox } from "lucide-react";
+import { BookOpen, Download, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Timer, NotebookText, Inbox } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { NotificationBell } from "./NotificationBell";
@@ -54,9 +54,6 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
       <div className="side-group">
         <SearchButton />
         {/* Volgorde (1.50): van het grote geheel naar je eigen werk, dan wat binnenkomt, dan je tijd. */}
-        <NavLink href="/overzicht">
-          <House className="icon" aria-hidden /> Overzicht
-        </NavLink>
         <NavLink href="/mijn-werk">
           <ListChecks className="icon" aria-hidden /> Mijn werk
         </NavLink>
@@ -100,9 +97,10 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
       {data.teamSpaces.map(({ space, level, pages }) => (
         <section className="side-section" key={space.id}>
           <h4>
-            <span className="side-section-name">{space.icon && <span className="side-section-icon" aria-hidden>{space.icon}</span>}{space.name}</span>
+            {/* V3: de naam opent het teamoverzicht. */}
+            <Link href={`/ruimte/${space.id}`} className="side-section-name" title={t("teamOverzicht.titel")}>{space.icon && <span className="side-section-icon" aria-hidden>{space.icon}</span>}{space.name}</Link>
             <span className="side-section-tools">
-              <Link href={`/ruimte/${space.id}`} className="add-btn" aria-label={`Leden van ${space.name}`} title="Leden en instellingen"><Users aria-hidden /></Link>
+              <Link href={`/ruimte/${space.id}`} className="add-btn" aria-label={`Teamoverzicht en leden van ${space.name}`} title="Teamoverzicht en leden"><Users aria-hidden /></Link>
               {can.edit(level) && (
                 <form action={newPage}>
                   <input type="hidden" name="spaceId" value={space.id} />
@@ -116,7 +114,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
       ))}
 
       <div className="side-group">
-        <NavLink href="/ruimte/nieuw" className="muted-link"><UsersRound className="icon" aria-hidden /> <span>Nieuwe gedeelde ruimte</span></NavLink>
+        <NavLink href="/ruimte/nieuw" className="muted-link"><UsersRound className="icon" aria-hidden /> <span>Nieuw team</span></NavLink>
       </div>
 
       {sharedPages.length > 0 && (

@@ -17,7 +17,7 @@ const appUrl = () => (process.env.AUTH_URL ?? "https://homebase.dashboard-exit.c
 /** Een bord of database als Excel-bestand (R2), met alles wat jij mag zien: items, subitems en updates. */
 export async function boardWorkbook(user: CurrentUser, databaseId: string): Promise<{ title: string; data: Buffer }> {
   const data = await getDatabase(user, databaseId).catch((e) => {
-    throw e instanceof AccessError ? e : new AccessError("Dit is geen database.");
+    throw e instanceof AccessError ? e : new AccessError("Dit is geen bord.");
   });
   const people = Object.fromEntries(data.people.map((p) => [p.id, p.name]));
   const { rows } = computeRows(data.rows, data.schema, { people, related: data.related ?? {} });

@@ -1,24 +1,40 @@
 import { myTasks } from "@/lib/databases";
 import { localParts } from "@/lib/automation-model";
 import { unreadCountCached } from "@/lib/notifications";
-import { getSidebar } from "@/lib/access";
+import { getSidebar, recentPages } from "@/lib/access";
+import { myRecentUpdates } from "@/lib/work";
 import { requireUser } from "@/lib/session";
 import { MyWork } from "./MyWork";
+import { MyWorkSide } from "./Side";
 
 export const metadata = { title: "Mijn werk" };
 
 /**
- * Mijn werk (R17, R38): je startplek. Je to-do's en de items en subitems waar jij bij staat, over alle borden, per
- * periode. Afvinken werkt voor beide hetzelfde; een item open je rechts in het paneel.
+ * Mijn werk (R17, R38, V4): het enige startscherm. Links je to-do's en de items en subitems waar jij bij staat, over
+ * alle borden, per periode; rechts updates op jouw werk, recent, favorieten en je teams (wat eerst op Overzicht stond).
  */
 export default async function MyWorkPage() {
   const user = await requireUser();
-  const [tasks, unread, sidebar] = await Promise.all([
+  const now = new Date();
+  const local = localParts(now);
+  const [tasks, unread, sidebar, recent, updates] = await Promise.all([
     myTasks(user),
     unreadCountCached(user),
     getSidebar(user),
+    recentPages(user, 6),
+    myRecentUpdates(user, 6).catch(() => []),
   ]);
   const firstTeam = sidebar.teamSpaces[0];
-  const teamHref = firstTeam ? `/ruimte/${firstTeam.space.id}` : "/overzicht";
-  return <MyWork initial={tasks} today={localParts(new Date()).day} unread={unread} firstName={user.name.split(" ")[0]} teamHref={teamHref} />;
+  const teamHref = firstTeam ? `/ruimte/${firstTeam.space.id}` : "/borden";
+  return (
+    <MyWork
+      initial={tasks}
+      today={local.day}
+      hour={Number(local.time.slice(0, 2))}
+      unread={unread}
+      firstName={user.name.split(" ")[0]}
+      teamHref={teamHref}
+      side={<MyWorkSide sidebar={sidebar} recent={recent} updates={updates} now={now} />}
+    />
+  );
 }

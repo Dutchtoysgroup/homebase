@@ -245,7 +245,7 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
               const target = byName.get(name.toLowerCase());
               if (!target) {
                 if (["naam", "titel", "title", "name"].includes(name.toLowerCase())) return row.title;
-                throw new FormulaError(`Er is geen veld "${name}".`);
+                throw new FormulaError(`Er is geen kolom "${name}".`);
               }
               if (target.type === "formula") return readable(target, formulaValue(target), ctx);
               return readable(target, props[target.id], ctx);
@@ -256,7 +256,7 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
         value = null;
         if (!(e instanceof FormulaError)) throw e;
         // Een fout in één rij (bijvoorbeeld een leeg getal) is geen fout in de formule zelf: alleen deze cel leeg.
-        if (/naar zichzelf|geen veld|Onbekende functie|verwacht/.test(e.message)) errors[p.id] = e.message;
+        if (/naar zichzelf|geen kolom|Onbekende functie|verwacht/.test(e.message)) errors[p.id] = e.message;
       }
       busy.delete(p.id);
       done.add(p.id);

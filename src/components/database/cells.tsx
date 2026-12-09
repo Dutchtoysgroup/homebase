@@ -263,7 +263,7 @@ function RelationDisplay({ property, value }: { property: Property; value: strin
         if (rel && !found) return null;
         const title = rel ? found!.title || "Naamloos" : "…";
         return (
-          <a key={id} href={`/p/${id}`} className="relation-chip" onClick={(e) => e.stopPropagation()} title={rel ? undefined : "Geen toegang tot de gekoppelde database"}>
+          <a key={id} href={`/p/${id}`} className="relation-chip" onClick={(e) => e.stopPropagation()} title={rel ? undefined : "Geen toegang tot het gekoppelde bord"}>
             {title}
           </a>
         );
@@ -525,7 +525,7 @@ function RelationCell({ property, value, onChange, people, fit }: CellProps) {
       onClose={() => (setQ(""), setActive(0))}
     >
       {!rel || !list ? (
-        <p className="muted pop-note">Je hebt geen toegang tot de gekoppelde database.</p>
+        <p className="muted pop-note">Je hebt geen toegang tot het gekoppelde bord.</p>
       ) : (
         <div className="rel-picker">
           <div className="pop-search">

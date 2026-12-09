@@ -1,4 +1,4 @@
-import { addDays } from "./db-model";
+import { addDays, weekStart } from "./db-model";
 import type { Task } from "./databases";
 
 /**
@@ -100,6 +100,8 @@ export function myWorkCounts(tasks: Task[], today: string) {
   return {
     overdue: list.filter((t) => bucketOf(t.day, today) === "overdue").length,
     today: list.filter((t) => bucketOf(t.day, today) === "today").length,
+    /** Na vandaag en uiterlijk zondag (zoals eerder op Overzicht). */
+    restOfWeek: list.filter((t) => t.day && t.day > today && t.day <= addDays(weekStart(today), 6)).length,
     items: list.filter((t) => t.kind === "item").length,
     todos: list.filter((t) => t.kind === "todo").length,
   };

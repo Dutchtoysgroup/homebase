@@ -66,11 +66,11 @@ export function TemplateMenu({
                   className="icon-btn"
                   aria-pressed={Boolean(t.default)}
                   aria-label={t.default ? `${t.name} is het standaardsjabloon; klik om dat uit te zetten` : `${t.name} als standaardsjabloon gebruiken`}
-                  title={t.default ? "Standaardsjabloon (klik om uit te zetten)" : "Gebruik dit sjabloon voor elke nieuwe rij"}
+                  title={t.default ? "Standaardsjabloon (klik om uit te zetten)" : "Gebruik dit sjabloon voor elk nieuw item"}
                   onClick={async () => {
                     const r = await updateTemplateAction(databaseId, t.id, { isDefault: !t.default });
                     if (!r.ok) return showToast(r.error, { error: true });
-                    showToast(t.default ? "Geen standaardsjabloon meer." : `Nieuwe rijen beginnen nu met "${t.name}".`);
+                    showToast(t.default ? "Geen standaardsjabloon meer." : `Nieuwe items beginnen nu met "${t.name}".`);
                     onChanged();
                   }}
                 >
@@ -82,11 +82,11 @@ export function TemplateMenu({
                   type="button"
                   className="icon-btn"
                   aria-label={`Sjabloon ${t.name} hernoemen`}
-                  title="Naam en titel voor nieuwe rijen"
+                  title="Naam en titel voor nieuwe items"
                   onClick={async () => {
                     const name = prompt("Naam van het sjabloon", t.name);
                     if (name === null) return;
-                    const title = prompt("Naam die nieuwe rijen krijgen ({datum} wordt de datum van vandaag)", t.title ?? "");
+                    const title = prompt("Naam die nieuwe items krijgen ({datum} wordt de datum van vandaag)", t.title ?? "");
                     if (title === null) return;
                     const r = await updateTemplateAction(databaseId, t.id, { name, title });
                     if (!r.ok) return showToast(r.error, { error: true });
@@ -102,7 +102,7 @@ export function TemplateMenu({
                   className="icon-btn"
                   aria-label={`Sjabloon ${t.name} verwijderen`}
                   onClick={async () => {
-                    if (!confirm(`Sjabloon "${t.name}" verwijderen? Rijen die ervan gemaakt zijn, blijven staan.`)) return;
+                    if (!confirm(`Sjabloon "${t.name}" verwijderen? Items die ervan gemaakt zijn, blijven staan.`)) return;
                     const r = await deleteTemplateAction(databaseId, t.id);
                     if (!r.ok) return showToast(r.error, { error: true });
                     onChanged();

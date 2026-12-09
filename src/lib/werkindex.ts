@@ -80,7 +80,7 @@ export async function runNightlyWorkIndexCheck(now = new Date()): Promise<WorkIn
   const r = await checkWorkIndex({ fix: true });
   // Zoeken in veldwaarden (R44): een hernoemde keuze of persoon staat zo de volgende ochtend goed in de index.
   const refreshed = await refreshExtraText();
-  if (refreshed) console.log(`Zoekindex: veldwaarden van ${refreshed} rij(en) bijgewerkt.`);
+  if (refreshed) console.log(`Zoekindex: veldwaarden van ${refreshed} item(en) bijgewerkt.`);
   if (r.missing || r.extra) {
     console.warn(
       `Werkindex hersteld: ${r.missing} ontbrak, ${r.extra} te veel (${r.ms} ms). Voorbeelden: ${JSON.stringify(r.examples)}`,

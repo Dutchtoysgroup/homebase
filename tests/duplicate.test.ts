@@ -170,7 +170,7 @@ describe("pagina dupliceren", () => {
 
     const database = await createDatabase(liv, { spaceId }, { title: "Lijst" });
     const row = await createRow(liv, database.id, { title: "Rij" });
-    await expect(duplicatePage(liv, row.id)).rejects.toThrow(/rij/i);
+    await expect(duplicatePage(liv, row.id)).rejects.toThrow(/item/i);
 
     await db.update(pages).set({ deletedAt: new Date(), deletedBy: liv.id }).where(eq(pages.id, plan.id));
     await expect(duplicatePage(liv, plan.id)).rejects.toThrow(/prullenbak/);
