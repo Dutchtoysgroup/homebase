@@ -29,7 +29,7 @@ export const MONDAY_WOORDEN = [
   { monday: "Subitem", homebase: "Subitem", waar: "Het pijltje voor een item klapt de subitems open; ze hebben hun eigen kolommen." },
   { monday: "Column", homebase: "Kolom", waar: "Het plusje rechts in de kopregel van een bord. Zoek op wat je zoekt, bijvoorbeeld 'deadline' of 'status'." },
   { monday: "Update", homebase: "Update", waar: "In het itempaneel, tabblad Updates. Noem iemand met @ om hem een melding te sturen." },
-  { monday: "My Work", homebase: "Mijn werk", waar: "Bovenaan in de zijbalk: alles wat aan jou is toegewezen, van alle borden, plus je to-do's." },
+  { monday: "My Work", homebase: "Mijn werk", waar: "In de zijbalk, onder Overzicht: alles wat aan jou is toegewezen, van alle borden, plus je to-do's." },
   { monday: "Inbox / notifications", homebase: "Inbox", waar: "Inbox in de zijbalk, met de tabbladen Ik ben genoemd, Toegewezen en Bewaard. Het belletje toont de nieuwste. Op je telefoon ook als pushmelding, zie hieronder." },
   { monday: "Subscribe to item", homebase: "Volgen", waar: "Het belletje in het itempaneel of bovenaan een pagina." },
   { monday: "Person column", homebase: "Persoon (Eigenaar)", waar: "Kolom Persoon. Wie erin staat, ziet het item in Mijn werk." },
@@ -63,6 +63,7 @@ export const GIDS_HOE = [
 /** De rondleiding (R4): een paar stappen langs de zijbalk. `doel` is een data-tour-waarde; leeg = midden in beeld. */
 export const RONDLEIDING = [
   { doel: "", titel: "Welkom bij Homebase", tekst: "Je werkplek voor borden, pagina's en je eigen to-do's. In een halve minuut zie je waar alles staat." },
+  { doel: "overzicht", titel: "Overzicht", tekst: "Je dag in één oogopslag: wat er vandaag moet, aankomende deadlines, nieuwe updates en waar je laatst mee bezig was." },
   { doel: "mijn-werk", titel: "Mijn werk", tekst: "Alles wat aan jou is toegewezen, van alle borden samen, plus je eigen to-do's. In Monday heette dit My Work." },
   { doel: "borden", titel: "Borden", tekst: "Al je borden op één plek, per ruimte, met wat er open staat en wat te laat is. Hier maak je ook een nieuw bord. In Monday: je boards." },
   { doel: "zoeken", titel: "Zoeken", tekst: "Ctrl+K (op een Mac ⌘K) zoekt in alles en springt meteen naar een pagina, bord of item." },

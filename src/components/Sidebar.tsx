@@ -50,25 +50,26 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
 
       <div className="side-group">
         <SearchButton />
+        {/* Volgorde (1.50): van het grote geheel naar je eigen werk, dan wat binnenkomt, dan je tijd. */}
+        <NavLink href="/overzicht">
+          <House className="icon" aria-hidden /> Overzicht
+        </NavLink>
         <NavLink href="/mijn-werk">
           <ListChecks className="icon" aria-hidden /> Mijn werk
-        </NavLink>
-        <NavLink href="/inbox">
-          <Inbox className="icon" aria-hidden /> {t("inbox.titel")}
         </NavLink>
         <NavLink href="/borden">
           <Kanban className="icon" aria-hidden /> {t("borden.titel")}
         </NavLink>
-        <NavLink href="/overzicht">
-          <House className="icon" aria-hidden /> Overzicht
-        </NavLink>
         <NavLink href="/notities">
           <NotebookText className="icon" aria-hidden /> Notities &amp; taken
         </NavLink>
+        <NavLink href="/inbox">
+          <Inbox className="icon" aria-hidden /> {t("inbox.titel")}
+        </NavLink>
+        <FocusNav />
         <NavLink href="/uren">
           <Timer className="icon" aria-hidden /> Uren
         </NavLink>
-        <FocusNav />
       </div>
 
       {data.favorites.length > 0 && (
