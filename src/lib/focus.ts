@@ -1,10 +1,9 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { focusSessions, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { localParts } from "./automation-model";
-import { dbSchemaSchema, isNotesDatabase, noteListProperty, notesViewOf, type Color } from "./db-model";
 import {
   advance,
   chartPeriod,
@@ -57,8 +56,6 @@ export interface FocusRecord {
   seconds: number;
   pomos: number;
   mode: FocusMode;
-  pageId: string | null;
-  pageTitle: string | null;
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -80,7 +77,7 @@ function parseTimer(raw: unknown): FocusTimer | null {
 }
 
 async function insertRecord(tx: Tx, userId: string, r: FocusRecordInput) {
-  await tx.insert(focusSessions).values({ userId, startedAt: r.startedAt, endedAt: r.endedAt, seconds: r.seconds, pomos: r.pomos, mode: r.mode, pageId: r.pageId });
+  await tx.insert(focusSessions).values({ userId, startedAt: r.startedAt, endedAt: r.endedAt, seconds: r.seconds, pomos: r.pomos, mode: r.mode });
 }
 
 /** Afronden wat al voorbij is (niemand keek): records erbij, en de stand van nu. `keep`: deze fase niet. */
@@ -285,11 +282,8 @@ export async function listFocusRecords(user: CurrentUser, opts: { before?: strin
       seconds: focusSessions.seconds,
       pomos: focusSessions.pomos,
       mode: focusSessions.mode,
-      pageId: focusSessions.pageId,
-      pageTitle: pages.title,
     })
     .from(focusSessions)
-    .leftJoin(pages, eq(pages.id, focusSessions.pageId))
     .where(and(eq(focusSessions.userId, user.id), opts.before ? lt(focusSessions.startedAt, new Date(opts.before)) : undefined))
     .orderBy(desc(focusSessions.startedAt))
     .limit(limit + 1);
@@ -302,8 +296,6 @@ export async function listFocusRecords(user: CurrentUser, opts: { before?: strin
       seconds: r.seconds,
       pomos: r.pomos,
       mode: r.mode === "stopwatch" ? "stopwatch" : "pomo",
-      pageId: r.pageId,
-      pageTitle: r.pageId ? r.pageTitle || "Naamloos" : null,
     })),
   };
 }
@@ -322,7 +314,7 @@ const hhmm = (d: Date) => localParts(d).time;
  */
 export async function addFocusRecord(
   user: CurrentUser,
-  input: { startedAt: string; endedAt: string; mode?: FocusMode; pageId?: string | null },
+  input: { startedAt: string; endedAt: string; mode?: FocusMode },
   now = Date.now(),
 ): Promise<{ record: FocusRecord; focus: FocusSnapshot }> {
   const start = Date.parse(input.startedAt);
@@ -333,7 +325,6 @@ export async function addFocusRecord(
   if (seconds > MANUAL_MAX_HOURS * 3600) throw new AccessError(`Een focusrecord duurt hoogstens ${MANUAL_MAX_HOURS} uur.`);
   if (end > now + 60_000) throw new AccessError("Een focusrecord kan niet in de toekomst liggen.");
   const mode: FocusMode = input.mode ?? "pomo";
-  await checkPage(user, input.pageId);
   const id = await db.transaction(async (tx) => {
     // Slot op de gebruiker, zodat twee keer tegelijk toevoegen niet allebei door de controle komt.
     const [me] = await tx.select({ settings: users.focusSettings, timer: users.focusTimer }).from(users).where(eq(users.id, user.id)).for("update");
@@ -353,11 +344,10 @@ export async function addFocusRecord(
       throw new AccessError(`Dit overlapt met de focus die nu loopt (sinds ${hhmm(new Date(timer.startedAt))}).`);
     const [row] = await tx
       .insert(focusSessions)
-      .values({ userId: user.id, startedAt: new Date(start), endedAt: new Date(end), seconds, pomos: manualPomos(seconds / 60, mode), mode, pageId: input.pageId ?? null })
+      .values({ userId: user.id, startedAt: new Date(start), endedAt: new Date(end), seconds, pomos: manualPomos(seconds / 60, mode), mode })
       .returning({ id: focusSessions.id });
     return row.id;
   });
-  const task = await taskOf(input.pageId ?? null);
   const record: FocusRecord = {
     id,
     startedAt: new Date(start).toISOString(),
@@ -365,64 +355,24 @@ export async function addFocusRecord(
     seconds,
     pomos: manualPomos(seconds / 60, mode),
     mode,
-    pageId: task?.id ?? null,
-    pageTitle: task?.title ?? null,
   };
   return { record, focus: await getFocus(user, now) };
 }
 
-/** Records voor de grafieken: alles wat begon op de dagen `from` tot `to` (Nederlandse tijd, ruim genomen). */
+/**
+ * Records voor de grafieken: alles wat begon op de dagen `from` tot `to` (Nederlandse tijd, ruim genomen). Zonder
+ * taak: focustijd wordt nooit per taak of item opgeteld.
+ */
 export async function focusChartRecords(user: CurrentUser, from: string, to: string): Promise<ChartRecord[]> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to <= from) throw new AccessError("Kies een geldige periode.");
   // Een dag speling aan beide kanten: de browser deelt in naar zijn eigen klok.
   const rows = await db
-    .select({ startedAt: focusSessions.startedAt, endedAt: focusSessions.endedAt, seconds: focusSessions.seconds, pomos: focusSessions.pomos, pageId: focusSessions.pageId, pageTitle: pages.title })
+    .select({ startedAt: focusSessions.startedAt, endedAt: focusSessions.endedAt, seconds: focusSessions.seconds, pomos: focusSessions.pomos })
     .from(focusSessions)
-    .leftJoin(pages, eq(pages.id, focusSessions.pageId))
     .where(and(eq(focusSessions.userId, user.id), sql`${focusSessions.startedAt} >= ${from}::date - interval '1 day'`, sql`${focusSessions.startedAt} < ${to}::date + interval '1 day'`))
     .orderBy(asc(focusSessions.startedAt))
     .limit(5000);
-  const lists = await listsOf([...new Set(rows.map((r) => r.pageId).filter((x): x is string => Boolean(x)))]);
-  return rows.map((r) => ({
-    startedAt: r.startedAt.toISOString(),
-    endedAt: r.endedAt.toISOString(),
-    seconds: r.seconds,
-    pomos: r.pomos,
-    pageId: r.pageId,
-    pageTitle: r.pageId ? r.pageTitle || "Naamloos" : null,
-    list: r.pageId ? (lists.get(r.pageId) ?? null) : null,
-  }));
-}
-
-/**
- * De lijst van elke taak, voor "per lijst": in een notitiedatabase de lijst (het keuzeveld, met kleur; zonder lijst
- * Postvak In), anders de database zelf (To Do, Kalender en taken, een bord). Alleen taken die je hebt gekoppeld; daar
- * had je toegang toe.
- */
-async function listsOf(pageIds: string[]): Promise<Map<string, { key: string; name: string; color: Color | null }>> {
-  const out = new Map<string, { key: string; name: string; color: Color | null }>();
-  if (!pageIds.length) return out;
-  const rows = await db.select({ id: pages.id, parentId: pages.parentId, props: pages.props }).from(pages).where(inArray(pages.id, pageIds));
-  const parentIds = [...new Set(rows.map((r) => r.parentId).filter((x): x is string => Boolean(x)))];
-  const parents = parentIds.length
-    ? await db.select({ id: pages.id, title: pages.title, kind: pages.kind, dbSchema: pages.dbSchema }).from(pages).where(inArray(pages.id, parentIds))
-    : [];
-  const byId = new Map(parents.map((p) => [p.id, p]));
-  for (const r of rows) {
-    const parent = r.parentId ? byId.get(r.parentId) : undefined;
-    if (!parent || parent.kind !== "database") {
-      out.set(r.id, { key: "pagina", name: "Pagina's", color: null });
-      continue;
-    }
-    const parsed = dbSchemaSchema.safeParse(parent.dbSchema);
-    const listProp = parsed.success && (isNotesDatabase(parent.title) || parsed.data.views.some((v) => v.type === "ticktick")) ? noteListProperty(parsed.data, notesViewOf(parsed.data)) : null;
-    if (listProp) {
-      const value = (r.props as Record<string, unknown> | null)?.[listProp.id];
-      const opt = listProp.options?.find((o) => o.id === value);
-      out.set(r.id, opt ? { key: `${parent.id}:${opt.id}`, name: opt.name || "Naamloos", color: opt.color } : { key: `${parent.id}:inbox`, name: "Postvak In", color: null });
-    } else out.set(r.id, { key: parent.id, name: parent.title || "Naamloze database", color: null });
-  }
-  return out;
+  return rows.map((r) => ({ startedAt: r.startedAt.toISOString(), endedAt: r.endedAt.toISOString(), seconds: r.seconds, pomos: r.pomos }));
 }
 
 /** Nederlandse dag en uur van een moment (voor de statistieken op de server: API en MCP). */

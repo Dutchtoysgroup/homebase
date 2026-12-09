@@ -417,7 +417,7 @@ function Records({
                   {time(r.startedAt)} – {time(r.endedAt)}
                 </span>
                 <span className="focus-record-title">
-                  {r.pageId ? <Link href={`/notities?notitie=${r.pageId}`}>{r.pageTitle}</Link> : r.mode === "stopwatch" ? "Stopwatch" : "Focus"}
+                  {r.mode === "stopwatch" ? "Stopwatch" : "Focus"}
                 </span>
                 <span className="focus-record-meta">
                   {r.pomos > 0 && (
@@ -558,7 +558,8 @@ const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.get
 
 /**
  * Een focusrecord achteraf toevoegen (zoals in TickTick): dag, van en tot (eindigt het vóór het begin, dan loopt het
- * door tot de volgende dag), pomo of stopwatch en eventueel de taak. De server controleert op overlap.
+ * door tot de volgende dag) en pomo of stopwatch. Zonder taak: focustijd wordt nooit per taak bijgehouden. De server
+ * controleert op overlap.
  */
 function AddRecordForm({ defaultMinutes, onDone }: { defaultMinutes: number; onDone: () => void }) {
   const init = useMemo(() => {
@@ -571,7 +572,6 @@ function AddRecordForm({ defaultMinutes, onDone }: { defaultMinutes: number; onD
   const [day, setDay] = useState(init.day);
   const [from, setFrom] = useState(init.from);
   const [to, setTo] = useState(init.to);
-  const [task, setTask] = useState<Picked | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -589,7 +589,7 @@ function AddRecordForm({ defaultMinutes, onDone }: { defaultMinutes: number; onD
     setBusy(true);
     setError(null);
     try {
-      const r = await addFocusRecordAction({ startedAt: start.toISOString(), endedAt: end.toISOString(), mode, pageId: task?.id ?? null });
+      const r = await addFocusRecordAction({ startedAt: start.toISOString(), endedAt: end.toISOString(), mode });
       if (!r.ok) return setError(r.error);
       setFocusSnapshot(r.focus);
       showToast(`Focusrecord toegevoegd: ${formatFocusTime(r.record.seconds)}${r.record.pomos ? `, ${r.record.pomos} pomo${r.record.pomos === 1 ? "" : "'s"}` : ""}`, { success: true });
@@ -624,7 +624,6 @@ function AddRecordForm({ defaultMinutes, onDone }: { defaultMinutes: number; onD
           <TimeInput value={to} onChange={setTo} required />
         </label>
       </div>
-      <TaskPicker task={task} onPick={setTask} compact />
       <p className={"focus-add-preview" + (tooShort ? " warn" : "")} aria-live="polite">
         {tooShort
           ? "Minstens 5 minuten."

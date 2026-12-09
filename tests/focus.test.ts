@@ -33,7 +33,10 @@ import {
   startFocus,
   stopFocus,
 } from "@/lib/focus";
-import { addNote, manageNoteLists } from "@/lib/notes";
+import { addNote } from "@/lib/notes";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { focusSessions } from "@/db/schema";
 import { runTool } from "@/lib/api/tools";
 import { focusView, parseFocus } from "../desktop/src/focus-view";
 
@@ -114,19 +117,19 @@ describe("focus: handmatig en statistieken (model)", () => {
     expect(chartPeriod("year", "2026-12-02", -1)).toEqual({ from: "2025-01-01", to: "2026-01-01", label: "2025" });
   });
 
-  it("grafiek: per dag, per uur naar rato (pauzes eruit), per taak met Overig en Zonder taak", () => {
+  it("grafiek: per dag en per uur naar rato (pauzes eruit), nooit per taak", () => {
     const utc = (ms: number) => ({ day: new Date(ms).toISOString().slice(0, 10), hour: new Date(ms).getUTCHours() });
-    const rec = (start: string, end: string, seconds: number, pomos: number, pageId: string | null = null) => ({ startedAt: start, endedAt: end, seconds, pomos, pageId, pageTitle: pageId ? `Taak ${pageId}` : null });
+    const rec = (start: string, end: string, seconds: number, pomos: number) => ({ startedAt: start, endedAt: end, seconds, pomos });
     const period = chartPeriod("week", "2026-12-02");
     const c = focusChart(
       [
         // 9:40–10:30, 50 min focus: 20 min in uur 9, 30 in uur 10.
-        rec("2026-11-30T09:40:00Z", "2026-11-30T10:30:00Z", 3000, 2, "a"),
+        rec("2026-11-30T09:40:00Z", "2026-11-30T10:30:00Z", 3000, 2),
         // 14:00–15:00 met 30 min pauze: 30 min focus, verdeeld over uur 14.
         rec("2026-12-02T14:00:00Z", "2026-12-02T15:00:00Z", 1800, 0),
         // Buiten de week: telt niet.
-        rec("2026-12-08T09:00:00Z", "2026-12-08T09:25:00Z", 1500, 1, "a"),
-        ...["b", "c", "d", "e", "f", "g", "h"].map((id, i) => rec(`2026-12-03T0${i}:00:00Z`, `2026-12-03T0${i}:10:00Z`, 600 - i, 0, id)),
+        rec("2026-12-08T09:00:00Z", "2026-12-08T09:25:00Z", 1500, 1),
+        ...["b", "c", "d", "e", "f", "g", "h"].map((_, i) => rec(`2026-12-03T0${i}:00:00Z`, `2026-12-03T0${i}:10:00Z`, 600 - i, 0)),
       ],
       "week",
       period,
@@ -141,37 +144,12 @@ describe("focus: handmatig en statistieken (model)", () => {
     expect(c.totalSeconds).toBe(3000 + 1800 + [0, 1, 2, 3, 4, 5, 6].reduce((s, i) => s + 600 - i, 0));
     expect(c.totalPomos).toBe(2);
     expect(c.activeDays).toBe(3);
-    expect(c.tasks.map((t) => t.title)).toEqual(["Taak a", "Taak b", "Taak c", "Taak d", "Taak e", "Taak f", "Overig (2 taken)", "Zonder taak"]);
+    // Focustijd wordt nooit per taak of lijst opgeteld.
+    expect(Object.keys(c).sort()).toEqual(["activeDays", "buckets", "hours", "totalPomos", "totalSeconds"]);
     // Jaar: per maand.
     const y = focusChart([rec("2026-03-05T10:00:00Z", "2026-03-05T10:25:00Z", 1500, 1)], "year", chartPeriod("year", "2026-06-01"), utc);
     expect(y.buckets).toHaveLength(12);
     expect(y.buckets[2]).toMatchObject({ label: "mrt", seconds: 1500, pomos: 1 });
-  });
-});
-
-describe("focus: per lijst (model)", () => {
-  it("telt per lijst met de taken erin; zonder taak apart; na 6 lijsten Overig", () => {
-    const utc = (ms: number) => ({ day: new Date(ms).toISOString().slice(0, 10), hour: new Date(ms).getUTCHours() });
-    const rec = (h: number, seconds: number, pageId: string | null, list: string | null) => ({
-      startedAt: `2026-12-01T${String(h).padStart(2, "0")}:00:00Z`,
-      endedAt: `2026-12-01T${String(h).padStart(2, "0")}:50:00Z`,
-      seconds,
-      pomos: 0,
-      pageId,
-      pageTitle: pageId ? `Taak ${pageId}` : null,
-      list: list ? { key: list, name: `Lijst ${list}`, color: list === "werk" ? "green" : null } : null,
-    });
-    const c = focusChart(
-      [rec(8, 1500, "a", "werk"), rec(9, 3000, "b", "werk"), rec(10, 1500, "a", "werk"), rec(11, 600, "c", "school"), rec(12, 900, null, null), ...["l1", "l2", "l3", "l4", "l5", "l6"].map((l, i) => rec(13 + i, 100 - i, `t${l}`, l))],
-      "week",
-      chartPeriod("week", "2026-12-02"),
-      utc,
-    );
-    expect(c.lists[0]).toMatchObject({ key: "werk", name: "Lijst werk", color: "green", seconds: 6000, tasks: [{ title: "Taak a", seconds: 3000 }, { title: "Taak b", seconds: 3000 }] });
-    expect(c.lists[1]).toMatchObject({ key: "school", seconds: 600 });
-    expect(c.lists).toHaveLength(7);
-    expect(c.lists[6]).toMatchObject({ key: "overig", name: "Overig (2 lijsten)", seconds: 96 + 95, other: true });
-    expect(c.withoutTaskSeconds).toBe(900);
   });
 });
 
@@ -247,10 +225,14 @@ describe("focus: server, API en MCP", () => {
     expect(stopped.saved).toEqual({ seconds: 600 });
     expect(stopped.focus.stats).toMatchObject({ todayPomos: 1, todaySeconds: 35 * 60 });
     const { records } = await listFocusRecords(me);
-    expect(records.map((r) => [r.pomos, r.seconds, r.pageTitle])).toEqual([
-      [0, 600, "Moodboard"],
-      [1, 1500, "Moodboard"],
+    // De taak bij de timer is alleen een geheugensteun: records bewaren geen taak.
+    expect(records.map((r) => [r.pomos, r.seconds])).toEqual([
+      [0, 600],
+      [1, 1500],
     ]);
+    expect(records.every((r) => !("pageId" in r) && !("pageTitle" in r))).toBe(true);
+    const stored = await db.select({ pageId: focusSessions.pageId }).from(focusSessions).where(eq(focusSessions.userId, me.id));
+    expect(stored.map((r) => r.pageId)).toEqual([null, null]);
   });
 
   it("niemand keek: een afgelopen focus wordt bij het volgende verzoek afgerond; 50 minuten = 2 pomo's", async () => {
@@ -293,9 +275,8 @@ describe("focus: server, API en MCP", () => {
     const me = await person("handmatig");
     const now = Date.now();
     const at = (minAgo: number) => new Date(now - minAgo * MIN).toISOString();
-    const task = await addNote(me, { title: "Rapport" });
-    const r = await addFocusRecord(me, { startedAt: at(180), endedAt: at(130), pageId: task.id }, now);
-    expect(r.record).toMatchObject({ seconds: 3000, pomos: 2, mode: "pomo", pageTitle: "Rapport" });
+    const r = await addFocusRecord(me, { startedAt: at(180), endedAt: at(130) }, now);
+    expect(r.record).toEqual({ id: r.record.id, startedAt: at(180), endedAt: at(130), seconds: 3000, pomos: 2, mode: "pomo" });
     expect(r.focus.stats).toMatchObject({ totalPomos: 2, totalSeconds: 3000 });
     await expect(addFocusRecord(me, { startedAt: at(150), endedAt: at(100) }, now)).rejects.toThrow(/overlapt/);
     await expect(addFocusRecord(me, { startedAt: at(20), endedAt: at(-30) }, now)).rejects.toThrow(/toekomst/);
@@ -310,15 +291,8 @@ describe("focus: server, API en MCP", () => {
 
     const stats = await focusStatistics(me, "week");
     expect(stats.totalSeconds).toBeGreaterThanOrEqual(3000);
-    expect(stats.tasks.find((t) => t.title === "Rapport")?.seconds).toBe(3000);
-    // Per lijst: de taak staat in Postvak In (geen lijst); een taak in een takenlijst krijgt die lijst met kleur.
-    expect(stats.lists.find((l) => l.name === "Postvak In")?.tasks[0]).toMatchObject({ title: "Rapport", seconds: 3000 });
-    await manageNoteLists(me, { action: "create_list", name: "Stage", type: "task", color: "purple" });
-    const stageTask = await addNote(me, { title: "Verslag", list: "Stage" });
-    await addFocusRecord(me, { startedAt: at(300), endedAt: at(275), pageId: stageTask.id }, now);
-    const st2 = await focusStatistics(me, "month", new Date(now).toISOString().slice(0, 10));
-    expect(st2.lists.find((l) => l.name === "Stage")).toMatchObject({ color: "purple", seconds: 1500, tasks: [{ title: "Verslag", seconds: 1500 }] });
-    expect(st2.withoutTaskSeconds).toBe(20 * 60);
+    expect(stats).not.toHaveProperty("tasks");
+    expect(stats).not.toHaveProperty("lists");
     expect(stats.buckets).toHaveLength(7);
     expect(stats.hours.reduce((a, b) => a + b, 0)).toBe(stats.totalSeconds);
   });

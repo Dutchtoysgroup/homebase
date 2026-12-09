@@ -164,14 +164,16 @@ export const freshFocus = (s: FocusSettings, cycle = 0, pageId: string | null = 
   cycle,
 });
 
-/** Een afgeronde focus voor de records. */
+/**
+ * Een afgeronde focus voor de records. Bewust zonder taak: Homebase houdt nooit bij hoeveel tijd er aan een taak of
+ * item besteed is. De taak bij de timer is alleen een geheugensteun zolang de focus loopt.
+ */
 export interface FocusRecordInput {
   startedAt: Date;
   endedAt: Date;
   seconds: number;
   pomos: number;
   mode: FocusMode;
-  pageId: string | null;
 }
 
 /**
@@ -193,7 +195,7 @@ export function advance(
     if (elapsedMs(t, now) < max) return { record: null, next: t };
     // Het moment waarop het maximum bereikt werd (een pauze die nu loopt, begon pas daarna).
     const end = new Date(start + t.pausedMs + max);
-    return { record: { startedAt: new Date(start), endedAt: end, seconds: max / 1000, pomos: 0, mode: "stopwatch", pageId: t.pageId }, next: null };
+    return { record: { startedAt: new Date(start), endedAt: end, seconds: max / 1000, pomos: 0, mode: "stopwatch" }, next: null };
   }
   const end = endsAt(t);
   if (end === null || end > now) return { record: null, next: t };
@@ -201,7 +203,7 @@ export function advance(
     const minutes = t.minutes ?? s.focusMinutes;
     const pomos = pomosFor(minutes);
     const cycle = t.cycle + pomos;
-    const record: FocusRecordInput = { startedAt: new Date(start), endedAt: new Date(end), seconds: minutes * 60, pomos, mode: "pomo", pageId: t.pageId };
+    const record: FocusRecordInput = { startedAt: new Date(start), endedAt: new Date(end), seconds: minutes * 60, pomos, mode: "pomo" };
     const brk = breakAfter(s, cycle);
     const pause: FocusTimer = { mode: "pomo", phase: brk.phase, minutes: brk.minutes, startedAt: null, pausedAt: null, pausedMs: 0, pageId: t.pageId, cycle };
     if (!s.autoStartBreak) return { record, next: pause };
@@ -222,7 +224,7 @@ export function stopRecord(t: FocusTimer, now: number): FocusRecordInput | null 
   if (!t.startedAt || t.phase !== "focus") return null;
   const seconds = Math.floor(elapsedMs(t, now) / 1000);
   if (seconds < MIN_RECORD_SECONDS) return null;
-  return { startedAt: new Date(t.startedAt), endedAt: new Date(t.pausedAt ? Date.parse(t.pausedAt) : now), seconds, pomos: 0, mode: t.mode, pageId: t.pageId };
+  return { startedAt: new Date(t.startedAt), endedAt: new Date(t.pausedAt ? Date.parse(t.pausedAt) : now), seconds, pomos: 0, mode: t.mode };
 }
 
 export const PHASE_LABELS: Record<FocusPhase, string> = { focus: "Focus", short: "Korte pauze", long: "Lange pauze" };
@@ -307,20 +309,6 @@ export interface ChartRecord {
   endedAt: string;
   seconds: number;
   pomos: number;
-  pageId: string | null;
-  pageTitle: string | null;
-  /** De lijst van de taak (notitielijst met kleur, of de database zoals To Do of een bord). */
-  list?: { key: string; name: string; color: string | null } | null;
-}
-
-export interface ChartList {
-  key: string;
-  name: string;
-  color: string | null;
-  seconds: number;
-  /** De taken in deze lijst, meeste eerst (hoogstens 5). */
-  tasks: { title: string; seconds: number }[];
-  other?: true;
 }
 
 export interface FocusChart {
@@ -328,12 +316,6 @@ export interface FocusChart {
   buckets: { key: string; label: string; long: string; seconds: number; pomos: number }[];
   /** Focustijd per uur van de dag (0–23), in seconden. */
   hours: number[];
-  /** Per taak, meeste eerst; null = zonder taak. Na 6 taken de rest samen als "Overig". */
-  tasks: { id: string | null; title: string; seconds: number; other?: true }[];
-  /** Per lijst (alleen gekoppelde taken), meeste eerst. Na 6 lijsten de rest samen als "Overig". */
-  lists: ChartList[];
-  /** Focustijd zonder gekoppelde taak. */
-  withoutTaskSeconds: number;
   totalSeconds: number;
   totalPomos: number;
   /** Dagen met focus. */
@@ -364,8 +346,6 @@ export function focusChart(records: ChartRecord[], range: ChartRange, period: { 
   }
   const index = new Map(buckets.map((b, i) => [b.key, i]));
   const hours = Array.from({ length: 24 }, () => 0);
-  const perTask = new Map<string | null, { title: string; seconds: number }>();
-  const perList = new Map<string, { name: string; color: string | null; seconds: number; tasks: Map<string, { title: string; seconds: number }> }>();
   const days = new Set<string>();
   let totalSeconds = 0;
   let totalPomos = 0;
@@ -382,18 +362,6 @@ export function focusChart(records: ChartRecord[], range: ChartRange, period: { 
     totalSeconds += r.seconds;
     totalPomos += r.pomos;
     days.add(day);
-    const t = perTask.get(r.pageId) ?? { title: r.pageId ? r.pageTitle || "Naamloos" : "Zonder taak", seconds: 0 };
-    t.seconds += r.seconds;
-    perTask.set(r.pageId, t);
-    if (r.pageId) {
-      const key = r.list?.key ?? "onbekend";
-      const l = perList.get(key) ?? { name: r.list?.name ?? "Zonder lijst", color: r.list?.color ?? null, seconds: 0, tasks: new Map() };
-      l.seconds += r.seconds;
-      const lt = l.tasks.get(r.pageId) ?? { title: r.pageTitle || "Naamloos", seconds: 0 };
-      lt.seconds += r.seconds;
-      l.tasks.set(r.pageId, lt);
-      perList.set(key, l);
-    }
     // Over de uren verdelen, in stukken tot de volgende hele uur.
     const ratio = r.seconds / ((end - start) / 1000);
     for (let at = start; at < end; ) {
@@ -402,23 +370,7 @@ export function focusChart(records: ChartRecord[], range: ChartRange, period: { 
       at = next;
     }
   }
-  const sorted = [...perTask.entries()].map(([id, t]) => ({ id, ...t })).sort((a, b) => b.seconds - a.seconds);
-  const named = sorted.filter((t) => t.id !== null);
-  const none = sorted.find((t) => t.id === null);
-  const top = named.slice(0, 6);
-  const rest = named.slice(6).reduce((s, t) => s + t.seconds, 0);
-  const tasks: FocusChart["tasks"] = [...top, ...(rest ? [{ id: "overig", title: `Overig (${named.length - 6} taken)`, seconds: rest, other: true as const }] : []), ...(none ? [none] : [])];
-  const allLists = [...perList.entries()]
-    .map(([key, l]) => ({ key, name: l.name, color: l.color, seconds: l.seconds, tasks: [...l.tasks.values()].sort((a, b) => b.seconds - a.seconds).slice(0, 5) }))
-    .sort((a, b) => b.seconds - a.seconds);
-  const restLists = allLists.slice(6);
-  const lists: ChartList[] = [
-    ...allLists.slice(0, 6),
-    ...(restLists.length
-      ? [{ key: "overig", name: `Overig (${restLists.length} lijsten)`, color: null, seconds: restLists.reduce((x, l) => x + l.seconds, 0), tasks: [], other: true as const }]
-      : []),
-  ];
-  return { buckets, hours: hours.map((h) => Math.round(h)), tasks, lists, withoutTaskSeconds: none?.seconds ?? 0, totalSeconds, totalPomos, activeDays: days.size };
+  return { buckets, hours: hours.map((h) => Math.round(h)), totalSeconds, totalPomos, activeDays: days.size };
 }
 
 // ---------------------------------------------------------------------------------------------

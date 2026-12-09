@@ -1169,7 +1169,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "start_focus",
     description:
-      "Start een focus (of wat klaarstaat, zoals de pauze na een focus). mode stopwatch telt op in plaats van af. minutes: eenmalig een andere lengte (5 tot 180). taskId: de taak of notitie waaraan je werkt. Er mag niets anders lopen.",
+      "Start een focus (of wat klaarstaat, zoals de pauze na een focus). mode stopwatch telt op in plaats van af. minutes: eenmalig een andere lengte (5 tot 180). taskId: de taak of notitie waaraan je werkt (alleen zolang de focus loopt; focustijd wordt nooit per taak bewaard). Er mag niets anders lopen.",
     input: z.object({ mode: z.enum(["pomo", "stopwatch"]).optional(), minutes: z.number().int().min(5).max(180).optional(), taskId: uuid.nullable().optional() }),
     write: true,
     run: async (user, i) => focusView(await (await import("@/lib/focus")).startFocus(user, { mode: i.mode, minutes: i.minutes, pageId: i.taskId })),
@@ -1208,7 +1208,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "set_focus_task",
-    description: "Kies de taak of notitie waaraan je focust (ook terwijl de focus loopt), of null om hem weg te halen.",
+    description: "Kies de taak of notitie waaraan je focust (ook terwijl de focus loopt), of null om hem weg te halen. Alleen een geheugensteun bij de timer: focustijd wordt nooit per taak bewaard.",
     input: z.object({ taskId: uuid.nullable() }),
     write: true,
     run: async (user, { taskId }) => focusView(await (await import("@/lib/focus")).setFocusTask(user, taskId)),
@@ -1241,7 +1241,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "list_focus_records",
-    description: "Je focusrecords, nieuwste eerst: start, einde, focustijd, pomo's en taak. before (ISO-tijd) om verder terug te bladeren.",
+    description: "Je focusrecords, nieuwste eerst: start, einde, focustijd en pomo's (zonder taak). before (ISO-tijd) om verder terug te bladeren.",
     input: z.object({ before: z.iso.datetime({ offset: true }).optional(), limit: z.number().int().min(1).max(200).optional() }),
     write: false,
     run: async (user, i) => (await import("@/lib/focus")).listFocusRecords(user, i),
@@ -1249,23 +1249,22 @@ export const TOOLS: Tool[] = [
   tool({
     name: "add_focus_record",
     description:
-      "Een focusrecord achteraf toevoegen (vergeten de timer te starten). startedAt en endedAt als ISO-tijd met tijdzone; 5 minuten tot 12 uur, niet in de toekomst en niet over een ander record heen. mode pomo (standaard) geeft een pomo per 25 minuten (afgerond), stopwatch geen. taskId: de taak of notitie.",
+      "Een focusrecord achteraf toevoegen (vergeten de timer te starten). startedAt en endedAt als ISO-tijd met tijdzone; 5 minuten tot 12 uur, niet in de toekomst en niet over een ander record heen. mode pomo (standaard) geeft een pomo per 25 minuten (afgerond), stopwatch geen. Zonder taak: focustijd wordt nooit per taak bijgehouden.",
     input: z.object({
       startedAt: z.iso.datetime({ offset: true }),
       endedAt: z.iso.datetime({ offset: true }),
       mode: z.enum(["pomo", "stopwatch"]).optional(),
-      taskId: uuid.nullable().optional(),
     }),
     write: true,
     run: async (user, i) => {
-      const r = await (await import("@/lib/focus")).addFocusRecord(user, { startedAt: i.startedAt, endedAt: i.endedAt, mode: i.mode, pageId: i.taskId });
+      const r = await (await import("@/lib/focus")).addFocusRecord(user, { startedAt: i.startedAt, endedAt: i.endedAt, mode: i.mode });
       return { record: r.record, stats: focusView(r.focus).stats };
     },
   }),
   tool({
     name: "get_focus_statistics",
     description:
-      "Focusstatistieken zoals de grafieken op /focus, voor een week (maandag t/m zondag), maand of jaar rond een dag (standaard vandaag, Nederlandse tijd): focustijd en pomo's per dag (jaar: per maand), per uur van de dag, per lijst (met de taken erin) en per taak, focustijd zonder taak, en totalen. Tijden in seconden.",
+      "Focusstatistieken zoals de grafieken op /focus, voor een week (maandag t/m zondag), maand of jaar rond een dag (standaard vandaag, Nederlandse tijd): focustijd en pomo's per dag (jaar: per maand), per uur van de dag, en totalen. Nooit per taak of lijst. Tijden in seconden.",
     input: z.object({ range: z.enum(["week", "month", "year"]), day: day.optional() }),
     write: false,
     run: async (user, { range, day: d }) => (await import("@/lib/focus")).focusStatistics(user, range, d),
