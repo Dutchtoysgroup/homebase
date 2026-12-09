@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
-import { getUser, AccessError } from "@/lib/access";
+import { routeUser } from "@/lib/session";
+import { AccessError } from "@/lib/access";
 import { saveUpload } from "@/lib/files";
 
 /** Upload vanuit de editor (R25), een bestandsveld of een update. Formulier met "file", "pageId" en eventueel purpose=comment. */
 export async function POST(req: Request) {
-  const session = await auth();
-  const user = session?.user?.id ? await getUser(session.user.id) : undefined;
-  if (!user?.active) return NextResponse.json({ error: "Log opnieuw in." }, { status: 401 });
+  const user = await routeUser(req);
+  if (!user) return NextResponse.json({ error: "Log opnieuw in." }, { status: 401 });
 
   const form = await req.formData();
   const file = form.get("file");

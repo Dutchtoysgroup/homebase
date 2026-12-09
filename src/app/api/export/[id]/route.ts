@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
-import { AccessError, getUser } from "@/lib/access";
+import { routeUser } from "@/lib/session";
+import { AccessError } from "@/lib/access";
 import { buildExport, exportHtml, exportMarkdown } from "@/lib/export";
 
 /**
@@ -8,9 +8,8 @@ import { buildExport, exportHtml, exportMarkdown } from "@/lib/export";
  * &sub=1 neemt alle subpagina's mee. Een database of bord kan ook als xlsx (Excel, R2): alle items, subitems en updates.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth();
-  const user = session?.user?.id ? await getUser(session.user.id) : undefined;
-  if (!user?.active) return NextResponse.json({ error: "Log opnieuw in." }, { status: 401 });
+  const user = await routeUser(req);
+  if (!user) return NextResponse.json({ error: "Log opnieuw in." }, { status: 401 });
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Onbekende pagina." }, { status: 404 });
   const url = new URL(req.url);

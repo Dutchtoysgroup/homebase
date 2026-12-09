@@ -23,6 +23,7 @@ export async function adminOverview(actor: CurrentUser) {
       email: users.email,
       isAdmin: users.isAdmin,
       active: users.active,
+      isTest: users.isTest,
       lastLoginAt: users.lastLoginAt,
       privateSpaceId: spaces.id,
       pageCount: sql<number>`(select count(*)::int from pages p where p.space_id = "spaces"."id" and p.deleted_at is null)`,

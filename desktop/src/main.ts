@@ -18,9 +18,15 @@ const HOME = (process.env.HOMEBASE_URL ?? "https://homebase.dashboard-exit.com")
 const HOME_HOST = new URL(HOME).host;
 /**
  * Inloggen gaat vanaf 1.5.0 via de gewone browser (browser-login.ts). In het venster inloggen kan nog steeds (knop
- * "Liever hier in het venster inloggen"), en dat loopt via admin en het marketing dashboard: die blijven in het venster.
+ * "Liever hier in het venster inloggen"), en dat loopt via Microsoft of via admin en het marketing dashboard: die
+ * blijven in het venster.
  */
 const IN_APP_HOSTS = new Set([HOME_HOST, "admin.dashboard-exit.com", "dashboard-exit.com", "www.dashboard-exit.com"]);
+/**
+ * Inloggen met Microsoft in het venster (vanaf 1.49.0): de aanmeldpagina van Entra mag in het venster laden, maar telt
+ * niet als Homebase. Geen meldingen, geen app-functies via de brug (die checks gebruiken isInApp, niet deze lijst).
+ */
+const LOGIN_HOSTS = new Set(["login.microsoftonline.com", "login.microsoft.com"]);
 const UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
 /** homebase://open haalt de app naar voren (vanaf de pagina "Je bent ingelogd" in de browser). Verder doet het niets. */
 const PROTOCOL = "homebase";
@@ -81,6 +87,17 @@ function isInApp(url: string) {
   try {
     const u = new URL(url);
     return (u.protocol === "https:" || (u.protocol === "http:" && u.hostname === "localhost")) && IN_APP_HOSTS.has(u.host);
+  } catch {
+    return false;
+  }
+}
+
+/** Mag dit adres in het venster laden? Homebase (en admin), plus de aanmeldpagina van Microsoft. */
+function staysInWindow(url: string) {
+  if (isInApp(url)) return true;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && LOGIN_HOSTS.has(u.host);
   } catch {
     return false;
   }
@@ -150,13 +167,13 @@ function createWindow(startPath = "/") {
 
   // Links naar buiten (Box, Monday, websites) openen in de gewone browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isInApp(url)) {
+    if (staysInWindow(url)) {
       void win?.loadURL(url);
     } else openExternal(url);
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e, url) => {
-    if (isInApp(url) || url.startsWith("file:")) return;
+    if (staysInWindow(url) || url.startsWith("file:")) return;
     e.preventDefault();
     openExternal(url);
   });
@@ -211,12 +228,12 @@ function openExtraWindow(pathname: string) {
   extra.once("ready-to-show", () => extra.show());
   extra.webContents.setUserAgent(`${extra.webContents.getUserAgent()} HomebaseDesktop/${app.getVersion()} (${process.platform})`);
   extra.webContents.setWindowOpenHandler(({ url }) => {
-    if (isInApp(url)) void extra.loadURL(url);
+    if (staysInWindow(url)) void extra.loadURL(url);
     else openExternal(url);
     return { action: "deny" };
   });
   extra.webContents.on("will-navigate", (e, url) => {
-    if (isInApp(url) || url.startsWith("file:")) return;
+    if (staysInWindow(url) || url.startsWith("file:")) return;
     e.preventDefault();
     openExternal(url);
   });
@@ -445,7 +462,7 @@ async function exchangeInWindow(code: string, verifier: string): Promise<boolean
   }
 }
 
-ipcMain.handle("homebase:login-in-browser", (e) => {
+ipcMain.handle("homebase:login-in-browser", (e, via?: unknown) => {
   // Alleen vanuit Homebase zelf, niet vanuit een andere pagina die ooit in het venster terechtkomt.
   if (!isInApp(e.senderFrame?.url ?? "") || new URL(e.senderFrame!.url).host !== HOME_HOST) return { ok: false };
   return startBrowserLogin({
@@ -456,6 +473,7 @@ ipcMain.handle("homebase:login-in-browser", (e) => {
     // Knop "Naar de Homebase-app" alleen als homebase:// geregistreerd is; op Windows meteen proberen, want daar mag
     // de app zichzelf niet zomaar naar voren halen.
     doneQuery: () => (app.isPackaged ? `app=1${process.platform === "win32" ? "&openen=1" : ""}` : ""),
+    via: via === "microsoft" ? "microsoft" : undefined,
   });
 });
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
-import { AccessError, getUser } from "@/lib/access";
+import { routeUser } from "@/lib/session";
+import { AccessError } from "@/lib/access";
 import { IMPORT_TYPES, type ColumnPlan } from "@/lib/monday-import-model";
 import { previewMondayImport, startMondayImport } from "@/lib/monday-import";
 
@@ -21,9 +21,8 @@ function columns(raw: FormDataEntryValue | null): ColumnPlan[] | undefined {
 }
 
 export async function POST(req: Request) {
-  const session = await auth();
-  const user = session?.user?.id ? await getUser(session.user.id) : undefined;
-  if (!user?.active) return NextResponse.json({ error: "Log opnieuw in." }, { status: 401 });
+  const user = await routeUser(req);
+  if (!user) return NextResponse.json({ error: "Log opnieuw in." }, { status: 401 });
   let form: FormData;
   try {
     form = await req.formData();

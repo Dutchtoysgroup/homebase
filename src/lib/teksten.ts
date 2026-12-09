@@ -943,6 +943,27 @@ const nl = {
   "push.apparaten": "Apparaten met pushmeldingen",
   "push.verwijderen": "Uitzetten",
   "push.sinds": "sinds {datum}",
+  // Overstap naar inloggen met Microsoft (december 2026); de tekst van de melding komt uit de gedeelde regels.
+  "login.microsoft": "Inloggen met Microsoft",
+  "oudeLogin.titel": "Nog één wachtwoord minder.",
+  "oudeLogin.tekst":
+    "Per {dag} {datum} gaat de huidige inlogroute met pensioen. Daarna log je in met je Microsoft-account, hetzelfde als voor Outlook en Teams: geen aparte inlog meer, en wie erbij mag regelen we op één plek. Wil je niet wachten? Klik op Inloggen met Microsoft en je bent er nu al klaar voor.",
+  "oudeLogin.sluiten": "Melding sluiten",
+  // Bekijk als testgebruiker (regel 8)
+  "bekijkAls.balk": "Je bekijkt als {naam}",
+  "bekijkAls.uitleg": "Je ziet Homebase met de rechten van deze testgebruiker. Wat je doet, komt in het beheerlog op jouw naam.",
+  "bekijkAls.terug": "Terug naar mezelf",
+  "bekijkAls.knop": "Bekijk als",
+  "testgebruikers.titel": "Testgebruikers",
+  "testgebruikers.uitleg":
+    "Een testgebruiker heeft een naam en rechten, maar geen login en geen Microsoft-account. Met Bekijk als zie je Homebase precies zoals hij het ziet. Elke wissel en elke actie in die tijd staat in het beheerlog, op jouw naam.",
+  "testgebruikers.geen": "Nog geen testgebruikers.",
+  "testgebruikers.naam": "Naam van de testgebruiker",
+  "testgebruikers.naamVoorbeeld": "Bijvoorbeeld Test stagiair Social",
+  "testgebruikers.beheerder": "Beheerder",
+  "testgebruikers.ruimtes": "Lid van",
+  "testgebruikers.maken": "Testgebruiker maken",
+  "testgebruikers.tag": "Testgebruiker",
 } as const;
 
 export type TekstKey = keyof typeof nl;

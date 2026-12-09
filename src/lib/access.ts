@@ -22,6 +22,19 @@ export type CurrentUser = Pick<User, "id" | "isAdmin" | "active" | "name" | "ema
 // Gebruikers en privé-ruimtes
 // ---------------------------------------------------------------------------
 
+/**
+ * Adressen die bij dezelfde persoon horen (regel 4 van de overstap naar Microsoft): Robert logt soms in met zijn
+ * DTG-adres en soms met dat van Webresultaten. Kleine letters.
+ */
+const EMAIL_ALIASSEN: string[][] = [["robert@dutchtoysgroup.com", "robert@webresultaten.nl"]];
+
+/** Het adres zelf plus de adressen die bij dezelfde persoon horen, in kleine letters; het adres zelf eerst. */
+export function emailAliassen(email: string): string[] {
+  const e = email.trim().toLowerCase();
+  const groep = EMAIL_ALIASSEN.find((g) => g.includes(e)) ?? [];
+  return [e, ...groep.filter((a) => a !== e)];
+}
+
 /** Maakt of werkt een gebruiker bij na het inloggen, en zorgt dat hij een privé-ruimte heeft (R02). */
 export async function upsertUserFromLogin(input: {
   entraOid: string | null;
@@ -34,21 +47,36 @@ export async function upsertUserFromLogin(input: {
   onboarding?: boolean;
 }): Promise<User> {
   const email = input.email.toLowerCase();
-  // Via SSO eerst op het Marketing-id, en anders op e-mail: zo krijgt een bestaand account (bijvoorbeeld van
-  // vóór de SSO, of een andere schrijfwijze van de naam) zijn id erbij in plaats van een tweede account.
-  const existing = input.entraOid
-    ? await db.query.users.findFirst({ where: eq(users.entraOid, input.entraOid) })
-    : ((input.marketingId ? await db.query.users.findFirst({ where: eq(users.marketingId, input.marketingId) }) : undefined) ??
-      (await db.query.users.findFirst({ where: eq(users.email, email) })));
+  // Adressen van testgebruikers (src/lib/test-users.ts) zijn nooit een login.
+  if (email.endsWith("@homebase.test")) throw new AccessError("Met dit adres kun je niet inloggen.");
+  // Eerst op de id van de route (Entra-object-id of Marketing-id), en anders op e-mail (zonder hoofdlettergevoel, en
+  // met de vaste aliassen, zie EMAIL_ALIASSEN): zo krijgt een bestaand account zijn id erbij in plaats van een tweede
+  // account. Testgebruikers (Bekijk als) koppelen nooit aan een login.
+  const byEmail = async () => {
+    const kandidaten = emailAliassen(email);
+    const rows = await db
+      .select()
+      .from(users)
+      .where(and(inArray(sql`lower(${users.email})`, kandidaten), eq(users.isTest, false)));
+    // Het adres waarmee je inlogt gaat voor; anders het eerste alias in de vaste volgorde.
+    return rows.sort((a, b) => kandidaten.indexOf(a.email.toLowerCase()) - kandidaten.indexOf(b.email.toLowerCase()))[0];
+  };
+  const existing =
+    (input.entraOid ? await db.query.users.findFirst({ where: eq(users.entraOid, input.entraOid) }) : undefined) ??
+    (input.marketingId ? await db.query.users.findFirst({ where: eq(users.marketingId, input.marketingId) }) : undefined) ??
+    (await byEmail());
 
   let user: User;
   if (existing) {
+    // Via een alias gevonden: het adres van het account laten staan (het andere adres hoort bij dezelfde persoon).
+    const sameAddress = existing.email.toLowerCase() === email || !emailAliassen(email).includes(existing.email.toLowerCase());
     [user] = await db
       .update(users)
       .set({
-        email,
+        ...(sameAddress ? { email } : {}),
         name: input.name || existing.name,
         ...(input.marketingId ? { marketingId: input.marketingId } : {}),
+        ...(input.entraOid ? { entraOid: input.entraOid } : {}),
         lastLoginAt: new Date(),
         ...(input.isAdmin === undefined ? {} : { isAdmin: input.isAdmin }),
       })

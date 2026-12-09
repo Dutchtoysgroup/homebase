@@ -12,7 +12,7 @@ import { desktopLoginCodes, users } from "@/db/schema";
  *
  *   1. De app maakt een PKCE-verifier en een state, start een kleine server op 127.0.0.1 (willekeurige poort) en opent
  *      in de browser /desktop/login?poort=…&state=…&challenge=SHA256(verifier).
- *   2. De browser logt in zoals altijd (al ingelogd: meteen door; anders via de SSO van admin).
+ *   2. De browser logt in zoals altijd (al ingelogd: meteen door; anders met Microsoft of via de SSO van admin).
  *   3. /desktop/login maakt een eenmalige code van twee minuten, gekoppeld aan de gebruiker en de challenge, en stuurt
  *      de browser naar http://127.0.0.1:<poort>/homebase-login?code=…&state=…
  *   4. De app controleert de state en laat het eigen venster POST /desktop/login/inwisselen doen met code en verifier.
@@ -55,8 +55,12 @@ export function loopbackUrl(req: DesktopLoginRequest, code: string): string {
   return u.toString();
 }
 
-/** Een eenmalige code van twee minuten voor deze gebruiker en deze challenge. */
-export async function issueDesktopCode(userId: string, challenge: string): Promise<string> {
+/**
+ * Een eenmalige code van twee minuten voor deze gebruiker en deze challenge. `loginVia` is de route waarmee de browser
+ * is ingelogd (bijvoorbeeld "microsoft-entra-id" of "sso"): de sessie in de app neemt die over, zodat de melding over
+ * de oude inlog (src/lib/oude-login.ts) in de app hetzelfde werkt als in de browser.
+ */
+export async function issueDesktopCode(userId: string, challenge: string, loginVia: string | null = null): Promise<string> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(challenge)) throw new DesktopLoginError("ongeldige challenge");
   const code = randomBytes(32).toString("base64url");
   await db.insert(desktopLoginCodes).values({
@@ -64,6 +68,7 @@ export async function issueDesktopCode(userId: string, challenge: string): Promi
     userId,
     codeChallenge: challenge,
     expiresAt: new Date(Date.now() + CODE_TTL_MS),
+    loginVia: loginVia?.slice(0, 40) ?? null,
   });
   // Opruimen: codes die al een tijd verlopen zijn.
   await db.delete(desktopLoginCodes).where(lt(desktopLoginCodes.expiresAt, new Date(Date.now() - 60 * 60 * 1000)));
@@ -82,7 +87,10 @@ function pkceOk(verifier: string, challenge: string) {
  * verifier of account uitgezet. Een verkeerde verifier verbruikt de code niet (anders kan wie de code ziet, de echte
  * app blokkeren); raden is met 256 bits toch kansloos.
  */
-export async function redeemDesktopCode(code: string, verifier: string): Promise<{ id: string; email: string; name: string }> {
+export async function redeemDesktopCode(
+  code: string,
+  verifier: string,
+): Promise<{ id: string; email: string; name: string; loginVia: string | null }> {
   if (!code || code.length > 200) throw new DesktopLoginError("geen code");
   const row = await db.query.desktopLoginCodes.findFirst({ where: eq(desktopLoginCodes.codeHash, sha256hex(code)) });
   if (!row) throw new DesktopLoginError("onbekende code");
@@ -95,9 +103,13 @@ export async function redeemDesktopCode(code: string, verifier: string): Promise
     .where(and(eq(desktopLoginCodes.codeHash, row.codeHash), isNull(desktopLoginCodes.usedAt)))
     .returning({ c: desktopLoginCodes.codeHash });
   if (!claimed.length) throw new DesktopLoginError("code is al gebruikt");
-  const user = await db.query.users.findFirst({ where: eq(users.id, row.userId), columns: { id: true, email: true, name: true, active: true } });
+  const user = await db.query.users.findFirst({
+    where: eq(users.id, row.userId),
+    columns: { id: true, email: true, name: true, active: true, isTest: true },
+  });
   if (!user?.active) throw new DesktopLoginError("account staat uit");
-  return { id: user.id, email: user.email, name: user.name };
+  if (user.isTest) throw new DesktopLoginError("testgebruikers kunnen niet inloggen");
+  return { id: user.id, email: user.email, name: user.name, loginVia: row.loginVia };
 }
 
 /** Het venster van de desktop-app herkennen aan de user-agent (HomebaseDesktop/x.y.z). */

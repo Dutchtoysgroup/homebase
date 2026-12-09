@@ -49,6 +49,10 @@ export const users = app.table(
     name: text("name").notNull(),
     isAdmin: boolean("is_admin").notNull().default(false),
     active: boolean("active").notNull().default(true),
+    /** Testgebruiker voor "Bekijk als" (regel 8 van de Entra-overstap): geen login, alleen door een beheerder te bekijken. */
+    isTest: boolean("is_test").notNull().default(false),
+    /** Bij een beheerder: de testgebruiker als wie hij nu kijkt (src/lib/test-users.ts). Leeg = zichzelf. */
+    viewingAsId: uuid("viewing_as_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
     /** Moment waarop iemand de privacymelding (beheerders kunnen alles inzien) heeft gezien. */
     privacyAcceptedAt: timestamp("privacy_accepted_at", { withTimezone: true }),
     /** De persoonlijke To Do-database (R36), aangemaakt met de stagiair-werkplek (R10). */
@@ -112,6 +116,8 @@ export const desktopLoginCodes = app.table("desktop_login_codes", {
   codeChallenge: text("code_challenge").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   usedAt: timestamp("used_at", { withTimezone: true }),
+  /** Hoe de browser was ingelogd toen de code werd gemaakt ("microsoft-entra-id", "sso", ...): de app neemt die route over. */
+  loginVia: text("login_via"),
 });
 
 /**

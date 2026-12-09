@@ -1,12 +1,11 @@
-import { auth } from "@/auth";
-import { AccessError, getUser } from "@/lib/access";
+import { routeUser } from "@/lib/session";
+import { AccessError } from "@/lib/access";
 import { readStored, uploadMeta } from "@/lib/files";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const session = await auth();
-  const user = session?.user?.id ? await getUser(session.user.id) : undefined;
-  if (!user?.active) return new Response("Log opnieuw in.", { status: 401 });
+  const user = await routeUser(req);
+  if (!user) return new Response("Log opnieuw in.", { status: 401 });
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("Niet gevonden", { status: 404 });
   try {
     // Een bestand verandert nooit (een nieuwe upload krijgt een nieuw id). Rechten altijd controleren, maar heeft de

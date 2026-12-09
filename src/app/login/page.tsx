@@ -1,15 +1,20 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth, devLoginEnabled, entraEnabled, ssoEnabled } from "@/auth";
-import { loginDev, loginMicrosoft } from "@/app/actions";
+import { Suspense } from "react";
+import { loginDev } from "@/app/actions";
 import { db } from "@/db";
-import { and, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { users } from "@/db/schema";
 import { HomebaseMark } from "@/components/Logo";
 import { safeNext } from "@/lib/sso";
 import { SubmitButton } from "@/components/SubmitButton";
 import { desktopVersion, supportsBrowserLogin } from "@/lib/desktop-login";
 import { BrowserLogin } from "./BrowserLogin";
+import { MicrosoftLogin } from "@/components/MicrosoftLogin";
+import { OudeLoginMelding } from "@/components/OudeLoginMelding";
+import { oudeLoginActief, oudeLoginDatum } from "@/lib/oude-login";
+import { t } from "@/lib/teksten";
 
 export const metadata = { title: "Inloggen" };
 
@@ -28,26 +33,25 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (session?.user?.id && !params.fout) redirect(next ?? "/");
   const error = errors[params.fout ?? params.error ?? ""] ?? (params.error ? "Inloggen is niet gelukt. Probeer het opnieuw." : null);
   const testUsers = devLoginEnabled
-    ? await db.select({ email: users.email, name: users.name }).from(users).where(and(isNull(users.entraOid), isNull(users.marketingId)))
+    ? await db
+        .select({ email: users.email, name: users.name })
+        .from(users)
+        .where(and(isNull(users.entraOid), isNull(users.marketingId), eq(users.isTest, false)))
     : [];
   // De desktop-app (1.5.0 en nieuwer) logt in via de gewone browser; zie src/lib/desktop-login.ts.
   const appLogin = supportsBrowserLogin(desktopVersion((await headers()).get("user-agent")));
+  // Melding over de oude inlogroute (regel 6), zolang die er nog is.
+  const oudeLogin = ssoEnabled && oudeLoginActief() ? oudeLoginDatum() : null;
 
   const gewoon = (
     <>
+      {/* Overstap december 2026: Microsoft voorop, de oude route (dashboard-account) eronder tot OUDE_LOGIN_TOT. */}
+      {entraEnabled && <MicrosoftLogin next={next} style={{ width: "100%" }} />}
+      {ssoEnabled && entraEnabled && <div className="divider">of</div>}
       {ssoEnabled && (
-        <a className="btn primary" href={next ? `/auth/login?next=${encodeURIComponent(next)}` : "/auth/login"} style={{ width: "100%" }}>
+        <a className={entraEnabled ? "btn" : "btn primary"} href={next ? `/auth/login?next=${encodeURIComponent(next)}` : "/auth/login"} style={{ width: "100%" }}>
           Inloggen met je dashboard-account
         </a>
-      )}
-      {ssoEnabled && entraEnabled && <div className="divider">of</div>}
-      {entraEnabled && (
-        <form action={loginMicrosoft}>
-          <SubmitButton className="btn primary" style={{ width: "100%" }}>
-            <svg viewBox="0 0 21 21" aria-hidden><path fill="#f25022" d="M1 1h9v9H1z" /><path fill="#7fba00" d="M11 1h9v9h-9z" /><path fill="#00a4ef" d="M1 11h9v9H1z" /><path fill="#ffb900" d="M11 11h9v9h-9z" /></svg>
-            Inloggen met Microsoft
-          </SubmitButton>
-        </form>
       )}
       {!ssoEnabled && !entraEnabled && !devLoginEnabled && (
         <div className="banner admin">Inloggen is nog niet ingesteld. Zie docs/azure-setup.md.</div>
@@ -78,9 +82,16 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <div className="muted">van EXIT Toys</div>
           </div>
         </div>
-        <p className="muted" style={{ margin: "4px 0 0" }}>Plannen, notuleren en ideeën uitwerken. Log in met je account van het EXIT-dashboard.</p>
+        <p className="muted" style={{ margin: "4px 0 0" }}>
+          Plannen, notuleren en ideeën uitwerken. {entraEnabled ? "Log in met je Microsoft-account van EXIT." : "Log in met je account van het EXIT-dashboard."}
+        </p>
         {error && <div className="banner error" role="alert">{error}</div>}
-        {appLogin ? <BrowserLogin>{gewoon}</BrowserLogin> : gewoon}
+        {oudeLogin && (
+          <Suspense fallback={null}>
+            <OudeLoginMelding dag={oudeLogin.dag} datum={oudeLogin.datum} knop={false} vast />
+          </Suspense>
+        )}
+        {appLogin ? <BrowserLogin microsoft={entraEnabled ? t("login.microsoft") : null}>{gewoon}</BrowserLogin> : gewoon}
         <div className="payoff">GO PLAY!</div>
       </div>
     </main>

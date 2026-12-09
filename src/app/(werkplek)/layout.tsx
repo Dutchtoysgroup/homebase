@@ -11,13 +11,20 @@ import { ConnectionBar } from "@/components/ConnectionBar";
 import { FocusEngine } from "@/components/focus/FocusEngine";
 import { ItemPanelHost } from "@/components/ItemPanel";
 import { getUserCached } from "@/lib/access";
-import { requireUser } from "@/lib/session";
+import { requireRealUser, requireUser } from "@/lib/session";
+import { entraEnabled } from "@/auth";
+import { isOudeRoute, oudeLoginActief, oudeLoginDatum } from "@/lib/oude-login";
+import { OudeLoginMelding } from "@/components/OudeLoginMelding";
+import { BekijkAlsBalk } from "@/components/BekijkAlsBalk";
 import { parseUpdateReminder } from "@/lib/settings";
 import { Tour } from "@/components/Tour";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
 
 export default async function WerkplekLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
+  const real = await requireRealUser(); // gecachet: dezelfde query als in requireUser
+  // Melding over de oude inlogroute (regel 6), niet voor wie al met Microsoft is ingelogd.
+  const oudeLogin = isOudeRoute(real.loginVia) && oudeLoginActief() ? oudeLoginDatum() : null;
   // Hergebruikt de gecachte gebruikersregel uit requireUser: scheelt twee extra queries per paginaweergave.
   const fullUser = await getUserCached(user.id);
   const updateReminder = parseUpdateReminder(fullUser?.updateReminder);
@@ -34,6 +41,12 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
       <Sidebar user={user} />
       <SidebarResizer initial={sidebarWidth} />
       <div className="main">
+        {user.viewedBy && <BekijkAlsBalk naam={user.name} />}
+        {oudeLogin && !user.viewedBy && (
+          <Suspense fallback={null}>
+            <OudeLoginMelding dag={oudeLogin.dag} datum={oudeLogin.datum} knop={entraEnabled} />
+          </Suspense>
+        )}
         <DesktopUpdate reminder={updateReminder} />
         {children}
       </div>

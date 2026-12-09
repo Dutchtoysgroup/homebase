@@ -31,15 +31,24 @@ function isAdminFromEmail(email: string): boolean | undefined {
   return adminEmails.length ? adminEmails.includes(email.toLowerCase()) : undefined;
 }
 
-/** Beheerder volgens Entra: lid van de groep ADMIN_GROUP_ID, of (zonder groep) in ADMIN_EMAILS. */
-function isAdminFromEntra(email: string, groups: unknown): boolean | undefined {
-  const groupId = process.env.ADMIN_GROUP_ID;
-  if (groupId) return Array.isArray(groups) && groups.includes(groupId);
-  if (adminEmails.length) return adminEmails.includes(email.toLowerCase());
-  return undefined; // niets ingesteld: bestaande waarde in de database laten staan
+declare module "next-auth" {
+  interface Session {
+    /** Hoe deze sessie is ingelogd: "microsoft-entra-id", "sso", "dev", of leeg bij een sessie van vóór 1.49.0. */
+    loginVia?: string;
+  }
+}
+
+/** Entra-claims: object-id en e-mail (preferred_username als er geen email-claim is). */
+function entraIdentity(profile: Record<string, unknown> | undefined) {
+  const oid = (profile?.oid as string | undefined) ?? (profile?.sub as string | undefined);
+  const email = (profile?.email as string | undefined) ?? (profile?.preferred_username as string | undefined);
+  return { oid, email: email?.trim().toLowerCase() };
 }
 
 const providers: NextAuthConfig["providers"] = [];
+// Inloggen met Microsoft (overstap december 2026, zie docs/entra-login.md). "Toewijzing vereist" staat aan in Entra:
+// wie hier binnenkomt zit in de groep Homebase-Access, dus de app controleert de groep niet zelf. Beheerder word je
+// alleen via ADMIN_EMAILS; een nieuw account is een gewone gebruiker.
 if (entraEnabled) {
   providers.push(
     MicrosoftEntraID({
@@ -106,7 +115,7 @@ providers.push(
     async authorize(credentials) {
       try {
         const user = await redeemDesktopCode(String(credentials?.code ?? ""), String(credentials?.verifier ?? ""));
-        return { id: user.id, email: user.email, name: user.name };
+        return { id: user.id, email: user.email, name: user.name, loginVia: user.loginVia };
       } catch (e) {
         if (e instanceof DesktopLoginError) {
           console.warn(`Inloggen in de app geweigerd: ${e.message}`);
@@ -126,7 +135,7 @@ if (devLoginEnabled) {
       async authorize(credentials) {
         const email = String(credentials?.email ?? "").toLowerCase();
         const user = await db.query.users.findFirst({ where: eq(users.email, email) });
-        if (!user || user.entraOid || user.marketingId) return null; // alleen geseede testgebruikers
+        if (!user || user.entraOid || user.marketingId || user.isTest) return null; // alleen geseede testgebruikers, niet die van Bekijk als
         return { id: user.id, email: user.email, name: user.name };
       },
     }),
@@ -142,33 +151,41 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     async signIn({ account, profile }) {
       if (account?.provider !== "microsoft-entra-id") return true;
-      const oid = (profile?.oid as string | undefined) ?? (profile?.sub as string | undefined);
-      const email = (profile?.email as string | undefined) ?? (profile?.preferred_username as string | undefined);
+      const { oid, email } = entraIdentity(profile);
       if (!oid || !email) return false;
+      // Koppelt aan een bestaand account op entra_oid, anders op e-mail (met aliassen), en slaat het entra_oid op.
       const user = await upsertUserFromLogin({
         onboarding: true,
         entraOid: oid,
         email,
         name: (profile?.name as string | undefined) ?? email,
-        isAdmin: isAdminFromEntra(email, profile?.groups),
+        isAdmin: isAdminFromEmail(email),
       });
       return user.active;
     },
     async jwt({ token, account, profile, user }) {
       if (account?.provider === "microsoft-entra-id") {
-        const oid = (profile?.oid as string | undefined) ?? (profile?.sub as string | undefined);
+        const { oid } = entraIdentity(profile);
         const row = oid ? await db.query.users.findFirst({ where: eq(users.entraOid, oid) }) : undefined;
         if (row) token.uid = row.id;
-      } else if ((account?.provider === "sso" || account?.provider === "desktop") && user?.id) {
+        token.loginVia = "microsoft-entra-id";
+      } else if (account?.provider === "sso" && user?.id) {
         token.uid = user.id; // het account is in authorize al aangemaakt of bijgewerkt
+        token.loginVia = "sso";
+      } else if (account?.provider === "desktop" && user?.id) {
+        token.uid = user.id;
+        // De app neemt de route van de browser over (src/lib/desktop-login.ts).
+        token.loginVia = (user as { loginVia?: string | null }).loginVia ?? undefined;
       } else if (account?.provider === "dev" && user?.id) {
         await upsertUserFromLogin({ entraOid: null, email: user.email!, name: user.name ?? user.email!, onboarding: true });
         token.uid = user.id;
+        token.loginVia = "dev";
       }
       return token;
     },
     async session({ session, token }) {
       if (token.uid) session.user.id = token.uid as string;
+      if (typeof token.loginVia === "string") session.loginVia = token.loginVia;
       return session;
     },
   },

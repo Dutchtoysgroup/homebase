@@ -1,5 +1,5 @@
-import { auth } from "@/auth";
-import { AccessError, getPageAccess, getUser } from "@/lib/access";
+import { routeUser } from "@/lib/session";
+import { AccessError, getPageAccess } from "@/lib/access";
 import { subscribeDatabases } from "@/lib/live";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +17,8 @@ const COALESCE_MS = 250;
  * Databases waar je niet (meer) bij mag, worden overgeslagen.
  */
 export async function GET(req: Request) {
-  const session = await auth();
-  const user = session?.user?.id ? await getUser(session.user.id) : undefined;
-  if (!user?.active) return Response.json({ error: "Log opnieuw in." }, { status: 401 });
+  const user = await routeUser(req);
+  if (!user) return Response.json({ error: "Log opnieuw in." }, { status: 401 });
 
   const asked = [...new Set(new URL(req.url).searchParams.getAll("db"))].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, MAX_DATABASES);
   const allowed: string[] = [];
