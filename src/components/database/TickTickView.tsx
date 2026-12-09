@@ -9,7 +9,7 @@ import { NotesList } from "./notes/NotesList";
 import { NotesDetail } from "./notes/NotesDetail";
 import { NotesWidget } from "./notes/NotesWidget";
 
-export type { AssignedSource, NotesMode, NotesProps, SharedSource, TodoSource } from "./notes/shared";
+export type { AssignedSource, ItemLinksSource, NotesMode, NotesProps, SharedSource, TodoSource } from "./notes/shared";
 export { noteDate } from "./notes/shared";
 
 /**

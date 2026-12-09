@@ -1193,6 +1193,9 @@ export interface Task {
   /** Subitem: het hoofditem (als je dat mag zien). */
   parentId: string | null;
   parentTitle: string | null;
+  /** Eigen to-do bij een item (1.50): dat item (als je het mag zien). */
+  forItemId: string | null;
+  forItemTitle: string | null;
 }
 
 /**
@@ -1209,7 +1212,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
   if (opts.onlyAssigned && !p.showAssigned) return [];
   const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
   const personalIds = [...ownIds, ...(p.notes ? [p.notes] : [])];
-  type TaskRow = { id: string; title: string; props: Props | null; db_id: string; db_title: string; db_schema: DbSchema; updated_at?: Date | string };
+  type TaskRow = { id: string; title: string; props: Props | null; db_id: string; db_title: string; db_schema: DbSchema; updated_at?: Date | string; for_item_id?: string | null };
   type RawTaskRow = Omit<TaskRow, "db_schema">;
 
   // Je eigen databases en de aan jou toegewezen items uit andere borden lopen parallel, elk via hun eigen index.
@@ -1240,7 +1243,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
             }
           }
           const rows = await db.execute<RawTaskRow>(sql`
-            SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at
+            SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at, r.for_item_id
             FROM pages r
             JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
             WHERE r.kind = 'row' AND r.deleted_at IS NULL
@@ -1392,6 +1395,8 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
       groupName: groupProp?.options?.find((o) => o.id === r.props?.[groupProp.id])?.name ?? null,
       parentId,
       parentTitle: null,
+      forItemId: source === "assigned" ? null : (r.for_item_id ?? null),
+      forItemTitle: null,
     });
   }
   // Subitems: de naam van het hoofditem erbij, als je dat hoofditem mag zien (een afgeschermde groep blijft geheim).
@@ -1409,6 +1414,15 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
       if (!t.parentId) continue;
       if (titleOf.has(t.parentId)) t.parentTitle = titleOf.get(t.parentId) || "Naamloos";
       else t.parentId = null;
+    }
+  }
+  // To-do's bij een item (1.50): de naam van het item erbij, als je het (nog) mag zien; anders geen koppeling tonen.
+  const linked = tasks.filter((t) => t.forItemId);
+  if (linked.length) {
+    const titles = await (await import("./notes")).visibleItemTitles(user, linked.map((t) => t.forItemId!));
+    for (const t of linked) {
+      if (titles.has(t.forItemId!)) t.forItemTitle = titles.get(t.forItemId!)!;
+      else t.forItemId = null;
     }
   }
   return tasks.sort((a, b) => (a.day ?? "9999") .localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));

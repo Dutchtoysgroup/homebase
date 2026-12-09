@@ -153,6 +153,7 @@ type AccessChainRow = {
   archived_at: Date | string | null;
   archived_by: string | null;
   stale_notified_at: Date | string | null;
+  for_item_id: string | null;
   grant_level: GrantLevel | null;
   s_id: string | null;
   s_kind: Space["kind"] | null;
@@ -193,6 +194,7 @@ function rowToPageMeta(r: AccessChainRow): PageMeta {
     archivedAt: toOptDate(r.archived_at),
     archivedBy: r.archived_by,
     staleNotifiedAt: toOptDate(r.stale_notified_at),
+    forItemId: r.for_item_id ?? null,
   };
 }
 
@@ -243,7 +245,7 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
       p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.title, p.icon,
       p.full_width, p.api_blocked, p.position, p.content, p.created_by, p.updated_by,
       p.created_at, p.updated_at, p.deleted_at, p.deleted_by, p.changed_at,
-      p.owner_id, p.archived_at, p.archived_by, p.stale_notified_at,
+      p.owner_id, p.archived_at, p.archived_by, p.stale_notified_at, p.for_item_id,
       g.level AS grant_level,
       s.id AS s_id, s.kind AS s_kind, s.name AS s_name, s.icon AS s_icon,
       s.owner_id AS s_owner_id, s.created_at AS s_created_at, s.deleted_at AS s_deleted_at,

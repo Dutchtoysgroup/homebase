@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Bell, Check, ChevronDown, ChevronRight, CornerDownRight, Plus, Sun } from "lucide-react";
+import { AlertCircle, Bell, Check, ChevronDown, ChevronRight, CornerDownRight, Link2, MoreHorizontal, Pencil, Plus, Sun, Unlink } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
-import { completeNoteTask, completionCheck, getMyWork, quickAddMyWork, undoCompleteNoteTask } from "@/app/actions";
+import { completeNoteTask, completionCheck, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, undoCompleteNoteTask } from "@/app/actions";
 import { itemHref } from "@/components/ItemPanel";
+import { ItemPicker } from "@/components/ItemPicker";
+import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
 import { ROWS_CHANGED } from "@/components/database/useDatabase";
 import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from "@/lib/sync-queue";
@@ -22,6 +24,11 @@ export function MyWork({ initial, today, unread, firstName, teamHref = "/overzic
   const [open, setOpen] = useState<Partial<Record<MyWorkKey, boolean>>>({});
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // Naam aanpassen in de rij, en een to-do toevoegen onder een item (1.50).
+  const [editing, setEditing] = useState<string | null>(null);
+  const [addingUnder, setAddingUnder] = useState<string | null>(null);
+  const [subText, setSubText] = useState("");
+  const [folded, setFolded] = useState<Set<string>>(() => new Set());
 
   const reload = useCallback(() => {
     // Afgevinkt zonder verbinding (R49): niet opnieuw laden tot het is aangekomen, anders komt het terug.
@@ -93,6 +100,168 @@ export function MyWork({ initial, today, unread, firstName, teamHref = "/overzic
     reload();
   };
 
+  const rename = async (t: Task, value: string) => {
+    setEditing(null);
+    const title = value.trim();
+    if (!title || title === t.title) return;
+    setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, title } : x)));
+    const r = await renameMyWork(t.id, title).catch(() => null);
+    if (!r?.ok) showToast(r?.error ?? tx("mijnWerk.naamNietGelukt"), { error: true });
+    reload();
+  };
+
+  /** Een to-do bij een item zetten of eraf halen; met Ongedaan maken terug naar hoe het was. */
+  const link = async (t: Task, item: { id: string; title: string } | null, undo = true) => {
+    const before = t.forItemId ? { id: t.forItemId, title: t.forItemTitle ?? "" } : null;
+    setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, forItemId: item?.id ?? null, forItemTitle: item?.title ?? null } : x)));
+    const r = await setTodoItem(t.id, item?.id ?? null).catch(() => null);
+    if (!r?.ok) {
+      showToast(r?.error ?? tx("bijItem.nietGelukt"), { error: true });
+    } else if (undo) {
+      const titel = t.title || "Naamloos";
+      showToast(item ? tx("bijItem.gezet", { titel, item: item.title }) : tx("bijItem.losGemaakt", { titel }), {
+        action: { label: "Ongedaan maken", run: () => void link({ ...t, forItemId: item?.id ?? null }, before, false) },
+      });
+    }
+    reload();
+  };
+
+  const addUnder = async (itemId: string) => {
+    const value = subText.trim();
+    if (!value || busy) return;
+    setBusy(true);
+    try {
+      const r = await quickAddMyWork(value, itemId);
+      if (!r.ok) showToast(r.error, { error: true });
+      else setSubText("");
+    } catch {
+      showToast("Toevoegen is niet gelukt.", { error: true });
+    }
+    setBusy(false);
+    reload();
+  };
+
+  const startAdding = (itemId: string) => {
+    setFolded((f) => {
+      const next = new Set(f);
+      next.delete(itemId);
+      return next;
+    });
+    setSubText("");
+    setAddingUnder(itemId);
+  };
+
+  const toggleFold = (itemId: string) =>
+    setFolded((f) => {
+      const next = new Set(f);
+      if (next.has(itemId)) next.delete(itemId);
+      else next.add(itemId);
+      return next;
+    });
+
+  /** Jouw to-do's onder een item (of onder een kopje voor een item dat niet aan jou is toegewezen). */
+  const nested = (itemId: string, itemTitle: string, todos: Task[]) => {
+    const isAdding = addingUnder === itemId;
+    if (!todos.length && !isAdding) return null;
+    if (folded.has(itemId) && !isAdding) return null;
+    return (
+      <ul className="mw-sub" aria-label={itemTitle}>
+        {todos.map((t) => row(t, true))}
+        {isAdding && (
+          <li className="mw-row mw-subadd">
+            <Plus aria-hidden />
+            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+              autoFocus
+              value={subText}
+              onChange={(e) => setSubText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void addUnder(itemId);
+                if (e.key === "Escape") setAddingUnder(null);
+              }}
+              onBlur={() => !subText.trim() && setAddingUnder(null)}
+              placeholder={tx("mijnWerk.todoBijItem", { item: itemTitle || "Naamloos" })}
+              aria-label={tx("mijnWerk.todoBijItem", { item: itemTitle || "Naamloos" })}
+              disabled={busy}
+            />
+          </li>
+        )}
+      </ul>
+    );
+  };
+
+  const foldButton = (itemId: string, count: number) =>
+    count > 0 && (
+      <button type="button" className="mw-fold" aria-expanded={!folded.has(itemId)} onClick={() => toggleFold(itemId)}>
+        {folded.has(itemId) ? <ChevronRight aria-hidden /> : <ChevronDown aria-hidden />}
+        {count === 1 ? tx("mijnWerk.todoOnder") : tx("mijnWerk.todosOnder", { n: count })}
+      </button>
+    );
+
+  const addButton = (itemId: string, title: string) => (
+    <button type="button" className="icon-btn mw-add-todo" title={`${tx("mijnWerk.todoErbij")}. ${tx("mijnWerk.todoErbijUitleg")}`} aria-label={`${tx("mijnWerk.todoErbij")}: ${title || "Naamloos"}`} onClick={() => startAdding(itemId)}>
+      <Plus aria-hidden />
+    </button>
+  );
+
+  const row = (t: Task, isNested = false, under: Task[] = []) => (
+    <li key={t.id} className={`mw-row kind-${t.kind}` + (isNested ? " is-nested" : "")}>
+      <button
+        type="button"
+        className={"tt-check" + (t.kind === "item" ? " square" : "")}
+        aria-label={`${t.title || "Naamloos"} afvinken`}
+        disabled={!t.canEdit}
+        title={t.canEdit ? (t.kind === "item" ? "Afvinken: de status gaat naar klaar" : "Afvinken") : "Je mag dit item niet aanpassen"}
+        onClick={() => void tryComplete(t)}
+      >
+        <Check aria-hidden />
+      </button>
+      <div className="mw-main">
+        {editing === t.id ? (
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+            className="mw-title-input"
+            autoFocus
+            defaultValue={t.title}
+            aria-label={tx("mijnWerk.naamVan", { titel: t.title || "Naamloos" })}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              // Enter bewaart via blur (zo wordt er maar één keer opgeslagen); Escape laat de oude naam staan.
+              if (e.key === "Escape") e.currentTarget.dataset.cancel = "1";
+              if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+            }}
+            onBlur={(e) => (e.currentTarget.dataset.cancel ? setEditing(null) : void rename(t, e.currentTarget.value))}
+          />
+        ) : (
+          <Link href={itemHref(t.id)} scroll={false} className="mw-title">{t.title || "Naamloos"}</Link>
+        )}
+        {!isNested && (
+          <div className="mw-meta">
+            {t.parentTitle && (
+              <span className="mw-parent"><CornerDownRight aria-hidden /> {t.parentTitle}</span>
+            )}
+            {t.kind === "todo" && t.forItemId && (
+              <Link href={itemHref(t.forItemId)} scroll={false} className="mw-parent mw-for-item"><CornerDownRight aria-hidden /> {t.forItemTitle}</Link>
+            )}
+            {t.kind === "item" && <span className="muted">{t.databaseTitle}{t.groupName ? ` · ${t.groupName}` : ""}</span>}
+            {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
+            {t.kind === "item" && foldButton(t.id, under.length)}
+          </div>
+        )}
+      </div>
+      {t.kind === "item" && (t.statusName ? <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip c-gray mw-nostatus">Geen status</span>)}
+      {t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? "Vandaag" : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>}
+      {t.kind === "item" && addButton(t.id, t.title)}
+      <RowMenu task={t} onRename={() => setEditing(t.id)} onAddTodo={() => startAdding(t.id)} onLink={(item) => void link(t, item)} />
+      {confirming?.id === t.id && (
+        <div className="mw-confirm" role="alert">
+          <span>{confirming.message}</span>
+          <button type="button" className="btn primary small" onClick={() => void complete(t)}>{tx("afvinken.toch")}</button>
+          <button type="button" className="btn ghost small" onClick={() => setConfirming(null)}>{tx("afvinken.annuleren")}</button>
+        </div>
+      )}
+      {t.kind === "item" && nested(t.id, t.title, under)}
+    </li>
+  );
+
   const now = new Date(`${today}T12:00:00`);
   return (
     <article className="page page-plain page-wide my-work">
@@ -149,42 +318,24 @@ export function MyWork({ initial, today, unread, firstName, teamHref = "/overzic
           <section key={s.key} className={`mw-section mw-${s.key}`}>
             <h2>
               <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [s.key]: !isOpen }))}>
-                {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {s.label} <span className="muted">{s.items.length}</span>
+                {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {s.label} <span className="muted">{s.count}</span>
               </button>
             </h2>
             {isOpen && (
               <ul className="mw-list">
-                {s.items.map((t) => (
-                  <li key={t.id} className={`mw-row kind-${t.kind}`}>
-                    <button
-                      type="button"
-                      className={"tt-check" + (t.kind === "item" ? " square" : "")}
-                      aria-label={`${t.title || "Naamloos"} afvinken`}
-                      disabled={!t.canEdit}
-                      title={t.canEdit ? (t.kind === "item" ? "Afvinken: de status gaat naar klaar" : "Afvinken") : "Je mag dit item niet aanpassen"}
-                      onClick={() => void tryComplete(t)}
-                    >
-                      <Check aria-hidden />
-                    </button>
+                {s.items.map((t) => row(t, false, s.under[t.id] ?? []))}
+                {s.heads.map((h) => (
+                  <li key={h.id} className="mw-row mw-head">
+                    <span className="mw-head-icon" aria-hidden><Link2 /></span>
                     <div className="mw-main">
-                      <Link href={itemHref(t.id)} scroll={false} className="mw-title">{t.title || "Naamloos"}</Link>
+                      <Link href={itemHref(h.id)} scroll={false} className="mw-title">{h.title}</Link>
                       <div className="mw-meta">
-                        {t.parentTitle && (
-                          <span className="mw-parent"><CornerDownRight aria-hidden /> {t.parentTitle}</span>
-                        )}
-                        {t.kind === "item" && <span className="muted">{t.databaseTitle}{t.groupName ? ` · ${t.groupName}` : ""}</span>}
-                        {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
+                        <span className="muted">{tx("mijnWerk.itemKopje")}</span>
+                        {foldButton(h.id, s.under[h.id]?.length ?? 0)}
                       </div>
                     </div>
-                    {t.kind === "item" && (t.statusName ? <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip c-gray mw-nostatus">Geen status</span>)}
-                    {t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? "Vandaag" : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>}
-                    {confirming?.id === t.id && (
-                      <div className="mw-confirm" role="alert">
-                        <span>{confirming.message}</span>
-                        <button type="button" className="btn primary small" onClick={() => void complete(t)}>{tx("afvinken.toch")}</button>
-                        <button type="button" className="btn ghost small" onClick={() => setConfirming(null)}>{tx("afvinken.annuleren")}</button>
-                      </div>
-                    )}
+                    {addButton(h.id, h.title)}
+                    {nested(h.id, h.title, s.under[h.id] ?? [])}
                   </li>
                 ))}
               </ul>
@@ -193,5 +344,59 @@ export function MyWork({ initial, today, unread, firstName, teamHref = "/overzic
         );
       })}
     </article>
+  );
+}
+
+/** Het menu achter de puntjes in een rij: naam aanpassen, en to-do's bij een item (1.50). */
+function RowMenu({ task, onRename, onAddTodo, onLink }: { task: Task; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void }) {
+  const [picking, setPicking] = useState(false);
+  if (!task.canEdit && task.kind === "item") return null;
+  return (
+    <Popover
+      label={tx("mijnWerk.menu", { titel: task.title || "Naamloos" })}
+      triggerClassName="icon-btn mw-menu"
+      trigger={<MoreHorizontal aria-hidden />}
+      width={picking ? 320 : 250}
+      onClose={() => setPicking(false)}
+    >
+      {(close) =>
+        picking ? (
+          <ItemPicker
+            current={task.forItemId}
+            onPick={(item) => {
+              close();
+              onLink(item);
+            }}
+            onUnlink={() => {
+              close();
+              onLink(null);
+            }}
+          />
+        ) : (
+          <div className="menu">
+            {task.canEdit && (
+              <button type="button" className="menu-item" onClick={() => (close(), onRename())}>
+                <Pencil aria-hidden /> {tx("mijnWerk.naamAanpassen")}
+              </button>
+            )}
+            {task.kind === "item" && (
+              <button type="button" className="menu-item" onClick={() => (close(), onAddTodo())}>
+                <Plus aria-hidden /> {tx("mijnWerk.todoErbij")}
+              </button>
+            )}
+            {task.kind === "todo" && task.canEdit && (
+              <button type="button" className="menu-item" onClick={() => setPicking(true)}>
+                <Link2 aria-hidden /> {task.forItemId ? tx("bijItem.ander") : tx("bijItem.zetten")}
+              </button>
+            )}
+            {task.kind === "todo" && task.canEdit && task.forItemId && (
+              <button type="button" className="menu-item" onClick={() => (close(), onLink(null))}>
+                <Unlink aria-hidden /> {tx("bijItem.los")}
+              </button>
+            )}
+          </div>
+        )
+      }
+    </Popover>
   );
 }

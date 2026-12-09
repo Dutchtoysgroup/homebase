@@ -5,8 +5,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { notesViewOf } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
 import { CALENDAR_LIST, TODO_LIST, type NoteItem } from "@/lib/notes-model";
-import { getAssignedTasks, getSharedNotes, setShowAssigned } from "@/app/actions";
-import { TickTickView, type AssignedSource, type SharedSource, type TodoSource } from "./TickTickView";
+import { getAssignedTasks, getSharedNotes, setShowAssigned, setTodoItem } from "@/app/actions";
+import { TickTickView, type AssignedSource, type ItemLinksSource, type SharedSource, type TodoSource } from "./TickTickView";
+import { t } from "@/lib/teksten";
 import { useDatabase, useUndoShortcut, type DatabaseApi } from "./useDatabase";
 import { showToast } from "@/components/Toast";
 
@@ -27,6 +28,7 @@ export function NotesApp({
   shared: sharedInitial,
   showAssigned: showInitial,
   personal,
+  itemLinks: itemLinksInitial = {},
   initialSelected,
   initialList,
 }: {
@@ -41,6 +43,8 @@ export function NotesApp({
   showAssigned: boolean;
   /** Je eigen Notities (dan horen To Do, Kalender en toegewezen taken erbij). */
   personal: boolean;
+  /** To-do's bij een item (1.50): per eigen to-do het item waar hij bij hoort. */
+  itemLinks?: Record<string, { id: string; title: string }>;
   initialSelected: string | null;
   initialList: string | null;
 }) {
@@ -121,6 +125,39 @@ export function NotesApp({
   }, [personal, reloadShared]);
   const sharedSource: SharedSource | undefined = personal ? { items: shared.items, mine: shared.mine, previews: { ...extraPreviews, ...sharedPreviews }, reload: reloadShared } : undefined;
 
+  // To-do's bij een item (1.50): direct bijwerken, met Ongedaan maken; bij een fout terug naar hoe het was.
+  const [links, setLinks] = useState(itemLinksInitial);
+  const setLink = useCallback(async (todoId: string, title: string, item: { id: string; title: string } | null, undo = true): Promise<void> => {
+    let before: { id: string; title: string } | null = null;
+    setLinks((cur) => {
+      before = cur[todoId] ?? null;
+      const next = { ...cur };
+      if (item) next[todoId] = item;
+      else delete next[todoId];
+      return next;
+    });
+    const restore = (to: { id: string; title: string } | null) =>
+      setLinks((cur) => {
+        const next = { ...cur };
+        if (to) next[todoId] = to;
+        else delete next[todoId];
+        return next;
+      });
+    const r = await setTodoItem(todoId, item?.id ?? null).catch(() => null);
+    const was = before as { id: string; title: string } | null;
+    if (!r?.ok) {
+      restore(was);
+      showToast(r?.error ?? t("bijItem.nietGelukt"), { error: true });
+      return;
+    }
+    if (!undo) return;
+    const titel = title || "Naamloos";
+    showToast(item ? t("bijItem.gezet", { titel, item: item.title }) : t("bijItem.losGemaakt", { titel }), {
+      action: { label: t("ongedaan"), run: () => void setLink(todoId, title, was, false) },
+    });
+  }, []);
+  const itemLinksSource: ItemLinksSource | undefined = personal ? { links, set: setLink } : undefined;
+
   const error = api.error ?? (todoInitial ? todoApi.error : null) ?? (calendarInitial ? calendarApi.error : null);
   return (
     <>
@@ -146,6 +183,7 @@ export function NotesApp({
         sources={sources}
         assigned={assignedSource}
         shared={sharedSource}
+        itemLinks={itemLinksSource}
         initialSelected={initialSelected}
         initialList={initialList}
       />

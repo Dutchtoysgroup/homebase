@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, ExternalLink, MoreHorizontal, NotebookText, Pin, Share2, Users, SquareCheckBig, Trash2, X } from "lucide-react";
+import { Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, CornerDownRight, ExternalLink, Link2, MoreHorizontal, NotebookText, Pin, Share2, Users, SquareCheckBig, Trash2, X } from "lucide-react";
 import { dayLabel, dueDay, PRIORITY_NAMES, repeatLabel } from "@/lib/notes-model";
 import { updateAssignedTask } from "@/app/actions";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import { EditorSkeleton } from "@/components/Skeletons";
 import { showToast } from "@/components/Toast";
 import { ShareMenu } from "@/components/ShareMenu";
+import { ItemPicker } from "@/components/ItemPicker";
+import { t } from "@/lib/teksten";
 import { Popover } from "../Popover";
 import { CheckButton, NoteTitle, PriorityMenu, ReminderMenu, reminderLabel, RepeatMenu } from "../notes-parts";
 import { noteDate } from "./shared";
@@ -15,7 +17,7 @@ import type { NotesUi } from "./useNotesController";
 
 /** Rechts: de geopende notitie of taak, met velden, tekst en acties. */
 export function NotesDetail({ ui }: { ui: NotesUi }) {
-  const { apiOf, assigned, shared, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
+  const { apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
   return (
     <section className="tt-detail" aria-label={selected?.kind === "task" ? "Taak" : "Notitie"}>
       {!selected ? (
@@ -105,6 +107,28 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                 <Users aria-hidden /> {selected.tag?.name ?? "Bord"}
               </span>
             ) : null}
+            {/* To-do's bij een item (1.50): bij welk item op een bord deze to-do hoort. Alleen jij ziet dat. */}
+            {canLinkItem(selected) && itemLinks && (
+              <Popover
+                label={itemLinks.links[selected.id] ? `${t("bijItem.label")}: ${itemLinks.links[selected.id]!.title}` : t("bijItem.zetten")}
+                trigger={
+                  <>
+                    <Link2 aria-hidden />
+                    {itemLinks.links[selected.id] && <span className="tt-reminder-label">{itemLinks.links[selected.id]!.title}</span>}
+                  </>
+                }
+                triggerClassName={"btn ghost small tt-reminder-btn tt-item-btn" + (itemLinks.links[selected.id] ? " set" : "")}
+                width={320}
+              >
+                {(close) => (
+                  <ItemPicker
+                    current={itemLinks.links[selected.id]?.id}
+                    onPick={(item) => (close(), void itemLinks.set(selected.id, selected.title, item))}
+                    onUnlink={() => (close(), void itemLinks.set(selected.id, selected.title, null))}
+                  />
+                )}
+              </Popover>
+            )}
             <span className="tt-detail-spacer" />
             {/* Delen met collega's: alleen je eigen notities en to-do's; wie mag delen, bepaalt de server. */}
             {editableOf(selected) && (selected.source === "notes" || selected.source === "todo") && (
@@ -169,6 +193,23 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                 else focusOnOpen.current = "body";
               }}
             />
+            {itemLinks?.links[selected.id] && (
+              <p className="tt-for-item-line muted">
+                <CornerDownRight aria-hidden /> {t("bijItem.label")}{" "}
+                <button
+                  type="button"
+                  className="tt-link-btn"
+                  onClick={() => {
+                    // Het itempaneel erbij openen, zonder de lijst en notitie uit de URL kwijt te raken.
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("item", itemLinks.links[selected.id]!.id);
+                    router.push(url.pathname + url.search, { scroll: false });
+                  }}
+                >
+                  {itemLinks.links[selected.id]!.title}
+                </button>
+              </p>
+            )}
             {noteError ? (
               <p className="db-error">{noteError}</p>
             ) : note && note.id === selected.id && who.current ? (

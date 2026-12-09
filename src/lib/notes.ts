@@ -1,9 +1,9 @@
 import "server-only";
 import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminders";
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { pageGrants, pages, users } from "@/db/schema";
-import { AccessError, ensurePrivateSpace, getPageAccess, type CurrentUser } from "./access";
+import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, type CurrentUser } from "./access";
 import { createDatabase, createRow, deleteRow, getDatabase, loadSchema, rowPreviews, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
 import { personalDatabases } from "./personal";
@@ -448,6 +448,119 @@ export async function quickAddTask(user: CurrentUser, title: string, day: string
   const notes = await notesDatabaseFor(user);
   const list = defaultTaskList((await getDatabase(user, notes)).schema);
   return addNote(user, { title, list: list?.name, deadline: day, markdown });
+}
+
+// ---------------------------------------------------------------------------------------------
+// To-do's bij een item (1.50)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Een eigen to-do kan bij een item horen ("Campagne Q2 voorbereiden" op een bord, met jouw to-do's eronder). De
+ * koppeling staat op de to-do zelf (pages.for_item_id), in je eigen database: het bord laadt niets extra's en je
+ * teamgenoten zien er niets van. Wie het item niet (meer) mag zien, ziet ook de koppeling niet.
+ */
+
+/** De namen van items die je mag zien (verwijderd of afgeschermd valt weg), in één ronde plus één rechtencheck. */
+export async function visibleItemTitles(user: CurrentUser, ids: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)];
+  const out = new Map<string, string>();
+  if (!unique.length) return out;
+  const [found, levels] = await Promise.all([
+    db.select({ id: pages.id, title: pages.title }).from(pages).where(and(inArray(pages.id, unique), eq(pages.kind, "row"), isNull(pages.deletedAt))),
+    batchPageAccess(user, unique),
+  ]);
+  for (const f of found) if (levels.has(f.id)) out.set(f.id, f.title || "Naamloos");
+  return out;
+}
+
+/** Een item waar een eigen to-do bij kan horen: een rij op een bord of in een database van het team die je mag zien. */
+async function itemForTodo(user: CurrentUser, itemId: string): Promise<{ id: string; title: string }> {
+  const access = await getPageAccess(user, itemId).catch(() => null);
+  if (!access || access.page.kind !== "row" || !access.page.parentId || access.page.deletedAt) throw new AccessError("Dit item bestaat niet, of je mag het niet zien.");
+  if ((await roleOf(user, access.page.parentId)) !== "team") throw new AccessError("Een to-do kan alleen bij een item op een bord horen.");
+  return { id: itemId, title: access.page.title || "Naamloos" };
+}
+
+/** Een to-do uit je eigen Notities, To Do of Kalender en taken, die je mag aanpassen. */
+async function ownTodo(user: CurrentUser, todoId: string) {
+  const access = await getPageAccess(user, todoId);
+  const p = await personalDatabases(user);
+  const own = [p.notes, p.todo, p.calendar].filter((x): x is string => Boolean(x));
+  if (access.page.kind !== "row" || !access.page.parentId || !own.includes(access.page.parentId) || access.page.deletedAt)
+    throw new AccessError("Alleen je eigen to-do's kun je bij een item zetten.");
+  if (!can.edit(access.level)) throw new AccessError("Je mag deze to-do niet aanpassen.");
+}
+
+/** Zet een eigen to-do bij een item, of haal hem eraf (itemId null). */
+export async function setTodoItem(user: CurrentUser, todoId: string, itemId: string | null): Promise<{ item: { id: string; title: string } | null }> {
+  await ownTodo(user, todoId);
+  const item = itemId ? await itemForTodo(user, itemId) : null;
+  await db.update(pages).set({ forItemId: item?.id ?? null, updatedAt: new Date(), updatedBy: user.id }).where(eq(pages.id, todoId));
+  return { item };
+}
+
+/** Een nieuwe to-do bij een item, in je To Do of de eerste takenlijst van je Notities. Eerst het item controleren. */
+export async function addTodoForItem(user: CurrentUser, itemId: string, title: string, day: string | null) {
+  const item = await itemForTodo(user, itemId);
+  const row = await quickAddTask(user, title, day);
+  await db.update(pages).set({ forItemId: item.id }).where(eq(pages.id, row.id));
+  return { ...row, item };
+}
+
+/** Bij welk item je eigen to-do's horen (alleen items die je mag zien), voor Notities & taken. */
+export async function todoItemLinks(user: CurrentUser): Promise<Record<string, { id: string; title: string }>> {
+  const p = await personalDatabases(user);
+  const own = [p.notes, p.todo, p.calendar].filter((x): x is string => Boolean(x));
+  if (!own.length) return {};
+  const rows = await db
+    .select({ id: pages.id, itemId: pages.forItemId })
+    .from(pages)
+    .where(and(inArray(pages.parentId, own), eq(pages.kind, "row"), isNull(pages.deletedAt), isNotNull(pages.forItemId)));
+  const titles = await visibleItemTitles(user, rows.map((r) => r.itemId!));
+  const out: Record<string, { id: string; title: string }> = {};
+  for (const r of rows) if (r.itemId && titles.has(r.itemId)) out[r.id] = { id: r.itemId, title: titles.get(r.itemId)! };
+  return out;
+}
+
+/**
+ * Items waar je een to-do bij kunt zetten: zoeken op naam in borden en databases van het team die je mag zien (zonder
+ * zoekterm: de items die aan jou zijn toegewezen). Met de naam van het bord erbij.
+ */
+export async function itemsForTodo(user: CurrentUser, query: string): Promise<{ id: string; title: string; board: string }[]> {
+  const q = query.trim();
+  const p = await personalDatabases(user);
+  const own = new Set([p.notes, p.todo, p.calendar].filter((x): x is string => Boolean(x)));
+  let candidates: { id: string }[];
+  if (!q) {
+    const { myTasks } = await import("./databases");
+    candidates = (await myTasks(user, { onlyAssigned: true })).filter((t) => t.kind === "item").slice(0, 30);
+  } else {
+    const { searchPages } = await import("./search");
+    candidates = (await searchPages(user, q, 40)).filter((h) => h.kind === "row");
+  }
+  if (!candidates.length) return [];
+  const rows = await db
+    .select({ id: pages.id, title: pages.title, parentId: pages.parentId })
+    .from(pages)
+    .where(and(inArray(pages.id, candidates.map((c) => c.id)), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+  const dbIds = [...new Set(rows.map((r) => r.parentId).filter((x): x is string => Boolean(x) && !own.has(x!)))];
+  if (!dbIds.length) return [];
+  const dbs = await db.select({ id: pages.id, title: pages.title, dbSchema: pages.dbSchema }).from(pages).where(and(inArray(pages.id, dbIds), isNull(pages.deletedAt)));
+  // Alleen databases van het team: een bord, of iets met een status (geen notities van een collega).
+  const team = new Map(
+    dbs
+      .filter((d) => {
+        const parsed = dbSchemaSchema.safeParse(d.dbSchema);
+        return parsed.success && (Boolean(parsed.data.board) || Boolean(firstOfType(parsed.data, "status")));
+      })
+      .map((d) => [d.id, d.title || "Naamloos"]),
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return candidates.flatMap((c) => {
+    const r = byId.get(c.id);
+    const board = r?.parentId ? team.get(r.parentId) : undefined;
+    return r && board ? [{ id: r.id, title: r.title || "Naamloos", board }] : [];
+  });
 }
 
 /** Notitie of taak bijwerken: afvinken, deadline, lijst, vastzetten, titel, prioriteit, herinnering, herhaling. */

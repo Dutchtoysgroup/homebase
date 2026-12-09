@@ -934,7 +934,7 @@ export const TOOLS: Tool[] = [
   // --- Mijn taken ------------------------------------------------------------------------------
   tool({
     name: "my_tasks",
-    description: "Je openstaande taken, zoals Vandaag en Volgende 7 dagen op het scherm Notities & taken: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en (als showAssigned aan staat) taken van borden en gedeelde databases waar je bij staat. source: own, notes of assigned. Voor notities, lijsten en filters: list_notes.",
+    description: "Je openstaande taken, zoals Vandaag en Volgende 7 dagen op het scherm Notities & taken: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en (als showAssigned aan staat) taken van borden en gedeelde databases waar je bij staat. source: own, notes of assigned. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Voor notities, lijsten en filters: list_notes.",
     input: z.object({}),
     write: false,
     run: async (user) => dbs.myTasks(user),
@@ -964,10 +964,34 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_task",
-    description: "Zet snel een taak erbij, eventueel op een dag: in je To Do als je die nog hebt, anders in de eerste takenlijst van je Notities. Meer mogelijkheden (lijst, prioriteit, herinnering, herhalen): add_note.",
-    input: z.object({ title: z.string().min(1).max(300), day: day.optional() }),
+    description:
+      "Zet snel een taak erbij, eventueel op een dag: in je To Do als je die nog hebt, anders in de eerste takenlijst van je Notities. Met itemId hoort de to-do bij dat item op een bord (alleen jij ziet hem; op het bord verandert niets). Meer mogelijkheden (lijst, prioriteit, herinnering, herhalen): add_note.",
+    input: z.object({ title: z.string().min(1).max(300), day: day.optional(), itemId: uuid.optional().describe("Item op een bord waar deze to-do bij hoort") }),
     write: true,
-    run: async (user, i) => (await dbs.quickAddTodo(user, i.title.trim(), i.day ?? null), { ok: true }),
+    run: async (user, i) => {
+      if (i.itemId) {
+        const r = await (await import("@/lib/notes")).addTodoForItem(user, i.itemId, i.title.trim(), i.day ?? null);
+        return { ok: true, id: r.id, item: r.item };
+      }
+      const r = await dbs.quickAddTodo(user, i.title.trim(), i.day ?? null);
+      return { ok: true, id: r.id };
+    },
+  }),
+  tool({
+    name: "set_todo_item",
+    description:
+      "Zet een eigen to-do (uit je Notities of To Do) bij een item op een bord, of haal hem eraf met itemId null. De koppeling staat op je to-do: alleen jij ziet hem, op het bord verandert niets. Items zoeken: find_items_for_todo.",
+    input: z.object({ todoId: uuid, itemId: uuid.nullable() }),
+    write: true,
+    run: async (user, i) => ({ ok: true, ...(await (await import("@/lib/notes")).setTodoItem(user, i.todoId, i.itemId)) }),
+  }),
+  tool({
+    name: "find_items_for_todo",
+    description:
+      "Items op borden waar je een eigen to-do bij kunt zetten: zoeken op naam (query), of zonder query de items die aan jou zijn toegewezen. Per item id, title en board.",
+    input: z.object({ query: z.string().max(200).optional() }),
+    write: false,
+    run: async (user, i) => (await import("@/lib/notes")).itemsForTodo(user, i.query ?? ""),
   }),
   tool({
     name: "complete_task",

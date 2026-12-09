@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { addSubitem, createDatabase, createRow, getDatabase, itemPanel, myTasks, updateRow, type Task } from "@/lib/databases";
-import { bucketOf, myWorkCounts, myWorkSections, withoutCoveredParents } from "@/lib/my-work-model";
+import { AccessError, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, updateRow, type Task } from "@/lib/databases";
+import { bucketOf, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
+import { addTodoForItem, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
+import { runTool } from "@/lib/api/tools";
 
 const TODAY = "2026-12-03";
 const task = (over: Partial<Task>): Task => ({
@@ -23,6 +25,8 @@ const task = (over: Partial<Task>): Task => ({
   groupName: null,
   parentId: null,
   parentTitle: null,
+  forItemId: null,
+  forItemTitle: null,
   ...over,
 });
 
@@ -99,5 +103,108 @@ describe("Mijn werk en het itempaneel op een echt bord", () => {
 
   it("itemPanel weigert iets dat geen item is", async () => {
     await expect(itemPanel(sam, boardId)).rejects.toThrow(/geen item/);
+  });
+});
+
+describe("To-do's bij een item: regels (1.50)", () => {
+  const item = task({ id: "q2", title: "Campagne Q2", kind: "item", day: "2026-12-10" });
+  const loose = task({ id: "a", kind: "todo", source: "notes", forItemId: "q2", forItemTitle: "Campagne Q2" });
+  const dated = task({ id: "b", kind: "todo", source: "notes", forItemId: "q2", forItemTitle: "Campagne Q2", day: TODAY });
+  const other = task({ id: "c", kind: "todo", source: "notes", forItemId: "x", forItemTitle: "Lancering" });
+
+  it("een to-do zonder datum staat onder zijn item; met datum blijft hij een eigen regel", () => {
+    const s = myWorkSections([item, loose, dated], TODAY);
+    expect(s.map((x) => x.key)).toEqual(["today", "week"]);
+    expect(s[0].items.map((t) => t.id)).toEqual(["b"]);
+    expect(s[1].items.map((t) => t.id)).toEqual(["q2"]);
+    expect(s[1].under.q2.map((t) => t.id)).toEqual(["a"]);
+    expect(s[1].count).toBe(2);
+  });
+
+  it("staat het item zelf niet in de lijst, dan een kopje onder Zonder datum", () => {
+    const s = myWorkSections([loose, other], TODAY);
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ key: "none", items: [], count: 2 });
+    expect(s[0].heads).toEqual([{ id: "q2", title: "Campagne Q2" }, { id: "x", title: "Lancering" }]);
+    expect(s[0].under.x.map((t) => t.id)).toEqual(["c"]);
+  });
+
+  it("nestTodos laat losse taken en items gewoon staan", () => {
+    const plain = task({ id: "p", kind: "todo", source: "notes" });
+    const r = nestTodos([item, plain, loose]);
+    expect(r.top.map((t) => t.id)).toEqual(["q2", "p"]);
+    expect([...r.under.keys()]).toEqual(["q2"]);
+    expect(r.heads).toEqual([]);
+  });
+});
+
+describe("To-do's bij een item op een echt bord (1.50)", () => {
+  let ann: CurrentUser;
+  let bob: CurrentUser;
+  let boardId: string;
+  let itemId: string;
+
+  beforeAll(async () => {
+    const stamp = Date.now();
+    const a = await upsertUserFromLogin({ entraOid: `tbi-a-${stamp}`, email: `tbi-a-${stamp}@test.local`, name: "Ann" });
+    const b = await upsertUserFromLogin({ entraOid: `tbi-b-${stamp}`, email: `tbi-b-${stamp}@test.local`, name: "Bob" });
+    ann = { id: a.id, isAdmin: a.isAdmin, active: a.active, name: a.name, email: a.email };
+    bob = { id: b.id, isAdmin: b.isAdmin, active: b.active, name: b.name, email: b.email };
+    const space = await ensurePrivateSpace(ann);
+    boardId = (await createDatabase(ann, { spaceId: space.id }, { title: "Marketing", template: "bord" })).id;
+    const owner = (await getDatabase(ann, boardId)).schema.properties.find((p) => p.type === "person")!;
+    itemId = (await createRow(ann, boardId, { title: `Campagne Q2 ${stamp}`, props: { [owner.id]: [ann.id] } })).id;
+  });
+
+  it("een to-do bij een item: in myTasks en onder het item in Mijn werk; het bord blijft gelijk", async () => {
+    const before = (await getDatabase(ann, boardId)).rows.length;
+    const r = await addTodoForItem(ann, itemId, "Moodboard maken", null);
+    expect(r.item.id).toBe(itemId);
+    expect((await getDatabase(ann, boardId)).rows.length).toBe(before);
+    const tasks = await myTasks(ann);
+    const todo = tasks.find((t) => t.id === r.id)!;
+    expect(todo).toMatchObject({ kind: "todo", forItemId: itemId, forItemTitle: expect.stringContaining("Campagne Q2") });
+    const sections = myWorkSections(tasks, TODAY);
+    const withItem = sections.find((s) => s.items.some((t) => t.id === itemId))!;
+    expect(withItem.under[itemId].map((t) => t.id)).toContain(r.id);
+    expect(sections.flatMap((s) => s.items.map((t) => t.id))).not.toContain(r.id);
+    expect(await todoItemLinks(ann)).toMatchObject({ [r.id]: { id: itemId } });
+  });
+
+  it("koppelen, loskoppelen en via de MCP", async () => {
+    const todo = (await runTool(ann, "add_task", { title: "Briefing schrijven" })) as { id: string };
+    await setTodoItem(ann, todo.id, itemId);
+    expect((await myTasks(ann)).find((t) => t.id === todo.id)?.forItemId).toBe(itemId);
+    await runTool(ann, "set_todo_item", { todoId: todo.id, itemId: null });
+    expect((await myTasks(ann)).find((t) => t.id === todo.id)?.forItemId).toBeNull();
+    const viaTool = (await runTool(ann, "add_task", { title: "Teksten nalopen", itemId })) as { id: string; item: { id: string } };
+    expect(viaTool.item.id).toBe(itemId);
+  });
+
+  it("items zoeken: borden met de naam erbij, geen eigen to-do's", async () => {
+    const found = await itemsForTodo(ann, "Campagne Q2");
+    expect(found.find((f) => f.id === itemId)).toMatchObject({ board: "Marketing" });
+    expect((await itemsForTodo(ann, "")).map((f) => f.id)).toContain(itemId);
+    expect((await itemsForTodo(ann, "Moodboard")).length).toBe(0);
+  });
+
+  it("wie het item niet mag zien, kan er niets aan koppelen; een to-do van een ander ook niet", async () => {
+    await expect(addTodoForItem(bob, itemId, "Stiekem", null)).rejects.toThrow(AccessError);
+    const own = (await runTool(bob, "add_task", { title: "Eigen to-do" })) as { id: string };
+    await expect(setTodoItem(bob, own.id, itemId)).rejects.toThrow(AccessError);
+    const anns = (await myTasks(ann)).find((t) => t.forItemId === itemId)!;
+    await expect(setTodoItem(bob, anns.id, null)).rejects.toThrow(AccessError);
+    // Een to-do is geen item: een eigen to-do kan niet bij een andere eigen to-do horen.
+    const second = (await runTool(ann, "add_task", { title: "Nog een to-do" })) as { id: string };
+    await expect(setTodoItem(ann, anns.id, second.id)).rejects.toThrow(/item op een bord/);
+  });
+
+  it("staat het item in de prullenbak, dan verdwijnt de koppeling uit beeld", async () => {
+    const gone = (await createRow(ann, boardId, { title: "Weg" })).id;
+    const r = await addTodoForItem(ann, gone, "Opruimen", null);
+    await deleteRow(ann, gone);
+    const todo = (await myTasks(ann)).find((t) => t.id === r.id)!;
+    expect(todo.forItemId).toBeNull();
+    expect((await todoItemLinks(ann))[r.id]).toBeUndefined();
   });
 });
