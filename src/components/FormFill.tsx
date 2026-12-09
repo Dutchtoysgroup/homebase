@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CheckCircle2, Send } from "lucide-react";
 import { submitFormAction } from "@/app/actions";
 import type { FormData as FormInfo, FormQuestion } from "@/lib/forms";
+import { DateInput } from "@/components/DateInput";
 
 /**
  * Een formulier invullen. Elke inzending wordt een nieuwe rij in de database. Zelfde vorm in de app (op de eigen
@@ -33,11 +34,10 @@ function Field({ q, value, onChange, people }: { q: FormQuestion; value: unknown
       return <input id={fid} type="tel" value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} required={q.required} />;
     case "date":
       return (
-        <input
+        <DateInput
           id={fid}
-          type="date"
           value={((value as { start?: string } | null)?.start ?? "").slice(0, 10)}
-          onChange={(e) => onChange(e.target.value ? { start: e.target.value } : null)}
+          onChange={(d) => onChange(d ? { start: d } : null)}
           required={q.required}
         />
       );

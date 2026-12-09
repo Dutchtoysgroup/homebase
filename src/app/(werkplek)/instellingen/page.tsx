@@ -19,6 +19,7 @@ import { CopyField } from "@/components/CopyField";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { PushSettings } from "@/components/PushSettings";
 import { listPushDevices } from "@/lib/push";
+import { DateInput } from "@/components/DateInput";
 
 export const metadata = { title: "Instellingen" };
 
@@ -200,7 +201,7 @@ export default async function SettingsPage() {
         <form action={saveAwayAction} className="away-form">
           <label>
             <span>{t("afwezig.totLabel")}</span>
-            <input type="date" name="awayUntil" defaultValue={away.awayUntil ?? ""} />
+            <DateInput name="awayUntil" defaultValue={away.awayUntil ?? ""} aria-label={t("afwezig.totLabel")} />
           </label>
           <label>
             <span>{t("afwezig.vervanger")}</span>

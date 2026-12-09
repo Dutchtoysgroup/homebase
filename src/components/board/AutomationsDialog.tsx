@@ -40,6 +40,7 @@ import {
 } from "@/lib/automation-model";
 import { COLOR_LABELS, dependencyProperty, isComputed, schemaForLevel, type DbSchema, type FilterOp, type Property } from "@/lib/db-model";
 import type { People } from "@/components/database/cells";
+import { DateInput, TimeInput } from "@/components/DateInput";
 
 type Listed = Automation & { canChange: boolean };
 type Run = { id: string; status: string; message: string; at: string; rowId: string | null; rowTitle: string | null };
@@ -548,7 +549,7 @@ function TriggerEditor({ trigger: t, schema, columns, groups, people, sub, hasSu
           {t.offsetDays !== 0 && (
             <input type="number" aria-label="Aantal dagen" min={1} max={365} value={Math.abs(t.offsetDays)} onChange={(e) => onChange({ ...t, offsetDays: Math.sign(t.offsetDays) * Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} className="au-num" />
           )}
-          <input type="time" aria-label="Tijd" value={t.time} onChange={(e) => e.target.value && onChange({ ...t, time: e.target.value })} />
+          <TimeInput aria-label="Tijd" required value={t.time} onChange={(time) => time && onChange({ ...t, time })} />
         </>
       )}
       {t.type === "recurring" && (
@@ -570,7 +571,7 @@ function TriggerEditor({ trigger: t, schema, columns, groups, people, sub, hasSu
               <option value={31}>op de laatste dag</option>
             </select>
           )}
-          <input type="time" aria-label="Tijd" value={t.time} onChange={(e) => e.target.value && onChange({ ...t, time: e.target.value })} />
+          <TimeInput aria-label="Tijd" required value={t.time} onChange={(time) => time && onChange({ ...t, time })} />
           <label className="row-check">
             <input type="checkbox" checked={Boolean(t.perItem)} onChange={(e) => onChange({ ...t, perItem: e.target.checked })} />
             voor elk item (met de voorwaarden)
@@ -952,7 +953,7 @@ function ValueInput({ column: p, people, value, onChange }: { column?: Property;
   if (p.type === "checkbox") return <select aria-label="Waarde" value={value === true ? "1" : "0"} onChange={(e) => onChange(e.target.value === "1")}><option value="1">aangevinkt</option><option value="0">uitgevinkt</option></select>;
   if (p.type === "person") return <PeoplePicker people={people} value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} />;
   if (p.type === "number") return <input type="number" className="au-num" aria-label="Waarde" value={typeof value === "number" ? value : ""} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />;
-  if (p.type === "date") return <input type="date" aria-label="Datum" value={(value as { start?: string } | null)?.start ?? ""} onChange={(e) => onChange(e.target.value ? { start: e.target.value } : null)} />;
+  if (p.type === "date") return <DateInput aria-label="Datum" value={((value as { start?: string } | null)?.start ?? "").slice(0, 10)} onChange={(d) => onChange(d ? { start: d } : null)} />;
   return <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-label="Waarde" value={typeof value === "string" ? value : ""} onChange={(e) => onChange(e.target.value)} />;
 }
 

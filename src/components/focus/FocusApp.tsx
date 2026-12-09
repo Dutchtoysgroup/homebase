@@ -40,6 +40,7 @@ import { Popover } from "@/components/database/Popover";
 import { runFocus, setFocusSnapshot, useFocusState, useTick } from "./focus-store";
 import { desktop } from "@/lib/desktop-client";
 import { FocusCharts } from "./FocusCharts";
+import { DateInput, TimeInput } from "@/components/DateInput";
 
 /**
  * De pagina Focus, zoals de pomodoro in TickTick: links de timer (25 of 50 minuten in één klik, of de stopwatch),
@@ -612,15 +613,15 @@ function AddRecordForm({ defaultMinutes, onDone }: { defaultMinutes: number; onD
       <div className="focus-add-times">
         <label className="focus-field">
           <span>Dag</span>
-          <input type="date" value={day} max={dayKey(new Date())} onChange={(e) => setDay(e.target.value)} required autoFocus />
+          <DateInput value={day} max={dayKey(new Date())} onChange={(d) => d && setDay(d)} required autoFocus />
         </label>
         <label className="focus-field">
           <span>Van</span>
-          <input type="time" value={from} onChange={(e) => setFrom(e.target.value)} required />
+          <TimeInput value={from} onChange={setFrom} required />
         </label>
         <label className="focus-field">
           <span>Tot</span>
-          <input type="time" value={to} onChange={(e) => setTo(e.target.value)} required />
+          <TimeInput value={to} onChange={setTo} required />
         </label>
       </div>
       <TaskPicker task={task} onPick={setTask} compact />

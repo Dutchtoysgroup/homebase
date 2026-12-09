@@ -5,6 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { setClosureDaysAction } from "@/app/actions";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
+import { DateInput } from "@/components/DateInput";
 
 /**
  * Sluitingsdagen voor heel Homebase (fase 2b, R36), op de beheerpagina. Op borden met "Alleen werkdagen" tellen ze
@@ -27,7 +28,7 @@ export function ClosureDays({ initial }: { initial: { date: string; name: string
       <ul>
         {days.map((d, i) => (
           <li key={i}>
-            <input type="date" value={d.date} aria-label={t("sluiting.datum")} onChange={(e) => set(i, { date: e.target.value })} />
+            <DateInput value={d.date} aria-label={t("sluiting.datum")} onChange={(date) => set(i, { date })} />
             <input type="text" value={d.name} maxLength={80} placeholder={t("sluiting.naamVoorbeeld")} aria-label={t("sluiting.naam")} onChange={(e) => set(i, { name: e.target.value })} />
             <button type="button" className="btn ghost small" aria-label={t("sluiting.weg")} onClick={() => setDays((x) => x.filter((_, j) => j !== i))}>
               <Trash2 aria-hidden />

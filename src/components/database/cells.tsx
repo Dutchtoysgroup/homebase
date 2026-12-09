@@ -23,6 +23,7 @@ import {
 } from "@/lib/db-model";
 import { formatId, rowIndex } from "@/lib/db-compute";
 import { Popover } from "./Popover";
+import { DateInput, TimeInput } from "@/components/DateInput";
 import { useDbExt } from "./context";
 
 export type People = { id: string; name: string; awayUntil?: string | null }[];
@@ -638,7 +639,7 @@ function DateCell({ property, value, onChange, people, fit }: CellProps) {
     <Popover
       label={`${property.name} kiezen`}
       triggerClassName="cell-button"
-      width={260}
+      width={296}
       trigger={
         <>
           <ValueDisplay property={property} value={value} people={people} fit={fit} />
@@ -647,64 +648,86 @@ function DateCell({ property, value, onChange, people, fit }: CellProps) {
       }
     >
       <div className="date-panel">
-        <label>
-          Datum
-          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-            type="date"
-            value={dayPart(v?.start)}
-            onChange={(e) => set(e.target.value, withEnd ? dayPart(v?.end) || e.target.value : null, withTime)}
-          />
-        </label>
-        {withTime && (
-          <label>
-            Tijd
-            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-              type="time"
-              value={timePart(v?.start)}
-              onChange={(e) => v && onChange({ ...v, start: `${dayPart(v.start)}T${e.target.value}` })}
+        <div className={"date-fields" + (withTime ? " with-time" : "")}>
+          <label className="date-field">
+            <span>{withEnd ? t("datum.van") : t("datum.datum")}</span>
+            <DateInput
+              value={dayPart(v?.start)}
+              onChange={(d) => {
+                const end = dayPart(v?.end);
+                set(d, withEnd ? (end && end >= d ? end : d) : null, withTime);
+              }}
             />
           </label>
-        )}
-        {withEnd && (
-          <label>
-            Tot en met
-            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-              type="date"
-              value={dayPart(v?.end)}
-              min={dayPart(v?.start)}
-              onChange={(e) => v && set(dayPart(v.start), e.target.value, withTime)}
+          {withTime && (
+            <label className="date-field">
+              <span>{t("datum.tijd")}</span>
+              <TimeInput
+                value={timePart(v?.start)}
+                required
+                disabled={!v}
+                onChange={(tm) => v && onChange({ ...v, start: `${dayPart(v.start)}T${tm}` })}
+              />
+            </label>
+          )}
+          {withEnd && (
+            <label className="date-field">
+              <span>{t("datum.totEnMet")}</span>
+              <DateInput
+                value={dayPart(v?.end)}
+                min={dayPart(v?.start)}
+                disabled={!v}
+                onChange={(d) => v && set(dayPart(v.start), d || null, withTime)}
+              />
+            </label>
+          )}
+          {withEnd && withTime && (
+            <label className="date-field">
+              <span>{t("datum.tijd")}</span>
+              <TimeInput
+                value={timePart(v?.end)}
+                required
+                disabled={!v?.end}
+                onChange={(tm) => v?.end && onChange({ ...v, end: `${dayPart(v.end)}T${tm}` })}
+              />
+            </label>
+          )}
+        </div>
+        <div className="date-toggles">
+          <label className="date-toggle">
+            <input
+              type="checkbox"
+              checked={withEnd}
+              onChange={(e) => {
+                setWithEnd(e.target.checked);
+                if (v) set(dayPart(v.start), e.target.checked ? dayPart(v.start) : null, withTime);
+              }}
             />
+            <span>{t("datum.einddatum")}</span>
           </label>
-        )}
-        <label className="row-check">
-          <input
-            type="checkbox"
-            checked={withTime}
-            onChange={(e) => {
-              setWithTime(e.target.checked);
-              if (v) set(dayPart(v.start), withEnd ? dayPart(v.end) : null, e.target.checked);
-            }}
-          />
-          Met tijd
-        </label>
-        <label className="row-check">
-          <input
-            type="checkbox"
-            checked={withEnd}
-            onChange={(e) => {
-              setWithEnd(e.target.checked);
-              if (v) set(dayPart(v.start), e.target.checked ? dayPart(v.start) : null, withTime);
-            }}
-          />
-          Einddatum
-        </label>
-        <div className="row">
-          <button type="button" className="btn ghost" onClick={() => set(new Date().toLocaleDateString("sv-SE"), null, withTime)}>
-            Vandaag
+          <label className="date-toggle">
+            <input
+              type="checkbox"
+              checked={withTime}
+              onChange={(e) => {
+                setWithTime(e.target.checked);
+                if (v) set(dayPart(v.start), withEnd ? dayPart(v.end) : null, e.target.checked);
+              }}
+            />
+            <span>{t("datum.metTijd")}</span>
+          </label>
+        </div>
+        <div className="date-actions">
+          <button type="button" className="btn ghost small" onClick={() => {
+              const today = new Date().toLocaleDateString("sv-SE");
+              const end = dayPart(v?.end);
+              set(today, withEnd ? (end > today ? end : today) : null, withTime);
+            }}>
+            {t("datum.vandaag")}
           </button>
           {v && (
-            <button type="button" className="btn ghost" onClick={() => onChange(null)}>
-              Wissen
+            <button type="button" className="btn ghost small danger" onClick={() => onChange(null)}>
+              {t("datum.wissen")}
             </button>
           )}
         </div>

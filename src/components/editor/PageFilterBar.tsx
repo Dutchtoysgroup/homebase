@@ -9,6 +9,7 @@ import { dayKey } from "@/lib/db-model";
 import { pageFilterActive, periodPreset, presetOf, PERIOD_PRESETS, type PeriodPreset } from "@/lib/page-filter";
 import { t } from "@/lib/teksten";
 import { pageFilterStore, usePageFilterState } from "./page-filter-store";
+import { DateInput } from "@/components/DateInput";
 
 type Targets = { id: string; title: string; spaceName: string }[];
 
@@ -82,9 +83,9 @@ export function PageFilterBar({ boardIds, canAddBoard, onAddBoard }: { boardIds:
         </label>
         {(custom || preset === "custom") && (
           <span className="pf-dates">
-            <input type="date" value={filter.from} aria-label={t("paginafilter.van")} onChange={(e) => pageFilterStore.set({ from: e.target.value })} />
+            <DateInput value={filter.from} aria-label={t("paginafilter.van")} onChange={(d) => pageFilterStore.set({ from: d })} />
             –
-            <input type="date" value={filter.to} aria-label={t("paginafilter.tot")} onChange={(e) => pageFilterStore.set({ to: e.target.value })} />
+            <DateInput value={filter.to} aria-label={t("paginafilter.tot")} onChange={(d) => pageFilterStore.set({ to: d })} />
           </span>
         )}
         {active && (

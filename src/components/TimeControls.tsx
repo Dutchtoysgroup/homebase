@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Clock, Square, Trash2 } from "lucide-react";
 import { deleteTimeEntryAction, logTimeAction, stopTimerAction } from "@/app/actions";
 import { showToast } from "./Toast";
+import { DateInput } from "@/components/DateInput";
 
 export function StopRunning() {
   const router = useRouter();
@@ -68,7 +69,7 @@ export function LogTime({ rowId }: { rowId: string }) {
         router.refresh();
       }}
     >
-      <input type="date" name="dag" defaultValue={today} aria-label="Dag" required />
+      <DateInput name="dag" defaultValue={today} aria-label="Dag" required />
       <input type="number" name="uren" min={0} max={24} placeholder="uur" aria-label="Uren" />
       <input type="number" name="minuten" min={0} max={59} placeholder="min" aria-label="Minuten" />
       <input name="notitie" maxLength={300} placeholder="Notitie (optioneel)" aria-label="Notitie" />
