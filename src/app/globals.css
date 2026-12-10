@@ -498,7 +498,10 @@ pre { max-width: 100%; overflow-x: auto; }
 .bn-editor table:not(.db-table):not(.mb-table) tr:last-child > * { border-bottom: 0 !important; }
 .bn-editor table:not(.db-table):not(.mb-table) tr:first-child > * { background: var(--secondary); font-weight: 600; font-size: 14px; }
 .bn-editor blockquote { border-left: 3px solid var(--primary); color: var(--muted-foreground); }
-.bn-editor [data-content-type="checkListItem"] input[type="checkbox"] { margin-top: 0; }
+/* Afvinkvakje in de tekst: altijd een vierkantje zoals overal in Homebase, niet uitgerekt tot de hoogte van de regel. */
+.bn-editor [data-content-type="checkListItem"] input[type="checkbox"] {
+  margin-top: 0; width: 16px !important; height: 16px !important; min-height: 0; flex: none; align-self: center;
+}
 .mention { border-radius: 6px; padding: 1px 6px; text-decoration: none; font-weight: 500; cursor: pointer; }
 .mention-page { background: var(--accent); color: var(--accent-foreground); }
 .mention-page::before { content: "↗ "; font-size: .85em; }
