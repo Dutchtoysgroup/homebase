@@ -44,7 +44,11 @@ import {
   type NoteItem,
   type SmartKey,
   LABELS_PROPERTY_NAME,
+  PARENT_PROPERTY_NAME,
   noteLabelsProperty,
+  noteParentProperty,
+  subtasksByParent,
+  topLevel,
 } from "./notes-model";
 
 /**
@@ -325,6 +329,8 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
   const found = filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id))
     .filter((i) => (q ? i.title.toLowerCase().includes(q) || (previews[i.id] ?? "").toLowerCase().includes(q) : true))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt.localeCompare(a.updatedAt));
+  const subtasks = subtasksByParent(items);
+  const titleOf = new Map(items.map((i) => [i.id, i.title || "Naamloos"]));
   const listName = (i: NoteItem) =>
     i.source === "assigned" ? (i.tag?.name ?? null) : i.source === "shared" ? null : (extraLists.find((l) => l.key === i.listId)?.name ?? options.find((o) => o.id === i.listId)?.name ?? null);
   return {
@@ -341,7 +347,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
         type: listKind(o),
         color: o.color,
         folder: folders.find((f) => f.id === o.folder)?.name ?? null,
-        count: items.filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length,
+        count: topLevel(items).filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length,
       })),
     ],
     labels: labelOptions.map((o) => ({ name: o.name, color: o.color, count: filterItems(items, `label:${o.id}`, today).length })),
@@ -362,6 +368,9 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
       repeat: i.repeat ? { rule: formatRepeat(i.repeat), label: repeatLabel(i.repeat, i.due) } : null,
       pinned: i.pinned,
       labels: i.labels?.length ? i.labels.map(labelName).filter((x): x is string => Boolean(x)) : undefined,
+      // Subtaken (#36): bij een subtaak de hoofdtaak, bij een hoofdtaak de subtaken.
+      parent: i.parentId && titleOf.has(i.parentId) ? { id: i.parentId, title: titleOf.get(i.parentId)! } : undefined,
+      subtasks: subtasks.get(i.id)?.map((c) => ({ id: c.id, title: c.title || "Naamloos", done: c.done, deadline: c.due })),
       updatedAt: i.updatedAt,
       preview: previews[i.id] ?? "",
     })),
@@ -369,7 +378,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
 }
 
 /** Velden die pas nodig zijn als je ze gebruikt (zoals op het scherm): Vastgezet, Deadline, Klaar. */
-type Wanted = { name: string; type: Property["type"]; options?: Property["options"] };
+type Wanted = { name: string; type: Property["type"]; options?: Property["options"]; relation?: Property["relation"]; subitems?: boolean };
 const PRIORITY_FIELD = (): Wanted => ({ name: PRIORITY_PROPERTY_NAME, type: "select", options: priorityOptions(() => newId("o")) });
 const REPEAT_FIELD: Wanted = { name: REPEAT_PROPERTY_NAME, type: "text" };
 /** Vandaag in Nederland (herhalingen rekenen in dezelfde tijd als herinneringen). */
@@ -394,12 +403,15 @@ async function ensureNoteFields(user: CurrentUser, databaseId: string, wanted: W
       ...data.schema,
       properties: [
         ...data.schema.properties,
-        ...missing.map((m) => ({ id: newId("p"), name: m.name, type: m.type, ...(m.options ? { options: m.options } : {}) })),
+        ...missing.map((m) => ({ id: newId("p"), name: m.name, type: m.type, ...(m.options ? { options: m.options } : {}), ...(m.relation ? { relation: m.relation } : {}), ...(m.subitems ? { subitems: true } : {}) })),
       ],
     },
     data.schema,
   );
 }
+
+/** Het veld Hoofdtaak (#36): een relatie naar dezelfde database, zoals Hoofditem bij subitems op een bord. */
+const PARENT_FIELD = (databaseId: string): Wanted => ({ name: PARENT_PROPERTY_NAME, type: "relation", relation: { databaseId }, subitems: true });
 
 /**
  * Labels (#35) op naam: bestaande labels op naam (hoofdletters maken niet uit), nieuwe komen erbij. Het veld Labels
@@ -471,8 +483,11 @@ export async function addNote(
     databaseId?: string;
     /** Labels op naam (#35); nieuwe komen erbij. Alleen in je Notities. */
     labels?: string[];
+    /** Een subtaak maken onder deze taak (#36). */
+    parentId?: string;
   },
 ) {
+  if (input.parentId) return addSubtask(user, input.parentId, input);
   // Een herhalende taak heeft een deadline nodig; zonder is dat vandaag.
   if (input.repeat && !input.deadline) input = { ...input, deadline: localToday() };
   const databaseId = await notesDatabaseFor(user, input.databaseId);
@@ -510,6 +525,43 @@ export async function addNote(
   if (input.markdown) await writeContent(user, row.id, { markdown: input.markdown, mode: "replace" });
   if (input.reminder) await setReminder(user, row.id, input.reminder);
   return { id: row.id, url: `/notities?notitie=${row.id}` };
+}
+
+/**
+ * Een subtaak (#36): een taak in dezelfde notitiedatabase, met het veld Hoofdtaak naar de taak erboven. Hij komt in
+ * dezelfde lijst als de hoofdtaak. Een subtaak kan zelf geen subtaken hebben.
+ */
+export async function addSubtask(
+  user: CurrentUser,
+  parentId: string,
+  input: { title: string; deadline?: string | null; markdown?: string; priority?: PriorityName; reminder?: string | null; repeat?: string | null; labels?: string[] },
+) {
+  const access = await getPageAccess(user, parentId);
+  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Een subtaak hoort onder een taak in je Notities.");
+  const databaseId = access.page.parentId;
+  if ((await roleOf(user, databaseId)) !== "notes") throw new AccessError("Subtaken kunnen alleen bij taken in je Notities. Op een bord heten ze subitems (add_subitem).");
+  let schema = await ensureNoteFields(user, databaseId, [PARENT_FIELD(databaseId), ...TASK_FIELDS]);
+  const parentProp = noteParentProperty(schema)!;
+  const data = await getDatabase(user, databaseId);
+  schema = data.schema;
+  const parent = data.rows.find((r) => r.id === parentId);
+  if (!parent) throw new AccessError("Deze taak bestaat niet (meer).");
+  const grand = parent.props[parentProp.id];
+  if (Array.isArray(grand) && grand.length && data.rows.some((r) => r.id === grand[0])) throw new AccessError("Een subtaak kan zelf geen subtaken hebben.");
+  const props: Props = { [parentProp.id]: [parentId] };
+  const listProp = noteListProperty(schema, notesViewOf(schema));
+  if (listProp && parent.props[listProp.id]) props[listProp.id] = parent.props[listProp.id];
+  const due = noteDueProperty(schema);
+  if (input.deadline && due) props[due.id] = deadlineValue(input.deadline);
+  Object.assign(props, await extraProps(user, databaseId, input));
+  if (input.labels?.length) {
+    const l = await labelIds(user, databaseId, input.labels);
+    props[l.prop.id] = l.ids;
+  }
+  const row = await createRow(user, databaseId, { title: input.title, props });
+  if (input.markdown) await writeContent(user, row.id, { markdown: input.markdown, mode: "replace" });
+  if (input.reminder) await setReminder(user, row.id, input.reminder);
+  return { id: row.id, parentId, url: `/notities?notitie=${row.id}` };
 }
 
 /**

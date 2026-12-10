@@ -3,9 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type * as Y from "yjs";
-import { Bell, Repeat as RepeatIcon, Columns3, CornerDownRight, Flag, CalendarDays, List as ListIcon, MoreHorizontal, Pin, Share2, SquareCheckBig } from "lucide-react";
-import { addDays, dayKey, firstOfType, newId, noteListProperty, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
-import { LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_NAMES, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
+import { ListChecks, Bell, Repeat as RepeatIcon, Columns3, CornerDownRight, Flag, CalendarDays, List as ListIcon, MoreHorizontal, Pin, Share2, SquareCheckBig } from "lucide-react";
+import { addDays, dayKey, firstOfType, newId, noteListProperty, notesViewOf, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
+import { LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, topLevel, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_NAMES, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
 import { completeNoteTask, myRemindersAction, openNote, setReminderAction, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
 import { playSound, soundsEnabled, unlockAudio } from "@/lib/sounds";
@@ -156,6 +156,9 @@ export function useNotesController(props: NotesProps) {
     [schema, view, rows, sources, assigned, shared, reminders],
   );
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  // Subtaken (#36): per hoofdtaak, en de lijsten tellen alleen wat er los in staat.
+  const subtasks = useMemo(() => subtasksByParent(items), [items]);
+  const looseItems = useMemo(() => topLevel(items), [items]);
   const apiOf = (i: NoteItem) => srcOf(i)?.api ?? api;
   const editableOf = (i: NoteItem) => (i.source === "todo" ? Boolean(srcOf(i)?.editable) : remote(i) ? i.editable === true : editable);
   const textOf = useCallback(
@@ -189,12 +192,12 @@ export function useNotesController(props: NotesProps) {
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
     for (const s of SMART_LISTS) c[s.key] = s.key === "done" ? 0 : filterItems(items, s.key, today).length;
-    for (const o of options) c[`list:${o.id}`] = items.filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length;
+    for (const o of options) c[`list:${o.id}`] = looseItems.filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length;
     for (const f of folders) c[`folder:${f.id}`] = filterItems(items, `folder:${f.id}`, today, folderLists).length;
     for (const l of labelOptions) c[`label:${l.id}`] = filterItems(items, `label:${l.id}`, today).length;
     for (const x of sources) c[x.listId] = items.filter((i) => i.listId === x.listId && !i.done).length;
     return c;
-  }, [items, options, folders, labelOptions, today, folderLists, sources]);
+  }, [items, looseItems, options, folders, labelOptions, today, folderLists, sources]);
 
   // De open notitie houdt zijn plek in de lijst zolang hij open is.
   const frozen = useRef<{ id: string; at: string } | null>(null);
@@ -331,7 +334,7 @@ export function useNotesController(props: NotesProps) {
       showToast("Je mag de kolommen van dit bord niet aanpassen, dus dit kan hier niet.", { error: true });
       return null;
     }
-    const created = missing(src.schema).map((w) => ({ id: newId("p"), name: w.name, type: w.type, ...(w.options ? { options: w.options } : {}) }));
+    const created = missing(src.schema).map((w) => ({ id: newId("p"), name: w.name, type: w.type, ...(w.options ? { options: w.options } : {}), ...(w.relation ? { relation: w.relation } : {}), ...(w.subitems ? { subitems: true } : {}) }));
     const add = (s: DbSchema): DbSchema => ({ ...s, properties: [...s.properties, ...created.filter((c) => missing(s).some((m) => m.name === c.name))] });
     const r = await src.api.saveSchema(add(src.schema), { apply: add, noUndo: true });
     return r?.ok ? r.schema : null;
@@ -556,15 +559,57 @@ export function useNotesController(props: NotesProps) {
   const moveToList = (i: NoteItem, optionId: string | null, feedback = false) => {
     if (i.source !== "notes" || !listProp || i.listId === optionId) return;
     const from = i.listId;
+    // De subtaken gaan mee naar de nieuwe lijst.
+    const kids = subtasks.get(i.id) ?? [];
     void api.updateRow(i.id, { props: { [listProp.id]: optionId } });
+    for (const k of kids) void api.updateRow(k.id, { props: { [listProp.id]: optionId } });
     if (!feedback) return;
     const target = optionId ? options.find((o) => o.id === optionId) : null;
     // Het type volgt de lijst: van een notitielijst naar een takenlijst wordt het een taak (en andersom).
     const kindNow = i.done ? "task" : target ? listKind(target) : i.due ? "task" : "note";
     const change = kindNow !== i.kind ? (kindNow === "task" ? ", nu een taak" : ", nu een notitie") : "";
     showToast(`Verplaatst naar ${target ? `"${target.name || "Naamloos"}"` : "Postvak In"}${change}`, {
-      action: { label: "Ongedaan maken", icon: "undo", run: () => void api.updateRow(i.id, { props: { [listProp.id]: from } }) },
+      action: {
+        label: "Ongedaan maken",
+        icon: "undo",
+        run: () => {
+          void api.updateRow(i.id, { props: { [listProp.id]: from } });
+          for (const k of kids) void api.updateRow(k.id, { props: { [listProp.id]: k.listId ?? null } });
+        },
+      },
     });
+  };
+
+  // --- Subtaken (#36) -------------------------------------------------------------------------------------------
+  /** Kan dit item subtaken krijgen? Alleen je eigen notities en to-do's, en niet als het zelf een subtaak is. */
+  const canHaveSubtasks = (i: NoteItem) => i.source === "notes" && editableOf(i) && !(i.parentId && itemById.has(i.parentId));
+  const addSubtask = async (parent: NoteItem, rawTitle: string) => {
+    if (!canHaveSubtasks(parent)) return;
+    const parsed = parseQuickAdd(rawTitle.trim(), today, { dates: true });
+    if (!parsed.title) return;
+    const s = await ensureFields([{ name: PARENT_PROPERTY_NAME, type: "relation", relation: { databaseId }, subitems: true }, ...TASK_FIELDS]);
+    const pp = s && noteParentProperty(s);
+    if (!s || !pp) return;
+    const p: Props = { [pp.id]: [parent.id] };
+    const lp = noteListProperty(s, notesViewOf(s));
+    if (lp && parent.listId) p[lp.id] = parent.listId;
+    const due = noteDueProperty(s);
+    if (parsed.day && due) p[due.id] = { start: parsed.day };
+    const row = await api.addRow({ title: parsed.title, props: p });
+    if (row && parsed.priority) {
+      const ps = await ensureFields([priorityField()]);
+      const prop = ps && notePriorityProperty(ps);
+      if (prop) await api.updateRow(row.id, { props: { [prop.id]: priorityValue(prop, parsed.priority) } });
+    }
+    if (row) cache.current.set(row.id, { state: null, editable: true });
+    if (parsed.day) showToast(`Deadline: ${dayLabel(parsed.day, today).toLowerCase()}`);
+  };
+  /** Een subtaak weer een gewone taak maken. */
+  const detachSubtask = async (i: NoteItem) => {
+    const pp = noteParentProperty(schema);
+    if (!pp || i.source !== "notes") return;
+    await api.updateRow(i.id, { props: { [pp.id]: [] } });
+    showToast(t("subtaken.losGemaakt", { titel: i.title || "Naamloos" }));
   };
 
   const remove = (i: NoteItem) => {
@@ -924,6 +969,26 @@ export function useNotesController(props: NotesProps) {
         {text && <span className="tt-note-preview">{text}</span>}
         <span className="tt-note-meta">
           {i.kind === "task" ? <DueLabel due={i.due} today={today} done={i.done} /> : noteDate(sort === "created" ? i.createdAt : (liveTime[i.id] ?? i.updatedAt))}
+          {(() => {
+            // Subtaken (#36): bij een hoofdtaak hoeveel er af zijn; bij een losse subtaak (Vandaag, 7 dagen) de hoofdtaak.
+            const kids = subtasks.get(i.id);
+            if (kids?.length) {
+              const done = kids.filter((k) => k.done).length;
+              return (
+                <span className={"tt-meta-chip tt-sub-progress" + (done === kids.length ? " all" : "")} title={t("subtaken.voortgang", { af: done, totaal: kids.length })}>
+                  <ListChecks aria-hidden className="tt-meta-icon" />
+                  {done}/{kids.length}
+                </span>
+              );
+            }
+            const parent = i.parentId ? itemById.get(i.parentId) : undefined;
+            return parent ? (
+              <span className="tt-meta-chip tt-for-item" title={t("subtaken.hoortBij", { titel: parent.title || "Naamloos" })}>
+                <CornerDownRight aria-hidden className="tt-meta-icon" />
+                {parent.title || "Naamloos"}
+              </span>
+            ) : null;
+          })()}
           {i.repeat && !i.done && (
             <span className="tt-meta-chip" title={repeatLabel(i.repeat, i.due)}>
               <RepeatIcon aria-label="Herhaalt" className="tt-meta-icon" />
@@ -1113,7 +1178,7 @@ export function useNotesController(props: NotesProps) {
   const datesFor = (i: NoteItem) => i.kind === "task" || !(i.source === "notes" && optionOf(i));
   const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
-  return { labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, deferredQuery, draft, setDraft, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
+  return { subtasks, canHaveSubtasks, addSubtask, detachSubtask, labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, deferredQuery, draft, setDraft, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
 }
 
 export type NotesUi = ReturnType<typeof useNotesController>;

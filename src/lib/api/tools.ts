@@ -1317,18 +1317,19 @@ export const TOOLS: Tool[] = [
   // --- Notities (TickTick-scherm) ---------------------------------------------------------------
   tool({
     name: "list_notes",
-    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, een label (#naam), je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Toegewezen aan mij, Gedeeld (notities die collega's met je delen, met sharedBy, en je eigen gedeelde notities, met sharedWith), Voltooid. query zoekt in titel en tekst. Items hebben labels (namen); labels geeft de labels met aantallen. Inhoud lees je met get_page.",
+    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, een label (#naam), je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Toegewezen aan mij, Gedeeld (notities die collega's met je delen, met sharedBy, en je eigen gedeelde notities, met sharedWith), Voltooid. query zoekt in titel en tekst. Items hebben labels (namen); labels geeft de labels met aantallen. Subtaken staan niet los in de lijst maar bij hun hoofdtaak (subtasks, met done en deadline); in Vandaag en Volgende 7 dagen staan ze wel los, met parent. Inhoud lees je met get_page.",
     input: z.object({ databaseId: uuid.optional(), list: z.string().max(100).optional(), query: z.string().max(200).optional(), limit: z.number().int().min(1).max(500).optional() }),
     write: false,
     run: async (user, i) => (await import("@/lib/notes")).listNotes(user, i),
   }),
   tool({
     name: "add_note",
-    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud. labels: namen van labels (om op onderwerp te ordenen en te filteren); een nieuw label komt erbij. Alleen in je Notities.",
+    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud. labels: namen van labels (om op onderwerp te ordenen en te filteren); een nieuw label komt erbij. Alleen in je Notities. parentId (id van een taak in je Notities) maakt een subtaak: die komt in dezelfde lijst als de hoofdtaak; een subtaak kan zelf geen subtaken hebben. Afvinken en bijwerken gaat met update_note, zoals elke taak.",
     input: z.object({
       title: z.string().min(1).max(300),
       list: z.string().max(100).optional(),
       labels: z.array(z.string().min(1).max(40)).max(20).optional(),
+      parentId: uuid.optional().describe("Maak een subtaak onder deze taak"),
       deadline: dateArg.optional(),
       markdown: z.string().max(1_000_000).optional(),
       pinned: z.boolean().optional(),

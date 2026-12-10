@@ -2998,3 +2998,20 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tt-label-picker .tt-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; background: currentColor; margin: 0; }
 .tt-label-check { margin-left: auto; width: 15px; height: 15px; color: var(--accent-foreground); }
 .tt-label-chip { color: var(--muted); }
+
+/* Subtaken (#36) */
+.tt-subtasks { margin: 2px 0 14px; padding: 8px 10px 6px; border: 1px solid var(--hairline); border-radius: 10px; }
+.tt-subtasks-head { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 12.5px; font-weight: 600; }
+.tt-subtasks-head .muted { font-weight: 500; }
+.tt-subtasks ul { list-style: none; margin: 0; padding: 0; }
+.tt-subtasks li { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.tt-subtasks li .tt-due { margin-left: auto; font-size: 12px; }
+.tt-subtasks li.done .tt-sub-title { color: var(--muted); text-decoration: line-through; }
+.tt-sub-title { flex: 1; min-width: 0; border: 0; background: none; padding: 2px 0; font: inherit; font-size: 14px; text-align: left; color: var(--foreground); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-sub-title:hover { text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 3px; }
+.tt-sub-add { display: flex; align-items: center; gap: 8px; min-height: 30px; color: var(--muted); }
+.tt-sub-add svg { width: 15px; height: 15px; flex: none; margin: 0 2.5px; }
+.tt-sub-add input { flex: 1; min-width: 0; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 14px; color: var(--foreground); outline: none; }
+.tt-sub-start { margin: -4px 0 10px; color: var(--muted); }
+.tt-sub-detach { margin-left: auto; height: 24px; color: var(--muted); }
+.tt-sub-progress.all { color: var(--c-green-fg); }

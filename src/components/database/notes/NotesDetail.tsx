@@ -11,14 +11,14 @@ import { ShareMenu } from "@/components/ShareMenu";
 import { ItemPicker } from "@/components/ItemPicker";
 import { t } from "@/lib/teksten";
 import { Popover } from "../Popover";
-import { LabelPicker, CheckButton, NoteTitle, PriorityMenu, ReminderMenu, reminderLabel, RepeatMenu } from "../notes-parts";
+import { SubtaskList, LabelPicker, CheckButton, NoteTitle, PriorityMenu, ReminderMenu, reminderLabel, RepeatMenu } from "../notes-parts";
 import { noteDate } from "./shared";
 import type { NotesUi } from "./useNotesController";
 import { DateInput } from "@/components/DateInput";
 
 /** Rechts: de geopende notitie of taak, met velden, tekst en acties. */
 export function NotesDetail({ ui }: { ui: NotesUi }) {
-  const { labelOptions, toggleLabel, addNewLabel, apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
+  const { subtasks, canHaveSubtasks, addSubtask, detachSubtask, itemById, labelOptions, toggleLabel, addNewLabel, apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
   return (
     <section className="tt-detail" aria-label={selected?.kind === "task" ? "Taak" : "Notitie"}>
       {!selected ? (
@@ -239,6 +239,36 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                 </button>
               </p>
             )}
+            {(() => {
+              // Subtaken (#36): bij een subtaak de hoofdtaak, bij een taak de lijst met subtaken.
+              const parent = selected.parentId ? itemById.get(selected.parentId) : undefined;
+              if (parent)
+                return (
+                  <p className="tt-for-item-line muted">
+                    <CornerDownRight aria-hidden /> {t("subtaken.hoofdtaak")}{" "}
+                    <button type="button" className="tt-link-btn" onClick={() => select(parent.id)}>
+                      {parent.title || "Naamloos"}
+                    </button>
+                    {editableOf(selected) && (
+                      <button type="button" className="btn ghost small tt-sub-detach" onClick={() => void detachSubtask(selected)}>
+                        {t("subtaken.losMaken")}
+                      </button>
+                    )}
+                  </p>
+                );
+              return (
+                <SubtaskList
+                  key={`s-${selected.id}`}
+                  items={subtasks.get(selected.id) ?? []}
+                  canAdd={canHaveSubtasks(selected)}
+                  editable={editableOf}
+                  today={today}
+                  onAdd={(title) => addSubtask(selected, title)}
+                  onToggle={(i) => void toggleDone(i)}
+                  onOpen={(i) => select(i.id)}
+                />
+              );
+            })()}
             {noteError ? (
               <p className="db-error">{noteError}</p>
             ) : note && note.id === selected.id && who.current ? (

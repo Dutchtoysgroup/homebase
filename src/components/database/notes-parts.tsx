@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "@/lib/teksten";
-import { ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Tag, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, ListChecks, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Tag, Trash2 } from "lucide-react";
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
 import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, sameRepeat, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
 import { DateTimeInput } from "@/components/DateInput";
@@ -621,4 +621,86 @@ export function LabelMenu({ label, onChange, onDelete }: { label: Option; onChan
 /** Het labelicoon voor in de zijbalk, in de kleur van het label. */
 export function LabelIcon({ color }: { color: Option["color"] }) {
   return <Tag aria-hidden className={`tt-list-icon tt-ink c-${color}`} />;
+}
+
+/** Subtaken bij een taak (#36): afvinken, openen en er snel een bij typen (Enter, en je blijft in het veld). */
+export function SubtaskList({
+  items,
+  canAdd,
+  editable,
+  today,
+  onAdd,
+  onToggle,
+  onOpen,
+}: {
+  items: NoteItem[];
+  canAdd: boolean;
+  editable: (i: NoteItem) => boolean;
+  today: string;
+  onAdd: (title: string) => Promise<void> | void;
+  onToggle: (i: NoteItem) => void;
+  onOpen: (i: NoteItem) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const [open, setOpen] = useState(false);
+  const busy = useRef(false);
+  if (!items.length && !canAdd) return null;
+  const done = items.filter((i) => i.done).length;
+  const add = async () => {
+    const title = draft.trim();
+    if (!title || busy.current) return;
+    busy.current = true;
+    setDraft("");
+    try {
+      await onAdd(title);
+    } finally {
+      busy.current = false;
+    }
+  };
+  if (!items.length && !open)
+    return (
+      <button type="button" className="btn ghost small tt-sub-start" onClick={() => setOpen(true)}>
+        <ListChecks aria-hidden /> {t("subtaken.toevoegen")}
+      </button>
+    );
+  return (
+    <section className="tt-subtasks" aria-label={t("subtaken.kop")}>
+      <p className="tt-subtasks-head">
+        {t("subtaken.kop")}
+        {items.length > 0 && <span className="muted">{done}/{items.length}</span>}
+      </p>
+      {items.length > 0 && (
+        <ul>
+          {items.map((i) => (
+            <li key={i.id} className={i.done ? "done" : undefined}>
+              <CheckButton done={i.done} priority={i.priority} disabled={!editable(i)} onToggle={() => onToggle(i)} label={i.done ? "Weer openzetten" : "Afvinken"} />
+              <button type="button" className="tt-sub-title" onClick={() => onOpen(i)} title={t("subtaken.openen")}>
+                {i.title || "Naamloos"}
+              </button>
+              {i.due && <DueLabel due={i.due} today={today} done={i.done} />}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canAdd && (
+        <label className="tt-sub-add">
+          <Plus aria-hidden />
+          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+            autoFocus={open && !items.length}
+            value={draft}
+            placeholder={t("subtaken.toevoegen")}
+            aria-label={t("subtaken.toevoegenUitleg")}
+            title={t("subtaken.toevoegenUitleg")}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void add();
+              } else if (e.key === "Escape" && !draft) (e.target as HTMLInputElement).blur();
+            }}
+          />
+        </label>
+      )}
+    </section>
+  );
 }

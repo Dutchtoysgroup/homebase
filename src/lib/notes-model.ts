@@ -30,6 +30,8 @@ export const PRIORITY_PROPERTY_NAME = "Prioriteit";
 export const REMINDER_PROPERTY_NAME = "Herinnering";
 /** Labels (#35): een meerkeuzeveld; de keuzes zijn je labels, om taken en notities op onderwerp te ordenen. */
 export const LABELS_PROPERTY_NAME = "Labels";
+/** Subtaken (#36): een relatie naar de eigen database, zoals Hoofditem bij subitems op een bord. */
+export const PARENT_PROPERTY_NAME = "Hoofdtaak";
 /** Zonder tijd herinnert Homebase om 9:00. */
 export const REMINDER_DEFAULT_TIME = "09:00";
 
@@ -96,6 +98,8 @@ export interface NoteItem {
   sharedWith?: string[];
   /** Labels (optie-id's van het veld Labels), alleen in je Notities. */
   labels?: string[];
+  /** Subtaak: het id van de hoofdtaak (alleen in je Notities). */
+  parentId?: string | null;
 }
 
 const byName = (schema: DbSchema, name: string, type: Property["type"]) =>
@@ -133,6 +137,9 @@ export function noteIsTask(list: Option | undefined | null, hasDue: boolean, don
 }
 export const notePriorityProperty = (schema: DbSchema) => byName(schema, PRIORITY_PROPERTY_NAME, "select");
 export const noteLabelsProperty = (schema: DbSchema) => byName(schema, LABELS_PROPERTY_NAME, "multiSelect");
+/** Het veld Hoofdtaak: een relatie naar dezelfde database (met `subitems`, zodat een tabel ze ook als subitem toont). */
+export const noteParentProperty = (schema: DbSchema) =>
+  schema.properties.find((p) => p.type === "relation" && p.subitems && p.name.trim().toLowerCase() === PARENT_PROPERTY_NAME.toLowerCase()) ?? null;
 export const noteReminderProperty = (schema: DbSchema) => byName(schema, REMINDER_PROPERTY_NAME, "date");
 
 /** De keuzes van het veld Prioriteit, zoals Homebase het aanmaakt. */
@@ -173,6 +180,7 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
   const rep = byName(schema, "Herhalen", "text");
   const labelsProp = noteLabelsProperty(schema);
   const labelIds = new Set((labelsProp?.options ?? []).map((o) => o.id));
+  const parentProp = noteParentProperty(schema);
   const options = listProp?.options ?? [];
   return rows.map((r) => {
     const raw = listProp ? ((r.props[listProp.id] as string | null | undefined) ?? null) : null;
@@ -180,13 +188,17 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
     const dueValue = due ? ((r.props[due.id] as DateValue | null | undefined) ?? null) : null;
     const isDone = Boolean(done && r.props[done.id] === true);
     const labels = labelsProp ? r.props[labelsProp.id] : null;
+    const parent = parentProp ? r.props[parentProp.id] : null;
+    const parentId = Array.isArray(parent) && typeof parent[0] === "string" && parent[0] !== r.id ? parent[0] : null;
     return {
       id: r.id,
       title: r.title,
       source: "notes",
       listId: opt ? opt.id : null,
-      kind: noteIsTask(opt, Boolean(dueValue), isDone) ? "task" : "note",
+      // Een subtaak is altijd iets om af te vinken.
+      kind: parentId || noteIsTask(opt, Boolean(dueValue), isDone) ? "task" : "note",
       labels: Array.isArray(labels) ? labels.filter((x): x is string => typeof x === "string" && labelIds.has(x)) : [],
+      parentId,
       due: dueValue?.start ?? null,
       done: isDone,
       pinned: Boolean(pin && r.props[pin.id] === true),
@@ -243,6 +255,9 @@ export function dueState(due: string | null, today: string): "overdue" | "today"
 /** Wat er in een lijst staat. `key` is een slimme lijst, "list:<id>", "folder:<id>" of TODO_LIST. */
 export function filterItems(items: NoteItem[], key: string, today: string, folderLists: (folderId: string) => string[] = () => []): NoteItem[] {
   const open = (i: NoteItem) => !(i.kind === "task" && i.done);
+  // Subtaken staan onder hun hoofdtaak, niet los in de lijst; alleen in Vandaag en Volgende 7 dagen (iets met een
+  // deadline moet je zien). Is de hoofdtaak weg, dan staat de subtaak weer gewoon in de lijst.
+  if (key !== "today" && key !== "week") items = topLevel(items);
   switch (key) {
     case "all":
       return items.filter(open);
@@ -273,6 +288,27 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
     return items.filter((i) => i.listId !== null && lists.has(i.listId) && open(i));
   }
   return items.filter(open);
+}
+
+/** Alles behalve subtaken waarvan de hoofdtaak er (nog) is. */
+export function topLevel(items: NoteItem[]): NoteItem[] {
+  if (!items.some((i) => i.parentId)) return items;
+  const ids = new Set(items.map((i) => i.id));
+  return items.filter((i) => !i.parentId || !ids.has(i.parentId));
+}
+
+/** Hoofdtaak → subtaken (in de volgorde waarin ze gemaakt zijn). */
+export function subtasksByParent(items: NoteItem[]): Map<string, NoteItem[]> {
+  const ids = new Set(items.map((i) => i.id));
+  const out = new Map<string, NoteItem[]>();
+  for (const i of items) {
+    if (!i.parentId || !ids.has(i.parentId)) continue;
+    const list = out.get(i.parentId) ?? [];
+    list.push(i);
+    out.set(i.parentId, list);
+  }
+  for (const list of out.values()) list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return out;
 }
 
 /**

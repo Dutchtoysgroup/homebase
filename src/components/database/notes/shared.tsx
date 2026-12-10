@@ -21,7 +21,7 @@ export const PREVIEW = 160;
 export const WIDGET_ROWS = 6;
 export const PALETTE = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"] as const;
 export const SMART_ICONS: Record<SmartKey, typeof Inbox> = { all: Layers, today: CalendarCheck, week: CalendarRange, inbox: Inbox, pinned: Pin, assigned: Users, shared: Share2, done: CircleCheckBig };
-export type Wanted = { name: string; type: Property["type"]; options?: Option[] };
+export type Wanted = { name: string; type: Property["type"]; options?: Option[]; relation?: Property["relation"]; subitems?: boolean };
 export const TASK_FIELDS: Wanted[] = [
   { name: DUE_PROPERTY_NAME, type: "date" },
   { name: DONE_PROPERTY_NAME, type: "checkbox" },
