@@ -66,3 +66,45 @@ export function personMentions(doc: Y.Doc): Set<string> {
   walk(doc.getXmlFragment(FRAGMENT));
   return out;
 }
+
+/**
+ * Vaste "schrijver" van de beginstand. Een Yjs-wijziging is uniek door schrijver en volgnummer; met deze vaste
+ * schrijver is de beginstand in elke browser en op de server precies dezelfde wijziging, en voegt Yjs ze samen.
+ */
+const SEED_CLIENT = 0x48_42_00_01;
+let seedUpdate: Uint8Array | null = null;
+
+/**
+ * De beginstand van een leeg document: één lege regel, zoals BlockNote die zelf maakt. Altijd dezelfde bytes.
+ *
+ * Waarom: openen twee mensen tegelijk een lege (gedeelde) notitie, dan maakte elke editor zijn eigen eerste regel.
+ * Dat gaf twee blokgroepen in één document; de editor voegde die samen door tekst opnieuw te schrijven, met dubbele
+ * tekst en teruggekomen weggehaalde tekst tot gevolg.
+ */
+export function emptyDocSeed(): Uint8Array {
+  if (seedUpdate) return seedUpdate;
+  const d = new Y.Doc();
+  d.clientID = SEED_CLIENT;
+  const group = new Y.XmlElement("blockGroup");
+  const container = new Y.XmlElement("blockContainer");
+  const paragraph = new Y.XmlElement("paragraph");
+  d.transact(() => {
+    d.getXmlFragment(FRAGMENT).insert(0, [group]);
+    group.insert(0, [container]);
+    container.setAttribute("id", "initialBlockId");
+    container.insert(0, [paragraph]);
+    paragraph.setAttribute("backgroundColor", "default");
+    paragraph.setAttribute("textAlignment", "left");
+    paragraph.setAttribute("textColor", "default");
+  });
+  seedUpdate = Y.encodeStateAsUpdate(d);
+  d.destroy();
+  return seedUpdate;
+}
+
+/** Zet de vaste beginstand in een leeg document. Geeft terug of dat gebeurde. */
+export function seedEmptyDoc(doc: Y.Doc, origin?: unknown): boolean {
+  if (doc.getXmlFragment(FRAGMENT).length) return false;
+  Y.applyUpdate(doc, emptyDocSeed(), origin);
+  return true;
+}

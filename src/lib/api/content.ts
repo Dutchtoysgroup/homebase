@@ -7,7 +7,7 @@ import { AccessError, getPageAccess, type CurrentUser } from "@/lib/access";
 import { applyDocUpdate } from "@/lib/docs";
 import { can } from "@/lib/permissions";
 import { templateBlocks, type TemplateName } from "@/components/editor/templates";
-import { FRAGMENT, toBase64 } from "@/lib/yjs-text";
+import { FRAGMENT, seedEmptyDoc, toBase64 } from "@/lib/yjs-text";
 
 /**
  * Pagina-inhoud voor de API en de MCP: lezen en schrijven als Markdown, of als BlockNote-blokken (JSON) voor wie
@@ -87,7 +87,10 @@ export async function writeContent(
 
   const doc = await storedDoc(pageId);
   try {
+    // Leeg document: eerst de vaste beginstand, die een open editor ook maakt. Zo vervangen we die beginstand in
+    // plaats van er een tweede blokgroep naast te zetten (dat gaf dubbele tekst).
     const before = Y.encodeStateVector(doc);
+    seedEmptyDoc(doc);
     const fragment = doc.getXmlFragment(FRAGMENT);
     const group = fragment.length === 1 ? fragment.get(0) : null;
     const canAppend =

@@ -25,7 +25,7 @@ import {
 import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { findBoardTargets, findMentionTargets, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate } from "@/app/actions";
-import { FRAGMENT } from "@/lib/yjs-text";
+import { FRAGMENT, emptyDocSeed, seedEmptyDoc } from "@/lib/yjs-text";
 import { t } from "@/lib/teksten";
 import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
@@ -128,10 +128,13 @@ export interface PageEditorProps {
 
 export default function PageEditor({ pageId, initialState, initialUpdatedAt, editable, userName, userId, compact, onDocChange, onReady }: PageEditorProps) {
   editorUser.id = userId;
-  const doc = useMemo(() => {
+  // `seeded`: het document was leeg en kreeg de vaste beginstand (zie emptyDocSeed); die gaat mee met de eerste
+  // keer opslaan, zodat de server hem ook heeft. Elke browser maakt precies dezelfde beginstand, dus twee mensen die
+  // tegelijk een lege notitie openen, krijgen geen dubbele tekst meer.
+  const { doc, seeded } = useMemo(() => {
     const d = new Y.Doc();
     if (initialState) Y.applyUpdate(d, fromB64(initialState), REMOTE);
-    return d;
+    return { doc: d, seeded: seedEmptyDoc(d, REMOTE) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageId]);
   const awareness = useMemo(() => new Awareness(doc), [doc]);
@@ -192,6 +195,8 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   const knownUpdatedAt = useRef<string | null>(initialUpdatedAt ?? null);
   knownUpdatedAt.current = knownUpdatedAt.current ?? initialUpdatedAt ?? null;
 
+  // Per document (een nieuwe pagina in hetzelfde onderdeel krijgt een nieuw document).
+  const seedUnsent = useMemo(() => ({ current: seeded }), [seeded, doc]);
   const flush = useCallback(async () => {
     if (flushing.current || !pending.current.length) return;
     flushing.current = true;
@@ -199,7 +204,9 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     pending.current = [];
     setSaveState("bezig");
     try {
-      await pushDocUpdate(pageId, toB64(Y.mergeUpdates(batch)));
+      const withSeed = seedUnsent.current ? [emptyDocSeed(), ...batch] : batch;
+      await pushDocUpdate(pageId, toB64(Y.mergeUpdates(withSeed)));
+      seedUnsent.current = false;
       knownUpdatedAt.current = null;
       setSaveState(pending.current.length ? "bezig" : "opgeslagen");
     } catch (e) {
@@ -212,7 +219,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       flushing.current = false;
       if (pending.current.length && !timer.current) timer.current = setTimeout(() => void flush(), SAVE_DELAY_MS);
     }
-  }, [pageId]);
+  }, [pageId, seedUnsent]);
 
   // Na herladen door een nieuwe versie: wat nog niet was opgeslagen, terugzetten. Het gaat dan als gewone wijziging
   // naar de server (Yjs voegt dubbele wijzigingen vanzelf samen).
@@ -238,11 +245,12 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     () =>
       beforeNewVersionReload(() => {
         if (!pending.current.length) return;
-        sessionStorage.setItem(unsavedKey(pageId), toB64(Y.mergeUpdates(pending.current)));
+        const withSeed = seedUnsent.current ? [emptyDocSeed(), ...pending.current] : pending.current;
+        sessionStorage.setItem(unsavedKey(pageId), toB64(Y.mergeUpdates(withSeed)));
         // Niet meer vragen "wijzigingen gaan verloren": ze zijn bewaard.
         pending.current = [];
       }),
-    [pageId],
+    [pageId, seedUnsent],
   );
 
   useEffect(() => {
