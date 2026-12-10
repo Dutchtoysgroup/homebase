@@ -26,6 +26,7 @@ import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListC
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { findBoardTargets, findMentionTargets, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate } from "@/app/actions";
 import { FRAGMENT, emptyDocSeed, seedEmptyDoc } from "@/lib/yjs-text";
+import { createSaveQueue, type SaveState } from "@/lib/save-queue";
 import { t } from "@/lib/teksten";
 import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
@@ -109,7 +110,6 @@ const REMOTE = "server";
 /** Niet-opgeslagen wijzigingen, bewaard vlak voor herladen na een uitrol (per pagina, alleen in dit tabblad). */
 const unsavedKey = (pageId: string) => `hb-unsaved:${pageId}`;
 
-type SaveState = "opgeslagen" | "bezig" | "fout";
 
 export interface PageEditorProps {
   pageId: string;
@@ -187,39 +187,31 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   }, [editor]);
 
   // --- Opslaan (R29): wijzigingen bundelen en na een korte pauze versturen ----------------
+  // De wachtrij (src/lib/save-queue.ts) hoort bij dit document en blijft na sluiten doorwerken tot alles verstuurd is.
   const [saveState, setSaveState] = useState<SaveState>("opgeslagen");
-  const pending = useRef<Uint8Array[]>([]);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const flushing = useRef(false);
   const lastLocalEdit = useRef(0);
   const knownUpdatedAt = useRef<string | null>(initialUpdatedAt ?? null);
   knownUpdatedAt.current = knownUpdatedAt.current ?? initialUpdatedAt ?? null;
 
-  // Per document (een nieuwe pagina in hetzelfde onderdeel krijgt een nieuw document).
-  const seedUnsent = useMemo(() => ({ current: seeded }), [seeded, doc]);
-  const flush = useCallback(async () => {
-    if (flushing.current || !pending.current.length) return;
-    flushing.current = true;
-    const batch = pending.current;
-    pending.current = [];
-    setSaveState("bezig");
-    try {
-      const withSeed = seedUnsent.current ? [emptyDocSeed(), ...batch] : batch;
-      await pushDocUpdate(pageId, toB64(Y.mergeUpdates(withSeed)));
-      seedUnsent.current = false;
-      knownUpdatedAt.current = null;
-      setSaveState(pending.current.length ? "bezig" : "opgeslagen");
-    } catch (e) {
-      pending.current = [...batch, ...pending.current];
+  const queue = useMemo(() => {
+    // Het document was leeg en kreeg de vaste beginstand (zie emptyDocSeed): die gaat mee met de eerste keer opslaan.
+    let seedUnsent = seeded;
+    const withSeed = (batch: Uint8Array[]) => (seedUnsent ? [emptyDocSeed(), ...batch] : batch);
+    const q = createSaveQueue<Uint8Array>({
+      delayMs: SAVE_DELAY_MS,
+      retryMs: 5000,
+      onState: setSaveState,
+      send: async (batch) => {
+        await pushDocUpdate(pageId, toB64(Y.mergeUpdates(withSeed(batch))));
+        seedUnsent = false;
+        knownUpdatedAt.current = null;
+      },
       // Nieuwe versie op de server: wijzigingen bewaren en herladen; na het laden gaan ze alsnog naar de server.
-      if (isNewVersionError(e) && reloadForNewVersion()) return;
-      setSaveState("fout");
-      timer.current = setTimeout(() => void flush(), 5000);
-    } finally {
-      flushing.current = false;
-      if (pending.current.length && !timer.current) timer.current = setTimeout(() => void flush(), SAVE_DELAY_MS);
-    }
-  }, [pageId, seedUnsent]);
+      onError: (e) => isNewVersionError(e) && reloadForNewVersion(),
+    });
+    return { q, withSeed };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc]);
 
   // Na herladen door een nieuwe versie: wat nog niet was opgeslagen, terugzetten. Het gaat dan als gewone wijziging
   // naar de server (Yjs voegt dubbele wijzigingen vanzelf samen).
@@ -231,53 +223,41 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     try {
       const update = fromB64(saved);
       Y.applyUpdate(doc, update, REMOTE);
-      pending.current.push(update);
-      setSaveState("bezig");
-      timer.current = setTimeout(() => {
-        timer.current = null;
-        void flush();
-      }, SAVE_DELAY_MS);
+      queue.q.push(update);
     } catch {
       /* beschadigd: laten voor wat het is */
     }
-  }, [doc, editable, pageId, flush]);
+  }, [doc, editable, pageId, queue]);
   useEffect(
     () =>
       beforeNewVersionReload(() => {
-        if (!pending.current.length) return;
-        const withSeed = seedUnsent.current ? [emptyDocSeed(), ...pending.current] : pending.current;
-        sessionStorage.setItem(unsavedKey(pageId), toB64(Y.mergeUpdates(withSeed)));
+        const unsaved = queue.q.take();
+        if (!unsaved.length) return;
+        sessionStorage.setItem(unsavedKey(pageId), toB64(Y.mergeUpdates(queue.withSeed(unsaved))));
         // Niet meer vragen "wijzigingen gaan verloren": ze zijn bewaard.
-        pending.current = [];
       }),
-    [pageId, seedUnsent],
+    [pageId, queue],
   );
 
   useEffect(() => {
     if (!editable) return;
     const onUpdate = (update: Uint8Array, origin: unknown) => {
       if (origin === REMOTE) return;
-      pending.current.push(update);
       lastLocalEdit.current = Date.now();
-      setSaveState("bezig");
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => {
-        timer.current = null;
-        void flush();
-      }, SAVE_DELAY_MS);
+      queue.q.push(update);
     };
     doc.on("update", onUpdate);
     const beforeUnload = (e: BeforeUnloadEvent) => {
-      if (pending.current.length) e.preventDefault();
+      if (queue.q.size) e.preventDefault();
     };
     window.addEventListener("beforeunload", beforeUnload);
     return () => {
       doc.off("update", onUpdate);
       window.removeEventListener("beforeunload", beforeUnload);
-      if (timer.current) clearTimeout(timer.current);
-      void flush();
+      // Sluiten of naar een andere notitie: meteen versturen, ook als er nog een opslag onderweg is (bug #34).
+      void queue.q.flush();
     };
-  }, [doc, editable, flush]);
+  }, [doc, editable, queue]);
 
   // --- Wijzigingen van anderen ophalen, en laten zien wie er nog meer is --------------------
   const [others, setOthers] = useState<{ name: string; editing: boolean }[]>([]);

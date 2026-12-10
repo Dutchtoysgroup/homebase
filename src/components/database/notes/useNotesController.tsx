@@ -294,17 +294,20 @@ export function useNotesController(props: NotesProps) {
   }, [selectedId]);
 
   // Wat er in de editor gebeurt: de bewaarde versie bijwerken en de lijst live laten meelopen.
-  const changeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Per notitie een eigen timer: wissel je snel van notitie, dan moet de laatste stand van de vorige nog bewaard
+  // worden (anders opende hij later met oude tekst).
+  const changeTimer = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const onDocChange = useCallback((id: string, doc: Y.Doc, local: boolean) => {
     if (local) setLiveTime((t) => ({ ...t, [id]: new Date().toISOString() }));
-    if (changeTimer.current) clearTimeout(changeTimer.current);
-    changeTimer.current = setTimeout(async () => {
+    clearTimeout(changeTimer.current.get(id));
+    changeTimer.current.set(id, setTimeout(async () => {
+      changeTimer.current.delete(id);
       const Yjs = await import("yjs");
       const prev = cache.current.get(id);
       cache.current.set(id, { state: bytesToB64(Yjs.encodeStateAsUpdate(doc)), editable: prev?.editable ?? true });
       const text = extractText(doc).replace(/\s+/g, " ").trim().slice(0, PREVIEW);
       setLiveText((t) => (t[id] === text ? t : { ...t, [id]: text }));
-    }, 250);
+    }, 250));
   }, []);
 
   // --- Velden die pas nodig zijn als je ze gebruikt (Vastgezet, Deadline, Klaar) ------------------------------
