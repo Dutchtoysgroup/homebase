@@ -28,6 +28,8 @@ export const DUE_PROPERTY_NAME = "Deadline";
 export const DONE_PROPERTY_NAME = "Klaar";
 export const PRIORITY_PROPERTY_NAME = "Prioriteit";
 export const REMINDER_PROPERTY_NAME = "Herinnering";
+/** Labels (#35): een meerkeuzeveld; de keuzes zijn je labels, om taken en notities op onderwerp te ordenen. */
+export const LABELS_PROPERTY_NAME = "Labels";
 /** Zonder tijd herinnert Homebase om 9:00. */
 export const REMINDER_DEFAULT_TIME = "09:00";
 
@@ -92,6 +94,8 @@ export interface NoteItem {
   editable?: boolean;
   /** Je eigen notitie of to-do die je met collega's hebt gedeeld: met wie (namen). */
   sharedWith?: string[];
+  /** Labels (optie-id's van het veld Labels), alleen in je Notities. */
+  labels?: string[];
 }
 
 const byName = (schema: DbSchema, name: string, type: Property["type"]) =>
@@ -128,6 +132,7 @@ export function noteIsTask(list: Option | undefined | null, hasDue: boolean, don
   return list ? listKind(list) === "task" : hasDue;
 }
 export const notePriorityProperty = (schema: DbSchema) => byName(schema, PRIORITY_PROPERTY_NAME, "select");
+export const noteLabelsProperty = (schema: DbSchema) => byName(schema, LABELS_PROPERTY_NAME, "multiSelect");
 export const noteReminderProperty = (schema: DbSchema) => byName(schema, REMINDER_PROPERTY_NAME, "date");
 
 /** De keuzes van het veld Prioriteit, zoals Homebase het aanmaakt. */
@@ -166,18 +171,22 @@ export function notesItems(schema: DbSchema, view: View, rows: Row[]): NoteItem[
   const done = noteDoneProperty(schema);
   const prio = notePriorityProperty(schema);
   const rep = byName(schema, "Herhalen", "text");
+  const labelsProp = noteLabelsProperty(schema);
+  const labelIds = new Set((labelsProp?.options ?? []).map((o) => o.id));
   const options = listProp?.options ?? [];
   return rows.map((r) => {
     const raw = listProp ? ((r.props[listProp.id] as string | null | undefined) ?? null) : null;
     const opt = options.find((o) => o.id === raw);
     const dueValue = due ? ((r.props[due.id] as DateValue | null | undefined) ?? null) : null;
     const isDone = Boolean(done && r.props[done.id] === true);
+    const labels = labelsProp ? r.props[labelsProp.id] : null;
     return {
       id: r.id,
       title: r.title,
       source: "notes",
       listId: opt ? opt.id : null,
       kind: noteIsTask(opt, Boolean(dueValue), isDone) ? "task" : "note",
+      labels: Array.isArray(labels) ? labels.filter((x): x is string => typeof x === "string" && labelIds.has(x)) : [],
       due: dueValue?.start ?? null,
       done: isDone,
       pinned: Boolean(pin && r.props[pin.id] === true),
@@ -257,12 +266,29 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
     case CALENDAR_LIST:
       return items.filter((i) => i.listId === key);
   }
+  if (key.startsWith("label:")) return items.filter((i) => open(i) && Boolean(i.labels?.includes(key.slice(6))));
   if (key.startsWith("list:")) return items.filter((i) => i.listId === key.slice(5));
   if (key.startsWith("folder:")) {
     const lists = new Set(folderLists(key.slice(7)));
     return items.filter((i) => i.listId !== null && lists.has(i.listId) && open(i));
   }
   return items.filter(open);
+}
+
+/**
+ * Labels uit snel toevoegen: "Offerte nakijken #klant #urgent" geeft de titel "Offerte nakijken" en de labels "klant"
+ * en "urgent". Alleen #woord met letters, cijfers, - of _; zonder titel erbij blijft de tekst zoals hij is.
+ */
+export function parseQuickLabels(text: string): { title: string; labels: string[] } {
+  const labels: string[] = [];
+  const title = text
+    .replace(/(^|\s)#([\p{L}\p{N}][\p{L}\p{N}_-]{0,39})(?=\s|$)/gu, (_m, _pre, name: string) => {
+      if (!labels.some((l) => l.toLowerCase() === name.toLowerCase())) labels.push(name);
+      return " ";
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+  return title ? { title, labels } : { title: text.trim(), labels: [] };
 }
 
 const WEEKDAYS: Record<string, number> = {

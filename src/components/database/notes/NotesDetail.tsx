@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, CornerDownRight, ExternalLink, Link2, MoreHorizontal, NotebookText, Pin, Share2, Users, SquareCheckBig, Trash2, X } from "lucide-react";
+import { Tag, Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, CornerDownRight, ExternalLink, Link2, MoreHorizontal, NotebookText, Pin, Share2, Users, SquareCheckBig, Trash2, X } from "lucide-react";
 import { dayLabel, dueDay, PRIORITY_NAMES, repeatLabel } from "@/lib/notes-model";
 import { updateAssignedTask } from "@/app/actions";
 import { EditorLoader } from "@/components/editor/EditorLoader";
@@ -11,14 +11,14 @@ import { ShareMenu } from "@/components/ShareMenu";
 import { ItemPicker } from "@/components/ItemPicker";
 import { t } from "@/lib/teksten";
 import { Popover } from "../Popover";
-import { CheckButton, NoteTitle, PriorityMenu, ReminderMenu, reminderLabel, RepeatMenu } from "../notes-parts";
+import { LabelPicker, CheckButton, NoteTitle, PriorityMenu, ReminderMenu, reminderLabel, RepeatMenu } from "../notes-parts";
 import { noteDate } from "./shared";
 import type { NotesUi } from "./useNotesController";
 import { DateInput } from "@/components/DateInput";
 
 /** Rechts: de geopende notitie of taak, met velden, tekst en acties. */
 export function NotesDetail({ ui }: { ui: NotesUi }) {
-  const { apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
+  const { labelOptions, toggleLabel, addNewLabel, apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
   return (
     <section className="tt-detail" aria-label={selected?.kind === "task" ? "Taak" : "Notitie"}>
       {!selected ? (
@@ -126,6 +126,34 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                     current={itemLinks.links[selected.id]?.id}
                     onPick={(item) => (close(), void itemLinks.set(selected.id, selected.title, item))}
                     onUnlink={() => (close(), void itemLinks.set(selected.id, selected.title, null))}
+                  />
+                )}
+              </Popover>
+            )}
+            {/* Labels (#35): alleen bij je eigen notities en to-do's in Notities. */}
+            {selected.source === "notes" && editableOf(selected) && (
+              <Popover
+                label={t("labels.zetten")}
+                trigger={
+                  <>
+                    <Tag aria-hidden />
+                    {(selected.labels?.length ?? 0) > 0 && (
+                      <span className="tt-reminder-label">
+                        {selected.labels!.map((id) => labelOptions.find((o) => o.id === id)?.name).filter(Boolean).map((n) => `#${n}`).join(" ")}
+                      </span>
+                    )}
+                  </>
+                }
+                triggerClassName={"btn ghost small tt-reminder-btn tt-label-btn" + (selected.labels?.length ? " set" : "")}
+                width={260}
+              >
+                {() => (
+                  <LabelPicker
+                    labels={labelOptions}
+                    selected={selected.labels ?? []}
+                    canCreate={schemaEditable}
+                    onToggle={(id) => void toggleLabel(selected, id)}
+                    onCreate={(name) => void addNewLabel(selected, name)}
                   />
                 )}
               </Popover>

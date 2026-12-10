@@ -6,10 +6,11 @@ import { ASSIGNED_LIST, SHARED_LIST } from "@/lib/notes-model";
 import { NotesBoard, NotesCalendar, QuickAdd } from "../notes-parts";
 import { SORT_LABELS, SORT_ORDER } from "./shared";
 import type { NotesUi } from "./useNotesController";
+import { t } from "@/lib/teksten";
 
 /** Het midden: de lijst, kolommen of kalender van de lijst die open staat, met snel toevoegen. */
 export function NotesList({ ui }: { ui: NotesUi }) {
-  const { addRef, behaviour, boardColumns, calendarItems, closed, create, draft, editable, full, fullHref, groups, isStatusList, isTaskContext, itemBody, itemById, list, listRef, listTitle, listView, mode, move, noteItem, onBoardDrop, onListKey, openMenu, query, searchRef, select, selectedId, setDraft, setDue, setQuery, setSideOpen, setSort, sideOpen, sort, srcByList, today, toggleClosed, viewSwitch } = ui;
+  const { currentLabel, addRef, behaviour, boardColumns, calendarItems, closed, create, draft, editable, full, fullHref, groups, isStatusList, isTaskContext, itemBody, itemById, list, listRef, listTitle, listView, mode, move, noteItem, onBoardDrop, onListKey, openMenu, query, searchRef, select, selectedId, setDraft, setDue, setQuery, setSideOpen, setSort, sideOpen, sort, srcByList, today, toggleClosed, viewSwitch } = ui;
   return (
     <section className="tt-middle" aria-label={listTitle} onKeyDown={onListKey}>
       <div className="tt-middle-head">
@@ -103,6 +104,8 @@ export function NotesList({ ui }: { ui: NotesUi }) {
                       ? "Nog niets afgevinkt."
                       : list === "pinned"
                         ? "Nog niets vastgezet."
+                        : currentLabel
+                          ? t("labels.leeg")
                         : editable
                           ? behaviour.empty
                           : "Nog leeg."}

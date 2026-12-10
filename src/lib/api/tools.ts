@@ -1317,17 +1317,18 @@ export const TOOLS: Tool[] = [
   // --- Notities (TickTick-scherm) ---------------------------------------------------------------
   tool({
     name: "list_notes",
-    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Toegewezen aan mij, Gedeeld (notities die collega's met je delen, met sharedBy, en je eigen gedeelde notities, met sharedWith), Voltooid. query zoekt in titel en tekst. Inhoud lees je met get_page.",
+    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, een label (#naam), je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Toegewezen aan mij, Gedeeld (notities die collega's met je delen, met sharedBy, en je eigen gedeelde notities, met sharedWith), Voltooid. query zoekt in titel en tekst. Items hebben labels (namen); labels geeft de labels met aantallen. Inhoud lees je met get_page.",
     input: z.object({ databaseId: uuid.optional(), list: z.string().max(100).optional(), query: z.string().max(200).optional(), limit: z.number().int().min(1).max(500).optional() }),
     write: false,
     run: async (user, i) => (await import("@/lib/notes")).listNotes(user, i),
   }),
   tool({
     name: "add_note",
-    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud.",
+    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud. labels: namen van labels (om op onderwerp te ordenen en te filteren); een nieuw label komt erbij. Alleen in je Notities.",
     input: z.object({
       title: z.string().min(1).max(300),
       list: z.string().max(100).optional(),
+      labels: z.array(z.string().min(1).max(40)).max(20).optional(),
       deadline: dateArg.optional(),
       markdown: z.string().max(1_000_000).optional(),
       pinned: z.boolean().optional(),
@@ -1341,7 +1342,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_note",
-    description: "Werk een notitie of taak bij: done (afvinken of weer openzetten), deadline (null = weghalen), priority (hoog, middel, laag, geen), reminder (moment voor een melding, YYYY-MM-DDTHH:MM; null = weghalen; alleen voor jou, ook op een taak van een bord), repeat (herhaling, zie add_note), list (naam, of null/Postvak In), pinned, title. done: true bij een herhalende taak schuift de deadline door naar de volgende keer (en geeft next terug); het afgevinkte exemplaar komt in Voltooid. Werkt ook voor taken in je To Do (daar geen list en pinned).",
+    description: "Werk een notitie of taak bij: done (afvinken of weer openzetten), deadline (null = weghalen), priority (hoog, middel, laag, geen), reminder (moment voor een melding, YYYY-MM-DDTHH:MM; null = weghalen; alleen voor jou, ook op een taak van een bord), repeat (herhaling, zie add_note), list (naam, of null/Postvak In), pinned, title, labels (namen; vervangt de labels, [] haalt ze weg, nieuwe komen erbij). done: true bij een herhalende taak schuift de deadline door naar de volgende keer (en geeft next terug); het afgevinkte exemplaar komt in Voltooid. Werkt ook voor taken in je To Do (daar geen list en pinned).",
     input: z.object({
       id: uuid,
       title: z.string().max(300).optional(),
@@ -1349,6 +1350,7 @@ export const TOOLS: Tool[] = [
       deadline: dateArg.nullable().optional(),
       list: z.string().max(100).nullable().optional(),
       pinned: z.boolean().optional(),
+      labels: z.array(z.string().min(1).max(40)).max(20).optional(),
       priority: z.enum(["hoog", "middel", "laag", "geen"]).optional(),
       reminder: dateArg.nullable().optional(),
       repeat: z.string().max(120).nullable().optional().describe("Herhaling als regel: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, met INTERVAL=n, BYDAY=MO,TU,WE,TH,FR,SA,SU (wekelijks) en ;FROM=DONE om vanaf het afvinken te rekenen. null = niet meer herhalen."),
@@ -1381,9 +1383,9 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "manage_note_lists",
-    description: "Lijsten en mappen op het scherm Notities & taken beheren. create_list (name, type note|task, color, folder, view list|board|calendar, waarbij board de weergave Kolommen is), update_list (name, en newName/type/color/folder/view; folder null = uit de map), delete_list (de items komen in Postvak In), create_folder, rename_folder (name, newName), delete_folder (de lijsten blijven, zonder map), move_list (name, en before of after = naam van een andere lijst; de lijst komt dan ook in de map van die lijst; of alleen folder = onderaan in die map), move_folder (name, before of after = naam van een andere map). Kleuren: gray, brown, orange, yellow, green, blue, purple, pink, red.",
+    description: "Lijsten en mappen op het scherm Notities & taken beheren. create_list (name, type note|task, color, folder, view list|board|calendar, waarbij board de weergave Kolommen is), update_list (name, en newName/type/color/folder/view; folder null = uit de map), delete_list (de items komen in Postvak In), create_folder, rename_folder (name, newName), delete_folder (de lijsten blijven, zonder map), move_list (name, en before of after = naam van een andere lijst; de lijst komt dan ook in de map van die lijst; of alleen folder = onderaan in die map), move_folder (name, before of after = naam van een andere map), create_label (name, color), update_label (name, en newName/color), delete_label (het label gaat ook van de items af). Kleuren: gray, brown, orange, yellow, green, blue, purple, pink, red.",
     input: z.object({
-      action: z.enum(["create_list", "update_list", "delete_list", "create_folder", "rename_folder", "delete_folder", "move_list", "move_folder"]),
+      action: z.enum(["create_list", "update_list", "delete_list", "create_folder", "rename_folder", "delete_folder", "move_list", "move_folder", "create_label", "update_label", "delete_label"]),
       name: z.string().min(1).max(100),
       before: z.string().min(1).max(100).optional(),
       after: z.string().min(1).max(100).optional(),

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "@/lib/teksten";
-import { ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Tag, Trash2 } from "lucide-react";
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
 import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, sameRepeat, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
 import { DateTimeInput } from "@/components/DateInput";
@@ -540,4 +540,85 @@ export function RepeatMenu({ value, due, today, onChange }: { value: Repeat | nu
       </span>
     </div>
   );
+}
+
+/** Labels kiezen bij een notitie of to-do (#35): aanvinken, of een nieuw label maken door een naam te typen. */
+export function LabelPicker({ labels, selected, onToggle, onCreate, canCreate }: { labels: Option[]; selected: string[]; onToggle: (id: string) => void; onCreate: (name: string) => void; canCreate: boolean }) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().replace(/^#/, "");
+  const shown = q ? labels.filter((l) => l.name.toLowerCase().includes(q.toLowerCase())) : labels;
+  const exact = labels.some((l) => l.name.toLowerCase() === q.toLowerCase());
+  return (
+    <div className="tt-label-picker">
+      {canCreate || labels.length ? (
+        <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+          autoFocus
+          className="tt-input"
+          value={query}
+          placeholder={canCreate ? t("labels.nieuw") : t("labels.zetten")}
+          aria-label={canCreate ? t("labels.nieuwLabel") : t("labels.zetten")}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || !q) return;
+            e.preventDefault();
+            const hit = labels.find((l) => l.name.toLowerCase() === q.toLowerCase());
+            if (hit) onToggle(hit.id);
+            else if (canCreate) onCreate(q.slice(0, 40));
+            setQuery("");
+          }}
+        />
+      ) : null}
+      <ul className="opt-list" role="group" aria-label={t("labels.zetten")}>
+        {shown.map((l) => {
+          const on = selected.includes(l.id);
+          return (
+            <li key={l.id}>
+              <button type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => onToggle(l.id)}>
+                <span className={`tt-dot c-${l.color}`} aria-hidden /> {l.name}
+                {on && <Check aria-hidden className="tt-label-check" />}
+              </button>
+            </li>
+          );
+        })}
+        {q && !exact && canCreate && (
+          <li>
+            <button type="button" onClick={() => (onCreate(q.slice(0, 40)), setQuery(""))}>
+              <Plus aria-hidden className="inline-icon" /> {t("labels.maken", { naam: q.slice(0, 40) })}
+            </button>
+          </li>
+        )}
+        {!labels.length && !q && <li className="muted tt-menu-note">{t("labels.geen")}</li>}
+      </ul>
+    </div>
+  );
+}
+
+/** Label aanpassen in de zijbalk: naam, kleur, verwijderen. */
+export function LabelMenu({ label, onChange, onDelete }: { label: Option; onChange: (patch: Partial<Option>) => void; onDelete: () => void }) {
+  const [name, setName] = useState(label.name);
+  const save = () => name.trim() && name.trim() !== label.name && onChange({ name: name.trim().replace(/^#/, "").slice(0, 40) });
+  return (
+    <div className="tt-list-edit">
+      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+        value={name}
+        aria-label={t("labels.naam")}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === "Enter" && save()}
+      />
+      <div className="tt-colors" role="group" aria-label="Kleur">
+        {COLORS.map((c) => (
+          <button key={c} type="button" className={`tt-color c-${c}` + (label.color === c ? " on" : "")} title={COLOR_LABELS[c]} aria-label={COLOR_LABELS[c]} aria-pressed={label.color === c} onClick={() => onChange({ color: c as Color })} />
+        ))}
+      </div>
+      <button type="button" className="btn ghost small danger" onClick={onDelete}>
+        <Trash2 aria-hidden /> {t("labels.verwijderen")}
+      </button>
+    </div>
+  );
+}
+
+/** Het labelicoon voor in de zijbalk, in de kleur van het label. */
+export function LabelIcon({ color }: { color: Option["color"] }) {
+  return <Tag aria-hidden className={`tt-list-icon tt-ink c-${color}`} />;
 }

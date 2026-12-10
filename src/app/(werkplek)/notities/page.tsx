@@ -10,7 +10,7 @@ import { NotesApp } from "@/components/database/NotesApp";
 export const metadata = { title: "Notities & taken" };
 
 const UUID = /^[0-9a-f-]{36}$/i;
-const LIST = /^(all|today|week|inbox|pinned|assigned|shared|done|todo|calendar|(list|folder):[A-Za-z0-9_-]{1,40})$/;
+const LIST = /^(all|today|week|inbox|pinned|assigned|shared|done|todo|calendar|(list|folder|label):[A-Za-z0-9_-]{1,40})$/;
 
 /**
  * Notities & taken: je ene plek voor notities en taken, in de stijl van TickTick. Standaard je eigen Notities, met

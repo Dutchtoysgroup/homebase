@@ -43,6 +43,8 @@ import {
   type ListMove,
   type NoteItem,
   type SmartKey,
+  LABELS_PROPERTY_NAME,
+  noteLabelsProperty,
 } from "./notes-model";
 
 /**
@@ -291,9 +293,16 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     ...(calendar ? [{ key: CALENDAR_LIST, name: calendar.title || "Kalender en taken" }] : []),
   ];
 
+  const labelOptions = noteLabelsProperty(data.schema)?.options ?? [];
+  const labelName = (id: string) => labelOptions.find((o) => o.id === id)?.name ?? null;
   let key = "all";
   const wanted = opts.list?.trim().toLowerCase();
-  if (wanted) {
+  if (wanted?.startsWith("#")) {
+    // Een label (#35): "#klant".
+    const label = labelOptions.find((o) => o.name.toLowerCase() === wanted.slice(1));
+    if (!label) throw new AccessError(`Label "${opts.list}" bestaat niet. Labels: ${labelOptions.map((o) => `#${o.name}`).join(", ") || "nog geen"}.`);
+    key = `label:${label.id}`;
+  } else if (wanted) {
     const opt = options.find((o) => o.name.toLowerCase() === wanted);
     const folder = folders.find((f) => f.name.toLowerCase() === wanted);
     const extra = extraLists.find((l) => l.name.toLowerCase() === wanted);
@@ -335,6 +344,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
         count: items.filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length,
       })),
     ],
+    labels: labelOptions.map((o) => ({ name: o.name, color: o.color, count: filterItems(items, `label:${o.id}`, today).length })),
     total: found.length,
     notes: found.slice(0, opts.limit ?? 100).map((i) => ({
       id: i.id,
@@ -351,6 +361,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
       reminder: i.reminder,
       repeat: i.repeat ? { rule: formatRepeat(i.repeat), label: repeatLabel(i.repeat, i.due) } : null,
       pinned: i.pinned,
+      labels: i.labels?.length ? i.labels.map(labelName).filter((x): x is string => Boolean(x)) : undefined,
       updatedAt: i.updatedAt,
       preview: previews[i.id] ?? "",
     })),
@@ -376,8 +387,42 @@ async function ensureNoteFields(user: CurrentUser, databaseId: string, wanted: W
   const missing = wanted.filter((w) => !data.schema.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
   if (!missing.length) return data.schema;
   if (!data.canEditSchema) throw new AccessError("Je mag de kolommen van dit bord niet aanpassen.");
-  return saveSchema(user, databaseId, { ...data.schema, properties: [...data.schema.properties, ...missing.map((m) => ({ id: newId("p"), name: m.name, type: m.type, ...(m.options ? { options: m.options } : {}) }))] }, data.schema);
+  return saveSchema(
+    user,
+    databaseId,
+    {
+      ...data.schema,
+      properties: [
+        ...data.schema.properties,
+        ...missing.map((m) => ({ id: newId("p"), name: m.name, type: m.type, ...(m.options ? { options: m.options } : {}) })),
+      ],
+    },
+    data.schema,
+  );
 }
+
+/**
+ * Labels (#35) op naam: bestaande labels op naam (hoofdletters maken niet uit), nieuwe komen erbij. Het veld Labels
+ * komt er zo nodig bij. Geeft de optie-id's.
+ */
+async function labelIds(user: CurrentUser, databaseId: string, names: string[]): Promise<{ schema: DbSchema; prop: Property; ids: string[] }> {
+  let schema = await ensureNoteFields(user, databaseId, [{ name: LABELS_PROPERTY_NAME, type: "multiSelect", options: [] }]);
+  let prop = noteLabelsProperty(schema)!;
+  const clean = [...new Set(names.map((n) => n.trim().replace(/^#/, "").slice(0, 40)).filter(Boolean))];
+  const missing = clean.filter((n) => !(prop.options ?? []).some((o) => o.name.toLowerCase() === n.toLowerCase()));
+  if (missing.length) {
+    const data = await getDatabase(user, databaseId);
+    if (!data.canEditSchema) throw new AccessError(`Label "${missing[0]}" bestaat niet, en je mag hier geen labels maken.`);
+    const used = (prop.options ?? []).length;
+    const added = missing.map((name, n) => ({ id: newId("o"), name, color: LABEL_COLORS[(used + n) % LABEL_COLORS.length] }));
+    const next: Property = { ...prop, options: [...(prop.options ?? []), ...added] };
+    schema = await saveSchema(user, databaseId, { ...data.schema, properties: data.schema.properties.map((p) => (p.id === prop.id ? next : p)) }, data.schema);
+    prop = noteLabelsProperty(schema)!;
+  }
+  const ids = clean.map((n) => (prop.options ?? []).find((o) => o.name.toLowerCase() === n.toLowerCase())!.id);
+  return { schema, prop, ids };
+}
+const LABEL_COLORS = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"] as const satisfies readonly Color[];
 const TASK_FIELDS: Wanted[] = [
   { name: DUE_PROPERTY_NAME, type: "date" },
   { name: DONE_PROPERTY_NAME, type: "checkbox" },
@@ -414,7 +459,19 @@ export function defaultTaskList(schema: DbSchema) {
 /** Notitie of taak maken, zoals snel toevoegen op het scherm (lijst op naam, je To Do of Kalender). */
 export async function addNote(
   user: CurrentUser,
-  input: { title: string; list?: string; deadline?: string | null; markdown?: string; pinned?: boolean; priority?: PriorityName; reminder?: string | null; repeat?: string | null; databaseId?: string },
+  input: {
+    title: string;
+    list?: string;
+    deadline?: string | null;
+    markdown?: string;
+    pinned?: boolean;
+    priority?: PriorityName;
+    reminder?: string | null;
+    repeat?: string | null;
+    databaseId?: string;
+    /** Labels op naam (#35); nieuwe komen erbij. Alleen in je Notities. */
+    labels?: string[];
+  },
 ) {
   // Een herhalende taak heeft een deadline nodig; zonder is dat vandaag.
   if (input.repeat && !input.deadline) input = { ...input, deadline: localToday() };
@@ -427,6 +484,7 @@ export async function addNote(
   const own = wanted && personal ? await Promise.all([personal.todo, personal.calendar].filter((x): x is string => Boolean(x)).map((id) => getDatabase(user, id))) : [];
   const ownDb = own.find((d) => wanted === (d.title || "").toLowerCase());
   if (ownDb) {
+    if (input.labels?.length) throw new AccessError("Labels kunnen alleen in je Notities, niet in je To Do of Kalender.");
     const date = statusDueProperty(ownDb.schema);
     const extra = await extraProps(user, ownDb.id, input);
     row = await createRow(user, ownDb.id, { title: input.title, props: { ...(date && input.deadline ? { [date.id]: deadlineValue(input.deadline) } : {}), ...extra } });
@@ -443,6 +501,10 @@ export async function addNote(
     const pin = notePinProperty(schema);
     if (input.pinned && pin) props[pin.id] = true;
     Object.assign(props, await extraProps(user, databaseId, input));
+    if (input.labels?.length) {
+      const l = await labelIds(user, databaseId, input.labels);
+      props[l.prop.id] = l.ids;
+    }
     row = await createRow(user, databaseId, { title: input.title, props });
   }
   if (input.markdown) await writeContent(user, row.id, { markdown: input.markdown, mode: "replace" });
@@ -581,7 +643,19 @@ export async function itemsForTodo(user: CurrentUser, query: string): Promise<{ 
 /** Notitie of taak bijwerken: afvinken, deadline, lijst, vastzetten, titel, prioriteit, herinnering, herhaling. */
 export async function updateNote(
   user: CurrentUser,
-  input: { id: string; title?: string; done?: boolean; deadline?: string | null; list?: string | null; pinned?: boolean; priority?: PriorityName; reminder?: string | null; repeat?: string | null },
+  input: {
+    id: string;
+    title?: string;
+    done?: boolean;
+    deadline?: string | null;
+    list?: string | null;
+    pinned?: boolean;
+    priority?: PriorityName;
+    reminder?: string | null;
+    repeat?: string | null;
+    /** Labels op naam (#35): vervangt de labels; [] haalt ze allemaal weg. Nieuwe labels komen erbij. */
+    labels?: string[];
+  },
 ) {
   // Met je gedeeld, zonder toegang tot de lijst van de eigenaar: alleen dit item.
   const shared = await getPageAccess(user, input.id);
@@ -616,7 +690,7 @@ export async function updateNote(
       if (box) props[box.id] = input.done;
     }
     if (input.deadline !== undefined && date) props[date.id] = deadlineValue(input.deadline);
-    if (input.list !== undefined || input.pinned !== undefined) throw new AccessError("Deze taak staat niet in je Notities: een lijst of vastzetten kan hier niet.");
+    if (input.list !== undefined || input.pinned !== undefined || input.labels !== undefined) throw new AccessError("Deze taak staat niet in je Notities: een lijst, labels of vastzetten kan hier niet.");
     if (role === "team" && (input.priority !== undefined || input.repeat !== undefined))
       throw new AccessError("Dit is een taak van een bord of gedeeld bord: prioriteit en herhaling stel je daar in.");
     Object.assign(props, await extraProps(user, dbId, input));
@@ -646,6 +720,10 @@ export async function updateNote(
     props[listProp.id] = opt?.id ?? null;
   }
   Object.assign(props, await extraProps(user, dbId, input));
+  if (input.labels !== undefined) {
+    const l = await labelIds(user, dbId, input.labels);
+    props[l.prop.id] = l.ids;
+  }
   if (input.repeat && input.deadline === undefined) {
     const s2 = await ensureNoteFields(user, dbId, TASK_FIELDS);
     const d2 = noteDueProperty(s2);
@@ -792,7 +870,7 @@ export async function rescheduleNote(user: CurrentUser, id: string, day: string)
 export async function manageNoteLists(
   user: CurrentUser,
   input: {
-    action: "create_list" | "update_list" | "delete_list" | "create_folder" | "rename_folder" | "delete_folder" | "move_list" | "move_folder";
+    action: "create_list" | "update_list" | "delete_list" | "create_folder" | "rename_folder" | "delete_folder" | "move_list" | "move_folder" | "create_label" | "update_label" | "delete_label";
     name: string;
     /** move_list en move_folder (1.51): vóór of na deze lijst of map (op naam). */
     before?: string;
@@ -806,6 +884,7 @@ export async function manageNoteLists(
   },
 ) {
   const databaseId = await notesDatabaseFor(user, input.databaseId);
+  if (input.action === "create_label" || input.action === "update_label" || input.action === "delete_label") return manageLabel(user, databaseId, { ...input, action: input.action });
   const data = await getDatabase(user, databaseId);
   if (!data.canEditSchema) throw new AccessError("Je mag de lijsten van dit bord niet aanpassen.");
   const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
@@ -904,6 +983,36 @@ export async function manageNoteLists(
     }
   }
   await saveSchema(user, databaseId, { ...data.schema, properties: data.schema.properties.map((p) => (p.id === listProp.id ? next : p)) }, data.schema);
+  return { ok: true };
+}
+
+/** Labels (#35) maken, hernoemen, van kleur veranderen of weghalen. Weghalen haalt het label ook van de items. */
+async function manageLabel(
+  user: CurrentUser,
+  databaseId: string,
+  input: { action: "create_label" | "update_label" | "delete_label"; name: string; newName?: string; color?: Color },
+) {
+  const name = input.name.trim().replace(/^#/, "");
+  if (input.action === "create_label") {
+    const { prop } = await labelIds(user, databaseId, []);
+    if ((prop.options ?? []).some((o) => o.name.toLowerCase() === name.toLowerCase())) throw new AccessError(`Label "${name}" bestaat al.`);
+    await labelIds(user, databaseId, [name]);
+    if (input.color) await manageLabel(user, databaseId, { action: "update_label", name, color: input.color });
+    return { ok: true };
+  }
+  const data = await getDatabase(user, databaseId);
+  if (!data.canEditSchema) throw new AccessError("Je mag de labels van dit bord niet aanpassen.");
+  const prop = noteLabelsProperty(data.schema);
+  const label = prop?.options?.find((o) => o.name.toLowerCase() === name.toLowerCase());
+  if (!prop || !label) throw new AccessError(`Label "${name}" bestaat niet.`);
+  const newName = input.newName?.trim().replace(/^#/, "").slice(0, 40);
+  if (newName && newName.toLowerCase() !== label.name.toLowerCase() && prop.options!.some((o) => o.name.toLowerCase() === newName.toLowerCase()))
+    throw new AccessError(`Label "${newName}" bestaat al.`);
+  const next: Property =
+    input.action === "delete_label"
+      ? { ...prop, options: prop.options!.filter((o) => o.id !== label.id) }
+      : { ...prop, options: prop.options!.map((o) => (o.id === label.id ? { ...o, ...(newName ? { name: newName } : {}), ...(input.color ? { color: input.color } : {}) } : o)) };
+  await saveSchema(user, databaseId, { ...data.schema, properties: data.schema.properties.map((p) => (p.id === prop.id ? next : p)) }, data.schema);
   return { ok: true };
 }
 

@@ -6,11 +6,12 @@ import { playSound, setSoundsEnabled } from "@/lib/sounds";
 import { Popover } from "../Popover";
 import { FolderMenu, NewFolderButton } from "../notes-parts";
 import { SMART_ICONS } from "./shared";
+import { t } from "@/lib/teksten";
 import type { NotesUi } from "./useNotesController";
 
 /** De zijbalk: slimme lijsten, je lijsten en mappen, en slepen naar een lijst. */
 export function NotesSide({ ui }: { ui: NotesUi }) {
-  const { addFolder, addList, assigned, closed, counts, deleteFolder, editable, folders, list, listIcon, listMenu, listProp, looseLists, moveFolderTo, newList, newListRef, options, renameFolder, reorderClass, reorderProps, schemaEditable, setList, setNewList, setSound, sideItem, sound, sources, toggleClosed } = ui;
+  const { labelOptions, labelMenu, labelIcon, addFolder, addList, assigned, closed, counts, deleteFolder, editable, folders, list, listIcon, listMenu, listProp, looseLists, moveFolderTo, newList, newListRef, options, renameFolder, reorderClass, reorderProps, schemaEditable, setList, setNewList, setSound, sideItem, sound, sources, toggleClosed } = ui;
   return (
     <nav className="tt-side" aria-label="Lijsten">
       <ul>
@@ -62,6 +63,13 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
           );
         })}
       </ul>
+      {/* Labels (#35): pas zichtbaar als er een is; maken gaat bij een notitie of met #label bij snel toevoegen. */}
+      {labelOptions.length > 0 && (
+        <>
+          <p className="tt-side-head">{t("labels.kop")}</p>
+          <ul>{labelOptions.map((l) => sideItem(`label:${l.id}`, l.name || "Naamloos", labelIcon(l), counts[`label:${l.id}`], labelMenu(l)))}</ul>
+        </>
+      )}
       {!listProp && <p className="muted tt-hint">Voeg een kolom van het type Keuze toe; de opties worden je lijsten.</p>}
       {listProp && schemaEditable && editable && (
         <div className="tt-side-add">

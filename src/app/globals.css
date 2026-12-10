@@ -2990,3 +2990,11 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Een bord houdt elke regel op één hoogte, zoals Monday: lange tekst en links eindigen op "…" (bij openen zie je alles). */
 .mb-table td:is(.mb-t-text, .mb-t-url, .mb-t-email, .mb-t-phone) .cell-button { display: block; width: 100%; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-table td:is(.mb-t-text, .mb-t-url, .mb-t-email, .mb-t-phone) .cell-button * { white-space: nowrap; }
+
+/* Labels (#35) */
+.tt-label-btn .tt-reminder-label { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-label-picker { display: grid; gap: 6px; }
+.tt-label-picker .opt-list button { display: flex; align-items: center; gap: 8px; width: 100%; }
+.tt-label-picker .tt-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; background: currentColor; margin: 0; }
+.tt-label-check { margin-left: auto; width: 15px; height: 15px; color: var(--accent-foreground); }
+.tt-label-chip { color: var(--muted); }
