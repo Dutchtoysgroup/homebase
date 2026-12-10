@@ -88,11 +88,13 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
     const doc = new Y.Doc();
     if (row?.doc) Y.applyUpdate(doc, new Uint8Array(row.doc));
     const before = mayMention ? personMentions(doc) : null;
-    const vectorBefore = Y.encodeStateVector(doc);
+    // Statusvector én wat er weg is: alleen weghalen (een regel wissen) maakt geen nieuwe tekens, dus aan de
+    // statusvector alleen zie je dat niet. Zonder dit ging wissen zonder daarna te typen verloren (#34).
+    const snapshotBefore = Y.snapshot(doc);
     // Een pagina zonder tekst (net gemaakt) is het bewaren niet waard; met een reden (terugzetten) altijd wel.
     const worthKeeping = Boolean(opts.versionReason) || extractText(doc).trim().length > 0 || doc.getXmlFragment(FRAGMENT).toString().includes("<image");
     Y.applyUpdate(doc, update);
-    const changed = !Buffer.from(Y.encodeStateVector(doc)).equals(Buffer.from(vectorBefore));
+    const changed = !Y.equalSnapshots(snapshotBefore, Y.snapshot(doc));
     if (!changed && !opts.versionReason) {
       doc.destroy();
       return;
@@ -187,8 +189,11 @@ export async function pullDoc(
 
   const meta = metaRows[0];
   if (unchanged || !meta?.hasDoc) return { update: null, others, updatedAt };
-  // De korte statusvector zegt al dat de browser alles heeft: `doc` (mogelijk groot, TOAST) niet lezen.
-  if (stateVectorB64 && meta.docSv && !serverHasNewUpdates(meta.docSv, stateVectorB64)) {
+  // De korte statusvector zegt al dat de browser alles heeft: `doc` (mogelijk groot, TOAST) niet lezen. Behalve als
+  // de browser een oudere versie kende: weghalen maakt geen nieuwe tekens, dus dan ziet de statusvector er hetzelfde
+  // uit terwijl er wel iets veranderde. (Na eigen opslaan stuurt de browser geen versie mee; dat was hij zelf.)
+  const changedSince = Boolean(knownUpdatedAt) && knownUpdatedAt !== updatedAt;
+  if (stateVectorB64 && meta.docSv && !changedSince && !serverHasNewUpdates(meta.docSv, stateVectorB64)) {
     return { update: null, others, updatedAt };
   }
 

@@ -105,6 +105,34 @@ describe("opslaan en samenvoegen", () => {
     expect(forNikki.update).not.toBeNull();
     expect(forNikki.others).toEqual([{ name: "Liv", editing: true }]);
   });
+
+  it("geeft ook door wat een ander alleen weghaalde", async () => {
+    // Weghalen maakt geen nieuwe tekens, dus de statusvector blijft gelijk; toch moet het bij de ander aankomen.
+    const page = await newPrivatePage(liv, "Weghalen");
+    await sharePage(liv, page.id, nikki.id, "edit");
+    const a = docWith("Blijft staan", "Gaat weg");
+    await applyDocUpdate(liv, page.id, toBase64(Y.encodeStateAsUpdate(a)));
+
+    const b = new Y.Doc();
+    const first = await pullDoc(nikki, page.id, null, true);
+    Y.applyUpdate(b, fromBase64(first.update!));
+    const seen = (await pullDoc(nikki, page.id, toBase64(Y.encodeStateVector(b)), true, first.updatedAt)).updatedAt;
+
+    const before = Y.encodeStateVector(a);
+    const group = a.getXmlFragment(FRAGMENT).get(0) as Y.XmlElement;
+    group.delete(1, 1);
+    await applyDocUpdate(liv, page.id, toBase64(Y.encodeStateAsUpdate(a, before)));
+
+    // Bewaard, ook al kwam er niets bij (#34).
+    const stored = new Y.Doc();
+    Y.applyUpdate(stored, fromBase64((await loadDoc(liv, page.id))!));
+    expect(extractText(stored)).toBe("Blijft staan");
+
+    const res = await pullDoc(nikki, page.id, toBase64(Y.encodeStateVector(b)), true, seen);
+    expect(res.update).not.toBeNull();
+    Y.applyUpdate(b, fromBase64(res.update!));
+    expect(extractText(b)).toBe("Blijft staan");
+  });
 });
 
 describe("zoeken (R70)", () => {
