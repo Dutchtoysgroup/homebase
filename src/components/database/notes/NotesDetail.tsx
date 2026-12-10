@@ -14,6 +14,7 @@ import { Popover } from "../Popover";
 import { SubtaskList, LabelPicker, CheckButton, NoteTitle, PriorityMenu, ReminderMenu, reminderLabel, RepeatMenu } from "../notes-parts";
 import { noteDate } from "./shared";
 import type { NotesUi } from "./useNotesController";
+import { NoteLinks } from "./NoteLinks";
 import { DateInput } from "@/components/DateInput";
 
 /** Rechts: de geopende notitie of taak, met velden, tekst en acties. */
@@ -242,8 +243,19 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
             {(() => {
               // Subtaken (#36): bij een subtaak de hoofdtaak, bij een taak de lijst met subtaken.
               const parent = selected.parentId ? itemById.get(selected.parentId) : undefined;
+              // Koppelingen (#37): bij elke notitie, taak of item dat je kunt openen.
+              const linksBlock = selected.source !== "shared" || editableOf(selected) ? (
+                <NoteLinks
+                  key={`k-${selected.id}`}
+                  pageId={selected.id}
+                  editable={editableOf(selected)}
+                  refreshKey={liveTime[selected.id]}
+                  onOpen={(id) => (itemById.has(id) ? select(id) : router.push(`/p/${id}`))}
+                />
+              ) : null;
               if (parent)
                 return (
+                  <>
                   <p className="tt-for-item-line muted">
                     <CornerDownRight aria-hidden /> {t("subtaken.hoofdtaak")}{" "}
                     <button type="button" className="tt-link-btn" onClick={() => select(parent.id)}>
@@ -255,8 +267,11 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                       </button>
                     )}
                   </p>
+                  <div className="tt-detail-extras">{linksBlock}</div>
+                  </>
                 );
               return (
+                <div className="tt-detail-extras">
                 <SubtaskList
                   key={`s-${selected.id}`}
                   items={subtasks.get(selected.id) ?? []}
@@ -267,6 +282,8 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                   onToggle={(i) => void toggleDone(i)}
                   onOpen={(i) => select(i.id)}
                 />
+                {linksBlock}
+                </div>
               );
             })()}
             {noteError ? (

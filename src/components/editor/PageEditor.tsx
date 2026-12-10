@@ -298,8 +298,16 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       delay = POLL_MS;
       void pull();
     };
+    // De server zette iets in deze pagina (bijvoorbeeld een koppeling, #37): meteen ophalen.
+    const poke = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== pageId) return;
+      // Een versie die nooit klopt: de server vergelijkt dan echt, zodat ook iets dat alleen weg is, binnenkomt.
+      knownUpdatedAt.current = "opnieuw";
+      wake();
+    };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("focus", wake);
+    window.addEventListener("homebase:doc-changed", poke);
     // Niet direct bij openen opnieuw ophalen: de SSR gaf de nieuwste versie net mee; eerst rustig laten hydrateren.
     timer = setTimeout(pull, initialUpdatedAt ? 1500 : 0);
     return () => {
@@ -307,6 +315,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("focus", wake);
+      window.removeEventListener("homebase:doc-changed", poke);
     };
   }, [doc, pageId]);
 

@@ -3015,3 +3015,22 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tt-sub-start { margin: -4px 0 10px; color: var(--muted); }
 .tt-sub-detach { margin-left: auto; height: 24px; color: var(--muted); }
 .tt-sub-progress.all { color: var(--c-green-fg); }
+
+/* Koppelingen (#37) */
+.tt-detail-extras { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 6px; }
+.tt-detail-extras > section { flex: 1 1 100%; }
+.tt-links { margin: 2px 0 14px; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: 10px; }
+.tt-links .tt-subtasks-head { margin-bottom: 6px; }
+.tt-links ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.tt-links li { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--hairline); border-radius: 999px; background: var(--muted-bg, transparent); }
+.tt-link-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 260px; border: 0; background: none; padding: 3px 4px 3px 10px; font: inherit; font-size: 13px; color: var(--foreground); cursor: pointer; }
+.tt-link-chip svg { width: 13px; height: 13px; flex: none; color: var(--muted); }
+.tt-link-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-link-chip .tt-link-dir { width: 12px; height: 12px; opacity: .7; }
+.tt-link-x { display: inline-flex; border: 0; background: none; padding: 3px 8px 3px 2px; color: var(--muted); cursor: pointer; }
+.tt-link-x svg { width: 13px; height: 13px; }
+.tt-link-x:hover { color: var(--foreground); }
+.tt-link-add { margin-left: auto; height: 24px; color: var(--muted); }
+.tt-link-hit { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+.tt-link-hit svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.tt-link-hit .muted { margin-left: auto; font-size: 12px; white-space: nowrap; }

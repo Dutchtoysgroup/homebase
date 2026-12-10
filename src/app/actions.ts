@@ -910,6 +910,22 @@ export async function getBacklinksAction(pageId: string) {
   return commentAction(async () => ({ links: await (await import("@/lib/backlinks")).getBacklinks(user, id.parse(pageId)) }));
 }
 
+/** Koppelingen (#37): wat bij deze notitie, taak of pagina hoort, in beide richtingen. */
+export async function getPageLinksAction(pageId: string) {
+  const user = await requireUser();
+  return commentAction(async () => ({ links: await (await import("@/lib/page-links")).getPageLinks(user, id.parse(pageId)) }));
+}
+
+export async function linkPagesAction(pageId: string, targetId: string) {
+  const user = await requireUser();
+  return commentAction(() => import("@/lib/page-links").then((m) => m.linkPages(user, id.parse(pageId), id.parse(targetId))));
+}
+
+export async function unlinkPagesAction(pageId: string, targetId: string) {
+  const user = await requireUser();
+  return commentAction(() => import("@/lib/page-links").then((m) => m.unlinkPages(user, id.parse(pageId), id.parse(targetId))));
+}
+
 // --- Urenregistratie --------------------------------------------------------------------------
 
 const timeLib = () => import("@/lib/time-tracking");

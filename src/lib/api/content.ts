@@ -40,7 +40,7 @@ function isEmpty(blocks: { type: string; content?: unknown; children?: unknown[]
   return b.type === "paragraph" && (!Array.isArray(b.content) || b.content.length === 0) && !b.children?.length;
 }
 
-async function storedDoc(pageId: string): Promise<Y.Doc> {
+export async function storedDoc(pageId: string): Promise<Y.Doc> {
   const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
   const doc = new Y.Doc();
   if (row?.doc) Y.applyUpdate(doc, new Uint8Array(row.doc));

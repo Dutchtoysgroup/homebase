@@ -1059,6 +1059,23 @@ export const TOOLS: Tool[] = [
     write: false,
     run: async (user, { pageId }) => ({ links: await (await import("@/lib/backlinks")).getBacklinks(user, pageId) }),
   }),
+  tool({
+    name: "get_page_links",
+    description: "Koppelingen van een notitie, taak, item of pagina: wat erbij hoort, in beide richtingen (direction uit = deze pagina verwijst ernaar, in = die verwijst hiernaar, beide). Een koppeling is een @-verwijzing in de tekst. Alleen wat je zelf kunt openen.",
+    input: z.object({ pageId: uuid }),
+    write: false,
+    run: async (user, { pageId }) => ({ links: await (await import("@/lib/page-links")).getPageLinks(user, pageId) }),
+  }),
+  tool({
+    name: "link_pages",
+    description: "Koppel twee notities, taken, items of pagina's aan elkaar, zoals de knop Koppelen in Notities & taken: onderaan de tekst van pageId komt een @-verwijzing naar targetId (een taak of item als live chip). Bestaat de koppeling al, dan verandert er niets. Met unlink: true gaan de verwijzingen naar elkaar weer uit de tekst, in beide richtingen. Je moet pageId kunnen bewerken en targetId kunnen openen.",
+    input: z.object({ pageId: uuid, targetId: uuid, unlink: z.boolean().optional() }),
+    write: true,
+    run: async (user, { pageId, targetId, unlink }) => {
+      const m = await import("@/lib/page-links");
+      return unlink ? m.unlinkPages(user, pageId, targetId) : m.linkPages(user, pageId, targetId);
+    },
+  }),
 
   // --- Sjablonen voor rijen ---------------------------------------------------------------------
   tool({
