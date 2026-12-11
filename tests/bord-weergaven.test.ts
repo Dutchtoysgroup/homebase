@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { itemNameOf } from "@/lib/board-model";
-import { boardTabs, draftDiffers, newBoardView, pickTab, regroupOptions, withDraft } from "@/components/board/board-model";
+import { boardTabs, draftDiffers, newBoardView, nextHeaderSort, pickTab, regroupOptions, sortDir, withDraft } from "@/components/board/board-model";
 import type { DbSchema, View } from "@/lib/db-model";
 import { dbSchemaSchema } from "@/lib/db-model";
 
@@ -89,5 +89,32 @@ describe("eigen naam voor een item", () => {
   it("standaard item, anders de eigen naam met hoofdletter voor kopjes", () => {
     expect(itemNameOf({ board: { groupProperty: "g" } })).toEqual({ name: "item", cap: "Item", custom: false });
     expect(itemNameOf({ board: { groupProperty: "g", itemName: "campagne" } })).toEqual({ name: "campagne", cap: "Campagne", custom: true });
+  });
+});
+
+describe("sorteren vanuit de kolomkop", () => {
+  it("gaat van oplopend naar aflopend naar niet gesorteerd", () => {
+    const a = nextHeaderSort([], "d");
+    expect(a).toEqual([{ property: "d", dir: "asc" }]);
+    const b = nextHeaderSort(a, "d");
+    expect(b).toEqual([{ property: "d", dir: "desc" }]);
+    expect(nextHeaderSort(b, "d")).toEqual([]);
+  });
+
+  it("vervangt de sortering als je een andere kolom aanklikt", () => {
+    expect(nextHeaderSort([{ property: "d", dir: "desc" }, { property: "s", dir: "asc" }], "title")).toEqual([{ property: "title", dir: "asc" }]);
+  });
+
+  it("toont alleen de eerste sortering in de kop", () => {
+    const sorts = [{ property: "d", dir: "asc" as const }, { property: "s", dir: "desc" as const }];
+    expect(sortDir(sorts, "d")).toBe("asc");
+    expect(sortDir(sorts, "s")).toBeNull();
+  });
+
+  it("werkt via de werkbalk: de sortering komt in het concept van de weergave", () => {
+    const view = valid({ id: "v", name: "Tabel", type: "table", filters: [], sorts: [], groupBy: "g" });
+    const draft = { sorts: nextHeaderSort(view.sorts, "d") };
+    expect(withDraft(view, draft).sorts).toEqual([{ property: "d", dir: "asc" }]);
+    expect(draftDiffers(view, draft)).toBe(true);
   });
 });

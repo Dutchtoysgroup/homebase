@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Fragment, memo, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Archive, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
-import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row } from "@/lib/db-model";
+import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
 import { CommentCount } from "@/components/database/views";
 import { itemHref } from "@/components/ItemPanel";
@@ -13,10 +13,10 @@ import { type RuleTarget } from "./RulesDialog";
 import { archiveRowAction, runButtonAction, unarchiveRowAction } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
-import { DRAG, dueState, todayNl } from "./board-model";
+import { DRAG, dueState, sortDir, todayNl } from "./board-model";
 import { itemNameOf } from "@/lib/board-model";
 import { statusDueProperty } from "@/lib/notes-model";
-import { AddColumn, ColumnHeader } from "./columns";
+import { AddColumn, ColumnHeader, SortToggle } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, Summary } from "./cells";
 import { useGrid } from "./grid";
@@ -82,6 +82,9 @@ interface Shared {
   /** Meerdere items tegelijk (2.1): wat aangevinkt is, en aan- of uitvinken. */
   selected: Set<string>;
   onSelect: (rowIds: string[], on: boolean) => void;
+  /** Sorteren vanuit de kolomkop: de huidige sortering van de weergave, en een kolom (of "title") aanklikken. */
+  sorts: Sort[];
+  onSort: (property: string) => void;
 }
 
 const dueClass = (value: unknown, group: string | null, today: string) => {
@@ -155,6 +158,8 @@ export const Group = memo(function Group({
   onResize,
   selected,
   onSelect,
+  sorts,
+  onSort,
   group,
   groupProp,
   rows,
@@ -376,12 +381,14 @@ export const Group = memo(function Group({
                 </th>
                 <th className="mb-title-h">
                   <ItemNameHeader api={api} schema={schema} editable={Boolean(api.data?.canEditSchema) && manage} />
+                  <SortToggle name={itemNameOf(schema).cap} dir={sortDir(sorts, "title")} onSort={() => onSort("title")} />
                   <ResizeHandle col="title" onResize={onResize} />
                 </th>
                 {columns.map((c) => (
                   <th key={c.id}>
                     <ResizeHandle col={c.id} onResize={onResize} />
                     <ColumnHeader api={api} schema={schema} column={c} editable={Boolean(api.data?.canEditSchema) && (manage || !lockedCols.has(c.id))} locked={lockedCols.has(c.id)} readOnly={roCols.has(c.id)} manage={manage} onRules={onRules} hasSubitems={hasSubitems} />
+                    <SortToggle name={c.name} dir={sortDir(sorts, c.id)} onSort={() => onSort(c.id)} />
                   </th>
                 ))}
                 <th className="mb-add-col">{api.data?.canEditSchema && <AddColumn api={api} schema={schema} level={hasSubitems ? "item" : undefined} />}</th>

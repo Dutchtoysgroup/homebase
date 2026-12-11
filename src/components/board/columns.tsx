@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarCheck, CalendarClock, ChevronLeft, Lock, Plus, Search, ShieldCheck, Sigma } from "lucide-react";
-import { columnFits, newId, PROPERTY_TYPE_LABELS, subitemProperty, type DbSchema, type Property } from "@/lib/db-model";
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarCheck, CalendarClock, ChevronLeft, Lock, Plus, Search, ShieldCheck, Sigma } from "lucide-react";
+import { columnFits, newId, PROPERTY_TYPE_LABELS, subitemProperty, type DbSchema, type Property, type Sort } from "@/lib/db-model";
+import { t } from "@/lib/teksten";
 import { PropertyConfig, PropertyEditor, TYPE_ICONS } from "@/components/database/menus";
 import { Popover } from "@/components/database/Popover";
 import { type DatabaseApi } from "@/components/database/useDatabase";
@@ -49,6 +50,20 @@ export function ColumnHeader({ api, schema, column, editable, locked, readOnly, 
         </div>
       )}
     </Popover>
+  );
+}
+
+/**
+ * Het sorteerpijltje in een kolomkop (zoals in Monday): klikken sorteert oplopend, nog eens aflopend, en dan weer
+ * niet. Het werkt via de werkbalk, dus het geldt eerst alleen voor jou en je kunt het opslaan in de weergave.
+ */
+export function SortToggle({ name, dir, onSort }: { name: string; dir: Sort["dir"] | null; onSort: () => void }) {
+  const Icon = dir === "asc" ? ArrowUp : dir === "desc" ? ArrowDown : ArrowUpDown;
+  const label = dir === "asc" ? t("werkbalk.kopOplopend", { kolom: name }) : dir === "desc" ? t("werkbalk.kopAflopend", { kolom: name }) : t("werkbalk.kopSorteren", { kolom: name });
+  return (
+    <button type="button" className={"mb-sort" + (dir ? " active" : "")} aria-label={label} title={label} aria-pressed={Boolean(dir)} onClick={onSort}>
+      <Icon aria-hidden />
+    </button>
   );
 }
 
