@@ -761,6 +761,8 @@ const nl = {
   "autoActie.todoTitel": "Titel van de to-do",
   "autoActie.todoGeenDatum": "zonder datum",
   "autoActie.todoKolom": "op de datum in {kolom}",
+  "autoActie.iedereenIn": "iedereen in {kolom}",
+  "autoActie.iedereenInHoofditem": "iedereen in {kolom} van het hoofditem",
   "autoActie.todoDagen": "op vandaag +",
   "autoActie.dagen": "dagen",
   "autoActie.todoUitleg": "De to-do komt in de Notities van ieder die het item mag zien, met een link naar het item. Het item toont hem onder Notities.",
