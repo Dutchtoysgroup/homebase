@@ -1,6 +1,6 @@
 {
   "name": "homebase",
-  "version": "1.57.1",
+  "version": "1.57.2",
   "private": true,
   "description": "Eigen werkplek in de stijl van Notion voor EXIT Toys",
   "type": "module",

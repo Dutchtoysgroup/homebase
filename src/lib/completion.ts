@@ -5,7 +5,7 @@ import { pages, users } from "@/db/schema";
 import { getPageAccess, type CurrentUser } from "./access";
 import { isRowOpen } from "./db-compute";
 import { t } from "./teksten";
-import { dbSchemaSchema, schemaForLevel, subitemProperty, type Props } from "./db-model";
+import { dbSchemaSchema, firstOfType, schemaForLevel, subitemProperty, type Props } from "./db-model";
 
 /**
  * R38: voordat je een item afvinkt, zegt Homebase wat dat verder doet.
@@ -13,13 +13,15 @@ import { dbSchemaSchema, schemaForLevel, subitemProperty, type Props } from "./d
  * - Open subitems: het item gaat op Klaar, de subitems niet ("3 subitems staan nog open").
  * To-do's en notities hebben dit niet: die zijn van jou alleen.
  */
-export type CompletionWarnings = { others: string[]; openSubitems: number };
+export type DoneChoice = { id: string; name: string; color?: string };
+/** doneOptions: heeft de status meer dan één "klaar"-optie (zoals Live en Volledig afgerond), dan kies je er een. */
+export type CompletionWarnings = { others: string[]; openSubitems: number; doneOptions: DoneChoice[] };
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 export async function completionWarnings(user: CurrentUser, rowId: string): Promise<CompletionWarnings> {
   const access = await getPageAccess(user, rowId);
-  const none = { others: [], openSubitems: 0 };
+  const none = { others: [], openSubitems: 0, doneOptions: [] };
   if (access.page.kind !== "row" || !access.page.parentId) return none;
   const dbId = access.page.parentId;
   const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
@@ -50,7 +52,10 @@ export async function completionWarnings(user: CurrentUser, rowId: string): Prom
     const subSchema = schemaForLevel(schema, true);
     openSubitems = children.filter((c) => isRowOpen(subSchema, (c.props as Props | null) ?? {})).length;
   }
-  return { others, openSubitems };
+  const status = firstOfType(scoped, "status");
+  const done = (status?.options ?? []).filter((o) => o.group === "done");
+  const doneOptions = done.length > 1 ? done.map((o) => ({ id: o.id, name: o.name, ...(o.color ? { color: o.color } : {}) })) : [];
+  return { others, openSubitems, doneOptions };
 }
 
 /** De waarschuwing als één zin, of null. Voor het scherm en voor de API. */

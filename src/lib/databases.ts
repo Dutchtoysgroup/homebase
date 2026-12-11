@@ -1434,8 +1434,8 @@ export async function quickAddTodo(user: CurrentUser, title: string, day: string
 }
 
 /** Afvinken, zoals op het scherm Notities & taken (status naar Klaar, of Klaar in je Notities; herhalen schuift door). */
-export async function completeTask(user: CurrentUser, rowId: string) {
-  return (await import("./notes")).completeNote(user, rowId);
+export async function completeTask(user: CurrentUser, rowId: string, doneOption?: string) {
+  return (await import("./notes")).completeNote(user, rowId, { doneOption });
 }
 
 /** Doorschuiven (R36): zet de datum op een andere dag, met behoud van de tijd. */

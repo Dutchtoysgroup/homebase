@@ -186,13 +186,14 @@ export async function findItemsForTodo(query: string) {
 export async function completionCheck(pageId: string) {
   const user = await requireUser();
   const { completionWarnings, completionMessage } = await import("@/lib/completion");
-  return completionMessage(await completionWarnings(user, id.parse(pageId)));
+  const w = await completionWarnings(user, id.parse(pageId));
+  return { message: completionMessage(w), doneOptions: w.doneOptions };
 }
 
 /** Notities & taken: afvinken; een herhalende taak schuift door naar de volgende keer. */
-export async function completeNoteTask(pageId: string) {
+export async function completeNoteTask(pageId: string, doneOption?: string) {
   const user = await requireUser();
-  return (await import("@/lib/notes")).completeNote(user, id.parse(pageId));
+  return (await import("@/lib/notes")).completeNote(user, id.parse(pageId), { doneOption: doneOption === undefined ? undefined : z.string().max(200).parse(doneOption) });
 }
 
 /** Notities & taken: afvinken terugdraaien (de knop in de melding "Taak voltooid"). */
