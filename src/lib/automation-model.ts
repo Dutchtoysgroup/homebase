@@ -474,24 +474,26 @@ export function describeTrigger(t: Trigger, schema: DbSchema, people: Record<str
   }
 }
 
-function describeRecipients(to: Recipients, schema: DbSchema, people: Record<string, string>) {
+function describeRecipients(to: Recipients, schema: DbSchema, people: Record<string, string>, sub = false) {
+  // Op subitems komt een kolom van het hoofditem (zoals de Eigenaar van de campagne) uit het hoofditem.
+  const ofParent = (c: string) => sub && schema.properties.find((p) => p.id === c)?.level === "item";
   const parts = [
     ...to.users.map((u) => people[u] ?? "een collega"),
-    ...to.columns.map((c) => `iedereen in ${colName(schema, c)}`),
+    ...to.columns.map((c) => `iedereen in ${colName(schema, c)}${ofParent(c) ? " van het hoofditem" : ""}`),
     ...(to.creator ? ["de maker van het item"] : []),
     ...(to.actor ? ["wie de wijziging deed"] : []),
   ];
   return parts.length ? parts.join(", ") : "niemand";
 }
 
-export function describeAction(a: Action, schema: DbSchema, people: Record<string, string> = {}): string {
-  const text = describeOwnAction(a, schema, people);
+export function describeAction(a: Action, schema: DbSchema, people: Record<string, string> = {}, sub = false): string {
+  const text = describeOwnAction(a, schema, people, sub);
   if (!onParent(a)) return text;
   // "zet Status op Klaar" → "zet bij het hoofditem Status op Klaar"; "archiveer het item" → "archiveer het hoofditem".
   return text.includes("het item") ? text.replace(/het item/g, "het hoofditem") : text.replace(/^(\S+) /, "$1 bij het hoofditem ");
 }
 
-function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, string> = {}): string {
+function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, string> = {}, sub = false): string {
   switch (a.type) {
     case "setValue": {
       const p = schema.properties.find((x) => x.id === a.column);
@@ -514,9 +516,9 @@ function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, s
       return `${a.mode === "replace" ? "vervang" : "voeg"} ${who} ${a.mode === "replace" ? "als" : "toe aan"} ${colName(schema, a.column)}`;
     }
     case "notify":
-      return `stuur een melding naar ${describeRecipients(a.to, schema, people)}`;
+      return `stuur een melding naar ${describeRecipients(a.to, schema, people, sub)}`;
     case "email":
-      return `mail ${describeRecipients(a.to, schema, people)}`;
+      return `mail ${describeRecipients(a.to, schema, people, sub)}`;
     case "createItem":
       return `maak een item "${a.name || "{item}"}"${a.boardId ? " op een ander bord" : a.group ? ` in ${groupName(schema, a.group)}` : ""}`;
     case "duplicate":
@@ -532,9 +534,9 @@ function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, s
     case "complete":
       return "zet het item op klaar";
     case "todo":
-      return `maak een to-do "${a.title || "{item}"}" voor ${describeRecipients(a.to, schema, people)}${a.dateColumn ? ` op ${colName(schema, a.dateColumn)}` : typeof a.days === "number" ? ` op ${a.days === 0 ? "vandaag" : a.days > 0 ? `vandaag + ${a.days} dagen` : `vandaag − ${-a.days} dagen`}` : ""}`;
+      return `maak een to-do "${a.title || "{item}"}" voor ${describeRecipients(a.to, schema, people, sub)}${a.dateColumn ? ` op ${colName(schema, a.dateColumn)}` : typeof a.days === "number" ? ` op ${a.days === 0 ? "vandaag" : a.days > 0 ? `vandaag + ${a.days} dagen` : `vandaag − ${-a.days} dagen`}` : ""}`;
     case "meeting":
-      return `nodig ${describeRecipients(a.to, schema, people)} uit in Outlook op ${colName(schema, a.dateColumn)}`;
+      return `nodig ${describeRecipients(a.to, schema, people, sub)} uit in Outlook op ${colName(schema, a.dateColumn)}`;
     case "webhook": {
       let host = "";
       try {
@@ -549,7 +551,7 @@ function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, s
 
 export function describeAutomation(a: Pick<AutomationInput, "trigger" | "conditions" | "actions" | "level">, schema: DbSchema, people: Record<string, string> = {}) {
   const cond = a.conditions.length ? `, en alleen als ${a.conditions.map((c) => describeCondition(c, schema, people)).join(" en ")}` : "";
-  let s = `${describeTrigger(a.trigger, schema, people)}${cond}, dan ${a.actions.map((x) => describeAction(x, schema, people)).join(", en ")}.`;
+  let s = `${describeTrigger(a.trigger, schema, people)}${cond}, dan ${a.actions.map((x) => describeAction(x, schema, people, a.level === "subitem")).join(", en ")}.`;
   // Op subitems: "een item" wordt "een subitem"; wat over het hoofditem gaat, zegt dat zelf al.
   if (a.level === "subitem") s = s.replace(/\b(een|het|elk) item\b/g, "$1 subitem").replace(/\bvan het item\b/g, "van het subitem");
   return s;
@@ -574,12 +576,20 @@ const OP_TEXT: Partial<Record<Condition["op"], string>> = {
   onOrBeforeToday: "is vandaag of eerder",
   notDone: "is nog open",
   done: "is klaar",
+  isAnyOf: "is",
+  isNoneOf: "is niet",
 };
+
+/** "In de maak, Herzien of Live". */
+function orList(names: string[]) {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} of ${names[names.length - 1]}`;
+}
 
 export function describeCondition(c: Condition, schema: DbSchema, people: Record<string, string> = {}) {
   const p = schema.properties.find((x) => x.id === c.property);
   const name = c.property === "title" ? "de naam" : p ? (schema.board?.groupProperty === p.id ? "de groep" : p.name) : "(verwijderde kolom)";
-  const val = c.value === undefined || c.value === null || c.value === "" ? "" : p ? ` ${valueText(p, (p.type === "person" || p.type === "multiSelect" ? [c.value] : c.value) as PropValue, people) || String(c.value)}` : ` ${String(c.value)}`;
+  const list = (c.op === "isAnyOf" || c.op === "isNoneOf") && Array.isArray(c.value) ? (c.value as unknown[]).map((v) => p?.options?.find((o) => o.id === v)?.name ?? (p?.type === "person" ? people[String(v)] : undefined) ?? "(verwijderde optie)") : null;
+  const val = list ? ` ${orList(list)}` : c.value === undefined || c.value === null || c.value === "" ? "" : p ? ` ${valueText(p, (p.type === "person" || p.type === "multiSelect" ? [c.value] : c.value) as PropValue, people) || String(c.value)}` : ` ${String(c.value)}`;
   return `${c.on === "parent" ? `bij het hoofditem ${name}` : name} ${OP_TEXT[c.op] ?? c.op}${val}`;
 }
 

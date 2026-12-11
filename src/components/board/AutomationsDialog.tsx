@@ -621,8 +621,8 @@ function ColumnSelect({ columns, value, onChange, label = "Kolom" }: { columns: 
 // --- Voorwaarden -----------------------------------------------------------------------------
 
 const OPS: Record<string, { op: FilterOp; label: string }[]> = {
-  options: [{ op: "is", label: "is" }, { op: "isNot", label: "is niet" }, { op: "isEmpty", label: "is leeg" }, { op: "isNotEmpty", label: "is niet leeg" }],
-  status: [{ op: "is", label: "is" }, { op: "isNot", label: "is niet" }, { op: "notDone", label: "is nog open" }, { op: "done", label: "is klaar" }],
+  options: [{ op: "is", label: "is" }, { op: "isNot", label: "is niet" }, { op: "isAnyOf", label: t("autoVoorwaarde.isEenVan") }, { op: "isNoneOf", label: t("autoVoorwaarde.isGeenVan") }, { op: "isEmpty", label: "is leeg" }, { op: "isNotEmpty", label: "is niet leeg" }],
+  status: [{ op: "is", label: "is" }, { op: "isNot", label: "is niet" }, { op: "isAnyOf", label: t("autoVoorwaarde.isEenVan") }, { op: "isNoneOf", label: t("autoVoorwaarde.isGeenVan") }, { op: "notDone", label: "is nog open" }, { op: "done", label: "is klaar" }],
   person: [{ op: "contains", label: "bevat" }, { op: "notContains", label: "bevat niet" }, { op: "isEmpty", label: "is leeg" }, { op: "isNotEmpty", label: "is niet leeg" }],
   date: [{ op: "today", label: "is vandaag" }, { op: "overdue", label: "is verlopen" }, { op: "next7", label: "valt in de komende 7 dagen" }, { op: "thisWeek", label: "valt deze week" }, { op: "isEmpty", label: "is leeg" }, { op: "isNotEmpty", label: "is niet leeg" }],
   number: [{ op: "eq", label: "is gelijk aan" }, { op: "gt", label: "is groter dan" }, { op: "lt", label: "is kleiner dan" }, { op: "isEmpty", label: "is leeg" }],
@@ -631,6 +631,7 @@ const OPS: Record<string, { op: FilterOp; label: string }[]> = {
 };
 const opsFor = (p?: Property) =>
   !p ? OPS.text : p.type === "status" ? OPS.status : p.type === "select" ? OPS.options : p.type === "multiSelect" ? OPS.person : p.type === "person" ? OPS.person : OPS[p.type] ?? OPS.text;
+const isList = (op: FilterOp) => op === "isAnyOf" || op === "isNoneOf";
 const needsValue = (op: FilterOp) => ["is", "isNot", "contains", "notContains", "eq", "gt", "lt"].includes(op);
 
 function ConditionEditor({
@@ -683,12 +684,34 @@ function ConditionEditor({
         <option value="title">Naam</option>
         {columns.filter((x) => !["formula", "rollup", "relation"].includes(x.type)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
       </select>
-      <select aria-label="Vergelijking" value={c.op} onChange={(e) => onChange({ ...c, op: e.target.value as FilterOp })}>
+      <select aria-label="Vergelijking" value={c.op} onChange={(e) => {
+        const op = e.target.value as FilterOp;
+        // Van één waarde naar een lijst (en terug): neem de gekozen waarde mee.
+        const value = isList(op) ? (Array.isArray(c.value) ? c.value : typeof c.value === "string" && c.value ? [c.value] : []) : Array.isArray(c.value) ? c.value[0] : c.value;
+        onChange({ ...c, op, value });
+      }}>
         {ops.map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}
       </select>
+      {isList(c.op) && p && <OptionsPicker options={p.options ?? []} value={Array.isArray(c.value) ? (c.value as string[]) : []} onChange={(value) => onChange({ ...c, value })} />}
       {needsValue(c.op) && <ConditionValue property={c.property === "title" ? undefined : p} people={people} value={c.value} onChange={(value) => onChange({ ...c, value })} />}
       <button type="button" className="icon-btn" aria-label="Voorwaarde verwijderen" onClick={onRemove}><Trash2 aria-hidden /></button>
     </div>
+  );
+}
+
+function OptionsPicker({ options, value, onChange }: { options: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void }) {
+  const names = options.filter((o) => value.includes(o.id)).map((o) => o.name);
+  return (
+    <details className="au-people">
+      <summary>{names.length ? names.join(", ") : t("autoVoorwaarde.kiesOpties")}</summary>
+      <div>
+        {options.map((o) => (
+          <label key={o.id} className="row-check">
+            <input type="checkbox" checked={value.includes(o.id)} onChange={() => onChange(value.includes(o.id) ? value.filter((x) => x !== o.id) : [...value, o.id])} /> {o.name}
+          </label>
+        ))}
+      </div>
+    </details>
   );
 }
 
