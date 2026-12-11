@@ -31,10 +31,12 @@ export default function ItemPanelContent({ itemId }: { itemId: string }) {
   const [tab, setTab] = useState<PanelTab>("updates");
   const [wide, setWide] = useState(false);
   // Pas na het laden lezen: het paneel wordt ook op de server getekend, en daar is geen opslag.
+  // Via het tekstballonnetje (?tab=updates) opent het paneel altijd op de updates.
+  const askedTab = useSearchParams().get("tab");
   useEffect(() => {
-    setTab(readPref("hb-item-tab", "updates") as PanelTab);
+    setTab(askedTab === "updates" ? "updates" : (readPref("hb-item-tab", "updates") as PanelTab));
     setWide(readPref("hb-item-wide", "0") === "1");
-  }, []);
+  }, [askedTab]);
   const pickTab = (t: PanelTab) => {
     setTab(t);
     writePref("hb-item-tab", t);
@@ -55,6 +57,7 @@ export default function ItemPanelContent({ itemId }: { itemId: string }) {
   const close = useCallback(() => {
     const next = new URLSearchParams(params.toString());
     next.delete("item");
+    next.delete("tab");
     const q = next.toString();
     router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
   }, [params, pathname, router]);

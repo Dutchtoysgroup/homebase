@@ -141,4 +141,21 @@ describe("automatiseringen op subitems", () => {
     const got = (await listNotifications(bob, 20)).filter((x) => x.kind === "automation").map((x) => x.details?.message);
     expect(got).toContain("Poster van de campagne is te laat");
   });
+  it("de zin noemt opties bij naam en zegt welke Eigenaar van het hoofditem is", () => {
+    const status = schema.properties.find((p) => p.id === col.status)!;
+    const id = (n: string) => status.options!.find((o) => o.name === n)!.id;
+    const itemEigenaar = schema.properties.find((p) => p.type === "person" && p.level === "item")!.id;
+    const s = describeAutomation(
+      {
+        level: "subitem",
+        trigger: { type: "recurring", every: "day", time: "09:00", perItem: true },
+        conditions: [{ property: col.status, op: "isAnyOf", value: [id("In de maak"), id("Herzien"), id("Nog niet gestart")], on: "parent" }],
+        actions: [{ type: "notify", to: { users: [], columns: [col.subEigenaar, itemEigenaar] }, message: "x" }],
+      },
+      schema,
+    );
+    expect(s).toContain("bij het hoofditem Status is In de maak, Herzien of Nog niet gestart");
+    expect(s).toContain("naar iedereen in Eigenaar, iedereen in Eigenaar van het hoofditem.");
+    expect(s).not.toMatch(/isAnyOf|o[0-9a-f]{10}/);
+  });
 });

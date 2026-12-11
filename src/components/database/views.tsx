@@ -65,12 +65,12 @@ function NewRowInput({ onCreate, onCancel, placeholder = "Naam…" }: { onCreate
   );
 }
 
-/** Tekstballonnetje met het aantal open gesprekken op een item, zoals in Monday. */
+/** Tekstballonnetje met het aantal open gesprekken op een item, zoals in Monday; opent de updates in het zijpaneel. */
 export function CommentCount({ rowId }: { rowId: string }) {
   const n = useDbExt().commentCounts?.[rowId];
   if (!n) return null;
   return (
-    <Link href={`/p/${rowId}#reacties`} className="comment-count" title={`${n} open ${n === 1 ? "gesprek" : "gesprekken"}`} aria-label={`${n} open ${n === 1 ? "gesprek" : "gesprekken"}`}>
+    <Link href={`?item=${rowId}&tab=updates`} scroll={false} className="comment-count" title={`${n} open ${n === 1 ? "gesprek" : "gesprekken"}`} aria-label={`${n} open ${n === 1 ? "gesprek" : "gesprekken"}`}>
       <MessageSquare aria-hidden />{n}
     </Link>
   );
