@@ -793,7 +793,11 @@ export async function updateNote(
  * volgende keer (een herinnering schuift mee) en er komt een afgevinkt exemplaar bij voor de geschiedenis (zonder
  * inhoud en zonder herhaling). Geeft de nieuwe deadline terug, of null als de taak gewoon is afgevinkt.
  */
-export async function completeNote(user: CurrentUser, id: string): Promise<{ next: string | null; undo: CompleteUndo }> {
+/**
+ * Afvinken. doneOption (id of naam) kiest welke "klaar"-optie van de status het wordt, als er meer zijn (zoals Live en
+ * Volledig afgerond); zonder keuze de eerste.
+ */
+export async function completeNote(user: CurrentUser, id: string, opts: { doneOption?: string } = {}): Promise<{ next: string | null; undo: CompleteUndo }> {
   const access = await getPageAccess(user, id);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
   const dbId = access.page.parentId;
@@ -807,7 +811,10 @@ export async function completeNote(user: CurrentUser, id: string): Promise<{ nex
   if (!row) throw new AccessError("Deze taak bestaat niet (meer).");
   const scoped = rowSchema(data, id);
   const status = firstOfType(scoped, "status");
-  const doneOption = status?.options?.find((o) => o.group === "done");
+  const doneOptions = status?.options?.filter((o) => o.group === "done") ?? [];
+  const wanted = opts.doneOption?.trim().toLowerCase();
+  const doneOption = wanted ? doneOptions.find((o) => o.id.toLowerCase() === wanted || o.name.trim().toLowerCase() === wanted) : doneOptions[0];
+  if (wanted && useStatus && status && !doneOption) throw new AccessError(`"${opts.doneOption}" is geen status voor klaar op dit bord. Kies uit: ${doneOptions.map((o) => o.name).join(", ") || "(geen)"}.`);
   // Een database van het team zonder status: het vinkje Klaar dat er al is (er komt niets bij).
   const teamBox = useStatus && !status ? noteDoneProperty(scoped) : null;
   if (useStatus && !teamBox && (!status || !doneOption)) throw new AccessError("Dit bord heeft geen status met Klaar.");

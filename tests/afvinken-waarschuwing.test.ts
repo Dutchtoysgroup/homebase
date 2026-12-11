@@ -29,7 +29,7 @@ describe("waarschuwingen bij afvinken", () => {
   it("niets bij een item van jou alleen", async () => {
     const item = await createRow(ricardo, bord, { title: "Alleen", props: { [person]: [ricardo.id] } });
     const w = await completionWarnings(ricardo, item.id);
-    expect(w).toEqual({ others: [], openSubitems: 0 });
+    expect(w).toMatchObject({ others: [], openSubitems: 0 });
     expect(completionMessage(w)).toBeNull();
   });
 
@@ -43,7 +43,7 @@ describe("waarschuwingen bij afvinken", () => {
     const { updateRow } = await import("@/lib/databases");
     await updateRow(ricardo, klaarSub.id, { props: { [subStatus.id]: subStatus.options!.find((o) => o.group === "done")!.id } });
     const w = await completionWarnings(ricardo, item.id);
-    expect(w).toEqual({ others: ["Sven"], openSubitems: 2 });
+    expect(w).toMatchObject({ others: ["Sven"], openSubitems: 2 });
     expect(completionMessage(w)).toBe("Dit zet het item op Klaar voor jou en Sven. 2 subitems staan nog open; die blijven open.");
     // Vanuit Sven gezien
     expect((await completionWarnings(sven, item.id)).others).toEqual(["Ricardo"]);
@@ -55,5 +55,24 @@ describe("waarschuwingen bij afvinken", () => {
     expect(r.note).toBe("Dit zet het item op Klaar voor jou en Sven.");
     const row = (await getDatabase(ricardo, bord)).rows.find((x) => x.id === item.id)!;
     expect(row.props[status]).toBe(klaar);
+  });
+
+  it("bij twee statussen voor klaar (Live en Volledig afgerond) kies je er een", async () => {
+    const st = (await getDatabase(ricardo, bord)).schema.properties.find((x) => x.type === "status")!;
+    const done = st.options!.filter((o) => o.group === "done");
+    expect(done.map((o) => o.name)).toEqual(["Live", "Volledig afgerond"]);
+    const a = await createRow(ricardo, bord, { title: "Kiezen" });
+    const w = await completionWarnings(ricardo, a.id);
+    expect(w.doneOptions.map((o) => o.name)).toEqual(["Live", "Volledig afgerond"]);
+    expect(completionMessage(w)).toBeNull();
+    // Via de API op naam (in de app op id); zonder keuze de eerste.
+    await runTool(ricardo, "complete_task", { rowId: a.id, status: "volledig afgerond" });
+    const b = await createRow(ricardo, bord, { title: "Standaard" });
+    await runTool(ricardo, "complete_task", { rowId: b.id });
+    const rows = (await getDatabase(ricardo, bord)).rows;
+    expect(rows.find((x) => x.id === a.id)!.props[st.id]).toBe(done[1]!.id);
+    expect(rows.find((x) => x.id === b.id)!.props[st.id]).toBe(done[0]!.id);
+    const c = await createRow(ricardo, bord, { title: "Fout" });
+    await expect(runTool(ricardo, "complete_task", { rowId: c.id, status: "In de maak" })).rejects.toThrow(/geen status voor klaar.*Kies uit: Live, Volledig afgerond/);
   });
 });

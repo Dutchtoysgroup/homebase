@@ -1013,13 +1013,13 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "complete_task",
-    description: "Vink een taak af: status naar Klaar, of Klaar in je Notities. Een herhalende taak schuift door naar de volgende keer. Bij een item met meer eigenaren of open subitems staat in note wat dat betekent (Klaar voor iedereen; subitems blijven open).",
-    input: z.object({ rowId: uuid }),
+    description: "Vink een taak af: status naar Klaar, of Klaar in je Notities. Een herhalende taak schuift door naar de volgende keer. Bij een item met meer eigenaren of open subitems staat in note wat dat betekent (Klaar voor iedereen; subitems blijven open). Heeft de status meer opties voor klaar (zoals Live en Volledig afgerond), kies er dan een met status (naam of id); zonder status wordt het de eerste.",
+    input: z.object({ rowId: uuid, status: z.string().max(200).optional().describe("Welke klaar-status, als het bord er meer heeft") }),
     write: true,
-    run: async (user, { rowId }) => {
+    run: async (user, { rowId, status }) => {
       const { completionWarnings, completionMessage } = await import("@/lib/completion");
       const note = completionMessage(await completionWarnings(user, rowId));
-      await dbs.completeTask(user, rowId);
+      await dbs.completeTask(user, rowId, status);
       return { ok: true, ...(note ? { note } : {}) };
     },
   }),

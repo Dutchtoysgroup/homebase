@@ -446,6 +446,7 @@ const nl = {
   "afvinken.openSubitem": "1 subitem staat nog open; dat blijft open.",
   "afvinken.openSubitems": "{n} subitems staan nog open; die blijven open.",
   "afvinken.toch": "Toch afronden",
+  "afvinken.welkeStatus": "Welke status krijgt het?",
   "afvinken.annuleren": "Annuleren",
 
   // Archiveren en ongedaan maken (R21)

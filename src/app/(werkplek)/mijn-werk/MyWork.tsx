@@ -65,19 +65,20 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
   const counts = useMemo(() => myWorkCounts(tasks, today), [tasks, today]);
 
   // R38: bij een item eerst vragen als afvinken ook anderen raakt of er subitems open staan.
-  const [confirming, setConfirming] = useState<{ id: string; message: string } | null>(null);
+  // Heeft het bord meer statussen voor klaar (zoals Live en Volledig afgerond), dan kies je er een.
+  const [confirming, setConfirming] = useState<{ id: string; message: string | null; options: { id: string; name: string; color?: string }[] } | null>(null);
   const tryComplete = async (t: Task) => {
     if (t.kind !== "item") return complete(t);
-    const message = await completionCheck(t.id).catch(() => null);
-    if (message) setConfirming({ id: t.id, message });
+    const check = await completionCheck(t.id).catch(() => null);
+    if (check && (check.message || check.doneOptions.length)) setConfirming({ id: t.id, message: check.message, options: check.doneOptions });
     else void complete(t);
   };
 
-  const complete = async (t: Task) => {
+  const complete = async (t: Task, doneOption?: string) => {
     setConfirming(null);
     setTasks((cur) => cur.filter((x) => x.id !== t.id));
     try {
-      const a = await attempt({ key: `done:${t.id}`, label: `${t.title || "Naamloos"} afvinken`, run: () => completeNoteTask(t.id) });
+      const a = await attempt({ key: `done:${t.id}`, label: `${t.title || "Naamloos"} afvinken`, run: () => completeNoteTask(t.id, doneOption) });
       if (a.queued) {
         showToast(tx("verbinding.afgevinktOffline", { titel: t.title || "Naamloos" }));
         return;
@@ -260,8 +261,17 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
       <RowMenu task={t} onRename={() => setEditing(t.id)} onAddTodo={() => startAdding(t.id)} onLink={(item) => void link(t, item)} />
       {confirming?.id === t.id && (
         <div className="mw-confirm" role="alert">
-          <span>{confirming.message}</span>
-          <button type="button" className="btn primary small" onClick={() => void complete(t)}>{tx("afvinken.toch")}</button>
+          {confirming.message && <span>{confirming.message}</span>}
+          {confirming.options.length ? (
+            <>
+              <span>{tx("afvinken.welkeStatus")}</span>
+              {confirming.options.map((o) => (
+                <button key={o.id} type="button" className={`btn small chip c-${o.color ?? "gray"}`} onClick={() => void complete(t, o.id)}>{o.name}</button>
+              ))}
+            </>
+          ) : (
+            <button type="button" className="btn primary small" onClick={() => void complete(t)}>{tx("afvinken.toch")}</button>
+          )}
           <button type="button" className="btn ghost small" onClick={() => setConfirming(null)}>{tx("afvinken.annuleren")}</button>
         </div>
       )}
