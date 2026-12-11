@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { ChevronDown, History, Layers, Lock, Plus, Search, X, Zap } from "lucide-react";
-import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, subitemsOf, type Option, type Row, type View } from "@/lib/db-model";
+import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, subitemsOf, type Option, type Row, type Sort, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { DatabaseData } from "@/lib/databases";
 import { TableSkeleton } from "@/components/Skeletons";
@@ -16,7 +16,7 @@ import { restoreDatabaseRow } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { Group } from "./Group";
 import { itemNameOf } from "@/lib/board-model";
-import { boardTabs, draftDiffers, newBoardView, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
+import { boardTabs, draftDiffers, newBoardView, nextHeaderSort, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
 import { ViewTabs, Werkbalk } from "./Toolbar";
 import { BoardHeader, type BoardHeaderProps } from "./BoardHeader";
 import { Popover } from "@/components/database/Popover";
@@ -49,6 +49,7 @@ const EMPTY_ROWS: Row[] = [];
 const COLLAPSED_KEY = (id: string) => `homebase:bord:dicht:${id}`;
 const WIDTHS_KEY = (id: string) => `homebase:bord:breedtes:${id}`;
 const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
+const NO_SORTS: Sort[] = [];
 
 /** `pageFilter`: de gedeelde filters uit de kopregel van de pagina waar dit bord als blok op staat (4.8 punt 4). */
 export function BoardView({ databaseId, initial, me, pageFilter, header }: { databaseId: string; initial: DatabaseData; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps }) {
@@ -239,6 +240,24 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   const draft = tab ? (tab.view ? drafts[tab.view.id] : drafts[tab.key]) : undefined;
   const view = useMemo(() => (savedView ? withDraft(savedView, draft) : null), [savedView, draft]);
   const dirty = savedView ? draftDiffers(savedView, draft) : false;
+  // Sorteren vanuit de kolomkop: net als de werkbalk eerst alleen voor jou, op te slaan in de weergave.
+  const onSort = useCallback(
+    (property: string) => {
+      if (!savedView) return;
+      setDrafts((cur) => {
+        const own = cur[savedView.id];
+        const next = { ...cur, [savedView.id]: { ...(own ?? {}), sorts: nextHeaderSort(withDraft(savedView, own).sorts, property) } };
+        try {
+          localStorage.setItem(DRAFTS_KEY(databaseId), JSON.stringify(next));
+        } catch {
+          /* geen opslag */
+        }
+        return next;
+      });
+    },
+    [savedView, databaseId],
+  );
+  const sorts = view?.sorts ?? NO_SORTS;
   const ctx = useMemo(() => ({ today: todayNl(), me, people }), [me, people]);
 
   const q = deferredQuery.trim().toLowerCase();
@@ -365,9 +384,11 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             onDelete,
             widths,
             onResize: resizeColumn,
+            sorts,
+            onSort,
           }
         : null,
-    [selected, onSelect, api, schema, data, visibleColumns, subColumns, subProp, roCols, lockedCols, access.manage, access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths, resizeColumn],
+    [selected, onSelect, api, schema, data, visibleColumns, subColumns, subProp, roCols, lockedCols, access.manage, access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths, resizeColumn, sorts, onSort],
   );
 
   if (!data || !computed || !schema?.board || !groupProp || !tab || !savedView || !view || !shared) {

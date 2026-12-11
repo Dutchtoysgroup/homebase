@@ -1,9 +1,25 @@
-import { newId, standardStatusOptions, type DbSchema, type Option, type Property, type PropertyType, type View, type ViewType } from "@/lib/db-model";
+import { newId, standardStatusOptions, type DbSchema, type Option, type Property, type PropertyType, type Sort, type View, type ViewType } from "@/lib/db-model";
 import { statusDueProperty } from "@/lib/notes-model";
 
 /** Vaste waarden en kleine hulpjes van het bord (zonder React), gedeeld door de onderdelen in deze map. */
 
 export const DRAG = "application/x-homebase-item";
+
+/** Hoe er nu op deze kolom gesorteerd wordt (alleen de eerste sortering telt, zoals het pijltje in de kop laat zien). */
+export function sortDir(sorts: Sort[], property: string): Sort["dir"] | null {
+  return sorts[0]?.property === property ? sorts[0].dir : null;
+}
+
+/**
+ * Klikken op het sorteerpijltje in een kolomkop, zoals in Monday: oplopend, dan aflopend, dan niet meer gesorteerd.
+ * Een andere kolom aanklikken vervangt de sortering. Meerdere sorteringen tegelijk kan in de werkbalk.
+ */
+export function nextHeaderSort(sorts: Sort[], property: string): Sort[] {
+  const dir = sortDir(sorts, property);
+  if (dir === "asc") return [{ property, dir: "desc" }];
+  if (dir === "desc") return [];
+  return [{ property, dir: "asc" }];
+}
 
 /** Categorieën in de kolomkiezer, zoals in Monday (plan 2.3). */
 export const COLUMN_GROUPS = ["Basis", "Handig", "Koppelen en berekenen", "Automatisch", "Pakketjes"] as const;

@@ -141,7 +141,14 @@ interface RunContext {
 async function recipientsOf(to: Recipients, ctx: RunContext): Promise<CurrentUser[]> {
   const ids = new Set(to.users);
   const item = ctx.rowId ? await itemRow(ctx.rowId) : null;
-  for (const c of to.columns) for (const p of ((item?.props[c] as string[] | null) ?? [])) ids.add(p);
+  // Op een subitem komen kolommen van het hoofditem (zoals de Eigenaar van de campagne) uit het hoofditem.
+  const fromParent = ctx.input.level === "subitem" ? to.columns.filter((c) => ctx.schema.properties.find((p) => p.id === c)?.level === "item") : [];
+  const parentId = fromParent.length && item ? parentIdOf(ctx.schema, item.props) : null;
+  const parent = parentId ? await itemRow(parentId) : null;
+  for (const c of to.columns) {
+    const source = fromParent.includes(c) ? (parent && !parent.deletedAt ? parent : null) : item;
+    for (const p of ((source?.props[c] as string[] | null) ?? [])) ids.add(p);
+  }
   if (to.creator && item) ids.add(item.createdBy);
   if (to.actor) ids.add(ctx.actor.id);
   if (!ids.size) return [];
@@ -858,6 +865,11 @@ async function validate(user: CurrentUser, boardId: string, a: AutomationInput, 
     if (!fits(level, c.property)) throw new AccessError(`"${name(c.property)}" hoort niet bij ${onParent(c) ? "het hoofditem" : sub ? "de subitems" : "de items"}.`);
   }
   for (const x of a.actions) {
+    if ("to" in x) for (const c of x.to.columns) {
+      const p = schema.properties.find((q) => q.id === c);
+      if (p && p.type !== "person") throw new AccessError(`"${name(c)}" is geen kolom met personen.`);
+      if (p && !sub && !fits(false, c)) throw new AccessError(`"${name(c)}" hoort niet bij de items.`);
+    }
     if (onParent(x) && !PARENT_ACTIONS.has(x.type)) throw new AccessError(`"${describeAction(x, schema)}" kan niet op het hoofditem.`);
     if (sub && !onParent(x) && (x.type === "moveToGroup" || x.type === "archive")) throw new AccessError("Een subitem zit niet zelf in een groep; verplaats of archiveer het hoofditem.");
     if ((x.type === "todo" || x.type === "meeting") && x.dateColumn && !fits(sub, x.dateColumn)) throw new AccessError(`"${name(x.dateColumn)}" hoort niet bij de ${sub ? "subitems" : "items"}.`);

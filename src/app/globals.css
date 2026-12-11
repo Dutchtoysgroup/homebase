@@ -1404,6 +1404,13 @@ body:has(.bulk-bar) .toast-region { bottom: 84px; }
 .mb-col-btn:hover { background: var(--secondary); }
 .mb-col-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .mb-col-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Sorteren vanuit de kolomkop, zoals in Monday: het pijltje verschijnt bij aanwijzen en blijft staan als er gesorteerd is. */
+.mb-sort { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); z-index: 2; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--card); color: var(--muted-foreground); cursor: pointer; padding: 0; opacity: 0; }
+.mb-sort svg { width: 13px; height: 13px; }
+.mb-table thead th:hover .mb-sort, .mb-sort:focus-visible { opacity: 1; }
+.mb-sort:hover { background: var(--secondary); color: var(--foreground); }
+.mb-sort.active { opacity: 1; background: var(--primary); color: var(--primary-foreground); }
+@media (hover: none) { .mb-sort { opacity: 0.6; } }
 .mb-col-label .th-icon { width: 13px; height: 13px; flex: none; }
 .mb-add-col { text-align: center; }
 

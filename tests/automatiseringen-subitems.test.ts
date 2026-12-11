@@ -113,4 +113,32 @@ describe("automatiseringen op subitems", () => {
     const r = (await runTool(ann, "save_board_automation", { boardId: board, automation: { level: "subitem", trigger: { type: "itemCreated" }, actions: [{ type: "assign", column: col.subEigenaar, who: "creator", mode: "add" }] } })) as { id: string };
     expect(r.id).toBeTruthy();
   });
+  it("Monday #2 en #3: een automatisering op subitems waarschuwt ook de Eigenaar van het hoofditem", async () => {
+    const own = (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Campagnes met eigenaar", template: "bord" })).id;
+    await sharePage(ann, own, bob.id, "read");
+    const campagne = (await createRow(ann, own, { title: "Wintercampagne" })).id;
+    const sub = await addSubitem(ann, campagne, { title: "Poster" });
+    const sch = (await getDatabase(ann, own)).schema;
+    const itemEigenaar = sch.properties.find((p) => p.type === "person" && p.level === "item")!.id;
+    const subEigenaar = sch.properties.find((p) => p.type === "person" && p.level === "subitem")!.id;
+    const subDeadline = sch.properties.find((p) => p.type === "date" && p.level === "subitem")!.id;
+    // Een kolom die geen personen bevat, kan niet als ontvanger.
+    await expect(saveAutomation(ann, own, { level: "subitem", trigger: { type: "itemCreated" }, actions: [{ type: "notify", to: { users: [], columns: [subDeadline] }, message: "x" }] })).rejects.toThrow(/geen kolom met personen/);
+    // Op items bestaat de Eigenaar van een subitem niet.
+    await expect(saveAutomation(ann, own, { trigger: { type: "itemCreated" }, actions: [{ type: "notify", to: { users: [], columns: [subEigenaar] }, message: "x" }] })).rejects.toThrow(/hoort niet bij de items/);
+    await saveAutomation(ann, own, {
+      name: "Subitem te laat, ook naar de campagne-eigenaar",
+      enabled: true,
+      level: "subitem",
+      trigger: { type: "recurring", every: "day", time: "09:00", perItem: true },
+      conditions: [{ property: subDeadline, op: "overdue" }],
+      actions: [{ type: "notify", to: { users: [], columns: [subEigenaar, itemEigenaar] }, message: "{item} van de campagne is te laat" }],
+    });
+    await db.update(boardAutomations).set({ updatedAt: new Date("2026-11-01T08:00:00Z") }).where(eq(boardAutomations.pageId, own));
+    await updateRow(ann, campagne, { props: { [itemEigenaar]: [bob.id] } });
+    await updateRow(ann, sub.id, { props: { [subDeadline]: { start: "2026-11-20" } } });
+    await runScheduledAutomations(new Date("2026-12-03T09:05:00Z"));
+    const got = (await listNotifications(bob, 20)).filter((x) => x.kind === "automation").map((x) => x.details?.message);
+    expect(got).toContain("Poster van de campagne is te laat");
+  });
 });

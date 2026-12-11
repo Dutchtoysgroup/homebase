@@ -452,6 +452,7 @@ function Builder({
               schema={schema}
               columns={onParent(x) ? writableOf(parentColumns) : writable}
               allColumns={columns}
+              parentPersons={sub ? parentColumns.filter((c) => c.type === "person" && c.level === "item") : []}
               groups={groups}
               people={people}
               boards={boards}
@@ -719,6 +720,7 @@ function ActionEditor({
   schema,
   columns,
   allColumns,
+  parentPersons,
   groups,
   people,
   boards,
@@ -730,6 +732,8 @@ function ActionEditor({
   schema: DbSchema;
   columns: Property[];
   allColumns: Property[];
+  /** Bij een automatisering op subitems: persoonskolommen van het hoofditem. */
+  parentPersons: Property[];
   groups: { id: string; name: string }[];
   people: People;
   boards: { id: string; title: string; spaceName: string }[] | null;
@@ -824,7 +828,7 @@ function ActionEditor({
       )}
       {(x.type === "notify" || x.type === "email") && (
         <div className="au-wide">
-          <RecipientsPicker to={x.to} persons={persons} people={people} boardLevel={boardLevel} onChange={(to) => onChange({ ...x, to })} />
+          <RecipientsPicker to={x.to} persons={persons} parentPersons={parentPersons} people={people} boardLevel={boardLevel} onChange={(to) => onChange({ ...x, to })} />
           {x.type === "email" && (
             <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-label="Onderwerp" placeholder="Onderwerp" value={x.subject} maxLength={150} onChange={(e) => onChange({ ...x, subject: e.target.value })} />
           )}
@@ -853,7 +857,7 @@ function ActionEditor({
       {x.type === "complete" && <span className="muted">{t("autoActie.klaarUitleg")}</span>}
       {x.type === "todo" && (
         <div className="au-wide">
-          <RecipientsPicker to={x.to} persons={persons} people={people} boardLevel={boardLevel} onChange={(to) => onChange({ ...x, to })} />
+          <RecipientsPicker to={x.to} persons={persons} parentPersons={parentPersons} people={people} boardLevel={boardLevel} onChange={(to) => onChange({ ...x, to })} />
           <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-label={t("autoActie.todoTitel")} placeholder={t("autoActie.todoTitel")} value={x.title} maxLength={300} onChange={(e) => onChange({ ...x, title: e.target.value })} />
           <div className="au-fields">
             <select
@@ -880,7 +884,7 @@ function ActionEditor({
       )}
       {x.type === "meeting" && (
         <div className="au-wide">
-          <RecipientsPicker to={x.to} persons={persons} people={people} boardLevel={boardLevel} onChange={(to) => onChange({ ...x, to })} />
+          <RecipientsPicker to={x.to} persons={persons} parentPersons={parentPersons} people={people} boardLevel={boardLevel} onChange={(to) => onChange({ ...x, to })} />
           <div className="au-fields">
             <span className="muted">{t("autoActie.afspraakOp")}</span>
             <ColumnSelect columns={of("date")} value={x.dateColumn} onChange={(dateColumn) => onChange({ ...x, dateColumn })} />
@@ -972,15 +976,23 @@ function PeoplePicker({ people, value, onChange }: { people: People; value: stri
   );
 }
 
-function RecipientsPicker({ to, persons, people, boardLevel, onChange }: { to: Recipients; persons: Property[]; people: People; boardLevel: boolean; onChange: (r: Recipients) => void }) {
+function RecipientsPicker({ to, persons, parentPersons, people, boardLevel, onChange }: { to: Recipients; persons: Property[]; parentPersons: Property[]; people: People; boardLevel: boolean; onChange: (r: Recipients) => void }) {
+  const toggle = (id: string) => onChange({ ...to, columns: to.columns.includes(id) ? to.columns.filter((x) => x !== id) : [...to.columns, id] });
   return (
     <div className="au-fields au-recipients">
       <span className="muted">Aan:</span>
       {!boardLevel &&
         persons.map((c) => (
           <label key={c.id} className="row-check">
-            <input type="checkbox" checked={to.columns.includes(c.id)} onChange={() => onChange({ ...to, columns: to.columns.includes(c.id) ? to.columns.filter((x) => x !== c.id) : [...to.columns, c.id] })} />
-            iedereen in {c.name}
+            <input type="checkbox" checked={to.columns.includes(c.id)} onChange={() => toggle(c.id)} />
+            {t("autoActie.iedereenIn", { kolom: c.name })}
+          </label>
+        ))}
+      {!boardLevel &&
+        parentPersons.map((c) => (
+          <label key={c.id} className="row-check">
+            <input type="checkbox" checked={to.columns.includes(c.id)} onChange={() => toggle(c.id)} />
+            {t("autoActie.iedereenInHoofditem", { kolom: c.name })}
           </label>
         ))}
       {!boardLevel && (
