@@ -76,6 +76,19 @@ export const RONDLEIDING = [
 
 const nl = {
   // Updates (vraag 27: op pagina's en items heten berichten allebei "updates")
+  "navigatie.home": "Homebase, naar je werkplek",
+  "item.document": "Document",
+  "item.subitemVan": "Subitem van",
+  "item.paneel": "Openen in het paneel (kolommen, subitems en updates)",
+  "item.alsPagina": "Openen als pagina",
+  "item.paginaUitleg": "Openen als pagina met het document van dit item",
+  "item.gesprek": "1 open gesprek",
+  "item.gesprekken": "{n} open gesprekken",
+  "item.hernoemen": "{naam} hernoemen",
+  "item.naamloos": "Naamloos",
+  "veld.kiezen": "{naam} kiezen",
+  "veld.leeg": "Leeg",
+  "veld.zoekCollega": "Zoek een collega",
   "updates.titel": "Updates",
   "updates.geen": "Nog geen updates.",
   "updates.schrijfItem": "Schrijf een update…",
@@ -287,6 +300,21 @@ const nl = {
   "teamOverzicht.updates": "Nieuwste updates",
   "teamOverzicht.updatesLeeg": "Nog geen updates op deze borden.",
   "teamOverzicht.beheer": "Team beheren",
+  "mijnWerk.titel": "Mijn werk",
+  "mijnWerk.dag": "Je dag",
+  "mijnWerk.teLaat": "te laat",
+  "mijnWerk.vandaag": "vandaag",
+  "mijnWerk.melding": "ongelezen melding",
+  "mijnWerk.meldingen": "ongelezen meldingen",
+  "mijnWerk.voorbeeld": "Nieuwe to-do, bijv. bellen morgen",
+  "mijnWerk.nieuw": "Nieuwe to-do",
+  "mijnWerk.toevoegen": "To-do toevoegen",
+  "mijnWerk.toevoegenMislukt": "Toevoegen is niet gelukt.",
+  "mijnWerk.toon": "Wat tonen",
+  "mijnWerk.alles": "Alles",
+  "mijnWerk.items": "Items",
+  "mijnWerk.todos": "To-do's",
+  "mijnWerk.geenStatus": "Geen status",
   "mijnWerk.zijkolom": "Updates, recent en je teams",
   "mijnWerk.leeg": "Nog niets aan jou toegewezen. Bekijk de borden van je team, of zet hierboven je eerste to-do.",
   "mijnWerk.leegKnop": "Naar de borden van je team",
@@ -1075,6 +1103,7 @@ const nl = {
 export type TekstKey = keyof typeof nl;
 
 /** De tekst bij een sleutel, met `{naam}` vervangen door de waarde. */
-export function t(key: TekstKey, vars: Record<string, string | number> = {}): string {
+export function t(key: TekstKey, vars?: Record<string, string | number>): string {
+  if (!vars) return nl[key];
   return nl[key].replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
 }

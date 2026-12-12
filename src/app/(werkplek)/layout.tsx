@@ -1,10 +1,8 @@
 import { cookies } from "next/headers";
 import { Suspense, type CSSProperties } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
-import { MobileNav } from "@/components/MobileNav";
 import { Sidebar } from "@/components/Sidebar";
 import { SidebarResizer } from "@/components/SidebarResizer";
-import { PreloadEditor } from "@/components/Preload";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
 import { Toaster } from "@/components/Toast";
 import { ConnectionBar } from "@/components/ConnectionBar";
@@ -32,12 +30,10 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
   const sidebarWidth = clampSidebarWidth((await cookies()).get(SIDEBAR_COOKIE)?.value);
   return (
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>
-      <MobileNav />
       <CommandPalette />
       <Toaster />
       <ConnectionBar />
       <FocusEngine />
-      <PreloadEditor />
       <Sidebar user={user} />
       <SidebarResizer initial={sidebarWidth} />
       <div className="main">

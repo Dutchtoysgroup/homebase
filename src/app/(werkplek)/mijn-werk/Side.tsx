@@ -1,4 +1,5 @@
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/Preload";
+import { ItemLink } from "@/components/ItemPanel";
 import { ArrowRight, Clock, FileText, Kanban, MessageSquare, Plus, Star, Table2, UsersRound } from "lucide-react";
 import { t } from "@/lib/teksten";
 import type { getSidebar, recentPages } from "@/lib/access";
@@ -7,8 +8,6 @@ import type { myRecentUpdates } from "@/lib/work";
 type Sidebar = Awaited<ReturnType<typeof getSidebar>>;
 type Recent = Awaited<ReturnType<typeof recentPages>>;
 type Updates = Awaited<ReturnType<typeof myRecentUpdates>>;
-
-const itemHref = (id: string) => `?item=${id}`;
 
 export function ago(date: Date, now: Date) {
   const min = Math.round((now.getTime() - date.getTime()) / 60000);
@@ -32,13 +31,13 @@ export function MyWorkSide({ sidebar, recent, updates, now }: { sidebar: Sidebar
       <section className="widget">
         <header className="widget-head">
           <h2><MessageSquare aria-hidden /> {t("overzicht.updates")}</h2>
-          <Link href="/inbox" className="btn ghost small">{t("overzicht.naarInbox")} <ArrowRight aria-hidden /></Link>
+          <WorkspaceLink href="/inbox" className="btn ghost small">{t("overzicht.naarInbox")} <ArrowRight aria-hidden /></WorkspaceLink>
         </header>
         {updates.length ? (
           <ul className="widget-list ov-updates">
             {updates.map((u) => (
               <li key={u.id}>
-                <Link href={itemHref(u.rowId)} scroll={false}>
+                <ItemLink id={u.rowId}>
                   <span className="grow">
                     <span className="ov-update-head">
                       <b>{u.automation ? t("overzicht.automatisering", { naam: u.automation }) : u.authorName}</b> <span className="muted">{u.reply ? t("overzicht.antwoordOp") : t("overzicht.op")}</span> {u.rowTitle}
@@ -46,7 +45,7 @@ export function MyWorkSide({ sidebar, recent, updates, now }: { sidebar: Sidebar
                     {u.excerpt && <span className="muted sub ov-update-body">{u.excerpt}</span>}
                   </span>
                   <span className="muted when">{ago(new Date(u.at), now)}</span>
-                </Link>
+                </ItemLink>
               </li>
             ))}
           </ul>
@@ -63,11 +62,11 @@ export function MyWorkSide({ sidebar, recent, updates, now }: { sidebar: Sidebar
           <ul className="widget-list">
             {recent.map((p) => (
               <li key={p.id}>
-                <Link href={`/p/${p.id}`}>
+                <WorkspaceLink editor={p.kind !== "database"} href={`/p/${p.id}`}>
                   {p.icon ? <span className="page-emoji" aria-hidden>{p.icon}</span> : p.board ? <Kanban className="icon" aria-hidden /> : p.kind === "database" ? <Table2 className="icon" aria-hidden /> : <FileText className="icon" aria-hidden />}
-                  <span className="grow">{p.title || "Naamloos"}<span className="muted sub">{p.spaceName}</span></span>
+                  <span className="grow">{p.title || t("item.naamloos")}<span className="muted sub">{p.spaceName}</span></span>
                   <span className="muted when" title={p.editor ? t("overzicht.door", { naam: p.editor }) : undefined}>{ago(p.updatedAt, now)}</span>
-                </Link>
+                </WorkspaceLink>
               </li>
             ))}
           </ul>
@@ -84,10 +83,10 @@ export function MyWorkSide({ sidebar, recent, updates, now }: { sidebar: Sidebar
           <ul className="widget-list">
             {sidebar.favorites.map((p) => (
               <li key={p.id}>
-                <Link href={`/p/${p.id}`}>
+                <WorkspaceLink href={`/p/${p.id}`}>
                   {p.icon ? <span className="page-emoji" aria-hidden>{p.icon}</span> : <FileText className="icon" aria-hidden />}
-                  <span className="grow">{p.title || "Naamloos"}</span>
-                </Link>
+                  <span className="grow">{p.title || t("item.naamloos")}</span>
+                </WorkspaceLink>
               </li>
             ))}
           </ul>
@@ -97,22 +96,22 @@ export function MyWorkSide({ sidebar, recent, updates, now }: { sidebar: Sidebar
       <section className="widget">
         <header className="widget-head">
           <h2><UsersRound aria-hidden /> {t("overzicht.ruimtes")}</h2>
-          <Link href="/ruimte/nieuw" className="btn ghost small"><Plus aria-hidden /> {t("overzicht.nieuw")}</Link>
+          <WorkspaceLink href="/ruimte/nieuw" className="btn ghost small"><Plus aria-hidden /> {t("overzicht.nieuw")}</WorkspaceLink>
         </header>
         {sidebar.teamSpaces.length ? (
           <ul className="widget-list">
             {sidebar.teamSpaces.map((s) => (
               <li key={s.space.id}>
-                <Link href={`/ruimte/${s.space.id}`}>
+                <WorkspaceLink href={`/ruimte/${s.space.id}`}>
                   {s.space.icon ? <span className="page-emoji" aria-hidden>{s.space.icon}</span> : <UsersRound className="icon" aria-hidden />}
                   <span className="grow">{s.space.name}</span>
-                </Link>
+                </WorkspaceLink>
               </li>
             ))}
           </ul>
         ) : (
           <p className="widget-empty">
-            {t("overzicht.geenRuimtes")} <Link href="/ruimte/nieuw" className="btn small">{t("overzicht.geenRuimtesKnop")}</Link>
+            {t("overzicht.geenRuimtes")} <WorkspaceLink href="/ruimte/nieuw" className="btn small">{t("overzicht.geenRuimtesKnop")}</WorkspaceLink>
           </p>
         )}
       </section>

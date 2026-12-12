@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   addDays,
   dayKey,
@@ -21,6 +21,7 @@ import {
 import { Cell, Chip, ValueDisplay, formatDay, type People } from "./cells";
 import { AddPropertyButton, PropertyHeader } from "./menus";
 import type { DatabaseApi } from "./useDatabase";
+import { CommentCount } from "./CommentCount";
 import { useDbExt } from "./context";
 import { ViewTools } from "./toolbar-slot";
 
@@ -62,17 +63,6 @@ function NewRowInput({ onCreate, onCancel, placeholder = "Naam…" }: { onCreate
         if (e.key === "Escape") onCancel();
       }}
     />
-  );
-}
-
-/** Tekstballonnetje met het aantal open gesprekken op een item, zoals in Monday; opent de updates in het zijpaneel. */
-export function CommentCount({ rowId }: { rowId: string }) {
-  const n = useDbExt().commentCounts?.[rowId];
-  if (!n) return null;
-  return (
-    <Link href={`?item=${rowId}&tab=updates`} scroll={false} className="comment-count" title={`${n} open ${n === 1 ? "gesprek" : "gesprekken"}`} aria-label={`${n} open ${n === 1 ? "gesprek" : "gesprekken"}`}>
-      <MessageSquare aria-hidden />{n}
-    </Link>
   );
 }
 

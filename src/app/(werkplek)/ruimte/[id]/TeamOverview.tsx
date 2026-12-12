@@ -1,10 +1,10 @@
 import Link from "next/link";
+import { ItemLink } from "@/components/ItemPanel";
 import { AlertCircle, CalendarClock, Kanban, ListTodo, MessageSquare, Share2, Users } from "lucide-react";
 import { t } from "@/lib/teksten";
 import type { TeamItem, TeamOverview } from "@/lib/team-overview";
 import { ago } from "../../mijn-werk/Side";
 
-const itemHref = (id: string) => `?item=${id}`;
 const shortDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" });
 
 function ItemList({ items, late }: { items: TeamItem[]; late?: boolean }) {
@@ -12,13 +12,13 @@ function ItemList({ items, late }: { items: TeamItem[]; late?: boolean }) {
     <ul className="widget-list">
       {items.map((i) => (
         <li key={i.rowId}>
-          <Link href={itemHref(i.rowId)} scroll={false}>
+          <ItemLink id={i.rowId}>
             <span className="grow">
               {i.title}
               <span className="muted sub">{i.parent ? `${i.parent} · ` : ""}{i.board}{i.people.length ? ` · ${i.people.join(", ")}` : ""}</span>
             </span>
             {i.due && <span className={"muted when" + (late ? " to-late" : "")}>{shortDay(i.due)}</span>}
-          </Link>
+          </ItemLink>
         </li>
       ))}
     </ul>
@@ -103,13 +103,13 @@ export function TeamOverviewView({ data, now }: { data: TeamOverview; now: Date 
             <ul className="widget-list ov-updates">
               {data.updates.map((u) => (
                 <li key={u.id}>
-                  <Link href={itemHref(u.rowId)} scroll={false}>
+                  <ItemLink id={u.rowId}>
                     <span className="grow">
                       <span className="ov-update-head"><b>{u.automation ? t("overzicht.automatisering", { naam: u.automation }) : u.authorName}</b> <span className="muted">{u.reply ? t("overzicht.antwoordOp") : t("overzicht.op")}</span> {u.rowTitle}</span>
                       {u.excerpt && <span className="muted sub ov-update-body">{u.excerpt}</span>}
                     </span>
                     <span className="muted when">{ago(new Date(u.at), now)}</span>
-                  </Link>
+                  </ItemLink>
                 </li>
               ))}
             </ul>

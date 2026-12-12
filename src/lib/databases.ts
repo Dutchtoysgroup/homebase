@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
-import { AccessError, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, getPageAccessCached } from "./access";
+import { AccessError, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, type PageAccess, getPageAccessCached } from "./access";
 import {
   BoardPermissionError,
   NO_LIMITS,
@@ -1015,7 +1015,12 @@ export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: str
 export async function getRowContext(user: CurrentUser, rowId: string) {
   const access = await getPageAccessCached(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) return null;
-  const dbId = access.page.parentId;
+  return (await loadRowContext(user, access, access.page.parentId)).ctx;
+}
+
+/** De volledige bordregels blijven op de server. Het paneel gebruikt ze opnieuw voor de subitems. */
+async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: string) {
+  const rowId = access.page.id;
   const parentMeta = access.ancestors.at(-1)?.id === dbId ? access.ancestors.at(-1)! : null;
   const [full, people, dbLevel] = await Promise.all([
     parentMeta ? Promise.resolve(parseSchema(parentMeta)) : loadSchema(dbId),
@@ -1072,7 +1077,7 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
     loadRelated(),
     schema.properties.some((p) => p.type === "timeTracking") ? import("./time-tracking").then((m) => m.timeTotals(user, [rowId])) : Promise.resolve({}),
   ]);
-  return {
+  const ctx = {
     databaseId: dbId,
     schema,
     props: redactedProps,
@@ -1084,6 +1089,7 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
     /** Nieuwe keuzes maken vanuit een cel: niet in een vergrendelde database, behalve met volledige toegang. */
     canCreateOptions: can.edit(dbLevel) && (!full.locked || can.manage(dbLevel)),
   };
+  return { ctx, fullSchema: full, perms };
 }
 
 /**
@@ -1095,12 +1101,12 @@ export async function itemPanel(user: CurrentUser, rowId: string) {
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
   const dbId = access.page.parentId;
   const parentMeta = access.ancestors.at(-1)?.id === dbId ? access.ancestors.at(-1)! : null;
-  const [ctx, reminder, dbMeta] = await Promise.all([
-    getRowContext(user, rowId).then((x) => x!),
+  const [{ ctx, fullSchema, perms }, reminder, boardTitle] = await Promise.all([
+    loadRowContext(user, access, dbId),
     import("./reminders").then((m) => m.reminderOf(user.id, rowId)),
     parentMeta
-      ? Promise.resolve({ title: parentMeta.title, dbSchema: parentMeta.dbSchema })
-      : db.select({ title: pages.title, dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, dbId)).then((r) => r[0] ?? { title: "", dbSchema: null }),
+      ? parentMeta.title
+      : db.select({ title: pages.title }).from(pages).where(eq(pages.id, dbId)).then((r) => r[0]?.title ?? ""),
   ]);
   const schema = ctx.schema;
   const props = ctx.props;
@@ -1112,9 +1118,6 @@ export async function itemPanel(user: CurrentUser, rowId: string) {
   let parent: { id: string; title: string } | null = null;
   let subitems: { id: string; title: string; statusName: string | null; statusColor: string | null; statusGroup: StatusGroup | null }[] = [];
   if (subProp) {
-    const fullSchema = dbMeta.dbSchema ? dbSchemaSchema.parse(dbMeta.dbSchema) : schema;
-    const dbLevel = await getPageAccessCached(user, dbId).then((a) => a.level, () => "none" as const);
-    const { perms } = fullSchema.board ? await boardPerms(user, dbId, fullSchema, dbLevel) : { perms: NO_LIMITS };
     if (parentId) {
       const cachedParent = ctx.related[dbId]?.rows.find((r) => r.id === parentId);
       if (cachedParent) {
@@ -1153,7 +1156,7 @@ export async function itemPanel(user: CurrentUser, rowId: string) {
     id: rowId,
     title: access.page.title,
     editable: can.edit(access.level) && !access.page.deletedAt,
-    database: { id: dbId, title: dbMeta.title, isBoard: Boolean(schema.board) },
+    database: { id: dbId, title: boardTitle, isBoard: Boolean(schema.board) },
     group: group ? { name: group.name, color: group.color } : null,
     parent,
     subitems,

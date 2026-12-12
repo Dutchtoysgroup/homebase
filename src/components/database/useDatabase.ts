@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   addDatabaseRow,
   deleteDatabaseRow,
@@ -373,7 +373,11 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
     [data, databaseId, run],
   );
 
-  return { data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, openGroup };
+  // Stabiel bij lokaal zoeken, selecteren en in- of uitklappen. Anders verandert ook de context van elke cel.
+  return useMemo(
+    () => ({ data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, openGroup }),
+    [data, error, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, openGroup],
+  );
 }
 
 export type DatabaseApi = ReturnType<typeof useDatabase>;

@@ -215,3 +215,13 @@ describe("snelheid (R5)", () => {
     console.log(`1000 items: alles laden ${fullMs.toFixed(0)} ms, wijzigingen ${deltaMs.toFixed(0)} ms`);
   });
 });
+
+it("hergebruikt de rijen bij een stille synchronisatie en controleert de aantallen", async () => {
+  const data = await getDatabase(eva, boardId);
+  const poll = { cursor: "volgende", rows: [], removed: [], total: data.rows.length, schemaChanged: false, commentCounts: {} };
+  const next = applyChanges(data, poll)!;
+  expect(next.rows).toBe(data.rows);
+  expect(next.cursor).toBe("volgende");
+  expect(applyChanges(data, { ...poll, total: poll.total + 1 })).toBeNull();
+  expect(applyChanges(data, { ...poll, archived: { later: 5 } })?.board?.archived).toEqual({ later: 5 });
+});

@@ -79,11 +79,11 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   if (editable && !isDatabase && pendingTemplate(page.content)) {
     await fillTemplate(user, page.id).catch((e) => console.error("Sjabloonpagina vullen mislukt", page.id, e));
   }
-  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist] = await Promise.all([
+  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants] = await Promise.all([
     isDatabase ? Promise.resolve(null) : loadDocWithMeta(user, page.id),
     childPages(page.id),
     manageable ? listGrants(page.id) : Promise.resolve([]),
-    manageable ? listColleaguesCached() : Promise.resolve([]),
+    boardPage && manageable && !page.deletedAt ? listColleaguesCached() : Promise.resolve([]),
     getSidebar(user),
     space.kind === "private" && space.ownerId && space.ownerId !== user.id
       ? db.query.users.findFirst({ where: eq(users.id, space.ownerId), columns: { name: true } })
@@ -95,6 +95,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     boardPage && !page.deletedAt ? boardOwnerInfo(user, page.id).catch(() => null) : Promise.resolve(null),
     boardPage && !page.deletedAt ? boardFollowLevel(user.id, page.id) : Promise.resolve("mentions" as const),
     boardPage && !page.deletedAt && canManageBoard ? getBoardChecklist(user, page.id).catch(() => null) : Promise.resolve(null),
+    manageable && !page.deletedAt ? listTeamGrants(page.id) : [],
   ]);
   const docState = docMeta?.doc ?? null;
   const fav = !page.deletedAt && sidebar.favorites.some((f) => f.id === page.id);
@@ -121,7 +122,6 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     }),
   );
   const spaceLabel = space.kind === "private" ? (space.ownerId === user.id ? "Privé" : `Privé van ${owner?.name ?? "collega"}`) : space.name;
-  const teamGrants = manageable && !page.deletedAt ? await listTeamGrants(page.id) : [];
 
   return (
     <>

@@ -46,6 +46,9 @@ const CalendarView = dynamic(() => import("@/components/database/views").then((m
  */
 
 const EMPTY_ROWS: Row[] = [];
+const EMPTY_DRAFTS: Record<string, ViewDraft> = {};
+const EMPTY_WIDTHS: Record<string, number> = {};
+const EMPTY_COLLAPSED = new Set<string>();
 const COLLAPSED_KEY = (id: string) => `homebase:bord:dicht:${id}`;
 const WIDTHS_KEY = (id: string) => `homebase:bord:breedtes:${id}`;
 const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
@@ -59,7 +62,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   const [searching, setSearching] = useState(false);
   /** Hier zet een weergave (tijdlijn, kalender) zijn eigen knoppen neer, rechts in de werkbalk. */
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState(EMPTY_COLLAPSED);
   const [rules, setRules] = useState<RuleTarget | null>(null);
   const [automations, setAutomations] = useState(false);
   const [activity, setActivity] = useState(false);
@@ -69,7 +72,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   /** Het gekozen tabblad (een opgeslagen weergave, of de ingebouwde Hoofdtabel, Tijdlijn of Formulier). Per bord, per browser. */
   const [tabKey, setTabKey] = useState<string | null>(null);
   /** Werkbalk: jouw aanpassingen per weergave, nog niet voor iedereen opgeslagen. Per bord, per browser. */
-  const [drafts, setDrafts] = useState<Record<string, ViewDraft>>({});
+  const [drafts, setDrafts] = useState(EMPTY_DRAFTS);
   /** Werkbalk *Persoon*: alleen de items van deze persoon. */
   const [person, setPerson] = useState<string | null>(null);
   /** Aangevinkte items (2.1: meerdere items tegelijk aanpassen). */
@@ -86,7 +89,8 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
     try {
       // Een gedeelde link naar een weergave (?weergave=…) gaat voor wat je zelf het laatst koos.
       setTabKey(new URLSearchParams(window.location.search).get("weergave") ?? localStorage.getItem(`hb-board-layout-${databaseId}`));
-      setDrafts(JSON.parse(localStorage.getItem(DRAFTS_KEY(databaseId)) ?? "{}"));
+      const saved = localStorage.getItem(DRAFTS_KEY(databaseId));
+      setDrafts(saved ? JSON.parse(saved) : EMPTY_DRAFTS);
     } catch {
       /* geen opslag */
     }
@@ -113,10 +117,11 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
    * Kolombreedtes (R20). Wie het bord mag inrichten, slaat ze op in het bord (voor iedereen); anderen houden hun
    * eigen breedtes in deze browser.
    */
-  const [ownWidths, setOwnWidths] = useState<Record<string, number>>({});
+  const [ownWidths, setOwnWidths] = useState(EMPTY_WIDTHS);
   useEffect(() => {
     try {
-      setOwnWidths(JSON.parse(localStorage.getItem(WIDTHS_KEY(databaseId)) ?? "{}"));
+      const saved = localStorage.getItem(WIDTHS_KEY(databaseId));
+      setOwnWidths(saved ? JSON.parse(saved) : EMPTY_WIDTHS);
     } catch {
       /* geen opslag */
     }
@@ -151,7 +156,8 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
 
   useEffect(() => {
     try {
-      setCollapsed(new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY(databaseId)) ?? "[]")));
+      const saved = localStorage.getItem(COLLAPSED_KEY(databaseId));
+      setCollapsed(saved ? new Set(JSON.parse(saved)) : EMPTY_COLLAPSED);
     } catch {
       /* geen opslag */
     }
@@ -174,13 +180,17 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
 
   const deferredQuery = useDeferredValue(query);
   const people = useMemo(() => Object.fromEntries((data?.people ?? []).map((p) => [p.id, p.name])), [data?.people]);
-  const computed = useMemo(() => (data ? computeRows(data.rows, data.schema, { people, related: data.related ?? {} }) : null), [data, people]);
+  const schema = data?.schema;
+  const rows = data?.rows;
+  const related = data?.related;
+  const computed = useMemo(() => (rows && schema ? computeRows(rows, schema, { people, related: related ?? {} }) : null), [rows, schema, people, related]);
+  const { reload } = api;
+  const { canEditSchema, commentCounts, time } = data ?? {};
   const ext: DbExt = useMemo(
-    () => ({ databaseId, related: data?.related ?? {}, errors: computed?.errors ?? {}, colorOf: () => null, schemaEditable: Boolean(data?.canEditSchema), commentCounts: data?.commentCounts, time: data?.time, reload: () => void api.reload(true) }),
-    [databaseId, data, computed, api],
+    () => ({ databaseId, related: related ?? {}, errors: computed?.errors ?? {}, colorOf: () => null, schemaEditable: Boolean(canEditSchema), commentCounts, time, reload: () => void reload(true) }),
+    [databaseId, related, canEditSchema, commentCounts, time, computed, reload],
   );
 
-  const schema = data?.schema;
   const groupProp = useMemo(() => (schema?.board ? schema.properties.find((p) => p.id === schema.board!.groupProperty) : undefined), [schema]);
   const subProp = useMemo(() => (schema ? subitemProperty(schema, databaseId) : null), [schema, databaseId]);
   const { columns, subColumns, personCols } = useMemo(() => {
@@ -217,8 +227,8 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   );
 
   const personIds = useMemo(() => {
-    if (!computed || !data) return [];
-    const known = new Set(data.people.map((p) => p.id));
+    if (!computed) return [];
+    const known = new Set(Object.keys(people));
     const seen = new Set<string>();
     for (const r of computed.rows) {
       for (const c of personCols) {
@@ -228,7 +238,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
       }
     }
     return [...seen];
-  }, [computed, data, personCols]);
+  }, [computed, people, personCols]);
 
   // Weergaven (tabbladen) en de werkbalk.
   const tabs = useMemo(() => (schema ? boardTabs(schema) : []), [schema]);
@@ -407,11 +417,16 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   };
 
   const itemName = itemNameOf(schema);
+  const addLabel = itemName.custom ? t("itemnaam.knop", { naam: itemName.cap }) : t("bordkop.nieuwItem");
 
   return (
     <DbExtProvider value={ext}>
       <ToolbarSlotProvider value={slot}>
-      <div className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => e.stopPropagation()}>
+      <div className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => {
+        // Laat op een zelfstandig bord de sneltoets voor zoeken de werkplek bereiken.
+        if (header && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") return;
+        e.stopPropagation();
+      }}>
         {header && <BoardHeader {...header} onActivity={() => setActivity(true)} onAutomations={() => setAutomations(true)} />}
         <div className="mb-tabs-line">
           <ViewTabs
@@ -452,8 +467,8 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
         <div className="mb-werkbalk" role="toolbar" aria-label={t("werkbalk.naam")}>
           {data.canEdit && firstEditableGroup && (
             <span className="mb-new">
-              <button type="button" className="btn primary small mb-new-main" onClick={() => void api.addRow({ title: itemName.custom ? itemName.cap : "Nieuw item", props: { [groupProp.id]: firstEditableGroup.id } })}>
-                <Plus aria-hidden /> <span className="lbl">{itemName.custom ? t("itemnaam.knop", { naam: itemName.cap }) : t("bordkop.nieuwItem")}</span>
+              <button type="button" className="btn primary small mb-new-main" aria-label={addLabel} onClick={() => void api.addRow({ title: itemName.custom ? itemName.cap : t("bordkop.nieuwItem"), props: { [groupProp.id]: firstEditableGroup.id } })}>
+                <Plus aria-hidden /> <span className="lbl">{addLabel}</span>
               </button>
               <Popover label={t("bordkop.nieuwMeer")} triggerClassName="btn primary small mb-new-more" width={280} trigger={<ChevronDown aria-hidden />}>
                 {(close) => (
@@ -557,7 +572,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
         )}
         {view.type === "board" && <KanbanView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
         {view.type === "calendar" && <CalendarView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
-        {view.type === "table" && regroupBy && regroupRows && [...(regroupBy.options ?? []), { id: "", name: `Zonder ${regroupBy.name.toLowerCase()}`, color: "gray" as const }].map((g) => {
+        {view.type === "table" && regroupBy && regroupRows && [...(regroupBy.options ?? []), { id: "", name: `Zonder ${regroupBy.name.toLowerCase()}`, color: "gray" as const }].map((g, gi) => {
           const rowsIn = regroupRows.get(g.id) ?? [];
           // Zoals in Monday: alleen groepen met items.
           if (!rowsIn.length) return null;
@@ -568,6 +583,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
               group={g}
               groupProp={regroupBy}
               rows={rowsIn}
+              initialChunk={gi === 0 ? undefined : 2}
               allGroups={regroupBy.options ?? []}
               editable={data.canEdit}
               schemaEditable={false}
@@ -585,7 +601,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             group={g}
             groupProp={groupProp}
             rows={rowsByGroup.get(g.id) ?? EMPTY_ROWS}
-            initialChunk={gi === 0 ? 20 : 4}
+            initialChunk={gi === 0 ? undefined : 2}
             archived={access.archived?.[g.id]}
             allGroups={groups}
             editable={data.canEdit && !roGroups.has(g.id)}

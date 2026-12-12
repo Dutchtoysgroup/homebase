@@ -5,8 +5,8 @@ import { Fragment, memo, useEffect, useRef, useState, type MutableRefObject } fr
 import { Archive, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
-import { CommentCount } from "@/components/database/views";
-import { itemHref } from "@/components/ItemPanel";
+import { CommentCount } from "@/components/database/CommentCount";
+import { ItemLink } from "@/components/ItemPanel";
 import { Popover } from "@/components/database/Popover";
 import { type DatabaseApi } from "@/components/database/useDatabase";
 import { type RuleTarget } from "./RulesDialog";
@@ -23,32 +23,22 @@ import { useGrid } from "./grid";
 
 /** Eén groep van een bord: de kop, de items als regels, slepen, en het menu per item. */
 
-/**
- * Zoveel items tegelijk op het scherm (R5). Scroll je naar het einde, dan komen de volgende erbij. Een groep met
- * duizend items opent zo even snel als een groep met honderd.
- */
-const CHUNK = 60;
-/**
- * Bij openen minder: de eerste 30 per groep vullen het scherm ruim, en het bord is zo eerder klaar om te gebruiken
- * (snelheidstest december 2026: een bord met 1000 items). Scroll je naar het einde van een groep, dan komen er telkens
- * 60 bij.
- */
-const FIRST_CHUNK = 30;
-
-/** De eerste `initialChunk` rijen, en meer zodra de onderkant in beeld komt. */
-function useChunked<T>(rows: T[], initialChunk = FIRST_CHUNK) {
+/** Eerst één scherm, daarna kleine stappen. Een groep verderop hoeft nog geen hele tabel te tekenen. */
+const FIRST_CHUNK = 20;
+const CHUNK = 24;
+function useChunked<T>(rows: T[], initialChunk: number, active: boolean) {
   const [limit, setLimit] = useState(initialChunk);
   const sentinel = useRef<HTMLTableRowElement | null>(null);
   const more = rows.length > limit;
   useEffect(() => {
     const el = sentinel.current;
-    if (!more || !el || typeof IntersectionObserver === "undefined") return;
+    if (!active || !more || !el || typeof IntersectionObserver === "undefined") return;
     const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) setLimit((l) => l + CHUNK);
-    }, { rootMargin: "600px 0px" });
+      if (entries.some((e) => e.isIntersecting)) setLimit((l) => l < FIRST_CHUNK ? FIRST_CHUNK : l + CHUNK);
+    }, { rootMargin: "100px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [more, limit]);
+  }, [active, more, limit]);
   return { shown: more ? rows.slice(0, limit) : rows, hidden: Math.max(0, rows.length - limit), sentinel, showMore: () => setLimit((l) => l + CHUNK) };
 }
 
@@ -96,7 +86,6 @@ const dueClass = (value: unknown, group: string | null, today: string) => {
 const DEFAULT_WIDTH: Partial<Record<Property["type"], number>> = { person: 120, checkbox: 90, text: 200 };
 export const columnWidth = (widths: Record<string, number>, c: Property) => widths[c.id] ?? DEFAULT_WIDTH[c.type] ?? 150;
 const HANDLE_W = 46;
-const TITLE_W = 340;
 const ADD_W = 44;
 
 /** Greep aan de rechterkant van een kolomkop: slepen voor de breedte, dubbelklikken voor de standaard. */
@@ -197,10 +186,11 @@ export const Group = memo(function Group({
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const colSpan = columns.length + 3;
-  const { shown, hidden, sentinel, showMore } = useChunked(rows, initialChunk);
+  const { shown, hidden, sentinel, showMore } = useChunked(rows, initialChunk ?? FIRST_CHUNK, !collapsed && archived === undefined);
   const count = archived ?? rows.length;
-  const titleWidth = widths.title ?? TITLE_W;
-  const tableMin = HANDLE_W + titleWidth + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
+  const titleWidth = widths.title === undefined ? "var(--item-width, 340px)" : `${widths.title}px`;
+  const otherWidth = HANDLE_W + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
+  const tableMin = `calc(${otherWidth}px + ${titleWidth})`;
   // Deadline met status (2.3): de deadlinekolom van het bord, en de status die zegt of een item klaar is.
   const dueId = statusDueProperty(schema)?.id;
   const statusCol = columns.find((c) => c.type === "status");
@@ -210,7 +200,7 @@ export const Group = memo(function Group({
 
   /** R21: naar de archiefgroep (die komt er zo nodig bij), met één klik terug. */
   const archiveItem = async (row: Row) => {
-    const name = row.title || "Naamloos";
+    const name = row.title || t("item.naamloos");
     try {
       const r = await archiveRowAction(row.id);
       await api.reload(true);
@@ -370,7 +360,7 @@ export const Group = memo(function Group({
                     <input
                       type="checkbox"
                       className="mb-select"
-                      aria-label={t("bulk.selecteerGroep", { groep: group.name || "Naamloos" })}
+                      aria-label={t("bulk.selecteerGroep", { groep: group.name || t("item.naamloos") })}
                       checked={rows.every((r) => selected.has(r.id))}
                       ref={(el) => {
                         if (el) el.indeterminate = !rows.every((r) => selected.has(r.id)) && rows.some((r) => selected.has(r.id));
@@ -561,10 +551,10 @@ export function ItemTitle({ row, editable, onRename }: { row: Row; editable: boo
   }
   return (
     <span className="mb-title-inner">
-      <Link href={itemHref(row.id)} scroll={false} className="row-link" title="Openen in het paneel (kolommen, subitems en updates)">{row.title || "Naamloos"}</Link>
+      <ItemLink id={row.id} className="row-link" title={t("item.paneel")}>{row.title || t("item.naamloos")}</ItemLink>
       <CommentCount rowId={row.id} />
       {editable && (
-        <button type="button" className="icon-btn rename" aria-label={`${row.title || "Naamloos"} hernoemen`} onClick={() => setEditing(true)}>
+        <button type="button" className="icon-btn rename" aria-label={t("item.hernoemen", { naam: row.title || t("item.naamloos") })} onClick={() => setEditing(true)}>
           <Pencil aria-hidden />
         </button>
       )}
@@ -578,8 +568,8 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onArchive,
     <Popover label={`Menu van ${row.title || "item"}`} triggerClassName="icon-btn mb-item-menu" trigger={<MoreHorizontal aria-hidden />} width={230}>
       {(close) => (
         <div className="menu">
-          <Link href={itemHref(row.id)} scroll={false} className="menu-item">Openen</Link>
-          <Link href={`/p/${row.id}`} className="menu-item">Openen als pagina</Link>
+          <ItemLink id={row.id} className="menu-item" onClick={close}>{t("inbox.openenItem")}</ItemLink>
+          <Link href={`/p/${row.id}`} className="menu-item">{t("item.alsPagina")}</Link>
           {buttons.map((b) => (
             <button key={b.id} type="button" className="menu-item mb-run" onClick={() => { close(); onButton(b); }}>
               <Zap aria-hidden /> {b.label}
@@ -678,7 +668,7 @@ const ItemRow = memo(
             <input
               type="checkbox"
               className="mb-select"
-              aria-label={t("bulk.selecteer", { item: row.title || "Naamloos" })}
+              aria-label={t("bulk.selecteer", { item: row.title || t("item.naamloos") })}
               checked={selected}
               onChange={(e) => h.current.onSelect([row.id], e.target.checked)}
             />
@@ -715,7 +705,7 @@ const ItemRow = memo(
             onMove={(gid) => {
               void api.updateRow(row.id, { props: { [groupProp.id]: gid } });
               const to = allGroups.find((g) => g.id === gid)?.name ?? "";
-              showToast(t("archief.verplaatst", { item: row.title || "Naamloos", groep: to }), {
+              showToast(t("archief.verplaatst", { item: row.title || t("item.naamloos"), groep: to }), {
                 action: { label: t("ongedaan"), run: () => void h.current.api.updateRow(row.id, { props: { [groupProp.id]: groupId || null } }) },
               });
             }}

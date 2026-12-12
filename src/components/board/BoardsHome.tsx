@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/Preload";
 import { useMemo, useState } from "react";
 import { Archive, Kanban, Plus, Search, Star } from "lucide-react";
 import { newBoardAction } from "@/app/actions";
@@ -24,7 +24,7 @@ const when = (iso: string) => {
 function BoardRow({ b, me }: { b: BoardSummary; me: string }) {
   return (
     <li className="boards-row">
-      <Link href={`/p/${b.id}`} className="boards-link">
+      <WorkspaceLink href={`/p/${b.id}`} className="boards-link">
         <span className="boards-icon" aria-hidden>{b.icon ?? <Kanban />}</span>
         <span className="boards-name">
           <span className="boards-title">{b.title}</span>
@@ -34,7 +34,7 @@ function BoardRow({ b, me }: { b: BoardSummary; me: string }) {
           </span>
         </span>
         {b.favorite && <Star className="boards-fav" aria-label={t("borden.favorieten")} />}
-      </Link>
+      </WorkspaceLink>
       <span className="boards-stats">
         <span className="muted">{t("borden.open", { n: b.open })}</span>
         {b.late > 0 && <span className="boards-late">{t("borden.telaat", { n: b.late })}</span>}

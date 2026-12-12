@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ItemLink } from "@/components/ItemPanel";
 import { useEffect, useMemo, useState } from "react";
 import { BatteryMedium, CalendarClock, ListTodo, MessageSquare, Settings2, Users, X } from "lucide-react";
 import { getDatabaseData, getRelationTargets, recentBoardUpdatesAction } from "@/app/actions";
@@ -133,10 +134,10 @@ function Settings({ props, update, targets, people }: { props: WorkProps; update
 function ItemLine({ item, today, people }: { item: WorkItem; today: string; people?: Record<string, string> }) {
   return (
     <li className="work-item">
-      <Link href={`?item=${item.rowId}`} scroll={false} className="work-item-title">
+      <ItemLink id={item.rowId} className="work-item-title">
         {item.parentTitle && <span className="muted">{item.parentTitle} › </span>}
         {item.title}
-      </Link>
+      </ItemLink>
       <span className="work-item-meta">
         {item.status && (
           <span className="work-status" style={{ background: `var(--c-${item.status.color}-bg)`, color: `var(--c-${item.status.color}-fg)` }}>
@@ -286,7 +287,7 @@ function Body({
             <div className="work-update-head">
               <b>{u.automation ? t("werkblok.automatisering", { naam: u.automation }) : u.authorName}</b>
               <span className="muted">{u.reply ? t("werkblok.antwoordOp") : t("werkblok.op")}</span>
-              <Link href={`?item=${u.rowId}`} scroll={false}>{u.rowTitle}</Link>
+              <ItemLink id={u.rowId}>{u.rowTitle}</ItemLink>
               <span className="muted work-update-when">{u.boardTitle} · {ago(u.at)}</span>
             </div>
             {u.excerpt && <p className="work-update-body">{u.excerpt}</p>}

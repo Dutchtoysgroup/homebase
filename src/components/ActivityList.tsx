@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { ItemLink } from "@/components/ItemPanel";
 import { useCallback, useEffect, useState } from "react";
 import { Undo2 } from "lucide-react";
 import { getActivityAction, revertActivityAction } from "@/app/actions";
@@ -62,7 +62,7 @@ export function ActivityList({ rowId, databaseId, onReverted }: { rowId?: string
             <span className="activity-text">
               {databaseId && (
                 <>
-                  <Link href={`?item=${e.rowId}`} scroll={false} className="activity-item">{e.rowTitle}</Link>
+                  <ItemLink id={e.rowId} className="activity-item">{e.rowTitle}</ItemLink>
                   {": "}
                 </>
               )}

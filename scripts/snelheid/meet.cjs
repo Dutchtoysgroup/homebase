@@ -6,18 +6,24 @@ const UIT = process.env.SNELHEID_DIR || path.join(os.tmpdir(), 'homebase-snelhei
 const board = require(path.join(UIT, 'groot-bord.json')).board;
 const throttle = Number(process.argv[2] || 1);
 (async () => {
-  const b = await chromium.launch();
+  const b = await chromium.launch({ executablePath: process.env.CHROMIUM });
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
   const p = await ctx.newPage();
-  p.on('pageerror', e => console.log('PAGEERROR', e.message));
+  p.on('pageerror', e => console.error('PAGEERROR', e.message));
   await ctx.addCookies(require(path.join(UIT, 'cookies.json')));
+  await p.addInitScript(() => {
+    sessionStorage.setItem('homebase:oude-login-weg', '1');
+    window.__lt = [];
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) window.__lt.push(e.duration);
+    }).observe({ type: 'longtask', buffered: true });
+  });
   // opwarmen (caches van de server, JS in de browsercache)
   await p.goto(`http://localhost:3100/p/${board}`); await p.waitForSelector('.mb-cell', { timeout: 60000 }); await p.waitForTimeout(1500);
   const cdp = await ctx.newCDPSession(p);
   if (throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
   const runs = [];
   for (let k = 0; k < 3; k++) {
-    await p.addInitScript(() => { window.__lt = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push(e.duration); }).observe({ type: 'longtask', buffered: true }); } catch {} });
     const t0 = Date.now();
     await p.goto(`http://localhost:3100/p/${board}`, { waitUntil: 'commit' });
     await p.waitForSelector('.mb-cell', { timeout: 60000 });
@@ -32,34 +38,49 @@ const throttle = Number(process.argv[2] || 1);
     // zoeken: tijd van typen tot gefilterd
     const s0 = Date.now();
     await p.fill('.mb-search input', 'Campagne 777');
-    await p.waitForFunction(() => document.querySelectorAll('.mb-cell').length < 60, null, { timeout: 30000 });
+    await p.waitForFunction(() => {
+      const links = document.querySelectorAll('.mb-group .row-link');
+      return links.length === 1 && links[0].textContent.includes('Campagne 777');
+    });
     const search = Date.now() - s0;
-    await p.fill('.mb-search input', '');
     const c0 = Date.now();
-    await p.waitForFunction(() => document.querySelectorAll('tr').length > 100, null, { timeout: 30000 });
+    await p.fill('.mb-search input', '');
+    // Alleen de zichtbare rijen hoeven in de DOM te staan.
+    await p.locator('.mb-group .row-link').nth(17).waitFor();
     const clear = Date.now() - c0;
     // tabblad wisselen naar Kanban en terug
-    const k0 = Date.now();
-    await p.locator('.mb-tab-btn', { hasText: 'Kanban' }).click().catch(() => {});
-    await p.waitForTimeout(50);
-    const hasKanban = await p.locator('.mb-tab-btn', { hasText: 'Kanban' }).count();
+    const kanbanTab = p.locator('.mb-tab-btn', { hasText: 'Kanban' });
     let kanban = null;
-    if (hasKanban) { await p.waitForSelector('.board-col, .kanban, [class*="kanban"]', { timeout: 30000 }).catch(() => {}); kanban = Date.now() - k0; await p.locator('.mb-tab-btn', { hasText: 'Hoofdtabel' }).click(); await p.waitForSelector('.mb-cell'); }
+    if (await kanbanTab.count()) {
+      const k0 = Date.now();
+      await kanbanTab.click();
+      await p.waitForSelector('.board-col, .kanban, [class*="kanban"]');
+      kanban = Date.now() - k0;
+      await p.locator('.mb-tab-btn', { hasText: 'Hoofdtabel' }).click();
+      await p.waitForSelector('.mb-cell');
+    }
     // een groep inklappen
     const g0 = Date.now();
     await p.locator('.mb-group-head button').first().click();
-    await p.waitForTimeout(0);
+    await p.locator('.mb-group').first().locator('.mb-table').waitFor({ state: 'detached' });
     const before = await p.evaluate(() => document.querySelectorAll('tr').length);
     const collapse = Date.now() - g0;
     await p.locator('.mb-group-head button').first().click();
-    // een item aanvinken (selectie: het hele bord tekent opnieuw)
+    await p.locator('.mb-group').first().locator('.mb-table').waitFor();
+    // een item aanvinken
     const v0 = Date.now();
     await p.locator('tr .mb-select').nth(3).check();
     await p.waitForSelector('tr.is-selected', { timeout: 30000 });
     const select = Date.now() - v0;
     await p.locator('tr .mb-select').nth(3).uncheck();
     await p.waitForFunction(() => !document.querySelector('tr.is-selected'));
-    runs.push({ select, firstRows, interactive, ...nav, longtasks: lt, ...dom, search, clear, kanban, collapse, rowsAfterCollapse: before });
+    const p0 = Date.now();
+    await p.locator('.mb-group .row-link').first().click();
+    await p.waitForSelector('.item-panel-title');
+    const panel = Date.now() - p0;
+    await p.getByLabel('Paneel sluiten').click();
+    await p.locator('.item-panel').waitFor({ state: 'detached' });
+    runs.push({ select, panel, firstRows, interactive, ...nav, longtasks: lt, ...dom, search, clear, kanban, collapse, rowsAfterCollapse: before });
   }
   console.log(JSON.stringify({ throttle, runs }, null, 1));
   await b.close();

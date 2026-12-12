@@ -26,6 +26,18 @@ export function withSelfRelated(data: DatabaseData): DatabaseData {
  */
 export function applyChanges(data: DatabaseData, ch: DatabaseChanges): DatabaseData | null {
   if (ch.schemaChanged) return null;
+  // Een stille poll verandert alleen de cursor. Behoud de verwijzingen voor de cellen en de berekende velden.
+  if (!ch.rows.length && !ch.removed.length && !Object.keys(ch.commentCounts).length && !ch.time && !ch.previews) {
+    if (ch.total !== data.rows.length) return null;
+    const old = data.board?.archived ?? {};
+    const counts = ch.archived;
+    const same = !counts || (Object.keys(old).length === Object.keys(counts).length && Object.keys(counts).every((k) => old[k] === counts[k]));
+    return {
+      ...data,
+      cursor: ch.cursor,
+      board: same || !data.board ? data.board : { ...data.board, archived: counts },
+    };
+  }
   const drop = new Set(ch.removed);
   const changed = new Map(ch.rows.map((r) => [r.id, r]));
   const rows: Row[] = [];

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { ItemLink } from "@/components/ItemPanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Settings2, X } from "lucide-react";
 import { addDatabaseRow, getDatabaseData, getRelationTargets, updateDatabaseRow } from "@/app/actions";
@@ -204,10 +204,9 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
                     )}
                   </div>
                   {shown.map((ev) => (
-                    <Link
+                    <ItemLink
                       key={ev.key}
-                      href={`?item=${ev.rowId}`}
-                      scroll={false}
+                      id={ev.rowId}
                       className={"cal-item calblock-item" + (ev.subitem ? " is-sub" : "")}
                       style={{ background: `var(--c-${ev.color}-bg)`, color: `var(--c-${ev.color}-fg)` }}
                       title={[ev.title, ev.label].filter(Boolean).join(" | ")}
@@ -222,7 +221,7 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
                       {props.hideNames ? <span className="sr-only">{ev.title}</span> : ev.title}
                       {ev.label && <span className="calblock-label">{props.hideNames ? ev.label : ` | ${ev.label}`}</span>}
                       {props.hideNames && !ev.label && <span aria-hidden>&nbsp;</span>}
-                    </Link>
+                    </ItemLink>
                   ))}
                   {!all && items.length > MAX_PER_DAY && (
                     <button type="button" className="calblock-more" onClick={() => setOpen(day)}>{t("kalenderblok.meer", { aantal: items.length - MAX_PER_DAY })}</button>

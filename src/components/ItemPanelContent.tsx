@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Bell, ChevronRight, CornerLeftUp, ExternalLink, FileText, History, ListTree, Maximize2, MessageSquare, Minimize2, NotebookText, X } from "lucide-react";
 import { ActivityList } from "@/components/ActivityList";
 import { t } from "@/lib/teksten";
 import { addSubitemAction, getBacklinksAction, getItemPanel, openNote, setReminderAction } from "@/app/actions";
+import { prepareEditor, WorkspaceLink } from "./Preload";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import type { Backlink } from "@/lib/backlinks";
 import { Popover } from "@/components/database/Popover";
@@ -18,12 +18,9 @@ import { LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { Comments } from "@/components/Comments";
 import { announceRowsChanged } from "@/components/database/useDatabase";
 import type { ItemPanelData } from "@/lib/databases";
-import { itemHref } from "./ItemPanel";
+import { closeItem, ItemLink } from "./ItemPanel";
 
 export default function ItemPanelContent({ itemId }: { itemId: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
   const [data, setData] = useState<ItemPanelData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState("");
@@ -54,25 +51,17 @@ export default function ItemPanelContent({ itemId }: { itemId: string }) {
   }, [itemId]);
   useEffect(load, [load]);
 
-  const close = useCallback(() => {
-    const next = new URLSearchParams(params.toString());
-    next.delete("item");
-    next.delete("tab");
-    const q = next.toString();
-    router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
-  }, [params, pathname, router]);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Escape sluit het paneel, behalve als je in een veld of menu bezig bent.
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest("input, textarea, [contenteditable='true'], [role='dialog'], [role='menu'], [role='listbox']")) return;
-      close();
+      closeItem();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [close]);
+  }, []);
 
   const addSub = async () => {
     const title = adding.trim();
@@ -91,7 +80,7 @@ export default function ItemPanelContent({ itemId }: { itemId: string }) {
         <nav className="crumbs item-panel-crumbs" aria-label="Waar dit item staat">
           {data && (
             <>
-              <Link href={`/p/${data.database.id}`}>{data.database.title || "Naamloos"}</Link>
+              <WorkspaceLink href={`/p/${data.database.id}`}>{data.database.title || t("item.naamloos")}</WorkspaceLink>
               {data.group && (
                 <>
                   <ChevronRight className="sep" aria-hidden />
@@ -103,13 +92,13 @@ export default function ItemPanelContent({ itemId }: { itemId: string }) {
         </nav>
         <span className="spacer" />
         {data && <ItemReminder data={data} onChange={(reminder) => setData((d) => (d ? { ...d, reminder } : d))} />}
-        <Link className="btn ghost small" href={`/p/${itemId}`} title="Openen als pagina, met het document van dit item">
-          <ExternalLink aria-hidden /> Openen als pagina
-        </Link>
+        <WorkspaceLink editor className="btn ghost small" href={`/p/${itemId}`} title={t("item.paginaUitleg")}>
+          <ExternalLink aria-hidden /> {t("item.alsPagina")}
+        </WorkspaceLink>
         <button type="button" className="icon-btn" aria-label={wide ? "Paneel smaller maken" : "Paneel groot maken"} title={wide ? "Smaller" : "Groot maken"} onClick={toggleWide}>
           {wide ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
         </button>
-        <button type="button" className="icon-btn" aria-label="Paneel sluiten" onClick={close}>
+        <button type="button" className="icon-btn" aria-label="Paneel sluiten" onClick={closeItem}>
           <X aria-hidden />
         </button>
       </header>
@@ -119,11 +108,11 @@ export default function ItemPanelContent({ itemId }: { itemId: string }) {
       {data && (
         <div className="item-panel-body">
           {data.parent && (
-            <Link className="item-panel-parent" href={itemHref(data.parent.id)} scroll={false}>
-              <CornerLeftUp aria-hidden /> Subitem van <strong>{data.parent.title || "Naamloos"}</strong>
-            </Link>
+            <ItemLink className="item-panel-parent" id={data.parent.id}>
+              <CornerLeftUp aria-hidden /> {t("item.subitemVan")} <strong>{data.parent.title || t("item.naamloos")}</strong>
+            </ItemLink>
           )}
-          <h2 className="item-panel-title">{data.title || "Naamloos"}</h2>
+          <h2 className="item-panel-title">{data.title || t("item.naamloos")}</h2>
 
           <RowProperties
             key={data.id}
@@ -140,11 +129,11 @@ export default function ItemPanelContent({ itemId }: { itemId: string }) {
           />
 
           <div className="item-tabs" role="tablist" aria-label="Wat tonen">
-            <button type="button" role="tab" aria-selected={tab === "updates"} className={tab === "updates" ? "active" : ""} onClick={() => pickTab("updates")}>
-              <MessageSquare aria-hidden /> Updates
+            <button type="button" role="tab" aria-selected={effectiveTab === "updates"} className={effectiveTab === "updates" ? "active" : ""} onClick={() => pickTab("updates")}>
+              <MessageSquare aria-hidden /> {t("updates.titel")}
             </button>
-            <button type="button" role="tab" aria-selected={tab === "document"} className={tab === "document" ? "active" : ""} onClick={() => pickTab("document")}>
-              <FileText aria-hidden /> Document
+            <button type="button" role="tab" aria-selected={tab === "document"} className={tab === "document" ? "active" : ""} onMouseEnter={prepareEditor} onFocus={prepareEditor} onClick={() => pickTab("document")}>
+              <FileText aria-hidden /> {t("item.document")}
             </button>
             <button type="button" role="tab" aria-selected={tab === "activity"} className={tab === "activity" ? "active" : ""} onClick={() => pickTab("activity")}>
               <History aria-hidden /> {t("activiteit.titel")}
@@ -162,7 +151,7 @@ export default function ItemPanelContent({ itemId }: { itemId: string }) {
                 <ul className="item-panel-subs">
                   {data.subitems.map((s) => (
                     <li key={s.id}>
-                      <Link href={itemHref(s.id)} scroll={false}>{s.title || "Naamloos"}</Link>
+                      <ItemLink id={s.id}>{s.title || t("item.naamloos")}</ItemLink>
                       {s.statusName ? <span className={`chip c-${s.statusColor ?? "gray"}`}>{s.statusName}</span> : <span className="chip c-gray muted">Geen status</span>}
                     </li>
                   ))}
@@ -255,10 +244,10 @@ function ItemNotes({ itemId }: { itemId: string }) {
       <ul className="item-panel-subs">
         {links.map((l) => (
           <li key={l.id}>
-            <Link href={`/p/${l.id}`}>
+            <WorkspaceLink href={`/p/${l.id}`}>
               {l.icon ? <span aria-hidden>{l.icon} </span> : null}
               {l.title}
-            </Link>
+            </WorkspaceLink>
           </li>
         ))}
       </ul>

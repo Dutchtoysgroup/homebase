@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/teksten";
 import { awayLabel } from "@/lib/away-model";
 import { memo, useState } from "react";
 import { Check, Search, UserRound } from "lucide-react";
@@ -29,7 +30,7 @@ function LabelCell({ column, value, editable, onChange }: { column: Property; va
   const face = <span className={`mb-label s-${option?.color ?? "empty"}`}>{option?.name ?? ""}</span>;
   if (!editable) return <div className="mb-label-wrap">{face}</div>;
   return (
-    <Popover label={`${column.name} kiezen`} triggerClassName="mb-label-wrap" trigger={face} width={220}>
+    <Popover label={t("veld.kiezen", { naam: column.name })} triggerClassName="mb-label-wrap" trigger={face} width={220}>
       {(close) => (
         <div className="mb-label-pick">
           {(column.options ?? []).map((o) => (
@@ -69,21 +70,25 @@ function PeopleCell({ column, value, people, editable, onChange }: { column: Pro
   const selected = (value as string[] | null) ?? [];
   const [q, setQ] = useState("");
   if (!editable) return <div className="mb-people"><Avatars ids={selected} people={people} /></div>;
-  const list = people.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
+  const list = q ? people.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())) : people;
   return (
-    <Popover label={`${column.name} kiezen`} triggerClassName="mb-people" trigger={<Avatars ids={selected} people={people} />} width={280} onClose={() => setQ("")}>
-      <div className="pop-search"><Search aria-hidden /><input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" placeholder="Zoek een collega" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
-      <ul className="opt-list" role="listbox" aria-multiselectable>
-        {list.map((p) => (
-          <li key={p.id}>
-            <button type="button" role="option" aria-selected={selected.includes(p.id)} onClick={() => onChange(selected.includes(p.id) ? selected.filter((s) => s !== p.id) : [...selected, p.id])}>
-              <span className="check">{selected.includes(p.id) ? <Check aria-hidden /> : null}</span>
-              <span className="mb-avatar small" aria-hidden>{initials(p.name)}</span> {p.name}
-              {p.awayUntil && <span className="person-away">{awayLabel(p.awayUntil)}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
+    <Popover label={t("veld.kiezen", { naam: column.name })} triggerClassName="mb-people" trigger={<Avatars ids={selected} people={people} />} width={280} onClose={() => setQ("")}>
+      {() => (
+        <>
+          <div className="pop-search"><Search aria-hidden /><input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" placeholder={t("veld.zoekCollega")} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
+          <ul className="opt-list" role="listbox" aria-multiselectable>
+            {list.map((p) => (
+              <li key={p.id}>
+                <button type="button" role="option" aria-selected={selected.includes(p.id)} onClick={() => onChange(selected.includes(p.id) ? selected.filter((s) => s !== p.id) : [...selected, p.id])}>
+                  <span className="check">{selected.includes(p.id) ? <Check aria-hidden /> : null}</span>
+                  <span className="mb-avatar small" aria-hidden>{initials(p.name)}</span> {p.name}
+                  {p.awayUntil && <span className="person-away">{awayLabel(p.awayUntil)}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </Popover>
   );
 }

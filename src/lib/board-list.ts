@@ -100,16 +100,12 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
   const favorites = new Set(sb.favorites.map((f) => f.id));
   const day = today();
 
-  // Tellers per bord direct in PostgreSQL uitrekenen (scheelt duizenden JSONB-rijen ophalen).
-  const statsByBoard = new Map(
-    await Promise.all(
-      all.map(async (b) => {
-        const level = spaceLevel.get(b.spaceId) ?? sharedLevel.get(b.id) ?? "read";
-        const perms = resolveBoardPerms(rulesByBoard.get(b.id) ?? [], user.id, can.manage(level));
-        return [b.id, await sqlBoardStats(b.id, b.schema as DbSchema, perms, user.id, day)] as const;
-      }),
-    ),
-  );
+  // Eén query voor alle borden. De zichtbare kolommen en groepen blijven per bord en gebruiker bepaald.
+  const statsByBoard = await boardTotals(all.map((b) => {
+    const level = spaceLevel.get(b.spaceId) ?? sharedLevel.get(b.id) ?? "read";
+    const perms = resolveBoardPerms(rulesByBoard.get(b.id) ?? [], user.id, can.manage(level));
+    return statsConfig(b.id, b.schema as DbSchema, perms);
+  }), user.id, day);
 
   const summaries = all.map((b): BoardSummary & { spaceId: string; shared: boolean } => {
     const parent = b.parentId ? parentById.get(b.parentId) : undefined;
@@ -146,8 +142,7 @@ function spacesOf(sb: Awaited<ReturnType<typeof getSidebar>>, spaceLevel: Map<st
   return out;
 }
 
-/** Zelfde logica als boardStats (board-list-model.ts), maar als één aggregatie in PostgreSQL. */
-async function sqlBoardStats(boardId: string, schema: DbSchema, perms: BoardPerms, me: string, day: string): Promise<BoardStats> {
+function statsConfig(boardId: string, schema: DbSchema, perms: BoardPerms) {
   const visible = schemaForLevel(schema, false);
   const top = { ...visible, properties: visible.properties.filter((p) => !perms.hiddenColumns.has(p.id)) };
   const gp = schema.board ? schema.properties.find((p) => p.id === schema.board!.groupProperty) : undefined;
@@ -163,40 +158,41 @@ async function sqlBoardStats(boardId: string, schema: DbSchema, perms: BoardPerm
   const due = statusDueProperty(top);
   const people = top.properties.filter((p) => p.type === "person");
 
-  const notSubitem = subProp
-    ? sql`NOT (jsonb_typeof(props -> ${subProp.id}) = 'array' AND jsonb_array_length(props -> ${subProp.id}) > 0)`
-    : sql`true`;
-  const notSkippedGroup =
-    gp && skipGroups.size
-      ? sql`(props ->> ${gp.id} IS NULL OR props ->> ${gp.id} NOT IN (${sql.join([...skipGroups].map((g) => sql`${g}`), sql`, `)}))`
-      : sql`true`;
-  const isOpen =
-    status && finishedStatusIds.length
-      ? sql`(props ->> ${status.id} IS NULL OR props ->> ${status.id} NOT IN (${sql.join(finishedStatusIds.map((s) => sql`${s}`), sql`, `)}))`
-      : sql`true`;
-  const isLate = due
-    ? sql`(${isOpen} AND jsonb_typeof(props -> ${due.id}) = 'object' AND left(coalesce(props -> ${due.id} ->> 'start', ''), 10) <> '' AND left(props -> ${due.id} ->> 'start', 10) < ${day})`
-    : sql`false`;
-  const isMine = people.length
-    ? sql`(${isOpen} AND (${sql.join(people.map((p) => sql`(jsonb_typeof(props -> ${p.id}) = 'array' AND (props -> ${p.id}) ? ${me})`), sql` OR `)}))`
-    : sql`false`;
-
-  const [row] = await db.execute<{ items: number; open: number; late: number; mine: number }>(sql`
-    SELECT
-      count(*)::int AS items,
-      count(*) FILTER (WHERE ${isOpen})::int AS open,
-      count(*) FILTER (WHERE ${isLate})::int AS late,
-      count(*) FILTER (WHERE ${isMine})::int AS mine
-    FROM app_homebase.pages
-    WHERE parent_id = ${boardId}::uuid
-      AND kind = 'row'
-      AND deleted_at IS NULL
-      AND ${notSubitem}
-      AND ${notSkippedGroup}`);
   return {
-    items: Number(row?.items ?? 0),
-    open: Number(row?.open ?? 0),
-    late: Number(row?.late ?? 0),
-    mine: Number(row?.mine ?? 0),
+    id: boardId,
+    sub: subProp?.id,
+    grp: gp?.id,
+    skipped: [...skipGroups],
+    status: status?.id,
+    finished: finishedStatusIds,
+    due: due?.id,
+    people: people.map((p) => p.id),
   };
+}
+
+/** Zelfde telling als boardStats (board-list-model.ts). Ook een hoofditem zonder ingevuld relatieveld telt mee. */
+async function boardTotals(config: ReturnType<typeof statsConfig>[], me: string, day: string) {
+  const rows = await db.execute<{ id: string; items: number; open: number; late: number; mine: number }>(sql`
+    WITH config AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(config)}::jsonb) AS c(
+        id uuid, sub text, grp text, skipped text[], status text, finished text[], due text, people text[]
+      )
+    ), items AS (
+      SELECT c.id, p.props, c.people,
+        (p.props ->> c.status = ANY(c.finished)) IS NOT TRUE AS is_open,
+        left(p.props -> c.due ->> 'start', 10) AS deadline
+      FROM config c JOIN app_homebase.pages p ON p.parent_id = c.id
+      WHERE p.kind = 'row' AND p.deleted_at IS NULL
+        AND (p.props ->> c.grp = ANY(c.skipped)) IS NOT TRUE
+        AND (jsonb_typeof(p.props -> c.sub) = 'array' AND p.props -> c.sub <> '[]'::jsonb) IS NOT TRUE
+    )
+    SELECT id, count(*)::int AS items,
+      count(*) FILTER (WHERE is_open)::int AS open,
+      count(*) FILTER (WHERE is_open AND deadline <> '' AND deadline < ${day})::int AS late,
+      count(*) FILTER (WHERE is_open AND EXISTS (
+        SELECT 1 FROM unnest(people) AS person(col)
+        WHERE jsonb_typeof(props -> col) = 'array' AND (props -> col) ? ${me}
+      ))::int AS mine
+    FROM items GROUP BY id`);
+  return new Map(rows.map(({ id, ...stats }) => [id, stats]));
 }

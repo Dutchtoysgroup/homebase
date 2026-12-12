@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPage, ensurePrivateSpace, sharePage, toggleFavorite, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, getDatabase } from "@/lib/databases";
+import { addSubitem, createDatabase, createRow, getDatabase } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { setBoardRule } from "@/lib/boards";
 import { listBoards } from "@/lib/board-list";
@@ -81,5 +81,21 @@ describe("borden (server)", () => {
     const viaApi = (await runTool(bob, "list_boards", { query: "campa" })) as { id: string; boards: { title: string }[] }[];
     expect(viaApi.map((x) => x.boards.map((b) => b.title))).toEqual([["Campagnes"]]);
     expect(await runTool(bob, "list_boards", { query: "bestaat niet" })).toEqual([]);
+  });
+
+  it("telt per bord alleen zichtbare hoofditems, ook zonder ingevulde hoofditemrelatie", async () => {
+    const id = (await createDatabase(ann, { spaceId: team }, { title: "Productie", template: "bord" })).id;
+    const { schema } = await getDatabase(ann, id);
+    const group = schema.properties.find((p) => p.id === schema.board!.groupProperty)!;
+    const [visible, hidden] = group.options!;
+    const owner = schema.properties.find((p) => p.type === "person")!;
+    const parent = await createRow(ann, id, { title: "Fotoshoot", props: { [group.id]: visible.id, [owner.id]: [bob.id] } });
+    await addSubitem(ann, parent.id, { title: "Locatie" });
+    await createRow(ann, id, { title: "Concept", props: { [group.id]: hidden.id } });
+    await setBoardRule(ann, id, { targetType: "group", targetId: hidden.id, viewers: [ann.id], editors: null });
+    const boards = (await listBoards(bob)).find((x) => x.id === team)!.boards;
+    expect(boards.find((b) => b.id === id)).toMatchObject({ items: 1, open: 1, mine: 1 });
+    expect(boards.find((b) => b.id === board)).toMatchObject({ items: 3, open: 3 });
+    expect((await listBoards(ann)).flatMap((s) => s.boards).find((b) => b.id === id)?.items).toBe(2);
   });
 });

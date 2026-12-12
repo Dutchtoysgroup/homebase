@@ -43,13 +43,23 @@ export const MY_WORK_ORDER: MyWorkKey[] = ["overdue", "today", "tomorrow", "week
 
 /** In welk vak hoort een taak? `week` = tot en met 7 dagen vooruit, `soon` = tot en met 14 dagen. */
 export function bucketOf(day: string | null, today: string): MyWorkKey {
-  if (!day) return "none";
-  if (day < today) return "overdue";
-  if (day === today) return "today";
-  if (day === addDays(today, 1)) return "tomorrow";
-  if (day <= addDays(today, 7)) return "week";
-  if (day <= addDays(today, 14)) return "soon";
-  return "later";
+  return dayBucket(today)(day);
+}
+
+// Bereken de datumgrenzen één keer voor de hele lijst.
+function dayBucket(today: string) {
+  const tomorrow = addDays(today, 1);
+  const week = addDays(today, 7);
+  const soon = addDays(today, 14);
+  return (day: string | null): MyWorkKey => {
+    if (!day) return "none";
+    if (day < today) return "overdue";
+    if (day === today) return "today";
+    if (day === tomorrow) return "tomorrow";
+    if (day <= week) return "week";
+    if (day <= soon) return "soon";
+    return "later";
+  };
 }
 
 /** Subitems gaan voor: een hoofditem valt weg als je zelf bij een van zijn open subitems staat. */
@@ -83,7 +93,8 @@ export function nestTodos(tasks: Task[]): { top: Task[]; under: Map<string, Task
 export function myWorkSections(tasks: Task[], today: string): MyWorkSection[] {
   const { top, under, heads } = nestTodos(withoutCoveredParents(tasks));
   const map = new Map<MyWorkKey, Task[]>(MY_WORK_ORDER.map((k) => [k, []]));
-  for (const t of top) map.get(bucketOf(t.day, today))!.push(t);
+  const bucket = dayBucket(today);
+  for (const t of top) map.get(bucket(t.day))!.push(t);
   return MY_WORK_ORDER.map((key) => {
     const items = map.get(key)!;
     const sectionHeads = key === "none" ? heads : [];
@@ -96,13 +107,15 @@ export function myWorkSections(tasks: Task[], today: string): MyWorkSection[] {
 
 /** De strook bovenaan: hoeveel is er te laat en hoeveel moet vandaag. */
 export function myWorkCounts(tasks: Task[], today: string) {
-  const list = withoutCoveredParents(tasks);
-  return {
-    overdue: list.filter((t) => bucketOf(t.day, today) === "overdue").length,
-    today: list.filter((t) => bucketOf(t.day, today) === "today").length,
-    /** Na vandaag en uiterlijk zondag (zoals eerder op Overzicht). */
-    restOfWeek: list.filter((t) => t.day && t.day > today && t.day <= addDays(weekStart(today), 6)).length,
-    items: list.filter((t) => t.kind === "item").length,
-    todos: list.filter((t) => t.kind === "todo").length,
-  };
+  const counts = { overdue: 0, today: 0, restOfWeek: 0, items: 0, todos: 0 };
+  const sunday = addDays(weekStart(today), 6);
+  for (const task of withoutCoveredParents(tasks)) {
+    if (task.kind === "item") counts.items++;
+    else counts.todos++;
+    if (!task.day) continue;
+    if (task.day < today) counts.overdue++;
+    else if (task.day === today) counts.today++;
+    else if (task.day <= sunday) counts.restOfWeek++;
+  }
+  return counts;
 }

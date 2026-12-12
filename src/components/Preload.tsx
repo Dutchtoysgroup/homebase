@@ -1,22 +1,24 @@
 "use client";
 
-import { useEffect } from "react";
+import Link from "next/link";
+import { useState, type ComponentProps } from "react";
 
-/**
- * Laadt de editor alvast als de browser niets te doen heeft, zodat de volgende pagina zonder wachten opent.
- * Niet bij een trage of databesparende verbinding.
- */
-export function PreloadEditor() {
-  useEffect(() => {
-    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-    if (conn?.saveData || conn?.effectiveType === "2g" || conn?.effectiveType === "slow-2g") return;
-    const load = () => void import("@/components/editor/PageEditor");
-    if ("requestIdleCallback" in window) {
-      const id = window.requestIdleCallback(load, { timeout: 4000 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const t = setTimeout(load, 2500);
-    return () => clearTimeout(t);
-  }, []);
-  return null;
+let editorRequested = false;
+
+export function prepareEditor() {
+  if (editorRequested) return;
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (conn?.saveData || conn?.effectiveType?.includes("2g")) return;
+  editorRequested = true;
+  void import("./editor/PageEditor").catch(() => { editorRequested = false; });
+}
+
+/** Bij lange lijsten alleen de bestemming voorbereiden die iemand aanwijst of met het toetsenbord bereikt. */
+export function WorkspaceLink({ editor, ...props }: ComponentProps<typeof Link> & { editor?: boolean }) {
+  const [active, setActive] = useState(false);
+  const prepare = () => {
+    setActive(true);
+    if (editor) prepareEditor();
+  };
+  return <Link {...props} prefetch={active ? null : false} onMouseEnter={prepare} onFocus={prepare} onTouchStart={prepare} />;
 }
