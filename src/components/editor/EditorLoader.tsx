@@ -1,15 +1,24 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { useEffect, useState } from "react";
 import type { PageEditorProps } from "./PageEditor";
 import { EditorSkeleton } from "@/components/Skeletons";
 
-/** Laadt de editor pas in de browser, zodat de pagina zelf snel verschijnt (R86). */
-const PageEditor = dynamic(() => import("./PageEditor"), {
-  ssr: false,
-  loading: () => <EditorSkeleton />,
-});
+type Loaded = { Editor: typeof import("./PageEditor").default } | { error: unknown };
 
+/** Alleen in de browser laden. Gebruik ook bij een al voorbereide editor dezelfde import.
+ * Na wisselen van notitie hoeft React zo geen tweede laadbeeld vast te houden. */
 export function EditorLoader(props: PageEditorProps) {
-  return <PageEditor {...props} />;
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  useEffect(() => {
+    let active = true;
+    import("./PageEditor").then(
+      ({ default: Editor }) => { if (active) setLoaded({ Editor }); },
+      (error) => { if (active) setLoaded({ error }); },
+    );
+    return () => { active = false; };
+  }, []);
+  if (!loaded) return <EditorSkeleton />;
+  if ("error" in loaded) throw loaded.error;
+  return <loaded.Editor {...props} />;
 }

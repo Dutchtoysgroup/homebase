@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { showToast } from "@/components/Toast";
 import { CalendarPlus, ChevronLeft, ChevronRight, Link2, SlidersHorizontal } from "lucide-react";
 import { baselineAction, clearBaselineAction, closureDaysAction, saveBaselineAction } from "@/app/actions";
@@ -95,6 +95,65 @@ const SPAN: Record<TimelineScale, number> = { day: 35, week: 112, month: 365 };
 /** Waar het venster begint ten opzichte van het ankerpunt. */
 const LEAD: Record<TimelineScale, number> = { day: 7, week: 21, month: 45 };
 
+const ROW = 36;
+const BUFFER = 10;
+
+/** Alleen balken rond het zichtbare deel tekenen. Tijdens slepen of toetsenbordbediening
+ * moet de actieve rij in de DOM blijven, ook als iemand ver weg scrolt. */
+function useBarWindow(scroller: RefObject<HTMLDivElement | null>, count: number, activeIndex: number | undefined) {
+  const [range, setRange] = useState({ from: 0, size: 50 });
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !count) return;
+    const measure = () => {
+      const top = Math.floor(el.scrollTop / (ROW * BUFFER)) * BUFFER;
+      const from = Math.max(0, top - BUFFER);
+      const size = Math.ceil(el.clientHeight / ROW) + 3 * BUFFER;
+      setRange((r) => r.from === from && r.size === size ? r : { from, size });
+    };
+    measure();
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    resize?.observe(el);
+    el.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      resize?.disconnect();
+      el.removeEventListener("scroll", measure);
+    };
+  }, [scroller, count]);
+  const from = Math.min(range.from, Math.max(0, count - range.size));
+  const end = Math.min(count, from + range.size);
+  const indexes = Array.from({ length: end - from }, (_, i) => from + i);
+  if (activeIndex !== undefined && activeIndex >= 0 && activeIndex < count && (activeIndex < from || activeIndex >= end)) {
+    if (activeIndex < from) indexes.unshift(activeIndex);
+    else indexes.push(activeIndex);
+  }
+  return indexes;
+}
+
+/** Namen blijven vindbaar met Ctrl+F. Eén klikhandler voor de lijst, geen voorladen per rij. */
+const TimelineNames = memo(function TimelineNames({ rows, label }: { rows: Row[]; label: string }) {
+  const router = useRouter();
+  const open = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.defaultPrevented || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    router.push(e.currentTarget.pathname);
+  };
+  return (
+    <div className="tl-names">
+      <div className="tl-head-spacer"><span>{label}</span><span className="tl-count">{rows.length}</span></div>
+      {rows.map((r) => (
+        <a key={r.id} className="tl-name" href={`/p/${r.id}`} onClick={open} title={r.title || undefined} tabIndex={-1}>
+          {r.title || t("tijdlijn.naamloos")}
+        </a>
+      ))}
+    </div>
+  );
+});
+
+function shortDate(day: string, withYear = false) {
+  return `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]}${withYear ? " " + day.slice(0, 4) : ""}`;
+}
+
 interface Drag {
   rowId: string;
   mode: "move" | "start" | "end";
@@ -133,6 +192,7 @@ export function TimelineView({
     setDragState(d);
   };
   const scroller = useRef<HTMLDivElement>(null);
+  const [focused, setFocused] = useState<string | null>(null);
   const px = TIMELINE_DAY_PX[scale];
   const [showCritical, setShowCritical] = useLocalToggle(`tl-critical:${view.id}`);
   const [showBaseline, setShowBaseline] = useLocalToggle(`tl-baseline:${view.id}`);
@@ -159,26 +219,49 @@ export function TimelineView({
   const days = useMemo(() => Array.from({ length: span }, (_, i) => addDays(start, i)), [start, span]);
   const end = days[days.length - 1]!;
 
-  // Bij openen en bij "Vandaag": vandaag in beeld, iets van links.
-  useEffect(() => {
+  // Plaats het anker direct goed, ook wanneer iemand na zijwaarts scrollen nog eens Vandaag kiest.
+  const centerAnchor = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
-    el.scrollLeft = Math.max(0, diffDays(start, anchor) * px - 120);
-  }, [start, anchor, px]);
+    const viewport = el.clientWidth - (el.firstElementChild?.clientWidth ?? 0);
+    // Begin op een hele dag, zodat de vaste naamkolom niet door een datum heen valt.
+    const lead = Math.round(Math.min(120, viewport * .32) / px);
+    let first = Math.max(0, diffDays(start, anchor) - lead);
+    if (scale === "week" && first % 7 < 3) first -= first % 7;
+    el.scrollLeft = first * px;
+  }, [start, anchor, px, scale]);
+  useLayoutEffect(centerAnchor, [centerAnchor, dateProp]);
+
+  const dateOf = useCallback((r: Row) => dateProp ? (r.props[dateProp.id] as DateValue | null) ?? null : null, [dateProp]);
+  const setup = useMemo(() => dateProp?.type === "date" ? scheduleSetup(schema, databaseId, dateProp.id) : null, [schema, databaseId, dateProp]);
+  const depProp = setup?.depProp ?? null;
+  const cal = useMemo(() => calendarFor(setup, closures.map((c) => c.date)), [setup, closures]);
+  const closureName = useMemo(() => new Map(closures.map((c) => [c.date, c.name])), [closures]);
+  const items = useMemo(() => setup ? planItems(rows, setup) : [], [rows, setup]);
+  const plan = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const conflicts = useMemo(() => depProp ? scheduleConflicts(items, cal) : new Set<string>(), [items, cal, depProp]);
+  const cp = useMemo(() => showCritical && setup ? criticalPath(items, cal) : null, [showCritical, setup, items, cal]);
+  const { dated, undated, index } = useMemo(() => {
+    const dated: Row[] = [];
+    const undated: Row[] = [];
+    const index = new Map<string, number>();
+    for (const row of rows) {
+      if (!dateOf(row)) undated.push(row);
+      else {
+        index.set(row.id, dated.length);
+        dated.push(row);
+      }
+    }
+    return { dated, undated, index };
+  }, [rows, dateOf]);
+  const activeId = drag?.rowId ?? focused;
+  const barIndexes = useBarWindow(scroller, dated.length, activeId ? index.get(activeId) : undefined);
+  const preview = useCallback((r: Row): DateValue => {
+    const v = dateOf(r)!;
+    return drag && drag.rowId === r.id && drag.days !== 0 ? snap(v, shiftDate(v, drag.mode, drag.days), drag.mode, cal) : v;
+  }, [dateOf, drag, cal]);
 
   if (!dateProp) return <p className="muted empty-db">{t("tijdlijn.kiesDatum")}</p>;
-
-  const dateOf = (r: Row) => (r.props[dateProp.id] as DateValue | null) ?? null;
-  const setup = dateProp.type === "date" ? scheduleSetup(schema, databaseId, dateProp.id) : null;
-  const depProp = setup?.depProp ?? null;
-  const cal = calendarFor(setup, closures.map((c) => c.date));
-  const closureName = new Map(closures.map((c) => [c.date, c.name]));
-  const items = setup ? planItems(rows, setup) : [];
-  const plan = new Map(items.map((i) => [i.id, i]));
-  const conflicts = depProp ? scheduleConflicts(items, cal) : new Set<string>();
-  const cp = showCritical && setup ? criticalPath(items, cal) : null;
-  const dated = rows.filter((r) => dateOf(r));
-  const undated = rows.filter((r) => !dateOf(r));
   const canDrag = editable && dateProp.type === "date";
 
   const colorOf = (r: Row): Color | null => {
@@ -186,11 +269,6 @@ export function TimelineView({
     if (!colorProp) return null;
     const v = r.props[colorProp.id];
     return colorProp.options?.find((o) => o.id === v)?.color ?? null;
-  };
-
-  const preview = (r: Row): DateValue => {
-    const v = dateOf(r)!;
-    return drag && drag.rowId === r.id && drag.days !== 0 ? snap(v, shiftDate(v, drag.mode, drag.days), drag.mode, cal) : v;
   };
 
   const begin = (e: React.PointerEvent, r: Row, mode: Drag["mode"]) => {
@@ -401,7 +479,7 @@ export function TimelineView({
             </button>
           )}
           <button type="button" className="btn ghost small" aria-label={t("tijdlijn.eerder")} onClick={() => step(-1)}><ChevronLeft aria-hidden /></button>
-          <button type="button" className="btn ghost small" onClick={() => setAnchor(ctx.today)}>{t("tijdlijn.vandaag")}</button>
+          <button type="button" className="btn ghost small" onClick={() => anchor === ctx.today ? centerAnchor() : setAnchor(ctx.today)}>{t("tijdlijn.vandaag")}</button>
           <button type="button" className="btn ghost small" aria-label={t("tijdlijn.later")} onClick={() => step(1)}><ChevronRight aria-hidden /></button>
         </div>
       </ViewTools>
@@ -424,135 +502,139 @@ export function TimelineView({
         </div>
       )}
 
-      <div className="tl-frame">
-        <div className="tl-names" aria-hidden>
-          <div className="tl-head-spacer" />
-          {dated.map((r) => (
-            <div key={r.id} className="tl-name">
-              <Link href={`/p/${r.id}`} tabIndex={-1}>{r.title || t("tijdlijn.naamloos")}</Link>
+      <div className="tl-frame tl-scroll" ref={scroller} style={{ "--tl-row": `${ROW}px` } as React.CSSProperties}>
+        <TimelineNames rows={dated} label={dateProp.name} />
+        <div className="tl-canvas" style={{ width }}>
+          <div className="tl-head">
+            <div className="tl-months">
+              {monthCells.map((m) => (
+                <div key={m.key} className="tl-month" style={{ width: m.days * px }} title={m.label}>
+                  <span>{m.days * px >= 125 ? m.label : MONTHS[Number(m.key.slice(5, 7)) - 1]}</span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <div className="tl-scroll" ref={scroller}>
-          <div className="tl-canvas" style={{ width }}>
-            <div className="tl-head">
-              <div className="tl-months">
-                {monthCells.map((m) => (
-                  <div key={m.key} className="tl-month" style={{ width: m.days * px }}>
-                    <span>{m.days * px > 60 ? m.label : MONTHS[Number(m.key.slice(5, 7)) - 1]}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="tl-ticks">
-                {scale === "day" &&
-                  days.map((d) => {
-                    const wd = new Date(d + "T12:00").getDay();
-                    return (
-                      <div key={d} className={"tl-tick" + (wd === 0 || wd === 6 ? " weekend" : "") + (d === ctx.today ? " today" : "")} style={{ width: px }}>
-                        <span className="muted">{WEEKDAYS[wd]}</span> {Number(d.slice(8))}
-                      </div>
-                    );
-                  })}
-                {scale === "week" &&
-                  days.filter((d, i) => i === 0 || new Date(d + "T12:00").getDay() === 1).map((d) => {
-                    const left = diffDays(start, d) * px;
-                    return (
-                      <div key={d} className="tl-tick abs" style={{ left }}>
-                        {Number(d.slice(8))} {MONTHS[Number(d.slice(5, 7)) - 1]}
-                      </div>
-                    );
-                  })}
-              </div>
-            </div>
-            <div className="tl-body" style={{ backgroundSize: scale === "month" ? undefined : `${scale === "day" ? px : px * 7}px 100%` }}>
-              {cal.workdays && scale !== "month" &&
-                days.map((d, i) =>
-                  isWorkday(d, cal) ? null : (
-                    <div key={`off-${d}`} className={"tl-off" + (closureName.has(d) ? " closed" : "")} style={{ left: i * px, width: px }} title={closureName.get(d) || undefined} />
-                  ),
-                )}
-              {depProp && (
-                <DependencyArrows rows={dated} dateOf={dateOf} plan={plan} start={start} px={px} preview={preview} criticalEdges={cp?.edges ?? null} />
+            <div className="tl-ticks">
+              {scale === "day" &&
+                days.map((d) => {
+                  const wd = new Date(d + "T12:00").getDay();
+                  return (
+                    <div key={d} className={"tl-tick" + (wd === 0 || wd === 6 ? " weekend" : "") + (d === ctx.today ? " today" : "")} style={{ width: px }}>
+                      <span className="muted">{WEEKDAYS[wd]}</span> {Number(d.slice(8))}
+                    </div>
+                  );
+                })}
+              {scale === "week" &&
+                days.filter((_, i) => i % 7 === 0).map((d, i) => {
+                  const left = i * 7 * px;
+                  return (
+                    <div key={d} className="tl-tick abs" style={{ left, width: 7 * px }}>
+                      {todayOffset >= i * 7 && todayOffset < i * 7 + 3 ? "" : shortDate(d)}
+                    </div>
+                  );
+                })}
+              {scale !== "day" && todayOffset >= 0 && todayOffset < span && (
+                <span className="tl-now" style={{ left: (todayOffset + .5) * px }} title={t("tijdlijn.vandaag")}>
+                  {Number(ctx.today.slice(8))}
+                </span>
               )}
-              {todayOffset >= 0 && todayOffset < span && <div className="tl-today" style={{ left: todayOffset * px + px / 2 }} title={t("tijdlijn.vandaag")} />}
-              {dated.map((r) => {
-                const v = preview(r);
-                const s = v.start.slice(0, 10);
-                const e = (v.end ?? v.start).slice(0, 10);
-                const outside = e < start || s > end;
-                const left = Math.max(diffDays(start, s), -1) * px;
-                const right = Math.min(diffDays(start, e) + 1, span + 1) * px;
-                const color = colorOf(r);
-                const active = drag?.rowId === r.id;
-                const it = plan.get(r.id);
-                const milestone = Boolean(it?.milestone);
-                const critical = Boolean(cp?.critical.has(r.id));
-                const slack = cp?.slack.get(r.id);
-                const base = showBaseline ? baseline?.rows[r.id] : undefined;
-                const late = it && base ? baselineVariance(it, base, cal) : null;
-                const hints = [
-                  conflicts.has(r.id) ? t("tijdlijn.teVroeg") : null,
-                  critical ? t("tijdlijn.isKritiek") : slack !== undefined && slack > 0 ? t("tijdlijn.speling", { hoeveel: unitLabel(slack, cal) }) : null,
-                  late ? t(late > 0 ? "tijdlijn.laterDanBasis" : "tijdlijn.eerderDanBasis", { hoeveel: unitLabel(late, cal) }) : null,
-                ].filter(Boolean);
-                return (
-                  <div key={r.id} className="tl-row">
-                    {outside ? (
-                      <button type="button" className="tl-offscreen muted" onClick={() => setAnchor(s)} title={t("tijdlijn.gaNaar")}>
-                        {s < start ? "←" : "→"} {r.title || t("tijdlijn.naamloos")}
-                      </button>
-                    ) : (
-                      <div
-                        className={
-                          "tl-bar" +
-                          (active ? " dragging" : "") +
-                          (canDrag ? " draggable" : "") +
-                          (conflicts.has(r.id) ? " conflict" : "") +
-                          (critical ? " critical" : "") +
-                          (milestone ? " milestone" : "")
-                        }
-                        title={hints.length ? hints.join(" · ") : undefined}
-                        style={
-                          milestone
-                            ? { left: (diffDays(start, e) + 0.5) * px - 11, ...(color ? { color: `var(--c-${color}-fg)` } : {}) }
-                            : {
-                                left,
-                                width: Math.max(right - left, px),
-                                ...(color ? { background: `var(--c-${color}-bg)`, color: `var(--c-${color}-fg)`, borderColor: `var(--c-${color}-fg)` } : {}),
-                              }
-                        }
-                        role="link"
-                        tabIndex={0}
-                        aria-label={`${r.title || t("tijdlijn.naamloos")}, ${s}${e !== s ? ` ${t("tijdlijn.tot")}${e}` : ""}${hints.length ? `. ${hints.join(". ")}` : ""}`}
-                        onKeyDown={(ev) => ev.key === "Enter" && router.push(`/p/${r.id}`)}
-                        onPointerDown={(ev) => (canDrag ? begin(ev, r, "move") : undefined)}
-                        onPointerMove={onMove}
-                        onPointerUp={(ev) => finish(ev, r)}
-                        onPointerCancel={() => setDrag(null)}
-                        onClick={() => !canDrag && router.push(`/p/${r.id}`)}
-                      >
-                        {canDrag && !milestone && <span className="tl-handle start" onPointerDown={(ev) => begin(ev, r, "start")} onPointerMove={onMove} onPointerUp={(ev) => finish(ev, r)} aria-hidden />}
-                        {milestone ? <span className="tl-diamond" aria-hidden /> : null}
-                        <span className="tl-bar-label">{r.title || t("tijdlijn.naamloos")}</span>
-                        {canDrag && !milestone && <span className="tl-handle end" onPointerDown={(ev) => begin(ev, r, "end")} onPointerMove={onMove} onPointerUp={(ev) => finish(ev, r)} aria-hidden />}
-                      </div>
-                    )}
-                    {base && (
-                      <div
-                        className="tl-base"
-                        style={{
-                          left: Math.max(diffDays(start, base.start), -1) * px,
-                          width: Math.max((Math.min(diffDays(start, base.end) + 1, span + 1) - Math.max(diffDays(start, base.start), -1)) * px, 4),
-                        }}
-                        title={t("tijdlijn.basislijnBalk", { van: base.start, tot: base.end })}
-                        aria-hidden
-                      />
-                    )}
-                  </div>
-                );
-              })}
-              {dated.length === 0 && <p className="muted tl-empty">{t("tijdlijn.leeg")}</p>}
             </div>
+          </div>
+          <div className="tl-body" style={{ height: dated.length ? dated.length * ROW : undefined, backgroundSize: scale === "month" ? undefined : `${scale === "day" ? px : px * 7}px 100%` }}>
+            {cal.workdays && scale !== "month" &&
+              days.map((d, i) =>
+                isWorkday(d, cal) ? null : (
+                  <div key={`off-${d}`} className={"tl-off" + (closureName.has(d) ? " closed" : "")} style={{ left: i * px, width: px }} title={closureName.get(d) || undefined} />
+                ),
+              )}
+            {depProp && (
+              <DependencyArrows rows={dated} index={index} plan={plan} start={start} px={px} preview={preview} criticalEdges={cp?.edges ?? null} />
+            )}
+            {todayOffset >= 0 && todayOffset < span && <div className="tl-today" style={{ left: todayOffset * px + px / 2 }} title={t("tijdlijn.vandaag")} />}
+            {barIndexes.map((rowIndex) => {
+              const r = dated[rowIndex]!;
+              const v = preview(r);
+              const s = v.start.slice(0, 10);
+              const e = (v.end ?? v.start).slice(0, 10);
+              const outside = e < start || s > end;
+              const left = Math.max(diffDays(start, s), -1) * px;
+              const right = Math.min(diffDays(start, e) + 1, span + 1) * px;
+              const color = colorOf(r);
+              const active = drag?.rowId === r.id;
+              const it = plan.get(r.id);
+              const milestone = Boolean(it?.milestone);
+              const narrow = !milestone && right - left < 80;
+              const nextYear = s.slice(0, 4) !== e.slice(0, 4);
+              const dates = s === e ? shortDate(s, outside) : `${shortDate(s, outside && nextYear)} – ${shortDate(e, outside)}`;
+              const title = r.title || t("tijdlijn.naamloos");
+              const critical = Boolean(cp?.critical.has(r.id));
+              const slack = cp?.slack.get(r.id);
+              const base = showBaseline ? baseline?.rows[r.id] : undefined;
+              const late = it && base ? baselineVariance(it, base, cal) : null;
+              const hints = [
+                conflicts.has(r.id) ? t("tijdlijn.teVroeg") : null,
+                critical ? t("tijdlijn.isKritiek") : slack !== undefined && slack > 0 ? t("tijdlijn.speling", { hoeveel: unitLabel(slack, cal) }) : null,
+                late ? t(late > 0 ? "tijdlijn.laterDanBasis" : "tijdlijn.eerderDanBasis", { hoeveel: unitLabel(late, cal) }) : null,
+              ].filter(Boolean);
+              return (
+                <div key={r.id} className="tl-row" style={{ top: rowIndex * ROW }} onFocus={() => setFocused(r.id)} onBlur={() => setFocused(null)}>
+                  {outside ? (
+                    <button type="button" className="tl-offscreen muted" onClick={() => setAnchor(s)} title={t("tijdlijn.gaNaar")} aria-label={`${title}, ${dates}. ${t("tijdlijn.gaNaar")}`}>
+                      {s < start ? "←" : "→"} {dates}
+                    </button>
+                  ) : (
+                    <div
+                      className={
+                        "tl-bar" +
+                        (active ? " dragging" : "") +
+                        (canDrag ? " draggable" : "") +
+                        (narrow ? " narrow" : "") +
+                        (conflicts.has(r.id) ? " conflict" : "") +
+                        (critical ? " critical" : "") +
+                        (milestone ? " milestone" : "")
+                      }
+                      title={[title, dates, ...hints].join(" · ")}
+                      style={
+                        milestone
+                          ? { left: (diffDays(start, e) + 0.5) * px - 11, ...(color ? { color: `var(--c-${color}-fg)` } : {}) }
+                          : {
+                              left,
+                              width: Math.max(right - left, px),
+                              ...(color ? { backgroundColor: `var(--c-${color}-bg)`, color: `var(--c-${color}-fg)` } : {}),
+                            }
+                      }
+                      role="link"
+                      tabIndex={0}
+                      aria-label={`${r.title || t("tijdlijn.naamloos")}, ${s}${e !== s ? ` ${t("tijdlijn.tot")}${e}` : ""}${hints.length ? `. ${hints.join(". ")}` : ""}`}
+                      onKeyDown={(ev) => ev.key === "Enter" && router.push(`/p/${r.id}`)}
+                      onPointerDown={(ev) => (canDrag ? begin(ev, r, "move") : undefined)}
+                      onPointerMove={onMove}
+                      onPointerUp={(ev) => finish(ev, r)}
+                      onPointerCancel={() => setDrag(null)}
+                      onClick={() => !canDrag && router.push(`/p/${r.id}`)}
+                    >
+                      {canDrag && !milestone && <span className="tl-handle start" onPointerDown={(ev) => begin(ev, r, "start")} onPointerMove={onMove} onPointerUp={(ev) => finish(ev, r)} aria-hidden />}
+                      {milestone ? <span className="tl-diamond" aria-hidden /> : null}
+                      {narrow ? (
+                        (!depProp || active) && <span aria-hidden className={"tl-date" + (right > width - 110 ? " before" : "")}>{dates}</span>
+                      ) : <span className="tl-bar-label">{title}</span>}
+                      {canDrag && !milestone && <span className="tl-handle end" onPointerDown={(ev) => begin(ev, r, "end")} onPointerMove={onMove} onPointerUp={(ev) => finish(ev, r)} aria-hidden />}
+                    </div>
+                  )}
+                  {base && (
+                    <div
+                      className="tl-base"
+                      style={{
+                        left: Math.max(diffDays(start, base.start), -1) * px,
+                        width: Math.max((Math.min(diffDays(start, base.end) + 1, span + 1) - Math.max(diffDays(start, base.start), -1)) * px, 4),
+                      }}
+                      title={t("tijdlijn.basislijnBalk", { van: base.start, tot: base.end })}
+                      aria-hidden
+                    />
+                  )}
+                </div>
+              );
+            })}
+            {dated.length === 0 && <p className="muted tl-empty">{t("tijdlijn.leeg")}</p>}
           </div>
         </div>
       </div>
@@ -568,7 +650,7 @@ export function TimelineView({
           <ul>
             {undated.map((r) => (
               <li key={r.id}>
-                <Link href={`/p/${r.id}`}>{r.title || t("tijdlijn.naamloos")}</Link>
+                <Link prefetch={false} href={`/p/${r.id}`}>{r.title || t("tijdlijn.naamloos")}</Link>
                 {canDrag && (
                   <button type="button" className="btn ghost small" onClick={() => api.updateRow(r.id, { props: { [dateProp.id]: { start: ctx.today, end: addDays(ctx.today, 6) } } })}>
                     <CalendarPlus aria-hidden /> {t("tijdlijn.inplannen")}
@@ -583,7 +665,7 @@ export function TimelineView({
         <button
           type="button"
           className="btn ghost small tl-add"
-          onClick={() => void api.addRow({ title: "Nieuw item", props: { ...defaultsFromView(view, schema, ctx), ...newRowProps, [dateProp.id]: { start: ctx.today, end: addDays(ctx.today, 4) } } })}
+          onClick={() => void api.addRow({ title: t("bordkop.nieuwItem"), props: { ...defaultsFromView(view, schema, ctx), ...newRowProps, [dateProp.id]: { start: ctx.today, end: addDays(ctx.today, 4) } } })}
         >
           + {t("tijdlijn.nieuw")}
         </button>
@@ -609,9 +691,9 @@ function snap(before: DateValue, next: DateValue, mode: "move" | "start" | "end"
 }
 
 /** Pijlen van het eind van een item naar het begin van wat erop wacht, met de wachttijd erbij. */
-function DependencyArrows({
+const DependencyArrows = memo(function DependencyArrows({
   rows,
-  dateOf,
+  index,
   plan,
   start,
   px,
@@ -619,24 +701,22 @@ function DependencyArrows({
   criticalEdges,
 }: {
   rows: Row[];
-  dateOf: (r: Row) => DateValue | null;
+  index: Map<string, number>;
   plan: Map<string, PlanItem>;
   start: string;
   px: number;
   preview: (r: Row) => DateValue;
   criticalEdges: Set<string> | null;
 }) {
-  const ROW = 36;
-  const index = new Map(rows.map((r, i) => [r.id, i]));
   const paths: { key: string; d: string; late: boolean; critical: boolean; lag: number; x: number; y: number }[] = [];
   for (const r of rows) {
     const it = plan.get(r.id);
-    if (!it || !dateOf(r)) continue;
+    if (!it?.deps.length) continue;
     const v = preview(r);
     for (const depId of it.deps) {
       const i = index.get(depId);
       const dep = i === undefined ? null : rows[i];
-      if (!dep || !dateOf(dep)) continue;
+      if (!dep) continue;
       const dv = preview(dep);
       const x1 = (diffDays(start, (dv.end ?? dv.start).slice(0, 10)) + 1) * px;
       const x2 = diffDays(start, v.start.slice(0, 10)) * px;
@@ -666,4 +746,4 @@ function DependencyArrows({
       ))}
     </svg>
   );
-}
+});

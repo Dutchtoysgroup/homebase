@@ -3,8 +3,9 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, users } from "@/db/schema";
 import { AccessError, getPageAccess, loadBoardRules, pageAudience, type CurrentUser } from "./access";
-import { boardRuleInput, isEmptyRule, type BoardRule } from "./board-model";
-import { dbSchemaSchema, type DbSchema } from "./db-model";
+import { isEmptyRule, type BoardRule } from "./board-model";
+import { boardRuleInput, dbSchemaSchema } from "./db-validation";
+import { type DbSchema } from "./db-model";
 import { can } from "./permissions";
 
 /**

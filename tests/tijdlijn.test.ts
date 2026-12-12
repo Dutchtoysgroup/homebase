@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { diffDays, dbSchemaSchema, shiftDate } from "@/lib/db-model";
+import { dbSchemaSchema } from "@/lib/db-validation";
+import { diffDays, shiftDate } from "@/lib/db-model";
 
 describe("tijdlijn", () => {
   it("telt kalenderdagen, ook over de zomertijd heen", () => {

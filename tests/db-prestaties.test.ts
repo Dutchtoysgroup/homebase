@@ -19,7 +19,9 @@ import { batchPageAccess, createPage, ensurePrivateSpace, sharePage, upsertUserF
 import { applyDocUpdate, pullDoc, serverHasNewUpdates } from "@/lib/docs";
 import { compressVersionDoc, decompressVersionDoc, isCompressedVersionDoc } from "@/lib/doc-codec";
 import { getBacklinks } from "@/lib/backlinks";
-import { createDatabase, createRow, getDatabase, saveSchema, updateRow } from "@/lib/databases";
+import { createDatabase, createRow, databaseScope, databaseScopes, getDatabase, saveSchema, updateRow } from "@/lib/databases";
+import { setBoardApiBlocked } from "@/lib/api-access";
+import { runViaApi } from "@/lib/api-scope";
 import { runDatabaseMaintenance } from "@/lib/maintenance";
 import { listVersions, versionContent } from "@/lib/versions";
 import { writeContent } from "@/lib/api/content";
@@ -153,6 +155,28 @@ describe("database-prestaties, opslag en onderhoud (0051)", () => {
     expect(levels.get(own.id)).toBe("full");
     expect(levels.get(shared.id)).toBe("comment");
     expect(levels.has(secret.id)).toBe(false);
+  });
+
+  it("haalt alleen schema’s van toegankelijke borden op, ook bij delen, dubbele id’s en afscherming voor de API", async () => {
+    const mine = { spaceId: (await ensurePrivateSpace(liv)).id };
+    const theirs = { spaceId: (await ensurePrivateSpace(nikki)).id };
+    const own = await createDatabase(liv, mine, { template: "bord" });
+    const blocked = await createDatabase(liv, mine, { template: "bord" });
+    const shared = await createDatabase(nikki, theirs);
+    const secret = await createDatabase(nikki, theirs);
+    const plain = await createPage(liv, { ...mine, title: "Geen database" });
+    await sharePage(nikki, shared.id, liv.id, "comment");
+    await setBoardApiBlocked(liv, blocked.id, true);
+    const ids = [own.id, shared.id, blocked.id, secret.id, plain.id, shared.id];
+    const scopes = await databaseScopes(liv, ids);
+    expect(scopes.size).toBe(3);
+    for (const id of [own.id, shared.id, blocked.id]) {
+      expect(scopes.get(id)).toEqual(await databaseScope(liv, id));
+    }
+    expect(await databaseScopes({ ...liv, active: false }, ids)).toEqual(new Map());
+    const api = await runViaApi(() => databaseScopes(liv, ids, { raw: true }));
+    expect([...api.keys()].sort()).toEqual([own.id, shared.id].sort());
+    expect(api.get(shared.id)?.level).toBe("comment");
   });
 
   it("runDatabaseMaintenance ruimt oude logs, aanwezigheid, verlopen tickets en oude gelezen meldingen op maar behoudt bewaarde en ongelezen meldingen", async () => {

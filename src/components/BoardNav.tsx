@@ -98,7 +98,7 @@ export function BoardNav({ groups }: { groups: BoardNavGroup[] }) {
             <li key={n.id}>
               <div className="tree-row">
                 <span className="twisty empty" aria-hidden />
-                <WorkspaceLink href={`/p/${n.id}`} className="side-link" aria-current={n.id === activeId ? "page" : undefined}>
+                <WorkspaceLink board href={`/p/${n.id}`} className="side-link" aria-current={n.id === activeId ? "page" : undefined}>
                   {n.icon ? <span className="page-emoji" aria-hidden>{n.icon}</span> : <Kanban className="icon" aria-hidden />}
                   <span>{name}</span>
                 </WorkspaceLink>

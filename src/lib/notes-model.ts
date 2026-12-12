@@ -265,8 +265,10 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
     // zou er voor altijd blijven staan).
     case "today":
       return items.filter((i) => open(i) && i.kind === "task" && i.due !== null && dueDay(i.due)! <= today);
-    case "week":
-      return items.filter((i) => open(i) && i.kind === "task" && i.due !== null && dueDay(i.due)! <= addDays(today, 6));
+    case "week": {
+      const last = addDays(today, 6);
+      return items.filter((i) => open(i) && i.kind === "task" && i.due !== null && dueDay(i.due)! <= last);
+    }
     case "inbox":
       return items.filter((i) => open(i) && i.source === "notes" && i.listId === null);
     case "pinned":

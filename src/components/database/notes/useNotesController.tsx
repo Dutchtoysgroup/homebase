@@ -1,25 +1,31 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as Y from "yjs";
-import { ListChecks, Bell, Repeat as RepeatIcon, Columns3, CornerDownRight, Flag, CalendarDays, List as ListIcon, MoreHorizontal, Pin, Share2, SquareCheckBig } from "lucide-react";
+import { Columns3, CalendarDays, List as ListIcon, MoreHorizontal, SquareCheckBig } from "lucide-react";
 import { addDays, dayKey, firstOfType, newId, noteListProperty, notesViewOf, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
-import { LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, topLevel, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_NAMES, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
+import { LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, topLevel, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
+import type { PageLink } from "@/lib/page-links";
 import { completeNoteTask, myRemindersAction, openNote, setReminderAction, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
 import { playSound, soundsEnabled, unlockAudio } from "@/lib/sounds";
 import { setFocusTaskAction, startFocusAction } from "@/app/focus-actions";
 import { isRunning } from "@/lib/focus-model";
 import { runFocus, useFocusState } from "@/components/focus/focus-store";
+import { prepareEditor } from "@/components/Preload";
 import { showToast } from "@/components/Toast";
 import { Popover } from "../Popover";
-import { CheckButton, DRAG, DueLabel, LabelIcon, LabelMenu, ListMenu, reminderLabel } from "../notes-parts";
+import { DRAG, LabelIcon, LabelMenu, ListMenu, reminderLabel } from "../notes-parts";
 import { t } from "@/lib/teksten";
 
-/** Eigen sleep-type voor lijsten en mappen in de zijbalk (niet te verwarren met een notitie of taak slepen). */
+import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored, TASK_FIELDS, VIEW_LABELS, Wanted, bytesToB64, isTyping, readStored, useColumnWidths } from "./shared";
+import { NoteEntry, type EntryActions } from "./NoteEntry";
+
+type OpenedNote = CachedNote & { links?: PageLink[] };
+const titleOrder = new Intl.Collator("nl", { sensitivity: "base" });
+/** Eigen sleep-type voor lijsten en mappen in de zijbalk. */
 const LIST_DRAG = "application/x-homebase-lijst";
-import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored, TASK_FIELDS, VIEW_LABELS, Wanted, bytesToB64, isTyping, noteDate, readStored, useColumnWidths } from "./shared";
 
 /**
  * De logica van Notities & taken (TickTickView): bronnen, filters, acties, toetsenbord en het cachen van notities.
@@ -34,9 +40,9 @@ export function useNotesController(props: NotesProps) {
   /** Een eigen to-do (Notities of To Do) die bij een item op een bord kan horen (1.50). */
   const canLinkItem = (i: NoteItem) => Boolean(itemLinks) && i.kind === "task" && (i.source === "notes" || i.source === "todo") && editableOf(i);
   /** Een item dat niet in je eigen lijsten staat (toegewezen op een bord, of met je gedeeld): via de server. */
-  const remote = (i: NoteItem) => i.source === "assigned" || i.source === "shared";
+  const remote = useCallback((i: NoteItem) => i.source === "assigned" || i.source === "shared", []);
   const reloadRemote = (i: NoteItem) => (i.source === "shared" ? shared?.reload() : assigned?.reload());
-  const srcOf = (i: NoteItem) => (i.source === "todo" ? sources.find((x) => x.listId === i.listId) : undefined);
+  const srcOf = useCallback((i: NoteItem) => (i.source === "todo" ? sources.find((x) => x.listId === i.listId) : undefined), [sources]);
   const srcByList = (key: string) => sources.find((x) => x.listId === key);
   const full = mode === "full";
   const router = useRouter();
@@ -48,7 +54,7 @@ export function useNotesController(props: NotesProps) {
   // Labels (#35): de keuzes van het meerkeuzeveld Labels.
   const labelProp = noteLabelsProperty(schema);
   const labelOptions: Option[] = useMemo(() => labelProp?.options ?? [], [labelProp]);
-  const fullHref = (noteId?: string) => `/notities?db=${databaseId}${noteId ? `&notitie=${noteId}` : ""}`;
+  const fullHref = useCallback((noteId?: string) => `/notities?db=${databaseId}${noteId ? `&notitie=${noteId}` : ""}`, [databaseId]);
 
   const [list, setList] = useState<string>(initialList ?? "all");
   const [sorts, setSorts] = useState<Record<string, Sort>>({});
@@ -58,8 +64,6 @@ export function useNotesController(props: NotesProps) {
   const [selectedId, setSelectedId] = useState<string | null>(initialSelected ?? null);
   const [sideOpen, setSideOpen] = useState(true);
   const [query, setQuery] = useState("");
-  const deferredQuery = useDeferredValue(query);
-  const [draft, setDraft] = useState("");
   const [newList, setNewList] = useState<{ kind: ItemKind | null; name: string } | null>(null);
   const newListRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; from: HTMLElement | null } | null>(null);
@@ -70,17 +74,17 @@ export function useNotesController(props: NotesProps) {
   const [listDrag, setListDrag] = useState<{ kind: "list" | "folder"; id: string } | null>(null);
   const [listDrop, setListDrop] = useState<{ key: string; place: "before" | "after" | "inside" } | null>(null);
   const [sound, setSound] = useState(true);
-  const [note, setNote] = useState<(CachedNote & { id: string }) | null>(null);
+  const [note, setNote] = useState<(OpenedNote & { id: string }) | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [liveText, setLiveText] = useState<Record<string, string>>({});
   const [liveTime, setLiveTime] = useState<Record<string, string>>({});
   const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const layout = useColumnWidths(rootRef);
+  const layout = useColumnWidths(rootRef, sideOpen);
   const searchRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLInputElement>(null);
   const focusEditor = useRef<(() => void) | null>(null);
-  const focusOnOpen = useRef<"title" | "body" | null>(null);
+  const focusOnOpen = useRef<{ id: string; target: "title" | "body"; mayFocus?: () => boolean } | null>(null);
 
   // --- Onthouden (per database, in deze browser) -------------------------------------------------------------
   useEffect(() => {
@@ -109,8 +113,11 @@ export function useNotesController(props: NotesProps) {
   const toggleClosed = (key: string) => setClosed((c) => (c.includes(key) ? c.filter((x) => x !== key) : [...c, key]));
 
   // --- De notitie in de URL (volle scherm) ---------------------------------------------------------------------
+  const scrollingTo = useRef<string | null>(null);
   const select = useCallback(
-    (id: string | null) => {
+    (id: string | null, byKey = false) => {
+      scrollingTo.current = byKey ? id : null;
+      if (byKey || focusOnOpen.current?.id !== id) focusOnOpen.current = null;
       setSelectedId(id);
       if (!full) return;
       const url = new URL(window.location.href);
@@ -130,12 +137,17 @@ export function useNotesController(props: NotesProps) {
   }, [full]);
 
   // --- Persoonlijke herinneringen (R8): niet in de rijen, maar per persoon op de server ------------------------
-  const [reminders, setReminders] = useState<Record<string, string>>({});
+  const [reminders, setReminders] = useState<Record<string, string>>(props.initialReminders?.byId ?? {});
+  const remindersLoadedAt = useRef(props.initialReminders?.loadedAt);
   const loadReminders = useCallback(() => {
-    void myRemindersAction().then(setReminders, () => {});
+    void myRemindersAction().then((next) => {
+      setReminders((prev) => Object.keys(prev).length === Object.keys(next).length &&
+        Object.keys(next).every((key) => prev[key] === next[key]) ? prev : next);
+    }, () => {});
   }, []);
   useEffect(() => {
-    loadReminders();
+    // Bij terugnavigeren kan de pagina uit de browsercache komen. Lees dan opnieuw.
+    if (!remindersLoadedAt.current || Math.abs(Date.now() - remindersLoadedAt.current) > 5_000) loadReminders();
     const t = setInterval(() => document.visibilityState === "visible" && loadReminders(), 60_000);
     window.addEventListener("focus", loadReminders);
     return () => {
@@ -160,7 +172,7 @@ export function useNotesController(props: NotesProps) {
   const subtasks = useMemo(() => subtasksByParent(items), [items]);
   const looseItems = useMemo(() => topLevel(items), [items]);
   const apiOf = (i: NoteItem) => srcOf(i)?.api ?? api;
-  const editableOf = (i: NoteItem) => (i.source === "todo" ? Boolean(srcOf(i)?.editable) : remote(i) ? i.editable === true : editable);
+  const editableOf = useCallback((i: NoteItem) => (i.source === "todo" ? Boolean(srcOf(i)?.editable) : remote(i) ? i.editable === true : editable), [srcOf, remote, editable]);
   const textOf = useCallback(
     (i: NoteItem) =>
       liveText[i.id] ??
@@ -207,18 +219,23 @@ export function useNotesController(props: NotesProps) {
   }, [selectedId, itemById]);
 
   const visibleItems = useMemo(() => {
-    const q = deferredQuery.trim().toLowerCase();
+    const q = query.trim().toLowerCase();
     // Net afgevinkt: nog even op zijn plek (doorgestreept), zodat je ziet wat er gebeurde.
     const pool = justDone.size ? items.map((i) => (justDone.has(i.id) && i.done ? { ...i, done: false } : i)) : items;
-    const base = filterItems(pool, list, today, folderLists).map((i) => (justDone.has(i.id) ? (itemById.get(i.id) ?? i) : i));
+    const base = filterItems(pool, list, today, folderLists);
+    if (justDone.size) {
+      for (const [index, item] of base.entries()) {
+        if (justDone.has(item.id)) base[index] = itemById.get(item.id) ?? item;
+      }
+    }
     const found = q ? base.filter((i) => i.title.toLowerCase().includes(q) || textOf(i).toLowerCase().includes(q)) : base;
     const at = (i: NoteItem) => (frozen.current?.id === i.id ? frozen.current.at : i.updatedAt);
     const byDue = (a: NoteItem, b: NoteItem) => (a.due ?? "9999").localeCompare(b.due ?? "9999");
     const effective: Sort = list === "today" || list === "week" ? "due" : sort;
     const byPriority = (a: NoteItem, b: NoteItem) => b.priority - a.priority;
-    return [...found].sort((a, b) =>
+    return found.sort((a, b) =>
       effective === "title"
-        ? (a.title || "").localeCompare(b.title || "", "nl", { sensitivity: "base" })
+        ? titleOrder.compare(a.title, b.title)
         : effective === "created"
           ? b.createdAt.localeCompare(a.createdAt)
           : effective === "due"
@@ -227,7 +244,7 @@ export function useNotesController(props: NotesProps) {
               ? byPriority(a, b) || byDue(a, b) || at(b).localeCompare(at(a))
               : at(b).localeCompare(at(a)),
     );
-  }, [items, list, today, folderLists, deferredQuery, sort, textOf, justDone, itemById]);
+  }, [items, list, today, folderLists, query, sort, textOf, justDone, itemById]);
 
   /** Groepen in de lijstweergave: vastgezet, per dag (Vandaag/7 dagen), open, voltooid. */
   const groups = useMemo(() => {
@@ -239,10 +256,15 @@ export function useNotesController(props: NotesProps) {
       for (const d of days) out.push({ key: d, label: dayLabel(d, today), items: visibleItems.filter((i) => dueDay(i.due) === d) });
       return out;
     }
-    const lingering = (i: NoteItem) => justDone.has(i.id);
-    const pinned = list === "pinned" || list === "done" ? [] : visibleItems.filter((i) => i.pinned && (!i.done || lingering(i)));
-    const done = singleList ? visibleItems.filter((i) => i.kind === "task" && i.done && !lingering(i)) : [];
-    const rest = visibleItems.filter((i) => !pinned.includes(i) && !done.includes(i));
+    const pinned: NoteItem[] = [];
+    const done: NoteItem[] = [];
+    const rest: NoteItem[] = [];
+    for (const item of visibleItems) {
+      const completed = item.done && !justDone.has(item.id);
+      if (list !== "pinned" && list !== "done" && item.pinned && !completed) pinned.push(item);
+      else if (singleList && item.kind === "task" && completed) done.push(item);
+      else rest.push(item);
+    }
     if (pinned.length) out.push({ key: "pinned-group", label: "Vastgezet", items: pinned, collapsible: true });
     if (rest.length) out.push({ key: "rest", label: pinned.length ? (isTaskContext ? "Taken" : "Notities") : "", items: rest });
     if (done.length) out.push({ key: "done-group", label: "Voltooid", items: done, collapsible: true });
@@ -256,24 +278,38 @@ export function useNotesController(props: NotesProps) {
 
   // --- Notities openen: bewaren in de browser en de buren alvast ophalen ------------------------------------
   const cache = useRef(new Map<string, CachedNote>());
-  const inflight = useRef(new Map<string, Promise<CachedNote>>());
+  const inflight = useRef(new Map<string, Promise<OpenedNote>>());
   const who = useRef<{ userName: string; userId: string } | null>(null);
-  const load = useCallback((id: string): Promise<CachedNote> => {
+  const load = useCallback((id: string, withLinks = false): Promise<OpenedNote> => {
     const hit = cache.current.get(id);
     if (hit && who.current) return Promise.resolve(hit);
     const busy = inflight.current.get(id);
     if (busy) return busy;
-    const p = openNote(id)
+    const p = openNote(id, withLinks)
       .then((n) => {
         who.current = { userName: n.userName, userId: n.userId };
         if (!cache.current.has(id)) cache.current.set(id, { state: n.state, editable: n.editable });
-        return cache.current.get(id)!;
+        // Koppelingen kunnen intussen gewijzigd zijn. Gebruik ze alleen bij deze opening.
+        const doc = cache.current.get(id)!;
+        return n.links ? { ...doc, links: n.links } : doc;
       })
       .finally(() => inflight.current.delete(id));
     inflight.current.set(id, p);
     return p;
   }, []);
-  const prefetch = useCallback((id: string) => void load(id).catch(() => {}), [load]);
+  // Een snelle beweging langs twintig titels mag geen wachtrij van twintig serveracties opleveren.
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPrefetch = useCallback(() => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+  }, []);
+  const prefetch = useCallback((id: string) => {
+    cancelPrefetch();
+    if (cache.current.has(id)) return;
+    hoverTimer.current = setTimeout(() => {
+      if (document.visibilityState === "visible") void load(id).catch(() => {});
+    }, 140);
+  }, [cancelPrefetch, load]);
+  useEffect(() => cancelPrefetch, [cancelPrefetch]);
 
   useEffect(() => {
     focusEditor.current = null;
@@ -281,46 +317,62 @@ export function useNotesController(props: NotesProps) {
       setNote(null);
       return;
     }
+    cancelPrefetch();
+    prepareEditor();
     let cancelled = false;
     setNoteError(null);
-    const hit = cache.current.get(selectedId);
-    if (hit && who.current) setNote({ id: selectedId, ...hit });
-    else
-      load(selectedId).then(
-        (n) => !cancelled && setNote({ id: selectedId, ...n }),
-        () => !cancelled && setNoteError("Dit kon niet geopend worden. Misschien is het verwijderd."),
-      );
+    const show = () => {
+      const hit = cache.current.get(selectedId);
+      if (hit && who.current) setNote({ id: selectedId, ...hit });
+      else
+        load(selectedId, !!selected && (selected.source !== "shared" || editableOf(selected))).then(
+          (n) => !cancelled && setNote({ id: selectedId, ...n }),
+          () => !cancelled && setNoteError(t("notities.openenFout")),
+        );
+    };
+    // Bij ingedrukt houden van een pijl kan de selectie tientallen notities per seconde
+    // passeren. Laat de titel meelopen en open alleen de editor waar je stopt.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (scrollingTo.current === selectedId) timer = setTimeout(show, 50);
+    else show();
     const i = ordered.findIndex((r) => r.id === selectedId);
-    for (const r of [ordered[i + 1], ordered[i - 1]]) if (r) prefetch(r.id);
+    const neighbours = setTimeout(() => {
+      if (i < 0 || document.visibilityState !== "visible") return;
+      for (const r of [ordered[i + 1], ordered[i - 1]]) if (r) void load(r.id).catch(() => {});
+    }, 250);
     return () => {
+      clearTimeout(timer);
+      clearTimeout(neighbours);
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, mode, load, prefetch]);
+  }, [selectedId, mode, load, cancelPrefetch]);
 
-  // "Titel krijgt focus" geldt alleen voor wat net gemaakt is.
+  // De titel pakt de focus bij het plaatsen van het veld, de editor pas na het laden.
   useEffect(() => {
-    const t = setTimeout(() => {
-      if (focusOnOpen.current === "title") focusOnOpen.current = null;
-    }, 100);
-    return () => clearTimeout(t);
+    if (focusOnOpen.current?.target === "title" && focusOnOpen.current.id === selectedId) focusOnOpen.current = null;
   }, [selectedId]);
 
   // Wat er in de editor gebeurt: de bewaarde versie bijwerken en de lijst live laten meelopen.
   // Per notitie een eigen timer: wissel je snel van notitie, dan moet de laatste stand van de vorige nog bewaard
   // worden (anders opende hij later met oude tekst).
-  const changeTimer = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const changeTimer = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; editedAt?: string }>());
   const onDocChange = useCallback((id: string, doc: Y.Doc, local: boolean) => {
-    if (local) setLiveTime((t) => ({ ...t, [id]: new Date().toISOString() }));
-    clearTimeout(changeTimer.current.get(id));
-    changeTimer.current.set(id, setTimeout(async () => {
+    // Werk tijd en voorbeeld na het typen bij. De precieze tijd ververst ook koppelingen
+    // als er binnen dezelfde minuut een tweede @-verwijzing wordt toegevoegd.
+    const pending = changeTimer.current.get(id);
+    const editedAt = local ? new Date().toISOString() : pending?.editedAt;
+    clearTimeout(pending?.timer);
+    const timer = setTimeout(async () => {
       changeTimer.current.delete(id);
+      if (editedAt) setLiveTime((previous) => ({ ...previous, [id]: editedAt }));
       const Yjs = await import("yjs");
       const prev = cache.current.get(id);
       cache.current.set(id, { state: bytesToB64(Yjs.encodeStateAsUpdate(doc)), editable: prev?.editable ?? true });
       const text = extractText(doc).replace(/\s+/g, " ").trim().slice(0, PREVIEW);
       setLiveText((t) => (t[id] === text ? t : { ...t, [id]: text }));
-    }, 250));
+    }, 250);
+    changeTimer.current.set(id, { timer, editedAt });
   }, []);
 
   // --- Velden die pas nodig zijn als je ze gebruikt (Vastgezet, Deadline, Klaar) ------------------------------
@@ -625,10 +677,10 @@ export function useNotesController(props: NotesProps) {
 
   const creating = useRef(false);
   /** Nieuw item in de lijst die open staat. In een takencontext herkent de titel datums ("morgen", "vrijdag", "op vr", "3-12"). */
-  const create = async (rawTitle: string, focus: "title" | "body" | "stay", explicitDay?: string | null) => {
-    if (creating.current) return;
+  const create = async (rawTitle: string, focus: "title" | "stay" | { openBody: () => boolean }, explicitDay?: string | null) => {
+    if (creating.current) return false;
     const toTodo = isStatusList ? (srcByList(list) ?? null) : null;
-    if (toTodo ? !toTodo.editable : !editable) return;
+    if (toTodo ? !toTodo.editable : !editable) return false;
     creating.current = true;
     try {
       // Labels (#label) eerst, alleen in je Notities; dan herhaling ("elke maandag", "elke werkdag", …), dan datum en
@@ -648,7 +700,7 @@ export function useNotesController(props: NotesProps) {
         const p: Props = {};
         let s: DbSchema | null = schema;
         if (day || (currentOption && listKind(currentOption) === "task")) s = await ensureFields(TASK_FIELDS);
-        if (!s) return;
+        if (!s) return false;
         const due = noteDueProperty(s);
         if (day && due) p[due.id] = { start: day };
         if (listProp && currentOption) p[listProp.id] = currentOption.id;
@@ -666,7 +718,7 @@ export function useNotesController(props: NotesProps) {
         }
         row = await api.addRow({ title: parsed.title, props: p });
       }
-      if (!row) return;
+      if (!row) return false;
       if (parsed.priority) {
         const target = toTodo ? toTodo.listId : "notes";
         const ps = await ensureFields([priorityField()], target);
@@ -684,13 +736,15 @@ export function useNotesController(props: NotesProps) {
       if (focus === "stay" && mode !== "widget") {
         const id = row.id;
         setTimeout(() => listRef.current?.querySelector<HTMLElement>(`[data-note="${id}"]`)?.scrollIntoView({ block: "nearest" }), 60);
-      } else {
-        focusOnOpen.current = focus === "stay" ? "body" : focus;
+      } else if (typeof focus !== "object" || focus.openBody()) {
+        focusOnOpen.current = focus === "title" ? { id: row.id, target: "title" }
+          : { id: row.id, target: "body", mayFocus: typeof focus === "object" ? focus.openBody : undefined };
         if (mode === "widget") router.push(fullHref(row.id));
         else select(row.id);
       }
       if (repeated) showToast(`${repeatLabel(repeated.rule, repeated.day)}, eerste keer ${dayLabel(repeated.day, today).toLowerCase()}`);
       else if (parsed.day) showToast(`Deadline: ${dayLabel(parsed.day, today).toLowerCase()}`);
+      return true;
     } finally {
       creating.current = false;
     }
@@ -804,10 +858,13 @@ export function useNotesController(props: NotesProps) {
   // --- Toetsenbord ----------------------------------------------------------------------------------------
   const move = useCallback(
     (dir: 1 | -1) => {
-      const i = ordered.findIndex((r) => r.id === selectedId);
+      // Na Tab kan de focus op een andere titel staan dan de geopende notitie.
+      const focused = document.activeElement?.closest<HTMLElement>("[data-note]");
+      const from = focused && listRef.current?.contains(focused) ? focused.dataset.note : selectedId;
+      const i = ordered.findIndex((r) => r.id === from);
       const next = ordered[i < 0 ? 0 : Math.min(ordered.length - 1, Math.max(0, i + dir))];
       if (!next) return;
-      select(next.id);
+      select(next.id, true);
       listRef.current?.querySelector<HTMLElement>(`[data-note="${next.id}"]`)?.focus();
     },
     [ordered, selectedId, select],
@@ -845,12 +902,10 @@ export function useNotesController(props: NotesProps) {
       } else if (e.key === "ArrowUp" || e.key === "k") {
         e.preventDefault();
         move(-1);
-      } else if (e.key === "Enter" && selectedId && document.activeElement?.closest(".tt-notes")) {
+      } else if (e.key === "Enter" && selectedId && document.activeElement?.getAttribute("data-note") === selectedId) {
         e.preventDefault();
-        focusEditor.current?.();
-      } else if (e.key === " " && selected?.kind === "task" && document.activeElement?.closest(".tt-notes")) {
-        e.preventDefault();
-        void toggleDone(selected);
+        if (focusEditor.current) focusEditor.current();
+        else focusOnOpen.current = { id: selectedId, target: "body", mayFocus: () => document.activeElement === e.target };
       }
     };
     document.addEventListener("keydown", onKey);
@@ -955,149 +1010,47 @@ export function useNotesController(props: NotesProps) {
   })();
   const showListChip = !singleList;
 
-  const itemBody = (i: NoteItem, opts: { card?: boolean } = {}) => {
-    const opt = optionOf(i);
-    const text = i.kind === "note" || opts.card ? textOf(i) : "";
-    return (
-      <>
-        <span className="tt-note-title">
-          {i.kind === "task" && <CheckButton done={i.done} pop={justDone.has(i.id)} priority={i.priority} disabled={!editableOf(i)} onToggle={() => void toggleDone(i)} label={i.done ? "Weer openzetten" : "Afvinken"} />}
-          <span className={i.kind === "task" && i.done ? "done" : undefined}>{i.title || "Naamloos"}</span>
-          {i.kind === "note" && i.priority > 0 && <Flag aria-label={`Prioriteit ${PRIORITY_NAMES[i.priority].toLowerCase()}`} className={`tt-flag p-${i.priority}`} />}
-          {i.pinned && <Pin aria-label="Vastgezet" className="tt-pin-mark" />}
-        </span>
-        {text && <span className="tt-note-preview">{text}</span>}
-        <span className="tt-note-meta">
-          {i.kind === "task" ? <DueLabel due={i.due} today={today} done={i.done} /> : noteDate(sort === "created" ? i.createdAt : (liveTime[i.id] ?? i.updatedAt))}
-          {(() => {
-            // Subtaken (#36): bij een hoofdtaak hoeveel er af zijn; bij een losse subtaak (Vandaag, 7 dagen) de hoofdtaak.
-            const kids = subtasks.get(i.id);
-            if (kids?.length) {
-              const done = kids.filter((k) => k.done).length;
-              return (
-                <span className={"tt-meta-chip tt-sub-progress" + (done === kids.length ? " all" : "")} title={t("subtaken.voortgang", { af: done, totaal: kids.length })}>
-                  <ListChecks aria-hidden className="tt-meta-icon" />
-                  {done}/{kids.length}
-                </span>
-              );
-            }
-            const parent = i.parentId ? itemById.get(i.parentId) : undefined;
-            return parent ? (
-              <span className="tt-meta-chip tt-for-item" title={t("subtaken.hoortBij", { titel: parent.title || "Naamloos" })}>
-                <CornerDownRight aria-hidden className="tt-meta-icon" />
-                {parent.title || "Naamloos"}
-              </span>
-            ) : null;
-          })()}
-          {i.repeat && !i.done && (
-            <span className="tt-meta-chip" title={repeatLabel(i.repeat, i.due)}>
-              <RepeatIcon aria-label="Herhaalt" className="tt-meta-icon" />
-            </span>
-          )}
-          {i.reminder && !i.done && (
-            <span className="tt-meta-chip" title={`Herinnering ${reminderLabel(i.reminder, today)}`}>
-              <Bell aria-label="Herinnering" className="tt-meta-icon" />
-            </span>
-          )}
-          {showListChip && opt && (
-            <span className="tt-meta-chip">
-              <span className={`tt-dot c-${opt.color}`} aria-hidden />
-              {opt.name}
-            </span>
-          )}
-          {i.labels?.map((id) => {
-            const l = labelOptions.find((o) => o.id === id);
-            return l && l.id !== currentLabel?.id ? (
-              <span key={id} className="tt-meta-chip tt-label-chip">
-                <span className={`tt-dot c-${l.color}`} aria-hidden />#{l.name}
-              </span>
-            ) : null;
-          })}
-          {showListChip && i.source === "todo" && (
-            <span className="tt-meta-chip">
-              <SquareCheckBig aria-hidden className="tt-meta-icon" />
-              {srcOf(i)?.title || "To Do"}
-            </span>
-          )}
-          {itemLinks?.links[i.id] && (
-            <span className="tt-meta-chip tt-for-item" title={`Hoort bij ${itemLinks.links[i.id]!.title} (alleen jij ziet dit)`}>
-              <CornerDownRight aria-hidden className="tt-meta-icon" />
-              {itemLinks.links[i.id]!.title}
-            </span>
-          )}
-          {i.source === "shared" ? (
-            <span className="tt-meta-chip" title="Met je gedeeld">
-              <Share2 aria-hidden className="tt-meta-icon" />
-              {i.tag?.name}
-            </span>
-          ) : (
-            i.tag && (
-              <span className="tt-meta-chip">
-                <span className={`tt-dot c-${i.tag.color}`} aria-hidden />
-                {i.tag.name}
-              </span>
-            )
-          )}
-          {i.sharedWith?.length ? (
-            <span className="tt-meta-chip" title={`Gedeeld met ${i.sharedWith.join(", ")}`}>
-              <Share2 aria-hidden className="tt-meta-icon" />
-              {i.sharedWith.length === 1 ? `Met ${i.sharedWith[0]!.split(/\s+/)[0]}` : `Met ${i.sharedWith.length}`}
-            </span>
-          ) : null}
-        </span>
-      </>
-    );
+  // Geef de rijen een vaste verwijzing naar de acties. Werk die bij zodra React de nieuwe
+  // gegevens heeft getoond, zodat een klik altijd de laatste rechten, selectie en filters gebruikt.
+  const handlers: EntryActions = {
+    select, openMenu, prefetch, cancelPrefetch, toggleDone,
+    openWidget: (href) => router.push(href),
+    drag: (id) => {
+      setDragId(id);
+      if (!id) setDropOver(null);
+    },
   };
-
-  const noteItem = (i: NoteItem) => {
-    if (mode === "widget")
-      return (
-        <li key={i.id}>
-          {/* In de editor komt een klik op een gewone link niet aan; daarom zelf navigeren. */}
-          <a href={fullHref(i.id)} className={"tt-note" + (i.kind === "task" ? " task" : "")} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (e.preventDefault(), router.push(fullHref(i.id)))}>
-            {itemBody(i)}
-          </a>
-        </li>
-      );
-    return (
-      <li key={i.id}>
-        <div
-          role="button"
-          tabIndex={0}
-          data-note={i.id}
-          aria-haspopup="menu"
-          draggable={editableOf(i)}
-          onDragStart={(e) => {
-            e.dataTransfer.setData(DRAG, i.id);
-            e.dataTransfer.effectAllowed = "move";
-            setDragId(i.id);
-          }}
-          onDragEnd={() => (setDragId(null), setDropOver(null))}
-          className={
-            "tt-note" +
-            (i.kind === "task" ? " task" : "") +
-            (i.id === selectedId ? " active" : "") +
-            (justDone.has(i.id) ? " just-done" : "") +
-            (dragId === i.id ? " dragging" : "") +
-            (menu?.id === i.id ? " menu-open" : "")
-          }
-          onClick={() => select(i.id)}
-          onContextMenu={(e) => openMenu(i.id, e)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !full) {
-              e.preventDefault();
-              select(i.id);
-            } else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) openMenu(i.id, e);
-          }}
-          onPointerEnter={() => prefetch(i.id)}
-          onFocus={() => prefetch(i.id)}
-          aria-current={i.id === selectedId ? "true" : undefined}
-        >
-          {itemBody(i)}
-        </div>
-      </li>
-    );
-  };
+  const entryActions = useRef(handlers);
+  useLayoutEffect(() => { entryActions.current = handlers; });
+  const entry = useCallback((i: NoteItem, card: boolean, active: boolean, compact = false, batch?: number) => (
+    <NoteEntry
+      key={i.id}
+      item={i}
+      actions={entryActions}
+      card={card}
+      compact={compact}
+      batch={batch}
+      href={mode === "widget" ? fullHref(i.id) : undefined}
+      full={full}
+      editable={editableOf(i)}
+      active={active}
+      justDone={justDone.has(i.id)}
+      dragging={dragId === i.id}
+      menuOpen={menu?.id === i.id}
+      text={i.kind === "note" || card ? textOf(i) : ""}
+      today={today}
+      timestamp={sort === "created" ? i.createdAt : (liveTime[i.id] ?? i.updatedAt)}
+      opt={showListChip ? optionOf(i) : undefined}
+      sourceTitle={showListChip && i.source === "todo" ? srcOf(i)?.title || t("notities.todoLijst") : undefined}
+      kids={subtasks.get(i.id)}
+      parent={i.parentId ? itemById.get(i.parentId) : undefined}
+      labelOptions={labelOptions}
+      currentLabel={currentLabel?.id}
+      itemTitle={itemLinks?.links[i.id]?.title}
+    />
+  ), [mode, fullHref, full, editableOf, justDone, dragId, menu?.id, textOf, today, sort, liveTime, showListChip, optionOf, srcOf, subtasks, itemById, labelOptions, currentLabel?.id, itemLinks?.links]);
+  const itemBody = (i: NoteItem) => entry(i, true, i.id === selectedId);
+  const noteItem = useCallback((i: NoteItem, active = false, compact = false, batch?: number) => entry(i, false, active, compact, batch), [entry]);
 
   // --- Zijbalk ----------------------------------------------------------------------------------------------
   const sideItem = (key: string, label: string, icon: React.ReactNode, count: number | undefined, menu?: React.ReactNode) => (
@@ -1142,6 +1095,7 @@ export function useNotesController(props: NotesProps) {
   // Bord: één lijst (of Vandaag/7 dagen) op deadline; anders per lijst.
   const byDue = singleList || list === "today" || list === "week" || list === "done";
   const boardColumns: { key: string; label: string; color?: Option["color"] | null; items: NoteItem[] }[] = (() => {
+    if (listView !== "board") return [];
     if (byDue) return dueColumns(singleList ? filterItems(items, list, today) : visibleItems, today);
     const cols: { key: string; label: string; color?: Option["color"] | null; items: NoteItem[] }[] = [];
     if (list === "all") {
@@ -1168,7 +1122,7 @@ export function useNotesController(props: NotesProps) {
     moveToList(i, col === "inbox" ? null : col);
   };
 
-  const calendarItems = list === "today" || list === "week" ? filterItems(items, "all", today) : singleList ? filterItems(items, list, today) : visibleItems;
+  const calendarItems = listView !== "calendar" ? [] : list === "today" || list === "week" ? filterItems(items, "all", today) : singleList ? filterItems(items, list, today) : visibleItems;
   const wide = listView !== "list";
   const selectedTitle = (selected?.source === "todo" ? srcOf(selected)?.rows : selected?.source === "notes" ? rows : undefined)?.find((r) => r.id === selected?.id)?.title ?? selected?.title ?? "";
   /**
@@ -1178,7 +1132,7 @@ export function useNotesController(props: NotesProps) {
   const datesFor = (i: NoteItem) => i.kind === "task" || !(i.source === "notes" && optionOf(i));
   const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
-  return { subtasks, canHaveSubtasks, addSubtask, detachSubtask, labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, deferredQuery, draft, setDraft, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
+  return { subtasks, canHaveSubtasks, addSubtask, detachSubtask, labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
 }
 
 export type NotesUi = ReturnType<typeof useNotesController>;

@@ -4,6 +4,10 @@ import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPane
 import { bucketOf, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
 import { addTodoForItem, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
+import { addComment, markUpdatesSeen, toggleLike } from "@/lib/comments";
+import { db } from "@/db";
+import { updateReads } from "@/db/schema";
+import { eq } from "drizzle-orm";
 
 const TODAY = "2026-12-03";
 const task = (over: Partial<Task>): Task => ({
@@ -39,6 +43,14 @@ describe("Mijn werk: regels (R38)", () => {
     expect(bucketOf("2026-12-17", TODAY)).toBe("soon");
     expect(bucketOf("2026-12-18", TODAY)).toBe("later");
     expect(bucketOf(null, TODAY)).toBe("none");
+  });
+
+  it("de datums in de tussenkoppen volgen de vakken, ook over de jaargrens", () => {
+    const sections = myWorkSections([task({ day: "2026-12-30" }), task({ day: "2027-01-05" })], "2026-12-28");
+    expect(sections.map((s) => [s.key, s.range])).toEqual([
+      ["week", { start: "2026-12-30", end: "2027-01-04" }],
+      ["soon", { start: "2027-01-05", end: "2027-01-11" }],
+    ]);
   });
 
   it("subitems gaan voor: het hoofditem valt weg als je bij een subitem staat", () => {
@@ -99,6 +111,37 @@ describe("Mijn werk en het itempaneel op een echt bord", () => {
     const s = await itemPanel(sam, subId);
     expect(s.parent).toEqual({ id: itemId, title: "Kerstcampagne" });
     expect(s.subitems).toEqual([]);
+  });
+
+  it("geeft gesprekken alleen op verzoek mee en boekt pas na het tonen een leesbevestiging", async () => {
+    const { id } = await addComment(sam, itemId, { body: "Een voorstel" }, { notify: false });
+    await addComment(sam, itemId, { body: "Een reactie", parentId: id }, { notify: false });
+    await toggleLike(sam, id);
+    const reads = () => db.select().from(updateReads).where(eq(updateReads.pageId, itemId));
+    expect((await itemPanel(sam, itemId)).updates).toBeNull();
+    const item = await itemPanel(sam, itemId, "updates");
+    expect(item.document).toBeNull();
+    expect(item.updates?.threads).toMatchObject([{
+      body: "Een voorstel", likedBy: ["Sam"], likedByMe: true,
+      replies: [{ body: "Een reactie", likedBy: [], likedByMe: false }],
+    }]);
+    expect(await reads()).toHaveLength(0);
+    await markUpdatesSeen(sam, itemId);
+    expect(await reads()).toMatchObject([{ pageId: itemId, userId: sam.id }]);
+  });
+
+  it("levert de tekst voor het tabblad Document zonder de gesprekken", async () => {
+    const item = await itemPanel(sam, itemId, "document");
+    expect(item.document).toMatchObject({ editable: true, userName: sam.name, userId: sam.id });
+    expect(item.updates).toBeNull();
+    expect((await itemPanel(sam, itemId)).document).toBeNull();
+  });
+
+  it("geeft ook met updates of document geen informatie uit een privébord aan een ander", async () => {
+    const other = await upsertUserFromLogin({ entraOid: `ander-${Date.now()}`, email: `ander-${Date.now()}@test.local`, name: "Alex" });
+    await expect(itemPanel(other, itemId, "updates")).rejects.toBeInstanceOf(AccessError);
+    await expect(itemPanel(other, itemId, "document")).rejects.toBeInstanceOf(AccessError);
+    await expect(markUpdatesSeen(other, itemId)).rejects.toBeInstanceOf(AccessError);
   });
 
   it("itemPanel weigert iets dat geen item is", async () => {

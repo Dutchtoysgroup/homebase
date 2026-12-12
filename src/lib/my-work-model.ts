@@ -19,6 +19,8 @@ export type MyWorkKey = "overdue" | "today" | "tomorrow" | "week" | "soon" | "la
 export interface MyWorkSection {
   key: MyWorkKey;
   label: string;
+  /** Werkelijke datums van de twee schuivende periodes na morgen. */
+  range?: { start: string; end: string };
   /** Standaard ingeklapt (Later en Zonder datum). */
   collapsed: boolean;
   items: Task[];
@@ -46,11 +48,14 @@ export function bucketOf(day: string | null, today: string): MyWorkKey {
   return dayBucket(today)(day);
 }
 
+const FIRST_PERIOD_END = 7;
+const SECOND_PERIOD_END = 14;
+
 // Bereken de datumgrenzen één keer voor de hele lijst.
 function dayBucket(today: string) {
   const tomorrow = addDays(today, 1);
-  const week = addDays(today, 7);
-  const soon = addDays(today, 14);
+  const week = addDays(today, FIRST_PERIOD_END);
+  const soon = addDays(today, SECOND_PERIOD_END);
   return (day: string | null): MyWorkKey => {
     if (!day) return "none";
     if (day < today) return "overdue";
@@ -101,7 +106,10 @@ export function myWorkSections(tasks: Task[], today: string): MyWorkSection[] {
     const ids = [...items.filter((t) => t.kind === "item").map((t) => t.id), ...sectionHeads.map((h) => h.id)];
     const sectionUnder = Object.fromEntries(ids.flatMap((id) => (under.has(id) ? [[id, under.get(id)!]] : [])));
     const count = items.length + Object.values(sectionUnder).reduce((n, l) => n + l.length, 0);
-    return { key, label: MY_WORK_LABELS[key], collapsed: key === "later" || key === "none", items, under: sectionUnder, heads: sectionHeads, count };
+    const range = key === "week"
+      ? { start: addDays(today, 2), end: addDays(today, FIRST_PERIOD_END) }
+      : key === "soon" ? { start: addDays(today, FIRST_PERIOD_END + 1), end: addDays(today, SECOND_PERIOD_END) } : undefined;
+    return { key, label: MY_WORK_LABELS[key], range, collapsed: key === "later" || key === "none", items, under: sectionUnder, heads: sectionHeads, count };
   }).filter((s) => s.count > 0);
 }
 

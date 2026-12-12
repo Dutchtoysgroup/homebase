@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createRow, getDatabase } from "@/lib/databases";
-import { dbSchemaSchema } from "@/lib/db-model";
+import { dbSchemaSchema } from "@/lib/db-validation";
 import {
   dayLabel,
   dueColumns,

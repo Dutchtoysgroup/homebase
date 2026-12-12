@@ -5,7 +5,8 @@ import { pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { createRow } from "./databases";
-import { dbSchemaSchema, FORM_TYPES, type FormAudience, type Option, type PropertyType } from "./db-model";
+import { dbSchemaSchema } from "./db-validation";
+import { FORM_TYPES, type FormAudience, type Option, type PropertyType } from "./db-model";
 
 /**
  * Formulieren (zoals Notion Forms en Monday WorkForms). Een formulier is een weergave van een database; elke

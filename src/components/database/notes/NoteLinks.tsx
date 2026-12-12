@@ -21,18 +21,22 @@ const directionIcon = (d: PageLink["direction"]) =>
  * Koppelingen (#37): wat bij deze notitie of taak hoort. Een koppeling is een @-verwijzing in de tekst; Koppelen zet
  * er een onderaan, het kruisje haalt de verwijzingen naar elkaar weer weg. Wat je zelf met @ typt, staat hier ook.
  */
-export function NoteLinks({ pageId, editable, refreshKey, onOpen }: { pageId: string; editable: boolean; refreshKey?: string; onOpen: (id: string) => void }) {
-  const [links, setLinks] = useState<PageLink[] | null>(null);
+export function NoteLinks({ pageId, initial, editable, refreshKey, onOpen }: { pageId: string; initial?: PageLink[]; editable: boolean; refreshKey?: string; onOpen: (id: string) => void }) {
+  const [links, setLinks] = useState<PageLink[] | null>(initial ?? null);
   const [reload, setReload] = useState(0);
+  const previousReload = useRef(reload);
   useEffect(() => {
+    if (initial && !refreshKey && !reload) return;
     let stale = false;
     // Na typen even wachten tot de editor opsloeg; een nieuwe @-verwijzing staat dan ook in de koppelingen.
-    const timer = setTimeout(() => getPageLinksAction(pageId).then((r) => !stale && r.ok && setLinks(r.links), () => {}), refreshKey ? 1500 : 0);
+    const delay = reload === previousReload.current && refreshKey ? 1500 : 0;
+    previousReload.current = reload;
+    const timer = setTimeout(() => getPageLinksAction(pageId).then((r) => !stale && r.ok && setLinks(r.links), () => {}), delay);
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [pageId, refreshKey, reload]);
+  }, [pageId, initial, refreshKey, reload]);
   if (!links) return null;
   if (!links.length && !editable) return null;
 

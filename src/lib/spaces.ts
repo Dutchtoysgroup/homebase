@@ -198,7 +198,8 @@ export async function transferTeamWork(actor: CurrentUser, spaceId: string, from
   if (!to.length) throw new AccessError("Wie het werk overneemt, moet lid zijn van de ruimte.");
   if (!to[0].active) throw new AccessError("Het account van deze collega staat uit.");
 
-  const { dbSchemaSchema, firstOfType, isFinishedGroup, isSubitemRow, schemaForLevel, statusGroupOf } = await import("./db-model");
+  const { dbSchemaSchema } = await import("./db-validation");
+  const { firstOfType, isFinishedGroup, isSubitemRow, schemaForLevel, statusGroupOf } = await import("./db-model");
   const { updateRow } = await import("./databases");
   const rows = await db.execute<{ id: string; props: Record<string, unknown> | null; db_schema: unknown }>(sql`
     SELECT r.id, r.props, d.db_schema

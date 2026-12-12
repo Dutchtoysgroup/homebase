@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { Property, PropValue, Row } from "@/lib/db-model";
 import { copyText, inRange, isPastable, normRange, parseCellText, parseTsv, toTsv, type GridRange } from "@/lib/grid-model";
 import type { DatabaseApi } from "@/components/database/useDatabase";
@@ -38,19 +38,11 @@ export function useGrid(opts: {
   readOnly: Set<string>;
   /** Nieuwe items bij plakken onder de laatste regel: met deze waarden (de groep). */
   newRowProps?: Record<string, PropValue>;
-  /** Zoveel regels staan er op het scherm (de rest komt bij scrollen, R5). */
-  visible?: number;
 }) {
   const { api, rows, columns, people, editable, readOnly, newRowProps } = opts;
-  const visible = Math.min(opts.visible ?? rows.length, rows.length);
   const [active, setActive] = useState<Pos | null>(null);
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const tableRef = useRef<HTMLTableElement | null>(null);
-  const [tableEl, setTableEl] = useState<HTMLTableElement | null>(null);
-  const setTable = useCallback((el: HTMLTableElement | null) => {
-    tableRef.current = el;
-    setTableEl(el);
-  }, []);
   const range: GridRange | null = active ? normRange(anchor ?? active, active) : null;
   const maxC = columns.length;
 
@@ -69,13 +61,13 @@ export function useGrid(opts: {
 
   const select = useCallback(
     (p: Pos, extend = false) => {
-      const next = { r: Math.max(0, Math.min(visible - 1, p.r)), c: Math.max(0, Math.min(maxC, p.c)) };
+      const next = { r: Math.max(0, Math.min(rows.length - 1, p.r)), c: Math.max(0, Math.min(maxC, p.c)) };
       if (extend) setAnchor((a) => a ?? active ?? next);
       else setAnchor(null);
       setActive(next);
       focusCell(next);
     },
-    [visible, maxC, active, focusCell],
+    [rows.length, maxC, active, focusCell],
   );
 
   const prop = (c: number): Property | null => (c === 0 ? null : columns[c - 1] ?? null);
@@ -84,7 +76,7 @@ export function useGrid(opts: {
     const p = prop(c);
     return p ? isPastable(p) && !readOnly.has(p.id) : true;
   };
-  const names = Object.fromEntries(people.map((p) => [p.id, p.name]));
+  const names = useMemo(() => Object.fromEntries(people.map((p) => [p.id, p.name])), [people]);
   const valueAt = (row: Row, c: number): PropValue => (c === 0 ? row.title : (row.props[columns[c - 1]!.id] ?? null));
   const textAt = (row: Row, c: number) => (c === 0 ? row.title : copyText(columns[c - 1]!, row.props[columns[c - 1]!.id], names));
 
@@ -290,31 +282,25 @@ export function useGrid(opts: {
     }
   };
 
-  const cellProps = (r: number, c: number) => ({
-    "data-r": r,
-    "data-c": c,
-    tabIndex: active && active.r === r && active.c === c ? 0 : -1,
-    "aria-selected": inRange(range, r, c) || undefined,
-    className: [active && active.r === r && active.c === c ? "is-active" : "", range && (range.r2 > range.r1 || range.c2 > range.c1) && inRange(range, r, c) ? "is-in-range" : ""].filter(Boolean).join(" "),
-  });
-
-  const tableProps = {
-    ref: setTable,
-    onBlur: (e: React.FocusEvent) => {
-      // Weg uit de tabel (en niet naar een uitklapvenster van een cel): selectie weg.
-      const to = e.relatedTarget as Node | null;
-      if (to && (tableRef.current?.contains(to) || (to as HTMLElement).closest?.(".popover, [role=dialog], .pop"))) return;
-      if (!to) return;
-      setActive(null);
-      setAnchor(null);
-    },
+  const cellProps = (r: number, c: number, base: string) => {
+    const current = active?.r === r && active.c === c;
+    const selected = inRange(range, r, c);
+    const multi = selected && range && (range.r2 > range.r1 || range.c2 > range.c1);
+    return {
+      "data-r": r,
+      "data-c": c,
+      tabIndex: current ? 0 : -1,
+      "aria-selected": selected || undefined,
+      className: base + (current ? " is-active" : "") + (multi ? " is-in-range" : ""),
+    };
   };
 
   // Toetsen, kopiëren en plakken rechtstreeks op de tabel: zo komt de editor eromheen er niet tussen.
   const handlers = useRef({ onKeyDown, onMouseDown, copy, paste, onCell });
   handlers.current = { onKeyDown, onMouseDown, copy, paste, onCell };
-  useEffect(() => {
-    const table = tableEl;
+  // React koppelt de luisteraars bij het plaatsen van de tabel en ruimt ze op bij inklappen.
+  const setTable = useCallback((table: HTMLTableElement | null) => {
+    tableRef.current = table;
     if (!table) return;
     const key = (e: KeyboardEvent) => handlers.current.onKeyDown(e);
     const down = (e: MouseEvent) => handlers.current.onMouseDown(e);
@@ -333,12 +319,25 @@ export function useGrid(opts: {
     table.addEventListener("copy", onCopy);
     table.addEventListener("paste", onPaste);
     return () => {
+      tableRef.current = null;
       table.removeEventListener("keydown", key);
       table.removeEventListener("mousedown", down);
       table.removeEventListener("copy", onCopy);
       table.removeEventListener("paste", onPaste);
     };
-  }, [tableEl]);
+  }, []);
+
+  const tableProps = {
+    ref: setTable,
+    onBlur: (e: React.FocusEvent) => {
+      // Weg uit de tabel (en niet naar een uitklapvenster van een cel): selectie weg.
+      const to = e.relatedTarget as Node | null;
+      if (to && (tableRef.current?.contains(to) || (to as HTMLElement).closest?.(".popover, [role=dialog], .pop"))) return;
+      if (!to) return;
+      setActive(null);
+      setAnchor(null);
+    },
+  };
 
   /** Wat er van de actieve cel en de selectie op regel `r` valt (zodat een regel weet of hij opnieuw moet). */
   const rowKey = (r: number) => {

@@ -4,7 +4,7 @@ import { and, eq, gt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pagePresence, pageVersions, pages, users } from "@/db/schema";
 import { can } from "./permissions";
-import { AccessError, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser, type PageAccess } from "./access";
 import { extractText, FRAGMENT, fromBase64, personMentions, toBase64 } from "./yjs-text";
 import { compressVersionDoc } from "./doc-codec";
 
@@ -56,10 +56,19 @@ export async function loadDocWithMeta(user: CurrentUser, pageId: string): Promis
  * Een notitie openen in de TickTick-weergave: het document en of je mag bewerken, in één ronde. Dezelfde
  * rechtencontrole als het openen van de pagina zelf.
  */
-export async function openNote(user: CurrentUser, pageId: string): Promise<{ state: string | null; editable: boolean }> {
+export async function openNote(user: CurrentUser, pageId: string, withLinks = false) {
   const access = await getPageAccess(user, pageId);
+  const [note, links] = await Promise.all([
+    noteForRow(access),
+    withLinks ? import("./page-links").then((m) => m.linksForPage(user, access)).catch(() => undefined) : undefined,
+  ]);
+  return { ...note, ...(links && { links }) };
+}
+
+/** Alleen voor de rij waarvoor de aanroeper al toegang heeft vastgesteld. */
+export async function noteForRow(access: PageAccess) {
   if (access.page.kind !== "row") throw new AccessError("Dit is geen notitie.");
-  const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
+  const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, access.page.id));
   return { state: row?.doc ? toBase64(row.doc) : null, editable: can.edit(access.level) && !access.page.deletedAt };
 }
 

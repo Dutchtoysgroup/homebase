@@ -1,6 +1,6 @@
 "use client";
 
-import "@blocknote/mantine/style.css";
+import "./blocknote.css";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";

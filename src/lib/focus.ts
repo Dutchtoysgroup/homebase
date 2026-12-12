@@ -1,8 +1,9 @@
 import "server-only";
+import { cache } from "react";
 import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { focusSessions, pages, users } from "@/db/schema";
-import { AccessError, getPageAccess, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, getUserCached, type CurrentUser } from "./access";
 import { localParts } from "./automation-model";
 import {
   advance,
@@ -147,6 +148,17 @@ async function checkPage(user: CurrentUser, pageId: string | null | undefined) {
   const access = await getPageAccess(user, pageId);
   if (access.page.deletedAt) throw new AccessError("Deze taak staat in de prullenbak.");
 }
+
+/** De werkplek heeft het gebruikersrecord al opgehaald. Een lege of klaarstaande
+ * timer kan meteen mee. Een actieve timer of gekoppelde taak controleren we pas
+ * bij het openen, zodat vooruitladen geen fase kan afronden. */
+export const idleFocus = cache(async (user: CurrentUser): Promise<FocusSnapshot | null> => {
+  const account = await getUserCached(user.id);
+  if (!user.active || !account?.active) return null;
+  const timer = parseTimer(account.focusTimer);
+  if (timer?.pageId || isRunning(timer)) return null;
+  return snapshot(user, timer, parseFocusSettings(account.focusSettings), Date.now());
+});
 
 /** Stand van zaken: instellingen, timer, taak en cijfers (rondt af wat al voorbij is). */
 export async function getFocus(user: CurrentUser, now = Date.now()): Promise<FocusSnapshot> {

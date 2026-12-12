@@ -38,6 +38,7 @@ import {
   editCommentAction,
   findMentionTargets,
   listCommentsAction,
+  markUpdatesSeenAction,
   pinCommentAction,
   resolveCommentAction,
   toggleLikeAction,
@@ -745,11 +746,13 @@ function Thread({
 export function Comments({
   pageId,
   variant,
+  initial = null,
 }: {
   pageId: string;
   variant: "page" | "item";
+  initial?: CommentList | null;
 }) {
-  const [data, setData] = useState<CommentList | null>(null);
+  const [data, setData] = useState(initial);
   const [showResolved, setShowResolved] = useState(false);
   const scrolled = useRef(false);
 
@@ -768,7 +771,8 @@ export function Comments({
   }, [pageId]);
 
   useEffect(() => {
-    load();
+    if (!initial) load();
+    else if (initial.threads.length) void markUpdatesSeenAction(pageId).catch(() => {});
     const refresh = () => document.visibilityState === "visible" && load();
     const t = setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);
@@ -776,7 +780,7 @@ export function Comments({
       clearInterval(t);
       window.removeEventListener("focus", refresh);
     };
-  }, [load]);
+  }, [load, initial, pageId]);
 
   // Vanuit een melding: naar die reactie scrollen (ook als hij in een opgelost gesprek zit).
   useEffect(() => {

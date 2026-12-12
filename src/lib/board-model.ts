@@ -12,7 +12,6 @@
  * - Wie volledige toegang tot het bord heeft, ziet en bewerkt alles en beheert de regels.
  * - Een verborgen kolom of groep verdwijnt op de server uit alles wat je krijgt (schema, rijen, API, zoeken, taken).
  */
-import { z } from "zod";
 import type { DbSchema, Property, Props, Row } from "./db-model";
 
 export const RULE_TARGETS = ["column", "group"] as const;
@@ -27,13 +26,6 @@ export interface BoardRule {
   /** Wie hem mag aanpassen. null = iedereen die het bord mag bewerken (en hem ziet). */
   editors: string[] | null;
 }
-
-export const boardRuleInput = z.object({
-  targetType: z.enum(RULE_TARGETS),
-  targetId: z.string().min(1).max(40),
-  viewers: z.array(z.uuid()).max(200).nullable(),
-  editors: z.array(z.uuid()).max(200).nullable(),
-});
 
 /** Wat één gebruiker binnen een bord mag. */
 export interface BoardPerms {

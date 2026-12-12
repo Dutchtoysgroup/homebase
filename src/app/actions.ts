@@ -91,17 +91,17 @@ export async function pullDocUpdates(pageId: string, stateVector: string | null,
 }
 
 /** TickTick-weergave: een notitie openen in de editor rechts. */
-export async function openNote(pageId: string) {
+export async function openNote(pageId: string, withLinks = false) {
   const user = await requireUser();
-  const note = await docs.openNote(user, id.parse(pageId));
+  const note = await docs.openNote(user, id.parse(pageId), withLinks === true);
   return { ...note, userName: user.name, userId: user.id };
 }
 
-/** Itempaneel (?item=): alles om een item rechts in beeld te tonen. Geen toegang = null. */
-export async function getItemPanel(rowId: string) {
+/** Itempaneel (?item=), met de inhoud voor het tabblad dat opengaat. */
+export async function getItemPanel(rowId: string, tab?: "updates" | "document") {
   const user = await requireUser();
   try {
-    return { ok: true as const, item: await dbs.itemPanel(user, id.parse(rowId)) };
+    return { ok: true as const, item: await dbs.itemPanel(user, id.parse(rowId), tab === "updates" || tab === "document" ? tab : undefined) };
   } catch (e) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
@@ -130,7 +130,7 @@ export async function getMyWork() {
  * Mijn werk: snel een to-do erbij (tekst zoals "Briefing sturen morgen !!"). Met `itemId` hoort de to-do bij dat item
  * op een bord (1.50); alleen jij ziet hem.
  */
-export async function quickAddMyWork(text: string, itemId?: string) {
+export async function quickAddMyWork(text: string, itemId?: string, refresh = false) {
   const user = await requireUser();
   const { parseQuickAdd, PRIORITY_NAMES } = await import("@/lib/notes-model");
   const { localParts } = await import("@/lib/automation-model");
@@ -148,7 +148,10 @@ export async function quickAddMyWork(text: string, itemId?: string) {
     const priority = PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag";
     await notes.updateNote(user, { id: row.id, priority }).catch(() => {});
   }
-  return { ok: true as const, id: row.id };
+  // Mijn werk krijgt de bijgewerkte lijst meteen. Het commandopalet heeft alleen het id nodig.
+  // Een mislukte verversing mag de al opgeslagen to-do niet als mislukt laten zien.
+  const tasks = refresh === true ? await dbs.myTasks(user).catch(() => null) : null;
+  return { ok: true as const, id: row.id, tasks };
 }
 
 /** Mijn werk: de naam van een to-do of item aanpassen, direct in de lijst. */
@@ -813,6 +816,12 @@ export async function listCommentsAction(pageId: string) {
   });
 }
 
+/** Alleen voor bij het openen meegeleverde gesprekken, nadat ze in beeld zijn gekomen. */
+export async function markUpdatesSeenAction(pageId: string) {
+  const user = await requireUser();
+  await (await commentsLib()).markUpdatesSeen(user, id.parse(pageId));
+}
+
 export async function toggleLikeAction(commentId: string) {
   const user = await requireUser();
   return commentAction(async () => (await commentsLib()).toggleLike(user, id.parse(commentId)));
@@ -904,11 +913,6 @@ export async function createFromTemplateAction(databaseId: string, templateId: s
 export async function propertyUsageAction(databaseId: string, propertyId: string) {
   const user = await requireUser();
   return (await import("@/lib/property-usage")).propertyUsage(user, id.parse(databaseId), z.string().min(1).max(40).parse(propertyId));
-}
-
-export async function getBacklinksAction(pageId: string) {
-  const user = await requireUser();
-  return commentAction(async () => ({ links: await (await import("@/lib/backlinks")).getBacklinks(user, id.parse(pageId)) }));
 }
 
 /** Koppelingen (#37): wat bij deze notitie, taak of pagina hoort, in beide richtingen. */

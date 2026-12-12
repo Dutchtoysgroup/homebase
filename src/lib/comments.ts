@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
 import { commentLikes, comments, files, pages, spaceMembers, spaces, updateReads, users } from "@/db/schema";
-import { AccessError, getPageAccess, pageAudience, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, getPageAccessCached, pageAudience, type CurrentUser, type PageAccess } from "./access";
 import { can } from "./permissions";
 import { notify } from "./notifications";
 import { describeFileValue, isFileLink, parseFileRef, type DbSchema } from "./db-model";
@@ -86,7 +86,12 @@ const resolver = alias(users, "resolver");
 const pinner = alias(users, "pinner");
 
 export async function listComments(user: CurrentUser, pageId: string): Promise<CommentList> {
-  const access = await getPageAccess(user, pageId);
+  return commentsForPage(user, await getPageAccessCached(user, pageId));
+}
+
+/** Ook bruikbaar in het itempaneel na de rechtencontrole voor dezelfde gebruiker en pagina. */
+export async function commentsForPage(user: CurrentUser, access: PageAccess): Promise<CommentList> {
+  const pageId = access.page.id;
   const rows = await db
     .select({
       id: comments.id,
@@ -113,15 +118,28 @@ export async function listComments(user: CurrentUser, pageId: string): Promise<C
     .where(eq(comments.pageId, pageId))
     .orderBy(asc(comments.createdAt));
   const ids = rows.map((r) => r.id);
-  const [likes, reads] = await Promise.all([
+  const mentionIds = [...new Set(rows.flatMap((r) => r.mentions ?? []))];
+  const teamIds = [...new Set(rows.flatMap((r) => r.teamMentions ?? []))];
+  const [likes, reads, people, teams] = await Promise.all([
     ids.length
       ? db.select({ commentId: commentLikes.commentId, userId: commentLikes.userId, name: users.name }).from(commentLikes).innerJoin(users, eq(users.id, commentLikes.userId)).where(inArray(commentLikes.commentId, ids)).orderBy(asc(commentLikes.createdAt))
       : [],
     ids.length
       ? db.select({ userId: updateReads.userId, name: users.name, seenAt: updateReads.seenAt }).from(updateReads).innerJoin(users, eq(users.id, updateReads.userId)).where(eq(updateReads.pageId, pageId))
       : [],
+    mentionIds.length ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, mentionIds)) : [],
+    teamIds.length ? db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(inArray(spaces.id, teamIds)) : [],
   ]);
 
+  const likesByComment = new Map<string, string[]>();
+  const myLikes = new Set<string>();
+  for (const like of likes) {
+    const names = likesByComment.get(like.commentId);
+    if (names) names.push(like.name);
+    else likesByComment.set(like.commentId, [like.name]);
+    if (like.userId === user.id) myLikes.add(like.commentId);
+  }
+  reads.sort((a, b) => a.name.localeCompare(b.name, "nl"));
   const manage = can.manage(access.level);
   const item = (r: (typeof rows)[number]): CommentItem => ({
     id: r.id,
@@ -140,21 +158,15 @@ export async function listComments(user: CurrentUser, pageId: string): Promise<C
     canDelete: r.authorId === user.id || manage,
     teams: r.teamMentions ?? [],
     attachments: r.attachments ?? [],
-    likedBy: likes.filter((l) => l.commentId === r.id).map((l) => l.name),
-    likedByMe: likes.some((l) => l.commentId === r.id && l.userId === user.id),
-    seenBy: reads.filter((x) => x.userId !== r.authorId && x.seenAt >= r.createdAt).map((x) => x.name).sort((a, b) => a.localeCompare(b, "nl")),
+    likedBy: likesByComment.get(r.id) ?? [],
+    likedByMe: myLikes.has(r.id),
+    seenBy: reads.filter((x) => x.userId !== r.authorId && x.seenAt >= r.createdAt).map((x) => x.name),
   });
   const threads = new Map<string, CommentThread>();
   for (const r of rows) {
     if (!r.parentId) threads.set(r.id, { ...item(r), replies: [], pinnedAt: r.pinnedAt?.toISOString() ?? null, pinnedByName: r.pinnedAt ? r.pinnedByName : null });
   }
   for (const r of rows) if (r.parentId) threads.get(r.parentId)?.replies.push(item(r));
-  const mentionIds = [...new Set(rows.flatMap((r) => r.mentions ?? []))];
-  const teamIds = [...new Set(rows.flatMap((r) => r.teamMentions ?? []))];
-  const [people, teams] = await Promise.all([
-    mentionIds.length ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, mentionIds)) : [],
-    teamIds.length ? db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(inArray(spaces.id, teamIds)) : [],
-  ]);
   // Vastgezette gesprekken eerst (laatst vastgezet bovenaan), daarna in volgorde.
   const list = [...threads.values()];
   const pinned = list.filter((t) => t.pinnedAt).sort((a, b) => b.pinnedAt!.localeCompare(a.pinnedAt!));

@@ -6,7 +6,8 @@
  * Elke rij is een pagina (kind "row") onder de database, met waarden per veld-id in `props`.
  * De titel van een rij is de paginatitel; die is geen apart veld.
  */
-import { z } from "zod";
+import type { DbSchema, Filter, Option, Property, View } from "./db-validation";
+export type { DbSchema, Filter, FormConfig, Option, Property, Sort, View } from "./db-validation";
 
 // ---------------------------------------------------------------------------------------------
 // Velden
@@ -14,6 +15,15 @@ import { z } from "zod";
 
 export const COLORS = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"] as const;
 export type Color = (typeof COLORS)[number];
+const PERSON_COLORS = COLORS.filter((c) => c !== "gray");
+
+/** Een vaste kleur bij een tekst (een persoon), zodat iemand overal dezelfde kleur heeft. */
+export function colorFor(key: string): Color {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return PERSON_COLORS[h % PERSON_COLORS.length]!;
+}
+
 export const COLOR_LABELS: Record<Color, string> = {
   gray: "Grijs",
   brown: "Bruin",
@@ -165,63 +175,6 @@ export function summarizeNumbers(values: unknown[], fn: NumberSummary = "sum"): 
   }
 }
 
-const id = z.string().min(1).max(40);
-const optionSchema = z.object({
-  id,
-  name: z.string().max(100),
-  color: z.enum(COLORS),
-  group: z.enum(STATUS_GROUPS).optional(),
-  /** Notities en taken (scherm Notities): is deze lijst voor notities of taken, in welke map, en welke weergave. */
-  kind: z.enum(["note", "task"]).optional(),
-  folder: id.optional(),
-  view: z.enum(["list", "board", "calendar"]).optional(),
-  /**
-   * Bord: archiefgroep (R5). Standaard dicht, en de items worden pas geladen als je hem openklapt, zodat een groot
-   * archief een bord niet traag maakt.
-   */
-  archive: z.boolean().optional(),
-});
-export type Option = z.infer<typeof optionSchema>;
-
-const propertySchema = z.object({
-  id,
-  name: z.string().max(100),
-  type: z.enum(PROPERTY_TYPES),
-  options: z.array(optionSchema).max(200).optional(),
-  /** Mappen voor de opties (lijsten op het scherm Notities), in volgorde. */
-  folders: z.array(z.object({ id, name: z.string().max(60) })).max(30).optional(),
-  /** Relatie: met welke database. */
-  relation: z.object({ databaseId: z.uuid() }).optional(),
-  /**
-   * Subitems (zoals in Monday en de sub-items van Notion): deze relatie naar de eigen database wijst naar het
-   * hoofditem. Een bord toont zulke rijen onder hun hoofditem in plaats van los in een groep.
-   */
-  subitems: z.boolean().optional(),
-  /**
-   * Op een bord met subitems: hoort deze kolom bij de items, bij de subitems, of (leeg) bij allebei. Zo heeft een
-   * subitem eigen kolommen, zoals in Monday, terwijl alles in één database blijft (rechten, zoeken, automatiseringen).
-   */
-  level: z.enum(["item", "subitem"]).optional(),
-  /** Afhankelijkheden (tijdlijn): deze relatie naar de eigen database betekent "wacht op". */
-  dependsOn: z.boolean().optional(),
-  /** Samentelling: via welke relatie, welk veld daar (of "title"), en hoe. */
-  /** `onlyOpen`: alleen gekoppelde rijen die nog niet klaar of gestopt zijn (R7). */
-  rollup: z.object({ relation: id, target: id, fn: z.enum(ROLLUP_FNS), onlyOpen: z.boolean().optional() }).optional(),
-  /** Formule, zie src/lib/formula.ts. */
-  formula: z.object({ expression: z.string().max(2000) }).optional(),
-  /** ID: voorvoegsel, bijvoorbeeld "TAAK" geeft TAAK-12. */
-  idPrefix: z.string().max(10).optional(),
-  /** Getal: hoe tonen. */
-  numberFormat: z.enum(NUMBER_FORMATS).optional(),
-  /** Getal: eigen eenheid achter het getal (bij gewone getallen), bijvoorbeeld "stuks" of "uur". */
-  numberUnit: z.string().trim().max(12).optional(),
-  /** Getal: wat er op een bord onder de groep staat (som, gemiddelde, …). */
-  numberSummary: z.enum(NUMBER_SUMMARIES).optional(),
-  /** Keuze of status: de keuze (id) die een nieuwe rij krijgt als er niets is ingevuld, zoals de standaard in Notion. */
-  defaultOption: id.optional(),
-});
-export type Property = z.infer<typeof propertySchema>;
-
 // ---------------------------------------------------------------------------------------------
 // Weergaven
 // ---------------------------------------------------------------------------------------------
@@ -272,121 +225,6 @@ export const FILTER_OPS = [
   "inGroup",
 ] as const;
 export type FilterOp = (typeof FILTER_OPS)[number];
-
-const filterSchema = z.object({
-  /** Veld-id, of "title". */
-  property: id,
-  op: z.enum(FILTER_OPS),
-  value: z.unknown().optional(),
-});
-export type Filter = z.infer<typeof filterSchema>;
-
-const sortSchema = z.object({ property: id, dir: z.enum(["asc", "desc"]) });
-export type Sort = z.infer<typeof sortSchema>;
-
-const formSchema = z.object({
-  title: z.string().max(200).default(""),
-  description: z.string().max(2000).default(""),
-  /** Vragen, in volgorde. `property` is een veld-id, of "title" voor de naam van de nieuwe rij. */
-  questions: z
-    .array(z.object({ property: id, label: z.string().max(200).optional(), help: z.string().max(500).optional(), required: z.boolean().default(false) }))
-    .max(40)
-    .default([]),
-  /** Wie hem mag invullen. "everyone" kan alleen iemand met volledige toegang aanzetten. */
-  audience: z.enum(FORM_AUDIENCES).default("members"),
-  /** Dicht: niemand kan hem nog invullen. */
-  closed: z.boolean().optional(),
-  /** Tekst na het versturen. */
-  thanks: z.string().max(500).optional(),
-});
-export type FormConfig = z.infer<typeof formSchema>;
-
-const viewSchema = z.object({
-  id,
-  name: z.string().max(60),
-  type: z.enum(VIEW_TYPES),
-  filters: z.array(filterSchema).max(10).default([]),
-  sorts: z.array(sortSchema).max(5).default([]),
-  /** Tabel: optioneel groeperen. Bord: verplicht (keuze, status, persoon of vinkje). */
-  groupBy: id.nullable().optional(),
-  /** Kalender en tijdlijn: welk datumveld (bij de tijdlijn met begin en eind). */
-  dateProperty: id.nullable().optional(),
-  /** Tijdlijn: zoomniveau. */
-  timelineScale: z.enum(TIMELINE_SCALES).optional(),
-  /** Formulier (zoals Notion Forms en Monday WorkForms): vragen die als nieuwe rij binnenkomen. */
-  form: formSchema.optional(),
-  calendarRange: z.enum(["week", "month"]).optional(),
-  showWeekends: z.boolean().optional(),
-  /** Zichtbare velden, in volgorde. Leeg/afwezig = alle velden. */
-  visible: z.array(id).max(50).optional(),
-  /**
-   * Hoofdtabel van een bord: verborgen kolommen (werkbalk, *Verbergen*). Los van `visible`, zodat een kolom die later
-   * bijkomt gewoon zichtbaar is.
-   */
-  hidden: z.array(id).max(100).optional(),
-  /** Voorwaardelijke kleur: de eerste regel die klopt, kleurt de rij of kaart. */
-  colorRules: z.array(filterSchema.extend({ color: z.enum(COLORS) })).max(10).optional(),
-  /**
-   * *Mijn weergave* (2.1): iedereen ziet hier alleen de items waar hij of zij in een persoonskolom staat, ook als
-   * dat via een subitem is. Eén gedeelde weergave, met voor ieder een eigen inhoud.
-   */
-  mine: z.boolean().optional(),
-});
-export type View = z.infer<typeof viewSchema>;
-
-export const dbSchemaSchema = z.object({
-  properties: z.array(propertySchema).max(50),
-  views: z.array(viewSchema).min(1).max(20),
-  /** Vergrendeld: alleen wie volledige toegang heeft, mag velden en weergaven aanpassen; rijen blijven bewerkbaar. */
-  locked: z.boolean().optional(),
-  /**
-   * Verwijderde weergaven (hooguit 20, 30 dagen), om terug te zetten. Houdt de server zelf bij in saveSchema: wat
-   * een gebruiker hier meestuurt, telt niet.
-   */
-  viewTrash: z.array(viewSchema.extend({ deletedAt: z.string().max(40), deletedBy: z.string().max(40).optional() })).max(20).optional(),
-  /**
-   * Sjablonen voor nieuwe rijen (zoals in Notion): naam, waarden en de inhoud van de rijpagina (BlockNote-blokken).
-   * In de titel wordt {datum} vervangen door de datum van vandaag.
-   */
-  templates: z
-    .array(
-      z.object({
-        id,
-        name: z.string().min(1).max(100),
-        title: z.string().max(300).default(""),
-        props: z.record(z.string(), z.unknown()).default({}),
-        blocks: z.array(z.unknown()).max(1000).optional(),
-        /** Standaardsjabloon: een nieuwe rij die je in de app maakt, begint hiermee. Hooguit één sjabloon. */
-        default: z.boolean().optional(),
-      }),
-    )
-    .max(20)
-    .optional(),
-  /** Bord in de stijl van Monday (zie src/lib/board-model.ts): de groepen zijn de keuzes van dit keuzeveld. */
-  board: z
-    .object({
-      groupProperty: id,
-      /** De datumkolom die als deadline telt (Mijn werk, herinneringen, verzetten). Zonder: zie statusDueProperty. */
-      dueProperty: id.optional(),
-      /** Kolombreedtes in pixels (R20), per veld-id; "title" is de kolom met de naam van het item. */
-      widths: z.record(z.string().max(40), z.number().int().min(60).max(800)).optional(),
-      /** Hoe een item op dit bord heet (2.1), bijvoorbeeld "campagne". Zonder: "item". */
-      itemName: z.string().trim().min(1).max(30).optional(),
-    })
-    .optional(),
-  /**
-   * Planning (fase 2b, zie src/lib/schedule-model.ts): rekenen in werkdagen (weekend en sluitingsdagen tellen niet),
-   * een getalkolom met de wachttijd na wat een item op wacht, en een vinkjeskolom voor mijlpalen.
-   */
-  schedule: z
-    .object({
-      workdays: z.boolean().optional(),
-      lagProperty: id.optional(),
-      milestoneProperty: id.optional(),
-    })
-    .optional(),
-});
-export type DbSchema = z.infer<typeof dbSchemaSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Waarden
@@ -460,11 +298,11 @@ export function describeFileValue(ref: string): { href: string; name: string; ki
   return { href: ref, name: last && last.length < 80 ? `${host}/${last}` : host, kind: "link" };
 }
 
-const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/);
+const dateString = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
 
 /** "JJJJ-MM-DD" of "JJJJ-MM-DDTUU:MM" die echt bestaat (geen 31 februari, geen 25:00). */
 export function validDate(s: unknown): s is string {
-  if (typeof s !== "string" || !dateString.safeParse(s).success) return false;
+  if (typeof s !== "string" || !dateString.test(s)) return false;
   const [y, m, d] = s.slice(0, 10).split("-").map(Number);
   if (m < 1 || m > 12 || d < 1 || d > new Date(Date.UTC(y, m, 0)).getUTCDate()) return false;
   if (s.length === 16 && (Number(s.slice(11, 13)) > 23 || Number(s.slice(14, 16)) > 59)) return false;
@@ -823,58 +661,55 @@ export function matches(row: Row, filter: Filter, schema: DbSchema, ctx: Context
   }
 }
 
-function sortKey(row: Row, property: string, schema: DbSchema, ctx: Context): string | number {
-  const v = valueOf(row, property);
+/** Maak de opzoektabellen één keer per sortering. Zoek een gekoppelde titel nooit opnieuw
+ * tussen alle rijen van de andere database bij elke vergelijking. */
+function sortColumn(property: string, schema: DbSchema, ctx: Context) {
   const prop = schema.properties.find((p) => p.id === property);
-  if (prop && (prop.type === "select" || prop.type === "status")) {
-    // Op de volgorde van de keuzes, niet alfabetisch.
-    const i = prop.options?.findIndex((o) => o.id === v) ?? -1;
-    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
-  }
-  // Een vinkje dat nooit is aangeraakt, is gewoon niet aangevinkt (niet "leeg" onderaan).
-  if (prop?.type === "checkbox") return v === true ? 1 : 0;
-  // Personen, meerkeuze en relaties op wat je ziet (namen, keuzes, titels), niet op de interne id's.
-  if (prop && Array.isArray(v)) {
-    const ids = v as string[];
-    const names =
-      prop.type === "person" || prop.type === "createdBy" || prop.type === "lastEditedBy"
-        ? ids.map((id) => ctx.people?.[id] ?? "")
-        : prop.type === "multiSelect"
-          ? ids.map((id) => prop.options?.find((o) => o.id === id)?.name ?? "")
-          : prop.type === "relation" && prop.relation
-            ? ids.map((id) => ctx.related?.[prop.relation!.databaseId]?.rows.find((r) => r.id === id)?.title ?? "")
-            : ids;
-    return names.filter(Boolean).join(", ").toLowerCase();
-  }
-  if (typeof v === "number") return v;
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (Array.isArray(v)) return v.join(",");
-  if (v && typeof v === "object") return v.start;
-  return (v ?? "").toString().toLowerCase();
+  const order = prop?.type === "select" || prop?.type === "status"
+    ? new Map(prop.options?.map((o, i) => [o.id, i])) : null;
+  const labels = prop?.type === "multiSelect"
+    ? new Map(prop.options?.map((o) => [o.id, o.name]))
+    : prop?.type === "relation" && prop.relation
+      ? new Map(ctx.related?.[prop.relation.databaseId]?.rows.map((r) => [r.id, r.title])) : null;
+  const person = prop?.type === "person" || prop?.type === "createdBy" || prop?.type === "lastEditedBy";
+  return (row: Row): string | number => {
+    const v = valueOf(row, property);
+    if (order) return typeof v === "string" ? order.get(v) ?? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER;
+    if (prop?.type === "checkbox") return v === true ? 1 : 0;
+    if (prop && Array.isArray(v)) {
+      const names = person ? v.map((id) => ctx.people?.[id]) : labels ? v.map((id) => labels.get(id)) : v;
+      return names.filter(Boolean).join(", ").toLowerCase();
+    }
+    if (typeof v === "number") return v;
+    if (typeof v === "boolean") return v ? 1 : 0;
+    if (Array.isArray(v)) return v.join(",");
+    if (v && typeof v === "object") return v.start;
+    return (v ?? "").toString().toLowerCase();
+  };
 }
 
 const NL_COLLATOR = new Intl.Collator("nl", { sensitivity: "base", numeric: true });
 
 export function applyView(rows: Row[], view: View, schema: DbSchema, ctx: Context): Row[] {
   if (!view.filters.length && !view.sorts.length) return rows;
-  let out = view.filters.length ? rows.filter((r) => view.filters.every((f) => matches(r, f, schema, ctx))) : rows;
-  if (view.sorts.length) {
-    out = [...out].sort((a, b) => {
-      for (const s of view.sorts) {
-        const ka = sortKey(a, s.property, schema, ctx);
-        const kb = sortKey(b, s.property, schema, ctx);
-        // Lege waarden altijd onderaan.
-        const ea = ka === "" ? 1 : 0;
-        const eb = kb === "" ? 1 : 0;
-        if (ea !== eb) return ea - eb;
-        // Tekst op zijn Nederlands (Émile bij de e, hoofdletters maken niet uit).
-        const c = typeof ka === "string" && typeof kb === "string" ? NL_COLLATOR.compare(ka, kb) : ka < kb ? -1 : ka > kb ? 1 : 0;
-        if (c) return s.dir === "asc" ? c : -c;
-      }
-      return 0;
-    });
-  }
-  return out;
+  const out = view.filters.length ? rows.filter((r) => view.filters.every((f) => matches(r, f, schema, ctx))) : rows;
+  if (!view.sorts.length || out.length < 2) return out;
+  const columns = view.sorts.map((s) => sortColumn(s.property, schema, ctx));
+  // Eén sleutel per rij en kolom, zonder de oorspronkelijke rijvolgorde te wijzigen.
+  const sorted = out.map((row) => ({ row, keys: columns.map((key) => key(row)) }));
+  sorted.sort((a, b) => {
+    for (let i = 0; i < columns.length; i++) {
+      const ka = a.keys[i]!;
+      const kb = b.keys[i]!;
+      // Lege waarden altijd onderaan.
+      if ((ka === "") !== (kb === "")) return ka === "" ? 1 : -1;
+      // Tekst op zijn Nederlands (Émile bij de e, hoofdletters maken niet uit).
+      const c = typeof ka === "string" && typeof kb === "string" ? NL_COLLATOR.compare(ka, kb) : ka < kb ? -1 : ka > kb ? 1 : 0;
+      if (c) return view.sorts[i]!.dir === "asc" ? c : -c;
+    }
+    return 0;
+  });
+  return sorted.map(({ row }) => row);
 }
 
 export interface Group {

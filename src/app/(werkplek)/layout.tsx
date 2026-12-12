@@ -7,6 +7,7 @@ import { DesktopUpdate } from "@/components/DesktopUpdate";
 import { Toaster } from "@/components/Toast";
 import { ConnectionBar } from "@/components/ConnectionBar";
 import { FocusEngine } from "@/components/focus/FocusEngine";
+import { idleFocus } from "@/lib/focus";
 import { ItemPanelHost } from "@/components/ItemPanel";
 import { getUserCached } from "@/lib/access";
 import { requireRealUser, requireUser } from "@/lib/session";
@@ -17,6 +18,11 @@ import { BekijkAlsBalk } from "@/components/BekijkAlsBalk";
 import { parseUpdateReminder } from "@/lib/settings";
 import { Tour } from "@/components/Tour";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
+
+async function InitialFocus() {
+  const user = await requireUser();
+  return <FocusEngine initial={await idleFocus(user).catch(() => null)} />;
+}
 
 export default async function WerkplekLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -33,7 +39,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
       <CommandPalette />
       <Toaster />
       <ConnectionBar />
-      <FocusEngine />
+      <Suspense fallback={null}><InitialFocus /></Suspense>
       <Sidebar user={user} />
       <SidebarResizer initial={sidebarWidth} />
       <div className="main">

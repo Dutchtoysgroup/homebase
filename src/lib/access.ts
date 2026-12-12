@@ -312,9 +312,25 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
  * Gebruikt door meldingen, verwijzingen en zoeken om N×getPageAccess te vermijden.
  */
 export async function batchPageAccess(user: CurrentUser, pageIds: string[]): Promise<Map<string, Level>> {
+  return (await resolvePageBatch(user, pageIds)).levels;
+}
+
+/** Alleen voor het bepalen van kolom- en groepsrechten op de server. Gebruik het schema
+ * uit dezelfde query als de rechtencheck. Geef nooit een schema van een geweigerde pagina
+ * of een bovenliggende database mee. */
+export async function batchDatabaseAccess(user: CurrentUser, ids: string[]) {
+  const { levels, byRoot } = await resolvePageBatch(user, ids);
+  const allowed = new Map<string, { level: Level; dbSchema: unknown }>();
+  for (const [id, level] of levels) {
+    const root = byRoot.get(id)?.[0];
+    if (root?.kind === "database" && root.db_schema) allowed.set(id, { level, dbSchema: root.db_schema });
+  }
+  return allowed;
+}
+
+async function resolvePageBatch(user: CurrentUser, pageIds: string[]) {
   const unique = [...new Set(pageIds)];
   const levels = new Map<string, Level>();
-  if (!unique.length || !user.active) return levels;
 
   type BatchRow = {
     root_id: string;
@@ -331,6 +347,8 @@ export async function batchPageAccess(user: CurrentUser, pageIds: string[]): Pro
     s_api_blocked: boolean | null;
     membership_level: Level | null;
   };
+  const byRoot = new Map<string, BatchRow[]>();
+  if (!unique.length || !user.active) return { levels, byRoot };
   const rows = await db.execute<BatchRow>(sql`
     WITH RECURSIVE chain AS (
       SELECT p.id AS root_id, p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.api_blocked, 0 AS depth
@@ -352,7 +370,6 @@ export async function batchPageAccess(user: CurrentUser, pageIds: string[]): Pro
       LEFT JOIN app_homebase.space_members sm ON c.depth = 0 AND sm.space_id = c.space_id AND sm.user_id = ${user.id}
      ORDER BY c.root_id, c.depth`);
 
-  const byRoot = new Map<string, BatchRow[]>();
   for (const r of rows) {
     const list = byRoot.get(r.root_id);
     if (list) list.push(r);
@@ -404,7 +421,7 @@ export async function batchPageAccess(user: CurrentUser, pageIds: string[]): Pro
     }
   }
 
-  return levels;
+  return { levels, byRoot };
 }
 
 /** Rechtenregels van een bord, eventueel alleen voor kolommen of groepen. */

@@ -4,7 +4,7 @@ import { t } from "@/lib/teksten";
 import { awayLabel } from "@/lib/away-model";
 import { memo, useState } from "react";
 import { Check, Search, UserRound } from "lucide-react";
-import { NUMBER_SUMMARY_LABELS, dayKey, formatNumberValue, summarizeNumbers, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
+import { NUMBER_SUMMARY_LABELS, colorFor, dayKey, formatNumberValue, summarizeNumbers, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
 import { Cell, peopleIndex, type People } from "@/components/database/cells";
 import { useDbExt } from "@/components/database/context";
 import { Popover } from "@/components/database/Popover";
@@ -57,9 +57,15 @@ function Avatars({ ids, people }: { ids: string[]; people: People }) {
     <span className="mb-avatars">
       {ids.slice(0, 3).map((id) => {
         const p = byId.get(id);
-        const name = p?.name ?? "Onbekend";
+        const name = p?.name ?? t("werkblok.onbekend");
+        const color = colorFor(id);
         const away = p?.awayUntil ? awayLabel(p.awayUntil) : null;
-        return <span key={id} className={away ? "mb-avatar is-away" : "mb-avatar"} title={away ? `${name}, ${away}` : name}>{initials(name)}</span>;
+        return (
+          <span key={id} className={away ? "mb-avatar is-away" : "mb-avatar"} title={away ? `${name}, ${away}` : name}
+            style={{ backgroundColor: `var(--c-${color}-bg)`, color: `var(--c-${color}-fg)` }}>
+            {initials(name)}
+          </span>
+        );
       })}
       {ids.length > 3 && <span className="mb-avatar more">+{ids.length - 3}</span>}
     </span>

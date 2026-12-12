@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, ArrowRight, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, Link2, MoreHorizontal, Pencil, Plus, Sun, Unlink } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { completeNoteTask, completionCheck, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, undoCompleteNoteTask } from "@/app/actions";
@@ -28,34 +28,26 @@ function greeting(hour: number) {
 }
 
 /** Typen werkt lokaal, ook als er honderden items opengeklapt zijn. */
-function QuickTodo({ reload, busy, setBusy }: { reload: () => void; busy: boolean; setBusy: (busy: boolean) => void }) {
-  const [text, setText] = useState("");
-  const add = async () => {
-    const value = text.trim();
-    if (!value || busy) return;
-    setBusy(true);
-    try {
-      const r = await quickAddMyWork(value);
-      if (!r.ok) showToast(r.error, { error: true });
-      else setText("");
-    } catch {
-      showToast(tx("mijnWerk.toevoegenMislukt"), { error: true });
-    }
-    setBusy(false);
-    reload();
-  };
-
+function QuickTodo({ add, busy }: { add: (input: HTMLInputElement) => Promise<boolean>; busy: boolean }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [hasText, setHasText] = useState(false);
+  useLayoutEffect(() => {
+    if (inputRef.current?.value.trim()) setHasText(true);
+  }, []);
   return (
-    <form className="mw-add" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+    <form className="mw-add" onSubmit={(e) => {
+      e.preventDefault();
+      if (inputRef.current) void add(inputRef.current).then((saved) => { if (saved) setHasText(false); });
+    }}>
       <Plus aria-hidden />
       <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
+        ref={inputRef}
+        onChange={(e) => setHasText(Boolean(e.currentTarget.value.trim()))}
         placeholder={tx("mijnWerk.voorbeeld")}
         aria-label={tx("mijnWerk.nieuw")}
-        disabled={busy}
+        readOnly={busy}
       />
-      <button type="submit" className="icon-btn" disabled={busy || !text.trim()} aria-label={tx("mijnWerk.toevoegen")} title={tx("mijnWerk.toevoegen")}>
+      <button type="submit" className="icon-btn" disabled={busy || !hasText} aria-label={tx("mijnWerk.toevoegen")} title={tx("mijnWerk.toevoegen")}>
         <ArrowRight aria-hidden />
       </button>
     </form>
@@ -155,19 +147,31 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
     reload();
   };
 
-  const addUnder = async (itemId: string) => {
-    const value = subText.trim();
-    if (!value || busy) return;
+  const addTodo = async (input: HTMLInputElement, itemId?: string) => {
+    const value = input.value.trim();
+    if (!value || busy) return false;
     setBusy(true);
     try {
-      const r = await quickAddMyWork(value, itemId);
-      if (!r.ok) showToast(r.error, { error: true });
-      else setSubText("");
+      const result = await quickAddMyWork(value, itemId, !hasPending());
+      if (!result.ok) {
+        showToast(result.error, { error: true });
+        return false;
+      }
+      input.value = "";
+      if (itemId) setSubText("");
+      if (!result.tasks) reload();
+      else if (!hasPending()) {
+        setTasks(result.tasks);
+        setOnlineAgain();
+      }
+      return true;
     } catch {
       showToast(tx("mijnWerk.toevoegenMislukt"), { error: true });
+      reload();
+      return false;
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
-    reload();
   };
 
   const startAdding = (itemId: string) => {
@@ -201,16 +205,20 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
             <Plus aria-hidden />
             <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               autoFocus
-              value={subText}
-              onChange={(e) => setSubText(e.target.value)}
+              key={itemId}
+              defaultValue={subText}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void addUnder(itemId);
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter") void addTodo(e.currentTarget, itemId);
                 if (e.key === "Escape") setAddingUnder(null);
               }}
-              onBlur={() => !subText.trim() && setAddingUnder(null)}
+              onBlur={(e) => {
+                if (!e.currentTarget.value.trim()) setAddingUnder(null);
+                else setSubText(e.currentTarget.value);
+              }}
               placeholder={tx("mijnWerk.todoBijItem", { item: itemTitle || "Naamloos" })}
               aria-label={tx("mijnWerk.todoBijItem", { item: itemTitle || "Naamloos" })}
-              disabled={busy}
+              readOnly={busy}
             />
           </li>
         )}
@@ -332,7 +340,7 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
             </button>
           ))}
         </div>
-        <QuickTodo reload={reload} busy={busy} setBusy={setBusy} />
+        <QuickTodo add={addTodo} busy={busy} />
       </div>
 
       {sections.length === 0 && (
@@ -346,11 +354,13 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
 
       {sections.map((s) => {
         const isOpen = open[s.key] ?? !s.collapsed;
+        // De twee periodes schuiven elke dag mee en lopen daardoor vaak over een zondag heen.
+        const label = s.range ? shortDate.formatRange(new Date(s.range.start + "T12:00:00"), new Date(s.range.end + "T12:00:00")) : s.label;
         return (
           <section key={s.key} className={`mw-section mw-${s.key}`}>
             <h2>
               <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [s.key]: !isOpen }))}>
-                {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {s.label} <span className="muted">{s.count}</span>
+                {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {label} <span className="muted">{s.count}</span>
               </button>
             </h2>
             {isOpen && (

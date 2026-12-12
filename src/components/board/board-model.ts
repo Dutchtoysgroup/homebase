@@ -1,4 +1,4 @@
-import { newId, standardStatusOptions, type DbSchema, type Option, type Property, type PropertyType, type Sort, type View, type ViewType } from "@/lib/db-model";
+import { isFinishedGroup, newId, type Row, standardStatusOptions, type DbSchema, type Option, type Property, type PropertyType, type Sort, type View, type ViewType } from "@/lib/db-model";
 import { statusDueProperty } from "@/lib/notes-model";
 
 /** Vaste waarden en kleine hulpjes van het bord (zonder React), gedeeld door de onderdelen in deze map. */
@@ -142,6 +142,22 @@ export function dueState(value: unknown, statusGroup: string | null, today: stri
   return day < today ? "late" : null;
 }
 
+/** De kop telt de zichtbare hoofditems in deze weergave. Een gestopt item telt
+ * net als in het bordenoverzicht niet meer mee bij open of te laat. */
+export function groupCounts(rows: Pick<Row, "props">[], status: Property, dueId: string | undefined, today: string) {
+  const groups = new Map(status.options?.map((o) => [o.id, o.group]));
+  let open = 0;
+  let late = 0;
+  for (const row of rows) {
+    const value = row.props[status.id];
+    const group = typeof value === "string" ? groups.get(value) : undefined;
+    if (isFinishedGroup(group)) continue;
+    open++;
+    if (dueId && dueState(row.props[dueId], group ?? null, today) === "late") late++;
+  }
+  return { open, late };
+}
+
 /** Vandaag in Nederland, als JJJJ-MM-DD. */
 export const todayNl = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
 
@@ -183,7 +199,11 @@ export function boardTabs(schema: DbSchema): BoardTab[] {
 
 /** Een tabblad op sleutel (een weergave-id of een ingebouwde naam), anders het eerste. Oude opgeslagen keuzes ("table") werken ook. */
 export function pickTab(tabs: BoardTab[], key: string | null): BoardTab {
-  return tabs.find((t) => t.key === key) ?? (key === "mine" ? tabs.find((t) => t.view?.mine) : undefined) ?? tabs.find((t) => !t.view && t.type === key) ?? tabs.find((t) => t.type === key) ?? tabs[0]!;
+  return tabs.find((t) => t.key === key)
+    ?? (key === "mine" ? tabs.find((t) => t.view?.mine) : undefined)
+    ?? tabs.find((t) => t.type === key && !t.mine && !t.view?.mine)
+    ?? tabs.find((t) => t.type === key)
+    ?? tabs[0]!;
 }
 
 /** Een nieuwe weergave voor een bord, met verstandige instellingen. */

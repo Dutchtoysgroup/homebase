@@ -8,6 +8,8 @@ import { Cell, type People } from "./cells";
 import { DbExtProvider } from "./context";
 import { announceRowsChanged } from "./useDatabase";
 import type { RelatedDb } from "@/lib/db-compute";
+import { t } from "@/lib/teksten";
+import { TYPE_ICONS } from "./property-icons";
 
 const COLORS: Color[] = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"];
 
@@ -48,7 +50,7 @@ export function RowProperties({
     const p = schema.properties.find((x) => x.id === propertyId);
     if (!p) return;
     setProps((cur) => ({ ...cur, [propertyId]: cleanValue(p, value) }));
-    updateDatabaseRow(rowId, { props: { [propertyId]: value } }).then(announceRowsChanged, () => setError("Opslaan is niet gelukt. Herlaad de pagina en probeer het opnieuw."));
+    updateDatabaseRow(rowId, { props: { [propertyId]: value } }).then(announceRowsChanged, () => setError(t("item.opslaanFout")));
   };
 
   const createOption = (propertyId: string, name: string): Option | null => {
@@ -64,32 +66,38 @@ export function RowProperties({
     setSchema(next);
     addDatabaseOption(databaseId, propertyId, option)
       .then(setSchema)
-      .catch(() => setError("De nieuwe keuze is niet opgeslagen."));
+      .catch(() => setError(t("item.keuzeFout")));
     return option;
   };
 
   if (!schema.properties.length) return null;
+  const subitem = isSubitemRow(schema, props);
   return (
     <DbExtProvider value={{ databaseId, related, time, errors: {}, colorOf: () => null, schemaEditable: false, reload: () => router.refresh() }}>
-    <dl className="row-props">
-      {schema.properties.filter((p) => !(p.subitems && !(Array.isArray(props[p.id]) && (props[p.id] as unknown[]).length)) && columnFits(p, isSubitemRow(schema, props))).map((p) => (
-        <div key={p.id} className="row-prop">
-          <dt>{p.name}</dt>
-          <dd>
-            <Cell
-              rowId={rowId}
-              property={p}
-              value={props[p.id] ?? null}
-              people={people}
-              editable={editable && !readOnly.includes(p.id)}
-              onChange={(v) => change(p.id, v)}
-              onCreateOption={canCreateOptions ? (name) => createOption(p.id, name) : undefined}
-            />
-          </dd>
-        </div>
-      ))}
-      {error && <p className="db-error" role="alert">{error}</p>}
-    </dl>
+      <dl className="row-props">
+        {schema.properties.map((p) => {
+          const value = props[p.id];
+          if (!columnFits(p, subitem) || (p.subitems && !(Array.isArray(value) && value.length))) return null;
+          const Icon = TYPE_ICONS[p.type];
+          return (
+            <div key={p.id} className="row-prop">
+              <dt><Icon aria-hidden />{p.name}</dt>
+              <dd>
+                <Cell
+                  rowId={rowId}
+                  property={p}
+                  value={value ?? null}
+                  people={people}
+                  editable={editable && !readOnly.includes(p.id)}
+                  onChange={(v) => change(p.id, v)}
+                  onCreateOption={canCreateOptions ? (name) => createOption(p.id, name) : undefined}
+                />
+              </dd>
+            </div>
+          );
+        })}
+        {error && <p className="db-error" role="alert">{error}</p>}
+      </dl>
     </DbExtProvider>
   );
 }

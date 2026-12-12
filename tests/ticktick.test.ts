@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, createPage, ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { writeContent } from "@/lib/api/content";
 import { createDatabase, createRow, getDatabase, notePreviews, PREVIEW_CHARS, saveSchema, updateRow } from "@/lib/databases";
-import { dbSchemaSchema, isNotesDatabase, newId, noteListProperty, notePinProperty, PIN_PROPERTY_NAME } from "@/lib/db-model";
+import { dbSchemaSchema } from "@/lib/db-validation";
+import { isNotesDatabase, newId, noteListProperty, notePinProperty, PIN_PROPERTY_NAME } from "@/lib/db-model";
 import { openNote } from "@/lib/docs";
 import { makeDbSchema } from "@/lib/db-templates";
 

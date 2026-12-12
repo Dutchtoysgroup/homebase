@@ -1,11 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { ChevronDown, History, Layers, Lock, Plus, Search, X, Zap } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { ChevronDown, History, Layers, Lock, Plus, Zap } from "lucide-react";
 import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, subitemsOf, type Option, type Row, type Sort, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
-import type { DatabaseData } from "@/lib/databases";
+import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
 import { TableSkeleton } from "@/components/Skeletons";
 import { DbExtProvider, type DbExt } from "@/components/database/context";
 import { TemplateMenu } from "@/components/database/TemplateMenu";
@@ -17,7 +17,7 @@ import { t } from "@/lib/teksten";
 import { Group } from "./Group";
 import { itemNameOf } from "@/lib/board-model";
 import { boardTabs, draftDiffers, newBoardView, nextHeaderSort, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
-import { ViewTabs, Werkbalk } from "./Toolbar";
+import { BoardSearch, ViewTabs, Werkbalk } from "./Toolbar";
 import { BoardHeader, type BoardHeaderProps } from "./BoardHeader";
 import { Popover } from "@/components/database/Popover";
 import { ToolbarSlotProvider } from "@/components/database/toolbar-slot";
@@ -27,18 +27,12 @@ const RulesDialog = dynamic(() => import("./RulesDialog").then((m) => m.RulesDia
 const AutomationsDialog = dynamic(() => import("./AutomationsDialog").then((m) => m.AutomationsDialog), { ssr: false });
 const ActivityDialog = dynamic(() => import("./ActivityDialog").then((m) => m.ActivityDialog), { ssr: false });
 const BulkBar = dynamic(() => import("./BulkBar").then((m) => m.BulkBar), { ssr: false });
-const BoardTimeline = dynamic(() => import("./BoardViews").then((m) => m.BoardTimeline), {
-  loading: () => <TableSkeleton rows={5} />,
-});
-const BoardForm = dynamic(() => import("./BoardViews").then((m) => m.BoardForm), {
-  loading: () => <TableSkeleton rows={4} />,
-});
-const KanbanView = dynamic(() => import("@/components/database/views").then((m) => m.BoardView), {
-  loading: () => <TableSkeleton rows={5} />,
-});
-const CalendarView = dynamic(() => import("@/components/database/views").then((m) => m.CalendarView), {
-  loading: () => <TableSkeleton rows={5} />,
-});
+// De tabel blijft staan zolang de code voor het gekozen tabblad binnenkomt.
+// Eén vaste Suspense-grens voorkomt een extra laadscherm bij elke eerste tabwissel.
+const BoardTimeline = lazy(() => import("./BoardViews").then((m) => ({ default: m.BoardTimeline })));
+const BoardForm = lazy(() => import("./BoardViews").then((m) => ({ default: m.BoardForm })));
+const KanbanView = lazy(() => import("@/components/database/views").then((m) => ({ default: m.BoardView })));
+const CalendarView = lazy(() => import("@/components/database/views").then((m) => ({ default: m.CalendarView })));
 
 /**
  * Een bord in de stijl van Monday: groepen onder elkaar, items als regels, kolommen die je direct invult.
@@ -55,11 +49,11 @@ const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
 const NO_SORTS: Sort[] = [];
 
 /** `pageFilter`: de gedeelde filters uit de kopregel van de pagina waar dit bord als blok op staat (4.8 punt 4). */
-export function BoardView({ databaseId, initial, me, pageFilter, header }: { databaseId: string; initial: DatabaseData; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps }) {
-  const api = useDatabase(databaseId, initial, { lazyArchive: true });
+export function BoardView({ databaseId, initial, me, pageFilter, header }: { databaseId: string; initial: InitialBoard; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps }) {
+  const initialData = useMemo(() => unpackBoard(initial), [initial]);
+  const api = useDatabase(databaseId, initialData, { lazyArchive: true });
   const { data, error } = api;
   const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
   /** Hier zet een weergave (tijdlijn, kalender) zijn eigen knoppen neer, rechts in de werkbalk. */
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [collapsed, setCollapsed] = useState(EMPTY_COLLAPSED);
@@ -71,6 +65,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   const [openArchive, setOpenArchive] = useState<Set<string>>(new Set());
   /** Het gekozen tabblad (een opgeslagen weergave, of de ingebouwde Hoofdtabel, Tijdlijn of Formulier). Per bord, per browser. */
   const [tabKey, setTabKey] = useState<string | null>(null);
+  const [switching, switchView] = useTransition();
   /** Werkbalk: jouw aanpassingen per weergave, nog niet voor iedereen opgeslagen. Per bord, per browser. */
   const [drafts, setDrafts] = useState(EMPTY_DRAFTS);
   /** Werkbalk *Persoon*: alleen de items van deze persoon. */
@@ -88,7 +83,8 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   useEffect(() => {
     try {
       // Een gedeelde link naar een weergave (?weergave=…) gaat voor wat je zelf het laatst koos.
-      setTabKey(new URLSearchParams(window.location.search).get("weergave") ?? localStorage.getItem(`hb-board-layout-${databaseId}`));
+      const savedTab = new URLSearchParams(window.location.search).get("weergave") ?? localStorage.getItem(`hb-board-layout-${databaseId}`);
+      if (savedTab) switchView(() => setTabKey(savedTab));
       const saved = localStorage.getItem(DRAFTS_KEY(databaseId));
       setDrafts(saved ? JSON.parse(saved) : EMPTY_DRAFTS);
     } catch {
@@ -178,7 +174,6 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
     [databaseId],
   );
 
-  const deferredQuery = useDeferredValue(query);
   const people = useMemo(() => Object.fromEntries((data?.people ?? []).map((p) => [p.id, p.name])), [data?.people]);
   const schema = data?.schema;
   const rows = data?.rows;
@@ -211,7 +206,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
     return { subitems: map, isSubitem: set };
   }, [computed, subProp]);
 
-  const access: NonNullable<DatabaseData["board"]> = useMemo(
+  const access: NonNullable<InitialBoard["board"]> = useMemo(
     () => data?.board ?? { manage: Boolean(data?.canManage), readOnlyColumns: [], readOnlyGroups: [], lockedColumns: [], lockedGroups: [], buttons: [], automationCount: 0 },
     [data?.board, data?.canManage],
   );
@@ -270,7 +265,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   const sorts = view?.sorts ?? NO_SORTS;
   const ctx = useMemo(() => ({ today: todayNl(), me, people }), [me, people]);
 
-  const q = deferredQuery.trim().toLowerCase();
+  const q = query.trim().toLowerCase();
   const pageActive = Boolean(pageFilter && pageFilterActive(pageFilter));
   const visible = useMemo(() => {
     if (!computed || !schema || !view) return [];
@@ -428,11 +423,11 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
         e.stopPropagation();
       }}>
         {header && <BoardHeader {...header} onActivity={() => setActivity(true)} onAutomations={() => setAutomations(true)} />}
-        <div className="mb-tabs-line">
+        <div className="mb-tabs-line" aria-busy={switching || undefined}>
           <ViewTabs
             tabs={tabs}
             active={tab}
-            onPick={(x) => chooseTab(x.key)}
+            onPick={(x) => switchView(() => chooseTab(x.key))}
             canEdit={Boolean(data.canEditSchema)}
             onAdd={(type) => {
               const v = newBoardView(schema, type);
@@ -484,35 +479,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
               </Popover>
             </span>
           )}
-          {searching || query ? (
-            <label className="mb-search">
-              <Search aria-hidden />
-              <input
-                autoComplete="off"
-                data-1p-ignore
-                data-lpignore="true"
-                data-bwignore
-                data-form-type="other"
-                placeholder={t("bordkop.zoeken")}
-                value={query}
-                autoFocus
-                onChange={(e) => setQuery(e.target.value)}
-                onBlur={() => !query && setSearching(false)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    setQuery("");
-                    setSearching(false);
-                  }
-                }}
-                aria-label={t("bordkop.zoekenLabel")}
-              />
-              {query && <button type="button" className="icon-btn" aria-label={t("bordkop.zoekenWissen")} onClick={() => { setQuery(""); setSearching(false); }}><X aria-hidden /></button>}
-            </label>
-          ) : (
-            <button type="button" className="btn ghost small" onClick={() => setSearching(true)} title={t("bordkop.zoeken")}>
-              <Search aria-hidden /> <span className="lbl">{t("bordkop.zoeken")}</span>
-            </button>
-          )}
+          <BoardSearch onQuery={setQuery} />
         {(view.type === "table" || view.type === "board" || view.type === "calendar" || view.type === "timeline") && (
           <Werkbalk
             schema={schema}
@@ -554,24 +521,26 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
           </p>
         )}
 
-        {view.type === "timeline" && (
-          <BoardTimeline
-            api={api}
-            schema={schema}
-            rows={visible}
-            people={data.people}
-            editable={data.canEdit}
-            readOnlyColumns={roCols}
-            me={me}
-            groupProp={groupProp}
-            newGroup={firstEditableGroup?.id ?? null}
-          />
-        )}
-        {view.type === "form" && (
-          <BoardForm api={api} data={data} schema={schema} rows={visible} me={me} canEditSchema={Boolean(data.canEditSchema)} />
-        )}
-        {view.type === "board" && <KanbanView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
-        {view.type === "calendar" && <CalendarView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
+        <Suspense fallback={<TableSkeleton rows={5} />}>
+          {view.type === "timeline" && (
+            <BoardTimeline
+              api={api}
+              schema={schema}
+              rows={visible}
+              people={data.people}
+              editable={data.canEdit}
+              readOnlyColumns={roCols}
+              me={me}
+              groupProp={groupProp}
+              newGroup={firstEditableGroup?.id ?? null}
+            />
+          )}
+          {view.type === "form" && (
+            <BoardForm api={api} data={data} schema={schema} rows={visible} me={me} canEditSchema={Boolean(data.canEditSchema)} />
+          )}
+          {view.type === "board" && <KanbanView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
+          {view.type === "calendar" && <CalendarView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
+        </Suspense>
         {view.type === "table" && regroupBy && regroupRows && [...(regroupBy.options ?? []), { id: "", name: `Zonder ${regroupBy.name.toLowerCase()}`, color: "gray" as const }].map((g, gi) => {
           const rowsIn = regroupRows.get(g.id) ?? [];
           // Zoals in Monday: alleen groepen met items.
@@ -583,7 +552,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
               group={g}
               groupProp={regroupBy}
               rows={rowsIn}
-              initialChunk={gi === 0 ? undefined : 2}
+              deferTable={gi > 0}
               allGroups={regroupBy.options ?? []}
               editable={data.canEdit}
               schemaEditable={false}
@@ -601,7 +570,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             group={g}
             groupProp={groupProp}
             rows={rowsByGroup.get(g.id) ?? EMPTY_ROWS}
-            initialChunk={gi === 0 ? undefined : 2}
+            deferTable={gi > 0}
             archived={access.archived?.[g.id]}
             allGroups={groups}
             editable={data.canEdit && !roGroups.has(g.id)}

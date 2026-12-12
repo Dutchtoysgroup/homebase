@@ -131,11 +131,9 @@ export async function myRecentUpdates(user: CurrentUser, limit = 6): Promise<Boa
     )
     .orderBy(desc(comments.createdAt))
     .limit(n * 4);
-  const { databaseScope } = await import("./databases");
+  const { databaseScopes } = await import("./databases");
   const boardIds = [...new Set(rows.map((r) => r.boardId).filter((x): x is string => Boolean(x)))];
-  const scopes = new Map<string, Awaited<ReturnType<typeof databaseScope>> | null>(
-    await Promise.all(boardIds.map(async (id) => [id, await databaseScope(user, id).catch(() => null)] as const)),
-  );
+  const scopes = await databaseScopes(user, boardIds);
   const out: BoardUpdate[] = [];
   for (const r of rows) {
     if (!r.boardId) continue;

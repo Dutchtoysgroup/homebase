@@ -14,6 +14,19 @@ type GrantLevel = (typeof GRANT_LEVELS)[number];
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 export const shareCount = (s: Pick<PageSharing, "grants" | "teamGrants">) => s.grants.length + s.teamGrants.length;
 
+/** Haal de keuzelijst met collega's en teams alleen op als de gebruiker het paneel opent. */
+export function PageSharePanel({ pageId, count }: { pageId: string; count: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="panel" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary><Share2 aria-hidden /> {t("delen.knop")} {count > 0 && <span className="tag neutral">{count}</span>}</summary>
+      <div>
+        {open && <SharePanel pageId={pageId} empty={t("delen.uitlegPagina")} />}
+      </div>
+    </details>
+  );
+}
+
 /**
  * Knop Delen voor een pagina buiten de pagina zelf, zoals een notitie op Notities & taken. Haalt bij openen de stand
  * op en werkt met dezelfde rechten als het deelpaneel onder een pagina (alleen wie mag delen, ziet de inhoud).
@@ -72,6 +85,7 @@ export function SharePanel({
   const [sharing, setSharing] = useState<PageSharing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   const apply = (r: Awaited<ReturnType<typeof pageSharingAction>>) => {
     if (!r.ok) {
@@ -86,21 +100,28 @@ export function SharePanel({
 
   useEffect(() => {
     let live = true;
-    void pageSharingAction(pageId).then((r) => live && apply(r));
+    void pageSharingAction(pageId).then(
+      (r) => live && apply(r),
+      () => { if (live) setError(t("delen.ladenFout")); },
+    );
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageId]);
+  }, [pageId, retry]);
 
   const run = async (action: () => ReturnType<typeof pageSharingAction>, message: string, success = true) => {
     if (busy) return;
     setBusy(true);
-    const ok = apply(await action());
-    setBusy(false);
-    if (ok) {
-      showToast(message, success ? { success: true } : undefined);
-      onChange?.();
+    try {
+      if (apply(await action())) {
+        showToast(message, success ? { success: true } : undefined);
+        onChange?.();
+      }
+    } catch {
+      setError(t("delen.bewarenFout"));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -116,7 +137,12 @@ export function SharePanel({
     }
   };
 
-  if (error && !sharing) return <p className="pop-note share-error">{error}</p>;
+  if (error && !sharing) return (
+    <div>
+      <p className="pop-note share-error" role="alert">{error}</p>
+      <button type="button" className="btn small" onClick={() => { setError(null); setRetry((n) => n + 1); }}>{t("verbinding.opnieuw")}</button>
+    </div>
+  );
   if (!sharing) return <p className="muted pop-note">{t("delen.laden")}</p>;
   const nothing = !sharing.grants.length && !sharing.teamGrants.length;
   const choices = sharing.teams.length + sharing.colleagues.length;

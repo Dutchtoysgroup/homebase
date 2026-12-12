@@ -3,7 +3,8 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { itemActivity, pages, users } from "@/db/schema";
 import type { CurrentUser } from "./access";
-import { dbSchemaSchema, firstOfType, isFinishedGroup, newId, noteListProperty, notesViewOf, statusGroupOf, type DbSchema, type Option, type Property, type Props } from "./db-model";
+import { dbSchemaSchema } from "./db-validation";
+import { firstOfType, isFinishedGroup, newId, noteListProperty, notesViewOf, statusGroupOf, type DbSchema, type Option, type Property, type Props } from "./db-model";
 import {
   DONE_PROPERTY_NAME,
   DUE_PROPERTY_NAME,

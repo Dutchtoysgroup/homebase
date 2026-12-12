@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addDays, COLORS, dayKey, isSubitemRow, schemaForLevel, subitemProperty, weekStart, type Color, type DateValue, type DbSchema, type Property, type Row } from "./db-model";
+import { addDays, colorFor, dayKey, isSubitemRow, schemaForLevel, subitemProperty, weekStart, type Color, type DateValue, type DbSchema, type Property, type Row } from "./db-model";
 import { statusDueProperty } from "./notes-model";
 
 /**
@@ -159,13 +159,7 @@ export interface LegendEntry {
   color: Color;
 }
 
-/** Een vaste kleur bij een tekst (een persoon), zodat iemand overal dezelfde kleur heeft. */
-export function colorFor(key: string): Color {
-  const palette = COLORS.filter((c) => c !== "gray");
-  let h = 0;
-  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return palette[h % palette.length]!;
-}
+export { colorFor } from "./db-model";
 
 const BOARD_COLORS: Color[] = ["blue", "green", "orange", "purple", "pink", "red", "yellow", "brown"];
 

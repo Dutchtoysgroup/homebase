@@ -1,4 +1,5 @@
-import Link from "next/link";
+import { Suspense } from "react";
+import { WorkspaceLink } from "@/components/Preload";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -7,9 +8,10 @@ import { AccessError, childPages, getPageAccessCached, getSidebar, getUserCached
 import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { newDatabase, newPage, newPageFromTemplate, restore, trash } from "@/app/actions";
-import { SharePanel } from "@/components/ShareMenu";
+import { PageSharePanel } from "@/components/ShareMenu";
 import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
+import { packBoard } from "@/lib/board-transfer";
 import { getDatabase, getRowContext } from "@/lib/databases";
 import { isBoard as isBoardSchema } from "@/lib/board-model";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
@@ -22,7 +24,7 @@ import { FavoriteButton } from "@/components/PageToggles";
 import { LiveTitle } from "@/lib/live-titles";
 import { MovePanel } from "@/components/MovePanel";
 import { loadDocWithMeta } from "@/lib/docs";
-import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Share2, Table2, Trash2 } from "lucide-react";
+import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Table2, Trash2 } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Comments } from "@/components/Comments";
 import { VersionHistory } from "@/components/VersionHistory";
@@ -38,12 +40,12 @@ import { getBoardChecklist } from "@/lib/board-checklist";
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return { title: "Niet gevonden" };
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { title: t("pagina.nietGevonden") };
   try {
     const { page } = await getPageAccessCached(await requireUser(), id);
-    return { title: page.title || "Naamloos" };
+    return { title: page.title || t("item.naamloos") };
   } catch {
-    return { title: "Geen toegang" };
+    return { title: t("pagina.geenToegang") };
   }
 }
 
@@ -59,8 +61,8 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     if (e instanceof AccessError) {
       return (
         <div className="page">
-          <h1 className="title-input">Geen toegang</h1>
-          <p className="muted">{e.message} Vraag de eigenaar om de pagina met je te delen.</p>
+          <h1 className="title-input">{t("pagina.geenToegang")}</h1>
+          <p className="muted">{e.message} {t("pagina.vraagToegang")}</p>
         </div>
       );
     }
@@ -79,7 +81,21 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   if (editable && !isDatabase && pendingTemplate(page.content)) {
     await fillTemplate(user, page.id).catch((e) => console.error("Sjabloonpagina vullen mislukt", page.id, e));
   }
-  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants] = await Promise.all([
+  // Kruimelpad: titels van bovenliggende pagina's alleen tonen als je die zelf mag lezen
+  // (een gedeelde subpagina mag niet verraden hoe de rest van iemands privé-ruimte heet).
+  // Toegang via de ruimte (bijna altijd): dan mag je alle bovenliggende pagina's zien, zonder ze stuk voor stuk na te gaan.
+  const visibleAncestorsPromise = Promise.all(
+    ancestors.map(async (a) => {
+      if (access.viaSpace) return { id: a.id, title: a.title, visible: true };
+      try {
+        await getPageAccessCached(user, a.id);
+        return { id: a.id, title: a.title, visible: true };
+      } catch {
+        return { id: a.id, title: "", visible: false };
+      }
+    }),
+  );
+  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, visibleAncestors] = await Promise.all([
     isDatabase ? Promise.resolve(null) : loadDocWithMeta(user, page.id),
     childPages(page.id),
     manageable ? listGrants(page.id) : Promise.resolve([]),
@@ -96,6 +112,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     boardPage && !page.deletedAt ? boardFollowLevel(user.id, page.id) : Promise.resolve("mentions" as const),
     boardPage && !page.deletedAt && canManageBoard ? getBoardChecklist(user, page.id).catch(() => null) : Promise.resolve(null),
     manageable && !page.deletedAt ? listTeamGrants(page.id) : [],
+    visibleAncestorsPromise,
   ]);
   const docState = docMeta?.doc ?? null;
   const fav = !page.deletedAt && sidebar.favorites.some((f) => f.id === page.id);
@@ -107,20 +124,6 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   // pagina's die zelf op volle breedte staan.
   const widthClass = !me?.narrowPages || page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "";
 
-  // Kruimelpad: titels van bovenliggende pagina's alleen tonen als je die zelf mag lezen
-  // (een gedeelde subpagina mag niet verraden hoe de rest van iemands privé-ruimte heet).
-  // Toegang via de ruimte (bijna altijd): dan mag je alle bovenliggende pagina's zien, zonder ze stuk voor stuk na te gaan.
-  const visibleAncestors = await Promise.all(
-    ancestors.map(async (a) => {
-      if (access.viaSpace) return { id: a.id, title: a.title, visible: true };
-      try {
-        await getPageAccessCached(user, a.id);
-        return { id: a.id, title: a.title, visible: true };
-      } catch {
-        return { id: a.id, title: "", visible: false };
-      }
-    }),
-  );
   const spaceLabel = space.kind === "private" ? (space.ownerId === user.id ? "Privé" : `Privé van ${owner?.name ?? "collega"}`) : space.name;
 
   return (
@@ -131,7 +134,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           {visibleAncestors.map((a) => (
             <span key={a.id}>
               <ChevronRight className="sep" aria-hidden />
-              {a.visible ? <Link href={`/p/${a.id}`}>{a.title || "Naamloos"}</Link> : <span className="root" title="Geen toegang">…</span>}
+              {a.visible ? <WorkspaceLink href={`/p/${a.id}`}>{a.title || t("item.naamloos")}</WorkspaceLink> : <span className="root" title={t("pagina.geenToegang")}>…</span>}
             </span>
           ))}
           <span>
@@ -190,7 +193,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           <BoardView
             key={page.id}
             databaseId={page.id}
-            initial={dbData}
+            initial={packBoard(dbData)}
             me={user.id}
             header={{
               boardId: page.id,
@@ -217,16 +220,16 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           />
         )}
 
-        <Backlinks key={`b-${page.id}`} pageId={page.id} />
+        <Suspense fallback={null}><Backlinks key={page.id} user={user} pageId={page.id} /></Suspense>
         {!isDatabase && <Comments key={`c-${page.id}`} pageId={page.id} variant={isRow ? "item" : "page"} />}
 
         {children.length > 0 && !isDatabase && (
           <section className="subpages" aria-label="Subpagina's">
             {children.map((c) => (
-              <Link key={c.id} href={`/p/${c.id}`}>
+              <WorkspaceLink key={c.id} board={c.board} editor={c.kind !== "database"} href={`/p/${c.id}`}>
                 {c.board ? <Kanban className="icon" aria-hidden /> : c.kind === "database" ? <Table2 className="icon" aria-hidden /> : <FileText className="icon" aria-hidden />}
-                {c.title || "Naamloos"}
-              </Link>
+                {c.title || t("item.naamloos")}
+              </WorkspaceLink>
             ))}
           </section>
         )}
@@ -264,12 +267,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
 
         {manageable && !page.deletedAt && !isBoard && (
           <div className="page-actions">
-            <details className="panel">
-              <summary><Share2 aria-hidden /> Delen {grants.length + teamGrants.length > 0 && <span className="tag neutral">{grants.length + teamGrants.length}</span>}</summary>
-              <div>
-                <SharePanel pageId={page.id} empty={t("delen.uitlegPagina")} />
-              </div>
-            </details>
+            <PageSharePanel key={page.id} pageId={page.id} count={grants.length + teamGrants.length} />
 
             {!isRow && <MovePanel pageId={page.id} />}
 

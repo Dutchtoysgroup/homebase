@@ -1,4 +1,4 @@
-import { valueText } from "./automation-model";
+import { valueText } from "./value-text";
 import type { DbSchema, PropValue, Props } from "./db-model";
 import { t } from "./teksten";
 
