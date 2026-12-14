@@ -457,6 +457,8 @@ export async function requirePageLevel(user: CurrentUser, pageId: string, check:
 export type TreePage = Pick<Page, "id" | "title" | "icon" | "parentId" | "position" | "kind"> & {
   /** Database die een bord is (eigen icoon in de zijbalk). */
   board: boolean;
+  /** Pagina die als dashboard bij Borden staat: in de bordenlijst, niet in de paginaboom. */
+  dashboard: boolean;
   /** Gearchiveerd bord (R40): niet in de bordenlijst van de zijbalk. */
   archived: boolean;
 };
@@ -471,7 +473,9 @@ const personalListSql = sql<boolean>`exists (select 1 from ${users} u where ${pa
 
 /** Is deze pagina een bord? (database met `board` in het schema) */
 const isBoardSql = sql<boolean>`(${pages.dbSchema} -> 'board') IS NOT NULL`;
-const treeColumns = { id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, position: pages.position, kind: pages.kind, board: isBoardSql, archived: sql<boolean>`${pages.archivedAt} IS NOT NULL` };
+/** Pagina die als dashboard bij Borden staat (1.59): een gewone pagina met de markering in content. */
+const isDashboardSql = sql<boolean>`coalesce(${pages.kind} = 'page' AND ${pages.content} ? 'dashboard', false)`;
+const treeColumns = { id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, position: pages.position, kind: pages.kind, board: isBoardSql, dashboard: isDashboardSql, archived: sql<boolean>`${pages.archivedAt} IS NOT NULL` };
 
 /**
  * Alles voor de zijbalk. Vier queries tegelijk en daarna één voor de pagina's van alle ruimtes, in plaats van

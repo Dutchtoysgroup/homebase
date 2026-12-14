@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, pages, users } from "@/db/schema";
 import { getSidebar, type CurrentUser } from "./access";
@@ -8,6 +8,7 @@ import { isBoard, resolveBoardPerms, type BoardPerms, type BoardRule } from "./b
 import { type BoardStats } from "./board-list-model";
 import { schemaForLevel, subitemProperty, type DbSchema } from "./db-model";
 import { statusDueProperty } from "./notes-model";
+import { dashboardOf, sumStats } from "./dashboard-model";
 
 /**
  * Het scherm Borden: alle borden waar je bij kunt, per ruimte (zoals workspaces in Monday), met per bord een paar
@@ -15,6 +16,10 @@ import { statusDueProperty } from "./notes-model";
  */
 
 export interface BoardSummary extends BoardStats {
+  /** Een bord, of een dashboard (1.59): een pagina die borden verbindt, met hun opgetelde getallen. */
+  kind: "board" | "dashboard";
+  /** Alleen bij een dashboard: de verbonden borden die jij kunt zien. */
+  connected?: { id: string; title: string }[];
   id: string;
   title: string;
   icon: string | null;
@@ -79,13 +84,14 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
       : Promise.resolve([]),
   ]);
   const all = [...inSpaces, ...inShared.filter((b) => !spaceLevel.has(b.spaceId))].filter((b) => isBoard(b.schema));
-  if (!all.length) return spacesOf(sb, spaceLevel, []);
+  const dashboards = await dashboardPages([...spaceLevel.keys()], [...sharedLevel.keys()]);
+  if (!all.length && !dashboards.length) return spacesOf(sb, spaceLevel, []);
 
   const ids = all.map((b) => b.id);
-  const parentIds = [...new Set(all.flatMap((b) => (b.parentId ? [b.parentId] : [])))];
-  const ownerIds = [...new Set(all.map((b) => b.ownerId))];
+  const parentIds = [...new Set([...all, ...dashboards].flatMap((b) => (b.parentId ? [b.parentId] : [])))];
+  const ownerIds = [...new Set([...all, ...dashboards].map((b) => b.ownerId))];
   const [rules, parents, owners] = await Promise.all([
-    db.select().from(boardRules).where(inArray(boardRules.pageId, ids)),
+    ids.length ? db.select().from(boardRules).where(inArray(boardRules.pageId, ids)) : Promise.resolve([]),
     parentIds.length ? db.select({ id: pages.id, title: pages.title, kind: pages.kind }).from(pages).where(inArray(pages.id, parentIds)) : Promise.resolve([]),
     ownerIds.length ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ownerIds)) : Promise.resolve([]),
   ]);
@@ -101,7 +107,7 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
   const day = today();
 
   // Eén query voor alle borden. De zichtbare kolommen en groepen blijven per bord en gebruiker bepaald.
-  const statsByBoard = await boardTotals(all.map((b) => {
+  const statsByBoard = !all.length ? new Map<string, BoardStats>() : await boardTotals(all.map((b) => {
     const level = spaceLevel.get(b.spaceId) ?? sharedLevel.get(b.id) ?? "read";
     const perms = resolveBoardPerms(rulesByBoard.get(b.id) ?? [], user.id, can.manage(level));
     return statsConfig(b.id, b.schema as DbSchema, perms);
@@ -110,6 +116,7 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
   const summaries = all.map((b): BoardSummary & { spaceId: string; shared: boolean } => {
     const parent = b.parentId ? parentById.get(b.parentId) : undefined;
     return {
+      kind: "board",
       id: b.id,
       title: b.title || "Naamloos",
       icon: b.icon,
@@ -124,7 +131,42 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
       ...(statsByBoard.get(b.id) ?? { items: 0, open: 0, late: 0, mine: 0 }),
     };
   });
-  return spacesOf(sb, spaceLevel, summaries);
+  // Dashboards: de getallen van hun verbonden borden opgeteld, alleen borden die jij kunt zien (en niet gearchiveerd).
+  const visible = new Map(summaries.filter((b) => !b.archivedAt).map((b) => [b.id, b]));
+  const dashboardSummaries = dashboards.map((d): BoardSummary & { spaceId: string; shared: boolean } => {
+    const parent = d.parentId ? parentById.get(d.parentId) : undefined;
+    const connected = dashboardOf(d.content)!.boards.flatMap((id) => (visible.has(id) ? [visible.get(id)!] : []));
+    return {
+      kind: "dashboard",
+      connected: connected.map((b) => ({ id: b.id, title: b.title })),
+      id: d.id,
+      title: d.title || "Naamloos",
+      icon: d.icon,
+      parentTitle: parent && parent.kind !== "row" ? parent.title || "Naamloos" : null,
+      updatedAt: d.updatedAt.toISOString(),
+      favorite: favorites.has(d.id),
+      ownerId: d.ownerId,
+      ownerName: ownerName.get(d.ownerId) ?? "Onbekend",
+      archivedAt: null,
+      spaceId: d.spaceId,
+      shared: !spaceLevel.has(d.spaceId),
+      ...sumStats(connected),
+    };
+  });
+  return spacesOf(sb, spaceLevel, [...summaries, ...dashboardSummaries]);
+}
+
+/** De dashboards in je ruimtes en in wat met je gedeeld is. */
+async function dashboardPages(spaceIds: string[], sharedIds: string[]) {
+  const where = [
+    ...(spaceIds.length ? [inArray(pages.spaceId, spaceIds)] : []),
+    ...(sharedIds.length ? [inArray(pages.id, sharedIds)] : []),
+  ];
+  if (!where.length) return [];
+  return db
+    .select({ id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, spaceId: pages.spaceId, content: pages.content, updatedAt: pages.updatedAt, ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})` })
+    .from(pages)
+    .where(and(or(...where), eq(pages.kind, "page"), isNull(pages.deletedAt), sql`${pages.content} ? 'dashboard'`));
 }
 
 function spacesOf(sb: Awaited<ReturnType<typeof getSidebar>>, spaceLevel: Map<string, Level>, list: (BoardSummary & { spaceId: string; shared: boolean })[]): BoardSpace[] {

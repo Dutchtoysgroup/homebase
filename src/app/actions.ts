@@ -539,6 +539,25 @@ export async function newBoardAction(form: FormData) {
   redirect(`/p/${page.id}`);
 }
 
+/** Dashboards (1.59): een nieuw dashboard dat borden verbindt, of een pagina als dashboard bij Borden zetten. */
+export async function newDashboardAction(form: FormData) {
+  const user = await requireUser();
+  const spaceId = id.parse(str(form, "spaceId"));
+  const title = z.string().trim().max(200).parse(str(form, "title"));
+  const boardIds = z.array(id).min(1).max(10).parse(form.getAll("boards"));
+  const { createDashboard } = await import("@/lib/dashboards");
+  const r = await createDashboard(user, { spaceId, title, boardIds });
+  revalidatePath("/", "layout");
+  redirect(`/p/${r.id}`);
+}
+
+export async function setDashboardAction(pageId: string, on: boolean) {
+  const user = await requireUser();
+  const r = await commentAction(async () => (await import("@/lib/dashboards")).setDashboard(user, id.parse(pageId), on));
+  revalidatePath("/", "layout");
+  return r;
+}
+
 /** R40: eigenaar en archiveren van een bord. */
 const boardOwnerLib = () => import("@/lib/board-owner");
 
