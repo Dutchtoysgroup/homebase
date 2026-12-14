@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Archive, ArrowRight, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, Info, Link2, MoreHorizontal, Pencil, Plus, Sun, Unlink, X } from "lucide-react";
+import { AlertCircle, Archive, ArrowRight, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, Sun, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { archiveRowAction, completeNoteTask, completionCheck, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask } from "@/app/actions";
 import { DayLandscape } from "./DayLandscape";
@@ -261,7 +261,7 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
     </button>
   );
 
-  const row = (t: Task, isNested = false, under: Task[] = []) => (
+  const row = (t: Task, isNested = false, under: Task[] = [], subtasks = 0) => (
     <li key={t.id} className={`mw-row kind-${t.kind}` + (isNested ? " is-nested" : "")}>
       <button
         type="button"
@@ -302,6 +302,12 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
             {t.kind === "item" && <span className="muted">{t.databaseTitle}{t.groupName ? ` · ${t.groupName}` : ""}</span>}
             {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
             {t.kind === "item" && foldButton(t.id, under.length)}
+            {subtasks > 0 && (
+              // Het itempaneel toont geen subtaken; in Notities staan ze onder de to-do en kun je ze afvinken.
+              <Link href={`/notities?notitie=${t.id}`} className="mw-parent mw-for-item">
+                <ListChecks aria-hidden /> {subtasks === 1 ? tx("mijnWerk.subtaak") : tx("mijnWerk.subtaken", { n: subtasks })}
+              </Link>
+            )}
           </div>
         )}
       </div>
@@ -381,7 +387,7 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
             </h2>
             {isOpen && (
               <ul className="mw-list">
-                {s.items.map((t) => row(t, false, s.under[t.id] ?? []))}
+                {s.items.map((t) => row(t, false, s.under[t.id] ?? [], s.subtasks[t.id]))}
                 {s.heads.map((h) => (
                   <li key={h.id} className="mw-row mw-head">
                     <span className="mw-head-icon" aria-hidden><Link2 /></span>

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, updateRow, type Task } from "@/lib/databases";
 import { bucketOf, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
-import { addTodoForItem, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
+import { addTodoForItem, completeNote, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
 import { addComment, markUpdatesSeen, toggleLike } from "@/lib/comments";
 import { db } from "@/db";
@@ -178,6 +178,50 @@ describe("To-do's bij een item: regels (1.50)", () => {
     expect(r.top.map((t) => t.id)).toEqual(["q2", "p"]);
     expect([...r.under.keys()]).toEqual(["q2"]);
     expect(r.heads).toEqual([]);
+  });
+});
+
+describe("Subtaken van een to-do (melding 41)", () => {
+  const todo = (over: Partial<Task>) => task({ kind: "todo", source: "notes", ...over });
+  const main = todo({ id: "m", title: "Beurs voorbereiden", day: TODAY });
+  const sub = todo({ id: "s1", parentId: "m", parentTitle: "Beurs voorbereiden" });
+  const dated = todo({ id: "s2", parentId: "m", parentTitle: "Beurs voorbereiden", day: "2026-12-04" });
+
+  it("de hoofdtaak blijft staan en subtaken zonder datum staan niet los in de lijst", () => {
+    const s = myWorkSections([main, sub], TODAY);
+    expect(s.map((x) => [x.key, x.items.map((t) => t.id), x.count])).toEqual([["today", ["m"], 1]]);
+    expect(s[0].subtasks).toEqual({ m: 1 });
+    expect(myWorkCounts([main, sub], TODAY)).toMatchObject({ today: 1, todos: 1 });
+  });
+
+  it("een subtaak met een eigen datum staat wel bij die dag, naast de hoofdtaak", () => {
+    const s = myWorkSections([main, sub, dated], TODAY);
+    expect(s.map((x) => [x.key, x.items.map((t) => t.id)])).toEqual([["today", ["m"]], ["tomorrow", ["s2"]]]);
+    expect(s[0].subtasks).toEqual({ m: 2 });
+  });
+
+  it("een subtaak die zelf bij een item is gezet, blijft onder dat item", () => {
+    const s = myWorkSections([main, { ...sub, forItemId: "q2", forItemTitle: "Campagne Q2" }], TODAY);
+    expect(s.find((x) => x.key === "none")?.under.q2.map((t) => t.id)).toEqual(["s1"]);
+  });
+
+  it("met echte notities: ook na het afvinken van de hoofdtaak, maar niet als die is weggegooid", async () => {
+    const stamp = Date.now();
+    const u = await upsertUserFromLogin({ entraOid: `st-${stamp}`, email: `st-${stamp}@test.local`, name: "Kim" });
+    const kim: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const ids = async () => myWorkSections(await myTasks(kim), TODAY).flatMap((s) => s.items.map((t) => t.id));
+    const make = async (title: string) => {
+      const parent = (await runTool(kim, "add_task", { title, day: TODAY })) as { id: string };
+      const child = (await runTool(kim, "add_note", { title: `${title}: stap 1`, parentId: parent.id })) as { id: string };
+      return { parent: parent.id, child: child.id };
+    };
+    const a = await make("Beurs");
+    const b = await make("Folder");
+    expect((await ids()).sort()).toEqual([a.parent, b.parent].sort());
+    await completeNote(kim, a.parent);
+    expect(await ids()).toEqual([b.parent]);
+    await deleteRow(kim, b.parent);
+    expect(await ids()).toEqual([b.child]);
   });
 });
 

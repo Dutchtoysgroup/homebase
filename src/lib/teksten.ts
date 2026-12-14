@@ -405,6 +405,8 @@ const nl = {
   "mijnWerk.todoBijItem": "Nieuwe to-do bij {item}, bijvoorbeeld: Moodboard maken vrijdag",
   "mijnWerk.todosOnder": "{n} to-do's van jou",
   "mijnWerk.todoOnder": "1 to-do van jou",
+  "mijnWerk.subtaken": "{n} open subtaken",
+  "mijnWerk.subtaak": "1 open subtaak",
   "mijnWerk.itemKopje": "Item op een bord, niet aan jou toegewezen",
   "lijsten.omhoog": "Omhoog",
   "lijsten.omlaag": "Omlaag",
