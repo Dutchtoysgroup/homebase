@@ -1,4 +1,5 @@
 import "server-only";
+import { rowArchivedSql } from "./archive-sql";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import type { CurrentUser } from "./access";
@@ -76,6 +77,10 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
             OR p.id IN (SELECT id FROM granted)
           )
           AND (p.search_vector @@ query.q OR p.title ILIKE ${like})
+          -- Gearchiveerd (1.64): borden en items in het archief zoek je in het Archief, niet hier.
+          AND NOT (p.kind = 'database' AND p.archived_at IS NOT NULL)
+          AND NOT (p.kind = 'row' AND EXISTS (
+            SELECT 1 FROM pages d WHERE d.id = p.parent_id AND d.kind = 'database' AND (d.archived_at IS NOT NULL OR ${rowArchivedSql("p", "d")})))
         ORDER BY rank DESC, p.updated_at DESC
         LIMIT ${limit}
       )

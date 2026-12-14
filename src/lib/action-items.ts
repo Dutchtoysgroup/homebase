@@ -125,6 +125,8 @@ export async function taskChips(user: CurrentUser, ids: string[]): Promise<TaskC
     }
   }
   const byId = new Map(rows.map((r) => [r.id, r]));
+  // Gearchiveerd (1.64) telt als afgerond: geen open taak meer.
+  const archived = await (await import("./archive-sql")).archivedRowIds(rows.map((r) => r.id));
   const out: TaskChipInfo[] = [];
   for (const id of unique) {
     const r = byId.get(id);
@@ -145,7 +147,7 @@ export async function taskChips(user: CurrentUser, ids: string[]): Promise<TaskC
     out.push({
       id,
       title: r.title || "Naamloos",
-      done: !isRowOpen(schema, props),
+      done: archived.has(id) || !isRowOpen(schema, props),
       status: option ? { name: option.name, color: option.color ?? "gray", group: option.group ?? "todo" } : null,
       due,
       database: { id: r.parentId!, title: parent.title },
@@ -161,7 +163,7 @@ export async function boardTargets(user: CurrentUser, query: string): Promise<{ 
   const candidates = await db
     .select({ id: pages.id, title: pages.title, isBoard: sql<boolean>`(${pages.dbSchema} -> 'board') IS NOT NULL` })
     .from(pages)
-    .where(and(eq(pages.kind, "database"), isNull(pages.deletedAt), ilike(pages.title, like)))
+    .where(and(eq(pages.kind, "database"), isNull(pages.deletedAt), isNull(pages.archivedAt), ilike(pages.title, like)))
     .orderBy(sql`(${pages.dbSchema} -> 'board') IS NULL`, sql`${pages.updatedAt} DESC`)
     .limit(60);
   const out: { id: string; title: string; isBoard: boolean }[] = [];

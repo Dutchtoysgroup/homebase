@@ -34,7 +34,8 @@ export interface BoardChartInput {
 /** De rijen van een bord zoals het grafiekblok ze telt (met uitgerekende velden). */
 export async function chartSource(user: CurrentUser, id: string): Promise<ChartSource> {
   const { getDatabase } = await import("./databases");
-  const d = await getDatabase(user, id);
+  // Zonder het archief (1.64): gearchiveerde items en hun subitems tellen niet mee in grafieken en werkblokken.
+  const d = await getDatabase(user, id, { lazyArchive: true });
   const people = Object.fromEntries(d.people.map((p) => [p.id, p.name]));
   const { rows } = computeRows(d.rows, d.schema, { people, related: d.related ?? {} });
   return { id: d.id, title: d.title, schema: d.schema, rows, people };

@@ -1,4 +1,5 @@
 import "server-only";
+import { rowArchivedSql } from "./archive-sql";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, rowAssignees, spaceMembers, spaces, users } from "@/db/schema";
@@ -201,8 +202,8 @@ export async function transferTeamWork(actor: CurrentUser, spaceId: string, from
   const { dbSchemaSchema } = await import("./db-validation");
   const { firstOfType, isFinishedGroup, isSubitemRow, schemaForLevel, statusGroupOf } = await import("./db-model");
   const { updateRow } = await import("./databases");
-  const rows = await db.execute<{ id: string; props: Record<string, unknown> | null; db_schema: unknown }>(sql`
-    SELECT r.id, r.props, d.db_schema
+  const rows = await db.execute<{ id: string; props: Record<string, unknown> | null; db_schema: unknown; archived: boolean }>(sql`
+    SELECT r.id, r.props, d.db_schema, (d.archived_at IS NOT NULL OR ${rowArchivedSql("r", "d")}) AS archived
     FROM ${pages} r
     JOIN ${pages} d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL
     WHERE r.space_id = ${spaceId} AND r.kind = 'row' AND r.deleted_at IS NULL
@@ -215,7 +216,8 @@ export async function transferTeamWork(actor: CurrentUser, spaceId: string, from
     const props = (r.props ?? {}) as Record<string, never>;
     const schema = schemaForLevel(parsed.data, isSubitemRow(parsed.data, props));
     const status = firstOfType(schema, "status");
-    if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) {
+    // Gearchiveerd werk (1.64) blijft net als afgerond werk zoals het is.
+    if (r.archived || (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null)))) {
       skipped++;
       continue;
     }

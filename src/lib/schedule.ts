@@ -78,7 +78,8 @@ export interface Baseline {
 
 async function loadBoard(user: CurrentUser, boardId: string) {
   const { getDatabase } = await import("./databases");
-  return getDatabase(user, boardId);
+  // Gearchiveerde items (1.64) horen niet in de planning.
+  return getDatabase(user, boardId, { lazyArchive: true });
 }
 
 /** De basislijn van een bord, alleen voor de items die jij ziet. */

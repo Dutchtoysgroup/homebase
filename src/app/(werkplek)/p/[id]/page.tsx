@@ -40,6 +40,8 @@ import { ExportMenu } from "@/components/ExportMenu";
 import { boardFollowLevel, isFollowing } from "@/lib/follows";
 import { boardOwnerInfo } from "@/lib/board-owner";
 import { getBoardChecklist } from "@/lib/board-checklist";
+import { rowArchiveInfo } from "@/lib/archive";
+import { ArchivedBanner } from "@/components/ArchivedBanner";
 
 /** Tabtitel = paginatitel. Gebruikt dezelfde (gecachte) rechtencontrole als de pagina zelf, dus geen extra query's. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -99,7 +101,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
       }
     }),
   );
-  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, subtasks, visibleAncestors] = await Promise.all([
+  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, subtasks, visibleAncestors, archiveInfo] = await Promise.all([
     isDatabase ? Promise.resolve(null) : loadDocWithMeta(user, page.id),
     childPages(page.id),
     manageable ? listGrants(page.id) : Promise.resolve([]),
@@ -118,6 +120,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     manageable && !page.deletedAt ? listTeamGrants(page.id) : [],
     isRow ? subtasksOf(user, page.id).catch(() => null) : Promise.resolve(null),
     visibleAncestorsPromise,
+    isRow && !page.deletedAt ? rowArchiveInfo(page.id).catch(() => null) : Promise.resolve(null),
   ]);
   const docState = docMeta?.doc ?? null;
   const fav = !page.deletedAt && sidebar.favorites.some((f) => f.id === page.id);
@@ -181,6 +184,8 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             )}
           </div>
         )}
+
+        {archiveInfo && page.parentId && <ArchivedBanner rowId={page.id} boardId={page.parentId} info={archiveInfo} canRestore={editable} />}
 
         {/* Een bord heeft zijn eigen titelregel (BoardHeader), zonder emoji. */}
         {!isRow && !isBoard && <IconPicker key={`icon-${page.id}`} pageId={page.id} initial={page.icon} editable={editable} />}

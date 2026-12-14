@@ -1,4 +1,5 @@
 import "server-only";
+import { rowArchivedSql } from "./archive-sql";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, boardAutomations, pages, reminders, rowAssignees, spaceMembers, spaces, users } from "@/db/schema";
@@ -75,8 +76,8 @@ async function person(id: string) {
 /** Open items en subitems in deze ruimtes met `fromUserId` in een personenkolom, met de wijziging die erbij hoort. */
 async function openWork(spaceIds: string[], fromUserId: string, toUserId: string | null) {
   if (!spaceIds.length) return { open: [] as { id: string; boardId: string; patch: Record<string, string[]> }[], done: 0 };
-  const rows = await db.execute<{ id: string; board_id: string; props: Record<string, unknown> | null; db_schema: unknown }>(sql`
-    SELECT r.id, d.id AS board_id, r.props, d.db_schema
+  const rows = await db.execute<{ id: string; board_id: string; props: Record<string, unknown> | null; db_schema: unknown; archived: boolean }>(sql`
+    SELECT r.id, d.id AS board_id, r.props, d.db_schema, (d.archived_at IS NOT NULL OR ${rowArchivedSql("r", "d")}) AS archived
     FROM ${pages} r
     JOIN ${pages} d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL
     WHERE r.space_id IN (${sql.join(spaceIds.map((s) => sql`${s}::uuid`), sql`, `)}) AND r.kind = 'row' AND r.deleted_at IS NULL
@@ -89,7 +90,8 @@ async function openWork(spaceIds: string[], fromUserId: string, toUserId: string
     const props = (r.props ?? {}) as Record<string, never>;
     const schema = schemaForLevel(parsed.data, isSubitemRow(parsed.data, props));
     const status = firstOfType(schema, "status");
-    if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) {
+    // Gearchiveerd werk (1.64) blijft net als afgerond werk zoals het is.
+    if (r.archived || (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null)))) {
       done++;
       continue;
     }

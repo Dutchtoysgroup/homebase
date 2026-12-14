@@ -724,7 +724,7 @@ export async function newNotesBlock() {
 
 const loadOptions = z.object({ lazyArchive: z.boolean().optional(), loadedGroups: z.array(z.string().max(40)).max(200).optional(), omitSelfRelated: z.boolean().optional() }).optional();
 
-/** Zonder opties: alle rijen (grafieken, tabellen). Het bord geeft `lazyArchive` mee (R5). */
+/** Zonder opties: alle rijen (export, tabellen). Het bord, grafieken, werkblokken en kalenders geven `lazyArchive` mee (R5, 1.64). */
 export async function getDatabaseData(databaseId: string, opts?: dbs.LoadOptions) {
   const user = await requireUser();
   return dbs.getDatabase(user, id.parse(databaseId), loadOptions.parse(opts) ?? {});
@@ -1499,7 +1499,7 @@ export async function archiveRowAction(rowId: string) {
 /** 1.60: het archief van een bord (knop Archief in de bordkop) en het overkoepelende archief. */
 export async function boardArchiveAction(boardId: string) {
   const user = await requireUser();
-  return commentAction(async () => (await import("@/lib/databases")).getBoardArchive(user, id.parse(boardId)));
+  return commentAction(async () => (await import("@/lib/archive-list")).listArchive(user, { boardId: id.parse(boardId) }));
 }
 
 export async function archiveOverviewAction() {

@@ -35,6 +35,7 @@ export function relationChoices(rel: RelatedDb, query: string, selectedIds: stri
   const schema = rel.schema;
   const status = firstOfType(schema, "status");
   const group = isBoard(schema) ? groupPropertyOf(schema) : undefined;
+  const archived = new Set((group?.options ?? []).filter((o) => o.archive).map((o) => o.id));
   const q = query.trim().toLowerCase();
   const choice = (r: RelatedDb["rows"][number]): RelationChoice => {
     const o = status ? status.options?.find((x) => x.id === r.props[status.id]) : undefined;
@@ -51,7 +52,8 @@ export function relationChoices(rel: RelatedDb, query: string, selectedIds: stri
     return t.includes(q) ? 2 : -1;
   };
   const candidates = rel.rows
-    .filter((r) => !selectedIds.includes(r.id) && !isSubitemRow(schema, r.props))
+    // Gearchiveerde items (1.64) kies je niet meer; een koppeling die er al is, blijft wel zichtbaar.
+    .filter((r) => !selectedIds.includes(r.id) && !isSubitemRow(schema, r.props) && !(group && archived.has(r.props[group.id] as string)))
     .map((r) => ({ r, s: score(r.title || "Naamloos") }))
     .filter((x) => x.s >= 0);
   if (q) candidates.sort((a, b) => a.s - b.s);

@@ -5,17 +5,17 @@ import { t } from "@/lib/teksten";
 
 export const metadata = { title: "Archief" };
 
-/** Het overkoepelende archief (1.60), zoals in Monday: gearchiveerde items, groepen en borden, met Terugzetten. */
+/** Het archief (1.60, overzicht in 1.64), zoals in Monday: gearchiveerde items, groepen en borden, met Terugzetten. */
 export default async function ArchivePage() {
   const user = await requireUser();
-  const { boards, archivedBoards } = await listArchive(user);
+  const { entries, boards, me } = await listArchive(user);
   return (
-    <article className="page page-plain archive-page">
+    <article className="page page-plain page-full archive-page">
       <header className="page-head">
         <h1>{t("archief.titel")}</h1>
         <p className="muted">{t("archief.overzichtUitleg")}</p>
       </header>
-      <ArchiveList boards={boards} archivedBoards={archivedBoards} />
+      <ArchiveList entries={entries} boards={boards} me={me} />
     </article>
   );
 }

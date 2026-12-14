@@ -126,6 +126,8 @@ export async function runReminders(now = new Date(), opts: { send?: Send | null 
     return at !== null && at <= nowKey && at >= since;
   });
   if (!list.length) return result;
+  // Gearchiveerd (1.64): geen herinnering meer, net als bij klaar.
+  const archived = await (await import("./archive-sql")).archivedRowIds(list.map((r) => r.pageId));
 
   const parentIds = [...new Set(list.map((r) => r.parentId).filter((x): x is string => Boolean(x)))];
   const schemas = new Map(
@@ -149,6 +151,7 @@ export async function runReminders(now = new Date(), opts: { send?: Send | null 
     const props = (r.props as Props | null) ?? {};
     // Al klaar of gestopt: geen herinnering meer.
     if (schema && !isRowOpen(schema, props)) continue;
+    if (archived.has(r.pageId)) continue;
     const user: CurrentUser = { id: r.userId, name: r.name, email: r.email, isAdmin: r.isAdmin, active: r.active };
     // Kun je er niet meer bij (rechten afgenomen), dan ook geen melding.
     try {

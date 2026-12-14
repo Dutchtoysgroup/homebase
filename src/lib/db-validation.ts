@@ -21,6 +21,9 @@ const optionSchema = z.object({
    * archief een bord niet traag maakt.
    */
   archive: z.boolean().optional(),
+  /** Gearchiveerde groep (1.64): wanneer en door wie (gebruikers-id). De server zet dit bij het archiveren. */
+  archivedAt: z.string().max(40).optional(),
+  archivedBy: z.string().max(60).optional(),
 });
 export type Option = z.infer<typeof optionSchema>;
 

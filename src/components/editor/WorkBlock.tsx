@@ -193,7 +193,7 @@ export function WorkBlockView({ props, update, editable }: { props: WorkProps; u
         const got = await recentBoardUpdatesAction(list, limit).catch(() => []);
         if (!stale) setUpdates(got);
       } else {
-        const got = await Promise.all(list.map((id) => getDatabaseData(id).catch(() => null)));
+        const got = await Promise.all(list.map((id) => getDatabaseData(id, { lazyArchive: true }).catch(() => null)));
         if (!stale) setData(got);
       }
       if (!stale) setToday(dayKey(new Date()));

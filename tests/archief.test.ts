@@ -3,12 +3,14 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pages } from "@/db/schema";
 import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, getBoardArchive, getDatabase } from "@/lib/databases";
+import { createDatabase, createRow, getDatabase } from "@/lib/databases";
 import { archiveRow, setGroupArchived, unarchiveRow } from "@/lib/archive";
 import { listArchive } from "@/lib/archive-list";
 import { setBoardRule } from "@/lib/boards";
 import { setBoardArchived } from "@/lib/board-owner";
 import { runTool } from "@/lib/api/tools";
+
+const boardArchive = async (u: CurrentUser, id: string) => (await listArchive(u, { boardId: id })).entries;
 
 /** 1.60: een echt archief, zoals in Monday. Gearchiveerd werk staat niet op het bord maar in het archief. */
 
@@ -34,12 +36,10 @@ describe("archief", () => {
     await createRow(ann, bord, { title: "Subtaak", props: { [gp]: q1 } });
     await archiveRow(bob, item.id);
     expect((await getDatabase(ann, bord, { lazyArchive: true })).rows.some((r) => r.id === item.id)).toBe(false);
-    const a = await getBoardArchive(ann, bord);
-    const bin = a.groups.find((g) => g.bin)!;
-    expect(bin.items).toHaveLength(1);
-    expect(bin.items[0]).toMatchObject({ id: item.id, title: "Black Friday", archivedBy: "Bob", from: { id: q1 } });
-    expect(bin.items[0]!.archivedAt).toBeTruthy();
-    expect(a.canEdit).toBe(true);
+    const a = (await boardArchive(ann, bord)).filter((e) => e.kind === "item");
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ id: item.id, title: "Black Friday", archivedBy: { name: "Bob" }, from: { id: q1 }, inGroup: null, canRestore: true });
+    expect(a[0]!.archivedAt).toBeTruthy();
   });
 
   it("terugzetten zet het item in de groep waar het vandaan kwam, en wist de gegevens", async () => {
@@ -61,38 +61,40 @@ describe("archief", () => {
     const los = await createRow(ann, bord, { title: "Losse flyer", props: { [gp]: q4 } });
     const r = await archiveRow(ann, los.id);
     expect(r.groupId).not.toBe(q3);
-    const a = await getBoardArchive(ann, bord);
-    const groep = a.groups.find((g) => g.id === q3)!;
-    expect(groep).toMatchObject({ bin: false, name: "Q3 2026" });
-    expect(groep.items.map((i) => i.id)).toEqual([oud.id]);
-    expect(a.groups.find((g) => g.bin)!.items.some((i) => i.id === los.id)).toBe(true);
+    const a = await boardArchive(ann, bord);
+    expect(a.find((e) => e.kind === "group" && e.id === q3)).toMatchObject({ title: "Q3 2026", count: 1 });
+    expect(a.filter((e) => e.inGroup?.id === q3 && e.kind === "item").map((e) => e.id)).toEqual([oud.id]);
+    expect(a.find((e) => e.id === los.id)?.inGroup).toBeNull();
   });
 
   it("het overkoepelende archief toont items, groepen en gearchiveerde borden die jij kunt zien", async () => {
     const all = await listArchive(bob);
-    const b = all.boards.find((x) => x.id === bord)!;
-    expect(b.title).toBe("Campagnes");
-    expect(b.groups.some((g) => !g.bin && g.name === "Q3 2026")).toBe(true);
+    expect(all.boards.find((x) => x.id === bord)!.title).toBe("Campagnes");
+    expect(all.entries.some((e) => e.kind === "group" && e.title === "Q3 2026" && e.boardId === bord)).toBe(true);
     // Een gearchiveerd bord staat er ook.
     const ander = (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Oud bord", template: "bord" })).id;
     await setBoardArchived(ann, ander, true);
-    expect((await listArchive(ann)).archivedBoards.some((x) => x.id === ander)).toBe(true);
-    expect((await listArchive(bob)).archivedBoards.some((x) => x.id === ander)).toBe(false);
+    expect((await listArchive(ann)).entries.some((x) => x.kind === "board" && x.id === ander)).toBe(true);
+    expect((await listArchive(bob)).entries.some((x) => x.id === ander)).toBe(false);
   });
 
   it("afgeschermde groepen zie je ook in het archief niet", async () => {
     await setBoardRule(ann, bord, { targetType: "group", targetId: "oq3test", viewers: [ann.id], editors: null });
-    expect((await getBoardArchive(bob, bord)).groups.some((g) => g.id === "oq3test")).toBe(false);
-    expect((await getBoardArchive(ann, bord)).groups.some((g) => g.id === "oq3test")).toBe(true);
+    expect((await boardArchive(bob, bord)).some((e) => e.id === "oq3test" || e.inGroup?.id === "oq3test")).toBe(false);
+    expect((await boardArchive(ann, bord)).some((e) => e.id === "oq3test")).toBe(true);
   });
 
   it("via de API", async () => {
     const item = await createRow(ann, bord, { title: "Via API", props: { [gp]: q4 } });
     await runTool(ann, "archive_item", { rowId: item.id });
-    const a = (await runTool(ann, "list_archive", { boardId: bord })) as { groups: { bin: boolean; items: { id: string; from: { id: string } | null }[] }[] };
-    expect(a.groups.find((g) => g.bin)!.items.find((i) => i.id === item.id)?.from?.id).toBe(q4);
-    const overall = (await runTool(ann, "list_archive", {})) as { boards: { id: string }[]; archivedBoards: unknown[] };
+    const a = (await runTool(ann, "list_archive", { boardId: bord })) as { entries: { id: string; from: { id: string } | null }[] };
+    expect(a.entries.find((i) => i.id === item.id)?.from?.id).toBe(q4);
+    const overall = (await runTool(ann, "list_archive", { kind: "item", query: "via api" })) as { entries: { id: string }[]; boards: { id: string }[] };
+    expect(overall.entries.map((e) => e.id)).toEqual([item.id]);
     expect(overall.boards.some((b) => b.id === bord)).toBe(true);
+    const month = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" }).slice(0, 7);
+    expect(((await runTool(ann, "list_archive", { month })) as { entries: { id: string }[] }).entries.some((e) => e.id === item.id)).toBe(true);
+    expect(((await runTool(ann, "list_archive", { month: "onbekend" })) as { entries: { id: string }[] }).entries.some((e) => e.id === item.id)).toBe(false);
     expect(((await runTool(ann, "unarchive_item", { rowId: item.id })) as { groupId: string }).groupId).toBe(q4);
   });
 });

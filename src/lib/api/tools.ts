@@ -380,11 +380,31 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "list_archive",
-    description: "Het archief (zoals in Monday). Met boardId: wat van dat bord gearchiveerd is, per archiefgroep (bin: true = losse items, anders een gearchiveerde groep), per item id, title, archivedAt, archivedBy (naam), from (de groep waar het vandaan kwam) en subitems. Zonder boardId: alles wat je kunt zien over al je borden (boards) plus de gearchiveerde borden (archivedBoards). Terugzetten: unarchive_item, archive_group met archived: false, archive_board met archived: false.",
-    input: z.object({ boardId: uuid.optional() }),
+    description:
+      "Het archief (zoals in Monday): één lijst (entries) van alles wat gearchiveerd is op de borden die je kunt zien, nieuwste eerst. Per regel kind (item, group of board), id, title, boardId, boardTitle, space, from (de groep waar een item vandaan kwam), inGroup (het item staat in die gearchiveerde groep), archivedAt (leeg = onbekend, van vóór Homebase dat bijhield), archivedBy {id, name}, count (subitems bij een item, items bij een groep) en canRestore. boards geeft per bord de gewone groepen (om naar terug te zetten). Filters: boardId, kind, month (jjjj-mm, of \"onbekend\"), archivedBy (gebruikers-id) en query (zoekt in titel, bord en groep). Gearchiveerd werk telt nergens mee als open werk (Mijn werk, Mijn dag, herinneringen, zoeken, tellers). Terugzetten: unarchive_item (met groupId), archive_group met archived: false, archive_board met archived: false.",
+    input: z.object({
+      boardId: uuid.optional(),
+      kind: z.enum(["item", "group", "board"]).optional(),
+      month: z.string().regex(/^(\d{4}-\d{2}|onbekend)$/).optional(),
+      archivedBy: uuid.optional(),
+      query: z.string().max(200).optional(),
+    }),
     write: false,
-    run: async (user, { boardId }) =>
-      boardId ? (await import("@/lib/databases")).getBoardArchive(user, boardId) : (await import("@/lib/archive-list")).listArchive(user),
+    run: async (user, i) => {
+      const { listArchive } = await import("@/lib/archive-list");
+      const { archiveMonth } = await import("@/lib/archive-model");
+      const all = await listArchive(user, { boardId: i.boardId });
+      const q = i.query?.trim().toLocaleLowerCase("nl");
+      const hit = (s: string | undefined | null) => Boolean(q && s?.toLocaleLowerCase("nl").includes(q));
+      const entries = all.entries.filter(
+        (e) =>
+          (!i.kind || e.kind === i.kind) &&
+          (!i.month || archiveMonth(e.archivedAt) === (i.month === "onbekend" ? "" : i.month)) &&
+          (!i.archivedBy || e.archivedBy?.id === i.archivedBy) &&
+          (!q || hit(e.title) || hit(e.boardTitle) || hit(e.from?.name) || hit(e.inGroup?.name)),
+      );
+      return { entries, boards: all.boards };
+    },
   }),
   tool({
     name: "archive_group",
@@ -1878,7 +1898,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "transfer_team_work",
-    description: "Draag het open werk van een lid over aan een ander lid van dezelfde team, bijvoorbeeld bij een vertrek: in elk item en subitem in de ruimte komt de nieuwe persoon op de plek van de oude in de personenkolommen. Klaar of gesloten werk blijft staan. Voor teamleads en leden met volledige toegang. Geeft het aantal overgedragen (moved) en overgeslagen (skipped) items.",
+    description: "Draag het open werk van een lid over aan een ander lid van dezelfde team, bijvoorbeeld bij een vertrek: in elk item en subitem in de ruimte komt de nieuwe persoon op de plek van de oude in de personenkolommen. Klaar, gesloten of gearchiveerd werk blijft staan. Voor teamleads en leden met volledige toegang. Geeft het aantal overgedragen (moved) en overgeslagen (skipped) items.",
     input: z.object({ spaceId: uuid, from: person, to: person }),
     write: true,
     run: async (user, i) => spacesLib.transferTeamWork(user, i.spaceId, await colleagueId(i.from), await colleagueId(i.to)),

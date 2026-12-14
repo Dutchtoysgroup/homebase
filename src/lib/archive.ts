@@ -1,13 +1,14 @@
 import "server-only";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pages } from "@/db/schema";
+import { pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, requirePageLevel, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { groupOf } from "./board-model";
 import { updateRow } from "./databases";
 import { dbSchemaSchema } from "./db-validation";
-import { newId, type DbSchema, type Option, type Props } from "./db-model";
+import { newId, subitemProperty, type DbSchema, type Option, type Props } from "./db-model";
+import { ARCHIVE_GROUP_NAME, isArchiveBin } from "./archive-model";
 
 /**
  * Archiveren (R21, 1.60 zoals in Monday). Een gearchiveerd item verdwijnt van het bord en staat in het archief: per bord
@@ -20,7 +21,7 @@ import { newId, type DbSchema, type Option, type Props } from "./db-model";
  * archief dat kan tonen en Terugzetten het item weer op zijn oude plek zet.
  */
 
-export const ARCHIVE_GROUP_NAME = "Archief";
+export { ARCHIVE_GROUP_NAME } from "./archive-model";
 
 async function boardOf(databaseId: string): Promise<{ schema: DbSchema; groupProperty: string }> {
   const [row] = await db.select({ kind: pages.kind, dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, databaseId));
@@ -35,7 +36,7 @@ async function boardOf(databaseId: string): Promise<{ schema: DbSchema; groupPro
  */
 const archiveGroupIn = (schema: DbSchema, groupProperty: string): Option | undefined => {
   const groups = schema.properties.find((p) => p.id === groupProperty)?.options ?? [];
-  return groups.find((o) => o.archive && o.name.trim().toLowerCase() === ARCHIVE_GROUP_NAME.toLowerCase());
+  return groups.find(isArchiveBin);
 };
 
 /** Bij het item onthouden: wanneer, door wie en uit welke groep (of wissen bij terugzetten). */
@@ -124,4 +125,40 @@ export async function setGroupArchived(user: CurrentUser, databaseId: string, gr
   const { saveSchema } = await import("./databases");
   await saveSchema(user, databaseId, next, schema);
   return { groupId, archived };
+}
+
+/** Waarom een item in het archief staat (1.64), voor de melding bovenaan de itempagina. Niet gearchiveerd: null. */
+export interface RowArchiveInfo {
+  /** item: zelf gearchiveerd (de bak); group: met een gearchiveerde groep; parent: het hoofditem staat in het archief; board: het bord. */
+  reason: "item" | "group" | "parent" | "board";
+  archivedAt: string | null;
+  archivedBy: string | null;
+  group: string | null;
+  parentId: string | null;
+}
+
+export async function rowArchiveInfo(rowId: string): Promise<RowArchiveInfo | null> {
+  const { archivedRowIds } = await import("./archive-sql");
+  if (!(await archivedRowIds([rowId])).has(rowId)) return null;
+  const [row] = await db.select({ props: pages.props, parentId: pages.parentId, archivedAt: pages.archivedAt, archivedBy: pages.archivedBy }).from(pages).where(eq(pages.id, rowId));
+  if (!row?.parentId) return null;
+  const [board] = await db.select({ dbSchema: pages.dbSchema, archivedAt: pages.archivedAt, archivedBy: pages.archivedBy }).from(pages).where(eq(pages.id, row.parentId));
+  const name = async (id: string | null | undefined) =>
+    id ? ((await db.select({ name: users.name }).from(users).where(eq(users.id, id)))[0]?.name ?? null) : null;
+  const parsed = dbSchemaSchema.safeParse(board?.dbSchema);
+  const schema = parsed.success ? parsed.data : null;
+  const gp = schema?.board?.groupProperty;
+  const options = schema?.properties.find((p) => p.id === gp)?.options ?? [];
+  const props = (row.props as Props | null) ?? {};
+  const sub = schema ? subitemProperty(schema, row.parentId) : null;
+  const parentId = sub && Array.isArray(props[sub.id]) ? ((props[sub.id] as string[])[0] ?? null) : null;
+  if (parentId && (await archivedRowIds([parentId])).has(parentId) && !board?.archivedAt) {
+    return { reason: "parent", archivedAt: null, archivedBy: null, group: null, parentId };
+  }
+  const group = gp ? options.find((o) => o.id === props[gp] && o.archive) : undefined;
+  if (group && isArchiveBin(group)) {
+    return { reason: "item", archivedAt: row.archivedAt?.toISOString() ?? null, archivedBy: await name(row.archivedBy), group: null, parentId: null };
+  }
+  if (group) return { reason: "group", archivedAt: group.archivedAt ?? null, archivedBy: await name(group.archivedBy), group: group.name, parentId: null };
+  return { reason: "board", archivedAt: board?.archivedAt?.toISOString() ?? null, archivedBy: await name(board?.archivedBy), group: null, parentId: null };
 }

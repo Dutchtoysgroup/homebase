@@ -49,7 +49,7 @@ function useBoards(sources: CalendarSource[]) {
   const ids = useMemo(() => [...new Set(sources.map((s) => s.databaseId))], [sources]);
   const key = ids.join(",");
 
-  const load = useCallback((id: string) => getDatabaseData(id).then((d) => setLoaded((l) => ({ ...l, [id]: d })), () => setLoaded((l) => ({ ...l, [id]: "error" }))), []);
+  const load = useCallback((id: string) => getDatabaseData(id, { lazyArchive: true }).then((d) => setLoaded((l) => ({ ...l, [id]: d })), () => setLoaded((l) => ({ ...l, [id]: "error" }))), []);
 
   useEffect(() => {
     if (!key) return;

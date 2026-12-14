@@ -294,7 +294,7 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
     let stale = false;
     const list = idsKey.split(",");
     const load = async () => {
-      const got = await Promise.all(list.map((id) => getDatabaseData(id).catch(() => null)));
+      const got = await Promise.all(list.map((id) => getDatabaseData(id, { lazyArchive: true }).catch(() => null)));
       if (stale) return;
       setData(got);
       setFailed(list.filter((_, i) => !got[i]));

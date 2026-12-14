@@ -1,4 +1,5 @@
 import "server-only";
+import { rowArchivedSql } from "./archive-sql";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, pages, rowAssignees, spaces, users } from "@/db/schema";
@@ -517,99 +518,6 @@ export async function getGroupRows(user: CurrentUser, databaseId: string, groupI
   };
 }
 
-/** Eén item in het archief van een bord (1.60). */
-export interface ArchivedItem {
-  id: string;
-  title: string;
-  /** Wanneer en door wie gearchiveerd (leeg bij items die er al stonden vóór 1.60, of via een gearchiveerde groep). */
-  archivedAt: string | null;
-  archivedBy: string | null;
-  /** De groep waar het vandaan kwam (Terugzetten zet het daar terug), als die nog bestaat. */
-  from: { id: string; name: string; color: string } | null;
-  subitems: number;
-}
-
-/** Een archiefgroep: de bak met losse items (bin) of een gearchiveerde groep met zijn items. */
-export interface ArchivedGroup {
-  id: string;
-  name: string;
-  color: string;
-  bin: boolean;
-  items: ArchivedItem[];
-}
-
-/**
- * Het archief van een bord (1.60): de items in zijn archiefgroepen, met dezelfde rechten als het bord zelf (afgeschermde
- * groepen en items zie je niet). Subitems tellen mee bij hun item.
- */
-export async function getBoardArchive(user: CurrentUser, databaseId: string): Promise<{ groups: ArchivedGroup[]; canEdit: boolean }> {
-  const access = await getPageAccessCached(user, databaseId);
-  const schema = parseSchema(access.page);
-  const gp = schema.board?.groupProperty;
-  if (!gp) throw new AccessError("Dit is geen bord.");
-  const options = schema.properties.find((p) => p.id === gp)?.options ?? [];
-  const archiveGroups = options.filter((o) => o.archive);
-  const canEdit = can.edit(access.level) && !access.page.deletedAt;
-  if (!archiveGroups.length) return { groups: [], canEdit };
-  const { perms } = await boardPerms(user, databaseId, schema, access.level);
-  const visibleGroups = archiveGroups.filter((g) => perms.manage || !perms.hiddenGroups.has(g.id));
-  if (!visibleGroups.length) return { groups: [], canEdit };
-  const ids = new Set(visibleGroups.map((g) => g.id));
-  const all = await db
-    .select({ id: pages.id, title: pages.title, props: pages.props, archivedAt: pages.archivedAt, archivedBy: pages.archivedBy, archivedFrom: pages.archivedFrom })
-    .from(pages)
-    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
-  const known = new Map(all.map((r) => [r.id, (r.props as Props | null) ?? {}]));
-  const groupFor = groupResolver(schema, databaseId, known);
-  const sub = subitemProperty(schema, databaseId);
-  const parentOf = (props: Props) => {
-    const ref = sub ? props[sub.id] : null;
-    return Array.isArray(ref) && typeof ref[0] === "string" ? ref[0] : null;
-  };
-  const subCount = new Map<string, number>();
-  const items: (ArchivedItem & { group: string })[] = [];
-  for (const r of all) {
-    const props = known.get(r.id)!;
-    const g = groupFor(props);
-    if (!ids.has(g) || !canSeeRow(schema, perms, props)) continue;
-    const parent = parentOf(props);
-    if (parent) {
-      subCount.set(parent, (subCount.get(parent) ?? 0) + 1);
-      continue;
-    }
-    const from = r.archivedFrom ? options.find((o) => o.id === r.archivedFrom && !o.archive) : undefined;
-    items.push({
-      id: r.id,
-      title: r.title,
-      group: g,
-      archivedAt: r.archivedAt ? r.archivedAt.toISOString() : null,
-      archivedBy: r.archivedBy,
-      from: from ? { id: from.id, name: from.name, color: from.color } : null,
-      subitems: 0,
-    });
-  }
-  const byIds = [...new Set(items.flatMap((i) => (i.archivedBy ? [i.archivedBy] : [])))];
-  const names = byIds.length ? new Map((await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, byIds))).map((u) => [u.id, u.name])) : new Map<string, string>();
-  const newest = (a: ArchivedItem, b: ArchivedItem) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "") || a.title.localeCompare(b.title, "nl");
-  const bin = (o: { name: string }) => o.name.trim().toLowerCase() === "archief";
-  return {
-    canEdit,
-    groups: visibleGroups
-      .map((g) => ({
-        id: g.id,
-        name: g.name,
-        color: g.color,
-        bin: bin(g),
-        items: items
-          .filter((i) => i.group === g.id)
-          .map(({ group: _g, ...i }) => ({ ...i, archivedBy: i.archivedBy ? (names.get(i.archivedBy) ?? null) : null, subitems: subCount.get(i.id) ?? 0 }))
-          .sort(newest),
-      }))
-      // Eerst de bak met losse items, dan de gearchiveerde groepen in bordvolgorde.
-      .sort((a, b) => Number(b.bin) - Number(a.bin)),
-  };
-}
-
 /** Wat er sinds `since` veranderde in een database (R5): de browser voegt het samen met wat hij al heeft. */
 export interface DatabaseChanges {
   cursor: string;
@@ -715,6 +623,31 @@ export class SchemaConflictError extends Error {
  * opslag geweigerd als iemand anders het schema intussen heeft veranderd, zodat niemand ongemerkt
  * andermans nieuwe velden of weergaven overschrijft.
  */
+/**
+ * Gearchiveerde groepen (1.64): de server onthoudt wanneer en door wie een groep in het archief ging (voor het archief),
+ * en wist dat weer bij terugzetten. Wat de browser of de API daarover meestuurt, telt niet.
+ */
+function stampArchivedGroups(current: DbSchema, next: DbSchema, userId: string, now: Date): DbSchema {
+  const gp = current.board?.groupProperty;
+  const before = new Map((current.properties.find((p) => p.id === gp)?.options ?? []).map((o) => [o.id, o]));
+  return {
+    ...next,
+    properties: next.properties.map((p) =>
+      p.id !== gp
+        ? p
+        : {
+            ...p,
+            options: p.options?.map(({ archivedAt: _a, archivedBy: _b, ...o }) => {
+              if (!o.archive) return o;
+              const was = before.get(o.id);
+              if (was?.archive) return { ...o, ...(was.archivedAt ? { archivedAt: was.archivedAt } : {}), ...(was.archivedBy ? { archivedBy: was.archivedBy } : {}) };
+              return { ...o, archivedAt: now.toISOString(), archivedBy: userId };
+            }),
+          },
+    ),
+  };
+}
+
 export async function saveSchema(
   user: CurrentUser,
   databaseId: string,
@@ -732,7 +665,13 @@ export async function saveSchema(
   let clean = dbSchemaSchema.parse(schema);
   // De prullenbak van weergaven houdt de server zelf bij (bij verwijderen); die telt niet mee voor een conflict, anders
   // botst de volgende wijziging na het verwijderen van een weergave met jezelf.
-  const comparable = (s: DbSchema) => JSON.stringify({ ...s, viewTrash: undefined });
+  // Net zo: wanneer en door wie een groep gearchiveerd is (stampArchivedGroups) zet de server zelf.
+  const comparable = (s: DbSchema) =>
+    JSON.stringify({
+      ...s,
+      viewTrash: undefined,
+      properties: s.properties.map((p) => (p.options?.some((o) => o.archivedAt || o.archivedBy) ? { ...p, options: p.options.map(({ archivedAt: _a, archivedBy: _b, ...o }) => o) } : p)),
+    });
   const expected = base === undefined ? null : comparable(dbSchemaSchema.parse(base));
   // Een relatie mag alleen naar een database die jij kunt lezen.
   for (const p of clean.properties) {
@@ -773,6 +712,7 @@ export async function saveSchema(
       if (before && before.name !== p.name) renames.set(before.name, p.name);
     }
     clean = renameInFormulas(clean, renames);
+    if (current.board) clean = stampArchivedGroups(current, clean, user.id, now);
     // Een formulier voor iedereen in Homebase openzetten mag alleen wie volledige toegang heeft.
     const openForms = (sch: DbSchema) => new Set(sch.views.filter((v) => v.type === "form" && v.form?.audience === "everyone").map((v) => v.id));
     const before = openForms(current);
@@ -1361,6 +1301,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
             FROM pages r
             JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
             WHERE r.kind = 'row' AND r.deleted_at IS NULL
+              AND NOT ${rowArchivedSql("r", "d")}
               AND r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}::uuid`), sql`, `)})
               AND ${notesFilter}
             ORDER BY r.updated_at DESC`);
@@ -1383,6 +1324,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
         JOIN spaces s ON s.id = r.space_id
         WHERE a.user_id = ${user.id}
           AND NOT ${inPersonal}
+          AND NOT ${rowArchivedSql("r", "d")}
           AND (
             (s.kind = 'private' AND s.owner_id = ${user.id})
             OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
@@ -1443,12 +1385,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
         const persons = schema.properties.filter((x) => x.type === "person");
         if (!persons.some((x) => ((props[x.id] as string[] | null) ?? []).includes(user.id))) continue;
       }
-      // Gearchiveerd (in de archiefgroep van het bord): geen open werk meer, ook al staat de status nog open.
-      const board = r.db_schema?.board;
-      if (board) {
-        const group = groupOf(r.db_schema!, props);
-        if (r.db_schema!.properties.find((x) => x.id === board.groupProperty)?.options?.some((o) => o.id === group && o.archive)) continue;
-      }
+      // Gearchiveerd (in een archiefgroep, of het hoofditem wel): filtert de SQL al weg (rowArchivedSql).
       const status = firstOfType(schema, "status");
       if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) continue;
       // Zonder status: afgevinkt met het vinkje Klaar (zo vink je het af in Notities & taken).
