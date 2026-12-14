@@ -6,7 +6,7 @@
  * Elke rij is een pagina (kind "row") onder de database, met waarden per veld-id in `props`.
  * De titel van een rij is de paginatitel; die is geen apart veld.
  */
-import type { DbSchema, Filter, Option, Property, View } from "./db-validation";
+import type { DbSchema, Filter, FormConfig, Option, Property, View } from "./db-validation";
 export type { DbSchema, Filter, FormConfig, Option, Property, Sort, View } from "./db-validation";
 
 // ---------------------------------------------------------------------------------------------
@@ -185,6 +185,35 @@ export const VIEW_TYPE_LABELS: Record<ViewType, string> = { table: "Tabel", boar
 
 /** Formulier: welke velden je kunt invullen. Berekende velden, relaties en ID's niet. */
 export const FORM_TYPES: ReadonlySet<PropertyType> = new Set(["text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place"]);
+
+/** Een vraag zoals de invuller hem ziet. */
+export interface FormQuestion {
+  property: string;
+  type: PropertyType | "title";
+  label: string;
+  help: string | null;
+  required: boolean;
+  options?: Option[];
+}
+
+/** De keuzes die een vraag toont: alle keuzes van het veld, of alleen de gekozen (in de volgorde van het veld). */
+export function formQuestionOptions(p: Property, allowed: string[] | undefined): Option[] | undefined {
+  if (!p.options) return undefined;
+  if (!allowed?.length) return p.options;
+  const keep = new Set(allowed);
+  return p.options.filter((o) => keep.has(o.id));
+}
+
+/** De vragen van een formulier, met de velden en keuzes uit het schema. Vragen naar weggehaalde velden vallen weg. */
+export function formQuestions(schema: DbSchema, form: FormConfig): FormQuestion[] {
+  return form.questions.flatMap((q): FormQuestion[] => {
+    if (q.property === "title") return [{ property: "title", type: "title", label: q.label || "Naam", help: q.help ?? null, required: q.required }];
+    const p = schema.properties.find((x) => x.id === q.property);
+    if (!p || !FORM_TYPES.has(p.type)) return [];
+    const options = formQuestionOptions(p, q.options);
+    return [{ property: p.id, type: p.type, label: q.label || p.name, help: q.help ?? null, required: q.required, ...(options ? { options } : {}) }];
+  });
+}
 export const FORM_AUDIENCES = ["members", "everyone"] as const;
 export type FormAudience = (typeof FORM_AUDIENCES)[number];
 export const FORM_AUDIENCE_LABELS: Record<FormAudience, string> = {

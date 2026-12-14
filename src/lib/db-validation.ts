@@ -79,7 +79,16 @@ const formSchema = z.object({
   description: z.string().max(2000).default(""),
   /** Vragen, in volgorde. `property` is een veld-id, of "title" voor de naam van de nieuwe rij. */
   questions: z
-    .array(z.object({ property: id, label: z.string().max(200).optional(), help: z.string().max(500).optional(), required: z.boolean().default(false) }))
+    .array(
+      z.object({
+        property: id,
+        label: z.string().max(200).optional(),
+        help: z.string().max(500).optional(),
+        required: z.boolean().default(false),
+        /** Keuze, meerkeuze of status: alleen deze keuze-id's staan in het formulier. Leeg of afwezig = alle keuzes. */
+        options: z.array(id).max(100).optional(),
+      }),
+    )
     .max(40)
     .default([]),
   /** Wie hem mag invullen. "everyone" kan alleen iemand met volledige toegang aanzetten. */
@@ -88,6 +97,8 @@ const formSchema = z.object({
   closed: z.boolean().optional(),
   /** Tekst na het versturen. */
   thanks: z.string().max(500).optional(),
+  /** Op een bord: de groep (keuze-id van het groepveld) waarin een inzending binnenkomt. Zonder: de standaard. */
+  group: id.optional(),
 });
 export type FormConfig = z.infer<typeof formSchema>;
 

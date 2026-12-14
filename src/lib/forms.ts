@@ -6,7 +6,9 @@ import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { createRow } from "./databases";
 import { dbSchemaSchema } from "./db-validation";
-import { FORM_TYPES, type FormAudience, type Option, type PropertyType } from "./db-model";
+import { FORM_TYPES, formQuestionOptions, formQuestions, type FormAudience, type FormQuestion } from "./db-model";
+
+export type { FormQuestion };
 
 /**
  * Formulieren (zoals Notion Forms en Monday WorkForms). Een formulier is een weergave van een database; elke
@@ -16,15 +18,6 @@ import { FORM_TYPES, type FormAudience, type Option, type PropertyType } from ".
  * - "everyone": iedereen met een Homebase-account. Openzetten kan alleen wie volledige toegang heeft (saveSchema).
  * - Wie invult, ziet de database daardoor niet; de rij komt binnen met de invuller als maker.
  */
-
-export interface FormQuestion {
-  property: string;
-  type: PropertyType | "title";
-  label: string;
-  help: string | null;
-  required: boolean;
-  options?: Option[];
-}
 
 export interface FormData {
   databaseId: string;
@@ -61,12 +54,7 @@ async function loadForm(user: CurrentUser, databaseId: string, viewId: string) {
 
 export async function getForm(user: CurrentUser, databaseId: string, viewId: string): Promise<FormData> {
   const { page, schema, view, form, canEdit } = await loadForm(user, databaseId, viewId);
-  const questions: FormQuestion[] = form.questions.flatMap((q): FormQuestion[] => {
-    if (q.property === "title") return [{ property: "title", type: "title" as const, label: q.label || "Naam", help: q.help ?? null, required: q.required }];
-    const p = schema.properties.find((x) => x.id === q.property);
-    if (!p || !FORM_TYPES.has(p.type)) return [];
-    return [{ property: p.id, type: p.type, label: q.label || p.name, help: q.help ?? null, required: q.required, ...(p.options ? { options: p.options } : {}) }];
-  });
+  const questions = formQuestions(schema, form);
   const people = questions.some((q) => q.type === "person")
     ? await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name))
     : [];
@@ -102,8 +90,20 @@ export async function submitForm(user: CurrentUser, databaseId: string, viewId: 
     }
     if (isEmpty(value)) continue;
     if (q.property === "title") title = String(value).trim().slice(0, 300);
-    else props[q.property] = value;
+    else {
+      // Alleen keuzes die het formulier toont (een keuze kan per vraag verborgen zijn).
+      const allowed = p && q.options?.length ? formQuestionOptions(p, q.options) : undefined;
+      if (allowed) {
+        const ok = new Set(allowed.map((o) => o.id));
+        const picked = Array.isArray(value) ? value : [value];
+        if (picked.some((v) => typeof v !== "string" || !ok.has(v))) throw new AccessError(`Kies bij "${q.label || p!.name}" uit de keuzes van het formulier.`);
+      }
+      props[q.property] = value;
+    }
   }
+  // Op een bord: de groep waarin inzendingen binnenkomen.
+  const groupProp = schema.board ? schema.properties.find((x) => x.id === schema.board!.groupProperty) : undefined;
+  if (form.group && groupProp?.options?.some((o) => o.id === form.group)) props[groupProp.id] = form.group;
   const when = new Date().toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", day: "numeric", month: "short" });
   const row = await createRow(user, databaseId, { title: title ?? `${form.title || "Inzending"} van ${user.name} (${when})`, props }, { spaceId: page.spaceId });
   return { id: row.id };

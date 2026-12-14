@@ -6,12 +6,15 @@ import {
   FORM_AUDIENCE_LABELS,
   FORM_AUDIENCES,
   FORM_TYPES,
+  formQuestions,
   type DbSchema,
   type FormAudience,
   type FormConfig,
+  type Option,
   type View,
 } from "@/lib/db-model";
-import type { FormData as FormInfo, FormQuestion } from "@/lib/forms";
+import type { FormData as FormInfo } from "@/lib/forms";
+import { t } from "@/lib/teksten";
 import { FormFill } from "@/components/FormFill";
 import { showToast } from "@/components/Toast";
 import type { ViewProps } from "./views";
@@ -60,13 +63,9 @@ export function FormView({ api, schema, view, people, canManage, databaseTitle }
     closed: Boolean(form.closed),
     people,
     canEdit: true,
-    questions: form.questions.flatMap((q): FormQuestion[] => {
-      if (q.property === "title") return [{ property: "title", type: "title", label: q.label || "Naam", help: q.help ?? null, required: q.required }];
-      const p = schema.properties.find((x) => x.id === q.property);
-      if (!p || !FORM_TYPES.has(p.type)) return [];
-      return [{ property: p.id, type: p.type, label: q.label || p.name, help: q.help ?? null, required: q.required, ...(p.options ? { options: p.options } : {}) }];
-    }),
+    questions: formQuestions(schema, form),
   };
+  const groupProp = schema.board ? schema.properties.find((p) => p.id === schema.board!.groupProperty) : undefined;
 
   return (
     <div className="form-view">
@@ -115,6 +114,11 @@ export function FormView({ api, schema, view, people, canManage, databaseTitle }
                   />
                   <span className="muted form-q-field">Veld: {nameOf(q.property)}</span>
                 </div>
+                <OptionsChooser
+                  options={schema.properties.find((p) => p.id === q.property)?.options}
+                  chosen={q.options}
+                  onChange={(options) => setQuestions(form.questions.map((x, j) => (j === i ? { ...x, options } : x)))}
+                />
                 <label className="row-check">
                   <input type="checkbox" checked={q.required} onChange={(e) => setQuestions(form.questions.map((x, j) => (j === i ? { ...x, required: e.target.checked } : x)))} />
                   Verplicht
@@ -152,6 +156,15 @@ export function FormView({ api, schema, view, people, canManage, databaseTitle }
                 ))}
               </select>
             </label>
+            {groupProp?.options && (
+              <label>
+                {t("formulier.groep")}
+                <select value={form.group ?? ""} onChange={(e) => save({ group: e.target.value || undefined })}>
+                  <option value="">{t("formulier.groepStandaard")}</option>
+                  {groupProp.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </select>
+              </label>
+            )}
             <label className="row-check">
               <input type="checkbox" checked={!form.closed} onChange={(e) => save({ closed: !e.target.checked })} />
               Neemt antwoorden aan
@@ -169,5 +182,37 @@ export function FormView({ api, schema, view, people, canManage, databaseTitle }
         <FormFill form={previewInfo} preview />
       </section>
     </div>
+  );
+}
+
+/** Keuzes van een vraag aan- en uitzetten (bijvoorbeeld "Afgerond" niet in een aanvraagformulier). */
+function OptionsChooser({ options, chosen, onChange }: { options: Option[] | undefined; chosen: string[] | undefined; onChange: (ids: string[] | undefined) => void }) {
+  if (!options?.length) return null;
+  const on = new Set(chosen?.length ? chosen.filter((id) => options.some((o) => o.id === id)) : options.map((o) => o.id));
+  const label = on.size === options.length ? t("formulier.keuzesAlle") : t("formulier.keuzes", { aantal: on.size, totaal: options.length });
+  return (
+    <details className="form-q-options">
+      <summary className="btn ghost small">{label}</summary>
+      <fieldset>
+        <legend className="muted">{t("formulier.keuzesUitleg")}</legend>
+        {options.map((o) => (
+          <label key={o.id} className="row-check">
+            <input
+              type="checkbox"
+              checked={on.has(o.id)}
+              onChange={(e) => {
+                const next = new Set(on);
+                if (e.target.checked) next.add(o.id);
+                else next.delete(o.id);
+                if (!next.size) return showToast(t("formulier.keuzeMinstensEen"), { error: true });
+                // Alles aan = geen beperking, zodat een keuze die later bijkomt vanzelf meedoet.
+                onChange(next.size === options.length ? undefined : options.filter((x) => next.has(x.id)).map((x) => x.id));
+              }}
+            />
+            {o.name}
+          </label>
+        ))}
+      </fieldset>
+    </details>
   );
 }
