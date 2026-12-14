@@ -100,6 +100,8 @@ homebase /api/auth/callback/microsoft-entra-id
   gewone gebruiker. **Beheerder** word je alleen via `ADMIN_EMAILS`; `ADMIN_GROUP_ID` wordt niet (meer) gebruikt.
 - **Melding:** wie via de oude route is ingelogd (en op de inlogpagina) ziet een balk met de knop "Inloggen met
   Microsoft", tot de datum in `OUDE_LOGIN_TOT` (ISO, standaard `2026-12-17`). Code: `src/lib/oude-login.ts`.
+- **Einde oude route:** vanaf die datum, 00:00 Nederlandse tijd, weigert Homebase de oude login en tellen lopende oude
+  sessies niet meer, ook in de desktop-app. Uitstellen = de instelling verzetten. API-tokens en connectors werken door.
 - **Desktop-app:** de browser-login hierboven werkt ook met Microsoft; de app onthoudt via welke route de browser was
   ingelogd (`desktop_login_codes.login_via`). Wie in het venster inlogt, blijft op `login.microsoftonline.com` in het
   venster (IN_APP_HOSTS in `desktop/src/main.ts`).

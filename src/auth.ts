@@ -9,6 +9,7 @@ import { upsertUserFromLogin } from "@/lib/access";
 import { controleer, OngeldigTicket, ssoConfig, STATE_COOKIE } from "@/lib/sso";
 import { DesktopLoginError, redeemDesktopCode } from "@/lib/desktop-login";
 import { sessionConfig } from "@/lib/session-config";
+import { oudeRouteOpen, sessieTelt } from "@/lib/oude-login";
 
 /**
  * Testlogin zonder Microsoft. Alleen lokaal: staat uit tenzij AUTH_DEV_LOGIN=true,
@@ -67,7 +68,7 @@ if (ssoEnabled) {
       // Draait in het verzoek van /auth/callback: de state-cookie van deze browser is hier te lezen.
       async authorize(credentials) {
         const cfg = ssoConfig();
-        if (!cfg) return null;
+        if (!cfg || !oudeRouteOpen(entraEnabled)) return null;
         const state = (await cookies()).get(STATE_COOKIE)?.value;
         let t;
         try {
@@ -184,6 +185,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return token;
     },
     async session({ session, token }) {
+      // Sessies van de oude route tellen vanaf OUDE_LOGIN_TOT niet meer: zonder id is er nergens iemand ingelogd.
+      if (!sessieTelt(typeof token.loginVia === "string" ? token.loginVia : null, entraEnabled)) return session;
       if (token.uid) session.user.id = token.uid as string;
       if (typeof token.loginVia === "string") session.loginVia = token.loginVia;
       return session;

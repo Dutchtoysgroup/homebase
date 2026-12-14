@@ -6,7 +6,7 @@ import { auditLog, spaceMembers, users } from "@/db/schema";
 import { emailAliassen, getSpaceAccess, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createTeamSpace } from "@/lib/admin";
 import { DesktopLoginError, issueDesktopCode, redeemDesktopCode } from "@/lib/desktop-login";
-import { isOudeRoute, oudeLoginActief, oudeLoginDatum, oudeLoginTot, OUDE_LOGIN_STANDAARD } from "@/lib/oude-login";
+import { isOudeRoute, oudeLoginActief, oudeLoginDatum, oudeLoginTot, oudeRouteOpen, OUDE_LOGIN_STANDAARD, sessieTelt } from "@/lib/oude-login";
 import { createTestUser, listTestUsers, startViewAs, stopViewAs, TEST_EMAIL_DOMAIN, viewTarget } from "@/lib/test-users";
 
 const stamp = Date.now();
@@ -58,8 +58,15 @@ describe("melding over de oude inlogroute (regel 6)", () => {
 
   it("staat aan tot en met de einddatum, in Nederlandse tijd", () => {
     expect(oudeLoginActief(new Date("2026-12-09T10:00:00Z"), "2026-12-17")).toBe(true);
-    expect(oudeLoginActief(new Date("2026-12-17T22:30:00Z"), "2026-12-17")).toBe(true); // 23.30 in Nederland
-    expect(oudeLoginActief(new Date("2026-12-17T23:30:00Z"), "2026-12-17")).toBe(false); // 00.30 op de 18e
+    expect(oudeLoginActief(new Date("2026-12-16T22:30:00Z"), "2026-12-17")).toBe(true); // 23.30 in Nederland
+    const na = new Date("2026-12-16T23:30:00Z"); // 00.30 op de 17e
+    expect(oudeLoginActief(na, "2026-12-17")).toBe(false);
+    // Vanaf dat moment is de oude route dicht, ook voor lopende sessies; zonder Microsoft-login (lokaal) niet.
+    expect(oudeRouteOpen(true, na, "2026-12-17")).toBe(false);
+    expect(oudeRouteOpen(false, na, "2026-12-17")).toBe(true);
+    for (const via of ["sso", null]) expect(sessieTelt(via, true, na, "2026-12-17")).toBe(false);
+    for (const via of ["microsoft-entra-id", "dev"]) expect(sessieTelt(via, true, na, "2026-12-17")).toBe(true);
+    expect(sessieTelt("sso", true, new Date("2026-12-16T22:30:00Z"), "2026-12-17")).toBe(true);
   });
 
   it("is alleen voor de oude route, niet voor wie met Microsoft is ingelogd", () => {
