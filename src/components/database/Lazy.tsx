@@ -17,6 +17,8 @@ export const LazyRowProperties = dynamic(() => import("./RowProperties").then((m
   loading: () => <div className="row-props" aria-busy="true" />,
 });
 
+export const LazyTodoSubtasks = dynamic(() => import("@/components/TodoSubtasks").then((m) => m.TodoSubtasks), { loading: () => null });
+
 // React.lazy houdt de serverweergave en laat de browser zelf de juiste bordbundel ophalen.
 const Board = lazy(() => import("@/components/board/BoardView").then((m) => ({ default: m.BoardView })));
 export function LazyBoardView(props: ComponentProps<typeof Board>) {

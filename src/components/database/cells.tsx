@@ -16,6 +16,8 @@ import {
   timelineProgress,
   describeFileValue,
   isFileLink,
+  isDeadlineColumn,
+  oneDeadline,
   type DateValue,
   type Option,
   type PropValue,
@@ -186,7 +188,7 @@ export function ValueDisplay({ property, value, people, fit }: { property: Prope
       );
     }
     case "date": {
-      const d = value as DateValue;
+      const d = oneDeadline(property, value as DateValue);
       if (fit && d.end) return <TimelineBar value={d} />;
       return <span className="date-value">{formatDate(d)}</span>;
     }
@@ -631,9 +633,12 @@ function PersonCell({ property, value, onChange, people }: CellProps) {
 }
 
 function DateCell({ property, value, onChange, people, fit }: CellProps) {
-  const v = value as DateValue | null;
+  // Een deadline is één dag (#52): daar kun je geen einddatum bij zetten.
+  const oneDay = isDeadlineColumn(property);
+  const v = value ? oneDeadline(property, value as DateValue) : null;
   const [withTime, setWithTime] = useState(v?.start.length === 16);
-  const [withEnd, setWithEnd] = useState(Boolean(v?.end));
+  const [endOn, setWithEnd] = useState(Boolean(v?.end));
+  const withEnd = endOn && !oneDay;
   const dayPart = (s?: string | null) => (s ? s.slice(0, 10) : "");
   const timePart = (s?: string | null) => (s && s.length === 16 ? s.slice(11) : "09:00");
 
@@ -706,17 +711,19 @@ function DateCell({ property, value, onChange, people, fit }: CellProps) {
             )}
           </div>
           <div className="date-toggles">
-            <label className="date-toggle">
-              <input
-                type="checkbox"
-                checked={withEnd}
-                onChange={(e) => {
-                  setWithEnd(e.target.checked);
-                  if (v) set(dayPart(v.start), e.target.checked ? dayPart(v.start) : null, withTime);
-                }}
-              />
-              <span>{t("datum.einddatum")}</span>
-            </label>
+            {!oneDay && (
+              <label className="date-toggle">
+                <input
+                  type="checkbox"
+                  checked={withEnd}
+                  onChange={(e) => {
+                    setWithEnd(e.target.checked);
+                    if (v) set(dayPart(v.start), e.target.checked ? dayPart(v.start) : null, withTime);
+                  }}
+                />
+                <span>{t("datum.einddatum")}</span>
+              </label>
+            )}
             <label className="date-toggle">
               <input
                 type="checkbox"

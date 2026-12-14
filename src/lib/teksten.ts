@@ -435,6 +435,9 @@ const nl = {
   "subtaken.losMaken": "Losmaken van de hoofdtaak",
   "subtaken.losGemaakt": "\"{titel}\" is nu een gewone taak",
   "subtaken.openen": "Subtaak openen",
+  "subtaken.volgendeKeer": "\"{titel}\" afgevinkt; de volgende keer staat klaar",
+  "subtaken.nietGelukt": "Afvinken is niet gelukt. Probeer het opnieuw.",
+  "subtaken.toevoegenMislukt": "De subtaak toevoegen is niet gelukt. Probeer het opnieuw.",
   "labels.kop": "Labels",
   "labels.knop": "Labels",
   "labels.zetten": "Labels kiezen",
@@ -889,6 +892,23 @@ const nl = {
   "profielfoto.onleesbaar": "Deze afbeelding kan niet worden gelezen. Kies een JPG, PNG of WebP.",
   "profielfoto.teGroot": "Deze foto is te groot. Kies een kleinere.",
   "profielfoto.mislukt": "Opslaan is niet gelukt. Probeer het opnieuw.",
+
+  // Uiterlijk: licht of donker en het kleurschema (#49)
+  "uiterlijk.titel": "Uiterlijk",
+  "uiterlijk.uitleg": "Je keuze is meteen zichtbaar en geldt alleen voor jou.",
+  "uiterlijk.thema": "Licht of donker",
+  "uiterlijk.thema.systeem": "Zoals je apparaat",
+  "uiterlijk.thema.licht": "Licht",
+  "uiterlijk.thema.donker": "Donker",
+  "uiterlijk.themaUitleg": "Zoals je apparaat: Homebase wisselt mee met de instelling van je computer of telefoon.",
+  "uiterlijk.kleur": "Kleurschema",
+  "uiterlijk.kleur.groen": "Groen (standaard)",
+  "uiterlijk.kleur.blauw": "Blauw",
+  "uiterlijk.kleur.paars": "Paars",
+  "uiterlijk.kleur.roze": "Roze",
+  "uiterlijk.kleur.oranje": "Oranje",
+  "uiterlijk.kleur.grijs": "Grijs",
+  "uiterlijk.mislukt": "Je keuze opslaan is niet gelukt. Probeer het opnieuw.",
 
   // Versie en updates (#46)
   "versie.titel": "Versie en updates",

@@ -43,7 +43,7 @@ export interface ColumnChoice {
 export const COLUMN_CHOICES: ColumnChoice[] = [
   { key: "status", type: "status", label: "Status", hint: "Waar staat het? Gekleurde vlakken, zoals Bezig en Klaar", group: "Basis" },
   { key: "person", type: "person", label: "Persoon", hint: "Wie is eigenaar of doet mee", group: "Basis", also: "people eigenaar" },
-  { key: "date", type: "date", label: "Datum", hint: "Een dag, met tijd of een einddatum als je wilt", group: "Basis", also: "timeline tijdlijn looptijd" },
+  { key: "date", type: "date", label: "Datum", hint: "Een dag, met tijd of een einddatum als je wilt. Een deadline is altijd één dag", group: "Basis", also: "timeline tijdlijn looptijd" },
   { key: "text", type: "text", label: "Tekst", hint: "Vrije tekst", group: "Basis", also: "long text" },
   { key: "number", type: "number", label: "Getal", hint: "Bedragen, aantallen, percentages", group: "Basis", also: "numbers euro" },
   { key: "select", type: "select", label: "Label", hint: "Eén keuze uit een lijst", group: "Basis" },

@@ -13,6 +13,7 @@ import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { packBoard } from "@/lib/board-transfer";
 import { getDatabase, getRowContext } from "@/lib/databases";
+import { subtasksOf } from "@/lib/notes";
 import { isBoard as isBoardSchema } from "@/lib/board-model";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_LABELS } from "@/lib/page-templates";
@@ -27,6 +28,7 @@ import { loadDocWithMeta } from "@/lib/docs";
 import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Table2, Trash2 } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Comments } from "@/components/Comments";
+import { LazyTodoSubtasks as TodoSubtasks } from "@/components/database/Lazy";
 import { VersionHistory } from "@/components/VersionHistory";
 import { FollowButton } from "@/components/FollowButton";
 import { DashboardToggle } from "@/components/DashboardToggle";
@@ -97,7 +99,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
       }
     }),
   );
-  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, visibleAncestors] = await Promise.all([
+  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, subtasks, visibleAncestors] = await Promise.all([
     isDatabase ? Promise.resolve(null) : loadDocWithMeta(user, page.id),
     childPages(page.id),
     manageable ? listGrants(page.id) : Promise.resolve([]),
@@ -114,6 +116,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     boardPage && !page.deletedAt ? boardFollowLevel(user.id, page.id) : Promise.resolve("mentions" as const),
     boardPage && !page.deletedAt && canManageBoard ? getBoardChecklist(user, page.id).catch(() => null) : Promise.resolve(null),
     manageable && !page.deletedAt ? listTeamGrants(page.id) : [],
+    isRow ? subtasksOf(user, page.id).catch(() => null) : Promise.resolve(null),
     visibleAncestorsPromise,
   ]);
   const docState = docMeta?.doc ?? null;
@@ -197,6 +200,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             editable={editable}
           />
         )}
+        {subtasks && <TodoSubtasks key={`s-${page.id}`} parentId={page.id} initial={subtasks} />}
 
         {dbData?.schema.board ? (
           <BoardView

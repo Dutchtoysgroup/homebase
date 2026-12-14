@@ -17,6 +17,7 @@ import { RowProperties } from "@/components/database/RowProperties";
 import { Comments } from "@/components/Comments";
 import { announceRowsChanged } from "@/components/database/useDatabase";
 import type { ItemPanelData } from "@/lib/databases";
+import { TodoSubtasks } from "./TodoSubtasks";
 import { closeItem, ItemLink, readPanelTab, type PanelTab } from "./ItemPanel";
 
 export default function ItemPanelContent({ initial, requestUpdates }: { initial: ItemPanelData; requestUpdates: boolean }) {
@@ -92,7 +93,7 @@ export default function ItemPanelContent({ initial, requestUpdates }: { initial:
       <div className="item-panel-body">
         {data.parent && (
           <ItemLink className="item-panel-parent" id={data.parent.id}>
-            <CornerLeftUp aria-hidden /> {t("item.subitemVan")} <strong>{data.parent.title || t("item.naamloos")}</strong>
+            <CornerLeftUp aria-hidden /> {t(data.database.isBoard ? "item.subitemVan" : "subtaken.hoofdtaak")} <strong>{data.parent.title || t("item.naamloos")}</strong>
           </ItemLink>
         )}
         <h2 className="item-panel-title">{data.title || t("item.naamloos")}</h2>
@@ -111,6 +112,7 @@ export default function ItemPanelContent({ initial, requestUpdates }: { initial:
           collapseEmpty
           dueId={statusDueProperty(schemaForLevel(data.ctx.schema, Boolean(data.parent)))?.id}
         />
+        {data.subtasks && <TodoSubtasks key={`s-${data.id}`} parentId={data.id} initial={data.subtasks} inPanel />}
         <div className="item-tabs" role="tablist" aria-label={t("item.tabbladen")}>
           <button type="button" role="tab" aria-selected={effectiveTab === "updates"} className={effectiveTab === "updates" ? "active" : ""} onClick={() => pickTab("updates")}>
             <MessageSquare aria-hidden /> {t("updates.titel")}

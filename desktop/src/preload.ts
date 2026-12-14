@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld("homebaseDesktop", {
     ipcRenderer.invoke("homebase:login-in-browser", opts?.via === "microsoft" ? "microsoft" : null),
   // Vanaf 1.9.0: hoe vaak de app een systeemmelding geeft over een update (instelling op /instellingen).
   setUpdateReminder: (reminder: string) => ipcRenderer.send("homebase:update-reminder", String(reminder)),
+  // Vanaf 1.63.0: licht, donker of zoals het systeem (instelling op /instellingen), voor het venster en de menu's.
+  setTheme: (theme: string) => ipcRenderer.send("homebase:theme", String(theme)),
   // Vanaf 1.33.0: de focus-timer in de menubalk (macOS) of de taakbalk (Windows), en de knoppen in dat menu.
   setFocus: (focus: unknown) => ipcRenderer.send("homebase:focus", focus ?? null),
   onFocusCommand: (cb: (command: string) => void) => {

@@ -11,7 +11,7 @@ import { ItemPicker } from "@/components/ItemPicker";
 import { DeadlinePicker } from "@/components/DeadlinePicker";
 import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
-import { ROWS_CHANGED } from "@/components/database/useDatabase";
+import { announceRowsChanged, ROWS_CHANGED } from "@/components/database/useDatabase";
 import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from "@/lib/sync-queue";
 import type { Task } from "@/lib/databases";
 import { myWorkCounts, myWorkSections, type MyWorkKey } from "@/lib/my-work-model";
@@ -157,11 +157,12 @@ export function MyWork({ initial, initialPlan = null, today, hour = 12, unread, 
       }
       const r = a.result;
       const text = option?.closed ? tx("afvinken.gezet", { titel, status: option.name }) : r.next ? `"${titel}" afgevinkt; de volgende keer staat klaar` : `"${titel}" afgevinkt`;
-      showToast(text, { action: { label: "Ongedaan maken", run: () => void undoCompleteNoteTask(t.id, r.undo).then(reload) } });
+      showToast(text, { action: { label: "Ongedaan maken", run: () => void undoCompleteNoteTask(t.id, r.undo).then(announceRowsChanged) } });
     } catch {
       showToast("Afvinken is niet gelukt.", { error: true });
     }
-    reload();
+    // Ook voor een open itempaneel: dat telt deze to-do mee als het een subtaak is. Ververst ook deze lijst.
+    announceRowsChanged();
   };
 
   /** Naar de archiefgroep van het bord (R21); met Ongedaan maken terug naar de groep waar het stond. */
@@ -382,10 +383,10 @@ export function MyWork({ initial, initialPlan = null, today, hour = 12, unread, 
             {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
             {t.kind === "item" && foldButton(t.id, under.length)}
             {subtasks > 0 && (
-              // Het itempaneel toont geen subtaken; in Notities staan ze onder de to-do en kun je ze afvinken.
-              <Link href={`/notities?notitie=${t.id}`} className="mw-parent mw-for-item">
+              // Het itempaneel toont de subtaken (#51): daar vink je ze af en zet je er een bij.
+              <ItemLink id={t.id} className="mw-parent mw-for-item">
                 <ListChecks aria-hidden /> {subtasks === 1 ? tx("mijnWerk.subtaak") : tx("mijnWerk.subtaken", { n: subtasks })}
-              </Link>
+              </ItemLink>
             )}
           </div>
         )}

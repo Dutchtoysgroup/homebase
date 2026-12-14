@@ -6,7 +6,7 @@ import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { localParts } from "./automation-model";
 import { isRowOpen } from "./db-compute";
 import { dbSchemaSchema } from "./db-validation";
-import { addDays, type DateValue, type Props } from "./db-model";
+import { addDays, oneDeadline, type DateValue, type Props } from "./db-model";
 import { noteDueProperty, REMINDER_DEFAULT_TIME, reminderAt, statusDueProperty } from "./notes-model";
 import { notify } from "./notifications";
 
@@ -160,7 +160,8 @@ export async function runReminders(now = new Date(), opts: { send?: Send | null 
     if (!(await claim(r.userId, `noterem:${r.pageId}:${at}`))) continue;
     const own = [r.notes, r.todo, r.calendar].includes(r.parentId);
     const dueProp = schema ? (r.parentId === r.notes ? noteDueProperty(schema) : statusDueProperty(schema)) : null;
-    const dueValue = dueProp ? (((props[dueProp.id] as DateValue | null) ?? null)?.start ?? null) : null;
+    const rawDue = dueProp ? ((props[dueProp.id] as DateValue | null) ?? null) : null;
+    const dueValue = dueProp && rawDue ? oneDeadline(dueProp, rawDue).start : null;
     await notify({ userIds: [r.userId], actor: user, allowSelf: true, kind: "reminder", pageId: r.pageId, details: { when: "set", at, due: dueValue, note: own, ...(own || !r.parentId ? {} : { database: r.parentId }) } });
     result.sent++;
     if (r.reminderEmail && send && r.email.includes("@")) {

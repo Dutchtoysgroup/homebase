@@ -29,6 +29,7 @@ import {
   statusGroupOf,
   isFinishedGroup,
   withDefaults,
+  withOneDeadline,
   type DateValue,
   type DbSchema,
   type Props,
@@ -986,9 +987,9 @@ export async function createRow(
     await fireItemEvent(user, databaseId, row.id, { kind: "created", before: null, after: { title: row.title, props: (row.props as Props | null) ?? {} }, ...(viaForm ? { viaForm: true } : {}) });
     // Een automatisering kan het nieuwe item al hebben aangepast (eigenaar, status, groep): geef de stand van nu terug.
     const now = await rowState(row.id);
-    if (now) return { ...toRow({ ...row, ...now }), props: redactProps(now.props, perms) };
+    if (now) return { ...toRow({ ...row, ...now }), props: withOneDeadline(schema, redactProps(now.props, perms)) };
   }
-  return { ...toRow(row), props: redactProps(toRow(row).props, perms) };
+  return { ...toRow(row), props: withOneDeadline(schema, redactProps(toRow(row).props, perms)) };
 }
 
 async function requireRow(user: CurrentUser, rowId: string) {
@@ -1130,7 +1131,7 @@ async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: strin
   const perms = full.board ? (await boardPerms(user, dbId, full, dbLevel)).perms : NO_LIMITS;
   const schema = redactSchema(full, perms);
   const rawProps = (access.page.props as Props | null) ?? {};
-  const redactedProps = redactProps(rawProps, perms);
+  const redactedProps = withOneDeadline(schema, redactProps(rawProps, perms));
   const isSub = isSubitemRow(schema, redactedProps);
 
   // Relatievelden: alleen ophalen wat deze rij echt toont (een normaal item toont het verborgen veld Hoofditem niet).
@@ -1188,18 +1189,35 @@ async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: strin
  * Het itempaneel (4.2): alles wat het paneel rechts nodig heeft in één keer. De velden zoals op de itempagina
  * (met dezelfde rechten), het bord en de groep, het hoofditem en de subitems.
  */
+/** Bestaat deze rij nog (niet in de prullenbak)? */
+export async function rowExists(databaseId: string, rowId: string): Promise<boolean> {
+  const [r] = await db.select({ id: pages.id }).from(pages).where(and(eq(pages.id, rowId), eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+  return Boolean(r);
+}
+
+/** Rijen die via een relatieveld naar een rij wijzen (subitems, subtaken). Controleert zelf geen rechten. */
+export async function rowsLinkedTo(databaseId: string, propertyId: string, rowId: string): Promise<Row[]> {
+  const rows = await db
+    .select(rowColumns)
+    .from(pages)
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt), sql`${pages.props} -> ${propertyId} @> ${JSON.stringify([rowId])}::jsonb`))
+    .orderBy(asc(pages.position), asc(pages.createdAt));
+  return rows.map(toRow);
+}
+
 export async function itemPanel(user: CurrentUser, rowId: string, tab?: "updates" | "document") {
   const access = await getPageAccessCached(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
   // Eén rechtencontrole en één antwoord. Een mislukte nevenvraag mag de velden niet blokkeren.
   // Pas als de gebruiker de updates ziet, geeft de browser ze als gelezen door.
-  const [item, notes, updates, document] = await Promise.all([
+  const [item, subtasks, notes, updates, document] = await Promise.all([
     panelFields(user, access, access.page.parentId),
+    import("./notes").then((m) => m.subtasksOf(user, rowId)).catch(() => null),
     import("./backlinks").then((m) => m.backlinksForPage(user, access)).then((links) => links.filter((l) => l.via === "tekst")).catch(() => []),
     tab === "updates" ? import("./comments").then((m) => m.commentsForPage(user, access)).catch(() => null) : null,
     tab === "document" ? import("./docs").then((m) => m.noteForRow(access)).catch(() => null) : null,
   ]);
-  return { ...item, notes, updates, document: document && { ...document, userName: user.name, userId: user.id } };
+  return { ...item, subtasks, notes, updates, document: document && { ...document, userName: user.name, userId: user.id } };
 }
 
 async function panelFields(user: CurrentUser, access: PageAccess, dbId: string) {
@@ -1233,24 +1251,13 @@ async function panelFields(user: CurrentUser, access: PageAccess, dbId: string) 
           .where(and(eq(pages.id, parentId), eq(pages.parentId, dbId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
         if (pRow && canSeeRow(fullSchema, perms, pRow.props as Props | null)) parent = { id: pRow.id, title: pRow.title };
       }
-    } else {
-      const subRows = await db
-        .select({ id: pages.id, title: pages.title, props: pages.props })
-        .from(pages)
-        .where(
-          and(
-            eq(pages.parentId, dbId),
-            eq(pages.kind, "row"),
-            isNull(pages.deletedAt),
-            sql`${pages.props} -> ${subProp.id} @> ${JSON.stringify([rowId])}::jsonb`,
-          ),
-        )
-        .orderBy(asc(pages.position), asc(pages.createdAt));
+    } else if (schema.board) {
+      const subRows = await rowsLinkedTo(dbId, subProp.id, rowId);
       const subStatus = firstOfType(schemaForLevel(schema, true), "status");
       subitems = subRows
-        .filter((r) => canSeeRow(fullSchema, perms, r.props as Props | null))
+        .filter((r) => canSeeRow(fullSchema, perms, r.props))
         .map((r) => {
-          const rProps = redactProps((r.props as Props | null) ?? {}, perms);
+          const rProps = redactProps(r.props, perms);
           const o = subStatus?.options?.find((x) => x.id === rProps[subStatus.id]);
           return { id: r.id, title: r.title, statusName: o?.name ?? null, statusColor: o?.color ?? null, statusGroup: o?.group ?? null };
         });
@@ -1416,7 +1423,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
     // Een subitem kijkt naar de subitemkolommen (eigen status, eigenaar en deadline), een item naar de itemkolommen.
     const red = redactedSchemaOf.get(r.db_id) ?? r.db_schema;
     const schema = schemaForLevel(red, isSubitemRow(r.db_schema, r.props));
-    const props = redactProps(r.props ?? {}, perms);
+    const props = withOneDeadline(schema, redactProps(r.props ?? {}, perms));
     const source: Task["source"] = r.db_id === p.notes ? "notes" : ownIds.includes(r.db_id) ? "own" : "assigned";
     let date: Property | undefined | null;
     let list: Property | undefined | null;

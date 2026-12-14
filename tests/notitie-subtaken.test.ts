@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { AccessError, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { addNote, listNotes, manageNoteLists, updateNote } from "@/lib/notes";
+import { AccessError, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createDatabase, createRow, itemPanel, myTasks } from "@/lib/databases";
+import { addNote, addTodoForItem, listNotes, manageNoteLists, updateNote } from "@/lib/notes";
 import { subtasksByParent, topLevel, type NoteItem } from "@/lib/notes-model";
 
 const item = (id: string, parentId: string | null = null, createdAt = "2030-01-01T00:00:00Z"): NoteItem =>
@@ -49,6 +50,32 @@ describe("subtaken in Notities & taken", () => {
     await updateNote(noa, { id: een.id, done: true });
     const na = await listNotes(noa, { list: "Verhuizen" });
     expect(na.notes[0].subtasks?.find((s) => s.id === een.id)?.done).toBe(true);
+  });
+
+  it("geeft het itempaneel dezelfde subtaken als Notities & taken (#51)", async () => {
+    const hoofd = await addNote(noa, { title: "Feest plannen", list: "Verhuizen" });
+    // Nog zonder subtaken: wel een blok, zodat je er een kunt toevoegen.
+    expect((await itemPanel(noa, hoofd.id)).subtasks).toEqual({ items: [], canEdit: true });
+    const een = await addNote(noa, { title: "Taart bestellen", parentId: hoofd.id, deadline: "2030-04-01" });
+    const twee = await addNote(noa, { title: "Gasten uitnodigen", parentId: hoofd.id });
+    await updateNote(noa, { id: twee.id, done: true });
+    const blok = (await itemPanel(noa, hoofd.id)).subtasks!;
+    expect(blok.items.map((i) => [i.title, i.done, i.due])).toEqual([["Taart bestellen", false, "2030-04-01"], ["Gasten uitnodigen", true, null]]);
+    // Mijn werk telt alleen wat nog open staat.
+    expect((await myTasks(noa)).filter((t) => t.parentId === hoofd.id).map((t) => t.id)).toEqual([een.id]);
+    // Een subtaak heeft zelf geen subtaken en wijst naar zijn hoofdtaak.
+    const sub = await itemPanel(noa, een.id);
+    expect(sub.subtasks).toBeNull();
+    expect(sub.parent).toMatchObject({ id: hoofd.id });
+  });
+
+  it("toont de subtaken ook bij een to-do die bij een item hoort, en niet bij het item zelf", async () => {
+    const bord = (await createDatabase(noa, { spaceId: (await ensurePrivateSpace(noa)).id }, { title: "Bord", template: "bord" })).id;
+    const item = await createRow(noa, bord, { title: "Campagne" });
+    const todo = await addTodoForItem(noa, item.id, "Briefing", null);
+    await addNote(noa, { title: "Foto's kiezen", parentId: todo.id });
+    expect((await itemPanel(noa, todo.id)).subtasks?.items.map((i) => i.title)).toEqual(["Foto's kiezen"]);
+    expect((await itemPanel(noa, item.id)).subtasks).toBeNull();
   });
 
   it("weigert subtaken buiten je Notities", async () => {

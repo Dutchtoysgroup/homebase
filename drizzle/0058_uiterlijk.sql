@@ -1,0 +1,2 @@
+ALTER TABLE "app_homebase"."users" ADD COLUMN "theme" text DEFAULT 'systeem' NOT NULL;--> statement-breakpoint
+ALTER TABLE "app_homebase"."users" ADD COLUMN "color_scheme" text DEFAULT 'groen' NOT NULL;

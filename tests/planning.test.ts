@@ -24,7 +24,7 @@ beforeAll(async () => {
   const dep = { id: newId("p"), name: "Wacht op", type: "relation", relation: { databaseId: board }, dependsOn: true };
   const lag = { id: newId("p"), name: "Wachttijd", type: "number" };
   const ms = { id: newId("p"), name: "Mijlpaal", type: "checkbox" };
-  await saveSchema(ann, board, { ...s0, properties: [...s0.properties, dep, lag, ms], schedule: { workdays: true, lagProperty: lag.id, milestoneProperty: ms.id } } as DbSchema);
+  await saveSchema(ann, board, { ...s0, properties: [...s0.properties.map((p) => (p.id === dateId ? { ...p, name: "Periode" } : p)), dep, lag, ms], schedule: { workdays: true, lagProperty: lag.id, milestoneProperty: ms.id } } as DbSchema);
   const mk = async (title: string, start: string, end: string, deps: string[] = [], l = 0, m = false) =>
     (ids[title] = (await createRow(ann, board, { title, props: { [dateId]: { start, end }, [dep.id]: deps, [lag.id]: l, [ms.id]: m } })).id);
   await mk("Ontwerp", "2027-01-04", "2027-01-06");

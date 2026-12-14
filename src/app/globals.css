@@ -2,38 +2,39 @@
  * Homebase — zelfde ontwerptaal als het DTG Marketing Dashboard:
  * Inter als UI-font, een warm groen getint palet (EXIT), witte vlakken met
  * neutrale hairlines en een gelaagde, zachte schaduw. Changa One alleen als
- * woordmerk. Licht en donker volgen de systeeminstelling.
+ * woordmerk. Licht, donker en het kleurschema kies je bij
+ * Instellingen; standaard volgt Homebase het apparaat.
  * ===================================================================== */
 :root {
   /* Basis (gelijk aan het dashboard) */
-  --background: oklch(0.983 0.003 150);
-  --foreground: oklch(0.244 0.016 159);
-  --card: oklch(1 0 0);
-  --secondary: oklch(0.957 0.008 155);
-  --muted-foreground: oklch(0.483 0.018 154);
-  --accent: oklch(0.934 0.045 145);
-  --accent-foreground: oklch(0.376 0.107 150);
-  --primary: oklch(0.477 0.125 148);
-  --primary-foreground: oklch(1 0 0);
-  --ring: oklch(0.477 0.125 148);
-  --border: oklch(0.912 0.009 154);
-  --hairline: oklch(0.25 0.025 155 / 11%);
-  --hairline-strong: oklch(0.25 0.025 155 / 20%);
-  --sidebar-bg: oklch(0.972 0.008 149);
-  --destructive: oklch(0.56 0.2 30);
-  --destructive-soft: oklch(0.96 0.03 30);
-  --warm: oklch(0.72 0.16 65);
-  --warm-soft: oklch(0.97 0.035 70);
-  --info-soft: oklch(0.965 0.025 235);
+  --background: light-dark(oklch(0.983 0.003 150), oklch(0.19 0.009 155));
+  --foreground: light-dark(oklch(0.244 0.016 159), oklch(0.975 0.004 145));
+  --card: light-dark(oklch(1 0 0), oklch(0.231 0.01 155));
+  --secondary: light-dark(oklch(0.957 0.008 155), oklch(0.294 0.012 155));
+  --muted-foreground: light-dark(oklch(0.483 0.018 154), oklch(0.77 0.012 145));
+  --accent: light-dark(oklch(0.934 0.045 145), oklch(0.334 0.05 151));
+  --accent-foreground: light-dark(oklch(0.376 0.107 150), oklch(0.89 0.105 139));
+  --primary: light-dark(oklch(0.477 0.125 148), oklch(0.794 0.155 139));
+  --primary-foreground: light-dark(oklch(1 0 0), oklch(0.16 0.004 145));
+  --ring: light-dark(oklch(0.477 0.125 148), oklch(0.794 0.155 139));
+  --border: light-dark(oklch(0.912 0.009 154), oklch(0.37 0.006 145));
+  --hairline: light-dark(oklch(0.25 0.025 155 / 11%), oklch(1 0 0 / 11%));
+  --hairline-strong: light-dark(oklch(0.25 0.025 155 / 20%), oklch(1 0 0 / 18%));
+  --sidebar-bg: light-dark(oklch(0.972 0.008 149), oklch(0.196 0.011 155));
+  --destructive: light-dark(oklch(0.56 0.2 30), oklch(0.74 0.17 25));
+  --destructive-soft: light-dark(oklch(0.96 0.03 30), oklch(0.3 0.06 25));
+  --warm: light-dark(oklch(0.72 0.16 65), oklch(0.78 0.15 65));
+  --warm-soft: light-dark(oklch(0.97 0.035 70), oklch(0.32 0.05 65));
+  --info-soft: light-dark(oklch(0.965 0.025 235), oklch(0.3 0.04 235));
 
   --radius: 0.75rem;
-  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.03);
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.04), 0 2px 6px -2px rgb(0 0 0 / 0.05);
-  --shadow-md: 0 1px 3px 0 rgb(0 0 0 / 0.05), 0 6px 16px -6px rgb(0 0 0 / 0.07);
-  --shadow-lg: 0 2px 4px 0 rgb(0 0 0 / 0.05), 0 12px 32px -8px rgb(0 0 0 / 0.10);
-  --shadow-widget: 0 1px 2px 0 rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.08);
-  --material-chrome: oklch(0.977 0.006 128 / 78%);
-  --material-popover: oklch(1 0 0 / 97%);
+  --shadow-xs: 0 1px 2px 0 light-dark(rgb(0 0 0 / 0.03), rgb(0 0 0 / 0.18));
+  --shadow-sm: 0 1px 2px 0 light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.24)), 0 2px 6px -2px light-dark(rgb(0 0 0 / 0.05), transparent);
+  --shadow-md: 0 1px 3px 0 light-dark(rgb(0 0 0 / 0.05), transparent), 0 6px 16px -6px light-dark(rgb(0 0 0 / 0.07), transparent), 0 2px 8px -2px light-dark(transparent, rgb(0 0 0 / 0.30));
+  --shadow-lg: 0 2px 4px 0 light-dark(rgb(0 0 0 / 0.05), transparent), 0 12px 32px -8px light-dark(rgb(0 0 0 / 0.10), rgb(0 0 0 / 0.42));
+  --shadow-widget: 0 1px 2px 0 light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.22)), 0 8px 24px -12px light-dark(rgb(0 0 0 / 0.08), transparent);
+  --material-chrome: light-dark(oklch(0.977 0.006 128 / 78%), oklch(0.185 0.004 145 / 78%));
+  --material-popover: light-dark(oklch(1 0 0 / 97%), oklch(0.27 0.006 145 / 97%));
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --response-instant: 110ms;
   --response-fast: 180ms;
@@ -55,38 +56,34 @@
 
   --body: var(--font-inter), "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --display: var(--font-changa), "Changa One", "Arial Black", sans-serif;
-  color-scheme: light;
+  color-scheme: light dark;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: oklch(0.19 0.009 155);
-    --foreground: oklch(0.975 0.004 145);
-    --card: oklch(0.231 0.01 155);
-    --secondary: oklch(0.294 0.012 155);
-    --muted-foreground: oklch(0.77 0.012 145);
-    --accent: oklch(0.334 0.05 151);
-    --accent-foreground: oklch(0.89 0.105 139);
-    --primary: oklch(0.794 0.155 139);
-    --primary-foreground: oklch(0.16 0.004 145);
-    --ring: oklch(0.794 0.155 139);
-    --border: oklch(0.37 0.006 145);
-    --hairline: oklch(1 0 0 / 11%);
-    --hairline-strong: oklch(1 0 0 / 18%);
-    --sidebar-bg: oklch(0.196 0.011 155);
-    --destructive: oklch(0.74 0.17 25);
-    --destructive-soft: oklch(0.3 0.06 25);
-    --warm: oklch(0.78 0.15 65);
-    --warm-soft: oklch(0.32 0.05 65);
-    --info-soft: oklch(0.3 0.04 235);
-    --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.18);
-    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.24);
-    --shadow-md: 0 2px 8px -2px rgb(0 0 0 / 0.30);
-    --shadow-lg: 0 10px 30px -8px rgb(0 0 0 / 0.42);
-    --shadow-widget: 0 1px 2px 0 rgb(0 0 0 / 0.22);
-    --material-chrome: oklch(0.185 0.004 145 / 78%);
-    --material-popover: oklch(0.27 0.006 145 / 97%);
-    color-scheme: dark;
-  }
+
+/* Uiterlijk (#49, src/lib/theme.ts). Elke kleur staat één keer als light-dark(licht, donker); color-scheme kiest welke.
+   Zonder keuze volgt hij het apparaat. */
+:root[data-thema="licht"] { color-scheme: light; }
+:root[data-thema="donker"] { color-scheme: dark; }
+
+/* Kleurschema's: dezelfde lichtheden als het standaardgroen, met een andere tint (--kleur-h) en eventueel minder kleur
+   (--kleur-c). Zo blijft het contrast overal gelijk. Zonder data-kleur gelden de groene kleuren hierboven. */
+[data-staal] { --kleur-c: 1; --kleur-l: 0.477; } /* een staal erft niets van het gekozen schema */
+:root[data-kleur="blauw"], [data-staal="blauw"] { --kleur-h: 252; }
+:root[data-kleur="paars"], [data-staal="paars"] { --kleur-h: 298; }
+:root[data-kleur="roze"], [data-staal="roze"] { --kleur-h: 355; --kleur-c: 1.15; }
+:root[data-kleur="oranje"], [data-staal="oranje"] { --kleur-h: 48; --kleur-l: 0.53; }
+:root[data-kleur="grijs"], [data-staal="grijs"] { --kleur-h: 250; --kleur-c: 0.12; --kleur-l: 0.4; }
+:root[data-kleur] {
+  --background: light-dark(oklch(0.983 calc(0.003 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.19 calc(0.009 * var(--kleur-c, 1)) var(--kleur-h)));
+  --foreground: light-dark(oklch(0.244 calc(0.016 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.975 0.004 var(--kleur-h)));
+  --card: light-dark(oklch(1 0 0), oklch(0.231 calc(0.01 * var(--kleur-c, 1)) var(--kleur-h)));
+  --secondary: light-dark(oklch(0.957 calc(0.008 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.294 calc(0.012 * var(--kleur-c, 1)) var(--kleur-h)));
+  --muted-foreground: light-dark(oklch(0.483 calc(0.018 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.77 calc(0.012 * var(--kleur-c, 1)) var(--kleur-h)));
+  --accent: light-dark(oklch(0.934 calc(0.038 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.334 calc(0.05 * var(--kleur-c, 1)) var(--kleur-h)));
+  --accent-foreground: light-dark(oklch(0.376 calc(0.107 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.89 calc(0.06 * var(--kleur-c, 1)) var(--kleur-h)));
+  --primary: light-dark(oklch(var(--kleur-l, 0.477) calc(0.135 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.794 calc(0.11 * var(--kleur-c, 1)) var(--kleur-h)));
+  --ring: var(--primary);
+  --border: light-dark(oklch(0.912 calc(0.009 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.37 calc(0.006 * var(--kleur-c, 1)) var(--kleur-h)));
+  --sidebar-bg: light-dark(oklch(0.972 calc(0.008 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.196 calc(0.011 * var(--kleur-c, 1)) var(--kleur-h)));
 }
 
 /* --------------------------------------------------------------------- Basis */
@@ -117,12 +114,8 @@ svg.lucide { flex: none; }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: oklch(0 0 0 / 14%); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover { background-color: oklch(0 0 0 / 24%); }
-@media (prefers-color-scheme: dark) {
-  ::-webkit-scrollbar-thumb { background-color: oklch(1 0 0 / 12%); }
-  ::-webkit-scrollbar-thumb:hover { background-color: oklch(1 0 0 / 22%); }
-}
+::-webkit-scrollbar-thumb { background: light-dark(oklch(0 0 0 / 14%), oklch(1 0 0 / 12%)); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: light-dark(oklch(0 0 0 / 24%), oklch(1 0 0 / 22%)); }
 
 /* --------------------------------------------------------------- Knoppen */
 .btn {
@@ -188,10 +181,14 @@ input[type="checkbox"]:checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
 }
 input[type="checkbox"]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* Een afbeelding kan geen light-dark() aan: het donkere vinkje staat daarom apart, voor het systeem en voor de keuze. */
 @media (prefers-color-scheme: dark) {
-  input[type="checkbox"]:checked {
+  :root:not([data-thema="licht"]) input[type="checkbox"]:checked {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141812' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
   }
+}
+:root[data-thema="donker"] input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141812' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
 }
 
 /* --------------------------------------------------------------- Werkplek-layout */
@@ -614,29 +611,16 @@ kbd {
 
 /* --------------------------------------------------------------- Databases */
 :root {
-  --c-gray-bg: oklch(0.95 0.004 128); --c-gray-fg: oklch(0.42 0.01 128);
-  --c-brown-bg: oklch(0.94 0.025 60); --c-brown-fg: oklch(0.43 0.07 55);
-  --c-orange-bg: oklch(0.94 0.05 65); --c-orange-fg: oklch(0.5 0.13 55);
-  --c-yellow-bg: oklch(0.96 0.06 95); --c-yellow-fg: oklch(0.47 0.1 85);
-  --c-green-bg: oklch(0.95 0.05 128); --c-green-fg: oklch(0.42 0.13 128);
-  --c-blue-bg: oklch(0.94 0.035 240); --c-blue-fg: oklch(0.45 0.12 245);
-  --c-purple-bg: oklch(0.94 0.035 300); --c-purple-fg: oklch(0.45 0.14 300);
-  --c-pink-bg: oklch(0.94 0.04 350); --c-pink-fg: oklch(0.48 0.15 355);
-  --c-red-bg: oklch(0.94 0.04 25); --c-red-fg: oklch(0.5 0.17 27);
+  --c-gray-bg: light-dark(oklch(0.95 0.004 128), oklch(0.32 0.006 128)); --c-gray-fg: light-dark(oklch(0.42 0.01 128), oklch(0.86 0.01 128));
+  --c-brown-bg: light-dark(oklch(0.94 0.025 60), oklch(0.32 0.03 60)); --c-brown-fg: light-dark(oklch(0.43 0.07 55), oklch(0.85 0.05 60));
+  --c-orange-bg: light-dark(oklch(0.94 0.05 65), oklch(0.34 0.06 60)); --c-orange-fg: light-dark(oklch(0.5 0.13 55), oklch(0.86 0.1 65));
+  --c-yellow-bg: light-dark(oklch(0.96 0.06 95), oklch(0.34 0.06 95)); --c-yellow-fg: light-dark(oklch(0.47 0.1 85), oklch(0.9 0.1 95));
+  --c-green-bg: light-dark(oklch(0.95 0.05 128), oklch(0.33 0.06 130)); --c-green-fg: light-dark(oklch(0.42 0.13 128), oklch(0.88 0.12 128));
+  --c-blue-bg: light-dark(oklch(0.94 0.035 240), oklch(0.32 0.05 240)); --c-blue-fg: light-dark(oklch(0.45 0.12 245), oklch(0.86 0.07 240));
+  --c-purple-bg: light-dark(oklch(0.94 0.035 300), oklch(0.32 0.05 300)); --c-purple-fg: light-dark(oklch(0.45 0.14 300), oklch(0.86 0.08 300));
+  --c-pink-bg: light-dark(oklch(0.94 0.04 350), oklch(0.33 0.06 350)); --c-pink-fg: light-dark(oklch(0.48 0.15 355), oklch(0.86 0.08 350));
+  --c-red-bg: light-dark(oklch(0.94 0.04 25), oklch(0.33 0.06 25)); --c-red-fg: light-dark(oklch(0.5 0.17 27), oklch(0.85 0.09 25));
   --popover-shadow: var(--shadow-lg);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --c-gray-bg: oklch(0.32 0.006 128); --c-gray-fg: oklch(0.86 0.01 128);
-    --c-brown-bg: oklch(0.32 0.03 60); --c-brown-fg: oklch(0.85 0.05 60);
-    --c-orange-bg: oklch(0.34 0.06 60); --c-orange-fg: oklch(0.86 0.1 65);
-    --c-yellow-bg: oklch(0.34 0.06 95); --c-yellow-fg: oklch(0.9 0.1 95);
-    --c-green-bg: oklch(0.33 0.06 130); --c-green-fg: oklch(0.88 0.12 128);
-    --c-blue-bg: oklch(0.32 0.05 240); --c-blue-fg: oklch(0.86 0.07 240);
-    --c-purple-bg: oklch(0.32 0.05 300); --c-purple-fg: oklch(0.86 0.08 300);
-    --c-pink-bg: oklch(0.33 0.06 350); --c-pink-fg: oklch(0.86 0.08 350);
-    --c-red-bg: oklch(0.33 0.06 25); --c-red-fg: oklch(0.85 0.09 25);
-  }
 }
 .chip {
   display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 500; line-height: 1; height: 22px; padding: 0 8px;
@@ -940,7 +924,9 @@ tr:hover .title-cell .rename, .title-cell .rename:focus-visible { opacity: 1; }
 .widget-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 8px; }
 .widget-head h2 { margin: 0; font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }
 .widget-head h2 svg { width: 16px; height: 16px; color: var(--primary); }
-.widget-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+/* minmax(0, …): een lange naam wordt afgekapt met puntjes en duwt de regel niet buiten het vak (#50). */
+.widget-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.widget-list li { min-width: 0; }
 .widget-list a { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 9px; text-decoration: none; min-width: 0; font-size: 14px; }
 .widget-list a:hover { background: var(--secondary); }
 .widget-list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
@@ -1287,6 +1273,19 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 .setting input { margin-top: 3px; }
 .setting:has(input:checked) { border-color: color-mix(in oklch, var(--primary) 45%, var(--hairline)); }
 .setting-group { display: grid; gap: 8px; }
+/* Uiterlijk (#49) */
+.theme-settings { display: grid; gap: 18px; margin-top: 12px; }
+.theme-settings fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
+.theme-settings legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.theme-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.theme-option { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 12px; border: 1px solid var(--hairline-strong); border-radius: 10px; background: var(--card); font-size: 14px; cursor: pointer; }
+.theme-option:hover { background: var(--secondary); }
+.theme-option:has(input:checked) { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--accent); color: var(--accent-foreground); font-weight: 600; }
+.theme-option:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.theme-option input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.theme-option svg { width: 16px; height: 16px; }
+.theme-swatch { width: 18px; height: 18px; border-radius: 50%; flex: none; background: light-dark(oklch(var(--kleur-l, 0.477) calc(0.135 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.794 calc(0.11 * var(--kleur-c, 1)) var(--kleur-h))); }
+.theme-swatch[data-staal="groen"] { background: light-dark(oklch(0.477 0.125 148), oklch(0.794 0.155 139)); }
 .settings-form h2 { margin-bottom: -4px; }
 .settings-note { margin: 0; font-size: 14px; max-width: 64ch; }
 .setting > span { display: grid; gap: 2px; }
@@ -2617,10 +2616,9 @@ a.chart-title:hover { text-decoration: underline; }
 .mw-date span { color: var(--accent-foreground); font-weight: 650; }
 .mw-date span::after { content: ""; display: inline-block; vertical-align: middle; width: 3px; height: 3px; border-radius: 50%; margin-left: 10px; background: var(--hairline-strong); }
 .mw-landscape {
-  width: min(29cqi, 340px); color: #295a43; --paper: #fffdf4; --sky: #efb741; --far: #e2eddf; --hill: #b4d7b6; --field: #c9e78f;
-}
-@media (prefers-color-scheme: dark) {
-  .mw-landscape { color: #c2e9bf; --paper: #304e41; --sky: #f9d783; --far: #294238; --hill: #396353; --field: #4a784d; }
+  width: min(29cqi, 340px); color: light-dark(#295a43, #c2e9bf);
+  --paper: light-dark(#fffdf4, #304e41); --sky: light-dark(#efb741, #f9d783); --far: light-dark(#e2eddf, #294238);
+  --hill: light-dark(#b4d7b6, #396353); --field: light-dark(#c9e78f, #4a784d);
 }
 .mw-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 30cqi, 350px); gap: clamp(28px, 4cqi, 52px); align-items: start; }
 .mw-main-col { min-width: 0; }
@@ -2632,8 +2630,7 @@ a.chart-title:hover { text-decoration: underline; }
 .mw-side .widget + .widget { border-top: 1px solid var(--hairline); }
 .mw-side .widget-head { padding: 0 0 10px; min-height: 32px; }
 .mw-side .widget-head .btn { padding-inline: 5px; color: var(--accent-foreground); }
-.mw-side .widget-list { margin: 0 -7px; grid-template-columns: minmax(0, 1fr); }
-.mw-side .widget-list li { min-width: 0; }
+.mw-side .widget-list { margin: 0 -7px; }
 .mw-side .widget-list a { font-size: 13px; gap: 8px; padding: 8px 7px; }
 .mw-side .widget-list .when, .mw-side .widget-list .sub { font-size: 12px; }
 .mw-side .widget-empty { padding: 0; font-size: 13px; line-height: 1.65; }
@@ -2641,7 +2638,7 @@ a.chart-title:hover { text-decoration: underline; }
 
 /* Teamoverzicht (V3) */
 .team-ov .small-note { margin: -6px 0 14px; font-size: 12.5px; }
-.team-ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.team-ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
 .team-ov-bar { flex: none; width: 64px; height: 6px; border-radius: 3px; background: var(--secondary); overflow: hidden; }
 .team-ov-bar span { display: block; height: 100%; background: var(--primary); }
 .team-ov-load { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 0 0 4px; }

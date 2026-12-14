@@ -108,6 +108,32 @@ export async function getItemPanel(rowId: string, tab?: "updates" | "document") 
   }
 }
 
+/** Itempaneel en losse pagina (#51): de subtaken van een to-do opnieuw ophalen. null = hier horen geen subtaken. */
+export async function getSubtasks(rowId: string) {
+  const user = await requireUser();
+  return (await import("@/lib/notes")).subtasksOf(user, id.parse(rowId));
+}
+
+/** Een subtaak erbij, met dezelfde tekst als in Notities & taken: "Dozen halen morgen !!". */
+export async function addSubtaskAction(parentId: string, text: string) {
+  const user = await requireUser();
+  const { parseQuickAdd, PRIORITY_NAMES } = await import("@/lib/notes-model");
+  const { localParts } = await import("@/lib/automation-model");
+  const parsed = parseQuickAdd(z.string().trim().min(1).max(300).parse(text), localParts(new Date()).day, { dates: true });
+  if (!parsed.title.trim()) return { ok: false as const, error: "Typ eerst wat je wilt doen." };
+  try {
+    const row = await (await import("@/lib/notes")).addSubtask(user, id.parse(parentId), {
+      title: parsed.title,
+      deadline: parsed.day,
+      ...(parsed.priority ? { priority: PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag" } : {}),
+    });
+    return { ok: true as const, id: row.id };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
 /** Itempaneel: een subitem toevoegen (zet de subitems de eerste keer aan). */
 export async function addSubitemAction(parentId: string, title: string) {
   const user = await requireUser();
@@ -295,6 +321,15 @@ export async function setTaskDone(pageId: string, done: boolean) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
   }
+}
+
+/** Uiterlijk (#49): licht of donker en het kleurschema. */
+export async function saveAppearanceAction(patch: { theme?: string; colorScheme?: string }) {
+  const user = await requireUser();
+  const { COLOR_SCHEMES, THEMES } = await import("@/lib/theme");
+  const parsed = z.object({ theme: z.enum(THEMES).optional(), colorScheme: z.enum(COLOR_SCHEMES).optional() }).strict().parse(patch);
+  await (await import("@/lib/settings")).setSettings(user, parsed);
+  revalidatePath("/", "layout");
 }
 
 export async function saveSettings(form: FormData) {

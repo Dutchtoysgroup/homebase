@@ -1,0 +1,68 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Monitor, Moon, Sun } from "lucide-react";
+import { saveAppearanceAction } from "@/app/actions";
+import { COLOR_SCHEMES, THEMES, type Appearance } from "@/lib/theme";
+import { t } from "@/lib/teksten";
+import { applyAppearance } from "./ThemeSync";
+import { showToast } from "./Toast";
+
+const ICONS = { systeem: Monitor, licht: Sun, donker: Moon };
+
+/** Instellingen: licht of donker en je kleurschema (#49). Meteen zichtbaar en meteen opgeslagen. */
+export function ThemeSettings({ initial }: { initial: Appearance }) {
+  const [value, setValue] = useState(initial);
+  const saved = useRef(initial);
+  const last = useRef(0);
+
+  const choose = async (patch: Partial<Appearance>) => {
+    const next = { ...value, ...patch };
+    const no = ++last.current;
+    setValue(next);
+    applyAppearance(next);
+    try {
+      await saveAppearanceAction(patch);
+      saved.current = { ...saved.current, ...patch };
+    } catch {
+      // Alleen terugzetten als er daarna niets anders is gekozen.
+      if (no !== last.current) return;
+      setValue(saved.current);
+      applyAppearance(saved.current);
+      showToast(t("uiterlijk.mislukt"), { error: true });
+    }
+  };
+
+  return (
+    <div className="theme-settings">
+      <fieldset>
+        <legend>{t("uiterlijk.thema")}</legend>
+        <div className="theme-options">
+          {THEMES.map((x) => {
+            const Icon = ICONS[x];
+            return (
+              <label key={x} className="theme-option">
+                <input type="radio" name="theme" value={x} checked={value.theme === x} onChange={() => void choose({ theme: x })} />
+                <Icon aria-hidden />
+                <span>{t(`uiterlijk.thema.${x}`)}</span>
+              </label>
+            );
+          })}
+        </div>
+        <p className="muted settings-note">{t("uiterlijk.themaUitleg")}</p>
+      </fieldset>
+      <fieldset>
+        <legend>{t("uiterlijk.kleur")}</legend>
+        <div className="theme-options">
+          {COLOR_SCHEMES.map((x) => (
+            <label key={x} className="theme-option">
+              <input type="radio" name="colorScheme" value={x} checked={value.colorScheme === x} onChange={() => void choose({ colorScheme: x })} />
+              <span className="theme-swatch" data-staal={x} aria-hidden />
+              <span>{t(`uiterlijk.kleur.${x}`)}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </div>
+  );
+}

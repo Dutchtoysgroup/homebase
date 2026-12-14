@@ -82,6 +82,36 @@ function saveBounds() {
   }
 }
 
+// --- Licht of donker -------------------------------------------------------------------------
+/**
+ * De keuze uit Instellingen (#49), doorgegeven door de web-app (vanaf 1.63.0). Geldt voor de kleur van het venster
+ * vóór de pagina er is, de menu's en het scherm "geen verbinding".
+ */
+const THEME_SOURCE = { systeem: "system", licht: "light", donker: "dark" } as const;
+type Theme = keyof typeof THEME_SOURCE;
+const isTheme = (v: unknown): v is Theme => typeof v === "string" && Object.hasOwn(THEME_SOURCE, v);
+const themeFile = () => path.join(app.getPath("userData"), "uiterlijk.json");
+function loadTheme(): Theme {
+  try {
+    const t = (JSON.parse(fs.readFileSync(themeFile(), "utf8")) as { theme?: unknown }).theme;
+    return isTheme(t) ? t : "systeem";
+  } catch {
+    return "systeem";
+  }
+}
+const windowColor = () => (nativeTheme.shouldUseDarkColors ? "#16191a" : "#f6f8f2");
+ipcMain.on("homebase:theme", (e, theme: unknown) => {
+  // Alleen vanuit Homebase zelf.
+  if (!isInApp(e.sender.getURL()) || !isTheme(theme) || THEME_SOURCE[theme] === nativeTheme.themeSource) return;
+  nativeTheme.themeSource = THEME_SOURCE[theme];
+  for (const w of BrowserWindow.getAllWindows()) w.setBackgroundColor(windowColor());
+  try {
+    fs.writeFileSync(themeFile(), JSON.stringify({ theme }));
+  } catch {
+    /* dan geldt hij tot de app sluit; de web-app geeft hem bij het laden weer door */
+  }
+});
+
 // --- Venster ---------------------------------------------------------------------------------
 function isInApp(url: string) {
   try {
@@ -123,7 +153,7 @@ function createWindow(startPath = "/") {
     minHeight: 500,
     title: "Homebase",
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#16191a" : "#f6f8f2",
+    backgroundColor: windowColor(),
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     trafficLightPosition: { x: 14, y: 14 },
     autoHideMenuBar: process.platform !== "darwin",
@@ -217,7 +247,7 @@ function openExtraWindow(pathname: string) {
     minHeight: 500,
     title: "Homebase",
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#16191a" : "#f6f8f2",
+    backgroundColor: windowColor(),
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     trafficLightPosition: { x: 14, y: 14 },
     autoHideMenuBar: process.platform !== "darwin",
@@ -504,6 +534,7 @@ function setupMeldingen() {
 app.on("before-quit", () => (quitting = true));
 
 app.whenReady().then(() => {
+  nativeTheme.themeSource = THEME_SOURCE[loadTheme()];
   lockDownSession();
   buildMenu();
   createWindow();

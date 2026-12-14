@@ -22,6 +22,8 @@ export interface HomebaseDesktop {
   loginInBrowser?(opts?: { via?: "microsoft" }): Promise<{ ok: boolean; message?: string }>;
   /** Vanaf 1.9.0: hoe vaak de app een systeemmelding geeft over een update (instelling). Ontbreekt in oudere apps. */
   setUpdateReminder?(reminder: "elke" | "tien" | "dagelijks"): void;
+  /** Vanaf 1.63.0: licht, donker of zoals het systeem, voor het venster en de menu's van de app. Ontbreekt in oudere apps. */
+  setTheme?(theme: "systeem" | "licht" | "donker"): void;
   /**
    * Vanaf 1.33.0: de focus-timer in de menubalk (macOS) of de taakbalk (Windows) tonen, of weghalen met null.
    * Ontbreekt in oudere apps: daar staat de tijd alleen in de titel van het venster.

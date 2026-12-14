@@ -368,6 +368,29 @@ export function textTooLong(property: Pick<Property, "name" | "type">, value: un
   return `Kolom "${property.name}" is te lang: ${value.length.toLocaleString("nl-NL")} tekens, maximaal ${max.toLocaleString("nl-NL")}. Er is niets opgeslagen.`;
 }
 
+/**
+ * Een deadline is altijd één dag (#52), geen periode: zo'n datumkolom krijgt geen einddatum. We herkennen hem aan de
+ * naam. Andere datumkolommen (Periode, Looptijd, Datum) mogen wel een begin en een eind hebben, voor de tijdlijn.
+ */
+export function isDeadlineColumn(property: Pick<Property, "type" | "name">): boolean {
+  return property.type === "date" && /(^|[^a-z])(deadline|due date|uiterlijk|uiterste datum|einddatum|inleverdatum)s?([^a-z]|$)/i.test(property.name);
+}
+
+/** Staat er in een deadline nog een periode (van vóór 1.63), dan is de laatste dag de deadline. */
+export function oneDeadline(property: Pick<Property, "type" | "name">, value: DateValue): DateValue {
+  return value.end && isDeadlineColumn(property) ? { start: value.end } : value;
+}
+
+/** Hetzelfde voor alle waarden van een rij, bij het lezen. Wat er is opgeslagen, blijft staan tot iemand het aanpast. */
+export function withOneDeadline(schema: DbSchema, props: Props): Props {
+  let out = props;
+  for (const p of schema.properties) {
+    const v = p.type === "date" ? (props[p.id] as DateValue | null | undefined) : null;
+    if (v?.end && isDeadlineColumn(p)) out = { ...out, [p.id]: oneDeadline(p, v) };
+  }
+  return out;
+}
+
 /** Controleert en normaliseert een waarde voor een veld. Ongeldige waarden worden null. */
 export function cleanValue(property: Property, value: unknown): PropValue {
   const optionIds = new Set((property.options ?? []).map((o) => o.id));
@@ -414,7 +437,7 @@ export function cleanValue(property: Property, value: unknown): PropValue {
       if (!v || !validDate(v.start)) return null;
       // Een einde moet bestaan en mag niet vóór het begin liggen; anders alleen het begin.
       const end = v.end && validDate(v.end) && v.end.slice(0, 10) >= v.start.slice(0, 10) ? v.end : null;
-      return end ? { start: v.start, end } : { start: v.start };
+      return oneDeadline(property, end ? { start: v.start, end } : { start: v.start });
     }
   }
 }

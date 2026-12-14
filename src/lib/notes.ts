@@ -3,8 +3,8 @@ import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminde
 import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { effectivePageGrants, pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
-import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, type CurrentUser } from "./access";
-import { createDatabase, createRow, deleteRow, getDatabase, loadSchema, rowPreviews, saveSchema, updateRow, type Task } from "./databases";
+import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser } from "./access";
+import { createDatabase, createRow, deleteRow, getDatabase, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
 import { personalDatabases } from "./personal";
 import { writeContent } from "./api/content";
@@ -110,9 +110,11 @@ async function roleOf(user: CurrentUser, dbId: string): Promise<"notes" | "own" 
   if (dbId === p.todo || dbId === p.calendar) return "own";
   const schema = (await getDatabase(user, dbId)).schema;
   if (firstOfType(schema, "status")) return "team";
-  const notesLike = schema.views.some((v) => v.type === "ticktick") || isNotesDatabase((await getPageAccess(user, dbId)).page.title);
-  return notesLike ? "notes" : "team";
+  return looksLikeNotes(schema, (await getPageAccess(user, dbId)).page.title) ? "notes" : "team";
 }
+
+/** Te herkennen als notitiedatabase: aan de weergave of de naam. */
+const looksLikeNotes = (schema: DbSchema, title: string) => schema.views.some((v) => v.type === "ticktick") || isNotesDatabase(title);
 
 const SMART_NAMES: Record<string, SmartKey> = {
   alles: "all", vandaag: "today", "volgende 7 dagen": "week", week: "week", "postvak in": "inbox", "zonder lijst": "inbox", vastgezet: "pinned", voltooid: "done",
@@ -563,6 +565,39 @@ export async function addSubtask(
   if (input.markdown) await writeContent(user, row.id, { markdown: input.markdown, mode: "replace" });
   if (input.reminder) await setReminder(user, row.id, input.reminder);
   return { id: row.id, parentId, url: `/notities?notitie=${row.id}` };
+}
+
+/** De subtaken van één notitie of to-do, voor het itempaneel en de losse pagina (#51). */
+export interface SubtaskBlock {
+  items: NoteItem[];
+  /** Mag je subtaken toevoegen en afvinken? */
+  canEdit: boolean;
+}
+
+/**
+ * Subtaken bij een rij, zonder de hele database te laden. null = hier horen geen subtaken: een item op een bord (dat
+ * heeft subitems), een taak die zelf een subtaak is, of een los gedeelde notitie waarvan je de lijst niet mag openen.
+ */
+export async function subtasksOf(user: CurrentUser, rowId: string): Promise<SubtaskBlock | null> {
+  const { page, level } = await getPageAccessCached(user, rowId);
+  if (page.kind !== "row" || !page.parentId || page.deletedAt) return null;
+  const databaseId = page.parentId;
+  const schema = await loadSchema(databaseId);
+  if (schema.board) return null;
+  const own = (await personalDatabases(user)).notes === databaseId;
+  if (!own && firstOfType(schema, "status")) return null;
+  const db = await getPageAccessCached(user, databaseId).catch((e) => {
+    if (e instanceof AccessError) return null;
+    throw e;
+  });
+  if (!db || (!own && !looksLikeNotes(schema, db.page.title))) return null;
+  const canEdit = can.edit(level);
+  const parentProp = noteParentProperty(schema);
+  if (!parentProp) return { items: [], canEdit };
+  const parentId = ((page.props as Props | null)?.[parentProp.id] as string[] | null | undefined)?.[0];
+  if (parentId && (await rowExists(databaseId, parentId))) return null;
+  const items = notesItems(schema, notesViewOf(schema), await rowsLinkedTo(databaseId, parentProp.id, rowId));
+  return { items: items.sort((a, b) => a.createdAt.localeCompare(b.createdAt)), canEdit };
 }
 
 /**

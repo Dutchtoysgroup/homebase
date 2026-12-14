@@ -18,6 +18,8 @@ import { isOudeRoute, oudeLoginActief, oudeLoginDatum } from "@/lib/oude-login";
 import { OudeLoginMelding } from "@/components/OudeLoginMelding";
 import { BekijkAlsBalk } from "@/components/BekijkAlsBalk";
 import { parseUpdateReminder } from "@/lib/settings";
+import { ThemeSync } from "@/components/ThemeSync";
+import { parseColorScheme, parseTheme } from "@/lib/theme";
 import { Tour } from "@/components/Tour";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
 
@@ -37,8 +39,11 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
   const updateReminder = parseUpdateReminder(fullUser?.updateReminder);
   const seenTour = Boolean(fullUser?.tourDoneAt);
   const sidebarWidth = clampSidebarWidth((await cookies()).get(SIDEBAR_COOKIE)?.value);
+  // Het uiterlijk van wie er echt achter het scherm zit, ook bij "Bekijk als".
+  const realUser = real.id === user.id ? fullUser : await getUserCached(real.id);
   return (
     <AvatarProvider versions={avatars}>
+    <ThemeSync theme={parseTheme(realUser?.theme)} colorScheme={parseColorScheme(realUser?.colorScheme)} />
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>
       <CommandPalette />
       <Toaster />

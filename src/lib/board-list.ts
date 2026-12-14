@@ -6,7 +6,7 @@ import { getSidebar, type CurrentUser } from "./access";
 import { can, type Level } from "./permissions";
 import { isBoard, resolveBoardPerms, type BoardPerms, type BoardRule } from "./board-model";
 import { type BoardStats } from "./board-list-model";
-import { schemaForLevel, subitemProperty, type DbSchema } from "./db-model";
+import { isDeadlineColumn, schemaForLevel, subitemProperty, type DbSchema } from "./db-model";
 import { statusDueProperty } from "./notes-model";
 import { dashboardOf, sumStats } from "./dashboard-model";
 
@@ -208,6 +208,7 @@ function statsConfig(boardId: string, schema: DbSchema, perms: BoardPerms) {
     status: status?.id,
     finished: finishedStatusIds,
     due: due?.id,
+    due_one: Boolean(due && isDeadlineColumn(due)),
     people: people.map((p) => p.id),
   };
 }
@@ -217,12 +218,12 @@ async function boardTotals(config: ReturnType<typeof statsConfig>[], me: string,
   const rows = await db.execute<{ id: string; items: number; open: number; late: number; mine: number }>(sql`
     WITH config AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(config)}::jsonb) AS c(
-        id uuid, sub text, grp text, skipped text[], status text, finished text[], due text, people text[]
+        id uuid, sub text, grp text, skipped text[], status text, finished text[], due text, due_one boolean, people text[]
       )
     ), items AS (
       SELECT c.id, p.props, c.people,
         (p.props ->> c.status = ANY(c.finished)) IS NOT TRUE AS is_open,
-        left(p.props -> c.due ->> 'start', 10) AS deadline
+        left(COALESCE(CASE WHEN c.due_one THEN p.props -> c.due ->> 'end' END, p.props -> c.due ->> 'start'), 10) AS deadline
       FROM config c JOIN app_homebase.pages p ON p.parent_id = c.id
       WHERE p.kind = 'row' AND p.deleted_at IS NULL
         AND (p.props ->> c.grp = ANY(c.skipped)) IS NOT TRUE

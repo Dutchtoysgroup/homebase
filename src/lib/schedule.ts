@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { appSettings, boardBaselines, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
+import { isDeadlineColumn } from "./db-model";
 import {
   baselineOf,
   baselineVariance,
@@ -187,6 +188,8 @@ export async function rescheduleItem(user: CurrentUser, rowId: string, input: { 
     const e = input.end ? day.parse(input.end) : (cur?.end ?? s);
     next = { start: s, end: e < s ? s : e };
   }
+  // Een deadline is één dag (#52): het eind telt.
+  if (isDeadlineColumn(setup.dateProp)) next = { start: next.end, end: next.end };
   const { updateRow } = await import("./databases");
   const value = next.end === next.start ? { start: next.start } : { start: next.start, end: next.end };
   await updateRow(user, rowId, { props: { [setup.dateProp.id]: value } });

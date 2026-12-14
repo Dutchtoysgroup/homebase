@@ -25,6 +25,7 @@ import {
 } from "@blocknote/react";
 import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
+import { useIsDark } from "@/components/ThemeSync";
 import { findBoardTargets, findMentionTargets, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate } from "@/app/actions";
 import { FRAGMENT, emptyDocSeed, seedEmptyDoc, seedNewLines } from "@/lib/yjs-text";
 import { createSaveQueue, type SaveState } from "@/lib/save-queue";
@@ -128,6 +129,7 @@ export interface PageEditorProps {
 }
 
 export default function PageEditor({ pageId, initialState, initialUpdatedAt, editable, userName, userId, compact, onDocChange, onReady }: PageEditorProps) {
+  const dark = useIsDark();
   editorUser.id = userId;
   // `seeded`: het document was leeg en kreeg de vaste beginstand (zie emptyDocSeed); die gaat mee met de eerste
   // keer opslaan, zodat de server hem ook heeft. Elke browser maakt precies dezelfde beginstand, dus twee mensen die
@@ -642,7 +644,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         )}
       </div>
       {!compact && live.live > 0 && <PageFilterBar boardIds={live.ids} canAddBoard={editable && live.calendars > 0} onAddBoard={addBoardToCalendars} />}
-      <BlockNoteView editor={editor} editable={editable} slashMenu={false} formattingToolbar={false} sideMenu={!compact} className="editor">
+      <BlockNoteView theme={dark ? "dark" : "light"} editor={editor} editable={editable} slashMenu={false} formattingToolbar={false} sideMenu={!compact} className="editor">
         <FormattingToolbarController
           formattingToolbar={() => (
             <FormattingToolbar>

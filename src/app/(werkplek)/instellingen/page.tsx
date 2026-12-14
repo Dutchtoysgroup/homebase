@@ -23,6 +23,7 @@ import { AvatarSettings } from "@/components/AvatarSettings";
 import { initials } from "@/components/Sidebar";
 import { getUserCached } from "@/lib/access";
 import { DateInput } from "@/components/DateInput";
+import { ThemeSettings } from "@/components/ThemeSettings";
 import { VersionSettings } from "@/components/VersionSettings";
 import pkg from "../../../../package.json";
 
@@ -40,6 +41,12 @@ export default async function SettingsPage() {
         <h2 id="profielfoto">{t("profielfoto.titel")}</h2>
         <p className="muted settings-note">{t("profielfoto.uitleg")}</p>
         <AvatarSettings userId={user.id} initials={initials(user.name)} hasPhoto={hasPhoto} />
+      </section>
+
+      <section className="section" aria-labelledby="uiterlijk">
+        <h2 id="uiterlijk">{t("uiterlijk.titel")}</h2>
+        <p className="muted settings-note">{t("uiterlijk.uitleg")}</p>
+        <ThemeSettings initial={{ theme: settings.theme, colorScheme: settings.colorScheme }} />
       </section>
 
       <form action={saveSettings} className="section settings-form">

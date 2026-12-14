@@ -80,6 +80,10 @@ export const users = app.table(
     calendarPageId: uuid("calendar_page_id"),
     /** Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken. Mijn werk, herinneringen en mails tonen ze altijd. */
     showAssigned: boolean("show_assigned").notNull().default(true),
+    /** Uiterlijk (#49, src/lib/theme.ts): "systeem", "licht" of "donker". */
+    theme: text("theme").notNull().default("systeem"),
+    /** Uiterlijk (#49): het kleurschema; "groen" is de standaard. */
+    colorScheme: text("color_scheme").notNull().default("groen"),
     /** Profielfoto (#45): de sleutel in de bestandsopslag. Leeg = initialen. Elke nieuwe foto krijgt een nieuwe sleutel. */
     avatarKey: text("avatar_key"),
     /** Focus (pomodoro): instellingen (src/lib/focus-model.ts, FocusSettings). Leeg = de standaard. */

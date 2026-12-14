@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { AccessError, getUserCached, type CurrentUser } from "./access";
+import { parseColorScheme, parseTheme, type ColorScheme, type Theme } from "./theme";
 import { UPDATE_REMINDERS, type UpdateReminder } from "./update-reminder";
 import { DIGESTS, parseDeadlineMail, type DeadlineMail, type Digest } from "./digest-model";
 
@@ -22,6 +23,10 @@ export interface Settings {
   digest: Digest;
   /** Taken van borden en gedeelde databases waar je bij staat ook in Notities & taken. Mijn werk en meldingen tonen ze altijd. */
   showAssigned: boolean;
+  /** Licht, donker of zoals het apparaat (#49). */
+  theme: Theme;
+  /** Kleurschema (#49); groen is de standaard. */
+  colorScheme: ColorScheme;
 }
 
 /** Onbekende of lege waarden worden de standaard ("elke"). */
@@ -44,12 +49,14 @@ export async function getSettings(user: CurrentUser): Promise<Settings> {
     deadlineMail: parseDeadlineMail(row.deadlineMail),
     digest: parseDigest(row.digest),
     showAssigned: row.showAssigned,
+    theme: parseTheme(row.theme),
+    colorScheme: parseColorScheme(row.colorScheme),
   };
 }
 
 export async function setSettings(user: CurrentUser, patch: Partial<Settings>): Promise<Settings> {
   if (!user.active) throw new AccessError();
-  const set: Partial<{ narrowPages: boolean; updateReminder: UpdateReminder; deadlineReminders: boolean; reminderEmail: boolean; deadlineMail: DeadlineMail; digest: Digest; showAssigned: boolean }> = {};
+  const set: Partial<{ narrowPages: boolean; updateReminder: UpdateReminder; deadlineReminders: boolean; reminderEmail: boolean; deadlineMail: DeadlineMail; digest: Digest; showAssigned: boolean; theme: Theme; colorScheme: ColorScheme }> = {};
   if (patch.narrowPages !== undefined) set.narrowPages = patch.narrowPages;
   if (patch.updateReminder !== undefined) set.updateReminder = parseUpdateReminder(patch.updateReminder);
   if (patch.deadlineReminders !== undefined) set.deadlineReminders = patch.deadlineReminders;
@@ -57,6 +64,8 @@ export async function setSettings(user: CurrentUser, patch: Partial<Settings>): 
   if (patch.deadlineMail !== undefined) set.deadlineMail = parseDeadlineMail(patch.deadlineMail);
   if (patch.digest !== undefined) set.digest = parseDigest(patch.digest);
   if (patch.showAssigned !== undefined) set.showAssigned = patch.showAssigned;
+  if (patch.theme !== undefined) set.theme = parseTheme(patch.theme);
+  if (patch.colorScheme !== undefined) set.colorScheme = parseColorScheme(patch.colorScheme);
   if (Object.keys(set).length) {
     const [row] = await db
       .update(users)
@@ -70,6 +79,8 @@ export async function setSettings(user: CurrentUser, patch: Partial<Settings>): 
         deadlineMail: users.deadlineMail,
         digest: users.digest,
         showAssigned: users.showAssigned,
+        theme: users.theme,
+        colorScheme: users.colorScheme,
       });
     if (!row) throw new AccessError("Dit account bestaat niet.");
     return {
@@ -80,6 +91,8 @@ export async function setSettings(user: CurrentUser, patch: Partial<Settings>): 
       deadlineMail: parseDeadlineMail(row.deadlineMail),
       digest: parseDigest(row.digest),
       showAssigned: row.showAssigned,
+      theme: parseTheme(row.theme),
+      colorScheme: parseColorScheme(row.colorScheme),
     };
   }
   return getSettings(user);

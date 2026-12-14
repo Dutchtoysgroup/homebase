@@ -177,7 +177,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_settings",
-    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken; Mijn werk en meldingen tonen ze altijd), notificationMail (welke meldingen ook per mail komen) en notificationPush (welke als push- of desktopmelding komen).",
+    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken; Mijn werk en meldingen tonen ze altijd), theme en colorScheme (licht of donker, en het kleurschema), notificationMail (welke meldingen ook per mail komen) en notificationPush (welke als push- of desktopmelding komen).",
     input: z.object({}),
     write: false,
     run: async (user) => {
@@ -212,6 +212,8 @@ export const TOOLS: Tool[] = [
       deadlineMail: z.enum(["team", "aan", "uit"]).optional().describe("Deadlinemails over items waar jij in een personenkolom staat: team = zoals het team van het bord het instelde (standaard; voorlopig uit tot de teamlead ze aanzet), aan = altijd (ook voor borden in je privé-ruimte, 3 dagen ervoor en op de dag zelf), uit = nooit"),
       digest: z.enum(["uit", "dagelijks", "wekelijks"]).optional().describe("Overzichtsmail: uit (standaard), dagelijks op werkdagen of wekelijks op maandag, om 8 uur"),
       showAssigned: z.boolean().optional().describe("Taken van borden en gedeelde borden waar je bij staat ook tonen in Notities & taken en list_notes (standaard aan). Mijn werk, my_tasks, herinneringen en mails tonen ze altijd"),
+      theme: z.enum(["systeem", "licht", "donker"]).optional().describe("Uiterlijk: zoals het apparaat (standaard), altijd licht of altijd donker"),
+      colorScheme: z.enum(["groen", "blauw", "paars", "roze", "oranje", "grijs"]).optional().describe("Kleurschema van Homebase (standaard groen)"),
       notificationPush: z
         .object(Object.fromEntries(["mention", "comment", "assigned", "share", "space", "automation", "change", "reminder"].map((k) => [k, z.boolean().optional()])) as Record<"mention" | "comment" | "assigned" | "share" | "space" | "automation" | "change" | "reminder", z.ZodOptional<z.ZodBoolean>>)
         .optional()

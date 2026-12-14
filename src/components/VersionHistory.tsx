@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { History, RotateCcw, X } from "lucide-react";
 import { listVersionsAction, restoreVersionAction, versionContentAction } from "@/app/actions";
 import type { VersionList } from "@/lib/versions";
+import { useIsDark } from "./ThemeSync";
 import { showToast } from "./Toast";
 
 /**
@@ -23,16 +24,14 @@ function stamp(iso: string) {
 }
 
 const FRAME_CSS = `
-  :root { color-scheme: light dark; }
-  body { font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 20px 24px; color: #1a1a1a; background: #fff; }
-  @media (prefers-color-scheme: dark) { body { color: #eee; background: #1c1c1c; } a { color: #9cd67a; } }
+  body { font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 20px 24px; color: light-dark(#1a1a1a, #eee); background: light-dark(#fff, #1c1c1c); }
   h1 { font-size: 26px; margin: 0 0 16px; }
   h1, h2, h3 { line-height: 1.25; }
   img, video { max-width: 100%; height: auto; border-radius: 6px; }
   table { border-collapse: collapse; } td, th { border: 1px solid #8884; padding: 4px 8px; }
   pre { background: #8881; padding: 10px; border-radius: 6px; overflow: auto; }
   blockquote { border-left: 3px solid #8886; margin-left: 0; padding-left: 12px; color: #666; }
-  a { color: #4a7a1c; }
+  a { color: light-dark(#4a7a1c, #9cd67a); }
 `;
 
 function esc(s: string) {
@@ -53,6 +52,7 @@ export function VersionHistory({ pageId }: { pageId: string }) {
 
 function HistoryDialog({ pageId, onClose }: { pageId: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const dark = useIsDark();
   const router = useRouter();
   const [list, setList] = useState<VersionList | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,7 +102,7 @@ function HistoryDialog({ pageId, onClose }: { pageId: string; onClose: () => voi
   };
 
   const srcDoc = preview
-    ? `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>${FRAME_CSS}</style></head><body><h1>${esc(preview.title || "Naamloos")}</h1>${preview.html}</body></html>`
+    ? `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>:root { color-scheme: ${dark ? "dark" : "light"}; }${FRAME_CSS}</style></head><body><h1>${esc(preview.title || "Naamloos")}</h1>${preview.html}</body></html>`
     : "";
 
   return (

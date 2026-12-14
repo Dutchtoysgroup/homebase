@@ -1,4 +1,4 @@
-import { isComputed, isFileValue, PROPERTY_TYPE_LABELS, textTooLong, validDate, type DbSchema, type Props, type PropValue } from "@/lib/db-model";
+import { isComputed, isDeadlineColumn, isFileValue, PROPERTY_TYPE_LABELS, textTooLong, validDate, type DbSchema, type Props, type PropValue } from "@/lib/db-model";
 import { formatId, readable, type ComputeContext } from "@/lib/db-compute";
 
 /**
@@ -107,6 +107,7 @@ function resolveValue(prop: DbSchema["properties"][number], raw: unknown, people
       if (!v || !validDate(v.start)) throw new PropError(`Kolom "${prop.name}" verwacht een bestaande datum als "2026-12-03" of "2026-12-03T10:00".`);
       if (v.end !== undefined && v.end !== null && !validDate(v.end)) throw new PropError(`Einddatum van "${prop.name}" klopt niet.`);
       if (typeof v.end === "string" && v.end.slice(0, 10) < (v.start as string).slice(0, 10)) throw new PropError(`De einddatum van "${prop.name}" ligt vóór het begin.`);
+      if (typeof v.end === "string" && v.end !== v.start && isDeadlineColumn(prop)) throw new PropError(`"${prop.name}" is een deadline en heeft dus één datum, geen begin en einde. Geef alleen de dag waarop het af moet zijn. Een periode hoort in een andere datumkolom.`);
       return v.end ? { start: v.start as string, end: v.end as string } : { start: v.start as string };
     }
   }

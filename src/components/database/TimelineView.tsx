@@ -31,6 +31,7 @@ import {
   defaultsFromView,
   newId,
   diffDays,
+  isDeadlineColumn,
   shiftDate,
   TIMELINE_DAY_PX,
   TIMELINE_SCALE_LABELS,
@@ -262,6 +263,8 @@ export function TimelineView({
   }, [dateOf, drag, cal]);
 
   if (!dateProp) return <p className="muted empty-db">{t("tijdlijn.kiesDatum")}</p>;
+  // Een deadline is één dag (#52): wel verplaatsen, niet uitrekken tot een periode.
+  const oneDay = isDeadlineColumn(dateProp);
   const canDrag = editable && dateProp.type === "date";
 
   const colorOf = (r: Row): Color | null => {
@@ -612,12 +615,12 @@ export function TimelineView({
                       onPointerCancel={() => setDrag(null)}
                       onClick={() => !canDrag && router.push(`/p/${r.id}`)}
                     >
-                      {canDrag && !milestone && <span className="tl-handle start" onPointerDown={(ev) => begin(ev, r, "start")} onPointerMove={onMove} onPointerUp={(ev) => finish(ev, r)} aria-hidden />}
+                      {canDrag && !milestone && !oneDay && <span className="tl-handle start" onPointerDown={(ev) => begin(ev, r, "start")} onPointerMove={onMove} onPointerUp={(ev) => finish(ev, r)} aria-hidden />}
                       {milestone ? <span className="tl-diamond" aria-hidden /> : null}
                       {narrow ? (
                         (!depProp || active) && <span aria-hidden className={"tl-date" + (right > width - 110 ? " before" : "")}>{dates}</span>
                       ) : <span className="tl-bar-label">{title}</span>}
-                      {canDrag && !milestone && <span className="tl-handle end" onPointerDown={(ev) => begin(ev, r, "end")} onPointerMove={onMove} onPointerUp={(ev) => finish(ev, r)} aria-hidden />}
+                      {canDrag && !milestone && !oneDay && <span className="tl-handle end" onPointerDown={(ev) => begin(ev, r, "end")} onPointerMove={onMove} onPointerUp={(ev) => finish(ev, r)} aria-hidden />}
                     </div>
                   )}
                   {base && (
@@ -652,7 +655,7 @@ export function TimelineView({
               <li key={r.id}>
                 <Link prefetch={false} href={`/p/${r.id}`}>{r.title || t("tijdlijn.naamloos")}</Link>
                 {canDrag && (
-                  <button type="button" className="btn ghost small" onClick={() => api.updateRow(r.id, { props: { [dateProp.id]: { start: ctx.today, end: addDays(ctx.today, 6) } } })}>
+                  <button type="button" className="btn ghost small" onClick={() => api.updateRow(r.id, { props: { [dateProp.id]: oneDay ? { start: ctx.today } : { start: ctx.today, end: addDays(ctx.today, 6) } } })}>
                     <CalendarPlus aria-hidden /> {t("tijdlijn.inplannen")}
                   </button>
                 )}
@@ -665,7 +668,7 @@ export function TimelineView({
         <button
           type="button"
           className="btn ghost small tl-add"
-          onClick={() => void api.addRow({ title: t("bordkop.nieuwItem"), props: { ...defaultsFromView(view, schema, ctx), ...newRowProps, [dateProp.id]: { start: ctx.today, end: addDays(ctx.today, 4) } } })}
+          onClick={() => void api.addRow({ title: t("bordkop.nieuwItem"), props: { ...defaultsFromView(view, schema, ctx), ...newRowProps, [dateProp.id]: oneDay ? { start: ctx.today } : { start: ctx.today, end: addDays(ctx.today, 4) } } })}
         >
           + {t("tijdlijn.nieuw")}
         </button>
