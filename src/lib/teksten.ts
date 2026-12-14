@@ -818,6 +818,20 @@ const nl = {
   "profielfoto.teGroot": "Deze foto is te groot. Kies een kleinere.",
   "profielfoto.mislukt": "Opslaan is niet gelukt. Probeer het opnieuw.",
 
+  // Versie en updates (#46)
+  "versie.titel": "Versie en updates",
+  "versie.homebase": "Homebase",
+  "versie.app": "Windows- of macOS-app",
+  "versie.controleren": "Controleren op updates",
+  "versie.bezig": "Bezig met controleren…",
+  "versie.nieuwste": "Je hebt de nieuwste versie van de app.",
+  "versie.downloaden": "Versie {versie} wordt gedownload ({procent}%)…",
+  "versie.klaar": "Versie {versie} staat klaar. Herstart de app om hem te installeren.",
+  "versie.herstarten": "Nu herstarten",
+  "versie.mislukt": "Controleren is niet gelukt. Probeer het later opnieuw.",
+  "versie.downloadpagina": "Nieuwe versie downloaden",
+  "versie.meldingen": "Meldingen over updates van de app",
+
   // Afwezig (R39)
   "afwezig.tot": "afwezig tot {datum}",
   "afwezig.titel": "Afwezig",

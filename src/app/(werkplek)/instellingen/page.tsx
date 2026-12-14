@@ -23,6 +23,8 @@ import { AvatarSettings } from "@/components/AvatarSettings";
 import { initials } from "@/components/Sidebar";
 import { getUserCached } from "@/lib/access";
 import { DateInput } from "@/components/DateInput";
+import { VersionSettings } from "@/components/VersionSettings";
+import pkg from "../../../../package.json";
 
 export const metadata = { title: "Instellingen" };
 
@@ -137,12 +139,14 @@ export default async function SettingsPage() {
           ))}
         </div>
 
-        <h2 id="updates">Updates van de app</h2>
+        <h2 id="updates">{t("versie.titel")}</h2>
+        <VersionSettings version={pkg.version} />
+        <h3 className="settings-sub" id="updatemeldingen">{t("versie.meldingen")}</h3>
         <p className="muted settings-note">
           Voor de Windows- en macOS-app. Nieuwe versies komen altijd op de achtergrond binnen en worden geïnstalleerd als
           je Homebase afsluit; hier kies je hoe vaak je een melding krijgt om meteen bij te werken.
         </p>
-        <div className="setting-group" role="radiogroup" aria-labelledby="updates">
+        <div className="setting-group" role="radiogroup" aria-labelledby="updatemeldingen">
           {UPDATE_REMINDERS.map((r) => (
             <label key={r} className="setting">
               <input type="radio" name="updateReminder" value={r} defaultChecked={settings.updateReminder === r} />
