@@ -35,39 +35,46 @@ export function TitleEditor({ pageId, initial, editable, className = "title-inpu
 
   if (!editable) return <h1 className={className}>{initial || "Naamloos"}</h1>;
 
-  const input = (
-      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-        id="page-title"
-        className={autoSize ? undefined : className}
-        size={autoSize ? 1 : undefined}
-        value={value}
-        placeholder="Naamloos"
-        aria-label="Paginatitel"
-        autoFocus={!initial}
-        onChange={(e) => {
-          const next = e.target.value;
-          setValue(next);
-          publishTitle(pageId, next);
-          if (timer.current) clearTimeout(timer.current);
-          timer.current = setTimeout(() => save(next), 600);
-        }}
-        onBlur={() => {
-          if (timer.current) clearTimeout(timer.current);
-          save(value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-        }}
-      />
-  );
+  const field = {
+    autoComplete: "off",
+    "data-1p-ignore": true,
+    "data-lpignore": "true",
+    "data-bwignore": true,
+    "data-form-type": "other",
+    id: "page-title",
+    value,
+    placeholder: "Naamloos",
+    "aria-label": "Paginatitel",
+    autoFocus: !initial,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      // Een titel is één regel tekst; geplakte regeleinden worden spaties.
+      const next = e.target.value.replace(/\s*[\r\n]+\s*/g, " ");
+      setValue(next);
+      publishTitle(pageId, next);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => save(next), 600);
+    },
+    onBlur: () => {
+      if (timer.current) clearTimeout(timer.current);
+      save(value);
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+      e.preventDefault();
+      e.currentTarget.blur();
+    },
+  };
   return (
     <div>
       {autoSize ? (
         <span className={className + " title-sizer"} data-value={value || "Naamloos"}>
-          {input}
+          <input {...field} size={1} />
         </span>
       ) : (
-        input
+        // Een tekstvak, zodat een lange titel over meerdere regels loopt; de kopie in data-value bepaalt de hoogte.
+        <div className={className + " title-wrap"} data-value={value || "Naamloos"}>
+          <textarea {...field} rows={1} />
+        </div>
       )}
       {/* De editor toont al "Opgeslagen"; hier alleen een melding als de titel niet is opgeslagen. */}
       <div className="title-status" aria-live="polite">

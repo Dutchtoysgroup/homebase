@@ -413,7 +413,14 @@ pre { max-width: 100%; overflow-x: auto; }
   line-height: 1.15; letter-spacing: -0.03em; padding: 0; margin: 0 0 4px; outline: none; color: var(--foreground);
 }
 .title-status { color: var(--destructive); font-size: 13px; font-weight: 600; }
-.title-input::placeholder { color: color-mix(in oklch, var(--muted-foreground) 40%, transparent); }
+.title-wrap { display: grid; }
+.title-wrap::after, .title-wrap > textarea {
+  grid-area: 1 / 1; min-width: 0; width: 100%; height: auto; margin: 0; padding: 0; border: 0; border-radius: 0;
+  font: inherit; letter-spacing: inherit; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.title-wrap::after { content: attr(data-value) " "; visibility: hidden; }
+.title-wrap > textarea, .title-wrap > textarea:is(:hover, :focus-visible) { resize: none; overflow: hidden; color: inherit; background: transparent; box-shadow: none; outline: none; }
+.title-wrap > textarea::placeholder { color: color-mix(in oklch, var(--muted-foreground) 40%, transparent); }
 .banner {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   border-radius: 12px; padding: 10px 14px; margin-bottom: 20px; font-size: 14px; border: 1px solid transparent;
