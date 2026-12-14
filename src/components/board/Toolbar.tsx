@@ -10,6 +10,7 @@ import { Popover } from "@/components/database/Popover";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
 import { BOARD_VIEW_LABELS, regroupOptions, type BoardTab } from "./board-model";
+import { AvatarFace } from "@/components/Avatar";
 import { initials } from "./BoardView";
 
 /**
@@ -226,7 +227,7 @@ export function Werkbalk({
   const count = (n: number) => (n ? <span className="mb-badge">{n}</span> : null);
   return (
     <>
-      <Popover label={t("werkbalk.persoon")} trigger={<>{person ? <span className="mb-avatar small">{initials(name(person))}</span> : <UserRound aria-hidden />} <span className="lbl">{person === me ? t("werkbalk.mijnItems") : t("werkbalk.persoon")}</span></>} triggerClassName={"btn ghost small" + (person ? " active" : "")} width={260}>
+      <Popover label={t("werkbalk.persoon")} trigger={<>{person ? <span className="mb-avatar small"><AvatarFace userId={person}>{initials(name(person))}</AvatarFace></span> : <UserRound aria-hidden />} <span className="lbl">{person === me ? t("werkbalk.mijnItems") : t("werkbalk.persoon")}</span></>} triggerClassName={"btn ghost small" + (person ? " active" : "")} width={260}>
         {(close) => (
           <div className="pop-form">
             <button type="button" className={"btn small mb-mine" + (person === me ? " active" : " ghost")} aria-pressed={person === me} onClick={() => { onPerson(person === me ? null : me); close(); }}>
@@ -236,7 +237,7 @@ export function Werkbalk({
             <div className="mb-person-pick">
               {personIds.map((id) => (
                 <button key={id} type="button" className={"mb-avatar" + (person === id ? " on" : "")} title={name(id)} aria-label={name(id)} aria-pressed={person === id} onClick={() => { onPerson(person === id ? null : id); close(); }}>
-                  {initials(name(id))}
+                  <AvatarFace userId={id}>{initials(name(id))}</AvatarFace>
                 </button>
               ))}
               {!personIds.length && <span className="muted">{t("werkbalk.niemand")}</span>}

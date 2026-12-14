@@ -8,6 +8,7 @@ import { NUMBER_SUMMARY_LABELS, colorFor, dayKey, formatNumberValue, summarizeNu
 import { Cell, peopleIndex, type People } from "@/components/database/cells";
 import { useDbExt } from "@/components/database/context";
 import { Popover } from "@/components/database/Popover";
+import { AvatarFace } from "@/components/Avatar";
 import { initials } from "./BoardView";
 
 /** De cellen van een bord: label, personen, en de samenvatting onder een groep. Andere types gebruiken de cellen van de tabel. */
@@ -63,7 +64,7 @@ function Avatars({ ids, people }: { ids: string[]; people: People }) {
         return (
           <span key={id} className={away ? "mb-avatar is-away" : "mb-avatar"} title={away ? `${name}, ${away}` : name}
             style={{ backgroundColor: `var(--c-${color}-bg)`, color: `var(--c-${color}-fg)` }}>
-            {initials(name)}
+            <AvatarFace userId={id}>{initials(name)}</AvatarFace>
           </span>
         );
       })}
@@ -87,7 +88,7 @@ function PeopleCell({ column, value, people, editable, onChange }: { column: Pro
               <li key={p.id}>
                 <button type="button" role="option" aria-selected={selected.includes(p.id)} onClick={() => onChange(selected.includes(p.id) ? selected.filter((s) => s !== p.id) : [...selected, p.id])}>
                   <span className="check">{selected.includes(p.id) ? <Check aria-hidden /> : null}</span>
-                  <span className="mb-avatar small" aria-hidden>{initials(p.name)}</span> {p.name}
+                  <span className="mb-avatar small" aria-hidden><AvatarFace userId={p.id}>{initials(p.name)}</AvatarFace></span> {p.name}
                   {p.awayUntil && <span className="person-away">{awayLabel(p.awayUntil)}</span>}
                 </button>
               </li>

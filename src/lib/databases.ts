@@ -1307,16 +1307,16 @@ export interface Task {
 
 /**
  * Alle openstaande taken van deze gebruiker, zoals op het scherm Notities & taken: je To Do en Kalender en taken (van
- * vóór 1.28), de taken in je Notities, en (als dat aan staat, standaard wel) rijen in andere databases en borden waar
- * je bij een persoonsveld staat. "Open" = status niet in de groep Klaar, of in je Notities: Klaar niet aangevinkt.
- * Bron voor Overzicht, herinneringen, de overzichtsmail en de MCP-tool my_tasks.
+ * vóór 1.28), de taken in je Notities, en rijen in andere databases en borden waar je bij een persoonsveld staat. Die
+ * laatste horen er altijd bij: de instelling showAssigned gaat alleen over het scherm Notities & taken (#43).
+ * "Open" = status niet in de groep Klaar, of in je Notities: Klaar niet aangevinkt.
+ * Bron voor Mijn werk, herinneringen, de overzichtsmail en de MCP-tool my_tasks.
  */
 export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean } = {}): Promise<Task[]> {
   const { personalDatabases } = await import("./personal");
   const { noteDoneProperty, noteDueProperty, noteIsTask, statusDueProperty, listKind, PRIORITY_PROPERTY_NAME } = await import("./notes-model");
   const { noteListProperty, notesViewOf } = await import("./db-model");
   const p = await personalDatabases(user);
-  if (opts.onlyAssigned && !p.showAssigned) return [];
   const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
   const personalIds = [...ownIds, ...(p.notes ? [p.notes] : [])];
   type TaskRow = { id: string; title: string; props: Props | null; db_id: string; db_title: string; db_schema: DbSchema; updated_at?: Date | string; for_item_id?: string | null };
@@ -1362,29 +1362,27 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
       : Promise.resolve({ rows: [], parsedNotesSchema: null });
 
   const inPersonal = personalIds.length ? sql`r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}::uuid`), sql`, `)})` : sql`false`;
-  const assignedPromise: Promise<RawTaskRow[]> = p.showAssigned
-    ? db
-        .execute<RawTaskRow>(sql`
-          WITH RECURSIVE granted AS (
-            SELECT g.page_id AS id FROM effective_page_grants g WHERE g.user_id = ${user.id}
-            UNION
-            SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
+  const assignedPromise: Promise<RawTaskRow[]> = db
+      .execute<RawTaskRow>(sql`
+        WITH RECURSIVE granted AS (
+          SELECT g.page_id AS id FROM effective_page_grants g WHERE g.user_id = ${user.id}
+          UNION
+          SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
+        )
+        SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at
+        FROM ${rowAssignees} a
+        JOIN pages r ON r.id = a.row_id AND r.kind = 'row' AND r.deleted_at IS NULL
+        JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
+        JOIN spaces s ON s.id = r.space_id
+        WHERE a.user_id = ${user.id}
+          AND NOT ${inPersonal}
+          AND (
+            (s.kind = 'private' AND s.owner_id = ${user.id})
+            OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
+            OR r.id IN (SELECT id FROM granted)
           )
-          SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at
-          FROM ${rowAssignees} a
-          JOIN pages r ON r.id = a.row_id AND r.kind = 'row' AND r.deleted_at IS NULL
-          JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
-          JOIN spaces s ON s.id = r.space_id
-          WHERE a.user_id = ${user.id}
-            AND NOT ${inPersonal}
-            AND (
-              (s.kind = 'private' AND s.owner_id = ${user.id})
-              OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
-              OR r.id IN (SELECT id FROM granted)
-            )
-          ORDER BY r.updated_at DESC`)
-        .then((r) => [...r])
-    : Promise.resolve([]);
+        ORDER BY r.updated_at DESC`)
+      .then((r) => [...r]);
 
   const [{ rows: own, parsedNotesSchema }, assigned] = await Promise.all([ownPromise, assignedPromise]);
   if (!own.length && !assigned.length) return [];

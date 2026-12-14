@@ -155,11 +155,8 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
                 <label className="tt-check-label tt-setting">
                   <input type="checkbox" checked={assigned.show} onChange={(e) => assigned.onToggle(e.target.checked)} />
                   <span>
-                    <b>Taken van borden en gedeelde borden tonen</b>
-                    <span className="muted">
-                      Wat je daar is toegewezen, staat dan ook hier (Toegewezen aan mij, Vandaag, Volgende 7 dagen), op Overzicht en in je herinneringen. Afvinken
-                      en verzetten kan hier; de taak blijft op het bord.
-                    </span>
+                    <b>{t("toegewezen.titel")}</b>
+                    <span className="muted">{t("toegewezen.uitleg")}</span>
                   </span>
                 </label>
               )}

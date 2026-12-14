@@ -96,7 +96,7 @@ export function NotesApp({
       try {
         await setShowAssigned(on);
         if (on) await reloadAssigned();
-        showToast(on ? "Taken van borden staan nu ook hier" : "Taken van borden staan hier niet meer");
+        showToast(t(on ? "toegewezen.aan" : "toegewezen.uit"));
       } catch {
         setShow(!on);
         showToast("Opslaan is niet gelukt. Probeer het opnieuw.", { error: true });

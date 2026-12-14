@@ -10,6 +10,7 @@ import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
 import { unreadCountCached } from "@/lib/notifications";
 import { can } from "@/lib/permissions";
+import { AvatarFace } from "./Avatar";
 import { NavLink } from "./NavLink";
 import { FocusNav } from "./focus/FocusNav";
 import { PageTree } from "./PageTree";
@@ -20,7 +21,7 @@ import { HomebaseMark } from "./Logo";
 import { SubmitButton } from "@/components/SubmitButton";
 import { t } from "@/lib/teksten";
 
-function initials(name: string) {
+export function initials(name: string) {
   const parts = name.trim().split(/\s+/);
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
 }
@@ -139,7 +140,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <NavLink href="/instellingen"><SlidersHorizontal className="icon" aria-hidden /> Instellingen</NavLink>
         <FeedbackButton enabled={feedbackEnabled()} />
         <div className="who">
-          <span className="avatar" aria-hidden>{initials(user.name)}</span>
+          <span className="avatar" aria-hidden><AvatarFace userId={user.id}>{initials(user.name)}</AvatarFace></span>
           <span className="who-name" title={user.email}>{user.name}</span>
           <form action={logout}>
             <SubmitButton className="logout" aria-label="Uitloggen" title="Uitloggen"><LogOut aria-hidden /></SubmitButton>

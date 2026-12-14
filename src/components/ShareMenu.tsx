@@ -6,6 +6,7 @@ import { pageSharingAction, shareTeamAction, sharePageAction, unshareTeamAction,
 import type { PageSharing } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
 import { Popover } from "@/components/database/Popover";
+import { AvatarFace } from "@/components/Avatar";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
 
@@ -189,7 +190,7 @@ export function SharePanel({
       {sharing.grants.map((g) => (
         <ShareRow
           key={g.userId}
-          avatar={<span className="mb-avatar small" aria-hidden>{initials(g.name)}</span>}
+          avatar={<span className="mb-avatar small" aria-hidden><AvatarFace userId={g.userId}>{initials(g.name)}</AvatarFace></span>}
           name={g.name}
           level={g.level}
           busy={busy}

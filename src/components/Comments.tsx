@@ -44,6 +44,7 @@ import {
   toggleLikeAction,
 } from "@/app/actions";
 import type { CommentItem, CommentList, CommentThread } from "@/lib/comments";
+import { AvatarFace } from "./Avatar";
 import { showToast } from "./Toast";
 import { COMMENT_ON_TEXT, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
 import { Bone } from "./Skeletons";
@@ -403,7 +404,7 @@ function Composer({
                   }}
                 >
                   <span className={"avatar small" + (p.team ? " team" : "")} aria-hidden>
-                    {p.team ? <UsersRound /> : initials(p.name)}
+                    {p.team ? <UsersRound /> : <AvatarFace userId={p.id}>{initials(p.name)}</AvatarFace>}
                   </span>
                   {p.name}
                   {p.team && <span className="muted mention-team">{p.team.members === 1 ? t("updates.teamLid") : t("updates.teamLeden", { n: p.team.members })}</span>}
@@ -490,7 +491,7 @@ function Comment({
         className={"avatar small" + (c.automation ? " bot" : "")}
         aria-hidden
       >
-        {c.automation ? <Zap /> : initials(c.authorName)}
+        {c.automation ? <Zap /> : <AvatarFace userId={c.authorId}>{initials(c.authorName)}</AvatarFace>}
       </span>
       <div className="comment-main">
         <div className="comment-head">

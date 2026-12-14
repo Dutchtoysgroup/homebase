@@ -335,7 +335,6 @@ export async function setShowAssigned(show: boolean) {
   const user = await requireUser();
   await (await import("@/lib/settings")).setSettings(user, { showAssigned: Boolean(show) });
   revalidatePath("/notities");
-  revalidatePath("/mijn-werk");
 }
 
 /** Notities & taken: een toegewezen taak (bord of gedeelde database) verzetten of hernoemen. */

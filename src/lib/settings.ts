@@ -20,7 +20,7 @@ export interface Settings {
   deadlineMail: DeadlineMail;
   /** Overzichtsmail: uit, dagelijks of wekelijks. */
   digest: Digest;
-  /** Taken van borden en gedeelde databases waar je bij staat ook in Notities & taken, Overzicht en herinneringen. */
+  /** Taken van borden en gedeelde databases waar je bij staat ook in Notities & taken. Mijn werk en meldingen tonen ze altijd. */
   showAssigned: boolean;
 }
 
