@@ -1070,6 +1070,13 @@ const nl = {
   "testgebruikers.ruimtes": "Lid van",
   "testgebruikers.maken": "Testgebruiker maken",
   "testgebruikers.tag": "Testgebruiker",
+  // Formulieren: groep voor inzendingen en keuzes per vraag
+  "formulier.groep": "Inzendingen komen in groep",
+  "formulier.groepStandaard": "Standaard (eerste groep)",
+  "formulier.keuzes": "Keuzes: {aantal} van {totaal}",
+  "formulier.keuzesAlle": "Keuzes: alle",
+  "formulier.keuzesUitleg": "Welke keuzes staan in het formulier?",
+  "formulier.keuzeMinstensEen": "Laat minstens één keuze staan.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

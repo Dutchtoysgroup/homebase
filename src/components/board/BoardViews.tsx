@@ -25,9 +25,12 @@ export function BoardTimeline({
   me,
   groupProp,
   newGroup,
+  saved,
 }: {
   api: DatabaseApi;
   schema: DbSchema;
+  /** De opgeslagen tijdlijnweergave, als die er is: daarvan telt de gekozen datumkolom en het zoomniveau. */
+  saved?: View | null;
   rows: Row[];
   people: People;
   editable: boolean;
@@ -36,10 +39,13 @@ export function BoardTimeline({
   groupProp: Property;
   newGroup: string | null;
 }) {
-  const dateCol = schema.properties.find((p) => p.type === "date");
+  const dateCol =
+    schema.properties.find((p) => p.id === saved?.dateProperty && p.type === "date" && p.level !== "subitem") ??
+    schema.properties.find((p) => p.type === "date" && p.level !== "subitem") ??
+    schema.properties.find((p) => p.type === "date");
   const ctx = useMemo(() => ({ today: dayKey(new Date()), me }), [me]);
   if (!dateCol) return <p className="muted empty-db">Voeg een kolom van het type Datum toe om de tijdlijn te gebruiken.</p>;
-  const view: View = { id: "board-timeline", name: "Tijdlijn", type: "timeline", filters: [], sorts: [], dateProperty: dateCol.id, timelineScale: "week" };
+  const view: View = { id: "board-timeline", name: "Tijdlijn", type: "timeline", filters: [], sorts: [], dateProperty: dateCol.id, timelineScale: saved?.timelineScale ?? "week" };
   const colorOf = (r: Row) => groupProp.options?.find((o) => o.id === r.props[groupProp.id])?.color ?? "gray";
   return (
     <TimelineView
@@ -56,9 +62,10 @@ export function BoardTimeline({
   );
 }
 
-/** Formulier van een bord (WorkForms in Monday): de eerste formulierweergave in het schema, zo nodig aangemaakt. */
-export function BoardForm({ api, data, schema, rows, me, canEditSchema }: { api: DatabaseApi; data: DatabaseData; schema: DbSchema; rows: Row[]; me: string; canEditSchema: boolean }) {
-  const view = schema.views.find((v) => v.type === "form");
+/** Formulier van een bord (WorkForms in Monday): de formulierweergave van het tabblad, anders de eerste, zo nodig aangemaakt. */
+export function BoardForm({ api, data, schema, rows, me, canEditSchema, current }: { api: DatabaseApi; data: DatabaseData; schema: DbSchema; rows: Row[]; me: string; canEditSchema: boolean; current?: View | null }) {
+  // Een bord kan meer formulieren hebben: elk tabblad toont zijn eigen formulier.
+  const view = (current?.type === "form" && schema.views.find((v) => v.id === current.id)) || schema.views.find((v) => v.type === "form");
   const ctx = useMemo(() => ({ today: dayKey(new Date()), me }), [me]);
   if (!view) {
     if (!canEditSchema) return <p className="muted empty-db">Dit bord heeft nog geen formulier.</p>;

@@ -1681,6 +1681,11 @@ a.menu-item { text-decoration: none; }
 .form-question-row .row-check { font-size: 12.5px; white-space: nowrap; margin-right: 4px; }
 .form-q-label { border: 0 !important; background: transparent !important; padding: 2px 0 !important; height: auto !important; font-weight: 500; box-shadow: none !important; }
 .form-q-field { font-size: 11.5px; }
+.form-q-options { position: relative; }
+.form-q-options > summary { list-style: none; white-space: nowrap; font-size: 12.5px; }
+.form-q-options > summary::-webkit-details-marker { display: none; }
+.form-q-options > fieldset { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 220px; max-height: 280px; overflow: auto; margin: 0; padding: 8px 10px; display: grid; gap: 4px; background: var(--material-popover); backdrop-filter: blur(16px) saturate(180%); -webkit-backdrop-filter: blur(16px) saturate(180%); border: 1px solid var(--hairline); border-radius: 12px; box-shadow: var(--popover-shadow); }
+.form-q-options > fieldset .row-check { font-size: 13px; white-space: normal; }
 .form-add-q { display: flex; align-items: center; gap: 6px; }
 .form-add-q svg { width: 15px; height: 15px; color: var(--muted-foreground); }
 .form-settings { align-items: end; gap: 12px; flex-wrap: wrap; }

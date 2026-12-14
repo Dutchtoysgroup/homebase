@@ -70,4 +70,28 @@ describe("formulieren", () => {
       saveSchema(nikki, other.board.id, { ...s2, views: s2.views.map((v) => (v.id === "vform" ? { ...v, form: { ...v.form!, audience: "everyone" } } : v)) }),
     ).rejects.toThrow(/volledige toegang/);
   });
+
+  it("zet een inzending in de gekozen groep en toont per vraag alleen de gekozen keuzes", async () => {
+    const { board, status } = await boardWithForm("members");
+    const schema = (await getDatabase(liv, board.id)).schema as DbSchema;
+    const groupProp = schema.properties.find((p) => p.id === schema.board!.groupProperty)!;
+    const last = groupProp.options!.at(-1)!;
+    const [keep, drop] = status.options!;
+    const views = schema.views.map((v) =>
+      v.id === "vform" && v.form
+        ? { ...v, form: { ...v.form, group: last.id, questions: v.form.questions.map((q) => (q.property === status.id ? { ...q, options: [keep.id] } : q)) } }
+        : v,
+    );
+    await saveSchema(liv, board.id, { ...schema, views });
+
+    const form = await getForm(liv, board.id, "vform");
+    expect(form.questions.find((q) => q.property === status.id)!.options!.map((o) => o.id)).toEqual([keep.id]);
+
+    const datum = schema.properties.find((p) => p.type === "date")!;
+    await expect(submitForm(liv, board.id, "vform", { title: "Mag niet", [datum.id]: { start: "2026-12-10" }, [status.id]: drop.id })).rejects.toThrow(/keuzes van het formulier/);
+    const { id } = await submitForm(liv, board.id, "vform", { title: "Banner", [datum.id]: { start: "2026-12-10" }, [status.id]: keep.id });
+    const row = (await getDatabase(liv, board.id)).rows.find((r) => r.id === id)!;
+    expect(row.props[groupProp.id]).toBe(last.id);
+    expect(row.props[status.id]).toBe(keep.id);
+  });
 });

@@ -289,7 +289,16 @@ const formSchema = z.object({
   description: z.string().max(2000).default(""),
   /** Vragen, in volgorde. `property` is een veld-id, of "title" voor de naam van de nieuwe rij. */
   questions: z
-    .array(z.object({ property: id, label: z.string().max(200).optional(), help: z.string().max(500).optional(), required: z.boolean().default(false) }))
+    .array(
+      z.object({
+        property: id,
+        label: z.string().max(200).optional(),
+        help: z.string().max(500).optional(),
+        required: z.boolean().default(false),
+        /** Keuze, meerkeuze of status: alleen deze keuze-id's staan in het formulier. Leeg of afwezig = alle keuzes. */
+        options: z.array(id).max(100).optional(),
+      }),
+    )
     .max(40)
     .default([]),
   /** Wie hem mag invullen. "everyone" kan alleen iemand met volledige toegang aanzetten. */
@@ -298,8 +307,39 @@ const formSchema = z.object({
   closed: z.boolean().optional(),
   /** Tekst na het versturen. */
   thanks: z.string().max(500).optional(),
+  /** Op een bord: de groep (keuze-id van het groepveld) waarin een inzending binnenkomt. Zonder: de standaard. */
+  group: id.optional(),
 });
 export type FormConfig = z.infer<typeof formSchema>;
+
+/** Een vraag zoals de invuller hem ziet. */
+export interface FormQuestion {
+  property: string;
+  type: PropertyType | "title";
+  label: string;
+  help: string | null;
+  required: boolean;
+  options?: Option[];
+}
+
+/** De keuzes die een vraag toont: alle keuzes van het veld, of alleen de gekozen (in de volgorde van het veld). */
+export function formQuestionOptions(p: Property, allowed: string[] | undefined): Option[] | undefined {
+  if (!p.options) return undefined;
+  if (!allowed?.length) return p.options;
+  const keep = new Set(allowed);
+  return p.options.filter((o) => keep.has(o.id));
+}
+
+/** De vragen van een formulier, met de velden en keuzes uit het schema. Vragen naar weggehaalde velden vallen weg. */
+export function formQuestions(schema: DbSchema, form: FormConfig): FormQuestion[] {
+  return form.questions.flatMap((q): FormQuestion[] => {
+    if (q.property === "title") return [{ property: "title", type: "title", label: q.label || "Naam", help: q.help ?? null, required: q.required }];
+    const p = schema.properties.find((x) => x.id === q.property);
+    if (!p || !FORM_TYPES.has(p.type)) return [];
+    const options = formQuestionOptions(p, q.options);
+    return [{ property: p.id, type: p.type, label: q.label || p.name, help: q.help ?? null, required: q.required, ...(options ? { options } : {}) }];
+  });
+}
 
 const viewSchema = z.object({
   id,
