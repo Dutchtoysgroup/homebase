@@ -17,7 +17,7 @@ import type { Task } from "./databases";
  *   datum is een eigen regel: een deadline moet je zien.
  */
 
-export type MyWorkKey = "overdue" | "today" | "tomorrow" | "week" | "soon" | "later" | "none";
+export type MyWorkKey = "plan" | "overdue" | "today" | "tomorrow" | "week" | "soon" | "later" | "none";
 
 export interface MyWorkSection {
   key: MyWorkKey;
@@ -38,6 +38,7 @@ export interface MyWorkSection {
 }
 
 export const MY_WORK_LABELS: Record<MyWorkKey, string> = {
+  plan: "Mijn dag",
   overdue: "Te laat",
   today: "Vandaag",
   tomorrow: "Morgen",
@@ -46,10 +47,10 @@ export const MY_WORK_LABELS: Record<MyWorkKey, string> = {
   later: "Later",
   none: "Zonder datum",
 };
-export const MY_WORK_ORDER: MyWorkKey[] = ["overdue", "today", "tomorrow", "week", "soon", "later", "none"];
+export const MY_WORK_ORDER: MyWorkKey[] = ["plan", "overdue", "today", "tomorrow", "week", "soon", "later", "none"];
 
 /** In welk vak hoort een taak? `week` = tot en met 7 dagen vooruit, `soon` = tot en met 14 dagen. */
-export function bucketOf(day: string | null, today: string): MyWorkKey {
+export function bucketOf(day: string | null, today: string): Exclude<MyWorkKey, "plan"> {
   return dayBucket(today)(day);
 }
 
@@ -61,7 +62,7 @@ function dayBucket(today: string) {
   const tomorrow = addDays(today, 1);
   const week = addDays(today, FIRST_PERIOD_END);
   const soon = addDays(today, SECOND_PERIOD_END);
-  return (day: string | null): MyWorkKey => {
+  return (day: string | null): Exclude<MyWorkKey, "plan"> => {
     if (!day) return "none";
     if (day < today) return "overdue";
     if (day === today) return "today";
@@ -91,13 +92,14 @@ const listed = (tasks: Task[]) => withoutCoveredParents(tasks).filter((t) => !st
  * To-do's bij een item (1.50): welke to-do's onder hun item komen te staan (geen eigen datum), en bij welk item. De rest
  * blijft gewoon een eigen regel.
  */
-export function nestTodos(tasks: Task[]): { top: Task[]; under: Map<string, Task[]>; heads: { id: string; title: string }[] } {
+export function nestTodos(tasks: Task[], planned: ReadonlySet<string> = new Set()): { top: Task[]; under: Map<string, Task[]>; heads: { id: string; title: string }[] } {
   const present = new Set(tasks.filter((t) => t.kind === "item").map((t) => t.id));
   const under = new Map<string, Task[]>();
   const heads = new Map<string, string>();
   const top: Task[] = [];
   for (const t of tasks) {
-    if (t.kind !== "todo" || !t.forItemId || t.day) {
+    // Een to-do die je op Mijn dag hebt gezet, is daar een eigen regel.
+    if (t.kind !== "todo" || !t.forItemId || t.day || planned.has(t.id)) {
       top.push(t);
       continue;
     }
@@ -109,13 +111,22 @@ export function nestTodos(tasks: Task[]): { top: Task[]; under: Map<string, Task
   return { top, under, heads: [...heads].map(([id, title]) => ({ id, title })) };
 }
 
-export function myWorkSections(tasks: Task[], today: string): MyWorkSection[] {
-  const { top, under, heads } = nestTodos(listed(tasks));
+/**
+ * De vakken van Mijn werk. Met `planIds` (Mijn dag, 1.60) staan die taken in jouw volgorde in een eigen vak bovenaan
+ * en niet ook nog bij hun datum; hun deadline blijft gewoon zoals hij is. Met `planIds` staat Mijn dag er ook leeg (als
+ * er iets in Mijn werk staat), zodat je er iets naartoe kunt slepen.
+ */
+export function myWorkSections(tasks: Task[], today: string, planIds?: string[]): MyWorkSection[] {
+  const order = new Map((planIds ?? []).map((id, i) => [id, i]));
+  const { top, under, heads } = nestTodos(listed(tasks), new Set(order.keys()));
   const openSubtasks = new Map<string, number>();
   for (const t of tasks) if (t.kind === "todo" && t.parentId) openSubtasks.set(t.parentId, (openSubtasks.get(t.parentId) ?? 0) + 1);
   const map = new Map<MyWorkKey, Task[]>(MY_WORK_ORDER.map((k) => [k, []]));
   const bucket = dayBucket(today);
-  for (const t of top) map.get(bucket(t.day))!.push(t);
+  const plan: Task[] = [];
+  for (const t of top) (order.has(t.id) ? plan : map.get(bucket(t.day))!).push(t);
+  plan.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  map.set("plan", plan);
   return MY_WORK_ORDER.map((key) => {
     const items = map.get(key)!;
     const sectionHeads = key === "none" ? heads : [];
@@ -127,7 +138,7 @@ export function myWorkSections(tasks: Task[], today: string): MyWorkSection[] {
       ? { start: addDays(today, 2), end: addDays(today, FIRST_PERIOD_END) }
       : key === "soon" ? { start: addDays(today, FIRST_PERIOD_END + 1), end: addDays(today, SECOND_PERIOD_END) } : undefined;
     return { key, label: MY_WORK_LABELS[key], range, collapsed: key === "later" || key === "none", items, under: sectionUnder, heads: sectionHeads, subtasks, count };
-  }).filter((s) => s.count > 0);
+  }).filter((s, _i, all) => s.count > 0 || (s.key === "plan" && planIds !== undefined && all.some((x) => x.count > 0)));
 }
 
 /** De strook bovenaan: hoeveel is er te laat en hoeveel moet vandaag. */
@@ -143,4 +154,13 @@ export function myWorkCounts(tasks: Task[], today: string) {
     else if (task.day <= sunday) counts.restOfWeek++;
   }
   return counts;
+}
+
+/** Snel verzetten (1.60): vandaag, morgen en maandag volgende week, voor Mijn werk en het itempaneel. */
+export function postponeChoices(today: string): { key: "today" | "tomorrow" | "nextWeek"; day: string }[] {
+  return [
+    { key: "today", day: today },
+    { key: "tomorrow", day: addDays(today, 1) },
+    { key: "nextWeek", day: addDays(weekStart(today), 7) },
+  ];
 }

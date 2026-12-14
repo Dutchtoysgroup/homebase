@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { ChevronDown, ChevronRight, Sunrise } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { addDatabaseOption, updateDatabaseRow } from "@/app/actions";
 import { cleanValue, columnFits, isSubitemRow, newId, type Color, type DbSchema, type Option, type Props } from "@/lib/db-model";
@@ -10,6 +11,24 @@ import { announceRowsChanged } from "./useDatabase";
 import type { RelatedDb } from "@/lib/db-compute";
 import { t } from "@/lib/teksten";
 import { TYPE_ICONS } from "./property-icons";
+import { isEmptyValue, requiredColumns } from "@/lib/required-fields";
+import { DeadlinePicker } from "@/components/DeadlinePicker";
+
+const SHOW_ALL_KEY = "homebase:item-alle-velden";
+const showAllListeners = new Set<() => void>();
+const readShowAll = () => typeof localStorage !== "undefined" && localStorage.getItem(SHOW_ALL_KEY) === "1";
+function setShowAll(on: boolean) {
+  try {
+    if (on) localStorage.setItem(SHOW_ALL_KEY, "1");
+    else localStorage.removeItem(SHOW_ALL_KEY);
+  } catch {}
+  showAllListeners.forEach((l) => l());
+}
+const subscribeShowAll = (l: () => void) => (showAllListeners.add(l), () => void showAllListeners.delete(l));
+const todayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 const COLORS: Color[] = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"];
 
@@ -25,6 +44,8 @@ export function RowProperties({
   related = {},
   time = {},
   canCreateOptions = true,
+  collapseEmpty = false,
+  dueId,
 }: {
   rowId: string;
   databaseId: string;
@@ -40,6 +61,13 @@ export function RowProperties({
   time?: Record<string, import("@/lib/time-tracking").TimeTotals>;
   /** Nieuwe keuzes maken vanuit een cel (niet in een vergrendelde database zonder volledige toegang). */
   canCreateOptions?: boolean;
+  /**
+   * Itempaneel (1.60): lege velden achter "Meer velden", zodat je de updates sneller ziet. De deadline en verplichte
+   * velden blijven altijd staan. De keuze onthoudt de browser.
+   */
+  collapseEmpty?: boolean;
+  /** Het deadlineveld (bord of notities): krijgt een label en een knop om snel te verzetten. */
+  dueId?: string;
 }) {
   const router = useRouter();
   const [schema, setSchema] = useState(initialSchema);
@@ -70,18 +98,38 @@ export function RowProperties({
     return option;
   };
 
+  const showAll = useSyncExternalStore(subscribeShowAll, readShowAll, () => false);
+  // Velden die je in dit paneel net hebt ingevuld (of leeggemaakt) blijven staan tot het paneel dichtgaat.
+  const [touched, setTouched] = useState<Set<string>>(() => new Set());
   if (!schema.properties.length) return null;
   const subitem = isSubitemRow(schema, props);
+  const required = new Set(subitem ? [] : requiredColumns(schema).map((c) => c.id));
+  const fits = schema.properties.filter((p) => columnFits(p, subitem) && !(p.subitems && !(Array.isArray(props[p.id]) && (props[p.id] as unknown[]).length)));
+  const isEmpty = (id: string, type: string) => {
+    const v = props[id];
+    return type === "checkbox" ? v !== true : isEmptyValue(v);
+  };
+  const alwaysShown = (id: string) => id === dueId || required.has(id) || touched.has(id);
+  const hidden = collapseEmpty ? fits.filter((p) => isEmpty(p.id, p.type) && !alwaysShown(p.id) && !(p.type === "timeTracking" && time[p.id])) : [];
+  const hiddenIds = new Set(hidden.map((p) => p.id));
+  const shownProps = showAll ? fits : fits.filter((p) => !hiddenIds.has(p.id));
+  const dueStart = dueId ? ((props[dueId] as { start?: string } | null)?.start ?? null) : null;
+  const dueEditable = Boolean(dueId && editable && !readOnly.includes(dueId));
   return (
     <DbExtProvider value={{ databaseId, related, time, errors: {}, colorOf: () => null, schemaEditable: false, reload: () => router.refresh() }}>
       <dl className="row-props">
-        {schema.properties.map((p) => {
+        {shownProps.map((p) => {
           const value = props[p.id];
-          if (!columnFits(p, subitem) || (p.subitems && !(Array.isArray(value) && value.length))) return null;
           const Icon = TYPE_ICONS[p.type];
+          const isDue = p.id === dueId;
           return (
-            <div key={p.id} className="row-prop">
-              <dt><Icon aria-hidden />{p.name}</dt>
+            <div key={p.id} className={"row-prop" + (isDue ? " is-due" : "") + (required.has(p.id) && isEmpty(p.id, p.type) ? " is-required-missing" : "")}>
+              <dt>
+                <Icon aria-hidden />
+                {p.name}
+                {isDue && p.name.trim().toLowerCase() !== "deadline" && <span className="row-prop-tag" title={t("item.deadlineUitleg")}>{t("item.deadlineTag")}</span>}
+                {required.has(p.id) && <span className="mb-required-mark" title={t("verplicht.markering")} aria-label={t("verplicht.markering")}>*</span>}
+              </dt>
               <dd>
                 <Cell
                   rowId={rowId}
@@ -89,13 +137,32 @@ export function RowProperties({
                   value={value ?? null}
                   people={people}
                   editable={editable && !readOnly.includes(p.id)}
-                  onChange={(v) => change(p.id, v)}
+                  onChange={(v) => {
+                    setTouched((cur) => (cur.has(p.id) ? cur : new Set(cur).add(p.id)));
+                    change(p.id, v);
+                  }}
                   onCreateOption={canCreateOptions ? (name) => createOption(p.id, name) : undefined}
                 />
+                {isDue && dueEditable && (
+                  <DeadlinePicker
+                    label={t("verzetten.titel")}
+                    triggerClassName="icon-btn row-prop-postpone"
+                    trigger={<Sunrise aria-label={t("verzetten.titel")} />}
+                    current={dueStart ? dueStart.slice(0, 10) : null}
+                    today={todayKey()}
+                    onPick={(day) => change(p.id, { ...((value as object | null) ?? {}), start: day + (dueStart && dueStart.length === 16 ? dueStart.slice(10) : "") })}
+                  />
+                )}
               </dd>
             </div>
           );
         })}
+        {hidden.length > 0 && (
+          <button type="button" className="row-props-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+            {showAll ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+            {showAll ? t("item.minderVelden") : hidden.length === 1 ? t("item.meerVeld") : t("item.meerVelden", { n: hidden.length })}
+          </button>
+        )}
         {error && <p className="db-error" role="alert">{error}</p>}
       </dl>
     </DbExtProvider>

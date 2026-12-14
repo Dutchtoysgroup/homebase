@@ -108,6 +108,8 @@ export default function ItemPanelContent({ initial, requestUpdates }: { initial:
           related={data.ctx.related}
           time={data.ctx.time}
           canCreateOptions={data.ctx.canCreateOptions}
+          collapseEmpty
+          dueId={statusDueProperty(schemaForLevel(data.ctx.schema, Boolean(data.parent)))?.id}
         />
         <div className="item-tabs" role="tablist" aria-label={t("item.tabbladen")}>
           <button type="button" role="tab" aria-selected={effectiveTab === "updates"} className={effectiveTab === "updates" ? "active" : ""} onClick={() => pickTab("updates")}>

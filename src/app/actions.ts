@@ -127,6 +127,29 @@ export async function getMyWork() {
 }
 
 /**
+ * Mijn werk en het itempaneel (1.60): de deadline verzetten. Altijd in het echte deadlineveld (bij notities Deadline,
+ * op een bord de deadlinekolom), met behoud van een eventuele tijd.
+ */
+export async function rescheduleMyWork(rowId: string, day: string) {
+  const user = await requireUser();
+  try {
+    await dbs.rescheduleTask(user, id.parse(rowId), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(day));
+    revalidatePath("/mijn-werk");
+    return { ok: true as const };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
+/** Mijn dag (1.60): je eigen lijst voor vandaag opslaan (ids in jouw volgorde). */
+export async function setDayPlanAction(ids: string[], day: string) {
+  const user = await requireUser();
+  const { setDayPlan } = await import("@/lib/day-plan");
+  return setDayPlan(user, z.array(id).max(100).parse(ids), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(day));
+}
+
+/**
  * Mijn werk: snel een to-do erbij (tekst zoals "Briefing sturen morgen !!"). Met `itemId` hoort de to-do bij dat item
  * op een bord (1.50); alleen jij ziet hem.
  */
@@ -1437,6 +1460,31 @@ export async function clearAwayAction() {
 export async function archiveRowAction(rowId: string) {
   const user = await requireUser();
   return (await import("@/lib/archive")).archiveRow(user, id.parse(rowId));
+}
+
+/** 1.60: het archief van een bord (knop Archief in de bordkop) en het overkoepelende archief. */
+export async function boardArchiveAction(boardId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await import("@/lib/databases")).getBoardArchive(user, id.parse(boardId)));
+}
+
+export async function archiveOverviewAction() {
+  const user = await requireUser();
+  return commentAction(async () => (await import("@/lib/archive-list")).listArchive(user));
+}
+
+export async function setGroupArchivedAction(boardId: string, groupId: string, archived: boolean) {
+  const user = await requireUser();
+  const r = await commentAction(async () => (await import("@/lib/archive")).setGroupArchived(user, id.parse(boardId), z.string().min(1).max(40).parse(groupId), archived));
+  revalidatePath("/archief");
+  return r;
+}
+
+export async function restoreArchivedRowAction(rowId: string, toGroupId: string | null) {
+  const user = await requireUser();
+  const r = await commentAction(async () => (await import("@/lib/archive")).unarchiveRow(user, id.parse(rowId), toGroupId));
+  revalidatePath("/archief");
+  return r;
 }
 
 export async function unarchiveRowAction(rowId: string, toGroupId: string | null) {

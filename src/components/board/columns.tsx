@@ -9,6 +9,7 @@ import { TYPE_ICONS } from "@/components/database/property-icons";
 import { Popover } from "@/components/database/Popover";
 import { type DatabaseApi } from "@/components/database/useDatabase";
 import { statusDueProperty } from "@/lib/notes-model";
+import { canBeRequired, isRequired, toggleRequired } from "@/lib/required-fields";
 import { type RuleTarget } from "./RulesDialog";
 import { addChoice, COLUMN_GROUPS, findColumnChoices, freeName, newColumn, withColumn } from "./board-model";
 
@@ -24,6 +25,7 @@ export function ColumnHeader({ api, schema, column, editable, locked, readOnly, 
     <span className="mb-col-label">
       <Icon className="th-icon" aria-hidden />
       <span>{column.name}</span>
+      {isRequired(schema, column.id) && canBeRequired(column) && <span className="mb-required-mark" title={t("verplicht.markering")} aria-label={t("verplicht.markering")}>*</span>}
       {(locked || readOnly) && <Lock className="mb-lock" aria-label={readOnly ? "Je mag deze kolom niet aanpassen" : "Op deze kolom staan rechten"} />}
     </span>
   );
@@ -45,6 +47,19 @@ export function ColumnHeader({ api, schema, column, editable, locked, readOnly, 
                 <CalendarCheck aria-hidden /> Gebruik als deadline van het bord
               </button>
             )
+          )}
+          {editable && schema.board && canBeRequired(column) && (
+            <label className="mb-required-toggle">
+              <input
+                type="checkbox"
+                checked={isRequired(schema, column.id)}
+                onChange={(e) => void api.saveSchema(toggleRequired(schema, column.id, e.target.checked, new Date().toISOString()))}
+              />
+              <span>
+                {t("verplicht.schakelaar")}
+                <small className="muted">{t("verplicht.schakelaarUitleg")}</small>
+              </span>
+            </label>
           )}
           {editable && hasSubitems && <LevelPicker column={column} onPick={(level) => void api.saveSchema({ ...schema, properties: schema.properties.map((p) => (p.id === column.id ? { ...p, level } : p)) })} />}
           {editable && <PropertyEditor property={column} schema={schema} onSave={(s) => void api.saveSchema(s)} close={close} />}

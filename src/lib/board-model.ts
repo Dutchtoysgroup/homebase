@@ -169,12 +169,16 @@ export function mergeBoardSchema(current: DbSchema, incoming: DbSchema, perms: B
   if (!current.board) return incoming;
   // De groepkolom verandert hier niet; de kolombreedtes (R20) en de deadlinekolom (een datumkolom, 2.3) wel. Zonder
   // bord in wat binnenkomt (een oudere aanroep) blijft alles staan.
-  const { widths: _oldWidths, dueProperty: _oldDue, itemName: _oldName, ...fixed } = current.board;
+  const { widths: _oldWidths, dueProperty: _oldDue, itemName: _oldName, required: _oldRequired, ...fixed } = current.board;
   const widths = incoming.board ? incoming.board.widths : current.board.widths;
   const itemName = incoming.board ? incoming.board.itemName : current.board.itemName;
   const wantedDue = incoming.board ? incoming.board.dueProperty : current.board.dueProperty;
   const dueProperty = wantedDue && incoming.properties.some((p) => p.id === wantedDue && p.type === "date") ? wantedDue : undefined;
-  const board = { ...fixed, ...(dueProperty ? { dueProperty } : {}), ...(widths ? { widths } : {}), ...(itemName ? { itemName } : {}) };
+  // Verplichte velden (1.60): alleen kolommen die (nog) bestaan.
+  const wantedRequired = incoming.board ? incoming.board.required : current.board.required;
+  const requiredCols = wantedRequired?.columns.filter((id) => incoming.properties.some((p) => p.id === id)) ?? [];
+  const required = wantedRequired && requiredCols.length ? { ...wantedRequired, columns: requiredCols } : undefined;
+  const board = { ...fixed, ...(dueProperty ? { dueProperty } : {}), ...(widths ? { widths } : {}), ...(itemName ? { itemName } : {}), ...(required ? { required } : {}) };
   if (perms.manage) return { ...incoming, board };
   const gp = board.groupProperty;
   const curById = new Map(current.properties.map((p) => [p.id, p]));

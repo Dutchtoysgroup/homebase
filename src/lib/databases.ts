@@ -516,6 +516,99 @@ export async function getGroupRows(user: CurrentUser, databaseId: string, groupI
   };
 }
 
+/** Eén item in het archief van een bord (1.60). */
+export interface ArchivedItem {
+  id: string;
+  title: string;
+  /** Wanneer en door wie gearchiveerd (leeg bij items die er al stonden vóór 1.60, of via een gearchiveerde groep). */
+  archivedAt: string | null;
+  archivedBy: string | null;
+  /** De groep waar het vandaan kwam (Terugzetten zet het daar terug), als die nog bestaat. */
+  from: { id: string; name: string; color: string } | null;
+  subitems: number;
+}
+
+/** Een archiefgroep: de bak met losse items (bin) of een gearchiveerde groep met zijn items. */
+export interface ArchivedGroup {
+  id: string;
+  name: string;
+  color: string;
+  bin: boolean;
+  items: ArchivedItem[];
+}
+
+/**
+ * Het archief van een bord (1.60): de items in zijn archiefgroepen, met dezelfde rechten als het bord zelf (afgeschermde
+ * groepen en items zie je niet). Subitems tellen mee bij hun item.
+ */
+export async function getBoardArchive(user: CurrentUser, databaseId: string): Promise<{ groups: ArchivedGroup[]; canEdit: boolean }> {
+  const access = await getPageAccessCached(user, databaseId);
+  const schema = parseSchema(access.page);
+  const gp = schema.board?.groupProperty;
+  if (!gp) throw new AccessError("Dit is geen bord.");
+  const options = schema.properties.find((p) => p.id === gp)?.options ?? [];
+  const archiveGroups = options.filter((o) => o.archive);
+  const canEdit = can.edit(access.level) && !access.page.deletedAt;
+  if (!archiveGroups.length) return { groups: [], canEdit };
+  const { perms } = await boardPerms(user, databaseId, schema, access.level);
+  const visibleGroups = archiveGroups.filter((g) => perms.manage || !perms.hiddenGroups.has(g.id));
+  if (!visibleGroups.length) return { groups: [], canEdit };
+  const ids = new Set(visibleGroups.map((g) => g.id));
+  const all = await db
+    .select({ id: pages.id, title: pages.title, props: pages.props, archivedAt: pages.archivedAt, archivedBy: pages.archivedBy, archivedFrom: pages.archivedFrom })
+    .from(pages)
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+  const known = new Map(all.map((r) => [r.id, (r.props as Props | null) ?? {}]));
+  const groupFor = groupResolver(schema, databaseId, known);
+  const sub = subitemProperty(schema, databaseId);
+  const parentOf = (props: Props) => {
+    const ref = sub ? props[sub.id] : null;
+    return Array.isArray(ref) && typeof ref[0] === "string" ? ref[0] : null;
+  };
+  const subCount = new Map<string, number>();
+  const items: (ArchivedItem & { group: string })[] = [];
+  for (const r of all) {
+    const props = known.get(r.id)!;
+    const g = groupFor(props);
+    if (!ids.has(g) || !canSeeRow(schema, perms, props)) continue;
+    const parent = parentOf(props);
+    if (parent) {
+      subCount.set(parent, (subCount.get(parent) ?? 0) + 1);
+      continue;
+    }
+    const from = r.archivedFrom ? options.find((o) => o.id === r.archivedFrom && !o.archive) : undefined;
+    items.push({
+      id: r.id,
+      title: r.title,
+      group: g,
+      archivedAt: r.archivedAt ? r.archivedAt.toISOString() : null,
+      archivedBy: r.archivedBy,
+      from: from ? { id: from.id, name: from.name, color: from.color } : null,
+      subitems: 0,
+    });
+  }
+  const byIds = [...new Set(items.flatMap((i) => (i.archivedBy ? [i.archivedBy] : [])))];
+  const names = byIds.length ? new Map((await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, byIds))).map((u) => [u.id, u.name])) : new Map<string, string>();
+  const newest = (a: ArchivedItem, b: ArchivedItem) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "") || a.title.localeCompare(b.title, "nl");
+  const bin = (o: { name: string }) => o.name.trim().toLowerCase() === "archief";
+  return {
+    canEdit,
+    groups: visibleGroups
+      .map((g) => ({
+        id: g.id,
+        name: g.name,
+        color: g.color,
+        bin: bin(g),
+        items: items
+          .filter((i) => i.group === g.id)
+          .map(({ group: _g, ...i }) => ({ ...i, archivedBy: i.archivedBy ? (names.get(i.archivedBy) ?? null) : null, subitems: subCount.get(i.id) ?? 0 }))
+          .sort(newest),
+      }))
+      // Eerst de bak met losse items, dan de gearchiveerde groepen in bordvolgorde.
+      .sort((a, b) => Number(b.bin) - Number(a.bin)),
+  };
+}
+
 /** Wat er sinds `since` veranderde in een database (R5): de browser voegt het samen met wat hij al heeft. */
 export interface DatabaseChanges {
   cursor: string;
