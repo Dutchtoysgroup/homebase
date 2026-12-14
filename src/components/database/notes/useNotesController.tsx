@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 import { Columns3, CalendarDays, List as ListIcon, MoreHorizontal, SquareCheckBig } from "lucide-react";
 import { addDays, dayKey, firstOfType, newId, noteListProperty, notesViewOf, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
 import { LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, topLevel, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
@@ -23,6 +23,8 @@ import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored
 import { NoteEntry, type EntryActions } from "./NoteEntry";
 
 type OpenedNote = CachedNote & { links?: PageLink[] };
+const isShared = (i: NoteItem | null | undefined) => i?.source === "shared" || Boolean(i?.sharedWith?.length);
+const previewOf = (doc: Y.Doc) => extractText(doc).replace(/\s+/g, " ").trim().slice(0, PREVIEW);
 const titleOrder = new Intl.Collator("nl", { sensitivity: "base" });
 /** Eigen sleep-type voor lijsten en mappen in de zijbalk. */
 const LIST_DRAG = "application/x-homebase-lijst";
@@ -280,15 +282,28 @@ export function useNotesController(props: NotesProps) {
   const cache = useRef(new Map<string, CachedNote>());
   const inflight = useRef(new Map<string, Promise<OpenedNote>>());
   const who = useRef<{ userName: string; userId: string } | null>(null);
-  const load = useCallback((id: string, withLinks = false): Promise<OpenedNote> => {
+  const changeTimer = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; editedAt?: string; flush: () => void }>());
+  const load = useCallback((id: string, withLinks = false, refresh = false): Promise<OpenedNote> => {
     const hit = cache.current.get(id);
-    if (hit && who.current) return Promise.resolve(hit);
+    if (!refresh && hit && who.current) return Promise.resolve(hit);
     const busy = inflight.current.get(id);
     if (busy) return busy;
-    const p = openNote(id, withLinks)
+    const p = openNote(id, withLinks, refresh)
       .then((n) => {
         who.current = { userName: n.userName, userId: n.userId };
-        if (!cache.current.has(id)) cache.current.set(id, { state: n.state, editable: n.editable });
+        if (refresh) {
+          // Open gedeelde notities met de actuele tekst en rechten. Voeg eigen wijzigingen die nog
+          // onderweg kunnen zijn samen via Yjs, zodat ook de verwijderingen van de ander blijven gelden.
+          const local = cache.current.get(id);
+          let state = n.state;
+          if (n.editable && local?.state && !local.updatedAt && local.state !== n.state) {
+            const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+            state = n.state ? bytesToB64(Y.mergeUpdates([decode(n.state), decode(local.state)])) : local.state;
+          }
+          cache.current.set(id, { state, editable: n.editable, updatedAt: state === n.state ? n.updatedAt : undefined });
+        } else if (!cache.current.has(id)) {
+          cache.current.set(id, { state: n.state, editable: n.editable, updatedAt: n.updatedAt });
+        }
         // Koppelingen kunnen intussen gewijzigd zijn. Gebruik ze alleen bij deze opening.
         const doc = cache.current.get(id)!;
         return n.links ? { ...doc, links: n.links } : doc;
@@ -304,11 +319,11 @@ export function useNotesController(props: NotesProps) {
   }, []);
   const prefetch = useCallback((id: string) => {
     cancelPrefetch();
-    if (cache.current.has(id)) return;
+    if (cache.current.has(id) || isShared(itemById.get(id))) return;
     hoverTimer.current = setTimeout(() => {
       if (document.visibilityState === "visible") void load(id).catch(() => {});
     }, 140);
-  }, [cancelPrefetch, load]);
+  }, [cancelPrefetch, load, itemById]);
   useEffect(() => cancelPrefetch, [cancelPrefetch]);
 
   useEffect(() => {
@@ -322,13 +337,16 @@ export function useNotesController(props: NotesProps) {
     let cancelled = false;
     setNoteError(null);
     const show = () => {
-      const hit = cache.current.get(selectedId);
+      const refresh = isShared(selected);
+      const hit = !refresh && cache.current.get(selectedId);
       if (hit && who.current) setNote({ id: selectedId, ...hit });
-      else
-        load(selectedId, !!selected && (selected.source !== "shared" || editableOf(selected))).then(
+      else {
+        setNote(null);
+        load(selectedId, !!selected && (selected.source !== "shared" || editableOf(selected)), refresh).then(
           (n) => !cancelled && setNote({ id: selectedId, ...n }),
           () => !cancelled && setNoteError(t("notities.openenFout")),
         );
+      }
     };
     // Bij ingedrukt houden van een pijl kan de selectie tientallen notities per seconde
     // passeren. Laat de titel meelopen en open alleen de editor waar je stopt.
@@ -338,12 +356,14 @@ export function useNotesController(props: NotesProps) {
     const i = ordered.findIndex((r) => r.id === selectedId);
     const neighbours = setTimeout(() => {
       if (i < 0 || document.visibilityState !== "visible") return;
-      for (const r of [ordered[i + 1], ordered[i - 1]]) if (r) void load(r.id).catch(() => {});
+      for (const r of [ordered[i + 1], ordered[i - 1]]) if (r && !isShared(r)) void load(r.id).catch(() => {});
     }, 250);
     return () => {
       clearTimeout(timer);
       clearTimeout(neighbours);
       cancelled = true;
+      // Bij snel terugklikken moet de cache ook de laatste 250 ms bevatten.
+      changeTimer.current.get(selectedId)?.flush();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, mode, load, cancelPrefetch]);
@@ -356,24 +376,27 @@ export function useNotesController(props: NotesProps) {
   // Wat er in de editor gebeurt: de bewaarde versie bijwerken en de lijst live laten meelopen.
   // Per notitie een eigen timer: wissel je snel van notitie, dan moet de laatste stand van de vorige nog bewaard
   // worden (anders opende hij later met oude tekst).
-  const changeTimer = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; editedAt?: string }>());
+  const updatePreview = useCallback((id: string, doc: Y.Doc) => {
+    const text = previewOf(doc);
+    setLiveText((t) => (t[id] === text ? t : { ...t, [id]: text }));
+  }, []);
   const onDocChange = useCallback((id: string, doc: Y.Doc, local: boolean) => {
     // Werk tijd en voorbeeld na het typen bij. De precieze tijd ververst ook koppelingen
     // als er binnen dezelfde minuut een tweede @-verwijzing wordt toegevoegd.
     const pending = changeTimer.current.get(id);
     const editedAt = local ? new Date().toISOString() : pending?.editedAt;
     clearTimeout(pending?.timer);
-    const timer = setTimeout(async () => {
+    const flush = () => {
+      clearTimeout(timer);
       changeTimer.current.delete(id);
       if (editedAt) setLiveTime((previous) => ({ ...previous, [id]: editedAt }));
-      const Yjs = await import("yjs");
       const prev = cache.current.get(id);
-      cache.current.set(id, { state: bytesToB64(Yjs.encodeStateAsUpdate(doc)), editable: prev?.editable ?? true });
-      const text = extractText(doc).replace(/\s+/g, " ").trim().slice(0, PREVIEW);
-      setLiveText((t) => (t[id] === text ? t : { ...t, [id]: text }));
-    }, 250);
-    changeTimer.current.set(id, { timer, editedAt });
-  }, []);
+      cache.current.set(id, { state: bytesToB64(Y.encodeStateAsUpdate(doc)), editable: prev?.editable ?? true });
+      updatePreview(id, doc);
+    };
+    const timer = setTimeout(flush, 250);
+    changeTimer.current.set(id, { timer, editedAt, flush });
+  }, [updatePreview]);
 
   // --- Velden die pas nodig zijn als je ze gebruikt (Vastgezet, Deadline, Klaar) ------------------------------
   /** target: "notes" of de lijst van een extra bron (TODO_LIST, CALENDAR_LIST). */
@@ -1132,7 +1155,7 @@ export function useNotesController(props: NotesProps) {
   const datesFor = (i: NoteItem) => i.kind === "task" || !(i.source === "notes" && optionOf(i));
   const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
-  return { subtasks, canHaveSubtasks, addSubtask, detachSubtask, labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
+  return { subtasks, canHaveSubtasks, addSubtask, detachSubtask, labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, updatePreview, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
 }
 
 export type NotesUi = ReturnType<typeof useNotesController>;

@@ -2132,7 +2132,11 @@ a.chart-title:hover { text-decoration: underline; }
 /* Rustige editor: geen blokgrepen, dus ook geen ruimte ervoor. */
 .tt-editor .editor-wrap { margin-left: 0; }
 .tt-editor .editor .bn-editor { padding-inline: 0; }
-.tt-editor .editor-status { padding-left: 0; min-height: 0; }
+/* Houd de statusregel op dezelfde hoogte als iemand begint of stopt met typen. */
+.tt-editor .editor-status { padding-left: 0; }
+.editor-status .presence { min-width: 0; }
+.editor-status .presence::before { flex: none; }
+.editor-status .presence > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tt-editor .bn-container { min-height: 30vh; }
 
 /* Sleepbare scheidingslijnen tussen de kolommen */

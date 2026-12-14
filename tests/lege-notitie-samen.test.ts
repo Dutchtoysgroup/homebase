@@ -1,11 +1,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { Fragment, Slice } from "prosemirror-model";
+import { initProseMirrorDoc, updateYFragment } from "y-prosemirror";
 import * as Y from "yjs";
 import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addNote } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
-import { writeContent } from "@/lib/api/content";
+import { editor, writeContent } from "@/lib/api/content";
 import { applyDocUpdate, openNote } from "@/lib/docs";
-import { emptyDocSeed, extractText, FRAGMENT, seedEmptyDoc, toBase64 } from "@/lib/yjs-text";
+import { emptyDocSeed, extractText, FRAGMENT, fromBase64, seedEmptyDoc, seedNewLines, toBase64 } from "@/lib/yjs-text";
 
 /**
  * Bug: openden twee mensen tegelijk een lege gedeelde notitie, dan maakte elke editor zijn eigen eerste regel. Dat
@@ -54,6 +56,74 @@ describe("lege notitie samen bewerken", () => {
     expect(extractText(a.doc)).toBe(extractText(b.doc));
     // Een document met inhoud blijft onaangeroerd.
     expect(seedEmptyDoc(a.doc)).toBe(false);
+  });
+
+  it.each(["eerste", "volgende"])("verdubbelt geen tekst bij verder typen op dezelfde %s lege regel", async (regel) => {
+    const schema = (await editor()).editor.pmSchema;
+    const open = (id: number) => {
+      const doc = new Y.Doc();
+      doc.clientID = id; // Maak de volgorde van de gelijktijdige invoer voorspelbaar.
+      seedEmptyDoc(doc);
+      seedNewLines(doc);
+      return doc;
+    };
+    const type = (doc: Y.Doc, value: string) => {
+      const fragment = doc.getXmlFragment(FRAGMENT);
+      const { doc: pm, meta } = initProseMirrorDoc(fragment, schema);
+      const end = pm.content.size - 3; // einde van de laatste alinea binnen blockGroup en blockContainer
+      const next = pm.replace(end, end, new Slice(Fragment.from(schema.text(value)), 0, 0));
+      updateYFragment(doc, fragment, next, meta);
+    };
+    const a = open(1), b = open(2);
+    const sync = () => {
+      const [left, right] = [Y.encodeStateAsUpdate(a), Y.encodeStateAsUpdate(b)];
+      Y.applyUpdate(a, right);
+      Y.applyUpdate(b, left);
+    };
+    if (regel === "volgende") {
+      const group = a.getXmlFragment(FRAGMENT).get(0) as Y.XmlElement;
+      const block = new Y.XmlElement("blockContainer");
+      block.setAttribute("id", "regel2");
+      block.push([new Y.XmlElement("paragraph")]);
+      group.push([block]);
+      sync();
+      // Alleen de maker voegt de gedeelde tekstknoop toe.
+      expect(Y.encodeStateVector(a)).toEqual(Y.encodeStateVector(b));
+    }
+    type(a, "AAA");
+    type(b, "BBB");
+    sync();
+    // Yjs zelf laat nu nog de juiste tekst zien. Pas bij terugschrijven vanuit ProseMirror ging het mis.
+    expect(extractText(a)).toBe("AAABBB");
+    type(a, "x");
+    type(b, "y");
+    sync();
+    for (const doc of [a, b]) expect(extractText(doc)).toBe("AAABBBxy");
+  });
+
+  it("geeft twee bewerkers dezelfde tekstknoop op een oude lege regel, ook als ze tegelijk openen", async () => {
+    const { id } = await addNote(ann, { title: "Oude gedeelde notitie" });
+    const old = typeInEmpty(null, "Blijft staan").doc;
+    const group = old.getXmlFragment(FRAGMENT).get(0) as Y.XmlElement;
+    const block = new Y.XmlElement("blockContainer");
+    block.setAttribute("id", "oude-regel");
+    block.push([new Y.XmlElement("paragraph")]);
+    group.push([block]); // lege alinea zoals die zonder seedNewLines werd opgeslagen
+    await applyDocUpdate(ann, id, toBase64(Y.encodeStateAsUpdate(old)));
+    const before = await openNote(ann, id);
+    await runTool(ann, "share_page", { pageId: id, person: liv.id, level: "read" });
+    expect((await openNote(liv, id, false, true)).state).toBe(before.state);
+    await runTool(ann, "share_page", { pageId: id, person: liv.id, level: "edit" });
+    const [a, b] = await Promise.all([openNote(ann, id, false, true), openNote(liv, id, false, true)]);
+    expect(a.state).not.toBe(before.state);
+    expect(b.state).toBe(a.state);
+    expect((await openNote(ann, id, false, true)).state).toBe(a.state);
+    expect(a.updatedAt).toBe(before.updatedAt);
+    const stored = new Y.Doc();
+    Y.applyUpdate(stored, fromBase64(a.state!));
+    expect(extractText(stored)).toBe("Blijft staan");
+    const second = (stored.getXmlFragment(FRAGMENT).get(0) as Y.XmlElement).get(1) as Y.XmlElement;
+    expect((second.get(0) as Y.XmlElement).get(0)).toBeInstanceOf(Y.XmlText);
   });
 
   it("twee mensen typen tegelijk in een lege gedeelde notitie: één blokgroep, geen dubbele tekst", async () => {

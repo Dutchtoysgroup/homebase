@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as Y from "yjs";
+import { ySyncPluginKey } from "y-prosemirror";
 import { Awareness } from "y-protocols/awareness";
 import { combineByGroup } from "@blocknote/core";
 import { filterSuggestionItems } from "@blocknote/core/extensions";
@@ -25,7 +26,7 @@ import {
 import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { findBoardTargets, findMentionTargets, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate } from "@/app/actions";
-import { FRAGMENT, emptyDocSeed, seedEmptyDoc } from "@/lib/yjs-text";
+import { FRAGMENT, emptyDocSeed, seedEmptyDoc, seedNewLines } from "@/lib/yjs-text";
 import { createSaveQueue, type SaveState } from "@/lib/save-queue";
 import { t } from "@/lib/teksten";
 import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
@@ -122,8 +123,8 @@ export interface PageEditorProps {
   compact?: boolean;
   /** Na elke wijziging (eigen of van anderen); `local` = door jezelf getypt. Voor de live notitielijst. */
   onDocChange?: (doc: Y.Doc, local: boolean) => void;
-  /** De editor is klaar: om de cursor erin te zetten. */
-  onReady?: (focus: () => void) => void;
+  /** De editor is klaar om te focussen en het voorbeeld in de lijst bij te werken. */
+  onReady?: (focus: () => void, doc: Y.Doc) => void;
 }
 
 export default function PageEditor({ pageId, initialState, initialUpdatedAt, editable, userName, userId, compact, onDocChange, onReady }: PageEditorProps) {
@@ -139,6 +140,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   }, [pageId]);
   const awareness = useMemo(() => new Awareness(doc), [doc]);
   useEffect(() => () => { awareness.destroy(); doc.destroy(); }, [doc, awareness]);
+  useEffect(() => editable ? seedNewLines(doc) : undefined, [doc, editable]);
 
   const uploadFile = useCallback(
     async (file: File) => {
@@ -172,6 +174,25 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     [doc],
   );
 
+  useEffect(() => {
+    // y-prosemirror bewaart de selectie bij beforeAllTransactions en herstelt die na de update.
+    // Koppel de typcursor aan het teken links. Anders springt hij bij gelijktijdige invoer op
+    // dezelfde plek achter de tekst van de ander. Laat selecties en blokken aan de editor over.
+    const anchorCursor = (transaction: Y.Transaction) => {
+      if (transaction.origin !== REMOTE) return;
+      const state = editor.prosemirrorState;
+      if (!state.selection.empty) return;
+      const selection = ySyncPluginKey.getState(state)?.binding?.beforeTransactionSelection;
+      if (!selection?.head) return;
+      const pos = Y.createAbsolutePositionFromRelativePosition(selection.head, doc);
+      if (!(pos?.type instanceof Y.XmlText)) return;
+      const left = Y.createRelativePositionFromTypeIndex(pos.type, pos.index, -1);
+      selection.anchor = selection.head = left;
+    };
+    doc.on("beforeTransaction", anchorCursor);
+    return () => doc.off("beforeTransaction", anchorCursor);
+  }, [doc, editor]);
+
   // Wijzigingen doorgeven (notitielijst), en laten weten dat de editor klaar is.
   const changeRef = useRef(onDocChange);
   changeRef.current = onDocChange;
@@ -183,15 +204,13 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
   useEffect(() => {
-    readyRef.current?.(() => editor.focus());
-  }, [editor]);
+    readyRef.current?.(() => editor.focus(), doc);
+  }, [editor, doc]);
 
   // --- Opslaan (R29): wijzigingen bundelen en na een korte pauze versturen ----------------
   // De wachtrij (src/lib/save-queue.ts) hoort bij dit document en blijft na sluiten doorwerken tot alles verstuurd is.
   const [saveState, setSaveState] = useState<SaveState>("opgeslagen");
   const lastLocalEdit = useRef(0);
-  const knownUpdatedAt = useRef<string | null>(initialUpdatedAt ?? null);
-  knownUpdatedAt.current = knownUpdatedAt.current ?? initialUpdatedAt ?? null;
 
   const queue = useMemo(() => {
     // Het document was leeg en kreeg de vaste beginstand (zie emptyDocSeed): die gaat mee met de eerste keer opslaan.
@@ -204,7 +223,6 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       send: async (batch) => {
         await pushDocUpdate(pageId, toB64(Y.mergeUpdates(withSeed(batch))));
         seedUnsent = false;
-        knownUpdatedAt.current = null;
       },
       // Nieuwe versie op de server: wijzigingen bewaren en herladen; na het laden gaan ze alsnog naar de server.
       onError: (e) => isNewVersionError(e) && reloadForNewVersion(),
@@ -262,6 +280,8 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   // --- Wijzigingen van anderen ophalen, en laten zien wie er nog meer is --------------------
   const [others, setOthers] = useState<{ name: string; editing: boolean }[]>([]);
   useEffect(() => {
+    // Alleen een ontvangen versie is bekend. Tijdens een eigen opslag kan iemand anders iets wissen.
+    let knownUpdatedAt = initialUpdatedAt ?? null;
     // Snel (elke 4 s) als er iemand anders is, er net iets binnenkwam of je zelf typt; anders steeds rustiger, tot
     // 15 s. Dat blijft binnen het venster waarin anderen zien dat je de pagina open hebt (20 s op de server).
     let stopped = false;
@@ -279,11 +299,11 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
           pageId,
           toB64(Y.encodeStateVector(doc)),
           Date.now() - lastLocalEdit.current < 30_000,
-          knownUpdatedAt.current,
+          knownUpdatedAt,
         );
         if (stopped) return;
         if (res.update) Y.applyUpdate(doc, fromB64(res.update), REMOTE);
-        if (res.updatedAt) knownUpdatedAt.current = res.updatedAt;
+        if (res.updatedAt) knownUpdatedAt = res.updatedAt;
         setOthers(res.others);
         const busy = res.others.length > 0 || Boolean(res.update) || Date.now() - lastLocalEdit.current < 60_000;
         delay = busy ? POLL_MS : Math.min(Math.round(delay * 1.5), POLL_MAX_MS);
@@ -301,15 +321,14 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     // De server zette iets in deze pagina (bijvoorbeeld een koppeling, #37): meteen ophalen.
     const poke = (e: Event) => {
       if ((e as CustomEvent<string>).detail !== pageId) return;
-      // Een versie die nooit klopt: de server vergelijkt dan echt, zodat ook iets dat alleen weg is, binnenkomt.
-      knownUpdatedAt.current = "opnieuw";
+      knownUpdatedAt = null;
       wake();
     };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("focus", wake);
     window.addEventListener("homebase:doc-changed", poke);
     // Niet direct bij openen opnieuw ophalen: de SSR gaf de nieuwste versie net mee; eerst rustig laten hydrateren.
-    timer = setTimeout(pull, initialUpdatedAt ? 1500 : 0);
+    timer = setTimeout(pull, !compact && initialUpdatedAt ? 1500 : 0);
     return () => {
       stopped = true;
       clearTimeout(timer);
@@ -602,13 +621,16 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   );
 
   const someoneEditing = others.filter((o) => o.editing);
+  const presence = t(someoneEditing.length === 1 ? "editor.bewerktMee" : "editor.bewerkenMee", {
+    namen: someoneEditing.map((o) => o.name).join(", "),
+  });
 
   return (
     <div ref={wrapRef} className={"editor-wrap" + (compact ? " editor-compact" : "")}>
       <div className="editor-status" aria-live="polite">
         {someoneEditing.length > 0 && (
-          <span className="presence">
-            {someoneEditing.map((o) => o.name).join(", ")} {someoneEditing.length === 1 ? "is" : "zijn"} deze pagina ook aan het bewerken
+          <span className="presence" title={presence}>
+            <span>{presence}</span>
           </span>
         )}
         {editable && (

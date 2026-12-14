@@ -133,6 +133,59 @@ describe("opslaan en samenvoegen", () => {
     Y.applyUpdate(b, fromBase64(res.update!));
     expect(extractText(b)).toBe("Blijft staan");
   });
+
+  it("haalt gewiste tekst ook weg uit een eerder opgehaalde notitie zonder bekende versie", async () => {
+    const page = await newPrivatePage(liv, "Eerder geopend");
+    await sharePage(liv, page.id, nikki.id, "edit");
+    const a = docWith("Actueel", "Oud");
+    await applyDocUpdate(liv, page.id, toBase64(Y.encodeStateAsUpdate(a)));
+    const b = new Y.Doc();
+    Y.applyUpdate(b, fromBase64((await loadDoc(nikki, page.id))!));
+    const sv = toBase64(Y.encodeStateVector(b));
+    (a.getXmlFragment(FRAGMENT).get(0) as Y.XmlElement).delete(1, 1);
+    await applyDocUpdate(liv, page.id, toBase64(Y.encodeStateAsUpdate(a)));
+    expect(toBase64(Y.encodeStateVector(a))).toBe(sv);
+
+    const fromCache = await pullDoc(nikki, page.id, sv, false, null);
+    expect(fromCache.update).not.toBeNull();
+
+    // Ook na een eigen opslag kan de browser alle toevoegingen hebben en toch een verwijdering missen.
+    const c = new Y.Doc();
+    Y.applyUpdate(c, Y.encodeStateAsUpdate(b));
+    addParagraph(c.getXmlFragment(FRAGMENT).get(0) as Y.XmlElement, "Nieuw");
+    await applyDocUpdate(nikki, page.id, toBase64(Y.encodeStateAsUpdate(c)));
+    const res = await pullDoc(nikki, page.id, toBase64(Y.encodeStateVector(c)), true, null);
+    expect(res.update).not.toBeNull();
+    Y.applyUpdate(c, fromBase64(res.update!));
+    expect(extractText(c)).toBe("Actueel\nNieuw");
+    expect((await pullDoc(nikki, page.id, toBase64(Y.encodeStateVector(c)), true, res.updatedAt)).update).toBeNull();
+  });
+
+  it.each(["toevoegen", "wissen"])("bewaart %s als na heropenen de eerdere opslag later aankomt", async (actie) => {
+    const page = await newPrivatePage(liv, "Vertraagd");
+    const a = docWith("abc");
+    await applyDocUpdate(liv, page.id, toBase64(Y.encodeStateAsUpdate(a)));
+    const lineOf = (d: Y.Doc) => {
+      const group = d.getXmlFragment(FRAGMENT).get(0) as Y.XmlElement;
+      const container = group.get(0) as Y.XmlElement;
+      const paragraph = container.get(0) as Y.XmlElement;
+      return paragraph.get(0) as Y.XmlText;
+    };
+    const before = Y.encodeStateVector(a);
+    lineOf(a).insert(3, "d");
+    const first = Y.encodeStateAsUpdate(a, before);
+    const b = new Y.Doc();
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+    const line = lineOf(b);
+    if (actie === "toevoegen") line.insert(4, "e");
+    else line.delete(3, 1);
+    const second = Y.encodeStateAsUpdate(b, Y.encodeStateVector(a));
+    await applyDocUpdate(liv, page.id, toBase64(second));
+    await applyDocUpdate(liv, page.id, toBase64(first));
+    const stored = new Y.Doc();
+    Y.applyUpdate(stored, fromBase64((await loadDoc(liv, page.id))!));
+    expect(extractText(stored)).toBe(actie === "toevoegen" ? "abcde" : "abc");
+  });
 });
 
 describe("zoeken (R70)", () => {

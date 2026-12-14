@@ -323,12 +323,14 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                   key={note.id}
                   pageId={note.id}
                   initialState={note.state}
+                  initialUpdatedAt={note.updatedAt}
                   editable={note.editable && editableOf(selected)}
                   userName={who.current.userName}
                   userId={who.current.userId}
                   compact
                   onDocChange={(doc, local) => onDocChange(note.id, doc, local)}
-                  onReady={(focus) => {
+                  onReady={(focus, doc) => {
+                    if (selected.source === "shared" || selected.sharedWith?.length) ui.updatePreview(note.id, doc);
                     focusEditor.current = focus;
                     const request = focusOnOpen.current;
                     if (request?.target !== "body" || request.id !== note.id) return;

@@ -1,11 +1,11 @@
 import "server-only";
 import * as Y from "yjs";
-import { and, eq, gt, ne, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pagePresence, pageVersions, pages, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser, type PageAccess } from "./access";
-import { extractText, FRAGMENT, fromBase64, personMentions, toBase64 } from "./yjs-text";
+import { extractText, FRAGMENT, fromBase64, personMentions, seedBlankLines, toBase64 } from "./yjs-text";
 import { compressVersionDoc } from "./doc-codec";
 
 /**
@@ -22,7 +22,7 @@ const PRESENCE_WINDOW_SECONDS = 20;
 /** Schrijf aanwezigheid pas opnieuw als status verandert of de vorige heartbeat >8s geleden was (blijft ruim binnen 20s). */
 const PRESENCE_THROTTLE_SECONDS = 8;
 
-/** Controleert op basis van twee korte statusvectoren (~20 bytes) of de server iets heeft wat de browser mist. */
+/** Vergelijkt alleen toevoegingen. Een gelijke statusvector sluit gemiste verwijderingen niet uit. */
 export function serverHasNewUpdates(serverSv: Buffer | Uint8Array, clientSvB64: string): boolean {
   try {
     const server = Y.decodeStateVector(new Uint8Array(serverSv));
@@ -53,23 +53,54 @@ export async function loadDocWithMeta(user: CurrentUser, pageId: string): Promis
 }
 
 /**
- * Een notitie openen in de TickTick-weergave: het document en of je mag bewerken, in één ronde. Dezelfde
- * rechtencontrole als het openen van de pagina zelf.
+ * Een notitie openen met dezelfde rechtencontrole als bij de pagina zelf. Alleen bij het daadwerkelijk
+ * openen van een gedeelde notitie als bewerker bereiden we ook oude lege regels voor.
  */
-export async function openNote(user: CurrentUser, pageId: string, withLinks = false) {
+export async function openNote(user: CurrentUser, pageId: string, withLinks = false, shared = false) {
   const access = await getPageAccess(user, pageId);
   const [note, links] = await Promise.all([
-    noteForRow(access),
+    noteForRow(access, shared),
     withLinks ? import("./page-links").then((m) => m.linksForPage(user, access)).catch(() => undefined) : undefined,
   ]);
   return { ...note, ...(links && { links }) };
 }
 
+/** Oudere notities kunnen nog lege regels zonder tekstknoop hebben. Geef alle bewerkers
+ * dezelfde knoop zonder tekst, bewerker of bewerktijd te veranderen. */
+function prepareSharedLines(bytes: Buffer) {
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, new Uint8Array(bytes));
+    const changed = doc.transact(() => seedBlankLines(doc.getXmlFragment(FRAGMENT)));
+    if (!changed) return null;
+    const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+    if (state.length > MAX_DOC_BYTES) return null;
+    return { doc: state, docSv: Buffer.from(Y.encodeStateVector(doc)) };
+  } finally {
+    doc.destroy();
+  }
+}
+
 /** Alleen voor de rij waarvoor de aanroeper al toegang heeft vastgesteld. */
-export async function noteForRow(access: PageAccess) {
+export async function noteForRow(access: PageAccess, shared = false) {
   if (access.page.kind !== "row") throw new AccessError("Dit is geen notitie.");
-  const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, access.page.id));
-  return { state: row?.doc ? toBase64(row.doc) : null, editable: can.edit(access.level) && !access.page.deletedAt };
+  const editable = can.edit(access.level) && !access.page.deletedAt;
+  const pageId = access.page.id;
+  const read = () => db.select({ doc: pages.doc, updatedAt: pages.updatedAt }).from(pages).where(eq(pages.id, pageId));
+  let [row] = await read();
+  if (shared && editable && row?.doc) {
+    const prepared = prepareSharedLines(row.doc);
+    if (prepared) {
+      // Alleen bij exact dezelfde inhoud. Is een ander ons voor, gebruik dan diens stand.
+      const [saved] = await db.update(pages)
+        .set(prepared)
+        .where(and(eq(pages.id, pageId), eq(pages.doc, row.doc), isNull(pages.deletedAt)))
+        .returning({ updatedAt: pages.updatedAt });
+      if (saved) row = { doc: prepared.doc, updatedAt: saved.updatedAt };
+      else [row] = await read();
+    }
+  }
+  return { state: row?.doc ? toBase64(row.doc) : null, updatedAt: row?.updatedAt.toISOString(), editable };
 }
 
 /** Hoogstens eens per zoveel minuten per pagina een versie bewaren (src/lib/versions.ts). */
@@ -97,13 +128,14 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
     const doc = new Y.Doc();
     if (row?.doc) Y.applyUpdate(doc, new Uint8Array(row.doc));
     const before = mayMention ? personMentions(doc) : null;
-    // Statusvector én wat er weg is: alleen weghalen (een regel wissen) maakt geen nieuwe tekens, dus aan de
-    // statusvector alleen zie je dat niet. Zonder dit ging wissen zonder daarna te typen verloren (#34).
-    const snapshotBefore = Y.snapshot(doc);
     // Een pagina zonder tekst (net gemaakt) is het bewaren niet waard; met een reden (terugzetten) altijd wel.
     const worthKeeping = Boolean(opts.versionReason) || extractText(doc).trim().length > 0 || doc.getXmlFragment(FRAGMENT).toString().includes("<image");
     Y.applyUpdate(doc, update);
-    const changed = !Y.equalSnapshots(snapshotBefore, Y.snapshot(doc));
+    // Vergelijk de volledige Yjs-stand. Na snel heropenen kan de tweede opslag eerder aankomen dan de
+    // eerste. Yjs bewaart zulke toevoegingen én verwijderingen in de update totdat hun basis er is.
+    // Een snapshot ziet alleen wat al verwerkt is en zou die tweede opslag ten onrechte weggooien.
+    const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+    const changed = row?.doc ? !state.equals(row.doc) : state.length > 2;
     if (!changed && !opts.versionReason) {
       doc.destroy();
       return;
@@ -126,12 +158,13 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
       }
     }
     if (before) newMentions = [...personMentions(doc)].filter((id) => !before.has(id));
-    const state = Y.encodeStateAsUpdate(doc);
     if (state.byteLength > MAX_DOC_BYTES) throw new AccessError("Deze pagina is te groot geworden. Verdeel hem over subpagina's.");
     const sv = Buffer.from(Y.encodeStateVector(doc));
+    // Ook twee opslagen in dezelfde milliseconde moeten voor de volgende poll te onderscheiden zijn.
+    const updatedAt = new Date(Math.max(Date.now(), new Date(row.updated_at).getTime() + 1));
     await tx
       .update(pages)
-      .set({ doc: Buffer.from(state), docSv: sv, searchText: extractText(doc), updatedAt: new Date(), updatedBy: user.id })
+      .set({ doc: state, docSv: sv, searchText: extractText(doc), updatedAt, updatedBy: user.id })
       .where(eq(pages.id, pageId));
     doc.destroy();
   });
@@ -154,7 +187,8 @@ export interface PullResult {
 
 /**
  * Haalt wijzigingen van anderen op sinds `stateVectorB64`, en meldt dat deze gebruiker de pagina open heeft.
- * Leest `pages.doc` (mogelijk groot / TOAST) alleen als de korte statusvector `doc_sv` aangeeft dat er echt iets nieuws is.
+ * Sla het document alleen over als de browser de bijbehorende versie al heeft. Een statusvector alleen
+ * zegt niets over verwijderingen, bijvoorbeeld bij openen vanuit de cache of na een eigen opslag.
  */
 export async function pullDoc(
   user: CurrentUser,
@@ -167,7 +201,7 @@ export async function pullDoc(
   const updatedAt = access.page.updatedAt.toISOString();
   const unchanged = Boolean(knownUpdatedAt && stateVectorB64 && knownUpdatedAt === updatedAt);
 
-  const [, others, metaRows] = await Promise.all([
+  const [, others, [row]] = await Promise.all([
     db
       .insert(pagePresence)
       .values({ pageId, userId: user.id, editing, seenAt: new Date() })
@@ -190,38 +224,14 @@ export async function pullDoc(
     // Ongewijzigd sinds de vorige poll (zelfde updatedAt): niets uit `pages` nodig.
     unchanged
       ? Promise.resolve([])
-      : db
-          .select({ docSv: pages.docSv, hasDoc: sql<boolean>`${pages.doc} IS NOT NULL` })
-          .from(pages)
-          .where(eq(pages.id, pageId)),
+      : db.select({ doc: pages.doc, updatedAt: pages.updatedAt }).from(pages).where(eq(pages.id, pageId)),
   ]);
 
-  const meta = metaRows[0];
-  if (unchanged || !meta?.hasDoc) return { update: null, others, updatedAt };
-  // De korte statusvector zegt al dat de browser alles heeft: `doc` (mogelijk groot, TOAST) niet lezen. Behalve als
-  // de browser een oudere versie kende: weghalen maakt geen nieuwe tekens, dus dan ziet de statusvector er hetzelfde
-  // uit terwijl er wel iets veranderde. (Na eigen opslaan stuurt de browser geen versie mee; dat was hij zelf.)
-  const changedSince = Boolean(knownUpdatedAt) && knownUpdatedAt !== updatedAt;
-  if (stateVectorB64 && meta.docSv && !changedSince && !serverHasNewUpdates(meta.docSv, stateVectorB64)) {
-    return { update: null, others, updatedAt };
-  }
-
-  const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
-  let update: string | null = null;
-  if (row?.doc) {
-    const doc = new Y.Doc();
-    Y.applyUpdate(doc, new Uint8Array(row.doc));
-    if (!meta.docSv) {
-      // Oudere pagina zonder doc_sv: eenmalig invullen zodat volgende polls `doc` kunnen overslaan.
-      const sv = Buffer.from(Y.encodeStateVector(doc));
-      void db.update(pages).set({ docSv: sv }).where(eq(pages.id, pageId)).catch(() => {});
-    }
-    const diff = stateVectorB64 ? Y.encodeStateAsUpdate(doc, fromBase64(stateVectorB64)) : Y.encodeStateAsUpdate(doc);
-    // Een lege diff is 2 bytes; dan is er niets nieuws.
-    if (diff.byteLength > 2) update = toBase64(diff);
-    doc.destroy();
-  }
-  return { update, others, updatedAt };
+  if (!row?.doc) return { update: null, others, updatedAt };
+  // Diff rechtstreeks op de opgeslagen bytes, inclusief de verwijderingen. Geef de versie mee uit
+  // dezelfde databaselezing, ook als iemand tussen de rechtencontrole en deze lezing heeft opgeslagen.
+  const diff = stateVectorB64 ? Y.diffUpdate(row.doc, fromBase64(stateVectorB64)) : row.doc;
+  return { update: diff.byteLength > 2 ? toBase64(diff) : null, others, updatedAt: row.updatedAt.toISOString() };
 }
 
 /**
