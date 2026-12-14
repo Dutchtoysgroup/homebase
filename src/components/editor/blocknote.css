@@ -1,0 +1,2 @@
+/* De editor laadt deze stijl mee. De CSS-import blijft zo buiten de lijst met externe Node-pakketten. */
+@import "@blocknote/mantine/style.css";

@@ -2,13 +2,14 @@
 
 import { Maximize2, NotebookText } from "lucide-react";
 import { dueDay, filterItems } from "@/lib/notes-model";
+import { t } from "@/lib/teksten";
 import { QuickAdd } from "../notes-parts";
 import { WIDGET_ROWS } from "./shared";
 import type { NotesUi } from "./useNotesController";
 
 /** Blok op een andere pagina: wat vandaag moet, vastgezet en recent. */
 export function NotesWidget({ ui }: { ui: NotesUi }) {
-  const { create, databaseTitle, draft, editable, fullHref, items, noteItem, router, setDraft, today } = ui;
+  const { create, databaseTitle, editable, fullHref, items, noteItem, router, today } = ui;
   const open = filterItems(items, "all", today);
   const dueNow = open.filter((i) => i.kind === "task" && i.due && dueDay(i.due)! <= today);
   const pinned = open.filter((i) => i.pinned && !dueNow.includes(i));
@@ -27,8 +28,8 @@ export function NotesWidget({ ui }: { ui: NotesUi }) {
           Alles openen <Maximize2 aria-hidden />
         </a>
       </div>
-      {editable && <QuickAdd value={draft} onChange={setDraft} onSubmit={(t) => void create(t, "body")} placeholder="Notitie toevoegen" />}
-      <ul className="tt-widget-list">{shown.map(noteItem)}</ul>
+      {editable && <QuickAdd onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} />}
+      <ul className="tt-widget-list">{shown.map((item) => noteItem(item))}</ul>
       {!items.length && <p className="muted tt-empty">Nog niets.</p>}
     </div>
   );

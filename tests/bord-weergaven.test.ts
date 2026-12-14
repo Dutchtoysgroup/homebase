@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { itemNameOf } from "@/lib/board-model";
-import { boardTabs, draftDiffers, newBoardView, nextHeaderSort, pickTab, regroupOptions, sortDir, withDraft } from "@/components/board/board-model";
+import { boardTabs, draftDiffers, groupCounts, newBoardView, nextHeaderSort, pickTab, regroupOptions, sortDir, withDraft } from "@/components/board/board-model";
 import type { DbSchema, View } from "@/lib/db-model";
-import { dbSchemaSchema } from "@/lib/db-model";
+import { dbSchemaSchema } from "@/lib/db-validation";
 
 /** Plan 2.1: opgeslagen weergaven per bord en de werkbalk. */
 const props = [
@@ -27,6 +27,9 @@ describe("tabbladen van een bord", () => {
     const tabs = boardTabs(schema([{ id: "v1", name: "Alles", type: "table" }, { id: "v2", name: "", type: "board" }, { id: "v3", name: "Lijst", type: "list" as View["type"] }]));
     expect(tabs.map((t) => t.label)).toEqual(["Alles", "Mijn weergave", "Kanban", "Tijdlijn", "Formulier"]);
     expect(tabs[0]!.view?.id).toBe("v1");
+    // Een oude link naar de hoofdtabel mag niet de gefilterde tabel Mijn weergave openen.
+    expect(pickTab(tabs, "table").key).toBe("v1");
+    expect(pickTab(tabs, "mine").key).toBe("mine");
   });
 
   it("een opgeslagen Mijn weergave vervangt de ingebouwde", () => {
@@ -116,5 +119,22 @@ describe("sorteren vanuit de kolomkop", () => {
     const draft = { sorts: nextHeaderSort(view.sorts, "d") };
     expect(withDraft(view, draft).sorts).toEqual([{ property: "d", dir: "asc" }]);
     expect(draftDiffers(view, draft)).toBe(true);
+  });
+});
+
+describe("samenvatting boven een groep", () => {
+  it("telt alleen open deadlines, sluit klaar en gestopt uit en houdt de verborgen datum buiten beeld", () => {
+    const status = dbSchemaSchema.parse({
+      properties: [{ id: "s", name: "Status", type: "status", options: [
+        { id: "a", name: "Klaar", group: "done", color: "green" },
+        { id: "b", name: "Gestopt", group: "closed", color: "gray" },
+        { id: "c", name: "Bezig", group: "doing", color: "blue" },
+      ] }],
+      views: [valid({ id: "t", name: "Tabel", type: "table", filters: [], sorts: [] })],
+    }).properties[0]!;
+    const rows = ["a", "b", "c", null].map((s) => ({ props: { s, d: { start: "2026-03-01" } } }));
+    rows.push({ props: { s: "c", d: { start: "2026-03-02" } } });
+    expect(groupCounts(rows, status, "d", "2026-03-02")).toEqual({ open: 3, late: 2 });
+    expect(groupCounts(rows, status, undefined, "2026-03-02")).toEqual({ open: 3, late: 0 });
   });
 });

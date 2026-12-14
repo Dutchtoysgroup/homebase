@@ -1,14 +1,13 @@
 import { cookies } from "next/headers";
 import { Suspense, type CSSProperties } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
-import { MobileNav } from "@/components/MobileNav";
 import { Sidebar } from "@/components/Sidebar";
 import { SidebarResizer } from "@/components/SidebarResizer";
-import { PreloadEditor } from "@/components/Preload";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
 import { Toaster } from "@/components/Toast";
 import { ConnectionBar } from "@/components/ConnectionBar";
 import { FocusEngine } from "@/components/focus/FocusEngine";
+import { idleFocus } from "@/lib/focus";
 import { ItemPanelHost } from "@/components/ItemPanel";
 import { getUserCached } from "@/lib/access";
 import { requireRealUser, requireUser } from "@/lib/session";
@@ -19,6 +18,11 @@ import { BekijkAlsBalk } from "@/components/BekijkAlsBalk";
 import { parseUpdateReminder } from "@/lib/settings";
 import { Tour } from "@/components/Tour";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
+
+async function InitialFocus() {
+  const user = await requireUser();
+  return <FocusEngine initial={await idleFocus(user).catch(() => null)} />;
+}
 
 export default async function WerkplekLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -32,12 +36,10 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
   const sidebarWidth = clampSidebarWidth((await cookies()).get(SIDEBAR_COOKIE)?.value);
   return (
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>
-      <MobileNav />
       <CommandPalette />
       <Toaster />
       <ConnectionBar />
-      <FocusEngine />
-      <PreloadEditor />
+      <Suspense fallback={null}><InitialFocus /></Suspense>
       <Sidebar user={user} />
       <SidebarResizer initial={sidebarWidth} />
       <div className="main">

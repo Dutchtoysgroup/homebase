@@ -3,7 +3,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardAutomations, boardRules, pages } from "@/db/schema";
 import { getPageAccess, getPageAccessCached, type CurrentUser } from "./access";
-import { dbSchemaSchema, firstOfType, schemaForLevel, type DbSchema } from "./db-model";
+import { dbSchemaSchema } from "./db-validation";
+import { firstOfType, schemaForLevel, type DbSchema } from "./db-model";
 import { statusDueProperty } from "./notes-model";
 
 /**

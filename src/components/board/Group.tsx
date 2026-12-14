@@ -1,55 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, memo, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { Fragment, memo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { Archive, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
-import { CommentCount } from "@/components/database/views";
-import { itemHref } from "@/components/ItemPanel";
+import { CommentCount } from "@/components/database/CommentCount";
+import { ItemLink } from "@/components/ItemPanel";
 import { Popover } from "@/components/database/Popover";
 import { type DatabaseApi } from "@/components/database/useDatabase";
 import { type RuleTarget } from "./RulesDialog";
 import { archiveRowAction, runButtonAction, unarchiveRowAction } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
-import { DRAG, dueState, sortDir, todayNl } from "./board-model";
+import { DRAG, dueState, groupCounts, sortDir, todayNl } from "./board-model";
 import { itemNameOf } from "@/lib/board-model";
 import { statusDueProperty } from "@/lib/notes-model";
 import { AddColumn, ColumnHeader, SortToggle } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, Summary } from "./cells";
 import { useGrid } from "./grid";
+import { AddItemInput } from "./AddItemInput";
+import { LARGE, useTableReady, useTableWindow } from "./useTableWindow";
 
 /** Eén groep van een bord: de kop, de items als regels, slepen, en het menu per item. */
 
-/**
- * Zoveel items tegelijk op het scherm (R5). Scroll je naar het einde, dan komen de volgende erbij. Een groep met
- * duizend items opent zo even snel als een groep met honderd.
- */
-const CHUNK = 60;
-/**
- * Bij openen minder: de eerste 30 per groep vullen het scherm ruim, en het bord is zo eerder klaar om te gebruiken
- * (snelheidstest december 2026: een bord met 1000 items). Scroll je naar het einde van een groep, dan komen er telkens
- * 60 bij.
- */
-const FIRST_CHUNK = 30;
-
-/** De eerste `initialChunk` rijen, en meer zodra de onderkant in beeld komt. */
-function useChunked<T>(rows: T[], initialChunk = FIRST_CHUNK) {
-  const [limit, setLimit] = useState(initialChunk);
-  const sentinel = useRef<HTMLTableRowElement | null>(null);
-  const more = rows.length > limit;
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!more || !el || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) setLimit((l) => l + CHUNK);
-    }, { rootMargin: "600px 0px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [more, limit]);
-  return { shown: more ? rows.slice(0, limit) : rows, hidden: Math.max(0, rows.length - limit), sentinel, showMore: () => setLimit((l) => l + CHUNK) };
+function RowSpace({ height, colSpan }: { height: number; colSpan: number }) {
+  return <tr aria-hidden className="mb-row-space"><td colSpan={colSpan} style={{ height }} /></tr>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -87,6 +64,21 @@ interface Shared {
   onSort: (property: string) => void;
 }
 
+/** De tellers blijven staan als de groep dicht is. Gebruik alleen de getoonde kolommen. */
+const GroupCounts = memo(function GroupCounts({ rows, status, dueId, today }: {
+  rows: Row[]; status: Property; dueId?: string; today: string;
+}) {
+  if (!rows.length || !status.options?.some((o) => o.group)) return null;
+  const { open, late } = groupCounts(rows, status, dueId, today);
+  return (
+    <span className="mb-group-counts">
+      {late > 0 && <span className="mb-group-late">{t("borden.telaat", { n: late })}</span>}
+      <span>{t("borden.open", { n: open })}</span>
+      <span className="mb-group-meter" aria-hidden><span style={{ width: `${100 * open / rows.length}%` }} /></span>
+    </span>
+  );
+});
+
 const dueClass = (value: unknown, group: string | null, today: string) => {
   const st = dueState(value, group, today);
   return st ? `mb-due-${st}` : "";
@@ -96,7 +88,6 @@ const dueClass = (value: unknown, group: string | null, today: string) => {
 const DEFAULT_WIDTH: Partial<Record<Property["type"], number>> = { person: 120, checkbox: 90, text: 200 };
 export const columnWidth = (widths: Record<string, number>, c: Property) => widths[c.id] ?? DEFAULT_WIDTH[c.type] ?? 150;
 const HANDLE_W = 46;
-const TITLE_W = 340;
 const ADD_W = 44;
 
 /** Greep aan de rechterkant van een kolomkop: slepen voor de breedte, dubbelklikken voor de standaard. */
@@ -173,7 +164,7 @@ export const Group = memo(function Group({
   onDeleteGroup,
   canMoveTo,
   archived,
-  initialChunk,
+  deferTable,
 }: Shared & {
   group: Option;
   groupProp: Property;
@@ -189,28 +180,34 @@ export const Group = memo(function Group({
   canMoveTo: (groupId: string) => boolean;
   /** Archiefgroep waarvan de items nog niet geladen zijn: het aantal (R5). */
   archived?: number;
-  /** Aantal rijen bij eerste weergave; groepen onder de vouw beginnen kleiner voor snellere SSR en hydratatie. */
-  initialChunk?: number;
+  /** Groepen onder de eerste pas tekenen als ze in beeld komen. */
+  deferTable?: boolean;
 }) {
-  const [adding, setAdding] = useState("");
   const [over, setOver] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const colSpan = columns.length + 3;
-  const { shown, hidden, sentinel, showMore } = useChunked(rows, initialChunk);
+  const open = !collapsed && archived === undefined;
+  const { pending, placeholder, reveal } = useTableReady(Boolean(deferTable && open && rows.length > LARGE));
   const count = archived ?? rows.length;
-  const titleWidth = widths.title ?? TITLE_W;
-  const tableMin = HANDLE_W + titleWidth + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
+  const titleWidth = widths.title === undefined ? "var(--item-width, 340px)" : `${widths.title}px`;
+  const otherWidth = HANDLE_W + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
+  const tableMin = `calc(${otherWidth}px + ${titleWidth})`;
   // Deadline met status (2.3): de deadlinekolom van het bord, en de status die zegt of een item klaar is.
   const dueId = statusDueProperty(schema)?.id;
   const statusCol = columns.find((c) => c.type === "status");
   const today = todayNl();
-  const grid = useGrid({ api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined, visible: shown.length });
-  const cls = (base: string, extra: string) => [base, extra].filter(Boolean).join(" ");
+  const grid = useGrid({ api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined });
+  const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active?.r);
+  const canAdd = Boolean(editable && group.id);
+  const summary = open && !pending && rows.length > 0 && columns.some((c) =>
+    ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id])),
+  );
+  const tableRows = rowCount === undefined ? undefined : rowCount + Number(canAdd) + Number(summary);
 
   /** R21: naar de archiefgroep (die komt er zo nodig bij), met één klik terug. */
   const archiveItem = async (row: Row) => {
-    const name = row.title || "Naamloos";
+    const name = row.title || t("item.naamloos");
     try {
       const r = await archiveRowAction(row.id);
       await api.reload(true);
@@ -255,6 +252,7 @@ export const Group = memo(function Group({
     allGroups,
     acceptsDrop,
     setOver,
+    setDragging,
     drop,
   };
   const colsKey = columns.map((c) => c.id).join(",");
@@ -262,7 +260,7 @@ export const Group = memo(function Group({
   const menuKey = `${buttons.map((b) => b.id + b.label).join(",")}|${h.current.moveTargets.map((g) => g.id + g.name).join(",")}|${group.archive ? 1 : 0}`;
 
   return (
-    <section className={`mb-group g-${group.color}`} aria-label={group.name}>
+    <section className={`mb-group g-${group.color}`} aria-label={group.name} onFocusCapture={pending ? reveal : undefined}>
       <header className="mb-group-head">
         <button type="button" className="icon-btn" aria-expanded={!collapsed} aria-label={collapsed ? `${group.name} openklappen` : `${group.name} dichtklappen`} onClick={onToggle}>
           {collapsed ? <ChevronRight aria-hidden /> : <ChevronDown aria-hidden />}
@@ -291,7 +289,7 @@ export const Group = memo(function Group({
         {locked && <Lock className="mb-lock" aria-label="Op deze groep staan rechten" />}
         {!editable && group.id && <span className="tag neutral">Alleen lezen</span>}
         {group.archive && <span className="tag neutral" title="Archiefgroep: de items worden pas geladen als je de groep openklapt."><Archive aria-hidden /> Archief</span>}
-        <span className="muted mb-group-count">{count} {count === 1 ? "item" : "items"}</span>
+        <span className="muted mb-group-count">{count === 1 ? t("bordkop.eenItem") : t("bordkop.aantalItems", { n: count })}</span>
         {(schemaEditable || manage) && onSaveGroup && (
           <Popover label={`Menu van ${group.name}`} triggerClassName="icon-btn" trigger={<MoreHorizontal aria-hidden />} width={240} onClose={() => setConfirmDelete(false)}>
             {(close) => (
@@ -349,14 +347,19 @@ export const Group = memo(function Group({
             )}
           </Popover>
         )}
+        {statusCol && archived === undefined && (
+          <GroupCounts rows={rows} status={statusCol} dueId={columns.some((c) => c.id === dueId) ? dueId : undefined} today={today} />
+        )}
       </header>
 
       {!collapsed && archived !== undefined && (
         <p className="muted mb-loading" role="status">{archived ? "Items laden…" : "Deze groep is leeg."}</p>
       )}
-      {!collapsed && archived === undefined && (
-        <div className={rows.length > 25 ? "mb-scroll is-tall" : "mb-scroll"}>
-          <table className="mb-table" style={{ minWidth: tableMin }} {...grid.tableProps}>
+      {pending && <div ref={placeholder} className="mb-table-placeholder" aria-busy="true" />}
+      {open && !pending && (
+        <div ref={container} className={tall ? "mb-scroll is-tall" : "mb-scroll"}
+          style={{ "--mb-frozen": `calc(${HANDLE_W}px + ${titleWidth})` } as CSSProperties}>
+          <table className="mb-table" style={{ minWidth: tableMin }} aria-rowcount={tableRows} {...grid.tableProps}>
             <colgroup>
               <col className="mb-c-handle" style={{ width: HANDLE_W }} />
               <col className="mb-c-title" style={{ width: titleWidth }} />
@@ -364,13 +367,13 @@ export const Group = memo(function Group({
               <col className="mb-c-add" />
             </colgroup>
             <thead>
-              <tr>
+              <tr aria-rowindex={tall ? 1 : undefined}>
                 <th className="mb-edge">
                   {editable && shown.length > 0 && (
                     <input
                       type="checkbox"
                       className="mb-select"
-                      aria-label={t("bulk.selecteerGroep", { groep: group.name || "Naamloos" })}
+                      aria-label={t("bulk.selecteerGroep", { groep: group.name || t("item.naamloos") })}
                       checked={rows.every((r) => selected.has(r.id))}
                       ref={(el) => {
                         if (el) el.indeterminate = !rows.every((r) => selected.has(r.id)) && rows.some((r) => selected.has(r.id));
@@ -400,87 +403,68 @@ export const Group = memo(function Group({
               }}
               onDrop={(e) => drop(e, null)}
             >
-              {shown.map((row, r) => (
+              {shown.map(({ row, index: r, gap }) => (
                 <Fragment key={row.id}>
-                <ItemRow
-                  row={row}
-                  r={r}
-                  h={h}
-                  columns={columns}
-                  colsKey={colsKey}
-                  schema={schema}
-                  people={people}
-                  editable={editable}
-                  roKey={roKey}
-                  dueId={dueId}
-                  statusId={statusCol?.id}
-                  today={today}
-                  selected={selected.has(row.id)}
-                  over={over === row.id}
-                  expanded={expanded.has(row.id)}
-                  subCount={subitems.get(row.id)?.length ?? 0}
-                  gridKey={grid.rowKey(r)}
-                  menuKey={menuKey}
-                />
-                {expanded.has(row.id) && (
-                  <SubitemRows
-                    parent={row}
-                    rows={subitems.get(row.id) ?? []}
-                    api={api}
+                  {gap > 0 && <RowSpace height={gap} colSpan={colSpan} />}
+                  <ItemRow
+                    row={row}
+                    r={r}
+                    rowNumber={rowNumbers?.[r]}
+                    h={h}
+                    columns={columns}
+                    colsKey={colsKey}
                     schema={schema}
-                    columns={subColumns}
                     people={people}
-                    roCols={roCols}
-                    lockedCols={lockedCols}
-                    manage={manage}
-                    onRules={onRules}
                     editable={editable}
-                    colSpan={colSpan}
-                    onAdd={(title) => onAddSubitem(row, title)}
-                    onDelete={onDelete}
+                    roKey={roKey}
+                    dueId={dueId}
+                    statusId={statusCol?.id}
+                    today={today}
+                    selected={selected.has(row.id)}
+                    over={over === row.id}
+                    expanded={expanded.has(row.id)}
+                    subCount={subitems.get(row.id)?.length ?? 0}
+                    gridKey={grid.rowKey(r)}
+                    menuKey={menuKey}
                   />
-                )}
+                  {expanded.has(row.id) && (
+                    <SubitemRows
+                      parent={row}
+                      rowNumber={rowNumbers && rowNumbers[r]! + 1}
+                      rows={subitems.get(row.id) ?? []}
+                      api={api}
+                      schema={schema}
+                      columns={subColumns}
+                      people={people}
+                      roCols={roCols}
+                      lockedCols={lockedCols}
+                      manage={manage}
+                      onRules={onRules}
+                      editable={editable}
+                      colSpan={colSpan}
+                      onAdd={(title) => onAddSubitem(row, title)}
+                      onDelete={onDelete}
+                    />
+                  )}
                 </Fragment>
               ))}
-              {hidden > 0 && (
-                <tr ref={sentinel} className="mb-more">
+              {bottom > 0 && <RowSpace height={bottom} colSpan={colSpan} />}
+              {canAdd && (
+                <tr className="mb-add-row" aria-rowindex={rowCount && rowCount + 1}>
                   <td className="mb-edge" />
                   <td colSpan={colSpan - 1}>
-                    <button type="button" className="btn ghost small" onClick={showMore}>
-                      Nog {hidden} {hidden === 1 ? "item" : "items"} tonen
-                    </button>
-                  </td>
-                </tr>
-              )}
-              {editable && group.id && (
-                <tr className="mb-add-row">
-                  <td className="mb-edge" />
-                  <td colSpan={colSpan - 1}>
-                    <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-                      className="mb-add-input"
+                    <AddItemInput
                       placeholder={t("itemnaam.toevoegen", { naam: itemNameOf(schema).name })}
-                      aria-label={t("itemnaam.toevoegenAan", { naam: itemNameOf(schema).cap, groep: group.name })}
-                      value={adding}
-                      onChange={(e) => setAdding(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && adding.trim()) {
-                          void api.addRow({ title: adding.trim(), props: { [groupProp.id]: group.id } });
-                          setAdding("");
-                        }
-                        if (e.key === "Escape") setAdding("");
-                      }}
-                      onBlur={() => {
-                        if (adding.trim()) void api.addRow({ title: adding.trim(), props: { [groupProp.id]: group.id } });
-                        setAdding("");
-                      }}
+                      label={t("itemnaam.toevoegenAan", { naam: itemNameOf(schema).cap, groep: group.name })}
+                      onAdd={(title) => void api.addRow({ title, props: { [groupProp.id]: group.id } })}
                     />
                   </td>
                 </tr>
               )}
             </tbody>
-            {rows.length > 0 && columns.some((c) => ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id]))) && (
+            {summary && (
               <tfoot>
-                <tr>
+                <tr aria-rowindex={tableRows}>
                   <td className="mb-edge" />
                   <td />
                   {columns.map((c) => (
@@ -561,10 +545,10 @@ export function ItemTitle({ row, editable, onRename }: { row: Row; editable: boo
   }
   return (
     <span className="mb-title-inner">
-      <Link href={itemHref(row.id)} scroll={false} className="row-link" title="Openen in het paneel (kolommen, subitems en updates)">{row.title || "Naamloos"}</Link>
+      <ItemLink id={row.id} className="row-link" title={t("item.paneel")}>{row.title || t("item.naamloos")}</ItemLink>
       <CommentCount rowId={row.id} />
       {editable && (
-        <button type="button" className="icon-btn rename" aria-label={`${row.title || "Naamloos"} hernoemen`} onClick={() => setEditing(true)}>
+        <button type="button" className="icon-btn rename" aria-label={t("item.hernoemen", { naam: row.title || t("item.naamloos") })} onClick={() => setEditing(true)}>
           <Pencil aria-hidden />
         </button>
       )}
@@ -578,8 +562,8 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onArchive,
     <Popover label={`Menu van ${row.title || "item"}`} triggerClassName="icon-btn mb-item-menu" trigger={<MoreHorizontal aria-hidden />} width={230}>
       {(close) => (
         <div className="menu">
-          <Link href={itemHref(row.id)} scroll={false} className="menu-item">Openen</Link>
-          <Link href={`/p/${row.id}`} className="menu-item">Openen als pagina</Link>
+          <ItemLink id={row.id} className="menu-item" onClick={close}>{t("inbox.openenItem")}</ItemLink>
+          <Link href={`/p/${row.id}`} className="menu-item">{t("item.alsPagina")}</Link>
           {buttons.map((b) => (
             <button key={b.id} type="button" className="menu-item mb-run" onClick={() => { close(); onButton(b); }}>
               <Zap aria-hidden /> {b.label}
@@ -611,7 +595,7 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onArchive,
 
 interface RowHandlers {
   api: DatabaseApi;
-  cellProps: (r: number, c: number) => Record<string, unknown> & { className: string };
+  cellProps: ReturnType<typeof useGrid>["cellProps"];
   roCols: Set<string>;
   onSelect: (rowIds: string[], on: boolean) => void;
   onExpand: (rowId: string) => void;
@@ -624,12 +608,14 @@ interface RowHandlers {
   allGroups: Option[];
   acceptsDrop: boolean;
   setOver: React.Dispatch<React.SetStateAction<string | null>>;
+  setDragging: (id: string | null) => void;
   drop: (e: React.DragEvent, beforeId: string | null) => void;
 }
 
 interface ItemRowProps {
   row: Row;
   r: number;
+  rowNumber?: number;
   h: MutableRefObject<RowHandlers>;
   columns: Property[];
   /** Welke kolommen er staan; samen met `schema` genoeg om te weten of de kolommen veranderden. */
@@ -654,12 +640,14 @@ interface ItemRowProps {
 const sameRow = (a: Row, b: Row) => a === b || (a.title === b.title && a.updatedAt === b.updatedAt && JSON.stringify(a.props) === JSON.stringify(b.props));
 
 const ItemRow = memo(
-  function ItemRow({ row, r, h, columns, people, editable, dueId, statusId, today, selected, over, expanded, subCount }: ItemRowProps) {
+  function ItemRow({ row, r, rowNumber, h, columns, people, editable, dueId, statusId, today, selected, over, expanded, subCount }: ItemRowProps) {
     const { api, cellProps, roCols, groupProp, groupId, allGroups } = h.current;
     const statusCol = statusId ? columns.find((c) => c.id === statusId) : undefined;
-    const cls = (base: string, extra: string) => [base, extra].filter(Boolean).join(" ");
+    const due = dueId ? dueClass(row.props[dueId], statusGroupOf(statusCol, row.props[statusId ?? ""] ?? null), today) : "";
     return (
       <tr
+        data-row={r}
+        aria-rowindex={rowNumber}
         className={[over ? "mb-drop-before" : "", selected ? "is-selected" : ""].filter(Boolean).join(" ") || undefined}
         onDragOver={(e) => {
           if (!h.current.acceptsDrop || !e.dataTransfer.types.includes(DRAG)) return;
@@ -678,7 +666,7 @@ const ItemRow = memo(
             <input
               type="checkbox"
               className="mb-select"
-              aria-label={t("bulk.selecteer", { item: row.title || "Naamloos" })}
+              aria-label={t("bulk.selecteer", { item: row.title || t("item.naamloos") })}
               checked={selected}
               onChange={(e) => h.current.onSelect([row.id], e.target.checked)}
             />
@@ -691,13 +679,15 @@ const ItemRow = memo(
               onDragStart={(e) => {
                 e.dataTransfer.setData(DRAG, row.id);
                 e.dataTransfer.effectAllowed = "move";
+                h.current.setDragging(row.id);
               }}
+              onDragEnd={() => h.current.setDragging(null)}
             >
               <GripVertical aria-hidden />
             </span>
           )}
         </td>
-        <td {...cellProps(r, 0)} className={cls("mb-title", cellProps(r, 0).className)}>
+        <td {...cellProps(r, 0, "mb-title")}>
           <div className="mb-title-wrap">
             <SubitemToggle count={subCount} open={expanded} canAdd={editable} onClick={() => h.current.onExpand(row.id)} />
             <ItemTitle row={row} editable={editable} onRename={(title) => void h.current.api.updateRow(row.id, { title })} />
@@ -715,7 +705,7 @@ const ItemRow = memo(
             onMove={(gid) => {
               void api.updateRow(row.id, { props: { [groupProp.id]: gid } });
               const to = allGroups.find((g) => g.id === gid)?.name ?? "";
-              showToast(t("archief.verplaatst", { item: row.title || "Naamloos", groep: to }), {
+              showToast(t("archief.verplaatst", { item: row.title || t("item.naamloos"), groep: to }), {
                 action: { label: t("ongedaan"), run: () => void h.current.api.updateRow(row.id, { props: { [groupProp.id]: groupId || null } }) },
               });
             }}
@@ -724,11 +714,7 @@ const ItemRow = memo(
           />
         </td>
         {columns.map((c, i) => (
-          <td
-            key={c.id}
-            {...cellProps(r, i + 1)}
-            className={cls(`mb-cell mb-t-${c.type}`, [cellProps(r, i + 1).className, c.id === dueId && dueClass(row.props[c.id], statusGroupOf(statusCol, row.props[statusCol?.id ?? ""] ?? null), today)].filter(Boolean).join(" "))}
-          >
+          <td key={c.id} {...cellProps(r, i + 1, `mb-cell mb-t-${c.type}` + (c.id === dueId && due ? ` ${due}` : ""))}>
             <BoardCell
               rowId={row.id}
               column={c}
@@ -746,6 +732,7 @@ const ItemRow = memo(
   },
   (a, b) =>
     a.r === b.r &&
+    a.rowNumber === b.rowNumber &&
     a.colsKey === b.colsKey &&
     a.schema === b.schema &&
     a.people === b.people &&

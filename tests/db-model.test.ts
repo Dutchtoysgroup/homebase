@@ -145,6 +145,19 @@ describe("sorteren, datums en de komende 7 dagen (gebied 5, groep H)", () => {
     expect(apply(rows, view("wie", "desc"), sch, { ...c, people }).map((x) => x.id)).toEqual(["zoe", "emile", "anna", "niemand"]);
   });
 
+  it("sorteert gekoppelde titels met een tweede kolom, ook bij ontbrekende relaties en gewijzigde titels", () => {
+    const sch = s([{ id: "rel", name: "Project", type: "relation", relation: { databaseId: "P" } }]);
+    const rows = [r("weg", { rel: ["x"] }), r("item 2", { rel: ["a"] }), r("item 10", { rel: ["a"] }), r("b", { rel: ["b"] })];
+    const linked = [{ id: "a", title: "Website" }, { id: "b", title: "Beurs" }];
+    const context = { ...c, related: { P: { rows: linked } } };
+    const v = { ...view("rel"), sorts: [...view("rel").sorts, ...view("title", "desc").sorts] };
+    const ordered = () => apply(rows, v, sch, context).map((x) => x.id);
+    expect(ordered()).toEqual(["b", "item 10", "item 2", "weg"]);
+    linked[0].title = "Actie";
+    expect(ordered()).toEqual(["item 10", "item 2", "b", "weg"]);
+    expect(rows.map((x) => x.id)).toEqual(["weg", "item 2", "item 10", "b"]);
+  });
+
   it("op meerkeuze en relatie: op de namen en titels", () => {
     const sch = s([
       { id: "tag", name: "Tags", type: "multiSelect", options: [{ id: "o1", name: "Zomer", color: "red" }, { id: "o2", name: "Actie", color: "blue" }] },

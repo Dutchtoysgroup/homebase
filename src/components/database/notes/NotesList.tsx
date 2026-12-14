@@ -1,20 +1,89 @@
 "use client";
 
 import Link from "next/link";
+import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownUp, ChevronDown, Maximize2, PanelLeft, Search, SquarePen } from "lucide-react";
-import { ASSIGNED_LIST, SHARED_LIST } from "@/lib/notes-model";
+import { ASSIGNED_LIST, SHARED_LIST, type NoteItem } from "@/lib/notes-model";
 import { NotesBoard, NotesCalendar, QuickAdd } from "../notes-parts";
 import { SORT_LABELS, SORT_ORDER } from "./shared";
 import type { NotesUi } from "./useNotesController";
 import { t } from "@/lib/teksten";
 
+const BATCH = 18;
+type RowsProps = { items: NoteItem[]; render: NotesUi["noteItem"]; selected: string | null };
+
+// Bij de pijltjestoetsen veranderen alleen de reeksen met de oude en de nieuwe selectie.
+const NoteBatch = memo(function NoteBatch({ items, render, selected, batch, compact }: RowsProps & { batch: number; compact: boolean }) {
+  const start = batch * BATCH;
+  const rows = items.slice(start, start + BATCH);
+  const middle = Math.floor(rows.length / 2);
+  return rows.map((item, n) => render(item, item.id === selected, compact, n === middle ? batch : undefined));
+});
+
+/** Laat de titels en voorbeelden staan voor zoeken in de pagina, slepen en het
+ * toetsenbord. De knoppen en labels zijn pas nodig in de buurt van het scherm. */
+function NoteRows({ items, render, selected }: RowsProps) {
+  const list = useRef<HTMLUListElement>(null);
+  const [near, setNear] = useState<Set<number> | null>(() => new Set([0]));
+  const batches = items.length > BATCH * 3 ? Math.ceil(items.length / BATCH) : 0;
+  useEffect(() => {
+    if (!batches || !list.current) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setNear(null);
+      return;
+    }
+    // Observeer het middelste item van elke reeks, met ruim een scherm extra aan beide kanten.
+    const observer = new IntersectionObserver((entries) => {
+      setNear((before) => {
+        if (!before) return before;
+        const next = new Set(before);
+        for (const e of entries) {
+          const index = Number((e.target as HTMLElement).dataset.batch);
+          if (e.isIntersecting) next.add(index);
+          else next.delete(index);
+        }
+        return before.size === next.size && [...next].every((n) => before.has(n)) ? before : next;
+      });
+    }, { root: list.current.closest(".tt-notes"), rootMargin: "1550px 0px" });
+    for (const marker of list.current.querySelectorAll("[data-batch]")) observer.observe(marker);
+    return () => observer.disconnect();
+  }, [batches, items]);
+  if (!batches) return <ul>{items.map((item) => render(item, item.id === selected))}</ul>;
+  const active = selected ? Math.floor(items.findIndex((i) => i.id === selected) / BATCH) : -1;
+  return (
+    <ul ref={list}>
+      {Array.from({ length: batches }, (_, batch) => (
+        <NoteBatch key={batch} batch={batch} items={items} render={render}
+          selected={active === batch ? selected : null} compact={!!near && !near.has(batch)} />
+      ))}
+    </ul>
+  );
+}
+
 /** Het midden: de lijst, kolommen of kalender van de lijst die open staat, met snel toevoegen. */
 export function NotesList({ ui }: { ui: NotesUi }) {
-  const { currentLabel, addRef, behaviour, boardColumns, calendarItems, closed, create, draft, editable, full, fullHref, groups, isStatusList, isTaskContext, itemBody, itemById, list, listRef, listTitle, listView, mode, move, noteItem, onBoardDrop, onListKey, openMenu, query, searchRef, select, selectedId, setDraft, setDue, setQuery, setSideOpen, setSort, sideOpen, sort, srcByList, today, toggleClosed, viewSwitch } = ui;
+  const { currentLabel, addRef, behaviour, boardColumns, calendarItems, closed, create, editable, full, fullHref, groups, isStatusList, isTaskContext, itemBody, itemById, list, listRef, listTitle, listView, mode, move, noteItem, onBoardDrop, onListKey, openMenu, query, searchRef, select, selectedId, setDue, setQuery, setSideOpen, setSort, sideOpen, sort, srcByList, today, toggleClosed, viewSwitch } = ui;
+  // Getypt terwijl de eerste pagina nog laadde? Gebruik die tekst ook voor het filter.
+  useLayoutEffect(() => {
+    const value = searchRef.current?.value;
+    if (value) setQuery(value);
+  }, [searchRef, setQuery]);
+  // Ook bij een gedeelde link, herladen of doorklikken vanuit een andere notitie
+  // hoort de geopende titel in beeld. Schuif alleen de lijst, nooit de pagina eromheen.
+  useEffect(() => {
+    const box = listRef.current;
+    if (!selectedId || !box || !box.clientHeight) return;
+    const row = box.querySelector<HTMLElement>(".tt-note.active");
+    if (!row || row === document.activeElement) return;
+    const area = box.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    if (rect.top < area.top) box.scrollTop += rect.top - area.top;
+    else if (rect.bottom > area.bottom) box.scrollTop += rect.bottom - area.bottom;
+  }, [selectedId, list, listView, listRef]);
   return (
     <section className="tt-middle" aria-label={listTitle} onKeyDown={onListKey}>
       <div className="tt-middle-head">
-        <button type="button" className="btn ghost small tt-side-toggle" onClick={() => setSideOpen((o) => !o)} aria-pressed={sideOpen} title={sideOpen ? "Lijsten verbergen" : "Lijsten tonen"} aria-label={sideOpen ? "Lijsten verbergen" : "Lijsten tonen"}>
+        <button type="button" className="btn ghost small tt-side-toggle" onClick={() => setSideOpen((o) => !o)} aria-pressed={sideOpen} title={sideOpen ? t("notities.lijstenVerbergen") : t("notities.lijstenTonen")} aria-label={sideOpen ? t("notities.lijstenVerbergen") : t("notities.lijstenTonen")}>
           <PanelLeft aria-hidden />
         </button>
         <h2>{listTitle}</h2>
@@ -23,33 +92,31 @@ export function NotesList({ ui }: { ui: NotesUi }) {
           <button
             type="button"
             className="btn ghost small"
-            title={`Sorteren: ${SORT_LABELS[sort]}`}
-            aria-label={`Sorteren: ${SORT_LABELS[sort]}. Klik voor de volgende sortering.`}
+            title={t("notities.sortering", { keuze: SORT_LABELS[sort] })}
+            aria-label={t("notities.volgendeSortering", { keuze: SORT_LABELS[sort] })}
             onClick={() => setSort(SORT_ORDER[(SORT_ORDER.indexOf(sort) + 1) % SORT_ORDER.length])}
           >
             <ArrowDownUp aria-hidden />
           </button>
         )}
         {editable && list !== "done" && (
-          <button type="button" className="btn ghost small" onClick={() => void create("", "title")} title={full ? "Nieuw (N)" : "Nieuw"} aria-label={isTaskContext ? "Nieuwe taak" : "Nieuwe notitie"}>
+          <button type="button" className="btn ghost small" onClick={() => void create("", "title")} title={full ? t("notities.snelNieuw") : isTaskContext ? t("notities.nieuweTaak") : t("notities.nieuw")} aria-label={isTaskContext ? t("notities.nieuweTaak") : t("notities.nieuw")}>
             <SquarePen aria-hidden />
           </button>
         )}
         {mode === "page" && (
-          <Link href={fullHref(selectedId ?? undefined)} className="btn ghost small" title="Openen op het scherm Notities" aria-label="Openen op het scherm Notities">
+          <Link href={fullHref(selectedId ?? undefined)} className="btn ghost small" title={t("notities.openScherm")} aria-label={t("notities.openScherm")}>
             <Maximize2 aria-hidden />
           </Link>
         )}
       </div>
-      {(isStatusList ? srcByList(list)?.editable : editable) && list !== "done" && list !== ASSIGNED_LIST && list !== SHARED_LIST && (
-        <QuickAdd
-          inputRef={addRef}
-          value={draft}
-          onChange={setDraft}
-          onSubmit={(t) => void create(t, behaviour.quickAddOpens ? "body" : "stay")}
-          placeholder={behaviour.placeholder}
-        />
-      )}
+      <QuickAdd
+        hidden={!(isStatusList ? srcByList(list)?.editable : editable) || list === "done" || list === ASSIGNED_LIST || list === SHARED_LIST}
+        inputRef={addRef}
+        shortcut={full}
+        onSubmit={(title, mayOpen) => create(title, behaviour.quickAddOpens ? { openBody: mayOpen } : "stay")}
+        placeholder={behaviour.placeholder}
+      />
       {listView === "list" && (
         <label className="tt-search">
           <Search aria-hidden className="tt-add-icon" />
@@ -57,21 +124,27 @@ export function NotesList({ ui }: { ui: NotesUi }) {
             ref={searchRef}
             className="tt-input"
             type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            defaultValue={query}
+            onChange={(e) => {
+              const value = e.currentTarget.value;
+              startTransition(() => setQuery(value));
+            }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.preventDefault();
+                e.currentTarget.value = "";
                 setQuery("");
-                (e.target as HTMLInputElement).blur();
+                e.currentTarget.blur();
               } else if (e.key === "ArrowDown") {
                 e.preventDefault();
                 move(1);
               }
             }}
-            placeholder={full ? "Zoeken (/)" : "Zoeken"}
-            aria-label="Zoeken in titel en tekst"
+            placeholder={t("notities.zoeken")}
+            aria-label={t("notities.zoekenIn")}
+            aria-keyshortcuts={full ? "/" : undefined}
           />
+          {full && <kbd aria-hidden>/</kbd>}
         </label>
       )}
       {listView === "list" && (
@@ -89,26 +162,26 @@ export function NotesList({ ui }: { ui: NotesUi }) {
                     {g.label} <span className="tt-count">{g.items.length}</span>
                   </p>
                 ))}
-              {!(g.collapsible && closed.includes(g.key)) && <ul>{g.items.map(noteItem)}</ul>}
+              {!(g.collapsible && closed.includes(g.key)) && <NoteRows items={g.items} render={noteItem} selected={selectedId} />}
             </div>
           ))}
           {!groups.length && (
             <p className="muted tt-empty">
               {query
-                ? "Niets gevonden."
+                ? t("notities.geenResultaten")
                 : list === "today"
-                  ? "Niets voor vandaag. Lekker bezig!"
+                  ? t("notities.vandaagLeeg")
                   : list === "week"
-                    ? "Niets met een deadline deze week."
+                    ? t("notities.weekLeeg")
                     : list === "done"
-                      ? "Nog niets afgevinkt."
+                      ? t("notities.voltooidLeeg")
                       : list === "pinned"
-                        ? "Nog niets vastgezet."
+                        ? t("notities.vastgezetLeeg")
                         : currentLabel
                           ? t("labels.leeg")
                         : editable
                           ? behaviour.empty
-                          : "Nog leeg."}
+                          : t("notities.leeg")}
             </p>
           )}
         </div>
@@ -118,7 +191,7 @@ export function NotesList({ ui }: { ui: NotesUi }) {
           columns={boardColumns}
           selectedId={selectedId}
           onSelect={(id) => select(id)}
-          renderCard={(i) => itemBody(i, { card: true })}
+          renderCard={itemBody}
           onDrop={editable ? onBoardDrop : undefined}
           onContextMenu={openMenu}
         />

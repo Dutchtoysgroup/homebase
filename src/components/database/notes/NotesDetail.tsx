@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Tag, Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, CornerDownRight, ExternalLink, Link2, MoreHorizontal, NotebookText, Pin, Share2, Users, SquareCheckBig, Trash2, X } from "lucide-react";
+import { Tag, Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, CornerDownRight, ExternalLink, Link2, MoreHorizontal, Search, SquarePen, Pin, Share2, Users, SquareCheckBig, Trash2, X } from "lucide-react";
 import { dayLabel, dueDay, PRIORITY_NAMES, repeatLabel } from "@/lib/notes-model";
 import { updateAssignedTask } from "@/app/actions";
 import { EditorLoader } from "@/components/editor/EditorLoader";
@@ -19,13 +19,38 @@ import { DateInput } from "@/components/DateInput";
 
 /** Rechts: de geopende notitie of taak, met velden, tekst en acties. */
 export function NotesDetail({ ui }: { ui: NotesUi }) {
-  const { subtasks, canHaveSubtasks, addSubtask, detachSubtask, itemById, labelOptions, toggleLabel, addNewLabel, apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
+  const { create, isTaskContext, list, searchRef, subtasks, canHaveSubtasks, addSubtask, detachSubtask, itemById, labelOptions, toggleLabel, addNewLabel, apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
   return (
     <section className="tt-detail" aria-label={selected?.kind === "task" ? "Taak" : "Notitie"}>
       {!selected ? (
         <div className="tt-empty-detail">
-          <NotebookText aria-hidden />
-          <p className="muted">{editable ? (full ? "Kies iets uit de lijst, of druk op N voor iets nieuws." : "Kies iets uit de lijst, of maak iets nieuws.") : "Kies iets uit de lijst."}</p>
+          <svg className="tt-paper" viewBox="0 0 124 96" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M12 80h100" stroke="var(--hairline-strong)" />
+            <g transform="rotate(-14 52 49)">
+              <rect x="26" y="16" width="49" height="62" rx="6" fill="var(--accent)" stroke="currentColor" />
+              <path d="M35 29h29M35 37h21M35 45h27" stroke="currentColor" opacity=".6" />
+            </g>
+            <g transform="rotate(10 73 47)">
+              <rect x="48" y="12" width="50" height="64" rx="6" fill="var(--card)" stroke="currentColor" />
+              <path d="M59 25h23M59 32h14" stroke="currentColor" strokeWidth="2.5" />
+              <path d="M60 45l3 3 6-7m-9 17 3 3 6-7" stroke="currentColor" strokeWidth="2" />
+              <path d="M74 45h12M74 58h9" stroke="var(--muted-foreground)" opacity=".7" />
+            </g>
+            <path d="M16 20h8m-4-4v8m85 31h9m-4.5-4.5v9" stroke="currentColor" />
+          </svg>
+          <h2>{t("notities.kiezen")}</h2>
+          <p className="muted">{editable ? t("notities.uitleg") : t("notities.lezen")}</p>
+          <div className="tt-empty-actions">
+            {editable && list !== "done" && (
+              <button type="button" className="btn primary" onClick={() => void create("", "title")}>
+                <SquarePen aria-hidden /> {isTaskContext ? t("notities.nieuweTaak") : t("notities.nieuw")}
+                {full && <kbd aria-hidden>N</kbd>}
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => searchRef.current?.focus()}>
+              <Search aria-hidden /> {t("notities.zoeken")} {full && <kbd aria-hidden>/</kbd>}
+            </button>
+          </div>
         </div>
       ) : (
         <>
@@ -35,11 +60,11 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
             </button>
             {selected.kind === "task" && <CheckButton done={selected.done} priority={selected.priority} disabled={!editableOf(selected)} onToggle={() => void toggleDone(selected)} label={selected.done ? "Weer openzetten" : "Afvinken"} />}
             {(datesFor(selected) || selected.due) && (
-              <label className={"tt-due-chip" + dueClass(selected)} title="Deadline">
+              <span className={"tt-due-chip" + dueClass(selected)} title={t("notities.deadline")}>
                 <CalendarDays aria-hidden />
-                <span>{selected.due ? dayLabel(dueDay(selected.due)!, today) : "Deadline"}</span>
-                <DateInput value={dueDay(selected.due) ?? ""} disabled={!editableOf(selected)} aria-label="Deadline" onChange={(d) => void setDue(selected, d || null)} />
-              </label>
+                <span>{selected.due ? dayLabel(dueDay(selected.due)!, today) : t("notities.deadline")}</span>
+                <DateInput value={dueDay(selected.due) ?? ""} disabled={!editableOf(selected)} aria-label={t("notities.deadline")} onChange={(d) => void setDue(selected, d || null)} />
+              </span>
             )}
             {selected.due && editableOf(selected) && (
               <button type="button" className="btn ghost small tt-icon-btn" onClick={() => void setDue(selected, null)} aria-label="Deadline weghalen" title="Deadline weghalen">
@@ -209,7 +234,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
               title={selectedTitle}
               editable={editableOf(selected)}
               done={selected.kind === "task" && selected.done}
-              autoFocus={focusOnOpen.current === "title"}
+              autoFocus={focusOnOpen.current?.id === selected.id && focusOnOpen.current.target === "title"}
               onSave={(title) =>
                 selected.source === "assigned" || selected.source === "shared"
                   ? void updateAssignedTask(selected.id, { title }).then(
@@ -220,7 +245,10 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
               }
               onEnter={() => {
                 if (focusEditor.current) focusEditor.current();
-                else focusOnOpen.current = "body";
+                else {
+                  const title = document.activeElement;
+                  focusOnOpen.current = { id: selected.id, target: "body", mayFocus: () => document.activeElement === title };
+                }
               }}
             />
             {itemLinks?.links[selected.id] && (
@@ -244,10 +272,11 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
               // Subtaken (#36): bij een subtaak de hoofdtaak, bij een taak de lijst met subtaken.
               const parent = selected.parentId ? itemById.get(selected.parentId) : undefined;
               // Koppelingen (#37): bij elke notitie, taak of item dat je kunt openen.
-              const linksBlock = selected.source !== "shared" || editableOf(selected) ? (
+              const linksBlock = (selected.source !== "shared" || editableOf(selected)) && (note?.id === selected.id || noteError) ? (
                 <NoteLinks
                   key={`k-${selected.id}`}
                   pageId={selected.id}
+                  initial={note?.id === selected.id ? note.links : undefined}
                   editable={editableOf(selected)}
                   refreshKey={liveTime[selected.id]}
                   onOpen={(id) => (itemById.has(id) ? select(id) : router.push(`/p/${id}`))}
@@ -301,8 +330,13 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                   onDocChange={(doc, local) => onDocChange(note.id, doc, local)}
                   onReady={(focus) => {
                     focusEditor.current = focus;
-                    if (focusOnOpen.current === "body") requestAnimationFrame(() => focus());
-                    if (focusOnOpen.current !== "title") focusOnOpen.current = null;
+                    const request = focusOnOpen.current;
+                    if (request?.target !== "body" || request.id !== note.id) return;
+                    requestAnimationFrame(() => {
+                      if (focusOnOpen.current !== request || focusEditor.current !== focus) return;
+                      focusOnOpen.current = null;
+                      if (!request.mayFocus || request.mayFocus()) focus();
+                    });
                   }}
                 />
               </div>

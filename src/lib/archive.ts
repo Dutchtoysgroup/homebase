@@ -6,7 +6,8 @@ import { AccessError, getPageAccess, requirePageLevel, type CurrentUser } from "
 import { can } from "./permissions";
 import { groupOf } from "./board-model";
 import { updateRow } from "./databases";
-import { dbSchemaSchema, newId, type DbSchema, type Option, type Props } from "./db-model";
+import { dbSchemaSchema } from "./db-validation";
+import { newId, type DbSchema, type Option, type Props } from "./db-model";
 
 /**
  * Archiveren (R21). Een bord heeft archiefgroepen (R5): standaard dicht, en de items laden pas als je de groep

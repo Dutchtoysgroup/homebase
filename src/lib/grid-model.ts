@@ -1,4 +1,4 @@
-import { valueText } from "./automation-model";
+import { valueText } from "./value-text";
 import type { DateValue, Option, Property, PropValue } from "./db-model";
 
 /**

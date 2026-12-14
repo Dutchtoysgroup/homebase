@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/Preload";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ChevronRight, Folder, Kanban, Search } from "lucide-react";
@@ -98,10 +98,10 @@ export function BoardNav({ groups }: { groups: BoardNavGroup[] }) {
             <li key={n.id}>
               <div className="tree-row">
                 <span className="twisty empty" aria-hidden />
-                <Link href={`/p/${n.id}`} className="side-link" aria-current={n.id === activeId ? "page" : undefined}>
+                <WorkspaceLink board href={`/p/${n.id}`} className="side-link" aria-current={n.id === activeId ? "page" : undefined}>
                   {n.icon ? <span className="page-emoji" aria-hidden>{n.icon}</span> : <Kanban className="icon" aria-hidden />}
                   <span>{name}</span>
-                </Link>
+                </WorkspaceLink>
               </div>
             </li>
           );
@@ -127,9 +127,9 @@ export function BoardNav({ groups }: { groups: BoardNavGroup[] }) {
   return (
     <div className="board-nav">
       <div className="board-nav-head">
-        <Link href="/borden" className="side-link" aria-current={onBoards ? "page" : undefined}>
+        <WorkspaceLink href="/borden" className="side-link" aria-current={onBoards ? "page" : undefined}>
           <Kanban className="icon" aria-hidden /> <span>{t("borden.titel")}</span>
-        </Link>
+        </WorkspaceLink>
         {total > 0 && (
           <button
             type="button"

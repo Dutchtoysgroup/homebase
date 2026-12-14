@@ -1,4 +1,4 @@
-import { valueText } from "./automation-model";
+import { valueText } from "./value-text";
 import type { RelatedDb } from "./db-compute";
 import { describeFileValue, isSubitemRow, type DateValue, type DbSchema, type Property, type PropValue, type Row } from "./db-model";
 import type { Cell, OutSheet } from "./xlsx";

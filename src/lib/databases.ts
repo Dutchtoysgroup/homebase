@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
-import { AccessError, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, getPageAccessCached } from "./access";
+import { AccessError, batchDatabaseAccess, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, type PageAccess, getPageAccessCached } from "./access";
 import {
   BoardPermissionError,
   NO_LIMITS,
@@ -24,7 +24,6 @@ import {
   columnFits,
   textTooLong,
   dayOf,
-  dbSchemaSchema,
   firstOfType,
   isComputed,
   statusGroupOf,
@@ -45,6 +44,7 @@ import {
   withoutProperties,
   completedPatch,
 } from "./db-model";
+import { dbSchemaSchema } from "./db-validation";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
 import type { RelatedDb } from "./db-compute";
 
@@ -968,8 +968,7 @@ export async function deleteRow(user: CurrentUser, rowId: string) {
 /** Verwijderde rijen van een database (de bovenste, zonder wat eronder hing), om terug te zetten. */
 export async function deletedRows(user: CurrentUser, databaseId: string) {
   const access = await getPageAccess(user, databaseId);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen bord.");
-  const schema = await loadSchema(databaseId);
+  const schema = parseSchema(access.page);
   const { perms } = await boardPerms(user, databaseId, schema, access.level);
   const rows = await db
     .select({ id: pages.id, title: pages.title, deletedAt: pages.deletedAt, props: pages.props })
@@ -1015,7 +1014,12 @@ export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: str
 export async function getRowContext(user: CurrentUser, rowId: string) {
   const access = await getPageAccessCached(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) return null;
-  const dbId = access.page.parentId;
+  return (await loadRowContext(user, access, access.page.parentId)).ctx;
+}
+
+/** De volledige bordregels blijven op de server. Het paneel gebruikt ze opnieuw voor de subitems. */
+async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: string) {
+  const rowId = access.page.id;
   const parentMeta = access.ancestors.at(-1)?.id === dbId ? access.ancestors.at(-1)! : null;
   const [full, people, dbLevel] = await Promise.all([
     parentMeta ? Promise.resolve(parseSchema(parentMeta)) : loadSchema(dbId),
@@ -1072,7 +1076,7 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
     loadRelated(),
     schema.properties.some((p) => p.type === "timeTracking") ? import("./time-tracking").then((m) => m.timeTotals(user, [rowId])) : Promise.resolve({}),
   ]);
-  return {
+  const ctx = {
     databaseId: dbId,
     schema,
     props: redactedProps,
@@ -1084,23 +1088,36 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
     /** Nieuwe keuzes maken vanuit een cel: niet in een vergrendelde database, behalve met volledige toegang. */
     canCreateOptions: can.edit(dbLevel) && (!full.locked || can.manage(dbLevel)),
   };
+  return { ctx, fullSchema: full, perms };
 }
 
 /**
  * Het itempaneel (4.2): alles wat het paneel rechts nodig heeft in één keer. De velden zoals op de itempagina
  * (met dezelfde rechten), het bord en de groep, het hoofditem en de subitems.
  */
-export async function itemPanel(user: CurrentUser, rowId: string) {
+export async function itemPanel(user: CurrentUser, rowId: string, tab?: "updates" | "document") {
   const access = await getPageAccessCached(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
-  const dbId = access.page.parentId;
+  // Eén rechtencontrole en één antwoord. Een mislukte nevenvraag mag de velden niet blokkeren.
+  // Pas als de gebruiker de updates ziet, geeft de browser ze als gelezen door.
+  const [item, notes, updates, document] = await Promise.all([
+    panelFields(user, access, access.page.parentId),
+    import("./backlinks").then((m) => m.backlinksForPage(user, access)).then((links) => links.filter((l) => l.via === "tekst")).catch(() => []),
+    tab === "updates" ? import("./comments").then((m) => m.commentsForPage(user, access)).catch(() => null) : null,
+    tab === "document" ? import("./docs").then((m) => m.noteForRow(access)).catch(() => null) : null,
+  ]);
+  return { ...item, notes, updates, document: document && { ...document, userName: user.name, userId: user.id } };
+}
+
+async function panelFields(user: CurrentUser, access: PageAccess, dbId: string) {
+  const rowId = access.page.id;
   const parentMeta = access.ancestors.at(-1)?.id === dbId ? access.ancestors.at(-1)! : null;
-  const [ctx, reminder, dbMeta] = await Promise.all([
-    getRowContext(user, rowId).then((x) => x!),
+  const [{ ctx, fullSchema, perms }, reminder, boardTitle] = await Promise.all([
+    loadRowContext(user, access, dbId),
     import("./reminders").then((m) => m.reminderOf(user.id, rowId)),
     parentMeta
-      ? Promise.resolve({ title: parentMeta.title, dbSchema: parentMeta.dbSchema })
-      : db.select({ title: pages.title, dbSchema: pages.dbSchema }).from(pages).where(eq(pages.id, dbId)).then((r) => r[0] ?? { title: "", dbSchema: null }),
+      ? parentMeta.title
+      : db.select({ title: pages.title }).from(pages).where(eq(pages.id, dbId)).then((r) => r[0]?.title ?? ""),
   ]);
   const schema = ctx.schema;
   const props = ctx.props;
@@ -1112,9 +1129,6 @@ export async function itemPanel(user: CurrentUser, rowId: string) {
   let parent: { id: string; title: string } | null = null;
   let subitems: { id: string; title: string; statusName: string | null; statusColor: string | null; statusGroup: StatusGroup | null }[] = [];
   if (subProp) {
-    const fullSchema = dbMeta.dbSchema ? dbSchemaSchema.parse(dbMeta.dbSchema) : schema;
-    const dbLevel = await getPageAccessCached(user, dbId).then((a) => a.level, () => "none" as const);
-    const { perms } = fullSchema.board ? await boardPerms(user, dbId, fullSchema, dbLevel) : { perms: NO_LIMITS };
     if (parentId) {
       const cachedParent = ctx.related[dbId]?.rows.find((r) => r.id === parentId);
       if (cachedParent) {
@@ -1153,7 +1167,7 @@ export async function itemPanel(user: CurrentUser, rowId: string) {
     id: rowId,
     title: access.page.title,
     editable: can.edit(access.level) && !access.page.deletedAt,
-    database: { id: dbId, title: dbMeta.title, isBoard: Boolean(schema.board) },
+    database: { id: dbId, title: boardTitle, isBoard: Boolean(schema.board) },
     group: group ? { name: group.name, color: group.color } : null,
     parent,
     subitems,
@@ -1282,61 +1296,31 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
   const [{ rows: own, parsedNotesSchema }, assigned] = await Promise.all([ownPromise, assignedPromise]);
   if (!own.length && !assigned.length) return [];
   const dbIds = [...new Set([...own, ...assigned].map((r) => r.db_id))];
-  const [allRules, accessList] = await Promise.all([
-    db
-      .select({ pageId: boardRules.pageId, targetType: boardRules.targetType, targetId: boardRules.targetId, viewers: boardRules.viewers, editors: boardRules.editors })
-      .from(boardRules)
-      .where(inArray(boardRules.pageId, dbIds)),
-    Promise.all(dbIds.map((id) => getPageAccessCached(user, id).catch(() => null))),
-  ]);
-  const schemaOf = new Map<string, DbSchema>();
-  dbIds.forEach((id, idx) => {
-    const s = accessList[idx]?.page.dbSchema;
-    if (s) schemaOf.set(id, s as DbSchema);
-  });
-  const rows: TaskRow[] = [...own, ...assigned]
-    .filter((r) => schemaOf.has(r.db_id))
-    .map((r) => ({ ...r, db_schema: schemaOf.get(r.db_id)! }));
-
-  const rulesByBoard = new Map<string, BoardRule[]>();
-  for (const r of allRules) {
-    const list = rulesByBoard.get(r.pageId) ?? [];
-    list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: r.editors ?? null });
-    rulesByBoard.set(r.pageId, list);
+  const scopes = await databaseScopes(user, dbIds, { raw: true });
+  const rows: TaskRow[] = [];
+  for (const r of [...own, ...assigned]) {
+    const scope = scopes.get(r.db_id);
+    if (scope) rows.push({ ...r, db_schema: scope.schema });
   }
-  const permsOf = new Map<string, BoardPerms>();
-  const editOf = new Map<string, boolean>();
+
   const redactedSchemaOf = new Map<string, DbSchema>();
-  const parsedNotesOf = new Map<string, DbSchema | null>();
-  dbIds.forEach((id, idx) => {
-    const a = accessList[idx];
-    editOf.set(id, a ? can.edit(a.level) : false);
-    const raw = schemaOf.get(id);
-    let perms: BoardPerms = NO_LIMITS;
-    if (raw?.board) {
-      const rules = rulesByBoard.get(id);
-      if (rules?.length) {
-        perms = resolveBoardPerms(rules, user.id, a ? can.manage(a.level) : false);
-        permsOf.set(id, perms);
+  let notesSchema: DbSchema | null = null;
+  for (const [id, { schema, perms }] of scopes) {
+    const red = redactSchema(schema, perms);
+    redactedSchemaOf.set(id, red);
+    if (id === p.notes) {
+      if (parsedNotesSchema && perms === NO_LIMITS) notesSchema = parsedNotesSchema;
+      else {
+        const res = dbSchemaSchema.safeParse(red);
+        notesSchema = res.success ? res.data : null;
       }
     }
-    if (raw) {
-      const red = redactSchema(raw, perms);
-      redactedSchemaOf.set(id, red);
-      if (id === p.notes) {
-        if (parsedNotesSchema && perms === NO_LIMITS) parsedNotesOf.set(id, parsedNotesSchema);
-        else {
-          const res = dbSchemaSchema.safeParse(red);
-          parsedNotesOf.set(id, res.success ? res.data : null);
-        }
-      }
-    }
-  });
+  }
 
   const notName = (name: string) => (x: { name: string }) => x.name.trim().toLowerCase() !== name.toLowerCase();
   const tasks: Task[] = [];
   for (const r of rows) {
-    const perms = permsOf.get(r.db_id) ?? NO_LIMITS;
+    const { perms, level } = scopes.get(r.db_id)!;
     if (!canSeeRow(r.db_schema, perms, r.props)) continue;
     // Een subitem kijkt naar de subitemkolommen (eigen status, eigenaar en deadline), een item naar de itemkolommen.
     const red = redactedSchemaOf.get(r.db_id) ?? r.db_schema;
@@ -1347,7 +1331,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
     let list: Property | undefined | null;
     if (source === "notes") {
       // Alleen taken: in een takenlijst, of met een deadline of het vinkje Klaar. Afgevinkt telt niet.
-      const parsed = parsedNotesOf.get(r.db_id);
+      const parsed = notesSchema;
       if (!parsed) continue;
       const done = noteDoneProperty(parsed);
       date = noteDueProperty(parsed);
@@ -1389,7 +1373,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
       listColor: listOpt?.color ?? null,
       own: source !== "assigned",
       source,
-      canEdit: (editOf.get(r.db_id) ?? false) && !(perms.readOnlyGroups.size > 0 && r.db_schema?.board && perms.readOnlyGroups.has(groupOf(r.db_schema, r.props))),
+      canEdit: can.edit(level) && !(perms.readOnlyGroups.size > 0 && r.db_schema?.board && perms.readOnlyGroups.has(groupOf(r.db_schema, r.props))),
       kind: source === "assigned" ? "item" : "todo",
       statusGroup: statusOpt?.group ?? null,
       groupName: groupProp?.options?.find((o) => o.id === r.props?.[groupProp.id])?.name ?? null,
@@ -1406,8 +1390,8 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
     const titleOf = new Map<string, string>();
     for (const pr of parents) {
       if (pr.deletedAt || !pr.parentId) continue;
-      const schema = schemaOf.get(pr.parentId);
-      if (schema && !canSeeRow(schema, permsOf.get(pr.parentId) ?? NO_LIMITS, (pr.props as Props | null) ?? {})) continue;
+      const scope = scopes.get(pr.parentId);
+      if (!scope || !canSeeRow(scope.schema, scope.perms, (pr.props as Props | null) ?? {})) continue;
       titleOf.set(pr.id, pr.title);
     }
     for (const t of tasks) {
@@ -1510,8 +1494,40 @@ export async function relationTargets(user: CurrentUser) {
 /** Schema en rechten binnen een database voor deze gebruiker (activiteitenlog en andere lezers). */
 export async function databaseScope(user: CurrentUser, databaseId: string) {
   const access = await getPageAccess(user, databaseId);
-  if (access.page.kind !== "database") throw new AccessError("Dit is geen bord.");
-  const schema = await loadSchema(databaseId);
+  const schema = parseSchema(access.page);
   const { perms } = await boardPerms(user, databaseId, schema, access.level);
   return { schema, perms, level: access.level };
+}
+
+/** Leesrechten en bordregels tegelijk voor alle betrokken borden. Alleen op de server
+ * gebruiken en net als bij databaseScope altijd per rij en kolom de rechten toepassen.
+ * Mijn werk leest ook oudere schema's en valideert zijn eigen Notities na het afschermen. */
+export async function databaseScopes(user: CurrentUser, ids: string[], opts: { raw?: boolean } = {}) {
+  const scopes = new Map<string, Awaited<ReturnType<typeof databaseScope>>>();
+  if (!ids.length || !user.active) return scopes;
+  const [allowed, rules] = await Promise.all([
+    batchDatabaseAccess(user, ids),
+    db
+      .select({ pageId: boardRules.pageId, targetType: boardRules.targetType, targetId: boardRules.targetId, viewers: boardRules.viewers, editors: boardRules.editors })
+      .from(boardRules)
+      .where(inArray(boardRules.pageId, ids)),
+  ]);
+  const rulesByBoard = new Map<string, BoardRule[]>();
+  for (const r of rules) {
+    const list = rulesByBoard.get(r.pageId) ?? [];
+    list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: r.editors ?? null });
+    rulesByBoard.set(r.pageId, list);
+  }
+  for (const [id, { dbSchema, level }] of allowed) {
+    let schema = dbSchema as DbSchema;
+    if (!opts.raw) {
+      const parsed = dbSchemaSchema.safeParse(dbSchema);
+      if (!parsed.success) continue;
+      schema = parsed.data;
+    }
+    const rules = schema.board && rulesByBoard.get(id);
+    const perms = rules?.length ? resolveBoardPerms(rules, user.id, can.manage(level)) : NO_LIMITS;
+    scopes.set(id, { schema, perms, level });
+  }
+  return scopes;
 }

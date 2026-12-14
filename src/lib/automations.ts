@@ -35,7 +35,8 @@ import {
   type Trigger,
 } from "./automation-model";
 import { resolveBoardPerms } from "./board-model";
-import { addDays, dayOf, dbSchemaSchema, dependencyProperty, isComputed, isSubitemRow, matches, schemaForLevel, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
+import { dbSchemaSchema } from "./db-validation";
+import { addDays, dayOf, dependencyProperty, isComputed, isSubitemRow, matches, schemaForLevel, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
 import { noteDoneProperty } from "./notes-model";
 import { isRowOpen } from "./db-compute";
 import { can } from "./permissions";

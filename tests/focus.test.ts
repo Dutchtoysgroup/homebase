@@ -24,6 +24,7 @@ import {
   focusStatistics,
   finishFocusPhase,
   getFocus,
+  idleFocus,
   listFocusRecords,
   pauseFocus,
   resumeFocus,
@@ -190,6 +191,22 @@ describe("focus: server, API en MCP", () => {
     const u = await upsertUserFromLogin({ entraOid: null, email: `focus-${name}-${stamp}@test.local`, name });
     return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
   }
+
+  it("de werkplek geeft alleen een ruststand mee en rondt bij vooruitladen geen timer af", async () => {
+    const me = await person("vooruitladen");
+    const expected = await saveFocusSettings(me, { focusMinutes: 30, menuBar: false });
+    const initial = await idleFocus(me);
+    expect(initial).toMatchObject({ timer: null, task: null, settings: expected.settings, stats: expected.stats });
+    expect(await idleFocus({ ...me, active: false })).toBeNull();
+
+    const start = Date.now() - 31 * MIN;
+    await startFocus(me, {}, start);
+    expect(await idleFocus(me)).toBeNull();
+    expect(await db.select().from(focusSessions).where(eq(focusSessions.userId, me.id))).toHaveLength(0);
+    const finished = await getFocus(me);
+    expect(finished.stats.totalPomos).toBe(1);
+    expect(await idleFocus(me)).toMatchObject({ timer: finished.timer, stats: finished.stats });
+  });
 
   it("een hele ronde: starten met taak, pauzeren, afronden (1 pomo), pauze overslaan, eerder stoppen", async () => {
     const me = await person("ronde");

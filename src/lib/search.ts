@@ -184,7 +184,7 @@ export async function describeHits(user: CurrentUser, hits: Pick<SearchHit, "id"
     for (const f of found) if (f.db_schema) schemas.set(f.id, f.db_schema);
   }
   const { notesItems, noteDoneProperty } = await import("./notes-model");
-  const { databaseScope } = await import("./databases");
+  const { databaseScopes } = await import("./databases");
   const scopeIds = new Set<string>();
   for (const r of rows) {
     if (!r.parent_id || r.parent_id === own.notes || r.parent_id === own.todo || r.parent_id === own.calendar) continue;
@@ -193,16 +193,7 @@ export async function describeHits(user: CurrentUser, hits: Pick<SearchHit, "id"
     const sub = isSubitemRow(schema, r.props ?? {});
     if (firstOfType(schemaForLevel(schema, sub), "status")) scopeIds.add(r.parent_id);
   }
-  const hidden = new Map<string, Set<string>>();
-  if (scopeIds.size) {
-    await Promise.all(
-      [...scopeIds].map(async (dbId) => {
-        const schema = schemas.get(dbId);
-        const fallback = new Set(schema?.properties.filter((p) => p.type === "status").map((p) => p.id) ?? []);
-        hidden.set(dbId, await databaseScope(user, dbId).then((x) => x.perms.hiddenColumns, () => fallback));
-      }),
-    );
-  }
+  const scopes = await databaseScopes(user, [...scopeIds]);
   for (const h of hits) {
     if (h.kind === "page") out[h.id] = { type: "page", status: null, href: `/p/${h.id}` };
     else if (h.kind === "database") out[h.id] = { type: schemas.get(h.id)?.board ? "board" : "database", status: null, href: `/p/${h.id}` };
@@ -226,7 +217,8 @@ export async function describeHits(user: CurrentUser, hits: Pick<SearchHit, "id"
       const sub = isSubitemRow(schema, props);
       const status = firstOfType(schemaForLevel(schema, sub), "status");
       // Een statuskolom die jij op dit bord niet mag zien, blijft ook hier verborgen.
-      const option = status && !hidden.get(r.parent_id!)?.has(status.id) ? status.options?.find((o) => o.id === props[status.id]) : undefined;
+      const scope = scopes.get(r.parent_id!);
+      const option = status && scope && !scope.perms.hiddenColumns.has(status.id) ? status.options?.find((o) => o.id === props[status.id]) : undefined;
       out[r.id] = { type: sub ? "subitem" : "item", status: option ? { label: option.name, color: option.color } : done, href };
     }
   }

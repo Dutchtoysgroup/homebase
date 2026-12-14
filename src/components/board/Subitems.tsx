@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { t } from "@/lib/teksten";
+import { AddItemInput } from "./AddItemInput";
 import { ListTree, ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { type DbSchema, type Property, type Row } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
@@ -37,6 +38,7 @@ export function SubitemToggle({ count, open, canAdd, onClick }: { count: number;
  */
 export function SubitemRows({
   parent,
+  rowNumber,
   rows,
   api,
   schema,
@@ -52,6 +54,7 @@ export function SubitemRows({
   onDelete,
 }: {
   parent: Row;
+  rowNumber?: number;
   rows: Row[];
   api: DatabaseApi;
   schema: DbSchema;
@@ -66,15 +69,9 @@ export function SubitemRows({
   onAdd: (title: string) => Promise<void>;
   onDelete: (row: Row) => void;
 }) {
-  const [adding, setAdding] = useState("");
-  const add = () => {
-    const t = adding.trim();
-    setAdding("");
-    if (t) void onAdd(t);
-  };
   const canEditSchema = Boolean(api.data?.canEditSchema);
   return (
-    <tr className="mb-sub-wrap">
+    <tr className="mb-sub-wrap" aria-rowindex={rowNumber}>
       <td className="mb-edge" />
       <td colSpan={colSpan - 1} className="mb-sub-cell">
         <div className="mb-sub-scroll">
@@ -127,18 +124,11 @@ export function SubitemRows({
               {editable && (
                 <tr className="mb-sub-row mb-add-row">
                   <td colSpan={columns.length + 2}>
-                    <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-                      className="mb-add-input"
-                      placeholder="+ Subitem toevoegen"
-                      aria-label={`Subitem toevoegen aan ${parent.title || "Naamloos"}`}
+                    <AddItemInput
+                      placeholder={t("item.subitemNieuw")}
+                      label={t("item.subitemToevoegenAan", { naam: parent.title || t("item.naamloos") })}
                       autoFocus={rows.length === 0}
-                      value={adding}
-                      onChange={(e) => setAdding(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") add();
-                        if (e.key === "Escape") setAdding("");
-                      }}
-                      onBlur={add}
+                      onAdd={onAdd}
                     />
                   </td>
                 </tr>

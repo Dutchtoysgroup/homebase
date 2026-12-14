@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { AlertCircle, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, Link2, MoreHorizontal, Pencil, Plus, Sun, Unlink } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AlertCircle, ArrowRight, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, Link2, MoreHorizontal, Pencil, Plus, Sun, Unlink } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { completeNoteTask, completionCheck, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, undoCompleteNoteTask } from "@/app/actions";
-import { itemHref } from "@/components/ItemPanel";
+import { DayLandscape } from "./DayLandscape";
+import { ItemLink } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
 import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
@@ -16,7 +17,8 @@ import { myWorkCounts, myWorkSections, type MyWorkKey } from "@/lib/my-work-mode
 
 type Filter = "all" | "item" | "todo";
 
-const shortDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+const shortDate = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short" });
+const shortDay = (day: string) => shortDate.format(new Date(`${day}T12:00:00`));
 
 function greeting(hour: number) {
   if (hour < 6) return tx("overzicht.goedenacht");
@@ -25,11 +27,37 @@ function greeting(hour: number) {
   return tx("overzicht.goedenavond");
 }
 
+/** Typen werkt lokaal, ook als er honderden items opengeklapt zijn. */
+function QuickTodo({ add, busy }: { add: (input: HTMLInputElement) => Promise<boolean>; busy: boolean }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [hasText, setHasText] = useState(false);
+  useLayoutEffect(() => {
+    if (inputRef.current?.value.trim()) setHasText(true);
+  }, []);
+  return (
+    <form className="mw-add" onSubmit={(e) => {
+      e.preventDefault();
+      if (inputRef.current) void add(inputRef.current).then((saved) => { if (saved) setHasText(false); });
+    }}>
+      <Plus aria-hidden />
+      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+        ref={inputRef}
+        onChange={(e) => setHasText(Boolean(e.currentTarget.value.trim()))}
+        placeholder={tx("mijnWerk.voorbeeld")}
+        aria-label={tx("mijnWerk.nieuw")}
+        readOnly={busy}
+      />
+      <button type="submit" className="icon-btn" disabled={busy || !hasText} aria-label={tx("mijnWerk.toevoegen")} title={tx("mijnWerk.toevoegen")}>
+        <ArrowRight aria-hidden />
+      </button>
+    </form>
+  );
+}
+
 export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { initial: Task[]; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
   const [tasks, setTasks] = useState(initial);
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<Partial<Record<MyWorkKey, boolean>>>({});
-  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   // Naam aanpassen in de rij, en een to-do toevoegen onder een item (1.50).
   const [editing, setEditing] = useState<string | null>(null);
@@ -93,21 +121,6 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
     reload();
   };
 
-  const add = async () => {
-    const value = text.trim();
-    if (!value || busy) return;
-    setBusy(true);
-    try {
-      const r = await quickAddMyWork(value);
-      if (!r.ok) showToast(r.error, { error: true });
-      else setText("");
-    } catch {
-      showToast("Toevoegen is niet gelukt.", { error: true });
-    }
-    setBusy(false);
-    reload();
-  };
-
   const rename = async (t: Task, value: string) => {
     setEditing(null);
     const title = value.trim();
@@ -134,19 +147,31 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
     reload();
   };
 
-  const addUnder = async (itemId: string) => {
-    const value = subText.trim();
-    if (!value || busy) return;
+  const addTodo = async (input: HTMLInputElement, itemId?: string) => {
+    const value = input.value.trim();
+    if (!value || busy) return false;
     setBusy(true);
     try {
-      const r = await quickAddMyWork(value, itemId);
-      if (!r.ok) showToast(r.error, { error: true });
-      else setSubText("");
+      const result = await quickAddMyWork(value, itemId, !hasPending());
+      if (!result.ok) {
+        showToast(result.error, { error: true });
+        return false;
+      }
+      input.value = "";
+      if (itemId) setSubText("");
+      if (!result.tasks) reload();
+      else if (!hasPending()) {
+        setTasks(result.tasks);
+        setOnlineAgain();
+      }
+      return true;
     } catch {
-      showToast("Toevoegen is niet gelukt.", { error: true });
+      showToast(tx("mijnWerk.toevoegenMislukt"), { error: true });
+      reload();
+      return false;
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
-    reload();
   };
 
   const startAdding = (itemId: string) => {
@@ -180,16 +205,20 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
             <Plus aria-hidden />
             <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               autoFocus
-              value={subText}
-              onChange={(e) => setSubText(e.target.value)}
+              key={itemId}
+              defaultValue={subText}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void addUnder(itemId);
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter") void addTodo(e.currentTarget, itemId);
                 if (e.key === "Escape") setAddingUnder(null);
               }}
-              onBlur={() => !subText.trim() && setAddingUnder(null)}
+              onBlur={(e) => {
+                if (!e.currentTarget.value.trim()) setAddingUnder(null);
+                else setSubText(e.currentTarget.value);
+              }}
               placeholder={tx("mijnWerk.todoBijItem", { item: itemTitle || "Naamloos" })}
               aria-label={tx("mijnWerk.todoBijItem", { item: itemTitle || "Naamloos" })}
-              disabled={busy}
+              readOnly={busy}
             />
           </li>
         )}
@@ -239,7 +268,7 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
             onBlur={(e) => (e.currentTarget.dataset.cancel ? setEditing(null) : void rename(t, e.currentTarget.value))}
           />
         ) : (
-          <Link href={itemHref(t.id)} scroll={false} className="mw-title">{t.title || "Naamloos"}</Link>
+          <ItemLink id={t.id} className="mw-title">{t.title || "Naamloos"}</ItemLink>
         )}
         {!isNested && (
           <div className="mw-meta">
@@ -247,7 +276,7 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
               <span className="mw-parent"><CornerDownRight aria-hidden /> {t.parentTitle}</span>
             )}
             {t.kind === "todo" && t.forItemId && (
-              <Link href={itemHref(t.forItemId)} scroll={false} className="mw-parent mw-for-item"><CornerDownRight aria-hidden /> {t.forItemTitle}</Link>
+              <ItemLink id={t.forItemId} className="mw-parent mw-for-item"><CornerDownRight aria-hidden /> {t.forItemTitle}</ItemLink>
             )}
             {t.kind === "item" && <span className="muted">{t.databaseTitle}{t.groupName ? ` · ${t.groupName}` : ""}</span>}
             {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
@@ -255,8 +284,8 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
           </div>
         )}
       </div>
-      {t.kind === "item" && (t.statusName ? <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip c-gray mw-nostatus">Geen status</span>)}
-      {t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? "Vandaag" : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>}
+      {t.kind === "item" && (t.statusName ? <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip c-gray mw-nostatus">{tx("mijnWerk.geenStatus")}</span>)}
+      {t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>}
       {t.kind === "item" && addButton(t.id, t.title)}
       <RowMenu task={t} onRename={() => setEditing(t.id)} onAddTodo={() => startAdding(t.id)} onLink={(item) => void link(t, item)} />
       {confirming?.id === t.id && (
@@ -282,45 +311,36 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
   const now = new Date(`${today}T12:00:00`);
   return (
     <article className="page page-plain page-wide my-work">
-      <header className="page-head">
-        <h1>{firstName ? `${greeting(hour)}, ${firstName}` : "Mijn werk"}</h1>
-        <p className="muted">
-          {firstName ? "Mijn werk · " : ""}
-          {now.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })}
-        </p>
+      <header className="page-head mw-headline">
+        <div>
+          <p className="mw-date">
+            {firstName && <span>{tx("mijnWerk.titel")}</span>}
+            <time dateTime={today}>{now.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })}</time>
+          </p>
+          <h1>{firstName ? `${greeting(hour)}, ${firstName}` : tx("mijnWerk.titel")}</h1>
+          <div className="mw-strip" role="group" aria-label={tx("mijnWerk.dag")}>
+            <span className={"mw-stat" + (counts.overdue ? " late" : "")}><AlertCircle aria-hidden /> <strong>{counts.overdue}</strong> {tx("mijnWerk.teLaat")}</span>
+            <span className="mw-stat"><Sun aria-hidden /> <strong>{counts.today}</strong> {tx("mijnWerk.vandaag")}</span>
+            <span className="mw-stat"><CalendarClock aria-hidden /> <strong>{counts.restOfWeek}</strong> {tx("overzicht.dezeWeekAantal")}</span>
+            <button type="button" className="mw-stat" onClick={() => [...document.querySelectorAll<HTMLElement>(".mobile-bar .bell, .brand-row .bell")].find((bell) => bell.getClientRects().length)?.click()}>
+              <Bell aria-hidden /> <strong>{unread}</strong> {unread === 1 ? tx("mijnWerk.melding") : tx("mijnWerk.meldingen")}
+            </button>
+          </div>
+        </div>
+        <DayLandscape hour={hour} />
       </header>
-
-      <div className="mw-strip" role="list" aria-label="Je dag">
-        <span role="listitem" className={"mw-stat" + (counts.overdue ? " late" : "")}><AlertCircle aria-hidden /> <strong>{counts.overdue}</strong> te laat</span>
-        <span role="listitem" className="mw-stat"><Sun aria-hidden /> <strong>{counts.today}</strong> vandaag</span>
-        <span role="listitem" className="mw-stat"><CalendarClock aria-hidden /> <strong>{counts.restOfWeek}</strong> {tx("overzicht.dezeWeekAantal")}</span>
-        {/* Opent de meldingen (de bel bovenaan de zijbalk). */}
-        <button type="button" role="listitem" className="mw-stat" onClick={() => document.querySelector<HTMLElement>(".brand-row button, .brand-row [role='button']")?.click()}>
-          <Bell aria-hidden /> <strong>{unread}</strong> ongelezen {unread === 1 ? "melding" : "meldingen"}
-        </button>
-      </div>
 
       <div className="mw-layout">
       <div className="mw-main-col">
       <div className="mw-bar">
-        <div className="mw-add">
-          <Plus aria-hidden />
-          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && void add()}
-            placeholder="Nieuwe to-do, bijvoorbeeld: Briefing sturen morgen !!"
-            aria-label="Nieuwe to-do"
-            disabled={busy}
-          />
-        </div>
-        <div className="segmented" role="tablist" aria-label="Wat tonen">
-          {([["all", "Alles"], ["item", `Items (${counts.items})`], ["todo", `To-do's (${counts.todos})`]] as const).map(([k, label]) => (
-            <button key={k} type="button" role="tab" aria-selected={filter === k} className={"btn ghost small" + (filter === k ? " active" : "")} onClick={() => setFilter(k)}>
-              {label}
+        <div className="mw-filters" role="group" aria-label={tx("mijnWerk.toon")}>
+          {([["all", tx("mijnWerk.alles"), counts.items + counts.todos], ["item", tx("mijnWerk.items"), counts.items], ["todo", tx("mijnWerk.todos"), counts.todos]] as const).map(([k, label, n]) => (
+            <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {label} <span>{n}</span>
             </button>
           ))}
         </div>
+        <QuickTodo add={addTodo} busy={busy} />
       </div>
 
       {sections.length === 0 && (
@@ -334,11 +354,13 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
 
       {sections.map((s) => {
         const isOpen = open[s.key] ?? !s.collapsed;
+        // De twee periodes schuiven elke dag mee en lopen daardoor vaak over een zondag heen.
+        const label = s.range ? shortDate.formatRange(new Date(s.range.start + "T12:00:00"), new Date(s.range.end + "T12:00:00")) : s.label;
         return (
           <section key={s.key} className={`mw-section mw-${s.key}`}>
             <h2>
               <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [s.key]: !isOpen }))}>
-                {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {s.label} <span className="muted">{s.count}</span>
+                {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {label} <span className="muted">{s.count}</span>
               </button>
             </h2>
             {isOpen && (
@@ -348,7 +370,7 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
                   <li key={h.id} className="mw-row mw-head">
                     <span className="mw-head-icon" aria-hidden><Link2 /></span>
                     <div className="mw-main">
-                      <Link href={itemHref(h.id)} scroll={false} className="mw-title">{h.title}</Link>
+                      <ItemLink id={h.id} className="mw-title">{h.title}</ItemLink>
                       <div className="mw-meta">
                         <span className="muted">{tx("mijnWerk.itemKopje")}</span>
                         {foldButton(h.id, s.under[h.id]?.length ?? 0)}

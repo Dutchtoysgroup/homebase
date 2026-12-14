@@ -5,7 +5,7 @@ import { auditLog, pages } from "@/db/schema";
 import { AccessError, createPage, getPageAccess, getSidebar, listTrash, renamePage, trashPage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addOption, createDatabase, createRow, deleteRow, getDatabase, saveSchema, SchemaConflictError, updateRow } from "@/lib/databases";
 import { mapDatabase } from "@/lib/notion/convert";
-import { dbSchemaSchema } from "@/lib/db-model";
+import { dbSchemaSchema } from "@/lib/db-validation";
 
 const stamp = Date.now();
 let liv: CurrentUser, nikki: CurrentUser, admin: CurrentUser;

@@ -2,51 +2,38 @@
 
 import { t } from "@/lib/teksten";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { TYPE_ICONS } from "./property-icons";
 import {
-  ArrowUpRight,
-  Calendar,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  CircleChevronDown,
-  Clock,
   Copy,
   Eye,
   Filter as FilterIcon,
-  Fingerprint,
-  Hash,
   LayoutGrid,
   Link as LinkIcon,
   List,
   ListFilter,
-  Loader,
   Lock,
   LockOpen,
-  Mail,
-  MapPin,
-  Paperclip,
-  Timer,
   PaintBucket,
-  Phone,
   Plus,
   Rows3,
   Search,
-  Sigma,
   SlidersHorizontal,
-  SquareCheck,
   Table2,
   Trash2,
   Type,
-  UserRound,
-  Users,
   ArrowUpDown,
   X,
   Kanban,
   CalendarDays,
   ChartGantt,
   ClipboardList,
-  Undo2, NotebookText, CalendarCheck } from "lucide-react";
+  Undo2,
+  NotebookText,
+} from "lucide-react";
 import {
   NUMBER_FORMATS,
   NUMBER_SUMMARIES,
@@ -87,32 +74,6 @@ import { useDbExt } from "./context";
 // ---------------------------------------------------------------------------------------------
 // Typen
 // ---------------------------------------------------------------------------------------------
-
-export const TYPE_ICONS: Record<PropertyType, typeof Type> = {
-  text: Type,
-  number: Hash,
-  select: CircleChevronDown,
-  multiSelect: List,
-  status: Loader,
-  date: Calendar,
-  person: Users,
-  checkbox: SquareCheck,
-  url: LinkIcon,
-  phone: Phone,
-  email: Mail,
-  place: MapPin,
-  files: Paperclip,
-  timeTracking: Timer,
-  relation: ArrowUpRight,
-  rollup: Search,
-  formula: Sigma,
-  id: Fingerprint,
-  createdTime: Clock,
-  lastEditedTime: Clock,
-  completedTime: CalendarCheck,
-  createdBy: UserRound,
-  lastEditedBy: UserRound,
-};
 
 const TYPE_HINTS: Partial<Record<PropertyType, string>> = {
   relation: "Koppel items aan items in een ander bord",

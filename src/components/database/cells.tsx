@@ -359,7 +359,7 @@ function InlineInput({ property, value, onChange, people }: CellProps) {
         }}
       >
         <ValueDisplay property={property} value={value} people={people} />
-        {(value === null || value === "") && <span className="cell-empty">Leeg</span>}
+        {(value === null || value === "") && <span className="cell-empty">{t("veld.leeg")}</span>}
       </button>
     );
   }
@@ -386,8 +386,8 @@ function OptionsCell({ property, value, onChange, onCreateOption, people, fit }:
   const selected = multi ? ((value as string[] | null) ?? []) : value ? [value as string] : [];
   const [query, setQuery] = useState("");
   const options = property.options ?? [];
-  const filtered = options.filter((o) => o.name.toLowerCase().includes(query.toLowerCase()));
-  const exact = options.some((o) => o.name.toLowerCase() === query.trim().toLowerCase());
+  const filtered = query ? options.filter((o) => o.name.toLowerCase().includes(query.toLowerCase())) : options;
+  const exact = !!query && options.some((o) => o.name.toLowerCase() === query.trim().toLowerCase());
 
   const toggle = (id: string, close: () => void) => {
     if (multi) onChange(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
@@ -399,12 +399,12 @@ function OptionsCell({ property, value, onChange, onCreateOption, people, fit }:
 
   return (
     <Popover
-      label={`${property.name} kiezen`}
+      label={t("veld.kiezen", { naam: property.name })}
       triggerClassName="cell-button"
       trigger={
         <>
           <ValueDisplay property={property} value={value} people={people} fit={fit} />
-          {!selected.length && <span className="cell-empty">Leeg</span>}
+          {!selected.length && <span className="cell-empty">{t("veld.leeg")}</span>}
         </>
       }
       onClose={() => setQuery("")}
@@ -467,7 +467,27 @@ function OptionsCell({ property, value, onChange, onCreateOption, people, fit }:
  * daaronder de items per groep van het andere bord met hun status. Pijltjes en Enter werken; staat het item er nog
  * niet, dan maak je het meteen aan in het andere bord (als je daar mag bewerken).
  */
-function RelationCell({ property, value, onChange, people, fit }: CellProps) {
+function RelationCell(props: CellProps) {
+  const { property, value, people, fit } = props;
+  return (
+    <Popover
+      label={`${property.name} koppelen`}
+      triggerClassName="cell-button"
+      width={340}
+      trigger={
+        <>
+          <ValueDisplay property={property} value={value} people={people} fit={fit} />
+          {!(value as string[] | null)?.length && <span className="cell-empty">{t("veld.leeg")}</span>}
+        </>
+      }
+    >
+      <RelationPicker {...props} />
+    </Popover>
+  );
+}
+
+// Alleen een geopende cel heeft de (mogelijk duizenden) keuzes uit het andere bord nodig.
+function RelationPicker({ property, value, onChange }: CellProps) {
   const { related, reload } = useDbExt();
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
@@ -512,18 +532,7 @@ function RelationCell({ property, value, onChange, people, fit }: CellProps) {
   );
   let i = 0;
   return (
-    <Popover
-      label={`${property.name} koppelen`}
-      triggerClassName="cell-button"
-      width={340}
-      trigger={
-        <>
-          <ValueDisplay property={property} value={value} people={people} fit={fit} />
-          {!selected.length && <span className="cell-empty">Leeg</span>}
-        </>
-      }
-      onClose={() => (setQ(""), setActive(0))}
-    >
+    <>
       {!rel || !list ? (
         <p className="muted pop-note">Je hebt geen toegang tot het gekoppelde bord.</p>
       ) : (
@@ -582,7 +591,7 @@ function RelationCell({ property, value, onChange, people, fit }: CellProps) {
           )}
         </div>
       )}
-    </Popover>
+    </>
   );
 }
 
@@ -590,31 +599,33 @@ function PersonCell({ property, value, onChange, people }: CellProps) {
   const selected = (value as string[] | null) ?? [];
   return (
     <Popover
-      label={`${property.name} kiezen`}
+      label={t("veld.kiezen", { naam: property.name })}
       triggerClassName="cell-button"
       trigger={
         <>
           <ValueDisplay property={property} value={value} people={people} />
-          {!selected.length && <span className="cell-empty">Leeg</span>}
+          {!selected.length && <span className="cell-empty">{t("veld.leeg")}</span>}
         </>
       }
     >
-      <ul className="opt-list" role="listbox" aria-multiselectable>
-        {people.map((p) => (
-          <li key={p.id}>
-            <button
-              type="button"
-              role="option"
-              aria-selected={selected.includes(p.id)}
-              onClick={() => onChange(selected.includes(p.id) ? selected.filter((s) => s !== p.id) : [...selected, p.id])}
-            >
-              <span className="check">{selected.includes(p.id) ? <Check aria-hidden /> : null}</span>
-              <span className="person">{p.name}</span>
-              {p.awayUntil && <span className="person-away">{awayLabel(p.awayUntil)}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {() => (
+        <ul className="opt-list" role="listbox" aria-multiselectable>
+          {people.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={selected.includes(p.id)}
+                onClick={() => onChange(selected.includes(p.id) ? selected.filter((s) => s !== p.id) : [...selected, p.id])}
+              >
+                <span className="check">{selected.includes(p.id) ? <Check aria-hidden /> : null}</span>
+                <span className="person">{p.name}</span>
+                {p.awayUntil && <span className="person-away">{awayLabel(p.awayUntil)}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </Popover>
   );
 }
@@ -637,101 +648,103 @@ function DateCell({ property, value, onChange, people, fit }: CellProps) {
 
   return (
     <Popover
-      label={`${property.name} kiezen`}
+      label={t("veld.kiezen", { naam: property.name })}
       triggerClassName="cell-button"
       width={296}
       trigger={
         <>
           <ValueDisplay property={property} value={value} people={people} fit={fit} />
-          {!v && <span className="cell-empty">Leeg</span>}
+          {!v && <span className="cell-empty">{t("veld.leeg")}</span>}
         </>
       }
     >
-      <div className="date-panel">
-        <div className={"date-fields" + (withTime ? " with-time" : "")}>
-          <label className="date-field">
-            <span>{withEnd ? t("datum.van") : t("datum.datum")}</span>
-            <DateInput
-              value={dayPart(v?.start)}
-              onChange={(d) => {
-                const end = dayPart(v?.end);
-                set(d, withEnd ? (end && end >= d ? end : d) : null, withTime);
-              }}
-            />
-          </label>
-          {withTime && (
+      {() => (
+        <div className="date-panel">
+          <div className={"date-fields" + (withTime ? " with-time" : "")}>
             <label className="date-field">
-              <span>{t("datum.tijd")}</span>
-              <TimeInput
-                value={timePart(v?.start)}
-                required
-                disabled={!v}
-                onChange={(tm) => v && onChange({ ...v, start: `${dayPart(v.start)}T${tm}` })}
-              />
-            </label>
-          )}
-          {withEnd && (
-            <label className="date-field">
-              <span>{t("datum.totEnMet")}</span>
+              <span>{withEnd ? t("datum.van") : t("datum.datum")}</span>
               <DateInput
-                value={dayPart(v?.end)}
-                min={dayPart(v?.start)}
-                disabled={!v}
-                onChange={(d) => v && set(dayPart(v.start), d || null, withTime)}
+                value={dayPart(v?.start)}
+                onChange={(d) => {
+                  const end = dayPart(v?.end);
+                  set(d, withEnd ? (end && end >= d ? end : d) : null, withTime);
+                }}
               />
             </label>
-          )}
-          {withEnd && withTime && (
-            <label className="date-field">
-              <span>{t("datum.tijd")}</span>
-              <TimeInput
-                value={timePart(v?.end)}
-                required
-                disabled={!v?.end}
-                onChange={(tm) => v?.end && onChange({ ...v, end: `${dayPart(v.end)}T${tm}` })}
+            {withTime && (
+              <label className="date-field">
+                <span>{t("datum.tijd")}</span>
+                <TimeInput
+                  value={timePart(v?.start)}
+                  required
+                  disabled={!v}
+                  onChange={(tm) => v && onChange({ ...v, start: `${dayPart(v.start)}T${tm}` })}
+                />
+              </label>
+            )}
+            {withEnd && (
+              <label className="date-field">
+                <span>{t("datum.totEnMet")}</span>
+                <DateInput
+                  value={dayPart(v?.end)}
+                  min={dayPart(v?.start)}
+                  disabled={!v}
+                  onChange={(d) => v && set(dayPart(v.start), d || null, withTime)}
+                />
+              </label>
+            )}
+            {withEnd && withTime && (
+              <label className="date-field">
+                <span>{t("datum.tijd")}</span>
+                <TimeInput
+                  value={timePart(v?.end)}
+                  required
+                  disabled={!v?.end}
+                  onChange={(tm) => v?.end && onChange({ ...v, end: `${dayPart(v.end)}T${tm}` })}
+                />
+              </label>
+            )}
+          </div>
+          <div className="date-toggles">
+            <label className="date-toggle">
+              <input
+                type="checkbox"
+                checked={withEnd}
+                onChange={(e) => {
+                  setWithEnd(e.target.checked);
+                  if (v) set(dayPart(v.start), e.target.checked ? dayPart(v.start) : null, withTime);
+                }}
               />
+              <span>{t("datum.einddatum")}</span>
             </label>
-          )}
-        </div>
-        <div className="date-toggles">
-          <label className="date-toggle">
-            <input
-              type="checkbox"
-              checked={withEnd}
-              onChange={(e) => {
-                setWithEnd(e.target.checked);
-                if (v) set(dayPart(v.start), e.target.checked ? dayPart(v.start) : null, withTime);
-              }}
-            />
-            <span>{t("datum.einddatum")}</span>
-          </label>
-          <label className="date-toggle">
-            <input
-              type="checkbox"
-              checked={withTime}
-              onChange={(e) => {
-                setWithTime(e.target.checked);
-                if (v) set(dayPart(v.start), withEnd ? dayPart(v.end) : null, e.target.checked);
-              }}
-            />
-            <span>{t("datum.metTijd")}</span>
-          </label>
-        </div>
-        <div className="date-actions">
-          <button type="button" className="btn ghost small" onClick={() => {
-              const today = new Date().toLocaleDateString("sv-SE");
-              const end = dayPart(v?.end);
-              set(today, withEnd ? (end > today ? end : today) : null, withTime);
-            }}>
-            {t("datum.vandaag")}
-          </button>
-          {v && (
-            <button type="button" className="btn ghost small danger" onClick={() => onChange(null)}>
-              {t("datum.wissen")}
+            <label className="date-toggle">
+              <input
+                type="checkbox"
+                checked={withTime}
+                onChange={(e) => {
+                  setWithTime(e.target.checked);
+                  if (v) set(dayPart(v.start), withEnd ? dayPart(v.end) : null, e.target.checked);
+                }}
+              />
+              <span>{t("datum.metTijd")}</span>
+            </label>
+          </div>
+          <div className="date-actions">
+            <button type="button" className="btn ghost small" onClick={() => {
+                const today = new Date().toLocaleDateString("sv-SE");
+                const end = dayPart(v?.end);
+                set(today, withEnd ? (end > today ? end : today) : null, withTime);
+              }}>
+              {t("datum.vandaag")}
             </button>
-          )}
+            {v && (
+              <button type="button" className="btn ghost small danger" onClick={() => onChange(null)}>
+                {t("datum.wissen")}
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </Popover>
   );
 }

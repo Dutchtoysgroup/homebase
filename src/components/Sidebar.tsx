@@ -1,7 +1,8 @@
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/Preload";
 import { BookOpen, Download, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Timer, NotebookText, Inbox } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
+import { MobileNav } from "./MobileNav";
 import { NotificationBell } from "./NotificationBell";
 import { FeedbackButton } from "./FeedbackButton";
 import { feedbackEnabled } from "@/lib/feedback";
@@ -41,13 +42,13 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
   // Gedeelde pagina's die geen bord zijn; gedeelde borden staan op Borden.
   const sharedPages = data.sharedWithMe.filter((p) => !p.board);
   const boardGroups = boardNavFromSidebar(data);
-  return (
+  const sidebar = (
     <nav className="sidebar" aria-label="Werkplek">
       <div className="brand-row">
-        <Link href="/" className="brand" aria-label="Homebase, naar je werkplek">
+        <WorkspaceLink href="/mijn-werk" className="brand" aria-label={t("navigatie.home")}>
           <HomebaseMark size={26} title="" />
           <span>Homebase</span>
-        </Link>
+        </WorkspaceLink>
         <NotificationBell initialUnread={unread} />
       </div>
 
@@ -98,9 +99,9 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <section className="side-section" key={space.id}>
           <h4>
             {/* V3: de naam opent het teamoverzicht. */}
-            <Link href={`/ruimte/${space.id}`} className="side-section-name" title={t("teamOverzicht.titel")}>{space.icon && <span className="side-section-icon" aria-hidden>{space.icon}</span>}{space.name}</Link>
+            <WorkspaceLink href={`/ruimte/${space.id}`} className="side-section-name" title={t("teamOverzicht.titel")}>{space.icon && <span className="side-section-icon" aria-hidden>{space.icon}</span>}{space.name}</WorkspaceLink>
             <span className="side-section-tools">
-              <Link href={`/ruimte/${space.id}`} className="add-btn" aria-label={`Teamoverzicht en leden van ${space.name}`} title="Teamoverzicht en leden"><Users aria-hidden /></Link>
+              <WorkspaceLink href={`/ruimte/${space.id}`} className="add-btn" aria-label={`Teamoverzicht en leden van ${space.name}`} title="Teamoverzicht en leden"><Users aria-hidden /></WorkspaceLink>
               {can.edit(level) && (
                 <form action={newPage}>
                   <input type="hidden" name="spaceId" value={space.id} />
@@ -144,5 +145,11 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         </div>
       </div>
     </nav>
+  );
+  return (
+    <>
+      <MobileNav initialUnread={unread} />
+      {sidebar}
+    </>
   );
 }

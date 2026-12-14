@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/Preload";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChevronRight, FileText, Kanban, MoreHorizontal, Plus, Table2 } from "lucide-react";
@@ -182,7 +182,7 @@ export function PageTree({
                     onDone={() => setRenaming(null)}
                   />
                 ) : (
-                  <Link href={`/p/${item.id}`} className="side-link" aria-current={item.id === activeId ? "page" : undefined}>
+                  <WorkspaceLink editor={item.kind !== "database"} href={`/p/${item.id}`} className="side-link" aria-current={item.id === activeId ? "page" : undefined}>
                     {item.icon ? (
                       <span className="page-emoji" aria-hidden>{item.icon}</span>
                     ) : item.board ? (
@@ -193,7 +193,7 @@ export function PageTree({
                       <FileText className="icon" aria-hidden />
                     )}
                     <span>{name}</span>
-                  </Link>
+                  </WorkspaceLink>
                 )}
                 <span className="tree-tools">
                   <button

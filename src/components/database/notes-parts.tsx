@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "@/lib/teksten";
+import { showToast } from "@/components/Toast";
 import { ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, ListChecks, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Tag, Trash2 } from "lucide-react";
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
 import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, sameRepeat, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
@@ -43,28 +44,53 @@ export function DueLabel({ due, today, done }: { due: string | null; today: stri
   return <span className={"tt-due" + (state ? ` ${state}` : "")}>{dayLabel(day, today)}{time}</span>;
 }
 
-export function QuickAdd({ value, onChange, onSubmit, placeholder, inputRef }: { value: string; onChange: (v: string) => void; onSubmit: (title: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement> }) {
+/** De snelle invoer heeft geen invloed op de lijst tot je op Enter drukt. Bij een lijstwissel
+ * blijft het veld gemonteerd, zodat een half getypte titel niet verdwijnt. */
+export function QuickAdd({ onSubmit, placeholder, inputRef, hidden, shortcut }: {
+  onSubmit: (title: string, mayOpen: () => boolean) => Promise<boolean>;
+  placeholder: string;
+  inputRef?: React.Ref<HTMLInputElement>;
+  hidden?: boolean;
+  shortcut?: boolean;
+}) {
+  // Bij snel invoeren staat de volgende titel al klaar voordat de server de vorige heeft
+  // bevestigd. Verwerk ze op volgorde en gebruik de gekozen lijst op het moment van Enter.
+  const queue = useRef(Promise.resolve());
+  // Zodra iemand verder typt, mag de vorige notitie de cursor niet meer overnemen.
+  // De invoer kan alweer leeg zijn na een tweede Enter, dus kijk niet alleen naar de waarde.
+  const revision = useRef(0);
   return (
-    <form
-      className="tt-add"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const t = value.trim();
-        if (!t) return;
-        onChange("");
-        onSubmit(t);
-      }}
-    >
+    <div className="tt-add" hidden={hidden}>
       <Plus aria-hidden className="tt-add-icon" />
       <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
         ref={inputRef}
         className="tt-input"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
+        disabled={hidden}
         placeholder={placeholder}
-        aria-label={`${placeholder} (Enter)`}
+        enterKeyHint="done"
+        onInput={() => { revision.current++; }}
+        onPointerDown={() => { revision.current++; }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.nativeEvent.isComposing || hidden) return;
+          e.preventDefault();
+          const input = e.currentTarget;
+          const title = input.value.trim();
+          if (!title) return;
+          const submitted = ++revision.current;
+          const mayOpen = () => input.isConnected && revision.current === submitted
+            && (document.activeElement === input || document.activeElement === document.body);
+          input.value = "";
+          queue.current = queue.current.then(async () => {
+            if (await onSubmit(title, mayOpen).catch(() => false)) return;
+            if (!input.value) input.value = title;
+            showToast(t("notities.opslaanFout", { titel: title }), { error: true });
+          });
+        }}
+        aria-keyshortcuts={shortcut ? "T" : undefined}
+        aria-label={t("notities.invoer", { actie: placeholder })}
       />
-    </form>
+      {shortcut && <kbd aria-hidden>T</kbd>}
+    </div>
   );
 }
 

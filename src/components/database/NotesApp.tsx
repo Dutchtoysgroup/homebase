@@ -1,12 +1,14 @@
 "use client";
 
-import Link from "next/link";
+import { Database } from "lucide-react";
+import { WorkspaceLink } from "@/components/Preload";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { notesViewOf } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
+import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
 import { CALENDAR_LIST, TODO_LIST, type NoteItem } from "@/lib/notes-model";
 import { getAssignedTasks, getSharedNotes, setShowAssigned, setTodoItem } from "@/app/actions";
-import { TickTickView, type AssignedSource, type ItemLinksSource, type SharedSource, type TodoSource } from "./TickTickView";
+import { TickTickView, type AssignedSource, type ItemLinksSource, type NotesProps, type SharedSource, type TodoSource } from "./TickTickView";
 import { t } from "@/lib/teksten";
 import { useDatabase, useUndoShortcut, type DatabaseApi } from "./useDatabase";
 import { showToast } from "@/components/Toast";
@@ -20,7 +22,7 @@ const ASSIGNED_REFRESH_MS = 60_000;
  */
 export function NotesApp({
   databaseId,
-  initial,
+  initial: start,
   todo: todoInitial,
   calendar: calendarInitial,
   extraPreviews,
@@ -29,11 +31,12 @@ export function NotesApp({
   showAssigned: showInitial,
   personal,
   itemLinks: itemLinksInitial = {},
+  initialReminders,
   initialSelected,
   initialList,
 }: {
   databaseId: string;
-  initial: DatabaseData;
+  initial: InitialBoard;
   todo: DatabaseData | null;
   calendar: DatabaseData | null;
   extraPreviews?: Record<string, string>;
@@ -45,9 +48,11 @@ export function NotesApp({
   personal: boolean;
   /** To-do's bij een item (1.50): per eigen to-do het item waar hij bij hoort. */
   itemLinks?: Record<string, { id: string; title: string }>;
+  initialReminders?: NotesProps["initialReminders"];
   initialSelected: string | null;
   initialList: string | null;
 }) {
+  const initial = useMemo(() => unpackBoard(start), [start]);
   const api = useDatabase(databaseId, initial);
   // Hooks altijd in dezelfde volgorde: zonder To Do of Kalender een lege, ongebruikte bron.
   const todoApi = useDatabase(todoInitial?.id ?? EMPTY, todoInitial ?? undefined, { enabled: Boolean(todoInitial) });
@@ -99,7 +104,9 @@ export function NotesApp({
     },
     [reloadAssigned],
   );
-  const assignedSource: AssignedSource | undefined = personal ? { show, items: assigned, previews: extraPreviews, reload: reloadAssigned, onToggle } : undefined;
+  const assignedSource = useMemo<AssignedSource | undefined>(() =>
+    personal ? { show, items: assigned, previews: extraPreviews, reload: reloadAssigned, onToggle } : undefined,
+    [personal, show, assigned, extraPreviews, reloadAssigned, onToggle]);
 
   // Gedeelde notities: ook van de server, mee met de toegewezen taken bijgewerkt.
   const [shared, setShared] = useState(sharedInitial);
@@ -123,7 +130,9 @@ export function NotesApp({
       window.removeEventListener("focus", refresh);
     };
   }, [personal, reloadShared]);
-  const sharedSource: SharedSource | undefined = personal ? { items: shared.items, mine: shared.mine, previews: { ...extraPreviews, ...sharedPreviews }, reload: reloadShared } : undefined;
+  const sharedSource = useMemo<SharedSource | undefined>(() =>
+    personal ? { items: shared.items, mine: shared.mine, previews: { ...extraPreviews, ...sharedPreviews }, reload: reloadShared } : undefined,
+    [personal, shared, extraPreviews, sharedPreviews, reloadShared]);
 
   // To-do's bij een item (1.50): direct bijwerken, met Ongedaan maken; bij een fout terug naar hoe het was.
   const [links, setLinks] = useState(itemLinksInitial);
@@ -184,12 +193,21 @@ export function NotesApp({
         assigned={assignedSource}
         shared={sharedSource}
         itemLinks={itemLinksSource}
+        initialReminders={initialReminders}
         initialSelected={initialSelected}
         initialList={initialList}
       />
-      <p className="notes-foot muted">
-        <Link href={`/p/${databaseId}`}>{data.title || "Notities"} als database openen</Link> · N nieuw · T snel toevoegen (met !hoog, morgen of elke maandag) · / zoeken · ↑↓ wisselen · spatie afvinken · Esc terug
-      </p>
+      <footer className="notes-foot muted">
+        <WorkspaceLink href={`/p/${databaseId}`}>
+          <Database aria-hidden /> {t("notities.openDatabase", { naam: data.title || t("notities.naam") })}
+        </WorkspaceLink>
+        <ul aria-label={t("notities.sneltoetsen")}>
+          {data.canEdit && <li title={t("notities.snelUitleg")}><kbd>T</kbd> {t("notities.snel")}</li>}
+          <li><kbd>↑↓</kbd> {t("notities.wisselen")}</li>
+          <li><kbd>{t("notities.spatie")}</kbd> {t("notities.afvinken")}</li>
+          <li><kbd>Esc</kbd> {t("notities.terug")}</li>
+        </ul>
+      </footer>
     </>
   );
 }

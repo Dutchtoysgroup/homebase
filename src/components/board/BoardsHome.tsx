@@ -1,210 +1,189 @@
 "use client";
 
-import Link from "next/link";
-import { useMemo, useState } from "react";
-import { Archive, Kanban, Plus, Search, Star } from "lucide-react";
-import { newBoardAction } from "@/app/actions";
+import { WorkspaceLink } from "@/components/Preload";
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Archive, ChevronDown, Kanban, LockKeyhole, Plus, Search, Star, Users } from "lucide-react";
 import type { BoardSpace, BoardSummary } from "@/lib/board-list";
-import { SubmitButton } from "@/components/SubmitButton";
-import { HUB_DEFS, HUB_TEMPLATES, type HubTemplateId } from "@/lib/hub-templates";
 import { t } from "@/lib/teksten";
 
-/** Het scherm Borden: zoeken, sorteren, favorieten bovenaan, per ruimte een lijst, en een nieuw bord maken. */
+const loadForm = () => import("./NewBoardForm");
+const NewBoardForm = lazy(loadForm);
+const prepareForm = () => { void loadForm().catch(() => {}); };
 
 type Sort = "naam" | "recent";
 
-const when = (iso: string) => {
-  const d = new Date(iso);
-  const days = Math.floor((Date.now() - d.getTime()) / 86_400_000);
-  if (days < 1) return d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
-  if (days < 7) return d.toLocaleDateString("nl-NL", { weekday: "long" });
-  return d.toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
-};
+const timeZone = "Europe/Amsterdam";
+const calendar = new Intl.DateTimeFormat("sv-SE", { timeZone });
+const time = new Intl.DateTimeFormat("nl-NL", { timeZone, hour: "2-digit", minute: "2-digit" });
+const weekday = new Intl.DateTimeFormat("nl-NL", { timeZone, weekday: "long" });
+const shortDate = new Intl.DateTimeFormat("nl-NL", { timeZone, day: "numeric", month: "short" });
+const fullDate = new Intl.DateTimeFormat("nl-NL", { timeZone, dateStyle: "long", timeStyle: "short" });
 
-function BoardRow({ b, me }: { b: BoardSummary; me: string }) {
+// Gebruik op de server en in de browser dezelfde kalenderdag, ook rond middernacht en bij zomertijd.
+function when(iso: string, today: number) {
+  const d = new Date(iso);
+  const days = (today - Date.parse(calendar.format(d))) / 86_400_000;
+  return (days <= 0 ? time : days < 7 ? weekday : shortDate).format(d);
+}
+
+const countText = (n: number) => n === 1 ? t("borden.een") : t("borden.aantal", { n });
+
+const BoardRow = memo(function BoardRow({ b, me, today }: { b: BoardSummary; me: string; today: number }) {
+  const updated = t("borden.bijgewerkt", { wanneer: fullDate.format(new Date(b.updatedAt)) });
+  const numbers = { n: b.open, totaal: b.items };
   return (
     <li className="boards-row">
-      <Link href={`/p/${b.id}`} className="boards-link">
-        <span className="boards-icon" aria-hidden>{b.icon ?? <Kanban />}</span>
+      <WorkspaceLink board href={`/p/${b.id}`} className="boards-link">
         <span className="boards-name">
-          <span className="boards-title">{b.title}</span>
-          <span className="boards-sub muted">
-            {b.ownerId === me ? t("borden.eigenaarJij") : t("borden.eigenaar", { naam: b.ownerName })}
-            {b.parentTitle && <> · {t("borden.opPagina", { pagina: b.parentTitle })}</>}
+          <span className="boards-icon" aria-hidden>{b.icon ?? <Kanban />}</span>
+          <span className="boards-description">
+            <span className="boards-title">
+              <strong title={b.title}>{b.title}</strong>
+              {b.favorite && <Star className="boards-fav" aria-label={t("borden.favorieten")} />}
+            </span>
+            <span className="boards-sub muted">
+              {b.ownerId === me ? t("borden.eigenaarJij") : t("borden.eigenaar", { naam: b.ownerName })}
+              {b.parentTitle && <> · {t("borden.opPagina", { pagina: b.parentTitle })}</>}
+            </span>
           </span>
         </span>
-        {b.favorite && <Star className="boards-fav" aria-label={t("borden.favorieten")} />}
-      </Link>
-      <span className="boards-stats">
-        <span className="muted">{t("borden.open", { n: b.open })}</span>
-        {b.late > 0 && <span className="boards-late">{t("borden.telaat", { n: b.late })}</span>}
-        {b.mine > 0 && <span className="boards-mine">{t("borden.vanMij", { n: b.mine })}</span>}
-        <time className="muted boards-when" dateTime={b.updatedAt}>{when(b.updatedAt)}</time>
-      </span>
+        <span className="boards-open">
+          {b.items ? <>
+            <span className="boards-wide" aria-hidden>{t("borden.deel", numbers)}</span>
+            <span className="boards-label">{t("borden.deelOpen", numbers)}</span>
+            <span className="boards-meter" aria-hidden><span style={{ width: `${100 * b.open / b.items}%` }} /></span>
+          </> : t("borden.leeg")}
+        </span>
+        <span className={"boards-mine" + (b.mine ? " has-items" : "")}>
+          <span className="boards-wide" aria-hidden>{b.mine || "–"}</span>
+          <span className="boards-label">{t("borden.vanMij", { n: b.mine })}</span>
+        </span>
+        <span className={"boards-late" + (b.late ? " has-items" : "")}>
+          <span className="boards-wide" aria-hidden>{b.late || "–"}</span>
+          <span className="boards-label">{t("borden.telaat", { n: b.late })}</span>
+        </span>
+        <time className="muted boards-when" dateTime={b.updatedAt} title={updated} aria-label={updated}>{when(b.updatedAt, today)}</time>
+      </WorkspaceLink>
     </li>
+  );
+});
+
+function Heading({ children, count }: { children: ReactNode; count: number }) {
+  return (
+    <div className="boards-heading">
+      <h2>{children}<span className="boards-count muted">{countText(count)}</span></h2>
+      {count > 0 && <>
+        <span>{t("borden.kopOpen")}</span>
+        <span>{t("borden.kopVanJou")}</span>
+        <span>{t("borden.kopTeLaat")}</span>
+        <span>{t("borden.kopBijgewerkt")}</span>
+      </>}
+    </div>
   );
 }
 
-export function BoardsHome({ spaces: all, startNew, me }: { spaces: BoardSpace[]; startNew: boolean; me: string }) {
-  // Gearchiveerde borden (R40) staan apart, onderaan en dicht.
-  const spaces = useMemo(() => all.map((s) => ({ ...s, boards: s.boards.filter((b) => !b.archivedAt) })), [all]);
-  const archivedAll = useMemo(() => all.flatMap((s) => s.boards.filter((b) => b.archivedAt)), [all]);
+/** Favorieten staan ook in hun eigen ruimte. Tel een bord maar één keer mee in de kop. */
+export function BoardsHome({ spaces, startNew, me, now }: { spaces: BoardSpace[]; startNew: boolean; me: string; now: number }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("naam");
-  const creatable = spaces.filter((s) => s.canCreate && s.id);
+  const search = useRef<HTMLInputElement>(null);
+  const order = useRef<HTMLSelectElement>(null);
+  useLayoutEffect(() => {
+    // De browser kan al invoer hebben ontvangen terwijl de app nog laadde.
+    if (search.current?.value) setQ(search.current.value);
+    if (order.current?.value === "recent") setSort("recent");
+  }, []);
+  const creatable = useMemo(() => spaces.filter((s) => s.canCreate && s.id), [spaces]);
   const [adding, setAdding] = useState(startNew && creatable.length > 0);
-
+  const today = Date.parse(calendar.format(now));
   const needle = q.trim().toLocaleLowerCase("nl");
-  const order = useMemo(
-    () => (list: BoardSummary[]) =>
-      [...list]
-        .filter((b) => !needle || b.title.toLocaleLowerCase("nl").includes(needle) || (b.parentTitle ?? "").toLocaleLowerCase("nl").includes(needle))
-        .sort(sort === "recent" ? (a, b) => b.updatedAt.localeCompare(a.updatedAt) : (a, b) => a.title.localeCompare(b.title, "nl")),
-    [needle, sort],
+  const { shown, favorites, archived, total, mine } = useMemo(() => {
+    const compare = sort === "recent"
+      ? (a: BoardSummary, b: BoardSummary) => b.updatedAt.localeCompare(a.updatedAt)
+      : (a: BoardSummary, b: BoardSummary) => a.title.localeCompare(b.title, "nl");
+    const favorites: BoardSummary[] = [];
+    const archived: BoardSummary[] = [];
+    let total = 0;
+    let mine = 0;
+    const shown = spaces.map((s) => {
+      const boards: BoardSummary[] = [];
+      for (const b of s.boards) {
+        if (needle && !b.title.toLocaleLowerCase("nl").includes(needle) && !b.parentTitle?.toLocaleLowerCase("nl").includes(needle)) continue;
+        if (b.archivedAt) {
+          archived.push(b);
+          continue;
+        }
+        boards.push(b);
+        if (b.favorite) favorites.push(b);
+        total++;
+        mine += b.mine;
+      }
+      return { ...s, boards: boards.sort(compare) };
+    }).filter((s) => !needle || s.boards.length);
+    return { shown, favorites: favorites.sort(compare), archived: archived.sort(compare), total, mine };
+  }, [needle, sort, spaces]);
+
+  const list = (boards: BoardSummary[]) => (
+    <ul className="boards-list">{boards.map((b) => <BoardRow key={b.id} b={b} me={me} today={today} />)}</ul>
   );
-  const favorites = order(spaces.flatMap((s) => s.boards.filter((b) => b.favorite)));
-  const archived = order(archivedAll);
-  const shown = spaces.map((s) => ({ ...s, boards: order(s.boards) })).filter((s) => !needle || s.boards.length);
-  const total = shown.reduce((n, s) => n + s.boards.length, 0);
 
   return (
     <>
-      <div className="boards-bar">
-        <label className="boards-search">
-          <Search aria-hidden />
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("borden.zoeken")} aria-label={t("borden.zoeken")} />
-        </label>
-        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sorteren">
-          <option value="naam">Op naam</option>
-          <option value="recent">Laatst bijgewerkt</option>
-        </select>
+      <header className="page-head boards-head">
+        <h1>{t("borden.titel")}</h1>
         {creatable.length > 0 && (
-          <button type="button" className="btn primary" onClick={() => setAdding((a) => !a)} aria-expanded={adding}>
+          <button type="button" className="btn primary" onMouseEnter={prepareForm} onFocus={prepareForm}
+            onClick={() => setAdding((a) => !a)} aria-expanded={adding}>
             <Plus aria-hidden /> {t("borden.nieuw")}
           </button>
         )}
+        <p className="muted" role="status">{countText(total)} · {mine === 1 ? t("borden.eenVanJou") : t("borden.openVanJou", { n: mine })}</p>
+      </header>
+      {adding && (
+        <Suspense fallback={<p role="status">{t("borden.laden")}</p>}>
+          <NewBoardForm creatable={creatable} close={() => setAdding(false)} />
+        </Suspense>
+      )}
+
+      <div className="boards-bar">
+        <label className="boards-search">
+          <Search aria-hidden />
+          <input ref={search} type="search" onChange={(e) => setQ(e.target.value)} placeholder={t("borden.zoeken")} aria-label={t("borden.zoeken")} />
+        </label>
+        <select ref={order} defaultValue="naam" onChange={(e) => setSort(e.target.value as Sort)} aria-label={t("werkbalk.sorteren")}>
+          <option value="naam">{t("borden.opNaam")}</option>
+          <option value="recent">{t("borden.opDatum")}</option>
+        </select>
       </div>
 
-      {adding && <NewBoardForm creatable={creatable} close={() => setAdding(false)} />}
-
-      {needle && total === 0 && <p className="muted">{t("borden.geenGevonden", { q })}</p>}
+      {needle && total === 0 && !archived.length && <p className="muted">{t("borden.geenGevonden", { q })}</p>}
 
       {favorites.length > 0 && (
-        <section className="section" aria-labelledby="borden-fav">
-          <h2 id="borden-fav"><Star aria-hidden /> {t("borden.favorieten")}</h2>
-          <ul className="boards-list">{favorites.map((b) => <BoardRow key={b.id} b={b} me={me} />)}</ul>
+        <section className="section" aria-label={t("borden.favorieten")}>
+          <Heading count={favorites.length}><Star className="boards-fav" aria-hidden /> {t("borden.favorieten")}</Heading>
+          {list(favorites)}
         </section>
       )}
 
       {shown.map((s) => (
-        <section className="section" key={s.id ?? "gedeeld"} aria-labelledby={`borden-${s.id ?? "gedeeld"}`}>
-          <h2 id={`borden-${s.id ?? "gedeeld"}`}>
-            {s.icon && <span aria-hidden>{s.icon}</span>} {s.name}
-            <span className="boards-count muted">{s.boards.length === 1 ? t("borden.een") : t("borden.aantal", { n: s.boards.length })}</span>
-          </h2>
-          {s.boards.length ? <ul className="boards-list">{s.boards.map((b) => <BoardRow key={b.id} b={b} me={me} />)}</ul> : <p className="muted">{t("borden.geen")}</p>}
+        <section className="section" key={s.id ?? "gedeeld"} aria-label={s.name}>
+          <Heading count={s.boards.length}>
+            {s.icon ? <span aria-hidden>{s.icon}</span> : s.kind === "private" ? <LockKeyhole aria-hidden /> : <Users aria-hidden />}
+            {s.name}
+          </Heading>
+          {s.boards.length ? list(s.boards) : <p className="muted">{t("borden.geen")}</p>}
         </section>
       ))}
 
       {archived.length > 0 && (
         <details className="section boards-archive" open={!!needle}>
           <summary>
-            <h2><Archive aria-hidden /> {t("borden.gearchiveerd")} <span className="boards-count muted">{archived.length === 1 ? t("borden.een") : t("borden.aantal", { n: archived.length })}</span></h2>
+            <Heading count={archived.length}><ChevronDown aria-hidden /><Archive aria-hidden /> {t("borden.gearchiveerd")}</Heading>
           </summary>
           <p className="muted">{t("borden.gearchiveerdUitleg")}</p>
-          <ul className="boards-list">{archived.map((b) => <BoardRow key={b.id} b={b} me={me} />)}</ul>
+          {list(archived)}
         </details>
       )}
     </>
-  );
-}
-
-/**
- * Nieuw bord met een galerij (plan 4.9): een leeg bord, of een sjabloon. Bij een sjabloon kies je alleen het bord, of
- * de hele omgeving: een pagina met de borden, het formulier en de automatiseringen.
- */
-function NewBoardForm({ creatable, close }: { creatable: BoardSpace[]; close: () => void }) {
-  const [template, setTemplate] = useState<HubTemplateId | "">("");
-  const [scope, setScope] = useState<"board" | "hub">("board");
-  const [title, setTitle] = useState("");
-  const [touched, setTouched] = useState(false);
-  const def = template ? HUB_DEFS[template] : null;
-  const defaultTitle = (tpl: HubTemplateId | "", sc: "board" | "hub") => (tpl ? (sc === "hub" ? HUB_DEFS[tpl].name : HUB_DEFS[tpl].boards[0].title) : "");
-  const pick = (tpl: HubTemplateId | "", sc = scope) => {
-    setTemplate(tpl);
-    setScope(sc);
-    if (!touched) setTitle(defaultTitle(tpl, sc));
-  };
-  return (
-    <form action={newBoardAction} className="boards-new card">
-      <fieldset className="boards-gallery">
-        <legend>{t("galerij.kies")}</legend>
-        <label className={"gallery-card" + (template === "" ? " on" : "")}>
-          <input type="radio" name="template" value="" checked={template === ""} onChange={() => pick("")} />
-          <span className="gallery-icon" aria-hidden><Kanban /></span>
-          <b>{t("galerij.leeg")}</b>
-          <span className="muted">{t("galerij.leegUitleg")}</span>
-        </label>
-        {HUB_TEMPLATES.map((id) => (
-          <label key={id} className={"gallery-card" + (template === id ? " on" : "")}>
-            <input type="radio" name="template" value={id} checked={template === id} onChange={() => pick(id)} />
-            <span className="gallery-icon" aria-hidden>{HUB_DEFS[id].icon}</span>
-            <b>{HUB_DEFS[id].name}</b>
-            <span className="muted">{HUB_DEFS[id].description}</span>
-          </label>
-        ))}
-      </fieldset>
-      {def && (
-        <fieldset className="boards-scope">
-          <legend className="sr-only">{t("galerij.watMaken")}</legend>
-          <label>
-            <input type="radio" name="scope" value="board" checked={scope === "board"} onChange={() => pick(template, "board")} />
-            <span>
-              <b>{t("galerij.alleenBord", { bord: def.boards[0].title })}</b>
-              <span className="muted small">{t("galerij.alleenBordUitleg", { kolommen: def.boards[0].columns.map((c) => c.name).join(", "), n: def.boards[0].recipes.length })}</span>
-            </span>
-          </label>
-          <label>
-            <input type="radio" name="scope" value="hub" checked={scope === "hub"} onChange={() => pick(template, "hub")} />
-            <span>
-              <b>{t("galerij.hub")}</b>
-              <span className="muted small">
-                {t("galerij.hubUitleg", {
-                  borden: def.boards.map((b) => b.title).join(" en "),
-                  n: def.boards.reduce((n, b) => n + b.recipes.length, 0),
-                  formulier: def.boards.some((b) => b.form) ? t("galerij.metFormulier") : "",
-                })}
-              </span>
-            </span>
-          </label>
-        </fieldset>
-      )}
-      <label>
-        <span>{scope === "hub" && def ? t("galerij.naamPagina") : t("borden.naam")}</span>
-        <input
-          name="title"
-          required={!def}
-          maxLength={200}
-          value={title}
-          onChange={(e) => {
-            setTitle(e.target.value);
-            setTouched(true);
-          }}
-          placeholder={def ? defaultTitle(template, scope) : "Bijvoorbeeld Campagneplanning"}
-        />
-      </label>
-      <label>
-        <span>{t("borden.ruimte")}</span>
-        <select name="spaceId" defaultValue={creatable[0]?.id ?? ""}>
-          {creatable.map((s) => (
-            <option key={s.id} value={s.id!}>{s.name}</option>
-          ))}
-        </select>
-      </label>
-      <div className="boards-new-actions">
-        <button type="button" className="btn ghost" onClick={close}>{t("borden.annuleren")}</button>
-        <SubmitButton className="btn primary">{scope === "hub" && def ? t("galerij.hubMaken") : t("borden.maken")}</SubmitButton>
-      </div>
-    </form>
   );
 }

@@ -1,8 +1,9 @@
 "use client";
 
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/Preload";
+import { t } from "@/lib/teksten";
 import { useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   addDays,
   dayKey,
@@ -21,6 +22,7 @@ import {
 import { Cell, Chip, ValueDisplay, formatDay, type People } from "./cells";
 import { AddPropertyButton, PropertyHeader } from "./menus";
 import type { DatabaseApi } from "./useDatabase";
+import { CommentCount } from "./CommentCount";
 import { useDbExt } from "./context";
 import { ViewTools } from "./toolbar-slot";
 
@@ -65,17 +67,6 @@ function NewRowInput({ onCreate, onCancel, placeholder = "Naam…" }: { onCreate
   );
 }
 
-/** Tekstballonnetje met het aantal open gesprekken op een item, zoals in Monday; opent de updates in het zijpaneel. */
-export function CommentCount({ rowId }: { rowId: string }) {
-  const n = useDbExt().commentCounts?.[rowId];
-  if (!n) return null;
-  return (
-    <Link href={`?item=${rowId}&tab=updates`} scroll={false} className="comment-count" title={`${n} open ${n === 1 ? "gesprek" : "gesprekken"}`} aria-label={`${n} open ${n === 1 ? "gesprek" : "gesprekken"}`}>
-      <MessageSquare aria-hidden />{n}
-    </Link>
-  );
-}
-
 function TitleCell({ row, editable, onRename }: { row: Row; editable: boolean; onRename: (t: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(row.title);
@@ -102,7 +93,7 @@ function TitleCell({ row, editable, onRename }: { row: Row; editable: boolean; o
         />
       ) : (
         <>
-          <Link href={`/p/${row.id}`} className="row-link">{row.title || "Naamloos"}</Link>
+          <WorkspaceLink editor href={`/p/${row.id}`} className="row-link">{row.title || t("item.naamloos")}</WorkspaceLink>
           <CommentCount rowId={row.id} />
           {editable && (
             <button type="button" className="icon-btn rename" aria-label={`${row.title || "Naamloos"} hernoemen`} onClick={() => { setDraft(row.title); setEditing(true); }}>
@@ -262,7 +253,7 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
                 e.dataTransfer.effectAllowed = "move";
               }}
             >
-              <Link href={`/p/${row.id}`} className="card-title" draggable={false}>{row.title || "Naamloos"}</Link>
+              <WorkspaceLink editor href={`/p/${row.id}`} className="card-title" draggable={false}>{row.title || t("item.naamloos")}</WorkspaceLink>
               {cardProps.map((p) => {
                 const v = row.props[p.id] ?? null;
                 if (v === null || v === "" || v === false || (Array.isArray(v) && !v.length)) return null;
@@ -312,7 +303,7 @@ export function ListView({ api, schema, view, rows, people, editable, ctx }: Vie
       <ul>
         {rows.map((row) => (
           <li key={row.id} className={ext.colorOf(row) ? `row-tint t-${ext.colorOf(row)}` : undefined}>
-            <Link href={`/p/${row.id}`} className="db-list-title">{row.title || "Naamloos"}</Link>
+            <WorkspaceLink editor href={`/p/${row.id}`} className="db-list-title">{row.title || t("item.naamloos")}</WorkspaceLink>
             <span className="db-list-props">
               {props.map((p) => (filled(row.props[p.id]) ? <ValueDisplay key={p.id} property={p} value={row.props[p.id] ?? null} people={people} /> : null))}
             </span>
@@ -339,7 +330,7 @@ export function GalleryView({ api, schema, view, rows, people, editable, ctx }: 
     <div className="gallery">
       {rows.map((row) => (
         <article key={row.id} className={"card gallery-card" + (ext.colorOf(row) ? ` row-tint t-${ext.colorOf(row)}` : "")}>
-          <Link href={`/p/${row.id}`} className="card-title">{row.title || "Naamloos"}</Link>
+          <WorkspaceLink editor href={`/p/${row.id}`} className="card-title">{row.title || t("item.naamloos")}</WorkspaceLink>
           {props.map((p) =>
             filled(row.props[p.id]) ? (
               <div key={p.id} className="card-prop">
@@ -492,7 +483,8 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
               {items.map((r) => {
                 const v = r.props[dateProp.id] as DateValue;
                 return (
-                  <Link
+                  <WorkspaceLink
+                    editor
                     key={r.id}
                     href={`/p/${r.id}`}
                     className="cal-item"
@@ -505,8 +497,8 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
                     onDragEnd={() => (dragging.current = null)}
                   >
                     {v.start.length === 16 && v.start.slice(0, 10) === day && <span className="cal-time">{v.start.slice(11)}</span>}
-                    {r.title || "Naamloos"}
-                  </Link>
+                    {r.title || t("item.naamloos")}
+                  </WorkspaceLink>
                 );
               })}
               {adding === day && (

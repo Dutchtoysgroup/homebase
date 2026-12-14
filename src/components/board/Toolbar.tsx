@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowDownUp, CalendarDays, ChartGantt, ClipboardList, EyeOff, Filter as FilterIcon, Kanban, Layers, Link2, MoreHorizontal, Plus, Save, Table2, Undo2, UserRound, X } from "lucide-react";
+import { startTransition, useLayoutEffect, useRef, useState } from "react";
+import { ArrowDownUp, CalendarDays, ChartGantt, ClipboardList, EyeOff, Filter as FilterIcon, Kanban, Layers, Link2, MoreHorizontal, Plus, Save, Search, Table2, Undo2, UserRound, X } from "lucide-react";
 import type { DbSchema, Property, View, ViewType } from "@/lib/db-model";
 import type { People } from "@/components/database/cells";
-import { FilterRow, TYPE_ICONS } from "@/components/database/menus";
+import { FilterRow } from "@/components/database/menus";
+import { TYPE_ICONS } from "@/components/database/property-icons";
 import { Popover } from "@/components/database/Popover";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
@@ -17,7 +18,56 @@ import { initials } from "./BoardView";
  * wie het bord mag inrichten, kan het opslaan in de weergave (voor iedereen).
  */
 
+/** Een echt invoerveld vanaf de eerste HTML. Ook op een trage verbinding kun je meteen
+ * typen. Zodra de code geladen is nemen we de eventuele zoektekst van de browser over. */
+export function BoardSearch({ onQuery }: { onQuery: (query: string) => void }) {
+  const field = useRef<HTMLInputElement>(null);
+  const [hasText, setHasText] = useState(false);
+  useLayoutEffect(() => {
+    const value = field.current?.value;
+    if (value) {
+      setHasText(true);
+      onQuery(value);
+    }
+  }, [onQuery]);
+  const clear = () => {
+    if (field.current) field.current.value = "";
+    setHasText(false);
+    onQuery("");
+  };
+  return (
+    <div className="mb-search">
+      <label title={t("bordkop.zoeken")}>
+        <Search aria-hidden />
+        <input
+          ref={field}
+          autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+          placeholder={t("bordkop.zoeken")}
+          onChange={(e) => {
+            const value = e.currentTarget.value;
+            setHasText(Boolean(value));
+            startTransition(() => onQuery(value));
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+              clear();
+              e.currentTarget.blur();
+            }
+          }}
+          aria-label={t("bordkop.zoekenLabel")}
+        />
+      </label>
+      {hasText && <button type="button" className="icon-btn" aria-label={t("bordkop.zoekenWissen")} onClick={clear}><X aria-hidden /></button>}
+    </div>
+  );
+}
+
 const TAB_ICONS: Partial<Record<ViewType, typeof Table2>> = { table: Table2, board: Kanban, calendar: CalendarDays, timeline: ChartGantt, form: ClipboardList };
+
+function prepareView(type: ViewType) {
+  if (type === "timeline" || type === "form") void import("./BoardViews").catch(() => {});
+  if (type === "calendar" || type === "board") void import("@/components/database/views").catch(() => {});
+}
 
 export function ViewTabs({
   tabs,
@@ -36,14 +86,27 @@ export function ViewTabs({
   onRename: (tab: BoardTab, name: string) => void;
   onDelete: (tab: BoardTab) => void;
 }) {
+  const rail = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = rail.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    const selected = el.querySelector(".mb-tab.active")?.getBoundingClientRect();
+    if (!selected) return;
+    const bounds = el.getBoundingClientRect();
+    // Alleen de tabbladen zelf verschuiven. Ook bij openen via een gedeelde link
+    // blijft de actieve weergave leesbaar, zonder de hele pagina te verplaatsen.
+    if (selected.left < bounds.left) el.scrollLeft += selected.left - bounds.left - 10;
+    else if (selected.right > bounds.right) el.scrollLeft += selected.right - bounds.right + 10;
+  }, [active.key]);
   return (
-    <div className="mb-tabs" role="tablist" aria-label={t("weergave.tabbladen")}>
+    <div ref={rail} className="mb-tabs" role="tablist" aria-label={t("weergave.tabbladen")}>
       {tabs.map((tab) => {
         const Icon = TAB_ICONS[tab.type] ?? Table2;
         const on = tab.key === active.key;
         return (
           <span key={tab.key} className={"mb-tab" + (on ? " active" : "")}>
-            <button type="button" role="tab" aria-selected={on} className="mb-tab-btn" onClick={() => onPick(tab)}>
+            <button type="button" role="tab" aria-selected={on} className="mb-tab-btn"
+              onPointerEnter={() => prepareView(tab.type)} onFocus={() => prepareView(tab.type)} onClick={() => onPick(tab)}>
               <Icon aria-hidden /> {tab.label}
             </button>
             {on && <TabMenu tab={tab} canEdit={canEdit && Boolean(tab.view)} onRename={onRename} onDelete={onDelete} canDelete={tabs.filter((x) => x.view).length > 1 || tab.type !== "table"} />}

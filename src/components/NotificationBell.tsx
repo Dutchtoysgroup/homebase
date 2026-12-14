@@ -14,23 +14,25 @@ import { Popover } from "./database/Popover";
 import { Bone } from "./Skeletons";
 
 const POLL_MS = 45_000;
+// De mobiele balk en de zijbalk staan gelijktijdig op de pagina. Deel hun lopende verzoek.
+let counting: Promise<number> | null = null;
 
 /** Het belletje: ongelezen meldingen tellen, en bij openen de laatste 40 tonen. */
-export function NotificationBell({ initialUnread }: { initialUnread?: number } = {}) {
+export function NotificationBell({ initialUnread }: { initialUnread: number }) {
   const router = useRouter();
-  const [unread, setUnread] = useState(initialUnread ?? 0);
+  const [unread, setUnread] = useState(initialUnread);
   const [items, setItems] = useState<NotificationItem[] | null>(null);
 
   const refreshCount = useCallback(() => {
     if (document.visibilityState !== "visible") return;
-    getUnreadNotificationCount().then(setUnread, () => {});
+    counting ??= getUnreadNotificationCount().finally(() => { counting = null; });
+    counting.then(setUnread, () => {});
   }, []);
 
   /** De desktop-app houdt de teller op het icoon bij; na gelezen markeren meteen laten bijwerken. */
   const tellDesktop = () => desktop()?.refreshNotifications?.();
 
   useEffect(() => {
-    if (initialUnread === undefined) refreshCount();
     const t = setInterval(refreshCount, POLL_MS);
     window.addEventListener("focus", refreshCount);
     // De desktop-app ziet nieuwe meldingen soms eerder (of heeft er een gelezen gemarkeerd): dan de teller bijwerken.
@@ -40,7 +42,7 @@ export function NotificationBell({ initialUnread }: { initialUnread?: number } =
       window.removeEventListener("focus", refreshCount);
       off?.();
     };
-  }, [initialUnread, refreshCount]);
+  }, [refreshCount]);
 
   const load = () =>
     getNotifications().then(

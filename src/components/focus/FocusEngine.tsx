@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
+import type { FocusSnapshot } from "@/lib/focus";
 import { finishFocusPhaseAction, getFocusAction, pauseFocusAction, resumeFocusAction, skipBreakAction, stopFocusAction } from "@/app/focus-actions";
 import { desktopFocus, endsAt, formatClock, isRunning, PHASE_LABELS, remainingMs, elapsedMs } from "@/lib/focus-model";
 import { desktop } from "@/lib/desktop-client";
@@ -43,8 +44,9 @@ function notify(title: string, body: string) {
   }
 }
 
-export function FocusEngine() {
+export function FocusEngine({ initial }: { initial: FocusSnapshot | null }) {
   const { focus } = useFocusState();
+  const first = useRef(initial);
   const pathname = usePathname();
   const pathRef = useRef(pathname);
   pathRef.current = pathname;
@@ -59,7 +61,13 @@ export function FocusEngine() {
       void getFocusAction().then((r) => r.ok && setFocusSnapshot(r.focus), () => {});
     };
     listenToOtherTabs();
-    load();
+    // Een verse ruststand zit al in de pagina. Bij een timer, een oudere pagina
+    // of een afwijkende klok blijft de aparte tijdcontrole nodig.
+    const idle = first.current;
+    if (idle && Math.abs(Date.parse(idle.serverNow) - Date.now()) < 10_000) {
+      lastFetch.current = Date.now();
+      setFocusSnapshot(idle);
+    } else load();
     storage(TAB_KEY, tabId.current);
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;

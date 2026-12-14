@@ -13,7 +13,7 @@ import { desktopVersion, supportsBrowserLogin } from "@/lib/desktop-login";
 import { BrowserLogin } from "./BrowserLogin";
 import { MicrosoftLogin } from "@/components/MicrosoftLogin";
 import { OudeLoginMelding } from "@/components/OudeLoginMelding";
-import { oudeLoginActief, oudeLoginDatum } from "@/lib/oude-login";
+import { oudeLoginActief, oudeLoginDatum, oudeRouteOpen } from "@/lib/oude-login";
 import { t } from "@/lib/teksten";
 
 export const metadata = { title: "Inloggen" };
@@ -43,12 +43,14 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   // Melding over de oude inlogroute (regel 6), zolang die er nog is.
   const oudeLogin = ssoEnabled && oudeLoginActief() ? oudeLoginDatum() : null;
 
+  const oudeRoute = ssoEnabled && oudeRouteOpen(entraEnabled);
+
   const gewoon = (
     <>
       {/* Overstap december 2026: Microsoft voorop, de oude route (dashboard-account) eronder tot OUDE_LOGIN_TOT. */}
       {entraEnabled && <MicrosoftLogin next={next} style={{ width: "100%" }} />}
-      {ssoEnabled && entraEnabled && <div className="divider">of</div>}
-      {ssoEnabled && (
+      {oudeRoute && entraEnabled && <div className="divider">of</div>}
+      {oudeRoute && (
         <a className={entraEnabled ? "btn" : "btn primary"} href={next ? `/auth/login?next=${encodeURIComponent(next)}` : "/auth/login"} style={{ width: "100%" }}>
           Inloggen met je dashboard-account
         </a>

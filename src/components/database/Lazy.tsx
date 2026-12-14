@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { lazy, Suspense, type ComponentProps } from "react";
 import { TableSkeleton } from "@/components/Skeletons";
 
 /**
@@ -16,6 +17,10 @@ export const LazyRowProperties = dynamic(() => import("./RowProperties").then((m
   loading: () => <div className="row-props" aria-busy="true" />,
 });
 
-export const LazyBoardView = dynamic(() => import("@/components/board/BoardView").then((m) => m.BoardView), {
-  loading: () => <TableSkeleton rows={5} />,
-});
+// React.lazy houdt de serverweergave en laat de browser zelf de juiste bordbundel ophalen.
+const Board = lazy(() => import("@/components/board/BoardView").then((m) => ({ default: m.BoardView })));
+export function LazyBoardView(props: ComponentProps<typeof Board>) {
+  // Een zelfstandig bord mag meteen in de eerste HTML. Een ingesloten bord mag de editor niet ophouden.
+  if (props.header) return <Board {...props} />;
+  return <Suspense fallback={<TableSkeleton rows={5} />}><Board {...props} /></Suspense>;
+}

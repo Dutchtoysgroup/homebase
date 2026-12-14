@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { t } from "@/lib/teksten";
+import { WorkspaceLink } from "@/components/Preload";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
@@ -8,7 +9,7 @@ import { HomebaseMark } from "./Logo";
 import { NotificationBell } from "./NotificationBell";
 
 /** Op een smal scherm staat de zijbalk achter een menuknop; hij klapt weer dicht zodra je naar een andere pagina gaat. */
-export function MobileNav() {
+export function MobileNav({ initialUnread }: { initialUnread: number }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
@@ -20,12 +21,12 @@ export function MobileNav() {
 
   return (
     <header className="mobile-bar">
-      <Link href="/" className="brand" aria-label="Homebase, naar je werkplek">
+      <WorkspaceLink href="/mijn-werk" className="brand" aria-label={t("navigatie.home")}>
         <HomebaseMark size={22} title="" />
         <span>Homebase</span>
-      </Link>
+      </WorkspaceLink>
       <span className="spacer" />
-      <NotificationBell />
+      <NotificationBell initialUnread={initialUnread} />
       <button type="button" className="icon-btn menu-btn" aria-expanded={open} aria-label={open ? "Menu sluiten" : "Menu openen"} onClick={() => setOpen((o) => !o)}>
         {open ? <X aria-hidden /> : <Menu aria-hidden />}
       </button>

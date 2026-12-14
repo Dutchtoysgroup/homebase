@@ -2,7 +2,7 @@ import "server-only";
 import * as Y from "yjs";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { AccessError, batchPageAccess, getPageAccess, type CurrentUser } from "./access";
+import { AccessError, batchPageAccess, getPageAccess, type CurrentUser, type PageAccess } from "./access";
 import { applyDocUpdate } from "./docs";
 import { FRAGMENT, toBase64 } from "./yjs-text";
 
@@ -23,7 +23,12 @@ export interface PageLink {
 
 /** Gekoppelde pagina's, in beide richtingen. Alleen via de tekst (een relatieveld staat al bij de eigenschappen). */
 export async function getPageLinks(user: CurrentUser, pageId: string, limit = 50): Promise<PageLink[]> {
-  await getPageAccess(user, pageId);
+  return linksForPage(user, await getPageAccess(user, pageId), limit);
+}
+
+/** Alleen de bron is al gecontroleerd. Ook bij openen vanuit Notities per doel de toegang controleren. */
+export async function linksForPage(user: CurrentUser, access: PageAccess, limit = 50): Promise<PageLink[]> {
+  const pageId = access.page.id;
   const rows = await db.execute<{ id: string; title: string; icon: string | null; kind: string; uit: boolean; in: boolean }>(sql`
     SELECT p.id, p.title, p.icon, p.kind::text AS kind,
            bool_or(l.source_id = ${pageId}::uuid) AS uit,

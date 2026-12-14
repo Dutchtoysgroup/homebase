@@ -5,7 +5,8 @@ import { pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { createRow } from "./databases";
-import { dbSchemaSchema, FORM_TYPES, formQuestionOptions, formQuestions, type FormAudience, type FormQuestion } from "./db-model";
+import { dbSchemaSchema } from "./db-validation";
+import { FORM_TYPES, formQuestionOptions, formQuestions, type FormAudience, type FormQuestion } from "./db-model";
 
 export type { FormQuestion };
 

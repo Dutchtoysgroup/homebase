@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Bell, ChevronRight, CornerLeftUp, ExternalLink, FileText, History, ListTree, Maximize2, MessageSquare, Minimize2, NotebookText, X } from "lucide-react";
 import { ActivityList } from "@/components/ActivityList";
 import { t } from "@/lib/teksten";
-import { addSubitemAction, getBacklinksAction, getItemPanel, openNote, setReminderAction } from "@/app/actions";
+import { addSubitemAction, getItemPanel, openNote, setReminderAction } from "@/app/actions";
+import { prepareEditor, WorkspaceLink } from "./Preload";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import type { Backlink } from "@/lib/backlinks";
 import { Popover } from "@/components/database/Popover";
@@ -14,29 +13,30 @@ import { ReminderMenu, reminderLabel } from "@/components/database/notes-parts";
 import { showToast } from "@/components/Toast";
 import { dayKey, schemaForLevel } from "@/lib/db-model";
 import { statusDueProperty } from "@/lib/notes-model";
-import { LazyRowProperties as RowProperties } from "@/components/database/Lazy";
+import { RowProperties } from "@/components/database/RowProperties";
 import { Comments } from "@/components/Comments";
 import { announceRowsChanged } from "@/components/database/useDatabase";
 import type { ItemPanelData } from "@/lib/databases";
-import { itemHref } from "./ItemPanel";
+import { closeItem, ItemLink, readPanelTab, type PanelTab } from "./ItemPanel";
 
-export default function ItemPanelContent({ itemId }: { itemId: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
-  const [data, setData] = useState<ItemPanelData | null>(null);
+export default function ItemPanelContent({ initial, requestUpdates }: { initial: ItemPanelData; requestUpdates: boolean }) {
+  const itemId = initial.id;
+  const [data, setData] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState("");
-  // Tabbladen (4.2, R16) en groot maken; allebei onthouden in deze browser.
-  const [tab, setTab] = useState<PanelTab>("updates");
-  const [wide, setWide] = useState(false);
-  // Pas na het laden lezen: het paneel wordt ook op de server getekend, en daar is geen opslag.
-  // Via het tekstballonnetje (?tab=updates) opent het paneel altijd op de updates.
-  const askedTab = useSearchParams().get("tab");
+  const [tab, setTab] = useState(() => readPanelTab(requestUpdates));
+  const [wide, setWide] = useState(() => readPref("hb-item-wide", "0") === "1");
+  const [opening, setOpening] = useState(true);
+  const hasSubitems = data.database.isBoard && !data.parent;
+  const openCount = data.subitems.filter((s) => s.statusGroup !== "done" && s.statusGroup !== "closed").length;
+  const effectiveTab = tab === "subitems" && !hasSubitems ? "updates" : tab;
+
+  useEffect(() => { setTab(readPanelTab(requestUpdates)); }, [requestUpdates]);
+  // De meegeleverde inhoud geldt alleen voor de eerste keer. Bij teruggaan na een
+  // tabwissel laden we de actuele gesprekken of tekst, inclusief de laatste bewerkingen.
   useEffect(() => {
-    setTab(askedTab === "updates" ? "updates" : (readPref("hb-item-tab", "updates") as PanelTab));
-    setWide(readPref("hb-item-wide", "0") === "1");
-  }, [askedTab]);
+    if ((initial.updates && effectiveTab !== "updates") || (initial.document && effectiveTab !== "document")) setOpening(false);
+  }, [effectiveTab, initial]);
   const pickTab = (t: PanelTab) => {
     setTab(t);
     writePref("hb-item-tab", t);
@@ -46,33 +46,12 @@ export default function ItemPanelContent({ itemId }: { itemId: string }) {
     setWide(!wide);
   };
 
-  const load = useCallback(() => {
+  const load = () => {
     getItemPanel(itemId).then(
       (r) => (r.ok ? setData(r.item) : setError(r.error)),
-      () => setError("Dit item kon niet geladen worden."),
+      () => setError(t("item.ladenFout")),
     );
-  }, [itemId]);
-  useEffect(load, [load]);
-
-  const close = useCallback(() => {
-    const next = new URLSearchParams(params.toString());
-    next.delete("item");
-    next.delete("tab");
-    const q = next.toString();
-    router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
-  }, [params, pathname, router]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // Escape sluit het paneel, behalve als je in een veld of menu bezig bent.
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const t = e.target as HTMLElement | null;
-      if (t?.closest("input, textarea, [contenteditable='true'], [role='dialog'], [role='menu'], [role='listbox']")) return;
-      close();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [close]);
+  };
 
   const addSub = async () => {
     const title = adding.trim();
@@ -84,119 +63,109 @@ export default function ItemPanelContent({ itemId }: { itemId: string }) {
     announceRowsChanged();
   };
 
-  const effectiveTab: PanelTab = tab === "subitems" && !(data?.database.isBoard && !data?.parent) ? "updates" : tab;
   return (
-    <aside className={"item-panel" + (wide ? " is-wide" : "")} aria-label="Item">
+    <aside className={"item-panel" + (wide ? " is-wide" : "")} aria-label={t("item.titel")}>
       <header className="item-panel-head">
-        <nav className="crumbs item-panel-crumbs" aria-label="Waar dit item staat">
-          {data && (
+        <nav className="crumbs item-panel-crumbs" aria-label={t("item.locatie")}>
+          <WorkspaceLink board={data.database.isBoard} href={`/p/${data.database.id}`}>{data.database.title || t("item.naamloos")}</WorkspaceLink>
+          {data.group && (
             <>
-              <Link href={`/p/${data.database.id}`}>{data.database.title || "Naamloos"}</Link>
-              {data.group && (
-                <>
-                  <ChevronRight className="sep" aria-hidden />
-                  <span className={`chip c-${data.group.color}`}>{data.group.name}</span>
-                </>
-              )}
+              <ChevronRight className="sep" aria-hidden />
+              <span className={`chip c-${data.group.color}`}>{data.group.name}</span>
             </>
           )}
         </nav>
         <span className="spacer" />
-        {data && <ItemReminder data={data} onChange={(reminder) => setData((d) => (d ? { ...d, reminder } : d))} />}
-        <Link className="btn ghost small" href={`/p/${itemId}`} title="Openen als pagina, met het document van dit item">
-          <ExternalLink aria-hidden /> Openen als pagina
-        </Link>
-        <button type="button" className="icon-btn" aria-label={wide ? "Paneel smaller maken" : "Paneel groot maken"} title={wide ? "Smaller" : "Groot maken"} onClick={toggleWide}>
+        <ItemReminder data={data} onChange={(reminder) => setData((d) => ({ ...d, reminder }))} />
+        <WorkspaceLink editor className="btn ghost small item-panel-link" aria-label={t("item.alsPagina")} href={`/p/${itemId}`} title={t("item.paginaUitleg")}>
+          <ExternalLink aria-hidden /> <span>{t("item.alsPagina")}</span>
+        </WorkspaceLink>
+        <button type="button" className="icon-btn item-panel-size" aria-label={wide ? t("item.smaller") : t("item.breder")} title={wide ? t("item.smaller") : t("item.breder")} onClick={toggleWide}>
           {wide ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
         </button>
-        <button type="button" className="icon-btn" aria-label="Paneel sluiten" onClick={close}>
+        <button type="button" className="icon-btn" aria-label={t("item.sluiten")} onClick={closeItem}>
           <X aria-hidden />
         </button>
       </header>
 
       {error && <p className="db-error" role="alert">{error}</p>}
-      {!data && !error && <div className="item-panel-body muted">Laden…</div>}
-      {data && (
-        <div className="item-panel-body">
-          {data.parent && (
-            <Link className="item-panel-parent" href={itemHref(data.parent.id)} scroll={false}>
-              <CornerLeftUp aria-hidden /> Subitem van <strong>{data.parent.title || "Naamloos"}</strong>
-            </Link>
-          )}
-          <h2 className="item-panel-title">{data.title || "Naamloos"}</h2>
-
-          <RowProperties
-            key={data.id}
-            rowId={data.id}
-            databaseId={data.ctx.databaseId}
-            schema={data.ctx.schema}
-            props={data.ctx.props}
-            people={data.ctx.people}
-            editable={data.editable}
-            readOnly={data.ctx.readOnly}
-            related={data.ctx.related}
-            time={data.ctx.time}
-            canCreateOptions={data.ctx.canCreateOptions}
-          />
-
-          <div className="item-tabs" role="tablist" aria-label="Wat tonen">
-            <button type="button" role="tab" aria-selected={tab === "updates"} className={tab === "updates" ? "active" : ""} onClick={() => pickTab("updates")}>
-              <MessageSquare aria-hidden /> Updates
+      <div className="item-panel-body">
+        {data.parent && (
+          <ItemLink className="item-panel-parent" id={data.parent.id}>
+            <CornerLeftUp aria-hidden /> {t("item.subitemVan")} <strong>{data.parent.title || t("item.naamloos")}</strong>
+          </ItemLink>
+        )}
+        <h2 className="item-panel-title">{data.title || t("item.naamloos")}</h2>
+        <RowProperties
+          key={data.id}
+          rowId={data.id}
+          databaseId={data.ctx.databaseId}
+          schema={data.ctx.schema}
+          props={data.ctx.props}
+          people={data.ctx.people}
+          editable={data.editable}
+          readOnly={data.ctx.readOnly}
+          related={data.ctx.related}
+          time={data.ctx.time}
+          canCreateOptions={data.ctx.canCreateOptions}
+        />
+        <div className="item-tabs" role="tablist" aria-label={t("item.tabbladen")}>
+          <button type="button" role="tab" aria-selected={effectiveTab === "updates"} className={effectiveTab === "updates" ? "active" : ""} onClick={() => pickTab("updates")}>
+            <MessageSquare aria-hidden /> {t("updates.titel")}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "document"} className={tab === "document" ? "active" : ""} onMouseEnter={prepareEditor} onFocus={prepareEditor} onClick={() => pickTab("document")}>
+            <FileText aria-hidden /> {t("item.document")}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "activity"} className={tab === "activity" ? "active" : ""} onClick={() => pickTab("activity")}>
+            <History aria-hidden /> {t("activiteit.titel")}
+          </button>
+          {hasSubitems && (
+            <button type="button" role="tab" aria-selected={effectiveTab === "subitems"} className={effectiveTab === "subitems" ? "active" : ""} onClick={() => pickTab("subitems")}>
+              <ListTree aria-hidden /> {t("item.subitems")}
+              {data.subitems.length > 0 && <span className="item-open">{openCount} <span>{t("item.open")}</span></span>}
             </button>
-            <button type="button" role="tab" aria-selected={tab === "document"} className={tab === "document" ? "active" : ""} onClick={() => pickTab("document")}>
-              <FileText aria-hidden /> Document
-            </button>
-            <button type="button" role="tab" aria-selected={tab === "activity"} className={tab === "activity" ? "active" : ""} onClick={() => pickTab("activity")}>
-              <History aria-hidden /> {t("activiteit.titel")}
-            </button>
-            {data.database.isBoard && !data.parent && (
-              <button type="button" role="tab" aria-selected={effectiveTab === "subitems"} className={effectiveTab === "subitems" ? "active" : ""} onClick={() => pickTab("subitems")}>
-                <ListTree aria-hidden /> Subitems{data.subitems.length > 0 && <span className="muted"> · {data.subitems.filter((s) => s.statusGroup !== "done" && s.statusGroup !== "closed").length} open</span>}
-              </button>
-            )}
-          </div>
-
-          {effectiveTab === "subitems" && (
-            <section className="item-panel-section" aria-label="Subitems">
-              {data.subitems.length > 0 && (
-                <ul className="item-panel-subs">
-                  {data.subitems.map((s) => (
-                    <li key={s.id}>
-                      <Link href={itemHref(s.id)} scroll={false}>{s.title || "Naamloos"}</Link>
-                      {s.statusName ? <span className={`chip c-${s.statusColor ?? "gray"}`}>{s.statusName}</span> : <span className="chip c-gray muted">Geen status</span>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {data.editable && (
-                <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-                  className="item-panel-add"
-                  placeholder="+ Subitem toevoegen"
-                  aria-label="Subitem toevoegen"
-                  value={adding}
-                  onChange={(e) => setAdding(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void addSub();
-                    if (e.key === "Escape") setAdding("");
-                  }}
-                />
-              )}
-            </section>
           )}
-          {effectiveTab === "document" && <ItemDocument key={`d-${data.id}`} itemId={data.id} />}
-          {effectiveTab === "activity" && (
-            <section className="item-panel-section" aria-label={t("activiteit.titel")}>
-              <ActivityList key={`a-${data.id}`} rowId={data.id} onReverted={() => (load(), announceRowsChanged())} />
-            </section>
-          )}
-          {effectiveTab === "updates" && (
-            <section className="item-panel-section" aria-label="Updates">
-              <Comments key={`c-${data.id}`} pageId={data.id} variant="item" />
-            </section>
-          )}
-          <ItemNotes key={`n-${data.id}`} itemId={data.id} />
         </div>
-      )}
+        {effectiveTab === "subitems" && (
+          <section className="item-panel-section" aria-label={t("item.subitems")}>
+            {data.subitems.length > 0 && (
+              <ul className="item-panel-subs">
+                {data.subitems.map((s) => (
+                  <li key={s.id}>
+                    <ItemLink id={s.id}>{s.title || t("item.naamloos")}</ItemLink>
+                    {s.statusName ? <span className={`chip c-${s.statusColor ?? "gray"}`}>{s.statusName}</span> : <span className="chip c-gray muted">{t("mijnWerk.geenStatus")}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {data.editable && (
+              <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+                className="item-panel-add"
+                placeholder={`+ ${t("item.subitemToevoegen")}`}
+                aria-label={t("item.subitemToevoegen")}
+                value={adding}
+                onChange={(e) => setAdding(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void addSub();
+                  if (e.key === "Escape") setAdding("");
+                }}
+              />
+            )}
+          </section>
+        )}
+        {effectiveTab === "document" && <ItemDocument key={`d-${data.id}`} itemId={data.id} initial={opening ? initial.document : null} />}
+        {effectiveTab === "activity" && (
+          <section className="item-panel-section" aria-label={t("activiteit.titel")}>
+            <ActivityList key={`a-${data.id}`} rowId={data.id} onReverted={() => (load(), announceRowsChanged())} />
+          </section>
+        )}
+        {effectiveTab === "updates" && (
+          <section className="item-panel-section" aria-label={t("updates.titel")}>
+            <Comments key={`c-${data.id}`} pageId={data.id} variant="item" initial={opening ? initial.updates : null} />
+          </section>
+        )}
+        <ItemNotes links={data.notes} />
+      </div>
     </aside>
   );
 }
@@ -212,15 +181,15 @@ function ItemReminder({ data, onChange }: { data: ItemPanelData; onChange: (v: s
     onChange(value);
     try {
       await setReminderAction(data.id, value);
-      if (value) showToast(`Herinnering: ${reminderLabel(value, today).toLowerCase()}`);
+      if (value) showToast(t("item.herinneringBevestigd", { wanneer: reminderLabel(value, today).toLowerCase() }));
     } catch {
       onChange(before);
-      showToast("De herinnering kon niet worden opgeslagen.", { error: true });
+      showToast(t("item.herinneringFout"), { error: true });
     }
   };
   return (
     <Popover
-      label={data.reminder ? `Herinnering ${reminderLabel(data.reminder, today)} (alleen voor jou)` : "Herinnering (alleen voor jou)"}
+      label={data.reminder ? t("item.herinneringOp", { wanneer: reminderLabel(data.reminder, today) }) : t("item.herinnering")}
       trigger={
         <>
           <Bell aria-hidden />
@@ -239,34 +208,24 @@ function ItemReminder({ data, onChange }: { data: ItemPanelData; onChange: (v: s
  * Notities bij dit item (4.4): pagina's en notities waarin het item staat, bijvoorbeeld als actiepunt uit notulen.
  * Alleen wat je zelf kunt openen; niets als er niets is.
  */
-function ItemNotes({ itemId }: { itemId: string }) {
-  const [links, setLinks] = useState<Backlink[] | null>(null);
-  useEffect(() => {
-    let stale = false;
-    getBacklinksAction(itemId).then((r) => !stale && r.ok && setLinks(r.links.filter((l) => l.via === "tekst")), () => {});
-    return () => {
-      stale = true;
-    };
-  }, [itemId]);
-  if (!links?.length) return null;
+function ItemNotes({ links }: { links: Backlink[] }) {
+  if (!links.length) return null;
   return (
-    <section className="item-panel-section" aria-label="Notities">
-      <h3><NotebookText aria-hidden /> Notities</h3>
+    <section className="item-panel-section" aria-label={t("item.notities")}>
+      <h3><NotebookText aria-hidden /> {t("item.notities")}</h3>
       <ul className="item-panel-subs">
         {links.map((l) => (
           <li key={l.id}>
-            <Link href={`/p/${l.id}`}>
+            <WorkspaceLink href={`/p/${l.id}`}>
               {l.icon ? <span aria-hidden>{l.icon} </span> : null}
               {l.title}
-            </Link>
+            </WorkspaceLink>
           </li>
         ))}
       </ul>
     </section>
   );
 }
-
-type PanelTab = "updates" | "document" | "subitems" | "activity";
 
 function readPref(key: string, fallback: string): string {
   try {
@@ -284,20 +243,21 @@ function writePref(key: string, value: string) {
 }
 
 /** Het document van het item (R16): dezelfde tekst als bij Openen als pagina, hier in het paneel. */
-function ItemDocument({ itemId }: { itemId: string }) {
-  const [doc, setDoc] = useState<Awaited<ReturnType<typeof openNote>> | null>(null);
+function ItemDocument({ itemId, initial }: { itemId: string; initial: ItemPanelData["document"] }) {
+  const [doc, setDoc] = useState(initial);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (initial) return;
     let stale = false;
     openNote(itemId).then((d) => !stale && setDoc(d), () => !stale && setFailed(true));
     return () => {
       stale = true;
     };
-  }, [itemId]);
-  if (failed) return <p className="muted">Het document kon niet geladen worden.</p>;
-  if (!doc) return <p className="muted">Laden…</p>;
+  }, [itemId, initial]);
+  if (failed) return <p className="muted">{t("item.documentFout")}</p>;
+  if (!doc) return <p className="muted">{t("item.documentLaden")}</p>;
   return (
-    <section className="item-panel-section item-panel-doc" aria-label="Document">
+    <section className="item-panel-section item-panel-doc" aria-label={t("item.document")}>
       <EditorLoader pageId={itemId} initialState={doc.state} editable={doc.editable} userName={doc.userName} userId={doc.userId} compact />
     </section>
   );

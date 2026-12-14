@@ -5,7 +5,8 @@ import { pages, users } from "@/db/schema";
 import { getPageAccess, type CurrentUser } from "./access";
 import { isRowOpen } from "./db-compute";
 import { t } from "./teksten";
-import { dbSchemaSchema, firstOfType, schemaForLevel, subitemProperty, type Props } from "./db-model";
+import { dbSchemaSchema } from "./db-validation";
+import { firstOfType, schemaForLevel, subitemProperty, type Props } from "./db-model";
 
 /**
  * R38: voordat je een item afvinkt, zegt Homebase wat dat verder doet.

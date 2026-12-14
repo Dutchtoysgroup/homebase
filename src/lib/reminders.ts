@@ -5,7 +5,8 @@ import { pages, reminders, sentLog, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { localParts } from "./automation-model";
 import { isRowOpen } from "./db-compute";
-import { addDays, dbSchemaSchema, type DateValue, type Props } from "./db-model";
+import { dbSchemaSchema } from "./db-validation";
+import { addDays, type DateValue, type Props } from "./db-model";
 import { noteDueProperty, REMINDER_DEFAULT_TIME, reminderAt, statusDueProperty } from "./notes-model";
 import { notify } from "./notifications";
 

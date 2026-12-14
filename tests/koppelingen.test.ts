@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { AccessError, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addNote } from "@/lib/notes";
+import { openNote } from "@/lib/docs";
 import { readContent, writeContent } from "@/lib/api/content";
 import { getPageLinks, linkPages, unlinkPages } from "@/lib/page-links";
 
@@ -56,5 +57,21 @@ describe("koppelingen", () => {
     await expect(linkPages(sam, theirs.id, mine.id)).rejects.toThrow();
     await expect(getPageLinks(sam, mine.id)).rejects.toThrow();
     await expect(linkPages(noa, mine.id, mine.id)).rejects.toThrow();
+  });
+
+  it("stuurt alleen bij openen de actuele, toegankelijke koppelingen mee", async () => {
+    const a = await addNote(noa, { title: "Gedeelde notulen" });
+    const b = await addNote(noa, { title: "Eigen planning" });
+    await linkPages(noa, b.id, a.id);
+    expect(await openNote(noa, a.id)).not.toHaveProperty("links");
+    const note = await openNote(noa, a.id, true);
+    expect(note.links).toEqual([expect.objectContaining({ id: b.id, direction: "in" })]);
+    await expect(openNote(sam, a.id, true)).rejects.toBeInstanceOf(AccessError);
+    await sharePage(noa, a.id, sam.id, "read");
+    expect(await openNote(sam, a.id, true)).toMatchObject({ editable: false, links: [] });
+    await sharePage(noa, b.id, sam.id, "read");
+    expect((await openNote(sam, a.id, true)).links).toEqual(note.links);
+    await unlinkPages(noa, b.id, a.id);
+    expect((await openNote(sam, a.id, true)).links).toEqual([]);
   });
 });

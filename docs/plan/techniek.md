@@ -32,8 +32,8 @@ Techniek uit de review (0.2 en 0.6.7), wat er onder moet (5) en de bronnen in de
   - **Archiefgroepen.** In het menu van een groep: *Archiefgroep maken*. Zo'n groep staat dicht, toont alleen het
     aantal, en laadt zijn items pas als je hem openklapt. Subitems gaan mee met de groep van hun hoofditem. De API
     (`get_database`) geeft wel altijd alle rijen.
-  - **Lange groepen** tekenen eerst 30 items en daarna telkens 60 (sinds 1.45.1; eerst 100); scroll je naar het
-    einde, dan komen de volgende erbij (geen volledige virtualisatie; dat bleek niet nodig).
+  - **Lange groepen** kregen eerst een knop om de volgende rijen te tonen. Sinds 1.57.4 kun je in één keer naar
+    het einde scrollen. De browser tekent alleen de rijen in en vlak bij het zichtbare deel van de tabel.
   - Gemeten met 1000 items: alles laden 22 ms op de server, wijzigingen ophalen 6 ms; in de browser (productiebuild)
     staat de eerste regel er na ongeveer 0,5 seconde, met 200 getekende regels in plaats van 1000. Doel gehaald.
   - **Snelheidstest (versie 1.45.1).** Sinds 1.38 kwamen er veel functies bij (kolommen, subitems, werkbalk, bordkop);
@@ -56,8 +56,18 @@ Techniek uit de review (0.2 en 0.6.7), wat er onder moet (5) en de bronnen in de
 
     De server doet 25 ms over het hele bord; de pagina is 130 KB (ingepakt). **Doel gehaald** op een gewone laptop.
     Op een trage of drukke laptop (4× trager) staat het bord er binnen 2 seconden.
-  - **Zelf meten:** `bash scripts/snelheid/run.sh` (wist de testdatabase, bouwt de productieversie en meet in
-    Chromium; met `run.sh 4` vier keer trager). Uitkomst in `$TMPDIR/homebase-snelheid/meting.json`.
+  - **Sinds 1.57.4** houdt `useTableWindow.ts` in groepen met meer dan 25 items een kleine marge boven en
+    onder de zichtbare rijen. Een open subitem, invoerveld met focus of gesleepte rij blijft bestaan.
+    De selectie, het klembord en de totalen werken met de hele groep. De tijdlijn gebruikt ook een venster
+    voor de balken. De namen blijven doorzoekbaar.
+  - **Zelf meten** kan met `bash scripts/snelheid/run.sh 4`. Dit wist de lokale testdatabase, bouwt de
+    productieversie en vertraagt de processor in Chromium vier keer. Zonder `4` draait Chromium op gewone snelheid.
+    De drie meetrondes staan in `$TMPDIR/homebase-snelheid/meting.json`. Het script meet de eerste bordcel,
+    het activeren van het zoeken, het volledig openen van het itempaneel, de sprong naar rij 200 en de tijdlijn.
+    Daarna controleert het of de juiste notitie opent bij snel bladeren, of twee snel ingevoerde proefnotities
+    apart bewaard blijven en of tekst die je tijdens het laden invoert behouden blijft.
+    Standaard gebruikt de proef `homebase_test` en poort 3100. Met `SNELHEID_DATABASE_URL` en `SNELHEID_PORT`
+    kun je een eigen lokale database met de naam `homebase_perf_<naam>` en een vrije poort gebruiken.
 
 **R6. Subitems met eigen kolommen: kies het eenvoudigste model.**
 - In 5.3 staat nu "een verborgen subitem-database per bord". Dat zet extra druk op:

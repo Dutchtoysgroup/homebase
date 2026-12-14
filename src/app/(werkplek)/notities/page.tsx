@@ -2,12 +2,15 @@ import { migrateOldTaskLists } from "@/lib/notes-migrate";
 import { notFound } from "next/navigation";
 import { AccessError } from "@/lib/access";
 import { getDatabase, rowPreviews } from "@/lib/databases";
+import { packBoard } from "@/lib/board-transfer";
 import { assignedItems, notesDatabaseFor, sharedNotes, todoItemLinks } from "@/lib/notes";
 import { personalDatabases } from "@/lib/personal";
+import { remindersFor } from "@/lib/reminders";
+import { t } from "@/lib/teksten";
 import { requireUser } from "@/lib/session";
 import { NotesApp } from "@/components/database/NotesApp";
 
-export const metadata = { title: "Notities & taken" };
+export const metadata = { title: t("notities.titel") };
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const LIST = /^(all|today|week|inbox|pinned|assigned|shared|done|todo|calendar|(list|folder|label):[A-Za-z0-9_-]{1,40})$/;
@@ -31,7 +34,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     if (e instanceof AccessError) notFound();
     throw e;
   }
-  const [data, todo, calendar, assigned, shared, itemLinks] = await Promise.all([
+  const [data, todo, calendar, assigned, shared, itemLinks, reminders] = await Promise.all([
     getDatabase(user, databaseId, { omitSelfRelated: true }),
     personal?.todo ? getDatabase(user, personal.todo, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
     personal?.calendar ? getDatabase(user, personal.calendar, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
@@ -40,6 +43,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     personal ? sharedNotes(user).catch(() => ({ items: [], mine: {} })) : { items: [], mine: {} },
     // To-do's bij een item (1.50): alleen bij je eigen Notities.
     personal ? todoItemLinks(user).catch(() => ({})) : {},
+    remindersFor(user.id).then((byId) => ({ byId, loadedAt: Date.now() }), () => undefined),
   ]);
   const externalIds = [...assigned, ...shared.items].map((r) => r.id);
   const extraPreviews = {
@@ -51,10 +55,10 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   const selected = params.notitie && UUID.test(params.notitie) && all.some((r) => r.id === params.notitie) ? params.notitie : null;
   return (
     <article className="notes-page">
-      <h1 className="sr-only">Notities &amp; taken</h1>
+      <h1 className="sr-only">{t("notities.titel")}</h1>
       <NotesApp
         databaseId={databaseId}
-        initial={data}
+        initial={packBoard(data)}
         todo={todo}
         calendar={calendar}
         extraPreviews={extraPreviews}
@@ -63,6 +67,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
         showAssigned={Boolean(personal?.showAssigned)}
         personal={!requested}
         itemLinks={itemLinks}
+        initialReminders={reminders}
         initialSelected={selected}
         initialList={params.lijst && LIST.test(params.lijst) ? params.lijst : null}
       />

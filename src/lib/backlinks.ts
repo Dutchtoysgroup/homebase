@@ -1,7 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { batchPageAccess, getPageAccess, type CurrentUser } from "./access";
+import { batchPageAccess, getPageAccessCached, type CurrentUser, type PageAccess } from "./access";
 
 /**
  * Verwijzingen naar een pagina (zoals de backlinks van Notion): pagina's met een @-verwijzing of link naar deze
@@ -20,7 +20,12 @@ export interface Backlink {
 }
 
 export async function getBacklinks(user: CurrentUser, pageId: string, limit = 30): Promise<Backlink[]> {
-  await getPageAccess(user, pageId);
+  return backlinksForPage(user, await getPageAccessCached(user, pageId), limit);
+}
+
+/** Deel de rechtencontrole met het itempaneel. De bronpagina's worden altijd afzonderlijk gecontroleerd. */
+export async function backlinksForPage(user: CurrentUser, access: PageAccess, limit = 30): Promise<Backlink[]> {
+  const pageId = access.page.id;
   const rows = await db.execute<{ id: string; title: string; icon: string | null; kind: string; via: "tekst" | "relatie" }>(sql`
     SELECT p.id, p.title, p.icon, p.kind::text AS kind,
            CASE WHEN bool_or(l.via = 'tekst') THEN 'tekst' ELSE 'relatie' END AS via

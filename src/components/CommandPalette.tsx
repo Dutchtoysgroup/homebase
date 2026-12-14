@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CircleCheckBig, CornerDownLeft, FileText, Search, Trash2, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
 import { addDatabaseRow, boardsForNewItem, quickAddMyWork, quickAddNoteAction, quickSearch } from "@/app/actions";
+import { openItem } from "./ItemPanel";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
 import { recentBoards, type RecentBoard } from "@/lib/recent-boards";
@@ -157,7 +158,7 @@ export function CommandPalette() {
         setBusy(false);
         return;
       }
-      showToast(t("palet.todoGemaakt"), { action: { label: t("palet.openen"), run: () => router.push(`${window.location.pathname}?item=${r.id}`) } });
+      showToast(t("palet.todoGemaakt"), { action: { label: t("palet.openen"), run: () => openItem(r.id) } });
       done();
     } catch {
       showToast(t("palet.mislukt"), { error: true });
@@ -185,7 +186,7 @@ export function CommandPalette() {
       const row = await addDatabaseRow(board.id, { title: text.trim() });
       done();
       showToast(t("palet.itemGemaakt", { bord: board.title }));
-      router.push(`${window.location.pathname}?item=${row.id}`, { scroll: false });
+      openItem(row.id);
     } catch {
       showToast(t("palet.itemMislukt", { bord: board.title }), { error: true });
       setBusy(false);

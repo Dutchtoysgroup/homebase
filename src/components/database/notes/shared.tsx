@@ -28,9 +28,10 @@ export const TASK_FIELDS: Wanted[] = [
 ];
 
 /** "23 nov 2026", zoals in TickTick; vandaag als tijd. */
+const noteTime = new Intl.DateTimeFormat("nl-NL", { hour: "2-digit", minute: "2-digit" });
 export function noteDate(iso: string, now = new Date()): string {
   const d = new Date(iso);
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return noteTime.format(d);
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
@@ -114,6 +115,8 @@ export interface NotesProps {
   shared?: SharedSource;
   /** To-do's bij een item (1.50): bij welk item je eigen to-do's horen, en dat aanpassen. Alleen bij je eigen Notities. */
   itemLinks?: ItemLinksSource;
+  /** Persoonlijke herinneringen die bij het laden van /notities al beschikbaar zijn. */
+  initialReminders?: { byId: Record<string, string>; loadedAt: number };
   /** Alleen "full": de lijst uit de URL (?lijst=today). */
   initialList?: string | null;
   /** Alleen "full": de notitie uit de URL. */
@@ -126,14 +129,32 @@ export interface NotesProps {
 
 export type Which = "side" | "list" | "detail";
 export const LAYOUT_KEY = "homebase:notities:kolommen";
-export const DEFAULT_WIDTHS: Record<Which, number> = { side: 210, list: 340, detail: 420 };
+export const DEFAULT_WIDTHS: Record<Which, number> = { side: 236, list: 358, detail: 420 };
 export const MIN: Record<Which, number> = { side: 150, list: 220, detail: 300 };
 export const MAX: Record<Which, number> = { side: 380, list: 720, detail: 900 };
 /** Zoveel ruimte houdt de notitie (of bij Kolommen/Kalender het midden) altijd. */
 export const KEEP = 320;
 
-export function useColumnWidths(rootRef: React.RefObject<HTMLDivElement | null>) {
-  const [widths, setWidths] = useState<Record<Which, number>>(DEFAULT_WIDTHS);
+export function useColumnWidths(rootRef: React.RefObject<HTMLDivElement | null>, sideOpen: boolean) {
+  const [preferred, setWidths] = useState<Record<Which, number>>(DEFAULT_WIDTHS);
+  const [available, setAvailable] = useState(1400);
+  // Houd de opgeslagen voorkeur vast. Pas alleen de zichtbare breedtes aan bij een smaller venster.
+  const side = sideOpen ? Math.max(MIN.side, Math.min(preferred.side, available - MIN.list - KEEP)) : 0;
+  const widths = {
+    side: sideOpen ? side : preferred.side,
+    list: Math.max(MIN.list, Math.min(preferred.list, available - side - KEEP)),
+    detail: Math.max(MIN.detail, Math.min(preferred.detail, available - side - KEEP)),
+  };
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const update = () => setAvailable(el.clientWidth);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [rootRef]);
   const [desktop, setDesktop] = useState(false);
   useEffect(() => {
     try {
@@ -152,11 +173,11 @@ export function useColumnWidths(rootRef: React.RefObject<HTMLDivElement | null>)
   const clamp = useCallback(
     (which: Which, value: number, current: Record<Which, number>) => {
       const total = rootRef.current?.getBoundingClientRect().width ?? 1400;
-      const others = which === "side" ? current.list : which === "list" ? current.side : current.side;
+      const others = which === "side" ? Math.min(current.list, widths.list) : side;
       const room = Math.max(MIN[which], total - others - KEEP);
       return Math.round(Math.min(MAX[which], room, Math.max(MIN[which], value)));
     },
-    [rootRef],
+    [rootRef, side, widths.list],
   );
   const set = useCallback(
     (which: Which, value: number, save = false) =>

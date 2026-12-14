@@ -4,7 +4,8 @@ import { db } from "@/db";
 import { auditLog, boardAutomations, pages, reminders, rowAssignees, spaceMembers, spaces, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
-import { dbSchemaSchema, firstOfType, isFinishedGroup, isSubitemRow, schemaForLevel, statusGroupOf } from "./db-model";
+import { dbSchemaSchema } from "./db-validation";
+import { firstOfType, isFinishedGroup, isSubitemRow, schemaForLevel, statusGroupOf } from "./db-model";
 
 /**
  * R37: Werk overdragen bij vertrek, in één keer. Binnen de teamruimtes die je mag beheren (een beheerder: alle
