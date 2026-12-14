@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { getDatabase } from "@/lib/databases";
 import { createApiToken, listApiTokens, revokeApiToken, userFromBearer, userFromMarketingId } from "@/lib/api/tokens";
 import { runTool, ToolError, toolsFor } from "@/lib/api/tools";
 import { handleMcp } from "@/lib/api/mcp";
@@ -112,6 +113,16 @@ describe("tools", () => {
     await run(liv, "update_row_template", { databaseId: dbPage.id, templateId: saved.template.id, name: "Start" });
     const fromDefault = await run<{ title: string }>(liv, "add_row_from_template", { databaseId: dbPage.id });
     expect(fromDefault.title).toBe("Nieuw item");
+  });
+
+  it("schema via de API: board.itemName komt aan en de kolombreedtes blijven staan", async () => {
+    const board = await run<{ id: string }>(liv, "create_database", { template: "bord", title: "Bord API" });
+    const before = await run<{ properties: { id: string }[]; views: unknown[]; board: Record<string, unknown> }>(liv, "get_database", { databaseId: board.id });
+    await run(liv, "set_board_column_width", { databaseId: board.id, column: "title", width: 320 });
+    await run(liv, "update_database_schema", { databaseId: board.id, schema: { properties: before.properties, views: before.views, board: { ...before.board, itemName: "taak" } } });
+    const after = (await getDatabase(liv, board.id)).schema;
+    expect(after.board?.itemName).toBe("taak");
+    expect(after.board?.widths?.title).toBe(320);
   });
 
   it("zet een taak in je To Do", async () => {
