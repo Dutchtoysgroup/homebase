@@ -18,6 +18,7 @@ import { MovePanel } from "@/components/MovePanel";
 import { SubmitButton } from "@/components/SubmitButton";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
+import { AvatarFace } from "@/components/Avatar";
 import { initials } from "./BoardView";
 import { BoardSwitcher } from "./BoardSwitcher";
 import { rememberBoard } from "@/lib/recent-boards";
@@ -133,7 +134,7 @@ export function BoardHeader({
                   {grants.length + (sharing.teamGrants?.length ?? 0) > 0 && (
                     <span className="mb-faces" aria-hidden>
                       {(sharing.teamGrants ?? []).slice(0, 2).map((g) => <span key={g.name} className="mb-avatar small team" title={g.name}>{g.icon || <UsersRound />}</span>)}
-                      {grants.slice(0, 3).map((g) => <span key={g.userId} className="mb-avatar small" title={g.name}>{initials(g.name)}</span>)}
+                      {grants.slice(0, 3).map((g) => <span key={g.userId} className="mb-avatar small" title={g.name}><AvatarFace userId={g.userId}>{initials(g.name)}</AvatarFace></span>)}
                       {grants.length > 3 && <span className="mb-avatar small more">+{grants.length - 3}</span>}
                     </span>
                   )}

@@ -32,7 +32,7 @@ import * as focusModel from "@/lib/focus-model";
  * en de REST-API (/api/v1/<tool>). Elke tool roept dezelfde functies aan als de app, met de gebruiker van de
  * sleutel of het platformverzoek; de rechtencontrole zit in die functies, niet hier.
  *
- * Bewust niet: inloggen/uitloggen, de live-sync van de editor (daar is write_page_content voor), uploads, en de
+ * Bewust niet: inloggen/uitloggen, de live-sync van de editor (daar is write_page_content voor), uploads (ook de profielfoto), en de
  * Notion-import (vraagt een Notion-token; die blijft in Beheer).
  */
 
@@ -158,7 +158,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_settings",
-    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken) notificationMail (welke meldingen ook per mail komen) en notificationPush (welke als push- of desktopmelding komen).",
+    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken; Mijn werk en meldingen tonen ze altijd), notificationMail (welke meldingen ook per mail komen) en notificationPush (welke als push- of desktopmelding komen).",
     input: z.object({}),
     write: false,
     run: async (user) => {
@@ -192,7 +192,7 @@ export const TOOLS: Tool[] = [
       reminderEmail: z.boolean().optional().describe("Herinneringen over je eigen to-do's (vandaag en morgen) ook per mail, één mail per ochtend (standaard uit)"),
       deadlineMail: z.enum(["team", "aan", "uit"]).optional().describe("Deadlinemails over items waar jij in een personenkolom staat: team = zoals het team van het bord het instelde (standaard; voorlopig uit tot de teamlead ze aanzet), aan = altijd (ook voor borden in je privé-ruimte, 3 dagen ervoor en op de dag zelf), uit = nooit"),
       digest: z.enum(["uit", "dagelijks", "wekelijks"]).optional().describe("Overzichtsmail: uit (standaard), dagelijks op werkdagen of wekelijks op maandag, om 8 uur"),
-      showAssigned: z.boolean().optional().describe("Taken van borden en gedeelde borden waar je bij staat ook tonen in Notities & taken, Overzicht, herinneringen en my_tasks (standaard aan)"),
+      showAssigned: z.boolean().optional().describe("Taken van borden en gedeelde borden waar je bij staat ook tonen in Notities & taken en list_notes (standaard aan). Mijn werk, my_tasks, herinneringen en mails tonen ze altijd"),
       notificationPush: z
         .object(Object.fromEntries(["mention", "comment", "assigned", "share", "space", "automation", "change", "reminder"].map((k) => [k, z.boolean().optional()])) as Record<"mention" | "comment" | "assigned" | "share" | "space" | "automation" | "change" | "reminder", z.ZodOptional<z.ZodBoolean>>)
         .optional()
@@ -968,7 +968,7 @@ export const TOOLS: Tool[] = [
   // --- Mijn taken ------------------------------------------------------------------------------
   tool({
     name: "my_tasks",
-    description: "Je openstaande taken, zoals Vandaag en Volgende 7 dagen op het scherm Notities & taken: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en (als showAssigned aan staat) taken van borden en gedeelde borden waar je bij staat. source: own, notes of assigned. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Voor notities, lijsten en filters: list_notes.",
+    description: "Je openstaande taken, zoals op het scherm Mijn werk: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en taken van borden en gedeelde borden waar je bij staat. source: own, notes of assigned. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Voor notities, lijsten en filters: list_notes.",
     input: z.object({}),
     write: false,
     run: async (user) => dbs.myTasks(user),

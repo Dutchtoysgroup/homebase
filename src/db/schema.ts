@@ -78,8 +78,10 @@ export const users = app.table(
     notesPageId: uuid("notes_page_id"),
     /** Kalender en taken uit de werkplek van vóór 1.28 (een lijst op het scherm Notities & taken). */
     calendarPageId: uuid("calendar_page_id"),
-    /** Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken, Overzicht en herinneringen. */
+    /** Taken van borden en gedeelde databases waar je bij staat ook tonen in Notities & taken. Mijn werk, herinneringen en mails tonen ze altijd. */
     showAssigned: boolean("show_assigned").notNull().default(true),
+    /** Profielfoto (#45): de sleutel in de bestandsopslag. Leeg = initialen. Elke nieuwe foto krijgt een nieuwe sleutel. */
+    avatarKey: text("avatar_key"),
     /** Focus (pomodoro): instellingen (src/lib/focus-model.ts, FocusSettings). Leeg = de standaard. */
     focusSettings: jsonb("focus_settings"),
     /** Focus: de timer die loopt of klaarstaat (FocusTimer). Leeg = niets. */

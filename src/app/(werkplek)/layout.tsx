@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { Suspense, type CSSProperties } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
+import { AvatarProvider } from "@/components/Avatar";
+import { avatarVersions } from "@/lib/avatars";
 import { Sidebar } from "@/components/Sidebar";
 import { SidebarResizer } from "@/components/SidebarResizer";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
@@ -30,11 +32,13 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
   // Melding over de oude inlogroute (regel 6), niet voor wie al met Microsoft is ingelogd.
   const oudeLogin = isOudeRoute(real.loginVia) && oudeLoginActief() ? oudeLoginDatum() : null;
   // Hergebruikt de gecachte gebruikersregel uit requireUser: scheelt twee extra queries per paginaweergave.
-  const fullUser = await getUserCached(user.id);
+  // Profielfoto's zijn versiering: lukt het ophalen niet, dan staan er initialen.
+  const [fullUser, avatars] = await Promise.all([getUserCached(user.id), avatarVersions().catch(() => ({}))]);
   const updateReminder = parseUpdateReminder(fullUser?.updateReminder);
   const seenTour = Boolean(fullUser?.tourDoneAt);
   const sidebarWidth = clampSidebarWidth((await cookies()).get(SIDEBAR_COOKIE)?.value);
   return (
+    <AvatarProvider versions={avatars}>
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>
       <CommandPalette />
       <Toaster />
@@ -57,5 +61,6 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
         <ItemPanelHost />
       </Suspense>
     </div>
+    </AvatarProvider>
   );
 }

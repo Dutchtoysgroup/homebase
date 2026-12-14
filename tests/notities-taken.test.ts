@@ -411,15 +411,27 @@ describe("notities en taken: server, API en MCP", () => {
     expect(status.options!.find((o) => o.id === after.props[status.id])?.group).toBe("done");
     expect((await listNotes(me, { list: "Toegewezen aan mij" })).notes).toHaveLength(0);
 
-    // Instelling uit: toegewezen taken staan nergens meer in je persoonlijke lijsten (ook niet in my_tasks).
+    // Instelling uit (#43): alleen Notities & taken verandert. Mijn werk, my_tasks en deadlinemeldingen blijven gelijk.
     const job2 = await createRow(collega, team.id, { title: "Copy schrijven", props: { [wie.id]: [me.id] } });
     expect((await listNotes(me)).notes.some((n) => n.id === job2.id)).toBe(true);
+    const { addTodoForItem } = await import("@/lib/notes");
+    const eigen = await addTodoForItem(me, job2.id, "Eerste versie typen", null);
+    const met = await myTasks(me);
+    expect(met.some((t) => t.id === job2.id)).toBe(true);
     await setSettings(me, { showAssigned: false });
-    expect((await listNotes(me)).notes.some((n) => n.id === job2.id)).toBe(false);
-    expect((await myTasks(me)).some((t) => t.id === job2.id)).toBe(false);
+    const uit = await listNotes(me);
+    expect(uit.notes.some((n) => n.id === job2.id)).toBe(false);
+    // Je eigen to-do bij een item blijft wel staan.
+    expect(uit.notes.some((n) => n.id === eigen.id)).toBe(true);
     await expect(listNotes(me, { list: "Toegewezen aan mij" })).rejects.toBeInstanceOf(AccessError);
+    expect(await myTasks(me)).toEqual(met);
+    const { runReminders } = await import("@/lib/digest");
+    const { listNotifications } = await import("@/lib/notifications");
+    const job3 = await createRow(collega, team.id, { title: "Vandaag af", props: { [wie.id]: [me.id], [datum.id]: { start: today } } });
+    await runReminders(new Date(`${today}T09:00:00Z`), { send: async () => {} });
+    expect((await listNotifications(me)).some((n) => n.kind === "reminder" && n.pageId === job3.id)).toBe(true);
     await runTool(me, "update_settings", { showAssigned: true });
-    expect((await myTasks(me)).some((t) => t.id === job2.id)).toBe(true);
+    expect((await listNotes(me)).notes.some((n) => n.id === job2.id)).toBe(true);
     await updateRow(collega, job2.id, { title: "Copy schrijven (v2)" });
   });
 

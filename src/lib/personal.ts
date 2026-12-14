@@ -13,7 +13,8 @@ import { isNotesDatabase } from "./db-model";
  * - notes: je Notities (notitie- en takenlijsten). Iedereen heeft er een (zie notesDatabaseFor).
  * - todo, calendar: de To Do en Kalender en taken uit de werkplek van vóór 1.28. Nieuwe werkplekken hebben ze niet
  *   meer; wie ze heeft, ziet ze als lijsten op het scherm Notities & taken.
- * - showAssigned: ook taken van borden en gedeelde databases waar je bij een persoonsveld staat.
+ * - showAssigned: op het scherm Notities & taken ook taken van borden en gedeelde databases waar je bij een persoonsveld
+ *   staat. Mijn werk, herinneringen en mails kijken hier niet naar (#43).
  */
 export interface PersonalDatabases {
   notes: string | null;

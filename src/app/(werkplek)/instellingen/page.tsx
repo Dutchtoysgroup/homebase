@@ -19,6 +19,9 @@ import { CopyField } from "@/components/CopyField";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { PushSettings } from "@/components/PushSettings";
 import { listPushDevices } from "@/lib/push";
+import { AvatarSettings } from "@/components/AvatarSettings";
+import { initials } from "@/components/Sidebar";
+import { getUserCached } from "@/lib/access";
 import { DateInput } from "@/components/DateInput";
 
 export const metadata = { title: "Instellingen" };
@@ -26,9 +29,16 @@ export const metadata = { title: "Instellingen" };
 export default async function SettingsPage() {
   const user = await requireUser();
   const [settings, muted, feed, away, colleagues, notifMail, pushDevices, notifPush] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user), listPushDevices(user), getNotificationPush(user)]);
+  const hasPhoto = Boolean((await getUserCached(user.id))?.avatarKey);
   return (
     <article className="page page-plain">
       <SettingsHeader isAdmin={user.isAdmin}>Alleen voor jou. Ze gelden overal waar je inlogt, ook in de app.</SettingsHeader>
+
+      <section className="section" aria-labelledby="profielfoto">
+        <h2 id="profielfoto">{t("profielfoto.titel")}</h2>
+        <p className="muted settings-note">{t("profielfoto.uitleg")}</p>
+        <AvatarSettings userId={user.id} initials={initials(user.name)} hasPhoto={hasPhoto} />
+      </section>
 
       <form action={saveSettings} className="section settings-form">
         <h2>Weergave</h2>
@@ -41,25 +51,22 @@ export default async function SettingsPage() {
             </span>
           </span>
         </label>
+        <label className="setting">
+          <input type="checkbox" name="showAssigned" defaultChecked={settings.showAssigned} />
+          <span>
+            <b>{t("toegewezen.titel")}</b>
+            <span className="muted">{t("toegewezen.uitleg")}</span>
+          </span>
+        </label>
 
         <h2 id="meldingen">Herinneringen en mail</h2>
         <p className="muted settings-note">
           Een herinnering zet je zelf, met het belletje bij een taak of item (in Notities &amp; taken of in het itempaneel). Hij is alleen
-          voor jou. Daarnaast krijg je meldingen bij deadlines van je taken en, als dat hieronder aan staat, van taken op borden en in
-          gedeelde databases waar je bij staat. Mail gaat naar {user.email}. Deadlinemails over items waar jij eigenaar van bent
+          voor jou. Daarnaast krijg je meldingen bij deadlines van je taken, ook van taken op borden en in gedeelde databases
+          waar je bij staat. Mail gaat naar {user.email}. Deadlinemails over items waar jij eigenaar van bent
           volgen je team; die staan voorlopig uit tot de teamlead ze aanzet. Meldingen die je niet binnen 10 minuten in
           Homebase ziet, krijg je gebundeld per mail; welke, kies je hieronder. De overzichtsmail staat standaard uit.
         </p>
-        <label className="setting">
-          <input type="checkbox" name="showAssigned" defaultChecked={settings.showAssigned} />
-          <span>
-            <b>Taken van borden en gedeelde borden tonen</b>
-            <span className="muted">
-              Wat je op een bord of in een gedeelde database is toegewezen, staat dan ook in Notities &amp; taken (Toegewezen aan mij, Vandaag,
-              Volgende 7 dagen), op Overzicht en in je herinneringen. Afvinken en verzetten kan daar ook; de taak blijft op het bord.
-            </span>
-          </span>
-        </label>
         <label className="setting">
           <input type="checkbox" name="deadlineReminders" defaultChecked={settings.deadlineReminders} />
           <span>

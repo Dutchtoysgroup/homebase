@@ -799,6 +799,25 @@ const nl = {
   "verbinding.weggooien": "Weggooien",
   "verbinding.afgevinktOffline": "\"{titel}\" afgevinkt. Dit gaat mee zodra je weer verbonden bent.",
 
+  // Borditems in Notities & taken (#43)
+  "toegewezen.titel": "Taken van borden tonen in Notities & taken",
+  "toegewezen.uitleg": "Wat je op een bord is toegewezen, staat dan ook in Notities & taken (Toegewezen aan mij, Vandaag, Volgende 7 dagen). Uit: daar staan alleen je eigen to-do's en notities. Mijn werk, herinneringen en meldingen over deadlines blijven altijd hetzelfde.",
+  "toegewezen.aan": "Taken van borden staan nu ook in Notities & taken",
+  "toegewezen.uit": "Taken van borden staan nu alleen in Mijn werk",
+
+  // Profielfoto (#45)
+  "profielfoto.titel": "Profielfoto",
+  "profielfoto.uitleg": "Komt in plaats van je initialen, overal waar collega's je zien: op borden, bij updates en in de zijbalk. Het midden van de afbeelding wordt rond uitgesneden.",
+  "profielfoto.kiezen": "Foto kiezen",
+  "profielfoto.andere": "Andere foto kiezen",
+  "profielfoto.verwijderen": "Verwijderen",
+  "profielfoto.bezig": "Bezig met opslaan…",
+  "profielfoto.opgeslagen": "Je profielfoto is opgeslagen",
+  "profielfoto.weg": "Je profielfoto is weg; je initialen staan er weer",
+  "profielfoto.onleesbaar": "Deze afbeelding kan niet worden gelezen. Kies een JPG, PNG of WebP.",
+  "profielfoto.teGroot": "Deze foto is te groot. Kies een kleinere.",
+  "profielfoto.mislukt": "Opslaan is niet gelukt. Probeer het opnieuw.",
+
   // Afwezig (R39)
   "afwezig.tot": "afwezig tot {datum}",
   "afwezig.titel": "Afwezig",

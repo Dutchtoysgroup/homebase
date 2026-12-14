@@ -3480,3 +3480,9 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .boards-new label.dashboard-pick[hidden], .dashboard-picker-space[hidden] { display: none; }
 @container (max-width: 440px) { .boards-new-dashboard .btn-label { display: none; } .boards-new-buttons { flex-wrap: nowrap; } }
 @container (max-width: 560px) { .boards-bar { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr) auto; } .boards-kinds { grid-column: 1 / -1; grid-row: 2; } .boards-kinds button { flex: 1; justify-content: center; } }
+
+/* Profielfoto (#45): de foto ligt over de initialen in het rondje */
+.avatar, .mb-avatar { position: relative; overflow: hidden; }
+.avatar-img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.avatar.large { width: 64px; height: 64px; font-size: 22px; }
+.avatar-settings { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
