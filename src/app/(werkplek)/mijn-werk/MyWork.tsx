@@ -2,18 +2,24 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Archive, ArrowRight, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, Sun, Unlink, X } from "lucide-react";
+import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, GripVertical, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
-import { archiveRowAction, completeNoteTask, completionCheck, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask } from "@/app/actions";
+import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask } from "@/app/actions";
 import { DayLandscape } from "./DayLandscape";
 import { ItemLink } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
+import { DeadlinePicker } from "@/components/DeadlinePicker";
 import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
 import { ROWS_CHANGED } from "@/components/database/useDatabase";
 import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from "@/lib/sync-queue";
 import type { Task } from "@/lib/databases";
 import { myWorkCounts, myWorkSections, type MyWorkKey } from "@/lib/my-work-model";
+import { addDays } from "@/lib/db-model";
+import { carryOver, nudgeInPlan, placeInPlan, planIdsFor, removeFromPlan, type DayPlan } from "@/lib/day-plan-model";
+
+/** Slepen naar en binnen Mijn dag (1.60). */
+const PLAN_DRAG = "application/x-homebase-mijn-dag";
 
 type Filter = "all" | "item" | "todo";
 type Choice = { id: string; name: string; color?: string };
@@ -21,6 +27,7 @@ type FinishChoices = { done: Choice[]; closed: Choice[]; archive: boolean };
 
 const shortDate = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short" });
 const shortDay = (day: string) => shortDate.format(new Date(`${day}T12:00:00`));
+
 
 function greeting(hour: number) {
   if (hour < 6) return tx("overzicht.goedenacht");
@@ -56,8 +63,11 @@ function QuickTodo({ add, busy }: { add: (input: HTMLInputElement) => Promise<bo
   );
 }
 
-export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { initial: Task[]; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
+export function MyWork({ initial, initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { initial: Task[]; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
   const [tasks, setTasks] = useState(initial);
+  const [plan, setPlan] = useState<DayPlan | null>(initialPlan);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dropBefore, setDropBefore] = useState<string | null | undefined>(undefined);
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<Partial<Record<MyWorkKey, boolean>>>({});
   const [busy, setBusy] = useState(false);
@@ -91,7 +101,34 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
   }, [reload]);
 
   const shown = useMemo(() => (filter === "all" ? tasks : tasks.filter((t) => t.kind === filter)), [tasks, filter]);
-  const sections = useMemo(() => myWorkSections(shown, today), [shown, today]);
+  const planIds = useMemo(() => planIdsFor(plan, today), [plan, today]);
+  const sections = useMemo(() => myWorkSections(shown, today, planIds), [shown, today, planIds]);
+  const carry = useMemo(() => carryOver(plan, today, new Set(tasks.map((t) => t.id))), [plan, today, tasks]);
+
+  /** Mijn dag opslaan: meteen op het scherm, daarna op de server (alleen voor jou; deadlines blijven staan). */
+  const savePlan = (ids: string[]) => {
+    const before = plan;
+    setPlan({ day: today, ids });
+    setDayPlanAction(ids, today).catch(() => {
+      setPlan(before);
+      showToast(tx("mijnDag.nietGelukt"), { error: true });
+    });
+  };
+  const planIt = (t: Task, before: string | null = null) => {
+    const wasPlanned = planIds.includes(t.id);
+    savePlan(placeInPlan(planIds, t.id, before));
+    if (!wasPlanned) showToast(tx("mijnDag.gezet", { titel: t.title || "Naamloos" }));
+  };
+  const unplan = (t: Task) => savePlan(removeFromPlan(planIds, t.id));
+  const dropOnPlan = (e: React.DragEvent, before: string | null) => {
+    const dragged = e.dataTransfer.getData(PLAN_DRAG);
+    e.preventDefault();
+    e.stopPropagation();
+    setDropBefore(undefined);
+    setDragging(null);
+    const t = tasks.find((x) => x.id === dragged);
+    if (t && dragged !== before) planIt(t, before);
+  };
   const counts = useMemo(() => myWorkCounts(tasks, today), [tasks, today]);
 
   // R38: bij een item eerst vragen als afvinken ook anderen raakt, er subitems open staan of het bord meer statussen
@@ -138,6 +175,20 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
       });
     } catch {
       showToast(tx("afvinken.archiverenMislukt"), { error: true });
+    }
+    reload();
+  };
+
+  /** De deadline verzetten (1.60), in het echte deadlineveld; met Ongedaan maken terug naar de vorige dag. */
+  const reschedule = async (t: Task, day: string, undo = true) => {
+    const before = t.day;
+    setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, day } : x)));
+    const r = await rescheduleMyWork(t.id, day).catch(() => null);
+    if (!r?.ok) showToast(r?.error ?? tx("verzetten.nietGelukt"), { error: true });
+    else if (undo) {
+      showToast(tx("verzetten.gezet", { titel: t.title || "Naamloos", dag: day === today ? tx("datum.vandaag").toLowerCase() : shortDay(day) }), before ? {
+        action: { label: "Ongedaan maken", run: () => void reschedule({ ...t, day }, before, false) },
+      } : undefined);
     }
     reload();
   };
@@ -261,8 +312,36 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
     </button>
   );
 
-  const row = (t: Task, isNested = false, under: Task[] = [], subtasks = 0) => (
-    <li key={t.id} className={`mw-row kind-${t.kind}` + (isNested ? " is-nested" : "")}>
+  const row = (t: Task, isNested = false, under: Task[] = [], subtasks = 0, inPlan = false) => (
+    <li
+      key={t.id}
+      className={`mw-row kind-${t.kind}` + (isNested ? " is-nested" : "") + (inPlan && dropBefore === t.id ? " mw-drop-before" : "") + (dragging === t.id ? " is-dragging" : "")}
+      onDragOver={inPlan ? (e) => {
+        if (!e.dataTransfer.types.includes(PLAN_DRAG)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setDropBefore(t.id);
+      } : undefined}
+      onDrop={inPlan ? (e) => dropOnPlan(e, t.id) : undefined}
+    >
+      {!isNested && (
+        <span
+          className="mw-grip"
+          draggable
+          title={inPlan ? tx("mijnDag.sleepVolgorde") : tx("mijnDag.sleepNaar")}
+          onDragStart={(e) => {
+            e.dataTransfer.setData(PLAN_DRAG, t.id);
+            e.dataTransfer.effectAllowed = "move";
+            setDragging(t.id);
+          }}
+          onDragEnd={() => {
+            setDragging(null);
+            setDropBefore(undefined);
+          }}
+        >
+          <GripVertical aria-hidden />
+        </span>
+      )}
       <button
         type="button"
         className={"tt-check" + (t.kind === "item" ? " square" : "")}
@@ -312,9 +391,41 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
         )}
       </div>
       {t.kind === "item" && (t.statusName ? <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip c-gray mw-nostatus">{tx("mijnWerk.geenStatus")}</span>)}
-      {t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>}
+      {t.canEdit ? (
+        <DeadlinePicker
+          label={`${tx("verzetten.titel")}: ${t.title || "Naamloos"}`}
+          triggerClassName={t.day ? "mw-day mw-day-btn" + (t.day < today ? " late" : "") : "icon-btn mw-day-add"}
+          trigger={t.day ? <>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</> : <CalendarPlus aria-label={tx("verzetten.toevoegen")} />}
+          current={t.day}
+          today={today}
+          note={t.kind === "item" ? tx("verzetten.teamUitleg") : undefined}
+          onPick={(day) => void reschedule(t, day)}
+        />
+      ) : (
+        t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>
+      )}
       {t.kind === "item" && addButton(t.id, t.title)}
-      <RowMenu task={t} onFinish={() => void askFinish(t, true)} onRename={() => setEditing(t.id)} onAddTodo={() => startAdding(t.id)} onLink={(item) => void link(t, item)} />
+      {!inPlan && (
+        <button type="button" className="icon-btn mw-plan-btn" title={tx("mijnDag.zetten")} aria-label={`${tx("mijnDag.zetten")}: ${t.title || "Naamloos"}`} onClick={() => planIt(t)}>
+          <Sun aria-hidden />
+        </button>
+      )}
+      <RowMenu
+        task={t}
+        plan={{
+          planned: planIds.includes(t.id),
+          first: planIds[0] === t.id,
+          last: planIds[planIds.length - 1] === t.id,
+          onPlan: () => planIt(t),
+          onUnplan: () => unplan(t),
+          onNudge: (dir) => savePlan(nudgeInPlan(planIds, t.id, dir)),
+        }}
+        onPostpone={!t.day || t.day <= today ? () => void reschedule(t, addDays(today, 1)) : undefined}
+        onFinish={() => void askFinish(t, true)}
+        onRename={() => setEditing(t.id)}
+        onAddTodo={() => startAdding(t.id)}
+        onLink={(item) => void link(t, item)}
+      />
       {confirming?.id === t.id && (
         <FinishPanel
           title={t.title || "Naamloos"}
@@ -377,17 +488,48 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
       {sections.map((s) => {
         const isOpen = open[s.key] ?? !s.collapsed;
         // De twee periodes schuiven elke dag mee en lopen daardoor vaak over een zondag heen.
-        const label = s.range ? shortDate.formatRange(new Date(s.range.start + "T12:00:00"), new Date(s.range.end + "T12:00:00")) : s.label;
+        const label = s.range ? shortDate.formatRange(new Date(s.range.start + "T12:00:00"), new Date(s.range.end + "T12:00:00")) : s.key === "plan" ? tx("mijnDag.titel") : s.label;
+        const isPlan = s.key === "plan";
+        // Naar Mijn dag slepen (achteraan), of eruit door het in een ander vak los te laten.
+        const dropProps = {
+          onDragOver: (e: React.DragEvent) => {
+            if (!e.dataTransfer.types.includes(PLAN_DRAG)) return;
+            e.preventDefault();
+            if (isPlan) setDropBefore(null);
+          },
+          onDragLeave: (e: React.DragEvent) => {
+            if (isPlan && !e.currentTarget.contains(e.relatedTarget as Node)) setDropBefore(undefined);
+          },
+          onDrop: (e: React.DragEvent) => {
+            if (isPlan) return dropOnPlan(e, null);
+            const dragged = e.dataTransfer.getData(PLAN_DRAG);
+            e.preventDefault();
+            setDragging(null);
+            setDropBefore(undefined);
+            const t = tasks.find((x) => x.id === dragged);
+            if (t && planIds.includes(dragged)) unplan(t);
+          },
+        };
         return (
-          <section key={s.key} className={`mw-section mw-${s.key}`}>
+          <section key={s.key} className={`mw-section mw-${s.key}` + (isPlan && dragging && dropBefore !== undefined ? " is-drop" : "")} {...dropProps}>
             <h2>
               <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [s.key]: !isOpen }))}>
-                {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {label} <span className="muted">{s.count}</span>
+                {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {isPlan && <Sun aria-hidden className="mw-plan-icon" />} {label} <span className="muted">{s.count}</span>
               </button>
             </h2>
+            {isPlan && isOpen && <p className="muted mw-plan-hint">{tx("mijnDag.uitleg")}</p>}
+            {isOpen && isPlan && carry.length > 0 && (
+              <p className="mw-carry">
+                <SunDim aria-hidden /> {carry.length === 1 ? tx("mijnDag.eerderEen") : tx("mijnDag.eerder", { n: carry.length })}
+                <button type="button" className="btn small" onClick={() => savePlan([...planIds, ...carry.filter((id) => !planIds.includes(id))])}>{tx("mijnDag.overnemen")}</button>
+                <button type="button" className="btn ghost small" onClick={() => savePlan(planIds)}>{tx("mijnDag.nietOvernemen")}</button>
+              </p>
+            )}
             {isOpen && (
               <ul className="mw-list">
-                {s.items.map((t) => row(t, false, s.under[t.id] ?? [], s.subtasks[t.id]))}
+                {isPlan && s.count === 0 && <li className={"mw-plan-empty" + (dragging ? " is-drop" : "")}>{tx("mijnDag.leeg")}</li>}
+                {s.items.map((t) => row(t, false, s.under[t.id] ?? [], s.subtasks[t.id], isPlan))}
+                {isPlan && s.count > 0 && dragging && <li className={"mw-plan-end" + (dropBefore === null ? " mw-drop-before" : "")} aria-hidden />}
                 {s.heads.map((h) => (
                   <li key={h.id} className="mw-row mw-head">
                     <span className="mw-head-icon" aria-hidden><Link2 /></span>
@@ -415,9 +557,17 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
 }
 
 /** Het menu achter de puntjes in een rij: naam aanpassen, en to-do's bij een item (1.50). */
-function RowMenu({ task, onFinish, onRename, onAddTodo, onLink }: { task: Task; onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void }) {
+interface PlanMenu {
+  planned: boolean;
+  first: boolean;
+  last: boolean;
+  onPlan: () => void;
+  onUnplan: () => void;
+  onNudge: (dir: -1 | 1) => void;
+}
+
+function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink }: { task: Task; plan: PlanMenu; onPostpone?: () => void; onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void }) {
   const [picking, setPicking] = useState(false);
-  if (!task.canEdit && task.kind === "item") return null;
   return (
     <Popover
       label={tx("mijnWerk.menu", { titel: task.title || "Naamloos" })}
@@ -441,6 +591,32 @@ function RowMenu({ task, onFinish, onRename, onAddTodo, onLink }: { task: Task; 
           />
         ) : (
           <div className="menu">
+            {plan.planned ? (
+              <>
+                {!plan.first && (
+                  <button type="button" className="menu-item" onClick={() => (close(), plan.onNudge(-1))}>
+                    <ArrowUp aria-hidden /> {tx("mijnDag.omhoog")}
+                  </button>
+                )}
+                {!plan.last && (
+                  <button type="button" className="menu-item" onClick={() => (close(), plan.onNudge(1))}>
+                    <ArrowDown aria-hidden /> {tx("mijnDag.omlaag")}
+                  </button>
+                )}
+                <button type="button" className="menu-item" onClick={() => (close(), plan.onUnplan())}>
+                  <SunDim aria-hidden /> {tx("mijnDag.halen")}
+                </button>
+              </>
+            ) : (
+              <button type="button" className="menu-item" onClick={() => (close(), plan.onPlan())}>
+                <Sun aria-hidden /> {tx("mijnDag.zetten")}
+              </button>
+            )}
+            {task.canEdit && onPostpone && (
+              <button type="button" className="menu-item" onClick={() => (close(), onPostpone())}>
+                <Sunrise aria-hidden /> {tx("verzetten.naarMorgen")}
+              </button>
+            )}
             {task.canEdit && (
               <button type="button" className="menu-item" onClick={() => (close(), onRename())}>
                 <Pencil aria-hidden /> {tx("mijnWerk.naamAanpassen")}

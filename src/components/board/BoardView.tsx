@@ -26,6 +26,7 @@ import { filterPageRows, pageFilterActive, type PageFilter } from "@/lib/page-fi
 const RulesDialog = dynamic(() => import("./RulesDialog").then((m) => m.RulesDialog), { ssr: false });
 const AutomationsDialog = dynamic(() => import("./AutomationsDialog").then((m) => m.AutomationsDialog), { ssr: false });
 const ActivityDialog = dynamic(() => import("./ActivityDialog").then((m) => m.ActivityDialog), { ssr: false });
+const ArchiveDialog = dynamic(() => import("./ArchiveDialog").then((m) => m.ArchiveDialog), { ssr: false });
 const BulkBar = dynamic(() => import("./BulkBar").then((m) => m.BulkBar), { ssr: false });
 // De tabel blijft staan zolang de code voor het gekozen tabblad binnenkomt.
 // Eén vaste Suspense-grens voorkomt een extra laadscherm bij elke eerste tabwissel.
@@ -62,7 +63,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   const [activity, setActivity] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   /** Archiefgroepen staan standaard dicht; deze heb je in dit bezoek opengeklapt (R5). */
-  const [openArchive, setOpenArchive] = useState<Set<string>>(new Set());
+  const [archiveOpen, setArchiveOpen] = useState(false);
   /** Het gekozen tabblad (een opgeslagen weergave, of de ingebouwde Hoofdtabel, Tijdlijn of Formulier). Per bord, per browser. */
   const [tabKey, setTabKey] = useState<string | null>(null);
   const [switching, switchView] = useTransition();
@@ -206,6 +207,15 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
     return { subitems: map, isSubitem: set };
   }, [computed, subProp]);
 
+  // Mogelijke dubbelen (1.60): alle items van het bord (niet alleen wat de weergave toont), met hun groep erbij.
+  const similar = useMemo(() => {
+    if (!data || !groupProp) return [];
+    const names = new Map((groupProp.options ?? []).map((o) => [o.id, o.name]));
+    return data.rows
+      .filter((r) => !(subProp && Array.isArray(r.props[subProp.id]) && (r.props[subProp.id] as unknown[]).length))
+      .map((r) => ({ id: r.id, title: r.title, hint: names.get(r.props[groupProp.id] as string) }));
+  }, [data, groupProp, subProp]);
+
   const access: NonNullable<InitialBoard["board"]> = useMemo(
     () => data?.board ?? { manage: Boolean(data?.canManage), readOnlyColumns: [], readOnlyGroups: [], lockedColumns: [], lockedGroups: [], buttons: [], automationCount: 0 },
     [data?.board, data?.canManage],
@@ -301,6 +311,8 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
     return hidden.size ? columns.filter((c) => !hidden.has(c.id)) : columns;
   }, [columns, view]);
   const groups = useMemo(() => groupProp?.options ?? [], [groupProp]);
+  // 1.60: archiefgroepen staan niet op het bord maar in het archief (knop Archief in de bordkop).
+  const liveGroups = useMemo(() => groups.filter((g) => !g.archive), [groups]);
   const { rowsByGroup, orphans } = useMemo(() => {
     const map = new Map<string, Row[]>();
     const valid = new Set(groups.map((g) => g.id));
@@ -398,16 +410,17 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             onResize: resizeColumn,
             sorts,
             onSort,
+            similar,
           }
         : null,
-    [selected, onSelect, api, schema, data, visibleColumns, subColumns, subProp, roCols, lockedCols, access.manage, access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths, resizeColumn, sorts, onSort],
+    [selected, onSelect, api, schema, data, visibleColumns, subColumns, subProp, roCols, lockedCols, access.manage, access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths, resizeColumn, sorts, onSort, similar],
   );
 
   if (!data || !computed || !schema?.board || !groupProp || !tab || !savedView || !view || !shared) {
     return <div className="mb">{error ? <p className="db-error">{error}</p> : <TableSkeleton rows={5} />}</div>;
   }
 
-  const firstEditableGroup = groups.find((g) => !roGroups.has(g.id));
+  const firstEditableGroup = liveGroups.find((g) => !roGroups.has(g.id));
 
   const saveGroups = (options: Option[]) =>
     api.saveSchema({ ...schema, properties: schema.properties.map((p) => (p.id === groupProp.id ? { ...p, options } : p)) });
@@ -429,7 +442,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
         if (header && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") return;
         e.stopPropagation();
       }}>
-        {header && <BoardHeader {...header} onActivity={() => setActivity(true)} onAutomations={() => setAutomations(true)} />}
+        {header && <BoardHeader {...header} onActivity={() => setActivity(true)} onAutomations={() => setAutomations(true)} onArchive={() => setArchiveOpen(true)} archivedCount={Object.values(access.archived ?? {}).reduce((n, x) => n + x, 0)} />}
         <div className="mb-tabs-line" aria-busy={switching || undefined}>
           <ViewTabs
             tabs={tabs}
@@ -571,7 +584,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             />
           );
         })}
-        {view.type === "table" && !regroupBy && groups.map((g, gi) => (
+        {view.type === "table" && !regroupBy && liveGroups.map((g, gi) => (
           <Group
             key={g.id}
             {...shared}
@@ -579,22 +592,12 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             groupProp={groupProp}
             rows={rowsByGroup.get(g.id) ?? EMPTY_ROWS}
             deferTable={gi > 0}
-            archived={access.archived?.[g.id]}
-            allGroups={groups}
+            allGroups={liveGroups}
             editable={data.canEdit && !roGroups.has(g.id)}
             schemaEditable={data.canEditSchema && (access.manage || !lockedGroups.has(g.id))}
             locked={lockedGroups.has(g.id)}
-            collapsed={g.archive ? !openArchive.has(g.id) : collapsed.has(g.id)}
-            onToggle={() => {
-              if (!g.archive) return toggleCollapsed(g.id);
-              setOpenArchive((cur) => {
-                const next = new Set(cur);
-                if (next.has(g.id)) next.delete(g.id);
-                else next.add(g.id);
-                return next;
-              });
-              void api.openGroup(g.id);
-            }}
+            collapsed={collapsed.has(g.id)}
+            onToggle={() => toggleCollapsed(g.id)}
             onSaveGroup={(patch) => saveGroups(groups.map((x) => (x.id === g.id ? { ...x, ...patch } : x)))}
             onDeleteGroup={async () => {
               // Een dichte archiefgroep: eerst de items ophalen, anders blijven ze achter zonder groep.
@@ -626,7 +629,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             group={{ id: "", name: "Zonder groep", color: "gray" }}
             groupProp={groupProp}
             rows={orphans}
-            allGroups={groups}
+            allGroups={liveGroups}
             editable={data.canEdit}
             schemaEditable={false}
             locked={false}
@@ -635,7 +638,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             canMoveTo={(id) => data.canEdit && !roGroups.has(id)}
           />
         )}
-        {view.type === "table" && !regroupBy && !groups.length && !orphans.length && <p className="muted empty-db">Dit bord heeft nog geen groepen.</p>}
+        {view.type === "table" && !regroupBy && !liveGroups.length && !orphans.length && <p className="muted empty-db">Dit bord heeft nog geen groepen.</p>}
 
         {view.type === "table" && !regroupBy && data.canEditSchema && (
           <button type="button" className="btn ghost mb-add-group" onClick={addGroup}>
@@ -651,7 +654,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             readOnly={roCols}
             people={data.people}
             groupProp={groupProp}
-            groups={regroupBy ? [] : groups.filter((g) => !roGroups.has(g.id))}
+            groups={regroupBy ? [] : liveGroups.filter((g) => !roGroups.has(g.id))}
             subitems={subitems}
             onClear={clearSelection}
           />
@@ -667,6 +670,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
           />
         )}
         {activity && <ActivityDialog boardId={databaseId} onClose={() => setActivity(false)} onReverted={() => void api.reload(true)} />}
+        {archiveOpen && <ArchiveDialog boardId={databaseId} title={data.title} onClose={() => setArchiveOpen(false)} onChanged={() => void api.reload(true)} />}
         {rules && <RulesDialog boardId={databaseId} target={rules} onClose={() => setRules(null)} onSaved={() => void api.reload()} />}
       </div>
       </ToolbarSlotProvider>

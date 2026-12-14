@@ -1,5 +1,5 @@
 import { WorkspaceLink } from "@/components/Preload";
-import { BookOpen, Download, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Timer, NotebookText, Inbox } from "lucide-react";
+import { Archive, BookOpen, Download, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Timer, NotebookText, Inbox } from "lucide-react";
 import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { MobileNav } from "./MobileNav";
@@ -133,6 +133,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
       )}
 
       <div className="side-foot">
+        <NavLink href="/archief"><Archive className="icon" aria-hidden /> {t("archief.titel")}</NavLink>
         <NavLink href="/prullenbak"><Trash2 className="icon" aria-hidden /> Prullenbak</NavLink>
         <span className="web-only"><NavLink href="/download"><Download className="icon" aria-hidden /> App downloaden</NavLink></span>
         <NavLink href="/gids"><BookOpen className="icon" aria-hidden /> {t("gids.titel")}</NavLink>

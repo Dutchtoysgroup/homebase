@@ -212,7 +212,9 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
   const [adding, setAdding] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   if (!groupProp) return <p className="muted empty-db">Kies bij Weergave een kolom (Keuze of Status) voor de kolommen.</p>;
-  const groups = groupRows(rows, groupProp, Object.fromEntries(people.map((p) => [p.id, p.name]))).filter((g) => g.key || g.rows.length);
+  // Archiefgroepen (1.60) zijn geen kolom: wat daarin staat, staat in het archief.
+  const archived = new Set((groupProp.options ?? []).filter((o) => o.archive).map((o) => o.id));
+  const groups = groupRows(rows, groupProp, Object.fromEntries(people.map((p) => [p.id, p.name]))).filter((g) => (g.key || g.rows.length) && !archived.has(g.key));
   const cardProps = visibleProps(schema, view).filter((p) => p.id !== groupProp.id);
 
   return (

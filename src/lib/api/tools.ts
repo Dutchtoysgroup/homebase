@@ -17,7 +17,9 @@ import { can } from "@/lib/permissions";
 import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
-import { COLORS, type Props } from "@/lib/db-model";
+import { COLORS, subitemProperty, type Props } from "@/lib/db-model";
+import { canBeRequired, MAX_REQUIRED, missingRequired, requiredColumns, toggleRequired } from "@/lib/required-fields";
+import { similarTitles } from "@/lib/similar-titles";
 import { readContent, writeContent } from "./content";
 import { runViaApi, stripBlocked } from "@/lib/api-scope";
 import { apiBlockedIds } from "@/lib/api-block";
@@ -145,6 +147,23 @@ async function propResolver(databaseId: string, user: CurrentUser) {
       throw e;
     }
   };
+}
+
+/** Na add_row (1.60): welke verplichte kolommen nog leeg zijn, en welke items er al bijna zo heten. */
+async function newItemHints(user: CurrentUser, databaseId: string, row: { id: string; title: string; props: Props; createdAt: string }) {
+  const data = await dbs.getDatabase(user, databaseId);
+  const missing = missingRequired(data.schema, row).map((c) => c.name);
+  const groupProp = data.schema.board ? data.schema.properties.find((p) => p.id === data.schema.board!.groupProperty) : undefined;
+  const groupName = new Map((groupProp?.options ?? []).map((o) => [o.id, o.name]));
+  const sub = subitemProperty(data.schema, databaseId);
+  const candidates = data.rows
+    .filter((r) => r.id !== row.id && !(sub && Array.isArray(r.props[sub.id]) && (r.props[sub.id] as unknown[]).length))
+    .map((r) => ({ id: r.id, title: r.title }));
+  const similar = similarTitles(row.title, candidates).map((m) => {
+    const g = groupProp ? groupName.get(data.rows.find((r) => r.id === m.id)?.props[groupProp.id] as string) : undefined;
+    return { id: m.id, title: m.title, ...(g ? { group: g } : {}) };
+  });
+  return { ...(missing.length ? { missing } : {}), ...(similar.length ? { similar } : {}) };
 }
 
 export const TOOLS: Tool[] = [
@@ -345,21 +364,29 @@ export const TOOLS: Tool[] = [
   tool({
     name: "archive_item",
     description:
-      "Archiveer een item op een bord: het gaat naar de archiefgroep van het bord (standaard dicht; de items laden pas bij openklappen). Heeft het bord er nog geen, dan komt er een groep \"Archief\" bij. Geeft previousGroupId terug, om met unarchive_item terug te zetten.",
+      "Archiveer een item op een bord (zoals in Monday): het verdwijnt van het bord en staat in het archief (list_archive), met wanneer, door wie en uit welke groep. Mijn werk, kalenders en tellers tellen het niet meer mee. Geeft previousGroupId terug; unarchive_item zet het terug.",
     input: z.object({ rowId: uuid }),
     write: true,
     run: async (user, i) => (await import("@/lib/archive")).archiveRow(user, i.rowId),
   }),
   tool({
     name: "unarchive_item",
-    description: "Haal een item uit het archief: naar groupId (bijvoorbeeld de previousGroupId van archive_item), of anders naar de eerste groep die geen archiefgroep is.",
+    description: "Haal een item uit het archief, terug op het bord: naar groupId, of anders naar de groep waar het vandaan kwam (of de eerste gewone groep).",
     input: z.object({ rowId: uuid, groupId: z.string().min(1).max(40).optional() }),
     write: true,
     run: async (user, i) => (await import("@/lib/archive")).unarchiveRow(user, i.rowId, i.groupId),
   }),
   tool({
+    name: "list_archive",
+    description: "Het archief (zoals in Monday). Met boardId: wat van dat bord gearchiveerd is, per archiefgroep (bin: true = losse items, anders een gearchiveerde groep), per item id, title, archivedAt, archivedBy (naam), from (de groep waar het vandaan kwam) en subitems. Zonder boardId: alles wat je kunt zien over al je borden (boards) plus de gearchiveerde borden (archivedBoards). Terugzetten: unarchive_item, archive_group met archived: false, archive_board met archived: false.",
+    input: z.object({ boardId: uuid.optional() }),
+    write: false,
+    run: async (user, { boardId }) =>
+      boardId ? (await import("@/lib/databases")).getBoardArchive(user, boardId) : (await import("@/lib/archive-list")).listArchive(user),
+  }),
+  tool({
     name: "archive_group",
-    description: "Maak van een groep op een bord een archiefgroep (archived: true) of weer een gewone groep (false). Een archiefgroep staat standaard dicht en laadt zijn items pas bij openklappen.",
+    description: "Archiveer een hele groep op een bord, met zijn items (archived: true): hij verdwijnt van het bord en staat in het archief (list_archive). false zet hem terug op het bord.",
     input: z.object({ databaseId: uuid, groupId: z.string().min(1).max(40), archived: z.boolean() }),
     write: true,
     run: async (user, i) => (await import("@/lib/archive")).setGroupArchived(user, i.databaseId, i.groupId, i.archived),
@@ -707,6 +734,28 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "set_required_columns",
+    description: "Kies welke kolommen van een bord verplicht zijn bij nieuwe items (bijvoorbeeld Eigenaar en Deadline). Het is een waarschuwing, geen blokkade: een nieuw item zonder die velden krijgt in de app een gemarkeerde cel en een melding, en add_row noemt ze in `missing`. Alleen items die ná het instellen zijn gemaakt tellen mee. columns = kolomnamen of -id's (maximaal 10; formules, samentellingen, vinkjes en automatische kolommen kunnen niet); een lege lijst zet het uit.",
+    input: z.object({ databaseId: uuid, columns: z.array(z.string().min(1)).max(MAX_REQUIRED) }),
+    write: true,
+    run: async (user, i) => {
+      const { schema } = await dbs.getDatabase(user, i.databaseId);
+      if (!schema.board) throw new AccessError("Verplichte velden zijn er alleen op een bord.");
+      const ids = i.columns.map((c) => {
+        const col = schema.properties.find((p) => p.id === c) ?? schema.properties.find((p) => p.name.toLowerCase() === c.toLowerCase());
+        if (!col) throw new AccessError(`Onbekende kolom "${c}".`);
+        if (!canBeRequired(col)) throw new AccessError(`"${col.name}" kan niet verplicht zijn (dat kan alleen bij kolommen die je zelf invult, op itemniveau).`);
+        return col.id;
+      });
+      const now = new Date().toISOString();
+      let next = schema;
+      for (const id of requiredColumns(schema).map((c) => c.id)) if (!ids.includes(id)) next = toggleRequired(next, id, false, now);
+      for (const id of ids) next = toggleRequired(next, id, true, now);
+      const saved = await dbs.saveSchema(user, i.databaseId, next);
+      return { required: requiredColumns(saved).map((c) => ({ id: c.id, name: c.name })), since: saved.board?.required?.since ?? null };
+    },
+  }),
+  tool({
     name: "add_database_option",
     description: "Voeg een optie toe aan een keuze-, meerkeuze- of statuskolom.",
     input: z.object({
@@ -727,10 +776,13 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_row",
-    description: "Voeg een item toe aan een bord. `values` mag op kolomnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD, relaties als item-id of titel, bestanden als https-link (werkbestanden staan in Box; hier komt de link). Formules, samentellingen, ID en gemaakt/bewerkt rekent Homebase zelf uit. Tekstkolommen mogen tot 100.000 tekens; is een waarde langer, dan krijg je een fout en wordt er niets opgeslagen.",
+    description: "Voeg een item toe aan een bord. In het antwoord staan ook `missing` (verplichte kolommen van het bord die nog leeg zijn: vul ze aan met update_row of vraag erom) en `similar` (bestaande items met een bijna gelijke naam: kijk of het geen dubbel is). `values` mag op kolomnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD, relaties als item-id of titel, bestanden als https-link (werkbestanden staan in Box; hier komt de link). Formules, samentellingen, ID en gemaakt/bewerkt rekent Homebase zelf uit. Tekstkolommen mogen tot 100.000 tekens; is een waarde langer, dan krijg je een fout en wordt er niets opgeslagen.",
     input: z.object({ databaseId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
     write: true,
-    run: async (user, i) => dbs.createRow(user, i.databaseId, { title: i.title, props: await rowProps(i.databaseId, user, i.values) }),
+    run: async (user, i) => {
+      const row = await dbs.createRow(user, i.databaseId, { title: i.title, props: await rowProps(i.databaseId, user, i.values) });
+      return { ...row, ...(await newItemHints(user, i.databaseId, row)) };
+    },
   }),
   tool({
     name: "add_subitem",
@@ -1040,8 +1092,26 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "get_day_plan",
+    description: "Mijn dag: de eigen lijst van de gebruiker voor vandaag (bovenaan Mijn werk), in zijn of haar volgorde. Dit verandert geen deadlines; het is alleen een persoonlijke planning. fromEarlier = wat er op een eerdere lijst stond en nog niet af is (de gebruiker kan dat overnemen).",
+    input: z.object({}),
+    write: false,
+    run: async (user) => (await import("@/lib/day-plan")).dayPlanView(user),
+  }),
+  tool({
+    name: "set_day_plan",
+    description: "Zet de lijst Mijn dag voor vandaag: ids = items en to-do's uit my_tasks, in de gewenste volgorde (maximaal 50; wat niet in Mijn werk staat valt eraf). De volledige lijst vervangt de oude; een lege lijst maakt hem leeg. De deadlines veranderen niet (verzetten doe je met reschedule_task).",
+    input: z.object({ ids: z.array(uuid).max(50) }),
+    write: true,
+    run: async (user, i) => {
+      const dp = await import("@/lib/day-plan");
+      await dp.setDayPlan(user, i.ids);
+      return dp.dayPlanView(user);
+    },
+  }),
+  tool({
     name: "reschedule_task",
-    description: "Verzet een taak naar een andere dag.",
+    description: "Verzet een taak (to-do of item) naar een andere dag. Dit zet altijd het echte deadlineveld: bij notities Deadline, op een bord de deadlinekolom (op een bord verandert hij dus voor iedereen).",
     input: z.object({ rowId: uuid, day }),
     write: true,
     run: async (user, i) => (await dbs.rescheduleTask(user, i.rowId, i.day), { ok: true }),

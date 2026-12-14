@@ -173,6 +173,8 @@ export const dbSchemaSchema = z.object({
       widths: z.record(z.string().max(40), z.number().int().min(60).max(800)).optional(),
       /** Hoe een item op dit bord heet (2.1), bijvoorbeeld "campagne". Zonder: "item". */
       itemName: z.string().trim().min(1).max(30).optional(),
+      /** Verplichte velden bij nieuwe items (1.60): een waarschuwing als ze leeg zijn, voor items gemaakt sinds `since`. */
+      required: z.object({ columns: z.array(id).max(10), since: z.string().max(40) }).optional(),
     })
     .optional(),
   /**

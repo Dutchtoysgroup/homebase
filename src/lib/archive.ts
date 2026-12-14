@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages } from "@/db/schema";
 import { AccessError, getPageAccess, requirePageLevel, type CurrentUser } from "./access";
@@ -10,12 +10,14 @@ import { dbSchemaSchema } from "./db-validation";
 import { newId, type DbSchema, type Option, type Props } from "./db-model";
 
 /**
- * Archiveren (R21). Een bord heeft archiefgroepen (R5): standaard dicht, en de items laden pas als je de groep
- * openklapt. Een item archiveren = het naar de archiefgroep van het bord verplaatsen; heeft het bord er nog geen, dan
- * komt er een groep "Archief" bij. Terugzetten = terug naar de groep waar het stond (of de eerste gewone groep).
- * Een groep archiveren = er een archiefgroep van maken.
+ * Archiveren (R21, 1.60 zoals in Monday). Een gearchiveerd item verdwijnt van het bord en staat in het archief: per bord
+ * (knop Archief in de bordkop) en overkoepelend (Archief in de zijbalk). Onder water staat het in een archiefgroep van
+ * het bord (R5), die het bord niet meer toont en die overal al buiten beschouwing bleef (Mijn werk, kalenders, tellers,
+ * automatiseringen). Losse items gaan naar de groep "Archief" (de bak); een hele groep archiveren maakt van die groep
+ * een archiefgroep, met zijn items.
  *
- * Zo blijft archiveren één klik, met één klik terug, en hoeft er niets in de prullenbak.
+ * Bij het item onthouden we wanneer, door wie en uit welke groep (archivedAt, archivedBy, archivedFrom), zodat het
+ * archief dat kan tonen en Terugzetten het item weer op zijn oude plek zet.
  */
 
 export const ARCHIVE_GROUP_NAME = "Archief";
@@ -27,8 +29,23 @@ async function boardOf(databaseId: string): Promise<{ schema: DbSchema; groupPro
   return { schema: parsed.data, groupProperty: parsed.data.board.groupProperty };
 }
 
-const archiveGroupIn = (schema: DbSchema, groupProperty: string): Option | undefined =>
-  schema.properties.find((p) => p.id === groupProperty)?.options?.find((o) => o.archive);
+/**
+ * De bak voor losse items: de archiefgroep met de naam Archief (zoals ensureArchiveGroup hem maakt). Een gearchiveerde
+ * groep met een andere naam is geen bak: een item uit Q4 hoort niet in de gearchiveerde groep Q3.
+ */
+const archiveGroupIn = (schema: DbSchema, groupProperty: string): Option | undefined => {
+  const groups = schema.properties.find((p) => p.id === groupProperty)?.options ?? [];
+  return groups.find((o) => o.archive && o.name.trim().toLowerCase() === ARCHIVE_GROUP_NAME.toLowerCase());
+};
+
+/** Bij het item onthouden: wanneer, door wie en uit welke groep (of wissen bij terugzetten). */
+export async function markArchived(rowId: string, by: string | null, from: string | null) {
+  await db.update(pages).set({ archivedAt: new Date(), archivedBy: by, archivedFrom: from }).where(eq(pages.id, rowId));
+}
+
+async function clearArchived(rowId: string) {
+  await db.update(pages).set({ archivedAt: null, archivedBy: null, archivedFrom: null }).where(eq(pages.id, rowId));
+}
 
 /**
  * De archiefgroep van een bord; maakt hem als hij er nog niet is. Zonder rechtencontrole: de aanroeper controleert
@@ -72,6 +89,7 @@ export async function archiveRow(user: CurrentUser, rowId: string): Promise<Arch
     return ensureArchiveGroup(databaseId);
   })());
   await updateRow(user, rowId, { props: { [groupProperty]: groupId } });
+  await markArchived(rowId, user.id, current);
   return { rowId, groupId, previousGroupId: current };
 }
 
@@ -81,11 +99,14 @@ export async function unarchiveRow(user: CurrentUser, rowId: string, toGroupId?:
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
   const { schema, groupProperty } = await boardOf(access.page.parentId);
   const groups = schema.properties.find((p) => p.id === groupProperty)?.options ?? [];
-  const target = (toGroupId && groups.find((g) => g.id === toGroupId)) || groups.find((g) => !g.archive);
+  const [row] = await db.select({ props: pages.props, from: pages.archivedFrom }).from(pages).where(eq(pages.id, rowId));
+  // Gekozen groep, anders de groep waar het vandaan kwam, anders de eerste gewone groep. Nooit terug in een archiefgroep.
+  const usable = (id: string | null | undefined) => (id ? groups.find((g) => g.id === id && !g.archive) : undefined);
+  const target = usable(toGroupId) || usable(row?.from) || groups.find((g) => !g.archive);
   if (!target) throw new AccessError("Dit bord heeft geen groep om het item in terug te zetten.");
-  const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
   const current = groupOf(schema, (row?.props as Props | null) ?? {}) || null;
   await updateRow(user, rowId, { props: { [groupProperty]: target.id } });
+  await clearArchived(rowId);
   return { rowId, groupId: target.id, previousGroupId: current };
 }
 

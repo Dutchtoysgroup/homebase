@@ -53,8 +53,10 @@ export function BoardHeader({
   share: sharing,
   checklist: initialChecklist,
   onActivity,
+  onArchive,
+  archivedCount = 0,
   onAutomations,
-}: BoardHeaderProps & { onActivity: () => void; onAutomations: () => void }) {
+}: BoardHeaderProps & { onActivity: () => void; onAutomations: () => void; onArchive?: () => void; archivedCount?: number }) {
   const [info, setInfo] = useState(owner);
   const [checklist, setChecklist] = useState(initialChecklist ?? null);
   useEffect(() => setChecklist(initialChecklist ?? null), [initialChecklist]);
@@ -124,6 +126,12 @@ export function BoardHeader({
           <button type="button" className="btn ghost small" onClick={onActivity} title={t("activiteit.titel")}>
             <History aria-hidden /> <span className="lbl">{t("activiteit.titel")}</span>
           </button>
+          {onArchive && (
+            <button type="button" className="btn ghost small" onClick={onArchive} title={t("archief.knopUitleg")}>
+              <Archive aria-hidden /> <span className="lbl">{t("archief.titel")}</span>
+              {archivedCount > 0 && <span className="mb-count" aria-label={t("archief.aantal", { n: archivedCount })}>{archivedCount}</span>}
+            </button>
+          )}
           {sharing && (
             <Popover
               label={t("bordkop.delen")}

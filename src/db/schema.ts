@@ -86,6 +86,8 @@ export const users = app.table(
     focusSettings: jsonb("focus_settings"),
     /** Focus: de timer die loopt of klaarstaat (FocusTimer). Leeg = niets. */
     focusTimer: jsonb("focus_timer"),
+    /** Mijn dag (1.60): jouw eigen lijst voor één dag, in jouw volgorde ({ day, ids }, src/lib/day-plan-model.ts). */
+    dayPlan: jsonb("day_plan"),
     onboardingPageId: uuid("onboarding_page_id"),
     /** Meldingen per mail (R12): per soort aan of uit. Leeg of een ontbrekende soort = de standaard. */
     notificationMail: jsonb("notification_mail"),
@@ -322,6 +324,11 @@ export const pages = app.table(
     /** Alleen bij borden (R40): gearchiveerd. Staat dan onder Gearchiveerd op Borden, en niet meer in Mijn werk. */
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     archivedBy: uuid("archived_by").references(() => users.id),
+    /**
+     * Alleen bij items (1.60): de groep waar het item stond toen het naar het archief ging, om het daar terug te zetten.
+     * Bij items zeggen archivedAt en archivedBy wanneer en door wie (het archief van het bord toont dat).
+     */
+    archivedFrom: text("archived_from"),
     /** Alleen bij borden (R40): wanneer de eigenaar de vraag "Archiveren?" kreeg (of zei dat het bord nog in gebruik is). */
     staleNotifiedAt: timestamp("stale_notified_at", { withTimezone: true }),
     /**

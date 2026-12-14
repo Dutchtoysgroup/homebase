@@ -1,4 +1,5 @@
 import { myTasks } from "@/lib/databases";
+import { getDayPlan } from "@/lib/day-plan";
 import { localParts } from "@/lib/automation-model";
 import { unreadCountCached } from "@/lib/notifications";
 import { getSidebar, recentPages } from "@/lib/access";
@@ -17,8 +18,9 @@ export default async function MyWorkPage() {
   const user = await requireUser();
   const now = new Date();
   const local = localParts(now);
-  const [tasks, unread, sidebar, recent, updates] = await Promise.all([
+  const [tasks, plan, unread, sidebar, recent, updates] = await Promise.all([
     myTasks(user),
+    getDayPlan(user),
     unreadCountCached(user),
     getSidebar(user),
     recentPages(user, 6),
@@ -29,6 +31,7 @@ export default async function MyWorkPage() {
   return (
     <MyWork
       initial={tasks}
+      initialPlan={plan}
       today={local.day}
       hour={Number(local.time.slice(0, 2))}
       unread={unread}

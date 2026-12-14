@@ -400,6 +400,13 @@
       "when": 1797245336101,
       "tag": "0056_profielfoto",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797246598388,
+      "tag": "0057_archief_mijn_dag",
+      "breakpoints": true
     }
   ]
 }

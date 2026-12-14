@@ -246,9 +246,13 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
     case "moveToGroup":
       await set({ [ctx.schema.board!.groupProperty]: a.group });
       break;
-    case "archive":
-      await set({ [ctx.schema.board!.groupProperty]: await (await import("./archive")).ensureArchiveGroup(ctx.boardId) });
+    case "archive": {
+      const lib = await import("./archive");
+      const from = (item!.props[ctx.schema.board!.groupProperty] as string | null | undefined) ?? null;
+      await set({ [ctx.schema.board!.groupProperty]: await lib.ensureArchiveGroup(ctx.boardId) });
+      await lib.markArchived(item!.id, ctx.actor.id, from);
       break;
+    }
     case "assign": {
       const who = a.who === "creator" ? [item!.createdBy] : a.who === "actor" ? [ctx.actor.id] : (a.users ?? []);
       const cur = a.mode === "replace" ? [] : ((item!.props[a.column] as string[] | null) ?? []);

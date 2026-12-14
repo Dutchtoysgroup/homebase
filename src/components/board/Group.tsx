@@ -6,7 +6,8 @@ import { Archive, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHori
 import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
 import { CommentCount } from "@/components/database/CommentCount";
-import { ItemLink } from "@/components/ItemPanel";
+import { ItemLink, openItem } from "@/components/ItemPanel";
+import { listNames, missingRequired } from "@/lib/required-fields";
 import { Popover } from "@/components/database/Popover";
 import { type DatabaseApi } from "@/components/database/useDatabase";
 import { type RuleTarget } from "./RulesDialog";
@@ -20,7 +21,7 @@ import { AddColumn, ColumnHeader, SortToggle } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, Summary } from "./cells";
 import { useGrid } from "./grid";
-import { AddItemInput } from "./AddItemInput";
+import { AddItemInput, type SimilarItem } from "./AddItemInput";
 import { LARGE, useTableReady, useTableWindow } from "./useTableWindow";
 
 /** Eén groep van een bord: de kop, de items als regels, slepen, en het menu per item. */
@@ -53,6 +54,8 @@ interface Shared {
   onExpand: (rowId: string) => void;
   onAddSubitem: (parent: Row, title: string) => Promise<void>;
   onDelete: (row: Row) => void;
+  /** Alle items van het bord, voor de waarschuwing bij mogelijke dubbelen (1.60). */
+  similar?: SimilarItem[];
   /** Kolombreedtes (R20): per veld-id, "title" voor de naam. */
   widths: Record<string, number>;
   onResize: (key: string, width: number | null) => void;
@@ -145,6 +148,7 @@ export const Group = memo(function Group({
   onExpand,
   onAddSubitem,
   onDelete,
+  similar,
   widths,
   onResize,
   selected,
@@ -456,7 +460,16 @@ export const Group = memo(function Group({
                     <AddItemInput
                       placeholder={t("itemnaam.toevoegen", { naam: itemNameOf(schema).name })}
                       label={t("itemnaam.toevoegenAan", { naam: itemNameOf(schema).cap, groep: group.name })}
-                      onAdd={(title) => void api.addRow({ title, props: { [groupProp.id]: group.id } })}
+                      onAdd={(title) =>
+                        void api.addRow({ title, props: { [groupProp.id]: group.id } }).then((row) => {
+                          const missing = row ? missingRequired(schema, row) : [];
+                          if (row && missing.length)
+                            showToast(t("verplicht.nogInvullen", { velden: listNames(missing.map((c) => c.name)) }), {
+                              action: { label: t("verplicht.invullen"), run: () => openItem(row.id) },
+                            });
+                        })
+                      }
+                      similar={similar}
                     />
                   </td>
                 </tr>
@@ -640,10 +653,11 @@ interface ItemRowProps {
 const sameRow = (a: Row, b: Row) => a === b || (a.title === b.title && a.updatedAt === b.updatedAt && JSON.stringify(a.props) === JSON.stringify(b.props));
 
 const ItemRow = memo(
-  function ItemRow({ row, r, rowNumber, h, columns, people, editable, dueId, statusId, today, selected, over, expanded, subCount }: ItemRowProps) {
+  function ItemRow({ row, r, rowNumber, h, columns, schema, people, editable, dueId, statusId, today, selected, over, expanded, subCount }: ItemRowProps) {
     const { api, cellProps, roCols, groupProp, groupId, allGroups } = h.current;
     const statusCol = statusId ? columns.find((c) => c.id === statusId) : undefined;
     const due = dueId ? dueClass(row.props[dueId], statusGroupOf(statusCol, row.props[statusId ?? ""] ?? null), today) : "";
+    const missing = new Set(missingRequired(schema, row).map((c) => c.id));
     return (
       <tr
         data-row={r}
@@ -714,7 +728,11 @@ const ItemRow = memo(
           />
         </td>
         {columns.map((c, i) => (
-          <td key={c.id} {...cellProps(r, i + 1, `mb-cell mb-t-${c.type}` + (c.id === dueId && due ? ` ${due}` : ""))}>
+          <td
+            key={c.id}
+            {...cellProps(r, i + 1, `mb-cell mb-t-${c.type}` + (c.id === dueId && due ? ` ${due}` : "") + (missing.has(c.id) ? " is-required-missing" : ""))}
+            title={missing.has(c.id) ? t("verplicht.leeg", { veld: c.name }) : undefined}
+          >
             <BoardCell
               rowId={row.id}
               column={c}
