@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, ArrowRight, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, Link2, MoreHorizontal, Pencil, Plus, Sun, Unlink } from "lucide-react";
+import { AlertCircle, Archive, ArrowRight, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, Info, Link2, MoreHorizontal, Pencil, Plus, Sun, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
-import { completeNoteTask, completionCheck, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, undoCompleteNoteTask } from "@/app/actions";
+import { archiveRowAction, completeNoteTask, completionCheck, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask } from "@/app/actions";
 import { DayLandscape } from "./DayLandscape";
 import { ItemLink } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
@@ -16,6 +16,8 @@ import type { Task } from "@/lib/databases";
 import { myWorkCounts, myWorkSections, type MyWorkKey } from "@/lib/my-work-model";
 
 type Filter = "all" | "item" | "todo";
+type Choice = { id: string; name: string; color?: string };
+type FinishChoices = { done: Choice[]; closed: Choice[]; archive: boolean };
 
 const shortDate = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short" });
 const shortDay = (day: string) => shortDate.format(new Date(`${day}T12:00:00`));
@@ -92,31 +94,50 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
   const sections = useMemo(() => myWorkSections(shown, today), [shown, today]);
   const counts = useMemo(() => myWorkCounts(tasks, today), [tasks, today]);
 
-  // R38: bij een item eerst vragen als afvinken ook anderen raakt of er subitems open staan.
-  // Heeft het bord meer statussen voor klaar (zoals Live en Volledig afgerond), dan kies je er een.
-  const [confirming, setConfirming] = useState<{ id: string; message: string | null; options: { id: string; name: string; color?: string }[] } | null>(null);
-  const tryComplete = async (t: Task) => {
-    if (t.kind !== "item") return complete(t);
+  // R38: bij een item eerst vragen als afvinken ook anderen raakt, er subitems open staan of het bord meer statussen
+  // voor klaar heeft (zoals Live en Volledig afgerond). In hetzelfde blok: annuleren (Geannuleerd) of archiveren.
+  const [confirming, setConfirming] = useState<{ id: string; message: string | null; choices: FinishChoices } | null>(null);
+  const askFinish = async (t: Task, always: boolean) => {
     const check = await completionCheck(t.id).catch(() => null);
-    if (check && (check.message || check.doneOptions.length)) setConfirming({ id: t.id, message: check.message, options: check.doneOptions });
+    const c = check?.choices;
+    const worth = c && (c.done.length || c.closed.length || c.archive);
+    if (check && c && (check.message || c.done.length > 1 || (always && worth))) setConfirming({ id: t.id, message: check.message, choices: c });
+    else if (always && !worth) showToast(tx("afvinken.geenKeuzes"), { error: true });
     else void complete(t);
   };
+  const tryComplete = (t: Task) => (t.kind === "item" ? askFinish(t, false) : complete(t));
 
-  const complete = async (t: Task, doneOption?: string) => {
+  /** Afvinken; met `option` een gekozen klaar-status, of een gesloten status zoals Geannuleerd. */
+  const complete = async (t: Task, option?: { id: string; name: string; closed?: boolean }) => {
     setConfirming(null);
     setTasks((cur) => cur.filter((x) => x.id !== t.id));
+    const titel = t.title || "Naamloos";
     try {
-      const a = await attempt({ key: `done:${t.id}`, label: `${t.title || "Naamloos"} afvinken`, run: () => completeNoteTask(t.id, doneOption) });
+      const a = await attempt({ key: `done:${t.id}`, label: `${titel} afvinken`, run: () => completeNoteTask(t.id, option?.id) });
       if (a.queued) {
-        showToast(tx("verbinding.afgevinktOffline", { titel: t.title || "Naamloos" }));
+        showToast(tx("verbinding.afgevinktOffline", { titel }));
         return;
       }
       const r = a.result;
-      showToast(r.next ? `"${t.title || "Naamloos"}" afgevinkt; de volgende keer staat klaar` : `"${t.title || "Naamloos"}" afgevinkt`, {
-        action: { label: "Ongedaan maken", run: () => void undoCompleteNoteTask(t.id, r.undo).then(reload) },
-      });
+      const text = option?.closed ? tx("afvinken.gezet", { titel, status: option.name }) : r.next ? `"${titel}" afgevinkt; de volgende keer staat klaar` : `"${titel}" afgevinkt`;
+      showToast(text, { action: { label: "Ongedaan maken", run: () => void undoCompleteNoteTask(t.id, r.undo).then(reload) } });
     } catch {
       showToast("Afvinken is niet gelukt.", { error: true });
+    }
+    reload();
+  };
+
+  /** Naar de archiefgroep van het bord (R21); met Ongedaan maken terug naar de groep waar het stond. */
+  const archive = async (t: Task) => {
+    setConfirming(null);
+    setTasks((cur) => cur.filter((x) => x.id !== t.id));
+    try {
+      const r = await archiveRowAction(t.id);
+      showToast(tx("afvinken.gearchiveerd", { titel: t.title || "Naamloos" }), {
+        action: { label: "Ongedaan maken", run: () => void unarchiveRowAction(t.id, r.previousGroupId).then(reload) },
+      });
+    } catch {
+      showToast(tx("afvinken.archiverenMislukt"), { error: true });
     }
     reload();
   };
@@ -287,22 +308,17 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
       {t.kind === "item" && (t.statusName ? <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip c-gray mw-nostatus">{tx("mijnWerk.geenStatus")}</span>)}
       {t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>}
       {t.kind === "item" && addButton(t.id, t.title)}
-      <RowMenu task={t} onRename={() => setEditing(t.id)} onAddTodo={() => startAdding(t.id)} onLink={(item) => void link(t, item)} />
+      <RowMenu task={t} onFinish={() => void askFinish(t, true)} onRename={() => setEditing(t.id)} onAddTodo={() => startAdding(t.id)} onLink={(item) => void link(t, item)} />
       {confirming?.id === t.id && (
-        <div className="mw-confirm" role="alert">
-          {confirming.message && <span>{confirming.message}</span>}
-          {confirming.options.length ? (
-            <>
-              <span>{tx("afvinken.welkeStatus")}</span>
-              {confirming.options.map((o) => (
-                <button key={o.id} type="button" className={`btn small chip c-${o.color ?? "gray"}`} onClick={() => void complete(t, o.id)}>{o.name}</button>
-              ))}
-            </>
-          ) : (
-            <button type="button" className="btn primary small" onClick={() => void complete(t)}>{tx("afvinken.toch")}</button>
-          )}
-          <button type="button" className="btn ghost small" onClick={() => setConfirming(null)}>{tx("afvinken.annuleren")}</button>
-        </div>
+        <FinishPanel
+          title={t.title || "Naamloos"}
+          message={confirming.message}
+          choices={confirming.choices}
+          onDone={(o) => void complete(t, o ?? undefined)}
+          onClose={(o) => void complete(t, { ...o, closed: true })}
+          onArchive={() => void archive(t)}
+          onCancel={() => setConfirming(null)}
+        />
       )}
       {t.kind === "item" && nested(t.id, t.title, under)}
     </li>
@@ -393,7 +409,7 @@ export function MyWork({ initial, today, hour = 12, unread, firstName, teamHref 
 }
 
 /** Het menu achter de puntjes in een rij: naam aanpassen, en to-do's bij een item (1.50). */
-function RowMenu({ task, onRename, onAddTodo, onLink }: { task: Task; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void }) {
+function RowMenu({ task, onFinish, onRename, onAddTodo, onLink }: { task: Task; onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void }) {
   const [picking, setPicking] = useState(false);
   if (!task.canEdit && task.kind === "item") return null;
   return (
@@ -424,6 +440,11 @@ function RowMenu({ task, onRename, onAddTodo, onLink }: { task: Task; onRename: 
                 <Pencil aria-hidden /> {tx("mijnWerk.naamAanpassen")}
               </button>
             )}
+            {task.kind === "item" && task.canEdit && (
+              <button type="button" className="menu-item" onClick={() => (close(), onFinish())}>
+                <CircleCheck aria-hidden /> {tx("afvinken.menu")}
+              </button>
+            )}
             {task.kind === "item" && (
               <button type="button" className="menu-item" onClick={() => (close(), onAddTodo())}>
                 <Plus aria-hidden /> {tx("mijnWerk.todoErbij")}
@@ -443,5 +464,83 @@ function RowMenu({ task, onRename, onAddTodo, onLink }: { task: Task; onRename: 
         )
       }
     </Popover>
+  );
+}
+
+/**
+ * Wat er met een item gebeurt als je het afvinkt: afronden (met de klaar-status als er meer zijn), of anders een
+ * gesloten status (zoals Geannuleerd) of archiveren. Twee vaste regels met een label ervoor, zodat je in één blik ziet
+ * wat kan; de toelichting (andere eigenaren, open subitems) staat er klein onder. Escape of het kruisje: niets doen.
+ */
+function FinishPanel({ title, message, choices, onDone, onClose, onArchive, onCancel }: {
+  title: string;
+  message: string | null;
+  choices: FinishChoices;
+  onDone: (o: Choice | null) => void;
+  onClose: (o: Choice) => void;
+  onArchive: () => void;
+  onCancel: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLButtonElement>("button[data-first]")?.focus();
+  }, []);
+  const many = choices.done.length > 1;
+  const other = choices.closed.length > 0 || choices.archive;
+  return (
+    <div
+      ref={ref}
+      className="mw-finish"
+      role="group"
+      aria-label={tx("afvinken.titelVan", { titel: title })}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
+      <div className="mw-finish-row">
+        <span className="mw-finish-label">{tx("afvinken.afrondenAls")}</span>
+        <div className="mw-finish-opts">
+          {many ? (
+            choices.done.map((o, i) => (
+              <button key={o.id} type="button" data-first={i === 0 || undefined} className={`mw-choice chip c-${o.color ?? "gray"}`} onClick={() => onDone(o)}>
+                <Check aria-hidden /> {o.name}
+              </button>
+            ))
+          ) : (
+            <button type="button" data-first className="btn primary small" onClick={() => onDone(null)}>
+              <Check aria-hidden /> {choices.done[0]?.name ?? tx("afvinken.afronden")}
+            </button>
+          )}
+        </div>
+        <button type="button" className="icon-btn mw-finish-x" aria-label={tx("afvinken.sluiten")} title={tx("afvinken.sluiten")} onClick={onCancel}>
+          <X aria-hidden />
+        </button>
+      </div>
+      {other && (
+        <div className="mw-finish-row">
+          <span className="mw-finish-label">{tx("afvinken.of")}</span>
+          <div className="mw-finish-opts">
+            {choices.closed.map((o) => (
+              <button key={o.id} type="button" className={`mw-choice chip c-${o.color ?? "gray"}`} onClick={() => onClose(o)}>
+                {o.name}
+              </button>
+            ))}
+            {choices.archive && (
+              <button type="button" className="mw-choice mw-choice-plain" onClick={onArchive}>
+                <Archive aria-hidden /> {tx("afvinken.archiveren")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {message && (
+        <p className="mw-finish-note">
+          <Info aria-hidden /> {message}
+        </p>
+      )}
+    </div>
   );
 }

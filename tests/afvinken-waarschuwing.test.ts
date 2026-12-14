@@ -44,7 +44,7 @@ describe("waarschuwingen bij afvinken", () => {
     await updateRow(ricardo, klaarSub.id, { props: { [subStatus.id]: subStatus.options!.find((o) => o.group === "done")!.id } });
     const w = await completionWarnings(ricardo, item.id);
     expect(w).toMatchObject({ others: ["Sven"], openSubitems: 2 });
-    expect(completionMessage(w)).toBe("Dit zet het item op Klaar voor jou en Sven. 2 subitems staan nog open; die blijven open.");
+    expect(completionMessage(w)).toBe("Ook Sven staat op dit item; je keuze geldt voor jullie allebei. 2 subitems staan nog open; die blijven open.");
     // Vanuit Sven gezien
     expect((await completionWarnings(sven, item.id)).others).toEqual(["Ricardo"]);
   });
@@ -52,7 +52,7 @@ describe("waarschuwingen bij afvinken", () => {
   it("de API zegt het erbij", async () => {
     const item = await createRow(ricardo, bord, { title: "API", props: { [person]: [ricardo.id, sven.id] } });
     const r = (await runTool(ricardo, "complete_task", { rowId: item.id })) as { ok: boolean; note?: string };
-    expect(r.note).toBe("Dit zet het item op Klaar voor jou en Sven.");
+    expect(r.note).toBe("Ook Sven staat op dit item; je keuze geldt voor jullie allebei.");
     const row = (await getDatabase(ricardo, bord)).rows.find((x) => x.id === item.id)!;
     expect(row.props[status]).toBe(klaar);
   });
@@ -73,6 +73,45 @@ describe("waarschuwingen bij afvinken", () => {
     expect(rows.find((x) => x.id === a.id)!.props[st.id]).toBe(done[1]!.id);
     expect(rows.find((x) => x.id === b.id)!.props[st.id]).toBe(done[0]!.id);
     const c = await createRow(ricardo, bord, { title: "Fout" });
-    await expect(runTool(ricardo, "complete_task", { rowId: c.id, status: "In de maak" })).rejects.toThrow(/geen status voor klaar.*Kies uit: Live, Volledig afgerond/);
+    await expect(runTool(ricardo, "complete_task", { rowId: c.id, status: "In de maak" })).rejects.toThrow(/geen status voor klaar of gesloten.*Kies uit: Live, Volledig afgerond, Geannuleerd/);
+  });
+
+  it("de keuzes bij afvinken: klaar, Geannuleerd en archiveren", async () => {
+    const item = await createRow(ricardo, bord, { title: "Keuzes", props: { [person]: [ricardo.id] } });
+    const w = await completionWarnings(ricardo, item.id);
+    expect(w.choices.done.map((o) => o.name)).toEqual(["Live", "Volledig afgerond"]);
+    expect(w.choices.closed.map((o) => o.name)).toEqual(["Geannuleerd"]);
+    expect(w.choices.archive).toBe(true);
+    // Subitems hebben geen eigen groep: niet archiveren.
+    const sub = await addSubitem(ricardo, item.id, { title: "Sub" });
+    expect((await completionWarnings(ricardo, sub.id)).choices.archive).toBe(false);
+  });
+
+  it("annuleren zet een gesloten status en haalt het item uit Mijn werk; ongedaan maken zet hem terug", async () => {
+    const { myTasks } = await import("@/lib/databases");
+    const { completeNote, undoCompleteNote } = await import("@/lib/notes");
+    const st = (await getDatabase(ricardo, bord)).schema.properties.find((x) => x.type === "status")!;
+    const geannuleerd = st.options!.find((o) => o.name === "Geannuleerd")!;
+    const item = await createRow(ricardo, bord, { title: "Weg ermee", props: { [person]: [ricardo.id] } });
+    const before = (await getDatabase(ricardo, bord)).rows.find((x) => x.id === item.id)!.props[st.id] ?? null;
+    expect((await myTasks(ricardo)).some((x) => x.id === item.id)).toBe(true);
+    const r = await completeNote(ricardo, item.id, { doneOption: geannuleerd.id });
+    expect((await getDatabase(ricardo, bord)).rows.find((x) => x.id === item.id)!.props[st.id]).toBe(geannuleerd.id);
+    expect((await myTasks(ricardo)).some((x) => x.id === item.id)).toBe(false);
+    await undoCompleteNote(ricardo, item.id, r.undo);
+    expect((await getDatabase(ricardo, bord)).rows.find((x) => x.id === item.id)!.props[st.id] ?? null).toBe(before);
+    // Ook via de API op naam.
+    await runTool(ricardo, "complete_task", { rowId: item.id, status: "geannuleerd" });
+    expect((await getDatabase(ricardo, bord)).rows.find((x) => x.id === item.id)!.props[st.id]).toBe(geannuleerd.id);
+  });
+
+  it("een gearchiveerd item staat niet meer in Mijn werk, en teruggezet weer wel", async () => {
+    const { myTasks } = await import("@/lib/databases");
+    const { archiveRow, unarchiveRow } = await import("@/lib/archive");
+    const item = await createRow(ricardo, bord, { title: "Archiveer mij", props: { [person]: [ricardo.id] } });
+    const r = await archiveRow(ricardo, item.id);
+    expect((await myTasks(ricardo)).some((x) => x.id === item.id)).toBe(false);
+    await unarchiveRow(ricardo, item.id, r.previousGroupId);
+    expect((await myTasks(ricardo)).some((x) => x.id === item.id)).toBe(true);
   });
 });

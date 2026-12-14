@@ -1345,6 +1345,12 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
         const persons = schema.properties.filter((x) => x.type === "person");
         if (!persons.some((x) => ((props[x.id] as string[] | null) ?? []).includes(user.id))) continue;
       }
+      // Gearchiveerd (in de archiefgroep van het bord): geen open werk meer, ook al staat de status nog open.
+      const board = r.db_schema?.board;
+      if (board) {
+        const group = groupOf(r.db_schema!, props);
+        if (r.db_schema!.properties.find((x) => x.id === board.groupProperty)?.options?.some((o) => o.id === group && o.archive)) continue;
+      }
       const status = firstOfType(schema, "status");
       if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) continue;
       // Zonder status: afgevinkt met het vinkje Klaar (zo vink je het af in Notities & taken).

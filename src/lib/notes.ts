@@ -796,7 +796,7 @@ export async function updateNote(
  */
 /**
  * Afvinken. doneOption (id of naam) kiest welke "klaar"-optie van de status het wordt, als er meer zijn (zoals Live en
- * Volledig afgerond); zonder keuze de eerste.
+ * Volledig afgerond), of een gesloten optie (zoals Geannuleerd); zonder keuze de eerste klaar-optie.
  */
 export async function completeNote(user: CurrentUser, id: string, opts: { doneOption?: string } = {}): Promise<{ next: string | null; undo: CompleteUndo }> {
   const access = await getPageAccess(user, id);
@@ -813,9 +813,11 @@ export async function completeNote(user: CurrentUser, id: string, opts: { doneOp
   const scoped = rowSchema(data, id);
   const status = firstOfType(scoped, "status");
   const doneOptions = status?.options?.filter((o) => o.group === "done") ?? [];
+  // Kiezen mag ook een gesloten status (zoals Geannuleerd): ook dan is het werk af en gaat het uit Mijn werk.
+  const finishOptions = [...doneOptions, ...(status?.options?.filter((o) => o.group === "closed") ?? [])];
   const wanted = opts.doneOption?.trim().toLowerCase();
-  const doneOption = wanted ? doneOptions.find((o) => o.id.toLowerCase() === wanted || o.name.trim().toLowerCase() === wanted) : doneOptions[0];
-  if (wanted && useStatus && status && !doneOption) throw new AccessError(`"${opts.doneOption}" is geen status voor klaar op dit bord. Kies uit: ${doneOptions.map((o) => o.name).join(", ") || "(geen)"}.`);
+  const doneOption = wanted ? finishOptions.find((o) => o.id.toLowerCase() === wanted || o.name.trim().toLowerCase() === wanted) : doneOptions[0];
+  if (wanted && useStatus && status && !doneOption) throw new AccessError(`"${opts.doneOption}" is geen status voor klaar of gesloten op dit bord. Kies uit: ${finishOptions.map((o) => o.name).join(", ") || "(geen)"}.`);
   // Een database van het team zonder status: het vinkje Klaar dat er al is (er komt niets bij).
   const teamBox = useStatus && !status ? noteDoneProperty(scoped) : null;
   if (useStatus && !teamBox && (!status || !doneOption)) throw new AccessError("Dit bord heeft geen status met Klaar.");

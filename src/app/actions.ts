@@ -190,7 +190,7 @@ export async function completionCheck(pageId: string) {
   const user = await requireUser();
   const { completionWarnings, completionMessage } = await import("@/lib/completion");
   const w = await completionWarnings(user, id.parse(pageId));
-  return { message: completionMessage(w), doneOptions: w.doneOptions };
+  return { message: completionMessage(w), doneOptions: w.doneOptions, choices: w.choices };
 }
 
 /** Notities & taken: afvinken; een herhalende taak schuift door naar de volgende keer. */

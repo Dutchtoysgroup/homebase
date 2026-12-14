@@ -2716,7 +2716,7 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
   .mw-row > .mw-menu { grid-column: 4; grid-row: 1; }
   .mw-row > .chip { grid-column: 2; max-width: 100%; justify-self: start; }
   .mw-row > .mw-day { grid-column: 3 / -1; }
-  .mw-row > :is(.mw-sub, .mw-confirm) { grid-column: 1 / -1; margin-left: 20px; }
+  .mw-row > :is(.mw-sub, .mw-finish) { grid-column: 1 / -1; margin-left: 20px; }
   .mw-bar .mw-filters { flex-wrap: wrap; }
   .mw-filters button { gap: 4px; padding-inline: 0; font-size: 13px; }
   .mw-section h2 button { min-height: 40px; }
@@ -2800,8 +2800,29 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 .prop-usage .pop-note { margin: 0; }
 
 /* R38: afvinken raakt anderen of laat subitems open */
-.mw-confirm { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 34px; padding: 8px 10px; border-radius: 8px; background: var(--orange-soft, var(--secondary)); font-size: 13px; }
-.mw-confirm span { flex: 1 1 240px; }
+/* Afvinken in Mijn werk: afronden als…, of annuleren / archiveren. Labels in één kolom, keuzes ernaast. */
+.mw-finish { flex-basis: 100%; display: grid; grid-template-columns: max-content 1fr; column-gap: 12px; row-gap: 6px; margin-left: 34px; padding: 10px 8px 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--secondary); font-size: 13px; }
+.mw-finish-row { display: contents; }
+.mw-finish-label { align-self: center; color: var(--muted-foreground); font-size: 12.5px; text-align: right; }
+.mw-finish-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.mw-finish-row:first-child .mw-finish-opts { padding-right: 34px; }
+.mw-finish { position: relative; }
+.mw-finish-x { position: absolute; top: 6px; right: 6px; }
+.mw-choice { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; font: inherit; font-weight: 500; cursor: pointer; }
+.mw-choice svg { width: 14px; height: 14px; }
+.mw-choice:hover { filter: brightness(.96); border-color: color-mix(in srgb, currentColor 25%, transparent); }
+.mw-choice:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 1px; }
+.mw-choice-plain, .mw-choice.c-gray { background: var(--card); border-color: var(--hairline); }
+.mw-choice-plain { color: inherit; }
+.mw-finish .btn.small { display: inline-flex; align-items: center; gap: 5px; }
+.mw-finish .btn.small svg { width: 14px; height: 14px; }
+.mw-finish-note { grid-column: 2; display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 0; color: var(--muted-foreground); font-size: 12.5px; }
+.mw-finish-note svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+@media (max-width: 560px) {
+  .mw-finish { grid-template-columns: 1fr; }
+  .mw-finish-label { text-align: left; }
+  .mw-finish-note { grid-column: 1; }
+}
 
 /* Woordenlijst (R15) in Instellingen */
 .glossary { display: grid; gap: 6px; margin: 8px 0 0; }
