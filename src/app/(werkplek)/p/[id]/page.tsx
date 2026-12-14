@@ -29,6 +29,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { Comments } from "@/components/Comments";
 import { VersionHistory } from "@/components/VersionHistory";
 import { FollowButton } from "@/components/FollowButton";
+import { DashboardToggle } from "@/components/DashboardToggle";
+import { dashboardOf } from "@/lib/dashboard-model";
 import { SaveAsTemplate } from "@/components/SaveAsTemplate";
 import { LogTime } from "@/components/TimeControls";
 import { Backlinks } from "@/components/Backlinks";
@@ -124,6 +126,12 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   // pagina's die zelf op volle breedte staan.
   const widthClass = !me?.narrowPages || page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "";
 
+  // Dashboard (1.59): de knop staat op een pagina die al dashboard is, of die borden toont (een kalender, werkblok,
+  // grafiek of bord erop). Een lege of gewone tekstpagina krijgt hem niet.
+  const isDashboard = page.kind === "page" && Boolean(dashboardOf(page.content));
+  const showDashboardToggle =
+    editable && page.kind === "page" && (isDashboard || (docMeta?.doc ? (await import("@/lib/dashboards")).boardsInDoc(Buffer.from(docMeta.doc, "base64")).length > 0 : false));
+
   const spaceLabel = space.kind === "private" ? (space.ownerId === user.id ? "Privé" : `Privé van ${owner?.name ?? "collega"}`) : space.name;
 
   return (
@@ -150,6 +158,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             {LEVEL_LABELS[level]}
           </span>
         )}
+        {showDashboardToggle && <DashboardToggle key={`d-${page.id}`} pageId={page.id} initial={isDashboard} />}
         {!isDatabase && !page.deletedAt && <FollowButton key={`fo-${page.id}`} pageId={page.id} initial={following} />}
         {!isDatabase && <VersionHistory key={`h-${page.id}`} pageId={page.id} />}
         <ExportMenu key={`e-${page.id}`} pageId={page.id} hasChildren={children.length > 0} isDatabase={isDatabase} />

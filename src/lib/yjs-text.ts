@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { boardsOfBlock, LIVE_BLOCKS, uniqueBoards } from "./dashboard-model";
 
 /** Naam van het Yjs-fragment waarin BlockNote de pagina bewaart. Niet wijzigen: bestaande pagina's gebruiken deze naam. */
 export const FRAGMENT = "document-store";
@@ -140,4 +141,21 @@ export function seedNewLines(doc: Y.Doc): () => void {
   };
   fragment.observeDeep(onChange);
   return () => fragment.unobserveDeep(onChange);
+}
+
+/**
+ * De borden die de live blokken op een pagina gebruiken (kalenders, werkblokken, grafieken en ingevoegde borden), voor
+ * dashboards (1.59). Leest de props zoals de editor ze in het document zet; geen editor nodig.
+ */
+export function liveBoardIds(doc: Y.Doc): string[] {
+  const found: string[] = [];
+  const walk = (node: Y.XmlElement | Y.XmlFragment): void => {
+    if (node instanceof Y.XmlElement && (LIVE_BLOCKS as readonly string[]).includes(node.nodeName.toLowerCase())) {
+      found.push(...boardsOfBlock(node.nodeName, node.getAttributes() as Record<string, unknown>));
+      return;
+    }
+    for (const child of node.toArray()) if (child instanceof Y.XmlElement) walk(child);
+  };
+  walk(doc.getXmlFragment(FRAGMENT));
+  return uniqueBoards(found);
 }

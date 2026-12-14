@@ -11,11 +11,18 @@ export interface NavPage {
   icon: string | null;
   parentId: string | null;
   board: boolean;
+  /** Pagina die borden verbindt (dashboard): staat in de lijst zoals een bord, met een eigen icoon. */
+  dashboard?: boolean;
   archived?: boolean;
 }
 
+/** Staat als eigen regel in de bordenlijst: een bord dat niet gearchiveerd is, of een dashboard. */
+const isLeaf = (p: NavPage) => (p.board && !p.archived) || !!p.dashboard;
+/** Telt niet als map: borden (ook gearchiveerde) en dashboards. */
+const notFolder = (p: NavPage) => p.board || !!p.dashboard;
+
 export type BoardNode =
-  | { kind: "board"; id: string; title: string; icon: string | null }
+  | { kind: "board"; id: string; title: string; icon: string | null; dashboard?: boolean }
   | { kind: "folder"; id: string; title: string; icon: string | null; children: BoardNode[] };
 
 /** De boom van borden en mappen, in de volgorde van de paginaboom (de invoer is al op positie gesorteerd). */
@@ -25,7 +32,7 @@ export function boardTree(pages: NavPage[]): BoardNode[] {
   const folderOf = (p: NavPage): string | null => {
     const seen = new Set<string>();
     let parent = p.parentId ? byId.get(p.parentId) : undefined;
-    while (parent && parent.board && !seen.has(parent.id)) {
+    while (parent && notFolder(parent) && !seen.has(parent.id)) {
       seen.add(parent.id);
       parent = parent.parentId ? byId.get(parent.parentId) : undefined;
     }
@@ -35,7 +42,7 @@ export function boardTree(pages: NavPage[]): BoardNode[] {
   // Welke pagina's zijn een map: alle pagina's (geen bord) boven een zichtbaar bord.
   const folders = new Set<string>();
   for (const p of pages) {
-    if (!p.board || p.archived) continue;
+    if (!isLeaf(p)) continue;
     const seen = new Set<string>();
     for (let f = folderOf(p); f && !folders.has(f) && !seen.has(f); f = folderOf(byId.get(f)!)) {
       seen.add(f);
@@ -46,10 +53,10 @@ export function boardTree(pages: NavPage[]): BoardNode[] {
   const children = new Map<string | null, BoardNode[]>();
   const nodes = new Map<string, BoardNode>();
   for (const p of pages) {
-    const isBoard = p.board && !p.archived;
+    const isBoard = isLeaf(p);
     if (!isBoard && !folders.has(p.id)) continue;
     const node: BoardNode = isBoard
-      ? { kind: "board", id: p.id, title: p.title, icon: p.icon }
+      ? { kind: "board", id: p.id, title: p.title, icon: p.icon, ...(p.dashboard && !p.board ? { dashboard: true } : {}) }
       : { kind: "folder", id: p.id, title: p.title, icon: p.icon, children: [] };
     nodes.set(p.id, node);
   }
@@ -127,7 +134,7 @@ export function boardNavGroups(input: {
       key: "gedeeld",
       name: "Gedeeld met mij",
       icon: null,
-      nodes: input.shared.filter((p) => p.board && !p.archived).map((p) => ({ kind: "board" as const, id: p.id, title: p.title, icon: p.icon })),
+      nodes: input.shared.filter(isLeaf).map((p) => ({ kind: "board" as const, id: p.id, title: p.title, icon: p.icon, ...(p.dashboard && !p.board ? { dashboard: true } : {}) })),
     },
   ];
   return groups.filter((g) => g.nodes.length > 0);

@@ -5,7 +5,8 @@ import { db } from "@/db";
 import { pagePresence, pageVersions, pages, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser, type PageAccess } from "./access";
-import { extractText, FRAGMENT, fromBase64, personMentions, seedBlankLines, toBase64 } from "./yjs-text";
+import { extractText, FRAGMENT, fromBase64, liveBoardIds, personMentions, seedBlankLines, toBase64 } from "./yjs-text";
+import { dashboardOf, withDashboard } from "./dashboard-model";
 import { compressVersionDoc } from "./doc-codec";
 
 /**
@@ -122,8 +123,8 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
   let newMentions: string[] = [];
   await db.transaction(async (tx) => {
     // Rij vergrendelen zodat twee gelijktijdige opslagen elkaar niet overschrijven.
-    const [row] = await tx.execute<{ doc: Buffer | null; title: string; updated_at: Date | string; updated_by: string | null }>(
-      sql`SELECT doc, title, updated_at, updated_by FROM pages WHERE id = ${pageId} FOR UPDATE`,
+    const [row] = await tx.execute<{ doc: Buffer | null; title: string; updated_at: Date | string; updated_by: string | null; content: unknown }>(
+      sql`SELECT doc, title, updated_at, updated_by, content FROM pages WHERE id = ${pageId} FOR UPDATE`,
     );
     const doc = new Y.Doc();
     if (row?.doc) Y.applyUpdate(doc, new Uint8Array(row.doc));
@@ -162,9 +163,13 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
     const sv = Buffer.from(Y.encodeStateVector(doc));
     // Ook twee opslagen in dezelfde milliseconde moeten voor de volgende poll te onderscheiden zijn.
     const updatedAt = new Date(Math.max(Date.now(), new Date(row.updated_at).getTime() + 1));
+    // Een dashboard houdt bij welke borden zijn blokken gebruiken (voor Borden en de zijbalk).
+    const dashboard = dashboardOf(row?.content);
+    const boards = dashboard ? liveBoardIds(doc) : null;
+    const content = boards && boards.join() !== dashboard!.boards.join() ? { content: withDashboard(row?.content, { boards }) } : {};
     await tx
       .update(pages)
-      .set({ doc: state, docSv: sv, searchText: extractText(doc), updatedAt, updatedBy: user.id })
+      .set({ doc: state, docSv: sv, searchText: extractText(doc), updatedAt, updatedBy: user.id, ...content })
       .where(eq(pages.id, pageId));
     doc.destroy();
   });

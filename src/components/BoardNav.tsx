@@ -3,7 +3,7 @@
 import { WorkspaceLink } from "@/components/Preload";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { ChevronRight, Folder, Kanban, Search } from "lucide-react";
+import { ChevronRight, Folder, Kanban, LayoutDashboard, Search } from "lucide-react";
 import { countBoards, filterBoardTree, foldersAbove, type BoardNavGroup, type BoardNode } from "@/lib/board-nav-model";
 import { useLiveTitles } from "@/lib/live-titles";
 import { t } from "@/lib/teksten";
@@ -98,8 +98,8 @@ export function BoardNav({ groups }: { groups: BoardNavGroup[] }) {
             <li key={n.id}>
               <div className="tree-row">
                 <span className="twisty empty" aria-hidden />
-                <WorkspaceLink board href={`/p/${n.id}`} className="side-link" aria-current={n.id === activeId ? "page" : undefined}>
-                  {n.icon ? <span className="page-emoji" aria-hidden>{n.icon}</span> : <Kanban className="icon" aria-hidden />}
+                <WorkspaceLink board={!n.dashboard} editor={n.dashboard} href={`/p/${n.id}`} className="side-link" aria-current={n.id === activeId ? "page" : undefined}>
+                  {n.icon ? <span className="page-emoji" aria-hidden>{n.icon}</span> : n.dashboard ? <LayoutDashboard className="icon" aria-hidden /> : <Kanban className="icon" aria-hidden />}
                   <span>{name}</span>
                 </WorkspaceLink>
               </div>

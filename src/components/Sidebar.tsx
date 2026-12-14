@@ -26,21 +26,22 @@ function initials(name: string) {
 }
 
 /**
- * Borden staan niet in de paginaboom maar op hun eigen plek (Borden, 4.10). Een bord op een pagina blijft gewoon op die
+ * Borden en dashboards staan niet in de paginaboom maar op hun eigen plek (Borden, 4.10). Een bord op een pagina blijft gewoon op die
  * pagina staan. Wat onder een bord hangt (zelden), schuift op naar de pagina erboven.
  */
-function withoutBoards<T extends { id: string; parentId: string | null; board?: boolean }>(items: T[]): T[] {
-  const boards = new Map(items.filter((p) => p.board).map((p) => [p.id, p.parentId]));
+function withoutBoards<T extends { id: string; parentId: string | null; board?: boolean; dashboard?: boolean }>(items: T[]): T[] {
+  const onBoards = (p: T) => p.board || p.dashboard;
+  const boards = new Map(items.filter(onBoards).map((p) => [p.id, p.parentId]));
   if (!boards.size) return items;
   const up = (id: string | null): string | null => (id && boards.has(id) ? up(boards.get(id) ?? null) : id);
-  return items.filter((p) => !p.board).map((p) => (p.parentId && boards.has(p.parentId) ? { ...p, parentId: up(p.parentId) } : p));
+  return items.filter((p) => !onBoards(p)).map((p) => (p.parentId && boards.has(p.parentId) ? { ...p, parentId: up(p.parentId) } : p));
 }
 
 export async function Sidebar({ user }: { user: CurrentUser }) {
   const [data, unread] = await Promise.all([getSidebar(user), unreadCountCached(user)]);
   const favoriteIds = data.favorites.map((f) => f.id);
   // Gedeelde pagina's die geen bord zijn; gedeelde borden staan op Borden.
-  const sharedPages = data.sharedWithMe.filter((p) => !p.board);
+  const sharedPages = data.sharedWithMe.filter((p) => !p.board && !p.dashboard);
   const boardGroups = boardNavFromSidebar(data);
   const sidebar = (
     <nav className="sidebar" aria-label="Werkplek">

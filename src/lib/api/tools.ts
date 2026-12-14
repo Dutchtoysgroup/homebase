@@ -1589,7 +1589,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "list_boards",
-    description: "Alle borden waar je bij kunt, per ruimte (zoals het scherm Borden): per bord id, title, parentTitle (de pagina waar het op staat), updatedAt, favorite, ownerId en ownerName (de eigenaar), archivedAt en de getallen items, open, late (te laat) en mine (aan jou toegewezen). canCreate zegt of je in die ruimte een nieuw bord mag maken (create_database met template bord). Optioneel query om op titel te zoeken. Gearchiveerde borden alleen met archived: true (dan alleen die).",
+    description: "Alle borden waar je bij kunt, per ruimte (zoals het scherm Borden): per bord id, title, parentTitle (de pagina waar het op staat), updatedAt, favorite, ownerId en ownerName (de eigenaar), archivedAt en de getallen items, open, late (te laat) en mine (aan jou toegewezen). canCreate zegt of je in die ruimte een nieuw bord mag maken (create_database met template bord). Optioneel query om op titel te zoeken. Gearchiveerde borden alleen met archived: true (dan alleen die). Dashboards staan er ook in, met kind \"dashboard\" (borden hebben kind \"board\") en connected: de borden die het dashboard verbindt; hun getallen zijn opgeteld over die borden.",
     input: z.object({ query: z.string().max(200).optional(), archived: z.boolean().optional() }),
     write: false,
     run: async (user, { query, archived }) => {
@@ -1599,6 +1599,23 @@ export const TOOLS: Tool[] = [
         .map((s) => ({ ...s, boards: s.boards.filter((b) => !!b.archivedAt === !!archived && (!q || b.title.toLocaleLowerCase("nl").includes(q))) }))
         .filter((s) => !(q || archived) || s.boards.length);
     },
+  }),
+  tool({
+    name: "create_dashboard",
+    description: "Maak een dashboard bij Borden: een pagina die 1 tot 10 borden verbindt (zoals een dashboard in Monday). Hij begint met een kalender van alle deadlines van die borden (items en subitems), staat op volle breedte en heeft bovenaan de filters die voor de hele pagina gelden. Voeg meer toe met write_page_content (blokken calendar, work, chart of een bord); de lijst met verbonden borden houdt Homebase zelf bij. Geef spaceId (een ruimte waar je mag maken) of parentId (een pagina waaronder hij komt).",
+    input: z.object({ spaceId: uuid.optional(), parentId: uuid.optional(), title: z.string().trim().max(200), boardIds: z.array(uuid).min(1).max(10) }),
+    write: true,
+    run: async (user, i) => {
+      if (!i.spaceId && !i.parentId) throw new AccessError("Geef spaceId of parentId.");
+      return (await import("@/lib/dashboards")).createDashboard(user, i);
+    },
+  }),
+  tool({
+    name: "set_dashboard",
+    description: "Zet een bestaande pagina als dashboard bij Borden (dashboard: true) of haal hem daar weg (false). Alleen voor een gewone pagina die je mag bewerken; de inhoud verandert niet. De verbonden borden zijn de borden in de blokken op de pagina (kalender, werkblok, grafiek, bord).",
+    input: z.object({ pageId: uuid, dashboard: z.boolean() }),
+    write: true,
+    run: async (user, { pageId, dashboard }) => (await import("@/lib/dashboards")).setDashboard(user, pageId, dashboard),
   }),
   tool({
     name: "get_board_owner",
