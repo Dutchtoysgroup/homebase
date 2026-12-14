@@ -85,6 +85,8 @@ const nl = {
   "notities.zoekenIn": "Zoeken in titel en tekst",
   "notities.toevoegen": "Notitie toevoegen",
   "notities.invoer": "{actie} (Enter)",
+  "editor.bewerktMee": "{namen} is ook aan het bewerken",
+  "editor.bewerkenMee": "{namen} zijn ook aan het bewerken",
   "notities.kiezen": "Kies een notitie of taak",
   "notities.uitleg": "Open een titel uit de lijst om hier verder te werken.",
   "notities.lezen": "Open een titel uit de lijst om de inhoud te lezen.",

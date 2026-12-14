@@ -10,7 +10,7 @@ import type { DatabaseApi } from "../useDatabase";
 
 export type NotesMode = "full" | "page" | "widget";
 export type Sort = "updated" | "created" | "title" | "due" | "priority";
-export type CachedNote = { state: string | null; editable: boolean };
+export type CachedNote = { state: string | null; editable: boolean; updatedAt?: string };
 
 export const SORT_LABELS: Record<Sort, string> = { updated: "Laatst bewerkt", created: "Laatst gemaakt", title: "Naam (A–Z)", due: "Deadline", priority: "Prioriteit" };
 export const SORT_ORDER: Sort[] = ["updated", "due", "priority", "created", "title"];

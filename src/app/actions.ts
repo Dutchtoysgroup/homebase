@@ -91,9 +91,9 @@ export async function pullDocUpdates(pageId: string, stateVector: string | null,
 }
 
 /** TickTick-weergave: een notitie openen in de editor rechts. */
-export async function openNote(pageId: string, withLinks = false) {
+export async function openNote(pageId: string, withLinks = false, shared = false) {
   const user = await requireUser();
-  const note = await docs.openNote(user, id.parse(pageId), withLinks === true);
+  const note = await docs.openNote(user, id.parse(pageId), withLinks === true, shared === true);
   return { ...note, userName: user.name, userId: user.id };
 }
 

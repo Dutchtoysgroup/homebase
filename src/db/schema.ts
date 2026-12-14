@@ -289,7 +289,7 @@ export const pages = app.table(
     content: jsonb("content"),
     /** De inhoud van de editor als Yjs-document (zie src/lib/docs.ts). Leeg = lege pagina. */
     doc: bytea("doc"),
-    /** Korte Yjs-statusvector (~20 bytes, blijft inline): pullDoc ziet zo zonder `doc` te lezen of er iets nieuws is. */
+    /** Korte Yjs-statusvector voor toevoegingen. Verwijderingen zijn alleen in het document zichtbaar. */
     docSv: bytea("doc_sv"),
     /** Platte tekst van de inhoud, voor zoeken (R70). Wordt bij elke opslag opnieuw bepaald. */
     searchText: text("search_text").notNull().default(""),

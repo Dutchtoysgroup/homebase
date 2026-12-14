@@ -96,6 +96,10 @@ export function emptyDocSeed(): Uint8Array {
     paragraph.setAttribute("backgroundColor", "default");
     paragraph.setAttribute("textAlignment", "left");
     paragraph.setAttribute("textColor", "default");
+    // Ook de tekst zelf heeft één gedeelde identiteit nodig. Anders plakt ProseMirror bij het
+    // verder typen twee gelijktijdig aangemaakte tekstknopen samen, soms in beide browsers.
+    // Achteraan toevoegen houdt alle bestaande id's van de beginstand gelijk.
+    paragraph.insert(0, [new Y.XmlText()]);
   });
   seedUpdate = Y.encodeStateAsUpdate(d);
   d.destroy();
@@ -107,4 +111,33 @@ export function seedEmptyDoc(doc: Y.Doc, origin?: unknown): boolean {
   if (doc.getXmlFragment(FRAGMENT).length) return false;
   Y.applyUpdate(doc, emptyDocSeed(), origin);
   return true;
+}
+
+const textBlocks = new Set(["paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem"]);
+
+/** Alleen lege tekstblokken zonder tekstknoop. De inhoud van bestaande regels blijft onaangeroerd. */
+export function seedBlankLines(node: unknown): boolean {
+  if (!(node instanceof Y.XmlFragment)) return false;
+  if (node instanceof Y.XmlElement && textBlocks.has(node.nodeName) && !node.length) {
+    node.insert(0, [new Y.XmlText()]);
+    return true;
+  }
+  let changed = false;
+  node.forEach((child) => { if (seedBlankLines(child)) changed = true; });
+  return changed;
+}
+
+/** Alleen de maker van een nieuwe lege regel voegt de gedeelde tekstknoop toe, vóór het versturen.
+ * Loop uitsluitend door toegevoegde blokken. Bij gewoon typen hoeft er niets te gebeuren. */
+export function seedNewLines(doc: Y.Doc): () => void {
+  const fragment = doc.getXmlFragment(FRAGMENT);
+  const onChange: Parameters<typeof fragment.observeDeep>[0] = (events, transaction) => {
+    if (!transaction.local) return;
+    for (const event of events) {
+      if (!(event instanceof Y.YXmlEvent)) continue;
+      for (const { insert } of event.delta) if (Array.isArray(insert)) insert.forEach(seedBlankLines);
+    }
+  };
+  fragment.observeDeep(onChange);
+  return () => fragment.unobserveDeep(onChange);
 }
