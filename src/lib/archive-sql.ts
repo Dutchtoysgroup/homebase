@@ -1,7 +1,6 @@
 import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { pages } from "@/db/schema";
 
 /**
  * Staat een item in het archief? (1.64) Eén regel voor alle plekken die met SQL items ophalen (Mijn werk, herinneringen,
@@ -17,33 +16,26 @@ import { pages } from "@/db/schema";
  */
 export function rowArchivedSql(row = "r", board = "d"): SQL {
   if (!/^[a-z_][a-z0-9_]*$/i.test(row) || !/^[a-z_][a-z0-9_]*$/i.test(board)) throw new Error("Ongeldige alias");
-  const props = (alias: string) => `CASE WHEN jsonb_typeof(${alias}.db_schema -> 'properties') = 'array' THEN ${alias}.db_schema -> 'properties' ELSE '[]'::jsonb END`;
-  return sql.raw(`EXISTS (
-    SELECT 1
-    FROM jsonb_array_elements(${props(board)}) AS arch_g,
-         jsonb_array_elements(CASE WHEN jsonb_typeof(arch_g -> 'options') = 'array' THEN arch_g -> 'options' ELSE '[]'::jsonb END) AS arch_o
-    WHERE arch_g ->> 'id' = ${board}.db_schema -> 'board' ->> 'groupProperty'
-      AND arch_o ->> 'archive' = 'true'
-      AND arch_o ->> 'id' = COALESCE(
-        (SELECT arch_p.props ->> (arch_g ->> 'id')
+  const schema = `${board}.db_schema`;
+  const gp = `(${schema} -> 'board' ->> 'groupProperty')`;
+  // Met JSON-paden in plaats van het schema per rij uit te pakken: dit staat in Mijn werk en de mails voor iedereen,
+  // dus het moet goedkoop zijn. Eerst de snelle vraag of het bord überhaupt een archiefgroep heeft.
+  return sql.raw(`COALESCE((
+    jsonb_path_exists(${schema}, '$.properties[*].options[*] ? (@.archive == true)')
+    AND jsonb_path_query_array(${schema}, '$.properties[*] ? (@.id == $gp).options[*] ? (@.archive == true).id', jsonb_build_object('gp', ${gp}))
+      @> to_jsonb(COALESCE(
+        (SELECT arch_p.props ->> ${gp}
            FROM pages arch_p
-          -- Op de sleutel (snel); een kapotte verwijzing telt als geen hoofditem.
+          -- Het hoofditem op de sleutel (snel); een kapotte verwijzing telt als geen hoofditem.
           WHERE arch_p.id = (
               SELECT CASE WHEN arch_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN arch_ref::uuid END
               FROM (SELECT ${row}.props -> (
-                SELECT arch_s ->> 'id' FROM jsonb_array_elements(${props(board)}) AS arch_s
-                 WHERE arch_s ->> 'type' = 'relation' AND arch_s ->> 'subitems' = 'true' AND arch_s -> 'relation' ->> 'databaseId' = ${board}.id::text
-                 LIMIT 1
+                jsonb_path_query_first(${schema}, '$.properties[*] ? (@.type == "relation" && @.subitems == true && @.relation.databaseId == $self).id', jsonb_build_object('self', ${board}.id::text)) #>> '{}'
               ) ->> 0 AS arch_ref) AS arch_r)
             AND arch_p.parent_id = ${board}.id
             AND arch_p.deleted_at IS NULL),
-        ${row}.props ->> (arch_g ->> 'id'))
-  )`);
-}
-
-/** Niet gearchiveerd: niet in het archief en niet op een gearchiveerd bord. Voor een WHERE met aliassen r en d. */
-export function rowNotArchivedSql(row = "r", board = "d"): SQL {
-  return sql`(${sql.raw(board)}.archived_at IS NULL AND NOT ${rowArchivedSql(row, board)})`;
+        ${row}.props ->> ${gp}))
+  ), false)`);
 }
 
 /**
@@ -62,10 +54,3 @@ export async function archivedRowIds(ids: string[]): Promise<Set<string>> {
   return new Set([...rows].map((r) => r.id));
 }
 
-/**
- * Voor een query op de tabel `pages` zonder alias (drizzle `.from(pages)`): de rij staat niet in het archief. Het bord
- * zelf (gearchiveerd of niet) zit hier niet in.
- */
-export function pagesRowNotArchivedSql(): SQL {
-  return sql`NOT EXISTS (SELECT 1 FROM pages arch_d WHERE arch_d.id = ${pages.parentId} AND ${rowArchivedSql("pages", "arch_d")})`;
-}

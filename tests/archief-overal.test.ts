@@ -5,15 +5,16 @@ import { archiveRow, setGroupArchived, unarchiveRow } from "@/lib/archive";
 import { archivedRowIds } from "@/lib/archive-sql";
 import { listArchive } from "@/lib/archive-list";
 import { setBoardArchived } from "@/lib/board-owner";
-import type { DbSchema } from "@/lib/db-model";
+import type { DbSchema, Props } from "@/lib/db-model";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications } from "@/db/schema";
+import { notifications, pages } from "@/db/schema";
 import { searchPages } from "@/lib/search";
 import { runReminders, setReminder } from "@/lib/reminders";
 import { taskChips } from "@/lib/action-items";
 import { chartSource } from "@/lib/charts";
 import { saveSchema } from "@/lib/databases";
+import { archivedRowsOf } from "@/lib/archive-model";
 
 /** 1.64: gearchiveerd werk komt nergens meer terug als open werk, ook de subitems niet; en het archief als overzicht. */
 
@@ -114,6 +115,22 @@ describe("ook buiten Mijn werk", () => {
     expect(opt).toMatchObject({ archive: true, archivedBy: ann.id });
     expect(opt.archivedAt).toBeTruthy();
     await setGroupArchived(ann, bord, q2, false);
+  });
+});
+
+describe("archivedRowsOf (tijdautomatiseringen)", () => {
+  it("rekent net als het bord: subitems volgen hun hoofditem", async () => {
+    const item = await createRow(ann, bord, { title: "Hoofd", props: { [gp]: q1 } });
+    const sub = await addSubitem(ann, item.id, { title: "Sub" });
+    const los = await createRow(ann, bord, { title: "Los", props: { [gp]: q1 } });
+    await archiveRow(ann, item.id);
+    const d = await getDatabase(ann, bord, { lazyArchive: false } as never);
+    const all = await db.select({ id: pages.id, props: pages.props }).from(pages).where(eq(pages.parentId, bord));
+    const set = archivedRowsOf(d.schema, bord, all.map((r) => ({ id: r.id, props: (r.props as Props | null) ?? null })));
+    expect(set.has(item.id)).toBe(true);
+    expect(set.has(sub.id)).toBe(true);
+    expect(set.has(los.id)).toBe(false);
+    await unarchiveRow(ann, item.id);
   });
 });
 

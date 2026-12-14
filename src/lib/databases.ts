@@ -1,5 +1,4 @@
 import "server-only";
-import { rowArchivedSql } from "./archive-sql";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, pages, rowAssignees, spaces, users } from "@/db/schema";
@@ -1301,7 +1300,6 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
             FROM pages r
             JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
             WHERE r.kind = 'row' AND r.deleted_at IS NULL
-              AND NOT ${rowArchivedSql("r", "d")}
               AND r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}::uuid`), sql`, `)})
               AND ${notesFilter}
             ORDER BY r.updated_at DESC`);
@@ -1324,7 +1322,6 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
         JOIN spaces s ON s.id = r.space_id
         WHERE a.user_id = ${user.id}
           AND NOT ${inPersonal}
-          AND NOT ${rowArchivedSql("r", "d")}
           AND (
             (s.kind = 'private' AND s.owner_id = ${user.id})
             OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
@@ -1358,6 +1355,44 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
   }
 
   const notName = (name: string) => (x: { name: string }) => x.name.trim().toLowerCase() !== name.toLowerCase();
+  // Gearchiveerd (1.64): een item in een archiefgroep, of een subitem waarvan het hoofditem daar staat. De eigen groep
+  // kijken we hieronder per bord na (goedkoop); voor subitems halen we de groep van hun hoofditem in één keer op.
+  const archiveIds = new Map<string, Set<string>>();
+  const archivedIn = (schema: DbSchema | null | undefined, dbId: string) => {
+    let set = archiveIds.get(dbId);
+    if (!set) {
+      const gp = schema?.board ? schema.properties.find((x) => x.id === schema.board!.groupProperty) : undefined;
+      archiveIds.set(dbId, (set = new Set((gp?.options ?? []).filter((o) => o.archive).map((o) => o.id))));
+    }
+    return set;
+  };
+  const parentOfRow = new Map<string, string>();
+  for (const r of rows) {
+    if (!r.db_schema?.board || !archivedIn(r.db_schema, r.db_id).size) continue;
+    const sub = subitemProperty(r.db_schema, r.db_id);
+    const ref = sub ? r.props?.[sub.id] : null;
+    if (Array.isArray(ref) && typeof ref[0] === "string") parentOfRow.set(r.id, ref[0]);
+  }
+  const parentGroup = new Map<string, string | null>();
+  if (parentOfRow.size) {
+    const found = await db
+      .select({ id: pages.id, props: pages.props, parentId: pages.parentId })
+      .from(pages)
+      .where(and(inArray(pages.id, [...new Set(parentOfRow.values())]), isNull(pages.deletedAt)));
+    for (const f of found) {
+      const scope = f.parentId ? scopes.get(f.parentId) : undefined;
+      if (scope?.schema.board) parentGroup.set(f.id, groupOf(scope.schema, (f.props as Props | null) ?? {}) || null);
+    }
+  }
+  const isArchivedRow = (r: TaskRow) => {
+    const set = r.db_schema?.board ? archivedIn(r.db_schema, r.db_id) : null;
+    if (!set?.size) return false;
+    const parent = parentOfRow.get(r.id);
+    // Zoals op het bord: de groep van het hoofditem telt; zonder (bestaand) hoofditem de eigen groep.
+    const group = (parent && parentGroup.get(parent)) || groupOf(r.db_schema!, r.props);
+    return set.has(group);
+  };
+
   const tasks: Task[] = [];
   for (const r of rows) {
     const { perms, level } = scopes.get(r.db_id)!;
@@ -1385,7 +1420,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
         const persons = schema.properties.filter((x) => x.type === "person");
         if (!persons.some((x) => ((props[x.id] as string[] | null) ?? []).includes(user.id))) continue;
       }
-      // Gearchiveerd (in een archiefgroep, of het hoofditem wel): filtert de SQL al weg (rowArchivedSql).
+      if (isArchivedRow(r)) continue;
       const status = firstOfType(schema, "status");
       if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) continue;
       // Zonder status: afgevinkt met het vinkje Klaar (zo vink je het af in Notities & taken).

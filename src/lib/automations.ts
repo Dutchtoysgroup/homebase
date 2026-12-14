@@ -1,5 +1,6 @@
 import "server-only";
-import { pagesRowNotArchivedSql } from "./archive-sql";
+import { archivedRowIds } from "./archive-sql";
+import { archivedRowsOf } from "./archive-model";
 import { maskTeamsUrl } from "./teams";
 import { maskWebhookUrl } from "./webhook-model";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -633,9 +634,11 @@ export async function runScheduledAutomations(now = new Date()) {
         const rows = (await db
           .select({ id: pages.id, title: pages.title, props: pages.props })
           .from(pages)
-          // Gearchiveerde items (en hun subitems) doen niet meer mee (1.64).
-          .where(and(eq(pages.parentId, r.pageId), eq(pages.kind, "row"), isNull(pages.deletedAt), pagesRowNotArchivedSql()))) as { id: string; title: string; props: Props | null }[];
+          .where(and(eq(pages.parentId, r.pageId), eq(pages.kind, "row"), isNull(pages.deletedAt)))) as { id: string; title: string; props: Props | null }[];
+        // Gearchiveerde items (en hun subitems) doen niet meer mee (1.64).
+        const archived = archivedRowsOf(board.schema, r.pageId, rows);
         for (const row of rows) {
+          if (archived.has(row.id)) continue;
           if (!(await applies(a, board.schema, { title: row.title, props: row.props ?? {} }, r.createdBy, local.day))) continue;
           const ctx = await contextFor(r, a, r.pageId, board, null, row.id, people, now);
           if (!ctx) break;
@@ -663,7 +666,6 @@ export async function runScheduledAutomations(now = new Date()) {
           eq(pages.kind, "row"),
           isNull(pages.deletedAt),
           sql`left(${pages.props} -> ${t.column} ->> 'start', 10) = ${itemDay}`,
-          pagesRowNotArchivedSql(),
           sql`NOT EXISTS (SELECT 1 FROM app_homebase.automation_fired f WHERE f.automation_id = ${r.id} AND f.key = ${pages.id}::text || ':' || ${itemDay})`,
         ),
       )) as { id: string; title: string; props: Props | null }[];
@@ -671,8 +673,11 @@ export async function runScheduledAutomations(now = new Date()) {
     const board = await loadBoard(r.pageId);
     if (!board || board.archived) continue;
     people ??= await peopleMap();
+    // Gearchiveerd (1.64): alleen de rijen van vandaag nakijken.
+    const archived = await archivedRowIds(rows.map((x) => x.id));
     for (const row of rows) {
       const props = row.props ?? {};
+      if (archived.has(row.id)) continue;
       if (dayOf(props[t.column] ?? null) !== itemDay || !levelFits(a, board.schema, props)) continue;
       if (!(await claim(r.id, `${row.id}:${itemDay}`)) || skipToday) continue;
       if (!(await applies(a, board.schema, { title: row.title, props }, r.createdBy, local.day))) continue;
@@ -961,10 +966,12 @@ export async function runAutomationNow(user: CurrentUser, automationId: string) 
   const people = await peopleMap();
   const t = a.trigger;
   const today = localParts(new Date()).day;
-  const rows = (await db
+  let rows = (await db
     .select({ id: pages.id, title: pages.title, props: pages.props })
     .from(pages)
-    .where(and(eq(pages.parentId, r.pageId), eq(pages.kind, "row"), isNull(pages.deletedAt), pagesRowNotArchivedSql()))) as { id: string; title: string; props: Props | null }[];
+    .where(and(eq(pages.parentId, r.pageId), eq(pages.kind, "row"), isNull(pages.deletedAt)))) as { id: string; title: string; props: Props | null }[];
+  const archived = archivedRowsOf(board.schema, r.pageId, rows);
+  rows = rows.filter((x) => !archived.has(x.id));
   let targets: (string | null)[];
   if (t.type === "recurring" && !t.perItem) targets = [null];
   else if (t.type === "dateArrives") {

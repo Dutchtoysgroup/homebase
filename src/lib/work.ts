@@ -1,5 +1,5 @@
 import "server-only";
-import { pagesRowNotArchivedSql } from "./archive-sql";
+import { archivedRowIds } from "./archive-sql";
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { comments, pageFollows, pages, rowAssignees, users } from "@/db/schema";
@@ -44,12 +44,14 @@ export async function recentBoardUpdates(user: CurrentUser, boardIds: string[], 
     const rows = await db
       .select({ c: comments, rowTitle: pages.title, props: pages.props, author: users.name })
       .from(comments)
-      // Gearchiveerde items (1.64) laten we weg.
-      .innerJoin(pages, and(eq(pages.id, comments.pageId), eq(pages.parentId, boardId), eq(pages.kind, "row"), isNull(pages.deletedAt), pagesRowNotArchivedSql()))
+      .innerJoin(pages, and(eq(pages.id, comments.pageId), eq(pages.parentId, boardId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
       .innerJoin(users, eq(users.id, comments.authorId))
       .orderBy(desc(comments.createdAt))
       .limit(n * 3);
+    // Gearchiveerde items (1.64) laten we weg; alleen de opgehaalde rijen nakijken.
+    const archived = await archivedRowIds(rows.map((r) => r.c.pageId));
     for (const r of rows) {
+      if (archived.has(r.c.pageId)) continue;
       if (!canSeeRow(scope.schema, scope.perms, (r.props as Props | null) ?? {})) continue;
       out.push({
         id: r.c.id,
@@ -125,8 +127,7 @@ export async function myRecentUpdates(user: CurrentUser, limit = 6): Promise<Boa
     .where(
       and(
         ne(comments.authorId, user.id),
-        // Gearchiveerd (1.64): niet het item, niet op een gearchiveerd bord.
-        pagesRowNotArchivedSql(),
+        // Niet op een gearchiveerd bord (1.64); gearchiveerde items vallen hieronder weg.
         sql`NOT EXISTS (SELECT 1 FROM app_homebase.pages ab WHERE ab.id = ${pages.parentId} AND ab.archived_at IS NOT NULL)`,
         or(
           inArray(comments.pageId, db.select({ id: rowAssignees.rowId }).from(rowAssignees).where(eq(rowAssignees.userId, user.id))),
@@ -140,8 +141,9 @@ export async function myRecentUpdates(user: CurrentUser, limit = 6): Promise<Boa
   const boardIds = [...new Set(rows.map((r) => r.boardId).filter((x): x is string => Boolean(x)))];
   const scopes = await databaseScopes(user, boardIds);
   const out: BoardUpdate[] = [];
+  const archived = await archivedRowIds(rows.map((r) => r.c.pageId));
   for (const r of rows) {
-    if (!r.boardId) continue;
+    if (!r.boardId || archived.has(r.c.pageId)) continue;
     const scope = scopes.get(r.boardId);
     if (!scope || !canSeeRow(scope.schema, scope.perms, (r.props as Props | null) ?? {})) continue;
     out.push({

@@ -1,5 +1,4 @@
 import "server-only";
-import { rowArchivedSql } from "./archive-sql";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import type { CurrentUser } from "./access";
@@ -77,12 +76,10 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
             OR p.id IN (SELECT id FROM granted)
           )
           AND (p.search_vector @@ query.q OR p.title ILIKE ${like})
-          -- Gearchiveerd (1.64): borden en items in het archief zoek je in het Archief, niet hier.
+          -- Gearchiveerd (1.64): borden in het archief zoek je in het Archief, niet hier. Items: hieronder, na de LIMIT.
           AND NOT (p.kind = 'database' AND p.archived_at IS NOT NULL)
-          AND NOT (p.kind = 'row' AND EXISTS (
-            SELECT 1 FROM pages d WHERE d.id = p.parent_id AND d.kind = 'database' AND (d.archived_at IS NOT NULL OR ${rowArchivedSql("p", "d")})))
         ORDER BY rank DESC, p.updated_at DESC
-        LIMIT ${limit}
+        LIMIT ${limit + 10}
       )
       -- ts_headline (duur) alleen voor de uiteindelijke treffers, niet voor elke rij die aan de zoekvraag voldoet.
       SELECT h.id, h.title, h.parent_id, h.kind, h.space_name, h.space_kind, h.updated_at,
@@ -97,13 +94,16 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
 
   // Items in afgeschermde groepen van een bord (of pagina's daaronder): alleen tonen als je ze echt mag openen.
   // Alles met een bovenliggende pagina kan onder zo'n bord hangen; dat controleren we in één ronde.
-  let visible = [...rows];
-  const checkable = guarded.length ? rows.filter((r) => r.kind === "row" || r.parent_id !== null) : [];
+  // Gearchiveerde items (1.64) alleen voor de treffers zelf nakijken: goedkoper dan voor elke rij die aan de zoekvraag voldoet.
+  const rowHits = rows.filter((r) => r.kind === "row").map((r) => r.id);
+  const archived = rowHits.length ? await (await import("./archive-sql")).archivedRowIds(rowHits) : new Set<string>();
+  let visible = rows.filter((r) => !archived.has(r.id)).slice(0, limit);
+  const checkable = guarded.length ? visible.filter((r) => r.kind === "row" || r.parent_id !== null) : [];
   if (checkable.length) {
     const { batchPageAccess } = await import("./access");
     const allowed = await batchPageAccess(user, checkable.map((r) => r.id));
     const checkSet = new Set(checkable.map((r) => r.id));
-    visible = rows.filter((r) => !checkSet.has(r.id) || allowed.has(r.id));
+    visible = visible.filter((r) => !checkSet.has(r.id) || allowed.has(r.id));
   }
 
   return visible.map((r) => ({
