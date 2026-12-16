@@ -3,7 +3,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { ensurePrivateSpace, sharePage, unsharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getDatabase, saveSchema, updateRow } from "@/lib/databases";
-import { newId } from "@/lib/db-model";
+import { addDays, newId } from "@/lib/db-model";
+import { localParts } from "@/lib/automation-model";
 import { completeNote, undoCompleteNote } from "@/lib/notes";
 import { reminderOf, remindersFor, runReminders, setReminder } from "@/lib/reminders";
 import { runTool } from "@/lib/api/tools";
@@ -101,17 +102,20 @@ describe("herhalen: herinneringen schuiven mee", () => {
     const schema = (await getDatabase(eigenaar, bord)).schema;
     const withRepeat = await saveSchema(eigenaar, bord, { ...schema, properties: [...schema.properties, { id: herhaal, name: "Herhalen", type: "text" }] }, schema);
     void withRepeat;
-    const item = await createRow(eigenaar, bord, { title: "Weekrapport", props: { [deadlineId]: { start: "2026-12-07" }, [herhaal]: "FREQ=WEEKLY" } });
-    await setReminder(ik, item.id, "2026-12-07T09:30");
-    await setReminder(eigenaar, item.id, "2026-12-06T16:00");
+    // Een week vooruit: herhalen springt naar de eerste keer na vandaag, dus vaste data verlopen vanzelf.
+    const due = addDays(localParts(new Date()).day, 7);
+    const next = addDays(due, 7);
+    const item = await createRow(eigenaar, bord, { title: "Weekrapport", props: { [deadlineId]: { start: due }, [herhaal]: "FREQ=WEEKLY" } });
+    await setReminder(ik, item.id, `${due}T09:30`);
+    await setReminder(eigenaar, item.id, `${addDays(due, -1)}T16:00`);
     const r = await completeNote(eigenaar, item.id);
-    expect(r.next?.slice(0, 10)).toBe("2026-12-14");
-    expect(await reminderOf(ik.id, item.id)).toBe("2026-12-14T09:30");
-    expect(await reminderOf(eigenaar.id, item.id)).toBe("2026-12-13T16:00");
+    expect(r.next?.slice(0, 10)).toBe(next);
+    expect(await reminderOf(ik.id, item.id)).toBe(`${next}T09:30`);
+    expect(await reminderOf(eigenaar.id, item.id)).toBe(`${addDays(next, -1)}T16:00`);
     // Het afgevinkte exemplaar krijgt geen herinnering.
     expect(await remindersFor(ik.id, [r.undo.copyId!])).toEqual({});
     await undoCompleteNote(eigenaar, item.id, r.undo);
-    expect(await reminderOf(ik.id, item.id)).toBe("2026-12-07T09:30");
+    expect(await reminderOf(ik.id, item.id)).toBe(`${due}T09:30`);
   });
 });
 
