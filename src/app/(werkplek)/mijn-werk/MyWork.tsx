@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, GripVertical, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
-import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask } from "@/app/actions";
+import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask } from "@/app/actions";
 import { DayLandscape } from "./DayLandscape";
 import { ItemLink } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
@@ -22,11 +22,16 @@ import { carryOver, nudgeInPlan, placeInPlan, planIdsFor, removeFromPlan, type D
 const PLAN_DRAG = "application/x-homebase-mijn-dag";
 
 type Filter = "all" | "item" | "todo";
+/** Te doen, of afgerond werk (#55): vandaag, of de afgelopen 14 dagen. */
+type View = "open" | "today" | "recent";
 type Choice = { id: string; name: string; color?: string };
 type FinishChoices = { done: Choice[]; closed: Choice[]; archive: boolean };
 
 const shortDate = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short" });
 const shortDay = (day: string) => shortDate.format(new Date(`${day}T12:00:00`));
+const clock = new Intl.DateTimeFormat("nl-NL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" });
+const dayHeading = new Intl.DateTimeFormat("nl-NL", { weekday: "long", day: "numeric", month: "long" });
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 
 function greeting(hour: number) {
@@ -63,8 +68,12 @@ function QuickTodo({ add, busy }: { add: (input: HTMLInputElement) => Promise<bo
   );
 }
 
-export function MyWork({ initial, initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { initial: Task[]; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
+export function MyWork({ initial, initialFinished = [], initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { initial: Task[]; initialFinished?: Task[]; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
   const [tasks, setTasks] = useState(initial);
+  const [finished, setFinished] = useState(initialFinished);
+  const [finishedError, setFinishedError] = useState(false);
+  const [view, setView] = useState<View>("open");
+  const viewRef = useRef<View>("open");
   const [plan, setPlan] = useState<DayPlan | null>(initialPlan);
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropBefore, setDropBefore] = useState<string | null | undefined>(undefined);
@@ -77,9 +86,27 @@ export function MyWork({ initial, initialPlan = null, today, hour = 12, unread, 
   const [subText, setSubText] = useState("");
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
 
-  const reload = useCallback(() => {
+  /** Afgerond werk (#55) opnieuw ophalen: bij een wijziging, en elke minuut alleen als je ernaar kijkt. */
+  const reloadFinished = useCallback(() => {
+    getMyFinished().then(
+      (fresh) => {
+        setFinished(fresh);
+        setFinishedError(false);
+      },
+      () => setFinishedError(true),
+    );
+  }, []);
+  const showView = (v: View) => {
+    viewRef.current = v;
+    setView(v);
+    if (v !== "open") reloadFinished();
+  };
+
+  /** Opnieuw laden; het afgeronde werk alleen bij een wijziging of als je ernaar kijkt (scheelt een vraag per minuut). */
+  const reload = useCallback((withFinished = true) => {
     // Afgevinkt zonder verbinding (R49): niet opnieuw laden tot het is aangekomen, anders komt het terug.
     if (hasPending()) return;
+    if (withFinished) reloadFinished();
     getMyWork().then(
       (fresh) => {
         if (!hasPending()) setTasks(fresh);
@@ -87,14 +114,15 @@ export function MyWork({ initial, initialPlan = null, today, hour = 12, unread, 
       },
       (e) => isNetworkError(e) && setOffline(),
     );
-  }, []);
+  }, [reloadFinished]);
   useEffect(() => {
-    const refresh = () => document.visibilityState === "visible" && reload();
-    window.addEventListener(ROWS_CHANGED, reload);
+    const changed = () => reload();
+    const refresh = () => document.visibilityState === "visible" && reload(viewRef.current !== "open");
+    window.addEventListener(ROWS_CHANGED, changed);
     window.addEventListener("focus", refresh);
     const t = setInterval(refresh, 60_000);
     return () => {
-      window.removeEventListener(ROWS_CHANGED, reload);
+      window.removeEventListener(ROWS_CHANGED, changed);
       window.removeEventListener("focus", refresh);
       clearInterval(t);
     };
@@ -130,6 +158,16 @@ export function MyWork({ initial, initialPlan = null, today, hour = 12, unread, 
     if (t && dragged !== before) planIt(t, before);
   };
   const counts = useMemo(() => myWorkCounts(tasks, today), [tasks, today]);
+  const doneToday = useMemo(() => finished.filter((t) => t.finishedDay === today), [finished, today]);
+  /** De lijst bij de gekozen weergave en het filter (Alles, Items, To-do's). */
+  const finishedShown = useMemo(() => {
+    const list = view === "today" ? doneToday : finished;
+    return filter === "all" ? list : list.filter((t) => t.kind === filter);
+  }, [view, doneToday, finished, filter]);
+  const finishedList = view === "today" ? doneToday : finished;
+  const filterCounts = view === "open"
+    ? { all: counts.items + counts.todos, item: counts.items, todo: counts.todos }
+    : { all: finishedList.length, item: finishedList.filter((t) => t.kind === "item").length, todo: finishedList.filter((t) => t.kind === "todo").length };
 
   // R38: bij een item eerst vragen als afvinken ook anderen raakt, er subitems open staan of het bord meer statussen
   // voor klaar heeft (zoals Live en Volledig afgerond). In hetzelfde blok: annuleren (Geannuleerd) of archiveren.
@@ -172,7 +210,7 @@ export function MyWork({ initial, initialPlan = null, today, hour = 12, unread, 
     try {
       const r = await archiveRowAction(t.id);
       showToast(tx("afvinken.gearchiveerd", { titel: t.title || "Naamloos" }), {
-        action: { label: "Ongedaan maken", run: () => void unarchiveRowAction(t.id, r.previousGroupId).then(reload) },
+        action: { label: "Ongedaan maken", run: () => void unarchiveRowAction(t.id, r.previousGroupId).then(() => reload()) },
       });
     } catch {
       showToast(tx("afvinken.archiverenMislukt"), { error: true });
@@ -466,18 +504,27 @@ export function MyWork({ initial, initialPlan = null, today, hour = 12, unread, 
 
       <div className="mw-layout">
       <div className="mw-main-col">
+      <div className="mw-filters mw-views" role="group" aria-label={tx("mijnWerk.weergave")}>
+        {([["open", tx("mijnWerk.teDoen"), counts.items + counts.todos], ["today", tx("mijnWerk.vandaagKlaar"), doneToday.length], ["recent", tx("mijnWerk.recentKlaar"), finished.length]] as const).map(([k, label, n]) => (
+          <button key={k} type="button" aria-pressed={view === k} onClick={() => showView(k)}>
+            {k !== "open" && <CircleCheck aria-hidden />} {label} <span>{n}</span>
+          </button>
+        ))}
+      </div>
       <div className="mw-bar">
         <div className="mw-filters" role="group" aria-label={tx("mijnWerk.toon")}>
-          {([["all", tx("mijnWerk.alles"), counts.items + counts.todos], ["item", tx("mijnWerk.items"), counts.items], ["todo", tx("mijnWerk.todos"), counts.todos]] as const).map(([k, label, n]) => (
+          {([["all", tx("mijnWerk.alles"), filterCounts.all], ["item", tx("mijnWerk.items"), filterCounts.item], ["todo", tx("mijnWerk.todos"), filterCounts.todo]] as const).map(([k, label, n]) => (
             <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
               {label} <span>{n}</span>
             </button>
           ))}
         </div>
-        <QuickTodo add={addTodo} busy={busy} />
+        {view === "open" && <QuickTodo add={addTodo} busy={busy} />}
       </div>
 
-      {sections.length === 0 && (
+      {view !== "open" && <FinishedWork tasks={finishedShown} today={today} byDay={view === "recent"} error={finishedError} empty={view === "today" ? tx("mijnWerk.leegVandaagKlaar") : tx("mijnWerk.leegRecentKlaar")} />}
+
+      {view === "open" && sections.length === 0 && (
         <div className="empty-state">
           {filter === "item" ? tx("mijnWerk.leegFilterItems") : filter === "todo" ? tx("mijnWerk.leegFilterTodos") : tx("mijnWerk.leeg")}
           {filter !== "todo" && (
@@ -486,7 +533,7 @@ export function MyWork({ initial, initialPlan = null, today, hour = 12, unread, 
         </div>
       )}
 
-      {sections.map((s) => {
+      {view === "open" && sections.map((s) => {
         const isOpen = open[s.key] ?? !s.collapsed;
         // De twee periodes schuiven elke dag mee en lopen daardoor vaak over een zondag heen.
         const label = s.range ? shortDate.formatRange(new Date(s.range.start + "T12:00:00"), new Date(s.range.end + "T12:00:00")) : s.key === "plan" ? tx("mijnDag.titel") : s.label;
@@ -725,5 +772,62 @@ function FinishPanel({ title, message, choices, onDone, onClose, onArchive, onCa
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * Afgerond werk (#55): items die op een klaar-status gingen (zoals Live of Afgerond) en afgevinkte to-do's, nieuwste
+ * eerst. Bij de afgelopen 14 dagen per dag onder een kopje. Alleen bekijken; terugzetten doe je in het item zelf.
+ */
+function FinishedWork({ tasks, today, byDay, error, empty }: { tasks: Task[]; today: string; byDay: boolean; error: boolean; empty: string }) {
+  if (error && !tasks.length) return <div className="empty-state">{tx("mijnWerk.klaarNietGeladen")}</div>;
+  if (!tasks.length) return <div className="empty-state">{empty}</div>;
+  const days: { day: string; items: Task[] }[] = [];
+  for (const t of tasks) {
+    const day = byDay ? (t.finishedDay ?? today) : today;
+    const last = days[days.length - 1];
+    if (last?.day === day) last.items.push(t);
+    else days.push({ day, items: [t] });
+  }
+  const yesterday = addDays(today, -1);
+  const heading = (day: string) => (day === today ? tx("datum.vandaag") : day === yesterday ? tx("datum.gisteren") : capital(dayHeading.format(new Date(`${day}T12:00:00`))));
+  return (
+    <>
+      <p className="muted mw-plan-hint">{tx("mijnWerk.klaarUitleg")}</p>
+      {days.map(({ day, items }) => (
+        <section key={day} className="mw-section mw-finished">
+          {byDay && (
+            <h2>
+              <span className="mw-finished-day">{heading(day)} <span className="muted">{items.length}</span></span>
+            </h2>
+          )}
+          <ul className="mw-list">
+            {items.map((t) => {
+              const time = t.finishedAt ? clock.format(new Date(t.finishedAt)) : null;
+              return (
+                <li key={t.id} className={`mw-row kind-${t.kind} is-finished`}>
+                  <span className={"tt-check is-done" + (t.kind === "item" ? " square" : "")} aria-hidden>
+                    <Check />
+                  </span>
+                  <div className="mw-main">
+                    <ItemLink id={t.id} className="mw-title">{t.title || "Naamloos"}</ItemLink>
+                    <div className="mw-meta">
+                      {t.parentTitle && <span className="mw-parent"><CornerDownRight aria-hidden /> {t.parentTitle}</span>}
+                      {t.kind === "todo" && t.forItemId && (
+                        <ItemLink id={t.forItemId} className="mw-parent mw-for-item"><CornerDownRight aria-hidden /> {t.forItemTitle}</ItemLink>
+                      )}
+                      {t.kind === "item" && <span className="muted">{t.databaseTitle}{t.groupName ? ` · ${t.groupName}` : ""}</span>}
+                      {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
+                    </div>
+                  </div>
+                  {t.kind === "item" && t.statusName && <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span>}
+                  {time && <span className="mw-day" title={tx("mijnWerk.klaarOm", { tijd: time })}>{time}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </>
   );
 }

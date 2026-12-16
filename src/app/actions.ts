@@ -152,6 +152,12 @@ export async function getMyWork() {
   return dbs.myTasks(user);
 }
 
+/** Mijn werk (#55): wat je de afgelopen 14 dagen afrondde (Vandaag klaar en Afgelopen 14 dagen). */
+export async function getMyFinished() {
+  const user = await requireUser();
+  return dbs.myFinishedWork(user, 14);
+}
+
 /**
  * Mijn werk en het itempaneel (1.60): de deadline verzetten. Altijd in het echte deadlineveld (bij notities Deadline,
  * op een bord de deadlinekolom), met behoud van een eventuele tijd.

@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { boardRules, pages, rowAssignees, spaces, users } from "@/db/schema";
+import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, batchDatabaseAccess, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, type PageAccess, getPageAccessCached } from "./access";
 import {
@@ -1249,6 +1249,9 @@ export interface Task {
   /** Eigen to-do bij een item (1.50): dat item (als je het mag zien). */
   forItemId: string | null;
   forItemTitle: string | null;
+  /** Alleen bij afgerond werk (#55): wanneer het op klaar ging (ISO) en die dag in Nederlandse tijd (JJJJ-MM-DD). */
+  finishedAt?: string;
+  finishedDay?: string;
 }
 
 /**
@@ -1258,7 +1261,11 @@ export interface Task {
  * "Open" = status niet in de groep Klaar, of in je Notities: Klaar niet aangevinkt.
  * Bron voor Mijn werk, herinneringen, de overzichtsmail en de MCP-tool my_tasks.
  */
-export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean } = {}): Promise<Task[]> {
+export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean; finishedSince?: Date } = {}): Promise<Task[]> {
+  /** Afgerond werk (#55): juist wat klaar is (statusgroep Klaar, zoals Live of Afgerond; of het vinkje Klaar). */
+  const since = opts.finishedSince ?? null;
+  const finished = since !== null;
+  const recent = since ? sql`r.updated_at >= ${since.toISOString()}::timestamptz` : sql`true`;
   const { personalDatabases } = await import("./personal");
   const { noteDoneProperty, noteDueProperty, noteIsTask, statusDueProperty, listKind, PRIORITY_PROPERTY_NAME } = await import("./notes-model");
   const { noteListProperty, notesViewOf } = await import("./db-model");
@@ -1291,7 +1298,9 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
                 ],
                 sql` OR `,
               );
-              const notDone = done ? sql`coalesce(r.props->>${done.id}, '') <> 'true'` : sql`true`;
+              const notDone = finished
+                ? done ? sql`r.props->>${done.id} = 'true'` : sql`false`
+                : done ? sql`coalesce(r.props->>${done.id}, '') <> 'true'` : sql`true`;
               notesFilter = sql`(d.id <> ${p.notes} OR ((${isTask}) AND ${notDone}))`;
             }
           }
@@ -1302,6 +1311,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
             WHERE r.kind = 'row' AND r.deleted_at IS NULL
               AND r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}::uuid`), sql`, `)})
               AND ${notesFilter}
+              AND ${recent}
             ORDER BY r.updated_at DESC`);
           return { rows: [...rows], parsedNotesSchema };
         })()
@@ -1322,6 +1332,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
         JOIN spaces s ON s.id = r.space_id
         WHERE a.user_id = ${user.id}
           AND NOT ${inPersonal}
+          AND ${recent}
           AND (
             (s.kind = 'private' AND s.owner_id = ${user.id})
             OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
@@ -1394,6 +1405,8 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
   };
 
   const tasks: Task[] = [];
+  /** Afgerond werk: het veld dat klaar aangeeft, om het moment in het activiteitenlog te vinden. */
+  const doneField = new Map<string, { id: string; isDone: (v: unknown) => boolean; updatedAt: Date | string | undefined }>();
   for (const r of rows) {
     const { perms, level } = scopes.get(r.db_id)!;
     if (!canSeeRow(r.db_schema, perms, r.props)) continue;
@@ -1413,8 +1426,13 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
       list = noteListProperty(parsed, notesViewOf(parsed));
       const opt = list?.options?.find((o) => o.id === props[list!.id]);
       // Dezelfde regel als op het scherm Notities (noteIsTask); afgevinkt telt hier niet mee als open taak.
-      if (done && props[done.id] === true) continue;
-      if (!noteIsTask(opt, Boolean(date && props[date.id]), false)) continue;
+      if (finished) {
+        if (!done || props[done.id] !== true) continue;
+        doneField.set(r.id, { id: done.id, isDone: (v) => v === true, updatedAt: r.updated_at });
+      } else {
+        if (done && props[done.id] === true) continue;
+        if (!noteIsTask(opt, Boolean(date && props[date.id]), false)) continue;
+      }
     } else {
       if (source === "assigned") {
         const persons = schema.properties.filter((x) => x.type === "person");
@@ -1422,10 +1440,20 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
       }
       if (isArchivedRow(r)) continue;
       const status = firstOfType(schema, "status");
-      if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) continue;
       // Zonder status: afgevinkt met het vinkje Klaar (zo vink je het af in Notities & taken).
       const box = status ? null : noteDoneProperty(schema);
-      if (box && props[box.id] === true) continue;
+      if (finished) {
+        // Klaar, niet gesloten: Geannuleerd is geen afgerond werk.
+        if (status) {
+          if (statusGroupOf(status, props[status.id] ?? null) !== "done") continue;
+          doneField.set(r.id, { id: status.id, isDone: (v) => statusGroupOf(status, (v ?? null) as Props[string]) === "done", updatedAt: r.updated_at });
+        } else if (box && props[box.id] === true) {
+          doneField.set(r.id, { id: box.id, isDone: (v) => v === true, updatedAt: r.updated_at });
+        } else continue;
+      } else {
+        if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) continue;
+        if (box && props[box.id] === true) continue;
+      }
       date = statusDueProperty(schema);
       list = schema.properties.find((x) => x.type === "select" && notName(PRIORITY_PROPERTY_NAME)(x));
     }
@@ -1485,7 +1513,43 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean 
       else t.forItemId = null;
     }
   }
+  if (finished) return finishedMoments(tasks, doneField, since!);
   return tasks.sort((a, b) => (a.day ?? "9999") .localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));
+}
+
+/**
+ * Wanneer ging elk item op klaar (#55)? De laatste keer dat het veld naar klaar ging, uit het activiteitenlog; zonder
+ * zo'n regel (meteen klaar aangemaakt, of van vóór het log) de laatste wijziging. Eerder dan `since`: valt af.
+ * Nieuwste eerst.
+ */
+async function finishedMoments(tasks: Task[], fields: Map<string, { id: string; isDone: (v: unknown) => boolean; updatedAt: Date | string | undefined }>, since: Date): Promise<Task[]> {
+  if (!tasks.length) return [];
+  const { localParts } = await import("./automation-model");
+  const log = await db
+    .select({ rowId: itemActivity.rowId, property: itemActivity.property, after: itemActivity.after, at: itemActivity.at })
+    .from(itemActivity)
+    .where(and(inArray(itemActivity.rowId, tasks.map((t) => t.id)), eq(itemActivity.kind, "updated")))
+    .orderBy(desc(itemActivity.at));
+  const moment = new Map<string, Date>();
+  for (const e of log) {
+    const f = fields.get(e.rowId);
+    if (!f || moment.has(e.rowId) || e.property !== f.id || !f.isDone(e.after)) continue;
+    moment.set(e.rowId, e.at);
+  }
+  const out: Task[] = [];
+  for (const t of tasks) {
+    const f = fields.get(t.id);
+    const at = moment.get(t.id) ?? (f?.updatedAt ? new Date(f.updatedAt) : null);
+    if (!at || at < since) continue;
+    out.push({ ...t, finishedAt: at.toISOString(), finishedDay: localParts(at).day });
+  }
+  return out.sort((a, b) => b.finishedAt!.localeCompare(a.finishedAt!));
+}
+
+/** Afgerond werk van de afgelopen `days` dagen (#55, Mijn werk), nieuwste eerst; zie myTasks met finishedSince. */
+export async function myFinishedWork(user: CurrentUser, days = 14): Promise<Task[]> {
+  const n = Math.min(Math.max(Math.round(days), 1), 60);
+  return myTasks(user, { finishedSince: new Date(Date.now() - n * 86_400_000) });
 }
 
 /** Snel een taak erbij: in je To Do (als je die nog hebt) of in de eerste takenlijst van je Notities. */

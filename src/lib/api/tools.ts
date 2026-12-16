@@ -1048,6 +1048,14 @@ export const TOOLS: Tool[] = [
     run: async (user) => dbs.myTasks(user),
   }),
   tool({
+    name: "my_finished_tasks",
+    description:
+      "Wat je afrondde, zoals de tabbladen Vandaag klaar en Afgelopen 14 dagen op Mijn werk: items waar je bij staat met een status in de groep Klaar (zoals Live of Afgerond; Geannuleerd telt niet) en afgevinkte to-do's. Nieuwste eerst, met finishedAt (tijdstip) en finishedDay (dag, Nederlandse tijd). days: hoeveel dagen terug (standaard 14, hoogstens 60).",
+    input: z.object({ days: z.number().int().min(1).max(60).optional() }),
+    write: false,
+    run: async (user, i) => dbs.myFinishedWork(user, i.days ?? 14),
+  }),
+  tool({
     name: "get_calendar_feed",
     description:
       "Je persoonlijke agendalink (ICS) om Mijn werk in Outlook te abonneren: open to-do's en items met een datum, met titel. Alleen-lezen. Geeft url (of null als je er nog geen hebt) en lastUsedAt. Maken of vervangen: reset_calendar_feed.",

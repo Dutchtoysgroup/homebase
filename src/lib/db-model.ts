@@ -17,11 +17,53 @@ export const COLORS = ["gray", "brown", "orange", "yellow", "green", "blue", "pu
 export type Color = (typeof COLORS)[number];
 const PERSON_COLORS = COLORS.filter((c) => c !== "gray");
 
-/** Een vaste kleur bij een tekst (een persoon), zodat iemand overal dezelfde kleur heeft. */
-export function colorFor(key: string): Color {
+function hashOf(key: string): number {
   let h = 0;
   for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return PERSON_COLORS[h % PERSON_COLORS.length]!;
+  return h;
+}
+
+/** Een vaste kleur bij een tekst (een persoon), zodat iemand overal dezelfde kleur heeft. */
+export function colorFor(key: string): Color {
+  return PERSON_COLORS[hashOf(key) % PERSON_COLORS.length]!;
+}
+
+/**
+ * Kleuren voor mensen (#54): de acht gewone kleuren plus acht die alleen voor mensen bestaan (CSS --c-<naam>-bg/-fg in
+ * globals.css). Zo hebben ook zestien mensen elk hun eigen kleur in een planning of op een bord.
+ */
+export const PERSON_EXTRA_COLORS = ["teal", "cyan", "indigo", "magenta", "lime", "mint", "olive", "rust"] as const;
+export type PersonColor = Color | (typeof PERSON_EXTRA_COLORS)[number];
+export const PERSON_PALETTE: PersonColor[] = [...PERSON_COLORS, ...PERSON_EXTRA_COLORS];
+
+let lastPeople: { key: string; map: Map<string, PersonColor> } | null = null;
+
+/**
+ * Een eigen kleur per persoon, verdeeld over iedereen in `ids` (meestal alle actieve mensen): ieder begint bij zijn
+ * vaste kleur (uit de id) en schuift door naar de eerstvolgende vrije als iemand anders die al heeft. In volgorde van
+ * id, zodat het bij dezelfde mensen altijd dezelfde verdeling is. Pas als het palet op is, delen mensen een kleur.
+ */
+export function personColors(ids: Iterable<string>): Map<string, PersonColor> {
+  const sorted = [...new Set(ids)].sort();
+  const key = sorted.join(",");
+  if (lastPeople?.key === key) return lastPeople.map;
+  const map = new Map<string, PersonColor>();
+  const taken = new Set<number>();
+  const n = PERSON_PALETTE.length;
+  for (const id of sorted) {
+    const start = hashOf(id) % n;
+    let i = start;
+    if (taken.size < n) while (taken.has(i)) i = (i + 1) % n;
+    taken.add(i);
+    map.set(id, PERSON_PALETTE[i]!);
+  }
+  lastPeople = { key, map };
+  return map;
+}
+
+/** De kleur van één persoon binnen een groep mensen (zie personColors); onbekend: de vaste kleur uit het palet. */
+export function personColor(id: string, everyone: Iterable<string>): PersonColor {
+  return personColors(everyone).get(id) ?? PERSON_PALETTE[hashOf(id) % PERSON_PALETTE.length]!;
 }
 
 export const COLOR_LABELS: Record<Color, string> = {

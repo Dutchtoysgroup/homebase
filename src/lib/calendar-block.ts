@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addDays, colorFor, dayKey, isSubitemRow, schemaForLevel, subitemProperty, weekStart, type Color, type DateValue, type DbSchema, type Property, type Row } from "./db-model";
+import { addDays, dayKey, personColor, isSubitemRow, schemaForLevel, subitemProperty, weekStart, type Color, type DateValue, type DbSchema, type PersonColor, type Property, type Row } from "./db-model";
 import { statusDueProperty } from "./notes-model";
 
 /**
@@ -144,7 +144,7 @@ export interface CalendarEvent {
   time?: string;
   /** Eindtijd op dezelfde dag ("11:00"), voor "09:30–11:00". */
   endTime?: string;
-  color: Color;
+  color: PersonColor;
   /** Extra tekst achter de naam: eigenaar of hoofditem. */
   label?: string;
   subitem: boolean;
@@ -156,10 +156,10 @@ export interface CalendarEvent {
 export interface LegendEntry {
   key: string;
   label: string;
-  color: Color;
+  color: PersonColor;
 }
 
-export { colorFor } from "./db-model";
+export { colorFor, personColor, personColors } from "./db-model";
 
 const BOARD_COLORS: Color[] = ["blue", "green", "orange", "purple", "pink", "red", "yellow", "brown"];
 
@@ -175,6 +175,8 @@ export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy
   const events: CalendarEvent[] = [];
   const legend = new Map<string, LegendEntry>();
   let undated = 0;
+  // Iedereen die op deze borden kan staan: zo krijgt ieder een eigen kleur, dezelfde als op het bord (#54).
+  const everyone = [...new Set(boards.flatMap((b) => Object.keys(b.people)))];
   boards.forEach((b, bi) => {
     const groupProp = b.schema.board?.groupProperty;
     const allowed = allowedGroups(b.schema, b.source.groups);
@@ -190,7 +192,7 @@ export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy
     if (opts.colorBy === "board") legend.set(`b:${b.id}`, { key: `b:${b.id}`, label: b.title, color: boardColor });
 
     /** Kleur van een (hoofd)item. */
-    const colorOf = (row: Row, cols: Property[]): Color => {
+    const colorOf = (row: Row, cols: Property[]): PersonColor => {
       if (opts.colorBy === "board") return boardColor;
       if (opts.colorBy === "group") {
         const g = boardGroups(b.schema).find((x) => x.id === row.props[groupProp ?? ""]);
@@ -207,7 +209,7 @@ export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy
       const ids = p ? ((row.props[p.id] as string[] | null) ?? []) : [];
       if (!ids.length) return "gray";
       const key = ids.slice().sort().join("+");
-      const color = colorFor(key);
+      const color = personColor(key, everyone);
       legend.set(`p:${key}`, { key: `p:${key}`, label: ids.map((i) => b.people[i] ?? "Onbekend").join(" + "), color });
       return color;
     };

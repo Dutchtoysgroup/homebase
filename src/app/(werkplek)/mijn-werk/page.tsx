@@ -1,4 +1,4 @@
-import { myTasks } from "@/lib/databases";
+import { myFinishedWork, myTasks } from "@/lib/databases";
 import { getDayPlan } from "@/lib/day-plan";
 import { localParts } from "@/lib/automation-model";
 import { unreadCountCached } from "@/lib/notifications";
@@ -12,14 +12,15 @@ export const metadata = { title: "Mijn werk" };
 
 /**
  * Mijn werk (R17, R38, V4): het enige startscherm. Links je to-do's en de items en subitems waar jij bij staat, over
- * alle borden, per periode; rechts updates op jouw werk, recent, favorieten en je teams (wat eerst op Overzicht stond).
+ * alle borden, per periode, en wat je vandaag en de afgelopen 14 dagen afrondde (#55); rechts updates op jouw werk, recent, favorieten en je teams (wat eerst op Overzicht stond).
  */
 export default async function MyWorkPage() {
   const user = await requireUser();
   const now = new Date();
   const local = localParts(now);
-  const [tasks, plan, unread, sidebar, recent, updates] = await Promise.all([
+  const [tasks, finished, plan, unread, sidebar, recent, updates] = await Promise.all([
     myTasks(user),
+    myFinishedWork(user, 14).catch(() => []),
     getDayPlan(user),
     unreadCountCached(user),
     getSidebar(user),
@@ -31,6 +32,7 @@ export default async function MyWorkPage() {
   return (
     <MyWork
       initial={tasks}
+      initialFinished={finished}
       initialPlan={plan}
       today={local.day}
       hour={Number(local.time.slice(0, 2))}

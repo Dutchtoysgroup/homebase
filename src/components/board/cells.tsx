@@ -4,7 +4,7 @@ import { t } from "@/lib/teksten";
 import { awayLabel } from "@/lib/away-model";
 import { memo, useState } from "react";
 import { Check, Search, UserRound } from "lucide-react";
-import { NUMBER_SUMMARY_LABELS, colorFor, dayKey, formatNumberValue, summarizeNumbers, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
+import { NUMBER_SUMMARY_LABELS, dayKey, personColor, personColors, formatNumberValue, summarizeNumbers, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
 import { Cell, peopleIndex, type People } from "@/components/database/cells";
 import { useDbExt } from "@/components/database/context";
 import { Popover } from "@/components/database/Popover";
@@ -51,6 +51,14 @@ function LabelCell({ column, value, editable, onChange }: { column: Property; va
   );
 }
 
+/** Kleuren over iedereen in de lijst verdeeld (#54), één keer per lijst. */
+const colorsOf = new WeakMap<People, ReturnType<typeof personColors>>();
+function colorIn(people: People, id: string) {
+  let map = colorsOf.get(people);
+  if (!map) colorsOf.set(people, (map = personColors(people.map((p) => p.id))));
+  return map.get(id) ?? personColor(id, []);
+}
+
 function Avatars({ ids, people }: { ids: string[]; people: People }) {
   if (!ids.length) return <span className="mb-avatar empty" aria-label="Niemand"><UserRound aria-hidden /></span>;
   const byId = peopleIndex(people);
@@ -59,7 +67,7 @@ function Avatars({ ids, people }: { ids: string[]; people: People }) {
       {ids.slice(0, 3).map((id) => {
         const p = byId.get(id);
         const name = p?.name ?? t("werkblok.onbekend");
-        const color = colorFor(id);
+        const color = colorIn(people, id);
         const away = p?.awayUntil ? awayLabel(p.awayUntil) : null;
         return (
           <span key={id} className={away ? "mb-avatar is-away" : "mb-avatar"} title={away ? `${name}, ${away}` : name}

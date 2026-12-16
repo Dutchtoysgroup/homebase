@@ -295,3 +295,73 @@ describe("To-do's bij een item op een echt bord (1.50)", () => {
     expect((await todoItemLinks(ann))[r.id]).toBeUndefined();
   });
 });
+
+describe("Afgerond werk in Mijn werk (#55)", () => {
+  let kim: CurrentUser, boardId: string, status: { id: string; options: { id: string; name: string; group?: string }[] }, owner: string;
+  const opt = (group: string, name?: string) => status.options.find((o) => o.group === group && (!name || o.name === name))!.id;
+
+  beforeAll(async () => {
+    const u = await upsertUserFromLogin({ entraOid: null, email: `mw-klaar-${Date.now()}@test.local`, name: "Kim" });
+    kim = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const space = await ensurePrivateSpace(kim);
+    boardId = (await createDatabase(kim, { spaceId: space.id }, { title: "Lanceringen", template: "bord" })).id;
+    const schema = (await getDatabase(kim, boardId)).schema;
+    status = schema.properties.find((p) => p.type === "status" && p.level !== "subitem") as typeof status;
+    owner = schema.properties.find((p) => p.type === "person" && p.level !== "subitem")!.id;
+  });
+
+  it("items op een klaar-status en afgevinkte to-do's, met het moment; geannuleerd en open niet", async () => {
+    const { myFinishedWork } = await import("@/lib/databases");
+    const { quickAddTask } = await import("@/lib/notes");
+    const doneOptions = status.options.filter((o) => o.group === "done");
+    expect(doneOptions.length).toBeGreaterThan(0);
+    const live = await createRow(kim, boardId, { title: "Site live", props: { [owner]: [kim.id], [status.id]: opt("doing") } });
+    await updateRow(kim, live.id, { props: { [status.id]: doneOptions[0]!.id } });
+    const gestopt = await createRow(kim, boardId, { title: "Gestopt", props: { [owner]: [kim.id], [status.id]: opt("doing") } });
+    await updateRow(kim, gestopt.id, { props: { [status.id]: opt("closed") } });
+    const open = await createRow(kim, boardId, { title: "Nog bezig", props: { [owner]: [kim.id], [status.id]: opt("doing") } });
+    const todo = await quickAddTask(kim, "Mail sturen", null);
+    await completeNote(kim, todo.id);
+
+    const finished = await myFinishedWork(kim, 14);
+    const ids = finished.map((t) => t.id);
+    expect(ids).toContain(live.id);
+    expect(ids).toContain(todo.id);
+    expect(ids).not.toContain(gestopt.id);
+    expect(ids).not.toContain(open.id);
+    const item = finished.find((t) => t.id === live.id)!;
+    expect(item).toMatchObject({ kind: "item", statusName: doneOptions[0]!.name });
+    expect(Date.now() - Date.parse(item.finishedAt!)).toBeLessThan(60_000);
+    expect(item.finishedDay).toMatch(/^\d{4}-\d\d-\d\d$/);
+    expect(finished.find((t) => t.id === todo.id)).toMatchObject({ kind: "todo" });
+    // Nieuwste eerst.
+    expect([...finished].sort((a, b) => b.finishedAt!.localeCompare(a.finishedAt!)).map((t) => t.id)).toEqual(ids);
+    // Open werk blijft in myTasks, afgerond werk niet.
+    const openIds = (await myTasks(kim)).map((t) => t.id);
+    expect(openIds).toContain(open.id);
+    expect(openIds).not.toContain(live.id);
+    // Ook via de MCP.
+    const viaMcp = (await runTool(kim, "my_finished_tasks", { days: 14 })) as { id: string; finishedAt: string }[];
+    expect(viaMcp.map((t) => t.id)).toEqual(ids);
+  });
+
+  it("wat langer dan de periode geleden klaar was, valt weg; terugzetten haalt het uit de lijst", async () => {
+    const { myFinishedWork } = await import("@/lib/databases");
+    const { itemActivity, pages } = await import("@/db/schema");
+    const old = await createRow(kim, boardId, { title: "Oud werk", props: { [owner]: [kim.id], [status.id]: opt("doing") } });
+    await updateRow(kim, old.id, { props: { [status.id]: opt("done") } });
+    const longAgo = new Date(Date.now() - 20 * 86_400_000);
+    await db.update(itemActivity).set({ at: longAgo }).where(eq(itemActivity.rowId, old.id));
+    await db.update(pages).set({ updatedAt: longAgo }).where(eq(pages.id, old.id));
+    expect((await myFinishedWork(kim, 14)).map((t) => t.id)).not.toContain(old.id);
+    // Een wijziging later (bijv. de naam) maakt het niet opnieuw "afgerond": het moment komt uit het log.
+    await updateRow(kim, old.id, { title: "Oud werk (hernoemd)" });
+    expect((await myFinishedWork(kim, 14)).map((t) => t.id)).not.toContain(old.id);
+
+    const back = await createRow(kim, boardId, { title: "Toch niet klaar", props: { [owner]: [kim.id], [status.id]: opt("doing") } });
+    await updateRow(kim, back.id, { props: { [status.id]: opt("done") } });
+    expect((await myFinishedWork(kim, 14)).map((t) => t.id)).toContain(back.id);
+    await updateRow(kim, back.id, { props: { [status.id]: opt("doing") } });
+    expect((await myFinishedWork(kim, 14)).map((t) => t.id)).not.toContain(back.id);
+  });
+});

@@ -627,6 +627,15 @@ kbd {
   --c-purple-bg: light-dark(oklch(0.94 0.035 300), oklch(0.32 0.05 300)); --c-purple-fg: light-dark(oklch(0.45 0.14 300), oklch(0.86 0.08 300));
   --c-pink-bg: light-dark(oklch(0.94 0.04 350), oklch(0.33 0.06 350)); --c-pink-fg: light-dark(oklch(0.48 0.15 355), oklch(0.86 0.08 350));
   --c-red-bg: light-dark(oklch(0.94 0.04 25), oklch(0.33 0.06 25)); --c-red-fg: light-dark(oklch(0.5 0.17 27), oklch(0.85 0.09 25));
+  /* Alleen voor mensen (#54, PERSON_EXTRA_COLORS): zestien kleuren in planningen en op borden. */
+  --c-teal-bg: light-dark(oklch(0.93 0.05 185), oklch(0.33 0.06 185)); --c-teal-fg: light-dark(oklch(0.44 0.09 185), oklch(0.86 0.09 185));
+  --c-cyan-bg: light-dark(oklch(0.93 0.05 215), oklch(0.34 0.07 215)); --c-cyan-fg: light-dark(oklch(0.46 0.11 220), oklch(0.87 0.09 215));
+  --c-indigo-bg: light-dark(oklch(0.92 0.05 275), oklch(0.31 0.08 275)); --c-indigo-fg: light-dark(oklch(0.42 0.17 275), oklch(0.84 0.09 275));
+  --c-magenta-bg: light-dark(oklch(0.92 0.07 325), oklch(0.32 0.09 325)); --c-magenta-fg: light-dark(oklch(0.46 0.2 325), oklch(0.85 0.12 325));
+  --c-lime-bg: light-dark(oklch(0.93 0.1 115), oklch(0.36 0.09 115)); --c-lime-fg: light-dark(oklch(0.45 0.13 115), oklch(0.9 0.15 115));
+  --c-mint-bg: light-dark(oklch(0.94 0.05 160), oklch(0.33 0.06 160)); --c-mint-fg: light-dark(oklch(0.45 0.1 160), oklch(0.87 0.1 160));
+  --c-olive-bg: light-dark(oklch(0.9 0.04 100), oklch(0.3 0.04 100)); --c-olive-fg: light-dark(oklch(0.38 0.07 100), oklch(0.83 0.07 100));
+  --c-rust-bg: light-dark(oklch(0.9 0.06 42), oklch(0.3 0.07 42)); --c-rust-fg: light-dark(oklch(0.42 0.14 42), oklch(0.82 0.1 42));
   --popover-shadow: var(--shadow-lg);
 }
 .chip {
@@ -3637,3 +3646,17 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .version-settings dd { margin: 0; font-variant-numeric: tabular-nums; }
 .version-check { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .avatar-settings { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+
+/* Mijn werk (#55): te doen of afgerond, en de rijen met afgerond werk. */
+.mw-views { margin-bottom: 14px; }
+.mw-views button svg { width: 15px; height: 15px; }
+.mw-row.is-finished .tt-check.is-done { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); cursor: default; }
+.mw-row.is-finished .tt-check.is-done svg { opacity: 1; }
+.mw-row.is-finished .mw-title { color: var(--muted-foreground); }
+.mw-finished h2 { display: flex; align-items: center; padding: 6px 0; }
+.mw-finished-day { display: inline-flex; align-items: center; gap: 8px; }
+@container work (max-width: 570px) {
+  .mw-views { flex-wrap: wrap; }
+  .mw-row.is-finished:not(.is-nested) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .mw-row.is-finished > .mw-day { grid-column: 3; grid-row: 1; }
+}

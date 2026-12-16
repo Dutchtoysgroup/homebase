@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedGroups, calendarDays, calendarEvents, colorFor, dateColumns, defaultDateColumn, eventsOn, parseSources, type CalendarBoard } from "@/lib/calendar-block";
+import { allowedGroups, calendarDays, calendarEvents, dateColumns, personColor, personColors, defaultDateColumn, eventsOn, parseSources, type CalendarBoard } from "@/lib/calendar-block";
 import type { DbSchema, Row } from "@/lib/db-model";
 
 /** Plan 4.8: kalender over borden. */
@@ -97,9 +97,19 @@ describe("kalenderblok: items", () => {
 
   it("kleur per persoon: subitems krijgen de kleur van hun hoofditem", () => {
     const { events, legend } = calendarEvents([board({ databaseId: DB })], { colorBy: "person", label: "none" });
-    expect(events[0]!.color).toBe(colorFor("u1"));
+    expect(events[0]!.color).toBe(personColor("u1", Object.keys(board({ databaseId: DB }).people)));
     expect(events[1]!.color).toBe(events[0]!.color);
     expect(legend.map((l) => l.label)).toEqual(["Nikki"]);
+  });
+
+  it("kleur per persoon is uniek zolang het palet niet op is (#54)", () => {
+    const ids = Array.from({ length: 16 }, (_, i) => `user-${i}-${"abcdefghijklmnop"[i]}`);
+    const map = personColors(ids);
+    expect(new Set(map.values()).size).toBe(16);
+    // Dezelfde mensen in een andere volgorde: dezelfde verdeling.
+    expect(personColors([...ids].reverse())).toEqual(map);
+    // Met meer mensen dan kleuren delen er een paar, maar niemand valt weg.
+    expect(personColors([...ids, "extra-1", "extra-2"]).size).toBe(18);
   });
 
   it("kleur per status en per bord, met legenda", () => {
