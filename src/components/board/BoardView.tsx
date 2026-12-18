@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { ChevronDown, History, Layers, Lock, Plus, Zap } from "lucide-react";
-import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, subitemsOf, type Option, type Row, type Sort, type View } from "@/lib/db-model";
+import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, sortedSubitems, type Option, type Row, type Sort, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
 import { TableSkeleton } from "@/components/Skeletons";
@@ -199,14 +199,6 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
     };
   }, [schema, groupProp, subProp]);
 
-  const { subitems, isSubitem } = useMemo(() => {
-    if (!computed) return { subitems: new Map<string, Row[]>(), isSubitem: new Set<string>() };
-    const map = subitemsOf(computed.rows, subProp);
-    const set = new Set<string>();
-    for (const list of map.values()) for (const r of list) set.add(r.id);
-    return { subitems: map, isSubitem: set };
-  }, [computed, subProp]);
-
   // Mogelijke dubbelen (1.60): alle items van het bord (niet alleen wat de weergave toont), met hun groep erbij.
   const similar = useMemo(() => {
     if (!data || !groupProp) return [];
@@ -274,6 +266,15 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   );
   const sorts = view?.sorts ?? NO_SORTS;
   const ctx = useMemo(() => ({ today: todayNl(), me, people }), [me, people]);
+
+  const { subitems, isSubitem } = useMemo(() => {
+    const map = computed && schema && view
+      ? sortedSubitems(computed.rows, subProp, schema, view, ctx)
+      : new Map<string, Row[]>();
+    const set = new Set<string>();
+    for (const list of map.values()) for (const r of list) set.add(r.id);
+    return { subitems: map, isSubitem: set };
+  }, [computed, subProp, schema, view, ctx]);
 
   const q = query.trim().toLowerCase();
   const pageActive = Boolean(pageFilter && pageFilterActive(pageFilter));

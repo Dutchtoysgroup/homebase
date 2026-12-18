@@ -6,7 +6,7 @@
  * Elke rij is een pagina (kind "row") onder de database, met waarden per veld-id in `props`.
  * De titel van een rij is de paginatitel; die is geen apart veld.
  */
-import type { DbSchema, Filter, FormConfig, Option, Property, View } from "./db-validation";
+import type { DbSchema, Filter, FormConfig, Option, Property, Sort, View } from "./db-validation";
 export type { DbSchema, Filter, FormConfig, Option, Property, Sort, View } from "./db-validation";
 
 // ---------------------------------------------------------------------------------------------
@@ -804,6 +804,30 @@ export function applyView(rows: Row[], view: View, schema: DbSchema, ctx: Contex
     return 0;
   });
   return sorted.map(({ row }) => row);
+}
+
+/** Sorteer binnen elk hoofditem. Eigen subitemkolommen hebben andere id’s dan hun tegenhanger. */
+export function subitemSorts(schema: DbSchema, sorts: Sort[]): Sort[] {
+  return sorts.flatMap((sort) => {
+    if (sort.property === "title") return [sort];
+    const p = schema.properties.find((c) => c.id === sort.property);
+    if (!p) return [];
+    if (columnFits(p, true)) return [sort];
+    const candidates = schema.properties.filter((c) => c.level === "subitem" && c.type === p.type);
+    const match = candidates.find((c) => c.name.trim().toLowerCase() === p.name.trim().toLowerCase())
+      ?? (candidates.length === 1 && ["status", "date", "person"].includes(p.type) ? candidates[0] : undefined);
+    return match ? [{ ...sort, property: match.id }] : [];
+  });
+}
+
+export function sortedSubitems(rows: Row[], prop: Property | null, schema: DbSchema, view: View, ctx: Context) {
+  const map = subitemsOf(rows, prop);
+  const sorts = subitemSorts(schema, view.sorts);
+  if (sorts.length) {
+    const childView = { ...view, sorts, filters: [] };
+    for (const [id, children] of map) map.set(id, applyView(children, childView, schema, ctx));
+  }
+  return map;
 }
 
 export interface Group {

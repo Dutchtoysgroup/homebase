@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { itemNameOf } from "@/lib/board-model";
 import { boardTabs, draftDiffers, groupCounts, newBoardView, nextHeaderSort, pickTab, regroupOptions, sortDir, withDraft } from "@/components/board/board-model";
-import type { DbSchema, View } from "@/lib/db-model";
+import { sortedSubitems, type Row, type DbSchema, type View } from "@/lib/db-model";
 import { dbSchemaSchema } from "@/lib/db-validation";
 
 /** Plan 2.1: opgeslagen weergaven per bord en de werkbalk. */
@@ -137,4 +137,19 @@ describe("samenvatting boven een groep", () => {
     expect(groupCounts(rows, status, "d", "2026-03-02")).toEqual({ open: 3, late: 2 });
     expect(groupCounts(rows, status, undefined, "2026-03-02")).toEqual({ open: 3, late: 0 });
   });
+});
+
+it("sorteert alleen binnen het hoofditem, ook bij aparte deadlinekolommen (#56)", () => {
+  const s = schema([{ id: "v", type: "table", sorts: [{ property: "d", dir: "asc" }] }]);
+  s.properties = [...s.properties.filter(p => p.id !== "d"),
+    { id: "d", name: "Deadline", type: "date", level: "item" },
+    { id: "sd", name: "Deadline", type: "date", level: "subitem" },
+    { id: "pub", name: "Publicatie", type: "date", level: "subitem" }];
+  const row = (id: string, parent?: string, start?: string): Row => ({
+    id, title: id, props: { ...(parent && { ref: [parent] }), ...(start && { sd: { start } }) }, createdAt: "", updatedAt: "",
+  });
+  const rows = [row("a"), row("b"), row("1","a"), row("2","a","2026-03-04"), row("3","b","2026-02-01"), row("4","a","2026-02-28")];
+  const sorted = sortedSubitems(rows, { type: "relation", name: "Hoofditem", id: "ref" }, s, s.views[0]!, { today: "", me: "" });
+  expect(sorted.get("a")?.map(r => r.id)).toEqual(["4","2","1"]);
+  expect(sorted.get("b")?.map(r => r.id)).toEqual(["3"]);
 });
