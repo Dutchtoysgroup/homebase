@@ -14,7 +14,11 @@ type Scope = { schema: DbSchema; perms: BoardPerms };
 const strings = (v: unknown) => Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s)) : [];
 
 /** Alleen directe opvolgers. Hergebruik de rechten van Mijn werk en haal alleen borden met Wacht op op. */
-export async function addTaskImpact(tasks: Task[], scopes: Map<string, Scope>) {
+export async function addTaskImpact(
+  tasks: Task[],
+  scopes: Map<string, Scope>,
+  assigned: { id: string; db_id: string; props: Props | null }[],
+) {
   const mine = new Map(tasks.filter(t => t.kind === "item").map(t => [t.id, t]));
   const fields = new Map<string, string>();
   for (const id of new Set([...mine.values()].map(t => t.databaseId))) {
@@ -24,9 +28,10 @@ export async function addTaskImpact(tasks: Task[], scopes: Map<string, Scope>) {
     if (field && !scope.perms.hiddenColumns.has(field.id)) fields.set(id, field.id);
   }
   if (!fields.size) return;
+  // Lege relaties komen vaak voor. Laat die in de database, zonder per rij alle eigen ids te vergelijken.
   const rows = await db.select({ id: pages.id, boardId: pages.parentId, title: pages.title, props: pages.props })
     .from(pages).where(and(eq(pages.kind, "row"), isNull(pages.deletedAt), or(...[...fields].map(([id, field]) =>
-      and(eq(pages.parentId, id), sql`jsonb_typeof(${pages.props}->${field}) = 'array'`)))));
+      and(eq(pages.parentId, id), sql`jsonb_typeof(${pages.props}->${field}) = 'array' AND ${pages.props}->${field} <> '[]'::jsonb`)))));
   const candidates = rows.flatMap(row => {
     const boardId = row.boardId!;
     const { schema, perms } = scopes.get(boardId)!;
@@ -38,15 +43,23 @@ export async function addTaskImpact(tasks: Task[], scopes: Map<string, Scope>) {
   });
   if (!candidates.length) return;
   const ids = new Set(candidates.flatMap(c => [c.row.id, ...c.deps]));
-  const [related, archived] = await Promise.all([
-    db.select({ id: pages.id, boardId: pages.parentId, props: pages.props }).from(pages)
-      .where(and(inArray(pages.parentId, [...fields.keys()]), inArray(pages.id, [...ids]), eq(pages.kind, "row"), isNull(pages.deletedAt))),
+  // Zowel mijn eigen items als de gevonden opvolgers zijn al opgehaald. Vraag alleen
+  // ontbrekende blokkades op en controleer voor alle rijen dezelfde rechten en archiefstatus.
+  const known = new Map<string, { id: string; boardId: string | null; props: unknown }>();
+  for (const row of assigned) {
+    if (ids.has(row.id) && fields.has(row.db_id)) known.set(row.id, { id: row.id, boardId: row.db_id, props: row.props });
+  }
+  for (const row of rows) if (ids.has(row.id)) known.set(row.id, row);
+  const missing = [...ids].filter(id => !known.has(id));
+  const [extra, archived] = await Promise.all([
+    missing.length ? db.select({ id: pages.id, boardId: pages.parentId, props: pages.props }).from(pages)
+      .where(and(inArray(pages.parentId, [...fields.keys()]), inArray(pages.id, missing), eq(pages.kind, "row"), isNull(pages.deletedAt))) : [],
     archivedRowIds([...ids]),
   ]);
 
   const visible = new Map<string, { boardId: string; done: boolean; owners: string[] }>();
   const people = new Set<string>();
-  for (const row of related) {
+  for (const row of [...known.values(), ...extra]) {
     const boardId = row.boardId!;
     const { schema, perms } = scopes.get(boardId)!;
     const props = (row.props ?? {}) as Props;

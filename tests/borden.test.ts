@@ -216,7 +216,9 @@ it("toont directe opvolgers met eigenaren en andere blokkades, met actuele recht
   const copy = await make("Tekst", []);
   const ad = await make("Advertentie", [photo, copy]);
   const post = await make("Post", [photo]);
-  await make("Geheim", [photo], true);
+  const hidden = await make("Geheim", [photo], true);
+  await make("Afhankelijk van verborgen werk", [photo, hidden]);
+  await make("Niet afhankelijk van mijn werk", [copy]);
   await setBoardRule(sven, id, { targetType: "group", targetId: g.options![1]!.id, viewers: [nikki.id], editors: null });
   const waiting = async () => (await myTasks(liv, { withImpact: true })).find(t => t.id === photo)?.waitingItems;
   expect(await waiting()).toEqual(expect.arrayContaining([

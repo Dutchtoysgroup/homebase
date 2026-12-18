@@ -1559,7 +1559,7 @@ async function loadTasks(user: CurrentUser, opts: { includeOpen: boolean; onlyAs
   // Het overzicht blijft beschikbaar bij een fout in de geschiedenis. De losse API meldt de fout wel.
   const [finished] = await Promise.all([
     opts.includeOpen ? moments.catch(() => null) : moments,
-    opts.withImpact && open.length ? import("./task-impact").then(m => m.addTaskImpact(open, scopes)) : undefined,
+    opts.withImpact && open.length ? import("./task-impact").then(m => m.addTaskImpact(open, scopes, assigned)) : undefined,
   ]);
   open.sort((a, b) => (a.day ?? "9999").localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));
   return { tasks: open, finished };
