@@ -59,6 +59,14 @@ export const GIDS_HOE = [
   { vraag: "Alleen mijn items zien", antwoord: "Knop Persoon in de werkbalk boven het bord, of Mijn items. Bewaar het als weergave met + bij de tabbladen." },
   { vraag: "Snel iets vinden", antwoord: "Ctrl+K (op een Mac ⌘K) zoekt in pagina's, borden, items en hun kolommen." },
   { vraag: "Een bord als Excel bewaren", antwoord: "Het downloadpijltje bovenaan het bord, Excel. Alle items, subitems en updates." },
+  { vraag: "Zien wie op mijn werk wacht", antwoord: "Klik in Mijn dag op het aantal items dat daarna verder kan. Je ziet welke collega’s op je wachten en welke items ook nog ander werk nodig hebben." },
+  { vraag: "Mijn eigen volgorde bijhouden", antwoord: "Kies Privékolommen in de tabel en voeg bijvoorbeeld Volgorde toe. Vul je eigen cijfers in en sorteer op de kolom. Alleen jij ziet de waarden en deze sortering." },
+  { vraag: "Een link of screenshot vastleggen", antwoord: "Zoek Snel vastleggen via Ctrl+K of ⌘K. Plak je tekst of afbeelding en kies een privénotitie, to-do of update bij een item. In de desktop-app kun je bij Instellingen een sneltoets kiezen die ook in andere programma’s werkt zolang Homebase draait." },
+  { vraag: "Eén item op twee borden zetten", antwoord: "Open de ongefilterde tabel van het tweede bord. Klik op het pijltje naast Nieuw item en kies Item van een ander bord tonen. Kies de groep en hoeveel eigen items erboven staan. Klik op de titel om het origineel te bewerken. De rechten op het bronbord blijven gelden." },
+  { vraag: "Een nieuwe Excel-lijst verwerken", antwoord: "Klik bij de zoekknop op de drie puntjes en kies Excel vergelijken. Koppel de kolommen, kies een unieke sleutel zoals artikelnummer en vink aan wat je wilt overnemen. Dubbele sleutels en lege cellen worden overgeslagen. Ontbrekende items blijven staan." },
+  { vraag: "Een lus tussen automatiseringen voorkomen", antwoord: "Kijk bij het bewerken onder de stappen. Als twee actieve regels dezelfde status heen en weer kunnen zetten, zie je beide stappen. Pas de status of een voorwaarde aan voordat je opslaat." },
+  { vraag: "Eén foto voor meerdere aanvragen gebruiken", antwoord: "Vink twee of meer aanvragen op hetzelfde bord aan en kies Fotoaanvragen bundelen. Open via de drie puntjes bij de zoekknop de Opnamelijst. Koppel je foto of een gedeelde link. Elke aanvraag krijgt een eigen update." },
+  { vraag: "Productinformatie controleren", antwoord: "Zoek Productinformatie vergelijken via Ctrl+K of ⌘K. Kies bijvoorbeeld een briefing en een advertentietekst. Bekijk de voorgestelde verschillen in meetwaarden naast elkaar. Als je op beide documenten mag reageren, kun je een fout, afronding of andere variant aangeven." },
   { vraag: "Afwezig melden", antwoord: "Instellingen, Afwezig: tot wanneer, en wie je vervangt. Collega's zien het bij je naam." },
 ] as const;
 
