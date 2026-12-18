@@ -1,4 +1,4 @@
-import { packList } from "@/lib/list-transfer";
+import { listSnapshot } from "@/lib/list-snapshot";
 import { myWorkOverview } from "@/lib/databases";
 import { pendingReturn } from "@/lib/return-summary";
 import { getDayPlan } from "@/lib/day-plan";
@@ -33,9 +33,9 @@ export default async function MyWorkPage() {
   const teamHref = firstTeam ? `/ruimte/${firstTeam.space.id}` : "/borden";
   return (
     <MyWork
-      initial={packList(tasks)}
+      initial={listSnapshot(tasks)}
       departure={departure}
-      initialFinished={packList(finished ?? [])}
+      initialFinished={listSnapshot(finished ?? [])}
       initialPlan={plan}
       today={local.day}
       hour={Number(local.time.slice(0, 2))}

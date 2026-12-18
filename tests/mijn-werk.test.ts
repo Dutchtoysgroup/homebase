@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, myWorkOverview, updateRow, type Task } from "@/lib/databases";
+import { changedList, listSnapshot } from "@/lib/list-snapshot";
 import { packList, unpackList } from "@/lib/list-transfer";
 import { bucketOf, workRangeLabel, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
 import { addTodoForItem, completeNote, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
@@ -50,6 +51,19 @@ describe("Mijn werk: regels (R38)", () => {
     expect(unpackList(JSON.parse(JSON.stringify(packed)))).toStrictEqual(list);
     list[0].waitingItems = undefined;
     expect(packList(list)).toBe(list);
+  });
+
+  it.each([2, 100])("stuurt %i taken alleen opnieuw bij gewijzigde inhoud, rechten of volgorde", (size) => {
+    const list = Array.from({ length: size }, (_, i) => task({ title: `Item ${i}` }));
+    const first = listSnapshot(list);
+    expect(changedList(structuredClone(list), first.version)).toBeUndefined();
+    expect(changedList(list)).toEqual(first); // Geen geldige versie na een lokale wijziging.
+    expect(changedList(list.toReversed(), first.version)).toBeDefined();
+    for (const change of [{ title: "Gewijzigd" }, { canEdit: false }]) {
+      const updated = [{ ...list[0], ...change }, ...list.slice(1)];
+      expect(unpackList(changedList(updated, first.version)!.items)).toEqual(updated);
+    }
+    expect(changedList([], first.version)?.items).toEqual([]);
   });
 
   it("gebruikt vaste datumbereiken bij het laden, ook over de maand- en jaargrens", () => {

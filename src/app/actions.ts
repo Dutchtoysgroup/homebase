@@ -8,6 +8,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { packBoard, packRelated } from "@/lib/board-transfer";
 import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
+import { changedList, listSnapshot } from "@/lib/list-snapshot";
 import { packList } from "@/lib/list-transfer";
 import { users } from "@/db/schema";
 import { signIn, signOut } from "@/auth";
@@ -152,19 +153,19 @@ export async function addSubitemAction(parentId: string, title: string) {
 }
 
 /** Mijn werk: alles opnieuw ophalen (na afvinken of snel invoeren). */
-export async function getMyWork(withFinished = false) {
+export async function getMyWork(withFinished = false, taskVersion?: string, finishedVersion?: string) {
   const user = await requireUser();
   if (withFinished === true) {
     const { tasks, finished } = await dbs.myWorkOverview(user);
-    return { tasks: packList(tasks), finished: finished && packList(finished) };
+    return { tasks: changedList(tasks, taskVersion), finished: finished && changedList(finished, finishedVersion) };
   }
-  return { tasks: packList(await dbs.myTasks(user, { withImpact: true })), finished: undefined };
+  return { tasks: changedList(await dbs.myTasks(user, { withImpact: true }), taskVersion), finished: undefined };
 }
 
 /** Mijn werk (#55): wat je de afgelopen 14 dagen afrondde (Vandaag klaar en Afgelopen 14 dagen). */
-export async function getMyFinished() {
+export async function getMyFinished(version?: string) {
   const user = await requireUser();
-  return packList(await dbs.myFinishedWork(user, 14));
+  return changedList(await dbs.myFinishedWork(user, 14), version);
 }
 
 /**
@@ -215,7 +216,7 @@ export async function quickAddMyWork(text: string, itemId?: string, refresh = fa
   // Mijn werk krijgt de bijgewerkte lijst meteen. Het commandopalet heeft alleen het id nodig.
   // Een mislukte verversing mag de al opgeslagen to-do niet als mislukt laten zien.
   const tasks = refresh === true ? await dbs.myTasks(user, { withImpact: true }).catch(() => null) : null;
-  return { ok: true as const, id: row.id, tasks: tasks && packList(tasks) };
+  return { ok: true as const, id: row.id, tasks: tasks && listSnapshot(tasks) };
 }
 
 /** Mijn werk: de naam van een to-do of item aanpassen, direct in de lijst. */

@@ -15,7 +15,8 @@ import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
 import { announceRowsChanged, ROWS_CHANGED } from "@/components/database/useDatabase";
 import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from "@/lib/sync-queue";
-import { unpackList, type ListData } from "@/lib/list-transfer";
+import { useListSnapshot } from "@/components/useListSnapshot";
+import type { ListSnapshot } from "@/lib/list-snapshot";
 import type { Task } from "@/lib/databases";
 import { shortDay } from "@/lib/notes-model";
 import { myWorkCounts, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
@@ -83,9 +84,9 @@ function WorkRow({ defer, children, ...props }: Omit<React.ComponentPropsWithout
   );
 }
 
-export function MyWork({ departure, initial, initialFinished = [], initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListData<Task>; initialFinished?: ListData<Task>; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
-  const [tasks, setTasks] = useState(() => unpackList(initial));
-  const [finished, setFinished] = useState(() => unpackList(initialFinished));
+export function MyWork({ departure, initial, initialFinished, initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
+  const { items: tasks, edit: setTasks, begin: beginTasks } = useListSnapshot(initial);
+  const { items: finished, begin: beginFinished } = useListSnapshot(initialFinished);
   const [finishedError, setFinishedError] = useState(false);
   const [view, setView] = useState<View>("open");
   const viewRef = useRef<View>("open");
@@ -103,14 +104,15 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
 
   /** Afgerond werk (#55) opnieuw ophalen: bij een wijziging, en elke minuut alleen als je ernaar kijkt. */
   const reloadFinished = useCallback(() => {
-    getMyFinished().then(
+    const request = beginFinished();
+    getMyFinished(request.version).then(
       (fresh) => {
-        setFinished(unpackList(fresh));
+        request.apply(fresh);
         setFinishedError(false);
       },
       () => setFinishedError(true),
     );
-  }, []);
+  }, [beginFinished]);
   const showView = (v: View) => {
     viewRef.current = v;
     setView(v);
@@ -121,12 +123,14 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
   const reload = useCallback((withFinished = true) => {
     // Afgevinkt zonder verbinding (R49): niet opnieuw laden tot het is aangekomen, anders komt het terug.
     if (hasPending()) return;
-    getMyWork(withFinished).then(
+    const openRequest = beginTasks();
+    const finishedRequest = beginFinished();
+    getMyWork(withFinished, openRequest.version, finishedRequest.version).then(
       ({ tasks, finished }) => {
         if (!hasPending()) {
-          setTasks(unpackList(tasks));
-          if (finished !== undefined) {
-            if (finished) setFinished(unpackList(finished));
+          openRequest.apply(tasks);
+          if (withFinished) {
+            finishedRequest.apply(finished);
             setFinishedError(finished === null);
           }
         }
@@ -134,7 +138,7 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
       },
       (e) => isNetworkError(e) && setOffline(),
     );
-  }, []);
+  }, [beginTasks, beginFinished]);
   useEffect(() => {
     const changed = () => reload();
     const refresh = () => document.visibilityState === "visible" && reload(viewRef.current !== "open");
@@ -287,6 +291,7 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
     if (!value || busy) return false;
     setBusy(true);
     try {
+      const request = beginTasks();
       const result = await quickAddMyWork(value, itemId, !hasPending());
       if (!result.ok) {
         showToast(result.error, { error: true });
@@ -296,7 +301,7 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
       if (itemId) setSubText("");
       if (!result.tasks) reload();
       else if (!hasPending()) {
-        setTasks(unpackList(result.tasks));
+        request.apply(result.tasks);
         setOnlineAgain();
       }
       return true;
