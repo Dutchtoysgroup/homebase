@@ -1,6 +1,6 @@
 "use client";
 
-import { WorkspaceLink } from "@/components/Preload";
+import { RowLink, RowLinks } from "@/components/Preload";
 import { t } from "@/lib/teksten";
 import { useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
@@ -93,7 +93,7 @@ function TitleCell({ row, editable, onRename }: { row: Row; editable: boolean; o
         />
       ) : (
         <>
-          <WorkspaceLink editor href={`/p/${row.id}`} className="row-link">{row.title || t("item.naamloos")}</WorkspaceLink>
+          <RowLink id={row.id} className="row-link">{row.title || t("item.naamloos")}</RowLink>
           <CommentCount rowId={row.id} />
           {editable && (
             <button type="button" className="icon-btn rename" aria-label={`${row.title || "Naamloos"} hernoemen`} onClick={() => { setDraft(row.title); setEditing(true); }}>
@@ -165,7 +165,7 @@ export function TableView({ api, schema, view, rows, people, editable, ctx }: Vi
     );
 
   return (
-    <div className="tablewrap db-table-wrap">
+    <RowLinks className="tablewrap db-table-wrap">
       <table className="db-table">
         <thead>
           <tr>
@@ -198,7 +198,7 @@ export function TableView({ api, schema, view, rows, people, editable, ctx }: Vi
         )}
       </table>
       {!rows.length && !editable && <p className="muted empty-db">Nog niets hier.</p>}
-    </div>
+    </RowLinks>
   );
 }
 
@@ -218,7 +218,7 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
   const cardProps = visibleProps(schema, view).filter((p) => p.id !== groupProp.id);
 
   return (
-    <div className="board">
+    <RowLinks className="board">
       {groups.map((g) => (
         <section
           key={g.key}
@@ -255,7 +255,7 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
                 e.dataTransfer.effectAllowed = "move";
               }}
             >
-              <WorkspaceLink editor href={`/p/${row.id}`} className="card-title" draggable={false}>{row.title || t("item.naamloos")}</WorkspaceLink>
+              <RowLink id={row.id} className="card-title" draggable={false}>{row.title || t("item.naamloos")}</RowLink>
               {cardProps.map((p) => {
                 const v = row.props[p.id] ?? null;
                 if (v === null || v === "" || v === false || (Array.isArray(v) && !v.length)) return null;
@@ -283,7 +283,7 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
             ))}
         </section>
       ))}
-    </div>
+    </RowLinks>
   );
 }
 
@@ -301,11 +301,11 @@ export function ListView({ api, schema, view, rows, people, editable, ctx }: Vie
   const [adding, setAdding] = useState(false);
   const props = visibleProps(schema, view);
   return (
-    <div className="db-list">
+    <RowLinks className="db-list">
       <ul>
         {rows.map((row) => (
           <li key={row.id} className={ext.colorOf(row) ? `row-tint t-${ext.colorOf(row)}` : undefined}>
-            <WorkspaceLink editor href={`/p/${row.id}`} className="db-list-title">{row.title || t("item.naamloos")}</WorkspaceLink>
+            <RowLink id={row.id} className="db-list-title">{row.title || t("item.naamloos")}</RowLink>
             <span className="db-list-props">
               {props.map((p) => (filled(row.props[p.id]) ? <ValueDisplay key={p.id} property={p} value={row.props[p.id] ?? null} people={people} /> : null))}
             </span>
@@ -319,7 +319,7 @@ export function ListView({ api, schema, view, rows, people, editable, ctx }: Vie
         ) : (
           <button type="button" className="btn ghost small" onClick={() => setAdding(true)}><Plus aria-hidden /> Nieuw</button>
         ))}
-    </div>
+    </RowLinks>
   );
 }
 
@@ -329,10 +329,10 @@ export function GalleryView({ api, schema, view, rows, people, editable, ctx }: 
   const [adding, setAdding] = useState(false);
   const props = visibleProps(schema, view);
   return (
-    <div className="gallery">
+    <RowLinks className="gallery">
       {rows.map((row) => (
         <article key={row.id} className={"card gallery-card" + (ext.colorOf(row) ? ` row-tint t-${ext.colorOf(row)}` : "")}>
-          <WorkspaceLink editor href={`/p/${row.id}`} className="card-title">{row.title || t("item.naamloos")}</WorkspaceLink>
+          <RowLink id={row.id} className="card-title">{row.title || t("item.naamloos")}</RowLink>
           {props.map((p) =>
             filled(row.props[p.id]) ? (
               <div key={p.id} className="card-prop">
@@ -352,7 +352,7 @@ export function GalleryView({ api, schema, view, rows, people, editable, ctx }: 
           )}
         </div>
       )}
-    </div>
+    </RowLinks>
   );
 }
 
@@ -433,7 +433,7 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
 
   const cols = showWeekends ? 7 : 5;
   return (
-    <div className={`calendar cal-${range}`}>
+    <RowLinks className={`calendar cal-${range}`}>
       <ViewTools
         fallback={(tools) => (
           <div className="cal-bar">
@@ -485,10 +485,9 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
               {items.map((r) => {
                 const v = r.props[dateProp.id] as DateValue;
                 return (
-                  <WorkspaceLink
-                    editor
+                  <RowLink
                     key={r.id}
-                    href={`/p/${r.id}`}
+                    id={r.id}
                     className="cal-item"
                     draggable={editable}
                     onDragStart={(e) => {
@@ -500,7 +499,7 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
                   >
                     {v.start.length === 16 && v.start.slice(0, 10) === day && <span className="cal-time">{v.start.slice(11)}</span>}
                     {r.title || t("item.naamloos")}
-                  </WorkspaceLink>
+                  </RowLink>
                 );
               })}
               {adding === day && (
@@ -517,6 +516,6 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
         })}
       </div>
       {undated > 0 && <p className="muted cal-note">{undated} {undated === 1 ? "item heeft" : "items hebben"} geen datum en {undated === 1 ? "staat" : "staan"} niet in de kalender.</p>}
-    </div>
+    </RowLinks>
   );
 }
