@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, myWorkOverview, updateRow, type Task } from "@/lib/databases";
+import { packList, unpackList } from "@/lib/list-transfer";
 import { bucketOf, workRangeLabel, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
 import { addTodoForItem, completeNote, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
@@ -35,6 +36,22 @@ const task = (over: Partial<Task>): Task => ({
 });
 
 describe("Mijn werk: regels (R38)", () => {
+  it("verstuurt grote lijsten compact zonder lege of optionele velden te verliezen", () => {
+    const list = Array.from({ length: 100 }, (_, i) => task({
+      title: `Item ${i} "</script>\n"`,
+      ...(i % 3 === 0 ? { finishedAt: "2026-12-01T10:00:00.000Z", finishedDay: "2026-12-01" } : {}),
+      ...(i % 7 === 0 ? { waitingItems: [{ rowId: "x", title: "Test", owners: ["Kim"], otherBlockers: false }] } : {}),
+    }));
+    const small = list.slice(0, 3);
+    expect(packList(small)).toBe(small);
+    const packed = packList(list);
+    expect(typeof packed).toBe("string");
+    expect(packed.length).toBeLessThan(JSON.stringify(list).length);
+    expect(unpackList(JSON.parse(JSON.stringify(packed)))).toStrictEqual(list);
+    list[0].waitingItems = undefined;
+    expect(packList(list)).toBe(list);
+  });
+
   it("gebruikt vaste datumbereiken bij het laden, ook over de maand- en jaargrens", () => {
     expect(workRangeLabel({ start: "2026-03-02", end: "2026-03-07" })).toBe("2–7 mrt");
     expect(workRangeLabel({ start: "2026-09-27", end: "2026-10-02" })).toBe("27 sep – 2 okt");

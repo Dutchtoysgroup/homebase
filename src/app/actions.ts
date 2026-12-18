@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
+import { packList } from "@/lib/list-transfer";
 import { users } from "@/db/schema";
 import { signIn, signOut } from "@/auth";
 import { requireRealUser, requireUser } from "@/lib/session";
@@ -150,14 +151,17 @@ export async function addSubitemAction(parentId: string, title: string) {
 /** Mijn werk: alles opnieuw ophalen (na afvinken of snel invoeren). */
 export async function getMyWork(withFinished = false) {
   const user = await requireUser();
-  if (withFinished === true) return dbs.myWorkOverview(user);
-  return { tasks: await dbs.myTasks(user, { withImpact: true }), finished: undefined };
+  if (withFinished === true) {
+    const { tasks, finished } = await dbs.myWorkOverview(user);
+    return { tasks: packList(tasks), finished: finished && packList(finished) };
+  }
+  return { tasks: packList(await dbs.myTasks(user, { withImpact: true })), finished: undefined };
 }
 
 /** Mijn werk (#55): wat je de afgelopen 14 dagen afrondde (Vandaag klaar en Afgelopen 14 dagen). */
 export async function getMyFinished() {
   const user = await requireUser();
-  return dbs.myFinishedWork(user, 14);
+  return packList(await dbs.myFinishedWork(user, 14));
 }
 
 /**
@@ -208,7 +212,7 @@ export async function quickAddMyWork(text: string, itemId?: string, refresh = fa
   // Mijn werk krijgt de bijgewerkte lijst meteen. Het commandopalet heeft alleen het id nodig.
   // Een mislukte verversing mag de al opgeslagen to-do niet als mislukt laten zien.
   const tasks = refresh === true ? await dbs.myTasks(user, { withImpact: true }).catch(() => null) : null;
-  return { ok: true as const, id: row.id, tasks };
+  return { ok: true as const, id: row.id, tasks: tasks && packList(tasks) };
 }
 
 /** Mijn werk: de naam van een to-do of item aanpassen, direct in de lijst. */
@@ -402,7 +406,7 @@ export async function getAssignedTasks() {
   const user = await requireUser();
   const { getSettings } = await import("@/lib/settings");
   if (!(await getSettings(user)).showAssigned) return [];
-  return (await import("@/lib/notes")).assignedItems(user);
+  return packList(await (await import("@/lib/notes")).assignedItems(user));
 }
 
 export async function trash(form: FormData) {

@@ -2,6 +2,7 @@ import { migrateOldTaskLists } from "@/lib/notes-migrate";
 import { notFound } from "next/navigation";
 import { AccessError } from "@/lib/access";
 import { getDatabase, rowPreviews } from "@/lib/databases";
+import { packList } from "@/lib/list-transfer";
 import { packBoard } from "@/lib/board-transfer";
 import { assignedItems, notesDatabaseFor, sharedNotes, todoItemLinks } from "@/lib/notes";
 import { personalDatabases } from "@/lib/personal";
@@ -59,10 +60,10 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
       <NotesApp
         databaseId={databaseId}
         initial={packBoard(data)}
-        todo={todo}
-        calendar={calendar}
+        todo={todo && packBoard(todo)}
+        calendar={calendar && packBoard(calendar)}
         extraPreviews={extraPreviews}
-        assigned={assigned}
+        assigned={packList(assigned)}
         shared={shared}
         showAssigned={Boolean(personal?.showAssigned)}
         personal={!requested}

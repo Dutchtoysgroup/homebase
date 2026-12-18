@@ -15,6 +15,7 @@ import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
 import { announceRowsChanged, ROWS_CHANGED } from "@/components/database/useDatabase";
 import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from "@/lib/sync-queue";
+import { unpackList, type ListData } from "@/lib/list-transfer";
 import type { Task } from "@/lib/databases";
 import { shortDay } from "@/lib/notes-model";
 import { myWorkCounts, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
@@ -82,9 +83,9 @@ function WorkRow({ defer, children, ...props }: Omit<React.ComponentPropsWithout
   );
 }
 
-export function MyWork({ departure, initial, initialFinished = [], initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: Task[]; initialFinished?: Task[]; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
-  const [tasks, setTasks] = useState(initial);
-  const [finished, setFinished] = useState(initialFinished);
+export function MyWork({ departure, initial, initialFinished = [], initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListData<Task>; initialFinished?: ListData<Task>; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
+  const [tasks, setTasks] = useState(() => unpackList(initial));
+  const [finished, setFinished] = useState(() => unpackList(initialFinished));
   const [finishedError, setFinishedError] = useState(false);
   const [view, setView] = useState<View>("open");
   const viewRef = useRef<View>("open");
@@ -104,7 +105,7 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
   const reloadFinished = useCallback(() => {
     getMyFinished().then(
       (fresh) => {
-        setFinished(fresh);
+        setFinished(unpackList(fresh));
         setFinishedError(false);
       },
       () => setFinishedError(true),
@@ -123,9 +124,9 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
     getMyWork(withFinished).then(
       ({ tasks, finished }) => {
         if (!hasPending()) {
-          setTasks(tasks);
+          setTasks(unpackList(tasks));
           if (finished !== undefined) {
-            if (finished) setFinished(finished);
+            if (finished) setFinished(unpackList(finished));
             setFinishedError(finished === null);
           }
         }
@@ -295,7 +296,7 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
       if (itemId) setSubText("");
       if (!result.tasks) reload();
       else if (!hasPending()) {
-        setTasks(result.tasks);
+        setTasks(unpackList(result.tasks));
         setOnlineAgain();
       }
       return true;

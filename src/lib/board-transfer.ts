@@ -2,10 +2,10 @@ import type { DatabaseData } from "./databases";
 import type { Props, PropValue, Row } from "./db-model";
 
 /**
- * Alleen voor de eerste weergave van een bord of de notitielijst, ná getDatabase en de rechtencontrole.
+ * Voor de eerste weergave van zelfstandige en ingesloten borden en notitielijsten, na de rechtencontrole.
  * Dezelfde kolomnamen, auteurs en tijdstippen komen bij grote borden duizenden keren voor.
  * Geef één JSON-tekst door zodat React niet ook alle losse waarden hoeft te verwerken.
- * Voor de API, live wijzigingen en ingesloten borden blijft het gewone rijformaat bestaan.
+ * Voor de API en live wijzigingen blijft het gewone rijformaat bestaan.
  */
 export type InitialBoard = Omit<DatabaseData, "rows"> & { rows: Row[] | string };
 type PackedRow = [

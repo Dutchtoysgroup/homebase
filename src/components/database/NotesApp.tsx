@@ -5,6 +5,7 @@ import { WorkspaceLink } from "@/components/Preload";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { notesViewOf } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
+import { unpackList, type ListData } from "@/lib/list-transfer";
 import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
 import { CALENDAR_LIST, TODO_LIST, type NoteItem } from "@/lib/notes-model";
 import { getAssignedTasks, getSharedNotes, setShowAssigned, setTodoItem } from "@/app/actions";
@@ -23,8 +24,8 @@ const ASSIGNED_REFRESH_MS = 60_000;
 export function NotesApp({
   databaseId,
   initial: start,
-  todo: todoInitial,
-  calendar: calendarInitial,
+  todo: packedTodo,
+  calendar: packedCalendar,
   extraPreviews,
   assigned: assignedInitial,
   shared: sharedInitial,
@@ -37,10 +38,10 @@ export function NotesApp({
 }: {
   databaseId: string;
   initial: InitialBoard;
-  todo: DatabaseData | null;
-  calendar: DatabaseData | null;
+  todo: InitialBoard | null;
+  calendar: InitialBoard | null;
   extraPreviews?: Record<string, string>;
-  assigned: NoteItem[];
+  assigned: ListData<NoteItem>;
   /** Gedeelde notities (met jou gedeeld, en welke van je eigen items gedeeld zijn). */
   shared: { items: NoteItem[]; mine: Record<string, string[]> };
   showAssigned: boolean;
@@ -53,6 +54,8 @@ export function NotesApp({
   initialList: string | null;
 }) {
   const initial = useMemo(() => unpackBoard(start), [start]);
+  const todoInitial = useMemo(() => packedTodo && unpackBoard(packedTodo), [packedTodo]);
+  const calendarInitial = useMemo(() => packedCalendar && unpackBoard(packedCalendar), [packedCalendar]);
   const api = useDatabase(databaseId, initial);
   // Hooks altijd in dezelfde volgorde: zonder To Do of Kalender een lege, ongebruikte bron.
   const todoApi = useDatabase(todoInitial?.id ?? EMPTY, todoInitial ?? undefined, { enabled: Boolean(todoInitial) });
@@ -72,10 +75,10 @@ export function NotesApp({
 
   // Toegewezen taken: van de server (ze staan in allerlei databases), elke minuut en bij terugkomen bijgewerkt.
   const [show, setShow] = useState(showInitial);
-  const [assigned, setAssigned] = useState<NoteItem[]>(assignedInitial);
+  const [assigned, setAssigned] = useState(() => unpackList(assignedInitial));
   const reloadAssigned = useCallback(async () => {
     try {
-      setAssigned(await getAssignedTasks());
+      setAssigned(unpackList(await getAssignedTasks()));
     } catch {
       /* volgende keer opnieuw */
     }
