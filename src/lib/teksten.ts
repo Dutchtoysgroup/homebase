@@ -1520,6 +1520,20 @@ const nl = {
   "snel.geenRecht": "Je kunt op dit item geen update plaatsen.",
   "snel.screenshot": "Screenshot",
   "snel.deels": "De tekst is opgeslagen. De afbeelding kon niet worden toegevoegd. Open het resultaat om het bestand alsnog toe te voegen.",
+  "snel.note": "Privénotitie",
+  "snel.todo": "To-do",
+  "snel.item": "Bij een item",
+  "snel.fout": "Opslaan is niet gelukt. Controleer je verbinding.",
+  "snel.weg": "Sluiten zonder op te slaan?",
+  "snel.klaar": "Opgeslagen",
+  "snel.open": "Resultaat openen",
+  "snel.sluit": "Sluiten",
+  "snel.plak": "Typ iets of plak een link of screenshot…",
+  "snel.verwijder": "Afbeelding weghalen",
+  "snel.zichtbaar": "De update is zichtbaar voor iedereen die dit item mag lezen.",
+  "snel.wijzig": "Ander item kiezen",
+  "snel.plaats": "Update plaatsen",
+  "snel.bewaar": "Bewaren",
 } as const;
 
 export type TekstKey = keyof typeof nl;

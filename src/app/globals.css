@@ -3700,3 +3700,11 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-private-label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-private input { padding: 4px 8px; width: 100%; height: 100%; min-width: 0; color: inherit; font: inherit; background: transparent; border: 0; }
 .mb-private input:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+.hb-capture { width: min(100%, 590px); height: 100dvh; overflow: auto; margin: auto; padding: 28px 20px; }
+.hb-capture h1 { font-size: 20px; padding-block: 12px; -webkit-app-region: drag; }
+.hb-capture fieldset { border: 0; min-width: 0; padding: 0; gap: 14px; }
+.hb-capture textarea.pop-input { min-height: 118px; resize: vertical; font: inherit; }
+.hb-capture-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hb-capture img { max-width: 180px; max-height: 90px; border-radius: 6px; }
+.hb-capture input { max-width: 100%; }
