@@ -17,6 +17,7 @@ import { can } from "@/lib/permissions";
 import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
+import { capture, captureInput } from "@/lib/capture";
 import * as privateCols from "@/lib/personal-columns";
 import { moveGroup } from "@/lib/board-model";
 import { t as translate } from "@/lib/teksten";
@@ -1147,6 +1148,13 @@ export const TOOLS: Tool[] = [
       if (i.remove) return (await feed.removeCalendarFeed(user), { url: null });
       return feed.resetCalendarFeed(user);
     },
+  }),
+  tool({
+    name: "quick_capture",
+    description: "Bewaar tekst, een link of een screenshot als privénotitie (note), to-do (todo) of zichtbare update op een item (item met itemId). imageBase64 is een PNG, JPEG of WebP zonder voorvoegsel.",
+    input: captureInput,
+    write: true,
+    run: (user, input) => capture(user, input),
   }),
   tool({
     name: "add_task",

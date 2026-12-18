@@ -1513,6 +1513,13 @@ const nl = {
   "prive.verwijder": "Privékolom verwijderen",
   "prive.wissen": "Privékolom ‘{naam}’ en al jouw waarden definitief verwijderen?",
   "prive.fout": "Je privékolom kon niet worden bijgewerkt.",
+  "snel.titel": "Snel vastleggen",
+  "snel.leeg": "Typ iets of plak een screenshot.",
+  "snel.beeldFout": "Kies een PNG, JPEG of WebP van maximaal 10 MB.",
+  "snel.kies": "Kies eerst een item.",
+  "snel.geenRecht": "Je kunt op dit item geen update plaatsen.",
+  "snel.screenshot": "Screenshot",
+  "snel.deels": "De tekst is opgeslagen. De afbeelding kon niet worden toegevoegd. Open het resultaat om het bestand alsnog toe te voegen.",
 } as const;
 
 export type TekstKey = keyof typeof nl;
