@@ -152,6 +152,12 @@ it("sorteert alleen binnen het hoofditem, ook bij aparte deadlinekolommen (#56)"
   const sorted = sortedSubitems(rows, { type: "relation", name: "Hoofditem", id: "ref" }, s, s.views[0]!, { today: "", me: "" });
   expect(sorted.get("a")?.map(r => r.id)).toEqual(["4","2","1"]);
   expect(sorted.get("b")?.map(r => r.id)).toEqual(["3"]);
+  rows[3]!.props.pub = { start: "2026-03-01" };
+  rows[5]!.props.pub = { start: "2026-05-01" };
+  const custom = dbSchemaSchema.parse({ ...s, views: [{ ...s.views[0], name: "Campagnes", sorts: [{ property: "d", dir: "asc", subitemProperty: "pub" }] }] });
+  const view = custom.views[0]!;
+  expect(sortedSubitems(rows, { type: "relation", name: "Hoofditem", id: "ref" }, custom, view, { today: "", me: "" }).get("a")?.map(r => r.id)).toEqual(["2","4","1"]);
+  expect(nextHeaderSort(view.sorts, "d")[0]?.subitemProperty).toBe("pub");
 });
 
 it("verplaatst groepen in beide richtingen met vaste archief- en beschermde plekken (#60)", () => {

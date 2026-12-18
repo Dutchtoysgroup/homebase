@@ -1460,6 +1460,10 @@ const nl = {
   "updates.annuleren": "Annuleren",
   "updates.laden": "Notities laden…",
   "updates.laadFout": "De notitie kon niet geladen worden.",
+  "sort.subitems": "Subitems op",
+  "sort.auto": "Automatisch ({kolom})",
+  "sort.naam": "Naam subitem",
+  "sort.volgorde": "eigen volgorde",
 } as const;
 
 export type TekstKey = keyof typeof nl;

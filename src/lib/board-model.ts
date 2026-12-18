@@ -101,11 +101,12 @@ export function redactSchema(schema: DbSchema, perms: BoardPerms): DbSchema {
       // Een samentelling of formule mag niet verklappen wat er in een verborgen kolom staat.
       .filter((p) => !(p.type === "rollup" && p.rollup && hidden.has(p.rollup.relation))),
     templates: schema.templates?.map((t) => ({ ...t, props: Object.fromEntries(Object.entries(t.props).filter(([k]) => !hidden.has(k))) })),
-    viewTrash: schema.viewTrash?.filter((v) => ![...(v.filters ?? []), ...(v.sorts ?? []), ...(v.colorRules ?? [])].some((x) => hidden.has(x.property)) && !(v.visible ?? []).some((id) => hidden.has(id))),
+    viewTrash: schema.viewTrash?.filter((v) => !v.sorts?.some(s => s.subitemProperty && hidden.has(s.subitemProperty)) && ![...(v.filters ?? []), ...(v.sorts ?? []), ...(v.colorRules ?? [])].some((x) => hidden.has(x.property)) && !(v.visible ?? []).some((id) => hidden.has(id))),
     views: schema.views.map((v) => ({
       ...v,
       filters: keep(v.filters, hidden) ?? [],
-      sorts: keep(v.sorts, hidden) ?? [],
+      sorts: (keep(v.sorts, hidden) ?? []).map(s =>
+        s.subitemProperty && hidden.has(s.subitemProperty) ? { property: s.property, dir: s.dir } : s),
       colorRules: keep(v.colorRules, hidden),
       visible: v.visible?.filter((id) => !hidden.has(id)),
       groupBy: v.groupBy && hidden.has(v.groupBy) ? null : v.groupBy,
@@ -212,7 +213,10 @@ export function mergeBoardSchema(current: DbSchema, incoming: DbSchema, perms: B
     return {
       ...v,
       filters: back(v.filters, old.filters),
-      sorts: back(v.sorts, old.sorts),
+      sorts: back(v.sorts.map(s => {
+        const previous = old.sorts.find(o => o.property === s.property)?.subitemProperty;
+        return previous && perms.hiddenColumns.has(previous) ? { ...s, subitemProperty: previous } : s;
+      }), old.sorts),
       colorRules: old.colorRules || v.colorRules ? back(v.colorRules, old.colorRules) : undefined,
       visible: v.visible ? [...v.visible, ...(old.visible ?? []).filter((id) => perms.hiddenColumns.has(id))] : v.visible,
       groupBy: v.groupBy ?? (old.groupBy && perms.hiddenColumns.has(old.groupBy) ? old.groupBy : v.groupBy),

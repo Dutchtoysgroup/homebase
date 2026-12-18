@@ -19,7 +19,8 @@ import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
 import { moveGroup } from "@/lib/board-model";
 import { t as translate } from "@/lib/teksten";
-import { COLORS, subitemProperty, type Props } from "@/lib/db-model";
+import { sortSchema, type Sort } from "@/lib/db-validation";
+import { COLORS, applyView, sortedSubitems, subitemProperty, type Props, type View } from "@/lib/db-model";
 import { canBeRequired, MAX_REQUIRED, missingRequired, requiredColumns, toggleRequired } from "@/lib/required-fields";
 import { similarTitles } from "@/lib/similar-titles";
 import { readContent, writeContent } from "./content";
@@ -95,11 +96,20 @@ function pageSummary(p: { id: string; title: string; icon?: string | null; kind?
   return { id: p.id, title: p.title || "Naamloos", icon: p.icon ?? null, kind: p.kind, parentId: p.parentId ?? null };
 }
 
-async function databaseView(user: CurrentUser, databaseId: string) {
+async function databaseView(user: CurrentUser, databaseId: string, sorts?: Sort[]) {
   const data = await dbs.getDatabase(user, databaseId);
   // Op de server in Nederlandse tijd (de server draait in UTC): today(), now() en gemaakt/bewerkt om.
   const ctx = { people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related, timeZone: TIME_ZONE };
   const { rows, errors } = computeRows(data.rows, data.schema, ctx);
+  let ordered = rows;
+  if (sorts?.length) {
+    const view: View = { id: "api", name: "API", type: "table", filters: [], sorts };
+    const context = { ...ctx, today: "", me: user.id };
+    const children = sortedSubitems(rows, subitemProperty(data.schema, databaseId), data.schema, view, context);
+    const childIds = new Set([...children.values()].flat().map(r => r.id));
+    const parents = applyView(rows.filter(r => !childIds.has(r.id)), view, data.schema, context);
+    ordered = parents.flatMap(r => [r, ...(children.get(r.id) ?? [])]);
+  }
   return {
     id: data.id,
     title: data.title,
@@ -127,7 +137,7 @@ async function databaseView(user: CurrentUser, databaseId: string) {
         }
       : {}),
     ...(Object.keys(errors).length ? { formulaErrors: errors } : {}),
-    rows: rows.map((r) => ({ id: r.id, title: r.title, values: readableProps(data.schema, r.props, ctx), props: r.props, updatedAt: r.updatedAt })),
+    rows: ordered.map((r) => ({ id: r.id, title: r.title, values: readableProps(data.schema, r.props, ctx), props: r.props, updatedAt: r.updatedAt })),
   };
 }
 
@@ -709,14 +719,14 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_database",
-    description: "Kolommen, weergaven en alle items van een bord. Elke item heeft `values` (op kolom- en optienaam) en `props` (op id).",
-    input: z.object({ databaseId: uuid }),
+    description: "Kolommen, weergaven en alle items van een bord. Elke item heeft `values` (op kolom- en optienaam) en `props` (op id). Optionele sorts (property, dir asc/desc en eventueel subitemProperty) sorteren de subitems per hoofditem.",
+    input: z.object({ databaseId: uuid, sorts: z.array(sortSchema).max(5).optional() }),
     write: false,
-    run: async (user, { databaseId }) => databaseView(user, databaseId),
+    run: async (user, { databaseId, sorts }) => databaseView(user, databaseId, sorts),
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de kolommen en weergaven van een bord (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number (numberFormat plain/euro/percent; numberUnit = eigen eenheid achter het getal, bv. \"stuks\"; numberSummary = wat er op een bord onder de groep staat: sum, avg, median, min, max, count of none), select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam of als https-link, bijvoorbeeld naar Box; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen bord met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn; fn min/max werkt ook op datums (vroegste/laatste); onlyOpen: true telt alleen gekoppelde items die niet klaar of gestopt zijn, bv. fn min op een deadline = volgende deadline), en op een bord met subitems per kolom level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy, completedTime (Afgerond op: Homebase zet het tijdstip als de status in de groep klaar komt en maakt het leeg als hij terug gaat; bij een nieuw kolom krijgen items die al klaar zijn het moment uit het activiteitenlog). Weergaven: table, board, calendar (dateProperty; op een bord mag dat een datumkolom van subitems zijn, dan toont de kalender de subitems), form (formulier, zie get_form; form = { title, description, questions: [{ property, label, help, required, options }], audience, closed, thanks, group }: options = de keuze-id's die een vraag toont (leeg = alle), group = op een bord de groep waarin inzendingen binnenkomen; een bord kan meer formulieren hebben), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible, hidden (kolom-id's die de weergave verbergt; op een bord zijn de weergaven de tabbladen boven het bord), colorRules en mine (Mijn weergave: iedereen ziet alleen de items waar hij of zij in een persoonskolom staat, ook via subitems; zonder opgeslagen weergave met mine heeft elk bord een ingebouwd tabblad Mijn weergave). Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuw item krijgt als er niets is ingevuld. Een bord kan board.itemName hebben: hoe een item daar heet (bv. campagne); de knop en de eerste kolom heten dan zo. Planning (waterval): schedule.workdays (alleen werkdagen: weekend en sluitingsdagen tellen niet mee), schedule.lagProperty (kolom-id van een getalkolom met de wachttijd in dagen na wat een item op wacht; negatief = overlap) en schedule.milestoneProperty (kolom-id van een vinkjeskolom: aangevinkt = mijlpaal, een ruit op de tijdlijn). Op een bord kan een groep (een keuze van het groepveld) archive: true hebben: een archiefgroep, die in de app standaard dicht staat en zijn items pas laadt als je hem openklapt (get_database geeft wel altijd alle items).",
+    description: "Vervang de kolommen en weergaven van een bord (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number (numberFormat plain/euro/percent; numberUnit = eigen eenheid achter het getal, bv. \"stuks\"; numberSummary = wat er op een bord onder de groep staat: sum, avg, median, min, max, count of none), select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam of als https-link, bijvoorbeeld naar Box; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen bord met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn; fn min/max werkt ook op datums (vroegste/laatste); onlyOpen: true telt alleen gekoppelde items die niet klaar of gestopt zijn, bv. fn min op een deadline = volgende deadline), en op een bord met subitems per kolom level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy, completedTime (Afgerond op: Homebase zet het tijdstip als de status in de groep klaar komt en maakt het leeg als hij terug gaat; bij een nieuw kolom krijgen items die al klaar zijn het moment uit het activiteitenlog). Weergaven: table, board, calendar (dateProperty; op een bord mag dat een datumkolom van subitems zijn, dan toont de kalender de subitems), form (formulier, zie get_form; form = { title, description, questions: [{ property, label, help, required, options }], audience, closed, thanks, group }: options = de keuze-id's die een vraag toont (leeg = alle), group = op een bord de groep waarin inzendingen binnenkomen; een bord kan meer formulieren hebben), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts (property, dir en optioneel subitemProperty), groupBy, visible, hidden (kolom-id's die de weergave verbergt; op een bord zijn de weergaven de tabbladen boven het bord), colorRules en mine (Mijn weergave: iedereen ziet alleen de items waar hij of zij in een persoonskolom staat, ook via subitems; zonder opgeslagen weergave met mine heeft elk bord een ingebouwd tabblad Mijn weergave). Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuw item krijgt als er niets is ingevuld. Een bord kan board.itemName hebben: hoe een item daar heet (bv. campagne); de knop en de eerste kolom heten dan zo. Planning (waterval): schedule.workdays (alleen werkdagen: weekend en sluitingsdagen tellen niet mee), schedule.lagProperty (kolom-id van een getalkolom met de wachttijd in dagen na wat een item op wacht; negatief = overlap) en schedule.milestoneProperty (kolom-id van een vinkjeskolom: aangevinkt = mijlpaal, een ruit op de tijdlijn). Op een bord kan een groep (een keuze van het groepveld) archive: true hebben: een archiefgroep, die in de app standaard dicht staat en zijn items pas laadt als je hem openklapt (get_database geeft wel altijd alle items).",
     input: z.object({
       databaseId: uuid,
       schema: z.object({

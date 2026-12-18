@@ -16,7 +16,7 @@ export function sortDir(sorts: Sort[], property: string): Sort["dir"] | null {
  */
 export function nextHeaderSort(sorts: Sort[], property: string): Sort[] {
   const dir = sortDir(sorts, property);
-  if (dir === "asc") return [{ property, dir: "desc" }];
+  if (dir === "asc") return [{ ...sorts[0]!, property, dir: "desc" }];
   if (dir === "desc") return [];
   return [{ property, dir: "asc" }];
 }

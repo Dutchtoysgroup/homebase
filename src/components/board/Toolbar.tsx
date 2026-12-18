@@ -2,7 +2,7 @@
 
 import { startTransition, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownUp, CalendarDays, ChartGantt, ClipboardList, EyeOff, Filter as FilterIcon, Kanban, Layers, Link2, MoreHorizontal, Plus, Save, Search, Table2, Undo2, UserRound, X } from "lucide-react";
-import type { DbSchema, Property, View, ViewType } from "@/lib/db-model";
+import { columnFits, subitemSorts, type DbSchema, type Property, type View, type ViewType } from "@/lib/db-model";
 import type { People } from "@/components/database/cells";
 import { FilterRow } from "@/components/database/menus";
 import { TYPE_ICONS } from "@/components/database/property-icons";
@@ -220,6 +220,8 @@ export function Werkbalk({
   regroupBlocked: boolean;
 }) {
   const hidden = new Set(view.hidden ?? []);
+  const subColumns = schema.properties.some(p => p.subitems)
+    ? schema.properties.filter(p => columnFits(p, true) && !p.subitems && p.id !== schema.board?.groupProperty) : [];
   const regroup = regroupOptions(schema, columns);
   const groupBy = view.groupBy && regroup.some((p) => p.id === view.groupBy) ? view.groupBy : "";
   const filterSchema: DbSchema = { ...schema, properties: columns };
@@ -260,8 +262,9 @@ export function Werkbalk({
       <Popover label={t("werkbalk.sorteren")} trigger={<><ArrowDownUp aria-hidden /> <span className="lbl">{t("werkbalk.sorteren")}</span> {count(view.sorts.length)}</>} triggerClassName={"btn ghost small" + (view.sorts.length ? " active" : "")} width={340}>
         <div className="pop-form">
           {view.sorts.map((s, i) => (
-            <div key={i} className="filter-row">
-              <select aria-label={t("werkbalk.sorterenOp")} value={s.property} onChange={(e) => onChange({ sorts: view.sorts.map((x, j) => (j === i ? { ...x, property: e.target.value } : x)) })}>
+            <div key={i} className="pop-form">
+            <div className="filter-row">
+              <select aria-label={t("werkbalk.sorterenOp")} value={s.property} onChange={(e) => onChange({ sorts: view.sorts.map((x, j) => (j === i ? { dir: x.dir, property: e.target.value } : x)) })}>
                 <option value="title">{t("werkbalk.naamItem")}</option>
                 {columns.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
@@ -270,6 +273,20 @@ export function Werkbalk({
                 <option value="desc">{t("werkbalk.aflopend")}</option>
               </select>
               <button type="button" className="icon-btn" aria-label={t("werkbalk.sorteringWeg")} onClick={() => onChange({ sorts: view.sorts.filter((_, j) => j !== i) })}><X aria-hidden /></button>
+            </div>
+            {subColumns.length > 0 && (
+              <label className="filter-row">
+                {t("sort.subitems")}
+                <select value={s.subitemProperty ?? ""} onChange={e => onChange({
+                  sorts: view.sorts.map((x, j) => i === j ? { ...x, subitemProperty: e.target.value || undefined } : x),
+                })}>
+                  <option value="">{t("sort.auto", { kolom: s.property === "title" ? t("sort.naam") :
+                    subColumns.find(p => p.id === subitemSorts(schema, [{ property: s.property, dir: s.dir }])[0]?.property)?.name ?? t("sort.volgorde") })}</option>
+                  <option value="title">{t("sort.naam")}</option>
+                  {subColumns.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+            )}
             </div>
           ))}
           {!view.sorts.length && <p className="muted pop-note">{t("werkbalk.geenSortering")}</p>}

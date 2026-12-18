@@ -809,6 +809,10 @@ export function applyView(rows: Row[], view: View, schema: DbSchema, ctx: Contex
 /** Sorteer binnen elk hoofditem. Eigen subitemkolommen hebben andere id’s dan hun tegenhanger. */
 export function subitemSorts(schema: DbSchema, sorts: Sort[]): Sort[] {
   return sorts.flatMap((sort) => {
+    const field = sort.subitemProperty;
+    if (field && (field === "title" || schema.properties.some(p => p.id === field && columnFits(p, true)))) {
+      return [{ property: field, dir: sort.dir }];
+    }
     if (sort.property === "title") return [sort];
     const p = schema.properties.find((c) => c.id === sort.property);
     if (!p) return [];
@@ -944,7 +948,8 @@ export function withoutProperties(schema: DbSchema, ids: Iterable<string>): DbSc
     views: schema.views.map((v) => ({
       ...v,
       filters: v.filters.filter((f) => !gone.has(f.property)),
-      sorts: v.sorts.filter((x) => !gone.has(x.property)),
+      sorts: v.sorts.filter((x) => !gone.has(x.property)).map(s =>
+        s.subitemProperty && gone.has(s.subitemProperty) ? { property: s.property, dir: s.dir } : s),
       ...(v.colorRules ? { colorRules: v.colorRules.filter((r) => !gone.has(r.property)) } : {}),
       ...(v.groupBy && gone.has(v.groupBy) ? { groupBy: null } : {}),
       ...(v.dateProperty && gone.has(v.dateProperty) ? { dateProperty: null } : {}),
