@@ -737,6 +737,14 @@ export async function getDatabaseData(databaseId: string, opts?: dbs.LoadOptions
   return dbs.getDatabase(user, id.parse(databaseId), loadOptions.parse(opts) ?? {});
 }
 
+/** Eén antwoord voor een ingesloten bord, inclusief de persoonlijke tabel en zonder dubbele rijen. */
+export async function getEmbeddedDatabase(databaseId: string) {
+  const { data, table } = await dbs.getDatabaseForView(await requireUser(), id.parse(databaseId));
+  if (!data.schema.board) return { kind: "database" as const, data };
+  const { packBoard } = await import("@/lib/board-transfer");
+  return { kind: "board" as const, data: packBoard(data), table };
+}
+
 /** Alleen wat er sinds `since` veranderde (R5). */
 export async function getDatabaseChangesAction(databaseId: string, since: string, opts?: dbs.LoadOptions) {
   const user = await requireUser();

@@ -10,8 +10,8 @@ import type { Option } from "@/lib/db-model";
 import type { Placement } from "@/lib/placements";
 import { t } from "@/lib/teksten";
 
-export function usePlacements(boardId: string) {
-  const [links, setLinks] = useState<Placement[]>([]);
+export function usePlacements(boardId: string, initial?: Placement[]) {
+  const [links, setLinks] = useState<Placement[]>(initial ?? []);
   const [editing, edit] = useState<Placement | "new" | null>(null);
   const latest = useRef(0);
   const reload = useCallback(() => {
@@ -21,8 +21,7 @@ export function usePlacements(boardId: string) {
       .catch(() => { if (id === latest.current) setLinks([]); });
   }, [boardId]);
   useEffect(() => {
-    setLinks([]);
-    reload();
+    if (!initial) reload();
     const timer = setInterval(reload, 30000);
     window.addEventListener("focus", reload);
     window.addEventListener(ROWS_CHANGED, reload);
@@ -32,7 +31,7 @@ export function usePlacements(boardId: string) {
       window.removeEventListener("focus", reload);
       window.removeEventListener(ROWS_CHANGED, reload);
     };
-  }, [reload]);
+  }, [reload, initial]);
   return { links, edit, editing, reload };
 }
 

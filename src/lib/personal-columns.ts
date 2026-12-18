@@ -23,8 +23,8 @@ async function scope(user: CurrentUser, boardId: string) {
 const owned = (user: CurrentUser, boardId: string, id?: string) =>
   and(eq(personalColumns.boardId, boardId), eq(personalColumns.userId, user.id), id ? eq(personalColumns.id, id) : undefined);
 
-export async function listPrivateColumns(user: CurrentUser, boardId: string): Promise<PrivateColumn[]> {
-  const { schema, perms } = await scope(user, boardId);
+export async function listPrivateColumns(user: CurrentUser, boardId: string, checked?: Awaited<ReturnType<typeof databaseScope>>): Promise<PrivateColumn[]> {
+  const { schema, perms } = checked ?? await scope(user, boardId);
   const columns = await db.select({ id: personalColumns.id, name: personalColumns.name }).from(personalColumns)
     .where(owned(user, boardId)).orderBy(asc(personalColumns.createdAt));
   if (!columns.length) return [];

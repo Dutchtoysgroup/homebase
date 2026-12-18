@@ -14,8 +14,8 @@ const order = new Intl.Collator("nl", { numeric: true, sensitivity: "base" });
 const error = () => showToast(t("prive.fout"), { error: true });
 export const PRIVATE_WIDTH = 185;
 
-export function usePrivateColumns(boardId: string) {
-  const [columns, setColumns] = useState<PrivateColumn[]>([]);
+export function usePrivateColumns(boardId: string, initial?: PrivateColumn[]) {
+  const [columns, setColumns] = useState<PrivateColumn[]>(initial ?? []);
   const [failed, setFailed] = useState(false);
   const [sort, setSort] = useState<{ id: string; dir: "asc" | "desc" }>();
   const revision = useRef(0);
@@ -26,12 +26,10 @@ export function usePrivateColumns(boardId: string) {
     }).catch(() => { if (revision.current === n) { setFailed(true); setColumns([]); } });
   }, [boardId]);
   useEffect(() => {
-    setColumns([]);
-    setSort(undefined);
-    load();
+    if (!initial) load();
     window.addEventListener("focus", load);
     return () => { revision.current++; window.removeEventListener("focus", load); };
-  }, [load]);
+  }, [load, initial]);
   const save = async (name: string, columnId?: string) => {
     const saved = await savePrivateColumnAction({ name, boardId, columnId });
     revision.current++;

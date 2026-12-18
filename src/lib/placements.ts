@@ -16,8 +16,8 @@ export const placementInput = z.object({
   boardId: z.uuid(), rowId: z.uuid(), groupId: z.string().min(1).max(100), position: z.number().int().min(0).max(1000000),
 });
 
-export async function listPlacements(user: CurrentUser, boardId: string) {
-  const target = await databaseScope(user, boardId);
+export async function listPlacements(user: CurrentUser, boardId: string, checked?: Awaited<ReturnType<typeof databaseScope>>) {
+  const target = checked ?? await databaseScope(user, boardId);
   if (!isBoard(target.schema)) throw new AccessError();
   const links = await db.select({ placement: boardPlacements, title: pages.title, props: pages.props, sourceId: pages.parentId })
     .from(boardPlacements).innerJoin(pages, eq(boardPlacements.rowId, pages.id))

@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useTransitio
 import { ChevronDown, History, Layers, Lock, Plus, Zap } from "lucide-react";
 import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, sortedSubitems, type Option, type Row, type Sort, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
+import type { BoardTableData } from "@/lib/databases";
 import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
 import { TableSkeleton } from "@/components/Skeletons";
 import { DbExtProvider, type DbExt } from "@/components/database/context";
@@ -53,9 +54,9 @@ const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
 const NO_SORTS: Sort[] = [];
 
 /** `pageFilter`: de gedeelde filters uit de kopregel van de pagina waar dit bord als blok op staat (4.8 punt 4). */
-export function BoardView({ databaseId, initial, me, pageFilter, header, materials }: { databaseId: string; initial: InitialBoard; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps; materials?: React.ReactNode }) {
-  const placement = usePlacements(databaseId);
-  const personal = usePrivateColumns(databaseId);
+export function BoardView({ databaseId, initial, initialTable, me, pageFilter, header, materials }: { databaseId: string; initial: InitialBoard; initialTable?: BoardTableData; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps; materials?: React.ReactNode }) {
+  const placement = usePlacements(databaseId, initialTable?.placements);
+  const personal = usePrivateColumns(databaseId, initialTable?.columns);
   const { sortRows } = personal;
   const initialData = useMemo(() => unpackBoard(initial), [initial]);
   const api = useDatabase(databaseId, initialData, { lazyArchive: true });

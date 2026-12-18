@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, deletedRows, deleteRow, getDatabase, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
+import { createDatabase, createRow, deletedRows, deleteRow, getDatabase, getDatabaseForView, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
 import { getBoardRules, setBoardRule } from "@/lib/boards";
 import { duplicatePage } from "@/lib/duplicate";
 import { searchPages } from "@/lib/search";
@@ -244,6 +244,11 @@ it("scheidt privékolommen van gedeelde gegevens, andere gebruikers en verborgen
   const col = await runTool(liv, "save_private_column", { boardId, name: "Mijn stappen" }) as { id: string };
   const cell = { boardId, rowId, columnId: col.id, value: "Eerst proeflezen" };
   await runTool(liv, "set_private_cell", cell);
+  const screen = await getDatabaseForView(liv, boardId);
+  expect(screen.table?.columns).toEqual([{ ...col, values: { [rowId]: cell.value } }]);
+  expect(JSON.stringify(screen.data)).not.toContain(cell.value);
+  expect((await getDatabaseForView(sven, boardId)).table).toEqual({ columns: [], placements: [] });
+  await expect(getDatabaseForView(nikki, boardId)).rejects.toThrow();
   expect(await runTool(liv, "list_private_columns", { boardId })).toMatchObject([{ ...col, values: { [rowId]: cell.value } }]);
   expect(await runTool(sven, "list_private_columns", { boardId })).toEqual([]);
   await expect(runTool(sven, "set_private_cell", cell)).rejects.toThrow();
@@ -253,6 +258,7 @@ it("scheidt privékolommen van gedeelde gegevens, andere gebruikers en verborgen
   }
   await setBoardRule(sven, boardId, { targetType: "group", targetId, viewers: [nikki.id], editors: null });
   expect(await runTool(liv, "list_private_columns", { boardId })).toEqual([{ ...col, values: {} }]);
+  expect((await getDatabaseForView(liv, boardId)).table?.columns).toEqual([{ ...col, values: {} }]);
   await expect(runTool(liv, "set_private_cell", cell)).rejects.toThrow();
   await runTool(liv, "delete_private_column", { boardId, columnId: col.id });
   expect(await runTool(liv, "list_private_columns", { boardId })).toEqual([]);
@@ -275,6 +281,7 @@ it("toont één bronitem op twee borden met onafhankelijke volgorde en zonder ex
   expect(await list()).toEqual([]);
   await sharePage(sven, source, liv.id, "read");
   expect(await list()).toMatchObject([{ title: "Video", ...place }]);
+  expect((await getDatabaseForView(liv, boardId)).table?.placements).toEqual(await list());
   await runTool(liv, "place_board_item", { ...place, groupId: b.id, position: 3 });
   const date = (await getDatabase(sven, source)).schema.properties.find(p => p.type === "date")!;
   await updateRow(sven, rowId, { title: "Video FR", props: { [date.id]: { start: "2030-01-03" } } });
@@ -283,6 +290,7 @@ it("toont één bronitem op twee borden met onafhankelijke volgorde en zonder ex
   expect(await list()).toMatchObject([{ due: null }]);
   await setBoardRule(sven, boardId, { targetType: "group", targetId: b.id, viewers: [nikki.id], editors: null });
   expect(await list()).toEqual([]);
+  expect((await getDatabaseForView(liv, boardId)).table?.placements).toEqual([]);
   await expect(runTool(liv, "place_board_item", place)).rejects.toThrow();
   await runTool(sven, "remove_placed_item", { rowId, boardId });
   expect((await getDatabase(sven, source)).rows[0]!.title).toBe("Video FR");

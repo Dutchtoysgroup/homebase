@@ -401,19 +401,48 @@ export async function notePreviews(user: CurrentUser, databaseId: string): Promi
 }
 
 export async function getDatabase(user: CurrentUser, databaseId: string, opts: LoadOptions = {}): Promise<DatabaseData> {
+  return (await loadDatabase(user, databaseId, opts, false)).data;
+}
+
+export interface BoardTableData {
+  columns?: import("./personal-columns").PrivateColumn[];
+  placements?: import("./placements").Placement[];
+}
+
+/** Alleen voor de eerste weergave van een bord. De persoonlijke gegevens blijven los van
+ * het gedeelde bord, zodat ze nooit in exports, automatiseringen of get_database belanden. */
+export function getDatabaseForView(user: CurrentUser, databaseId: string) {
+  return loadDatabase(user, databaseId, { lazyArchive: true, omitSelfRelated: true }, true);
+}
+
+async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOptions, forView: boolean): Promise<{
+  data: DatabaseData; table?: BoardTableData;
+}> {
   const access = await getPageAccessCached(user, databaseId);
   const fullSchema = parseSchema(access.page);
   const skip = skippedGroups(fullSchema, opts);
   const wantPreviews = Boolean(opts.includePreviews) || fullSchema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title);
   const hasTime = fullSchema.properties.some((p) => p.type === "timeTracking");
-  const [cursor, rawRows, people, { perms, rules }, rawCommentCounts, rawTime, rawAutomations] = await Promise.all([
-    makeCursor(databaseId),
+  const table = forView && !!fullSchema.board;
+  const snapshot = makeCursor(databaseId, table ? user.id : undefined);
+  const rights = boardPerms(user, databaseId, fullSchema, access.level);
+  const [stamp, rawRows, people, { perms, rules }, rawCommentCounts, rawTime, rawAutomations, tableData] = await Promise.all([
+    snapshot,
     wantPreviews ? rowsWithPreviewsOf(databaseId) : rowsOf(databaseId),
     import("./away").then((m) => m.activePeopleCached()),
-    boardPerms(user, databaseId, fullSchema, access.level),
+    rights,
     import("./comments").then((m) => m.openThreadCountsForDatabase(databaseId)),
     hasTime ? import("./time-tracking").then((m) => m.timeTotalsForDatabase(user, databaseId)) : Promise.resolve(undefined),
     fullSchema.board ? import("./automations").then((m) => m.loadBoardAutomations(databaseId)) : Promise.resolve(undefined),
+    table ? Promise.all([snapshot, rights]).then(async ([state, { perms }]) => {
+      const scope = { schema: fullSchema, level: access.level, perms };
+      // Bij een tijdelijke fout kan de browser het ontbrekende deel opnieuw opvragen.
+      const [columns, placements] = await Promise.all([
+        state.has_columns ? import("./personal-columns").then(m => m.listPrivateColumns(user, databaseId, scope)).catch(() => undefined) : [],
+        state.has_links ? import("./placements").then(m => m.listPlacements(user, databaseId, scope)).catch(() => undefined) : [],
+      ]);
+      return { columns, placements };
+    }) : undefined,
   ]);
   const everyRow = rawRows.map(toRow);
   // Dichte archiefgroepen (R5): die items gaan niet mee, alleen het aantal.
@@ -462,7 +491,7 @@ export async function getDatabase(user: CurrentUser, databaseId: string, opts: L
     ? await relatedFor(user, schema, databaseId, rows, access.page.title, { omitSelf: opts.omitSelfRelated })
     : {};
 
-  return {
+  const data: DatabaseData = {
     id: databaseId,
     title: access.page.title,
     schema,
@@ -489,8 +518,9 @@ export async function getDatabase(user: CurrentUser, databaseId: string, opts: L
           },
         }
       : {}),
-    cursor,
+    cursor: stamp.cursor,
   };
+  return { data, table: tableData };
 }
 
 /** De items van één (archief)groep, als je hem openklapt (R5). */
@@ -539,11 +569,17 @@ export interface DatabaseChanges {
  * Het tijdstip van de server plus de versie van het schema (changed_at van de database zelf, tot op de microseconde).
  * Een rij die tijdens het ophalen verandert, komt de volgende keer mee door de marge hieronder.
  */
-async function makeCursor(databaseId: string): Promise<string> {
-  const [r] = await db.execute<{ now: string; schema_at: string | null }>(
-    sql`SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now, (SELECT changed_at::text FROM pages WHERE id = ${databaseId}) AS schema_at`,
+async function makeCursor(databaseId: string, viewerId?: string) {
+  // Twee indexcontroles in de bestaande query. Een bord zonder deze extra's heeft
+  // zo geen extra databaseverzoeken en ook geen tweede laadronde na het openen.
+  const flags = viewerId ? sql`,
+      EXISTS (SELECT 1 FROM personal_columns WHERE board_id = ${databaseId} AND user_id = ${viewerId}) AS has_columns,
+      EXISTS (SELECT 1 FROM board_placements WHERE board_id = ${databaseId}) AS has_links` : sql``;
+  const [r] = await db.execute<{ now: string; schema_at: string | null; has_columns?: boolean; has_links?: boolean }>(
+    sql`SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now,
+        (SELECT changed_at::text FROM pages WHERE id = ${databaseId}) AS schema_at${flags}`,
   );
-  return `${r.now}|${r.schema_at ?? ""}`;
+  return { cursor: `${r.now}|${r.schema_at ?? ""}`, has_columns: r.has_columns, has_links: r.has_links };
 }
 
 /** Marge voor transacties die vóór `since` begonnen maar pas later zichtbaar werden. Dubbel ophalen kan geen kwaad. */
@@ -556,7 +592,7 @@ export async function getDatabaseChanges(user: CurrentUser, databaseId: string, 
   const from = new Date(new Date(at).getTime() - CHANGE_OVERLAP_MS);
   if (Number.isNaN(from.getTime())) throw new AccessError("Ongeldig tijdstip.");
   const skip = skippedGroups(fullSchema, opts);
-  const [cursor, { perms }, changed] = await Promise.all([
+  const [{ cursor }, { perms }, changed] = await Promise.all([
     makeCursor(databaseId),
     boardPerms(user, databaseId, fullSchema, access.level),
     db

@@ -12,7 +12,7 @@ import { PageSharePanel } from "@/components/ShareMenu";
 import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { packBoard } from "@/lib/board-transfer";
-import { getDatabase, getRowContext } from "@/lib/databases";
+import { getDatabaseForView, getRowContext } from "@/lib/databases";
 import { subtasksOf } from "@/lib/notes";
 import { isBoard as isBoardSchema } from "@/lib/board-model";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
@@ -101,7 +101,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
       }
     }),
   );
-  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, subtasks, visibleAncestors, archiveInfo] = await Promise.all([
+  const [docMeta, children, grants, colleagues, sidebar, owner, database, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, subtasks, visibleAncestors, archiveInfo] = await Promise.all([
     isDatabase ? Promise.resolve(null) : loadDocWithMeta(user, page.id),
     childPages(page.id),
     manageable ? listGrants(page.id) : Promise.resolve([]),
@@ -110,7 +110,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     space.kind === "private" && space.ownerId && space.ownerId !== user.id
       ? db.query.users.findFirst({ where: eq(users.id, space.ownerId), columns: { name: true } })
       : Promise.resolve(null),
-    isDatabase ? getDatabase(user, page.id, { lazyArchive: true, omitSelfRelated: true }) : Promise.resolve(null),
+    isDatabase ? getDatabaseForView(user, page.id) : Promise.resolve(null),
     isRow ? getRowContext(user, page.id) : Promise.resolve(null),
     getUserCached(user.id),
     isDatabase || page.deletedAt ? Promise.resolve(false) : isFollowing(user.id, page.id),
@@ -122,6 +122,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     visibleAncestorsPromise,
     isRow && !page.deletedAt ? rowArchiveInfo(page.id).catch(() => null) : Promise.resolve(null),
   ]);
+  const dbData = database?.data;
   const docState = docMeta?.doc ?? null;
   const fav = !page.deletedAt && sidebar.favorites.some((f) => f.id === page.id);
   const isBoard = Boolean(dbData?.schema.board);
@@ -213,6 +214,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             key={page.id}
             databaseId={page.id}
             initial={packBoard(dbData)}
+            initialTable={database?.table}
             materials={!page.deletedAt && <BoardMaterials key={page.id} pageId={page.id} />}
             me={user.id}
             header={{
