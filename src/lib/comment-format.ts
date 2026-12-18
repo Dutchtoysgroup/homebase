@@ -160,3 +160,13 @@ export function insertLink(value: string, start: number, end: number, url: strin
   const out = value.slice(0, start) + piece + value.slice(end);
   return { value: out, start: start + piece.length, end: start + piece.length };
 }
+
+/** Sommige browsers leveren een screenshot uitsluitend via items. Lees het bestand binnen het plak-event. */
+export function pastedFiles(clipboard: Pick<DataTransfer, "files" | "items">): File[] {
+  const files = Array.from(clipboard.files);
+  if (files.length) return files;
+  return Array.from(clipboard.items ?? []).flatMap(item => {
+    const file = item.kind === "file" ? item.getAsFile() : null;
+    return file ? [file] : [];
+  });
+}

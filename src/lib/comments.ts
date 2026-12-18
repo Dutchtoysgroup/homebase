@@ -287,7 +287,7 @@ export async function addComment(
   user: CurrentUser,
   pageId: string,
   input: CommentInput,
-  opts: { automation?: string; notify?: boolean } = {},
+  opts: { automation?: string; notify?: boolean; defer?: (work: () => Promise<void>) => void } = {},
 ): Promise<{ id: string }> {
   const { body, parentId, mentions = [], quote, teams: teamInput = [], attachments: attachInput = [] } = commentInput.parse(input);
   const access = await getPageAccess(user, pageId);
@@ -317,36 +317,41 @@ export async function addComment(
   // Wie antwoordt op een opgelost gesprek, opent het weer.
   if (rootId) await db.update(comments).set({ resolvedAt: null, resolvedBy: null }).where(eq(comments.id, rootId));
 
-  if (opts.notify !== false) {
-    const excerpt = commentExcerpt(body, attachmentNames(attachments));
-    const details = { commentId: c.id, excerpt, ...(opts.automation ? { automation: opts.automation } : {}) };
-    await notify({ userIds: mentioned, actor: user, kind: "mention", pageId, details: { ...details, comment: true } });
-    for (const t of teams) {
-      const ids = t.members.filter((id) => teamOnly.includes(id));
-      await notify({ userIds: ids, actor: user, kind: "mention", pageId, details: { ...details, comment: true, team: t.name } });
-      for (const id of ids) teamOnly.splice(teamOnly.indexOf(id), 1);
-    }
-    const reached = new Set([...mentioned, ...teams.flatMap((t) => t.members)]);
-
-    const followers = new Set<string>();
-    if (rootId) {
-      const thread = await db
-        .select({ authorId: comments.authorId, mentions: comments.mentions })
-        .from(comments)
-        .where(sql`${comments.id} = ${rootId} OR ${comments.parentId} = ${rootId}`);
-      for (const t of thread) {
-        followers.add(t.authorId);
-        for (const m of t.mentions ?? []) followers.add(m);
+  // De web-app kan meteen antwoorden nadat de update vastligt. API en MCP wachten op de gevolgen.
+  const followUp = async () => {
+    if (opts.notify !== false) {
+      const excerpt = commentExcerpt(body, attachmentNames(attachments));
+      const details = { commentId: c.id, excerpt, ...(opts.automation ? { automation: opts.automation } : {}) };
+      await notify({ userIds: mentioned, actor: user, kind: "mention", pageId, details: { ...details, comment: true } });
+      for (const t of teams) {
+        const ids = t.members.filter((id) => teamOnly.includes(id));
+        await notify({ userIds: ids, actor: user, kind: "mention", pageId, details: { ...details, comment: true, team: t.name } });
+        for (const id of ids) teamOnly.splice(teamOnly.indexOf(id), 1);
       }
-    } else {
-      for (const id of await rowPeople(pageId)) followers.add(id);
+      const reached = new Set([...mentioned, ...teams.flatMap((t) => t.members)]);
+
+      const followers = new Set<string>();
+      if (rootId) {
+        const thread = await db
+          .select({ authorId: comments.authorId, mentions: comments.mentions })
+          .from(comments)
+          .where(sql`${comments.id} = ${rootId} OR ${comments.parentId} = ${rootId}`);
+        for (const t of thread) {
+          followers.add(t.authorId);
+          for (const m of t.mentions ?? []) followers.add(m);
+        }
+      } else {
+        for (const id of await rowPeople(pageId)) followers.add(id);
+      }
+      for (const id of await (await import("./follows")).followersOf(pageId)) followers.add(id);
+      const others = [...followers].filter((id) => audience.has(id) && !reached.has(id));
+      await notify({ userIds: others, actor: user, kind: "comment", pageId, details: { ...details, reply: Boolean(rootId) } });
     }
-    for (const id of await (await import("./follows")).followersOf(pageId)) followers.add(id);
-    const others = [...followers].filter((id) => audience.has(id) && !reached.has(id));
-    await notify({ userIds: others, actor: user, kind: "comment", pageId, details: { ...details, reply: Boolean(rootId) } });
-  }
-  // 4.7: trigger "Als er een update bij komt" (een nieuwe update, geen antwoord, en niet van een automatisering zelf).
-  if (!rootId && !opts.automation) await (await import("./databases")).fireCommentEvent(user, pageId);
+    // 4.7: trigger "Als er een update bij komt" (een nieuwe update, geen antwoord, en niet van een automatisering zelf).
+    if (!rootId && !opts.automation) await (await import("./databases")).fireCommentEvent(user, pageId);
+  };
+  if (opts.defer) opts.defer(followUp);
+  else await followUp();
   return c;
 }
 

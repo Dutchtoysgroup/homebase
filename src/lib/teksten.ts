@@ -1443,6 +1443,10 @@ const nl = {
   "groep.ongeldig": "Deze groep kan niet naar die plek.",
   "uiterlijk.zoom": "Zoom in de desktop-app",
   "uiterlijk.zoomHerstel": "Terug naar 100%",
+  "updates.teVeel": "Je kunt maximaal tien bijlagen per update toevoegen.",
+  "updates.plak": "Afbeelding van klembord plakken",
+  "updates.geenAfbeelding": "Geen afbeelding kunnen lezen. Plak je screenshot met Ctrl+V of ⌘V in het tekstvak.",
+  "updates.bezig": "Bezig met opslaan…",
 } as const;
 
 export type TekstKey = keyof typeof nl;

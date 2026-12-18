@@ -1,5 +1,6 @@
 "use server";
 
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
@@ -918,7 +919,10 @@ export async function addCommentAction(pageId: string, input: unknown) {
   const user = await requireUser();
   return commentAction(async () => {
     const lib = await commentsLib();
-    return lib.addComment(user, id.parse(pageId), lib.commentInput.parse(input));
+    const saved = await lib.addComment(user, id.parse(pageId), lib.commentInput.parse(input), { defer: after });
+    // Eén antwoord voor plaatsen én weergeven. Een mislukte verversing mag de update niet verdubbelen.
+    const list = await lib.listComments(user, pageId).catch(() => null);
+    return { ...saved, list };
   });
 }
 

@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   const form = await req.formData();
   const file = form.get("file");
   const pageId = String(form.get("pageId") ?? "");
-  if (!(file instanceof File) || !/^[0-9a-f-]{36}$/i.test(pageId)) {
+  if (!file || typeof file === "string" || !/^[0-9a-f-]{36}$/i.test(pageId)) {
     return NextResponse.json({ error: "Geen bestand ontvangen." }, { status: 400 });
   }
   try {

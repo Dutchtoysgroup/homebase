@@ -14,6 +14,7 @@ import {
 import {
   Bold,
   Check,
+  ClipboardPaste,
   CornerDownRight,
   Eye,
   FolderOpen,
@@ -48,7 +49,7 @@ import { AvatarFace } from "./Avatar";
 import { showToast } from "./Toast";
 import { COMMENT_ON_TEXT, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
 import { Bone } from "./Skeletons";
-import { insertLink, parseComment, toggleList, wrapSelection, type Inline } from "@/lib/comment-format";
+import { pastedFiles, insertLink, parseComment, toggleList, wrapSelection, type Inline } from "@/lib/comment-format";
 import { describeFileValue, isFileLink } from "@/lib/db-model";
 
 /**
@@ -288,7 +289,8 @@ function Composer({
     setAttachments((cur) => (cur.includes(url) ? cur : [...cur, url]));
   };
   const upload = async (list: FileList | File[] | null) => {
-    if (!list?.length) return;
+    if (!list?.length || busy || uploading) return;
+    if (list.length + attachments.length > 10) return showToast(t("updates.teVeel"), { error: true });
     setUploading(true);
     const added: string[] = [];
     for (const file of Array.from(list)) {
@@ -307,6 +309,21 @@ function Composer({
     setUploading(false);
     if (added.length) setAttachments((cur) => [...cur, ...added].slice(0, 10));
     if (fileInput.current) fileInput.current.value = "";
+  };
+
+  const pasteImage = async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find(x => ["image/png", "image/jpeg", "image/webp"].includes(x));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        await upload([new File([blob], "screenshot." + type.slice(6), { type })]);
+        return;
+      }
+    } catch { /* Plakken met het toetsenbord blijft mogelijk zonder leesrecht. */ }
+    ref.current?.focus();
+    showToast(t("updates.geenAfbeelding"), { error: true });
   };
 
   const submit = () => {
@@ -343,9 +360,10 @@ function Composer({
             detect(e.target.value, e.target.selectionStart);
             grow(e.target);
           }}
-          onPaste={(e) => {
-            // Een screenshot plakken wordt een bijlage.
-            const pasted = Array.from(e.clipboardData.files);
+          readOnly={busy}
+          onPasteCapture={(e) => {
+            e.stopPropagation();
+            const pasted = pastedFiles(e.clipboardData);
             if (pasted.length) {
               e.preventDefault();
               void upload(pasted);
@@ -435,6 +453,10 @@ function Composer({
           <button type="button" className="icon-btn" title={t("bestanden.linkToevoegen")} aria-label={t("bestanden.linkToevoegen")} disabled={attachments.length >= 10} onClick={addLinkAttachment}>
             <FolderOpen aria-hidden />
           </button>
+          <button type="button" className="icon-btn" title={t("updates.plak")} aria-label={t("updates.plak")}
+            disabled={busy || uploading || attachments.length >= 10} onClick={() => void pasteImage()}>
+            <ClipboardPaste aria-hidden />
+          </button>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
         </span>
         <span className="muted hint">
@@ -451,7 +473,7 @@ function Composer({
           disabled={(!text.trim() && !attachments.length) || busy || uploading}
           onClick={submit}
         >
-          <Send aria-hidden /> {submitLabel}
+          <Send aria-hidden /> {busy ? t("updates.bezig") : submitLabel}
         </button>
       </div>
     </div>
@@ -471,7 +493,7 @@ function Comment({
   pageId: string;
   names: string[];
   people: Record<string, string>;
-  onChanged: () => void;
+  onChanged: (list?: CommentList | null) => void;
   canComment: boolean;
   root?: { thread: CommentThread; canComment: boolean; canPin: boolean; onReply: () => void };
 }) {
@@ -631,7 +653,7 @@ function Comment({
 }
 
 /** 👍 op een update: aantal, met in de tooltip wie. */
-function LikeButton({ c, canLike, onChanged }: { c: CommentItem; canLike: boolean; onChanged: () => void }) {
+function LikeButton({ c, canLike, onChanged }: { c: CommentItem; canLike: boolean; onChanged: (list?: CommentList | null) => void }) {
   const [state, setState] = useState({ mine: c.likedByMe, n: c.likedBy.length });
   useEffect(() => setState({ mine: c.likedByMe, n: c.likedBy.length }), [c.likedByMe, c.likedBy.length]);
   if (!canLike && state.n === 0) return null;
@@ -671,7 +693,7 @@ function Thread({
   people: Record<string, string>;
   canComment: boolean;
   canPin: boolean;
-  onChanged: () => void;
+  onChanged: (list?: CommentList | null) => void;
 }) {
   const [replying, setReplying] = useState(false);
   const resolved = Boolean(thread.resolvedAt);
@@ -734,7 +756,7 @@ function Thread({
                 showToast(r.error, { error: true });
                 return false;
               }
-              onChanged();
+              onChanged(r.list);
               return true;
             }}
           />
@@ -757,7 +779,11 @@ export function Comments({
   const [showResolved, setShowResolved] = useState(false);
   const scrolled = useRef(false);
 
-  const load = useCallback(() => {
+  const load = useCallback((list?: CommentList | null) => {
+    if (list) {
+      setData(list);
+      return;
+    }
     listCommentsAction(pageId).then(
       (r) =>
         r.ok &&
@@ -900,7 +926,7 @@ export function Comments({
   );
 }
 
-function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "page" | "item"; onChanged: () => void }) {
+function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "page" | "item"; onChanged: (list?: CommentList | null) => void }) {
   const [quote, setQuote] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState(0);
   // De editor vraagt om een reactie op een stuk tekst: citaat erboven, tekstvak in beeld.
@@ -937,7 +963,7 @@ function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "
           return false;
         }
         setQuote(null);
-        onChanged();
+        onChanged(r.list);
         return true;
       }}
     />

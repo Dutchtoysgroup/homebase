@@ -5,7 +5,7 @@ import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { saveUpload } from "@/lib/files";
 import { listNotifications } from "@/lib/notifications";
 import { runTool } from "@/lib/api/tools";
-import { commentExcerpt, commentPlain, parseComment, toggleList, wrapSelection } from "@/lib/comment-format";
+import { pastedFiles, commentExcerpt, commentPlain, parseComment, toggleList, wrapSelection } from "@/lib/comment-format";
 
 /** 4.5: opmaak en bijlagen in updates. */
 
@@ -101,4 +101,11 @@ describe("bijlagen", () => {
     const listed = (await runTool(ann, "list_comments", { pageId: page })) as { threads: { id: string; attachments: string[] }[] };
     expect(listed.threads.find((x) => x.id === r.id)!.attachments).toHaveLength(1);
   });
+});
+
+it("leest een geplakte screenshot ook via items en voegt hem maar één keer toe (#53)", () => {
+  const file = new File(["test"], "foto.png", { type: "image/png" });
+  const clipboard = { files: [], items: [{ kind: "file", getAsFile: () => file }] } as unknown as DataTransfer;
+  expect(pastedFiles(clipboard)).toEqual([file]);
+  expect(pastedFiles({ ...clipboard, files: [file] as unknown as FileList })).toEqual([file]);
 });
