@@ -1438,6 +1438,8 @@ const nl = {
   "dashboard.naarBorden": "Naar Borden",
   "groep.slepen": "Sleep om de groep te verplaatsen",
   "groep.ongeldig": "Deze groep kan niet naar die plek.",
+  "uiterlijk.zoom": "Zoom in de desktop-app",
+  "uiterlijk.zoomHerstel": "Terug naar 100%",
 } as const;
 
 export type TekstKey = keyof typeof nl;
