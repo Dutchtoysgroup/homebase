@@ -106,15 +106,20 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
   const reload = useCallback((withFinished = true) => {
     // Afgevinkt zonder verbinding (R49): niet opnieuw laden tot het is aangekomen, anders komt het terug.
     if (hasPending()) return;
-    if (withFinished) reloadFinished();
-    getMyWork().then(
-      (fresh) => {
-        if (!hasPending()) setTasks(fresh);
+    getMyWork(withFinished).then(
+      ({ tasks, finished }) => {
+        if (!hasPending()) {
+          setTasks(tasks);
+          if (finished !== undefined) {
+            if (finished) setFinished(finished);
+            setFinishedError(finished === null);
+          }
+        }
         setOnlineAgain();
       },
       (e) => isNetworkError(e) && setOffline(),
     );
-  }, [reloadFinished]);
+  }, []);
   useEffect(() => {
     const changed = () => reload();
     const refresh = () => document.visibilityState === "visible" && reload(viewRef.current !== "open");

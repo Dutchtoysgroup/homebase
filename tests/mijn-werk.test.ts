@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, updateRow, type Task } from "@/lib/databases";
+import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, myWorkOverview, updateRow, type Task } from "@/lib/databases";
 import { bucketOf, workRangeLabel, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
 import { addTodoForItem, completeNote, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
@@ -330,6 +330,9 @@ describe("Afgerond werk in Mijn werk (#55)", () => {
     await completeNote(kim, todo.id);
 
     const finished = await myFinishedWork(kim, 14);
+    const overview = await myWorkOverview(kim);
+    expect(overview.tasks).toEqual(await myTasks(kim, { withImpact: true }));
+    expect(overview.finished).toEqual(finished);
     const ids = finished.map((t) => t.id);
     expect(ids).toContain(live.id);
     expect(ids).toContain(todo.id);
@@ -369,5 +372,9 @@ describe("Afgerond werk in Mijn werk (#55)", () => {
     expect((await myFinishedWork(kim, 14)).map((t) => t.id)).toContain(back.id);
     await updateRow(kim, back.id, { props: { [status.id]: opt("doing") } });
     expect((await myFinishedWork(kim, 14)).map((t) => t.id)).not.toContain(back.id);
+    const overview = await myWorkOverview(kim);
+    expect(overview.tasks.map(t => t.id)).toContain(back.id);
+    expect(overview.finished?.map(t => t.id)).not.toContain(old.id);
+    expect(overview.finished?.map(t => t.id)).not.toContain(back.id);
   });
 });

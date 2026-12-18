@@ -28,7 +28,6 @@ import {
   firstOfType,
   isComputed,
   statusGroupOf,
-  isFinishedGroup,
   withDefaults,
   withOneDeadline,
   type DateValue,
@@ -1303,10 +1302,19 @@ export interface Task {
  * Bron voor Mijn werk, herinneringen, de overzichtsmail en de MCP-tool my_tasks.
  */
 export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean; finishedSince?: Date; withImpact?: boolean } = {}): Promise<Task[]> {
-  /** Afgerond werk (#55): juist wat klaar is (statusgroep Klaar, zoals Live of Afgerond; of het vinkje Klaar). */
-  const since = opts.finishedSince ?? null;
-  const finished = since !== null;
-  const recent = since ? sql`r.updated_at >= ${since.toISOString()}::timestamptz` : sql`true`;
+  const result = await loadTasks(user, { ...opts, includeOpen: !opts.finishedSince });
+  return opts.finishedSince ? result.finished! : result.tasks;
+}
+
+/** Eén rechtencontrole, toewijzingslijst en set hoofditems voor beide delen van Mijn werk. */
+export function myWorkOverview(user: CurrentUser, days = 14) {
+  return loadTasks(user, { includeOpen: true, withImpact: true, finishedSince: finishedSince(days) });
+}
+
+async function loadTasks(user: CurrentUser, opts: { includeOpen: boolean; onlyAssigned?: boolean; finishedSince?: Date; withImpact?: boolean }): Promise<{ tasks: Task[]; finished: Task[] | null }> {
+  const since = opts.finishedSince;
+  const recent = since ? sql`r.updated_at >= ${since.toISOString()}::timestamptz` : sql`false`;
+  const period = opts.includeOpen ? sql`true` : recent;
   const { personalDatabases } = await import("./personal");
   const { noteDoneProperty, noteDueProperty, noteIsTask, statusDueProperty, listKind, PRIORITY_PROPERTY_NAME } = await import("./notes-model");
   const { noteListProperty, notesViewOf } = await import("./db-model");
@@ -1339,10 +1347,10 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean;
                 ],
                 sql` OR `,
               );
-              const notDone = finished
-                ? done ? sql`r.props->>${done.id} = 'true'` : sql`false`
-                : done ? sql`coalesce(r.props->>${done.id}, '') <> 'true'` : sql`true`;
-              notesFilter = sql`(d.id <> ${p.notes} OR ((${isTask}) AND ${notDone}))`;
+              const checked = done ? sql`coalesce(r.props->>${done.id}, '') = 'true'` : sql`false`;
+              // Oude afgeronde notities niet ophalen, ook niet bij het gecombineerde overzicht.
+              const state = opts.includeOpen ? sql`(NOT (${checked}) OR ${recent})` : checked;
+              notesFilter = sql`(d.id <> ${p.notes} OR ((${isTask}) AND ${state}))`;
             }
           }
           const rows = await db.execute<RawTaskRow>(sql`
@@ -1352,7 +1360,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean;
             WHERE r.kind = 'row' AND r.deleted_at IS NULL
               AND r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}::uuid`), sql`, `)})
               AND ${notesFilter}
-              AND ${recent}
+              AND ${period}
             ORDER BY r.updated_at DESC`);
           return { rows: [...rows], parsedNotesSchema };
         })()
@@ -1373,7 +1381,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean;
         JOIN spaces s ON s.id = r.space_id
         WHERE a.user_id = ${user.id}
           AND NOT ${inPersonal}
-          AND ${recent}
+          AND ${period}
           AND (
             (s.kind = 'private' AND s.owner_id = ${user.id})
             OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
@@ -1383,7 +1391,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean;
       .then((r) => [...r]);
 
   const [{ rows: own, parsedNotesSchema }, assigned] = await Promise.all([ownPromise, assignedPromise]);
-  if (!own.length && !assigned.length) return [];
+  if (!own.length && !assigned.length) return { tasks: [], finished: [] };
   const dbIds = [...new Set([...own, ...assigned].map((r) => r.db_id))];
   const scopes = await databaseScopes(user, dbIds, { raw: true });
   const rows: TaskRow[] = [];
@@ -1466,38 +1474,29 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean;
       date = noteDueProperty(parsed);
       list = noteListProperty(parsed, notesViewOf(parsed));
       const opt = list?.options?.find((o) => o.id === props[list!.id]);
-      // Dezelfde regel als op het scherm Notities (noteIsTask); afgevinkt telt hier niet mee als open taak.
-      if (finished) {
-        if (!done || props[done.id] !== true) continue;
+      if (done && props[done.id] === true) {
+        if (!since) continue;
         doneField.set(r.id, { id: done.id, isDone: (v) => v === true, updatedAt: r.updated_at });
-      } else {
-        if (done && props[done.id] === true) continue;
-        if (!noteIsTask(opt, Boolean(date && props[date.id]), false)) continue;
-      }
+      } else if (!opts.includeOpen || !noteIsTask(opt, Boolean(date && props[date.id]), false)) continue;
     } else {
-      if (source === "assigned") {
-        const persons = schema.properties.filter((x) => x.type === "person");
-        if (!persons.some((x) => ((props[x.id] as string[] | null) ?? []).includes(user.id))) continue;
-      }
+      if (source === "assigned" && !schema.properties.some(x => x.type === "person" && ((props[x.id] as string[] | null) ?? []).includes(user.id))) continue;
       if (isArchivedRow(r)) continue;
       const status = firstOfType(schema, "status");
-      // Zonder status: afgevinkt met het vinkje Klaar (zo vink je het af in Notities & taken).
       const box = status ? null : noteDoneProperty(schema);
-      if (finished) {
-        // Klaar, niet gesloten: Geannuleerd is geen afgerond werk.
-        if (status) {
-          if (statusGroupOf(status, props[status.id] ?? null) !== "done") continue;
-          doneField.set(r.id, { id: status.id, isDone: (v) => statusGroupOf(status, (v ?? null) as Props[string]) === "done", updatedAt: r.updated_at });
-        } else if (box && props[box.id] === true) {
-          doneField.set(r.id, { id: box.id, isDone: (v) => v === true, updatedAt: r.updated_at });
-        } else continue;
-      } else {
-        if (status && isFinishedGroup(statusGroupOf(status, props[status.id] ?? null))) continue;
-        if (box && props[box.id] === true) continue;
-      }
+      const group = status ? statusGroupOf(status, props[status.id] ?? null) : null;
+      // Geannuleerd is gesloten, maar hoort ook niet bij het afgeronde werk.
+      if (group === "closed") continue;
+      if (status && group === "done") {
+        if (!since) continue;
+        doneField.set(r.id, { id: status.id, isDone: (v) => statusGroupOf(status, (v ?? null) as Props[string]) === "done", updatedAt: r.updated_at });
+      } else if (box && props[box.id] === true) {
+        if (!since) continue;
+        doneField.set(r.id, { id: box.id, isDone: (v) => v === true, updatedAt: r.updated_at });
+      } else if (!opts.includeOpen) continue;
       date = statusDueProperty(schema);
       list = schema.properties.find((x) => x.type === "select" && notName(PRIORITY_PROPERTY_NAME)(x));
     }
+    if (since && doneField.has(r.id) && r.updated_at && new Date(r.updated_at) < since) continue;
     const status = firstOfType(schema, "status");
     const dateValue = date ? (props[date.id] as DateValue | null) : null;
     const statusOpt = status?.options?.find((o) => o.id === props[status.id]);
@@ -1554,9 +1553,16 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean;
       else t.forItemId = null;
     }
   }
-  if (finished) return finishedMoments(tasks, doneField, since!);
-  if (opts.withImpact) await (await import("./task-impact")).addTaskImpact(tasks, scopes);
-  return tasks.sort((a, b) => (a.day ?? "9999") .localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));
+  const open = since ? tasks.filter(t => !doneField.has(t.id)) : tasks;
+  const done = since ? tasks.filter(t => doneField.has(t.id)) : [];
+  const moments = since ? finishedMoments(done, doneField, since) : Promise.resolve([]);
+  // Het overzicht blijft beschikbaar bij een fout in de geschiedenis. De losse API meldt de fout wel.
+  const [finished] = await Promise.all([
+    opts.includeOpen ? moments.catch(() => null) : moments,
+    opts.withImpact && open.length ? import("./task-impact").then(m => m.addTaskImpact(open, scopes)) : undefined,
+  ]);
+  open.sort((a, b) => (a.day ?? "9999").localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));
+  return { tasks: open, finished };
 }
 
 /**
@@ -1588,10 +1594,14 @@ async function finishedMoments(tasks: Task[], fields: Map<string, { id: string; 
   return out.sort((a, b) => b.finishedAt!.localeCompare(a.finishedAt!));
 }
 
-/** Afgerond werk van de afgelopen `days` dagen (#55, Mijn werk), nieuwste eerst; zie myTasks met finishedSince. */
-export async function myFinishedWork(user: CurrentUser, days = 14): Promise<Task[]> {
+function finishedSince(days: number) {
   const n = Math.min(Math.max(Math.round(days), 1), 60);
-  return myTasks(user, { finishedSince: new Date(Date.now() - n * 86_400_000) });
+  return new Date(Date.now() - n * 86_400_000);
+}
+
+/** Afgerond werk van de afgelopen `days` dagen (#55, Mijn werk), nieuwste eerst. */
+export async function myFinishedWork(user: CurrentUser, days = 14): Promise<Task[]> {
+  return myTasks(user, { finishedSince: finishedSince(days) });
 }
 
 /** Snel een taak erbij: in je To Do (als je die nog hebt) of in de eerste takenlijst van je Notities. */

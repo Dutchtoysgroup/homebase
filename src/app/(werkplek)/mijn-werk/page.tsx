@@ -1,4 +1,4 @@
-import { myFinishedWork, myTasks } from "@/lib/databases";
+import { myWorkOverview } from "@/lib/databases";
 import { pendingReturn } from "@/lib/return-summary";
 import { getDayPlan } from "@/lib/day-plan";
 import { localParts } from "@/lib/automation-model";
@@ -19,9 +19,8 @@ export default async function MyWorkPage() {
   const user = await requireUser();
   const now = new Date();
   const local = localParts(now);
-  const [tasks, finished, plan, unread, sidebar, recent, updates, departure] = await Promise.all([
-    myTasks(user, { withImpact: true }),
-    myFinishedWork(user, 14).catch(() => []),
+  const [{ tasks, finished }, plan, unread, sidebar, recent, updates, departure] = await Promise.all([
+    myWorkOverview(user),
     getDayPlan(user),
     unreadCountCached(user),
     getSidebar(user),
@@ -35,7 +34,7 @@ export default async function MyWorkPage() {
     <MyWork
       initial={tasks}
       departure={departure}
-      initialFinished={finished}
+      initialFinished={finished ?? []}
       initialPlan={plan}
       today={local.day}
       hour={Number(local.time.slice(0, 2))}

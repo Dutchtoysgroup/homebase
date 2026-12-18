@@ -148,9 +148,10 @@ export async function addSubitemAction(parentId: string, title: string) {
 }
 
 /** Mijn werk: alles opnieuw ophalen (na afvinken of snel invoeren). */
-export async function getMyWork() {
+export async function getMyWork(withFinished = false) {
   const user = await requireUser();
-  return dbs.myTasks(user, { withImpact: true });
+  if (withFinished === true) return dbs.myWorkOverview(user);
+  return { tasks: await dbs.myTasks(user, { withImpact: true }), finished: undefined };
 }
 
 /** Mijn werk (#55): wat je de afgelopen 14 dagen afrondde (Vandaag klaar en Afgelopen 14 dagen). */
