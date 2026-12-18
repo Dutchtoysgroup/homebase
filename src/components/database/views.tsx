@@ -8,7 +8,7 @@ import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   addDays,
   dayKey,
-  dayOf,
+  calendarItems,
   defaultsFromView,
   groupRows,
   valueForGroup,
@@ -435,17 +435,8 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
     return showWeekends ? all : all.filter((_, i) => i % 7 < 5);
   }, [anchor, range, showWeekends]);
 
+  const { byDay, undated } = useMemo(() => calendarItems(rows, dateProp?.id ?? "", days), [rows, dateProp, days]);
   if (!dateProp) return <p className="muted empty-db">Kies bij Weergave een datumkolom voor de kalender.</p>;
-
-  const itemsOn = (day: string) =>
-    rows.filter((r) => {
-      const v = r.props[dateProp.id] as DateValue | null;
-      if (!v) return false;
-      const start = v.start.slice(0, 10);
-      const end = v.end ? v.end.slice(0, 10) : start;
-      return start <= day && day <= end;
-    });
-  const undated = rows.filter((r) => !dayOf(r.props[dateProp.id] ?? null)).length;
 
   const step = (dir: number) => {
     if (range === "week") setAnchor(addDays(anchor, 7 * dir));
@@ -490,7 +481,7 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
           <div key={d} className="cal-weekday">{d}</div>
         ))}
         {days.map((day) => {
-          const items = itemsOn(day);
+          const items = byDay.get(day)!;
           const inMonth = range === "week" || day.slice(5, 7) === anchor.slice(5, 7);
           return (
             <div

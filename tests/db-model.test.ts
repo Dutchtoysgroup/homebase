@@ -3,6 +3,7 @@ import * as dbModel from "@/lib/db-model";
 import {
   addDays,
   applyView,
+  calendarItems,
   cleanValue,
   defaultsFromView,
   groupRows,
@@ -96,6 +97,19 @@ describe("applyView", () => {
     const view = { ...schema.views[1], sorts: [{ property: status.id, dir: "asc" as const }] };
     expect(applyView(rows, view, schema, ctx).map((r) => r.title)).toEqual(["nieuw", "klaar"]);
   });
+});
+
+it("verdeelt kalenderitems over zichtbare dagen, in dezelfde volgorde en inclusief de einddag", () => {
+  const days = ["2026-12-18", "2026-12-21", "2026-12-22"];
+  const rows = [
+    row("enkel", { d: { start: "2026-12-21T11:30" } }),
+    row("periode", { d: { start: "2026-12-16", end: "2026-12-21T20:00" } }),
+    row("weekend", { d: { start: "2026-12-19", end: "2026-12-20" } }),
+    row("geen", {}), row("later", { d: { start: "2026-12-24" } }),
+  ];
+  const { byDay, undated } = calendarItems(rows, "d", days);
+  expect([...byDay.values()].map(list => list.map(r => r.title))).toEqual([["periode"], ["enkel", "periode"], []]);
+  expect(undated).toBe(1);
 });
 
 describe("groeperen (bord)", () => {

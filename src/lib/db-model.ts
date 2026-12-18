@@ -499,6 +499,31 @@ export function dayOf(value: PropValue): string | null {
   const v = value as DateValue | null;
   return v && typeof v === "object" && "start" in v ? v.start.slice(0, 10) : null;
 }
+/** Verdeel de rijen één keer over de zichtbare kalenderdagen, in de volgorde van de weergave.
+ * Een periode kan vóór het scherm beginnen en ook over verborgen weekenddagen lopen. */
+export function calendarItems(rows: Row[], property: string, days: string[]) {
+  const byDay = new Map(days.map(day => [day, [] as Row[]]));
+  let undated = 0;
+  for (const row of rows) {
+    const value = row.props[property] as DateValue | null;
+    const start = dayOf(value);
+    if (!start) {
+      undated++;
+      continue;
+    }
+    const end = value?.end?.slice(0, 10) || start;
+    if (end === start) {
+      byDay.get(start)?.push(row);
+    } else {
+      for (const day of days) {
+        if (day > end) break;
+        if (day >= start) byDay.get(day)!.push(row);
+      }
+    }
+  }
+  return { byDay, undated };
+}
+
 /** Maandag van de week waarin `day` valt. */
 export function weekStart(day: string): string {
   const [y, m, d] = day.split("-").map(Number);
