@@ -14,6 +14,7 @@ import {
   restoreDatabaseRow,
 } from "@/app/actions";
 import { cleanValue, newId, type Color, type DbSchema, type Option, type Props, type Row } from "@/lib/db-model";
+import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
 import type { DatabaseData } from "@/lib/databases";
 import { addGroupRows, applyChanges, withSelfRelated } from "@/lib/live-merge";
 import { liveConnected, watchDatabase } from "./live-client";
@@ -55,10 +56,10 @@ export const isLastActive = (databaseId: string) => lastActive === databaseId;
  * `enabled: false`: niets laden of bijhouden (een bron die er niet is, zoals een ontbrekende To Do).
  * `lazyArchive`: archiefgroepen van een bord pas laden als je ze openklapt (`openGroup`).
  */
-export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { enabled?: boolean; lazyArchive?: boolean } = {}) {
+export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { enabled?: boolean; lazyArchive?: boolean } = {}) {
   const enabled = opts.enabled !== false;
   const lazyArchive = Boolean(opts.lazyArchive);
-  const [data, setData] = useState<DatabaseData | null>(() => (initial ? withSelfRelated(initial) : null));
+  const [data, setData] = useState<DatabaseData | null>(() => (initial ? withSelfRelated(unpackBoard(initial)) : null));
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(0);
   // De cursor gaat ook zonder zichtbare wijzigingen vooruit. Dat hoeft het bord niet opnieuw te tekenen.
@@ -90,7 +91,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
       return;
     }
     try {
-      const fresh = withSelfRelated(await getDatabaseData(databaseId, loadOpts()));
+      const fresh = withSelfRelated(unpackBoard(await getDatabaseData(databaseId, loadOpts())));
       if (force || (inFlight.current === 0 && !hasPending())) {
         cursor.current = fresh.cursor;
         setData(fresh);

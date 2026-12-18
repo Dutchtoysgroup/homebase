@@ -11,7 +11,7 @@ import { newDatabase, newPage, newPageFromTemplate, restore, trash } from "@/app
 import { PageSharePanel } from "@/components/ShareMenu";
 import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
-import { packBoard } from "@/lib/board-transfer";
+import { packBoard, packRelated } from "@/lib/board-transfer";
 import { getDatabaseForView, getRowContext } from "@/lib/databases";
 import { subtasksOf } from "@/lib/notes";
 import { isBoard as isBoardSchema } from "@/lib/board-model";
@@ -200,7 +200,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             props={rowCtx.props}
             people={rowCtx.people}
             readOnly={rowCtx.readOnly}
-            related={rowCtx.related}
+            related={packRelated(rowCtx.related)}
             time={rowCtx.time}
             canCreateOptions={rowCtx.canCreateOptions}
             editable={editable}
@@ -229,7 +229,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             }}
           />
         ) : dbData ? (
-          <DatabaseView key={page.id} databaseId={page.id} initial={dbData} me={user.id} />
+          <DatabaseView key={page.id} databaseId={page.id} initial={packBoard(dbData)} me={user.id} />
         ) : (
           <EditorLoader
             key={page.id}

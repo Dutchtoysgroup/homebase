@@ -36,6 +36,22 @@ describe("Eerste weergave van een bord", () => {
     expect(data).toStrictEqual(original);
   });
 
+  it("pakt grote gekoppelde bronnen ook in bij een klein bord en bewaart de rechten", () => {
+    const data = board(2);
+    const { rows, schema } = board(1100);
+    data.related = {
+      a: { id: "a", title: "Andere bron", schema, rows, canCreate: false },
+      b: { id: "b", title: "Klein", schema, rows: rows.slice(0, 3), canCreate: true },
+    };
+    const before = structuredClone(data);
+    const packed = packBoard(data);
+    expect(packed.rows).toBe(data.rows);
+    expect(typeof packed.related.a!.rows).toBe("string");
+    expect(packed.related.b).toBe(data.related.b);
+    expect(unpackBoard(JSON.parse(JSON.stringify(packed)))).toStrictEqual(before);
+    expect(data).toStrictEqual(before);
+  });
+
   it("laat een klein of onvolledig bord in zijn bestaande vorm", () => {
     const small = board(12);
     expect(packBoard(small)).toBe(small);

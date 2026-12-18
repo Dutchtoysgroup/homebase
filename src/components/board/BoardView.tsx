@@ -6,7 +6,7 @@ import { ChevronDown, History, Layers, Lock, Plus, Zap } from "lucide-react";
 import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, sortedSubitems, type Option, type Row, type Sort, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { BoardTableData } from "@/lib/databases";
-import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
+import type { InitialBoard } from "@/lib/board-transfer";
 import { TableSkeleton } from "@/components/Skeletons";
 import { DbExtProvider, type DbExt } from "@/components/database/context";
 import { TemplateMenu } from "@/components/database/TemplateMenu";
@@ -58,8 +58,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
   const placement = usePlacements(databaseId, initialTable?.placements);
   const personal = usePrivateColumns(databaseId, initialTable?.columns);
   const { sortRows } = personal;
-  const initialData = useMemo(() => unpackBoard(initial), [initial]);
-  const api = useDatabase(databaseId, initialData, { lazyArchive: true });
+  const api = useDatabase(databaseId, initial, { lazyArchive: true });
   const { data, error } = api;
   const [query, setQuery] = useState("");
   /** Hier zet een weergave (tijdlijn, kalender) zijn eigen knoppen neer, rechts in de werkbalk. */

@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { packBoard } from "@/lib/board-transfer";
+import { packBoard, packRelated } from "@/lib/board-transfer";
 import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
 import { packList } from "@/lib/list-transfer";
 import { users } from "@/db/schema";
@@ -105,7 +105,8 @@ export async function openNote(pageId: string, withLinks = false, shared = false
 export async function getItemPanel(rowId: string, tab?: "updates" | "document") {
   const user = await requireUser();
   try {
-    return { ok: true as const, item: await dbs.itemPanel(user, id.parse(rowId), tab === "updates" || tab === "document" ? tab : undefined) };
+    const item = await dbs.itemPanel(user, id.parse(rowId), tab === "updates" || tab === "document" ? tab : undefined);
+    return { ok: true as const, item: { ...item, ctx: { ...item.ctx, related: packRelated(item.ctx.related) } } };
   } catch (e) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
@@ -741,7 +742,7 @@ const loadOptions = z.object({ lazyArchive: z.boolean().optional(), loadedGroups
 /** Zonder opties: alle rijen (export, tabellen). Borden geven `lazyArchive` mee (R5, 1.64). */
 export async function getDatabaseData(databaseId: string, opts?: dbs.LoadOptions) {
   const user = await requireUser();
-  return dbs.getDatabase(user, id.parse(databaseId), loadOptions.parse(opts) ?? {});
+  return packBoard(await dbs.getDatabase(user, id.parse(databaseId), loadOptions.parse(opts) ?? {}));
 }
 
 const blockIds = z.array(z.string()).max(MAX_DASHBOARD_BOARDS).transform(ids => ids.filter(key => id.safeParse(key).success));
@@ -756,7 +757,7 @@ export async function getBlockDatabasesAction(databaseIds: string[]) {
 /** Eén antwoord voor een ingesloten bord, inclusief de persoonlijke tabel en zonder dubbele rijen. */
 export async function getEmbeddedDatabase(databaseId: string) {
   const { data, table } = await dbs.getDatabaseForView(await requireUser(), id.parse(databaseId));
-  if (!data.schema.board) return { kind: "database" as const, data };
+  if (!data.schema.board) return { kind: "database" as const, data: packBoard(data) };
   return { kind: "board" as const, data: packBoard(data), table };
 }
 

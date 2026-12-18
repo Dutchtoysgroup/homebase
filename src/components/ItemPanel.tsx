@@ -4,7 +4,6 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type ComponentPropsWithoutRef } from "react";
 import { X } from "lucide-react";
 import { getItemPanel } from "@/app/actions";
-import type { ItemPanelData } from "@/lib/databases";
 import { t } from "@/lib/teksten";
 import { prepareEditor } from "./Preload";
 import { Bone, SkeletonLines } from "./Skeletons";
@@ -13,6 +12,7 @@ const loadPanel = () => import("./ItemPanelContent");
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
+export type ItemPanelData = Extract<Awaited<ReturnType<typeof getItemPanel>>, { ok: true }>["item"];
 export type PanelTab = "updates" | "document" | "subitems" | "activity";
 
 export function readPanelTab(requestUpdates: boolean): PanelTab {

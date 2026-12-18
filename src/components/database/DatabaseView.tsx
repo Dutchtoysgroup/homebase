@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { filterPageRows, type PageFilter } from "@/lib/page-filter";
 import { applyView, dayKey, defaultsFromView, matches, type Color, type Context, type Row } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
-import type { DatabaseData } from "@/lib/databases";
+import type { InitialBoard } from "@/lib/board-transfer";
 import { AddViewButton, ViewSettings } from "./menus";
 import { useDatabase, useUndoShortcut } from "./useDatabase";
 import { showToast } from "@/components/Toast";
@@ -40,7 +40,7 @@ export function DatabaseView({
   pageFilter,
 }: {
   databaseId: string;
-  initial?: DatabaseData;
+  initial?: InitialBoard;
   inline?: boolean;
   initialViewId?: string;
   me: string;
