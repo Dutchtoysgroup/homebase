@@ -1,5 +1,5 @@
 #!/bin/bash
-# Snelheidstest (R14/R26): vult de testdatabase met een bord van 1000 items en 300 subitems, bouwt de productieversie,
+# Snelheidstest (R14/R26): vult de testdatabase met twee grote borden en een dashboard, bouwt de productieversie,
 # start die zoals op Azure (standalone) op poort 3100 en meet in Chromium. Doel: eerste regels binnen 1 seconde.
 # Wist de lokale testdatabase (standaard homebase_test). Gebruik: bash scripts/snelheid/run.sh [cpu-vertraging]
 set -euo pipefail
@@ -21,7 +21,7 @@ probe.listen(port, '127.0.0.1', () => probe.close());
 JS
 mkdir -p "$SNELHEID_DIR" && rm -f "$SNELHEID_DIR/groot-bord.log"
 
-echo "1/4 bord vullen"
+echo "1/4 borden en dashboard vullen"
 npx vitest run --config scripts/snelheid/vitest.config.ts > "$SNELHEID_DIR/vullen.log" 2>&1 || { tail -30 "$SNELHEID_DIR/vullen.log"; exit 1; }
 cat "$SNELHEID_DIR/groot-bord.log"
 

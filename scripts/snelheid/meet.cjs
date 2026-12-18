@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const os = require('node:os');
 const path = require('node:path');
 const UIT = process.env.SNELHEID_DIR || path.join(os.tmpdir(), 'homebase-snelheid');
-const board = require(path.join(UIT, 'groot-bord.json')).board;
+const { board, teams, dashboard } = require(path.join(UIT, 'groot-bord.json'));
 const throttle = Number(process.argv[2] || 1);
 const url = `http://localhost:${Number(process.env.SNELHEID_PORT || 3100)}/p/${board}?weergave=table`;
 
@@ -170,6 +170,72 @@ async function measureTimeline(p) {
   return { timeline, timelineRows: rows };
 }
 
+// Twintig items per groep. Ook een groep ver buiten beeld moet via het
+// toetsenbord te bereiken zijn en zoeken moet het hele bord meenemen.
+async function measureTeams(p) {
+  const t0 = Date.now();
+  const live = p.waitForRequest(r => r.url().includes('/api/live?db='));
+  await p.goto(new URL(`/p/${teams}?weergave=table`, url).href, { waitUntil: 'commit' });
+  await p.waitForSelector('.mb-cell');
+  const firstRows = Date.now() - t0;
+  await live;
+  const groups = p.locator('.mb-group');
+  const rows = groups.locator('.row-link');
+  assert.equal(await groups.count(), 50);
+  const rendered = await rows.count();
+  assert.ok(rendered >= 20 && rendered < 100, `${rendered} rijen meteen getekend`);
+  const last = groups.last();
+  await last.locator('.mb-group-head button').first().evaluate(el => el.focus({ preventScroll: true }));
+  await last.locator('.mb-table').waitFor({ state: 'attached' });
+  assert.equal(await last.locator('.row-link').last().innerText(), 'Teamwerk 1000');
+
+  const tab = label => p.locator('.mb-tab-btn', { hasText: label }).click();
+  const k0 = Date.now();
+  await tab('Kanban');
+  const cards = p.locator('.board-col .card');
+  await cards.first().waitFor();
+  const kanban = Date.now() - k0;
+  assert.equal(await cards.count(), 1000);
+  const detailed = await cards.locator('.card-prop').count();
+  assert.ok(detailed < 1000, `${detailed} kaartvelden meteen getekend`);
+  await cards.last().locator('.card-title').evaluate(el => el.focus({ preventScroll: true }));
+  await cards.last().locator('.card-prop').first().waitFor({ state: 'attached' });
+  const c0 = Date.now();
+  await tab('Kalender');
+  await p.locator('.cal-item').first().waitFor();
+  const calendar = Date.now() - c0;
+  await tab('Hoofdtabel');
+  await p.waitForSelector('.mb-cell');
+  const s0 = Date.now();
+  await p.locator('.mb-search label').click();
+  await p.fill('.mb-search input', 'Teamwerk 999');
+  await p.waitForFunction(() => document.querySelectorAll('.mb-group .row-link').length === 1);
+  assert.equal(await rows.innerText(), 'Teamwerk 999');
+  return { firstRows, rendered, kanban, detailed, calendar, search: Date.now() - s0 };
+}
+
+async function measureDashboard(p) {
+  const target = new URL(`/p/${dashboard}`, url);
+  let posts = 0;
+  const count = request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === target.pathname) posts++;
+  };
+  p.on('request', count);
+  const t0 = Date.now();
+  try {
+    await p.goto(target.href, { waitUntil: 'commit' });
+    await p.waitForFunction(() => {
+      const blocks = [...document.querySelectorAll('.chart-block')];
+      return blocks.length === 5 && blocks.every((b, i) => b.innerText.includes(i === 0 ? 'Project 4' : '6 borden'));
+    });
+    // Ook ruimte voor de gebruikelijke aanvragen van de editor en de werkplek.
+    assert.ok(posts <= 5, `${posts} aanvragen bij het openen van het dashboard`);
+    return { ready: Date.now() - t0, posts };
+  } finally {
+    p.off('request', count);
+  }
+}
+
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROMIUM });
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
@@ -253,12 +319,18 @@ async function measureTimeline(p) {
     const timeline = await measureTimeline(p);
     runs.push({ select, panel, panelReady, scroll, ...timeline, firstRows, interactive, ...nav, longtasks: lt, ...dom, search, clear, kanban, collapse, rowsAfterCollapse: before });
   }
+  const groupRuns = [];
+  const dashboardRuns = [];
+  for (let k = 0; k < 3; k++) {
+    groupRuns.push(await measureTeams(p));
+    dashboardRuns.push(await measureDashboard(p));
+  }
   await checkNotes(p);
   await checkQuickNotes(p);
   await checkEarlyInput(p);
   await b.close();
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ throttle, runs }, null, 1));
+  console.log(JSON.stringify({ throttle, runs, groupRuns, dashboardRuns }, null, 1));
 })().catch(error => {
   console.error(error);
   process.exit(1);

@@ -4,6 +4,11 @@ import { db } from "@/db";
 import { users } from "@/db/schema";
 import { upsertUserFromLogin, ensurePrivateSpace } from "@/lib/access";
 import { createDatabase, createRow, getDatabase, saveSchema } from "@/lib/databases";
+import { newBoardView } from "@/components/board/board-model";
+import { localParts } from "@/lib/automation-model";
+import { writeContent } from "@/lib/api/content";
+import { starterBlocks } from "@/lib/dashboard-model";
+import { createDashboard } from "@/lib/dashboards";
 import { newId, startSubitems, type DbSchema } from "@/lib/db-model";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -80,5 +85,42 @@ it("groot bord", async () => {
     }
   }
   log("seed ms", seedMs, "getDatabase ms", times.join(", "));
-  writeFileSync(path.join(UIT, "groot-bord.json"), JSON.stringify({ board }));
+
+  // Veel kleine groepen vallen elk onder de grens voor het vensteren van rijen.
+  const spaceId = space.id;
+  const teams = (await createDatabase(me, { spaceId }, { title: "Planning van de teams", template: "bord" })).id;
+  const { schema: plan } = await getDatabase(me, teams);
+  const group = plan.properties.find(p => p.id === plan.board!.groupProperty)!;
+  group.options = Array.from({ length: 50 }, (_, i) => ({ id: `t${i}`, name: `Team ${i + 1}`, color: "blue" as const }));
+  plan.views.push(newBoardView(plan, "board"), newBoardView(plan, "calendar"));
+  await saveSchema(me, teams, plan);
+  const state = plan.properties.find(p => p.type === "status")!;
+  const date = plan.properties.find(p => p.type === "date")!;
+  const person = plan.properties.find(p => p.type === "person")!;
+  const month = localParts(new Date()).day.slice(0, 7);
+  for (let i = 0; i < 1000; i++) {
+    const props = {
+      [group.id]: `t${Math.floor(i / 20)}`,
+      [state.id]: state.options![i % state.options!.length].id,
+      [date.id]: { start: `${month}-${String(1 + i % 28).padStart(2, "0")}` },
+      [person.id]: [i % 3 === 0 ? me.id : people[1 + i % (people.length - 1)]],
+    };
+    await createRow(me, teams, { title: `Teamwerk ${i + 1}`, props }, undefined, { quiet: true });
+  }
+
+  // Vijf blokken delen dezelfde zes borden. Het aantal aanvragen hoort niet mee te vermenigvuldigen.
+  const boardIds = [board, teams];
+  for (let i = 1; i <= 4; i++) {
+    const { id } = await createDatabase(me, { spaceId }, { title: `Project ${i}`, template: "bord" });
+    await createRow(me, id, { title: `Projectitem ${i}`, props: {} }, undefined, { quiet: true });
+    boardIds.push(id);
+  }
+  const { id: dashboard } = await createDashboard(me, { spaceId, title: "Teamoverzicht", boardIds });
+  const blocks = [
+    ...starterBlocks(boardIds, { intro: "Stand van zaken", calendar: "Deadlines" }),
+    ...["battery", "workload", "deadlines"].map(kind => ({ type: "work", props: { kind, boards: JSON.stringify(boardIds) } })),
+    { type: "chart", props: { kind: "bar", title: "Voortgang", databaseId: board, boards: JSON.stringify(boardIds.slice(1)) } },
+  ];
+  await writeContent(me, dashboard, { mode: "replace", blocks });
+  writeFileSync(path.join(UIT, "groot-bord.json"), JSON.stringify({ board, teams, dashboard }));
 }, 600_000);
