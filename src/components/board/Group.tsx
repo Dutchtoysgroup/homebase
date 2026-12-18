@@ -165,6 +165,7 @@ export const Group = memo(function Group({
   collapsed,
   onToggle,
   onSaveGroup,
+  onReorder,
   onDeleteGroup,
   canMoveTo,
   archived,
@@ -179,6 +180,7 @@ export const Group = memo(function Group({
   locked: boolean;
   collapsed: boolean;
   onToggle: () => void;
+  onReorder?: (from: string, to: string) => void;
   onSaveGroup?: (patch: Partial<Option>) => void;
   onDeleteGroup?: () => void;
   canMoveTo: (groupId: string) => boolean;
@@ -187,6 +189,8 @@ export const Group = memo(function Group({
   /** Groepen onder de eerste pas tekenen als ze in beeld komen. */
   deferTable?: boolean;
 }) {
+  const [groupTarget, setGroupTarget] = useState(false);
+  const groupType = "application/x-homebase-group";
   const [over, setOver] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -264,8 +268,31 @@ export const Group = memo(function Group({
   const menuKey = `${buttons.map((b) => b.id + b.label).join(",")}|${h.current.moveTargets.map((g) => g.id + g.name).join(",")}|${group.archive ? 1 : 0}`;
 
   return (
-    <section className={`mb-group g-${group.color}`} aria-label={group.name} onFocusCapture={pending ? reveal : undefined}>
+    <section className={`mb-group g-${group.color}${groupTarget ? " mb-group-target" : ""}`} aria-label={group.name} onFocusCapture={pending ? reveal : undefined}
+      onDragOverCapture={(e) => {
+        if (!onReorder || !e.dataTransfer.types.includes(groupType)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        setGroupTarget(true);
+      }}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setGroupTarget(false);
+      }}
+      onDropCapture={(e) => {
+        if (!onReorder || !e.dataTransfer.types.includes(groupType)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setGroupTarget(false);
+        onReorder(e.dataTransfer.getData(groupType), group.id);
+      }}>
       <header className="mb-group-head">
+        {onReorder && <span className="mb-group-grip" draggable title={t("groep.slepen")}
+          onDragStart={(e) => {
+            e.stopPropagation();
+            e.dataTransfer.setData(groupType, group.id);
+            e.dataTransfer.effectAllowed = "move";
+          }} onDragEnd={() => setGroupTarget(false)}><GripVertical size={16} aria-hidden /></span>}
         <button type="button" className="icon-btn" aria-expanded={!collapsed} aria-label={collapsed ? `${group.name} openklappen` : `${group.name} dichtklappen`} onClick={onToggle}>
           {collapsed ? <ChevronRight aria-hidden /> : <ChevronDown aria-hidden />}
         </button>

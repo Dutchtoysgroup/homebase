@@ -1335,6 +1335,9 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 .mb-search input { border: 0 !important; background: none !important; box-shadow: none !important; height: 26px !important; padding: 0 !important; width: 160px; font-size: 13.5px; }
 
 .mb-group { gap: 6px; }
+.mb-group-grip { display: inline-flex; cursor: grab; color: var(--muted-foreground); }
+.mb-group-grip:active { cursor: grabbing; }
+.mb-group-target > .mb-group-head { outline: 2px dashed var(--g); border-radius: 6px; }
 .mb-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; }
 .mb-group-head .icon-btn { color: var(--g); }
 .mb-group-name { min-width: 0; overflow-wrap: anywhere; margin: 0; font-size: 17px; font-weight: 600; color: var(--g); cursor: default; letter-spacing: -0.01em; }

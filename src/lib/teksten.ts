@@ -1436,6 +1436,8 @@ const nl = {
   "dashboard.aan": "Staat nu als dashboard bij Borden.",
   "dashboard.uit": "Staat niet meer bij Borden.",
   "dashboard.naarBorden": "Naar Borden",
+  "groep.slepen": "Sleep om de groep te verplaatsen",
+  "groep.ongeldig": "Deze groep kan niet naar die plek.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

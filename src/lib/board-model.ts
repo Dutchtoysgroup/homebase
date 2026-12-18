@@ -12,7 +12,7 @@
  * - Wie volledige toegang tot het bord heeft, ziet en bewerkt alles en beheert de regels.
  * - Een verborgen kolom of groep verdwijnt op de server uit alles wat je krijgt (schema, rijen, API, zoeken, taken).
  */
-import { withOneDeadline, type DbSchema, type Property, type Props, type Row } from "./db-model";
+import { withOneDeadline, type DbSchema, type Option, type Property, type Props, type Row } from "./db-model";
 
 export const RULE_TARGETS = ["column", "group"] as const;
 export type RuleTarget = (typeof RULE_TARGETS)[number];
@@ -237,4 +237,16 @@ function mergeGroups(cur: Property, next: Property, perms: BoardPerms, protected
 /** Een regel die niets beperkt, hoeft niet bewaard te worden. */
 export function isEmptyRule(r: Pick<BoardRule, "viewers" | "editors">) {
   return r.viewers === null && r.editors === null;
+}
+
+/** Zet een groep op de plek van de doelgroep. Archief en beschermde groepen houden hun plaats. */
+export function moveGroup(groups: Option[], from: string, to: string, locked: readonly string[] = []): Option[] {
+  const movable = (g: Option) => !g.archive && !locked.includes(g.id);
+  const order = groups.filter(movable);
+  const a = order.findIndex(g => g.id === from);
+  const b = order.findIndex(g => g.id === to);
+  if (a < 0 || b < 0 || a === b) return groups;
+  order.splice(b, 0, ...order.splice(a, 1));
+  let i = 0;
+  return groups.map(g => movable(g) ? order[i++]! : g);
 }

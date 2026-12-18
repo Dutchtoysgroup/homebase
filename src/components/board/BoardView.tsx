@@ -15,7 +15,7 @@ import { showToast } from "@/components/Toast";
 import { restoreDatabaseRow } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { Group } from "./Group";
-import { itemNameOf } from "@/lib/board-model";
+import { itemNameOf, moveGroup } from "@/lib/board-model";
 import { boardTabs, draftDiffers, newBoardView, nextHeaderSort, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
 import { BoardSearch, ViewTabs, Werkbalk } from "./Toolbar";
 import { BoardHeader, type BoardHeaderProps } from "./BoardHeader";
@@ -426,6 +426,11 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
   const saveGroups = (options: Option[]) =>
     api.saveSchema({ ...schema, properties: schema.properties.map((p) => (p.id === groupProp.id ? { ...p, options } : p)) });
 
+  const reorder = (from: string, to: string) => {
+    const next = moveGroup(groups, from, to, access.manage ? [] : access.lockedGroups);
+    if (next !== groups) void saveGroups(next);
+  };
+
   const addGroup = () => {
     const used = new Set(groups.map((g) => g.color));
     const color = COLORS.find((c) => !used.has(c) && c !== "gray") ?? "blue";
@@ -575,6 +580,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
               groupProp={regroupBy}
               rows={rowsIn}
               deferTable={gi > 0}
+            onReorder={data.canEditSchema && (access.manage || !lockedGroups.has(g.id)) && liveGroups.length > 1 ? reorder : undefined}
               allGroups={regroupBy.options ?? []}
               editable={data.canEdit}
               schemaEditable={false}
@@ -593,6 +599,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
             groupProp={groupProp}
             rows={rowsByGroup.get(g.id) ?? EMPTY_ROWS}
             deferTable={gi > 0}
+            onReorder={data.canEditSchema && (access.manage || !lockedGroups.has(g.id)) && liveGroups.length > 1 ? reorder : undefined}
             allGroups={liveGroups}
             editable={data.canEdit && !roGroups.has(g.id)}
             schemaEditable={data.canEditSchema && (access.manage || !lockedGroups.has(g.id))}

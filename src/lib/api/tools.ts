@@ -17,6 +17,8 @@ import { can } from "@/lib/permissions";
 import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
+import { moveGroup } from "@/lib/board-model";
+import { t as translate } from "@/lib/teksten";
 import { COLORS, subitemProperty, type Props } from "@/lib/db-model";
 import { canBeRequired, MAX_REQUIRED, missingRequired, requiredColumns, toggleRequired } from "@/lib/required-fields";
 import { similarTitles } from "@/lib/similar-titles";
@@ -736,6 +738,21 @@ export const TOOLS: Tool[] = [
         ...(current.board ? { board: { ...current.board, ...board } } : {}),
         ...(i.schema.schedule ? { schedule: { ...current.schedule, ...i.schema.schedule } } : {}),
       });
+    },
+  }),
+  tool({
+    name: "move_board_group",
+    description: "Verplaats een bordgroep naar de positie van een andere groep. Geef de groep-id’s uit get_database. Archiefgroepen blijven staan.",
+    input: z.object({ databaseId: uuid, groupId: z.string().min(1), targetId: z.string().min(1) }),
+    write: true,
+    run: async (user, { databaseId, groupId, targetId }) => {
+      const { schema, board, canEditSchema } = await dbs.getDatabase(user, databaseId);
+      const group = schema.properties.find(p => p.id === schema.board?.groupProperty);
+      if (!board || !canEditSchema || !group?.options) throw new AccessError(translate("groep.ongeldig"));
+      const options = moveGroup(group.options, groupId, targetId, board.manage ? [] : board.lockedGroups);
+      if (options === group.options) throw new AccessError(translate("groep.ongeldig"));
+      await dbs.saveSchema(user, databaseId, { ...schema, properties: schema.properties.map(p => p === group ? { ...p, options } : p) }, schema);
+      return { groups: options.map(o => o.id) };
     },
   }),
   tool({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { itemNameOf } from "@/lib/board-model";
+import { itemNameOf, moveGroup } from "@/lib/board-model";
 import { boardTabs, draftDiffers, groupCounts, newBoardView, nextHeaderSort, pickTab, regroupOptions, sortDir, withDraft } from "@/components/board/board-model";
 import { sortedSubitems, type Row, type DbSchema, type View } from "@/lib/db-model";
 import { dbSchemaSchema } from "@/lib/db-validation";
@@ -152,4 +152,13 @@ it("sorteert alleen binnen het hoofditem, ook bij aparte deadlinekolommen (#56)"
   const sorted = sortedSubitems(rows, { type: "relation", name: "Hoofditem", id: "ref" }, s, s.views[0]!, { today: "", me: "" });
   expect(sorted.get("a")?.map(r => r.id)).toEqual(["4","2","1"]);
   expect(sorted.get("b")?.map(r => r.id)).toEqual(["3"]);
+});
+
+it("verplaatst groepen in beide richtingen met vaste archief- en beschermde plekken (#60)", () => {
+  const groups = ["a","b","c","d","e"].map(id => ({ id, name: id, color: "red" as const, archive: id === "b" }));
+  const next = moveGroup(groups, "a", "e", ["c"]);
+  expect(next.map(g => g.id)).toEqual(["d","b","c","e","a"]);
+  expect(moveGroup(next, "a", "d", ["c"])).toEqual(groups);
+  expect(moveGroup(groups, "b", "a")).toBe(groups);
+  expect(moveGroup(groups, "c", "a", ["c"])).toBe(groups);
 });
