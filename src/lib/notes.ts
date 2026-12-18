@@ -50,7 +50,7 @@ import {
   noteLabelsProperty,
   noteParentProperty,
   subtasksByParent,
-  topLevel,
+  noteCounts,
 } from "./notes-model";
 
 /**
@@ -294,16 +294,13 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
   const listProp = noteListProperty(data.schema, view);
   const options = listProp?.options ?? [];
   const folders = listProp?.folders ?? [];
-  const loaded = [
+  const items = [
     ...notesItems(data.schema, view, data.rows),
     ...(todo ? todoItems(todo.schema, todo.rows, TODO_LIST, todo.id) : []),
     ...(calendar ? todoItems(calendar.schema, calendar.rows, CALENDAR_LIST, calendar.id) : []),
     ...assigned,
     ...shared.items,
-  ];
-  // Herinneringen zijn persoonlijk (R8).
-  const mine = await remindersFor(user.id, loaded.map((i) => i.id));
-  const items = loaded.map((i) => ({ ...i, reminder: mine[i.id] ?? null, ...(shared.mine[i.id] ? { sharedWith: shared.mine[i.id] } : {}) }));
+  ].map(i => shared.mine[i.id] ? { ...i, sharedWith: shared.mine[i.id] } : i);
   const today = localToday();
   const extraLists = [
     ...(todo ? [{ key: TODO_LIST, name: todo.title || "To Do" }] : []),
@@ -342,6 +339,10 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
   const found = filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id))
     .filter((i) => (q ? i.title.toLowerCase().includes(q) || (previews[i.id] ?? "").toLowerCase().includes(q) : true))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt.localeCompare(a.updatedAt));
+  const result = found.slice(0, opts.limit ?? 100);
+  // Voor het filter en de tellers zijn geen herinneringen nodig.
+  const mine = await remindersFor(user.id, result.map(i => i.id));
+  const counts = noteCounts(items, today, options);
   const subtasks = subtasksByParent(items);
   const titleOf = new Map(items.map((i) => [i.id, i.title || "Naamloos"]));
   const listName = (i: NoteItem) =>
@@ -354,18 +355,18 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     title: data.title,
     folders: folders.map((f) => ({ name: f.name, lists: options.filter((o) => o.folder === f.id).map((o) => o.name) })),
     lists: [
-      ...extraLists.map((l) => ({ name: l.name, type: "task" as const, color: null, folder: null, count: items.filter((i) => i.listId === l.key && !i.done).length })),
+      ...extraLists.map((l) => ({ name: l.name, type: "task" as const, color: null, folder: null, count: counts[l.key] ?? 0 })),
       ...options.map((o) => ({
         name: o.name,
         type: listKind(o),
         color: o.color,
         folder: folders.find((f) => f.id === o.folder)?.name ?? null,
-        count: topLevel(items).filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length,
+        count: counts[`list:${o.id}`] ?? 0,
       })),
     ],
-    labels: labelOptions.map((o) => ({ name: o.name, color: o.color, count: filterItems(items, `label:${o.id}`, today).length })),
+    labels: labelOptions.map((o) => ({ name: o.name, color: o.color, count: counts[`label:${o.id}`] ?? 0 })),
     total: found.length,
-    notes: found.slice(0, opts.limit ?? 100).map((i) => ({
+    notes: result.map((i) => ({
       id: i.id,
       title: i.title || "Naamloos",
       type: i.kind,
@@ -377,7 +378,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
       deadline: i.due,
       done: i.kind === "task" ? i.done : undefined,
       priority: PRIORITY_NAMES[i.priority].toLowerCase(),
-      reminder: i.reminder,
+      reminder: mine[i.id] ?? null,
       repeat: i.repeat ? { rule: formatRepeat(i.repeat), label: repeatLabel(i.repeat, i.due) } : null,
       pinned: i.pinned,
       labels: i.labels?.length ? i.labels.map(labelName).filter((x): x is string => Boolean(x)) : undefined,

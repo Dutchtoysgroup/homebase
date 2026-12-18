@@ -248,6 +248,10 @@ describe("notities en taken: server, API en MCP", () => {
     const all = await listNotes(noa);
     expect(all.folders).toEqual([{ name: "Stage", lists: ["Social"] }]);
     expect(all.lists.find((l) => l.name === "Social")).toMatchObject({ type: "task", color: "pink", folder: "Stage", count: 1 });
+    const first = await listNotes(noa, { limit: 1 });
+    expect(first.notes).toEqual(all.notes.slice(0, 1));
+    expect(first.total).toBe(all.total);
+    expect(first.lists).toEqual(all.lists);
     expect(all.notes[0].id).toBe(idee.id); // vastgezet eerst
     expect(all.notes.find((n) => n.id === idee.id)).toMatchObject({ type: "note", preview: "Sneeuwpop van trampolines" });
     expect((await listNotes(noa, { list: "Stage" })).notes.map((n) => n.id)).toEqual([reel.id]);
