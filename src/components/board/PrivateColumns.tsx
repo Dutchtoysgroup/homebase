@@ -22,7 +22,9 @@ export function usePrivateColumns(boardId: string, initial?: PrivateColumn[]) {
   const load = useCallback(() => {
     const n = ++revision.current;
     privateColumnsAction(boardId).then(cols => {
-      if (revision.current === n) { setFailed(false); setColumns(cols); }
+      if (revision.current !== n) return;
+      setFailed(false);
+      setColumns(prev => JSON.stringify(prev) === JSON.stringify(cols) ? prev : cols);
     }).catch(() => { if (revision.current === n) { setFailed(true); setColumns([]); } });
   }, [boardId]);
   useEffect(() => {

@@ -5,6 +5,7 @@ import { Link2, Pencil, X } from "lucide-react";
 import { listPlacementsAction, placeItemAction, unplaceItemAction } from "@/app/placements";
 import { ItemLink } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
+import { liveConnected, watchPlacements } from "@/components/database/live-client";
 import { ROWS_CHANGED } from "@/components/database/useDatabase";
 import type { Option } from "@/lib/db-model";
 import type { Placement } from "@/lib/placements";
@@ -14,24 +15,40 @@ export function usePlacements(boardId: string, initial?: Placement[]) {
   const [links, setLinks] = useState<Placement[]>(initial ?? []);
   const [editing, edit] = useState<Placement | "new" | null>(null);
   const latest = useRef(0);
+  const lastRead = useRef(initial ? Date.now() : 0);
+  const hasLinks = useRef(Boolean(initial?.length));
   const reload = useCallback(() => {
     if (document.visibilityState === "hidden") return;
     const id = ++latest.current;
-    listPlacementsAction(boardId).then(next => { if (id === latest.current) setLinks(next); })
-      .catch(() => { if (id === latest.current) setLinks([]); });
+    listPlacementsAction(boardId).then(next => {
+      if (id !== latest.current) return;
+      hasLinks.current = next.length > 0;
+      lastRead.current = Date.now();
+      setLinks(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+    }).catch(() => {
+      if (id !== latest.current) return;
+      lastRead.current = 0;
+      setLinks([]);
+    });
   }, [boardId]);
   useEffect(() => {
     if (!initial) reload();
-    const timer = setInterval(reload, 30000);
+    const stop = watchPlacements(boardId, reload);
+    // De inhoud van een gekoppeld item kan op een ander bord veranderen. Controleer die
+    // elke 30 s. Zonder koppelingen volstaan seintjes, focus en een vangnet voor gemiste wijzigingen.
+    const timer = setInterval(() => {
+      if (hasLinks.current || !liveConnected(boardId) || Date.now() - lastRead.current >= 120_000) reload();
+    }, 30_000);
     window.addEventListener("focus", reload);
     window.addEventListener(ROWS_CHANGED, reload);
     return () => {
       latest.current++;
+      stop();
       clearInterval(timer);
       window.removeEventListener("focus", reload);
       window.removeEventListener(ROWS_CHANGED, reload);
     };
-  }, [reload, initial]);
+  }, [boardId, reload, initial]);
   return { links, edit, editing, reload };
 }
 

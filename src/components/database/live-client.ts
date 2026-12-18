@@ -10,6 +10,7 @@
 type Fn = () => void;
 
 const subs = new Map<string, Set<Fn>>();
+const placementSubs = new Map<string, Set<Fn>>();
 let source: EventSource | null = null;
 let openKey = "";
 let reopenTimer: ReturnType<typeof setTimeout> | null = null;
@@ -19,7 +20,9 @@ let seenReady = false;
 export const liveConnected = (databaseId: string) => connected.has(databaseId);
 
 function notifyAll() {
-  for (const set of subs.values()) for (const fn of set) fn();
+  for (const listeners of [subs, placementSubs]) {
+    for (const set of listeners.values()) for (const fn of set) fn();
+  }
 }
 
 function open() {
@@ -44,14 +47,17 @@ function open() {
     if (seenReady) notifyAll();
     seenReady = true;
   });
-  es.addEventListener("change", (e) => {
-    for (const fn of subs.get((e as MessageEvent<string>).data) ?? []) fn();
-  });
+  for (const [event, listeners] of [["change", subs], ["placements", placementSubs]] as const) {
+    es.addEventListener(event, (e) => {
+      if (source !== es) return;
+      for (const fn of listeners.get((e as MessageEvent<string>).data) ?? []) fn();
+    });
+  }
   es.onerror = () => {
     if (source !== es) return;
     connected.clear();
     // Dicht (bijvoorbeeld 401 of 404): de browser probeert het niet zelf opnieuw. Over een minuut nog eens.
-    if (es.readyState === EventSource.CLOSED && source === es) {
+    if (es.readyState === EventSource.CLOSED) {
       openKey = "";
       reopenTimer ??= setTimeout(open, 60_000);
     }
@@ -77,5 +83,16 @@ export function watchDatabase(databaseId: string, fn: Fn): () => void {
       subs.delete(databaseId);
       scheduleOpen();
     }
+  };
+}
+
+/** Lift mee op de bestaande verbinding van het bord. */
+export function watchPlacements(boardId: string, fn: Fn): () => void {
+  let set = placementSubs.get(boardId);
+  if (!set) placementSubs.set(boardId, (set = new Set()));
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+    if (!set.size) placementSubs.delete(boardId);
   };
 }

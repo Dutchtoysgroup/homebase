@@ -8,6 +8,8 @@ import { pgClient } from "@/db";
  *
  * Er gaat alleen een id mee, geen inhoud: het scherm haalt zelf op wat er veranderde, met de gewone rechtencontrole.
  */
+// Een koppeling wijzigt niet de rijen van het doelbord. Houd het seintje daarvoor apart.
+export const placementChannel = (boardId: string) => `placements:${boardId}`;
 type Listener = (databaseId: string) => void;
 
 interface LiveState {
@@ -61,4 +63,5 @@ export async function subscribeDatabases(ids: string[], fn: Listener): Promise<(
 }
 
 /** Hoeveel schermen er nu meeluisteren (voor tests en de systeemstatus). */
-export const liveListenerCount = () => [...state.listeners.values()].reduce((n, s) => n + s.size, 0);
+export const liveListenerCount = () => [...state.listeners].reduce((n, [id, listeners]) =>
+  id.startsWith("placements:") ? n : n + listeners.size, 0);

@@ -1,7 +1,8 @@
 import "server-only";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
+import { placementChannel } from "./live";
 import { boardPlacements, pages } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { archivedRowIds } from "./archive-sql";
@@ -77,6 +78,7 @@ export async function placeItem(user: CurrentUser, input: z.infer<typeof placeme
       check(existing.groupId);
       await tx.update(boardPlacements).set({ ...values, placedAt: new Date() }).where(where);
     } else await tx.insert(boardPlacements).values(values);
+    await tx.execute(sql`select pg_notify('homebase_db', ${placementChannel(boardId)})`);
     return values;
   });
 }
@@ -90,6 +92,7 @@ export async function unplaceItem(user: CurrentUser, boardId: string, rowId: str
     if (!existing) throw new AccessError();
     check(existing.groupId);
     await tx.delete(boardPlacements).where(where);
+    await tx.execute(sql`select pg_notify('homebase_db', ${placementChannel(boardId)})`);
     return { boardId, rowId };
   });
 }

@@ -1,6 +1,6 @@
 import { routeUser } from "@/lib/session";
 import { batchDatabaseAccess } from "@/lib/access";
-import { subscribeDatabases } from "@/lib/live";
+import { placementChannel, subscribeDatabases } from "@/lib/live";
 
 export const dynamic = "force-dynamic";
 
@@ -42,13 +42,18 @@ export async function GET(req: Request) {
           cleanup();
         }
       };
+      const placements = new Map(allowed.map(id => [placementChannel(id), id]));
       const pending = new Set<string>();
       let flush: ReturnType<typeof setTimeout> | null = null;
       const onChange = (id: string) => {
         pending.add(id);
         flush ??= setTimeout(() => {
           flush = null;
-          for (const p of pending) send(`event: change\ndata: ${p}\n\n`);
+          for (const p of pending) {
+            const boardId = placements.get(p);
+            if (boardId) send(`event: placements\ndata: ${boardId}\n\n`);
+            else send(`event: change\ndata: ${p}\n\n`);
+          }
           pending.clear();
         }, COALESCE_MS);
       };
@@ -70,7 +75,7 @@ export async function GET(req: Request) {
       };
       req.signal.addEventListener("abort", () => cleanup());
       try {
-        off = await subscribeDatabases(allowed, onChange);
+        off = await subscribeDatabases([...allowed, ...placements.keys()], onChange);
       } catch {
         send("event: unavailable\ndata: \n\n");
         cleanup();

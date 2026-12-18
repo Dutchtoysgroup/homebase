@@ -1,7 +1,8 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/live/route";
 import { createPage, ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase } from "@/lib/databases";
+import { listPlacements, placeItem, unplaceItem } from "@/lib/placements";
+import { createDatabase, createRow, getDatabase } from "@/lib/databases";
 
 let reader: CurrentUser;
 let owner: CurrentUser;
@@ -37,4 +38,26 @@ it("volgt per scherm alleen toegankelijke databases, één keer en in de gevraag
     await channel.cancel();
   }
   expect((await stream([privateId, pageId])).status).toBe(404);
+});
+
+it("stuurt bij plaatsen, verplaatsen en losmaken alleen het id van het doelbord", async () => {
+  const { schema } = await getDatabase(owner, shared);
+  const groupId = schema.properties.find(p => p.id === schema.board!.groupProperty)!.options![0].id;
+  const item = await createRow(owner, privateId, { title: "Verborgen bron", props: {} });
+  const response = await stream([shared, privateId]);
+  const channel = response.body!.getReader();
+  const read = async () => new TextDecoder().decode((await channel.read()).value);
+  const signal = `event: placements\ndata: ${shared}\n\n`;
+  try {
+    expect(await read()).toContain(`event: ready\ndata: ${shared}`);
+    for (const position of [0, 1]) {
+      await placeItem(owner, { boardId: shared, groupId, rowId: item.id, position });
+      expect(await read()).toBe(signal);
+      expect(await listPlacements(reader, shared)).toEqual([]);
+    }
+    await unplaceItem(owner, shared, item.id);
+    expect(await read()).toBe(signal);
+  } finally {
+    await channel.cancel();
+  }
 });
