@@ -19,7 +19,7 @@ import { PlacementContext, PlacementDialog, usePlacements } from "./Placements";
 import { PrivateContext, PrivateMenu, usePrivateColumns } from "./PrivateColumns";
 import { Group } from "./Group";
 import { itemNameOf, moveGroup } from "@/lib/board-model";
-import { boardTabs, draftDiffers, newBoardView, nextHeaderSort, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
+import { boardTabs, deferredTables, draftDiffers, newBoardView, nextHeaderSort, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
 import { BoardTools } from "./BoardTools";
 import { BoardSearch, ViewTabs, Werkbalk } from "./Toolbar";
 import { BoardHeader, type BoardHeaderProps } from "./BoardHeader";
@@ -358,6 +358,13 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     return map;
   }, [regroupBy, visible]);
 
+  const deferred = useMemo(() => {
+    if (regroupBy && regroupRows) {
+      return deferredTables([...(regroupBy.options ?? []).map(g => g.id), ""], regroupRows, collapsed, true);
+    }
+    return deferredTables(liveGroups.map(g => g.id), rowsByGroup, collapsed, false);
+  }, [liveGroups, rowsByGroup, regroupBy, regroupRows, collapsed]);
+
   const onExpand = useCallback(
     (rowId: string) =>
       setExpanded((cur) => {
@@ -590,7 +597,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
           {view.type === "board" && <KanbanView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
           {view.type === "calendar" && <CalendarView api={api} schema={schema} view={view} rows={calendarRows} people={data.people} editable={data.canEdit && calendarRows === visible} ctx={ctx} />}
         </Suspense>
-        {view.type === "table" && regroupBy && regroupRows && [...(regroupBy.options ?? []), { id: "", name: `Zonder ${regroupBy.name.toLowerCase()}`, color: "gray" as const }].map((g, gi) => {
+        {view.type === "table" && regroupBy && regroupRows && [...(regroupBy.options ?? []), { id: "", name: `Zonder ${regroupBy.name.toLowerCase()}`, color: "gray" as const }].map((g) => {
           const rowsIn = regroupRows.get(g.id) ?? [];
           // Zoals in Monday: alleen groepen met items.
           if (!rowsIn.length) return null;
@@ -601,7 +608,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
               group={g}
               groupProp={regroupBy}
               rows={rowsIn}
-              deferTable={gi > 0}
+              deferTable={deferred.has(g.id)}
               allGroups={regroupBy.options ?? []}
               editable={data.canEdit}
               schemaEditable={false}
@@ -612,14 +619,14 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
             />
           );
         })}
-        {view.type === "table" && !regroupBy && liveGroups.map((g, gi) => (
+        {view.type === "table" && !regroupBy && liveGroups.map((g) => (
           <Group
             key={g.id}
             {...shared}
             group={g}
             groupProp={groupProp}
             rows={rowsByGroup.get(g.id) ?? EMPTY_ROWS}
-            deferTable={gi > 0}
+            deferTable={deferred.has(g.id)}
             onReorder={movableGroups.length > 1 && movableGroups.includes(g) ? reorder : undefined}
             movableGroups={movableGroups}
             allGroups={liveGroups}

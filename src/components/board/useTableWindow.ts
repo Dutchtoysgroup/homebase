@@ -2,14 +2,17 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Row } from "@/lib/db-model";
+import { LARGE } from "./board-model";
 
 const HEIGHT = 38; // .mb-table td
 const BATCH = 5;
 const FIRST = 20;
-export const LARGE = 25; // Grotere groepen hebben een eigen verticale schuifbalk.
 
-/** Onder de eerste groep krijgt een grote tabel alvast haar definitieve hoogte. De kolomkoppen
- * en cellen hoeven pas te bestaan als de groep in beeld komt of de focus krijgt. */
+/** Geschatte ruimte van kop, rijen, invoerregel en totalen bij de standaard rijhoogte. */
+export function tableHeight(rows: number, canAdd: boolean, summary: boolean) {
+  return 35 + rows * HEIGHT + (canAdd ? 36 : 0) + (summary ? 39 : 0);
+}
+
 export function useTableReady(defer: boolean) {
   const [ready, setReady] = useState(false);
   const placeholder = useRef<HTMLDivElement>(null);
@@ -27,7 +30,7 @@ export function useTableReady(defer: boolean) {
     observer.observe(el);
     return () => observer.disconnect();
   }, [pending]);
-  return { pending, placeholder, reveal: () => setReady(true) };
+  return { pending, placeholder, reveal: ready ? undefined : () => setReady(true) };
 }
 
 /** Het eerste item dat tot voorbij y loopt. */

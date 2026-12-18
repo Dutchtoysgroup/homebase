@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { itemNameOf, moveGroup } from "@/lib/board-model";
-import { boardTabs, draftDiffers, groupCounts, newBoardView, nextHeaderSort, pickTab, regroupOptions, sortDir, withDraft } from "@/components/board/board-model";
+import { boardTabs, deferredTables, draftDiffers, groupCounts, newBoardView, nextHeaderSort, pickTab, regroupOptions, sortDir, withDraft } from "@/components/board/board-model";
 import { sortedSubitems, type Row, type DbSchema, type View } from "@/lib/db-model";
 import { dbSchemaSchema } from "@/lib/db-validation";
 
@@ -167,4 +167,16 @@ it("verplaatst groepen in beide richtingen met vaste archief- en beschermde plek
   expect(moveGroup(next, "a", "d", ["c"])).toEqual(groups);
   expect(moveGroup(groups, "b", "a")).toBe(groups);
   expect(moveGroup(groups, "c", "a", ["c"])).toBe(groups);
+});
+
+it("stelt kleine tabellen buiten beeld uit en houdt zoekresultaten en de eerste open groep bereikbaar", () => {
+  const ids = Array.from({ length: 50 }, (_, i) => String(i));
+  const rows = new Map(ids.map(id => [id, Array<Row>(20)]));
+  expect([...deferredTables(ids, rows, new Set(), false)]).toEqual(ids.slice(1));
+  expect([...deferredTables(ids, rows, new Set(["0"]), false)]).toEqual(ids.slice(2));
+  rows.delete("0");
+  expect([...deferredTables(ids, rows, new Set(["rg-1"]), true)]).toEqual(ids.slice(3));
+  const found = deferredTables(ids, new Map([["49", Array<Row>(1)]]), new Set(), false);
+  expect(found.has("48")).toBe(true);
+  expect(found.has("49")).toBe(false);
 });

@@ -24,7 +24,7 @@ import { usePlacedRows } from "./Placements";
 import { PrivateCells, PrivateCols, PrivateHeaders, PRIVATE_WIDTH, usePrivateCount } from "./PrivateColumns";
 import { useGrid } from "./grid";
 import { AddItemInput, type SimilarItem } from "./AddItemInput";
-import { LARGE, useTableReady, useTableWindow } from "./useTableWindow";
+import { tableHeight, useTableReady, useTableWindow } from "./useTableWindow";
 
 /** Eén groep van een bord: de kop, de items als regels, slepen, en het menu per item. */
 
@@ -203,7 +203,7 @@ export const Group = memo(function Group({
   const privateCount = usePrivateCount();
   const colSpan = columns.length + 3 + privateCount;
   const open = !collapsed && archived === undefined;
-  const { pending, placeholder, reveal } = useTableReady(Boolean(deferTable && open && rows.length > LARGE));
+  const { pending, placeholder, reveal } = useTableReady(Boolean(deferTable && open));
   const count = archived ?? (rows.length + placed.total);
   const titleWidth = widths.title === undefined ? "var(--item-width, 340px)" : `${widths.title}px`;
   const otherWidth = HANDLE_W + privateCount * PRIVATE_WIDTH + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
@@ -215,7 +215,7 @@ export const Group = memo(function Group({
   const grid = useGrid({ api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined });
   const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active?.r, placed.positions);
   const canAdd = Boolean(editable && group.id);
-  const summary = open && !pending && rows.length > 0 && columns.some((c) =>
+  const summary = open && (!pending || !tall) && rows.length > 0 && columns.some((c) =>
     ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id])),
   );
   const tableRows = rowCount === undefined ? undefined : rowCount + Number(canAdd) + Number(summary);
@@ -275,7 +275,7 @@ export const Group = memo(function Group({
   const menuKey = `${buttons.map((b) => b.id + b.label).join(",")}|${h.current.moveTargets.map((g) => g.id + g.name).join(",")}|${group.archive ? 1 : 0}`;
 
   return (
-    <section className={`mb-group g-${group.color}${groupTarget ? " mb-group-target" : ""}`} aria-label={group.name} onFocusCapture={pending ? reveal : undefined}
+    <section className={`mb-group g-${group.color}${groupTarget ? " mb-group-target" : ""}`} aria-label={group.name} onFocusCapture={reveal}
       onDragOverCapture={(e) => {
         if (!onReorder || !e.dataTransfer.types.includes(groupType)) return;
         e.preventDefault();
@@ -403,7 +403,8 @@ export const Group = memo(function Group({
       {!collapsed && archived !== undefined && (
         <p className="muted mb-loading" role="status">{archived ? "Items laden…" : "Deze groep is leeg."}</p>
       )}
-      {pending && <div ref={placeholder} className="mb-table-placeholder" aria-busy="true" />}
+      {pending && <div ref={placeholder} className="mb-table-placeholder" aria-busy="true"
+        style={tall ? undefined : { height: tableHeight(rows.length + placed.total, canAdd, summary) }} />}
       {open && !pending && (
         <div ref={container} className={tall ? "mb-scroll is-tall" : "mb-scroll"}
           style={{ "--mb-frozen": `calc(${HANDLE_W}px + ${titleWidth})` } as CSSProperties}>
