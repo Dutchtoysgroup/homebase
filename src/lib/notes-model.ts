@@ -292,6 +292,35 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
   return items.filter(open);
 }
 
+/** Tellers voor de zijbalk. Doorloop de open hoofdtaken en notities één keer voor
+ * alle labels, lijsten en mappen, ook wanneer iemand tientallen labels heeft. */
+export function noteCounts(items: NoteItem[], today: string, lists: Pick<Option, "id" | "folder">[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  const open = filterItems(items, "all", today);
+  for (const { key } of SMART_LISTS) {
+    // Vandaag en de komende week tonen ook subtaken met een eigen deadline.
+    const pool = key === "today" || key === "week" ? items : open;
+    counts[key] = key === "done" ? 0 : key === "all" ? open.length : filterItems(pool, key, today).length;
+  }
+  const folderByList = new Map(lists.map(o => [o.id, o.folder]));
+  const add = (key: string) => { counts[key] = (counts[key] ?? 0) + 1; };
+  for (const item of open) {
+    if (item.listId !== null) {
+      add(`list:${item.listId}`);
+      const folder = folderByList.get(item.listId);
+      if (folder) add(`folder:${folder}`);
+    }
+    if (item.labels?.length) {
+      for (const label of new Set(item.labels)) add(`label:${label}`);
+    }
+  }
+  // De oudere To Do en Kalender tellen alle open regels uit hun eigen bron.
+  for (const item of items) {
+    if (!item.done && (item.listId === TODO_LIST || item.listId === CALENDAR_LIST)) add(item.listId);
+  }
+  return counts;
+}
+
 /** Alles behalve subtaken waarvan de hoofdtaak er (nog) is. */
 export function topLevel(items: NoteItem[]): NoteItem[] {
   if (!items.some((i) => i.parentId)) return items;

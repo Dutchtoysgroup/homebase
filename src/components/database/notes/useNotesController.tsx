@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as Y from "yjs";
 import { Columns3, CalendarDays, List as ListIcon, MoreHorizontal, SquareCheckBig } from "lucide-react";
 import { addDays, dayKey, firstOfType, newId, noteListProperty, notesViewOf, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
-import { LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, topLevel, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
+import { LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
 import type { PageLink } from "@/lib/page-links";
 import { completeNoteTask, myRemindersAction, openNote, setReminderAction, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
@@ -179,7 +179,6 @@ export function useNotesController(props: NotesProps) {
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   // Subtaken (#36): per hoofdtaak, en de lijsten tellen alleen wat er los in staat.
   const subtasks = useMemo(() => subtasksByParent(items), [items]);
-  const looseItems = useMemo(() => topLevel(items), [items]);
   const apiOf = (i: NoteItem) => srcOf(i)?.api ?? api;
   const editableOf = useCallback((i: NoteItem) => (i.source === "todo" ? Boolean(srcOf(i)?.editable) : remote(i) ? i.editable === true : editable), [srcOf, remote, editable]);
   const textOf = useCallback(
@@ -210,15 +209,7 @@ export function useNotesController(props: NotesProps) {
   const sort: Sort = sorts[list] ?? (contextKind === "note" ? legacySort : null) ?? behaviour.sort;
   const setSort = (s: Sort) => setSorts((x) => ({ ...x, [list]: s }));
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const s of SMART_LISTS) c[s.key] = s.key === "done" ? 0 : filterItems(items, s.key, today).length;
-    for (const o of options) c[`list:${o.id}`] = looseItems.filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length;
-    for (const f of folders) c[`folder:${f.id}`] = filterItems(items, `folder:${f.id}`, today, folderLists).length;
-    for (const l of labelOptions) c[`label:${l.id}`] = filterItems(items, `label:${l.id}`, today).length;
-    for (const x of sources) c[x.listId] = items.filter((i) => i.listId === x.listId && !i.done).length;
-    return c;
-  }, [items, looseItems, options, folders, labelOptions, today, folderLists, sources]);
+  const counts = useMemo(() => noteCounts(items, today, options), [items, today, options]);
 
   // De open notitie houdt zijn plek in de lijst zolang hij open is.
   const frozen = useRef<{ id: string; at: string } | null>(null);

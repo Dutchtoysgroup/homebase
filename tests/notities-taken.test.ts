@@ -7,6 +7,7 @@ import {
   dueColumns,
   dueState,
   filterItems,
+  noteCounts,
   formatRepeat,
   nextDue,
   parseQuickAdd,
@@ -85,6 +86,25 @@ describe("notities en taken: model", () => {
     expect(parseQuickAdd("morgen", TODAY)).toEqual({ title: "morgen", day: null });
     expect(parseQuickAdd("Morgenster ontwerp", TODAY)).toEqual({ title: "Morgenster ontwerp", day: null });
     expect(parseQuickAdd("Reel 32-13", TODAY)).toEqual({ title: "Reel 32-13", day: null });
+  });
+
+  it("telt labels en mappen per losse notitie en neemt subtaken met een deadline mee in Vandaag", () => {
+    const items = [
+      item({ id: "hoofd", listId: "a", labels: ["x", "x", "y"], sharedWith: ["Kim"] }),
+      item({ listId: "b", labels: ["x"], parentId: "hoofd", kind: "task", due: TODAY }),
+      item({ listId: "b", labels: ["x"], parentId: "weg", kind: "task", pinned: true }),
+      item({ listId: "a", labels: ["x"], kind: "task", done: true }),
+      item({ source: "todo", listId: "todo", kind: "task", due: "2026-12-03" }),
+      item({ source: "assigned", kind: "task" }),
+    ];
+    const counts = noteCounts(items, TODAY, [{ id: "a", folder: "f" }, { id: "b", folder: "f" }]);
+    expect(counts).toMatchObject({
+      all: 4, today: 1, week: 2, pinned: 1, done: 0, shared: 1, assigned: 1, todo: 1,
+      "list:a": 1, "list:b": 1, "folder:f": 2, "label:x": 2, "label:y": 1,
+    });
+    for (const key of ["today", "week", "all", "shared", "assigned", "pinned", "label:x", "label:y", "folder:f"]) {
+      expect(counts[key]).toBe(filterItems(items, key, TODAY, () => ["a", "b"]).length);
+    }
   });
 
   it("slimme lijsten: vandaag (met te laat), 7 dagen, postvak in, vastgezet, voltooid", () => {
