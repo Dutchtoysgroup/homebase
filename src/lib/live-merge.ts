@@ -26,48 +26,63 @@ export function withSelfRelated(data: DatabaseData): DatabaseData {
  */
 export function applyChanges(data: DatabaseData, ch: DatabaseChanges): DatabaseData | null {
   if (ch.schemaChanged) return null;
-  // Een stille poll verandert alleen de cursor. Behoud de verwijzingen voor de cellen en de berekende velden.
-  if (!ch.rows.length && !ch.removed.length && !Object.keys(ch.commentCounts).length && !ch.time && !ch.previews) {
-    if (ch.total !== data.rows.length) return null;
-    const old = data.board?.archived ?? {};
+  if (data.rows.length !== ch.total && !ch.rows.length && !ch.removed.length) return null;
+  const merged: DatabaseData = { ...data, cursor: ch.cursor };
+  if (data.board && ch.archived) {
+    const old = data.board.archived ?? {};
     const counts = ch.archived;
-    const same = !counts || (Object.keys(old).length === Object.keys(counts).length && Object.keys(counts).every((k) => old[k] === counts[k]));
-    return {
-      ...data,
-      cursor: ch.cursor,
-      board: same || !data.board ? data.board : { ...data.board, archived: counts },
-    };
+    if (Object.keys(old).length !== Object.keys(counts).length || Object.keys(counts).some(k => old[k] !== counts[k])) {
+      merged.board = { ...data.board, archived: counts };
+    }
   }
+  if (!ch.rows.length && !ch.removed.length && !ch.time && !ch.previews) return merged;
+
   const drop = new Set(ch.removed);
-  const changed = new Map(ch.rows.map((r) => [r.id, r]));
+  const changed = new Map(ch.rows.map(r => [r.id, r]));
   const rows: Row[] = [];
+  let different = false;
+  let reorder = false;
   for (const r of data.rows) {
-    if (drop.has(r.id)) continue;
+    if (drop.has(r.id)) {
+      different = true;
+      continue;
+    }
     const next = changed.get(r.id);
-    rows.push(next ?? r);
+    // Door de overlap van vijf seconden kunnen we dezelfde rij meer dan eens krijgen.
+    if (next && (next.updatedAt !== r.updatedAt || JSON.stringify(next) !== JSON.stringify(r))) {
+      rows.push(next);
+      different = true;
+      if (next.position !== r.position || next.createdAt !== r.createdAt) reorder = true;
+    } else rows.push(r);
     changed.delete(r.id);
   }
   rows.push(...changed.values());
   if (rows.length !== ch.total) return null;
-  const sorted = sortRows(rows);
-
-  const ids = new Set([...ch.rows.map((r) => r.id), ...ch.removed]);
-  const commentCounts = { ...data.commentCounts };
-  for (const id of ids) {
-    if (ch.commentCounts[id]) commentCounts[id] = ch.commentCounts[id];
-    else delete commentCounts[id];
+  if (different || changed.size) {
+    merged.rows = reorder || changed.size ? sortRows(rows) : rows;
+    const self = data.related[data.id];
+    if (self) merged.related = { ...data.related, [data.id]: { ...self, rows: merged.rows } };
   }
-  const merged: DatabaseData = { ...data, rows: sorted, commentCounts, cursor: ch.cursor };
-  if (data.previews) {
+
+  // Reacties en voorbeelden kunnen veranderen zonder dat de velden van de rij veranderen.
+  for (const id of [...ch.rows.map(r => r.id), ...ch.removed]) {
+    const count = ch.commentCounts[id] ?? 0;
+    if (count === (data.commentCounts?.[id] ?? 0)) continue;
+    if (!merged.commentCounts || merged.commentCounts === data.commentCounts) merged.commentCounts = { ...data.commentCounts };
+    if (count) merged.commentCounts[id] = count;
+    else delete merged.commentCounts[id];
+  }
+  const previous = data.previews;
+  if (previous && (ch.removed.some(id => id in previous) || Object.entries(ch.previews ?? {}).some(([id, value]) => value !== previous[id]))) {
     const previews = { ...data.previews, ...ch.previews };
     for (const id of ch.removed) delete previews[id];
     merged.previews = previews;
   }
-  if (data.time) merged.time = { ...data.time, ...ch.time };
-  if (data.board && ch.archived) merged.board = { ...data.board, archived: ch.archived };
-  // Een relatie naar dezelfde database (subitems) gebruikt dezelfde rijen.
-  const self = data.related[data.id];
-  if (self) merged.related = { ...data.related, [data.id]: { ...self, rows: sorted } };
+  const times = data.time;
+  if (times && (ch.removed.some(id => id in times) || Object.entries(ch.time ?? {}).some(([id, value]) => JSON.stringify(times[id]) !== JSON.stringify(value)))) {
+    merged.time = { ...times, ...ch.time };
+    for (const id of ch.removed) delete merged.time[id];
+  }
   return merged;
 }
 

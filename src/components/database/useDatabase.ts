@@ -61,6 +61,8 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
   const [data, setData] = useState<DatabaseData | null>(() => (initial ? withSelfRelated(initial) : null));
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(0);
+  // De cursor gaat ook zonder zichtbare wijzigingen vooruit. Dat hoeft het bord niet opnieuw te tekenen.
+  const cursor = useRef(data?.cursor);
   const dataRef = useRef(data);
   dataRef.current = data;
   const loadedGroups = useRef(new Set<string>());
@@ -89,7 +91,10 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
     }
     try {
       const fresh = withSelfRelated(await getDatabaseData(databaseId, loadOpts()));
-      if (force || (inFlight.current === 0 && !hasPending())) setData(fresh);
+      if (force || (inFlight.current === 0 && !hasPending())) {
+        cursor.current = fresh.cursor;
+        setData(fresh);
+      }
       setError(null);
       setOnlineAgain();
     } catch (e) {
@@ -106,19 +111,24 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
       return;
     }
     const current = dataRef.current;
-    if (!current?.cursor) return reload();
+    const since = cursor.current;
+    if (!current || !since) return reload();
     syncing.current = true;
     syncPending.current = false;
     try {
-      const changes = await getDatabaseChangesAction(databaseId, current.cursor, loadOpts());
+      const changes = await getDatabaseChangesAction(databaseId, since, loadOpts());
       // Intussen zelf iets opgeslagen of opnieuw geladen: dit antwoord is misschien al achterhaald.
-      if (inFlight.current > 0 || dataRef.current !== current) {
+      if (inFlight.current > 0 || dataRef.current !== current || cursor.current !== since) {
         syncPending.current = true;
         return;
       }
       const merged = applyChanges(current, changes);
-      if (merged) setData(merged);
-      else await reload();
+      if (!merged) await reload();
+      else {
+        cursor.current = merged.cursor;
+        const keys = Object.keys(merged) as (keyof DatabaseData)[];
+        if (keys.some(k => k !== "cursor" && merged[k] !== current[k])) setData(merged);
+      }
       setError(null);
       setOnlineAgain();
     } catch (e) {

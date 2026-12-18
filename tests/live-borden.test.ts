@@ -114,6 +114,29 @@ describe("alleen wijzigingen ophalen (R5)", () => {
     expect(nieuw.id).toBeTruthy();
   });
 
+  it("behoudt ongewijzigde rijen bij overlap, ook bij nieuwe reacties en voorbeelden", async () => {
+    const start = await getDatabase(eva, boardId, { lazyArchive: true });
+    const data = { ...start, previews: {} };
+    const row = start.rows[0];
+    const change = {
+      cursor: "volgende", total: data.rows.length, rows: [structuredClone(row)], removed: [],
+      schemaChanged: false, commentCounts: {}, archived: { ...start.board?.archived },
+    };
+    const overlap = applyChanges(data, change)!;
+    expect(overlap.cursor).toBe("volgende");
+    for (const key of ["rows", "related", "previews", "commentCounts", "board"] as const) {
+      expect(overlap[key]).toBe(data[key]);
+    }
+    const comments = applyChanges(data, { ...change, commentCounts: { [row.id]: 2 }, previews: { [row.id]: "Tekst" } })!;
+    expect(comments.rows).toBe(data.rows);
+    expect(comments.commentCounts?.[row.id]).toBe(2);
+    expect(comments.previews?.[row.id]).toBe("Tekst");
+    expect(applyChanges(comments, change)?.commentCounts?.[row.id]).toBeUndefined();
+    expect(data.commentCounts?.[row.id]).toBeUndefined();
+    const edit = applyChanges(data, { ...change, rows: [{ ...row, props: { ...row.props, extra: true } }] });
+    expect(edit?.rows[0].props.extra).toBe(true);
+  });
+
   it("volgt de volgorde na verplaatsen", async () => {
     const start = await getDatabase(eva, boardId, { lazyArchive: true });
     const last = start.rows[start.rows.length - 1];
