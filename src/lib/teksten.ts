@@ -1614,6 +1614,22 @@ const nl = {
   "product.age": "Leeftijd",
   "product.kies": "Kies twee verschillende Homebase-pagina’s of items die je mag lezen.",
   "product.gewijzigd": "Controleer je rechten en vergelijk de documenten opnieuw.",
+  "product.titel": "Productinformatie vergelijken",
+  "product.uitleg": "Kies twee documenten over hetzelfde product. Een lokaal model vergelijkt maten, gewicht, draagvermogen, inhoud, vermogen, leeftijd en garantie. De tekst blijft in Homebase. Het model kan verschillen missen of eigenschappen verwarren.",
+  "product.eerste": "Eerste document",
+  "product.tweede": "Tweede document",
+  "product.andere": "Ander document kiezen",
+  "product.zoek": "Zoek een pagina of item",
+  "product.leeg": "Geen documenten gevonden",
+  "product.vergelijk": "Documenten vergelijken",
+  "product.aantal": "Herkende meetwaarden per document  ·  {links} en {rechts}. Mogelijke verschillen  ·  {aantal} (maximaal 50).",
+  "product.geen": "Geen tegenstrijdige meetwaarden gevonden. Controleer ook de tekst en eventuele varianten.",
+  "product.oordeel": "Controleer de bronpassages. Je oordeel is zichtbaar voor wie beide documenten mag lezen. Om te beoordelen moet je op beide kunnen reageren. De brontekst blijft gelijk.",
+  "product.beoordeling": "Beoordeling",
+  "product.open": "Nog te beoordelen",
+  "product.fout": "Fout",
+  "product.afronding": "Afronding",
+  "product.variant": "Andere variant",
 } as const;
 
 export type TekstKey = keyof typeof nl;

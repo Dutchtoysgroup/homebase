@@ -3727,3 +3727,8 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shot-card summary { cursor: pointer; }
 .shot-card[open] summary { margin-bottom: 10px; }
 .shot-card a { color: var(--accent-foreground); text-decoration: underline; }
+.mb-tool .product-check .tool-pair { align-items: start; }
+.product-check .product-hit { display: grid; gap: 2px; white-space: normal; text-align: left; }
+.product-check .product-hit small { color: var(--muted-foreground); }
+.product-check .tool-pair p { margin: 6px 0; }
+.product-check .tool-pair a { text-decoration: underline; font-size: 13px; }

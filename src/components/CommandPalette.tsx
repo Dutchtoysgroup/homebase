@@ -35,6 +35,7 @@ const HIT_ICONS: Record<HitType, React.ReactNode> = {
 };
 
 const COMMANDS: Item[] = [
+  { key: "c-product", label: t("product.titel"), icon: <FileText aria-hidden />, href: "/productcontrole" },
   { key: "c-vastleggen", label: t("snel.titel"), icon: <StickyNote aria-hidden />, href: "/vastleggen" },
   { key: "c-mijn-werk", label: "Mijn werk", icon: <ListChecks aria-hidden />, href: "/mijn-werk" },
   { key: "c-inbox", label: "Inbox", icon: <Inbox aria-hidden />, href: "/inbox" },
