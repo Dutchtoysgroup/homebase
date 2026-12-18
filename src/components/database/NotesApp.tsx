@@ -5,7 +5,8 @@ import { WorkspaceLink } from "@/components/Preload";
 import { useCallback, useMemo, useState } from "react";
 import { notesViewOf } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
-import { unpackList, type ListData } from "@/lib/list-transfer";
+import type { ListSnapshot } from "@/lib/list-snapshot";
+import { useListSnapshot } from "@/components/useListSnapshot";
 import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
 import { CALENDAR_LIST, TODO_LIST, type NoteItem } from "@/lib/notes-model";
 import { getAssignedTasks, getSharedNotes, refreshPersonalNotes, setShowAssigned, setTodoItem } from "@/app/actions";
@@ -16,10 +17,8 @@ import { showToast } from "@/components/Toast";
 
 const EMPTY = "00000000-0000-0000-0000-000000000000";
 
-// Bij dezelfde JSON-gegevens de bestaande verwijzingen behouden. Grote takenlijsten
-// komen al als tekenreeks binnen en hoeven dan ook niet opnieuw uitgepakt te worden.
+// Bij dezelfde gedeelde notities de bestaande verwijzingen behouden.
 function keepIfEqual<T>(before: T, next: T): T {
-  if (typeof before === "string" || typeof next === "string") return next;
   return JSON.stringify(before) === JSON.stringify(next) ? before : next;
 }
 
@@ -47,7 +46,7 @@ export function NotesApp({
   todo: InitialBoard | null;
   calendar: InitialBoard | null;
   extraPreviews?: Record<string, string>;
-  assigned: ListData<NoteItem>;
+  assigned: ListSnapshot<NoteItem>;
   /** Gedeelde notities (met jou gedeeld, en welke van je eigen items gedeeld zijn). */
   shared: { items: NoteItem[]; mine: Record<string, string[]> };
   showAssigned: boolean;
@@ -82,16 +81,15 @@ export function NotesApp({
 
   // Toegewezen taken: van de server (ze staan in allerlei databases), elke minuut en bij terugkomen bijgewerkt.
   const [show, setShow] = useState(showInitial);
-  const [packedAssigned, setAssigned] = useState(assignedInitial);
-  const assigned = useMemo(() => unpackList(packedAssigned), [packedAssigned]);
+  const { items: assigned, begin: beginAssigned } = useListSnapshot(assignedInitial);
   const reloadAssigned = useCallback(async () => {
     try {
-      const next = await getAssignedTasks();
-      setAssigned(prev => keepIfEqual(prev, next));
+      const request = beginAssigned();
+      request.apply(await getAssignedTasks(request.version));
     } catch {
       /* volgende keer opnieuw */
     }
-  }, []);
+  }, [beginAssigned]);
   const onToggle = useCallback(
     async (on: boolean) => {
       setShow(on);
@@ -125,11 +123,12 @@ export function NotesApp({
     }
   }, [applyShared]);
   const refreshSources = useCallback(async () => {
-    const { assigned, shared, reminders } = await refreshPersonalNotes(show);
-    if (assigned !== null) setAssigned(prev => keepIfEqual(prev, assigned));
+    const request = beginAssigned();
+    const { assigned, shared, reminders } = await refreshPersonalNotes(show, request.version);
+    request.apply(assigned);
     if (shared) applyShared(shared);
     return reminders;
-  }, [applyShared, show]);
+  }, [beginAssigned, applyShared, show]);
   const sharedSource = useMemo<SharedSource | undefined>(() =>
     personal ? { items: shared.items, mine: shared.mine, previews: { ...extraPreviews, ...sharedPreviews }, reload: reloadShared } : undefined,
     [personal, shared, extraPreviews, sharedPreviews, reloadShared]);

@@ -9,7 +9,6 @@ import { db } from "@/db";
 import { packBoard, packRelated } from "@/lib/board-transfer";
 import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
 import { changedList, listSnapshot } from "@/lib/list-snapshot";
-import { packList } from "@/lib/list-transfer";
 import { users } from "@/db/schema";
 import { signIn, signOut } from "@/auth";
 import { requireRealUser, requireUser } from "@/lib/session";
@@ -409,22 +408,22 @@ async function sharedWithPreviews(user: access.CurrentUser) {
 }
 
 /** Notities & taken: de toegewezen taken opnieuw ophalen (borden en gedeelde databases). */
-export async function getAssignedTasks() {
-  return assignedForNotes(await requireUser());
+export async function getAssignedTasks(previous?: string) {
+  return assignedForNotes(await requireUser(), previous);
 }
 
-async function assignedForNotes(user: access.CurrentUser) {
+async function assignedForNotes(user: access.CurrentUser, previous?: string) {
   const { getSettings } = await import("@/lib/settings");
-  if (!(await getSettings(user)).showAssigned) return [];
-  return packList(await (await import("@/lib/notes")).assignedItems(user));
+  const items = (await getSettings(user)).showAssigned ? await (await import("@/lib/notes")).assignedItems(user) : [];
+  return changedList(items, previous);
 }
 
 /** Bij focus en elke minuut één verzoek. Houd bij een tijdelijke fout alleen
  * de vorige gegevens van dat onderdeel vast. Een lege lijst is wél een update. */
-export async function refreshPersonalNotes(includeAssigned: boolean) {
+export async function refreshPersonalNotes(includeAssigned: boolean, previous?: string) {
   const user = await requireUser();
   const [assigned, shared, reminders] = await Promise.all([
-    z.boolean().parse(includeAssigned) ? assignedForNotes(user).catch(() => null) : null,
+    z.boolean().parse(includeAssigned) ? assignedForNotes(user, previous).catch(() => null) : null,
     sharedWithPreviews(user).catch(() => null),
     import("@/lib/reminders").then(m => m.remindersFor(user.id)).catch(() => null),
   ]);
