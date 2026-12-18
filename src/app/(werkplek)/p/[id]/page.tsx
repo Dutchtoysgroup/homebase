@@ -13,7 +13,7 @@ import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { packBoard, packRelated } from "@/lib/board-transfer";
 import { getDatabaseForView, getRowContext } from "@/lib/databases";
-import { subtasksOf } from "@/lib/notes";
+import { subtasksForPage } from "@/lib/notes";
 import { isBoard as isBoardSchema } from "@/lib/board-model";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_LABELS } from "@/lib/page-templates";
@@ -118,7 +118,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     boardPage && !page.deletedAt ? boardFollowLevel(user.id, page.id) : Promise.resolve("mentions" as const),
     boardPage && !page.deletedAt && canManageBoard ? getBoardChecklist(user, page.id).catch(() => null) : Promise.resolve(null),
     manageable && !page.deletedAt ? listTeamGrants(page.id) : [],
-    isRow ? subtasksOf(user, page.id).catch(() => null) : Promise.resolve(null),
+    isRow ? subtasksForPage(user, access).catch(() => null) : Promise.resolve(null),
     visibleAncestorsPromise,
     isRow && !page.deletedAt ? rowArchiveInfo(page.id).catch(() => null) : Promise.resolve(null),
   ]);

@@ -3,9 +3,10 @@ import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminde
 import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { effectivePageGrants, pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
-import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser } from "./access";
+import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser, type PageAccess } from "./access";
 import { createDatabase, createRow, deleteRow, getDatabase, getDatabaseInfo, getDatabaseSelection, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
+import { isBoard } from "./board-model";
 import { personalDatabases } from "./personal";
 import { writeContent } from "./api/content";
 import { localParts } from "./automation-model";
@@ -554,15 +555,14 @@ export async function addSubtask(
   const access = await getPageAccess(user, parentId);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Een subtaak hoort onder een taak in je Notities.");
   const databaseId = access.page.parentId;
-  if ((await roleOf(user, databaseId)) !== "notes") throw new AccessError("Subtaken kunnen alleen bij taken in je Notities. Op een bord heten ze subitems (add_subitem).");
-  let schema = await ensureNoteFields(user, databaseId, [PARENT_FIELD(databaseId), ...TASK_FIELDS]);
-  const parentProp = noteParentProperty(schema)!;
-  const data = await getDatabase(user, databaseId);
-  schema = data.schema;
-  const parent = data.rows.find((r) => r.id === parentId);
+  const data = await getDatabaseSelection(user, databaseId, [access.page]);
+  if ((await roleOf(user, databaseId, data)) !== "notes") throw new AccessError("Subtaken kunnen alleen bij taken in je Notities. Op een bord heten ze subitems (add_subitem).");
+  const parent = data.rows[0];
   if (!parent) throw new AccessError("Deze taak bestaat niet (meer).");
+  const schema = await ensureNoteFields(user, databaseId, [PARENT_FIELD(databaseId), ...TASK_FIELDS], data);
+  const parentProp = noteParentProperty(schema)!;
   const grand = parent.props[parentProp.id];
-  if (Array.isArray(grand) && grand.length && data.rows.some((r) => r.id === grand[0])) throw new AccessError("Een subtaak kan zelf geen subtaken hebben.");
+  if (Array.isArray(grand) && grand[0] && await rowExists(databaseId, grand[0])) throw new AccessError("Een subtaak kan zelf geen subtaken hebben.");
   const props: Props = { [parentProp.id]: [parentId] };
   const listProp = noteListProperty(schema, notesViewOf(schema));
   if (listProp && parent.props[listProp.id]) props[listProp.id] = parent.props[listProp.id];
@@ -591,10 +591,18 @@ export interface SubtaskBlock {
  * heeft subitems), een taak die zelf een subtaak is, of een los gedeelde notitie waarvan je de lijst niet mag openen.
  */
 export async function subtasksOf(user: CurrentUser, rowId: string): Promise<SubtaskBlock | null> {
-  const { page, level } = await getPageAccessCached(user, rowId);
+  return subtasksForPage(user, await getPageAccessCached(user, rowId));
+}
+
+/** De itempagina en het paneel hebben de bovenliggende database al gelezen. */
+export async function subtasksForPage(user: CurrentUser, access: PageAccess): Promise<SubtaskBlock | null> {
+  const { page, level } = access;
   if (page.kind !== "row" || !page.parentId || page.deletedAt) return null;
   const databaseId = page.parentId;
-  const schema = await loadSchema(databaseId);
+  const parent = access.ancestors.at(-1);
+  const source = parent?.kind === "database" && parent.id === databaseId ? parent : null;
+  if (isBoard(source?.dbSchema)) return null;
+  const schema = source ? dbSchemaSchema.parse(source.dbSchema) : await loadSchema(databaseId);
   if (schema.board) return null;
   const own = (await personalDatabases(user)).notes === databaseId;
   if (!own && firstOfType(schema, "status")) return null;
@@ -608,7 +616,7 @@ export async function subtasksOf(user: CurrentUser, rowId: string): Promise<Subt
   if (!parentProp) return { items: [], canEdit };
   const parentId = ((page.props as Props | null)?.[parentProp.id] as string[] | null | undefined)?.[0];
   if (parentId && (await rowExists(databaseId, parentId))) return null;
-  const items = notesItems(schema, notesViewOf(schema), await rowsLinkedTo(databaseId, parentProp.id, rowId));
+  const items = notesItems(schema, notesViewOf(schema), await rowsLinkedTo(databaseId, parentProp.id, page.id));
   return { items: items.sort((a, b) => a.createdAt.localeCompare(b.createdAt)), canEdit };
 }
 

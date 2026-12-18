@@ -1248,7 +1248,7 @@ export async function itemPanel(user: CurrentUser, rowId: string, tab?: "updates
   // Pas als de gebruiker de updates ziet, geeft de browser ze als gelezen door.
   const [item, subtasks, notes, updates, document] = await Promise.all([
     panelFields(user, access, access.page.parentId),
-    import("./notes").then((m) => m.subtasksOf(user, rowId)).catch(() => null),
+    import("./notes").then((m) => m.subtasksForPage(user, access)).catch(() => null),
     import("./backlinks").then((m) => m.backlinksForPage(user, access)).then((links) => links.filter((l) => l.via === "tekst")).catch(() => []),
     tab === "updates" ? import("./comments").then((m) => m.commentsForPage(user, access)).catch(() => null) : null,
     tab === "document" ? import("./docs").then((m) => m.noteForRow(access)).catch(() => null) : null,
