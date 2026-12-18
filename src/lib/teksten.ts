@@ -1504,6 +1504,7 @@ const nl = {
   "verder.andere": "{n} items wachten ook op ander werk",
   "verder.direct": "Wacht alleen hierop",
   "verder.ook": "Wacht ook op ander werk",
+  "prive.naamFout": "Kies een unieke naam voor je privékolom.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

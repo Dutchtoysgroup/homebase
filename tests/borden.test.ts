@@ -231,3 +231,29 @@ it("toont directe opvolgers met eigenaren en andere blokkades, met actuele recht
   await setBoardRule(sven, id, { targetType: "column", targetId: "dep", viewers: [nikki.id], editors: null });
   expect(await waiting()).toBeUndefined();
 });
+
+it("scheidt privékolommen van gedeelde gegevens, andere gebruikers en verborgen groepen", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id: boardId } = await createDatabase(sven, { spaceId }, { title: "Eigen stappen", template: "bord" });
+  await sharePage(sven, boardId, liv.id, "read");
+  const { schema } = await getDatabase(sven, boardId);
+  const group = schema.properties[0]!;
+  const targetId = group.options![1]!.id;
+  const { id: rowId } = await createRow(sven, boardId, { title: "Opname", props: { [group.id]: targetId } });
+  const col = await runTool(liv, "save_private_column", { boardId, name: "Mijn stappen" }) as { id: string };
+  const cell = { boardId, rowId, columnId: col.id, value: "Eerst proeflezen" };
+  await runTool(liv, "set_private_cell", cell);
+  expect(await runTool(liv, "list_private_columns", { boardId })).toMatchObject([{ ...col, values: { [rowId]: cell.value } }]);
+  expect(await runTool(sven, "list_private_columns", { boardId })).toEqual([]);
+  await expect(runTool(sven, "set_private_cell", cell)).rejects.toThrow();
+  await expect(runTool(sven, "delete_private_column", cell)).rejects.toThrow();
+  for (const user of [liv, sven]) {
+    expect(JSON.stringify(await getDatabase(user, boardId))).not.toMatch(/Eerst proeflezen|Mijn stappen/);
+  }
+  await setBoardRule(sven, boardId, { targetType: "group", targetId, viewers: [nikki.id], editors: null });
+  expect(await runTool(liv, "list_private_columns", { boardId })).toEqual([{ ...col, values: {} }]);
+  await expect(runTool(liv, "set_private_cell", cell)).rejects.toThrow();
+  await runTool(liv, "delete_private_column", { boardId, columnId: col.id });
+  expect(await runTool(liv, "list_private_columns", { boardId })).toEqual([]);
+});

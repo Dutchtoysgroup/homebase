@@ -17,6 +17,7 @@ import { can } from "@/lib/permissions";
 import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
+import * as privateCols from "@/lib/personal-columns";
 import { moveGroup } from "@/lib/board-model";
 import { t as translate } from "@/lib/teksten";
 import { sortSchema, type Sort } from "@/lib/db-validation";
@@ -763,6 +764,34 @@ export const TOOLS: Tool[] = [
         ...(i.schema.schedule ? { schedule: { ...current.schedule, ...i.schema.schedule } } : {}),
       });
     },
+  }),
+  tool({
+    name: "list_private_columns",
+    description: "Je eigen privékolommen op een bord met per kolom de waarden per zichtbaar item-id. Ze staan los van get_database.",
+    input: z.object({ boardId: uuid }),
+    write: false,
+    run: (user, { boardId }) => privateCols.listPrivateColumns(user, boardId),
+  }),
+  tool({
+    name: "save_private_column",
+    description: "Maak een eigen privékolom op een bord. Met columnId wijzig je de naam van een bestaande privékolom.",
+    input: privateCols.columnInput,
+    write: true,
+    run: privateCols.savePrivateColumn,
+  }),
+  tool({
+    name: "set_private_cell",
+    description: "Bewaar een privéwaarde voor een zichtbaar item of subitem. Een lege tekst wist de waarde.",
+    input: privateCols.cellInput,
+    write: true,
+    run: privateCols.setPrivateCell,
+  }),
+  tool({
+    name: "delete_private_column",
+    description: "Verwijder je eigen privékolom inclusief alle waarden.",
+    input: z.object({ boardId: uuid, columnId: uuid }),
+    write: true,
+    run: (user, { boardId, columnId }) => privateCols.deletePrivateColumn(user, boardId, columnId),
   }),
   tool({
     name: "move_board_group",

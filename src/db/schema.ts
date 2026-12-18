@@ -914,3 +914,18 @@ export const pushSubscriptions = app.table(
 export type User = typeof users.$inferSelect;
 export type Space = typeof spaces.$inferSelect;
 export type Page = typeof pages.$inferSelect;
+
+/** Privékolommen staan bewust los van het gedeelde bordschema, de rijgegevens en de geschiedenis. */
+export const personalColumns = app.table("personal_columns", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  boardId: uuid("board_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [uniqueIndex("personal_column_name").on(t.userId, t.boardId, t.name)]);
+
+export const personalCells = app.table("personal_cells", {
+  columnId: uuid("column_id").notNull().references(() => personalColumns.id, { onDelete: "cascade" }),
+  rowId: uuid("row_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  value: text("value").notNull(),
+}, t => [primaryKey({ columns: [t.columnId, t.rowId] }), index("personal_cells_row_idx").on(t.rowId)]);

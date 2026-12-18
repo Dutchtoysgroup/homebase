@@ -435,6 +435,13 @@
       "when": 1797597340603,
       "tag": "0061_besluiten",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797598321844,
+      "tag": "0062_privekolommen",
+      "breakpoints": true
     }
   ]
 }
