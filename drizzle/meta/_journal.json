@@ -414,6 +414,13 @@
       "when": 1797254004399,
       "tag": "0058_uiterlijk",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797596813579,
+      "tag": "0059_profielfoto_opslag",
+      "breakpoints": true
     }
   ]
 }

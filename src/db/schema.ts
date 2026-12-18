@@ -84,7 +84,7 @@ export const users = app.table(
     theme: text("theme").notNull().default("systeem"),
     /** Uiterlijk (#49): het kleurschema; "groen" is de standaard. */
     colorScheme: text("color_scheme").notNull().default("groen"),
-    /** Profielfoto (#45): de sleutel in de bestandsopslag. Leeg = initialen. Elke nieuwe foto krijgt een nieuwe sleutel. */
+    /** Profielfoto (#45): versiesleutel voor de foto, bij oude foto’s de bestandsleutel. Leeg = initialen. Elke nieuwe foto krijgt een nieuwe sleutel. */
     avatarKey: text("avatar_key"),
     /** Focus (pomodoro): instellingen (src/lib/focus-model.ts, FocusSettings). Leeg = de standaard. */
     focusSettings: jsonb("focus_settings"),
@@ -107,6 +107,12 @@ export const users = app.table(
   },
   (t) => [uniqueIndex("users_email_idx").on(t.email)],
 );
+
+/** Kleine profielfoto’s apart van de gebruikersrij, zodat de sessie ze nooit mee ophaalt. */
+export const avatarImages = app.table("avatar_images", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  data: bytea("data").notNull(),
+});
 
 /** Gebruikte SSO-tickets (jti), tegen hergebruik. Verlopen regels ruimt de inlogstap zelf op. */
 export const ssoTickets = app.table("sso_tickets", {

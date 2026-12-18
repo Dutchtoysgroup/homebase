@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   const user = await routeUser(req);
   if (!user) return NextResponse.json({ error: "Log opnieuw in." }, { status: 401 });
   const file = (await req.formData().catch(() => null))?.get("file");
-  if (!(file instanceof File)) return NextResponse.json({ error: t("profielfoto.onleesbaar") }, { status: 400 });
+  if (!file || typeof file === "string") return NextResponse.json({ error: t("profielfoto.onleesbaar") }, { status: 400 });
   try {
     return NextResponse.json(await setAvatar(user, file));
   } catch (e) {
