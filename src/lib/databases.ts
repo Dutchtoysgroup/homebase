@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
-import { AccessError, batchDatabaseAccess, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, type PageAccess, getPageAccessCached } from "./access";
+import { AccessError, batchDatabaseAccess, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, type PageAccess, type PageMeta, getPageAccessCached } from "./access";
 import {
   BoardPermissionError,
   NO_LIMITS,
@@ -451,13 +451,26 @@ export interface BoardTableData {
 
 /** Een nieuwe lezing van alleen de bordinstellingen. Ook bij ongedaan maken
  * of opnieuw opslaan na een conflict gelden de kolom- en groepsrechten. */
-export async function getDatabaseInfo(user: CurrentUser, databaseId: string) {
+async function loadDatabaseInfo(user: CurrentUser, databaseId: string) {
   const { page, level } = await getPageAccess(user, databaseId);
   const full = parseSchema(page);
   const { perms } = await boardPerms(user, databaseId, full, level);
   const schema = redactSchema(full, perms);
   const canEdit = can.edit(level) && !page.deletedAt;
-  return { id: page.id, title: page.title, schema, canEditSchema: canEdit && (!schema.locked || can.manage(level)) };
+  const info = { id: page.id, title: page.title, schema, canEditSchema: canEdit && (!schema.locked || can.manage(level)) };
+  return { info, full, perms };
+}
+
+export async function getDatabaseInfo(user: CurrentUser, databaseId: string) {
+  return (await loadDatabaseInfo(user, databaseId)).info;
+}
+
+/** De rij kwam al mee met getPageAccess. Controleer daarnaast de rechten op
+ * de lijst zelf en scherm kolommen en groepen af zoals bij een volledig bord. */
+export async function getDatabaseSelection(user: CurrentUser, databaseId: string, selection: PageMeta[]) {
+  const { info, full, perms } = await loadDatabaseInfo(user, databaseId);
+  const items = selection.filter(p => p.kind === "row" && p.parentId === info.id && !p.deletedAt);
+  return { ...info, rows: redactRows(items.map(toRow), full, perms) };
 }
 
 /** Alleen voor de eerste weergave van een bord. De persoonlijke gegevens blijven los van

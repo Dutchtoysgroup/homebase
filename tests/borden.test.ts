@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getDatabaseInfo, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
+import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getDatabaseInfo, getDatabaseSelection, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
 import { getBoardRules, setBoardRule } from "@/lib/boards";
 import { duplicatePage } from "@/lib/duplicate";
 import { searchPages } from "@/lib/search";
@@ -102,6 +102,14 @@ describe("borden met rechten (database)", () => {
     const info = await getDatabaseInfo(liv, boardId);
     expect(info).toEqual({ id: boardId, title: data.title, schema: data.schema, canEditSchema: data.canEditSchema });
     expect(source?.rows).toEqual(data.rows);
+  });
+
+  it("ook bij één bewerking gelden groeps- en kolomrechten en de grens van het bord", async () => {
+    const open = await getPageAccess(liv, openItem);
+    const secret = await getPageAccess(sven, secretItem);
+    const selected = await getDatabaseSelection(liv, boardId, [open.page, secret.page, { ...open.page, parentId: secretItem }]);
+    expect(selected.rows).toEqual((await getDatabase(liv, boardId)).rows);
+    expect(selected.rows[0]!.props).not.toHaveProperty(ids.status);
   });
 
   it("Nikki ziet alles waarvoor ze gekozen is", async () => {

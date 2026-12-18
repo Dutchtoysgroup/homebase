@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { effectivePageGrants, pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
 import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser } from "./access";
-import { createDatabase, createRow, deleteRow, getDatabase, getDatabaseInfo, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
+import { createDatabase, createRow, deleteRow, getDatabase, getDatabaseInfo, getDatabaseSelection, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
 import { personalDatabases } from "./personal";
 import { writeContent } from "./api/content";
@@ -104,11 +104,11 @@ export async function todoDatabaseFor(user: CurrentUser): Promise<string | null>
  * herkennen is (naam of TickTick-weergave). Een vinkje "Klaar" alleen maakt er geen notitiedatabase van: dat staat
  * ook op borden van het team, en daar komen geen velden van ons bij.
  */
-async function roleOf(user: CurrentUser, dbId: string): Promise<"notes" | "own" | "team"> {
+async function roleOf(user: CurrentUser, dbId: string, known?: NoteDatabase): Promise<"notes" | "own" | "team"> {
   const p = await personalDatabases(user);
   if (dbId === p.notes) return "notes";
   if (dbId === p.todo || dbId === p.calendar) return "own";
-  const { schema, title } = await getDatabaseInfo(user, dbId);
+  const { schema, title } = known ?? await getDatabaseInfo(user, dbId);
   if (firstOfType(schema, "status")) return "team";
   return looksLikeNotes(schema, title) ? "notes" : "team";
 }
@@ -222,15 +222,24 @@ export async function sharedNotes(user: CurrentUser): Promise<{ items: NoteItem[
   return { items, mine };
 }
 
-/** Mag je bij de database (lijst) van dit item, of is alleen het item met je gedeeld? */
-async function canOpenList(user: CurrentUser, dbId: string) {
-  return getPageAccess(user, dbId).then(
-    () => true,
-    (e) => {
-      if (e instanceof AccessError) return false;
-      throw e;
-    },
-  );
+/** De rij én de leesrechten op de lijst. Bij een los gedeeld item blijven
+ * alleen de bestaande bewerkingen voor gedeelde notities beschikbaar. */
+async function noteForChange(user: CurrentUser, id: string, copyId?: string) {
+  const { page } = await getPageAccess(user, id);
+  if (page.kind !== "row" || !page.parentId) throw new AccessError("Dit is geen notitie of taak.");
+  const dbId = page.parentId;
+  const selection = [page];
+  if (copyId) {
+    const { page: copy } = await getPageAccess(user, copyId);
+    if (copy.kind !== "row" || copy.parentId !== dbId) throw new AccessError("Dit kan niet meer ongedaan worden gemaakt.");
+    selection.push(copy);
+  }
+  const data = await getDatabaseSelection(user, dbId, selection).catch(e => {
+    if (e instanceof AccessError) return null;
+    throw e;
+  });
+  if (data && !data.rows.some(row => row.id === page.id)) throw new AccessError("Deze taak bestaat niet (meer).");
+  return { dbId, data };
 }
 
 /**
@@ -748,26 +757,18 @@ export async function updateNote(
     labels?: string[];
   },
 ) {
-  // Met je gedeeld, zonder toegang tot de lijst van de eigenaar: alleen dit item.
-  const shared = await getPageAccess(user, input.id);
-  if (shared.page.kind === "row" && shared.page.parentId && !(await canOpenList(user, shared.page.parentId)))
-    return updateSharedItem(user, input.id, shared.page.parentId, input);
-  // Afvinken van een herhalende taak: de deadline schuift door (zie completeNote).
+  const { dbId, data } = await noteForChange(user, input.id);
+  if (!data) return updateSharedItem(user, input.id, dbId, input);
   if (input.done === true) {
-    const r = await completeNote(user, input.id);
-    if (r.next) {
-      const { done: _d, ...rest } = input;
-      if (Object.keys(rest).length > 1) await updateNote(user, rest);
-      return { ok: true, next: r.next };
-    }
+    const r = await completeOpenNote(user, input.id, data);
+    // De status is al opgeslagen. Alleen de eventuele andere velden moeten nog mee.
+    const { done: _d, ...rest } = input;
+    if (Object.keys(rest).length > 1) await updateNote(user, rest);
+    return r.next ? { ok: true, next: r.next } : { ok: true };
   }
-  const access = await getPageAccess(user, input.id);
-  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
-  const dbId = access.page.parentId;
-  const role = await roleOf(user, dbId);
+  const role = await roleOf(user, dbId, data);
   if (role !== "notes") {
     // To Do, Kalender en taken en borden: status en datum. Op borden van het team komen geen velden van ons bij.
-    const data = await getDatabase(user, dbId);
     const props: Props = {};
     const scoped = rowSchema(data, input.id);
     const status = firstOfType(scoped, "status");
@@ -794,7 +795,7 @@ export async function updateNote(
     ...(input.done !== undefined || input.deadline !== undefined ? TASK_FIELDS : []),
     ...(input.pinned !== undefined ? [{ name: PIN_PROPERTY_NAME, type: "checkbox" as const }] : []),
   ];
-  const schema = wanted.length ? await ensureNoteFields(user, dbId, wanted) : (await getDatabaseInfo(user, dbId)).schema;
+  const schema = wanted.length ? await ensureNoteFields(user, dbId, wanted, data) : data.schema;
   const props: Props = {};
   const due = noteDueProperty(schema);
   const done = noteDoneProperty(schema);
@@ -818,7 +819,7 @@ export async function updateNote(
   if (input.repeat && input.deadline === undefined) {
     const s2 = await ensureNoteFields(user, dbId, TASK_FIELDS);
     const d2 = noteDueProperty(s2);
-    const current = (await getDatabase(user, dbId)).rows.find((r) => r.id === input.id);
+    const current = data.rows.find((r) => r.id === input.id);
     if (d2 && !(current?.props[d2.id] as { start?: string } | null)?.start) props[d2.id] = { start: localToday() };
   }
   await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
@@ -837,15 +838,17 @@ export async function updateNote(
  * Volledig afgerond), of een gesloten optie (zoals Geannuleerd); zonder keuze de eerste klaar-optie.
  */
 export async function completeNote(user: CurrentUser, id: string, opts: { doneOption?: string } = {}): Promise<{ next: string | null; undo: CompleteUndo }> {
-  const access = await getPageAccess(user, id);
-  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
-  const dbId = access.page.parentId;
-  if (!(await canOpenList(user, dbId))) {
+  const { dbId, data } = await noteForChange(user, id);
+  if (!data) {
     await updateSharedItem(user, id, dbId, { done: true });
     return { next: null, undo: {} };
   }
-  const useStatus = (await roleOf(user, dbId)) !== "notes";
-  const data = await getDatabase(user, dbId);
+  return completeOpenNote(user, id, data, opts);
+}
+
+async function completeOpenNote(user: CurrentUser, id: string, data: Awaited<ReturnType<typeof getDatabaseSelection>>, opts: { doneOption?: string } = {}) {
+  const dbId = data.id;
+  const useStatus = (await roleOf(user, dbId, data)) !== "notes";
   const row = data.rows.find((r) => r.id === id);
   if (!row) throw new AccessError("Deze taak bestaat niet (meer).");
   const scoped = rowSchema(data, id);
@@ -867,7 +870,7 @@ export async function completeNote(user: CurrentUser, id: string, opts: { doneOp
   };
   const repProp = noteRepeatProperty(data.schema);
   const rule = repProp ? parseRepeat(row.props[repProp.id]) : null;
-  const schema = useStatus ? data.schema : await ensureNoteFields(user, dbId, TASK_FIELDS);
+  const schema = useStatus ? data.schema : await ensureNoteFields(user, dbId, TASK_FIELDS, data);
   if (!rule) {
     const before = useStatus && status ? ((row.props[status.id] as string | null | undefined) ?? null) : undefined;
     await updateRow(user, id, { props: doneValue(schema) });
@@ -913,16 +916,11 @@ export interface CompleteUndo {
  * Te doen). Herhalend: het afgevinkte exemplaar naar de prullenbak en de oude deadline en herinnering terug.
  */
 export async function undoCompleteNote(user: CurrentUser, id: string, undo: CompleteUndo) {
-  const access = await getPageAccess(user, id);
-  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
-  const dbId = access.page.parentId;
-  if (!(await canOpenList(user, dbId))) return updateSharedItem(user, id, dbId, { done: false });
+  const { dbId, data } = await noteForChange(user, id, undo.copyId);
+  if (!data) return updateSharedItem(user, id, dbId, { done: false });
   if (undo.copyId) {
-    const copy = await getPageAccess(user, undo.copyId);
-    // Alleen een rij uit dezelfde database, die nog afgevinkt is: zo kan dit niets anders weggooien.
-    if (copy.page.kind !== "row" || copy.page.parentId !== dbId) throw new AccessError("Dit kan niet meer ongedaan worden gemaakt.");
-    const useStatus = (await roleOf(user, dbId)) !== "notes";
-    const data = await getDatabase(user, dbId);
+    // Alleen een afgevinkte rij uit dezelfde database mag weg.
+    const useStatus = (await roleOf(user, dbId, data)) !== "notes";
     const schema = rowSchema(data, id);
     const copyRow = data.rows.find((r) => r.id === undo.copyId);
     const status = firstOfType(schema, "status");
@@ -940,7 +938,6 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
     return { ok: true };
   }
   if (undo.status) {
-    const data = await getDatabase(user, dbId);
     const status = firstOfType(rowSchema(data, id), "status");
     if (status?.options?.some((o) => o.id === undo.status)) {
       await updateRow(user, id, { props: { [status.id]: undo.status } });
@@ -952,13 +949,10 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
 
 /** Verzetten naar een andere dag (met behoud van de tijd), overal hetzelfde. */
 export async function rescheduleNote(user: CurrentUser, id: string, day: string) {
-  const access = await getPageAccess(user, id);
-  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
-  const dbId = access.page.parentId;
-  if (!(await canOpenList(user, dbId))) return updateSharedItem(user, id, dbId, { deadline: day });
-  const role = await roleOf(user, dbId);
-  const data = await getDatabase(user, dbId);
-  const schema = role === "notes" ? await ensureNoteFields(user, dbId, TASK_FIELDS) : data.schema;
+  const { dbId, data } = await noteForChange(user, id);
+  if (!data) return updateSharedItem(user, id, dbId, { deadline: day });
+  const role = await roleOf(user, dbId, data);
+  const schema = role === "notes" ? await ensureNoteFields(user, dbId, TASK_FIELDS, data) : data.schema;
   const due = role === "notes" ? noteDueProperty(schema) : statusDueProperty(rowSchema(data, id));
   if (!due) throw new AccessError("Dit bord heeft geen datumkolom.");
   const current = (data.rows.find((r) => r.id === id)?.props[due.id] as { start?: string } | null)?.start ?? "";
