@@ -1505,6 +1505,14 @@ const nl = {
   "verder.direct": "Wacht alleen hierop",
   "verder.ook": "Wacht ook op ander werk",
   "prive.naamFout": "Kies een unieke naam voor je privékolom.",
+  "prive.titel": "Privékolommen",
+  "prive.naam": "Naam, bijvoorbeeld Mijn volgende stap",
+  "prive.hint": "Alleen jij ziet deze kolommen en de sortering. De waarden komen niet in exports of automatiseringen.",
+  "prive.nieuw": "Privékolom toevoegen",
+  "prive.hernoem": "Naam wijzigen",
+  "prive.verwijder": "Privékolom verwijderen",
+  "prive.wissen": "Privékolom ‘{naam}’ en al jouw waarden definitief verwijderen?",
+  "prive.fout": "Je privékolom kon niet worden bijgewerkt.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

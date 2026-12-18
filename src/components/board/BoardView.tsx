@@ -14,6 +14,7 @@ import type { RuleTarget } from "./RulesDialog";
 import { showToast } from "@/components/Toast";
 import { restoreDatabaseRow } from "@/app/actions";
 import { t } from "@/lib/teksten";
+import { PrivateContext, PrivateMenu, usePrivateColumns } from "./PrivateColumns";
 import { Group } from "./Group";
 import { itemNameOf, moveGroup } from "@/lib/board-model";
 import { boardTabs, draftDiffers, newBoardView, nextHeaderSort, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
@@ -51,6 +52,8 @@ const NO_SORTS: Sort[] = [];
 
 /** `pageFilter`: de gedeelde filters uit de kopregel van de pagina waar dit bord als blok op staat (4.8 punt 4). */
 export function BoardView({ databaseId, initial, me, pageFilter, header, materials }: { databaseId: string; initial: InitialBoard; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps; materials?: React.ReactNode }) {
+  const personal = usePrivateColumns(databaseId);
+  const { sortRows } = personal;
   const initialData = useMemo(() => unpackBoard(initial), [initial]);
   const api = useDatabase(databaseId, initialData, { lazyArchive: true });
   const { data, error } = api;
@@ -272,9 +275,12 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
       ? sortedSubitems(computed.rows, subProp, schema, view, ctx)
       : new Map<string, Row[]>();
     const set = new Set<string>();
-    for (const list of map.values()) for (const r of list) set.add(r.id);
+    for (const [id, list] of map) {
+      if (view?.type === "table") map.set(id, sortRows(list));
+      for (const r of list) set.add(r.id);
+    }
     return { subitems: map, isSubitem: set };
-  }, [computed, subProp, schema, view, ctx]);
+  }, [computed, subProp, schema, view, ctx, sortRows]);
 
   const q = query.trim().toLowerCase();
   const pageActive = Boolean(pageFilter && pageFilterActive(pageFilter));
@@ -291,8 +297,9 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
         (!view.mine || isMine(r) || (subitems.get(r.id) ?? []).some(isMine)) &&
         (!person || hasPerson(r, person) || (subitems.get(r.id) ?? []).some((c) => hasPerson(c, person))),
     );
-    return applyView(filtered, { ...view, groupBy: null }, schema, ctx);
-  }, [computed, schema, view, personCols, me, pageActive, pageFilter, databaseId, isSubitem, q, subitems, person, ctx]);
+    const ordered = applyView(filtered, { ...view, groupBy: null }, schema, ctx);
+    return view.type === "table" ? sortRows(ordered) : ordered;
+  }, [computed, schema, view, personCols, me, pageActive, pageFilter, databaseId, isSubitem, q, subitems, person, ctx, sortRows]);
 
   // Kalender op een datumkolom van subitems (bv. publicatiedatum): de subitems van de zichtbare items.
   const calendarRows = useMemo(() => {
@@ -443,6 +450,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
 
   return (
     <DbExtProvider value={ext}>
+      <PrivateContext.Provider value={personal}>
       <ToolbarSlotProvider value={slot}>
       <div className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => {
         // Laat op een zelfstandig bord de sneltoets voor zoeken de werkplek bereiken.
@@ -508,6 +516,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
             </span>
           )}
           <BoardSearch onQuery={setQuery} />
+          {view.type === "table" && <PrivateMenu />}
         {(view.type === "table" || view.type === "board" || view.type === "calendar" || view.type === "timeline") && (
           <Werkbalk
             schema={schema}
@@ -684,6 +693,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
         {rules && <RulesDialog boardId={databaseId} target={rules} onClose={() => setRules(null)} onSaved={() => void api.reload()} />}
       </div>
       </ToolbarSlotProvider>
+      </PrivateContext.Provider>
     </DbExtProvider>
   );
 }

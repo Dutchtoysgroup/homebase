@@ -20,6 +20,7 @@ import { statusDueProperty } from "@/lib/notes-model";
 import { AddColumn, ColumnHeader, SortToggle } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, Summary } from "./cells";
+import { PrivateCells, PrivateCols, PrivateHeaders, PRIVATE_WIDTH, usePrivateCount } from "./PrivateColumns";
 import { useGrid } from "./grid";
 import { AddItemInput, type SimilarItem } from "./AddItemInput";
 import { LARGE, useTableReady, useTableWindow } from "./useTableWindow";
@@ -197,12 +198,13 @@ export const Group = memo(function Group({
   const [over, setOver] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const colSpan = columns.length + 3;
+  const privateCount = usePrivateCount();
+  const colSpan = columns.length + 3 + privateCount;
   const open = !collapsed && archived === undefined;
   const { pending, placeholder, reveal } = useTableReady(Boolean(deferTable && open && rows.length > LARGE));
   const count = archived ?? rows.length;
   const titleWidth = widths.title === undefined ? "var(--item-width, 340px)" : `${widths.title}px`;
-  const otherWidth = HANDLE_W + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
+  const otherWidth = HANDLE_W + privateCount * PRIVATE_WIDTH + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
   const tableMin = `calc(${otherWidth}px + ${titleWidth})`;
   // Deadline met status (2.3): de deadlinekolom van het bord, en de status die zegt of een item klaar is.
   const dueId = statusDueProperty(schema)?.id;
@@ -408,6 +410,7 @@ export const Group = memo(function Group({
               <col className="mb-c-handle" style={{ width: HANDLE_W }} />
               <col className="mb-c-title" style={{ width: titleWidth }} />
               {columns.map((c) => <col key={c.id} className={`mb-c-${c.type}`} style={{ width: columnWidth(widths, c) }} />)}
+              <PrivateCols />
               <col className="mb-c-add" />
             </colgroup>
             <thead>
@@ -438,6 +441,7 @@ export const Group = memo(function Group({
                     <SortToggle name={c.name} dir={sortDir(sorts, c.id)} onSort={() => onSort(c.id)} />
                   </th>
                 ))}
+                <PrivateHeaders />
                 <th className="mb-add-col">{api.data?.canEditSchema && <AddColumn api={api} schema={schema} level={hasSubitems ? "item" : undefined} />}</th>
               </tr>
             </thead>
@@ -525,6 +529,7 @@ export const Group = memo(function Group({
                       <Summary column={c} rows={rows} />
                     </td>
                   ))}
+                  {privateCount > 0 && <td colSpan={privateCount} />}
                   <td />
                 </tr>
               </tfoot>
@@ -784,6 +789,7 @@ const ItemRow = memo(
             />
           </td>
         ))}
+        <PrivateCells rowId={row.id} />
         <td />
       </tr>
     );
