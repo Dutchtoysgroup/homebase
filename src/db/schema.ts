@@ -954,3 +954,11 @@ export const photoRequests = app.table("photo_requests", {
   rowId: uuid("row_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
   fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
 }, t => [primaryKey({ columns: [t.shotId, t.rowId] }), index("photo_requests_row_idx").on(t.rowId)]);
+
+/** Beoordeling hoort bij die twee passages. Geen kopie van de brontekst bewaren. */
+export const productReviews = app.table("product_reviews", {
+  firstId: uuid("first_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  secondId: uuid("second_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  fingerprint: text("fingerprint").notNull(),
+  verdict: text("verdict").$type<"error" | "rounding" | "variant">().notNull(),
+}, t => [primaryKey({ columns: [t.firstId, t.secondId, t.fingerprint] }), index("product_reviews_second_idx").on(t.secondId)]);

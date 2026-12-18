@@ -18,6 +18,7 @@ import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
 import { capture, captureInput } from "@/lib/capture";
+import * as product from "@/lib/product-check";
 import * as shots from "@/lib/photo-shots";
 import * as excel from "@/lib/excel-compare";
 import * as placements from "@/lib/placements";
@@ -792,6 +793,20 @@ export const TOOLS: Tool[] = [
         ...(i.schema.schedule ? { schedule: { ...current.schedule, ...i.schema.schedule } } : {}),
       });
     },
+  }),
+  tool({
+    name: "compare_product_documents",
+    description: "Vergelijk twee leesbare Homebase-documenten of itemteksten op meetbare productspecificaties. Maximaal 50 mogelijke verschillen met passages en bronlinks. Het lokale model kan verschillen missen.",
+    input: product.documentPair,
+    write: false,
+    run: product.compareDocuments,
+  }),
+  tool({
+    name: "review_product_difference",
+    description: "Leg het oordeel van een collega bij de twee bronpassages vast. Gebruik fingerprint uit compare_product_documents en error (fout), rounding (afronding), variant of null (wissen). Vereist reactierecht op beide documenten.",
+    input: product.reviewInput,
+    write: true,
+    run: product.reviewProduct,
   }),
   tool({
     name: "list_photo_shots",

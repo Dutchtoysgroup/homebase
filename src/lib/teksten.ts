@@ -1612,6 +1612,8 @@ const nl = {
   "product.power": "Vermogen",
   "product.warranty": "Garantie",
   "product.age": "Leeftijd",
+  "product.kies": "Kies twee verschillende Homebase-pagina’s of items die je mag lezen.",
+  "product.gewijzigd": "Controleer je rechten en vergelijk de documenten opnieuw.",
 } as const;
 
 export type TekstKey = keyof typeof nl;
