@@ -2,13 +2,13 @@ import "server-only";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, pageTeamGrants } from "@/db/schema";
-import { AccessError, type CurrentUser } from "./access";
+import type { CurrentUser } from "./access";
 import { isBoard } from "./board-model";
-import { chartSource } from "./charts";
+import { chartSources } from "./charts";
 import { dayKey } from "./db-model";
 import { getSharedSpace } from "./spaces";
 import { recentBoardUpdates } from "./work";
-import { battery, deadlinesThisWeek, workItems, workload, type WorkItem, type WorkSource } from "./work-blocks";
+import { battery, deadlinesThisWeek, workItems, workload, type WorkItem } from "./work-blocks";
 
 /**
  * Teamoverzicht (V3): hoe het werk van een team ervoor staat, alleen over gedeelde borden. Dat zijn de borden in het
@@ -73,18 +73,7 @@ export async function teamOverview(user: CurrentUser, spaceId: string): Promise<
   const { space, members } = await getSharedSpace(user, spaceId);
   const all = await teamBoardIds(spaceId);
   const counted = all.slice(0, MAX_TEAM_BOARDS);
-  const loaded = await Promise.all(
-    counted.map((b) =>
-      chartSource(user, b.id).then(
-        (s) => ({ ...s, shared: b.shared }),
-        (e) => {
-          if (e instanceof AccessError) return null; // bijvoorbeeld een bord in het team waar jij niet bij kunt
-          throw e;
-        },
-      ),
-    ),
-  );
-  const sources = loaded.filter(Boolean) as (WorkSource & { shared: boolean; people: Record<string, string> })[];
+  const sources = await chartSources(user, counted.map(b => b.id), { skipInaccessible: true });
   const items = workItems(sources);
   const today = dayKey(new Date());
 
@@ -101,7 +90,7 @@ export async function teamOverview(user: CurrentUser, spaceId: string): Promise<
     openByBoard.set(i.boardId, (openByBoard.get(i.boardId) ?? 0) + 1);
     if (i.due && i.due < today) lateByBoard.set(i.boardId, (lateByBoard.get(i.boardId) ?? 0) + 1);
   }
-  const sharedById = new Map(sources.map((s) => [s.id, s.shared]));
+  const sharedById = new Map(counted.map((s) => [s.id, s.shared]));
   const boards = battery(sources, items)
     .map((b) => ({ id: b.boardId, title: b.title || "Naamloos", total: b.total, open: openByBoard.get(b.boardId) ?? 0, late: lateByBoard.get(b.boardId) ?? 0, done: b.done, shared: sharedById.get(b.boardId) ?? false }))
     .sort((a, b) => b.late - a.late || b.open - a.open || a.title.localeCompare(b.title, "nl"));

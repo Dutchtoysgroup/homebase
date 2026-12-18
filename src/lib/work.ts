@@ -7,7 +7,7 @@ import type { CurrentUser } from "./access";
 import { canSeeRow } from "./board-model";
 import { commentExcerpt } from "./comment-format";
 import { dayKey, type Props } from "./db-model";
-import { chartSource } from "./charts";
+import { chartSources } from "./charts";
 import { ME, MAX_WORK_BOARDS, battery, deadlinesThisWeek, personWork, resolvePeople, workItems, workload, type WorkItem, type WorkKind } from "./work-blocks";
 
 /**
@@ -93,7 +93,7 @@ const brief = (i: WorkItem, names: Record<string, string>) => ({
 export async function boardWork(user: CurrentUser, input: BoardWorkInput) {
   const ids = [...new Set(input.boardIds)].slice(0, MAX_WORK_BOARDS);
   if (input.kind === "updates") return { kind: input.kind, updates: await recentBoardUpdates(user, ids, input.limit ?? 10) };
-  const sources = await Promise.all(ids.map((id) => chartSource(user, id)));
+  const sources = await chartSources(user, ids);
   const names = Object.assign({}, ...sources.map((s) => s.people ?? {})) as Record<string, string>;
   const items = workItems(sources);
   const today = dayKey(new Date());

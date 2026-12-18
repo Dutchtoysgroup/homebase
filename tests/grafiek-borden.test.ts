@@ -130,6 +130,9 @@ describe("grafiek over borden (server)", () => {
 
     // Bob mag het tweede bord niet zien: dan geen grafiek en geen log.
     await expect(boardChart(bob, { boardIds: [two.id], kind: "number" })).rejects.toThrow();
+    await expect(boardChart(bob, { boardIds: [one.id, two.id], kind: "number" })).rejects.toThrow();
+    const reversed = await boardChart(ann, { boardIds: [two.id, one.id], kind: "bar", groupBy: BY_BOARD });
+    expect(reversed.boards.map(b => b.id)).toEqual([two.id, one.id]);
     await expect(statusChanges(bob, two.id, since)).rejects.toThrow();
     await sharePage(ann, two.id, bob.id, "read");
     expect((await boardChart(bob, { boardIds: [two.id], kind: "number" })).total).toBe(1);

@@ -1,5 +1,6 @@
 import "server-only";
-import type { CurrentUser } from "./access";
+import { AccessError, type CurrentUser } from "./access";
+import { withSelfRelated } from "./live-merge";
 import { computeRows } from "./db-compute";
 import { dayKey } from "./db-model";
 import {
@@ -31,19 +32,32 @@ export interface BoardChartInput {
   weeks?: number;
 }
 
-/** De rijen van een bord zoals het grafiekblok ze telt (met uitgerekende velden). */
+/** Dezelfde bronnen als in de blokken, in de gevraagde volgorde. Alleen het
+ * teamoverzicht slaat ontoegankelijke borden over. De API en MCP weigeren dan de aanvraag. */
+export async function chartSources(user: CurrentUser, ids: string[], opts: { skipInaccessible?: boolean } = {}) {
+  const { getBlockDatabases } = await import("./databases");
+  const data = await getBlockDatabases(user, ids);
+  const byId = new Map(data.map(d => [d.id, d]));
+  return ids.flatMap(id => {
+    const source = byId.get(id.toLowerCase());
+    if (!source) {
+      if (opts.skipInaccessible) return [];
+      throw new AccessError();
+    }
+    const d = withSelfRelated(source);
+    const people = Object.fromEntries(d.people.map(p => [p.id, p.name]));
+    const { rows } = computeRows(d.rows, d.schema, { people, related: d.related });
+    return [{ id: d.id, title: d.title, schema: d.schema, rows, people }];
+  });
+}
+
 export async function chartSource(user: CurrentUser, id: string): Promise<ChartSource> {
-  const { getDatabase } = await import("./databases");
-  // Zonder het archief (1.64): gearchiveerde items en hun subitems tellen niet mee in grafieken en werkblokken.
-  const d = await getDatabase(user, id, { lazyArchive: true });
-  const people = Object.fromEntries(d.people.map((p) => [p.id, p.name]));
-  const { rows } = computeRows(d.rows, d.schema, { people, related: d.related ?? {} });
-  return { id: d.id, title: d.title, schema: d.schema, rows, people };
+  return (await chartSources(user, [id]))[0]!;
 }
 
 export async function boardChart(user: CurrentUser, input: BoardChartInput) {
   const ids = [...new Set(input.boardIds)].slice(0, MAX_CHART_BOARDS);
-  const sources = await Promise.all(ids.map((id) => chartSource(user, id)));
+  const sources = await chartSources(user, ids);
   const boards = sources.map((s) => ({ id: s.id, title: s.title }));
   if (input.kind === "trend") {
     const weeks = input.weeks ?? 12;
