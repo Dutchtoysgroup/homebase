@@ -182,6 +182,30 @@ async function newItemHints(user: CurrentUser, databaseId: string, row: { id: st
   return { ...(missing.length ? { missing } : {}), ...(similar.length ? { similar } : {}) };
 }
 
+const automationSpec = z.object({
+  boardId: uuid,
+  automationId: uuid.optional(),
+  automation: z.object({
+    name: z.string().max(120).optional(),
+    enabled: z.boolean().optional(),
+    level: z.enum(["item", "subitem"]).optional(),
+    trigger: z.record(z.string(), z.unknown()),
+    conditions: z.array(z.unknown()).max(10).optional(),
+    actions: z.array(z.unknown()).min(1).max(10),
+  }),
+});
+
+async function checkConflicts(user: CurrentUser, i: z.infer<typeof automationSpec>) {
+  const { automationInput } = await import("@/lib/automation-model");
+  const { statusConflicts } = await import("@/lib/automation-conflicts");
+  const { listAutomations } = await import("@/lib/automations");
+  const draft = automationInput.parse(i.automation);
+  const { automations } = await listAutomations(user, i.boardId);
+  const { schema, perms } = await dbs.databaseScope(user, i.boardId);
+  const { redactSchema } = await import("@/lib/board-model");
+  return statusConflicts(redactSchema(schema, perms), { ...draft, id: i.automationId }, automations);
+}
+
 export const TOOLS: Tool[] = [
   // --- Wie en wat ------------------------------------------------------------------------------
   tool({
@@ -1094,6 +1118,13 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => (await import("@/lib/automations")).addRecipe(user, i.boardId, i.recipeId),
   }),
   tool({
+    name: "check_automation_conflicts",
+    description: "Vergelijk een concept met de zichtbare statusregels op dit bord. Toont per mogelijke lus de twee stappen. Dezelfde invoer als save_board_automation.",
+    input: automationSpec,
+    write: false,
+    run: checkConflicts,
+  }),
+  tool({
     name: "save_board_automation",
     description: [
       "Maak (zonder automationId) of wijzig een automatisering op een bord: als <trigger>, en alleen als <conditions>, dan <actions>. Gebruik de id's van kolommen, groepen (keuzes van de kolom Groep) en opties uit get_database. De automatisering draait met jouw rechten.",
@@ -1103,20 +1134,13 @@ export const TOOLS: Tool[] = [
       "In teksten: {item}, {bord}, {groep}, {wie}, {datum}, {link}, {kolom:Naam}. Bij recurring zonder perItem en bij itemDeleted kan alleen notify, email, teams, todo, webhook of createItem.",
       "Subitems: level \"subitem\" laat de automatisering op subitems draaien (trigger- en voorwaardekolommen van de subitems). Een voorwaarde met on: \"parent\" kijkt naar het hoofditem; de acties setValue, clear, setDate, moveToGroup, archive, addUpdate en complete met on: \"parent\" passen het hoofditem aan.",
     ].join(" "),
-    input: z.object({
-      boardId: uuid,
-      automationId: uuid.optional(),
-      automation: z.object({
-        name: z.string().max(120).optional(),
-        enabled: z.boolean().optional(),
-        level: z.enum(["item", "subitem"]).optional(),
-        trigger: z.record(z.string(), z.unknown()),
-        conditions: z.array(z.unknown()).max(10).optional(),
-        actions: z.array(z.unknown()).min(1).max(10),
-      }),
-    }),
+    input: automationSpec,
     write: true,
-    run: async (user, i) => (await import("@/lib/automations")).saveAutomation(user, i.boardId, i.automation, i.automationId),
+    run: async (user, i) => {
+      const conflicts = await checkConflicts(user, i);
+      const saved = await (await import("@/lib/automations")).saveAutomation(user, i.boardId, i.automation, i.automationId);
+      return conflicts.length ? { ...saved, conflicts } : saved;
+    },
   }),
   tool({
     name: "set_board_automation_enabled",

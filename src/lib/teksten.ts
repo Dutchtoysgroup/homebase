@@ -1572,6 +1572,10 @@ const nl = {
   "excel.gelijk": "Er zijn geen verschillen meer.",
   "excel.regel": "Regel {nummer}",
   "excel.klaar": "{aantal} items verwerkt, {mislukt} mislukt.",
+  "botsing.regel": "Naamloze automatisering",
+  "botsing.titel": "Deze regels kunnen elkaar blijven starten",
+  "botsing.stap": "Stap {nummer} zet {kolom} van {van} naar {naar}.",
+  "botsing.uitleg": "Controleer de voorwaarden. Als beide regels voor hetzelfde item gelden, kun je een voorwaarde toevoegen of de status aanpassen.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

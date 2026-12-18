@@ -235,3 +235,25 @@ describe("automatiseringen via de API", () => {
     expect(log[0].status).toBe("ok");
   });
 });
+
+it("waarschuwt voor tegengestelde statusstappen en respecteert niveau, van-waarde en zichtbaarheid", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const { id: boardId, c, s } = await newBoard("Tegenstrijdige stappen");
+  const rule = (name: string, to: string, value: string) => ({
+    name, trigger: { type: "columnChanged", column: c.status, to }, actions: [{ type: "setValue", column: c.status, value }],
+  });
+  const a = await saveAutomation(sven, boardId, rule("Terug", s.klaar, s.bezig));
+  const automation = rule("Afronden", s.bezig, s.klaar);
+  const check = (patch: object = {}, user = sven) => runTool(user, "check_automation_conflicts", { boardId, automation: { ...automation, ...patch } });
+  expect(await check()).toMatchObject([{ first: { name: "Afronden", step: 1, to: "Volledig afgerond" }, second: { id: a.id, step: 1, to: "In de maak" } }]);
+  expect(await check({ trigger: { ...automation.trigger, from: s.start } })).toEqual([]);
+  expect(await check({ conditions: [{ property: c.status, op: "is", value: s.start }] })).toEqual([]);
+  expect(await check({ level: "subitem" })).toEqual([]);
+  expect(await check({ enabled: false })).toEqual([]);
+  expect(await runTool(sven, "check_automation_conflicts", { boardId, automation, automationId: a.id })).toEqual([]);
+  await sharePage(sven, boardId, liv.id, "edit");
+  await setBoardRule(sven, boardId, { targetType: "column", targetId: c.status, viewers: [sven.id], editors: null });
+  expect(await check({}, liv)).toEqual([]);
+  await setAutomationEnabled(sven, a.id, false);
+  expect(await check()).toEqual([]);
+});
