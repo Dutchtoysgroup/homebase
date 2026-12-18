@@ -199,3 +199,35 @@ it("bewaart de groepsvolgorde voor het team en weigert een verplaatsing zonder r
   await expect(runTool(liv, "move_board_group", { ...move, groupId: a, targetId: b })).rejects.toThrow();
   expect(await groups()).toEqual([b, a]);
 });
+
+it("toont directe opvolgers met eigenaren en andere blokkades, met actuele rechten", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const { setDayPlan } = await import("@/lib/day-plan");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id } = await createDatabase(sven, { spaceId }, { title: "Fotografie", template: "bord" });
+  const { schema } = await getDatabase(sven, id);
+  const [g, person, status] = schema.properties;
+  await saveSchema(sven, id, { ...schema, properties: [...schema.properties,
+    { id: "dep", name: "Wacht op", type: "relation", relation: { databaseId: id }, dependsOn: true }] });
+  await sharePage(sven, id, liv.id, "read");
+  const make = async (title: string, deps: string[], hidden = false) => (await createRow(sven, id, { title, props:
+    { [person.id]: [title === "Foto" ? liv.id : nikki.id], [g.id]: g.options![hidden ? 1 : 0]!.id, dep: deps } })).id;
+  const photo = await make("Foto", []);
+  const copy = await make("Tekst", []);
+  const ad = await make("Advertentie", [photo, copy]);
+  const post = await make("Post", [photo]);
+  await make("Geheim", [photo], true);
+  await setBoardRule(sven, id, { targetType: "group", targetId: g.options![1]!.id, viewers: [nikki.id], editors: null });
+  const waiting = async () => (await myTasks(liv, { withImpact: true })).find(t => t.id === photo)?.waitingItems;
+  expect(await waiting()).toEqual(expect.arrayContaining([
+    { rowId: ad, title: "Advertentie", owners: ["Nikki"], otherBlockers: true },
+    { rowId: post, title: "Post", owners: ["Nikki"], otherBlockers: false },
+  ]));
+  expect(await waiting()).toHaveLength(2);
+  const done = status.options!.find(o => o.group === "done")!.id;
+  for (const rowId of [copy, post]) await updateRow(sven, rowId, { props: { [status.id]: done } });
+  await setDayPlan(liv, [photo]);
+  expect(await runTool(liv, "get_day_plan", {})).toMatchObject({ items: [{ id: photo, waitingItems: [{ rowId: ad, otherBlockers: false }] }] });
+  await setBoardRule(sven, id, { targetType: "column", targetId: "dep", viewers: [nikki.id], editors: null });
+  expect(await waiting()).toBeUndefined();
+});

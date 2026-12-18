@@ -1222,6 +1222,7 @@ export type ItemPanelData = Awaited<ReturnType<typeof itemPanel>>;
 // ---------------------------------------------------------------------------------------------
 
 export interface Task {
+  waitingItems?: import("./task-impact").WaitingItem[];
   id: string;
   title: string;
   databaseId: string;
@@ -1261,7 +1262,7 @@ export interface Task {
  * "Open" = status niet in de groep Klaar, of in je Notities: Klaar niet aangevinkt.
  * Bron voor Mijn werk, herinneringen, de overzichtsmail en de MCP-tool my_tasks.
  */
-export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean; finishedSince?: Date } = {}): Promise<Task[]> {
+export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean; finishedSince?: Date; withImpact?: boolean } = {}): Promise<Task[]> {
   /** Afgerond werk (#55): juist wat klaar is (statusgroep Klaar, zoals Live of Afgerond; of het vinkje Klaar). */
   const since = opts.finishedSince ?? null;
   const finished = since !== null;
@@ -1514,6 +1515,7 @@ export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean;
     }
   }
   if (finished) return finishedMoments(tasks, doneField, since!);
+  if (opts.withImpact) await (await import("./task-impact")).addTaskImpact(tasks, scopes);
   return tasks.sort((a, b) => (a.day ?? "9999") .localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));
 }
 

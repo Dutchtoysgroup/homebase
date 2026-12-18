@@ -1083,10 +1083,10 @@ export const TOOLS: Tool[] = [
   // --- Mijn taken ------------------------------------------------------------------------------
   tool({
     name: "my_tasks",
-    description: "Je openstaande taken, zoals op het scherm Mijn werk: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en taken van borden en gedeelde borden waar je bij staat. source: own, notes of assigned. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Voor notities, lijsten en filters: list_notes.",
+    description: "Je openstaande taken, zoals op het scherm Mijn werk: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en taken van borden en gedeelde borden waar je bij staat. source: own, notes of assigned. waitingItems vermeldt directe opvolgers met zichtbare eigenaren en otherBlockers als er nog een ander item openstaat. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Voor notities, lijsten en filters: list_notes.",
     input: z.object({}),
     write: false,
-    run: async (user) => dbs.myTasks(user),
+    run: async (user) => dbs.myTasks(user, { withImpact: true }),
   }),
   tool({
     name: "my_finished_tasks",
@@ -1164,7 +1164,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_day_plan",
-    description: "Mijn dag: de eigen lijst van de gebruiker voor vandaag (bovenaan Mijn werk), in zijn of haar volgorde. Dit verandert geen deadlines; het is alleen een persoonlijke planning. fromEarlier = wat er op een eerdere lijst stond en nog niet af is (de gebruiker kan dat overnemen).",
+    description: "Mijn dag: de eigen lijst van de gebruiker voor vandaag (bovenaan Mijn werk), in zijn of haar volgorde. waitingItems toont welke items wachten en of ze nog andere blokkades hebben. Dit verandert geen deadlines. fromEarlier = wat er op een eerdere lijst stond en nog niet af is (de gebruiker kan dat overnemen).",
     input: z.object({}),
     write: false,
     run: async (user) => (await import("@/lib/day-plan")).dayPlanView(user),
