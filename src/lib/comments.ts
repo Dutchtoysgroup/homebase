@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { commentLikes, comments, files, pages, spaceMembers, spaces, updateReads, users } from "@/db/schema";
 import { AccessError, getPageAccess, getPageAccessCached, pageAudience, type CurrentUser, type PageAccess } from "./access";
 import { can } from "./permissions";
+import { t } from "./teksten";
 import { notify } from "./notifications";
 import { describeFileValue, isFileLink, parseFileRef, type DbSchema } from "./db-model";
 import { commentExcerpt } from "./comment-format";
@@ -28,6 +29,7 @@ export const commentInput = z.object({
   body: z.string().trim().max(MAX_COMMENT, `Een update mag hoogstens ${MAX_COMMENT} tekens zijn.`),
   /** Bestanden op deze pagina ("id/naam", geüpload met purpose=comment) of https-links, zoals in een bestandsveld. */
   attachments: z.array(z.string().trim().min(1).max(2000)).max(MAX_ATTACHMENTS, `Hoogstens ${MAX_ATTACHMENTS} bijlagen per update.`).optional(),
+  copyFromNote: z.object({ noteId: z.uuid(), fileIds: z.array(z.uuid()).min(1).max(MAX_ATTACHMENTS) }).optional(),
   parentId: z.uuid().nullish(),
   /** Reageren op een stuk tekst van de pagina: die tekst. */
   quote: z.string().trim().max(500).nullish(),
@@ -283,6 +285,26 @@ async function rowPeople(pageId: string): Promise<string[]> {
     .flatMap((p) => (Array.isArray(props[p.id]) ? (props[p.id] as unknown[]).filter((v): v is string => typeof v === "string") : []));
 }
 
+/** Alleen een geselecteerde eigen notitie. De beheerder krijgt geen toegang tot privéwerk van anderen. */
+async function ownNote(user: CurrentUser, noteId: string) {
+  const { page, level } = await getPageAccess(user, noteId);
+  const { notesDatabaseFor } = await import("./notes");
+  if (page.deletedAt || page.kind !== "row" || !can.manage(level) || page.parentId !== await notesDatabaseFor(user, null, { create: false })) {
+    throw new AccessError();
+  }
+  return page;
+}
+
+export async function previewNoteUpdate(user: CurrentUser, noteId: string) {
+  const page = await ownNote(user, noteId);
+  const { readContent } = await import("./api/content");
+  const { markdown } = await readContent(user, noteId);
+  const uploads = await db.select({ id: files.id, name: files.name }).from(files).where(eq(files.pageId, noteId));
+  // Een privé-URL is geen bruikbare bijlage voor andere lezers. De gebruiker kiest bestanden apart.
+  const text = (markdown ?? "").replace(/\/api\/files\/[a-f0-9-]{36}/gi, "");
+  return { body: [page.title, text].filter(Boolean).join("\n\n"), files: uploads.filter(f => markdown?.includes(f.id)) };
+}
+
 export async function addComment(
   user: CurrentUser,
   pageId: string,
@@ -294,7 +316,10 @@ export async function addComment(
   if (access.page.deletedAt) throw new AccessError("Deze pagina staat in de prullenbak.");
   if (!can.comment(access.level)) throw new AccessError("Je mag hier niet reageren.");
   const attachments = await checkAttachments(pageId, attachInput);
-  if (!body && !attachments.length) throw new AccessError("Schrijf eerst iets.");
+  const copy = input.copyFromNote;
+  if (!body && !attachments.length && !copy) throw new AccessError("Schrijf eerst iets.");
+  if (copy && attachments.length + copy.fileIds.length > MAX_ATTACHMENTS) throw new AccessError(t("updates.teVeel"));
+  if (copy) await ownNote(user, copy.noteId);
 
   let rootId: string | null = null;
   if (parentId) {
@@ -309,10 +334,21 @@ export async function addComment(
   const { teams } = await expandTeams(user, teamInput, audience);
   const teamOnly = [...new Set(teams.flatMap((t) => t.members))].filter((id) => !mentioned.includes(id));
 
-  const [c] = await db
-    .insert(comments)
-    .values({ pageId, parentId: rootId, authorId: user.id, body, attachments, mentions: mentioned, teamMentions: teams.map((t) => t.id), automation: opts.automation ?? null, quote: rootId ? null : quote || null })
-    .returning({ id: comments.id });
+  const save = async (tx: Pick<typeof db, "insert" | "select">) => {
+    if (copy) {
+      // Net als bij dupliceren krijgt elke kopie een nieuwe id met de rechten van de doelpagina.
+      const source = await tx.select().from(files).where(and(eq(files.pageId, copy.noteId), inArray(files.id, copy.fileIds)));
+      if (source.length !== copy.fileIds.length) throw new AccessError(t("updates.bronBestand"));
+      const copies = await tx.insert(files).values(source.map(({ name, contentType, size, storageKey }) =>
+        ({ pageId, name, contentType, size, storageKey, uploadedBy: user.id }))).returning({ id: files.id, name: files.name });
+      for (const f of copies) attachments.push(f.id + "/" + f.name);
+    }
+    const [saved] = await tx.insert(comments)
+      .values({ pageId, parentId: rootId, authorId: user.id, body, attachments, mentions: mentioned, teamMentions: teams.map((t) => t.id), automation: opts.automation ?? null, quote: rootId ? null : quote || null })
+      .returning({ id: comments.id });
+    return saved;
+  };
+  const c = copy ? await db.transaction(save) : await save(db);
 
   // Wie antwoordt op een opgelost gesprek, opent het weer.
   if (rootId) await db.update(comments).set({ resolvedAt: null, resolvedBy: null }).where(eq(comments.id, rootId));

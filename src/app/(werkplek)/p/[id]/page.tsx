@@ -27,7 +27,7 @@ import { MovePanel } from "@/components/MovePanel";
 import { loadDocWithMeta } from "@/lib/docs";
 import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Table2, Trash2 } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
-import { Comments } from "@/components/Comments";
+import { BoardMaterials, Comments } from "@/components/Comments";
 import { LazyTodoSubtasks as TodoSubtasks } from "@/components/database/Lazy";
 import { VersionHistory } from "@/components/VersionHistory";
 import { FollowButton } from "@/components/FollowButton";
@@ -207,11 +207,13 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         )}
         {subtasks && <TodoSubtasks key={`s-${page.id}`} parentId={page.id} initial={subtasks} />}
 
+        {isDatabase && !isBoard && !page.deletedAt && <BoardMaterials key={page.id} pageId={page.id} />}
         {dbData?.schema.board ? (
           <BoardView
             key={page.id}
             databaseId={page.id}
             initial={packBoard(dbData)}
+            materials={!page.deletedAt && <BoardMaterials key={page.id} pageId={page.id} />}
             me={user.id}
             header={{
               boardId: page.id,

@@ -109,3 +109,23 @@ it("leest een geplakte screenshot ook via items en voegt hem maar één keer toe
   expect(pastedFiles(clipboard)).toEqual([file]);
   expect(pastedFiles({ ...clipboard, files: [file] as unknown as FileList })).toEqual([file]);
 });
+
+it("deelt alleen gekozen bijlagen en geen toegang tot de bronnotitie (#61)", async () => {
+  const { addNote } = await import("@/lib/notes");
+  const { readUpload } = await import("@/lib/files");
+  const note = await addNote(ann, { title: "Notitie bij de campagne" });
+  const a = await saveUpload(ann, note.id, png());
+  const b = await saveUpload(ann, note.id, png());
+  const { writeContent } = await import("@/lib/api/content");
+  await writeContent(ann, note.id, { mode: "replace", markdown: "Voorbeeld\n\n![foto](" + a.url + ")" });
+  const before = await runTool(ann, "preview_note_update", { noteId: note.id }) as { body: string; files: { id: string }[] };
+  expect(before.body).toContain("Voorbeeld");
+  expect(before.files.map(f => f.id)).toEqual([a.id]);
+  const copyFromNote = { noteId: note.id, fileIds: [a.id] };
+  await expect(addComment(cas, page, { body: "", copyFromNote })).rejects.toThrow();
+  const c = await addComment(ann, page, { body: before.body, copyFromNote });
+  const copy = (await listComments(cas, page)).threads.find(x => x.id === c.id)!;
+  expect(copy.attachments).toHaveLength(1);
+  expect((await readUpload(cas, copy.attachments[0]!.split("/")[0]!)).data.toString()).toBe("png");
+  for (const file of [a, b]) await expect(readUpload(cas, file.id)).rejects.toThrow();
+});

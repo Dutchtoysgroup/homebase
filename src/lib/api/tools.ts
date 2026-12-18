@@ -1590,11 +1590,19 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "preview_note_update",
+    description: "Bekijk de tekst en bestanden van een eigen notitie voordat je een kopie deelt met add_comment. De bron blijft privé.",
+    input: z.object({ noteId: uuid }),
+    write: false,
+    run: async (user, { noteId }) => (await import("@/lib/comments")).previewNoteUpdate(user, noteId),
+  }),
+  tool({
     name: "add_comment",
     description: "Schrijf een update op een pagina of een item. Met parentId antwoord je in een bestaand gesprek (en open je het weer als het opgelost was). Wie je in mention zet, krijgt een melding; zet @Naam dan ook in de tekst. Opmaak in body: **vet**, *cursief*, ~~doorgehaald~~, `code`, [tekst](https://…), en regels met '- ' of '1. ' worden een lijst. Bijlagen: https-links (bv. Box of SharePoint) of bestanden die al bij deze pagina horen (\"bestand-id/naam\", zoals in een bestandsveld); uploaden kan alleen in de app. body mag leeg zijn als er een bijlage is. Vraagt minstens 'Kan reageren'.",
     input: z.object({
       pageId: uuid,
       body: z.string().max(5000).default(""),
+      copyFromNote: z.object({ noteId: uuid, fileIds: z.array(uuid).min(1).max(10) }).optional().describe("Geselecteerde bijlagen uit preview_note_update kopiëren voor alle lezers. Zet zelf de gekozen tekst in body."),
       attachments: z.array(z.string().min(1).max(2000)).max(10).optional().describe("Bijlagen: https-links of 'bestand-id/naam' van een bestand op deze pagina"),
       parentId: uuid.optional().describe("Antwoord op dit gesprek (id van een reactie erin)"),
       quote: z.string().max(500).optional().describe("Reageer op dit stuk tekst van de pagina (alleen bij een nieuw gesprek)"),
@@ -1614,7 +1622,7 @@ export const TOOLS: Tool[] = [
           return hit.space.id;
         });
       }
-      return addComment(user, i.pageId, { body: i.body, attachments: i.attachments, parentId: i.parentId ?? null, mentions, teams, quote: i.quote ?? null });
+      return addComment(user, i.pageId, { body: i.body, copyFromNote: i.copyFromNote, attachments: i.attachments, parentId: i.parentId ?? null, mentions, teams, quote: i.quote ?? null });
     },
   }),
   tool({

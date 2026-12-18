@@ -50,7 +50,7 @@ const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
 const NO_SORTS: Sort[] = [];
 
 /** `pageFilter`: de gedeelde filters uit de kopregel van de pagina waar dit bord als blok op staat (4.8 punt 4). */
-export function BoardView({ databaseId, initial, me, pageFilter, header }: { databaseId: string; initial: InitialBoard; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps }) {
+export function BoardView({ databaseId, initial, me, pageFilter, header, materials }: { databaseId: string; initial: InitialBoard; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps; materials?: React.ReactNode }) {
   const initialData = useMemo(() => unpackBoard(initial), [initial]);
   const api = useDatabase(databaseId, initialData, { lazyArchive: true });
   const { data, error } = api;
@@ -449,6 +449,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header }: { dat
         e.stopPropagation();
       }}>
         {header && <BoardHeader {...header} onActivity={() => setActivity(true)} onAutomations={() => setAutomations(true)} onArchive={() => setArchiveOpen(true)} archivedCount={Object.values(access.archived ?? {}).reduce((n, x) => n + x, 0)} />}
+        {materials}
         <div className="mb-tabs-line" aria-busy={switching || undefined}>
           <ViewTabs
             tabs={tabs}

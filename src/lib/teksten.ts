@@ -1447,6 +1447,19 @@ const nl = {
   "updates.plak": "Afbeelding van klembord plakken",
   "updates.geenAfbeelding": "Geen afbeelding kunnen lezen. Plak je screenshot met Ctrl+V of ⌘V in het tekstvak.",
   "updates.bezig": "Bezig met opslaan…",
+  "updates.bronBestand": "Een gekozen bestand hoort niet bij deze notitie.",
+  "updates.delen": "Notities en bestanden",
+  "updates.gedeeld": "Iedereen die dit bord kan openen, ziet wat je hier plaatst. Voeg een bestand toe met de paperclip of deel een kopie van een eigen notitie.",
+  "updates.kopie": "Notitie delen",
+  "updates.zoekNotitie": "Zoek in je eigen notities",
+  "updates.geenNotitie": "Geen notities gevonden.",
+  "updates.kopieInfo": "Alle lezers zien de tekst hieronder en alleen de bestanden die je aanvinkt. Het origineel en latere wijzigingen blijven privé.",
+  "updates.kopiePlaatsen": "Kopie plaatsen",
+  "updates.kopieTekst": "Tekst van de kopie",
+  "updates.inkorten": "Kort de tekst in tot 5000 tekens.",
+  "updates.annuleren": "Annuleren",
+  "updates.laden": "Notities laden…",
+  "updates.laadFout": "De notitie kon niet geladen worden.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

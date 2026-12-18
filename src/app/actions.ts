@@ -915,6 +915,20 @@ export async function pinCommentAction(commentId: string, pinned: boolean) {
   return commentAction(async () => ((await (await commentsLib()).setPinned(user, id.parse(commentId), Boolean(pinned))), {}));
 }
 
+export async function noteChoicesAction(query: string) {
+  const user = await requireUser();
+  const { listNotes, notesDatabaseFor } = await import("@/lib/notes");
+  const databaseId = await notesDatabaseFor(user, null, { create: false }).catch(() => null);
+  if (!databaseId) return [];
+  const { notes } = await listNotes(user, { databaseId, query: z.string().max(200).parse(query), limit: 500 });
+  return notes.filter(n => n.type === "note" && !n.sharedBy).slice(0, 30).map(({ id, title }) => ({ id, title }));
+}
+
+export async function previewNoteAction(noteId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await commentsLib()).previewNoteUpdate(user, id.parse(noteId)));
+}
+
 export async function addCommentAction(pageId: string, input: unknown) {
   const user = await requireUser();
   return commentAction(async () => {

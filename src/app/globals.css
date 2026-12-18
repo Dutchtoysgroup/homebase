@@ -3663,3 +3663,10 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mw-row.is-finished:not(.is-nested) { grid-template-columns: auto minmax(0, 1fr) auto; }
   .mw-row.is-finished > .mw-day { grid-column: 3; grid-row: 1; }
 }
+
+.board-materials { font-size: 14px; padding-block: 4px; }
+.board-materials > summary { cursor: pointer; font-weight: 600; }
+.board-materials .comments { margin-top: 12px; }
+.note-copy { display: grid; gap: 8px; margin-block: 8px; max-width: 640px; padding: 12px; border-radius: 10px; background: var(--secondary); font-size: 14px; }
+.note-copy > input, .note-copy textarea { min-width: 0; width: 100%; color: inherit; background: var(--card); padding: 8px; border: 1px solid var(--hairline); border-radius: 6px; font: inherit; }
+.note-copy > button { justify-self: start; }

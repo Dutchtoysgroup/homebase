@@ -35,6 +35,8 @@ import {
 } from "lucide-react";
 import {
   addCommentAction,
+  noteChoicesAction,
+  previewNoteAction,
   deleteCommentAction,
   editCommentAction,
   findMentionTargets,
@@ -926,6 +928,81 @@ export function Comments({
   );
 }
 
+export function BoardMaterials({ pageId }: { pageId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="board-materials" onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary>{t("updates.delen")}</summary>
+      <p className="muted">{t("updates.gedeeld")}</p>
+      {open && <Comments pageId={pageId} variant="item" />}
+    </details>
+  );
+}
+
+function NoteCopy({ pageId, onChanged }: { pageId: string; onChanged: (list?: CommentList | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState<{ id: string; title: string }[] | null>(null);
+  const [draft, setDraft] = useState<{ noteId: string; body: string; files: { id: string; name: string }[]; ids: string[] } | null>(null);
+  useEffect(() => {
+    if (!open || draft) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      noteChoicesAction(query).then(rows => { if (!stale) setOptions(rows); }, () => {
+        if (!stale) { setOptions([]); showToast(t("updates.laadFout"), { error: true }); }
+      });
+    }, query ? 200 : 0);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [open, query, draft]);
+  const close = () => { setOpen(false); setDraft(null); setQuery(""); setOptions(null); };
+  const pick = async (noteId: string) => {
+    setBusy(true);
+    try {
+      const r = await previewNoteAction(noteId);
+      if (r.ok) setDraft({ noteId, body: r.body, files: r.files, ids: [] });
+      else showToast(r.error, { error: true });
+    } catch { showToast(t("updates.laadFout"), { error: true }); }
+    finally { setBusy(false); }
+  };
+  const submit = async () => {
+    if (!draft || busy) return;
+    setBusy(true);
+    try {
+      const r = await addCommentAction(pageId, { body: draft.body,
+        copyFromNote: draft.ids.length ? { noteId: draft.noteId, fileIds: draft.ids } : undefined });
+      if (!r.ok) return showToast(r.error, { error: true });
+      close();
+      onChanged(r.list);
+    } catch { showToast(t("updates.uploadMislukt"), { error: true }); }
+    finally { setBusy(false); }
+  };
+  if (!open) return <button type="button" className="btn small ghost" onClick={() => setOpen(true)}>{t("updates.kopie")}</button>;
+  return (
+    <div className="note-copy">
+      {draft ? <>
+        <p>{t("updates.kopieInfo")}</p>
+        <textarea rows={5} aria-label={t("updates.kopieTekst")} value={draft.body} disabled={busy}
+          onChange={e => setDraft({ ...draft, body: e.target.value })} />
+        {draft.body.length > 5000 && <p role="alert">{t("updates.inkorten")}</p>}
+        {draft.files.map(f => <label className="check-row" key={f.id}>
+          <input type="checkbox" checked={draft.ids.includes(f.id)} disabled={busy || (draft.ids.length >= 10 && !draft.ids.includes(f.id))}
+            onChange={e => setDraft({ ...draft, ids: e.target.checked ? [...draft.ids, f.id] : draft.ids.filter(id => id !== f.id) })} />
+          <a target="_blank" rel="noreferrer" href={"/api/files/" + f.id}>{f.name}</a>
+        </label>)}
+        <button type="button" className="btn primary small" disabled={busy || draft.body.length > 5000 || (!draft.body.trim() && !draft.ids.length)} onClick={() => void submit()}>{t("updates.kopiePlaatsen")}</button>
+      </> : <>
+        <input autoFocus maxLength={200} aria-label={t("updates.zoekNotitie")} placeholder={t("updates.zoekNotitie")} value={query} onChange={e => { setQuery(e.target.value); setOptions(null); }} />
+        <div className="item-picker-list">
+          {options?.map(o => <button key={o.id} type="button" className="menu-item" disabled={busy} onClick={() => void pick(o.id)}>{o.title}</button>)}
+          {!options?.length && <p className="muted">{t(options ? "updates.geenNotitie" : "updates.laden")}</p>}
+        </div>
+      </>}
+      <button className="btn ghost small" type="button" disabled={busy} onClick={close}>{t("updates.annuleren")}</button>
+    </div>
+  );
+}
+
 function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "page" | "item"; onChanged: (list?: CommentList | null) => void }) {
   const [quote, setQuote] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState(0);
@@ -941,6 +1018,8 @@ function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "
     return () => window.removeEventListener(COMMENT_ON_TEXT, on);
   }, [pageId]);
   return (
+    <>
+    <NoteCopy key={pageId} pageId={pageId} onChanged={onChanged} />
     <Composer
       pageId={pageId}
       focusKey={focusKey}
@@ -967,5 +1046,6 @@ function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "
         return true;
       }}
     />
+    </>
   );
 }
