@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, getDatabaseChanges, getGroupRows, moveRow, saveSchema, updateRow } from "@/lib/databases";
+import { addSubitem, createDatabase, createRow, deleteRow, getBlockDatabases, getDatabase, getDatabaseChanges, getGroupRows, moveRow, saveSchema, updateRow } from "@/lib/databases";
 import { setBoardRule } from "@/lib/boards";
 import { subscribeDatabases } from "@/lib/live";
 import { addGroupRows, applyChanges } from "@/lib/live-merge";
@@ -55,6 +55,8 @@ describe("archiefgroepen (R5)", () => {
 
     const lazy = await getDatabase(eva, boardId, { lazyArchive: true });
     expect(lazy.rows.map((r) => r.title)).toEqual(["Lopend"]);
+    const [source] = await getBlockDatabases(eva, [boardId]);
+    expect(source?.rows).toEqual(lazy.rows);
     expect(lazy.board?.archived).toEqual({ [ids.klaar]: 2 }); // twee items; het subitem telt niet apart
     expect(lazy.cursor).toMatch(/^\d{4}-/);
 

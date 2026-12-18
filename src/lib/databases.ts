@@ -288,6 +288,67 @@ function parseSchema(page: { kind: string; dbSchema: unknown }): DbSchema {
   return dbSchemaSchema.parse(page.dbSchema);
 }
 
+/** Dezelfde archief- en rechtenfilter voor het bord, gekoppelde bronnen en dashboardblokken. */
+function visibleRows(databaseId: string, fullSchema: DbSchema, perms: BoardPerms, skip: Set<string>, everyRow: Row[]) {
+  const counted = skip.size ? tally(fullSchema, databaseId, perms, skip, new Map(everyRow.map((r) => [r.id, r.props]))) : null;
+  const allRows = counted ? everyRow.filter((r) => !skip.has(counted.groupFor(r.props))) : everyRow;
+  return { schema: redactSchema(fullSchema, perms), rows: redactRows(allRows, fullSchema, perms), counted };
+}
+
+/** Borden samen ophalen zonder de extra gegevens voor een bewerkbare tabel, zoals
+ * reacties, tijdregistratie en automatiseringen. Alleen toegankelijke bronnen gaan mee. */
+async function boardSources(user: CurrentUser, ids: string[], lazyArchive: boolean) {
+  const result = new Map<string, RelatedDb & { canManage: boolean }>();
+  if (!ids.length) return result;
+  const [scopes, titles] = await Promise.all([
+    databaseScopes(user, ids),
+    db.select({ id: pages.id, title: pages.title }).from(pages).where(and(inArray(pages.id, ids), isNull(pages.deletedAt))),
+  ]);
+  const allowed = titles.filter(t => scopes.has(t.id));
+  if (!allowed.length) return result;
+  const raw = await db.select({ ...rowColumns, databaseId: pages.parentId }).from(pages)
+    .where(and(inArray(pages.parentId, allowed.map(t => t.id)), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+    .orderBy(asc(pages.parentId), asc(pages.position), asc(pages.createdAt));
+  const byId = new Map<string, Row[]>();
+  for (const row of raw) {
+    const id = row.databaseId!;
+    let list = byId.get(id);
+    if (!list) byId.set(id, (list = []));
+    list.push(toRow(row));
+  }
+  for (const { id, title } of allowed) {
+    const { level, schema: full, perms } = scopes.get(id)!;
+    const { schema, rows } = visibleRows(id, full, perms, skippedGroups(full, { lazyArchive }), byId.get(id) ?? []);
+    result.set(id, { id, title, schema, rows, canCreate: can.edit(level), canManage: can.manage(level) });
+  }
+  return result;
+}
+
+function relatedIds(schema: DbSchema, selfId: string) {
+  return [...new Set(schema.properties.flatMap(p => p.type === "relation" && p.relation && p.relation.databaseId !== selfId ? [p.relation.databaseId] : []))];
+}
+
+/** Bron voor grafieken, werkblokken en kalenders. De browser herstelt zelfrelaties.
+ * Ook voor meerdere blokken op dezelfde pagina lezen we een gekoppeld bord maar één keer. */
+export async function getBlockDatabases(user: CurrentUser, ids: string[]): Promise<DatabaseData[]> {
+  if (!ids.length) return [];
+  const [sources, people] = await Promise.all([
+    boardSources(user, [...new Set(ids)], true),
+    import("./away").then(m => m.activePeopleCached()),
+  ]);
+  const linked = [...new Set([...sources.values()].flatMap(d => relatedIds(d.schema, d.id)))];
+  const references = await boardSources(user, linked, false);
+  return [...sources.values()].map(({ id, title, schema, rows, canCreate, canManage }) => {
+    const related: Record<string, RelatedDb> = {};
+    for (const key of relatedIds(schema, id)) {
+      const source = references.get(key);
+      if (source) related[key] = { id: key, title: source.title, schema: source.schema, rows: source.rows, canCreate: source.canCreate };
+    }
+    const canEdit = Boolean(canCreate);
+    return { id, title, schema, rows, people, related, canEdit, canManage, canEditSchema: canEdit && (!schema.locked || canManage) };
+  });
+}
+
 /** Gekoppelde databases die deze gebruiker mag lezen. Geen toegang = niet meegegeven (titels tonen dan "…"). */
 async function relatedFor(
   user: CurrentUser,
@@ -444,12 +505,7 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
     }) : undefined,
   ]);
   const everyRow = rawRows.map(toRow);
-  // Dichte archiefgroepen (R5): die items gaan niet mee, alleen het aantal.
-  const counted = skip.size ? tally(fullSchema, databaseId, perms, skip, new Map(everyRow.map((r) => [r.id, r.props]))) : null;
-  const allRows = counted ? everyRow.filter((r) => !skip.has(counted.groupFor(r.props))) : everyRow;
-  // Bord: wat je niet mag zien, gaat niet mee (ook niet naar de browser of de API).
-  const schema = redactSchema(fullSchema, perms);
-  const rows = redactRows(allRows, fullSchema, perms);
+  const { rows, schema, counted } = visibleRows(databaseId, fullSchema, perms, skip, everyRow);
   const canEdit = can.edit(access.level) && !access.page.deletedAt;
 
   const filteredOut = rows.length !== everyRow.length;

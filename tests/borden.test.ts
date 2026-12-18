@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, deletedRows, deleteRow, getDatabase, getDatabaseForView, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
+import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
 import { getBoardRules, setBoardRule } from "@/lib/boards";
 import { duplicatePage } from "@/lib/duplicate";
 import { searchPages } from "@/lib/search";
@@ -97,6 +97,9 @@ describe("borden met rechten (database)", () => {
     expect(Object.keys(data.rows[0].props)).not.toContain(ids.status);
     expect(data.board).toEqual({ manage: false, readOnlyColumns: [ids.eigenaar], readOnlyGroups: [], lockedColumns: [ids.eigenaar], lockedGroups: [], buttons: [], automationCount: 0 });
     expect(data.board?.rules).toBeUndefined();
+    const [source] = await getBlockDatabases(liv, [boardId]);
+    expect(source?.schema).toEqual(data.schema);
+    expect(source?.rows).toEqual(data.rows);
   });
 
   it("Nikki ziet alles waarvoor ze gekozen is", async () => {

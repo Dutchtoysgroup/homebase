@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
+import { packBoard } from "@/lib/board-transfer";
+import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
 import { packList } from "@/lib/list-transfer";
 import { users } from "@/db/schema";
 import { signIn, signOut } from "@/auth";
@@ -736,17 +738,23 @@ export async function newNotesBlock() {
 
 const loadOptions = z.object({ lazyArchive: z.boolean().optional(), loadedGroups: z.array(z.string().max(40)).max(200).optional(), omitSelfRelated: z.boolean().optional() }).optional();
 
-/** Zonder opties: alle rijen (export, tabellen). Het bord, grafieken, werkblokken en kalenders geven `lazyArchive` mee (R5, 1.64). */
+/** Zonder opties: alle rijen (export, tabellen). Borden geven `lazyArchive` mee (R5, 1.64). */
 export async function getDatabaseData(databaseId: string, opts?: dbs.LoadOptions) {
   const user = await requireUser();
   return dbs.getDatabase(user, id.parse(databaseId), loadOptions.parse(opts) ?? {});
+}
+
+/** Onafhankelijke bronnen. Een verouderde verwijzing mag de andere blokken niet breken. */
+export async function getBlockDatabasesAction(databaseIds: string[]) {
+  const user = await requireUser();
+  const ids = z.array(z.string()).max(MAX_DASHBOARD_BOARDS).parse(databaseIds).filter(key => id.safeParse(key).success);
+  return (await dbs.getBlockDatabases(user, ids)).map(packBoard);
 }
 
 /** Eén antwoord voor een ingesloten bord, inclusief de persoonlijke tabel en zonder dubbele rijen. */
 export async function getEmbeddedDatabase(databaseId: string) {
   const { data, table } = await dbs.getDatabaseForView(await requireUser(), id.parse(databaseId));
   if (!data.schema.board) return { kind: "database" as const, data };
-  const { packBoard } = await import("@/lib/board-transfer");
   return { kind: "board" as const, data: packBoard(data), table };
 }
 

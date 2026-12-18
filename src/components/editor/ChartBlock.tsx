@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChartColumn, Settings2, X } from "lucide-react";
-import { getDatabaseData, getRelationTargets, getStatusChangesAction } from "@/app/actions";
+import { getRelationTargets, getStatusChangesAction } from "@/app/actions";
 import {
   BY_BOARD,
   BY_STATUS_GROUP,
@@ -24,9 +24,8 @@ import {
   type StatusChange,
   type TrendMeasure,
 } from "@/lib/chart-model";
-import { computeRows } from "@/lib/db-compute";
+import { loadBlockDatabase, type BlockSource } from "./board-sources";
 import { dayKey } from "@/lib/db-model";
-import type { DatabaseData } from "@/lib/databases";
 import type { ChartProps } from "./schema";
 import { t } from "@/lib/teksten";
 import { chartBoards, filterPageRows, pageFilterActive } from "@/lib/page-filter";
@@ -45,7 +44,7 @@ const measureOf = (m: string): TrendMeasure => ((TREND_MEASURES as readonly stri
 const weeksOf = (w: unknown): number => ((TREND_WEEKS as readonly number[]).includes(Number(w)) ? Number(w) : 12);
 const nl = (n: number) => n.toLocaleString("nl-NL");
 
-function Settings({ props, update, targets, data }: { props: ChartProps; update: (p: Partial<ChartProps>) => void; targets: Targets | null; data: (DatabaseData | null)[] }) {
+function Settings({ props, update, targets, data }: { props: ChartProps; update: (p: Partial<ChartProps>) => void; targets: Targets | null; data: (BlockSource | null)[] }) {
   const first = data[0] ?? null;
   const fields = first ? chartFields(first.schema) : { groupable: [], numeric: [] };
   const extra = chartBoards(props.boards);
@@ -283,7 +282,7 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
   const idsKey = ids.join(",");
   const kind = kindOf(props.kind);
   const weeks = weeksOf(props.weeks);
-  const [data, setData] = useState<(DatabaseData | null)[]>([]);
+  const [data, setData] = useState<(BlockSource | null)[]>([]);
   const [changes, setChanges] = useState<Record<string, Record<string, StatusChange[]>>>({});
   const [failed, setFailed] = useState<string[]>([]);
   const [targets, setTargets] = useState<Targets | null>(null);
@@ -294,7 +293,7 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
     let stale = false;
     const list = idsKey.split(",");
     const load = async () => {
-      const got = await Promise.all(list.map((id) => getDatabaseData(id, { lazyArchive: true }).catch(() => null)));
+      const got = await Promise.all(list.map((id) => loadBlockDatabase(id).catch(() => null)));
       if (stale) return;
       setData(got);
       setFailed(list.filter((_, i) => !got[i]));
@@ -339,10 +338,9 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
   const sources = useMemo<ChartSource[]>(
     () =>
       data
-        .filter((d): d is DatabaseData => Boolean(d))
+        .filter((d): d is BlockSource => Boolean(d))
         .map((d) => {
-          const people = Object.fromEntries(d.people.map((p) => [p.id, p.name]));
-          const { rows } = computeRows(d.rows, d.schema, { people, related: d.related ?? {} });
+          const { rows, names: people } = d;
           return { id: d.id, title: d.title, schema: d.schema, rows: filterPageRows(rows, d.schema, d.id, pageFilter), people };
         }),
     [data, pageFilter],

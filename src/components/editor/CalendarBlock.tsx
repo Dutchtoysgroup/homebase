@@ -3,7 +3,7 @@
 import { ItemLink } from "@/components/ItemPanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Settings2, X } from "lucide-react";
-import { addDatabaseRow, getDatabaseData, getRelationTargets, updateDatabaseRow } from "@/app/actions";
+import { addDatabaseRow, getRelationTargets, updateDatabaseRow } from "@/app/actions";
 import {
   allowedGroups,
   boardGroups,
@@ -23,9 +23,8 @@ import {
   type ColorBy,
   type LabelBy,
 } from "@/lib/calendar-block";
-import { computeRows } from "@/lib/db-compute";
+import { loadBlockDatabase, type BlockSource } from "./board-sources";
 import { addDays, diffDays, shiftDate } from "@/lib/db-model";
-import type { DatabaseData } from "@/lib/databases";
 import { t } from "@/lib/teksten";
 import type { CalendarProps } from "./schema";
 import { filterPageRows, pageFilterActive } from "@/lib/page-filter";
@@ -38,7 +37,7 @@ import { pageFilterStore, usePageFilter } from "./page-filter-store";
  */
 
 type Targets = { id: string; title: string; spaceName: string }[];
-type Loaded = Record<string, DatabaseData | "error">;
+type Loaded = Record<string, BlockSource | "error">;
 
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
 const MAX_PER_DAY = 4;
@@ -49,7 +48,7 @@ function useBoards(sources: CalendarSource[]) {
   const ids = useMemo(() => [...new Set(sources.map((s) => s.databaseId))], [sources]);
   const key = ids.join(",");
 
-  const load = useCallback((id: string) => getDatabaseData(id, { lazyArchive: true }).then((d) => setLoaded((l) => ({ ...l, [id]: d })), () => setLoaded((l) => ({ ...l, [id]: "error" }))), []);
+  const load = useCallback((id: string) => loadBlockDatabase(id).then((d) => setLoaded((l) => ({ ...l, [id]: d })), () => setLoaded((l) => ({ ...l, [id]: "error" }))), []);
 
   useEffect(() => {
     if (!key) return;
@@ -89,8 +88,7 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
       sources.flatMap((source) => {
         const d = loaded[source.databaseId];
         if (!d || d === "error") return [];
-        const people = Object.fromEntries(d.people.map((p) => [p.id, p.name]));
-        const { rows } = computeRows(d.rows, d.schema, { people, related: d.related ?? {} });
+        const { rows, names: people } = d;
         return [{ source, id: d.id, title: d.title, schema: d.schema, rows: filterPageRows(rows, d.schema, d.id, pageFilter), people, canEdit: d.canEdit }];
       }),
     [sources, loaded, pageFilter],
