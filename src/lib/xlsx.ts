@@ -153,8 +153,8 @@ function attr(tag: string, name: string): string | undefined {
 }
 
 /** De bladen van een xlsx, met de cellen als tekst of getal. Lege rijen blijven lege rijen (Monday gebruikt ze als scheiding). */
-export function readXlsx(buf: Buffer): Sheet[] {
-  const zip = readZip(buf, { maxTotal: 300 * 1024 * 1024, only: (n) => (n.startsWith("xl/") && n.endsWith(".xml")) || n.endsWith(".rels") });
+export function readXlsx(buf: Buffer, limit?: { rows: number; columns: number; bytes: number; message: string }): Sheet[] {
+  const zip = readZip(buf, { maxTotal: limit?.bytes ?? 300 * 1024 * 1024, only: (n) => (n.startsWith("xl/") && n.endsWith(".xml")) || n.endsWith(".rels") });
   const str = (n: string) => zip.get(n)?.toString("utf8");
   const workbook = str("xl/workbook.xml");
   if (!workbook) throw new ZipError("Dit is geen Excel-bestand (.xlsx).");
@@ -181,11 +181,13 @@ export function readXlsx(buf: Buffer): Sheet[] {
     const rows: Cell[][] = [];
     for (const r of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const rowNum = Number(attr(`<row ${r[1]}`, "r")) || rows.length + 1;
+      if (!Number.isInteger(rowNum) || rowNum > (limit?.rows ?? 1048576) || rows.length >= (limit?.rows ?? 1048576)) throw new ZipError(limit?.message ?? "XLSX");
       const row: Cell[] = [];
       for (const c of (r[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const tag = `<c ${c[1]}`;
         const ref = attr(tag, "r");
         const at = ref ? colIndex(ref) : row.length;
+        if (!Number.isInteger(at) || at < 0 || at >= (limit?.columns ?? 16384)) throw new ZipError(limit?.message ?? "XLSX");
         const type = attr(tag, "t");
         const body = c[2] ?? "";
         const v = body.match(/<v>([\s\S]*?)<\/v>/)?.[1];

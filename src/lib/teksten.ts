@@ -1547,6 +1547,14 @@ const nl = {
   "plaats.bewaar": "Op dit bord tonen",
   "plaats.weg": "Alleen hier weghalen",
   "plaats.uitleg": "Het item verschijnt in de ongefilterde tabel. Je deelt de status, deadline en updates met het bronbord. Alleen wie beide borden mag bekijken ziet de koppeling. Een bestaand item krijgt hier één plek.",
+  "excel.gewijzigd": "Dit item is intussen gewijzigd. Vergelijk opnieuw.",
+  "excel.limiet": "Gebruik een .xlsx tot 8 MB met per blad een kopregel, maximaal 2.000 regels en 100 kolommen.",
+  "excel.koppeling": "Controleer je sleutel, kolommen en groep.",
+  "excel.naam": "Itemnaam",
+  "excel.dubbel": "Dubbele sleutel",
+  "excel.leeg": "Geen sleutel",
+  "excel.ongeldig": "Controleer de waarde in {veld}",
+  "excel.lezen": "Alleen lezen",
 } as const;
 
 export type TekstKey = keyof typeof nl;

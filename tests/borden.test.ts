@@ -287,3 +287,34 @@ it("toont één bronitem op twee borden met onafhankelijke volgorde en zonder ex
   await runTool(sven, "remove_placed_item", { rowId, boardId });
   expect((await getDatabase(sven, source)).rows[0]!.title).toBe("Video FR");
 });
+
+it("vergelijkt Excel zonder dubbele of ontbrekende regels te overschrijven en weigert een oud voorbeeld", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const { compareExcel, applyExcel } = await import("@/lib/excel-compare");
+  const { writeXlsx } = await import("@/lib/xlsx");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id: boardId } = await createDatabase(sven, { spaceId }, { title: "Leverdata", template: "bord" });
+  const { schema } = await getDatabase(sven, boardId);
+  const groupId = schema.properties[0].options![0].id;
+  const date = schema.properties.find(p => p.type === "date")!.id;
+  const { id } = await createRow(sven, boardId, { title: "A" });
+  for (const title of ["B", "D", "d"]) await createRow(sven, boardId, { title });
+  const rows = [["Code", "Datum"], ["a", "1-12-2030"], ["C", 45658], ["D"], ["X"], [" x "], ["Y", "31-2-2025"]];
+  const base64 = writeXlsx([{ name: "Blad", rows }]).toString("base64");
+  expect(await runTool(sven, "read_excel_rows", { base64 })).toEqual([{ name: "Blad", rows }]);
+  const spec = { boardId, groupId, key: "title", rows, mapping: [{ column: 0, field: "title" }, { column: 1, field: date }] };
+  await expect(compareExcel(liv, spec)).rejects.toThrow();
+  const diff = await compareExcel(sven, spec);
+  expect(diff.map(d => d.kind)).toEqual(["changed", "new", "skip", "skip", "skip", "skip"]);
+  const selection = { ...spec, choices: [diff[0].id!] };
+  await updateRow(sven, id, { props: { [date]: { start: "2030-12-02" } } });
+  await expect(applyExcel(sven, selection)).rejects.toThrow();
+  const changes = await compareExcel(sven, spec);
+  expect(await runTool(sven, "apply_board_excel", { ...spec, choices: changes.flatMap(d => d.id ? [d.id] : []) }))
+    .toMatchObject({ applied: 2, failed: [] });
+  const result = await getDatabase(sven, boardId);
+  expect(result.rows.map(r => r.title).sort()).toEqual(["A", "B", "C", "D", "d"]);
+  expect(result.rows.find(r => r.id === id)!.props[date]).toMatchObject({ start: "2030-12-01" });
+  expect(result.rows.find(r => r.title === "C")!.props[date]).toMatchObject({ start: "2025-01-01" });
+  expect((await compareExcel(sven, spec)).every(d => d.kind === "skip")).toBe(true);
+});

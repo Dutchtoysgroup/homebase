@@ -1,4 +1,5 @@
 import "server-only";
+import { t } from "./teksten";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
@@ -942,7 +943,7 @@ export async function updateRow(
   rowId: string,
   patch: { title?: string; props?: Record<string, unknown> },
   /** `via`: voor het activiteitenlog, de naam van een automatisering of "terugzetten". */
-  opts: { via?: string } = {},
+  opts: { via?: string; expectedUpdatedAt?: string } = {},
 ) {
   const access = await requireRow(user, rowId);
   const parentDb = access.ancestors.at(-1);
@@ -970,8 +971,11 @@ export async function updateRow(
       updatedBy: user.id,
       updatedAt: new Date(),
     })
-    .where(eq(pages.id, rowId))
+    .where(and(eq(pages.id, rowId), opts.expectedUpdatedAt
+      ? and(isNull(pages.deletedAt), sql`date_trunc('milliseconds', ${pages.updatedAt}) = ${opts.expectedUpdatedAt}::timestamptz`)
+      : undefined))
     .returning({ title: pages.title, props: pages.props });
+  if (!updated) throw new AccessError(t("excel.gewijzigd"));
   const { changesOf } = await import("./activity-model");
   const changes = changesOf(schema, prior, { title: patch.title === undefined ? undefined : patch.title.slice(0, 300), props: patchProps });
   await (await import("./activity")).recordChanges(user, access.page.parentId!, rowId, changes, opts.via);

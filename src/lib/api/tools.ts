@@ -18,6 +18,7 @@ import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
 import { capture, captureInput } from "@/lib/capture";
+import * as excel from "@/lib/excel-compare";
 import * as placements from "@/lib/placements";
 import * as privateCols from "@/lib/personal-columns";
 import { moveGroup } from "@/lib/board-model";
@@ -766,6 +767,27 @@ export const TOOLS: Tool[] = [
         ...(i.schema.schedule ? { schedule: { ...current.schedule, ...i.schema.schedule } } : {}),
       });
     },
+  }),
+  tool({
+    name: "read_excel_rows",
+    description: "Lees de bladen van een xlsx (base64, maximaal 8 MB) voor compare_board_excel.",
+    input: z.object({ base64: z.string().max(11200000) }),
+    write: false,
+    run: async (_user, { base64 }) => excel.readWorkbook(Buffer.from(base64, "base64")),
+  }),
+  tool({
+    name: "compare_board_excel",
+    description: "Vergelijk rows inclusief kopregel met zichtbare actieve hoofditems. Mapping koppelt Excel-kolom (vanaf 0) aan veld-id of title. key is het sleutelveld, groupId de groep voor nieuwe items. Lege cellen blijven ongemoeid.",
+    input: excel.compareInput,
+    write: false,
+    run: excel.compareExcel,
+  }),
+  tool({
+    name: "apply_board_excel",
+    description: "Pas met dezelfde invoer alleen gekozen verschillen toe. Geef maximaal 200 id’s uit compare_board_excel mee in choices. Vergelijk opnieuw na een wijziging.",
+    input: excel.applyInput,
+    write: true,
+    run: excel.applyExcel,
   }),
   tool({
     name: "list_placed_items",
