@@ -1539,7 +1539,7 @@ const nl = {
   "snel.uit": "Uit",
   "snel.spatie": "Spatie",
   "snel.bezet": "Deze sneltoets is niet beschikbaar. Kies een andere combinatie.",
-  "plaats.anders": "Kies een actief item van een ander bord.",
+  "plaats.anders": "Controleer je rechten en kies een actief item van een ander bord.",
   "plaats.titel": "Item van een ander bord tonen",
   "plaats.wijzig": "Plaatsing aanpassen",
   "plaats.groep": "Groep op dit bord",

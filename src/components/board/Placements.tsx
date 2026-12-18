@@ -6,7 +6,6 @@ import { listPlacementsAction, placeItemAction, unplaceItemAction } from "@/app/
 import { ItemLink } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
 import { ROWS_CHANGED } from "@/components/database/useDatabase";
-import { showToast } from "@/components/Toast";
 import type { Option } from "@/lib/db-model";
 import type { Placement } from "@/lib/placements";
 import { t } from "@/lib/teksten";
@@ -55,7 +54,7 @@ export function usePlacedRows(groupId: string, count: number) {
       <td colSpan={span - 2}><div className="mb-link-body">
         <span className="muted">{link.sourceTitle}</span>
         {link.status && <span className="tag neutral">{link.status}</span>}
-        {link.due && <time dateTime={link.due}>{link.due.replace("T", " ")}</time>}
+        {link.due && <time dateTime={link.due}>{link.due.replace(/^(\d{4})-(\d{2})-(\d{2})/, "$3-$2-$1").replace("T", " ")}</time>}
         {link.editable && <button className="icon-btn" type="button" aria-label={t("plaats.wijzig")} title={t("plaats.wijzig")}
           onClick={() => data?.edit(link)}><Pencil size={14} /></button>}
       </div></td>
@@ -72,16 +71,18 @@ export function PlacementDialog({ boardId, groups, current, onClose, reload }: {
   const [groupId, group] = useState(link?.groupId ?? groups[0]?.id ?? "");
   const [position, setPosition] = useState(link?.position ?? 0);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
   useEffect(() => { ref.current?.showModal(); }, []);
   const save = async (remove: boolean) => {
     if (!item || busy) return;
+    setError(false);
     setBusy(true);
     try {
       if (remove) await unplaceItemAction(boardId, item.id);
       else await placeItemAction({ boardId, rowId: item.id, groupId, position });
       reload();
       onClose();
-    } catch { showToast(t("plaats.anders"), { error: true }); }
+    } catch { setError(true); }
     finally { setBusy(false); }
   };
   return <dialog className="mb-dialog" ref={ref} onClose={onClose} aria-label={t("plaats.titel")}>
@@ -90,12 +91,15 @@ export function PlacementDialog({ boardId, groups, current, onClose, reload }: {
       <p className="muted pop-note">{t("plaats.uitleg")}</p>
       {!item ? <ItemPicker onPick={setItem} /> : <>
         <strong>{item.title}</strong>
+        {!link && <button className="btn ghost small" type="button" disabled={busy}
+          onClick={() => { setItem(null); setError(false); }}>{t("snel.wijzig")}</button>}
+        {error && <span role="alert">{t("plaats.anders")}</span>}
         <label>{t("plaats.groep")}<select className="pop-input" value={groupId} onChange={e => group(e.target.value)}>
           {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
         </select></label>
         <label>{t("plaats.positie")}<input className="pop-input" type="number" min={0} step={1} value={position}
           onChange={e => setPosition(Number(e.target.value))} /></label>
-        <button type="button" className="btn primary" disabled={!groupId || busy || position < 0 || !Number.isInteger(position)} onClick={() => save(false)}>{t("plaats.bewaar")}</button>
+        <button type="button" className="btn primary" disabled={!groupId || busy || position < 0 || position > 1000000 || !Number.isInteger(position)} onClick={() => save(false)}>{t("plaats.bewaar")}</button>
         {link && <button type="button" className="btn ghost" disabled={busy} onClick={() => save(true)}>{t("plaats.weg")}</button>}
       </>}
     </div>
