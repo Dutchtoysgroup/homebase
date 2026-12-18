@@ -9,6 +9,7 @@ import { db } from "@/db";
 import { packBoard, packRelated } from "@/lib/board-transfer";
 import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
 import { changedList, listSnapshot } from "@/lib/list-snapshot";
+import { personalDatabases, type PersonalDatabases } from "@/lib/personal";
 import { users } from "@/db/schema";
 import { signIn, signOut } from "@/auth";
 import { requireRealUser, requireUser } from "@/lib/session";
@@ -400,21 +401,21 @@ export async function getSharedNotes() {
   return sharedWithPreviews(await requireUser());
 }
 
-async function sharedWithPreviews(user: access.CurrentUser) {
+async function sharedWithPreviews(user: access.CurrentUser, personal?: PersonalDatabases) {
   const lib = await import("@/lib/notes");
-  const shared = await lib.sharedNotes(user);
+  const shared = await lib.sharedNotes(user, personal);
   const { rowPreviews } = await import("@/lib/databases");
   return { ...shared, previews: await rowPreviews(shared.items.map((i) => i.id)) };
 }
 
 /** Notities & taken: de toegewezen taken opnieuw ophalen (borden en gedeelde databases). */
 export async function getAssignedTasks(previous?: string) {
-  return assignedForNotes(await requireUser(), previous);
+  const user = await requireUser();
+  return assignedForNotes(user, await personalDatabases(user), previous);
 }
 
-async function assignedForNotes(user: access.CurrentUser, previous?: string) {
-  const { getSettings } = await import("@/lib/settings");
-  const items = (await getSettings(user)).showAssigned ? await (await import("@/lib/notes")).assignedItems(user) : [];
+async function assignedForNotes(user: access.CurrentUser, personal: PersonalDatabases, previous?: string) {
+  const items = personal.showAssigned ? await (await import("@/lib/notes")).assignedItems(user, personal) : [];
   return changedList(items, previous);
 }
 
@@ -422,9 +423,11 @@ async function assignedForNotes(user: access.CurrentUser, previous?: string) {
  * de vorige gegevens van dat onderdeel vast. Een lege lijst is wél een update. */
 export async function refreshPersonalNotes(includeAssigned: boolean, previous?: string) {
   const user = await requireUser();
+  const showAssigned = z.boolean().parse(includeAssigned);
+  const personal = personalDatabases(user);
   const [assigned, shared, reminders] = await Promise.all([
-    z.boolean().parse(includeAssigned) ? assignedForNotes(user, previous).catch(() => null) : null,
-    sharedWithPreviews(user).catch(() => null),
+    showAssigned ? personal.then(p => assignedForNotes(user, p, previous)).catch(() => null) : null,
+    personal.then(p => sharedWithPreviews(user, p)).catch(() => null),
     import("@/lib/reminders").then(m => m.remindersFor(user.id)).catch(() => null),
   ]);
   return { assigned, shared, reminders };

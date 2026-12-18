@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
+import type { PersonalDatabases } from "./personal";
 import { AccessError, batchDatabaseAccess, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, type PageAccess, type PageMeta, getPageAccessCached } from "./access";
 import {
   BoardPermissionError,
@@ -1365,6 +1366,14 @@ export interface Task {
   finishedDay?: string;
 }
 
+interface TaskOptions {
+  onlyAssigned?: boolean;
+  finishedSince?: Date;
+  withImpact?: boolean;
+  /** Door de server al opgehaald voor dezelfde gebruiker binnen dit verzoek. */
+  personal?: PersonalDatabases;
+}
+
 /**
  * Alle openstaande taken van deze gebruiker, zoals op het scherm Notities & taken: je To Do en Kalender en taken (van
  * vóór 1.28), de taken in je Notities, en rijen in andere databases en borden waar je bij een persoonsveld staat. Die
@@ -1372,7 +1381,7 @@ export interface Task {
  * "Open" = status niet in de groep Klaar, of in je Notities: Klaar niet aangevinkt.
  * Bron voor Mijn werk, herinneringen, de overzichtsmail en de MCP-tool my_tasks.
  */
-export async function myTasks(user: CurrentUser, opts: { onlyAssigned?: boolean; finishedSince?: Date; withImpact?: boolean } = {}): Promise<Task[]> {
+export async function myTasks(user: CurrentUser, opts: TaskOptions = {}): Promise<Task[]> {
   const result = await loadTasks(user, { ...opts, includeOpen: !opts.finishedSince });
   return opts.finishedSince ? result.finished! : result.tasks;
 }
@@ -1382,14 +1391,14 @@ export function myWorkOverview(user: CurrentUser, days = 14) {
   return loadTasks(user, { includeOpen: true, withImpact: true, finishedSince: finishedSince(days) });
 }
 
-async function loadTasks(user: CurrentUser, opts: { includeOpen: boolean; onlyAssigned?: boolean; finishedSince?: Date; withImpact?: boolean }): Promise<{ tasks: Task[]; finished: Task[] | null }> {
+async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: boolean }): Promise<{ tasks: Task[]; finished: Task[] | null }> {
   const since = opts.finishedSince;
   const recent = since ? sql`r.updated_at >= ${since.toISOString()}::timestamptz` : sql`false`;
   const period = opts.includeOpen ? sql`true` : recent;
   const { personalDatabases } = await import("./personal");
   const { noteDoneProperty, noteDueProperty, noteIsTask, statusDueProperty, listKind, PRIORITY_PROPERTY_NAME } = await import("./notes-model");
   const { noteListProperty, notesViewOf } = await import("./db-model");
-  const p = await personalDatabases(user);
+  const p = opts.personal ?? await personalDatabases(user);
   const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
   const personalIds = [...ownIds, ...(p.notes ? [p.notes] : [])];
   type TaskRow = { id: string; title: string; props: Props | null; db_id: string; db_title: string; db_schema: DbSchema; created_at?: Date | string; updated_at: Date | string; for_item_id?: string | null };

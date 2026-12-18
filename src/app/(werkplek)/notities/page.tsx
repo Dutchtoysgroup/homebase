@@ -39,9 +39,9 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     getDatabase(user, databaseId, { omitSelfRelated: true }),
     personal?.todo ? getDatabase(user, personal.todo, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
     personal?.calendar ? getDatabase(user, personal.calendar, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
-    personal?.showAssigned ? assignedItems(user).catch(() => []) : [],
+    personal?.showAssigned ? assignedItems(user, personal).catch(() => []) : [],
     // Gedeelde notities (slimme lijst Gedeeld): alleen bij je eigen Notities.
-    personal ? sharedNotes(user).catch(() => ({ items: [], mine: {} })) : { items: [], mine: {} },
+    personal ? sharedNotes(user, personal).catch(() => ({ items: [], mine: {} })) : { items: [], mine: {} },
     // To-do's bij een item (1.50): alleen bij je eigen Notities.
     personal ? todoItemLinks(user).catch(() => ({})) : {},
     remindersFor(user.id).then((byId) => ({ byId, loadedAt: Date.now() }), () => undefined),

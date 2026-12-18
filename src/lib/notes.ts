@@ -7,7 +7,7 @@ import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPag
 import { createDatabase, createRow, deleteRow, getDatabaseRows, getDatabaseInfo, getDatabaseSelection, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
-import { personalDatabases } from "./personal";
+import { personalDatabases, type PersonalDatabases } from "./personal";
 import { writeContent } from "./api/content";
 import { localParts } from "./automation-model";
 import { dbSchemaSchema } from "./db-validation";
@@ -123,9 +123,9 @@ const SMART_NAMES: Record<string, SmartKey> = {
 };
 
 /** Toegewezen taken (borden en gedeelde databases) als items, als je die wilt zien. */
-export async function assignedItems(user: CurrentUser): Promise<NoteItem[]> {
+export async function assignedItems(user: CurrentUser, personal?: PersonalDatabases): Promise<NoteItem[]> {
   const { myTasks } = await import("./databases");
-  return (await myTasks(user, { onlyAssigned: true })).map(assignedItem);
+  return (await myTasks(user, { onlyAssigned: true, personal })).map(assignedItem);
 }
 export function assignedItem(t: Task): NoteItem {
   const at = t.updatedAt ?? new Date().toISOString();
@@ -157,14 +157,14 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
  * Kalender en taken met jou delen; je kunt niet bij hun lijst, alleen bij dat ene item. `mine`: welke van je eigen
  * items je hebt gedeeld, en met wie.
  */
-export async function sharedNotes(user: CurrentUser): Promise<{ items: NoteItem[]; mine: Record<string, string[]> }> {
+export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabases): Promise<{ items: NoteItem[]; mine: Record<string, string[]> }> {
   const [granted, own] = await Promise.all([
     db
       .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt, level: effectivePageGrants.level })
       .from(effectivePageGrants)
       .innerJoin(pages, eq(pages.id, effectivePageGrants.pageId))
       .where(and(eq(effectivePageGrants.userId, user.id), eq(pages.kind, "row"), isNull(pages.deletedAt))),
-    personalDatabases(user),
+    personal ?? personalDatabases(user),
   ]);
   const parentIds = [...new Set(granted.flatMap((r) => (r.parentId ? [r.parentId] : [])))];
   const ownIds = [own.notes, own.todo, own.calendar].filter((x): x is string => Boolean(x));
@@ -281,13 +281,13 @@ async function updateSharedItem(
  */
 export async function listNotes(user: CurrentUser, opts: { databaseId?: string; list?: string; query?: string; limit?: number } = {}) {
   if (!opts.databaseId) await (await import("./notes-migrate")).migrateOldTaskLists(user);
-  const databaseId = await notesDatabaseFor(user, opts.databaseId, { create: false });
   const personal = opts.databaseId ? null : await personalDatabases(user);
+  const databaseId = personal?.notes ?? await notesDatabaseFor(user, opts.databaseId, { create: false });
   const ids = [databaseId, personal?.todo, personal?.calendar].filter((id): id is string => Boolean(id));
   const [sources, assigned, shared] = await Promise.all([
     getDatabaseRows(user, ids),
-    personal?.showAssigned ? assignedItems(user) : [],
-    personal ? sharedNotes(user) : { items: [], mine: {} as Record<string, string[]> },
+    personal?.showAssigned ? assignedItems(user, personal) : [],
+    personal ? sharedNotes(user, personal) : { items: [], mine: {} as Record<string, string[]> },
   ]);
   const data = sources[databaseId];
   if (!data) throw new AccessError("Dit is geen bord met notities.");
@@ -721,7 +721,7 @@ export async function itemsForTodo(user: CurrentUser, query: string): Promise<{ 
   let candidates: { id: string }[];
   if (!q) {
     const { myTasks } = await import("./databases");
-    candidates = (await myTasks(user, { onlyAssigned: true })).filter((t) => t.kind === "item").slice(0, 30);
+    candidates = (await myTasks(user, { onlyAssigned: true, personal: p })).filter((t) => t.kind === "item").slice(0, 30);
   } else {
     const { searchPages } = await import("./search");
     candidates = (await searchPages(user, q, 40)).filter((h) => h.kind === "row");
