@@ -141,22 +141,29 @@ export function useNotesController(props: NotesProps) {
   // --- Persoonlijke herinneringen (R8): niet in de rijen, maar per persoon op de server ------------------------
   const [reminders, setReminders] = useState<Record<string, string>>(props.initialReminders?.byId ?? {});
   const remindersLoadedAt = useRef(props.initialReminders?.loadedAt);
-  const loadReminders = useCallback(() => {
-    void myRemindersAction().then((next) => {
+  const loadReminders = useCallback((refresh?: NotesProps["refreshSources"]) => {
+    void (refresh ? refresh() : myRemindersAction()).then(next => {
+      if (!next) return;
       setReminders((prev) => Object.keys(prev).length === Object.keys(next).length &&
         Object.keys(next).every((key) => prev[key] === next[key]) ? prev : next);
     }, () => {});
   }, []);
+  const { refreshSources } = props;
   useEffect(() => {
     // Bij terugnavigeren kan de pagina uit de browsercache komen. Lees dan opnieuw.
     if (!remindersLoadedAt.current || Math.abs(Date.now() - remindersLoadedAt.current) > 5_000) loadReminders();
-    const t = setInterval(() => document.visibilityState === "visible" && loadReminders(), 60_000);
-    window.addEventListener("focus", loadReminders);
+  }, [loadReminders]);
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") loadReminders(refreshSources);
+    };
+    const t = setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
     return () => {
       clearInterval(t);
-      window.removeEventListener("focus", loadReminders);
+      window.removeEventListener("focus", refresh);
     };
-  }, [loadReminders]);
+  }, [loadReminders, refreshSources]);
 
   // --- Items uit beide bronnen ---------------------------------------------------------------------------------
   const items = useMemo(

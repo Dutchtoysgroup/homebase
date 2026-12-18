@@ -2,20 +2,26 @@
 
 import { Database } from "lucide-react";
 import { WorkspaceLink } from "@/components/Preload";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { notesViewOf } from "@/lib/db-model";
 import type { DatabaseData } from "@/lib/databases";
 import { unpackList, type ListData } from "@/lib/list-transfer";
 import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
 import { CALENDAR_LIST, TODO_LIST, type NoteItem } from "@/lib/notes-model";
-import { getAssignedTasks, getSharedNotes, setShowAssigned, setTodoItem } from "@/app/actions";
+import { getAssignedTasks, getSharedNotes, refreshPersonalNotes, setShowAssigned, setTodoItem } from "@/app/actions";
 import { TickTickView, type AssignedSource, type ItemLinksSource, type NotesProps, type SharedSource, type TodoSource } from "./TickTickView";
 import { t } from "@/lib/teksten";
 import { useDatabase, useUndoShortcut, type DatabaseApi } from "./useDatabase";
 import { showToast } from "@/components/Toast";
 
 const EMPTY = "00000000-0000-0000-0000-000000000000";
-const ASSIGNED_REFRESH_MS = 60_000;
+
+// Bij dezelfde JSON-gegevens de bestaande verwijzingen behouden. Grote takenlijsten
+// komen al als tekenreeks binnen en hoeven dan ook niet opnieuw uitgepakt te worden.
+function keepIfEqual<T>(before: T, next: T): T {
+  if (typeof before === "string" || typeof next === "string") return next;
+  return JSON.stringify(before) === JSON.stringify(next) ? before : next;
+}
 
 /**
  * Het scherm Notities & taken: je Notities, (bij oudere werkplekken) je To Do en Kalender en taken, en de taken die je
@@ -62,6 +68,7 @@ export function NotesApp({
   const calendarApi = useDatabase(calendarInitial?.id ?? `${EMPTY.slice(0, -1)}1`, calendarInitial ?? undefined, { enabled: Boolean(calendarInitial) });
   useUndoShortcut(api, databaseId, (label) => showToast(label));
   const data = api.data ?? initial;
+  const view = useMemo(() => notesViewOf(data.schema), [data.schema]);
 
   const source = (listId: string, base: DatabaseData | null, a: DatabaseApi, fallback: string): TodoSource | null => {
     const d = base ? (a.data ?? base) : null;
@@ -75,24 +82,16 @@ export function NotesApp({
 
   // Toegewezen taken: van de server (ze staan in allerlei databases), elke minuut en bij terugkomen bijgewerkt.
   const [show, setShow] = useState(showInitial);
-  const [assigned, setAssigned] = useState(() => unpackList(assignedInitial));
+  const [packedAssigned, setAssigned] = useState(assignedInitial);
+  const assigned = useMemo(() => unpackList(packedAssigned), [packedAssigned]);
   const reloadAssigned = useCallback(async () => {
     try {
-      setAssigned(unpackList(await getAssignedTasks()));
+      const next = await getAssignedTasks();
+      setAssigned(prev => keepIfEqual(prev, next));
     } catch {
       /* volgende keer opnieuw */
     }
   }, []);
-  useEffect(() => {
-    if (!personal || !show) return;
-    const refresh = () => document.visibilityState === "visible" && void reloadAssigned();
-    const t = setInterval(refresh, ASSIGNED_REFRESH_MS);
-    window.addEventListener("focus", refresh);
-    return () => {
-      clearInterval(t);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [personal, show, reloadAssigned]);
   const onToggle = useCallback(
     async (on: boolean) => {
       setShow(on);
@@ -114,25 +113,23 @@ export function NotesApp({
   // Gedeelde notities: ook van de server, mee met de toegewezen taken bijgewerkt.
   const [shared, setShared] = useState(sharedInitial);
   const [sharedPreviews, setSharedPreviews] = useState<Record<string, string>>({});
+  const applyShared = useCallback(({ items, mine, previews }: Awaited<ReturnType<typeof getSharedNotes>>) => {
+    setShared(prev => keepIfEqual(prev, { items, mine }));
+    setSharedPreviews(prev => keepIfEqual(prev, previews));
+  }, []);
   const reloadShared = useCallback(async () => {
     try {
-      const r = await getSharedNotes();
-      setShared({ items: r.items, mine: r.mine });
-      setSharedPreviews(r.previews);
+      applyShared(await getSharedNotes());
     } catch {
       /* volgende keer opnieuw */
     }
-  }, []);
-  useEffect(() => {
-    if (!personal) return;
-    const refresh = () => document.visibilityState === "visible" && void reloadShared();
-    const t = setInterval(refresh, ASSIGNED_REFRESH_MS);
-    window.addEventListener("focus", refresh);
-    return () => {
-      clearInterval(t);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [personal, reloadShared]);
+  }, [applyShared]);
+  const refreshSources = useCallback(async () => {
+    const { assigned, shared, reminders } = await refreshPersonalNotes(show);
+    if (assigned !== null) setAssigned(prev => keepIfEqual(prev, assigned));
+    if (shared) applyShared(shared);
+    return reminders;
+  }, [applyShared, show]);
   const sharedSource = useMemo<SharedSource | undefined>(() =>
     personal ? { items: shared.items, mine: shared.mine, previews: { ...extraPreviews, ...sharedPreviews }, reload: reloadShared } : undefined,
     [personal, shared, extraPreviews, sharedPreviews, reloadShared]);
@@ -187,7 +184,7 @@ export function NotesApp({
         databaseId={databaseId}
         databaseTitle={data.title}
         schema={data.schema}
-        view={notesViewOf(data.schema)}
+        view={view}
         rows={data.rows}
         editable={data.canEdit}
         schemaEditable={Boolean(data.canEditSchema)}
@@ -197,6 +194,7 @@ export function NotesApp({
         shared={sharedSource}
         itemLinks={itemLinksSource}
         initialReminders={initialReminders}
+        refreshSources={personal ? refreshSources : undefined}
         initialSelected={initialSelected}
         initialList={initialList}
       />

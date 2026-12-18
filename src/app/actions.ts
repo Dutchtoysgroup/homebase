@@ -397,7 +397,10 @@ export async function updateAssignedTask(pageId: string, patch: { deadline?: str
 
 /** Notities & taken: de gedeelde notities opnieuw ophalen (met jou gedeeld, en door jou gedeeld). */
 export async function getSharedNotes() {
-  const user = await requireUser();
+  return sharedWithPreviews(await requireUser());
+}
+
+async function sharedWithPreviews(user: access.CurrentUser) {
   const lib = await import("@/lib/notes");
   const shared = await lib.sharedNotes(user);
   const { rowPreviews } = await import("@/lib/databases");
@@ -406,10 +409,25 @@ export async function getSharedNotes() {
 
 /** Notities & taken: de toegewezen taken opnieuw ophalen (borden en gedeelde databases). */
 export async function getAssignedTasks() {
-  const user = await requireUser();
+  return assignedForNotes(await requireUser());
+}
+
+async function assignedForNotes(user: access.CurrentUser) {
   const { getSettings } = await import("@/lib/settings");
   if (!(await getSettings(user)).showAssigned) return [];
   return packList(await (await import("@/lib/notes")).assignedItems(user));
+}
+
+/** Bij focus en elke minuut één verzoek. Houd bij een tijdelijke fout alleen
+ * de vorige gegevens van dat onderdeel vast. Een lege lijst is wél een update. */
+export async function refreshPersonalNotes(includeAssigned: boolean) {
+  const user = await requireUser();
+  const [assigned, shared, reminders] = await Promise.all([
+    z.boolean().parse(includeAssigned) ? assignedForNotes(user).catch(() => null) : null,
+    sharedWithPreviews(user).catch(() => null),
+    import("@/lib/reminders").then(m => m.remindersFor(user.id)).catch(() => null),
+  ]);
+  return { assigned, shared, reminders };
 }
 
 export async function trash(form: FormData) {
