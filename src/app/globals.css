@@ -869,6 +869,7 @@ tr:hover .title-cell .rename, .title-cell .rename:focus-visible { opacity: 1; }
 /* Bord */
 .board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
 .board-col { flex: 0 0 272px; background: var(--secondary); border-radius: 14px; padding: 8px; display: grid; gap: 6px; min-height: 80px; transition: box-shadow var(--response-fast); }
+.board-cards { display: grid; gap: 6px; min-width: 0; }
 .board-col.drop-over { box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--primary) 55%, transparent); }
 .board-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 4px; font-size: 13px; font-weight: 600; }
 .card {

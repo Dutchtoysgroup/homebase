@@ -2,7 +2,8 @@
 
 import { RowLink, RowLinks } from "@/components/Preload";
 import { t } from "@/lib/teksten";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
+import { useNearViewport } from "@/components/useNearViewport";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   addDays,
@@ -15,6 +16,7 @@ import {
   type Context,
   type DateValue,
   type DbSchema,
+  type Property,
   type Props,
   type Row,
   type View,
@@ -206,16 +208,72 @@ export function TableView({ api, schema, view, rows, people, editable, ctx }: Vi
 // Bord
 // ---------------------------------------------------------------------------------------------
 
-export function BoardView({ api, schema, view, rows, people, editable, ctx }: ViewProps) {
+const CARDS_PER_BATCH = 12;
+
+interface CardProps {
+  rows: Row[];
+  properties: Property[];
+  people: People;
+  editable: boolean;
+  defer: boolean;
+}
+
+/** Houd alle titels, links en sleepdoelen bereikbaar. Maak de vaak zware veldweergaven
+ * in lange kolommen pas aan als de kaarten in de buurt van het scherm komen. */
+function Cards({ rows, properties, people, editable, defer }: CardProps) {
   const ext = useDbExt();
+  const { pending, placeholder, reveal } = useNearViewport(defer, "350px 280px");
+  return (
+    <div className="board-cards" ref={placeholder} onFocusCapture={pending ? reveal : undefined}>
+      {rows.map((row) => {
+        const color = ext.colorOf(row);
+        const fields = properties.filter(p => filled(row.props[p.id]));
+        return (
+          <article
+            key={row.id}
+            className={"card" + (color ? ` row-tint t-${color}` : "")}
+            draggable={editable}
+            // De normale binnenruimte plus circa 22px en de tussenruimte van 6px per veld.
+            style={pending ? { paddingBottom: 10 + fields.length * 28 } : undefined}
+            onDragStart={(e) => {
+              e.stopPropagation();
+              e.dataTransfer.setData(DRAG_TYPE, row.id);
+              e.dataTransfer.effectAllowed = "move";
+            }}
+          >
+            <RowLink id={row.id} className="card-title" draggable={false}>{row.title || t("item.naamloos")}</RowLink>
+            {!pending && fields.map(p => (
+              <div key={p.id} className="card-prop">
+                <ValueDisplay property={p} value={row.props[p.id] ?? null} people={people} />
+              </div>
+            ))}
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+const ColumnCards = memo(function ColumnCards({ rows, defer, ...props }: CardProps) {
+  const batches = [];
+  for (let i = 0; i < rows.length; i += CARDS_PER_BATCH) {
+    batches.push(<Cards key={i} {...props} rows={rows.slice(i, i + CARDS_PER_BATCH)} defer={defer && i > 0} />);
+  }
+  return batches;
+});
+
+export function BoardView({ api, schema, view, rows, people, editable, ctx }: ViewProps) {
   const groupProp = schema.properties.find((p) => p.id === view.groupBy);
   const [adding, setAdding] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const groups = useMemo(() => {
+    if (!groupProp) return [];
+    // Archiefgroepen staan alleen in het archief.
+    const archived = new Set((groupProp.options ?? []).filter((o) => o.archive).map((o) => o.id));
+    return groupRows(rows, groupProp, Object.fromEntries(people.map((p) => [p.id, p.name]))).filter((g) => (g.key || g.rows.length) && !archived.has(g.key));
+  }, [rows, groupProp, people]);
+  const cardProps = useMemo(() => visibleProps(schema, view).filter((p) => p.id !== view.groupBy), [schema, view]);
   if (!groupProp) return <p className="muted empty-db">Kies bij Weergave een kolom (Keuze of Status) voor de kolommen.</p>;
-  // Archiefgroepen (1.60) zijn geen kolom: wat daarin staat, staat in het archief.
-  const archived = new Set((groupProp.options ?? []).filter((o) => o.archive).map((o) => o.id));
-  const groups = groupRows(rows, groupProp, Object.fromEntries(people.map((p) => [p.id, p.name]))).filter((g) => (g.key || g.rows.length) && !archived.has(g.key));
-  const cardProps = visibleProps(schema, view).filter((p) => p.id !== groupProp.id);
 
   return (
     <RowLinks className="board">
@@ -244,29 +302,7 @@ export function BoardView({ api, schema, view, rows, people, editable, ctx }: Vi
           <header className="board-head">
             <Chip option={{ name: g.label, color: g.color }} /> <span className="muted">{g.rows.length}</span>
           </header>
-          {g.rows.map((row) => (
-            <article
-              key={row.id}
-              className={"card" + (ext.colorOf(row) ? ` row-tint t-${ext.colorOf(row)}` : "")}
-              draggable={editable}
-              onDragStart={(e) => {
-                e.stopPropagation();
-                e.dataTransfer.setData(DRAG_TYPE, row.id);
-                e.dataTransfer.effectAllowed = "move";
-              }}
-            >
-              <RowLink id={row.id} className="card-title" draggable={false}>{row.title || t("item.naamloos")}</RowLink>
-              {cardProps.map((p) => {
-                const v = row.props[p.id] ?? null;
-                if (v === null || v === "" || v === false || (Array.isArray(v) && !v.length)) return null;
-                return (
-                  <div key={p.id} className="card-prop">
-                    <ValueDisplay property={p} value={v} people={people} />
-                  </div>
-                );
-              })}
-            </article>
-          ))}
+          <ColumnCards rows={g.rows} properties={cardProps} people={people} editable={editable} defer={rows.length > 100} />
           {editable &&
             (adding === g.key ? (
               <NewRowInput

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Row } from "@/lib/db-model";
 import { LARGE } from "./board-model";
 
@@ -11,26 +11,6 @@ const FIRST = 20;
 /** Geschatte ruimte van kop, rijen, invoerregel en totalen bij de standaard rijhoogte. */
 export function tableHeight(rows: number, canAdd: boolean, summary: boolean) {
   return 35 + rows * HEIGHT + (canAdd ? 36 : 0) + (summary ? 39 : 0);
-}
-
-export function useTableReady(defer: boolean) {
-  const [ready, setReady] = useState(false);
-  const placeholder = useRef<HTMLDivElement>(null);
-  const pending = defer && !ready;
-  useEffect(() => {
-    const el = placeholder.current;
-    if (!pending || !el) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setReady(true);
-      return;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) setReady(true);
-    }, { rootMargin: "24px 0px" });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [pending]);
-  return { pending, placeholder, reveal: ready ? undefined : () => setReady(true) };
 }
 
 /** Het eerste item dat tot voorbij y loopt. */

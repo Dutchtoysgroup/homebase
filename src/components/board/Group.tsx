@@ -24,7 +24,8 @@ import { usePlacedRows } from "./Placements";
 import { PrivateCells, PrivateCols, PrivateHeaders, PRIVATE_WIDTH, usePrivateCount } from "./PrivateColumns";
 import { useGrid } from "./grid";
 import { AddItemInput, type SimilarItem } from "./AddItemInput";
-import { tableHeight, useTableReady, useTableWindow } from "./useTableWindow";
+import { useNearViewport } from "@/components/useNearViewport";
+import { tableHeight, useTableWindow } from "./useTableWindow";
 
 /** Eén groep van een bord: de kop, de items als regels, slepen, en het menu per item. */
 
@@ -203,7 +204,7 @@ export const Group = memo(function Group({
   const privateCount = usePrivateCount();
   const colSpan = columns.length + 3 + privateCount;
   const open = !collapsed && archived === undefined;
-  const { pending, placeholder, reveal } = useTableReady(Boolean(deferTable && open));
+  const { pending, placeholder, reveal } = useNearViewport(Boolean(deferTable && open));
   const count = archived ?? (rows.length + placed.total);
   const titleWidth = widths.title === undefined ? "var(--item-width, 340px)" : `${widths.title}px`;
   const otherWidth = HANDLE_W + privateCount * PRIVATE_WIDTH + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
