@@ -3711,3 +3711,11 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .mb-linked .mb-title a { display: block; padding: 6px 12px; text-decoration: underline; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mb-link-body { display: flex; gap: 14px; align-items: center; padding-inline: 8px; font-size: 13px; }
+
+.mb-dialog.mb-tool { width: min(680px, calc(100vw - 24px)); max-height: 88dvh; overflow: auto; font-size: 14px; }
+.mb-tool .tool-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; align-items: center; }
+.mb-tool :where(input, select, fieldset, label, .tool-pair > *) { min-width: 0; max-width: 100%; }
+.mb-tool .tool-list { max-height: 47dvh; overflow: auto; }
+.mb-tool .tool-list > * { padding: 10px 4px; border-top: 1px solid var(--hairline); }
+.mb-tool :where(.tool-list, .tool-pair) { overflow-wrap: anywhere; }
+.mb-tool .tool-list small { color: var(--muted-foreground); }

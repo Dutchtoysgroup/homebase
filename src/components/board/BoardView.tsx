@@ -19,6 +19,7 @@ import { PrivateContext, PrivateMenu, usePrivateColumns } from "./PrivateColumns
 import { Group } from "./Group";
 import { itemNameOf, moveGroup } from "@/lib/board-model";
 import { boardTabs, draftDiffers, newBoardView, nextHeaderSort, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
+import { BoardTools } from "./BoardTools";
 import { BoardSearch, ViewTabs, Werkbalk } from "./Toolbar";
 import { BoardHeader, type BoardHeaderProps } from "./BoardHeader";
 import { Popover } from "@/components/database/Popover";
@@ -523,6 +524,8 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
             </span>
           )}
           <BoardSearch onQuery={setQuery} />
+          <BoardTools boardId={databaseId} schema={schema} editable={data.canEdit} locked={access.readOnlyColumns}
+            groups={liveGroups.filter(g => !roGroups.has(g.id))} reload={() => void api.reload(true)} />
           {view.type === "table" && <PrivateMenu />}
         {(view.type === "table" || view.type === "board" || view.type === "calendar" || view.type === "timeline") && (
           <Werkbalk

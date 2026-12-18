@@ -1555,6 +1555,23 @@ const nl = {
   "excel.leeg": "Geen sleutel",
   "excel.ongeldig": "Controleer de waarde in {veld}",
   "excel.lezen": "Alleen lezen",
+  "hulpmiddel.meer": "Meer bordgereedschap",
+  "hulpmiddel.bezig": "Bezig…",
+  "hulpmiddel.verder": "Meer tonen",
+  "excel.titel": "Excel vergelijken",
+  "excel.uitleg": "Koppel de kolommen van je .xlsx aan dit bord. We vergelijken alleen zichtbare hoofditems in actieve groepen. Lege cellen en ontbrekende regels veranderen niets. Kies maximaal 200 verschillen per keer.",
+  "excel.blad": "Werkblad",
+  "excel.groep": "Groep voor nieuwe items",
+  "excel.velden": "Van Excel naar dit bord",
+  "excel.sleutel": "Herken items aan deze gekoppelde kolom",
+  "excel.overslaan": "Overslaan",
+  "excel.vergelijk": "Verschillen bekijken",
+  "excel.terug": "Kolommen aanpassen",
+  "excel.toepassen": "Keuze overnemen ({aantal})",
+  "excel.nieuw": "Nieuw item",
+  "excel.gelijk": "Er zijn geen verschillen meer.",
+  "excel.regel": "Regel {nummer}",
+  "excel.klaar": "{aantal} items verwerkt, {mislukt} mislukt.",
 } as const;
 
 export type TekstKey = keyof typeof nl;
