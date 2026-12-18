@@ -134,15 +134,6 @@ async function rowIndex(databaseId: string, schema: DbSchema): Promise<Map<strin
   );
 }
 
-/** Alleen het aantal rijen als er geen archiefgroepen of verborgen groepen zijn (R5 snelle weg). */
-async function countActiveRows(databaseId: string): Promise<number> {
-  const [r] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(pages)
-    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
-  return r?.n ?? 0;
-}
-
 /**
  * Tellen wat de browser hoort te hebben (R5): `total` = de rijen die je ziet buiten de dichte archiefgroepen (precies
  * wat getDatabase meestuurt), `archived` = het aantal per dichte archiefgroep.
@@ -488,7 +479,7 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
   const wantPreviews = Boolean(opts.includePreviews) || fullSchema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title);
   const hasTime = fullSchema.properties.some((p) => p.type === "timeTracking");
   const table = forView && !!fullSchema.board;
-  const snapshot = makeCursor(databaseId, table ? user.id : undefined);
+  const snapshot = makeCursor(databaseId, { viewerId: table ? user.id : undefined });
   const rights = boardPerms(user, databaseId, fullSchema, access.level);
   const readable = rights.then(({ perms }) => redactSchema(fullSchema, perms));
   const [stamp, rawRows, people, { perms, rules }, schema, related, rawCommentCounts, rawTime, rawAutomations, tableData] = await Promise.all([
@@ -628,17 +619,21 @@ export interface DatabaseChanges {
  * Het tijdstip van de server plus de versie van het schema (changed_at van de database zelf, tot op de microseconde).
  * Een rij die tijdens het ophalen verandert, komt de volgende keer mee door de marge hieronder.
  */
-async function makeCursor(databaseId: string, viewerId?: string) {
+async function makeCursor(databaseId: string, { viewerId, count }: { viewerId?: string; count?: boolean }) {
   // Twee indexcontroles in de bestaande query. Een bord zonder deze extra's heeft
   // zo geen extra databaseverzoeken en ook geen tweede laadronde na het openen.
   const flags = viewerId ? sql`,
       EXISTS (SELECT 1 FROM personal_columns WHERE board_id = ${databaseId} AND user_id = ${viewerId}) AS has_columns,
       EXISTS (SELECT 1 FROM board_placements WHERE board_id = ${databaseId}) AS has_links` : sql``;
-  const [r] = await db.execute<{ now: string; schema_at: string | null; has_columns?: boolean; has_links?: boolean }>(
+  // Bij live verversen hoort de telling bij hetzelfde meetmoment. Bespaar een
+  // extra retour naar de database als er geen groepen apart geteld hoeven te worden.
+  const total = count ? sql`, (SELECT count(*)::int FROM pages
+    WHERE parent_id = ${databaseId} AND kind = 'row' AND deleted_at IS NULL) AS total` : sql``;
+  const [r] = await db.execute<{ now: string; schema_at: string | null; has_columns?: boolean; has_links?: boolean; total?: number }>(
     sql`SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now,
-        (SELECT changed_at::text FROM pages WHERE id = ${databaseId}) AS schema_at${flags}`,
+        (SELECT changed_at::text FROM pages WHERE id = ${databaseId}) AS schema_at${flags}${total}`,
   );
-  return { cursor: `${r.now}|${r.schema_at ?? ""}`, has_columns: r.has_columns, has_links: r.has_links };
+  return { cursor: `${r.now}|${r.schema_at ?? ""}`, has_columns: r.has_columns, has_links: r.has_links, total: r.total };
 }
 
 /** Marge voor transacties die vóór `since` begonnen maar pas later zichtbaar werden. Dubbel ophalen kan geen kwaad. */
@@ -651,8 +646,8 @@ export async function getDatabaseChanges(user: CurrentUser, databaseId: string, 
   const from = new Date(new Date(at).getTime() - CHANGE_OVERLAP_MS);
   if (Number.isNaN(from.getTime())) throw new AccessError("Ongeldig tijdstip.");
   const skip = skippedGroups(fullSchema, opts);
-  const [{ cursor }, { perms }, changed] = await Promise.all([
-    makeCursor(databaseId),
+  const [{ cursor, total: active }, { perms }, changed] = await Promise.all([
+    makeCursor(databaseId, { count: !skip.size }),
     boardPerms(user, databaseId, fullSchema, access.level),
     db
       .select({ ...rowColumns, deletedAt: pages.deletedAt, parentId: pages.parentId })
@@ -674,7 +669,7 @@ export async function getDatabaseChanges(user: CurrentUser, databaseId: string, 
     archived = t.archived;
     groupFor = t.groupFor;
   } else {
-    total = await countActiveRows(databaseId);
+    total = active!; // Geen verborgen of overgeslagen groepen.
   }
   const rows: Row[] = [];
   const removed: string[] = [];
