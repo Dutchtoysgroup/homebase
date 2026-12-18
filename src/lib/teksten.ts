@@ -1539,6 +1539,7 @@ const nl = {
   "snel.uit": "Uit",
   "snel.spatie": "Spatie",
   "snel.bezet": "Deze sneltoets is niet beschikbaar. Kies een andere combinatie.",
+  "plaats.anders": "Kies een actief item van een ander bord.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

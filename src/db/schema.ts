@@ -929,3 +929,12 @@ export const personalCells = app.table("personal_cells", {
   rowId: uuid("row_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
   value: text("value").notNull(),
 }, t => [primaryKey({ columns: [t.columnId, t.rowId] }), index("personal_cells_row_idx").on(t.rowId)]);
+
+/** Andere plek voor hetzelfde item. Alleen groep en positie horen bij het doelbord. */
+export const boardPlacements = app.table("board_placements", {
+  boardId: uuid("board_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  rowId: uuid("row_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  groupId: text("group_id").notNull(),
+  position: integer("position").notNull(),
+  placedAt: timestamp("placed_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.boardId, t.rowId] }), index("board_placements_row_idx").on(t.rowId)]);

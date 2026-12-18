@@ -257,3 +257,33 @@ it("scheidt privékolommen van gedeelde gegevens, andere gebruikers en verborgen
   await runTool(liv, "delete_private_column", { boardId, columnId: col.id });
   expect(await runTool(liv, "list_private_columns", { boardId })).toEqual([]);
 });
+
+it("toont één bronitem op twee borden met onafhankelijke volgorde en zonder extra leesrechten", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const make = async (title: string) => (await createDatabase(sven, { spaceId }, { title, template: "bord" })).id;
+  const source = await make("Bron");
+  const boardId = await make("Tweede bord");
+  const { schema } = await getDatabase(sven, boardId);
+  const [a, b] = schema.properties[0]!.options!;
+  const { id: rowId } = await createRow(sven, source, { title: "Video" });
+  await sharePage(sven, boardId, liv.id, "edit");
+  const place = { boardId, rowId, groupId: a.id, position: 0 };
+  await expect(runTool(liv, "place_board_item", place)).rejects.toThrow();
+  await runTool(sven, "place_board_item", place);
+  const list = () => runTool(liv, "list_placed_items", { boardId });
+  expect(await list()).toEqual([]);
+  await sharePage(sven, source, liv.id, "read");
+  expect(await list()).toMatchObject([{ title: "Video", ...place }]);
+  await runTool(liv, "place_board_item", { ...place, groupId: b.id, position: 3 });
+  const date = (await getDatabase(sven, source)).schema.properties.find(p => p.type === "date")!;
+  await updateRow(sven, rowId, { title: "Video FR", props: { [date.id]: { start: "2030-01-03" } } });
+  expect(await list()).toMatchObject([{ rowId, groupId: b.id, position: 3, title: "Video FR", due: "2030-01-03" }]);
+  await setBoardRule(sven, source, { targetType: "column", targetId: date.id, viewers: [nikki.id], editors: null });
+  expect(await list()).toMatchObject([{ due: null }]);
+  await setBoardRule(sven, boardId, { targetType: "group", targetId: b.id, viewers: [nikki.id], editors: null });
+  expect(await list()).toEqual([]);
+  await expect(runTool(liv, "place_board_item", place)).rejects.toThrow();
+  await runTool(sven, "remove_placed_item", { rowId, boardId });
+  expect((await getDatabase(sven, source)).rows[0]!.title).toBe("Video FR");
+});

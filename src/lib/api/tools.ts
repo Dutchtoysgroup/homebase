@@ -18,6 +18,7 @@ import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
 import { capture, captureInput } from "@/lib/capture";
+import * as placements from "@/lib/placements";
 import * as privateCols from "@/lib/personal-columns";
 import { moveGroup } from "@/lib/board-model";
 import { t as translate } from "@/lib/teksten";
@@ -765,6 +766,27 @@ export const TOOLS: Tool[] = [
         ...(i.schema.schedule ? { schedule: { ...current.schedule, ...i.schema.schedule } } : {}),
       });
     },
+  }),
+  tool({
+    name: "list_placed_items",
+    description: "Bekijk op dit bord de zichtbare items uit andere borden. Open het oorspronkelijke item via rowId voor de status, deadline en updates.",
+    input: z.object({ boardId: uuid }),
+    write: false,
+    run: (user, { boardId }) => placements.listPlacements(user, boardId),
+  }),
+  tool({
+    name: "place_board_item",
+    description: "Toon een bestaand item op een tweede bord of verander daar de groep en plaats. Position is het aantal eigen rijen ervoor. Toegang tot het bronbord blijft vereist.",
+    input: placements.placementInput,
+    write: true,
+    run: placements.placeItem,
+  }),
+  tool({
+    name: "remove_placed_item",
+    description: "Verwijder alleen de extra plaatsing van het item op dit bord.",
+    input: z.object({ boardId: uuid, rowId: uuid }),
+    write: true,
+    run: (user, { boardId, rowId }) => placements.unplaceItem(user, boardId, rowId),
   }),
   tool({
     name: "list_private_columns",

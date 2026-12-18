@@ -442,6 +442,13 @@
       "when": 1797598321844,
       "tag": "0062_privekolommen",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797598564737,
+      "tag": "0063_bordplaatsingen",
+      "breakpoints": true
     }
   ]
 }
