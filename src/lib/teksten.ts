@@ -1534,6 +1534,11 @@ const nl = {
   "snel.wijzig": "Ander item kiezen",
   "snel.plaats": "Update plaatsen",
   "snel.bewaar": "Bewaren",
+  "snel.sneltoets": "Sneltoets voor Snel vastleggen",
+  "snel.uitleg": "Werkt ook vanuit andere programma’s zolang Homebase draait. Via het menu Ga kun je het venster altijd openen.",
+  "snel.uit": "Uit",
+  "snel.spatie": "Spatie",
+  "snel.bezet": "Deze sneltoets is niet beschikbaar. Kies een andere combinatie.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

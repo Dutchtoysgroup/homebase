@@ -13,6 +13,7 @@ const ua = navigator.userAgent.match(/HomebaseDesktop\/([\d.]+)/);
 contextBridge.exposeInMainWorld("homebaseDesktop", {
   version: ua?.[1] ?? "",
   platform: process.platform,
+  captureKey: (key?: string) => ipcRenderer.invoke("homebase:capture-key", key),
   // Dezelfde Chromium-zoom als Weergave > Inzoomen. Per site, zonder het inlogvenster mee te schalen.
   getZoom: () => Math.round(webFrame.getZoomFactor() * 100),
   setZoom: (percent: number) => {

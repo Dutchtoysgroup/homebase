@@ -5,7 +5,7 @@
  * meteen ook in de app. De app zelf (dit bestand en preload.ts) werkt zichzelf bij via electron-updater vanuit de
  * GitHub Releases van Dutchtoysgroup/homebase. Zie desktop/README.md en AGENTS.md (§ Desktop-apps).
  */
-import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeTheme, screen, session, shell, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, globalShortcut, Menu, Notification, dialog, ipcMain, nativeTheme, screen, session, shell, type MenuItemConstructorOptions } from "electron";
 import { desktopTeksten as labels } from "./teksten";
 import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
@@ -284,16 +284,53 @@ function createWindow(startPath = "/") {
  * systeemvak, geen meldingen: dat blijft bij het hoofdvenster. Links gedragen zich zoals in het hoofdvenster.
  */
 const extraWindows = new Set<BrowserWindow>();
+const capturePath = "/vastleggen?venster=1";
+let captureWindow: BrowserWindow | null = null;
+const captureKeys = ["CommandOrControl+Shift+Space", "CommandOrControl+Alt+J", "Alt+Shift+H"];
+const captureFile = () => path.join(app.getPath("userData"), "vastleggen.json");
+let captureKey = "";
+let unavailable = false;
+function showCapture() {
+  if (captureWindow && !captureWindow.isDestroyed()) {
+    if (captureWindow.isMinimized()) captureWindow.restore();
+    captureWindow.show();
+    captureWindow.focus();
+  } else openExtraWindow(capturePath);
+}
+function registerCapture(next: string) {
+  if (next === captureKey) { unavailable = false; return true; }
+  if (next && (!captureKeys.includes(next) || !globalShortcut.register(next, showCapture))) return false;
+  if (captureKey) globalShortcut.unregister(captureKey);
+  captureKey = next;
+  unavailable = false;
+  return true;
+}
+ipcMain.handle("homebase:capture-key", (event, key?: unknown) => {
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isInApp(event.senderFrame.url)) return null;
+  let ok = !unavailable;
+  if (typeof key === "string") {
+    const previous = captureKey;
+    ok = registerCapture(key);
+    if (ok) {
+      try { fs.writeFileSync(captureFile(), JSON.stringify({ key })); }
+      catch { registerCapture(previous); ok = false; }
+    }
+  }
+  return { ok, current: captureKey, options: captureKeys };
+});
+app.on("will-quit", () => { if (captureKey) globalShortcut.unregister(captureKey); });
+
 function openExtraWindow(pathname: string) {
   // Alleen paden binnen Homebase: één schuine streep vooraan, geen "//" (dat zou een ander domein zijn).
   if (!/^\/(?!\/)[^\s\\]*$/.test(pathname)) return;
   const base = win && !win.isDestroyed() ? win.getBounds() : { x: undefined, y: undefined, width: 1100, height: 800 };
+  const small = pathname === capturePath;
   const offset = 28 * ((extraWindows.size % 6) + 1);
   const extra = new BrowserWindow({
-    x: base.x === undefined ? undefined : base.x + offset,
-    y: base.y === undefined ? undefined : base.y + offset,
-    width: Math.min(base.width, 1100),
-    height: base.height,
+    x: small || base.x === undefined ? undefined : base.x + offset,
+    y: small || base.y === undefined ? undefined : base.y + offset,
+    width: small ? 530 : Math.min(base.width, 1100),
+    height: small ? 620 : base.height,
     minWidth: 380,
     minHeight: 500,
     title: "Homebase",
@@ -304,6 +341,10 @@ function openExtraWindow(pathname: string) {
     autoHideMenuBar: process.platform !== "darwin",
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
+  if (small) {
+    captureWindow = extra;
+    extra.once("closed", () => { if (captureWindow === extra) captureWindow = null; });
+  }
   extraWindows.add(extra);
   extra.on("closed", () => extraWindows.delete(extra));
   extra.once("ready-to-show", () => extra.show());
@@ -319,7 +360,7 @@ function openExtraWindow(pathname: string) {
     openExternal(url);
   });
   watchLoading(extra);
-  void extra.loadURL(HOME + pathname);
+  void extra.loadURL(HOME + pathname).catch(() => {});
 }
 
 ipcMain.on("homebase:open-window", (e, pathname: unknown) => {
@@ -496,6 +537,7 @@ function buildMenu() {
       submenu: [
         { label: "Werkplek", accelerator: "CmdOrCtrl+Shift+H", click: () => openInApp("/") },
         { label: "Mijn werk", click: () => openInApp("/mijn-werk") },
+        { label: labels["desktop.vastleggen"], click: showCapture },
         { label: "Notities & taken", accelerator: "CmdOrCtrl+Shift+T", click: () => openInApp("/notities") },
         { label: "Focus", accelerator: "CmdOrCtrl+Shift+F", click: () => openInApp("/focus") },
         { label: "Nieuwe pagina", accelerator: "CmdOrCtrl+Alt+N", click: () => void openNewPage() },
@@ -587,7 +629,13 @@ app.whenReady().then(() => {
   buildMenu();
   createWindow();
   setupUpdater();
-  if (!SMOKE) setupMeldingen();
+  if (!SMOKE) {
+    setupMeldingen();
+    if (fs.existsSync(captureFile())) {
+      try { unavailable = !registerCapture(JSON.parse(fs.readFileSync(captureFile(), "utf8")).key); }
+      catch { unavailable = true; }
+    }
+  }
   app.on("activate", () => {
     if (!win) createWindow();
     else focusWindow();

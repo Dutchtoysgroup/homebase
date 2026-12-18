@@ -5,6 +5,7 @@ export type UpdateState = { status: "idle" | "checking" | "available" | "downloa
 export interface HomebaseDesktop {
   version: string;
   platform: string;
+  captureKey?(key?: string): Promise<{ ok: boolean; current: string; options: string[] } | null>;
   getZoom?(): number;
   setZoom?(percent: number): void;
   getUpdateState(): Promise<UpdateState>;
