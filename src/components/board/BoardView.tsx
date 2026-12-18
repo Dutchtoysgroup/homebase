@@ -14,6 +14,7 @@ import type { RuleTarget } from "./RulesDialog";
 import { showToast } from "@/components/Toast";
 import { restoreDatabaseRow } from "@/app/actions";
 import { t } from "@/lib/teksten";
+import { PlacementContext, PlacementDialog, usePlacements } from "./Placements";
 import { PrivateContext, PrivateMenu, usePrivateColumns } from "./PrivateColumns";
 import { Group } from "./Group";
 import { itemNameOf, moveGroup } from "@/lib/board-model";
@@ -52,6 +53,7 @@ const NO_SORTS: Sort[] = [];
 
 /** `pageFilter`: de gedeelde filters uit de kopregel van de pagina waar dit bord als blok op staat (4.8 punt 4). */
 export function BoardView({ databaseId, initial, me, pageFilter, header, materials }: { databaseId: string; initial: InitialBoard; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps; materials?: React.ReactNode }) {
+  const placement = usePlacements(databaseId);
   const personal = usePrivateColumns(databaseId);
   const { sortRows } = personal;
   const initialData = useMemo(() => unpackBoard(initial), [initial]);
@@ -451,6 +453,8 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
   return (
     <DbExtProvider value={ext}>
       <PrivateContext.Provider value={personal}>
+      <PlacementContext.Provider value={!regroupBy && !pageActive && !person && !view.mine && !view.filters.length
+        ? { edit: placement.edit, links: placement.links.filter(l => !q || l.title.toLowerCase().includes(q)) } : null}>
       <ToolbarSlotProvider value={slot}>
       <div className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => {
         // Laat op een zelfstandig bord de sneltoets voor zoeken de werkplek bereiken.
@@ -508,6 +512,9 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
                       <button type="button" className="menu-item" onClick={() => { close(); addGroup(); if (view.type !== "table") chooseTab("table"); }}>
                         <Layers aria-hidden /> {t("bordkop.nieuweGroep")}
                       </button>
+                    )}
+                    {view.type === "table" && !regroupBy && !pageActive && !view.mine && !view.filters.length && !person && (
+                      <button type="button" className="menu-item" onClick={() => { close(); placement.edit("new"); }}>{t("plaats.titel")}</button>
                     )}
                     <TemplateMenu databaseId={databaseId} schema={schema} canEdit={data.canEdit} schemaEditable={Boolean(data.canEditSchema)} extra={{ [groupProp.id]: firstEditableGroup.id }} onChanged={() => void api.reload(true)} inline />
                   </div>
@@ -693,6 +700,9 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
         {rules && <RulesDialog boardId={databaseId} target={rules} onClose={() => setRules(null)} onSaved={() => void api.reload()} />}
       </div>
       </ToolbarSlotProvider>
+      {placement.editing && <PlacementDialog boardId={databaseId} current={placement.editing} groups={liveGroups.filter(g => !roGroups.has(g.id))}
+        onClose={() => placement.edit(null)} reload={placement.reload} />}
+      </PlacementContext.Provider>
       </PrivateContext.Provider>
     </DbExtProvider>
   );

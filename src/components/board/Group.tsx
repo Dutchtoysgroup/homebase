@@ -20,6 +20,7 @@ import { statusDueProperty } from "@/lib/notes-model";
 import { AddColumn, ColumnHeader, SortToggle } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, Summary } from "./cells";
+import { usePlacedRows } from "./Placements";
 import { PrivateCells, PrivateCols, PrivateHeaders, PRIVATE_WIDTH, usePrivateCount } from "./PrivateColumns";
 import { useGrid } from "./grid";
 import { AddItemInput, type SimilarItem } from "./AddItemInput";
@@ -198,11 +199,12 @@ export const Group = memo(function Group({
   const [over, setOver] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const placed = usePlacedRows(group.id, rows.length);
   const privateCount = usePrivateCount();
   const colSpan = columns.length + 3 + privateCount;
   const open = !collapsed && archived === undefined;
   const { pending, placeholder, reveal } = useTableReady(Boolean(deferTable && open && rows.length > LARGE));
-  const count = archived ?? rows.length;
+  const count = archived ?? (rows.length + placed.total);
   const titleWidth = widths.title === undefined ? "var(--item-width, 340px)" : `${widths.title}px`;
   const otherWidth = HANDLE_W + privateCount * PRIVATE_WIDTH + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
   const tableMin = `calc(${otherWidth}px + ${titleWidth})`;
@@ -211,7 +213,7 @@ export const Group = memo(function Group({
   const statusCol = columns.find((c) => c.type === "status");
   const today = todayNl();
   const grid = useGrid({ api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined });
-  const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active?.r);
+  const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active?.r, placed.positions);
   const canAdd = Boolean(editable && group.id);
   const summary = open && !pending && rows.length > 0 && columns.some((c) =>
     ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id])),
@@ -454,6 +456,7 @@ export const Group = memo(function Group({
               {shown.map(({ row, index: r, gap }) => (
                 <Fragment key={row.id}>
                   {gap > 0 && <RowSpace height={gap} colSpan={colSpan} />}
+                  {placed.render(r, colSpan)}
                   <ItemRow
                     row={row}
                     r={r}
@@ -497,6 +500,7 @@ export const Group = memo(function Group({
                 </Fragment>
               ))}
               {bottom > 0 && <RowSpace height={bottom} colSpan={colSpan} />}
+              {placed.render(rows.length, colSpan)}
               {canAdd && (
                 <tr className="mb-add-row" aria-rowindex={rowCount && rowCount + 1}>
                   <td className="mb-edge" />

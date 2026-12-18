@@ -45,7 +45,7 @@ function firstAt(tops: number[], y: number) {
 /** De volledige lijst blijft de bron voor de selectie, het klembord, het slepen en totalen.
  * De tabel tekent alleen de rijen in en vlak rond het venster. Een open subitem, actief invoerveld
  * of gesleepte rij blijft bestaan, ook als je naar de andere kant van de groep scrolt. */
-export function useTableWindow(rows: Row[], enabled: boolean, expanded: Set<string>, active?: number) {
+export function useTableWindow(rows: Row[], enabled: boolean, expanded: Set<string>, active?: number, placed = "") {
   const container = useRef<HTMLDivElement>(null);
   const [sizes, setSizes] = useState(() => new Map<string, number>());
   const [viewport, setViewport] = useState({ from: 0, to: FIRST, focused: -1 });
@@ -54,7 +54,7 @@ export function useTableWindow(rows: Row[], enabled: boolean, expanded: Set<stri
   const layout = useMemo(() => {
     if (!enabled || !tall) return null;
     const tops = [0];
-    const keep: number[] = [];
+    const keep: number[] = placed ? placed.split(",").map(Number).filter(i => i < rows.length) : [];
     const rowNumbers: number[] = [];
     let rowCount = 1; // kopregel
     for (const [i, row] of rows.entries()) {
@@ -65,7 +65,7 @@ export function useTableWindow(rows: Row[], enabled: boolean, expanded: Set<stri
       tops.push(tops[i]! + (sizes.get(row.id) ?? HEIGHT));
     }
     return { tops, keep, rowNumbers, rowCount };
-  }, [rows, sizes, expanded, dragging, enabled, tall]);
+  }, [rows, sizes, expanded, dragging, enabled, tall, placed]);
 
   useLayoutEffect(() => {
     const el = container.current;

@@ -1540,6 +1540,13 @@ const nl = {
   "snel.spatie": "Spatie",
   "snel.bezet": "Deze sneltoets is niet beschikbaar. Kies een andere combinatie.",
   "plaats.anders": "Kies een actief item van een ander bord.",
+  "plaats.titel": "Item van een ander bord tonen",
+  "plaats.wijzig": "Plaatsing aanpassen",
+  "plaats.groep": "Groep op dit bord",
+  "plaats.positie": "Aantal eigen items erboven",
+  "plaats.bewaar": "Op dit bord tonen",
+  "plaats.weg": "Alleen hier weghalen",
+  "plaats.uitleg": "Het item verschijnt in de ongefilterde tabel. Je deelt de status, deadline en updates met het bronbord. Alleen wie beide borden mag bekijken ziet de koppeling. Een bestaand item krijgt hier één plek.",
 } as const;
 
 export type TekstKey = keyof typeof nl;
