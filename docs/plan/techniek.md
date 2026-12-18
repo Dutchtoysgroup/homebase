@@ -64,6 +64,10 @@ Techniek uit de review (0.2 en 0.6.7), wat er onder moet (5) en de bronnen in de
     productieversie en vertraagt de processor in Chromium vier keer. Zonder `4` draait Chromium op gewone snelheid.
     De drie meetrondes staan in `$TMPDIR/homebase-snelheid/meting.json`. Het script meet de eerste bordcel,
     het activeren van het zoeken, het volledig openen van het itempaneel, de sprong naar rij 200 en de tijdlijn.
+    Het tweede bord heeft 50 groepen van elk 20 items. In `groupRuns` staan het aantal direct getekende rijen
+    en kaartvelden en de tijden voor Kanban, Kalender en zoeken. De proef gaat ook via toetsenbordfocus naar
+    de laatste groep en de laatste kaart. `dashboardRuns` meet hoe snel vijf blokken met zes gedeelde borden
+    gevuld zijn en telt de POST-aanvragen naar die pagina tot dan toe.
     Daarna controleert het of de juiste notitie opent bij snel bladeren, of twee snel ingevoerde proefnotities
     apart bewaard blijven en of tekst die je tijdens het laden invoert behouden blijft.
     Standaard gebruikt de proef `homebase_test` en poort 3100. Met `SNELHEID_DATABASE_URL` en `SNELHEID_PORT`
