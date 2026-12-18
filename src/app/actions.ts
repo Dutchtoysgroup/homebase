@@ -744,10 +744,12 @@ export async function getDatabaseData(databaseId: string, opts?: dbs.LoadOptions
   return dbs.getDatabase(user, id.parse(databaseId), loadOptions.parse(opts) ?? {});
 }
 
+const blockIds = z.array(z.string()).max(MAX_DASHBOARD_BOARDS).transform(ids => ids.filter(key => id.safeParse(key).success));
+
 /** Onafhankelijke bronnen. Een verouderde verwijzing mag de andere blokken niet breken. */
 export async function getBlockDatabasesAction(databaseIds: string[]) {
   const user = await requireUser();
-  const ids = z.array(z.string()).max(MAX_DASHBOARD_BOARDS).parse(databaseIds).filter(key => id.safeParse(key).success);
+  const ids = blockIds.parse(databaseIds);
   return (await dbs.getBlockDatabases(user, ids)).map(packBoard);
 }
 
@@ -1629,10 +1631,10 @@ export async function getActivityAction(by: { rowId?: string; databaseId?: strin
   }));
 }
 
-/** Statuswijzigingen van een bord sinds `since`, voor het verloop per week in een grafiek (4.8 punt 2). */
-export async function getStatusChangesAction(databaseId: string, since: string) {
+/** Statuswijzigingen van de borden sinds `since`, voor het verloop per week in een grafiek (4.8 punt 2). */
+export async function getStatusChangesAction(databaseIds: string[], since: string) {
   const user = await requireUser();
-  return (await import("@/lib/activity")).statusChanges(user, id.parse(databaseId), z.iso.datetime().parse(since));
+  return (await import("@/lib/activity")).statusChangesForBoards(user, blockIds.parse(databaseIds), z.iso.datetime().parse(since));
 }
 
 /** Recente updates op items van deze borden, voor het werkblok Recente updates (4.8 punt 3). */

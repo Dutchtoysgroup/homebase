@@ -1,5 +1,5 @@
 import "server-only";
-import { AccessError, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { withSelfRelated } from "./live-merge";
 import { computeRows } from "./db-compute";
 import { dayKey } from "./db-model";
@@ -38,12 +38,15 @@ export async function chartSources(user: CurrentUser, ids: string[], opts: { ski
   const { getBlockDatabases } = await import("./databases");
   const data = await getBlockDatabases(user, ids);
   const byId = new Map(data.map(d => [d.id, d]));
+  const missing = !opts.skipInaccessible && ids.find(id => !byId.has(id.toLowerCase()));
+  if (missing) {
+    // De gewone rechtencheck geeft ook de specifieke toelichting bij een geblokkeerde API.
+    await getPageAccess(user, missing);
+    throw new AccessError();
+  }
   return ids.flatMap(id => {
     const source = byId.get(id.toLowerCase());
-    if (!source) {
-      if (opts.skipInaccessible) return [];
-      throw new AccessError();
-    }
+    if (!source) return [];
     const d = withSelfRelated(source);
     const people = Object.fromEntries(d.people.map(p => [p.id, p.name]));
     const { rows } = computeRows(d.rows, d.schema, { people, related: d.related });
@@ -64,10 +67,10 @@ export async function boardChart(user: CurrentUser, input: BoardChartInput) {
     const today = dayKey(new Date());
     const since = new Date(`${trendWeeks(weeks, today)[0]}T00:00:00`);
     since.setDate(since.getDate() - 1);
-    const { statusChanges } = await import("./activity");
-    const changes = await Promise.all(ids.map((id) => statusChanges(user, id, since.toISOString())));
+    const { statusChangesForBoards } = await import("./activity");
+    const changes = await statusChangesForBoards(user, ids, since.toISOString());
     const measure = input.measure ?? "open";
-    return { boards, kind: "trend" as const, measure, weeks: trendSeries(sources.map((s, i) => ({ schema: s.schema, rows: s.rows, changes: changes[i] })), measure, weeks, today) };
+    return { boards, kind: "trend" as const, measure, weeks: trendSeries(sources.map(s => ({ schema: s.schema, rows: s.rows, changes: changes[s.id] ?? {} })), measure, weeks, today) };
   }
   const cfg = { groupBy: input.kind === "number" ? "" : (input.groupBy ?? BY_STATUS_GROUP), metric: input.metric ?? "count", onlyOpen: input.onlyOpen ?? false };
   const { points, total } = chartDataMulti(sources, cfg);

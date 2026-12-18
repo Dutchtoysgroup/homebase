@@ -314,8 +314,8 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
     since.setDate(since.getDate() - 1);
     const list = idsKey.split(",");
     const load = () =>
-      Promise.all(list.map((id) => getStatusChangesAction(id, since.toISOString()).catch(() => ({})))).then((got) => {
-        if (!stale) setChanges(Object.fromEntries(list.map((id, i) => [id, got[i]])));
+      getStatusChangesAction(list, since.toISOString()).catch(() => ({})).then((got) => {
+        if (!stale) setChanges(got);
       });
     void load();
     const timer = setInterval(() => document.visibilityState === "visible" && load(), 5 * 60_000);
