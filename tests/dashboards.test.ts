@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pages } from "@/db/schema";
 import { createPage, getSidebar, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, getBlockDatabases, getDatabase, saveSchema } from "@/lib/databases";
+import { createDatabase, createRow, getBlockDatabases, getDatabase, getRowContext, saveSchema } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { listBoards } from "@/lib/board-list";
 import { createDashboard, setDashboard, boardsInDoc } from "@/lib/dashboards";
@@ -97,6 +97,7 @@ describe("dashboards (server)", () => {
       { id: "bron", name: "Bron", type: "relation", relation: { databaseId: campagnes } },
       { id: "anderebron", name: "Ander bord", type: "relation", relation: { databaseId: geheim } },
     ] });
+    const row = await createRow(ann, id, { title: "Status" });
     const result = await getBlockDatabases(bob, [id, campagnes, geheim, id, A]);
     expect(result.map(b => b.id).sort()).toEqual([id, campagnes].sort());
     const source = result.find(b => b.id === id)!;
@@ -105,6 +106,8 @@ describe("dashboards (server)", () => {
     expect(JSON.stringify(result)).not.toContain("Verrassing");
     const direct = await getDatabase(bob, id, { lazyArchive: true, omitSelfRelated: true });
     expect(direct).toMatchObject(source);
+    expect((await getRowContext(bob, row.id))!.related).toEqual(source.related);
+    expect(Object.keys((await getRowContext(ann, row.id))!.related).sort()).toEqual([campagnes, geheim].sort());
     expect((await getBlockDatabases(ann, [id]))[0]!.related[geheim]!.rows[0]!.title).toBe("Verrassing");
   });
 

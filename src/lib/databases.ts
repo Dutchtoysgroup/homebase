@@ -292,7 +292,7 @@ function parseSchema(page: { kind: string; dbSchema: unknown }): DbSchema {
 function visibleRows(databaseId: string, fullSchema: DbSchema, perms: BoardPerms, skip: Set<string>, everyRow: Row[]) {
   const counted = skip.size ? tally(fullSchema, databaseId, perms, skip, new Map(everyRow.map((r) => [r.id, r.props]))) : null;
   const allRows = counted ? everyRow.filter((r) => !skip.has(counted.groupFor(r.props))) : everyRow;
-  return { schema: redactSchema(fullSchema, perms), rows: redactRows(allRows, fullSchema, perms), counted };
+  return { rows: redactRows(allRows, fullSchema, perms), counted };
 }
 
 /** Borden samen ophalen zonder de extra gegevens voor een bewerkbare tabel, zoals
@@ -308,7 +308,9 @@ async function boardSources(user: CurrentUser, ids: string[], lazyArchive: boole
   if (!allowed.length) return result;
   const raw = await db.select({ ...rowColumns, databaseId: pages.parentId }).from(pages)
     .where(and(inArray(pages.parentId, allowed.map(t => t.id)), eq(pages.kind, "row"), isNull(pages.deletedAt)))
-    .orderBy(asc(pages.parentId), asc(pages.position), asc(pages.createdAt));
+    // Onderling hoeven de borden niet gesorteerd te zijn. De volgorde binnen
+    // de lijsten hieronder blijft dezelfde als bij rowsOf.
+    .orderBy(asc(pages.position), asc(pages.createdAt));
   const byId = new Map<string, Row[]>();
   for (const row of raw) {
     const id = row.databaseId!;
@@ -318,7 +320,8 @@ async function boardSources(user: CurrentUser, ids: string[], lazyArchive: boole
   }
   for (const { id, title } of allowed) {
     const { level, schema: full, perms } = scopes.get(id)!;
-    const { schema, rows } = visibleRows(id, full, perms, skippedGroups(full, { lazyArchive }), byId.get(id) ?? []);
+    const schema = redactSchema(full, perms);
+    const { rows } = visibleRows(id, full, perms, skippedGroups(full, { lazyArchive }), byId.get(id) ?? []);
     result.set(id, { id, title, schema, rows, canCreate: can.edit(level), canManage: can.manage(level) });
   }
   return result;
@@ -337,50 +340,27 @@ export async function getBlockDatabases(user: CurrentUser, ids: string[]): Promi
     import("./away").then(m => m.activePeopleCached()),
   ]);
   const linked = [...new Set([...sources.values()].flatMap(d => relatedIds(d.schema, d.id)))];
-  const references = await boardSources(user, linked, false);
+  const references = await relatedFor(user, linked);
   return [...sources.values()].map(({ id, title, schema, rows, canCreate, canManage }) => {
     const related: Record<string, RelatedDb> = {};
     for (const key of relatedIds(schema, id)) {
-      const source = references.get(key);
-      if (source) related[key] = { id: key, title: source.title, schema: source.schema, rows: source.rows, canCreate: source.canCreate };
+      if (references[key]) related[key] = references[key];
     }
     const canEdit = Boolean(canCreate);
     return { id, title, schema, rows, people, related, canEdit, canManage, canEditSchema: canEdit && (!schema.locked || canManage) };
   });
 }
 
-/** Gekoppelde databases die deze gebruiker mag lezen. Geen toegang = niet meegegeven (titels tonen dan "…"). */
-async function relatedFor(
-  user: CurrentUser,
-  schema: DbSchema,
-  selfId: string,
-  selfRows: Row[],
-  selfTitle: string,
-  opts: { omitSelf?: boolean; onlyDbIds?: Set<string> } = {},
-) {
-  const ids = [...new Set(schema.properties.flatMap((p) => (p.type === "relation" && p.relation ? [p.relation.databaseId] : [])))].filter(
-    (id) => (!opts.omitSelf || id !== selfId) && (!opts.onlyDbIds || opts.onlyDbIds.has(id)),
-  );
+/** Haal de gekoppelde borden samen op, ook bij meerdere relatievelden in een itempaneel.
+ * Een ontbrekende of afgeschermde bron krijgt geen titel of rijen in het antwoord. */
+async function relatedFor(user: CurrentUser, ids: string[]): Promise<Record<string, RelatedDb>> {
+  if (!ids.length) return {};
+  const sources = await boardSources(user, ids, false);
   const related: Record<string, RelatedDb> = {};
-  if (!ids.length) return related;
-  await Promise.all(
-    ids.map(async (id) => {
-      if (id === selfId) {
-        const self = await getPageAccessCached(user, id).catch(() => null);
-        related[id] = { id, title: selfTitle, schema, rows: selfRows, canCreate: Boolean(self && can.edit(self.level)) };
-        return;
-      }
-      try {
-        const a = await getPageAccessCached(user, id);
-        if (a.page.kind !== "database" || a.page.deletedAt) return;
-        const relSchema = parseSchema(a.page);
-        const [{ perms }, relRows] = await Promise.all([boardPerms(user, id, relSchema, a.level), rowsOf(id)]);
-        related[id] = { id, title: a.page.title, schema: redactSchema(relSchema, perms), rows: redactRows(relRows.map(toRow), relSchema, perms), canCreate: can.edit(a.level) };
-      } catch {
-        /* geen toegang */
-      }
-    }),
-  );
+  for (const id of ids) {
+    const source = sources.get(id.toLowerCase());
+    if (source) related[id] = { id, title: source.title, schema: source.schema, rows: source.rows, canCreate: source.canCreate };
+  }
   return related;
 }
 
@@ -486,11 +466,14 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
   const table = forView && !!fullSchema.board;
   const snapshot = makeCursor(databaseId, table ? user.id : undefined);
   const rights = boardPerms(user, databaseId, fullSchema, access.level);
-  const [stamp, rawRows, people, { perms, rules }, rawCommentCounts, rawTime, rawAutomations, tableData] = await Promise.all([
+  const readable = rights.then(({ perms }) => redactSchema(fullSchema, perms));
+  const [stamp, rawRows, people, { perms, rules }, schema, related, rawCommentCounts, rawTime, rawAutomations, tableData] = await Promise.all([
     snapshot,
     wantPreviews ? rowsWithPreviewsOf(databaseId) : rowsOf(databaseId),
     import("./away").then((m) => m.activePeopleCached()),
     rights,
+    readable,
+    readable.then(schema => relatedFor(user, relatedIds(schema, databaseId))),
     import("./comments").then((m) => m.openThreadCountsForDatabase(databaseId)),
     hasTime ? import("./time-tracking").then((m) => m.timeTotalsForDatabase(user, databaseId)) : Promise.resolve(undefined),
     fullSchema.board ? import("./automations").then((m) => m.loadBoardAutomations(databaseId)) : Promise.resolve(undefined),
@@ -505,7 +488,7 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
     }) : undefined,
   ]);
   const everyRow = rawRows.map(toRow);
-  const { rows, schema, counted } = visibleRows(databaseId, fullSchema, perms, skip, everyRow);
+  const { rows, counted } = visibleRows(databaseId, fullSchema, perms, skip, everyRow);
   const canEdit = can.edit(access.level) && !access.page.deletedAt;
 
   const filteredOut = rows.length !== everyRow.length;
@@ -539,12 +522,9 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
       ? (await import("./automations")).summarizeBoardAutomations(rawAutomations, fullSchema, perms)
       : undefined;
 
-  const hasRelation = schema.properties.some(
-    (p) => p.type === "relation" && p.relation?.databaseId && (!opts.omitSelfRelated || p.relation.databaseId !== databaseId),
-  );
-  const related = hasRelation
-    ? await relatedFor(user, schema, databaseId, rows, access.page.title, { omitSelf: opts.omitSelfRelated })
-    : {};
+  if (!opts.omitSelfRelated && schema.properties.some(p => p.type === "relation" && p.relation?.databaseId === databaseId)) {
+    related[databaseId] = { id: databaseId, title: access.page.title, schema, rows, canCreate: canEdit };
+  }
 
   const data: DatabaseData = {
     id: databaseId,
@@ -1180,30 +1160,28 @@ async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: strin
   const onlySubitemSelf = selfRelations.length > 0 && selfRelations.every((p) => p.subitems);
   const otherDbIds = new Set(visibleRelations.map((p) => p.relation!.databaseId).filter((id) => id !== dbId));
 
-  const loadRelated = async (): Promise<Record<string, RelatedDb>> => {
-    if (!visibleRelations.length) return {};
+  const loadSelf = async (): Promise<RelatedDb | null> => {
+    if (!selfRelations.length) return null;
     const parentTitle = parentMeta?.title ?? (await db.select({ title: pages.title }).from(pages).where(eq(pages.id, dbId)))[0]?.title ?? "";
-    const out = otherDbIds.size ? await relatedFor(user, schema, dbId, [], parentTitle, { omitSelf: true, onlyDbIds: otherDbIds }) : {};
-    if (selfRelations.length) {
-      let selfRows: Row[];
-      if (onlySubitemSelf) {
-        const linkedIds = [...new Set(selfRelations.flatMap((p) => (Array.isArray(redactedProps[p.id]) ? (redactedProps[p.id] as string[]) : [])))];
-        const found = linkedIds.length
-          ? await db.select(rowColumns).from(pages).where(and(inArray(pages.id, linkedIds), eq(pages.parentId, dbId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
-          : [];
-        selfRows = redactRows(found.map(toRow), full, perms);
-      } else {
-        selfRows = redactRows((await rowsOf(dbId)).map(toRow), full, perms);
-      }
-      out[dbId] = { id: dbId, title: parentTitle, schema, rows: selfRows, canCreate: can.edit(dbLevel) };
+    let selfRows: Row[];
+    if (onlySubitemSelf) {
+      const linkedIds = [...new Set(selfRelations.flatMap((p) => (Array.isArray(redactedProps[p.id]) ? (redactedProps[p.id] as string[]) : [])))];
+      const found = linkedIds.length
+        ? await db.select(rowColumns).from(pages).where(and(inArray(pages.id, linkedIds), eq(pages.parentId, dbId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+        : [];
+      selfRows = redactRows(found.map(toRow), full, perms);
+    } else {
+      selfRows = redactRows((await rowsOf(dbId)).map(toRow), full, perms);
     }
-    return out;
+    return { id: dbId, title: parentTitle, schema, rows: selfRows, canCreate: can.edit(dbLevel) };
   };
 
-  const [related, time] = await Promise.all([
-    loadRelated(),
+  const [related, self, time] = await Promise.all([
+    relatedFor(user, [...otherDbIds]),
+    loadSelf(),
     schema.properties.some((p) => p.type === "timeTracking") ? import("./time-tracking").then((m) => m.timeTotals(user, [rowId])) : Promise.resolve({}),
   ]);
+  if (self) related[dbId] = self;
   const ctx = {
     databaseId: dbId,
     schema,
