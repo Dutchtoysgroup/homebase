@@ -15,7 +15,7 @@ import {
   sentLog,
   ssoTickets,
 } from "@/db/schema";
-import { batchPageAccess, createPage, ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { batchPageAccess, breadcrumbPages, createPage, ensurePrivateSpace, getPageAccess, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { applyDocUpdate, pullDoc, serverHasNewUpdates } from "@/lib/docs";
 import { compressVersionDoc, decompressVersionDoc, isCompressedVersionDoc } from "@/lib/doc-codec";
 import { getBacklinks } from "@/lib/backlinks";
@@ -141,6 +141,21 @@ describe("database-prestaties, opslag en onderhoud (0051)", () => {
     expect(await db.select().from(pageLinks).where(eq(pageLinks.sourceId, b.id))).toHaveLength(0);
     expect(await getBacklinks(liv, a.id)).toEqual([]);
     expect(await db.select().from(rowAssignees).where(eq(rowAssignees.rowId, b.id))).toHaveLength(0);
+  });
+
+  it("verbergt privétitels boven een gedeelde tak in het kruimelpad", async () => {
+    const root = await createPage(nikki, { spaceId: (await ensurePrivateSpace(nikki)).id, title: "Privé" });
+    const shared = await createPage(nikki, { parentId: root.id, title: "Team" });
+    const folder = await createPage(nikki, { parentId: shared.id, title: "Campagnes" });
+    const leaf = await createPage(nikki, { parentId: folder.id, title: "Zomer" });
+    await sharePage(nikki, shared.id, liv.id, "read");
+    expect(await breadcrumbPages(liv, await getPageAccess(liv, leaf.id))).toEqual([
+      { id: root.id, title: "", visible: false },
+      { id: shared.id, title: "Team", visible: true },
+      { id: folder.id, title: "Campagnes", visible: true },
+    ]);
+    const own = await breadcrumbPages(nikki, await getPageAccess(nikki, leaf.id));
+    expect(own.map(p => p.title)).toEqual(["Privé", "Team", "Campagnes"]);
   });
 
   it("batchPageAccess geeft dezelfde toegangsbeslissing als getPageAccess", async () => {

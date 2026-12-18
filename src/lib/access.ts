@@ -317,6 +317,16 @@ export async function batchPageAccess(user: CurrentUser, pageIds: string[]): Pro
   return (await resolvePageBatch(user, pageIds)).levels;
 }
 
+/** Bij een gedeelde subpagina zijn de titels hoger in het kruimelpad soms privé.
+ * Controleer die samen. Met toegang via de ruimte zijn geen extra aanvragen nodig. */
+export async function breadcrumbPages(user: CurrentUser, { ancestors, viaSpace }: PageAccess) {
+  const allowed = viaSpace ? null : await batchPageAccess(user, ancestors.map(p => p.id)).catch(() => new Map<string, Level>());
+  return ancestors.map(({ id, title }) => {
+    const visible = allowed === null || allowed.has(id);
+    return { id, title: visible ? title : "", visible };
+  });
+}
+
 /** Alleen voor het bepalen van kolom- en groepsrechten op de server. Gebruik het schema
  * uit dezelfde query als de rechtencheck. Geef nooit een schema van een geweigerde pagina
  * of een bovenliggende database mee. */
