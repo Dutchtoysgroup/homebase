@@ -318,3 +318,40 @@ it("vergelijkt Excel zonder dubbele of ontbrekende regels te overschrijven en we
   expect(result.rows.find(r => r.title === "C")!.props[date]).toMatchObject({ start: "2025-01-01" });
   expect((await compareExcel(sven, spec)).every(d => d.kind === "skip")).toBe(true);
 });
+
+it("bundelt fotoaanvragen zonder gegevens te vermengen en deelt de foto per aanvraag", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const { listShots } = await import("@/lib/photo-shots");
+  const { listComments } = await import("@/lib/comments");
+  const { uploadMeta } = await import("@/lib/files");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id: boardId } = await createDatabase(sven, { spaceId }, { title: "Fotolijst", template: "bord" });
+  const { schema } = await getDatabase(sven, boardId);
+  const group = schema.properties[0];
+  const a = group.options![0].id, b = group.options![1].id;
+  const rowIds = await Promise.all(["Dealer", "Webshop", "Social"].map(async (title, i) =>
+    (await createRow(sven, boardId, { title, props: { [group.id]: i ? a : b } })).id));
+  const spec = { boardId, title: "Trampoline 305", rowIds };
+  const { id: shotId } = await runTool(sven, "create_photo_shot", spec) as { id: string };
+  await sharePage(sven, boardId, liv.id, "edit");
+  await setBoardRule(sven, boardId, { targetType: "group", targetId: b, viewers: [nikki.id], editors: null });
+  expect(await listShots(liv, boardId)).toEqual([]);
+  await expect(runTool(liv, "create_photo_shot", spec)).rejects.toThrow();
+  const link = { boardId, shotId, imageBase64: Buffer.from([137,80,78,71,13,10,26,10]).toString("base64") };
+  await expect(runTool(liv, "link_photo_shot", link)).rejects.toThrow();
+  expect(await runTool(sven, "link_photo_shot", link)).toEqual({ linked: 3, failedUpdates: [] });
+  await expect(runTool(sven, "link_photo_shot", link)).rejects.toThrow();
+  const files = await Promise.all(rowIds.map(async id => {
+    const { threads } = await listComments(sven, id);
+    expect(threads).toHaveLength(1);
+    const file = (await uploadMeta(sven, threads[0].attachments[0].split("/")[0])).row;
+    expect(file.pageId).toBe(id);
+    return file;
+  }));
+  expect(new Set(files.map(f => f.storageKey)).size).toBe(1);
+  await expect(uploadMeta(liv, files[0].id)).rejects.toThrow();
+  expect((await uploadMeta(liv, files[1].id)).row.name).toBe("bronfoto.png");
+  const [shot] = await listShots(sven, boardId);
+  expect(shot.linked).toBe(true);
+  expect(shot.requests.map(r => r.title).sort()).toEqual(["Dealer", "Social", "Webshop"]);
+});

@@ -1576,6 +1576,9 @@ const nl = {
   "botsing.titel": "Deze regels kunnen elkaar blijven starten",
   "botsing.stap": "Stap {nummer} zet {kolom} van {van} naar {naar}.",
   "botsing.uitleg": "Controleer de voorwaarden. Als beide regels voor hetzelfde item gelden, kun je een voorwaarde toevoegen of de status aanpassen.",
+  "foto.fout": "Controleer of je alle aanvragen nog mag bewerken en de opname nog openstaat.",
+  "foto.bestand": "Kies één jpg, png of webp tot 10 MB, of geef een https-link naar de bronfoto.",
+  "foto.update": "De bronfoto voor deze aanvraag is beschikbaar.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

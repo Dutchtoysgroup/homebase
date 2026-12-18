@@ -18,6 +18,7 @@ import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
 import { capture, captureInput } from "@/lib/capture";
+import * as shots from "@/lib/photo-shots";
 import * as excel from "@/lib/excel-compare";
 import * as placements from "@/lib/placements";
 import * as privateCols from "@/lib/personal-columns";
@@ -791,6 +792,34 @@ export const TOOLS: Tool[] = [
         ...(i.schema.schedule ? { schedule: { ...current.schedule, ...i.schema.schedule } } : {}),
       });
     },
+  }),
+  tool({
+    name: "list_photo_shots",
+    description: "Bekijk de opnamelijst met de eigen details per aanvraag. Alleen zichtbaar bij toegang tot alle betrokken items.",
+    input: z.object({ boardId: uuid }),
+    write: false,
+    run: (user, { boardId }) => shots.listShots(user, boardId),
+  }),
+  tool({
+    name: "create_photo_shot",
+    description: "Bundel twee tot vijftig zichtbare, bewerkbare hoofditems op dit bord tot één opname. Elk item blijft zelfstandig.",
+    input: shots.newShot,
+    write: true,
+    run: shots.createShot,
+  }),
+  tool({
+    name: "link_photo_shot",
+    description: "Koppel één bronfoto, via sourceUrl (https) of imageBase64 (jpg, png of webp tot 10 MB). Plaatst een update bij iedere aanvraag. Kan één keer per opname.",
+    input: shots.linkShot,
+    write: true,
+    run: (user, input) => shots.finishShot(user, input),
+  }),
+  tool({
+    name: "cancel_photo_shot",
+    description: "Hef de bundeling op zolang er geen foto is gekoppeld. De aanvragen blijven staan.",
+    input: shots.shotRef,
+    write: true,
+    run: shots.cancelShot,
   }),
   tool({
     name: "read_excel_rows",

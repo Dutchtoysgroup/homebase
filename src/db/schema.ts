@@ -938,3 +938,19 @@ export const boardPlacements = app.table("board_placements", {
   position: integer("position").notNull(),
   placedAt: timestamp("placed_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [primaryKey({ columns: [t.boardId, t.rowId] }), index("board_placements_row_idx").on(t.rowId)]);
+
+/** Eén opname voor meerdere aanvraagitems. De foto krijgt per item een eigen bestandsrecht. */
+export const photoShots = app.table("photo_shots", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  boardId: uuid("board_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  linkedAt: timestamp("linked_at", { withTimezone: true }),
+  sourceUrl: text("source_url"),
+}, t => [index("photo_shots_board_idx").on(t.boardId)]);
+
+export const photoRequests = app.table("photo_requests", {
+  shotId: uuid("shot_id").notNull().references(() => photoShots.id, { onDelete: "cascade" }),
+  rowId: uuid("row_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+}, t => [primaryKey({ columns: [t.shotId, t.rowId] }), index("photo_requests_row_idx").on(t.rowId)]);
