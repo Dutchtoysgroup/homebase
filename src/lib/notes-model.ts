@@ -23,6 +23,7 @@ import {
   type Row,
   type View,
 } from "./db-model";
+import { t } from "./teksten";
 
 export const DUE_PROPERTY_NAME = "Deadline";
 export const DONE_PROPERTY_NAME = "Klaar";
@@ -636,7 +637,10 @@ export function repeatLabel(rule: Repeat | null, due: string | null): string {
       label = `${n === 1 ? "Elke maand" : `Elke ${n} maanden`}${day && !rule.fromDone ? ` op de ${repeatAnchor(day, rule, day)}e` : ""}`;
       break;
     case "yearly":
-      label = `${n === 1 ? "Elk jaar" : `Elke ${n} jaar`}${day && !rule.fromDone ? ` op ${repeatAnchor(day, rule, day)} ${MONTHS[Number(day.slice(5, 7)) - 1]}` : ""}`;
+      label = n === 1 ? t("notities.elkJaar") : t("notities.elkeJaren", { aantal: n });
+      if (day && !rule.fromDone) {
+        label = t("notities.jaarlijksOp", { ritme: label, dag: repeatAnchor(day, rule, day), maand: MONTHS[Number(day.slice(5, 7)) - 1] });
+      }
       break;
   }
   return rule.fromDone ? `${label} (na afvinken)` : label;

@@ -1,4 +1,5 @@
 import "server-only";
+import { t } from "./teksten";
 import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminders";
 import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
@@ -68,7 +69,7 @@ function rowSchema(data: { schema: DbSchema; rows: { id: string; props: Props }[
 export async function notesDatabaseFor(user: CurrentUser, requested?: string | null, opts: { create?: boolean } = { create: true }): Promise<string> {
   if (requested) {
     const access = await getPageAccess(user, requested);
-    if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError("Dit is geen bord met notities.");
+    if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError(t("notities.geenBord"));
     return requested;
   }
   const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { notesPageId: true } });
@@ -227,19 +228,19 @@ export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabase
  * alleen de bestaande bewerkingen voor gedeelde notities beschikbaar. */
 async function noteForChange(user: CurrentUser, id: string, copyId?: string) {
   const { page } = await getPageAccess(user, id);
-  if (page.kind !== "row" || !page.parentId) throw new AccessError("Dit is geen notitie of taak.");
+  if (page.kind !== "row" || !page.parentId) throw new AccessError(t("notities.geenNotitie"));
   const dbId = page.parentId;
   const selection = [page];
   if (copyId) {
     const { page: copy } = await getPageAccess(user, copyId);
-    if (copy.kind !== "row" || copy.parentId !== dbId) throw new AccessError("Dit kan niet meer ongedaan worden gemaakt.");
+    if (copy.kind !== "row" || copy.parentId !== dbId) throw new AccessError(t("notities.ongedaanFout"));
     selection.push(copy);
   }
   const data = await getDatabaseSelection(user, dbId, selection).catch(e => {
     if (e instanceof AccessError) return null;
     throw e;
   });
-  if (data && !data.rows.some(row => row.id === page.id)) throw new AccessError("Deze taak bestaat niet (meer).");
+  if (data && !data.rows.some(row => row.id === page.id)) throw new AccessError(t("notities.taakWeg"));
   return { dbId, data };
 }
 
@@ -290,7 +291,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     personal ? sharedNotes(user, personal) : { items: [], mine: {} as Record<string, string[]> },
   ]);
   const data = sources[databaseId];
-  if (!data) throw new AccessError("Dit is geen bord met notities.");
+  if (!data) throw new AccessError(t("notities.geenBord"));
   const todo = personal?.todo ? sources[personal.todo] : null;
   const calendar = personal?.calendar ? sources[personal.calendar] : null;
   const view = notesViewOf(data.schema);
@@ -559,13 +560,13 @@ export async function addSubtask(
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Een subtaak hoort onder een taak in je Notities.");
   const databaseId = access.page.parentId;
   const data = await getDatabaseSelection(user, databaseId, [access.page]);
-  if ((await roleOf(user, databaseId, data)) !== "notes") throw new AccessError("Subtaken kunnen alleen bij taken in je Notities. Op een bord heten ze subitems (add_subitem).");
+  if ((await roleOf(user, databaseId, data)) !== "notes") throw new AccessError(t("notities.subtaakBord"));
   const parent = data.rows[0];
-  if (!parent) throw new AccessError("Deze taak bestaat niet (meer).");
+  if (!parent) throw new AccessError(t("notities.taakWeg"));
   const schema = await ensureNoteFields(user, databaseId, [PARENT_FIELD(databaseId), ...TASK_FIELDS], data);
   const parentProp = noteParentProperty(schema)!;
   const grand = parent.props[parentProp.id];
-  if (Array.isArray(grand) && grand[0] && await rowExists(databaseId, grand[0])) throw new AccessError("Een subtaak kan zelf geen subtaken hebben.");
+  if (Array.isArray(grand) && grand[0] && await rowExists(databaseId, grand[0])) throw new AccessError(t("notities.subtaakNiveau"));
   const props: Props = { [parentProp.id]: [parentId] };
   const listProp = noteListProperty(schema, notesViewOf(schema));
   if (listProp && parent.props[listProp.id]) props[listProp.id] = parent.props[listProp.id];
@@ -861,7 +862,7 @@ async function completeOpenNote(user: CurrentUser, id: string, data: Awaited<Ret
   const dbId = data.id;
   const useStatus = (await roleOf(user, dbId, data)) !== "notes";
   const row = data.rows.find((r) => r.id === id);
-  if (!row) throw new AccessError("Deze taak bestaat niet (meer).");
+  if (!row) throw new AccessError(t("notities.taakWeg"));
   const scoped = rowSchema(data, id);
   const status = firstOfType(scoped, "status");
   const doneOptions = status?.options?.filter((o) => o.group === "done") ?? [];
