@@ -31,7 +31,7 @@ import { runReminders as runNoteReminders } from "@/lib/reminders";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
-import { addNote, completeNote, listNotes, manageNoteLists, notesDatabaseFor, todoDatabaseFor, undoCompleteNote, updateNote } from "@/lib/notes";
+import { addNote, assignedItems, completeNote, listNotes, manageNoteLists, notesDatabaseFor, todoDatabaseFor, undoCompleteNote, updateNote } from "@/lib/notes";
 import { notesItems, KIND_BEHAVIOUR } from "@/lib/notes-model";
 import { noteListProperty, notesViewOf } from "@/lib/db-model";
 import { createDatabase } from "@/lib/databases";
@@ -399,6 +399,10 @@ describe("notities en taken: server, API en MCP", () => {
     const job = await createRow(collega, team.id, { title: "Banner maken", props: { [wie.id]: [me.id], [datum.id]: { start: today } } });
     await sharePage(collega, team.id, me.id, "edit");
 
+    const original = (await getDatabase(collega, team.id)).rows.find(r => r.id === job.id)!;
+    const assignments = await assignedItems(me);
+    expect(assignments[0]).toMatchObject({ id: job.id, createdAt: original.createdAt, updatedAt: original.updatedAt });
+    expect(await assignedItems(me)).toEqual(assignments);
     const vandaag = await listNotes(me, { list: "Vandaag" });
     expect(vandaag.notes.find((n) => n.id === job.id)).toMatchObject({ assigned: true, list: "Campagne" });
     expect((await listNotes(me, { list: "Toegewezen aan mij" })).notes.map((n) => n.id)).toEqual([job.id]);

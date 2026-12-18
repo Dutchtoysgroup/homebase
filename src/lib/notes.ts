@@ -128,7 +128,7 @@ export async function assignedItems(user: CurrentUser): Promise<NoteItem[]> {
   return (await myTasks(user, { onlyAssigned: true })).map(assignedItem);
 }
 export function assignedItem(t: Task): NoteItem {
-  const at = new Date().toISOString();
+  const at = t.updatedAt ?? new Date().toISOString();
   return {
     id: t.id,
     title: t.title,
@@ -139,7 +139,7 @@ export function assignedItem(t: Task): NoteItem {
     due: t.day ? t.day + (t.time ? `T${t.time}` : "") : null,
     done: false,
     pinned: false,
-    createdAt: at,
+    createdAt: t.createdAt ?? at,
     updatedAt: at,
     tag: { name: t.databaseTitle || "Database", color: (t.statusColor as Color | null) ?? "gray" },
     priority: 0,
