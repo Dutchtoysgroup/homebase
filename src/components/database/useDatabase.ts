@@ -152,7 +152,7 @@ export function useDatabase(databaseId: string, initial?: DatabaseData, opts: { 
       if (Date.now() - lastFull > FULL_RELOAD_MS && inFlight.current === 0) {
         lastFull = Date.now();
         void reload();
-      } else if (!liveConnected()) soon();
+      } else if (!liveConnected(databaseId)) soon();
     }, POLL_MS);
     const onFocus = () => visible() && soon();
     window.addEventListener("focus", onFocus);

@@ -1,5 +1,5 @@
 import { routeUser } from "@/lib/session";
-import { AccessError, getPageAccess } from "@/lib/access";
+import { batchDatabaseAccess } from "@/lib/access";
 import { subscribeDatabases } from "@/lib/live";
 
 export const dynamic = "force-dynamic";
@@ -20,16 +20,13 @@ export async function GET(req: Request) {
   const user = await routeUser(req);
   if (!user) return Response.json({ error: "Log opnieuw in." }, { status: 401 });
 
-  const asked = [...new Set(new URL(req.url).searchParams.getAll("db"))].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, MAX_DATABASES);
-  const allowed: string[] = [];
-  for (const id of asked) {
-    try {
-      const access = await getPageAccess(user, id);
-      if (access.page.kind === "database") allowed.push(id);
-    } catch (e) {
-      if (!(e instanceof AccessError)) throw e;
-    }
-  }
+  const ids = new URL(req.url).searchParams.getAll("db")
+    .filter(id => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))
+    .map(id => id.toLowerCase());
+  const asked = [...new Set(ids)].slice(0, MAX_DATABASES);
+  // Eén rechtencontrole voor alle ingesloten borden, ook binnen afgeschermde groepen.
+  const access = await batchDatabaseAccess(user, asked);
+  const allowed = asked.filter(id => access.has(id));
   if (!allowed.length) return Response.json({ error: "Niets om te volgen." }, { status: 404 });
 
   const encoder = new TextEncoder();

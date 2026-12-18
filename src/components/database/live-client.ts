@@ -5,7 +5,7 @@
  * Komt er een database bij of gaat er een weg, dan wordt de verbinding opnieuw geopend met de nieuwe lijst.
  *
  * Werkt de verbinding niet (geen toegang, server zonder live, een proxy die het blokkeert), dan merkt `useDatabase`
- * dat via `liveConnected()` en vraagt het zelf af en toe naar wijzigingen.
+ * dat via `liveConnected(id)` en vraagt het zelf af en toe naar wijzigingen.
  */
 type Fn = () => void;
 
@@ -13,10 +13,10 @@ const subs = new Map<string, Set<Fn>>();
 let source: EventSource | null = null;
 let openKey = "";
 let reopenTimer: ReturnType<typeof setTimeout> | null = null;
-let connected = false;
+const connected = new Set<string>();
 let seenReady = false;
 
-export const liveConnected = () => connected;
+export const liveConnected = (databaseId: string) => connected.has(databaseId);
 
 function notifyAll() {
   for (const set of subs.values()) for (const fn of set) fn();
@@ -29,14 +29,17 @@ function open() {
   if (key === openKey && source && source.readyState !== EventSource.CLOSED) return;
   source?.close();
   source = null;
-  connected = false;
+  connected.clear();
   openKey = key;
   seenReady = false;
   if (!ids.length || typeof EventSource === "undefined") return;
   const es = new EventSource(`/api/live?${ids.map((id) => `db=${id}`).join("&")}`);
   source = es;
-  es.addEventListener("ready", () => {
-    connected = true;
+  es.addEventListener("ready", (event) => {
+    if (source !== es) return;
+    // De server kan databases overslaan (rechten of limiet). Houd daarvoor de terugval op pollen aan.
+    connected.clear();
+    for (const id of (event as MessageEvent<string>).data.split(",")) connected.add(id);
     // Na een onderbreking kan er iets gemist zijn: iedereen haalt even de wijzigingen op.
     if (seenReady) notifyAll();
     seenReady = true;
@@ -45,7 +48,8 @@ function open() {
     for (const fn of subs.get((e as MessageEvent<string>).data) ?? []) fn();
   });
   es.onerror = () => {
-    connected = false;
+    if (source !== es) return;
+    connected.clear();
     // Dicht (bijvoorbeeld 401 of 404): de browser probeert het niet zelf opnieuw. Over een minuut nog eens.
     if (es.readyState === EventSource.CLOSED && source === es) {
       openKey = "";
