@@ -40,6 +40,7 @@ export default function ExcelCompare({ boardId, schema, locked, groups, reload }
   async function load(file?: File) {
     setBook([]); reset();
     if (!file) return;
+    if (file.size > 8 * 1024 ** 2) return setMessage(t("excel.limiet"));
     setBusy(true);
     try {
       const data = new FormData();
@@ -86,6 +87,7 @@ export default function ExcelCompare({ boardId, schema, locked, groups, reload }
       <label>{t("excel.sleutel")}<select className="pop-input" value={key} onChange={e => setKey(e.target.value)}>
         {fields.filter(f => f.key).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
       </select></label>
+      {!map.includes(key) && <small className="muted">{t("excel.tip")}</small>}
       <button className="btn primary" disabled={!map.includes(key)} onClick={() => run(false)}>{t("excel.vergelijk")}</button>
     </>}
     {busy && <span role="status">{t("hulpmiddel.bezig")}</span>}
