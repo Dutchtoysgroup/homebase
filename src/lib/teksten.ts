@@ -74,7 +74,10 @@ export const RONDLEIDING = [
   { doel: "feedback", titel: "Feedback", tekst: "Loop je ergens tegenaan of mis je iets? Laat het hier weten; je krijgt bericht als het is opgelost." },
 ] as const;
 
+import { desktopTeksten } from "../../desktop/src/teksten";
+
 const nl = {
+  ...desktopTeksten,
   // Updates (vraag 27: op pagina's en items heten berichten allebei "updates")
   "navigatie.home": "Homebase, naar je werkplek",
   "notities.deadline": "Deadline",

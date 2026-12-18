@@ -6,6 +6,7 @@
  * GitHub Releases van Dutchtoysgroup/homebase. Zie desktop/README.md en AGENTS.md (§ Desktop-apps).
  */
 import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeTheme, screen, session, shell, type MenuItemConstructorOptions } from "electron";
+import { desktopTeksten as labels } from "./teksten";
 import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import path from "node:path";
@@ -142,6 +143,60 @@ function openExternal(url: string) {
   }
 }
 
+/** Wachten op het hoofddocument. Laat een trage aanvraag gewoon doorlopen en sluit de melding bij herstel. */
+function watchLoading(window: BrowserWindow) {
+  const contents = window.webContents;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let probe: ReturnType<typeof setInterval> | undefined;
+  let prompt: AbortController | undefined;
+  const clear = () => {
+    clearTimeout(timer);
+    prompt?.abort();
+    prompt = undefined;
+  };
+  contents.on("did-start-navigation", ({ isMainFrame, isSameDocument, url }) => {
+    if (!isMainFrame || isSameDocument) return;
+    clear();
+    if (!url.startsWith("file:")) clearInterval(probe);
+    if (SMOKE || !isInApp(url)) return;
+    timer = setTimeout(() => {
+      if (window.isDestroyed() || !contents.isLoadingMainFrame()) return;
+      if (!window.isVisible()) window.show();
+      prompt = new AbortController();
+      const { signal } = prompt;
+      void dialog.showMessageBox(window, {
+        type: "warning", message: labels["verbinding.traag"], detail: labels["verbinding.wachttijd"],
+        buttons: [labels["verbinding.wachten"], labels["verbinding.herladen"]], cancelId: 0, signal,
+      }).then(({ response }) => {
+        if (!signal.aborted && response === 1 && !window.isDestroyed()) void window.loadURL(url).catch(() => {});
+      });
+    }, 5000);
+  });
+  contents.on("did-finish-load", clear);
+  contents.on("did-stop-loading", clear);
+  window.on("closed", () => { clear(); clearInterval(probe); });
+  const offline = (url: string, code: string) => {
+    clear();
+    if (url.startsWith("file:")) return;
+    const terug = isInApp(url) ? url : HOME;
+    void window.loadFile(path.join(__dirname, "offline.html"), { query: { terug, code } });
+    clearInterval(probe);
+    probe = setInterval(async () => {
+      if (!contents.getURL().startsWith("file:")) return;
+      const response = await fetch(HOME + "/api/health", { signal: AbortSignal.timeout(8000) }).catch(() => null);
+      if (response?.ok && !window.isDestroyed() && contents.getURL().startsWith("file:")) {
+        void window.loadURL(terug).catch(() => {});
+      }
+    }, 15000);
+  };
+  contents.on("did-fail-load", (_e, code, description, url, main) => {
+    if (main && code !== -3) offline(url, [description, code].join(" "));
+  });
+  contents.on("did-navigate", (_e, url, status) => {
+    if (isInApp(url) && status >= 500) offline(url, "HTTP " + status);
+  });
+}
+
 function createWindow(startPath = "/") {
   const b = loadBounds();
   win = new BrowserWindow({
@@ -208,11 +263,7 @@ function createWindow(startPath = "/") {
     openExternal(url);
   });
 
-  // Geen verbinding: een eigen scherm met opnieuw proberen, in plaats van een lege pagina.
-  win.webContents.on("did-fail-load", (_e, code, _desc, url, isMain) => {
-    if (!isMain || code === -3 /* afgebroken, bijvoorbeeld door een redirect */) return;
-    void win?.loadFile(path.join(__dirname, "offline.html"), { query: { terug: url || HOME } });
-  });
+  watchLoading(win);
 
   // Rooktest (CI en lokaal): laden, controleren en afsluiten. HOMEBASE_SMOKE=1.
   if (SMOKE) {
@@ -267,10 +318,7 @@ function openExtraWindow(pathname: string) {
     e.preventDefault();
     openExternal(url);
   });
-  extra.webContents.on("did-fail-load", (_e, code, _desc, url, isMain) => {
-    if (!isMain || code === -3) return;
-    void extra.loadFile(path.join(__dirname, "offline.html"), { query: { terug: url || HOME } });
-  });
+  watchLoading(extra);
   void extra.loadURL(HOME + pathname);
 }
 
