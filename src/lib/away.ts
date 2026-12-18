@@ -40,10 +40,15 @@ export async function getAway(user: CurrentUser): Promise<Away> {
 /** Zet je afwezigheid. awayUntil null = weer aanwezig (de vervanger blijft bewaard voor de volgende keer). */
 export async function setAway(user: CurrentUser, input: { awayUntil?: string | null; standInId?: string | null }): Promise<Away> {
   if (!user.active) throw new AccessError();
-  const set: { awayUntil?: string | null; standInId?: string | null } = {};
+  const set: { awayUntil?: string | null; standInId?: string | null; awayStartedAt?: ReturnType<typeof sql> } = {};
   if (input.awayUntil !== undefined) {
     if (input.awayUntil !== null && !/^\d{4}-\d{2}-\d{2}$/.test(input.awayUntil)) throw new AccessError("Kies een geldige datum.");
     set.awayUntil = input.awayUntil;
+    // Verlengen houdt het oorspronkelijke vertrekmoment. Bij terugkeer blijft het staan tot "Bijgelezen".
+    if (input.awayUntil) {
+      set.awayStartedAt = sql`case when ${input.awayUntil}::date >= ${todayNl}
+        and (${awayUntilNow}) is null then now() else ${users.awayStartedAt} end`;
+    }
   }
   if (input.standInId !== undefined) {
     if (input.standInId === user.id) throw new AccessError("Je kunt jezelf niet als vervanger kiezen.");

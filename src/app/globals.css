@@ -3670,3 +3670,14 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .note-copy { display: grid; gap: 8px; margin-block: 8px; max-width: 640px; padding: 12px; border-radius: 10px; background: var(--secondary); font-size: 14px; }
 .note-copy > input, .note-copy textarea { min-width: 0; width: 100%; color: inherit; background: var(--card); padding: 8px; border: 1px solid var(--hairline); border-radius: 6px; font: inherit; }
 .note-copy > button { justify-self: start; }
+
+.mw-return { margin-bottom: 12px; font-size: 14px; }
+.mw-return-panel { border: 1px solid var(--hairline); padding: 14px; border-radius: 12px; margin-block: 6px 16px; }
+.mw-return-head, .mw-return-item { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.mw-return-panel details { border-top: 1px solid var(--hairline); padding-block: 10px; }
+.mw-return-panel summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.mw-return-item { margin: 12px 0 0 12px; font-size: 13px; overflow-wrap: anywhere; }
+.mw-return-item > div { flex: 1 1 230px; }
+.mw-return-item a { text-decoration: underline; text-underline-offset: 3px; }
+.mw-return-item p { margin: 5px 0 0; line-height: 1.5; }
+.mw-return-head input { color: inherit; background: transparent; padding: 4px; border: 1px solid var(--hairline); border-radius: 5px; }

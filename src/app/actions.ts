@@ -1497,6 +1497,18 @@ export async function removeCalendarFeedAction() {
   revalidatePath("/instellingen");
 }
 
+export async function returnSummaryAction(day?: string) {
+  const user = await requireUser();
+  return (await import("@/lib/return-summary")).getReturnSummary(user, z.iso.date().optional().parse(day));
+}
+
+export async function dismissReturnAction(start: string) {
+  const user = await requireUser();
+  const result = await (await import("@/lib/return-summary")).dismissReturn(user, z.iso.datetime().parse(start));
+  revalidatePath("/mijn-werk");
+  return result;
+}
+
 // ---- Afwezig (R39) ----
 
 export async function saveAwayAction(form: FormData) {

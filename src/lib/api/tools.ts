@@ -198,6 +198,20 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "get_return_summary",
+    description: "Terugblik per toegankelijk bord met gewijzigde deadlines en open vragen. Vanaf je vertrek of kies since (JJJJ-MM-DD). Zonder vertrek standaard vanaf zeven dagen geleden. Zet open eigen items op Mijn dag met set_day_plan.",
+    input: z.object({ since: z.iso.date().optional() }),
+    write: false,
+    run: async (user, { since }) => (await import("@/lib/return-summary")).getReturnSummary(user, since),
+  }),
+  tool({
+    name: "dismiss_return_summary",
+    description: "Markeer je terugblik als bijgelezen met het vertrekmoment pending uit get_return_summary.",
+    input: z.object({ start: z.iso.datetime() }),
+    write: true,
+    run: async (user, { start }) => (await import("@/lib/return-summary")).dismissReturn(user, start),
+  }),
+  tool({
     name: "get_away",
     description: "Of je als afwezig staat (awayUntil, tot en met die dag) en wie je vervanger is (standIn).",
     input: z.object({}),

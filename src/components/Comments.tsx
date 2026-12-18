@@ -930,8 +930,12 @@ export function Comments({
 
 export function BoardMaterials({ pageId }: { pageId: string }) {
   const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (ref.current && (location.hash === "#materialen" || location.hash.startsWith("#reactie-"))) ref.current.open = true;
+  }, []);
   return (
-    <details className="board-materials" onToggle={e => setOpen(e.currentTarget.open)}>
+    <details ref={ref} id="materialen" className="board-materials" onToggle={e => setOpen(e.currentTarget.open)}>
       <summary>{t("updates.delen")}</summary>
       <p className="muted">{t("updates.gedeeld")}</p>
       {open && <Comments pageId={pageId} variant="item" />}

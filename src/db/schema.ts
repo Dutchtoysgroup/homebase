@@ -99,6 +99,8 @@ export const users = app.table(
     notificationPush: jsonb("notification_push"),
     /** Afwezig tot en met deze dag (R39), bijvoorbeeld vakantie. Leeg = aanwezig. */
     awayUntil: date("away_until", { mode: "string" }),
+    /** Vertrekmoment voor de persoonlijke terugblik, tot de gebruiker die afsluit. */
+    awayStartedAt: timestamp("away_started_at", { withTimezone: true, precision: 3 }),
     /** Wie je vervangt als je afwezig bent: krijgt dan ook je deadlinemails over items (R39). */
     standInId: uuid("stand_in_id"),
     /** Wanneer iemand de korte rondleiding (R4) afrondde of wegklikte. Leeg = hij start bij het volgende bezoek. */

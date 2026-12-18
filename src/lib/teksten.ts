@@ -1466,6 +1466,21 @@ const nl = {
   "sort.volgorde": "eigen volgorde",
   "groep.omhoog": "Groep omhoog",
   "groep.omlaag": "Groep omlaag",
+  "terug.titel": "Terug na afwezigheid",
+  "terug.vanaf": "Vanaf",
+  "terug.vertrek": "Sinds je vertrek op {dag} om {tijd}",
+  "terug.datum": "Kies vandaag of een eerdere datum.",
+  "terug.klaar": "Bijgelezen",
+  "terug.laden": "Wijzigingen ophalen…",
+  "terug.fout": "De terugblik kon niet worden bijgewerkt.",
+  "terug.opnieuw": "Opnieuw proberen",
+  "terug.leeg": "Geen wijzigingen of open vragen sinds dit moment.",
+  "terug.geenDatum": "Geen datum",
+  "terug.deadline": "Deadline",
+  "terug.vraag": "Vraag van {naam}",
+  "terug.uitleg": "Op je borden zie je verschoven deadlines en vragen met een vraagteken uit open gesprekken van anderen.",
+  "terug.gepland": "In Mijn dag",
+  "terug.naamloos": "Naamloos",
 } as const;
 
 export type TekstKey = keyof typeof nl;

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, GripVertical, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask } from "@/app/actions";
+import { ReturnSummary } from "./ReturnSummary";
 import { DayLandscape } from "./DayLandscape";
 import { ItemLink } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
@@ -68,7 +69,7 @@ function QuickTodo({ add, busy }: { add: (input: HTMLInputElement) => Promise<bo
   );
 }
 
-export function MyWork({ initial, initialFinished = [], initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { initial: Task[]; initialFinished?: Task[]; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
+export function MyWork({ departure, initial, initialFinished = [], initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: Task[]; initialFinished?: Task[]; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
   const [tasks, setTasks] = useState(initial);
   const [finished, setFinished] = useState(initialFinished);
   const [finishedError, setFinishedError] = useState(false);
@@ -504,6 +505,7 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
 
       <div className="mw-layout">
       <div className="mw-main-col">
+      <ReturnSummary key={departure ?? "manual"} departure={departure} today={today} tasks={tasks} planned={planIds} onPlan={planIt} />
       <div className="mw-filters mw-views" role="group" aria-label={tx("mijnWerk.weergave")}>
         {([["open", tx("mijnWerk.teDoen"), counts.items + counts.todos], ["today", tx("mijnWerk.vandaagKlaar"), doneToday.length], ["recent", tx("mijnWerk.recentKlaar"), finished.length]] as const).map(([k, label, n]) => (
           <button key={k} type="button" aria-pressed={view === k} onClick={() => showView(k)}>
