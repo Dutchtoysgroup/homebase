@@ -677,6 +677,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
 
         {view.type === "table" && chosen.length > 0 && data.canEdit && (
           <BulkBar
+            boardId={databaseId}
             api={api}
             rows={chosen}
             columns={columns}
