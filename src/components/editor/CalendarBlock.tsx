@@ -238,7 +238,7 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
             <ul className="chart-legend calblock-legend">
               {legend.map((l) => (
                 <li key={l.key}>
-                  <span className="swatch" style={{ background: `var(--c-${l.color}-fg)` }} aria-hidden />
+                  <span className="swatch" style={{ background: `var(--c-${l.color}-bg)`, border: `1px solid var(--c-${l.color}-fg)` }} aria-hidden />
                   {l.label}
                 </li>
               ))}

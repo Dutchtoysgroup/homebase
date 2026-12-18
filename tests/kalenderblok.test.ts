@@ -95,11 +95,13 @@ describe("kalenderblok: items", () => {
     expect(events).toEqual([]);
   });
 
-  it("kleur per persoon: subitems krijgen de kleur van hun hoofditem", () => {
+  it("kleur per persoon: de eigen eigenaar van het subitem komt overeen met de legenda (#57)", () => {
     const { events, legend } = calendarEvents([board({ databaseId: DB })], { colorBy: "person", label: "none" });
     expect(events[0]!.color).toBe(personColor("u1", Object.keys(board({ databaseId: DB }).people)));
-    expect(events[1]!.color).toBe(events[0]!.color);
-    expect(legend.map((l) => l.label)).toEqual(["Nikki"]);
+    expect(events[1]!.color).not.toBe(events[0]!.color);
+    expect(legend.map((l) => [l.label, l.color])).toEqual([["Nikki", events[0]!.color], ["Sam", events[1]!.color]]);
+    const lowest = calendarEvents([board({ databaseId: DB })], { colorBy: "person", label: "owner", lowest: true });
+    expect(lowest.legend).toEqual([{ key: "p:u2", label: "Sam", color: lowest.events[0]!.color }]);
   });
 
   it("kleur per persoon is uniek zolang het palet niet op is (#54)", () => {
