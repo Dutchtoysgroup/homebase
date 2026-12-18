@@ -20,7 +20,7 @@ export default async function MyWorkPage() {
   const now = new Date();
   const local = localParts(now);
   const [tasks, finished, plan, unread, sidebar, recent, updates, departure] = await Promise.all([
-    myTasks(user),
+    myTasks(user, { withImpact: true }),
     myFinishedWork(user, 14).catch(() => []),
     getDayPlan(user),
     unreadCountCached(user),

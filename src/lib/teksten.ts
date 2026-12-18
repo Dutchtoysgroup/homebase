@@ -1497,6 +1497,13 @@ const nl = {
   "besluit.vervangen": "Vervangen besluit",
   "besluit.opgeslagen": "Besluit vastgelegd",
   "besluit.fout": "Het besluit kon niet worden opgeslagen.",
+  "verder.titel": "Wie kan er verder als ik dit afrond?",
+  "verder.een": "1 item kan daarna verder",
+  "verder.meer": "{n} items kunnen daarna verder",
+  "verder.andereEen": "1 item wacht ook op ander werk",
+  "verder.andere": "{n} items wachten ook op ander werk",
+  "verder.direct": "Wacht alleen hierop",
+  "verder.ook": "Wacht ook op ander werk",
 } as const;
 
 export type TekstKey = keyof typeof nl;

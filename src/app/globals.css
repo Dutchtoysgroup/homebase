@@ -3690,3 +3690,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .decision-log details { margin: 8px 0 0 6px; border-left: 2px solid var(--hairline); padding-left: 12px; }
 .decision-form, .decision-form label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-block: 6px; }
 .decision-form textarea, .decision-form select { background: transparent; color: inherit; border: 1px solid var(--hairline); border-radius: 6px; font: inherit; padding: 8px; }
+
+.mw-impact { display: inline-flex; gap: 4px; align-items: center; justify-self: start; font-size: 12px; color: var(--primary); cursor: pointer; padding: 2px 0; }
+.mw-impact:hover { text-decoration: underline; }
+.menu .mw-impact-link { display: grid; gap: 2px; white-space: normal; overflow-wrap: anywhere; }

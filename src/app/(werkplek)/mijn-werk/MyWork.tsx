@@ -410,6 +410,7 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
         ) : (
           <ItemLink id={t.id} className="mw-title">{t.title || "Naamloos"}</ItemLink>
         )}
+        {!!t.waitingItems?.length && <WaitingItems task={t} />}
         {!isNested && (
           <div className="mw-meta">
             {t.parentTitle && (
@@ -614,6 +615,32 @@ interface PlanMenu {
   onPlan: () => void;
   onUnplan: () => void;
   onNudge: (dir: -1 | 1) => void;
+}
+
+function WaitingItems({ task }: { task: Task }) {
+  const waiting = task.waitingItems ?? [];
+  const ready = waiting.filter(i => !i.otherBlockers);
+  const later = waiting.filter(i => i.otherBlockers);
+  const label = ready.length ? tx(ready.length === 1 ? "verder.een" : "verder.meer", { n: ready.length })
+    : tx(later.length === 1 ? "verder.andereEen" : "verder.andere", { n: later.length });
+  return (
+    <Popover label={tx("verder.titel") + " · " + label} triggerClassName="mw-impact" width={320}
+      trigger={<><ArrowRight aria-hidden size={14} /> {label}</>}>
+      {close => <div className="menu">
+        {([ready, later] as const).map((items, i) => items.length ? (
+          <div key={i}>
+            <p className="muted pop-note">{tx(i === 0 ? "verder.direct" : "verder.ook")}</p>
+            {items.map(item => (
+              <ItemLink className="menu-item mw-impact-link" key={item.rowId} id={item.rowId} onClick={close}>
+                <span>{item.title || tx("terug.naamloos")}</span>
+                {item.owners.length > 0 && <small className="muted">{item.owners.join(", ")}</small>}
+              </ItemLink>
+            ))}
+          </div>
+        ) : null)}
+      </div>}
+    </Popover>
+  );
 }
 
 function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink }: { task: Task; plan: PlanMenu; onPostpone?: () => void; onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void }) {

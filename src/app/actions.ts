@@ -150,7 +150,7 @@ export async function addSubitemAction(parentId: string, title: string) {
 /** Mijn werk: alles opnieuw ophalen (na afvinken of snel invoeren). */
 export async function getMyWork() {
   const user = await requireUser();
-  return dbs.myTasks(user);
+  return dbs.myTasks(user, { withImpact: true });
 }
 
 /** Mijn werk (#55): wat je de afgelopen 14 dagen afrondde (Vandaag klaar en Afgelopen 14 dagen). */
@@ -206,7 +206,7 @@ export async function quickAddMyWork(text: string, itemId?: string, refresh = fa
   }
   // Mijn werk krijgt de bijgewerkte lijst meteen. Het commandopalet heeft alleen het id nodig.
   // Een mislukte verversing mag de al opgeslagen to-do niet als mislukt laten zien.
-  const tasks = refresh === true ? await dbs.myTasks(user).catch(() => null) : null;
+  const tasks = refresh === true ? await dbs.myTasks(user, { withImpact: true }).catch(() => null) : null;
   return { ok: true as const, id: row.id, tasks };
 }
 
