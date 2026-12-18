@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { lazy, Suspense, type ComponentProps } from "react";
 import { TableSkeleton } from "@/components/Skeletons";
 
@@ -9,17 +8,23 @@ import { TableSkeleton } from "@/components/Skeletons";
  * pagina's die ze echt tonen; een gewone tekstpagina laadt ze niet. Wel server-side gerenderd, dus de rijen staan er
  * meteen.
  */
-export const LazyDatabaseView = dynamic(() => import("./DatabaseView").then((m) => m.DatabaseView), {
-  loading: () => <TableSkeleton rows={4} />,
-});
+// React.lazy behoudt de serverweergave en laat de browser de juiste bestanden ophalen.
+// De preloadlijst van next/dynamic verwees hier bij een productiebuild naar ontbrekende chunks.
+const Database = lazy(() => import("./DatabaseView").then(m => ({ default: m.DatabaseView })));
+export function LazyDatabaseView(props: ComponentProps<typeof Database>) {
+  return <Suspense fallback={<TableSkeleton rows={4} />}><Database {...props} /></Suspense>;
+}
 
-export const LazyRowProperties = dynamic(() => import("./RowProperties").then((m) => m.RowProperties), {
-  loading: () => <div className="row-props" aria-busy="true" />,
-});
+const RowProperties = lazy(() => import("./RowProperties").then(m => ({ default: m.RowProperties })));
+export function LazyRowProperties(props: ComponentProps<typeof RowProperties>) {
+  return <Suspense fallback={<div className="row-props" aria-busy="true" />}><RowProperties {...props} /></Suspense>;
+}
 
-export const LazyTodoSubtasks = dynamic(() => import("@/components/TodoSubtasks").then((m) => m.TodoSubtasks), { loading: () => null });
+const Subtasks = lazy(() => import("@/components/TodoSubtasks").then(m => ({ default: m.TodoSubtasks })));
+export function LazyTodoSubtasks(props: ComponentProps<typeof Subtasks>) {
+  return <Suspense fallback={null}><Subtasks {...props} /></Suspense>;
+}
 
-// React.lazy houdt de serverweergave en laat de browser zelf de juiste bordbundel ophalen.
 const Board = lazy(() => import("@/components/board/BoardView").then((m) => ({ default: m.BoardView })));
 export function LazyBoardView(props: ComponentProps<typeof Board>) {
   // Een zelfstandig bord mag meteen in de eerste HTML. Een ingesloten bord mag de editor niet ophouden.
