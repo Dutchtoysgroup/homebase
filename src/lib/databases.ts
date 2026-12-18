@@ -449,6 +449,17 @@ export interface BoardTableData {
   placements?: import("./placements").Placement[];
 }
 
+/** Een nieuwe lezing van alleen de bordinstellingen. Ook bij ongedaan maken
+ * of opnieuw opslaan na een conflict gelden de kolom- en groepsrechten. */
+export async function getDatabaseInfo(user: CurrentUser, databaseId: string) {
+  const { page, level } = await getPageAccess(user, databaseId);
+  const full = parseSchema(page);
+  const { perms } = await boardPerms(user, databaseId, full, level);
+  const schema = redactSchema(full, perms);
+  const canEdit = can.edit(level) && !page.deletedAt;
+  return { id: page.id, title: page.title, schema, canEditSchema: canEdit && (!schema.locked || can.manage(level)) };
+}
+
 /** Alleen voor de eerste weergave van een bord. De persoonlijke gegevens blijven los van
  * het gedeelde bord, zodat ze nooit in exports, automatiseringen of get_database belanden. */
 export function getDatabaseForView(user: CurrentUser, databaseId: string) {

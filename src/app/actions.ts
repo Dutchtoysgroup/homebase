@@ -745,6 +745,10 @@ export async function getDatabaseData(databaseId: string, opts?: dbs.LoadOptions
   return packBoard(await dbs.getDatabase(user, id.parse(databaseId), loadOptions.parse(opts) ?? {}));
 }
 
+export async function getDatabaseSchema(databaseId: string) {
+  return (await dbs.getDatabaseInfo(await requireUser(), id.parse(databaseId))).schema;
+}
+
 const blockIds = z.array(z.string()).max(MAX_DASHBOARD_BOARDS).transform(ids => ids.filter(key => id.safeParse(key).success));
 
 /** Onafhankelijke bronnen. Een verouderde verwijzing mag de andere blokken niet breken. */

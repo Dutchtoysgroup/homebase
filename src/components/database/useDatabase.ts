@@ -6,6 +6,7 @@ import {
   deleteDatabaseRow,
   getDatabaseChangesAction,
   getDatabaseData,
+  getDatabaseSchema,
   getGroupRowsAction,
   moveDatabaseRow,
   saveDatabaseSchema,
@@ -318,8 +319,8 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         pushUndo({
           label: opts.undoLabel ?? "Wijziging teruggedraaid",
           run: async () => {
-            const fresh = await getDatabaseData(databaseId, { omitSelfRelated: true });
-            const r = await saveDatabaseSchema(databaseId, base, fresh.schema);
+            const fresh = await getDatabaseSchema(databaseId);
+            const r = await saveDatabaseSchema(databaseId, base, fresh);
             if (!r.ok) throw new Error(r.error);
             await reload(true);
           },
@@ -328,8 +329,8 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
       return run(async () => {
         let r = await saveDatabaseSchema(databaseId, next, base);
         if (!r.ok && r.conflict && opts.apply) {
-          const fresh = await getDatabaseData(databaseId, { omitSelfRelated: true });
-          r = await saveDatabaseSchema(databaseId, opts.apply(fresh.schema), fresh.schema);
+          const fresh = await getDatabaseSchema(databaseId);
+          r = await saveDatabaseSchema(databaseId, opts.apply(fresh), fresh);
         }
         if (!r.ok) {
           await reload(true);

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
+import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getDatabaseInfo, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
 import { getBoardRules, setBoardRule } from "@/lib/boards";
 import { duplicatePage } from "@/lib/duplicate";
 import { searchPages } from "@/lib/search";
@@ -99,6 +99,8 @@ describe("borden met rechten (database)", () => {
     expect(data.board?.rules).toBeUndefined();
     const [source] = await getBlockDatabases(liv, [boardId]);
     expect(source?.schema).toEqual(data.schema);
+    const info = await getDatabaseInfo(liv, boardId);
+    expect(info).toEqual({ id: boardId, title: data.title, schema: data.schema, canEditSchema: data.canEditSchema });
     expect(source?.rows).toEqual(data.rows);
   });
 
