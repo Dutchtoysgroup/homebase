@@ -178,7 +178,8 @@ export async function rowPreviews(rowIds: string[]): Promise<Record<string, stri
   const found = await db
     .select({ id: pages.id, text: sql<string>`left(regexp_replace(${pages.searchText}, '\\s+', ' ', 'g'), ${PREVIEW_CHARS})` })
     .from(pages)
-    .where(inArray(pages.id, rowIds));
+    // Eén arrayparameter, ook bij duizenden toegewezen items.
+    .where(sql`${pages.id} = ANY(${sql.param(rowIds)}::uuid[])`);
   return Object.fromEntries(found.filter((r) => r.text.trim()).map((r) => [r.id, r.text.trim()]));
 }
 
