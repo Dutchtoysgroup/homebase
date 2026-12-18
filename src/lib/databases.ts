@@ -112,10 +112,18 @@ function groupResolver(schema: DbSchema, databaseId: string, known: Map<string, 
   };
 }
 
-/** Id en alleen de groeps- en subitem-velden van rijen: bespaart volledige JSONB-overdracht bij live-updates (R5). */
-async function rowIndex(databaseId: string, schema: DbSchema): Promise<Map<string, Props | null>> {
+type GroupIndex = Map<string, Props | null> | { group: string | null; n: number }[];
+
+/** Zonder subitems volstaat één aantal per groep. Anders hebben we de groep van elk
+ * hoofditem nodig om ook zijn subitems buiten beeld te houden als hij in het archief staat. */
+async function rowIndex(databaseId: string, schema: DbSchema): Promise<GroupIndex> {
   const gp = schema.board?.groupProperty;
   const sub = subitemProperty(schema, databaseId);
+  const active = and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt));
+  if (gp && !sub) {
+    return db.select({ group: sql<string | null>`${pages.props} ->> ${gp}`, n: sql<number>`count(*)::int` })
+      .from(pages).where(active).groupBy(sql`1`);
+  }
   const found = await db
     .select({
       id: pages.id,
@@ -123,7 +131,7 @@ async function rowIndex(databaseId: string, schema: DbSchema): Promise<Map<strin
       p: sub ? sql<string | null>`${pages.props} -> ${sub.id} ->> 0` : sql<string | null>`NULL`,
     })
     .from(pages)
-    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+    .where(active);
   return new Map(
     found.map((r) => {
       const props: Props = {};
@@ -138,19 +146,25 @@ async function rowIndex(databaseId: string, schema: DbSchema): Promise<Map<strin
  * Tellen wat de browser hoort te hebben (R5): `total` = de rijen die je ziet buiten de dichte archiefgroepen (precies
  * wat getDatabase meestuurt), `archived` = het aantal per dichte archiefgroep.
  */
-function tally(schema: DbSchema, databaseId: string, perms: BoardPerms, skip: Set<string>, index: Map<string, Props | null>) {
-  const groupFor = groupResolver(schema, databaseId, index);
+function tally(schema: DbSchema, databaseId: string, perms: BoardPerms, skip: Set<string>, index: GroupIndex) {
+  const groupFor = groupResolver(schema, databaseId, Array.isArray(index) ? new Map() : index);
   // Het aantal bij een dichte groep telt alleen items, net als een open groep (subitems staan onder hun item).
   const sub = subitemProperty(schema, databaseId);
   const isSubitem = (props: Props | null) => Boolean(sub && Array.isArray(props?.[sub.id]) && (props[sub.id] as unknown[]).length);
   let total = 0;
   const archived: Record<string, number> = {};
   for (const g of skip) if (perms.manage || !perms.hiddenGroups.has(g)) archived[g] = 0;
-  for (const props of index.values()) {
-    if (!canSeeRow(schema, perms, props)) continue;
+  const count = (props: Props | null, n: number) => {
+    if (!canSeeRow(schema, perms, props)) return;
     const g = groupFor(props);
-    if (!skip.has(g)) total++;
-    else if (g in archived && !isSubitem(props)) archived[g]++;
+    if (!skip.has(g)) total += n;
+    else if (g in archived && !isSubitem(props)) archived[g] += n;
+  };
+  if (Array.isArray(index)) {
+    const gp = schema.board!.groupProperty;
+    for (const { group, n } of index) count(group === null ? null : { [gp]: group }, n);
+  } else {
+    for (const props of index.values()) count(props, 1);
   }
   return { total, archived, groupFor };
 }

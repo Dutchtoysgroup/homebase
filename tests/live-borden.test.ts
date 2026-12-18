@@ -87,6 +87,32 @@ describe("archiefgroepen (R5)", () => {
 });
 
 describe("alleen wijzigingen ophalen (R5)", () => {
+  it("telt per groep zonder subitems en schermt verborgen groepen af, ook als het archief open is", async () => {
+    const { space } = (await getSidebar(eva)).privateSpace!;
+    const { id } = await createDatabase(eva, { spaceId: space.id }, { title: "Groepstellingen", template: "bord" });
+    const { schema } = await getDatabase(eva, id);
+    const group = schema.properties.find(p => p.id === schema.board!.groupProperty)!;
+    const [active, archive] = group.options!;
+    const hidden = { ...active, id: "verstoptegroep", name: "Verborgen" };
+    group.options = [active, { ...archive, archive: true }, hidden];
+    await saveSchema(eva, id, schema);
+    await sharePage(eva, id, tom.id, "read");
+    await setBoardRule(eva, id, { targetType: "group", targetId: hidden.id, viewers: [eva.id], editors: null });
+    for (const g of [active, active, archive, archive, archive, hidden]) {
+      await createRow(eva, id, { title: g.name, props: { [group.id]: g.id } });
+    }
+    for (const viewer of [tom, eva]) {
+      for (const lazyArchive of [true, false]) {
+        const data = await getDatabase(viewer, id, { lazyArchive });
+        const delta = await getDatabaseChanges(viewer, id, data.cursor!, { lazyArchive });
+        expect(delta.total).toBe(data.rows.length);
+        expect(delta.total).toBe((lazyArchive ? 2 : 5) + Number(viewer === eva));
+        expect(delta.archived).toEqual(lazyArchive ? { [archive.id]: 3 } : undefined);
+        if (viewer === tom) expect(delta.rows.some(r => r.title === hidden.name)).toBe(false);
+      }
+    }
+  });
+
   it("geeft gewijzigde, nieuwe en verwijderde rijen, en het totaal", async () => {
     const start = await getDatabase(eva, boardId, { lazyArchive: true });
     await wait(10);
