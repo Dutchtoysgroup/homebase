@@ -5,6 +5,7 @@ import { ArrowLeft, History, Pencil, Play, Plus, Sparkles, Trash2, X, Zap } from
 import { isTeamsWorkflowUrl } from "@/lib/teams";
 import { isWebhookUrl } from "@/lib/webhook-model";
 import { CATEGORY_LABELS, RECIPE_CATEGORIES, recipeSignature, recipesFor, type Recipe } from "@/lib/automation-recipes";
+import { statusConflicts } from "@/lib/automation-conflicts";
 import { t } from "@/lib/teksten";
 
 /** In TriggerEditor heet de trigger zelf al `t`. */
@@ -123,6 +124,7 @@ export function AutomationsDialog({
           people={people}
           names={names}
           readOnlyColumns={readOnlyColumns}
+          others={list?.automations.filter(rule => rule.id !== editing.id) ?? []}
           initial={editing.draft}
           onCancel={() => setEditing(null)}
           onSave={async (draft) => {
@@ -330,6 +332,7 @@ function Builder({
   names,
   readOnlyColumns,
   initial,
+  others,
   onCancel,
   onSave,
 }: {
@@ -339,10 +342,12 @@ function Builder({
   names: Record<string, string>;
   readOnlyColumns: Set<string>;
   initial: AutomationInput;
+  others: Listed[];
   onCancel: () => void;
   onSave: (a: AutomationInput) => Promise<void>;
 }) {
   const [a, setA] = useState<AutomationInput>(initial);
+  const conflicts = statusConflicts(schema, a, others);
   const [saving, setSaving] = useState(false);
   const [boards, setBoards] = useState<{ id: string; title: string; spaceName: string }[] | null>(null);
   const gp = schema.board!.groupProperty;
@@ -476,6 +481,14 @@ function Builder({
       </section>
 
       <p className="au-preview">{describeAutomation(a, schema, names)}</p>
+      {conflicts.length > 0 && <aside role="status" className="au-conflict">
+        <strong>{t("botsing.titel")}</strong>
+        {conflicts.map(({ column, first, second }, i) => <div key={i}>
+          {[first, second].map((step, index) => <p key={index}><b>{step.name}</b><br />
+            {t("botsing.stap", { nummer: step.step, kolom: column, van: step.from, naar: step.to })}</p>)}
+        </div>)}
+        <small>{t("botsing.uitleg")}</small>
+      </aside>}
       <p className="muted pop-note">De automatisering draait met jouw rechten. Wat jij op dit bord niet mag, doet hij ook niet.</p>
       <div className="row mb-dialog-actions">
         <button type="button" className="btn ghost" onClick={onCancel}>Annuleren</button>

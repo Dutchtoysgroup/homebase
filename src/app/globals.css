@@ -3719,3 +3719,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-tool .tool-list > * { padding: 10px 4px; border-top: 1px solid var(--hairline); }
 .mb-tool :where(.tool-list, .tool-pair) { overflow-wrap: anywhere; }
 .mb-tool .tool-list small { color: var(--muted-foreground); }
+
+.au-conflict { border: 1px solid #cb852f80; background: #eabe4014; padding: 12px; border-radius: 10px; font-size: 13px; overflow-wrap: anywhere; }
+.au-conflict > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr)); gap: 12px; }
+.au-conflict p { margin: 8px 0; }
