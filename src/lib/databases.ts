@@ -346,7 +346,7 @@ export async function getBlockDatabases(user: CurrentUser, ids: string[]): Promi
     import("./away").then(m => m.activePeopleCached()),
   ]);
   const linked = [...new Set([...sources.values()].flatMap(d => relatedIds(d.schema, d.id)))];
-  const references = await relatedFor(user, linked);
+  const references = await getDatabaseRows(user, linked);
   return [...sources.values()].map(({ id, title, schema, rows, canCreate, canManage }) => {
     const related: Record<string, RelatedDb> = {};
     for (const key of relatedIds(schema, id)) {
@@ -357,9 +357,9 @@ export async function getBlockDatabases(user: CurrentUser, ids: string[]): Promi
   });
 }
 
-/** Haal de gekoppelde borden samen op, ook bij meerdere relatievelden in een itempaneel.
+/** Lees alleen schema en rijen voor gerelateerde borden en notitielijsten.
  * Een ontbrekende of afgeschermde bron krijgt geen titel of rijen in het antwoord. */
-async function relatedFor(user: CurrentUser, ids: string[]): Promise<Record<string, RelatedDb>> {
+export async function getDatabaseRows(user: CurrentUser, ids: string[]): Promise<Record<string, RelatedDb>> {
   if (!ids.length) return {};
   const sources = await boardSources(user, ids, false);
   const related: Record<string, RelatedDb> = {};
@@ -503,7 +503,7 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
     import("./away").then((m) => m.activePeopleCached()),
     rights,
     readable,
-    readable.then(schema => relatedFor(user, relatedIds(schema, databaseId))),
+    readable.then(schema => getDatabaseRows(user, relatedIds(schema, databaseId))),
     import("./comments").then((m) => m.openThreadCountsForDatabase(databaseId)),
     hasTime ? import("./time-tracking").then((m) => m.timeTotalsForDatabase(user, databaseId)) : Promise.resolve(undefined),
     fullSchema.board ? import("./automations").then((m) => m.loadBoardAutomations(databaseId)) : Promise.resolve(undefined),
@@ -1211,7 +1211,7 @@ async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: strin
   };
 
   const [related, self, time] = await Promise.all([
-    relatedFor(user, [...otherDbIds]),
+    getDatabaseRows(user, [...otherDbIds]),
     loadSelf(),
     schema.properties.some((p) => p.type === "timeTracking") ? import("./time-tracking").then((m) => m.timeTotals(user, [rowId])) : Promise.resolve({}),
   ]);

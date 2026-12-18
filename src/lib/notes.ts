@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { effectivePageGrants, pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
 import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser, type PageAccess } from "./access";
-import { createDatabase, createRow, deleteRow, getDatabase, getDatabaseInfo, getDatabaseSelection, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
+import { createDatabase, createRow, deleteRow, getDatabaseRows, getDatabaseInfo, getDatabaseSelection, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { personalDatabases } from "./personal";
@@ -283,13 +283,16 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
   if (!opts.databaseId) await (await import("./notes-migrate")).migrateOldTaskLists(user);
   const databaseId = await notesDatabaseFor(user, opts.databaseId, { create: false });
   const personal = opts.databaseId ? null : await personalDatabases(user);
-  const [data, todo, calendar, assigned, shared] = await Promise.all([
-    getDatabase(user, databaseId),
-    personal?.todo ? getDatabase(user, personal.todo).catch(() => null) : null,
-    personal?.calendar ? getDatabase(user, personal.calendar).catch(() => null) : null,
+  const ids = [databaseId, personal?.todo, personal?.calendar].filter((id): id is string => Boolean(id));
+  const [sources, assigned, shared] = await Promise.all([
+    getDatabaseRows(user, ids),
     personal?.showAssigned ? assignedItems(user) : [],
     personal ? sharedNotes(user) : { items: [], mine: {} as Record<string, string[]> },
   ]);
+  const data = sources[databaseId];
+  if (!data) throw new AccessError("Dit is geen bord met notities.");
+  const todo = personal?.todo ? sources[personal.todo] : null;
+  const calendar = personal?.calendar ? sources[personal.calendar] : null;
   const view = notesViewOf(data.schema);
   const listProp = noteListProperty(data.schema, view);
   const options = listProp?.options ?? [];
@@ -331,17 +334,16 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
         `Lijst "${opts.list}" bestaat niet. Kies uit: ${["Vandaag", "Volgende 7 dagen", "Postvak In", "Vastgezet", ...(personal?.showAssigned ? ["Toegewezen aan mij"] : []), "Gedeeld", "Voltooid", ...extraLists.map((l) => l.name), ...options.map((o) => o.name), ...folders.map((f) => f.name)].join(", ")}.`,
       );
   }
-  const previews = {
-    ...(data.previews ?? (await rowPreviews(data.rows.map((r) => r.id)))),
-    ...(await rowPreviews([...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned, ...shared.items].map((r) => r.id))),
-  };
+  const listed = filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id));
   const q = opts.query?.trim().toLowerCase();
-  const found = filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id))
-    .filter((i) => (q ? i.title.toLowerCase().includes(q) || (previews[i.id] ?? "").toLowerCase().includes(q) : true))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt.localeCompare(a.updatedAt));
+  // Bij zoeken hoort ook de tekst van alle kandidaten bij het filter. Zonder
+  // zoekterm volstaan de voorbeelden van de daadwerkelijk teruggegeven regels.
+  const text = q ? await rowPreviews(listed.map(i => i.id)) : undefined;
+  const found = q && text ? listed.filter(i => i.title.toLowerCase().includes(q) || (text[i.id] ?? "").toLowerCase().includes(q)) : listed;
+  found.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt.localeCompare(a.updatedAt));
   const result = found.slice(0, opts.limit ?? 100);
-  // Voor het filter en de tellers zijn geen herinneringen nodig.
-  const mine = await remindersFor(user.id, result.map(i => i.id));
+  const resultIds = result.map(i => i.id);
+  const [mine, previews] = await Promise.all([remindersFor(user.id, resultIds), text ?? rowPreviews(resultIds)]);
   const counts = noteCounts(items, today, options);
   const subtasks = subtasksByParent(items);
   const titleOf = new Map(items.map((i) => [i.id, i.title || "Naamloos"]));
