@@ -3681,3 +3681,12 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-return-item a { text-decoration: underline; text-underline-offset: 3px; }
 .mw-return-item p { margin: 5px 0 0; line-height: 1.5; }
 .mw-return-head input { color: inherit; background: transparent; padding: 4px; border: 1px solid var(--hairline); border-radius: 5px; }
+
+.decision-log { border: 1px solid var(--hairline); padding: 14px; border-radius: 12px; font-size: 14px; overflow-wrap: anywhere; }
+.decision-log h3 { font-size: 14px; display: flex; align-items: center; gap: 7px; margin: 0; }
+.decision-entry { margin-top: 10px; }
+.decision-entry p { margin: 4px 0; white-space: pre-wrap; }
+.decision-log summary { cursor: pointer; font-size: 13px; }
+.decision-log details { margin: 8px 0 0 6px; border-left: 2px solid var(--hairline); padding-left: 12px; }
+.decision-form, .decision-form label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-block: 6px; }
+.decision-form textarea, .decision-form select { background: transparent; color: inherit; border: 1px solid var(--hairline); border-radius: 6px; font: inherit; padding: 8px; }

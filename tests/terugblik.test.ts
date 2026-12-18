@@ -68,3 +68,13 @@ it("vat tien wijzigingen samen, slaat opgeloste vragen over en volgt actuele gro
   await setBoardRule(owner, boardId, { targetType: "group", targetId: group.options![1]!.id, viewers: [owner.id], editors: null });
   expect(JSON.stringify(await getReturnSummary(reader))).not.toContain("Lancering");
 });
+
+it("toont alleen het actuele besluit met de reden in de terugblik", async () => {
+  const { recordDecision } = await import("@/lib/decisions");
+  const c = await addComment(owner, boardId, { body: "Naar juni" });
+  const d = await recordDecision(owner, { commentId: c.id, reason: "Drukte" });
+  const c2 = await addComment(owner, boardId, { body: "Toch in mei" });
+  await recordDecision(owner, { commentId: c2.id, reason: "Extra hulp", replacesId: d.id });
+  const changes = (await getReturnSummary(reader)).projects.find(p => p.boardId === boardId)!.items.find(x => x.pageId === boardId)!.changes;
+  expect(changes.filter(x => x.kind === "decision")).toMatchObject([{ text: "Toch in mei", reason: "Extra hulp" }]);
+});

@@ -564,6 +564,26 @@ export const comments = app.table(
   ],
 );
 
+/** Een besluit is een momentopname van de update, met per besluit hoogstens één opvolger. */
+export const decisions = app.table(
+  "decisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    commentId: uuid("comment_id").references(() => comments.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    reason: text("reason").notNull(),
+    decidedBy: uuid("decided_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    replacesId: uuid("replaces_id").references((): AnyPgColumn => decisions.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    index("decisions_page_idx").on(t.pageId, t.createdAt),
+    uniqueIndex("decisions_comment_idx").on(t.commentId),
+    uniqueIndex("decisions_replaces_idx").on(t.replacesId),
+  ],
+);
+
 /** Een duimpje op een update (4.5). */
 export const commentLikes = app.table(
   "comment_likes",

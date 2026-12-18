@@ -199,7 +199,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_return_summary",
-    description: "Terugblik per toegankelijk bord met gewijzigde deadlines en open vragen. Vanaf je vertrek of kies since (JJJJ-MM-DD). Zonder vertrek standaard vanaf zeven dagen geleden. Zet open eigen items op Mijn dag met set_day_plan.",
+    description: "Terugblik per toegankelijk bord met gewijzigde deadlines, open vragen en actuele besluiten. Vanaf je vertrek of kies since (JJJJ-MM-DD). Zonder vertrek standaard vanaf zeven dagen geleden. Zet open eigen items op Mijn dag met set_day_plan.",
     input: z.object({ since: z.iso.date().optional() }),
     write: false,
     run: async (user, { since }) => (await import("@/lib/return-summary")).getReturnSummary(user, since),
@@ -1602,6 +1602,20 @@ export const TOOLS: Tool[] = [
   }),
 
   // --- Reacties en updates --------------------------------------------------------------------
+  tool({
+    name: "list_decisions",
+    description: "Besluiten, redenen en voorgeschiedenis bij een pagina of item. Een actueel besluit heeft geen replacedBy.",
+    input: z.object({ pageId: uuid }),
+    write: false,
+    run: async (user, { pageId }) => (await import("@/lib/decisions")).listDecisions(user, pageId),
+  }),
+  tool({
+    name: "record_decision",
+    description: "Leg de huidige tekst van een update blijvend vast met een reden. Ook als de update wijzigt of verdwijnt, blijft het besluit op de pagina staan. Vervang eventueel een actueel besluit op dezelfde pagina via replacesId. Vereist bewerkrecht.",
+    input: z.object({ commentId: uuid, reason: z.string().trim().min(1).max(2000), replacesId: uuid.optional() }),
+    write: true,
+    run: async (user, input) => (await import("@/lib/decisions")).recordDecision(user, input),
+  }),
   tool({
     name: "list_comments",
     description: "De updates op een pagina of op een item van een bord: gesprekken met hun antwoorden, oudste eerst. Vastgezette gesprekken staan bovenaan (pinnedAt). Opgeloste gesprekken hebben resolvedAt. Per update likedBy (duim omhoog), seenBy (wie hem zag), teams (genoemde teams) en attachments (bijlagen: \"bestand-id/naam\", te openen via /api/files/bestand-id, of een https-link). body is Markdown (zie add_comment).",

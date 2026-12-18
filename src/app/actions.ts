@@ -910,6 +910,11 @@ export async function toggleLikeAction(commentId: string) {
   return commentAction(async () => (await commentsLib()).toggleLike(user, id.parse(commentId)));
 }
 
+export async function recordDecisionAction(input: { commentId: string; reason: string; replacesId?: string }) {
+  const user = await requireUser();
+  return commentAction(async () => (await import("@/lib/decisions")).recordDecision(user, input));
+}
+
 export async function pinCommentAction(commentId: string, pinned: boolean) {
   const user = await requireUser();
   return commentAction(async () => ((await (await commentsLib()).setPinned(user, id.parse(commentId), Boolean(pinned))), {}));

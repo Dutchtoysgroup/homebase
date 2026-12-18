@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { commentLikes, comments, files, pages, spaceMembers, spaces, updateReads, users } from "@/db/schema";
 import { AccessError, getPageAccess, getPageAccessCached, pageAudience, type CurrentUser, type PageAccess } from "./access";
 import { can } from "./permissions";
+import { decisionsForPage, type Decision } from "./decisions";
 import { t } from "./teksten";
 import { notify } from "./notifications";
 import { describeFileValue, isFileLink, parseFileRef, type DbSchema } from "./db-model";
@@ -75,6 +76,7 @@ export interface CommentThread extends CommentItem {
 }
 
 export interface CommentList {
+  decisions: Decision[];
   threads: CommentThread[];
   /** Jij mag reageren. */
   canComment: boolean;
@@ -122,7 +124,7 @@ export async function commentsForPage(user: CurrentUser, access: PageAccess): Pr
   const ids = rows.map((r) => r.id);
   const mentionIds = [...new Set(rows.flatMap((r) => r.mentions ?? []))];
   const teamIds = [...new Set(rows.flatMap((r) => r.teamMentions ?? []))];
-  const [likes, reads, people, teams] = await Promise.all([
+  const [likes, reads, people, teams, decisions] = await Promise.all([
     ids.length
       ? db.select({ commentId: commentLikes.commentId, userId: commentLikes.userId, name: users.name }).from(commentLikes).innerJoin(users, eq(users.id, commentLikes.userId)).where(inArray(commentLikes.commentId, ids)).orderBy(asc(commentLikes.createdAt))
       : [],
@@ -131,6 +133,7 @@ export async function commentsForPage(user: CurrentUser, access: PageAccess): Pr
       : [],
     mentionIds.length ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, mentionIds)) : [],
     teamIds.length ? db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(inArray(spaces.id, teamIds)) : [],
+    decisionsForPage(access),
   ]);
 
   const likesByComment = new Map<string, string[]>();
@@ -173,6 +176,7 @@ export async function commentsForPage(user: CurrentUser, access: PageAccess): Pr
   const list = [...threads.values()];
   const pinned = list.filter((t) => t.pinnedAt).sort((a, b) => b.pinnedAt!.localeCompare(a.pinnedAt!));
   return {
+    decisions,
     threads: [...pinned, ...list.filter((t) => !t.pinnedAt)],
     canComment: can.comment(access.level) && !access.page.deletedAt,
     people: Object.fromEntries([...people, ...teams].map((p) => [p.id, p.name])),

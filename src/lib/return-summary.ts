@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { comments, itemActivity, pages, users } from "@/db/schema";
+import { comments, decisions, itemActivity, pages, users } from "@/db/schema";
 import { AccessError, type CurrentUser } from "./access";
 import { archivedRowIds } from "./archive-sql";
 import { localParts } from "./automation-model";
@@ -30,11 +30,13 @@ export async function dismissReturn(user: CurrentUser, start: string) {
 
 export type ReturnChange =
   | { kind: "deadline"; from: string | null; to: string | null; at: string }
+  | { kind: "decision"; decisionId: string; text: string; reason: string; at: string }
   | { kind: "question"; commentId: string; author: string; text: string; at: string };
 export type ReturnItem = { pageId: string; title: string; changes: ReturnChange[] };
 export type ReturnProject = { boardId: string; title: string; items: ReturnItem[] };
 
 const root = alias(comments, "root");
+const successor = alias(decisions, "successor");
 
 export async function getReturnSummary(user: CurrentUser, since?: string) {
   if (!user.active) throw new AccessError();
@@ -53,7 +55,7 @@ export async function getReturnSummary(user: CurrentUser, since?: string) {
 
   const fields = { id: pages.id, title: pages.title, props: pages.props, parentId: pages.parentId, kind: pages.kind };
   const relevant = and(isNull(pages.deletedAt), or(inArray(pages.id, ids), and(eq(pages.kind, "row"), inArray(pages.parentId, ids))));
-  const [activity, questions] = await Promise.all([
+  const [activity, questions, recentDecisions] = await Promise.all([
     db.select({ page: fields, property: itemActivity.property, before: itemActivity.before, after: itemActivity.after, at: itemActivity.at })
       .from(itemActivity).innerJoin(pages, and(eq(pages.id, itemActivity.rowId), eq(pages.parentId, itemActivity.databaseId)))
       .where(and(inArray(itemActivity.databaseId, ids), isNull(pages.deletedAt), eq(itemActivity.kind, "updated"), gte(itemActivity.at, start),
@@ -64,8 +66,11 @@ export async function getReturnSummary(user: CurrentUser, since?: string) {
       .leftJoin(root, eq(root.id, comments.parentId))
       .where(and(relevant, gte(comments.createdAt, start), ne(comments.authorId, user.id),
         isNull(comments.resolvedAt), isNull(root.resolvedAt), isNull(comments.automation), sql`${comments.body} like '%?'`)),
+    db.select({ page: fields, id: decisions.id, body: decisions.body, reason: decisions.reason, at: decisions.createdAt })
+      .from(decisions).innerJoin(pages, eq(pages.id, decisions.pageId)).leftJoin(successor, eq(successor.replacesId, decisions.id))
+      .where(and(relevant, isNull(successor.id), gte(decisions.createdAt, start))),
   ]);
-  const archived = await archivedRowIds([...activity, ...questions].map(x => x.page.id));
+  const archived = await archivedRowIds([...activity, ...questions, ...recentDecisions].map(x => x.page.id));
   type Page = (typeof questions)[number]["page"];
   const grouped = new Map<string, Map<string, ReturnItem>>();
   const visible = (p: Page) => {
@@ -98,6 +103,10 @@ export async function getReturnSummary(user: CurrentUser, since?: string) {
   for (const q of questions) {
     const scope = visible(q.page);
     if (scope) add(scope.boardId, q.page, { kind: "question", commentId: q.id, text: commentExcerpt(q.body), author: q.author, at: q.at.toISOString() });
+  }
+  for (const d of recentDecisions) {
+    const scope = visible(d.page);
+    if (scope) add(scope.boardId, d.page, { kind: "decision", decisionId: d.id, text: commentExcerpt(d.body), reason: d.reason, at: d.at.toISOString() });
   }
   for (const b of boards) {
     const map = grouped.get(b.id);

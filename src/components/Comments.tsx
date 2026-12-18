@@ -3,6 +3,8 @@
 import { t } from "@/lib/teksten";
 import {
   Fragment,
+  createContext,
+  useContext,
   useCallback,
   useEffect,
   useMemo,
@@ -13,6 +15,7 @@ import {
 } from "react";
 import {
   Bold,
+  BookmarkCheck,
   Check,
   ClipboardPaste,
   CornerDownRight,
@@ -43,15 +46,17 @@ import {
   listCommentsAction,
   markUpdatesSeenAction,
   pinCommentAction,
+  recordDecisionAction,
   resolveCommentAction,
   toggleLikeAction,
 } from "@/app/actions";
+import type { Decision } from "@/lib/decisions";
 import type { CommentItem, CommentList, CommentThread } from "@/lib/comments";
 import { AvatarFace } from "./Avatar";
 import { showToast } from "./Toast";
 import { COMMENT_ON_TEXT, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
 import { Bone } from "./Skeletons";
-import { pastedFiles, insertLink, parseComment, toggleList, wrapSelection, type Inline } from "@/lib/comment-format";
+import { commentExcerpt, pastedFiles, insertLink, parseComment, toggleList, wrapSelection, type Inline } from "@/lib/comment-format";
 import { describeFileValue, isFileLink } from "@/lib/db-model";
 
 /**
@@ -482,6 +487,86 @@ function Composer({
   );
 }
 
+const DecisionContext = createContext<Pick<CommentList, "decisions" | "canPin"> | null>(null);
+
+function DecisionLog({ decisions, names }: { decisions: Decision[]; names: string[] }) {
+  if (!decisions.length) return null;
+  const byId = new Map(decisions.map(d => [d.id, d]));
+  const entry = (d: Decision) => (
+    <div key={d.id} className="decision-entry">
+      <small className="muted">{d.author} · {new Date(d.createdAt).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" })}</small>
+      <Body text={d.body} names={names} />
+      <p><b>{t("besluit.reden")}</b> {d.reason}</p>
+    </div>
+  );
+  return (
+    <section className="decision-log">
+      <h3><BookmarkCheck aria-hidden size={16} /> {t("besluit.actueel")}</h3>
+      {decisions.filter(d => !d.replacedBy).map(current => {
+        const earlier: Decision[] = [];
+        for (let d = current.replacesId && byId.get(current.replacesId); d; d = d.replacesId && byId.get(d.replacesId)) earlier.push(d);
+        return (
+          <div key={current.id}>
+            {entry(current)}
+            {earlier.length > 0 && <details>
+              <summary>{t("besluit.geschiedenis", { n: earlier.length })}</summary>
+              {earlier.map(entry)}
+            </details>}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function DecisionControl({ comment, refresh }: { comment: CommentItem; refresh: () => void }) {
+  const data = useContext(DecisionContext);
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [replaces, setReplaces] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!data || !comment.body.trim()) return null;
+  const saved = data.decisions.find(d => d.commentId === comment.id);
+  if (saved) return <span className="tag neutral">{t(saved.replacedBy ? "besluit.vervangen" : "besluit.titel")}</span>;
+  if (!data.canPin) return null;
+  if (!open) return (
+    <button className="btn ghost small" type="button" onClick={() => setOpen(true)}>
+      <BookmarkCheck aria-hidden /> {t("besluit.vastleggen")}
+    </button>
+  );
+  const current = data.decisions.filter(d => !d.replacedBy);
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const result = await recordDecisionAction({ commentId: comment.id, reason, replacesId: replaces || undefined });
+      if (result.ok) {
+        setOpen(false);
+        showToast(t("besluit.opgeslagen"));
+      } else showToast(result.error, { error: true });
+      refresh();
+    } catch { showToast(t("besluit.fout"), { error: true }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="decision-form">
+      <label>{t("besluit.reden")}
+        <textarea autoFocus maxLength={2000} rows={2} value={reason} onChange={e => setReason(e.target.value)} />
+      </label>
+      {current.length > 0 && <label>{t("besluit.vervangt")}
+        <select value={replaces} onChange={e => setReplaces(e.target.value)}>
+          <option value="">{t("besluit.geen")}</option>
+          {current.map(d => <option key={d.id} value={d.id}>{commentExcerpt(d.body, [], 90)}</option>)}
+        </select>
+      </label>}
+      <small className="muted">{t("besluit.uitleg")}</small>
+      <div>
+        <button type="button" className="btn primary small" disabled={busy || !reason.trim()} onClick={submit}>{t("besluit.bewaren")}</button>
+        <button type="button" className="btn ghost small" disabled={busy} onClick={() => setOpen(false)}>{t("updates.annuleren")}</button>
+      </div>
+    </div>
+  );
+}
+
 function Comment({
   c,
   pageId,
@@ -627,6 +712,7 @@ function Comment({
             <Attachments refs={c.attachments} />
           </>
         )}
+        {!editing && <DecisionControl comment={c} refresh={onChanged} />}
         {!editing && (
           <div className="comment-foot">
             <LikeButton c={c} canLike={canComment} onChanged={onChanged} />
@@ -790,6 +876,7 @@ export function Comments({
       (r) =>
         r.ok &&
         setData({
+          decisions: r.decisions,
           threads: r.threads,
           canComment: r.canComment,
           people: r.people,
@@ -852,11 +939,13 @@ export function Comments({
   const open = data.threads.filter((t) => !t.resolvedAt);
   const resolved = data.threads.filter((t) => t.resolvedAt);
   return (
+    <DecisionContext.Provider value={data}>
     <section className="comments" id="reacties" aria-label={label}>
       <h2 className="comments-title">
         <MessageSquare aria-hidden /> {label}
         {open.length > 0 && <span className="tag neutral">{open.length}</span>}
       </h2>
+      <DecisionLog decisions={data.decisions} names={names} />
       {variant === "item" ? (
         <>
           {data.canComment && (
@@ -925,6 +1014,7 @@ export function Comments({
         </>
       )}
     </section>
+    </DecisionContext.Provider>
   );
 }
 

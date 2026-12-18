@@ -22,6 +22,7 @@ function dateLabel(value: string | null) {
 
 function Change({ change }: { change: ReturnChange }) {
   if (change.kind === "deadline") return <p><strong>{t("terug.deadline")}</strong> {dateLabel(change.from)} → {dateLabel(change.to)}</p>;
+  if (change.kind === "decision") return <p><strong>{t("besluit.titel")}</strong> {change.text}<br />{t("besluit.reden")} · {change.reason}</p>;
   return <p><strong>{t("terug.vraag", { naam: change.author })}</strong> {change.text}</p>;
 }
 
