@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, updateRow, type Task } from "@/lib/databases";
-import { bucketOf, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
+import { bucketOf, workRangeLabel, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
 import { addTodoForItem, completeNote, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
 import { addComment, markUpdatesSeen, toggleLike } from "@/lib/comments";
@@ -35,6 +35,12 @@ const task = (over: Partial<Task>): Task => ({
 });
 
 describe("Mijn werk: regels (R38)", () => {
+  it("gebruikt vaste datumbereiken bij het laden, ook over de maand- en jaargrens", () => {
+    expect(workRangeLabel({ start: "2026-03-02", end: "2026-03-07" })).toBe("2–7 mrt");
+    expect(workRangeLabel({ start: "2026-09-27", end: "2026-10-02" })).toBe("27 sep – 2 okt");
+    expect(workRangeLabel({ start: "2026-12-26", end: "2027-01-01" })).toBe("26 dec 2026 – 1 jan 2027");
+  });
+
   it("verdeelt over de periodes", () => {
     expect(bucketOf("2026-12-01", TODAY)).toBe("overdue");
     expect(bucketOf(TODAY, TODAY)).toBe("today");

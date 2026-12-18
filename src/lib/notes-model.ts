@@ -419,6 +419,11 @@ export function reminderPresets(due: string | null, today: string): { label: str
 const DAY_NAMES = ["zo", "ma", "di", "wo", "do", "vr", "za"];
 const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 
+/** Vaste Nederlandse notatie, onafhankelijk van tijdzone en versie van de browser. */
+export function shortDay(day: string): string {
+  return `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
+}
+
 /** "Vandaag", "Morgen", "Gisteren", anders "wo 3 dec" (met jaar als het een ander jaar is). */
 export function dayLabel(day: string, today: string): string {
   if (day === today) return "Vandaag";
@@ -426,7 +431,7 @@ export function dayLabel(day: string, today: string): string {
   if (day === addDays(today, -1)) return "Gisteren";
   const d = new Date(`${day}T12:00:00Z`);
   const year = day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`;
-  return `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year}`;
+  return `${DAY_NAMES[d.getUTCDay()]} ${shortDay(day)}${year}`;
 }
 
 /** Kolommen voor het bord van één takenlijst (of een slimme lijst): op deadline. */
@@ -578,7 +583,6 @@ export function nextDue(due: string | null, rule: Repeat, today: string): string
 }
 
 const DAY_SHORT = ["zo", "ma", "di", "wo", "do", "vr", "za"];
-const MONTHS_SHORT = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 const joinNl = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} en ${xs[xs.length - 1]}`);
 
 /** "Elke dag", "Elke werkdag", "Elke week op ma en do", "Elke 2 weken", "Elke maand op de 15e", "Elk jaar op 3 dec". */
@@ -603,7 +607,7 @@ export function repeatLabel(rule: Repeat | null, due: string | null): string {
       label = `${n === 1 ? "Elke maand" : `Elke ${n} maanden`}${day && !rule.fromDone ? ` op de ${repeatAnchor(day, rule, day)}e` : ""}`;
       break;
     case "yearly":
-      label = `${n === 1 ? "Elk jaar" : `Elke ${n} jaar`}${day && !rule.fromDone ? ` op ${repeatAnchor(day, rule, day)} ${MONTHS_SHORT[Number(day.slice(5, 7)) - 1]}` : ""}`;
+      label = `${n === 1 ? "Elk jaar" : `Elke ${n} jaar`}${day && !rule.fromDone ? ` op ${repeatAnchor(day, rule, day)} ${MONTHS[Number(day.slice(5, 7)) - 1]}` : ""}`;
       break;
   }
   return rule.fromDone ? `${label} (na afvinken)` : label;

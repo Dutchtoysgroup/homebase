@@ -15,7 +15,8 @@ import { showToast } from "@/components/Toast";
 import { announceRowsChanged, ROWS_CHANGED } from "@/components/database/useDatabase";
 import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from "@/lib/sync-queue";
 import type { Task } from "@/lib/databases";
-import { myWorkCounts, myWorkSections, type MyWorkKey } from "@/lib/my-work-model";
+import { shortDay } from "@/lib/notes-model";
+import { myWorkCounts, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
 import { addDays } from "@/lib/db-model";
 import { carryOver, nudgeInPlan, placeInPlan, planIdsFor, removeFromPlan, type DayPlan } from "@/lib/day-plan-model";
 
@@ -28,8 +29,6 @@ type View = "open" | "today" | "recent";
 type Choice = { id: string; name: string; color?: string };
 type FinishChoices = { done: Choice[]; closed: Choice[]; archive: boolean };
 
-const shortDate = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short" });
-const shortDay = (day: string) => shortDate.format(new Date(`${day}T12:00:00`));
 const clock = new Intl.DateTimeFormat("nl-NL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" });
 const dayHeading = new Intl.DateTimeFormat("nl-NL", { weekday: "long", day: "numeric", month: "long" });
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -489,7 +488,7 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
         <div>
           <p className="mw-date">
             {firstName && <span>{tx("mijnWerk.titel")}</span>}
-            <time dateTime={today}>{now.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })}</time>
+            <time dateTime={today}>{dayHeading.format(now)}</time>
           </p>
           <h1>{firstName ? `${greeting(hour)}, ${firstName}` : tx("mijnWerk.titel")}</h1>
           <div className="mw-strip" role="group" aria-label={tx("mijnWerk.dag")}>
@@ -539,7 +538,7 @@ export function MyWork({ departure, initial, initialFinished = [], initialPlan =
       {view === "open" && sections.map((s) => {
         const isOpen = open[s.key] ?? !s.collapsed;
         // De twee periodes schuiven elke dag mee en lopen daardoor vaak over een zondag heen.
-        const label = s.range ? shortDate.formatRange(new Date(s.range.start + "T12:00:00"), new Date(s.range.end + "T12:00:00")) : s.key === "plan" ? tx("mijnDag.titel") : s.label;
+        const label = s.range ? workRangeLabel(s.range) : s.key === "plan" ? tx("mijnDag.titel") : s.label;
         const isPlan = s.key === "plan";
         // Naar Mijn dag slepen (achteraan), of eruit door het in een ander vak los te laten.
         const dropProps = {
