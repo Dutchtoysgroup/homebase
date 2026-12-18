@@ -1464,6 +1464,8 @@ const nl = {
   "sort.auto": "Automatisch ({kolom})",
   "sort.naam": "Naam subitem",
   "sort.volgorde": "eigen volgorde",
+  "groep.omhoog": "Groep omhoog",
+  "groep.omlaag": "Groep omlaag",
 } as const;
 
 export type TekstKey = keyof typeof nl;

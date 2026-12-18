@@ -426,6 +426,7 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
   const saveGroups = (options: Option[]) =>
     api.saveSchema({ ...schema, properties: schema.properties.map((p) => (p.id === groupProp.id ? { ...p, options } : p)) });
 
+  const movableGroups = data.canEditSchema ? liveGroups.filter(g => access.manage || !lockedGroups.has(g.id)) : [];
   const reorder = (from: string, to: string) => {
     const next = moveGroup(groups, from, to, access.manage ? [] : access.lockedGroups);
     if (next !== groups) void saveGroups(next);
@@ -581,7 +582,6 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
               groupProp={regroupBy}
               rows={rowsIn}
               deferTable={gi > 0}
-            onReorder={data.canEditSchema && (access.manage || !lockedGroups.has(g.id)) && liveGroups.length > 1 ? reorder : undefined}
               allGroups={regroupBy.options ?? []}
               editable={data.canEdit}
               schemaEditable={false}
@@ -600,7 +600,8 @@ export function BoardView({ databaseId, initial, me, pageFilter, header, materia
             groupProp={groupProp}
             rows={rowsByGroup.get(g.id) ?? EMPTY_ROWS}
             deferTable={gi > 0}
-            onReorder={data.canEditSchema && (access.manage || !lockedGroups.has(g.id)) && liveGroups.length > 1 ? reorder : undefined}
+            onReorder={movableGroups.length > 1 && movableGroups.includes(g) ? reorder : undefined}
+            movableGroups={movableGroups}
             allGroups={liveGroups}
             editable={data.canEdit && !roGroups.has(g.id)}
             schemaEditable={data.canEditSchema && (access.manage || !lockedGroups.has(g.id))}

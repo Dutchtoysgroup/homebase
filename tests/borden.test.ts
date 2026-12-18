@@ -182,3 +182,20 @@ describe("borden via de API", () => {
     await expect(runTool(liv, "get_board_permissions", { boardId: id })).rejects.toThrow(/volledige toegang/);
   });
 });
+
+it("bewaart de groepsvolgorde voor het team en weigert een verplaatsing zonder rechten", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id } = await createDatabase(sven, { spaceId }, { title: "Volgorde", template: "bord" });
+  const groups = async () => (await getDatabase(liv, id)).schema.properties[0]!.options!.map(g => g.id);
+  await sharePage(sven, id, liv.id, "read");
+  const [a, b] = await groups();
+  const move = { databaseId: id, groupId: b, targetId: a };
+  await expect(runTool(liv, "move_board_group", move)).rejects.toThrow();
+  await runTool(sven, "move_board_group", move);
+  expect(await groups()).toEqual([b, a]);
+  await sharePage(sven, id, liv.id, "edit");
+  await setBoardRule(sven, id, { targetType: "group", targetId: a!, viewers: null, editors: [nikki.id] });
+  await expect(runTool(liv, "move_board_group", { ...move, groupId: a, targetId: b })).rejects.toThrow();
+  expect(await groups()).toEqual([b, a]);
+});

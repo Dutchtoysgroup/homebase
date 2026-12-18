@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, memo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
-import { Archive, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
+import { Archive, ArrowUp, ArrowDown, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
 import { CommentCount } from "@/components/database/CommentCount";
@@ -166,6 +166,7 @@ export const Group = memo(function Group({
   onToggle,
   onSaveGroup,
   onReorder,
+  movableGroups = [],
   onDeleteGroup,
   canMoveTo,
   archived,
@@ -180,6 +181,7 @@ export const Group = memo(function Group({
   locked: boolean;
   collapsed: boolean;
   onToggle: () => void;
+  movableGroups?: Option[];
   onReorder?: (from: string, to: string) => void;
   onSaveGroup?: (patch: Partial<Option>) => void;
   onDeleteGroup?: () => void;
@@ -189,6 +191,7 @@ export const Group = memo(function Group({
   /** Groepen onder de eerste pas tekenen als ze in beeld komen. */
   deferTable?: boolean;
 }) {
+  const position = movableGroups.findIndex(g => g.id === group.id);
   const [groupTarget, setGroupTarget] = useState(false);
   const groupType = "application/x-homebase-group";
   const [over, setOver] = useState<string | null>(null);
@@ -325,6 +328,16 @@ export const Group = memo(function Group({
           <Popover label={`Menu van ${group.name}`} triggerClassName="icon-btn" trigger={<MoreHorizontal aria-hidden />} width={240} onClose={() => setConfirmDelete(false)}>
             {(close) => (
               <div className="menu">
+                {onReorder && position >= 0 && ([-1, 1] as const).map(step => {
+                  const destination = movableGroups[position + step];
+                  return (
+                    <button type="button" className="menu-item" key={step} disabled={!destination}
+                      onClick={() => { if (destination) { close(); onReorder(group.id, destination.id); } }}>
+                      {step < 0 ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden />}
+                      {t(step < 0 ? "groep.omhoog" : "groep.omlaag")}
+                    </button>
+                  );
+                })}
                 {schemaEditable && (
                   <>
                     <button type="button" className="menu-item" onClick={() => { close(); setRenaming(true); }}>
