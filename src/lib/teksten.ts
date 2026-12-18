@@ -1597,6 +1597,21 @@ const nl = {
   "foto.gereed": "Foto gekoppeld",
   "foto.klaar": "De bronfoto is aan {aantal} aanvragen gekoppeld.",
   "foto.deels": "Foto gekoppeld. Bij {aantal} aanvragen kon de update niet worden geplaatst.",
+  "product.size": "Afmeting",
+  "product.mass": "Gewicht of belasting",
+  "product.time": "Tijdsduur",
+  "product.diameter": "Diameter",
+  "product.height": "Hoogte",
+  "product.width": "Breedte",
+  "product.length": "Lengte",
+  "product.depth": "Diepte",
+  "product.thickness": "Dikte",
+  "product.weight": "Gewicht",
+  "product.capacity": "Draagvermogen",
+  "product.volume": "Inhoud",
+  "product.power": "Vermogen",
+  "product.warranty": "Garantie",
+  "product.age": "Leeftijd",
 } as const;
 
 export type TekstKey = keyof typeof nl;
