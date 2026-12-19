@@ -1938,7 +1938,7 @@ export const TOOLS: Tool[] = [
     name: "update_notification",
     description:
       "Een melding in je inbox aanpassen: read (gelezen of weer ongelezen) en/of saved (bewaren onder Bewaard, of daar weghalen). " +
-      "Homebase Labs (Inbox naar nul): met pageId in plaats van id geldt het voor alle meldingen van dat item (read: true = afhandelen, read: false = terug naar Te doen); later: { tot, ofEerder } zet wat nog open staat op later (tot = tijdstip, hooguit 90 dagen vooruit; ofEerder standaard true: terug zodra er iets nieuws over het item komt), later: null haalt ze nu terug. Op later gaat er intussen geen mail over.",
+      "Homebase Labs (Inbox naar nul): met pageId in plaats van id geldt het voor alle meldingen van dat item (read: true = afhandelen, read: false = terug naar Te doen); later: { tot, ofEerder } zet wat nog open staat op later, of de nieuwste melding als alles al afgehandeld is (tot = tijdstip, hooguit 90 dagen vooruit; ofEerder standaard true: terug zodra er iets nieuws over het item komt), later: null haalt ze nu terug. Op later gaat er intussen geen mail over.",
     input: z.object({
       id: uuid.optional(),
       pageId: uuid.optional().describe("Homebase Labs: alle meldingen van dit item."),
@@ -1972,7 +1972,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "mark_notifications_read",
     description:
-      "Markeer meldingen als gelezen: de opgegeven id's, of zonder ids alles. Homebase Labs (Inbox naar nul): pageId handelt alle meldingen van dat item af; later: { tot, ofEerder } zet de opgegeven meldingen (ids of pageId) die nog open staan op later in plaats van gelezen (hooguit 90 dagen vooruit).",
+      "Markeer meldingen als gelezen: de opgegeven id's, of zonder ids alles. Homebase Labs (Inbox naar nul): pageId handelt alle meldingen van dat item af; later: { tot, ofEerder } zet de opgegeven meldingen (ids of pageId) die nog open staan op later in plaats van gelezen; is alles al afgehandeld, dan de nieuwste (hooguit 90 dagen vooruit).",
     input: z.object({
       ids: z.array(uuid).max(100).optional(),
       pageId: uuid.optional().describe("Homebase Labs: alle meldingen van dit item."),

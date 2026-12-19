@@ -5,7 +5,7 @@ import { notifications } from "@/db/schema";
 import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getDatabase } from "@/lib/databases";
 import { pages } from "@/db/schema";
-import { listNotifications, notify, unreadPerTab } from "@/lib/notifications";
+import { listNotifications, notify, unreadCount, unreadPerTab } from "@/lib/notifications";
 import { runNotificationMails } from "@/lib/notification-mail";
 import { zetLab } from "@/lib/labs";
 import { haalInbox, handelAf, herstel, pakOp, zetOpLater, zetPersonenTerug, zetTerugVanLater } from "@/lib/inbox-nul";
@@ -136,6 +136,31 @@ describe("later", () => {
     await expect(zetOpLater(bob, { pageId: zomer }, { tot: over(-UUR).toISOString() })).rejects.toThrow();
     await expect(runTool(bob, "update_notification", { pageId: zomer, later: { tot: over(91 * 24 * UUR).toISOString() } })).rejects.toThrow(/90/);
     expect((await meldingen(bob, zomer)).every((n) => !n.readAt)).toBe(true);
+  });
+
+  it("later vanuit Afgehandeld: de nieuwste melding van het item gaat op later; ongedaan maken zet hem terug", async () => {
+    expect((await meldingen(bob, budget)).every((n) => n.readAt && !d(n).later)).toBe(true);
+    const voor = await zetOpLater(bob, { pageId: budget }, { tot: over(2 * UUR).toISOString(), ofEerder: true });
+    expect(voor).toHaveLength(1);
+    expect(voor[0]).toMatchObject({ gelezen: true, later: null });
+    expect((await haalInbox(bob, { weergave: "later" })).regels.some((r) => r.pageId === budget)).toBe(true);
+    expect((await haalInbox(bob, { weergave: "done" })).regels.some((r) => r.pageId === budget)).toBe(false);
+    await herstel(bob, voor);
+    expect((await haalInbox(bob, { weergave: "done" })).regels.some((r) => r.pageId === budget)).toBe(true);
+    // Niet de meldingen van een ander.
+    expect((await meldingen(ann, budget)).length).toBe(0);
+    expect(await zetOpLater(ann, { pageId: budget }, { tot: over(2 * UUR).toISOString(), ofEerder: true })).toEqual([]);
+    expect((await meldingen(bob, budget)).every((n) => n.readAt && !d(n).later)).toBe(true);
+  });
+});
+
+describe("de bel", () => {
+  it("telt met de flag items (gelijk aan Te doen), zonder de flag meldingen", async () => {
+    expect(await unreadCount(bob)).toBe((await haalInbox(bob, { weergave: "todo" })).tellers.todo);
+    const vanNikki = await db.select().from(notifications).where(eq(notifications.userId, nikki.id));
+    const open = vanNikki.filter((n) => !n.readAt);
+    expect(new Set(open.map((n) => n.pageId)).size).toBeLessThan(open.length);
+    expect(await unreadCount(nikki)).toBe(open.length);
   });
 });
 

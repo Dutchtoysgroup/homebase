@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { notifications, pages } from "@/db/schema";
@@ -260,14 +260,21 @@ export async function terugNaarTeDoen(user: Pick<CurrentUser, "id">, doel: Doel)
 
 /**
  * Later (besluit 8): op de ongelezen meldingen van dit item (of wat al op later stond) `details.later`, plus readAt
- * en mailedAt, zodat er intussen geen mail achteraan komt (T3). Hooguit 90 dagen vooruit (T6).
+ * en mailedAt, zodat er intussen geen mail achteraan komt (T3). Hooguit 90 dagen vooruit (T6). Is alles van het item
+ * al afgehandeld (later vanuit Afgehandeld), dan gaat de nieuwste melding op later, zoals "Terug naar Te doen" ook
+ * alleen de nieuwste terugzet.
  */
 export async function zetOpLater(user: Pick<CurrentUser, "id">, doel: Doel, later: { tot: string; ofEerder?: boolean }, nu = new Date()): Promise<MeldingStand[]> {
   const fout = laterFout(later.tot, nu);
   if (fout) throw new AccessError(fout);
   const waarde: LaterInfo = { tot: new Date(later.tot).toISOString(), ofEerder: later.ofEerder !== false, gezetOp: nu.toISOString() };
   return db.transaction(async (tx) => {
-    const voor = await standen(tx, and(binnenDoel({ id: user.id }, { ...doel, alles: false }), or(isNull(N.readAt), heeftLater))!);
+    const binnen = binnenDoel({ id: user.id }, { ...doel, alles: false });
+    let voor = await standen(tx, and(binnen, or(isNull(N.readAt), heeftLater))!);
+    if (!voor.length) {
+      const [nieuwste] = await tx.select({ id: N.id }).from(N).where(binnen).orderBy(desc(N.createdAt), desc(N.id)).limit(1);
+      if (nieuwste) voor = await standen(tx, eq(N.id, nieuwste.id));
+    }
     if (!voor.length) return [];
     await tx
       .update(N)
