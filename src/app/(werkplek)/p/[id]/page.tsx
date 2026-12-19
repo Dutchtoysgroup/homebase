@@ -80,6 +80,8 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
 
   const isDatabase = page.kind === "database";
   const isRow = page.kind === "row";
+  const isDashboard = page.kind === "page" && Boolean(dashboardOf(page.content));
+  const canToggleDashboard = editable && page.kind === "page";
   const boardPage = isDatabase && isBoardSchema(page.dbSchema);
   const canManageBoard = manageable || (page.ownerId ?? page.createdBy) === user.id;
   // Sjabloonpagina die nog niet gevuld is (normaal gebeurt dat al bij aanmaken): nu op de server vullen, vóór het
@@ -88,7 +90,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     await fillTemplate(user, page.id).catch((e) => console.error("Sjabloonpagina vullen mislukt", page.id, e));
   }
   const [docMeta, children, share, sidebar, owner, database, rowCtx, me, following, ownerInfo, followLevel, checklist, subtasks, visibleAncestors, archiveInfo] = await Promise.all([
-    isDatabase ? Promise.resolve(null) : loadDocWithMeta(user, page.id),
+    isDatabase ? Promise.resolve(null) : loadDocWithMeta(user, page.id, canToggleDashboard && !isDashboard),
     childPages(page.id),
     pageSharePreview(access),
     getSidebar(user),
@@ -119,9 +121,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
 
   // Dashboard (1.59): de knop staat op een pagina die al dashboard is, of die borden toont (een kalender, werkblok,
   // grafiek of bord erop). Een lege of gewone tekstpagina krijgt hem niet.
-  const isDashboard = page.kind === "page" && Boolean(dashboardOf(page.content));
-  const showDashboardToggle =
-    editable && page.kind === "page" && (isDashboard || (docMeta?.doc ? (await import("@/lib/dashboards")).boardsInDoc(Buffer.from(docMeta.doc, "base64")).length > 0 : false));
+  const showDashboardToggle = canToggleDashboard && (isDashboard || Boolean(docMeta?.hasBoards));
 
   const spaceLabel = space.kind === "private" ? (space.ownerId === user.id ? "Privé" : `Privé van ${owner?.name ?? "collega"}`) : space.name;
 

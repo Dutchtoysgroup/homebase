@@ -159,3 +159,22 @@ export function liveBoardIds(doc: Y.Doc): string[] {
   walk(doc.getXmlFragment(FRAGMENT));
   return uniqueBoards(found);
 }
+
+/** De borden die de blokken in een opgeslagen document tonen (kalender, werkblok, grafiek, bord). */
+export function boardsInDoc(state: Uint8Array | null | undefined): string[] {
+  if (!state?.length) return [];
+  // Het opgeslagen Yjs-formaat (encodeStateAsUpdate) schrijft attribuutnamen letterlijk.
+  // Elk bordblok heeft een van deze velden nodig. Ook gewone tekst kan zo'n woord
+  // bevatten, dus bij een treffer blijven we het document altijd echt uitlezen.
+  const bytes = Buffer.from(state.buffer, state.byteOffset, state.byteLength);
+  if (!bytes.includes("databaseId") && !bytes.includes("boards") && !bytes.includes("sources")) return [];
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, state);
+    return liveBoardIds(doc);
+  } catch {
+    return [];
+  } finally {
+    doc.destroy();
+  }
+}

@@ -1,5 +1,4 @@
 import "server-only";
-import * as Y from "yjs";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pages } from "@/db/schema";
@@ -7,30 +6,16 @@ import { AccessError, batchDatabaseAccess, createPage, requirePageLevel, type Cu
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { dashboardOf, MAX_DASHBOARD_BOARDS, starterBlocks, uniqueBoards, withDashboard } from "./dashboard-model";
-import { liveBoardIds } from "./yjs-text";
+import { boardsInDoc } from "./yjs-text";
 import { t } from "./teksten";
 
 /**
  * Dashboards (1.59): een pagina die andere borden verbindt en bij Borden staat. Zie src/lib/dashboard-model.ts.
  */
 
-/** De borden die de blokken in een opgeslagen document tonen (kalender, werkblok, grafiek, bord). */
-export function boardsInDoc(state: Uint8Array | null | undefined): string[] {
-  if (!state?.length) return [];
-  const doc = new Y.Doc();
-  try {
-    Y.applyUpdate(doc, state);
-    return liveBoardIds(doc);
-  } catch {
-    return [];
-  } finally {
-    doc.destroy();
-  }
-}
-
 async function boardsOnPage(pageId: string): Promise<string[]> {
   const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
-  return boardsInDoc(row?.doc ? new Uint8Array(row.doc) : null);
+  return boardsInDoc(row?.doc);
 }
 
 /** Zet een pagina als dashboard bij Borden (of haal hem daar weg). De pagina en haar blokken blijven zoals ze zijn. */

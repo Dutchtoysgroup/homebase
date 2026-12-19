@@ -6,7 +6,9 @@ import { createPage, getSidebar, trashPage, upsertUserFromLogin, type CurrentUse
 import { createDatabase, createRow, getBlockDatabases, getDatabase, getRowContext, saveSchema } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { listBoards, listBoardChoices } from "@/lib/board-list";
-import { createDashboard, setDashboard, boardsInDoc } from "@/lib/dashboards";
+import { createDashboard, setDashboard } from "@/lib/dashboards";
+import * as Y from "yjs";
+import { boardsInDoc, FRAGMENT } from "@/lib/yjs-text";
 import { boardsOfBlock, dashboardOf, starterBlocks, sumStats, uniqueBoards, withDashboard } from "@/lib/dashboard-model";
 import { boardNavFromSidebar, boardTree } from "@/lib/board-nav-model";
 import { runTool } from "@/lib/api/tools";
@@ -17,6 +19,31 @@ const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 
 describe("dashboards (puur)", () => {
+  it.each([
+    ["calendar", "sources", JSON.stringify([{ databaseId: A }])],
+    ["work", "boards", JSON.stringify([A])],
+    ["chart", "boards", JSON.stringify([A])],
+    ["chart", "databaseId", A],
+    ["database", "databaseId", A],
+  ])("herkent %s met alleen %s ook na een tweede wijziging", (type, key, value) => {
+    const doc = new Y.Doc();
+    const text = new Y.XmlElement("paragraph");
+    doc.getXmlFragment(FRAGMENT).insert(0, [text]);
+    text.insert(0, [new Y.XmlText("Gewone tekst")]);
+    expect(boardsInDoc(Y.encodeStateAsUpdate(doc))).toEqual([]);
+    const block = new Y.XmlElement(type.toUpperCase());
+    doc.getXmlFragment(FRAGMENT).insert(1, [block]);
+    block.setAttribute(key, "oud");
+    block.setAttribute(key, value);
+    const bytes = Y.encodeStateAsUpdate(doc);
+    const padded = Buffer.concat([Buffer.alloc(10), bytes]);
+    expect(boardsInDoc(padded.subarray(10))).toEqual([A]);
+    doc.getXmlFragment(FRAGMENT).delete(1);
+    text.insert(1, [new Y.XmlText("boards en sources")]);
+    expect(boardsInDoc(Y.encodeStateAsUpdate(doc))).toEqual([]);
+    doc.destroy();
+  });
+
   it("leest de borden uit elk soort blok", () => {
     expect(boardsOfBlock("calendar", { sources: JSON.stringify([{ databaseId: A }, { databaseId: B }, { databaseId: "geen-id" }]) })).toEqual([A, B]);
     expect(boardsOfBlock("work", { boards: JSON.stringify([B]) })).toEqual([B]);

@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { pagePresence, pageVersions, pages, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser, type PageAccess } from "./access";
-import { extractText, FRAGMENT, fromBase64, liveBoardIds, personMentions, seedBlankLines, toBase64 } from "./yjs-text";
+import { boardsInDoc, extractText, FRAGMENT, fromBase64, liveBoardIds, personMentions, seedBlankLines, toBase64 } from "./yjs-text";
 import { dashboardOf, withDashboard } from "./dashboard-model";
 import { compressVersionDoc } from "./doc-codec";
 
@@ -44,13 +44,17 @@ export async function loadDoc(user: CurrentUser, pageId: string): Promise<string
 }
 
 /** Haalt het document én of er tekst op de pagina staat in één database-ronde op (zonder de hele searchText te sturen). */
-export async function loadDocWithMeta(user: CurrentUser, pageId: string): Promise<{ doc: string | null; hasText: boolean }> {
+export async function loadDocWithMeta(user: CurrentUser, pageId: string, checkBoards = false) {
   await getPageAccessCached(user, pageId);
   const [row] = await db
     .select({ doc: pages.doc, hasText: sql<boolean>`length(btrim(${pages.searchText})) > 0` })
     .from(pages)
     .where(eq(pages.id, pageId));
-  return { doc: row?.doc ? toBase64(row.doc) : null, hasText: Boolean(row?.hasText) };
+  return {
+    doc: row?.doc ? toBase64(row.doc) : null,
+    hasText: Boolean(row?.hasText),
+    hasBoards: checkBoards && boardsInDoc(row?.doc).length > 0,
+  };
 }
 
 /**
