@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { boardRules, pages, users } from "@/db/schema";
 import { getSidebar, type CurrentUser } from "./access";
@@ -55,54 +56,31 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
 
   // Borden in je ruimtes, en borden in (of onder) pagina's die met je gedeeld zijn.
   const sharedLevel = new Map<string, Level>();
-  const [inSpaces, inShared] = await Promise.all([
-    spaceLevel.size
-      ? db
-          .select({ id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, spaceId: pages.spaceId, schema: pages.dbSchema, updatedAt: pages.updatedAt, ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`, archivedAt: pages.archivedAt })
-          .from(pages)
-          .where(and(inArray(pages.spaceId, [...spaceLevel.keys()]), eq(pages.kind, "database"), isNull(pages.deletedAt), sql`(${pages.dbSchema} -> 'board') IS NOT NULL`))
-      : Promise.resolve([]),
-    sharedRoots.length
-      ? (async () => {
-          const ids = sharedRoots.map((r) => r.id);
-          const rows = await db.execute<{ id: string; root: string }>(sql`
-            WITH RECURSIVE t(id, root) AS (
-              SELECT id, id FROM app_homebase.pages WHERE id IN (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)}) AND deleted_at IS NULL
-              UNION ALL
-              SELECT p.id, t.root FROM app_homebase.pages p JOIN t ON p.parent_id = t.id WHERE p.kind <> 'row' AND p.deleted_at IS NULL
-            ) SELECT id, root FROM t`);
-          const levelOf = new Map(sharedRoots.map((r) => [r.id, r.level]));
-          for (const r of rows) sharedLevel.set(r.id, levelOf.get(r.root) ?? "read");
-          const candidate = [...sharedLevel.keys()];
-          return candidate.length
-            ? db
-                .select({ id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, spaceId: pages.spaceId, schema: pages.dbSchema, updatedAt: pages.updatedAt, ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`, archivedAt: pages.archivedAt })
-                .from(pages)
-                .where(and(inArray(pages.id, candidate), eq(pages.kind, "database"), isNull(pages.deletedAt), sql`(${pages.dbSchema} -> 'board') IS NOT NULL`))
-            : [];
-        })()
-      : Promise.resolve([]),
-  ]);
-  const all = [...inSpaces, ...inShared.filter((b) => !spaceLevel.has(b.spaceId))].filter((b) => isBoard(b.schema));
-  const dashboards = await dashboardPages([...spaceLevel.keys()], [...sharedLevel.keys()]);
-  if (!all.length && !dashboards.length) return spacesOf(sb, spaceLevel, []);
+  if (sharedRoots.length) {
+    const ids = sharedRoots.map((r) => r.id);
+    const rows = await db.execute<{ id: string; root: string }>(sql`
+      WITH RECURSIVE t(id, root) AS (
+        SELECT id, id FROM app_homebase.pages WHERE id IN (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)}) AND deleted_at IS NULL
+        UNION ALL
+        SELECT p.id, t.root FROM app_homebase.pages p JOIN t ON p.parent_id = t.id WHERE p.kind <> 'row' AND p.deleted_at IS NULL
+      ) SELECT id, root FROM t`);
+    const levelOf = new Map(sharedRoots.map((r) => [r.id, r.level]));
+    for (const r of rows) sharedLevel.set(r.id, levelOf.get(r.root) ?? "read");
+  }
 
+  // Dezelfde toegang en paginagegevens voor de borden en dashboards.
+  // Een bord dat ook via een gedeelde pagina bereikbaar is komt maar één keer terug.
+  const entries = await boardPages([...spaceLevel.keys()], [...sharedLevel.keys()]);
+  const all = entries.filter((b) => b.kind === "database" && isBoard(b.schema));
+  const dashboards = entries.filter((b) => b.kind === "page");
   const ids = all.map((b) => b.id);
-  const parentIds = [...new Set([...all, ...dashboards].flatMap((b) => (b.parentId ? [b.parentId] : [])))];
-  const ownerIds = [...new Set([...all, ...dashboards].map((b) => b.ownerId))];
-  const [rules, parents, owners] = await Promise.all([
-    ids.length ? db.select().from(boardRules).where(inArray(boardRules.pageId, ids)) : Promise.resolve([]),
-    parentIds.length ? db.select({ id: pages.id, title: pages.title, kind: pages.kind }).from(pages).where(inArray(pages.id, parentIds)) : Promise.resolve([]),
-    ownerIds.length ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ownerIds)) : Promise.resolve([]),
-  ]);
+  const rules = ids.length ? await db.select().from(boardRules).where(inArray(boardRules.pageId, ids)) : [];
   const rulesByBoard = new Map<string, BoardRule[]>();
   for (const r of rules) {
     let list = rulesByBoard.get(r.pageId);
     if (!list) rulesByBoard.set(r.pageId, (list = []));
     list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: r.editors ?? null });
   }
-  const parentById = new Map(parents.map((p) => [p.id, p]));
-  const ownerName = new Map(owners.map((o) => [o.id, o.name]));
   const favorites = new Set(sb.favorites.map((f) => f.id));
   const day = today();
 
@@ -113,63 +91,62 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
     return statsConfig(b.id, b.schema as DbSchema, perms);
   }), user.id, day);
 
-  const summaries = all.map((b): BoardSummary & { spaceId: string; shared: boolean } => {
-    const parent = b.parentId ? parentById.get(b.parentId) : undefined;
-    return {
-      kind: "board",
-      id: b.id,
-      title: b.title || "Naamloos",
-      icon: b.icon,
-      parentTitle: parent && parent.kind !== "row" ? parent.title || "Naamloos" : null,
-      updatedAt: b.updatedAt.toISOString(),
-      favorite: favorites.has(b.id),
-      ownerId: b.ownerId,
-      ownerName: ownerName.get(b.ownerId) ?? "Onbekend",
-      archivedAt: b.archivedAt ? b.archivedAt.toISOString() : null,
-      spaceId: b.spaceId,
-      shared: !spaceLevel.has(b.spaceId),
-      ...(statsByBoard.get(b.id) ?? { items: 0, open: 0, late: 0, mine: 0 }),
-    };
+  const summary = (b: (typeof entries)[number]) => ({
+    id: b.id,
+    title: b.title || "Naamloos",
+    icon: b.icon,
+    parentTitle: b.parentTitle,
+    updatedAt: b.updatedAt.toISOString(),
+    favorite: favorites.has(b.id),
+    ownerId: b.ownerId,
+    ownerName: b.ownerName ?? "Onbekend",
+    spaceId: b.spaceId,
+    shared: !spaceLevel.has(b.spaceId),
   });
+  const summaries = all.map((b) => ({
+    ...summary(b),
+    kind: "board" as const,
+    archivedAt: b.archivedAt ? b.archivedAt.toISOString() : null,
+    ...(statsByBoard.get(b.id) ?? { items: 0, open: 0, late: 0, mine: 0 }),
+  }));
   // Dashboards: de getallen van hun verbonden borden opgeteld, alleen borden die jij kunt zien (en niet gearchiveerd).
   const visible = new Map(summaries.filter((b) => !b.archivedAt).map((b) => [b.id, b]));
-  const dashboardSummaries = dashboards.map((d): BoardSummary & { spaceId: string; shared: boolean } => {
-    const parent = d.parentId ? parentById.get(d.parentId) : undefined;
-    const connected = dashboardOf(d.content)!.boards.flatMap((id) => (visible.has(id) ? [visible.get(id)!] : []));
+  const dashboardSummaries = dashboards.map((d) => {
+    const connected = (dashboardOf({ dashboard: d.dashboard })?.boards ?? []).flatMap((id) => (visible.has(id) ? [visible.get(id)!] : []));
     return {
-      kind: "dashboard",
+      ...summary(d),
+      kind: "dashboard" as const,
       connected: connected.map((b) => ({ id: b.id, title: b.title })),
-      id: d.id,
-      title: d.title || "Naamloos",
-      icon: d.icon,
-      parentTitle: parent && parent.kind !== "row" ? parent.title || "Naamloos" : null,
-      updatedAt: d.updatedAt.toISOString(),
-      favorite: favorites.has(d.id),
-      ownerId: d.ownerId,
-      ownerName: ownerName.get(d.ownerId) ?? "Onbekend",
       archivedAt: null,
-      spaceId: d.spaceId,
-      shared: !spaceLevel.has(d.spaceId),
       ...sumStats(connected),
     };
   });
-  return spacesOf(sb, spaceLevel, [...summaries, ...dashboardSummaries]);
+  return spacesOf(sb, [...summaries, ...dashboardSummaries]);
 }
 
-/** De dashboards in je ruimtes en in wat met je gedeeld is. */
-async function dashboardPages(spaceIds: string[], sharedIds: string[]) {
-  const where = [
-    ...(spaceIds.length ? [inArray(pages.spaceId, spaceIds)] : []),
-    ...(sharedIds.length ? [inArray(pages.id, sharedIds)] : []),
-  ];
-  if (!where.length) return [];
-  return db
-    .select({ id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, spaceId: pages.spaceId, content: pages.content, updatedAt: pages.updatedAt, ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})` })
-    .from(pages)
-    .where(and(or(...where), eq(pages.kind, "page"), isNull(pages.deletedAt), sql`${pages.content} ? 'dashboard'`));
+async function boardPages(spaceIds: string[], sharedIds: string[]) {
+  if (!spaceIds.length && !sharedIds.length) return [];
+  const parent = alias(pages, "parent");
+  const ownerId = sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`;
+  return db.select({
+    id: pages.id, title: pages.title, icon: pages.icon, kind: pages.kind, spaceId: pages.spaceId,
+    schema: pages.dbSchema, dashboard: sql<unknown>`${pages.content} -> 'dashboard'`,
+    updatedAt: pages.updatedAt, archivedAt: pages.archivedAt, ownerId, ownerName: users.name,
+    parentTitle: sql<string | null>`case when ${parent.kind} <> 'row' then coalesce(nullif(${parent.title}, ''), 'Naamloos') end`,
+  }).from(pages)
+    .leftJoin(users, eq(users.id, ownerId))
+    .leftJoin(parent, eq(parent.id, pages.parentId))
+    .where(and(
+      or(inArray(pages.spaceId, spaceIds), inArray(pages.id, sharedIds)),
+      isNull(pages.deletedAt),
+      or(
+        and(eq(pages.kind, "database"), sql`(${pages.dbSchema} -> 'board') IS NOT NULL`),
+        and(eq(pages.kind, "page"), sql`${pages.content} ? 'dashboard'`),
+      ),
+    ));
 }
 
-function spacesOf(sb: Awaited<ReturnType<typeof getSidebar>>, spaceLevel: Map<string, Level>, list: (BoardSummary & { spaceId: string; shared: boolean })[]): BoardSpace[] {
+function spacesOf(sb: Awaited<ReturnType<typeof getSidebar>>, list: (BoardSummary & { spaceId: string; shared: boolean })[]): BoardSpace[] {
   const strip = ({ spaceId: _s, shared: _h, ...b }: BoardSummary & { spaceId: string; shared: boolean }): BoardSummary => b;
   const byTitle = (a: BoardSummary, b: BoardSummary) => a.title.localeCompare(b.title, "nl");
   const out: BoardSpace[] = [];
@@ -180,7 +157,6 @@ function spacesOf(sb: Awaited<ReturnType<typeof getSidebar>>, spaceLevel: Map<st
   if (sb.privateSpace) out.push({ id: sb.privateSpace.space.id, name: "Privé", icon: null, kind: "private", canCreate: true, boards: list.filter((b) => b.spaceId === sb.privateSpace!.space.id).map(strip).sort(byTitle) });
   const shared = list.filter((b) => b.shared).map(strip).sort(byTitle);
   if (shared.length) out.push({ id: null, name: "Gedeeld met mij", icon: null, kind: "shared", canCreate: false, boards: shared });
-  void spaceLevel;
   return out;
 }
 
