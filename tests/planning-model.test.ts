@@ -75,6 +75,21 @@ describe("doorschuiven", () => {
 });
 
 describe("kritieke pad", () => {
+  it("verwerkt gedeelde voorgangers en houdt losse rondjes in het resultaat", () => {
+    const items = [
+      item("start", "2026-12-07", "2026-12-07"),
+      item("a", "2026-12-08", "2026-12-08", ["start"]),
+      item("b", "2026-12-08", "2026-12-09", ["start"]),
+      item("x", "2026-12-07", "2026-12-07", ["y"]),
+      item("y", "2026-12-07", "2026-12-07", ["x"]),
+    ];
+    const path = criticalPath(items, cal);
+    expect(path.slack.size).toBe(items.length);
+    expect(path.slack.get("a")).toBe(1);
+    expect(path.edges.has("start>b")).toBe(true);
+    expect([...cascade(items, cal, "start", { start: "2026-12-07", end: "2026-12-08" }).keys()]).toEqual(["a", "b"]);
+  });
+
   it("de langste keten is kritiek, de rest heeft speling", () => {
     const items = [
       item("ontwerp", "2026-12-07", "2026-12-09"),

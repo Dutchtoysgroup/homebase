@@ -164,6 +164,18 @@ export function moveTo(item: Pick<PlanItem, "start" | "end">, newStart: string, 
   return { start, end: addWork(start, len - 1, cal) };
 }
 
+function successors(items: PlanItem[]) {
+  const waiters = new Map<string, PlanItem[]>();
+  for (const item of items) {
+    for (const id of item.deps) {
+      const group = waiters.get(id);
+      if (group) group.push(item);
+      else waiters.set(id, [item]);
+    }
+  }
+  return waiters;
+}
+
 /**
  * Wat er meeschuift als item `changedId` de nieuwe data krijgt: alles wat erop wacht (ook verder in de keten) en
  * anders te vroeg zou beginnen, schuift naar zijn vroegste begin, met dezelfde duur. Wat al later begint, blijft
@@ -172,12 +184,11 @@ export function moveTo(item: Pick<PlanItem, "start" | "end">, newStart: string, 
 export function cascade(items: PlanItem[], cal: WorkCalendar, changedId: string, next: { start: string; end: string }): Map<string, { start: string; end: string }> {
   const cur = new Map(items.map((i) => [i.id, { start: i.start, end: i.end }]));
   cur.set(changedId, next);
-  const waiters = new Map<string, PlanItem[]>();
-  for (const i of items) for (const d of i.deps) waiters.set(d, [...(waiters.get(d) ?? []), i]);
+  const waiters = successors(items);
   const out = new Map<string, { start: string; end: string }>();
   const queue = [changedId];
-  for (let guard = 0; queue.length && guard < 10_000; guard++) {
-    const id = queue.shift()!;
+  for (let i = 0; i < queue.length && i < 10_000; i++) {
+    const id = queue[i]!;
     const v = cur.get(id)!;
     for (const w of waiters.get(id) ?? []) {
       if (w.id === changedId) continue;
@@ -217,24 +228,23 @@ export function criticalPath(items: PlanItem[], cal: WorkCalendar): CriticalPath
   if (!items.length) return empty;
   const end = items.reduce((m, i) => (i.end > m ? i.end : m), items[0].end);
   const byId = new Map(items.map((i) => [i.id, i]));
-  const waiters = new Map<string, PlanItem[]>();
-  for (const i of items) for (const d of i.deps) waiters.set(d, [...(waiters.get(d) ?? []), i]);
+  const waiters = successors(items);
 
   // Volgorde: wat niets meer achter zich heeft eerst (omgekeerde topologische volgorde); rondjes vallen erbuiten.
   const outdeg = new Map(items.map((i) => [i.id, (waiters.get(i.id) ?? []).length]));
-  const order: string[] = [];
-  const queue = items.filter((i) => outdeg.get(i.id) === 0).map((i) => i.id);
-  while (queue.length) {
-    const id = queue.shift()!;
-    order.push(id);
+  const order = items.filter((i) => outdeg.get(i.id) === 0).map((i) => i.id);
+  for (let i = 0; i < order.length; i++) {
+    const id = order[i]!;
     for (const d of byId.get(id)!.deps) {
       outdeg.set(d, outdeg.get(d)! - 1);
-      if (outdeg.get(d) === 0) queue.push(d);
+      if (outdeg.get(d) === 0) order.push(d);
     }
   }
   const latestFinish = new Map<string, string>();
   const latestStart = new Map<string, string>();
-  for (const id of [...order, ...items.map((i) => i.id).filter((x) => !order.includes(x))]) {
+  // Resterende rondjes achteraan, op de oorspronkelijke volgorde.
+  for (const item of items) if (outdeg.get(item.id)! > 0) order.push(item.id);
+  for (const id of order) {
     const it = byId.get(id)!;
     let lf = end;
     for (const w of waiters.get(id) ?? []) {
