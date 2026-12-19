@@ -62,7 +62,8 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
       deadlineReminders: users.deadlineReminders, reminderEmail: users.reminderEmail, deadlineMail: users.deadlineMail,
       digest: users.digest, reminderSent: sentLog.key, digestSent: digestSent.key,
       // PostgreSQL berekent deze bovengrens één keer, ook voor teams met een oudere instelling.
-      maxDays: sql<number>`(SELECT max(${spaces.deadlineMailDays}) FROM ${spaces})`,
+      maxDays: sql<number | null>`(SELECT max(${spaces.deadlineMailDays}) FROM ${spaces})`,
+      teamMail: sql<boolean>`EXISTS (SELECT 1 FROM ${spaces} WHERE ${spaces.kind} = 'team' AND ${spaces.deadlineMail})`,
     })
     .from(users)
     .leftJoin(sentLog, and(eq(sentLog.userId, users.id), eq(sentLog.key, reminderKey)))
@@ -94,10 +95,11 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
     try {
       const canMail = send && p.email.includes("@");
       const deadlineMail = parseDeadlineMail(p.deadlineMail);
-      const wantMail = canMail && (p.reminderEmail || deadlineMail !== "uit") && !p.reminderSent;
+      const itemMail = deadlineMail === "aan" || (deadlineMail === "team" && (DEFAULT_TEAM_MAIL.on || p.teamMail));
+      const wantMail = canMail && (p.reminderEmail || itemMail) && !p.reminderSent;
       const period = canMail && !p.digestSent && digestPeriod(p.digest as Digest, moment);
       if (!p.deadlineReminders && !wantMail && !period) continue;
-      const days = wantMail ? Math.max(1, DEFAULT_TEAM_MAIL.days, p.maxDays ?? 0) : 1;
+      const days = wantMail && itemMail ? Math.max(1, DEFAULT_TEAM_MAIL.days, p.maxDays ?? 0) : 1;
       const tasks = await myTasks(user, {
         personal: await resolvePersonalDatabases(p),
         reminderWindow: period ? undefined : { from: today, until: addDays(today, days + 1) },
