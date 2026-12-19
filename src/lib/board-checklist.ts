@@ -1,8 +1,8 @@
 import "server-only";
-import { count, eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog, boardAutomations, boardChecklists } from "@/db/schema";
-import { AccessError, getPageAccess, getPageAccessCached, pageAudience, type CurrentUser } from "./access";
+import { auditLog, boardAutomations, boardChecklists, users } from "@/db/schema";
+import { AccessError, getPageAccess, getPageAccessCached, inPageAudience, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { DUE_NAMES, statusDueProperty } from "./notes-model";
@@ -34,13 +34,16 @@ export type BoardChecklist = ChecklistState & { canManage: boolean };
 /** De checklist van een bord, of null als er (nog) geen is. */
 export async function getBoardChecklist(user: CurrentUser, boardId: string): Promise<BoardChecklist | null> {
   const { access, canManage } = await loadBoard(user, boardId, true);
-  const row = await db.query.boardChecklists.findFirst({ where: eq(boardChecklists.pageId, boardId) });
+  const [row] = await db.select({
+    source: boardChecklists.source,
+    notes: boardChecklists.notes,
+    done: boardChecklists.done,
+    closedAt: boardChecklists.closedAt,
+    audience: sql<number>`(SELECT count(*)::int FROM ${users} WHERE ${inPageAudience(boardId)})`,
+    automations: sql<number>`(SELECT count(*)::int FROM ${boardAutomations} WHERE ${boardAutomations.pageId} = ${boardId})`,
+  }).from(boardChecklists).where(eq(boardChecklists.pageId, boardId));
   if (!row) return null;
   const schema = access.page.dbSchema as DbSchema;
-  const [audience, [autos]] = await Promise.all([
-    pageAudience(boardId),
-    db.select({ n: count() }).from(boardAutomations).where(eq(boardAutomations.pageId, boardId)),
-  ]);
   // Een deadline telt als hij gekozen is of zo heet; de eerste de beste datumkolom (de terugval) telt niet.
   const due = statusDueProperty(schema);
   const hasDue = Boolean(due && (schema.board?.dueProperty === due.id || DUE_NAMES.includes(due.name.trim().toLowerCase())));
@@ -49,7 +52,7 @@ export async function getBoardChecklist(user: CurrentUser, boardId: string): Pro
     notes: row.notes,
     done: row.done,
     closed: Boolean(row.closedAt),
-    facts: { audience: audience.size, views: schema.views.length, hasDue, automations: autos?.n ?? 0 },
+    facts: { audience: row.audience, views: schema.views.length, hasDue, automations: row.automations },
   });
   return { ...state, canManage };
 }

@@ -953,8 +953,8 @@ export async function moveTargets(user: CurrentUser, pageId: string): Promise<{ 
  * Wie een pagina kan lezen: de eigenaar van de privé-ruimte of de leden van de gedeelde ruimte, plus iedereen met wie
  * de pagina (of een bovenliggende pagina) gedeeld is. Alleen actieve accounts. Voor @-vermelden en meldingen.
  */
-export async function pageAudience(pageId: string): Promise<Set<string>> {
-  const rows = await db.execute<{ id: string }>(sql`
+export function inPageAudience(pageId: string) {
+  return sql`${users.active} AND ${users.id} IN (
     WITH RECURSIVE chain AS (
       SELECT id, parent_id, space_id, 0 AS depth FROM pages WHERE id = ${pageId}
       UNION ALL
@@ -962,14 +962,16 @@ export async function pageAudience(pageId: string): Promise<Set<string>> {
     ),
     target_space AS (
       SELECT s.id, s.kind, s.owner_id FROM chain c JOIN spaces s ON s.id = c.space_id WHERE c.depth = 0
-    ),
-    candidate_ids AS (
-      SELECT owner_id AS id FROM target_space WHERE owner_id IS NOT NULL
-      UNION
-      SELECT sm.user_id AS id FROM space_members sm JOIN target_space ts ON sm.space_id = ts.id WHERE ts.kind = 'team'
-      UNION
-      SELECT e.user_id AS id FROM chain c CROSS JOIN LATERAL (SELECT user_id FROM effective_page_grants WHERE page_id = c.id) e
     )
-    SELECT u.id FROM users u JOIN candidate_ids ci ON ci.id = u.id WHERE u.active = true`);
+    SELECT owner_id AS id FROM target_space WHERE owner_id IS NOT NULL
+    UNION ALL
+    SELECT sm.user_id AS id FROM space_members sm JOIN target_space ts ON sm.space_id = ts.id WHERE ts.kind = 'team'
+    UNION ALL
+    SELECT e.user_id AS id FROM chain c CROSS JOIN LATERAL (SELECT user_id FROM effective_page_grants WHERE page_id = c.id) e
+  )`;
+}
+
+export async function pageAudience(pageId: string): Promise<Set<string>> {
+  const rows = await db.select({ id: users.id }).from(users).where(inPageAudience(pageId));
   return new Set(rows.map((u) => u.id));
 }

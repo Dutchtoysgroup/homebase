@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, users } from "@/db/schema";
-import { AccessError, getPageAccess, loadBoardRules, pageAudience, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, loadBoardRules, inPageAudience, type CurrentUser } from "./access";
 import { isEmptyRule, type BoardRule } from "./board-model";
 import { boardRuleInput, dbSchemaSchema } from "./db-validation";
 import { type DbSchema } from "./db-model";
@@ -29,9 +29,7 @@ export interface BoardRuleView extends BoardRule {
 
 /** Wie het bord kan openen (leden van de ruimte en wie het gedeeld kreeg), om uit te kiezen. */
 async function audience(boardId: string) {
-  const ids = [...(await pageAudience(boardId))];
-  if (!ids.length) return [];
-  return db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, ids)).orderBy(asc(users.name));
+  return db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inPageAudience(boardId)).orderBy(asc(users.name));
 }
 
 function targetName(schema: DbSchema, r: Pick<BoardRule, "targetType" | "targetId">) {
