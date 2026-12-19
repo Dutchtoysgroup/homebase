@@ -262,6 +262,27 @@ describe("samentellingen met datums en alleen open (R7)", () => {
   });
   const value = (s: DbSchema) => computeRows([r("p", "Project", { rel: rows.map((x) => x.id) })], s, ctx).rows[0].props.x;
 
+  it("hergebruikt de koppelingen alleen binnen een rij en houdt open en alle taken apart", () => {
+    const schema = schemaWith("sum", "uren", true);
+    schema.properties.push(
+      { ...schemaWith("sum", "uren").properties[1], id: "alles" },
+      { ...schemaWith("count", "title", true).properties[1], id: "aantal" },
+    );
+    const source = [
+      r("p", "Eerste", { rel: rows.map((x) => x.id) }),
+      r("q", "Tweede", { rel: [rows[1].id, "weg", rows[1].id] }),
+      r("s", "Leeg", {}),
+    ];
+    expect(computeRows(source, schema, ctx).rows.map((row) => row.props)).toMatchObject([
+      { x: 6, alles: 15, aantal: 2 },
+      { x: 4, alles: 4, aantal: 2 },
+      { x: 0, alles: 0, aantal: 0 },
+    ]);
+    expect(computeRows(source, schema, { people: {}, related: {} }).rows[0].props).toMatchObject({
+      x: null, alles: null, aantal: null,
+    });
+  });
+
   it("geeft de vroegste en laatste datum", () => {
     expect(value(schemaWith("min", "dl"))).toEqual({ start: "2026-12-01" });
     expect(value(schemaWith("max", "dl"))).toEqual({ start: "2026-12-20" });

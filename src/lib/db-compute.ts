@@ -128,20 +128,36 @@ function toProp(v: FValue): PropValue {
 /** Subitems per hoofditem, voor een samentelling via de subitemrelatie. */
 type ChildrenOf = (rel: RelatedDb, propId: string, parentId: string) => Row[];
 
-function rollupValue(prop: Property, row: Row, schema: DbSchema, ctx: ComputeContext, relatedOf: (id: string) => RelatedDb | undefined, childrenOf: ChildrenOf): PropValue {
-  const cfg = prop.rollup;
-  if (!cfg) return null;
-  const relProp = schema.properties.find((p) => p.id === cfg.relation && p.type === "relation");
-  const rel = relProp?.relation && relatedOf(relProp.relation.databaseId);
-  if (!relProp || !rel) return null;
-  const ids = (row.props[relProp.id] as string[] | undefined) ?? [];
-  // Via de subitemrelatie (Hoofditem): op een hoofditem tellen zijn subitems mee (R7), bijvoorbeeld de volgende
-  // deadline van de subitems. Op een subitem wijst de relatie gewoon naar zijn hoofditem.
+// Alle samentellingen op dezelfde relatie lezen per rij dezelfde koppelingen.
+// Bewaar alleen die ene rij. De volgende berekening kan andere leesrechten hebben.
+function relatedReader(rel: RelatedDb, prop: Property, childrenOf: ChildrenOf) {
   const byId = rowIndex(rel.rows);
-  const found = relProp.subitems && !ids.length ? childrenOf(rel, relProp.id, row.id) : ids.map((id) => byId.get(id));
-  const linked = found.filter((r): r is Row => !!r && (!cfg.onlyOpen || isRowOpen(rel.schema, r.props)));
+  let current: Props | undefined;
+  let linked: Row[] = [];
+  let open: Row[] | undefined;
+  return (id: string, props: Props, onlyOpen?: boolean) => {
+    if (props !== current) {
+      current = props;
+      open = undefined;
+      const ids = (props[prop.id] as string[] | undefined) ?? [];
+      if (prop.subitems && !ids.length) {
+        // Op het hoofditem wijst de relatie omgekeerd naar zijn subitems.
+        linked = childrenOf(rel, prop.id, id);
+      } else {
+        linked = [];
+        for (const key of ids) {
+          const row = byId.get(key);
+          if (row) linked.push(row);
+        }
+      }
+    }
+    if (!onlyOpen) return linked;
+    return open ??= linked.filter((r) => isRowOpen(rel.schema, r.props));
+  };
+}
+
+function rollupValue(cfg: NonNullable<Property["rollup"]>, linked: Row[], target: Property | undefined, ctx: ComputeContext): PropValue {
   if (cfg.fn === "count") return linked.length;
-  const target = cfg.target === "title" ? undefined : rel.schema.properties.find((p) => p.id === cfg.target);
   const values = linked.map((r) => (cfg.target === "title" ? r.title : readable(target, r.props[cfg.target], ctx)));
   switch (cfg.fn) {
     case "countNotEmpty": return values.filter((v) => !(v === null || v === "" || v === false || (Array.isArray(v) && !v.length))).length;
@@ -230,6 +246,21 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
     return index.get(parentId) ?? [];
   };
 
+  if (!rows.length) return { rows, errors };
+  const readers = new Map<Property, ReturnType<typeof relatedReader>>();
+  const rollups = new Map<Property, (id: string, props: Props) => PropValue>();
+  for (const p of computed) {
+    const cfg = p.rollup;
+    if (p.type !== "rollup" || !cfg) continue;
+    const field = schema.properties.find((f) => f.id === cfg.relation && f.type === "relation");
+    const rel = field?.relation && relatedOf(field.relation.databaseId);
+    if (!field || !rel) continue;
+    const read = readers.get(field) ?? relatedReader(rel, field, childrenOf);
+    readers.set(field, read);
+    const target = cfg.target === "title" ? undefined : rel.schema.properties.find((f) => f.id === cfg.target);
+    rollups.set(p, (id, props) => rollupValue(cfg, read(id, props, cfg.onlyOpen), target, relatedContext));
+  }
+
   const out = rows.map((row) => {
     const props: Props = { ...row.props };
     for (const p of computed) {
@@ -239,7 +270,7 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
       else if (p.type === "lastEditedBy") props[p.id] = row.updatedBy ? [row.updatedBy] : [];
       // Afgerond op (R55): het tijdstip staat bij de rij (door de server gezet), hier in de tijdzone van de lezer.
       else if (p.type === "completedTime") props[p.id] = typeof row.props[p.id] === "string" ? { start: localStamp(row.props[p.id] as string, ctx.timeZone) } : null;
-      else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, relatedContext, relatedOf, childrenOf);
+      else if (p.type === "rollup") props[p.id] = rollups.get(p)?.(row.id, props) ?? null;
     }
     // Formules als laatste, op aanvraag en met bewaking tegen kringverwijzingen.
     if (!parsed.size) return { ...row, props };
