@@ -136,22 +136,35 @@ function rollupValue(prop: Property, row: Row, schema: DbSchema, ctx: ComputeCon
   const byId = rowIndex(rel.rows);
   const found = relProp.subitems && !ids.length ? childrenOf(rel, relProp.id, row.id) : ids.map((id) => byId.get(id));
   const linked = found.filter((r): r is Row => !!r && (!cfg.onlyOpen || isRowOpen(rel.schema, r.props)));
+  if (cfg.fn === "count") return linked.length;
   const target = cfg.target === "title" ? undefined : rel.schema.properties.find((p) => p.id === cfg.target);
-  const values = linked.map((r) => (cfg.target === "title" ? r.title : readable(target, r.props[cfg.target], { ...ctx, related: {} })));
-  const nums = values.flatMap((v) => (Array.isArray(v) ? v : [v])).filter((v): v is number => typeof v === "number");
-  // Kleinste/grootste over datums (R7): de vroegste of laatste begindatum, bijvoorbeeld "volgende deadline".
-  const dates = values.map(dateStart).filter((d): d is string => d !== null).sort();
-  if ((cfg.fn === "min" || cfg.fn === "max") && dates.length && !nums.length) return { start: cfg.fn === "min" ? dates[0] : dates[dates.length - 1] };
+  const values = linked.map((r) => (cfg.target === "title" ? r.title : readable(target, r.props[cfg.target], ctx)));
   switch (cfg.fn) {
-    case "count": return linked.length;
     case "countNotEmpty": return values.filter((v) => !(v === null || v === "" || v === false || (Array.isArray(v) && !v.length))).length;
-    case "sum": return nums.reduce((a, b) => a + b, 0);
-    case "average": return nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100 : null;
-    case "min": return nums.length ? Math.min(...nums) : null;
-    case "max": return nums.length ? Math.max(...nums) : null;
     case "percentChecked": return linked.length ? Math.round((values.filter((v) => v === true).length / linked.length) * 100) : null;
     case "list": return [...new Set(values.flatMap((v) => (Array.isArray(v) ? v : [v])).map((v) => toText(v)).filter(Boolean))];
   }
+
+  // Min en max hebben alleen de uiterste waarde nodig. Getallen blijven
+  // voorgaan op datums, ook bij formulekolommen met verschillende uitkomsten.
+  let number: number | null = null, date: string | null = null, count = 0;
+  const extreme = cfg.fn === "min" || cfg.fn === "max";
+  for (const value of values) {
+    if (extreme && !count) {
+      const start = dateStart(value);
+      if (start !== null && (date === null || (cfg.fn === "min" ? start < date : start > date))) date = start;
+    }
+    for (const n of Array.isArray(value) ? value : [value]) {
+      if (typeof n !== "number") continue;
+      count++;
+      if (cfg.fn === "min") number = Math.min(number ?? Infinity, n);
+      else if (cfg.fn === "max") number = Math.max(number ?? -Infinity, n);
+      else number = (number ?? 0) + n;
+    }
+  }
+  if (cfg.fn === "sum") return number ?? 0;
+  if (cfg.fn === "average") return number === null ? null : Math.round((number / count) * 100) / 100;
+  return number ?? (date === null ? null : { start: date });
 }
 
 export interface ComputeResult {
@@ -180,13 +193,14 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
   // Gekoppelde databases met hun eigen uitgerekende velden (formules, gemaakt/bewerkt), zodat een samentelling ook
   // over een formule kan. Eén niveau diep: samentellingen dáár blijven leeg (zo kunnen twee databases die elkaar
   // samentellen niet eindeloos doorrekenen).
+  const relatedContext: ComputeContext = { ...ctx, related: {} };
   const relatedCache = new Map<string, RelatedDb>();
   const relatedOf = (id: string): RelatedDb | undefined => {
     const rel = ctx.related[id];
     if (!rel) return undefined;
     let hit = relatedCache.get(id);
     if (!hit) {
-      hit = { ...rel, rows: computeRows(rel.rows, rel.schema, { ...ctx, related: {} }).rows };
+      hit = { ...rel, rows: computeRows(rel.rows, rel.schema, relatedContext).rows };
       relatedCache.set(id, hit);
     }
     return hit;
@@ -221,7 +235,7 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
       else if (p.type === "lastEditedBy") props[p.id] = row.updatedBy ? [row.updatedBy] : [];
       // Afgerond op (R55): het tijdstip staat bij de rij (door de server gezet), hier in de tijdzone van de lezer.
       else if (p.type === "completedTime") props[p.id] = typeof row.props[p.id] === "string" ? { start: localStamp(row.props[p.id] as string, ctx.timeZone) } : null;
-      else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, ctx, relatedOf, childrenOf);
+      else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, relatedContext, relatedOf, childrenOf);
     }
     // Formules als laatste, op aanvraag en met bewaking tegen kringverwijzingen.
     const busy = new Set<string>();
