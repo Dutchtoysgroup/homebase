@@ -1883,34 +1883,111 @@ export const TOOLS: Tool[] = [
   // --- Meldingen ------------------------------------------------------------------------------
   tool({
     name: "list_notifications",
-    description: "Je inbox (nieuwste eerst): wie je noemde met @, een update bij jouw werk schreef, iets met je deelde, je aan een ruimte toevoegde of je in een persoonskolom zette. tab: all (standaard), mentions (Ik ben genoemd), assigned (Toegewezen) of saved (Bewaard); unreadOnly voor alleen ongelezen; before (tijdstip) om verder terug te bladeren. Per melding saved, itemOf (het bord als het om een item gaat) en canReply: dan kun je antwoorden met add_comment, met parentId = details.commentId. Met het aantal ongelezen per tabblad.",
-    input: z.object({ limit: z.number().int().min(1).max(100).optional(), tab: z.enum(["all", "mentions", "assigned", "saved"]).optional(), unreadOnly: z.boolean().optional(), before: z.iso.datetime().optional() }),
+    description:
+      "Je inbox (nieuwste eerst): wie je noemde met @, een update bij jouw werk schreef, iets met je deelde, je aan een ruimte toevoegde of je in een persoonskolom zette. tab: all (standaard), mentions (Ik ben genoemd), assigned (Toegewezen) of saved (Bewaard); unreadOnly voor alleen ongelezen; before (tijdstip) om verder terug te bladeren. Per melding saved, itemOf (het bord als het om een item gaat) en canReply: dan kun je antwoorden met add_comment, met parentId = details.commentId. Met het aantal ongelezen per tabblad. " +
+      "grouped: true (Homebase Labs, Inbox naar nul) geeft één regel per item, zoals het scherm: view todo (Te doen, ongelezen; standaard), later (op later gezet, met wanneer het terugkomt) of done (Afgehandeld, met search op de titel), of een tab als filter; per regel pageId, title, board, summary (\"3 updates, 1 vermelding\"), actors, unread, latestAt, later ({ tot, ofEerder }), returned (terug van later: om tijd of activiteit, met wie) en de nieuwste meldingen. Bladeren met offset (aantal regels dat je al hebt). Afhandelen of later per item: update_notification met pageId.",
+    input: z.object({
+      limit: z.number().int().min(1).max(100).optional(),
+      tab: z.enum(["all", "mentions", "assigned", "saved"]).optional(),
+      unreadOnly: z.boolean().optional(),
+      before: z.iso.datetime().optional(),
+      grouped: z.boolean().optional().describe("Homebase Labs (Inbox naar nul): één regel per item, zoals het scherm."),
+      view: z.enum(["todo", "later", "done"]).optional().describe("Alleen met grouped: Te doen (standaard), Later of Afgehandeld."),
+      search: z.string().max(200).optional().describe("Alleen met grouped: zoek op de titel van het item of de pagina."),
+      offset: z.number().int().min(0).max(10_000).optional().describe("Alleen met grouped: hoeveel regels je al hebt."),
+    }),
     write: false,
-    run: async (user, { limit, tab, unreadOnly, before }) => {
-      const { listNotifications, unreadPerTab } = await import("@/lib/notifications");
-      const [items, counts] = await Promise.all([listNotifications(user, limit ?? 30, { tab, unreadOnly, before }), unreadPerTab(user)]);
-      return { unread: counts.all, counts, items };
+    run: async (user, { limit, tab, unreadOnly, before, grouped, view, search, offset }) => {
+      if (!grouped) {
+        if (view || search !== undefined || offset !== undefined) throw new AccessError("view, search en offset werken alleen met grouped: true.");
+        const { listNotifications, unreadPerTab } = await import("@/lib/notifications");
+        const [items, counts] = await Promise.all([listNotifications(user, limit ?? 30, { tab, unreadOnly, before }), unreadPerTab(user)]);
+        return { unread: counts.all, counts, items };
+      }
+      await (await import("@/lib/labs")).vereisLab(user, "inbox-naar-nul");
+      const { haalInbox } = await import("@/lib/inbox-nul");
+      const { samenvatting } = await import("@/lib/inbox-nul-model");
+      const weergave = view ?? (tab && tab !== "all" ? tab : "todo");
+      const p = await haalInbox(user, { weergave, vanaf: offset, zoek: search, aantal: limit });
+      return {
+        view: weergave,
+        counts: p.tellers,
+        more: p.meer,
+        groups: p.regels.map((r) => ({
+          pageId: r.pageId,
+          key: r.key,
+          title: r.titel,
+          itemOf: r.itemOf,
+          board: r.bord,
+          summary: samenvatting(r.soorten),
+          kinds: r.soorten,
+          actors: r.wie.map((w) => w.naam),
+          unread: r.ongelezen,
+          latestAt: r.laatste,
+          saved: r.bewaard,
+          later: r.later ? { tot: r.later.tot, ofEerder: r.later.ofEerder } : null,
+          returned: r.terug,
+          replyTo: r.antwoordOp,
+          notificationIds: r.ids,
+          notifications: r.meldingen.slice(0, 10).map(({ actorId: _a, ...n }) => n),
+        })),
+      };
     },
   }),
   tool({
     name: "update_notification",
-    description: "Eén melding in je inbox aanpassen: read (gelezen of weer ongelezen) en/of saved (bewaren onder Bewaard, of daar weghalen).",
-    input: z.object({ id: uuid, read: z.boolean().optional(), saved: z.boolean().optional() }),
+    description:
+      "Een melding in je inbox aanpassen: read (gelezen of weer ongelezen) en/of saved (bewaren onder Bewaard, of daar weghalen). " +
+      "Homebase Labs (Inbox naar nul): met pageId in plaats van id geldt het voor alle meldingen van dat item (read: true = afhandelen, read: false = terug naar Te doen); later: { tot, ofEerder } zet wat nog open staat op later (tot = tijdstip, hooguit 90 dagen vooruit; ofEerder standaard true: terug zodra er iets nieuws over het item komt), later: null haalt ze nu terug. Op later gaat er intussen geen mail over.",
+    input: z.object({
+      id: uuid.optional(),
+      pageId: uuid.optional().describe("Homebase Labs: alle meldingen van dit item."),
+      read: z.boolean().optional(),
+      saved: z.boolean().optional(),
+      later: z.object({ tot: z.iso.datetime({ offset: true }), ofEerder: z.boolean().optional() }).nullable().optional().describe("Homebase Labs: op later zetten, of (null) nu terughalen."),
+    }),
     write: true,
-    run: async (user, { id, read, saved }) => {
+    run: async (user, { id, pageId, read, saved, later }) => {
+      if (!id && !pageId) throw new AccessError("Geef id (één melding) of pageId (alle meldingen van een item).");
+      if (pageId || later !== undefined) {
+        await (await import("@/lib/labs")).vereisLab(user, "inbox-naar-nul");
+        if (saved !== undefined && !id) throw new AccessError("Bewaren gaat per melding: geef id.");
+        const lib = await import("@/lib/inbox-nul");
+        const doel = pageId ? { pageId } : { ids: [id!] };
+        let changed = 0;
+        if (saved !== undefined) await (await import("@/lib/notifications")).setSaved(user, id!, saved);
+        if (later) changed += (await lib.zetOpLater(user, doel, { tot: later.tot, ofEerder: later.ofEerder ?? true })).length;
+        else if (later === null) changed += (await lib.haalTerug(user, doel)).length;
+        if (read === true) changed += (await lib.handelAf(user, doel)).length;
+        if (read === false) changed += (await lib.terugNaarTeDoen(user, doel)).length;
+        return { ok: true, changed };
+      }
       const { markRead, markUnread, setSaved } = await import("@/lib/notifications");
-      if (saved !== undefined) await setSaved(user, id, saved);
-      if (read === true) await markRead(user, [id]);
-      if (read === false) await markUnread(user, [id]);
+      if (saved !== undefined) await setSaved(user, id!, saved);
+      if (read === true) await markRead(user, [id!]);
+      if (read === false) await markUnread(user, [id!]);
       return { ok: true };
     },
   }),
   tool({
     name: "mark_notifications_read",
-    description: "Markeer meldingen als gelezen: de opgegeven id's, of zonder ids alles.",
-    input: z.object({ ids: z.array(uuid).max(100).optional() }),
+    description:
+      "Markeer meldingen als gelezen: de opgegeven id's, of zonder ids alles. Homebase Labs (Inbox naar nul): pageId handelt alle meldingen van dat item af; later: { tot, ofEerder } zet de opgegeven meldingen (ids of pageId) die nog open staan op later in plaats van gelezen (hooguit 90 dagen vooruit).",
+    input: z.object({
+      ids: z.array(uuid).max(100).optional(),
+      pageId: uuid.optional().describe("Homebase Labs: alle meldingen van dit item."),
+      later: z.object({ tot: z.iso.datetime({ offset: true }), ofEerder: z.boolean().optional() }).optional().describe("Homebase Labs: op later in plaats van gelezen."),
+    }),
     write: true,
-    run: async (user, { ids }) => {
+    run: async (user, { ids, pageId, later }) => {
+      if (pageId || later) {
+        await (await import("@/lib/labs")).vereisLab(user, "inbox-naar-nul");
+        const lib = await import("@/lib/inbox-nul");
+        if (!pageId && !ids?.length) throw new AccessError("Later gaat over een item (pageId) of bepaalde meldingen (ids).");
+        const doel = pageId ? { pageId } : { ids };
+        const changed = later ? (await lib.zetOpLater(user, doel, { tot: later.tot, ofEerder: later.ofEerder ?? true })).length : (await lib.handelAf(user, doel)).length;
+        return { ok: true, changed };
+      }
       const { markRead } = await import("@/lib/notifications");
       await markRead(user, ids);
       return { ok: true };
