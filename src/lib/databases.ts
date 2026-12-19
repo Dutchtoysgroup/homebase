@@ -33,6 +33,7 @@ import {
   statusGroupOf,
   withDefaults,
   withOneDeadline,
+  deadlineReader,
   type DateValue,
   type DbSchema,
   type Props,
@@ -1589,36 +1590,46 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
     if (scope) rows.push({ ...r, db_schema: scope.schema });
   }
 
-  const redactedSchemaOf = new Map<string, DbSchema>();
-  let notesSchema: DbSchema | null = null;
-  for (const [id, { schema, perms }] of scopes) {
-    const red = redactSchema(schema, perms);
-    redactedSchemaOf.set(id, red);
-    if (id === p.notes) {
-      if (parsedNotesSchema && perms === NO_LIMITS) notesSchema = parsedNotesSchema;
-      else {
-        const res = dbSchemaSchema.safeParse(red);
-        notesSchema = res.success ? res.data : null;
-      }
-    }
-  }
-
-  const notName = (name: string) => (x: { name: string }) => x.name.trim().toLowerCase() !== name.toLowerCase();
-  // Gearchiveerd (1.64): een item in een archiefgroep, of een subitem waarvan het hoofditem daar staat. De eigen groep
-  // kijken we hieronder per bord na (goedkoop); voor subitems halen we de groep van hun hoofditem in één keer op.
-  const archiveIds = new Map<string, Set<string>>();
-  const archivedIn = (schema: DbSchema | null | undefined, dbId: string) => {
-    let set = archiveIds.get(dbId);
-    if (!set) {
-      const gp = schema?.board ? schema.properties.find((x) => x.id === schema.board!.groupProperty) : undefined;
-      archiveIds.set(dbId, (set = new Set((gp?.options ?? []).filter((o) => o.archive).map((o) => o.id))));
-    }
-    return set;
+  // Per bord en niveau verschillen de zichtbare velden. Zoek ze één keer op
+  // voor alle taken van deze gebruiker in dit verzoek.
+  const columnsFor = (schema: DbSchema) => {
+    const status = firstOfType(schema, "status");
+    return {
+      read: deadlineReader(schema),
+      status,
+      people: schema.properties.filter((x) => x.type === "person"),
+      box: status ? null : noteDoneProperty(schema),
+      date: statusDueProperty(schema),
+      list: schema.properties.find((x) => x.type === "select" && x.name.trim().toLowerCase() !== PRIORITY_PROPERTY_NAME.toLowerCase()),
+    };
   };
+  const boardFields = (id: string, schema: DbSchema, perms: BoardPerms) => {
+    const red = redactSchema(schema, perms);
+    const top = schemaForLevel(red, false);
+    const item = columnsFor(top);
+    const groupProp = schema.board ? schema.properties.find((x) => x.id === schema.board!.groupProperty) : undefined;
+    return {
+      item,
+      child: top === red ? item : columnsFor(schemaForLevel(red, true)),
+      sub: subitemProperty(schema, id),
+      groupProp,
+      archived: new Set((groupProp?.options ?? []).filter((o) => o.archive).map((o) => o.id)),
+      notes: id === p.notes ? noteFields(red, perms) : null,
+    };
+  };
+  const noteFields = (red: DbSchema, perms: BoardPerms) => {
+    const schema = parsedNotesSchema && perms === NO_LIMITS ? parsedNotesSchema : dbSchemaSchema.safeParse(red).data;
+    if (!schema) return null;
+    return { done: noteDoneProperty(schema), date: noteDueProperty(schema), list: noteListProperty(schema, notesViewOf(schema)) };
+  };
+  const fields = new Map<string, ReturnType<typeof boardFields>>();
+  for (const [id, { schema, perms }] of scopes) fields.set(id, boardFields(id, schema, perms));
+
+  // Gearchiveerd (1.64): een item in een archiefgroep, of een subitem waarvan het hoofditem daar staat.
   const parentOfRow = new Map<string, string>();
   for (const r of rows) {
-    if (!r.db_schema?.board || !archivedIn(r.db_schema, r.db_id).size) continue;
-    const sub = subitemProperty(r.db_schema, r.db_id);
+    const { sub, archived } = fields.get(r.db_id)!;
+    if (!archived.size) continue;
     const ref = sub ? r.props?.[sub.id] : null;
     if (Array.isArray(ref) && typeof ref[0] === "string") parentOfRow.set(r.id, ref[0]);
   }
@@ -1651,12 +1662,12 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
     }
   }
   const isArchivedRow = (r: TaskRow) => {
-    const set = r.db_schema?.board ? archivedIn(r.db_schema, r.db_id) : null;
-    if (!set?.size) return false;
+    const { archived } = fields.get(r.db_id)!;
+    if (!archived.size) return false;
     const parent = parentOfRow.get(r.id);
     // Zoals op het bord: de groep van het hoofditem telt; zonder (bestaand) hoofditem de eigen groep.
     const group = (parent && parentGroup.get(parent)) || groupOf(r.db_schema!, r.props);
-    return set.has(group);
+    return archived.has(group);
   };
 
   const tasks: Task[] = [];
@@ -1666,29 +1677,27 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
     const { perms, level } = scopes.get(r.db_id)!;
     if (!canSeeRow(r.db_schema, perms, r.props)) continue;
     // Een subitem kijkt naar de subitemkolommen (eigen status, eigenaar en deadline), een item naar de itemkolommen.
-    const red = redactedSchemaOf.get(r.db_id) ?? r.db_schema;
-    const schema = schemaForLevel(red, isSubitemRow(r.db_schema, r.props));
-    const props = withOneDeadline(schema, redactProps(r.props ?? {}, perms));
+    const board = fields.get(r.db_id)!;
+    const { sub, groupProp, notes } = board;
+    const { status, box, people, read, date: due, list: selection } = isSubitemRow(r.db_schema, r.props) ? board.child : board.item;
+    const props = read(redactProps(r.props ?? {}, perms));
     const source: Task["source"] = r.db_id === p.notes ? "notes" : ownIds.includes(r.db_id) ? "own" : "assigned";
     let date: Property | undefined | null;
     let list: Property | undefined | null;
     if (source === "notes") {
       // Alleen taken: in een takenlijst, of met een deadline of het vinkje Klaar. Afgevinkt telt niet.
-      const parsed = notesSchema;
-      if (!parsed) continue;
-      const done = noteDoneProperty(parsed);
-      date = noteDueProperty(parsed);
-      list = noteListProperty(parsed, notesViewOf(parsed));
+      if (!notes) continue;
+      const { done } = notes;
+      date = notes.date;
+      list = notes.list;
       const opt = list?.options?.find((o) => o.id === props[list!.id]);
       if (done && props[done.id] === true) {
         if (!since) continue;
         doneField.set(r.id, { id: done.id, isDone: (v) => v === true, updatedAt: r.updated_at });
       } else if (!opts.includeOpen || !noteIsTask(opt, Boolean(date && props[date.id]), false)) continue;
     } else {
-      if (source === "assigned" && !schema.properties.some(x => x.type === "person" && ((props[x.id] as string[] | null) ?? []).includes(user.id))) continue;
+      if (source === "assigned" && !people.some(x => ((props[x.id] as string[] | null) ?? []).includes(user.id))) continue;
       if (isArchivedRow(r)) continue;
-      const status = firstOfType(schema, "status");
-      const box = status ? null : noteDoneProperty(schema);
       const group = status ? statusGroupOf(status, props[status.id] ?? null) : null;
       // Geannuleerd is gesloten, maar hoort ook niet bij het afgeronde werk.
       if (group === "closed") continue;
@@ -1699,17 +1708,14 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
         if (!since) continue;
         doneField.set(r.id, { id: box.id, isDone: (v) => v === true, updatedAt: r.updated_at });
       } else if (!opts.includeOpen) continue;
-      date = statusDueProperty(schema);
-      list = schema.properties.find((x) => x.type === "select" && notName(PRIORITY_PROPERTY_NAME)(x));
+      date = due;
+      list = selection;
     }
     if (since && doneField.has(r.id) && r.updated_at && new Date(r.updated_at) < since) continue;
-    const status = firstOfType(schema, "status");
     const dateValue = date ? (props[date.id] as DateValue | null) : null;
     const statusOpt = status?.options?.find((o) => o.id === props[status.id]);
     const listOpt = list?.options?.find((o) => o.id === props[list!.id]);
-    const sub = r.db_schema ? subitemProperty(r.db_schema, r.db_id) : null;
     const parentId = sub && Array.isArray(props[sub.id]) ? ((props[sub.id] as string[])[0] ?? null) : null;
-    const groupProp = r.db_schema?.board ? r.db_schema.properties.find((x) => x.id === r.db_schema.board!.groupProperty) : undefined;
     tasks.push({
       id: r.id,
       ...(r.created_at ? { createdAt: new Date(r.created_at).toISOString(), updatedAt: new Date(r.updated_at).toISOString() } : {}),
