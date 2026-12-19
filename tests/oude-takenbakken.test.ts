@@ -106,4 +106,22 @@ describe("migrateOldTaskLists", () => {
     await notesDatabaseFor(nieuw, null);
     expect(await migrateOldTaskLists(nieuw)).toBe(0);
   });
+
+  it("zoekt ontbrekende lijsten alleen privé en vervangt een gewiste, onthouden kalender niet", async () => {
+    const u = await user("herken");
+    const space = await ensurePrivateSpace(u);
+    const lijst = (title: string) => createDatabase(u, { spaceId: space.id }, { title, template: "todo" });
+    const alias = await notesDatabaseFor(u, null);
+    await db.update(pages).set({ title: "Mijn notes" }).where(eq(pages.id, alias));
+    const eigen = await lijst("NOTITIES");
+    const kalender = await lijst("Kalender en taken");
+    await db.update(users).set({ notesPageId: null, calendarPageId: null, todoPageId: alias }).where(eq(users.id, u.id));
+    expect(await personalDatabases(u)).toMatchObject({ notes: eigen.id, calendar: kalender.id, todo: alias });
+    await lijst("Kalender en taken");
+    for (const id of [eigen.id, kalender.id]) await db.update(pages).set({ deletedAt: new Date() }).where(eq(pages.id, id));
+    expect(await personalDatabases(u)).toMatchObject({ notes: alias, calendar: null, todo: alias });
+    const ander = await user("ander");
+    await db.update(pages).set({ deletedAt: new Date() }).where(eq(pages.id, await notesDatabaseFor(ander, null)));
+    expect(await personalDatabases(ander)).toMatchObject({ notes: null, calendar: null, todo: null });
+  });
 });
