@@ -80,5 +80,7 @@ describe("deadline is één dag", () => {
     await db.update(pages).set({ props: { ...(raw.props as object), [due]: { start: "2030-02-01", end: "2030-02-05" } } }).where(eq(pages.id, row.id));
     expect((await getDatabase(noa, board)).rows[0].props[due]).toEqual({ start: "2030-02-05" });
     expect((await myTasks(noa)).find((t) => t.id === row.id)?.day).toBe("2030-02-05");
+    const reminders = await myTasks(noa, { reminderWindow: { from: "2030-02-05", until: "2030-02-06" } });
+    expect(reminders.find((t) => t.id === row.id)?.day).toBe("2030-02-05");
   });
 });

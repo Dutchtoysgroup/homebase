@@ -103,6 +103,19 @@ describe("deadlinemails: versturen", () => {
     expect(to(lead)).toHaveLength(0); // geen eigenaar
   });
 
+  it("neemt ook een deadline met tijd op de laatste dag van het teamvenster mee", async () => {
+    await setTeamDeadlineMail(lead, onSpace, { on: true, days: 7 });
+    await addItem(boardOn, ann, "Einde venster", "2028-03-26T23:59");
+    await addItem(boardOn, ann, "Na venster", "2028-03-27");
+    const mails: string[] = [];
+    await runReminders(new Date("2028-03-19T09:00:00Z"), {
+      send: async (to, m) => { if (to === ann.email) mails.push(m.text); },
+    });
+    expect(mails).toHaveLength(1);
+    expect(mails[0]).toContain("Einde venster");
+    expect(mails[0]).not.toContain("Na venster");
+  });
+
   it("teamstandaard alleen door een manager, en zichtbaar in de ruimte", async () => {
     await expect(setTeamDeadlineMail(ann, onSpace, { days: 1 })).rejects.toThrow(/volledige toegang/);
     await expect(setTeamDeadlineMail(lead, onSpace, { days: 4 })).rejects.toThrow(/Kies/);

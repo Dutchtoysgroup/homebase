@@ -59,6 +59,8 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
       id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active,
       deadlineReminders: users.deadlineReminders, reminderEmail: users.reminderEmail, deadlineMail: users.deadlineMail,
       digest: users.digest, reminderSent: sentLog.key, digestSent: digestSent.key,
+      // PostgreSQL berekent deze bovengrens één keer, ook voor teams met een oudere instelling.
+      maxDays: sql<number>`(SELECT max(${spaces.deadlineMailDays}) FROM ${spaces})`,
     })
     .from(users)
     .leftJoin(sentLog, and(eq(sentLog.userId, users.id), eq(sentLog.key, reminderKey)))
@@ -93,7 +95,10 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
       const wantMail = canMail && (p.reminderEmail || deadlineMail !== "uit") && !p.reminderSent;
       const period = canMail && !p.digestSent && digestPeriod(p.digest as Digest, moment);
       if (!p.deadlineReminders && !wantMail && !period) continue;
-      const tasks = await myTasks(user);
+      const days = wantMail ? Math.max(1, DEFAULT_TEAM_MAIL.days, p.maxDays ?? 0) : 1;
+      const tasks = await myTasks(user, {
+        reminderWindow: period ? undefined : { from: today, until: addDays(today, days + 1) },
+      });
       if (p.deadlineReminders) {
         const due = dueForReminder(tasks, today, tomorrow);
         for (const [when, list] of [["today", due.today], ["tomorrow", due.tomorrow]] as const) {

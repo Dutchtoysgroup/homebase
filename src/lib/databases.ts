@@ -1483,6 +1483,8 @@ interface TaskOptions {
   onlyAssigned?: boolean;
   finishedSince?: Date;
   withImpact?: boolean;
+  /** Voorselectie voor herinneringen, inclusief from en exclusief until. Een overzicht gebruikt altijd alle taken. */
+  reminderWindow?: { from: string; until: string };
   /** Door de server al opgehaald voor dezelfde gebruiker binnen dit verzoek. */
   personal?: PersonalDatabases;
 }
@@ -1508,6 +1510,19 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
   const since = opts.finishedSince;
   const recent = since ? sql`r.updated_at >= ${since.toISOString()}::timestamptz` : sql`false`;
   const period = opts.includeOpen ? sql`true` : recent;
+  const candidates = (rows: SQL) => {
+    const order = sql`ORDER BY r.updated_at DESC`;
+    if (!opts.reminderWindow) return sql`${rows} ${order}`;
+    // Controleer pas na de toewijzingen de datums, anders kan PostgreSQL voor elke collega
+    // alle items nalopen. Neem ook oude einddatums mee. Het zichtbare deadlineveld en de
+    // exacte dag bepalen we verderop op dezelfde manier als voor Mijn werk.
+    const range = JSON.stringify(opts.reminderWindow);
+    return sql`WITH mine AS MATERIALIZED (${rows})
+      SELECT * FROM mine r
+      WHERE jsonb_path_exists(r.props, '$.*.start ? (@ >= $from && @ < $until)', ${range}::jsonb)
+         OR jsonb_path_exists(r.props, '$.*.end ? (@ >= $from && @ < $until)', ${range}::jsonb)
+      ${order}`;
+  };
   const { personalDatabases } = await import("./personal");
   const { noteDoneProperty, noteDueProperty, noteIsTask, statusDueProperty, listKind, PRIORITY_PROPERTY_NAME } = await import("./notes-model");
   const { noteListProperty, notesViewOf } = await import("./db-model");
@@ -1546,22 +1561,21 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
               notesFilter = sql`(d.id <> ${p.notes} OR ((${isTask}) AND ${state}))`;
             }
           }
-          const rows = await db.execute<RawTaskRow>(sql`
+          const rows = await db.execute<RawTaskRow>(candidates(sql`
             SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at, r.for_item_id
             FROM pages r
             JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
             WHERE r.kind = 'row' AND r.deleted_at IS NULL
               AND r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}::uuid`), sql`, `)})
               AND ${notesFilter}
-              AND ${period}
-            ORDER BY r.updated_at DESC`);
+              AND ${period}`));
           return { rows: [...rows], parsedNotesSchema };
         })()
       : Promise.resolve({ rows: [], parsedNotesSchema: null });
 
   const inPersonal = personalIds.length ? sql`r.parent_id IN (${sql.join(personalIds.map((x) => sql`${x}::uuid`), sql`, `)})` : sql`false`;
   const assignedPromise: Promise<RawTaskRow[]> = db
-      .execute<RawTaskRow>(sql`
+      .execute<RawTaskRow>(candidates(sql`
         WITH RECURSIVE granted AS (
           SELECT g.page_id AS id FROM effective_page_grants g WHERE g.user_id = ${user.id}
           UNION
@@ -1579,8 +1593,7 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
             (s.kind = 'private' AND s.owner_id = ${user.id})
             OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
             OR r.id IN (SELECT id FROM granted)
-          )
-        ORDER BY r.updated_at DESC`)
+          )`))
       .then((r) => [...r]);
 
   const [{ rows: own, parsedNotesSchema }, assigned] = await Promise.all([ownPromise, assignedPromise]);
