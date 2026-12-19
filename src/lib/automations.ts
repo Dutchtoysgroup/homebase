@@ -17,7 +17,6 @@ import {
   describeAction,
   describeTrigger,
   eventMatches,
-  isTimed,
   itemDayFor,
   levelFits,
   onParent,
@@ -484,22 +483,28 @@ async function contextFor(r: Stored, input: AutomationInput, boardId: string, bo
 // Gebeurtenissen (vanuit src/lib/databases.ts)
 // ---------------------------------------------------------------------------------------------
 
+/** Geeft aan of een regel op het item zelf is uitgevoerd. */
 export async function onItemEvent(input: { boardId: string; rowId: string; actor: CurrentUser; event: ItemEvent }) {
   const list = await db
     .select()
     .from(boardAutomations)
-    .where(and(eq(boardAutomations.pageId, input.boardId), eq(boardAutomations.enabled, true)));
-  if (!list.length) return;
+    .where(and(
+      eq(boardAutomations.pageId, input.boardId),
+      eq(boardAutomations.enabled, true),
+      sql`(${boardAutomations.trigger} ->> 'type') NOT IN ('button', 'dateArrives', 'recurring')`,
+    ));
+  if (!list.length) return false;
   const board = await loadBoard(input.boardId);
-  if (!board) return;
-  const people = await peopleMap();
+  if (!board) return false;
+  let names: ReturnType<typeof peopleMap> | undefined;
+  const people = () => names ??= peopleMap();
   const parsed = list.map((r) => ({ r, a: parseStored(r) })).filter((x): x is { r: Stored; a: AutomationInput } => Boolean(x.a));
-  await dispatch(parsed, input.boardId, board, people, input.actor, input.rowId, input.event);
+  const ran = await dispatch(parsed, input.boardId, board, people, input.actor, input.rowId, input.event);
   // 4.7: ging dit item net op klaar, dan kan dat een hoofditem ("alle subitems klaar") of een wachtend item ("alles
   // waar het op wacht is klaar") laten afgaan. Alleen uitzoeken als er zo'n automatisering is.
   const wants = (type: string) => parsed.some((x) => x.a.trigger.type === type);
-  if (input.event.kind !== "updated" || !input.event.before || (!wants("subitemsDone") && !wants("dependencyDone"))) return;
-  if (!isRowOpen(board.schema, input.event.before.props) || isRowOpen(board.schema, input.event.after.props)) return;
+  if (input.event.kind !== "updated" || !input.event.before || (!wants("subitemsDone") && !wants("dependencyDone"))) return ran;
+  if (!isRowOpen(board.schema, input.event.before.props) || isRowOpen(board.schema, input.event.after.props)) return ran;
   if (wants("subitemsDone")) {
     const parentId = parentIdOf(board.schema, input.event.after.props);
     const parent = parentId ? await itemRow(parentId) : null;
@@ -521,6 +526,7 @@ export async function onItemEvent(input: { boardId: string; rowId: string; actor
       }
     }
   }
+  return ran;
 }
 
 /** Alle automatiseringen van het bord die op deze gebeurtenis passen, uitvoeren. */
@@ -528,19 +534,22 @@ async function dispatch(
   list: { r: Stored; a: AutomationInput }[],
   boardId: string,
   board: { schema: DbSchema; title: string },
-  people: Record<string, string>,
+  people: typeof peopleMap,
   actor: CurrentUser,
   rowId: string,
   event: ItemEvent,
 ) {
   const today = localParts(new Date()).day;
+  let ran = false;
   for (const { r, a } of list) {
-    if (isTimed(a.trigger) || a.trigger.type === "button") continue;
     if (!eventMatches(a.trigger, board.schema, event)) continue;
     if (!(await applies(a, board.schema, event.after, r.createdBy, today))) continue;
-    const ctx = await contextFor(r, a, boardId, board, actor, rowId, people);
-    if (ctx) await execute({ ...ctx, deleted: event.kind === "deleted" });
+    const ctx = await contextFor(r, a, boardId, board, actor, rowId, await people());
+    if (!ctx) continue;
+    await execute({ ...ctx, deleted: event.kind === "deleted" });
+    ran = true;
   }
+  return ran;
 }
 
 /** De subitems van een item (niet verwijderd). */

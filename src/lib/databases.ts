@@ -215,9 +215,10 @@ function protectedTargets(rules: BoardRule[]) {
 /** Automatiseringen van een bord laten reageren op een wijziging. Mag de wijziging zelf nooit laten mislukken. */
 async function fireItemEvent(user: CurrentUser, boardId: string, rowId: string, event: import("./automation-model").ItemEvent) {
   try {
-    await (await import("./automations")).onItemEvent({ boardId, rowId, actor: user, event });
+    return await (await import("./automations")).onItemEvent({ boardId, rowId, actor: user, event });
   } catch (e) {
     console.error("Automatiseringen uitvoeren mislukt:", e);
+    return true; // Een eerdere actie kan al zijn gelukt. Lees het item voor de zekerheid opnieuw.
   }
 }
 
@@ -1019,9 +1020,9 @@ export async function createRow(
     await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props), schema);
   }
   if (schema.board && !opts.quiet) {
-    await fireItemEvent(user, databaseId, row.id, { kind: "created", before: null, after: { title: row.title, props: (row.props as Props | null) ?? {} }, ...(viaForm ? { viaForm: true } : {}) });
+    const ran = await fireItemEvent(user, databaseId, row.id, { kind: "created", before: null, after: { title: row.title, props: (row.props as Props | null) ?? {} }, ...(viaForm ? { viaForm: true } : {}) });
     // Een automatisering kan het nieuwe item al hebben aangepast (eigenaar, status, groep): geef de stand van nu terug.
-    const now = await rowState(row.id);
+    const now = ran && await rowState(row.id);
     if (now) return { ...toRow({ ...row, ...now }), props: withOneDeadline(schema, redactProps(now.props, perms)) };
   }
   const created = toRow(row);
