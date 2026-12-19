@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { packBoard, packRelated } from "@/lib/board-transfer";
+import { MAX_TASK_CHIPS } from "@/lib/task-chip-model";
 import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
 import { changedList, listSnapshot } from "@/lib/list-snapshot";
 import { personalDatabases, type PersonalDatabases } from "@/lib/personal";
@@ -318,7 +319,7 @@ export async function makeActionItem(sourcePageId: string, line: { text: string;
 /** De live chips: hoe de taken er nu voor staan. */
 export async function taskChipsAction(ids: string[]) {
   const user = await requireUser();
-  return (await import("@/lib/action-items")).taskChips(user, z.array(id).max(200).parse(ids));
+  return (await import("@/lib/action-items")).taskChips(user, z.array(id).max(MAX_TASK_CHIPS).parse(ids));
 }
 
 /** Het menu achter #: borden en databases waar je een item op kunt zetten. */

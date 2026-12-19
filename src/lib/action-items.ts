@@ -4,6 +4,7 @@ import { and, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
 import { AccessError, batchPageAccess, getPageAccess, visibleTaskRows, type CurrentUser } from "./access";
+import { MAX_TASK_CHIPS, type TaskChipInfo } from "./task-chip-model";
 import { localParts } from "./automation-model";
 import { isRowOpen } from "./db-compute";
 import { dbSchemaSchema } from "./db-validation";
@@ -95,22 +96,9 @@ export async function createActionItem(user: CurrentUser, sourcePageId: string |
 // Live chips
 // ---------------------------------------------------------------------------------------------
 
-export type TaskChipInfo =
-  | { id: string; missing: true }
-  | {
-      id: string;
-      missing?: false;
-      title: string;
-      done: boolean;
-      status: { name: string; color: string; group: string } | null;
-      due: string | null;
-      database: { id: string; title: string };
-      editable: boolean;
-    };
-
 /** Hoe de taken achter de chips er nu voor staan. Wat je niet (meer) kunt zien of weg is, heet "missing". */
 export async function taskChips(user: CurrentUser, ids: string[]): Promise<TaskChipInfo[]> {
-  const unique = [...new Set(ids)].slice(0, 200);
+  const unique = [...new Set(ids)].slice(0, MAX_TASK_CHIPS);
   if (!unique.length) return [];
   const byId = await visibleTaskRows(user, unique);
   const parentIds = [...new Set([...byId.values()].map((r) => r.parentId))];

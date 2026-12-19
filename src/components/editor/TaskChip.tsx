@@ -1,72 +1,22 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Check } from "lucide-react";
-import { setTaskDone, taskChipsAction } from "@/app/actions";
-import type { TaskChipInfo } from "@/lib/action-items";
+import { setTaskDone } from "@/app/actions";
+import { getTaskChip, publishTaskChip, requestTaskChip, subscribeTaskChip } from "./task-chips";
 import { Chip, formatDay } from "@/components/database/cells";
 import type { Option } from "@/lib/db-model";
 
 /**
  * Live chip van een actiepunt in een notitie (4.4): vinkje, titel, status en deadline, altijd zoals het nu is.
- * Alle chips op het scherm halen hun gegevens samen op (één verzoek per 40 ms), opnieuw als het venster weer focus
+ * Alle chips op het scherm halen hun gegevens samen op (per 40 ms, maximaal 200 tegelijk), opnieuw als het venster weer focus
  * krijgt en elke minuut. Klik op de titel: het itempaneel.
  */
 
-const cache = new Map<string, TaskChipInfo>();
-const listeners = new Set<() => void>();
-let queued = new Set<string>();
-let timer: ReturnType<typeof setTimeout> | null = null;
-let version = 0;
-
-const emit = () => {
-  version++;
-  for (const l of listeners) l();
-};
-
-function request(ids: Iterable<string>) {
-  for (const id of ids) queued.add(id);
-  if (timer) return;
-  timer = setTimeout(async () => {
-    timer = null;
-    const batch = [...queued];
-    queued = new Set();
-    if (!batch.length) return;
-    try {
-      for (const info of await taskChipsAction(batch)) cache.set(info.id, info);
-      emit();
-    } catch {
-      /* volgende ronde opnieuw */
-    }
-  }, 40);
-}
-
-let watching = false;
-function watch() {
-  if (watching || typeof window === "undefined") return;
-  watching = true;
-  const refresh = () => {
-    if (document.visibilityState === "visible" && cache.size) request(cache.keys());
-  };
-  window.addEventListener("focus", refresh);
-  setInterval(refresh, 60_000);
-}
-
-function useTaskChip(id: string): TaskChipInfo | undefined {
-  useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => version,
-    () => 0,
-  );
-  useEffect(() => {
-    watch();
-    if (!cache.has(id)) request([id]);
-  }, [id]);
-  return cache.get(id);
+function useTaskChip(id: string) {
+  const subscribe = useCallback((listener: () => void) => subscribeTaskChip(id, listener), [id]);
+  return useSyncExternalStore(subscribe, () => getTaskChip(id), () => undefined);
 }
 
 export function TaskChip({ targetId, label }: { targetId: string; label: string }) {
@@ -94,11 +44,10 @@ export function TaskChip({ targetId, label }: { targetId: string; label: string 
   const toggle = async () => {
     if (!info || info.missing || !info.editable || busy) return;
     setBusy(true);
-    cache.set(targetId, { ...info, done: !done });
-    emit();
+    publishTaskChip({ ...info, done: !done });
     const r = await setTaskDone(targetId, !done).catch(() => ({ ok: false as const, error: "Het lukte niet. Probeer het opnieuw." }));
     if (!r.ok) window.alert(r.error);
-    request([targetId]);
+    requestTaskChip(targetId);
     setBusy(false);
   };
 
