@@ -697,7 +697,11 @@ export function useNotesController(props: NotesProps) {
   };
 
   const creating = useRef(false);
-  /** Nieuw item in de lijst die open staat. In een takencontext herkent de titel datums ("morgen", "vrijdag", "op vr", "3-12"). */
+  /**
+   * Nieuw item in de lijst die open staat. De titel herkent datums ("morgen", "vrijdag", "op vr", "3-12", "12 dec") en
+   * prioriteit ("!hoog", "!!") met dezelfde ontleding als overal (NT-1): een datum maakt het een to-do, ook in Alles en
+   * Postvak In. Alleen in een notitielijst blijft de tekst zoals je hem typt, want daar blijft het een notitie.
+   */
   const create = async (rawTitle: string, focus: "title" | "stay" | { openBody: () => boolean }, explicitDay?: string | null) => {
     if (creating.current) return false;
     const toTodo = isStatusList ? (srcByList(list) ?? null) : null;
@@ -707,9 +711,10 @@ export function useNotesController(props: NotesProps) {
       // Labels (#label) eerst, alleen in je Notities; dan herhaling ("elke maandag", "elke werkdag", …), dan datum en
       // prioriteit uit wat overblijft.
       const tagged = !toTodo && rawTitle ? parseQuickLabels(rawTitle) : { title: rawTitle, labels: [] as string[] };
-      const repeated = isTaskContext && tagged.title ? parseQuickRepeat(tagged.title, today) : null;
+      const readsDates = !(currentOption && listKind(currentOption) === "note");
+      const repeated = readsDates && tagged.title ? parseQuickRepeat(tagged.title, today) : null;
       const parsed: { title: string; day: string | null; priority?: Priority } = tagged.title
-        ? parseQuickAdd(repeated ? repeated.title : tagged.title, today, { dates: isTaskContext && !repeated })
+        ? parseQuickAdd(repeated ? repeated.title : tagged.title, today, { dates: readsDates && !repeated })
         : { title: tagged.title, day: null };
       if (repeated) parsed.day = repeated.day;
       const day = explicitDay ?? parsed.day ?? (list === "today" || list === "week" ? today : null);

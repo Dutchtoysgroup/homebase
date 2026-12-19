@@ -151,17 +151,25 @@ export function myWorkSections(tasks: Task[], today: string, planIds?: string[])
   }).filter((s, _i, all) => s.count > 0 || (s.key === "plan" && planIds !== undefined && all.some((x) => x.count > 0)));
 }
 
-/** De strook bovenaan: hoeveel is er te laat en hoeveel moet vandaag. */
-export function myWorkCounts(tasks: Task[], today: string) {
+/**
+ * De strook bovenaan: hoeveel is er te laat, hoeveel moet vandaag en hoeveel nog deze week. Eén telregel met de vakken
+ * (MW-15): de strook telt wat je in het vak ziet, dus ook de to-do's onder een item in dat vak, en niet wat je op Mijn
+ * dag hebt gezet (dat staat in zijn eigen vak). Zo zeggen "8 te laat" en "Te laat 8" hetzelfde.
+ */
+export function myWorkCounts(tasks: Task[], today: string, planIds?: string[]) {
   const counts = { overdue: 0, today: 0, restOfWeek: 0, items: 0, todos: 0 };
-  const sunday = addDays(weekStart(today), 6);
   for (const task of listed(tasks)) {
     if (task.kind === "item") counts.items++;
     else counts.todos++;
-    if (!task.day) continue;
-    if (task.day < today) counts.overdue++;
-    else if (task.day === today) counts.today++;
-    else if (task.day <= sunday) counts.restOfWeek++;
+  }
+  const sunday = addDays(weekStart(today), 6);
+  for (const s of myWorkSections(tasks, today, planIds)) {
+    if (s.key === "overdue") counts.overdue = s.count;
+    else if (s.key === "today") counts.today = s.count;
+    else if (s.key === "tomorrow" || s.key === "week" || s.key === "soon") {
+      // Een to-do onder een item hoort bij de dag van dat item.
+      for (const t of s.items) if (t.day && t.day <= sunday) counts.restOfWeek += 1 + (s.under[t.id]?.length ?? 0);
+    }
   }
   return counts;
 }

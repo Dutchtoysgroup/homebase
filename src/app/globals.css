@@ -2700,6 +2700,14 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 .mw-add input:not([type]) { flex: 1; min-width: 0; border: 0; background: transparent; box-shadow: none !important; height: 40px; padding: 0; text-overflow: ellipsis; }
 .mw-add .icon-btn { background: var(--primary); color: var(--primary-foreground); width: 30px; height: 30px; }
 .mw-add .icon-btn:disabled { background: var(--secondary); color: var(--muted-foreground); cursor: default; }
+/* Batch 1B: chip "Mijn dag" in het invoerveld (besluit 42) en een nieuwe rij die kort oplicht (MW-1). */
+.mw-add .mw-add-chip { gap: 4px; flex: none; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 500; }
+.mw-add .mw-add-chip svg { width: 12px; height: 12px; }
+.mw-add .mw-add-chip svg:last-child { opacity: .55; }
+.mw-add .mw-add-chip:hover svg:last-child, .mw-add .mw-add-chip:focus-visible svg:last-child { opacity: 1; }
+.mw-row.is-new { animation: mw-new-flash 2.2s var(--ease-spring); }
+@keyframes mw-new-flash { 0%, 40% { background: var(--accent); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .mw-row.is-new { animation: none; background: var(--accent); } }
 .mw-section { margin-bottom: 16px; }
 .mw-section h2 { margin: 0 0 6px; font-size: 15px; font-weight: 630; }
 .mw-section h2 button {
@@ -3879,6 +3887,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hb-capture-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .hb-capture img { max-width: 180px; max-height: 90px; border-radius: 6px; }
 .hb-capture input { max-width: 100%; }
+.hb-capture-hint { font-size: 12.5px; margin: -6px 0 0; }
 
 .mb-linked .mb-title a { display: block; padding: 6px 12px; text-decoration: underline; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mb-link-body { display: flex; gap: 14px; align-items: center; padding-inline: 8px; font-size: 13px; }

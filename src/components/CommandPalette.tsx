@@ -7,6 +7,7 @@ import { addDatabaseRow, boardsForNewItem, quickAddMyWork, quickAddNoteAction, q
 import { openItem } from "./ItemPanel";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
+import { dayLabel } from "@/lib/notes-model";
 import { recentBoards, type RecentBoard } from "@/lib/recent-boards";
 
 interface Item {
@@ -160,7 +161,9 @@ export function CommandPalette() {
         setBusy(false);
         return;
       }
-      showToast(t("palet.todoGemaakt"), { action: { label: t("palet.openen"), run: () => openItem(r.id) } });
+      // Dezelfde ontleding als Mijn werk (MW-17): "12 dec" en "!!" worden herkend; de melding zegt op welke dag.
+      const dag = r.day ? dayLabel(r.day, r.today).toLowerCase() : null;
+      showToast(dag ? t("invoer.paletTodoDag", { dag }) : t("palet.todoGemaakt"), { action: { label: t("palet.openen"), run: () => openItem(r.id) } });
       done();
     } catch {
       showToast(t("palet.mislukt"), { error: true });

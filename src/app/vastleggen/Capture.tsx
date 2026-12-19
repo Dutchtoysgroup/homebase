@@ -44,7 +44,7 @@ export function Capture() {
     try {
       const result = await captureAction(form);
       if (!result.ok) { setMessage(result.error); return; }
-      setMessage(result.warning || t("snel.klaar"));
+      setMessage(result.warning || result.saved || t("snel.klaar"));
       setSaved(result.url);
       if (!result.warning && desktop() && location.search === "?venster=1") window.close();
     } catch { setMessage(t("snel.fout")); }
@@ -55,7 +55,9 @@ export function Capture() {
     if (f && !busy && !saved) { e.preventDefault(); choose(f); }
   }} onKeyDown={e => {
     if (e.key === "Escape") cancel();
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !saved) { e.preventDefault(); void save(); }
+    // Enter bewaart, Shift+Enter is een nieuwe regel (NT-2). Ctrl/Cmd+Enter bewaart overal, ook buiten het tekstvak.
+    const inText = e.target instanceof HTMLTextAreaElement;
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && !saved && ((inText && !e.shiftKey && !e.altKey) || e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
   }}>
     <h1>{t("snel.titel")}</h1>
     {saved ? <>
@@ -68,7 +70,8 @@ export function Capture() {
           onClick={() => { setTarget(k); setMessage(""); }}>{t(`snel.${k}`)}</button>)}
       </div>
       <textarea className="pop-input" rows={5} autoFocus maxLength={5000} value={text} onChange={e => setText(e.target.value)}
-        placeholder={t("snel.plak")} aria-label={t("snel.plak")} />
+        placeholder={t("snel.plak")} aria-label={t("snel.plak")} aria-describedby="hb-capture-uitleg" />
+      <p id="hb-capture-uitleg" className="muted hb-capture-hint">{t("invoer.vastleggenUitleg")}</p>
       <div className="hb-capture-line">
         {file ? <>
           {preview && <img alt={t("snel.screenshot")} src={preview} />}

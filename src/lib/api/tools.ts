@@ -1280,7 +1280,8 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "quick_capture",
-    description: "Bewaar tekst, een link of een screenshot als privénotitie (note), to-do (todo) of zichtbare update op een item (item met itemId). imageBase64 is een PNG, JPEG of WebP zonder voorvoegsel.",
+    description:
+      "Bewaar tekst, een link of een screenshot als privénotitie (note), to-do (todo) of zichtbare update op een item (item met itemId). imageBase64 is een PNG, JPEG of WebP zonder voorvoegsel. Net als in de app leest de eerste regel datums en prioriteit (\"morgen\", \"vrijdag\", \"12 dec\", \"3-1\", \"!hoog\", \"!!\"): met een datum wordt het een to-do op die dag, ook als je note kiest; bij todo telt ook de prioriteit. parse: false bewaart de tekst precies zoals hij is. Het antwoord geeft kind (note of todo) en recognized (day en priority, of null).",
     input: captureInput,
     write: true,
     run: (user, input) => capture(user, input),
@@ -1288,8 +1289,13 @@ export const TOOLS: Tool[] = [
   tool({
     name: "add_task",
     description:
-      "Zet snel een taak erbij, eventueel op een dag: in je To Do als je die nog hebt, anders in de eerste takenlijst van je Notities. Met itemId hoort de to-do bij dat item op een bord (alleen jij ziet hem; op het bord verandert niets). Meer mogelijkheden (lijst, prioriteit, herinnering, herhalen): add_note.",
-    input: z.object({ title: z.string().min(1).max(300), day: day.optional(), itemId: uuid.optional().describe("Item op een bord waar deze to-do bij hoort") }),
+      "Zet snel een taak erbij, eventueel op een dag: in je To Do als je die nog hebt, anders in de eerste takenlijst van je Notities. Met itemId hoort de to-do bij dat item op een bord (alleen jij ziet hem; op het bord verandert niets). myDay: true zet een to-do zonder day ook op Mijn dag, zoals de invoer op Mijn werk doet. De titel wordt niet ontleed; wil je \"morgen !hoog\" laten herkennen, gebruik quick_capture. Meer mogelijkheden (lijst, prioriteit, herinnering, herhalen): add_note.",
+    input: z.object({
+      title: z.string().min(1).max(300),
+      day: day.optional(),
+      itemId: uuid.optional().describe("Item op een bord waar deze to-do bij hoort"),
+      myDay: z.boolean().optional().describe("Zonder day: zet de to-do ook op Mijn dag (vandaag)"),
+    }),
     write: true,
     run: async (user, i) => {
       if (i.itemId) {
@@ -1297,6 +1303,10 @@ export const TOOLS: Tool[] = [
         return { ok: true, id: r.id, item: r.item };
       }
       const r = await dbs.quickAddTodo(user, i.title.trim(), i.day ?? null);
+      if (i.myDay && !i.day) {
+        const plan = await (await import("@/lib/day-plan")).addToDayPlan(user, r.id);
+        return { ok: true, id: r.id, myDay: plan.ids.includes(r.id) };
+      }
       return { ok: true, id: r.id };
     },
   }),

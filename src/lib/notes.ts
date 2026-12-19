@@ -628,15 +628,15 @@ export async function subtasksForPage(user: CurrentUser, access: PageAccess): Pr
  * Een taak maken voor "snel iets erbij" (add_task, vroeger in je To Do): in je To Do als je die nog hebt, anders in de
  * eerste takenlijst van je Notities.
  */
-export async function quickAddTask(user: CurrentUser, title: string, day: string | null, markdown?: string) {
+export async function quickAddTask(user: CurrentUser, title: string, day: string | null, markdown?: string, priority?: PriorityName) {
   const p = await personalDatabases(user);
   if (p.todo) {
     const todo = await getDatabaseInfo(user, p.todo);
-    return addNote(user, { title, list: todo.title, deadline: day, markdown });
+    return addNote(user, { title, list: todo.title, deadline: day, markdown, priority });
   }
   const notes = await notesDatabaseFor(user);
   const list = defaultTaskList((await getDatabaseInfo(user, notes)).schema);
-  return addNote(user, { title, list: list?.name, deadline: day, markdown });
+  return addNote(user, { title, list: list?.name, deadline: day, markdown, priority });
 }
 
 // ---------------------------------------------------------------------------------------------
