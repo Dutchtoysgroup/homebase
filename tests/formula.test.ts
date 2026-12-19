@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluate, FormulaError, parseFormula, type FValue } from "@/lib/formula";
+import { evaluate, FormulaError, parseFormula, stampIn, type FValue } from "@/lib/formula";
 import { computeRows, nextIdNumber } from "@/lib/db-compute";
 import type { DbSchema, Row } from "@/lib/db-model";
 
@@ -161,6 +161,14 @@ describe("samentellingen over uitgerekende velden en verwijderde koppelingen (ge
 });
 
 describe("datums in formules: zomer- en wintertijd, en Nederlandse tijd op de server (gebied 5, groep G)", () => {
+  it("wisselt van tijdzone en hergebruikt geen eerdere datum", () => {
+    const now = new Date("2026-12-31T23:59:00Z");
+    expect(stampIn(now, "Europe/Amsterdam", true).start).toBe("2027-01-01T00:59");
+    expect(stampIn(new Date("2026-05-01T10:00:00Z"), "Europe/Amsterdam", false).start).toBe("2026-05-01");
+    expect(stampIn(now, "UTC", true).start).toBe("2026-12-31T23:59");
+    expect(stampIn(now, "Europe/Amsterdam", false).start).toBe("2027-01-01");
+  });
+
   const inTz = <T,>(tz: string, fn: () => T): T => {
     const old = process.env.TZ;
     process.env.TZ = tz;
