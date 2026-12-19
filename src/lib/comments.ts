@@ -8,7 +8,7 @@ import { AccessError, getPageAccess, getPageAccessCached, pageAudience, type Cur
 import { can } from "./permissions";
 import { decisionsForPage, type Decision } from "./decisions";
 import { t } from "./teksten";
-import { notify } from "./notifications";
+import { markReadOnPage, notify } from "./notifications";
 import { describeFileValue, isFileLink, parseFileRef, type DbSchema } from "./db-model";
 import { commentExcerpt } from "./comment-format";
 
@@ -184,13 +184,21 @@ export async function commentsForPage(user: CurrentUser, access: PageAccess): Pr
   };
 }
 
-/** Je hebt de updates van deze pagina gezien (4.5: "gezien door"). Het scherm roept dit aan, de API niet. */
-export async function markUpdatesSeen(user: CurrentUser, pageId: string) {
+/**
+ * Je hebt de updates van deze pagina gezien, of er zelf een geschreven (4.5: "gezien door"). Jouw meldingen over
+ * updates op deze pagina zijn dan ook gelezen (besluit 1, zie markReadOnPage). Het scherm roept dit aan, de API niet.
+ * Geeft terug hoeveel meldingen daardoor gelezen zijn.
+ */
+export async function markUpdatesSeen(user: CurrentUser, pageId: string): Promise<number> {
   await getPageAccess(user, pageId);
-  await db
-    .insert(updateReads)
-    .values({ pageId, userId: user.id })
-    .onConflictDoUpdate({ target: [updateReads.pageId, updateReads.userId], set: { seenAt: new Date() } });
+  const [, read] = await Promise.all([
+    db
+      .insert(updateReads)
+      .values({ pageId, userId: user.id })
+      .onConflictDoUpdate({ target: [updateReads.pageId, updateReads.userId], set: { seenAt: new Date() } }),
+    markReadOnPage(user, pageId, "updates"),
+  ]);
+  return read;
 }
 
 /** Een duimpje geven of weer weghalen. Geeft terug of je het nu geeft. */

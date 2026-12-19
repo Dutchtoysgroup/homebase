@@ -211,3 +211,48 @@ export async function markRead(user: CurrentUser, ids?: string[]) {
     .set({ readAt: new Date() })
     .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt), ids ? inArray(notifications.id, ids) : undefined));
 }
+
+/**
+ * Gelezen volgt wat je doet (besluit 1; IB-3, IB-4). Alleen jouw eigen meldingen, en alleen over die ene pagina of dat
+ * ene item: een subitem is een eigen pagina en houdt zijn meldingen. De mail en de samenvatting slaan gelezen meldingen
+ * over (notification-mail.ts, digest.ts), dus hierna komt er ook geen mail meer over.
+ *
+ * - "updates": je zag de updates (itempaneel, updates onder een pagina) of schreef er zelf een. Dan zijn de meldingen
+ *   over updates gelezen: een nieuwe update of antwoord ("comment") en een @-vermelding in een update.
+ * - "opened": je opende het item of de pagina. Dan zijn de meldingen "toegewezen" en "gedeeld met jou" gelezen.
+ * - Al het andere (wijzigingen, herinneringen, automatiseringen, vermeldingen in de tekst) blijft tot je het zelf leest.
+ *
+ * Alleen de app roept dit aan. Via de API en de MCP verandert "gelezen" alleen met mark_notifications_read en
+ * update_notification: een agent die leest of schrijft, wil niet zeggen dat jij het zag.
+ * Geeft terug hoeveel meldingen nu gelezen zijn, zodat het scherm de bel meteen kan bijwerken.
+ */
+export async function markReadOnPage(user: Pick<CurrentUser, "id">, pageId: string, what: "updates" | "opened"): Promise<number> {
+  const kinds =
+    what === "updates"
+      ? sql`(${notifications.kind} = 'comment' OR (${notifications.kind} = 'mention' AND (${notifications.details} ->> 'comment') = 'true'))`
+      : inArray(notifications.kind, ["assigned", "share"]);
+  const rows = await db
+    .update(notifications)
+    .set({ readAt: new Date() })
+    .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt), eq(notifications.pageId, pageId), kinds))
+    .returning({ id: notifications.id });
+  return rows.length;
+}
+
+/** "Bijgelezen" in de terugblik: jouw meldingen over precies de updates die daarin stonden. */
+export async function markReadForComments(user: Pick<CurrentUser, "id">, commentIds: string[]): Promise<number> {
+  if (!commentIds.length) return 0;
+  const rows = await db
+    .update(notifications)
+    .set({ readAt: new Date() })
+    .where(
+      and(
+        eq(notifications.userId, user.id),
+        isNull(notifications.readAt),
+        inArray(notifications.kind, ["comment", "mention"]),
+        inArray(sql<string>`${notifications.details} ->> 'commentId'`, commentIds),
+      ),
+    )
+    .returning({ id: notifications.id });
+  return rows.length;
+}
