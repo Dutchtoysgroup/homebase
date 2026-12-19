@@ -64,6 +64,23 @@ describe("herinneringen op items van een bord", () => {
     expect(await remindersOf(ik.id, item.id)).toHaveLength(1);
   });
 
+  it("onthoudt een verstuurd tijdstip per gebruiker, ook als het later expliciet om negen uur is gezet", async () => {
+    const item = await createRow(eigenaar, bord, { title: "Zelfde taak" });
+    await setReminder(ik, item.id, "2028-05-04");
+    const now = new Date("2028-05-04T07:00:00Z");
+    const runs = await Promise.all([runReminders(now, { send: null }), runReminders(now, { send: null })]);
+    expect(runs[0].sent + runs[1].sent).toBe(1);
+    await setReminder(ik, item.id, "2028-05-04T09:00");
+    await setReminder(eigenaar, item.id, "2028-05-04T09:00");
+    expect((await runReminders(now, { send: null })).sent).toBe(1);
+    expect(await remindersOf(ik.id, item.id)).toHaveLength(1);
+    expect(await remindersOf(eigenaar.id, item.id)).toHaveLength(1);
+    await setReminder(ik, item.id, "2028-05-04T09:01");
+    expect((await runReminders(now, { send: null })).sent).toBe(0);
+    expect((await runReminders(new Date("2028-05-05T07:01:00Z"), { send: null })).sent).toBe(1);
+    expect((await runReminders(new Date("2028-05-05T07:01:00Z"), { send: null })).sent).toBe(0);
+  });
+
   it("niet voor een item dat al klaar is", async () => {
     const item = await createRow(eigenaar, bord, { title: "Al gedaan", props: { [statusId]: klaar } });
     await setReminder(ik, item.id, "2026-12-09T10:00");
