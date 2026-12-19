@@ -306,7 +306,7 @@ export const TOOLS: Tool[] = [
         spaces: [sb.privateSpace, ...sb.teamSpaces].filter(Boolean).map((s) => space(s!)),
         sharedWithMe: sb.sharedWithMe.map((p) => ({ ...pageSummary(p), level: p.level })),
         favorites: sb.favorites.map(pageSummary),
-        recent: await access.recentPages(user, 10),
+        recent: await access.recentPages(sb, 10),
       };
     },
   }),

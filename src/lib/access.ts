@@ -562,8 +562,7 @@ const sidebarFor = cache(async (userId: string) => {
  * Recent bewerkte pagina's (geen databaserijen) in de ruimtes waar ik bij kan en in pagina's die met mij gedeeld
  * zijn, voor het overzicht. Met wie het het laatst aanpaste.
  */
-export async function recentPages(user: CurrentUser, limit = 8) {
-  const sidebar = await getSidebar(user);
+export async function recentPages(sidebar: Awaited<ReturnType<typeof getSidebar>>, limit = 8) {
   const spaceIds = [sidebar.privateSpace?.space.id, ...sidebar.teamSpaces.map((t) => t.space.id)].filter(Boolean) as string[];
   const sharedIds = sidebar.sharedWithMe.map((p) => p.id);
   if (!spaceIds.length && !sharedIds.length) return [];

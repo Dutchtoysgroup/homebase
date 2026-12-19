@@ -9,6 +9,7 @@ import {
   getSidebar,
   listTrash,
   movePage,
+  recentPages,
   restorePage,
   sharePage,
   trashPage,
@@ -56,6 +57,17 @@ describe("privé-ruimte en delen", () => {
     const plan = await createPage(liv, { spaceId: await privateSpaceId(liv), title: "Alleen lezen" });
     await sharePage(liv, plan.id, nikki.id, "edit");
     await expect(sharePage(nikki, plan.id, beheerder.id, "read")).rejects.toBeInstanceOf(AccessError);
+  });
+
+  it("gebruikt de ruimtes en afzonderlijk gedeelde pagina's van dezelfde zijbalk voor recent", async () => {
+    const gedeeld = await createPage(nikki, { spaceId: await privateSpaceId(nikki), title: "Fotografie" });
+    const eigen = await createPage(liv, { spaceId: await privateSpaceId(liv), title: "Script" });
+    const ander = await createPage(nikki, { spaceId: await privateSpaceId(nikki), title: "Persoonlijk" });
+    await sharePage(nikki, gedeeld.id, liv.id, "read");
+    const recent = await recentPages(await getSidebar(liv), 20);
+    expect(recent.find(p => p.id === gedeeld.id)?.spaceName).toBe("Gedeeld met mij");
+    expect(recent.find(p => p.id === eigen.id)?.spaceName).toBe("Privé");
+    expect(recent.some(p => p.id === ander.id)).toBe(false);
   });
 });
 
