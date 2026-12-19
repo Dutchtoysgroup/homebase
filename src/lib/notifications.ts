@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, pages, spaces, users } from "@/db/schema";
 import { batchPageAccess, type CurrentUser } from "./access";
@@ -190,7 +190,9 @@ export async function unreadPerTab(user: CurrentUser): Promise<Record<InboxTab, 
       saved: sql<number>`count(*) filter (where ${notifications.savedAt} is not null)::int`,
     })
     .from(notifications)
-    .where(eq(notifications.userId, user.id));
+    // Een gelezen melding telt alleen nog mee als die bewaard is.
+    // Beide deelverzamelingen hebben een eigen gedeeltelijke index.
+    .where(and(eq(notifications.userId, user.id), or(isNull(notifications.readAt), isNotNull(notifications.savedAt))));
   return { all: row?.all ?? 0, mentions: row?.mentions ?? 0, assigned: row?.assigned ?? 0, saved: row?.saved ?? 0 };
 }
 
