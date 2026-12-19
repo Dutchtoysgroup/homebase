@@ -37,6 +37,7 @@ import { PropError, readableProps, resolveProps } from "./props";
 import { computeRows } from "@/lib/db-compute";
 import { TIME_ZONE } from "@/lib/automation-model";
 import * as focusModel from "@/lib/focus-model";
+import { LAB_FASES, LAB_FLAGS } from "@/lib/labs-model";
 
 /**
  * Alles wat een gebruiker in Homebase kan, als tools. Eén register voor de MCP (/api/mcp en de DTG Platform-MCP)
@@ -69,6 +70,13 @@ const target = {
   spaceId: uuid.optional().describe("Of in de wortel van deze ruimte (zonder beide: je privé-ruimte)"),
 };
 const person = z.string().min(1).describe("Collega: id, e-mailadres of naam");
+const labFlag = z.enum(LAB_FLAGS).describe(`Functie in Homebase Labs: ${LAB_FLAGS.join(", ")}`);
+
+/** Homebase Labs zoals in Instellingen: wat voor jou aan staat of wat je zelf hebt uitgezet. */
+async function labsView(user: CurrentUser) {
+  const { mijnLabsVoor } = await import("@/lib/labs");
+  return (await mijnLabsVoor(user)).map((l) => ({ flag: l.flag, name: l.naam, description: l.uitleg, on: l.aan, turnedOffByMe: l.zelfUitgezet }));
+}
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
@@ -219,12 +227,12 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_settings",
-    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken; Mijn werk en meldingen tonen ze altijd), theme en colorScheme (licht of donker, en het kleurschema), notificationMail (welke meldingen ook per mail komen) en notificationPush (welke als push- of desktopmelding komen).",
+    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken; Mijn werk en meldingen tonen ze altijd), theme en colorScheme (licht of donker, en het kleurschema), notificationMail (welke meldingen ook per mail komen), notificationPush (welke als push- of desktopmelding komen) en labs (de functies uit Homebase Labs die je uitprobeert: on = staat aan, turnedOffByMe = je hebt hem zelf uitgezet; leeg als je nergens aan meedoet).",
     input: z.object({}),
     write: false,
     run: async (user) => {
       const mail = await import("@/lib/notification-mail");
-      return { ...(await (await import("@/lib/settings")).getSettings(user)), notificationMail: await mail.getNotificationMail(user), notificationPush: await mail.getNotificationPush(user) };
+      return { ...(await (await import("@/lib/settings")).getSettings(user)), notificationMail: await mail.getNotificationMail(user), notificationPush: await mail.getNotificationPush(user), labs: await labsView(user) };
     },
   }),
   tool({
@@ -278,15 +286,24 @@ export const TOOLS: Tool[] = [
         .object(Object.fromEntries(["mention", "comment", "assigned", "share", "space", "automation", "change"].map((k) => [k, z.boolean().optional()])) as Record<"mention" | "comment" | "assigned" | "share" | "space" | "automation" | "change", z.ZodOptional<z.ZodBoolean>>)
         .optional()
         .describe("Meldingen per mail (gebundeld: pas als je ze 10 minuten niet in Homebase zag, hoogstens één mail per kwartier), per soort aan of uit: mention (@), comment (updates en antwoorden), assigned, share, space, automation (standaard aan) en change (wijzigingen op gevolgde pagina's, standaard uit)"),
+      labs: z
+        .partialRecord(labFlag, z.boolean())
+        .optional()
+        .describe("Homebase Labs voor jezelf, per functie: false = voor mij uitzetten, true = weer aanzetten. Weer aanzetten kan alleen als je tester bent of de functie voor iedereen aan staat; zelf aanzetten waar je niet voor gekozen bent, kan niet (dat doet een beheerder)."),
     }),
     write: true,
-    run: async (user, { notificationMail, notificationPush, ...rest }) => {
+    run: async (user, { notificationMail, notificationPush, labs, ...rest }) => {
+      if (labs) {
+        const { zelfUitzetten } = await import("@/lib/labs");
+        for (const [flag, on] of Object.entries(labs)) if (on !== undefined) await zelfUitzetten(user, flag, { weerAan: on });
+      }
       const settings = await (await import("@/lib/settings")).setSettings(user, rest);
       const mail = await import("@/lib/notification-mail");
       return {
         ...settings,
         notificationMail: notificationMail ? await mail.setNotificationMail(user, notificationMail) : await mail.getNotificationMail(user),
         notificationPush: notificationPush ? await mail.setNotificationPush(user, notificationPush) : await mail.getNotificationPush(user),
+        labs: await labsView(user),
       };
     },
   }),
@@ -2191,11 +2208,11 @@ export const TOOLS: Tool[] = [
   // --- Beheer (alleen beheerders) ---------------------------------------------------------------
   tool({
     name: "admin_overview",
-    description: "Beheer: alle gebruikers (naam, e-mail, beheerder, actief), de teams waar je zelf lid van bent en het beheerlog. Geen inzage in privé-pagina's of in ruimtes waar je niet voor bent uitgenodigd.",
+    description: "Beheer: alle gebruikers (naam, e-mail, beheerder, actief), de teams waar je zelf lid van bent, het beheerlog en Homebase Labs (per functie de fase, de testers, wie hem zelf uitzette en bij hoeveel collega's hij aan staat). Geen inzage in privé-pagina's of in ruimtes waar je niet voor bent uitgenodigd.",
     input: z.object({}),
     write: false,
     adminOnly: true,
-    run: async (user) => admin.adminOverview(user),
+    run: async (user) => ({ ...(await admin.adminOverview(user)), labs: await (await import("@/lib/labs")).labsOverzicht(user) }),
   }),
   tool({
     name: "admin_usage",
@@ -2251,7 +2268,37 @@ export const TOOLS: Tool[] = [
     adminOnly: true,
     run: async (user, i) => (await import("@/lib/test-users")).createTestUser(user, i),
   }),
+  tool({
+    name: "admin_set_lab",
+    description:
+      "Beheer: zet een functie in Homebase Labs aan of uit. fase: uit (niemand), testers (alleen de testers) of iedereen (iedereen behalve wie hem zelf uitzette). testers vervangt de lijst testers (id, e-mailadres of naam; ook testgebruikers, zodat je met Bekijk als beide toestanden ziet). uit vervangt de lijst van wie hem voor zichzelf uitzette. Wat je weglaat, blijft. Komt in het beheerlog. Geeft de nieuwe stand terug.",
+    input: z.object({
+      flag: labFlag,
+      fase: z.enum(LAB_FASES).optional(),
+      testers: z.array(person).max(500).optional(),
+      uit: z.array(person).max(500).optional(),
+    }),
+    write: true,
+    adminOnly: true,
+    run: async (user, i) => {
+      const labs = await import("@/lib/labs");
+      const ids = async (refs?: string[]) => (refs ? Promise.all(refs.map(labPersonId)) : undefined);
+      await labs.zetLab(user, i.flag, { fase: i.fase, testers: await ids(i.testers), uit: await ids(i.uit) });
+      return (await labs.labsOverzicht(user)).find((l) => l.flag === i.flag);
+    },
+  }),
 ];
+
+/** Een gebruiker voor Labs: een collega of een testgebruiker (die staan niet in list_colleagues), op id, e-mail of naam. */
+async function labPersonId(ref: string): Promise<string> {
+  const all = await db.select({ id: users.id, email: users.email, name: users.name }).from(users).where(eq(users.active, true));
+  const n = ref.trim().toLowerCase();
+  const byId = all.find((u) => u.id === ref) ?? all.find((u) => u.email.toLowerCase() === n);
+  if (byId) return byId.id;
+  const named = all.filter((u) => u.name.trim().toLowerCase() === n);
+  if (named.length === 1) return named[0].id;
+  throw new AccessError(named.length ? `Meerdere collega's heten "${ref}"; gebruik het e-mailadres of id.` : `Collega "${ref}" niet gevonden.`);
+}
 
 export function toolsFor(user: CurrentUser): Tool[] {
   return TOOLS.filter((t) => (!t.adminOnly || user.isAdmin) && (t.name !== "admin_usage" || usageEnabled()));
