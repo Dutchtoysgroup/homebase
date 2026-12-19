@@ -2730,15 +2730,70 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 .mw-overdue h2 .muted { color: inherit; background: var(--c-red-bg); }
 .mw-today h2 button, .mw-today .mw-day { color: var(--accent-foreground); }
 .mw-today h2 .muted { background: var(--accent); color: inherit; }
-.mw-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); }
-.mw-row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 9px 12px; border-bottom: 1px solid var(--hairline); }
+/* Eén rijsysteem (F1, docs/ux-visie.md 3.1; src/components/Rij.tsx). Vaste vakken als CSS-grid: vinkje, titel met
+   context, status, datum, acties. Een leeg vak of een knop die pas bij hover verschijnt, houdt zijn ruimte: datums
+   staan in elke rij op dezelfde plek en er verspringt niets bij hover, laden of een tijdelijke rij (MW-4, MW-6).
+   Eén tikdoelmaat --tik, 44px op een touchscherm (MOB-1). Een lijst kiest zijn vakken met grid-template-*. */
+:root { --tik: 28px; }
+@media (pointer: coarse) { :root { --tik: 44px; } }
+.rij-lijst { container: rij / inline-size; }
+.rij {
+  --rij-vink: 18px; --rij-status: 112px; --rij-datum: 96px; --rij-acties: calc(3 * var(--tik) + 8px);
+  position: relative; display: grid; align-items: center; column-gap: 8px;
+  grid-template-columns: var(--rij-vink) minmax(0, 1fr) var(--rij-status) var(--rij-datum) var(--rij-acties);
+  grid-template-areas: "vink hoofd status datum acties";
+}
+.rij > .rij-vink { grid-area: vink; justify-self: center; }
+.rij > .rij-hoofd { grid-area: hoofd; min-width: 0; display: grid; gap: 2px; }
+.rij > .rij-status { grid-area: status; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rij > .rij-status.chip { display: inline-block; line-height: 22px; }
+.rij > :is(.rij-datum, .rij-datum-plek) { grid-area: datum; justify-self: end; }
+.rij > .rij-acties { grid-area: acties; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
+.rij > .rij-onder { grid-column: 1 / -1; min-width: 0; }
+.rij-acties > .icon-btn { width: var(--tik); min-width: var(--tik); height: var(--tik); padding: 0; flex: none; }
+.rij-datum {
+  font-size: 12.5px; line-height: 18px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); white-space: nowrap;
+  text-align: right; padding: 2px 6px; margin: -2px -6px; border-radius: 6px;
+}
+button.rij-datum { border: 0; background: none; font-family: inherit; font-weight: inherit; cursor: pointer; }
+.rij-datum.is-late { color: var(--c-red-fg); font-weight: 600; }
+/* Op een touchscherm: het vinkje in een vak van --tik breed, en tikbaar over dat hele vak. */
+@media (pointer: coarse) {
+  .rij { --rij-vink: 32px; }
+  .rij > .rij-vink { position: relative; }
+  .rij > .rij-vink::after { content: ""; position: absolute; left: 50%; top: 50%; width: var(--tik); height: var(--tik); transform: translate(-50%, -50%); }
+  /* Ook de datum die (nog) geen knop is: een rij wordt niet hoger als hij klaar is (MW-6). */
+  .rij > .rij-datum { min-height: var(--tik); display: inline-flex; align-items: center; justify-content: flex-end; }
+}
+.rij > .rij-datum-plek.icon-btn { width: var(--tik); min-width: var(--tik); height: var(--tik); padding: 0; }
+/* Smal: datum en menu rechts naast de titel, de status rechts eronder; de titel krijgt de rest van de breedte. */
+@container rij (max-width: 600px) {
+  .rij {
+    --rij-acties: var(--tik); column-gap: 8px;
+    grid-template-columns: var(--rij-vink) minmax(0, 1fr) auto var(--rij-acties);
+    grid-template-areas: "vink hoofd datum acties" "vink hoofd status status";
+  }
+  .rij > .rij-status { justify-self: end; margin-top: 2px; }
+}
+.rij-skelet .skeleton { margin: 0; }
+.rij-skelet .rij-hoofd > .skeleton { height: 13px; margin: 3.5px 0; }
+.rij-skelet .rij-hoofd > .skeleton + .skeleton { height: 11px; margin: 3.5px 0; }
+.rij-skelet-vink { width: 17px; height: 17px; border-radius: 50%; border: 1.6px solid var(--hairline); }
+.rij-skelet-status { width: 84px; height: 22px; border-radius: 6px; }
+.rij-skelet-datum { width: 46px; height: 12px; }
+
+.mw-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); container: rij / inline-size; }
+.mw-row { padding: 9px 12px; border-bottom: 1px solid var(--hairline); }
 .mw-row:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .mw-row:last-child { border-bottom: 0; border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 .mw-row:hover { background: color-mix(in oklch, var(--secondary) 50%, var(--card)); }
-.mw-row > .chip { max-width: 30%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mw-row .tt-check { margin-right: 3px; }
 .mw-row .mw-title { font-size: 14px; font-weight: 570; }
 .mw-row .mw-meta:empty { display: none; }
+/* De context blijft één regel van vaste hoogte (ook met een chip), zodat rijen even hoog zijn. */
+.mw-row .mw-meta { min-height: 22px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.mw-row .mw-meta > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mw-row .mw-meta > .mw-fold { flex: none; }
+@media (pointer: coarse) { .mw-row:not(.is-nested) { padding-left: 4px; } }
 @container work (max-width: 880px) {
   .mw-layout { grid-template-columns: minmax(0, 1fr); }
   .mw-side { position: static; }
@@ -2749,13 +2804,6 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
   .mw-headline { margin-bottom: 16px; }
   .mw-strip { display: grid; grid-template-columns: auto 1fr; column-gap: 22px; }
   .mw-stat { font-size: 12px; }
-  .mw-row:not(.is-nested) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 4px 8px; padding: 10px; }
-  .mw-row > .mw-main { grid-column: 2; grid-row: 1; }
-  .mw-row > .mw-add-todo { grid-column: 3; grid-row: 1; }
-  .mw-row > .mw-menu { grid-column: 4; grid-row: 1; }
-  .mw-row > .chip { grid-column: 2; max-width: 100%; justify-self: start; }
-  .mw-row > .mw-day { grid-column: 3 / -1; }
-  .mw-row > :is(.mw-sub, .mw-finish) { grid-column: 1 / -1; margin-left: 20px; }
   .mw-bar .mw-filters { flex-wrap: wrap; }
   .mw-filters button { gap: 4px; padding-inline: 0; font-size: 13px; }
   .mw-section h2 button { min-height: 40px; }
@@ -2771,29 +2819,27 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 .mw-parent { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-foreground); }
 .mw-parent svg { width: 12px; height: 12px; }
 .mw-nostatus { opacity: .8; }
-.mw-day { font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); white-space: nowrap; min-width: 56px; text-align: right; }
-.mw-day.late { color: var(--c-red-fg); font-weight: 600; }
 /* Naam aanpassen in de rij en het menu achter de puntjes (1.50). */
 .mw-title-input { font: inherit; font-weight: 500; height: 26px; padding: 0 6px; margin: -3px 0 -3px -7px; border: 1px solid var(--ring, var(--border)); border-radius: 6px; background: var(--background); min-width: 0; }
-.mw-row .mw-menu, .mw-row .mw-add-todo { opacity: 0; }
-.mw-row:hover > .mw-menu, .mw-row:hover > .mw-add-todo, .mw-row > .mw-menu:focus-visible, .mw-row > .mw-add-todo:focus-visible, .mw-row > .mw-menu[aria-expanded="true"] { opacity: 1; }
-@media (hover: none) { .mw-row .mw-menu, .mw-row .mw-add-todo { opacity: 1; } }
+/* Knoppen die pas bij hover verschijnen, houden hun plek in het actievak (F1); alles staat ook in het menu. */
+.mw-row > .rij-acties > *, .mw-row > .mw-day-add { opacity: 0; }
+.mw-row:hover > .rij-acties > *, .mw-row:hover > .mw-day-add, .mw-row > .rij-acties > :is(:focus-visible, [aria-expanded="true"]), .mw-row > .mw-day-add:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+@media (hover: none) { .mw-row > .rij-acties > *, .mw-row > .mw-day-add { opacity: 1; } }
 /* To-do's bij een item (1.50): jouw to-do's onder het item, ingesprongen. */
 .mw-for-item { color: var(--muted-foreground); text-decoration: none; }
 .mw-for-item:hover { text-decoration: underline; }
 .mw-fold { display: inline-flex; align-items: center; gap: 3px; border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; color: var(--muted-foreground); cursor: pointer; }
 .mw-fold:hover { color: var(--foreground); }
 .mw-fold svg { width: 13px; height: 13px; }
-.mw-sub { flex-basis: 100%; list-style: none; margin: 2px 0 -4px 30px; padding: 0 0 0 12px; border-left: 2px solid var(--hairline); }
-.mw-sub .mw-row { padding: 5px 4px 5px 0; border-bottom: 0; gap: 10px; }
+.mw-sub { list-style: none; margin: 9px 0 -4px 28px; padding: 0 0 0 12px; border-left: 2px solid var(--hairline); }
+.mw-sub .mw-row { padding: 5px 0; border-bottom: 0; }
 .mw-sub .mw-row:hover { background: none; }
-.mw-sub .mw-row:hover > .mw-menu { opacity: 1; }
 .mw-sub .mw-title { font-weight: 400; font-size: 14px; }
-.mw-subadd svg { width: 15px; height: 15px; color: var(--muted-foreground); flex: none; }
-.mw-subadd input { flex: 1; min-width: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; height: 26px; padding: 0; font-size: 14px; }
+.mw-subadd svg { grid-area: vink; justify-self: center; width: 15px; height: 15px; color: var(--muted-foreground); flex: none; }
+.mw-subadd input { grid-column: hoofd-start / acties-end; min-width: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; height: 26px; padding: 0; font-size: 14px; }
 .mw-head .mw-head-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; color: var(--muted-foreground); }
 .mw-head .mw-head-icon svg { width: 15px; height: 15px; }
-.mw-head .mw-add-todo { opacity: 1; }
+.mw-head > .rij-acties > .mw-add-todo { opacity: 1; }
 /* Notities & taken: de to-do hoort bij een item (1.50). */
 .tt-item-btn .tt-reminder-label { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tt-for-item-line { display: flex; align-items: center; gap: 5px; margin: -2px 0 10px; font-size: 13px; }
@@ -2840,7 +2886,7 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 
 /* R38: afvinken raakt anderen of laat subitems open */
 /* Afvinken in Mijn werk: afronden als…, of annuleren / archiveren. Labels in één kolom, keuzes ernaast. */
-.mw-finish { flex-basis: 100%; display: grid; grid-template-columns: max-content 1fr; column-gap: 12px; row-gap: 6px; margin-left: 34px; padding: 10px 8px 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--secondary); font-size: 13px; }
+.mw-finish { display: grid; grid-template-columns: max-content 1fr; column-gap: 12px; row-gap: 6px; margin: 9px 0 0 28px; padding: 10px 8px 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--secondary); font-size: 13px; }
 .mw-finish-row { display: contents; }
 .mw-finish-label { align-self: center; color: var(--muted-foreground); font-size: 12.5px; text-align: right; }
 .mw-finish-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
@@ -3781,30 +3827,29 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-row .tt-check:not(:disabled):hover, .mw-row .tt-check:not(:disabled):focus-visible { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
 
 /* Mijn dag (1.60) */
-.mw-grip { display: inline-grid; place-items: center; width: 14px; margin: 0 -6px 0 -10px; color: var(--muted-foreground); cursor: grab; opacity: 0; }
+.mw-grip { position: absolute; left: 0; top: 0; bottom: 0; display: grid; place-items: center; width: 12px; color: var(--muted-foreground); cursor: grab; opacity: 0; }
 .mw-grip svg { width: 14px; height: 14px; }
 .mw-row:hover > .mw-grip { opacity: .7; }
 .mw-row.is-dragging { opacity: .45; }
 .mw-row.mw-drop-before, .mw-plan-end.mw-drop-before { box-shadow: inset 0 2px 0 var(--primary); }
 .mw-plan-end { list-style: none; height: 10px; }
-.mw-row .mw-plan-btn, .mw-row .mw-day-add { opacity: 0; }
-.mw-row:hover > .mw-plan-btn, .mw-row:hover > .mw-day-add, .mw-row > .mw-plan-btn:focus-visible, .mw-row > .mw-day-add:focus-visible, .mw-row > .mw-day-add[aria-expanded="true"] { opacity: 1; }
 .mw-plan-btn svg, .mw-day-add svg { width: 15px; height: 15px; }
 .mw-plan-btn:hover { color: var(--c-yellow-fg); }
-.mw-day-btn { border: 0; background: none; font: inherit; padding: 2px 6px; margin: -2px -6px; border-radius: 6px; cursor: pointer; }
 .mw-day-btn:hover, .mw-day-btn[aria-expanded="true"] { background: var(--hover); color: var(--foreground); }
-.mw-day-btn.late:hover { color: var(--c-red-fg); }
+.mw-day-btn.is-late:hover { color: var(--c-red-fg); }
 .mw-plan-icon { color: var(--c-yellow-fg); }
 .mw-plan-hint { font-size: 12.5px; margin: -4px 0 8px 2px; }
 .mw-plan-empty { list-style: none; padding: 14px 16px; border: 1.5px dashed var(--hairline-strong); border-radius: 10px; color: var(--muted-foreground); font-size: 13.5px; }
 .mw-plan-empty.is-drop, .mw-section.mw-plan.is-drop .mw-list { border-color: var(--primary); background: color-mix(in oklch, var(--primary) 6%, transparent); }
 .mw-carry { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--c-yellow-bg); font-size: 13.5px; }
 .mw-carry svg { width: 16px; height: 16px; color: var(--c-yellow-fg); }
-@container work (max-width: 570px) {
-  .mw-row > .mw-grip, .mw-row > .mw-plan-btn { display: none; }
-  .mw-row > .mw-day-btn, .mw-row > .mw-day-add { grid-column: 3 / -1; justify-self: end; opacity: 1; }
+@container rij (max-width: 600px) {
+  .mw-row > .mw-grip, .mw-row .mw-plan-btn, .mw-row:not(.mw-head) .mw-add-todo { display: none; }
+  .mw-row > .mw-day-add { opacity: 1; }
+  /* Liever twee regels titel dan een afgekapte (NT-15). */
+  .mw-row .mw-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 }
-@media (hover: none) { .mw-row > .mw-grip, .mw-row > .mw-plan-btn { display: none; } .mw-row .mw-day-add { opacity: 1; } }
+@media (hover: none) { .mw-row > .mw-grip, .mw-row .mw-plan-btn { display: none; } }
 
 /* Deadline verzetten (1.60) */
 .deadline-picker .menu-item { display: flex; width: 100%; align-items: center; }
@@ -3848,8 +3893,6 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-finished-day { display: inline-flex; align-items: center; gap: 8px; }
 @container work (max-width: 570px) {
   .mw-views { flex-wrap: wrap; }
-  .mw-row.is-finished:not(.is-nested) { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .mw-row.is-finished > .mw-day { grid-column: 3; grid-row: 1; }
 }
 
 .board-materials { font-size: 14px; padding-block: 4px; }

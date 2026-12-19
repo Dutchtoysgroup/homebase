@@ -18,7 +18,8 @@ import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from 
 import { useListSnapshot } from "@/components/useListSnapshot";
 import type { ListSnapshot } from "@/lib/list-snapshot";
 import type { Task } from "@/lib/databases";
-import { dayLabel, parseQuickAdd, shortDay } from "@/lib/notes-model";
+import { parseQuickAdd } from "@/lib/notes-model";
+import { dagInfo, dayClass, formatDay } from "@/lib/datum";
 import { bucketOf, myWorkCounts, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
 import { addDays } from "@/lib/db-model";
 import { carryOver, nudgeInPlan, placeInPlan, planIdsFor, removeFromPlan, type DayPlan } from "@/lib/day-plan-model";
@@ -308,7 +309,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     const r = await rescheduleMyWork(t.id, day).catch(() => null);
     if (!r?.ok) showToast(r?.error ?? tx("verzetten.nietGelukt"), { error: true });
     else if (undo) {
-      showToast(tx("verzetten.gezet", { titel: t.title || "Naamloos", dag: day === today ? tx("datum.vandaag").toLowerCase() : shortDay(day) }), before ? {
+      showToast(tx("verzetten.gezet", { titel: t.title || "Naamloos", dag: formatDay(day, { today, inZin: true }) }), before ? {
         action: { label: "Ongedaan maken", run: () => void reschedule({ ...t, day }, before, false) },
       } : undefined);
     }
@@ -387,7 +388,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       if (adding.current === 0) reload(false);
     }
     const where = result.planned ? tx("invoer.opMijnDag")
-      : result.day ? tx("invoer.opDag", { dag: dayLabel(result.day, today).toLowerCase() })
+      : result.day ? tx("invoer.opDag", { dag: formatDay(result.day, { today, inZin: true }) })
         : under ? tx("invoer.bijItem", { item: under.title || "Naamloos" }) : tx("invoer.zonderDatum");
     showToast(where, {
       actions: [
@@ -439,10 +440,10 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     if (!todos.length && !isAdding) return null;
     if (folded.has(itemId) && !isAdding) return null;
     return (
-      <ul className="mw-sub" aria-label={itemTitle}>
+      <ul className="mw-sub rij-onder" aria-label={itemTitle}>
         {todos.map((t) => row(t, true))}
         {isAdding && (
-          <li className="mw-row mw-subadd">
+          <li className="rij mw-row mw-subadd is-nested">
             <Plus aria-hidden />
             <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               autoFocus
@@ -500,13 +501,14 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   const row = (t: Task, isNested = false, under: Task[] = [], subtasks = 0, inPlan = false, defer = false) => {
     // Nog onderweg naar de server: de rij staat er, maar menu, datum en slepen komen pas als hij is opgeslagen.
     const temp = t.id.startsWith(TEMP);
+    const day = dagInfo(t.day, { today, time: t.time });
     return (
     <WorkRow
       key={t.id}
       defer={defer}
       data-row={t.id}
       aria-busy={temp || undefined}
-      className={`mw-row kind-${t.kind}` + (isNested ? " is-nested" : "") + (inPlan && dropBefore === t.id ? " mw-drop-before" : "") + (dragging === t.id ? " is-dragging" : "") + (fresh === t.id ? " is-new" : "")}
+      className={`rij mw-row kind-${t.kind}` + (isNested ? " is-nested" : "") + (inPlan && dropBefore === t.id ? " mw-drop-before" : "") + (dragging === t.id ? " is-dragging" : "") + (fresh === t.id ? " is-new" : "")}
       onDragOver={inPlan ? (e) => {
         if (!e.dataTransfer.types.includes(PLAN_DRAG)) return;
         e.preventDefault();
@@ -536,7 +538,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
         )}
         <button
           type="button"
-          className={"tt-check" + (t.kind === "item" ? " square" : "")}
+          className={"tt-check rij-vink" + (t.kind === "item" ? " square" : "")}
           aria-label={`${t.title || "Naamloos"} afvinken`}
           disabled={!t.canEdit}
           title={temp ? tx("invoer.bezig") : t.canEdit ? (t.kind === "item" ? "Afvinken: de status gaat naar klaar" : "Afvinken") : "Je mag dit item niet aanpassen"}
@@ -544,7 +546,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
         >
           {ready && <Check aria-hidden />}
         </button>
-        <div className="mw-main">
+        <div className="mw-main rij-hoofd">
           {editing === t.id ? (
             <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               className="mw-title-input"
@@ -585,21 +587,22 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             </div>
           )}
         </div>
-        {t.kind === "item" && (t.statusName ? <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip c-gray mw-nostatus">{tx("mijnWerk.geenStatus")}</span>)}
+        {t.kind === "item" && (t.statusName ? <span className={`chip rij-status c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip rij-status c-gray mw-nostatus">{tx("mijnWerk.geenStatus")}</span>)}
+        {/* Klaar of nog niet opgebouwd: dezelfde maat en plek (MW-6), alleen de klare rij is een knop. */}
         {ready && t.canEdit ? (
           <DeadlinePicker
             label={`${tx("verzetten.titel")}: ${t.title || "Naamloos"}`}
-            triggerClassName={t.day ? "mw-day mw-day-btn" + (t.day < today ? " late" : "") : "icon-btn mw-day-add"}
-            trigger={t.day ? <>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</> : <CalendarPlus aria-label={tx("verzetten.toevoegen")} />}
+            triggerClassName={t.day ? `${dayClass(day)} mw-day mw-day-btn` : "icon-btn mw-day-add rij-datum-plek"}
+            trigger={t.day ? day?.text : <CalendarPlus aria-label={tx("verzetten.toevoegen")} />}
             current={t.day}
             today={today}
             note={t.kind === "item" ? tx("verzetten.teamUitleg") : undefined}
             onPick={(day) => void reschedule(t, day)}
           />
         ) : (
-          t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>
+          day && <span className={`${dayClass(day)} mw-day`}>{day.text}</span>
         )}
-        {ready && <>
+        <div className="rij-acties">{ready && <>
           {t.kind === "item" && addButton(t.id, t.title)}
           {!inPlan && (
             <button type="button" className="icon-btn mw-plan-btn" title={tx("mijnDag.zetten")} aria-label={`${tx("mijnDag.zetten")}: ${t.title || "Naamloos"}`} onClick={() => planIt(t)}>
@@ -622,7 +625,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             onAddTodo={() => startAdding(t.id)}
             onLink={(item) => void link(t, item)}
           />
-        </>}
+        </>}</div>
         {confirming?.id === t.id && (
           <FinishPanel
             title={t.title || "Naamloos"}
@@ -740,16 +743,16 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
                 {s.items.map((t) => row(t, false, s.under[t.id] ?? [], s.subtasks[t.id], isPlan, !isPlan && !firstRows.has(t.id)))}
                 {isPlan && s.count > 0 && dragging && <li className={"mw-plan-end" + (dropBefore === null ? " mw-drop-before" : "")} aria-hidden />}
                 {s.heads.map((h) => (
-                  <li key={h.id} className="mw-row mw-head">
-                    <span className="mw-head-icon" aria-hidden><Link2 /></span>
-                    <div className="mw-main">
+                  <li key={h.id} className="rij mw-row mw-head">
+                    <span className="mw-head-icon rij-vink" aria-hidden><Link2 /></span>
+                    <div className="mw-main rij-hoofd">
                       <ItemLink id={h.id} className="mw-title">{h.title}</ItemLink>
                       <div className="mw-meta">
                         <span className="muted">{tx("mijnWerk.itemKopje")}</span>
                         {foldButton(h.id, s.under[h.id]?.length ?? 0)}
                       </div>
                     </div>
-                    {addButton(h.id, h.title)}
+                    <div className="rij-acties">{addButton(h.id, h.title)}</div>
                     {nested(h.id, h.title, s.under[h.id] ?? [])}
                   </li>
                 ))}
@@ -907,7 +910,7 @@ function FinishPanel({ title, message, choices, onDone, onClose, onArchive, onCa
   return (
     <div
       ref={ref}
-      className="mw-finish"
+      className="mw-finish rij-onder"
       role="group"
       aria-label={tx("afvinken.titelVan", { titel: title })}
       onKeyDown={(e) => {
@@ -992,11 +995,11 @@ function FinishedWork({ tasks, today, byDay, error, empty }: { tasks: Task[]; to
             {items.map((t) => {
               const time = t.finishedAt ? clock.format(new Date(t.finishedAt)) : null;
               return (
-                <li key={t.id} className={`mw-row kind-${t.kind} is-finished`}>
-                  <span className={"tt-check is-done" + (t.kind === "item" ? " square" : "")} aria-hidden>
+                <li key={t.id} className={`rij mw-row kind-${t.kind} is-finished`}>
+                  <span className={"tt-check is-done rij-vink" + (t.kind === "item" ? " square" : "")} aria-hidden>
                     <Check />
                   </span>
-                  <div className="mw-main">
+                  <div className="mw-main rij-hoofd">
                     <ItemLink id={t.id} className="mw-title">{t.title || "Naamloos"}</ItemLink>
                     <div className="mw-meta">
                       {t.parentTitle && <span className="mw-parent"><CornerDownRight aria-hidden /> {t.parentTitle}</span>}
@@ -1007,8 +1010,9 @@ function FinishedWork({ tasks, today, byDay, error, empty }: { tasks: Task[]; to
                       {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
                     </div>
                   </div>
-                  {t.kind === "item" && t.statusName && <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span>}
-                  {time && <span className="mw-day" title={tx("mijnWerk.klaarOm", { tijd: time })}>{time}</span>}
+                  {t.kind === "item" && t.statusName && <span className={`chip rij-status c-${t.statusColor ?? "gray"}`}>{t.statusName}</span>}
+                  {time && <span className="rij-datum mw-day" title={tx("mijnWerk.klaarOm", { tijd: time })}>{time}</span>}
+                  <span className="rij-acties" />
                 </li>
               );
             })}
