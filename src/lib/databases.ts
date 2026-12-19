@@ -205,6 +205,12 @@ async function boardPerms(user: CurrentUser, databaseId: string, schema: DbSchem
   return { perms: resolveBoardPerms(rules, user.id, can.manage(level)), rules };
 }
 
+/** Wie het bord beheert ziet alle items. Lees de regels zelf alleen voor beheer en schemabewerkingen. */
+async function itemPerms(user: CurrentUser, databaseId: string, schema: DbSchema, level: Parameters<typeof can.manage>[0]) {
+  if (!schema.board || can.manage(level)) return NO_LIMITS;
+  return resolveBoardPerms(await loadBoardRules(databaseId), user.id, false);
+}
+
 /** Kolommen en groepen met een regel: die richt alleen iemand met volledige toegang anders in. */
 function protectedTargets(rules: BoardRule[]) {
   return {
@@ -428,8 +434,8 @@ export async function hasDefaultTemplate(user: CurrentUser, databaseId: string):
 export async function notePreviews(user: CurrentUser, databaseId: string): Promise<Record<string, string>> {
   const access = await getPageAccessCached(user, databaseId);
   const fullSchema = parseSchema(access.page);
-  const [{ perms }, found] = await Promise.all([
-    boardPerms(user, databaseId, fullSchema, access.level),
+  const [perms, found] = await Promise.all([
+    itemPerms(user, databaseId, fullSchema, access.level),
     db.select({ id: pages.id, props: visibilityProps(fullSchema), preview: previewText })
       .from(pages)
       .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt), ne(pages.searchText, "")))
@@ -458,7 +464,7 @@ export interface BoardTableData {
 async function loadDatabaseInfo(user: CurrentUser, databaseId: string) {
   const { page, level } = await getPageAccess(user, databaseId);
   const full = parseSchema(page);
-  const { perms } = await boardPerms(user, databaseId, full, level);
+  const perms = await itemPerms(user, databaseId, full, level);
   const schema = redactSchema(full, perms);
   const canEdit = can.edit(level) && !page.deletedAt;
   const info = { id: page.id, title: page.title, schema, canEditSchema: canEdit && (!schema.locked || can.manage(level)) };
@@ -591,8 +597,8 @@ export async function getGroupRows(user: CurrentUser, databaseId: string, groupI
   const fullSchema = parseSchema(access.page);
   const gp = fullSchema.board?.groupProperty;
   if (!gp) throw new AccessError("Dit is geen bord.");
-  const [{ perms }, raw] = await Promise.all([
-    boardPerms(user, databaseId, fullSchema, access.level),
+  const [perms, raw] = await Promise.all([
+    itemPerms(user, databaseId, fullSchema, access.level),
     rowsOf(databaseId, { schema: fullSchema, groupId }),
   ]);
   if (!perms.manage && perms.hiddenGroups.has(groupId)) return { rows: [] as Row[], commentCounts: {} as Record<string, number> };
@@ -671,9 +677,9 @@ export async function getDatabaseChanges(user: CurrentUser, databaseId: string, 
   const skip = skippedGroups(fullSchema, opts);
   const groups = skip.size ? rowGroups(databaseId, fullSchema) : null;
   const query = db.select({ ...rowColumns, deletedAt: pages.deletedAt, archive: groups?.group ?? sql<string>`''` }).from(pages);
-  const [{ cursor, total: active }, { perms }, changed] = await Promise.all([
+  const [{ cursor, total: active }, perms, changed] = await Promise.all([
     makeCursor(databaseId, { count: !skip.size }),
-    boardPerms(user, databaseId, fullSchema, access.level),
+    itemPerms(user, databaseId, fullSchema, access.level),
     query
       .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), sql`${pages.changedAt} > ${from.toISOString()}`)),
   ]);
@@ -936,7 +942,7 @@ async function checkRelations(user: CurrentUser, schema: DbSchema, props: Props)
     if (p.type !== "relation" || !p.relation || !Array.isArray(ids) || !ids.length) continue;
     const target = await getPageAccessCached(user, p.relation.databaseId);
     const targetSchema = await loadSchema(p.relation.databaseId);
-    const { perms } = await boardPerms(user, p.relation.databaseId, targetSchema, target.level);
+    const perms = await itemPerms(user, p.relation.databaseId, targetSchema, target.level);
     const found = await db
       .select({ id: pages.id, props: pages.props })
       .from(pages)
@@ -989,7 +995,7 @@ export async function createRow(
   const schema = "dbSchema" in access.page ? parseSchema(access.page) : await loadSchema(databaseId);
   const given = cleanProps(schema, input.props ?? {});
   // Een formulier vraagt alleen wat de maker erin zette; rechten per kolom gelden daar niet.
-  const perms = viaForm || can.manage(access.level) ? NO_LIMITS : (await boardPerms(user, databaseId, schema, access.level)).perms;
+  const perms = viaForm ? NO_LIMITS : await itemPerms(user, databaseId, schema, access.level);
   asAccessError(() => checkItemChange(schema, perms, given, null));
   const props = withDefaults(schema, given);
   // Bord: een nieuw item zonder groep komt in de eerste groep die je mag aanpassen.
@@ -1070,7 +1076,7 @@ export async function updateRow(
   if (schema.board) {
     // Rechten op het bord zelf (niet op het item): een gedeeld item maakt je geen beheerder van het bord.
     const boardAccess = await getPageAccess(user, access.page.parentId!);
-    const { perms } = await boardPerms(user, access.page.parentId!, schema, boardAccess.level);
+    const perms = await itemPerms(user, access.page.parentId!, schema, boardAccess.level);
     asAccessError(() => checkItemChange(schema, perms, patchProps, groupOf(schema, access.page.props as Props | null)));
   }
   await checkRelations(user, schema, patchProps);
@@ -1119,7 +1125,7 @@ export async function deleteRow(user: CurrentUser, rowId: string) {
 export async function deletedRows(user: CurrentUser, databaseId: string) {
   const access = await getPageAccess(user, databaseId);
   const schema = parseSchema(access.page);
-  const { perms } = await boardPerms(user, databaseId, schema, access.level);
+  const perms = await itemPerms(user, databaseId, schema, access.level);
   const rows = await db
     .select({ id: pages.id, title: pages.title, deletedAt: pages.deletedAt, props: visibilityProps(schema) })
     .from(pages)
@@ -1136,7 +1142,7 @@ export async function restoreRow(user: CurrentUser, rowId: string) {
   const dbAccess = await requirePageLevel(user, row.parentId, can.edit);
   const schema = parseSchema(dbAccess.page);
   if (schema.board) {
-    const { perms } = await boardPerms(user, row.parentId, schema, dbAccess.level);
+    const perms = await itemPerms(user, row.parentId, schema, dbAccess.level);
     const group = groupOf(schema, row.props as Props | null);
     if (group && perms.readOnlyGroups.has(group)) throw new AccessError("Je mag items in deze groep niet terugzetten.");
   }
@@ -1186,7 +1192,7 @@ async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: strin
       },
     ),
   ]);
-  const perms = full.board ? (await boardPerms(user, dbId, full, dbLevel)).perms : NO_LIMITS;
+  const perms = await itemPerms(user, dbId, full, dbLevel);
   const schema = redactSchema(full, perms);
   const rawProps = (access.page.props as Props | null) ?? {};
   const redactedProps = withOneDeadline(schema, redactProps(rawProps, perms));
@@ -1777,7 +1783,7 @@ export async function relationTargets(user: CurrentUser) {
 export async function databaseScope(user: CurrentUser, databaseId: string) {
   const access = await getPageAccess(user, databaseId);
   const schema = parseSchema(access.page);
-  const { perms } = await boardPerms(user, databaseId, schema, access.level);
+  const perms = await itemPerms(user, databaseId, schema, access.level);
   return { schema, perms, level: access.level };
 }
 
