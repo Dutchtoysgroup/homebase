@@ -481,6 +481,15 @@ describe("notities en taken: server, API en MCP", () => {
     await updateRow(collega, job2.id, { title: "Copy schrijven (v2)" });
   });
 
+  it("voegt een snelle taak in een oudere werkplek toe aan To Do en laat de kalender apart", async () => {
+    const me = await upsertUserFromLogin({ entraOid: null, email: `nt-oud-${stamp}@test.local`, name: "To Do" });
+    const { todo, calendar } = await legacyWorkplace(me, { calendar: true });
+    await runTool(me, "add_task", { title: "Boodschappen", day: "2030-01-02" });
+    await addNote(me, { title: "Afspraak", list: "Kalender en taken", deadline: "2030-01-03" });
+    expect((await getDatabase(me, todo)).rows.map(r => r.title)).toEqual(["Boodschappen"]);
+    expect((await getDatabase(me, calendar!)).rows.map(r => r.title)).toEqual(["Afspraak"]);
+  });
+
   it("nieuwe werkplek zonder To Do: add_task, my_tasks, complete_task en reschedule_task werken met Notities & taken", async () => {
     const u = await upsertUserFromLogin({ entraOid: null, email: `nt-nieuw28-${stamp}@test.local`, name: "Nieuw" });
     const me: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };

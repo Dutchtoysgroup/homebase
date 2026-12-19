@@ -489,36 +489,49 @@ export function defaultTaskList(schema: DbSchema) {
   return noteListProperty(schema, notesViewOf(schema))?.options?.find((o) => listKind(o) === "task") ?? null;
 }
 
+type NewNote = {
+  title: string;
+  list?: string;
+  deadline?: string | null;
+  markdown?: string;
+  pinned?: boolean;
+  priority?: PriorityName;
+  reminder?: string | null;
+  repeat?: string | null;
+  databaseId?: string;
+  /** Labels op naam (#35); nieuwe komen erbij. Alleen in je Notities. */
+  labels?: string[];
+  /** Een subtaak maken onder deze taak (#36). */
+  parentId?: string;
+};
+
 /** Notitie of taak maken, zoals snel toevoegen op het scherm (lijst op naam, je To Do of Kalender). */
-export async function addNote(
-  user: CurrentUser,
-  input: {
-    title: string;
-    list?: string;
-    deadline?: string | null;
-    markdown?: string;
-    pinned?: boolean;
-    priority?: PriorityName;
-    reminder?: string | null;
-    repeat?: string | null;
-    databaseId?: string;
-    /** Labels op naam (#35); nieuwe komen erbij. Alleen in je Notities. */
-    labels?: string[];
-    /** Een subtaak maken onder deze taak (#36). */
-    parentId?: string;
-  },
-) {
+export function addNote(user: CurrentUser, input: NewNote) {
+  return createNote(user, input, false);
+}
+
+/** 'Snel iets erbij' kiest je oude To Do of anders de eerste takenlijst in Notities. */
+export function quickAddTask(user: CurrentUser, title: string, day: string | null, markdown?: string) {
+  return createNote(user, { title, deadline: day, markdown }, true);
+}
+
+async function createNote(user: CurrentUser, input: NewNote, defaultTask: boolean) {
   if (input.parentId) return addSubtask(user, input.parentId, input);
   // Een herhalende taak heeft een deadline nodig; zonder is dat vandaag.
   if (input.repeat && !input.deadline) input = { ...input, deadline: localToday() };
   const databaseId = await notesDatabaseFor(user, input.databaseId);
-  const data = await getDatabaseInfo(user, databaseId);
-  const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
-  const wanted = input.list?.trim().toLowerCase();
+  const [data, personal] = await Promise.all([
+    getDatabaseInfo(user, databaseId),
+    !input.databaseId && (defaultTask || input.list?.trim()) ? personalDatabases(user) : null,
+  ]);
+  const [todo, calendar] = await Promise.all([
+    personal?.todo ? getDatabaseInfo(user, personal.todo) : null,
+    personal?.calendar && !(defaultTask && personal.todo) ? getDatabaseInfo(user, personal.calendar) : null,
+  ]);
+  const list = defaultTask ? (todo?.title ?? defaultTaskList(data.schema)?.name) : input.list;
+  const wanted = list?.trim().toLowerCase();
+  const ownDb = wanted && [todo, calendar].find(d => d?.title.toLowerCase() === wanted);
   let row: { id: string };
-  const personal = input.databaseId ? null : await personalDatabases(user);
-  const own = wanted && personal ? await Promise.all([personal.todo, personal.calendar].filter((x): x is string => Boolean(x)).map((id) => getDatabaseInfo(user, id))) : [];
-  const ownDb = own.find((d) => wanted === (d.title || "").toLowerCase());
   if (ownDb) {
     if (input.labels?.length) throw new AccessError("Labels kunnen alleen in je Notities, niet in je To Do of Kalender.");
     const date = statusDueProperty(ownDb.schema);
@@ -526,8 +539,9 @@ export async function addNote(
     const extra = extraProps(schema, input);
     row = await createRow(user, ownDb.id, { title: input.title, props: { ...(date && input.deadline ? { [date.id]: deadlineValue(input.deadline) } : {}), ...extra } });
   } else {
+    const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
     const opt = wanted && wanted !== "postvak in" ? listProp?.options?.find((o) => o.name.toLowerCase() === wanted) : undefined;
-    if (wanted && wanted !== "postvak in" && !opt) throw new AccessError(`Lijst "${input.list}" bestaat niet. Maak hem eerst met manage_note_lists.`);
+    if (wanted && wanted !== "postvak in" && !opt) throw new AccessError(`Lijst "${list}" bestaat niet. Maak hem eerst met manage_note_lists.`);
     const needsTask = Boolean(input.deadline) || listKind(opt) === "task";
     const labels = input.labels?.length ? labelNames(input.labels) : undefined;
     const schema = await ensureNoteFields(user, data, [
@@ -626,21 +640,6 @@ export async function subtasksForPage(user: CurrentUser, access: PageAccess): Pr
   if (parentId && (await rowExists(databaseId, parentId))) return null;
   const items = notesItems(schema, notesViewOf(schema), await rowsLinkedTo(databaseId, parentProp.id, page.id));
   return { items: items.sort((a, b) => a.createdAt.localeCompare(b.createdAt)), canEdit };
-}
-
-/**
- * Een taak maken voor "snel iets erbij" (add_task, vroeger in je To Do): in je To Do als je die nog hebt, anders in de
- * eerste takenlijst van je Notities.
- */
-export async function quickAddTask(user: CurrentUser, title: string, day: string | null, markdown?: string) {
-  const p = await personalDatabases(user);
-  if (p.todo) {
-    const todo = await getDatabaseInfo(user, p.todo);
-    return addNote(user, { title, list: todo.title, deadline: day, markdown });
-  }
-  const notes = await notesDatabaseFor(user);
-  const list = defaultTaskList((await getDatabaseInfo(user, notes)).schema);
-  return addNote(user, { title, list: list?.name, deadline: day, markdown });
 }
 
 // ---------------------------------------------------------------------------------------------
