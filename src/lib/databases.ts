@@ -937,18 +937,25 @@ async function notifyAssigned(user: CurrentUser, rowId: string, databaseId: stri
 
 /** Relaties alleen naar bestaande rijen in de gekoppelde database, en alleen als jij die database kunt lezen. */
 async function checkRelations(user: CurrentUser, schema: DbSchema, props: Props) {
+  const targets = new Map<string, { column: string; ids: string[] }[]>();
   for (const p of schema.properties) {
     const ids = props[p.id];
     if (p.type !== "relation" || !p.relation || !Array.isArray(ids) || !ids.length) continue;
-    const target = await getPageAccessCached(user, p.relation.databaseId);
-    const targetSchema = await loadSchema(p.relation.databaseId);
-    const perms = await itemPerms(user, p.relation.databaseId, targetSchema, target.level);
+    const columns = targets.get(p.relation.databaseId) ?? [];
+    columns.push({ column: p.id, ids: ids as string[] });
+    targets.set(p.relation.databaseId, columns);
+  }
+  for (const [databaseId, columns] of targets) {
+    const { page, level } = await getPageAccessCached(user, databaseId);
+    const targetSchema = parseSchema(page);
+    const perms = await itemPerms(user, databaseId, targetSchema, level);
+    const ids = [...new Set(columns.flatMap(c => c.ids))];
     const found = await db
-      .select({ id: pages.id, props: pages.props })
+      .select({ id: pages.id, props: visibilityProps(targetSchema) })
       .from(pages)
-      .where(and(inArray(pages.id, ids as string[]), eq(pages.parentId, p.relation.databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
-    const ok = new Set(found.filter((f) => canSeeRow(targetSchema, perms, f.props as Props | null)).map((f) => f.id));
-    props[p.id] = (ids as string[]).filter((id) => ok.has(id));
+      .where(and(inArray(pages.id, ids), eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)));
+    const ok = new Set(found.filter((f) => canSeeRow(targetSchema, perms, f.props)).map((f) => f.id));
+    for (const c of columns) props[c.column] = c.ids.filter((id) => ok.has(id));
   }
 }
 

@@ -134,6 +134,22 @@ describe("borden met rechten (database)", () => {
     expect(await notePreviews(nikki, boardId)).toEqual({ [secretItem]: "Vertrouwelijk" });
   });
 
+  it("controleert twee relaties naar hetzelfde bord met behoud van kolom, volgorde en groepsrechten", async () => {
+    const spaceId = (await getSidebar(liv)).privateSpace!.space.id;
+    const { id } = await createDatabase(liv, { spaceId }, { title: "Uitvoering", template: "bord" });
+    const { schema: source } = await getDatabaseInfo(liv, id);
+    await saveSchema(liv, id, { ...source, properties: [...source.properties,
+      { id: "a", name: "Vorig", type: "relation", relation: { databaseId: boardId } },
+      { id: "b", name: "Volgend", type: "relation", relation: { databaseId: boardId } },
+    ] });
+    const other = await createRow(sven, boardId, { title: "Extra campagne" });
+    const row = await createRow(liv, id, { props: {
+      a: [other.id, secretItem, openItem], b: [openItem, other.id, secretItem],
+    } });
+    expect(row.props.a).toEqual([other.id, openItem]);
+    expect(row.props.b).toEqual([openItem, other.id]);
+  });
+
   it("de itempagina toont geen verborgen kolommen en markeert alleen-lezen kolommen", async () => {
     const ctx = (await getRowContext(liv, openItem))!;
     expect(ctx.schema.properties.map((p) => p.id)).not.toContain(ids.status);
