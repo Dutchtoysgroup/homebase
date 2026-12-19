@@ -912,8 +912,6 @@ export async function listColleagues() {
     .orderBy(asc(users.name));
 }
 
-export const listColleaguesCached = cache(listColleagues);
-
 export async function childPages(pageId: string) {
   return db
     .select(treeColumns)

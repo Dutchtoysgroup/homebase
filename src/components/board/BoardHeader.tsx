@@ -10,7 +10,6 @@ import type { BoardOwnerInfo } from "@/lib/board-owner";
 import type { BoardChecklist } from "@/lib/board-checklist";
 import { ChecklistChip } from "./BoardChecklist";
 import { STALE_DAYS } from "@/lib/board-owner-model";
-import type { Level } from "@/lib/permissions";
 import { Popover } from "@/components/database/Popover";
 import { TitleEditor } from "@/components/TitleEditor";
 import { FavoriteButton } from "@/components/PageToggles";
@@ -37,8 +36,8 @@ export interface BoardHeaderProps {
   /** Null als het bord in de prullenbak staat. */
   owner: BoardOwnerInfo | null;
   follow: BoardFollowLevel;
-  /** Alleen bij volledige toegang: wie het bord apart gedeeld heeft, en met wie je het nog kunt delen. */
-  share: { grants: { userId: string; name: string; level: Level }[]; teamGrants?: { name: string; icon: string | null }[]; colleagues: { id: string; name: string }[] } | null;
+  /** Alleen bij volledige toegang: wie het bord afzonderlijk kan zien. De volledige keuzelijst komt bij het openen van Delen. */
+  share: { grants: { userId: string; name: string }[]; teamGrants?: { name: string; icon: string | null }[] } | null;
   /** De overstapchecklist (fase 7), als het bord er een heeft. */
   checklist?: BoardChecklist | null;
 }

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { AccessError, breadcrumbPages, childPages, getPageAccessCached, getSidebar, getUserCached, listColleaguesCached, listGrants, listTeamGrants } from "@/lib/access";
+import { AccessError, breadcrumbPages, childPages, getPageAccessCached, getSidebar, getUserCached, listGrants, listTeamGrants } from "@/lib/access";
 import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { newDatabase, newPage, newPageFromTemplate, restore, trash } from "@/app/actions";
@@ -87,11 +87,10 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   if (editable && !isDatabase && pendingTemplate(page.content)) {
     await fillTemplate(user, page.id).catch((e) => console.error("Sjabloonpagina vullen mislukt", page.id, e));
   }
-  const [docMeta, children, grants, colleagues, sidebar, owner, database, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, subtasks, visibleAncestors, archiveInfo] = await Promise.all([
+  const [docMeta, children, grants, sidebar, owner, database, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, subtasks, visibleAncestors, archiveInfo] = await Promise.all([
     isDatabase ? Promise.resolve(null) : loadDocWithMeta(user, page.id),
     childPages(page.id),
     manageable ? listGrants(page.id) : Promise.resolve([]),
-    boardPage && manageable && !page.deletedAt ? listColleaguesCached() : Promise.resolve([]),
     getSidebar(user),
     space.kind === "private" && space.ownerId && space.ownerId !== user.id
       ? db.query.users.findFirst({ where: eq(users.id, space.ownerId), columns: { name: true } })
@@ -211,7 +210,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
               owner: ownerInfo,
               checklist,
               follow: followLevel,
-              share: manageable && !page.deletedAt ? { grants: grants.map((g) => ({ userId: g.userId, name: g.name, level: g.level })), teamGrants: teamGrants.map((g) => ({ name: g.name, icon: g.icon })), colleagues: colleagues.filter((c) => c.id !== user.id).map((c) => ({ id: c.id, name: c.name })) } : null,
+              share: manageable && !page.deletedAt ? { grants: grants.map((g) => ({ userId: g.userId, name: g.name })), teamGrants: teamGrants.map((g) => ({ name: g.name, icon: g.icon })) } : null,
             }}
           />
         ) : dbData ? (
