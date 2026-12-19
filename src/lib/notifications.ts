@@ -65,11 +65,37 @@ export async function notify(input: {
         })),
       )
       .returning({ id: notifications.id, userId: notifications.userId });
+    // Inbox naar nul (T2, besluit 8): stond er iets over dit item op later met "of eerder als er iets gebeurt", dan
+    // komt dat nu terug, met wie er iets deed. Los van de flag, zodat uitzetten altijd veilig is.
+    if (input.pageId) await laterTerugBijActiviteit(targets, input.pageId, input.actor.id, input.kind);
     // Ook als pushmelding op telefoon en computer (R23). Niet wachten: de actie zelf hoeft daar niet op te wachten.
     void import("./push").then((m) => m.pushNotifications(made)).catch((e) => console.error("Pushmelding mislukt", e));
   } catch (e) {
     console.error("Melding maken mislukt", e);
   }
+}
+
+/**
+ * "Of eerder als er iets gebeurt" (Inbox naar nul, T2): meldingen van deze mensen over deze pagina die op later staan
+ * met ofEerder, komen terug als ongelezen, met `terugOm: "activiteit"`, wie het was en wat voor melding. mailedAt
+ * blijft staan: daar komt geen mail meer over (de nieuwe melding zelf volgt de gewone regels).
+ */
+async function laterTerugBijActiviteit(userIds: string[], pageId: string, actorId: string, kind: NotificationKind) {
+  if (!userIds.length) return;
+  await db
+    .update(notifications)
+    .set({
+      readAt: null,
+      details: sql`(coalesce(${notifications.details}, '{}'::jsonb) - 'later' - 'terugOm' - 'terugOp' - 'terugTot' - 'terugWie' - 'terugSoort') || jsonb_strip_nulls(jsonb_build_object('terugOm', 'activiteit', 'terugOp', ${new Date().toISOString()}::text, 'terugWie', (select ${users.name} from ${users} where ${users.id} = ${actorId}), 'terugSoort', ${kind}::text))`,
+    })
+    .where(
+      and(
+        inArray(notifications.userId, userIds),
+        eq(notifications.pageId, pageId),
+        isNotNull(notifications.readAt),
+        sql`${notifications.details} -> 'later' ->> 'ofEerder' = 'true'`,
+      ),
+    );
 }
 
 export interface NotificationItem {
