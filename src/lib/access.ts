@@ -331,10 +331,10 @@ export async function breadcrumbPages(user: CurrentUser, { ancestors, viaSpace }
  * uit dezelfde query als de rechtencheck. Geef nooit een schema van een geweigerde pagina
  * of een bovenliggende database mee. */
 export async function batchDatabaseAccess(user: CurrentUser, ids: string[]) {
-  const { levels, byRoot } = await resolvePageBatch(user, ids);
+  const { levels, byId } = await resolvePageBatch(user, ids);
   const allowed = new Map<string, { level: Level; dbSchema: unknown }>();
   for (const [id, level] of levels) {
-    const root = byRoot.get(id)?.[0];
+    const root = byId.get(id);
     if (root?.kind === "database" && root.db_schema) allowed.set(id, { level, dbSchema: root.db_schema });
   }
   return allowed;
@@ -345,13 +345,13 @@ async function resolvePageBatch(user: CurrentUser, pageIds: string[]) {
   const levels = new Map<string, Level>();
 
   type BatchRow = {
-    root_id: string;
+    requested: boolean;
     id: string;
+    parent_id: string | null;
     kind: PageMeta["kind"];
     db_schema: unknown;
     props: unknown;
     api_blocked: boolean;
-    depth: number;
     grant_level: GrantLevel | null;
     s_kind: Space["kind"] | null;
     s_owner_id: string | null;
@@ -359,41 +359,48 @@ async function resolvePageBatch(user: CurrentUser, pageIds: string[]) {
     s_api_blocked: boolean | null;
     membership_level: Level | null;
   };
-  const byRoot = new Map<string, BatchRow[]>();
-  if (!unique.length || !user.active) return { levels, byRoot };
+  const byId = new Map<string, BatchRow>();
+  if (!unique.length || !user.active) return { levels, byId };
+  // Veel meldingen en zoekresultaten hebben hetzelfde bovenliggende bord.
+  // Doorloop per diepte alleen unieke pagina's en stuur elk schema één keer mee.
   const rows = await db.execute<BatchRow>(sql`
     WITH RECURSIVE chain AS (
-      SELECT p.id AS root_id, p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.api_blocked, 0 AS depth
-        FROM app_homebase.pages p
+      SELECT p.id, p.parent_id, 0 AS depth FROM app_homebase.pages p
        WHERE p.id IN (${sql.join(unique.map((id) => sql`${id}::uuid`), sql`, `)})
-      UNION ALL
-      SELECT c.root_id, p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.api_blocked, c.depth + 1
-        FROM app_homebase.pages p
-        JOIN chain c ON p.id = c.parent_id
+      UNION
+      SELECT p.id, p.parent_id, c.depth + 1
+        FROM app_homebase.pages p JOIN chain c ON p.id = c.parent_id
        WHERE c.depth < 100
+    ), needed AS (
+      SELECT id, bool_or(depth = 0) AS requested FROM chain GROUP BY id
     )
-    SELECT c.root_id, c.id, c.kind, c.db_schema, c.props, c.api_blocked, c.depth,
+    SELECT n.requested, p.id, p.parent_id, p.kind, p.api_blocked,
+           CASE WHEN p.kind = 'database' THEN p.db_schema END AS db_schema,
+           CASE WHEN p.kind = 'row' THEN p.props END AS props,
            g.level AS grant_level,
            s.kind AS s_kind, s.owner_id AS s_owner_id, s.deleted_at AS s_deleted_at, s.api_blocked AS s_api_blocked,
            sm.level AS membership_level
-      FROM chain c
-      LEFT JOIN LATERAL (SELECT e.level FROM app_homebase.effective_page_grants e WHERE e.page_id = c.id AND e.user_id = ${user.id}) g ON true
-      LEFT JOIN app_homebase.spaces s ON c.depth = 0 AND s.id = c.space_id
-      LEFT JOIN app_homebase.space_members sm ON c.depth = 0 AND sm.space_id = c.space_id AND sm.user_id = ${user.id}
-     ORDER BY c.root_id, c.depth`);
-
-  for (const r of rows) {
-    const list = byRoot.get(r.root_id);
-    if (list) list.push(r);
-    else byRoot.set(r.root_id, [r]);
-  }
+      FROM needed n JOIN app_homebase.pages p ON p.id = n.id
+      LEFT JOIN app_homebase.effective_page_grants g ON g.page_id = p.id AND g.user_id = ${user.id}
+      LEFT JOIN app_homebase.spaces s ON n.requested AND s.id = p.space_id
+      LEFT JOIN app_homebase.space_members sm ON n.requested AND sm.space_id = p.space_id AND sm.user_id = ${user.id}
+     ORDER BY p.id`);
+  for (const r of rows) byId.set(r.id, r);
 
   const pendingBoardChecks: { rootId: string; boardId: string; boardSchema: unknown; rowProps: unknown; level: Level }[] = [];
   const api = viaApi();
 
-  for (const [rootId, chain] of byRoot) {
-    const first = chain[0];
-    if (!first.s_kind || first.s_deleted_at) continue;
+  for (const [rootId, first] of byId) {
+    if (!first.requested || !first.s_kind || first.s_deleted_at) continue;
+    // Net als getPageAccess: hooguit 100 ouders, ook als er meer in de set zitten.
+    const chain = [first];
+    let parentId = first.parent_id;
+    while (parentId && chain.length <= 100) {
+      const parent = byId.get(parentId);
+      if (!parent) break;
+      chain.push(parent);
+      parentId = parent.parent_id;
+    }
     if (api && (first.s_api_blocked || chain.some((c) => c.api_blocked))) continue;
     const spaceInput = { user, space: { kind: first.s_kind, ownerId: first.s_owner_id }, membership: first.membership_level ?? null };
     const grants = chain.filter((c) => c.grant_level).map((c) => ({ pageId: c.id, level: c.grant_level! }));
@@ -425,15 +432,16 @@ async function resolvePageBatch(user: CurrentUser, pageIds: string[]) {
       list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: r.editors ?? null });
       rulesByBoard.set(r.pageId, list);
     }
+    const byBoard = new Map(boardIds.map(id => [id, resolveBoardPerms(rulesByBoard.get(id) ?? [], user.id, false)]));
     for (const item of pendingBoardChecks) {
-      const perms = resolveBoardPerms(rulesByBoard.get(item.boardId) ?? [], user.id, false);
+      const perms = byBoard.get(item.boardId)!;
       const group = groupOf(item.boardSchema as never, item.rowProps as never);
       if (group && perms.hiddenGroups.has(group)) continue;
       levels.set(item.rootId, group && perms.readOnlyGroups.has(group) && can.edit(item.level) ? "comment" : item.level);
     }
   }
 
-  return { levels, byRoot };
+  return { levels, byId };
 }
 
 /** Rechtenregels van een bord, eventueel alleen voor kolommen of groepen. */

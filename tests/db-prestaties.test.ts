@@ -166,7 +166,13 @@ describe("database-prestaties, opslag en onderhoud (0051)", () => {
     const secret = await createPage(nikki, { spaceId: nikkiSpace, title: "Geheim" });
     await sharePage(nikki, shared.id, liv.id, "comment");
 
-    const levels = await batchPageAccess(liv, [own.id, shared.id, secret.id]);
+    const child = await createPage(nikki, { spaceId: nikkiSpace, parentId: shared.id, title: "Onder gedeeld" });
+    const other = await createPage(nikki, { spaceId: nikkiSpace, parentId: shared.id, title: "Ook gedeeld" });
+    await sharePage(nikki, other.id, liv.id, "edit");
+    const levels = await batchPageAccess(liv, [child.id, own.id, other.id, shared.id, secret.id, child.id]);
+    expect(levels.size).toBe(4);
+    expect(levels.get(child.id)).toBe("comment");
+    expect(levels.get(other.id)).toBe("edit");
     expect(levels.get(own.id)).toBe("full");
     expect(levels.get(shared.id)).toBe("comment");
     expect(levels.has(secret.id)).toBe(false);

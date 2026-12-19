@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { AccessError, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { AccessError, batchPageAccess, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getDatabaseInfo, getDatabaseSelection, getRowContext, myTasks, notePreviews, saveSchema, updateRow } from "@/lib/databases";
 import { getBoardRules, setBoardRule } from "@/lib/boards";
 import { writeContent } from "@/lib/api/content";
@@ -121,6 +121,10 @@ describe("borden met rechten (database)", () => {
 
   it("een item in een afgeschermde groep kun je niet openen, zoeken of als taak zien", async () => {
     await expect(getPageAccess(liv, secretItem)).rejects.toBeInstanceOf(AccessError);
+    const levels = await batchPageAccess(liv, [boardId, secretItem, openItem]);
+    expect(levels.get(boardId)).toBe("edit");
+    expect(levels.get(openItem)).toBe("edit");
+    expect(levels.has(secretItem)).toBe(false);
     expect((await searchPages(liv, "budgetplan")).map((h) => h.id)).not.toContain(secretItem);
     expect((await searchPages(nikki, "budgetplan")).map((h) => h.id)).toContain(secretItem);
     const tasks = (await myTasks(liv)).map((t) => t.id);
