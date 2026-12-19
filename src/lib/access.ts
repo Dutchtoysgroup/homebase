@@ -669,6 +669,7 @@ export async function restorePage(user: CurrentUser, pageId: string) {
 
 /** Prullenbak: alleen de bovenste verwijderde pagina's die ik mag terugzetten. */
 export async function listTrash(user: CurrentUser) {
+  if (!user.active) return [];
   // Na 30 dagen definitief weg, inclusief geüploade bestanden. Mag de prullenbak nooit blokkeren.
   await (await import("./files")).purgeExpiredTrash().catch((e) => console.error("Prullenbak opruimen mislukt", e));
   const rows = await db
@@ -679,27 +680,11 @@ export async function listTrash(user: CurrentUser) {
     .where(and(isNotNull(pages.deletedAt), isNull(spaces.deletedAt)))
     .orderBy(desc(pages.deletedAt))
     .limit(500);
-  // Snelle weg: in ruimtes waar ik volledige toegang heb, mag ik alles terugzetten zonder per pagina te controleren.
-  const sidebar = await getSidebar(user);
-  const fullSpaces = new Set(
-    [sidebar.privateSpace, ...sidebar.teamSpaces].filter((x) => x && can.manage(x.level)).map((x) => x!.space.id),
-  );
-  const out: typeof rows = [];
-  for (const r of rows) {
-    const parentInSameDeletion = r.parentId && rows.some((o) => o.id === r.parentId && o.deletedAt?.getTime() === r.deletedAt?.getTime());
-    if (parentInSameDeletion) continue;
-    if (fullSpaces.has(r.spaceId)) {
-      out.push(r);
-      continue;
-    }
-    try {
-      const a = await getPageAccess(user, r.id);
-      if (can.manage(a.level)) out.push(r);
-    } catch {
-      /* geen toegang */
-    }
-  }
-  return out;
+  const removed = new Map(rows.map(r => [r.id, r.deletedAt!.getTime()]));
+  const roots = rows.filter(r => !r.parentId || removed.get(r.parentId) !== r.deletedAt!.getTime());
+  // Eén controle voor alle bovenste pagina's, inclusief overgeërfde rechten en API-afscherming.
+  const levels = await batchPageAccess(user, roots.map(r => r.id));
+  return roots.filter(r => can.manage(levels.get(r.id) ?? "none"));
 }
 
 /** Een pagina met subpagina's verplaatsen, ook naar een andere ruimte (R52). */

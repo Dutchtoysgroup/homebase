@@ -157,4 +157,20 @@ describe("prullenbak (R63)", () => {
     await sharePage(liv, p.id, nikki.id, "edit");
     await expect(trashPage(nikki, p.id)).rejects.toBeInstanceOf(AccessError);
   });
+
+  it("toont alleen herstelbare pagina's, ook bij overgeërfde rechten", async () => {
+    const spaceId = await privateSpaceId(liv);
+    const parent = await createPage(liv, { spaceId, title: "Gedeeld" });
+    const child = await createPage(liv, { parentId: parent.id, title: "Oude versie" });
+    const own = await createPage(liv, { spaceId, title: "Privé" });
+    await sharePage(liv, parent.id, nikki.id, "full");
+    await trashPage(liv, child.id);
+    await trashPage(liv, own.id);
+    const visible = (await listTrash(nikki)).map(p => p.id);
+    expect(visible).toContain(child.id);
+    expect(visible).not.toContain(own.id);
+    expect(await listTrash({ ...nikki, active: false })).toEqual([]);
+    await sharePage(liv, parent.id, nikki.id, "edit");
+    expect((await listTrash(nikki)).map(p => p.id)).not.toContain(child.id);
+  });
 });

@@ -1,6 +1,6 @@
 import "server-only";
 import { rowArchivedSql } from "./archive-sql";
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, rowAssignees, spaceMembers, spaces, users } from "@/db/schema";
 import { AccessError, getSpaceAccess, type CurrentUser } from "./access";
@@ -116,7 +116,7 @@ export async function restoreSharedSpace(actor: CurrentUser, spaceId: string) {
 /** Teamruimtes in de prullenbak die ik mag terugzetten (als lid met volledige toegang). */
 export async function listTrashedSpaces(actor: CurrentUser) {
   if (!actor.active) return [];
-  const rows = await db
+  return db
     .select({
       id: spaces.id,
       name: spaces.name,
@@ -125,15 +125,13 @@ export async function listTrashedSpaces(actor: CurrentUser) {
       pageCount: sql<number>`(select count(*)::int from ${pages} p where p.space_id = "spaces"."id" and p.deleted_at = "spaces"."deleted_at" and p.kind <> 'row')`,
     })
     .from(spaces)
+    .innerJoin(spaceMembers, and(
+      eq(spaceMembers.spaceId, spaces.id),
+      eq(spaceMembers.userId, actor.id),
+      eq(spaceMembers.level, "full"),
+    ))
     .where(and(eq(spaces.kind, "team"), isNotNull(spaces.deletedAt)))
     .orderBy(desc(spaces.deletedAt));
-  if (!rows.length) return rows;
-  const mine = await db
-    .select({ spaceId: spaceMembers.spaceId, level: spaceMembers.level })
-    .from(spaceMembers)
-    .where(and(eq(spaceMembers.userId, actor.id), inArray(spaceMembers.spaceId, rows.map((r) => r.id))));
-  const managed = new Set(mine.filter((m) => can.manage(m.level)).map((m) => m.spaceId));
-  return rows.filter((r) => managed.has(r.id));
 }
 
 export async function renameSharedSpace(actor: CurrentUser, spaceId: string, name: string) {
