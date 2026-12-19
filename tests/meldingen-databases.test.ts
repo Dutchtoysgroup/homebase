@@ -55,6 +55,12 @@ describe("@-vermelden en meldingen", () => {
     const people = (await mentionTargets(liv, String(stamp), page.id)).people.map((p) => p.id);
     expect(people).toContain(nikki.id);
     expect(people).not.toContain(sam.id);
+    expect(people).not.toContain(liv.id);
+    const taak = await mentionTargets(liv, String(stamp), page.id, { anyone: true });
+    expect(taak.people.map((p) => p.id)).toEqual(expect.arrayContaining([liv.id, nikki.id, sam.id]));
+    expect(taak.teams).toEqual([]);
+    await expect(mentionTargets(sam, String(stamp), page.id, { anyone: true })).rejects.toThrow();
+    await expect(mentionTargets(sam, String(stamp), page.id)).rejects.toThrow();
   });
 
   it("meldt toevoegen aan een ruimte en aan een persoonsveld, en markeert gelezen", async () => {

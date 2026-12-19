@@ -121,45 +121,48 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30, 
   }));
 }
 
-/** Snelle lijst voor @-verwijzingen: pagina's (op titel) en collega's. */
-/**
- * Wat je met @ kunt noemen: pagina's waar je bij kunt, en mensen die deze pagina kunnen openen (op een privé-pagina
- * dus alleen jijzelf, op een gedeelde pagina de leden en wie hem gedeeld kreeg). Wie je noemt, krijgt een melding.
- */
+/** Bij een vermelding mogen alleen andere lezers en eigen teams met ten minste één andere lezer in de lijst. */
+async function mentionPeople(user: CurrentUser, like: string, pageId?: string, anyone?: boolean) {
+  const { getPageAccess, inPageAudience } = await import("./access");
+  if (pageId) await getPageAccess(user, pageId);
+  // Voor een actiepunt kan ook een collega zonder toegang eigenaar worden.
+  // De notitie zelf blijft dan privé en er gaat geen melding uit.
+  const scoped = pageId && !anyone;
+  const rows = await db.execute<{ id: string; name: string; members: number | null }>(sql`
+    WITH audience AS (
+      SELECT id, name, email FROM users WHERE
+        ${scoped ? sql`${inPageAudience(pageId)} AND id <> ${user.id}` : sql`active`}
+    )
+    (SELECT id, name, NULL::int AS members FROM audience
+      WHERE name ILIKE ${like} OR email ILIKE ${like}
+      ORDER BY name LIMIT 8)
+    ${scoped ? sql`UNION ALL
+    (SELECT s.id, s.name, count(DISTINCT o.user_id)::int AS members
+       FROM spaces s
+       JOIN space_members me ON me.space_id = s.id AND me.user_id = ${user.id}
+       JOIN space_members o ON o.space_id = s.id AND o.user_id IN (SELECT id FROM audience)
+      WHERE s.kind = 'team' AND s.deleted_at IS NULL AND s.name ILIKE ${like}
+      GROUP BY s.id, s.name ORDER BY s.name LIMIT 4)
+    ORDER BY name` : sql``}`);
+  const people: { id: string; name: string }[] = [];
+  const teams: { id: string; name: string; members: number }[] = [];
+  for (const { id, name, members } of rows) {
+    if (members === null) people.push({ id, name });
+    else teams.push({ id, name, members });
+  }
+  return { people, teams };
+}
+
 export async function mentionTargets(user: CurrentUser, input: string, pageId?: string, opts: { anyone?: boolean } = {}) {
   const q = input.trim();
-  const pagesFound = q ? await searchPages(user, q, 8, { snippets: false }) : [];
   const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
-  let audience: string[] | null = null;
-  if (pageId && opts.anyone) {
-    // Een actiepunt (regel met een vinkje): elke collega kan eigenaar worden; zij krijgen geen melding van de notitie.
-    const { getPageAccess } = await import("./access");
-    await getPageAccess(user, pageId);
-  } else if (pageId) {
-    const { getPageAccess, pageAudience } = await import("./access");
-    await getPageAccess(user, pageId);
-    audience = [...(await pageAudience(pageId))].filter((id) => id !== user.id);
-    if (!audience.length) return { pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName, kind: p.kind })), people: [], teams: [] };
-  }
-  // @team (4.5): teams waar je zelf in zit en waarvan minstens één ander lid de pagina kan openen.
-  const teams = audience
-    ? await db.execute<{ id: string; name: string; members: number }>(sql`
-        SELECT s.id, s.name, count(DISTINCT o.user_id)::int AS members
-          FROM spaces s
-          JOIN space_members me ON me.space_id = s.id AND me.user_id = ${user.id}::uuid
-          JOIN space_members o ON o.space_id = s.id AND o.user_id IN (${sql.join(audience.map((a) => sql`${a}::uuid`), sql`, `)})
-         WHERE s.kind = 'team' AND s.deleted_at IS NULL AND s.name ILIKE ${like}
-         GROUP BY s.id, s.name ORDER BY s.name LIMIT 4`)
-    : [];
-  const people = await db.execute<{ id: string; name: string }>(sql`
-    SELECT id, name FROM users
-     WHERE active AND (name ILIKE ${like} OR email ILIKE ${like})
-       ${audience ? sql`AND id IN (${sql.join(audience.map((a) => sql`${a}::uuid`), sql`, `)})` : sql``}
-     ORDER BY name LIMIT 8`);
+  const [pagesFound, targets] = await Promise.all([
+    q ? searchPages(user, q, 8, { snippets: false }) : [],
+    mentionPeople(user, like, pageId, opts.anyone),
+  ]);
   return {
     pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName, kind: p.kind })),
-    people: people.map((p) => ({ id: p.id, name: p.name })),
-    teams: teams.map((t) => ({ id: t.id, name: t.name, members: Number(t.members) })),
+    ...targets,
   };
 }
 
