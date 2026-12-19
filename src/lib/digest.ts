@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { mailMutes, notifications, pages, sentLog, spaces, users } from "@/db/schema";
 import { batchPageAccess, type CurrentUser } from "./access";
@@ -46,9 +47,25 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
     if (cfg) send = (to, mail) => sendMail(cfg, { to, ...mail, inlineImages: [MAIL_LOGO] });
   }
 
+  // Lees de verzendstatus van vandaag vóór het laden van taken. claim() blijft beslissend,
+  // ook als twee processen dezelfde momentopname lezen.
+  const moment = { day: today, weekday: local.weekday, hour };
+  const reminderKey = `remmail:${today}`;
+  const daily = digestPeriod("dagelijks", moment);
+  const weekly = digestPeriod("wekelijks", moment);
+  const digestSent = alias(sentLog, "digest_sent");
   const people = await db
-    .select({ id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active, deadlineReminders: users.deadlineReminders, reminderEmail: users.reminderEmail, deadlineMail: users.deadlineMail, digest: users.digest })
+    .select({
+      id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active,
+      deadlineReminders: users.deadlineReminders, reminderEmail: users.reminderEmail, deadlineMail: users.deadlineMail,
+      digest: users.digest, reminderSent: sentLog.key, digestSent: digestSent.key,
+    })
     .from(users)
+    .leftJoin(sentLog, and(eq(sentLog.userId, users.id), eq(sentLog.key, reminderKey)))
+    .leftJoin(digestSent, and(eq(digestSent.userId, users.id), sql`${digestSent.key} = CASE ${users.digest}
+      WHEN 'dagelijks' THEN ${daily && `digest:${daily}`}
+      WHEN 'wekelijks' THEN ${weekly && `digest:${weekly}`}
+    END`))
     .where(and(eq(users.active, true), or(eq(users.deadlineReminders, true), eq(users.reminderEmail, true), ne(users.deadlineMail, "uit"), ne(users.digest, "uit"))));
 
   // Per database de afspraak van het team (R53); borden buiten een team volgen de standaard. Eén keer per ronde.
@@ -61,8 +78,9 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
       .from(pages)
       .innerJoin(spaces, eq(spaces.id, pages.spaceId))
       .where(inArray(pages.id, missing));
+    const byId = new Map(rows.map((r) => [r.id, r]));
     for (const id of missing) {
-      const r = rows.find((x) => x.id === id);
+      const r = byId.get(id);
       rules.set(id, r && r.kind === "team" ? { on: r.on, days: r.days } : DEFAULT_TEAM_MAIL);
     }
   };
@@ -70,10 +88,14 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
   for (const p of people) {
     const user: CurrentUser = { id: p.id, name: p.name, email: p.email, isAdmin: p.isAdmin, active: p.active };
     try {
+      const canMail = send && p.email.includes("@");
+      const deadlineMail = parseDeadlineMail(p.deadlineMail);
+      const wantMail = canMail && (p.reminderEmail || deadlineMail !== "uit") && !p.reminderSent;
+      const period = canMail && !p.digestSent && digestPeriod(p.digest as Digest, moment);
+      if (!p.deadlineReminders && !wantMail && !period) continue;
       const tasks = await myTasks(user);
-      const due = dueForReminder(tasks, today, tomorrow);
-
       if (p.deadlineReminders) {
+        const due = dueForReminder(tasks, today, tomorrow);
         for (const [when, list] of [["today", due.today], ["tomorrow", due.tomorrow]] as const) {
           for (const t of list) {
             if (!(await claim(p.id, `rem:${t.id}:${when}:${t.day}`))) continue;
@@ -83,28 +105,25 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
         }
       }
 
-      const deadlineMail = parseDeadlineMail(p.deadlineMail);
-      if (send && p.email.includes("@") && (p.reminderEmail || deadlineMail !== "uit")) {
+      if (send && wantMail && tasks.length) {
         const items = tasks.filter((t) => t.kind === "item");
         await loadRules([...new Set(items.map((t) => t.databaseId))]);
         const muted = new Set((await db.select({ id: mailMutes.databaseId }).from(mailMutes).where(eq(mailMutes.userId, p.id))).map((m) => m.id));
         const mail = mailDue(tasks, { today, reminderEmail: p.reminderEmail, deadlineMail, ruleOf: (id) => rules.get(id) ?? DEFAULT_TEAM_MAIL, muted });
         const all = [...mail.today, ...mail.tomorrow, ...mail.soon];
-        const key = `remmail:${today}`;
-        if (all.length && (await claim(p.id, key))) {
+        if (all.length && (await claim(p.id, reminderKey))) {
           try {
             const boards = [...new Map(all.filter((t) => t.kind === "item").map((t) => [t.databaseId, { id: t.databaseId, title: t.databaseTitle }])).values()];
             await send(p.email, reminderMail({ name: p.name, today, due: mail, boards, appUrl: appUrl() }));
             result.mails++;
           } catch (e) {
-            await release(p.id, key);
+            await release(p.id, reminderKey);
             throw e;
           }
         }
       }
 
-      const period = digestPeriod(p.digest as Digest, { day: today, weekday: local.weekday, hour });
-      if (period && send && p.email.includes("@")) {
+      if (send && period) {
         const key = `digest:${period}`;
         if (await claim(p.id, key)) {
           try {
