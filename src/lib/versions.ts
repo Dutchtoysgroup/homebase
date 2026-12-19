@@ -1,6 +1,6 @@
 import "server-only";
 import * as Y from "yjs";
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { desc, eq, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, pageVersions, users } from "@/db/schema";
 import { AccessError, getPageAccess, renamePage, type CurrentUser } from "./access";
@@ -111,13 +111,6 @@ export async function restoreVersion(user: CurrentUser, versionId: string) {
 export async function pruneVersions(): Promise<number> {
   const gone = await db
     .delete(pageVersions)
-    .where(lt(pageVersions.createdAt, sql`now() - make_interval(days => ${KEEP_DAYS})`))
-    .returning({ id: pageVersions.id });
-  return gone.length;
-}
-
-/** Aantal versies van een pagina (voor tests en het menu). */
-export async function versionCount(pageId: string): Promise<number> {
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(pageVersions).where(and(eq(pageVersions.pageId, pageId)));
-  return r?.n ?? 0;
+    .where(lt(pageVersions.createdAt, sql`now() - make_interval(days => ${KEEP_DAYS})`));
+  return gone.count;
 }

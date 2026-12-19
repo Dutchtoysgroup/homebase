@@ -67,32 +67,30 @@ export async function runDatabaseMaintenance(now = new Date()): Promise<Maintena
     const tokenCut = new Date(now.getTime() - EXPIRED_TOKENS_KEEP_DAYS * 86_400_000);
 
     const [runsDel, firedDel, sentDel, presDel, notifDel, ssoDel, deskDel, ocodeDel, otokDel] = await Promise.all([
-      tx.delete(automationRuns).where(lt(automationRuns.at, runsCut)).returning({ id: automationRuns.id }),
-      tx.delete(automationFired).where(lt(automationFired.at, firedCut)).returning({ key: automationFired.key }),
-      tx.delete(sentLog).where(lt(sentLog.at, sentCut)).returning({ key: sentLog.key }),
-      tx.delete(pagePresence).where(lt(pagePresence.seenAt, presenceCut)).returning({ pageId: pagePresence.pageId }),
+      tx.delete(automationRuns).where(lt(automationRuns.at, runsCut)),
+      tx.delete(automationFired).where(lt(automationFired.at, firedCut)),
+      tx.delete(sentLog).where(lt(sentLog.at, sentCut)),
+      tx.delete(pagePresence).where(lt(pagePresence.seenAt, presenceCut)),
       tx
         .delete(notifications)
-        .where(and(isNotNull(notifications.readAt), isNull(notifications.savedAt), lt(notifications.createdAt, notifCut)))
-        .returning({ id: notifications.id }),
-      tx.delete(ssoTickets).where(lt(ssoTickets.expiresAt, codeCut)).returning({ jti: ssoTickets.jti }),
-      tx.delete(desktopLoginCodes).where(lt(desktopLoginCodes.expiresAt, codeCut)).returning({ h: desktopLoginCodes.codeHash }),
-      tx.delete(oauthCodes).where(lt(oauthCodes.expiresAt, codeCut)).returning({ h: oauthCodes.codeHash }),
+        .where(and(isNotNull(notifications.readAt), isNull(notifications.savedAt), lt(notifications.createdAt, notifCut))),
+      tx.delete(ssoTickets).where(lt(ssoTickets.expiresAt, codeCut)),
+      tx.delete(desktopLoginCodes).where(lt(desktopLoginCodes.expiresAt, codeCut)),
+      tx.delete(oauthCodes).where(lt(oauthCodes.expiresAt, codeCut)),
       tx
         .delete(oauthTokens)
-        .where(or(lt(oauthTokens.refreshExpiresAt, tokenCut), and(isNotNull(oauthTokens.revokedAt), lt(oauthTokens.revokedAt, tokenCut))))
-        .returning({ id: oauthTokens.id }),
+        .where(or(lt(oauthTokens.refreshExpiresAt, tokenCut), and(isNotNull(oauthTokens.revokedAt), lt(oauthTokens.revokedAt, tokenCut)))),
     ]);
 
     return {
       skipped: false,
       versions: 0,
-      automationRuns: runsDel.length,
-      automationFired: firedDel.length,
-      sentLog: sentDel.length,
-      presence: presDel.length,
-      notifications: notifDel.length,
-      authTokens: ssoDel.length + deskDel.length + ocodeDel.length + otokDel.length,
+      automationRuns: runsDel.count,
+      automationFired: firedDel.count,
+      sentLog: sentDel.count,
+      presence: presDel.count,
+      notifications: notifDel.count,
+      authTokens: ssoDel.count + deskDel.count + ocodeDel.count + otokDel.count,
     };
   });
 
