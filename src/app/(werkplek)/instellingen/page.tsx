@@ -7,7 +7,9 @@ import { SettingsHeader } from "@/components/SettingsHeader";
 import { UPDATE_REMINDERS, UPDATE_REMINDER_TEXT } from "@/lib/update-reminder";
 import { DEADLINE_MAILS, DEADLINE_MAIL_TEXT, DIGESTS, DIGEST_TEXT } from "@/lib/digest-model";
 import { listMutedBoards } from "@/lib/mail-mutes";
-import { clearAwayAction, removeCalendarFeedAction, removePushDeviceAction, resetCalendarFeedAction, saveAwayAction, setBoardMailMutedAction } from "@/app/actions";
+import { clearAwayAction, removeCalendarFeedAction, removePushDeviceAction, resetCalendarFeedAction, saveAwayAction, setBoardMailMutedAction, zelfLabAction } from "@/app/actions";
+import { mijnLabsVoor } from "@/lib/labs";
+import { LabsLabel } from "@/components/Labs";
 import { getAway } from "@/lib/away";
 import { getNotificationMail, getNotificationPush } from "@/lib/notification-mail";
 import { PUSH_KINDS, isMailKind, pushKindLabel } from "@/lib/notification-mail-model";
@@ -31,7 +33,7 @@ export const metadata = { title: "Instellingen" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [settings, muted, feed, away, colleagues, notifMail, pushDevices, notifPush] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user), listPushDevices(user), getNotificationPush(user)]);
+  const [settings, muted, feed, away, colleagues, notifMail, pushDevices, notifPush, labs] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user), listPushDevices(user), getNotificationPush(user), mijnLabsVoor(user)]);
   const hasPhoto = Boolean((await getUserCached(user.id))?.avatarKey);
   return (
     <article className="page page-plain">
@@ -168,6 +170,31 @@ export default async function SettingsPage() {
           <SubmitButton className="btn primary">Opslaan</SubmitButton>
         </div>
       </form>
+
+      {labs.length > 0 && (
+        <section className="section" aria-labelledby="labs">
+          <h2 id="labs">{t("labs.mijn.titel")}</h2>
+          <p className="muted settings-note">{t("labs.mijn.uitleg")}</p>
+          <ul className="muted-boards">
+            {labs.map((lab) => (
+              <li key={lab.flag}>
+                <span style={{ display: "grid", gap: 2 }}>
+                  <span>
+                    <b>{lab.naam}</b> <LabsLabel />{" "}
+                    {!lab.aan && <span className="tag neutral">{t("labs.mijn.uitgezet")}</span>}
+                  </span>
+                  <span className="muted" style={{ fontSize: 13.5 }}>{lab.uitleg}</span>
+                </span>
+                <form action={zelfLabAction}>
+                  <input type="hidden" name="flag" value={lab.flag} />
+                  <input type="hidden" name="aan" value={String(!lab.aan)} />
+                  <SubmitButton className="btn ghost small">{lab.aan ? t("labs.mijn.uitzetten") : t("labs.mijn.aanzetten")}</SubmitButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="section" aria-labelledby="push">
         <h2 id="push">{t("push.titel")}</h2>

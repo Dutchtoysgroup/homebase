@@ -1130,6 +1130,25 @@ export async function saveOnboardingAction(form: FormData) {
   revalidatePath("/instellingen/beheer");
 }
 
+/** Homebase Labs, beheer: fase en testers van één functie. De beheerderscontrole zit in zetLab. */
+export async function saveLabAction(form: FormData) {
+  const user = await requireUser();
+  const { zetLab } = await import("@/lib/labs");
+  await zetLab(user, str(form, "flag"), {
+    fase: z.enum(["uit", "testers", "iedereen"]).parse(str(form, "fase")),
+    testers: form.getAll("testers").map((v) => id.parse(String(v))),
+  });
+  revalidatePath("/", "layout");
+}
+
+/** Homebase Labs, voor jezelf: "Voor mij uitzetten" of "Weer aanzetten". Raakt alleen je eigen id. */
+export async function zelfLabAction(form: FormData) {
+  const user = await requireUser();
+  const { zelfUitzetten } = await import("@/lib/labs");
+  await zelfUitzetten(user, str(form, "flag"), { weerAan: str(form, "aan") === "true" });
+  revalidatePath("/", "layout");
+}
+
 export async function giveOnboardingAction() {
   const user = await requireUser();
   const n = await (await import("@/lib/onboarding")).giveOnboardingToEveryone(user);

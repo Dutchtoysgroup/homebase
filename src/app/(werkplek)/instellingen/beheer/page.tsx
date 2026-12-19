@@ -11,6 +11,7 @@ import {
   adminSetMember,
   createTestUserAction,
   renameSharedSpace,
+  saveLabAction,
   saveOnboardingAction,
   startViewAsAction,
   trashSharedSpace,
@@ -27,6 +28,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
 import { SettingsHeader } from "@/components/SettingsHeader";
+import { labsOverzicht } from "@/lib/labs";
+import { LAB_FASES, faseNaam } from "@/lib/labs-model";
 
 export const metadata = { title: "Beheer" };
 
@@ -54,6 +57,7 @@ const ACTIONS: Record<string, string> = {
   "bekijkals.gestart": "Begon Bekijk als",
   "bekijkals.gestopt": "Stopte Bekijk als",
   "bekijkals.actie": "Deed iets tijdens Bekijk als",
+  "labs.aangepast": t("labs.beheer.log"),
 };
 
 const fmt = (d: Date | null) =>
@@ -72,12 +76,13 @@ export default async function AdminPage() {
       </article>
     );
   }
-  const [{ people, teams, recentLog }, onboarding, closures, usage, testUsers] = await Promise.all([
+  const [{ people, teams, recentLog }, onboarding, closures, usage, testUsers, labs] = await Promise.all([
     adminOverview(user),
     getOnboarding(),
     closureDays(),
     usageEnabled() ? usageStatistics(user) : null,
     listTestUsers(user),
+    labsOverzicht(user),
   ]);
   const names = new Map(people.map((p) => [p.id, p.name]));
   const stats = [
@@ -189,6 +194,58 @@ export default async function AdminPage() {
           <SubmitButton className="btn primary">{t("testgebruikers.maken")}</SubmitButton>
         </div>
       </form>
+      </section>
+
+      <section className="section" aria-labelledby="labs">
+      <h2 id="labs"><FlaskConical aria-hidden /> {t("labs.beheer.titel")}</h2>
+      <p className="muted">{t("labs.beheer.uitleg")}</p>
+      <div style={{ display: "grid", gap: 8 }}>
+      {labs.map((lab) => {
+        const testerIds = new Set(lab.testers.map((x) => x.id));
+        const kandidaten = people.filter((p) => p.active || testerIds.has(p.id));
+        return (
+          // De sleutel volgt de opgeslagen stand: na Opslaan zet React het formulier terug, en een keuzelijst houdt anders zijn oude standaard.
+          <form key={`${lab.flag}:${lab.fase}:${[...testerIds].join(",")}`} action={saveLabAction} className="panel-card test-user-form" style={{ maxWidth: "none", marginTop: 0 }}>
+            <input type="hidden" name="flag" value={lab.flag} />
+            <div>
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <b>{lab.naam}</b>
+                <span className={"tag" + (lab.aantalAan ? "" : " neutral")}>
+                  {t("labs.aantalAan", { aantal: lab.aantalAan === 1 ? t("labs.mens") : t("labs.mensen", { aantal: lab.aantalAan }) })}
+                </span>
+              </div>
+              <div className="muted" style={{ fontSize: 13.5 }}>{lab.uitleg}</div>
+            </div>
+            <label className="row">
+              <span style={{ minWidth: 110 }}>{t("labs.fase")}</span>
+              <select name="fase" defaultValue={lab.fase}>
+                {LAB_FASES.map((f) => (
+                  <option key={f} value={f}>{faseNaam(f)}</option>
+                ))}
+              </select>
+            </label>
+            <fieldset>
+              <legend>{t("labs.testers")}</legend>
+              <div style={{ display: "grid", gap: 4, gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" }}>
+                {kandidaten.map((p) => (
+                  <label key={p.id} className="row-check">
+                    <input type="checkbox" name="testers" value={p.id} defaultChecked={testerIds.has(p.id)} /> {p.name}
+                    {p.isTest && <span className="tag neutral">{t("testgebruikers.tag")}</span>}
+                    {!p.active && <span className="tag neutral">Uitgezet</span>}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {lab.zelfUitgezet.length > 0 && (
+              <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>{t("labs.zelfUitgezet", { namen: lab.zelfUitgezet.map((x) => x.name).join(", ") })}</p>
+            )}
+            <div className="row">
+              <SubmitButton className="btn primary">{t("labs.beheer.opslaan")}</SubmitButton>
+            </div>
+          </form>
+        );
+      })}
+      </div>
       </section>
 
       <section className="section">
