@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { and, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
-import { AccessError, getPageAccess, getPageAccessCached, visibleTaskRows, type CurrentUser } from "./access";
+import { AccessError, batchPageAccess, getPageAccess, visibleTaskRows, type CurrentUser } from "./access";
 import { localParts } from "./automation-model";
 import { isRowOpen } from "./db-compute";
 import { dbSchemaSchema } from "./db-validation";
@@ -162,13 +162,9 @@ export async function boardTargets(user: CurrentUser, query: string): Promise<{ 
     .where(and(eq(pages.kind, "database"), isNull(pages.deletedAt), isNull(pages.archivedAt), ilike(pages.title, like)))
     .orderBy(sql`(${pages.dbSchema} -> 'board') IS NULL`, sql`${pages.updatedAt} DESC`)
     .limit(60);
-  const out: { id: string; title: string; isBoard: boolean }[] = [];
-  for (const c of candidates) {
-    if (out.length >= 8) break;
-    const ok = await getPageAccessCached(user, c.id).then((a) => can.edit(a.level), () => false);
-    if (ok) out.push({ id: c.id, title: c.title || "Naamloos", isBoard: Boolean(c.isBoard) });
-  }
-  return out;
+  const levels = await batchPageAccess(user, candidates.map(c => c.id));
+  return candidates.filter(c => can.edit(levels.get(c.id) ?? "none")).slice(0, 8)
+    .map(c => ({ id: c.id, title: c.title || "Naamloos", isBoard: Boolean(c.isBoard) }));
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -331,7 +331,7 @@ export async function breadcrumbPages(user: CurrentUser, { ancestors, viaSpace }
  * uit dezelfde query als de rechtencheck. Geef nooit een schema van een geweigerde pagina
  * of een bovenliggende database mee. */
 export async function batchDatabaseAccess(user: CurrentUser, ids: string[]) {
-  const { levels, byId } = await resolvePageBatch(user, ids);
+  const { levels, byId } = await resolvePageBatch(user, ids, "databases");
   const allowed = new Map<string, { level: Level; dbSchema: unknown }>();
   for (const [id, level] of levels) {
     const root = byId.get(id);
@@ -343,7 +343,7 @@ export async function batchDatabaseAccess(user: CurrentUser, ids: string[]) {
 /** Voor actiepunten zijn de titel en eigenschappen van de toegestane items
  * nodig. Lees dezelfde versie waarop de groepsrechten zijn toegepast. */
 export async function visibleTaskRows(user: CurrentUser, ids: string[]) {
-  const { levels, byId } = await resolvePageBatch(user, ids, true);
+  const { levels, byId } = await resolvePageBatch(user, ids, "tasks");
   const items = new Map<string, { title: string; props: unknown; parentId: string; editable: boolean }>();
   for (const [id, level] of levels) {
     const r = byId.get(id);
@@ -354,7 +354,8 @@ export async function visibleTaskRows(user: CurrentUser, ids: string[]) {
   return items;
 }
 
-async function resolvePageBatch(user: CurrentUser, pageIds: string[], tasks = false) {
+async function resolvePageBatch(user: CurrentUser, pageIds: string[], mode: "levels" | "databases" | "tasks" = "levels") {
+  const tasks = mode === "tasks";
   const unique = [...new Set(pageIds)];
   const levels = new Map<string, Level>();
 
@@ -388,11 +389,13 @@ async function resolvePageBatch(user: CurrentUser, pageIds: string[], tasks = fa
         FROM app_homebase.pages p JOIN chain c ON p.id = c.parent_id
        WHERE c.depth < 100
     ), needed AS (
-      SELECT id, bool_or(depth = 0) AS requested FROM chain GROUP BY id
+      SELECT id, bool_or(depth = 0) AS requested, bool_or(depth > 0) AS ancestor FROM chain GROUP BY id
     )
     SELECT n.requested, p.id, p.parent_id, p.kind, p.api_blocked,
            ${tasks ? sql`CASE WHEN n.requested THEN p.title END AS title,` : sql``}
-           CASE WHEN p.kind = 'database' THEN p.db_schema END AS db_schema,
+           -- Voor groepsrechten telt alleen een bord boven een item. Ook als
+           -- iemand dat bord én een van zijn items tegelijk opvraagt.
+           CASE WHEN p.kind = 'database' AND (n.ancestor OR ${mode === "databases"}) THEN p.db_schema END AS db_schema,
            CASE WHEN p.kind = 'row' THEN p.props END AS props,
            g.level AS grant_level,
            s.kind AS s_kind, s.owner_id AS s_owner_id, s.deleted_at AS s_deleted_at, s.api_blocked AS s_api_blocked,

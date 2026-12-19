@@ -79,6 +79,19 @@ describe("één actiepunt", () => {
   it("# vindt borden waar je in mag schrijven", async () => {
     expect(await boardTargets(ik, `Campagnes ${stamp}`)).toEqual([{ id: bord, title: `Campagnes ${stamp}`, isBoard: true }]);
   });
+
+  it("# telt de eerste acht bewerkbare resultaten en laat privé- en leesborden weg", async () => {
+    const title = `Acties ${stamp}`;
+    const ids: string[] = [];
+    for (let i = 0; i < 11; i++) {
+      const { id } = await createDatabase(ik, { spaceId }, { title: `${title} ${i}`, template: "bord" });
+      if (i < 10) await sharePage(ik, id, collega.id, i === 9 ? "read" : "edit");
+      if (i < 9) ids.push(id);
+    }
+    const matches = await boardTargets(collega, title);
+    expect(matches).toHaveLength(8);
+    expect(matches.every(m => ids.includes(m.id))).toBe(true);
+  });
 });
 
 describe("alle open vinkjes in één keer", () => {
