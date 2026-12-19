@@ -149,16 +149,25 @@ async function boardPages(spaceIds: string[], sharedIds: string[]) {
     ));
 }
 
-function spacesOf(sb: Awaited<ReturnType<typeof getSidebar>>, list: (BoardSummary & { spaceId: string; shared: boolean })[]): BoardSpace[] {
-  const strip = ({ spaceId: _s, shared: _h, ...b }: BoardSummary & { spaceId: string; shared: boolean }): BoardSummary => b;
-  const byTitle = (a: BoardSummary, b: BoardSummary) => a.title.localeCompare(b.title, "nl");
-  const out: BoardSpace[] = [];
+function spacesOf<T extends { spaceId: string; shared: boolean; title: string }>(
+  sb: Awaited<ReturnType<typeof getSidebar>>, list: T[],
+) {
+  type Entry = Omit<T, "spaceId" | "shared">;
+  const bySpace = new Map<string | null, Entry[]>();
+  for (const { spaceId, shared, ...b } of list) {
+    const key = shared ? null : spaceId;
+    const boards = bySpace.get(key);
+    if (boards) boards.push(b);
+    else bySpace.set(key, [b]);
+  }
+  const sorted = (id: string | null) => (bySpace.get(id) ?? []).sort((a, b) => a.title.localeCompare(b.title, "nl"));
+  const out: (Omit<BoardSpace, "boards"> & { boards: Entry[] })[] = [];
   // Eerst de gedeelde ruimtes van je team (daar staan de meeste borden), dan privé, dan wat met je gedeeld is.
   for (const t of sb.teamSpaces) {
-    out.push({ id: t.space.id, name: t.space.name, icon: t.space.icon ?? null, kind: "team", canCreate: can.edit(t.level), boards: list.filter((b) => b.spaceId === t.space.id).map(strip).sort(byTitle) });
+    out.push({ id: t.space.id, name: t.space.name, icon: t.space.icon ?? null, kind: "team", canCreate: can.edit(t.level), boards: sorted(t.space.id) });
   }
-  if (sb.privateSpace) out.push({ id: sb.privateSpace.space.id, name: "Privé", icon: null, kind: "private", canCreate: true, boards: list.filter((b) => b.spaceId === sb.privateSpace!.space.id).map(strip).sort(byTitle) });
-  const shared = list.filter((b) => b.shared).map(strip).sort(byTitle);
+  if (sb.privateSpace) out.push({ id: sb.privateSpace.space.id, name: "Privé", icon: null, kind: "private", canCreate: true, boards: sorted(sb.privateSpace.space.id) });
+  const shared = sorted(null);
   if (shared.length) out.push({ id: null, name: "Gedeeld met mij", icon: null, kind: "shared", canCreate: false, boards: shared });
   return out;
 }
