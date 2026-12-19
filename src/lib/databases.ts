@@ -1008,6 +1008,8 @@ function addedPeople(schema: DbSchema, before: Props, after: Props): string[] {
 }
 
 async function notifyAssigned(user: CurrentUser, rowId: string, databaseId: string, people: string[], schema?: DbSchema) {
+  // notify slaat de afzender altijd over. Dat scheelt ook de voorafgaande rechtencontrole.
+  people = people.filter(id => id !== user.id);
   if (!people.length) return;
   // Bord: geen melding aan wie het item (in een afgeschermde groep) niet kan openen.
   if (schema?.board) {

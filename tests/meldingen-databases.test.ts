@@ -87,6 +87,19 @@ describe("@-vermelden en meldingen", () => {
     await applyDocUpdate(liv, page.id, await mentionUpdate(liv.id, "Liv"));
     expect((await listNotifications(liv)).some((n) => n.kind === "mention" && n.pageId === page.id)).toBe(false);
   });
+
+  it("meldt een gezamenlijke toewijzing alleen aan de andere lezers van het bord", async () => {
+    const board = await createDatabase(liv, await priv(liv), { template: "bord", title: "Toewijzen" });
+    await sharePage(liv, board.id, nikki.id, "read");
+    const person = (await getDatabase(liv, board.id)).schema.properties.find(p => p.type === "person")!;
+    const row = await createRow(liv, board.id, { title: "Overleg", props: { [person.id]: [liv.id] } });
+    await updateRow(liv, row.id, { props: { [person.id]: [liv.id, nikki.id, sam.id] } });
+    const notified = async (viewer: CurrentUser) =>
+      (await listNotifications(viewer)).some(n => n.kind === "assigned" && n.pageId === row.id);
+    expect(await notified(liv)).toBe(false);
+    expect(await notified(nikki)).toBe(true);
+    expect(await notified(sam)).toBe(false);
+  });
 });
 
 describe("databases: nieuwe velden, relaties, slot en verwijderde rijen", () => {
