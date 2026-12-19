@@ -1,50 +1,55 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import * as Y from "yjs";
-import { createPage, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { applyDocUpdate } from "@/lib/docs";
-import { getBacklinks } from "@/lib/backlinks";
-import { createDatabase, createRow, getDatabase, saveSchema } from "@/lib/databases";
-import { FRAGMENT, toBase64 } from "@/lib/yjs-text";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { GIDS_HOE, MONDAY_WOORDEN, RONDLEIDING } from "@/lib/teksten";
+import { DEFAULT_ONBOARDING } from "@/lib/onboarding";
+import { templateBlocks, type TemplateName } from "@/components/editor/templates";
 
-let liv: CurrentUser, nikki: CurrentUser;
-const stamp = Date.now();
-const cu = (u: { id: string; isAdmin: boolean; active: boolean; name: string; email: string }): CurrentUser => ({ id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email });
+/**
+ * Wat de app zegt, klopt (docs/ux-visie.md 3.1, F9; besluit 6, NC-5): de teksten, de gids, de startchecklist en de
+ * sjablonen voor nieuwe pagina's verwijzen niet naar schermen die er niet meer zijn, en sturen niemand terug naar het
+ * oude werken. De vertalingen "In Monday heette dit…" en de uitleg bij de overstap mogen wel.
+ */
+const VERBODEN: { patroon: RegExp; waarom: string }[] = [
+  { patroon: /\bOverzicht\b/, waarom: "Overzicht ging in 1.53 op in Mijn werk; /overzicht stuurt alleen door" },
+  { patroon: /\/overzicht\b/, waarom: "Overzicht ging op in Mijn werk" },
+  { patroon: /\bTo Do\b/, waarom: "de losse To Do ging in 1.28 op in Notities & taken; het woord is to-do" },
+  { patroon: /Kalender en taken/, waarom: "Kalender en taken ging op in Notities & taken en Mijn werk" },
+  { patroon: /Mijn taken/, waarom: "Mijn taken ging in 1.28 op in Notities & taken" },
+  { patroon: /Monday: projecten|wachten in Monday|Inloggen in [^".]*Monday/, waarom: "werk met het team staat op borden in Homebase, niet in Monday" },
+];
 
-beforeAll(async () => {
-  liv = cu(await upsertUserFromLogin({ entraOid: null, email: `b-liv-${stamp}@test.local`, name: `Liv ${stamp}` }));
-  nikki = cu(await upsertUserFromLogin({ entraOid: null, email: `b-nikki-${stamp}@test.local`, name: `Nikki ${stamp}` }));
-});
-
-async function pageMention(targetId: string) {
-  const { ServerBlockNoteEditor } = await import("@blocknote/server-util");
-  const { getDocument } = await import("@blocknote/server-util/dom");
-  const { editorSchema } = await import("@/components/editor/schema");
-  const ed = ServerBlockNoteEditor.create({ schema: editorSchema }, getDocument());
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const doc = ed.blocksToYDoc([{ type: "paragraph", content: ["Zie ", { type: "mention", props: { kind: "page", targetId, label: "Doel" } }] }] as any, FRAGMENT);
-  return toBase64(Y.encodeStateAsUpdate(doc));
+/** Alle tekstwaarden uit een bronbestand, zonder commentaar. */
+function bron(file: string): string {
+  return readFileSync(path.resolve(import.meta.dirname, "..", file), "utf8")
+    .split("\n")
+    .filter((r) => !/^\s*(\/\/|\/\*\*|\*)/.test(r))
+    .join("\n");
 }
 
-describe("verwijzingen", () => {
-  it("vindt pagina's die verwijzen en rijen met een relatie, maar niets wat jij niet kunt openen", async () => {
-    const space = { spaceId: (await ensurePrivateSpace(liv)).id };
-    const target = await createPage(liv, { ...space, title: "Doel" });
-    const source = await createPage(liv, { ...space, title: "Bron" });
-    await applyDocUpdate(liv, source.id, await pageMention(target.id));
+const TEMPLATES: TemplateName[] = ["welcome", "werkplek", "tips", "logboek", "notulen", "contentplanning", "idee", "dashboard"];
 
-    // Een rij met een relatie naar een andere rij.
-    const dbPage = await createDatabase(liv, space, { title: "Taken" });
-    const schema = (await getDatabase(liv, dbPage.id)).schema;
-    await saveSchema(liv, dbPage.id, { ...schema, properties: [...schema.properties, { id: "rel", name: "Hoort bij", type: "relation", relation: { databaseId: dbPage.id } }] });
-    const a = await createRow(liv, dbPage.id, { title: "A" });
-    await createRow(liv, dbPage.id, { title: "B", props: { rel: [a.id] } });
+const BRONNEN: [string, string][] = [
+  ["src/lib/teksten.ts", bron("src/lib/teksten.ts")],
+  ["desktop/src/teksten.ts", bron("desktop/src/teksten.ts")],
+  ["de gids", JSON.stringify([MONDAY_WOORDEN, GIDS_HOE, RONDLEIDING])],
+  ["de startchecklist", JSON.stringify(DEFAULT_ONBOARDING)],
+  ...TEMPLATES.map((n): [string, string] => [`sjabloon ${n}`, JSON.stringify(templateBlocks(n, { notes: "n", tips: "t", projects: "p", logbook: "l" }))]),
+];
 
-    expect((await getBacklinks(liv, target.id)).map((l) => [l.title, l.via])).toEqual([["Bron", "tekst"]]);
-    expect((await getBacklinks(liv, a.id)).map((l) => [l.title, l.via])).toEqual([["B", "relatie"]]);
+describe("teksten verwijzen alleen naar schermen die bestaan (F9)", () => {
+  for (const [naam, tekst] of BRONNEN) {
+    it(naam, () => {
+      const fout = VERBODEN.flatMap(({ patroon, waarom }) => {
+        const m = patroon.exec(tekst);
+        return m ? [`"${m[0]}" in ${naam}: ${waarom}`] : [];
+      });
+      expect(fout).toEqual([]);
+    });
+  }
 
-    // Nikki's eigen pagina verwijst naar Livs pagina? Dan ziet Liv die niet.
-    const other = await createPage(nikki, { spaceId: (await ensurePrivateSpace(nikki)).id, title: "Geheim" });
-    await applyDocUpdate(nikki, other.id, await pageMention(target.id));
-    expect((await getBacklinks(liv, target.id)).map((l) => l.title)).toEqual(["Bron"]);
+  it("vangt een verouderde verwijzing ook echt", () => {
+    expect(VERBODEN.some(({ patroon }) => patroon.test("In de zijbalk, onder Overzicht"))).toBe(true);
+    expect(VERBODEN.some(({ patroon }) => patroon.test("In Monday heette dit My Work."))).toBe(false);
   });
 });

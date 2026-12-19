@@ -1,6 +1,6 @@
 import { Archive, AlarmClock, AtSign, Crown, MessageSquare, Pencil, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
 import type { NotificationItem } from "@/lib/notifications";
-import { excerpt, SHARE_LEVELS as LEVELS } from "@/lib/notification-text";
+import { excerpt, reminderSentence, SHARE_LEVELS as LEVELS } from "@/lib/notification-text";
 
 /** Een melding als zin met opmaak en icoon, voor het belletje en de inbox (de desktop-apps: notification-text.ts). */
 
@@ -26,8 +26,11 @@ export function describe(n: NotificationItem) {
       return { icon: AtSign, text: <>{who} noemde {n.details?.team ? <b>@{String(n.details.team)}</b> : "je"} in {n.details?.comment ? "een update bij " : ""}{page}{quote(n)}</> };
     case "change":
       return { icon: Pencil, text: <>{who} wijzigde {page}{Array.isArray(n.details?.fields) ? <span className="muted">: {(n.details.fields as string[]).join(", ")}</span> : null}</> };
-    case "reminder":
-      return { icon: AlarmClock, text: <>{n.details?.when === "today" ? "Vandaag" : "Morgen"} is de deadline van {page}{n.details?.time ? ` (${String(n.details.time)})` : ""}</> };
+    case "reminder": {
+      // Dezelfde zin als in de desktop-apps, push en mail (IB-12): een zelfgezette herinnering is geen deadline.
+      const r = reminderSentence(n);
+      return { icon: AlarmClock, text: <>{r.voor}{page}{r.na}{r.extra ? ` (${r.extra})` : ""}</> };
+    }
     case "comment":
       return { icon: MessageSquare, text: <>{who} {n.details?.reply ? "antwoordde in" : "schreef een update bij"} {page}{quote(n)}</> };
     case "share":

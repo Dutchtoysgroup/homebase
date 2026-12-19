@@ -45,6 +45,7 @@ import { parseSources } from "@/lib/calendar-block";
 import { TaskChip } from "./TaskChip";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay } from "./templates";
+import { onEditorFocusRequest } from "@/lib/editor-focus";
 
 // Icoontjes voor onze eigen menu-items, even groot als die van BlockNote zelf (18 px).
 const DB_TEMPLATE_ICONS: Record<DbTemplate, LucideIcon> = {
@@ -208,6 +209,20 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   useEffect(() => {
     readyRef.current?.(() => editor.focus(), doc);
   }, [editor, doc]);
+  // Enter in de paginatitel (PB-2): de cursor aan het begin van de inhoud.
+  useEffect(() => {
+    if (!editable) return;
+    return onEditorFocusRequest(pageId, () => {
+      const first = editor.document[0];
+      try {
+        if (first) editor.setTextCursorPosition(first, "start");
+      } catch {
+        // Een blok zonder tekst (bord, afbeelding): dan focust de editor waar hij is.
+      }
+      editor.focus();
+      return true;
+    });
+  }, [editor, editable, pageId]);
 
   // --- Opslaan (R29): wijzigingen bundelen en na een korte pauze versturen ----------------
   // De wachtrij (src/lib/save-queue.ts) hoort bij dit document en blijft na sluiten doorwerken tot alles verstuurd is.
@@ -418,8 +433,9 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         editor.insertBlocks(blocks as any, at, "after");
       };
       const dbItem = (template: DbTemplate, aliases: string[]): DefaultReactSuggestionItem => ({
-        title: template === "leeg" ? "Bord" : template === "bord" ? DB_TEMPLATE_LABELS.bord : `Bord: ${DB_TEMPLATE_LABELS[template]}`,
-        subtext: template === "leeg" ? "Lege tabel met eigen kolommen" : "Tabel, bord of kalender, midden op de pagina",
+        // Elke titel is uniek: het menu gebruikt hem als sleutel, en twee keer "Bord" liet spookregels staan (PB-5).
+        title: template === "leeg" ? t("slash.leegBord.titel") : template === "bord" ? DB_TEMPLATE_LABELS.bord : `Bord: ${DB_TEMPLATE_LABELS[template]}`,
+        subtext: template === "leeg" ? t("slash.leegBord.uitleg") : "Tabel, bord of kalender, midden op de pagina",
         group: "Borden",
         icon: menuIcon(DB_TEMPLATE_ICONS[template]),
         aliases: ["database", "tabel", "kalender", ...aliases],
@@ -433,8 +449,8 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         },
       });
       const boardItem: DefaultReactSuggestionItem = {
-        title: "Bord",
-        subtext: "Items in groepen met eigenaar, status en datum, zoals in Monday",
+        title: t("slash.bord.titel"),
+        subtext: t("slash.bord.uitleg"),
         group: "Borden",
         icon: menuIcon(DB_TEMPLATE_ICONS.bord),
         aliases: ["bord", "board", "monday", "project", "projecten", "planning"],

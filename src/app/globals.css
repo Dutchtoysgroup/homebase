@@ -383,6 +383,15 @@ a.side-section-name:hover { color: var(--foreground); text-decoration: underline
 
 /* Hoofdvlak: getinte achtergrond, de pagina zelf is een wit vel */
 .main { min-width: 0; display: flex; flex-direction: column; overflow-x: clip; }
+/* Het doel van de skip-link: geen focusrand om de hele inhoud. */
+.main:focus { outline: none; }
+/* "Naar de inhoud": buiten beeld tot hij focus krijgt (Tab als eerste toets), dan linksboven als knop. */
+.skip-link {
+  position: fixed; top: 8px; left: 8px; z-index: 1000; transform: translateY(-200%);
+  display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 10px;
+  background: var(--primary); color: var(--primary-foreground); font-weight: 600; text-decoration: none; box-shadow: var(--shadow-md);
+}
+.skip-link:focus, .skip-link:focus-visible { transform: none; color: var(--primary-foreground); }
 pre { max-width: 100%; overflow-x: auto; }
 .topbar {
   display: flex; align-items: center; gap: 6px; padding: 0 20px; min-height: 52px; flex-wrap: wrap;
