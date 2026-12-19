@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { boardRules, pages, users } from "@/db/schema";
@@ -73,21 +73,24 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
   const entries = await boardPages([...spaceLevel.keys()], [...sharedLevel.keys()]);
   const all = entries.filter((b) => b.kind === "database" && isBoard(b.schema));
   const dashboards = entries.filter((b) => b.kind === "page");
-  const ids = all.map((b) => b.id);
-  const rules = ids.length ? await db.select().from(boardRules).where(inArray(boardRules.pageId, ids)) : [];
+  // Alleen kijkrechten kunnen een telling veranderen, en alleen zonder volledig bordbeheer.
+  const manages = (b: (typeof all)[number]) => can.manage(spaceLevel.get(b.spaceId) ?? sharedLevel.get(b.id) ?? "read");
+  const ids = all.filter((b) => !manages(b)).map((b) => b.id);
+  const rules = ids.length ? await db.select({
+    pageId: boardRules.pageId, targetType: boardRules.targetType, targetId: boardRules.targetId, viewers: boardRules.viewers,
+  }).from(boardRules).where(and(inArray(boardRules.pageId, ids), isNotNull(boardRules.viewers))) : [];
   const rulesByBoard = new Map<string, BoardRule[]>();
   for (const r of rules) {
     let list = rulesByBoard.get(r.pageId);
     if (!list) rulesByBoard.set(r.pageId, (list = []));
-    list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: r.editors ?? null });
+    list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: null });
   }
   const favorites = new Set(sb.favorites.map((f) => f.id));
   const day = today();
 
   // Eén query voor alle borden. De zichtbare kolommen en groepen blijven per bord en gebruiker bepaald.
   const statsByBoard = !all.length ? new Map<string, BoardStats>() : await boardTotals(all.map((b) => {
-    const level = spaceLevel.get(b.spaceId) ?? sharedLevel.get(b.id) ?? "read";
-    const perms = resolveBoardPerms(rulesByBoard.get(b.id) ?? [], user.id, can.manage(level));
+    const perms = resolveBoardPerms(rulesByBoard.get(b.id) ?? [], user.id, manages(b));
     return statsConfig(b.id, b.schema as DbSchema, perms);
   }), user.id, day);
 
