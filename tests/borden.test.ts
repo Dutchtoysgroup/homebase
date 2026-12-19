@@ -256,6 +256,10 @@ it("bewaart de groepsvolgorde voor het team en weigert een verplaatsing zonder r
   await setBoardRule(sven, id, { targetType: "group", targetId: a!, viewers: null, editors: [nikki.id] });
   await expect(runTool(liv, "move_board_group", { ...move, groupId: a, targetId: b })).rejects.toThrow();
   expect(await groups()).toEqual([b, a]);
+  expect((await getDatabase(sven, id)).board?.lockedGroups).toContain(a);
+  await runTool(sven, "move_board_group", { ...move, groupId: a, targetId: b });
+  expect(await groups()).toEqual([a, b]);
+  expect((await getDatabase(sven, id)).board?.rules).toHaveLength(1);
 });
 
 it("toont directe opvolgers met eigenaren en andere blokkades, met actuele rechten", async () => {

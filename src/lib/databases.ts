@@ -14,6 +14,7 @@ import {
   groupOf,
   groupPropertyOf,
   mergeBoardSchema,
+  moveGroup,
   redactProps,
   redactRows,
   redactSchema,
@@ -186,16 +187,18 @@ export interface BoardAccess {
 }
 
 /** Wat deze gebruiker binnen een bord mag. Geen bord = geen beperkingen. */
-async function boardPerms(user: CurrentUser, databaseId: string, schema: DbSchema, level: Parameters<typeof can.manage>[0]) {
-  if (!schema.board) return { perms: NO_LIMITS, rules: [] as BoardRule[] };
+async function boardPerms(
+  user: CurrentUser, databaseId: string, schema: DbSchema, level: Parameters<typeof can.manage>[0],
+  { showRules = false } = {},
+) {
+  // Beheerders hebben alle rechten. Alleen de bordweergave toont hun ook de regels zelf.
+  if (!schema.board || (can.manage(level) && !showRules)) return { perms: NO_LIMITS, rules: [] as BoardRule[] };
   const rules = await loadBoardRules(databaseId);
   return { perms: resolveBoardPerms(rules, user.id, can.manage(level)), rules };
 }
 
-/** Wie het bord beheert ziet alle items. Lees de regels zelf alleen voor beheer en schemabewerkingen. */
 async function itemPerms(user: CurrentUser, databaseId: string, schema: DbSchema, level: Parameters<typeof can.manage>[0]) {
-  if (!schema.board || can.manage(level)) return NO_LIMITS;
-  return resolveBoardPerms(await loadBoardRules(databaseId), user.id, false);
+  return (await boardPerms(user, databaseId, schema, level)).perms;
 }
 
 /** Kolommen en groepen met een regel: die richt alleen iemand met volledige toegang anders in. */
@@ -476,15 +479,25 @@ export interface BoardTableData {
 async function loadDatabaseInfo(user: CurrentUser, databaseId: string) {
   const { page, level } = await getPageAccess(user, databaseId);
   const full = parseSchema(page);
-  const perms = await itemPerms(user, databaseId, full, level);
+  const { perms, rules } = await boardPerms(user, databaseId, full, level);
   const schema = redactSchema(full, perms);
   const canEdit = can.edit(level) && !page.deletedAt;
   const info = { id: page.id, title: page.title, schema, canEditSchema: canEdit && (!schema.locked || can.manage(level)) };
-  return { info, full, perms };
+  return { info, full, perms, rules };
 }
 
 export async function getDatabaseInfo(user: CurrentUser, databaseId: string) {
   return (await loadDatabaseInfo(user, databaseId)).info;
+}
+
+export async function moveBoardGroup(user: CurrentUser, databaseId: string, groupId: string, targetId: string) {
+  const { info: { schema, canEditSchema }, rules } = await loadDatabaseInfo(user, databaseId);
+  const group = groupPropertyOf(schema);
+  if (!canEditSchema || !group?.options) throw new AccessError(t("groep.ongeldig"));
+  const options = moveGroup(group.options, groupId, targetId, [...protectedTargets(rules).groups]);
+  if (options === group.options) throw new AccessError(t("groep.ongeldig"));
+  await saveSchema(user, databaseId, { ...schema, properties: schema.properties.map(p => p === group ? { ...p, options } : p) }, schema);
+  return { groups: options.map(o => o.id) };
 }
 
 /** Na invoer via de API zijn alleen de titels en zichtbare groepen nodig,
@@ -530,7 +543,7 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
   const hasTime = fullSchema.properties.some((p) => p.type === "timeTracking");
   const table = forView && !!fullSchema.board;
   const snapshot = makeCursor(databaseId, { viewerId: table ? user.id : undefined, archive: skip.size ? fullSchema : undefined });
-  const rights = boardPerms(user, databaseId, fullSchema, access.level);
+  const rights = boardPerms(user, databaseId, fullSchema, access.level, { showRules: true });
   const readable = rights.then(({ perms }) => redactSchema(fullSchema, perms));
   const [stamp, rawRows, people, { perms, rules }, schema, related, rawCommentCounts, rawTime, rawAutomations, tableData] = await Promise.all([
     snapshot,

@@ -23,8 +23,6 @@ import * as shots from "@/lib/photo-shots";
 import * as excel from "@/lib/excel-compare";
 import * as placements from "@/lib/placements";
 import * as privateCols from "@/lib/personal-columns";
-import { moveGroup } from "@/lib/board-model";
-import { t as translate } from "@/lib/teksten";
 import { sortSchema, type Sort } from "@/lib/db-validation";
 import { COLORS, applyView, sortedSubitems, subitemProperty, type Props, type View } from "@/lib/db-model";
 import { canBeRequired, MAX_REQUIRED, missingRequired, requiredColumns, toggleRequired } from "@/lib/required-fields";
@@ -911,15 +909,7 @@ export const TOOLS: Tool[] = [
     description: "Verplaats een bordgroep naar de positie van een andere groep. Geef de groep-id’s uit get_database. Archiefgroepen blijven staan.",
     input: z.object({ databaseId: uuid, groupId: z.string().min(1), targetId: z.string().min(1) }),
     write: true,
-    run: async (user, { databaseId, groupId, targetId }) => {
-      const { schema, board, canEditSchema } = await dbs.getDatabase(user, databaseId);
-      const group = schema.properties.find(p => p.id === schema.board?.groupProperty);
-      if (!board || !canEditSchema || !group?.options) throw new AccessError(translate("groep.ongeldig"));
-      const options = moveGroup(group.options, groupId, targetId, board.manage ? [] : board.lockedGroups);
-      if (options === group.options) throw new AccessError(translate("groep.ongeldig"));
-      await dbs.saveSchema(user, databaseId, { ...schema, properties: schema.properties.map(p => p === group ? { ...p, options } : p) }, schema);
-      return { groups: options.map(o => o.id) };
-    },
+    run: (user, { databaseId, groupId, targetId }) => dbs.moveBoardGroup(user, databaseId, groupId, targetId),
   }),
   tool({
     name: "set_board_column_width",
