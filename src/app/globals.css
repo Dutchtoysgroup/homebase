@@ -3898,8 +3898,10 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hb-capture input { max-width: 100%; }
 .hb-capture-hint { font-size: 12.5px; margin: -6px 0 0; }
 
-.mb-linked .mb-title a { display: block; padding: 6px 12px; text-decoration: underline; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mb-link-body { display: flex; gap: 14px; align-items: center; padding-inline: 8px; font-size: 13px; }
+/* Een geplaatst item van een ander bord is een gewone regel (besluit 27); alleen het label "van <bord>" is extra. */
+.mb-placed .mb-edge svg { color: var(--muted-foreground); }
+.mb-placed .mb-sub-space { visibility: hidden; }
+.mb-from { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted-foreground); }
 
 .mb-dialog.mb-tool { width: min(680px, calc(100vw - 24px)); max-height: 88dvh; overflow: auto; font-size: 14px; }
 .mb-tool .tool-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; align-items: center; }
