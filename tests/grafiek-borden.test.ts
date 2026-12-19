@@ -80,6 +80,17 @@ describe("grafiek over borden (puur)", () => {
     expect(trendSeries(src, "open", 3, today).at(-1)!.current).toBe(true);
   });
 
+  it("gebruikt de laatste wijziging op zondag en stopt in de huidige week bij vandaag", () => {
+    const changes = { a: [
+      { at: "2026-11-29T11:00:00", before: true, after: false },
+      { at: "2026-11-29T23:59:59", before: false, after: true },
+      { at: "2026-11-30T00:00:00", before: true, after: false },
+      { at: "2026-12-03T08:00:00", before: false, after: true },
+    ] };
+    const rows = [row("a", { sa: "a3" }), row("b", { sa: "a1" }, "2026-11-29T13:00:00")];
+    expect(trendSeries([{ schema: schemaA, rows, changes }], "open", 3, "2026-12-02").map(p => p.value)).toEqual([0, 1, 2]);
+  });
+
   it("de kopregel van de pagina kent ook de extra borden van een grafiek", () => {
     const blocks = [{ type: "chart", props: { databaseId: "a", boards: JSON.stringify(["b", "c"]) } }, { type: "chart", props: { databaseId: "b", boards: "kapot" } }];
     expect(liveBoardIds(blocks).ids).toEqual(["a", "b", "c"]);

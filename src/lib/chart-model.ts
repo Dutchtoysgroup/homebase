@@ -226,32 +226,19 @@ export function trendWeeks(weeks: number, today: string): string[] {
 const localDay = (iso: string) => dayKey(new Date(iso));
 
 /**
- * Was dit item klaar op dag `day` (aan het eind van die dag)? De laatste wijziging tot en met die dag zegt het; is
- * die er niet, dan de toestand van vóór de eerste wijziging daarna; zonder wijzigingen zoals het nu is.
- */
-function doneOn(changes: StatusChange[] | undefined, doneNow: boolean, day: string): boolean {
-  if (!changes?.length) return doneNow;
-  let state: boolean | null = null;
-  for (const c of changes) {
-    if (localDay(c.at) <= day) state = c.after;
-    else return state ?? c.before;
-  }
-  return state ?? doneNow;
-}
-
-/**
  * Het verloop per week over een of meer borden: open items aan het eind van elke week (deze week: nu), nieuwe items
  * per week, of items die in die week klaar kwamen. Alleen items, geen subitems.
  */
 export function trendSeries(sources: TrendSource[], measure: TrendMeasure, weeks: number, today: string): TrendPoint[] {
   const mondays = trendWeeks(weeks, today);
+  const ends = mondays.map((m, i) => i === mondays.length - 1 ? today : addDays(m, 6));
   const values = mondays.map(() => 0);
   for (const src of sources) {
-    const items = src.rows.filter((r) => !isSubitemRow(src.schema, r.props));
-    for (const row of items) {
-      const created = localDay(row.createdAt);
+    for (const row of src.rows) {
+      if (isSubitemRow(src.schema, row.props)) continue;
       const changes = src.changes[row.id];
       if (measure === "created") {
+        const created = localDay(row.createdAt);
         const i = mondays.findIndex((m, n) => created >= m && (n === mondays.length - 1 || created < mondays[n + 1]));
         if (i >= 0 && created <= today) values[i]++;
       } else if (measure === "done") {
@@ -266,11 +253,19 @@ export function trendSeries(sources: TrendSource[], measure: TrendMeasure, weeks
           }
         }
       } else {
-        const doneNow = !isRowOpen(src.schema, row.props);
-        mondays.forEach((m, i) => {
-          const end = i === mondays.length - 1 ? today : addDays(m, 6);
-          if (created <= end && !doneOn(changes, doneNow, end)) values[i]++;
-        });
+        const created = localDay(row.createdAt);
+        // De wijzigingen staan op tijd. Loop ze één keer langs en neem de
+        // laatste stand mee naar de volgende week, ook als het item heropent.
+        let done = changes?.[0]?.before ?? !isRowOpen(src.schema, row.props);
+        let next = 0;
+        let day = changes?.length ? localDay(changes[0].at) : null;
+        for (let i = 0; i < ends.length; i++) {
+          while (day !== null && day <= ends[i]) {
+            done = changes[next++].after;
+            day = next < changes.length ? localDay(changes[next].at) : null;
+          }
+          if (created <= ends[i] && !done) values[i]++;
+        }
       }
     }
   }
