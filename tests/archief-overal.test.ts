@@ -5,6 +5,7 @@ import { archiveRow, setGroupArchived, unarchiveRow } from "@/lib/archive";
 import { archivedRowIds } from "@/lib/archive-sql";
 import { listArchive } from "@/lib/archive-list";
 import { setBoardArchived } from "@/lib/board-owner";
+import { setBoardRule } from "@/lib/boards";
 import type { DbSchema, Props } from "@/lib/db-model";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -178,5 +179,21 @@ describe("het archief als overzicht", () => {
     const e = (await listArchive(bob)).entries.find((x) => x.id === ander)!;
     expect(e).toMatchObject({ kind: "board", title: "Bobs oude bord", archivedBy: { name: "Bob" }, canRestore: true });
     expect((await listArchive(ann)).entries.some((x) => x.id === ander)).toBe(false);
+  });
+
+  it("volgt het hoofditem, houdt wezen zichtbaar en sluit afgeschermde archiefgroepen uit", async () => {
+    const item = await createRow(ann, bord, { title: "Lente", props: { [gp]: q1 } });
+    const sub = await addSubitem(ann, item.id, { title: "Omslag" });
+    const [{ props }] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, sub.id));
+    await db.update(pages).set({ props: { ...(props as Props), [gp]: q2 } }).where(eq(pages.id, sub.id));
+    await setGroupArchived(ann, bord, q2, true);
+    const ids = async (user: CurrentUser) => (await listArchive(user, { boardId: bord })).entries.map(e => e.id);
+    expect(await ids(bob)).not.toContain(sub.id);
+    await db.update(pages).set({ deletedAt: new Date() }).where(eq(pages.id, item.id));
+    expect(await ids(bob)).toContain(sub.id);
+    await setBoardRule(ann, bord, { targetType: "group", targetId: q2, viewers: [ann.id], editors: null });
+    expect(await ids(bob)).not.toContain(sub.id);
+    expect(await ids(bob)).not.toContain(q2);
+    expect(await ids(ann)).toContain(sub.id);
   });
 });
