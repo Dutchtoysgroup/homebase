@@ -15,6 +15,7 @@ type PackedRow = [
   id: string, title: string, position: number, created: number, updated: number | null,
   creator: number, editor: number, columns: number, ...values: PropValue[],
 ];
+const VALUE_OFFSET = 8; // Na de acht vaste velden van PackedRow.
 type Payload = [columns: string[][], people: (string | null)[], rows: PackedRow[]];
 
 function packRows(input: Row[]): TransferRows {
@@ -23,23 +24,30 @@ function packRows(input: Row[]): TransferRows {
   const columnIndex = new Map<string, number>();
   const people = new Map<string | null, number>();
   const author = (id: string | null) => {
-    if (!people.has(id)) people.set(id, people.size);
-    return people.get(id)!;
+    const known = people.get(id);
+    if (known !== undefined) return known;
+    const index = people.size;
+    people.set(id, index);
+    return index;
   };
   const rows: PackedRow[] = [];
+  let index = -1;
   for (const row of input) {
     // De database levert volledige metadata. Bij afwijkende rijen is het originele formaat veilig.
     if (row.position === undefined || row.createdBy === undefined || row.updatedBy === undefined) return input;
     const created = Date.parse(row.createdAt);
-    const updated = Date.parse(row.updatedAt);
+    const updated = row.updatedAt === row.createdAt ? created : Date.parse(row.updatedAt);
     if (!Number.isFinite(created) || !Number.isFinite(updated)) return input;
     const keys = Object.keys(row.props);
     // De volgorde én de aanwezige velden mogen per item verschillen, ook bij subitems.
-    const signature = JSON.stringify(keys);
-    let index = columnIndex.get(signature);
-    if (index === undefined) {
-      index = columns.push(keys) - 1;
-      columnIndex.set(signature, index);
+    const last = columns[index];
+    if (!last || last.length !== keys.length || keys.some((key, i) => key !== last[i])) {
+      const signature = JSON.stringify(keys);
+      index = columnIndex.get(signature) ?? -1;
+      if (index < 0) {
+        index = columns.push(keys) - 1;
+        columnIndex.set(signature, index);
+      }
     }
     rows.push([row.id, row.title, row.position, created, updated === created ? null : updated,
       author(row.createdBy), author(row.updatedBy), index, ...Object.values(row.props)]);
@@ -51,9 +59,20 @@ function packRows(input: Row[]): TransferRows {
 function unpackRows(input: TransferRows): Row[] {
   if (typeof input !== "string") return input;
   const [columns, people, packed]: Payload = JSON.parse(input);
-  return packed.map(([id, title, position, created, updated, creator, editor, index, ...values]): Row => {
+  return packed.map((row): Row => {
+    const [id, title, position, created, updated, creator, editor, index] = row;
     const createdAt = new Date(created).toISOString();
-    const props: Props = Object.fromEntries(columns[index]!.map((key, i) => [key, values[i]!]));
+    const keys = columns[index]!;
+    const props: Props = {};
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      const value = row[i + VALUE_OFFSET]!;
+      if (key === "__proto__") {
+        Object.defineProperty(props, key, { value, enumerable: true, writable: true, configurable: true });
+      } else {
+        props[key] = value;
+      }
+    }
     return {
       position, id, title, props, createdAt, updatedAt: updated === null ? createdAt : new Date(updated).toISOString(),
       createdBy: people[creator], updatedBy: people[editor],

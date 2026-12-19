@@ -26,6 +26,18 @@ function board(count: number): DatabaseData {
 }
 
 describe("Eerste weergave van een bord", () => {
+  it("hergebruikt de kolomvolgorde alleen bij dezelfde sleutels en laat het prototype ongemoeid", () => {
+    const data = board(120);
+    for (const [i, row] of data.rows.entries()) {
+      row.props = i % 12 === 0 ? { b: i, a: null } : { a: i, b: false };
+    }
+    data.rows[11].props = Object.fromEntries([["__proto__", ["los"]], ["a", "blijft staan"]]);
+    const restored = unpackBoard(packBoard(data)).rows;
+    expect(restored).toStrictEqual(data.rows);
+    expect(Object.getPrototypeOf(restored[11].props)).toBe(Object.prototype);
+    expect(Object.keys(restored[12].props)).toEqual(["b", "a"]);
+  });
+
   it("herstelt ook lege en anders geordende velden, nulwaarden, auteurs en subitems exact", () => {
     const data = board(1300);
     const original = structuredClone(data);
