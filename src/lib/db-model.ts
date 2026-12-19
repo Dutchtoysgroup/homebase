@@ -687,7 +687,9 @@ export function subitemsOf(rows: Row[], prop: Property | null): Map<string, Row[
     const v = r.props[prop.id];
     const parent = Array.isArray(v) ? (v[0] as string | undefined) : undefined;
     if (!parent || parent === r.id || !ids.has(parent)) continue;
-    map.set(parent, [...(map.get(parent) ?? []), r]);
+    const children = map.get(parent);
+    if (children) children.push(r);
+    else map.set(parent, [r]);
   }
   return map;
 }
