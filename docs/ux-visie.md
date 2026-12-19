@@ -1,7 +1,8 @@
 # UX-visie en plan: van audit naar een Homebase die een stap vooruit denkt (fase 3)
 
-Stand: 19 december 2026, Homebase 1.67.1. Dit is een voorstel: er is nog niets gebouwd. Alles wat een besluit van de
-eigenaar vraagt, staat genummerd in hoofdstuk 6 en wordt in de tekst aangeduid als **[besluit n]**.
+Stand: 19 december 2026, Homebase 1.67.1. **Goedgekeurd door de eigenaar op 19 december 2026: alle aanbevelingen
+uit hoofdstuk 6**, plus de spelregel "De muis verliest nooit iets" (1.4). Alles wat een besluit van de eigenaar
+vroeg, staat genummerd in hoofdstuk 6 en wordt in de tekst aangeduid als **[besluit n]**.
 
 Verwijzingen: bevindingen uit de audit als MW-1, IB-3, BO-2 enzovoort ([ux-audit.md](ux-audit.md)); het onderzoek
 als "onderzoek H3 idee 2" (hoofdstuk 3, idee 2) en "kernles 5" ([ux-onderzoek.md](ux-onderzoek.md)).
@@ -69,7 +70,15 @@ eigenaar, dan naar een paar collega's, en pas daarna naar iedereen.
 | T15 | `labs:<user-id>`-sleutels in `app_settings` (noordster) | `app_settings` is "door beheerders aan te passen" (`schema.ts:764`). | Eén sleutel `labs`; een tester kan alleen zijn eigen id in de uit-lijst zetten, via één smalle serverfunctie. |
 | T16 | Dagstart: P/W bij bord-items (bouwbaar) | "Niet meer van mij" wijzigt de personenkolom voor het hele team; "geparkeerd" haalt een bord-item uit Te laat. | Vervalt: bord-items blijven in Te laat, met een label "herinnering ma". |
 
-### 1.4 Twee spelregels
+### 1.4 Spelregels
+
+- **De muis verliest nooit iets.** Toetsen komen erbij, er gaat niets af. Elke actie heeft een zichtbare route met de
+  muis: een knop, een menu-item of een klikbare chip. De sneltoets staat in de tooltip en in Ctrl+K, nooit als enige
+  weg. Een knop die pas bij hover verschijnt, mag alleen als dezelfde actie ook in het rijmenu (⋯) of het
+  contextmenu staat; op een touchscherm geldt hetzelfde via aantikken. Lettertoetsen werken nooit in een tekstveld, en
+  wat een toets doet, is met Ongedaan maken (knop én Ctrl+Z) terug te draaien. Er komen geen tips of pop-ups na een
+  muisklik. **Controle per batch:** elke nieuwe of veranderde actie wordt met alleen de muis doorgelopen (vinden en
+  uitvoeren, zonder toetsenbord), en het resultaat staat bij de voor/na-screenshots.
 
 - **Stil verbeteren of merkbaar anders** (uit *bouwbaar*). Wat een fout herstelt of iets toevoegt zonder bekend
   gedrag te veranderen, gaat zonder flag naar iedereen: uitlijning, niet verspringen, ongedaan maken waar het
@@ -691,7 +700,8 @@ een flag staat.
 
 ## 6. Beslissingen voor de eigenaar
 
-Per punt: de vraag, de opties en mijn aanbeveling. Punten 1 tot en met 6 zijn fouten die los van Labs voor iedereen
+Per punt: de vraag, de opties en mijn aanbeveling. **Besluit van 19 december 2026: alle aanbevelingen zijn
+goedgekeurd.** Punten 1 tot en met 6 zijn fouten die los van Labs voor iedereen
 gerepareerd zouden moeten worden.
 
 ### A. Fouten, voorstel: los van Labs repareren
