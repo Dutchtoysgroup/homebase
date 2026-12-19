@@ -33,7 +33,7 @@ import { readContent, writeContent } from "./content";
 import { runViaApi, stripBlocked } from "@/lib/api-scope";
 import { apiBlockedIds } from "@/lib/api-block";
 import { HUB_TEMPLATES } from "@/lib/hub-templates";
-import { PropError, readableProps, resolveProps } from "./props";
+import { inputProperty, PropError, readableProps, resolveProps } from "./props";
 import { computeRows } from "@/lib/db-compute";
 import { TIME_ZONE } from "@/lib/automation-model";
 import * as focusModel from "@/lib/focus-model";
@@ -149,17 +149,28 @@ async function databaseView(user: CurrentUser, databaseId: string, sorts?: Sort[
 
 async function rowProps(databaseId: string, user: CurrentUser, props: Record<string, unknown> | undefined) {
   if (!props) return undefined;
-  return (await propResolver(databaseId, user))(props);
+  return (await propResolver(databaseId, user, [props]))(props);
 }
 
-/** Waarden op naam omzetten naar ons model; laadt de database één keer, ook voor veel rijen (add_rows). */
-async function propResolver(databaseId: string, user: CurrentUser) {
-  const data = await dbs.getDatabase(user, databaseId);
-  const related = Object.fromEntries(Object.entries(data.related).map(([id, r]) => [id, r.rows.map((x) => ({ id: x.id, title: x.title }))]));
-  const colleagues = await access.listColleagues();
+/** Haal alleen namen op voor de ingevulde velden, één keer voor de hele invoer van add_rows. */
+async function propResolver(databaseId: string, user: CurrentUser, inputs: (Record<string, unknown> | undefined)[]) {
+  const { schema } = await dbs.getDatabaseInfo(user, databaseId);
+  const keys = new Set(inputs.flatMap(input => input ? Object.keys(input) : []));
+  const linked = new Set<string>();
+  let hasPeople = false;
+  for (const key of keys) {
+    const column = inputProperty(schema, key);
+    if (column?.type === "person") hasPeople = true;
+    if (column?.type === "relation" && column.relation) linked.add(column.relation.databaseId);
+  }
+  const [colleagues, boards] = await Promise.all([
+    hasPeople ? access.listColleagues() : [],
+    dbs.getDatabaseRows(user, [...linked]),
+  ]);
+  const related = Object.fromEntries(Object.entries(boards).map(([id, board]) => [id, board.rows]));
   return (props: Record<string, unknown>) => {
     try {
-      return resolveProps(data.schema, props, colleagues, related);
+      return resolveProps(schema, props, colleagues, related);
     } catch (e) {
       if (e instanceof PropError) throw new AccessError(e.message);
       throw e;
@@ -1009,7 +1020,7 @@ export const TOOLS: Tool[] = [
     }),
     write: true,
     run: async (user, i) => {
-      const resolve = await propResolver(i.databaseId, user);
+      const resolve = await propResolver(i.databaseId, user, i.rows.map(row => row.values));
       const errors: { index: number; title?: string; error: string }[] = [];
       const prepared = i.rows.map((r, index) => {
         try {

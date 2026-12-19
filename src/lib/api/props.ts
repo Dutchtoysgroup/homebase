@@ -17,10 +17,15 @@ type RelatedRows = Record<string, { id: string; title: string }[]>;
 
 const norm = (s: string) => s.trim().toLowerCase();
 
+export function inputProperty(schema: DbSchema, key: string) {
+  const name = norm(key);
+  return schema.properties.find(p => p.id === key) ?? schema.properties.find(p => norm(p.name) === name);
+}
+
 export function resolveProps(schema: DbSchema, input: Record<string, unknown>, people: Person[], related: RelatedRows = {}): Props {
   const out: Props = {};
   for (const [key, raw] of Object.entries(input)) {
-    const prop = schema.properties.find((p) => p.id === key) ?? schema.properties.find((p) => norm(p.name) === norm(key));
+    const prop = inputProperty(schema, key);
     if (!prop) throw new PropError(`Onbekende kolom "${key}". Kolommen: ${schema.properties.map((p) => p.name).join(", ")}.`);
     if (isComputed(prop.type)) throw new PropError(`"${prop.name}" (${PROPERTY_TYPE_LABELS[prop.type]}) rekent Homebase zelf uit; die kun je niet invullen.`);
     out[prop.id] = resolveValue(prop, raw, people, related);
