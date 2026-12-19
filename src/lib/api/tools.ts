@@ -783,7 +783,7 @@ export const TOOLS: Tool[] = [
     }),
     write: true,
     run: async (user, i) => {
-      const current = (await dbs.getDatabase(user, i.databaseId)).schema;
+      const current = (await dbs.getDatabaseInfo(user, i.databaseId)).schema;
       // board en schedule vullen aan wat er al staat (get_database geeft board met extra's zoals groups en yourRights).
       const { groups: _g, yourRights: _r, ...board } = i.schema.board ?? {};
       return dbs.saveSchema(user, i.databaseId, {
@@ -927,7 +927,7 @@ export const TOOLS: Tool[] = [
     input: z.object({ databaseId: uuid, column: z.string().min(1), width: z.number().int().min(60).max(800).nullable() }),
     write: true,
     run: async (user, i) => {
-      const { schema } = await dbs.getDatabase(user, i.databaseId);
+      const { schema } = await dbs.getDatabaseInfo(user, i.databaseId);
       if (!schema.board) throw new AccessError("Kolombreedtes zijn er alleen op een bord.");
       const key = i.column === "title" ? "title" : (schema.properties.find((p) => p.id === i.column) ?? schema.properties.find((p) => p.name.toLowerCase() === i.column.toLowerCase()))?.id;
       if (!key) throw new AccessError(`Onbekende kolom "${i.column}".`);
@@ -944,7 +944,7 @@ export const TOOLS: Tool[] = [
     input: z.object({ databaseId: uuid, columns: z.array(z.string().min(1)).max(MAX_REQUIRED) }),
     write: true,
     run: async (user, i) => {
-      const { schema } = await dbs.getDatabase(user, i.databaseId);
+      const { schema } = await dbs.getDatabaseInfo(user, i.databaseId);
       if (!schema.board) throw new AccessError("Verplichte velden zijn er alleen op een bord.");
       const ids = i.columns.map((c) => {
         const col = schema.properties.find((p) => p.id === c) ?? schema.properties.find((p) => p.name.toLowerCase() === c.toLowerCase());
@@ -972,7 +972,7 @@ export const TOOLS: Tool[] = [
     }),
     write: true,
     run: async (user, i) => {
-      const data = await dbs.getDatabase(user, i.databaseId);
+      const data = await dbs.getDatabaseInfo(user, i.databaseId);
       const prop = data.schema.properties.find((p) => p.id === i.property) ?? data.schema.properties.find((p) => p.name.toLowerCase() === i.property.toLowerCase());
       if (!prop) throw new AccessError(`Onbekende kolom "${i.property}".`);
       const option = { id: `opt_${crypto.randomUUID().slice(0, 8)}`, name: i.name, color: i.color ?? "gray", ...(i.group ? { group: i.group } : {}) };
@@ -1105,7 +1105,7 @@ export const TOOLS: Tool[] = [
     }),
     write: true,
     run: async (user, i) => {
-      const data = await dbs.getDatabase(user, i.boardId);
+      const data = await dbs.getDatabaseInfo(user, i.boardId);
       if (!data.schema.board) throw new AccessError("Dit is geen bord.");
       const n = i.target.trim().toLowerCase();
       const list =
