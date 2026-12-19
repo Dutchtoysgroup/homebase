@@ -77,16 +77,22 @@ async function teamId(user: CurrentUser, team: string): Promise<string> {
   return hit.id;
 }
 
-async function colleagueId(ref: string): Promise<string> {
+async function colleagueIds(refs: string[]): Promise<string[]> {
+  if (!refs.length) return [];
+  // Eén actuele lijst per opdracht, ook bij meerdere kijkers, bewerkers of vermeldingen.
   const all = await access.listColleagues();
-  const n = ref.trim().toLowerCase();
-  const hit = all.find((c) => c.id === ref) ?? all.find((c) => c.email.toLowerCase() === n) ?? all.filter((c) => c.name.toLowerCase() === n);
-  if (Array.isArray(hit)) {
-    if (hit.length === 1) return hit[0].id;
-    throw new AccessError(hit.length ? `Meerdere collega's heten "${ref}"; gebruik het e-mailadres.` : `Collega "${ref}" niet gevonden.`);
-  }
-  if (!hit) throw new AccessError(`Collega "${ref}" niet gevonden.`);
-  return hit.id;
+  return refs.map(ref => {
+    const n = ref.trim().toLowerCase();
+    const hit = all.find(c => c.id === ref) ?? all.find(c => c.email.toLowerCase() === n);
+    if (hit) return hit.id;
+    const matches = all.filter(c => c.name.toLowerCase() === n);
+    if (matches.length === 1) return matches[0].id;
+    throw new AccessError(matches.length ? `Meerdere collega's heten "${ref}"; gebruik het e-mailadres.` : `Collega "${ref}" niet gevonden.`);
+  });
+}
+
+async function colleagueId(ref: string) {
+  return (await colleagueIds([ref]))[0];
 }
 
 /** Waar iets komt: onder een pagina, in een ruimte, of (zonder beide) in je privé-ruimte. */
@@ -1104,12 +1110,12 @@ export const TOOLS: Tool[] = [
           : (data.schema.properties.find((p) => p.id === data.schema.board!.groupProperty)?.options ?? []);
       const hit = list.find((x) => x.id === i.target) ?? list.find((x) => x.name.toLowerCase() === n);
       if (!hit) throw new AccessError(`${i.targetType === "column" ? "Kolom" : "Groep"} "${i.target}" niet gevonden.`);
-      const ids = async (refs: string[] | null | undefined) => (refs ? Promise.all(refs.map(colleagueId)) : null);
+      const ids = await colleagueIds([...(i.viewers ?? []), ...(i.editors ?? [])]);
       return (await import("@/lib/boards")).setBoardRule(user, i.boardId, {
         targetType: i.targetType,
         targetId: hit.id,
-        viewers: await ids(i.viewers),
-        editors: await ids(i.editors),
+        viewers: i.viewers ? ids.slice(0, i.viewers.length) : null,
+        editors: i.editors ? ids.slice(i.viewers?.length ?? 0) : null,
       });
     },
   }),
@@ -1785,7 +1791,7 @@ export const TOOLS: Tool[] = [
     write: true,
     run: async (user, i) => {
       const { addComment } = await import("@/lib/comments");
-      const mentions = await Promise.all((i.mention ?? []).map(colleagueId));
+      const mentions = await colleagueIds(i.mention ?? []);
       let teams: string[] = [];
       if (i.mentionTeams?.length) {
         const { teamSpaces } = await getSidebar(user);
@@ -1822,7 +1828,7 @@ export const TOOLS: Tool[] = [
     write: true,
     run: async (user, i) => {
       const { editComment } = await import("@/lib/comments");
-      await editComment(user, i.commentId, { body: i.body, attachments: i.attachments, mentions: await Promise.all((i.mention ?? []).map(colleagueId)) });
+      await editComment(user, i.commentId, { body: i.body, attachments: i.attachments, mentions: await colleagueIds(i.mention ?? []) });
       return { ok: true };
     },
   }),
@@ -2107,7 +2113,10 @@ export const TOOLS: Tool[] = [
     description: "Draag het open werk van een lid over aan een ander lid van dezelfde team, bijvoorbeeld bij een vertrek: in elk item en subitem in de ruimte komt de nieuwe persoon op de plek van de oude in de personenkolommen. Klaar, gesloten of gearchiveerd werk blijft staan. Voor teamleads en leden met volledige toegang. Geeft het aantal overgedragen (moved) en overgeslagen (skipped) items.",
     input: z.object({ spaceId: uuid, from: person, to: person }),
     write: true,
-    run: async (user, i) => spacesLib.transferTeamWork(user, i.spaceId, await colleagueId(i.from), await colleagueId(i.to)),
+    run: async (user, i) => {
+      const [from, to] = await colleagueIds([i.from, i.to]);
+      return spacesLib.transferTeamWork(user, i.spaceId, from, to);
+    },
   }),
 
   tool({
@@ -2125,7 +2134,7 @@ export const TOOLS: Tool[] = [
     write: true,
     run: async (user, i) => {
       const lib = await import("@/lib/offboarding");
-      const [from, to] = await Promise.all([isUuid(i.from) ? i.from : colleagueId(i.from), colleagueId(i.to)]);
+      const [from, to] = isUuid(i.from) ? [i.from, await colleagueId(i.to)] : await colleagueIds([i.from, i.to]);
       const result = await lib.transferAllWork(user, { fromUserId: from, toUserId: to, spaceId: i.spaceId, items: i.items, automations: i.automations, boards: i.boards, deactivate: i.deactivate });
       const toUser = await (await import("@/lib/access")).getUser(to);
       return { ...result, lines: lib.describeResult(result, toUser?.name ?? "de opvolger") };

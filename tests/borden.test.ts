@@ -253,6 +253,13 @@ describe("borden via de API", () => {
     await sharePage(sven, id, liv.id, "edit");
     const rule = (await runTool(sven, "set_board_permission", { boardId: id, targetType: "column", target: "status", viewers: [sven.email] })) as BoardRule;
     expect(rule.viewers).toEqual([sven.id]);
+    const set = (viewers: string[] | null, editors: string[]) =>
+      runTool(sven, "set_board_permission", { boardId: id, targetType: "column", target: "status", viewers, editors });
+    expect(await set(null, [liv.email])).toMatchObject({ viewers: null, editors: [liv.id] });
+    expect(await set([], [liv.id])).toMatchObject({ viewers: [], editors: [] });
+    expect(await set([sven.email.toUpperCase(), nikki.id, sven.id], [nikki.email, sven.id, liv.id]))
+      .toMatchObject({ viewers: [sven.id, nikki.id], editors: [nikki.id, sven.id] });
+    await expect(set([sven.id], ["geen-collega@test.local"])).rejects.toThrow(/niet gevonden/);
     const asLiv = (await runTool(liv, "get_database", { databaseId: id })) as { properties: { name: string }[]; board: { yourRights: { manage: boolean } } };
     expect(asLiv.properties.map((p) => p.name)).toEqual(["Groep", "Eigenaar", "Deadline"]);
     expect(asLiv.board.yourRights.manage).toBe(false);
