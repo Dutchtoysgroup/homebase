@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { packBoard, packRelated } from "@/lib/board-transfer";
+import { packBoard, packRelated, packRows } from "@/lib/board-transfer";
 import { MAX_TASK_CHIPS } from "@/lib/task-chip-model";
 import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
 import { changedList, listSnapshot } from "@/lib/list-snapshot";
@@ -788,9 +788,11 @@ export async function getEmbeddedDatabase(databaseId: string) {
 }
 
 /** Alleen wat er sinds `since` veranderde (R5). */
-export async function getDatabaseChangesAction(databaseId: string, since: string, opts?: dbs.LoadOptions) {
+export async function getDatabaseChangesAction(databaseId: string, since: string, opts?: dbs.LoadOptions, compact = false) {
   const user = await requireUser();
-  return dbs.getDatabaseChanges(user, id.parse(databaseId), z.string().min(1).max(100).parse(since), loadOptions.parse(opts) ?? {});
+  const changes = await dbs.getDatabaseChanges(user, id.parse(databaseId), z.string().min(1).max(100).parse(since), loadOptions.parse(opts) ?? {});
+  // Een tabblad van vóór de uitrol verwacht ook bij grote updates een lijst.
+  return compact === true ? { ...changes, rows: packRows(changes.rows) } : changes;
 }
 
 /** De items van een archiefgroep die je openklapt (R5). */

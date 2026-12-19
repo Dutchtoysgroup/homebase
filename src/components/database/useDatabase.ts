@@ -15,7 +15,7 @@ import {
   restoreDatabaseRow,
 } from "@/app/actions";
 import { cleanValue, newId, type Color, type DbSchema, type Option, type Props, type Row } from "@/lib/db-model";
-import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
+import { unpackBoard, unpackRows, type InitialBoard } from "@/lib/board-transfer";
 import type { DatabaseData } from "@/lib/databases";
 import { addGroupRows, applyChanges, withSelfRelated } from "@/lib/live-merge";
 import { liveConnected, watchDatabase } from "./live-client";
@@ -118,13 +118,13 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
     syncing.current = true;
     syncPending.current = false;
     try {
-      const changes = await getDatabaseChangesAction(databaseId, since, loadOpts());
+      const changes = await getDatabaseChangesAction(databaseId, since, loadOpts(), true);
       // Intussen zelf iets opgeslagen of opnieuw geladen: dit antwoord is misschien al achterhaald.
       if (inFlight.current > 0 || dataRef.current !== current || cursor.current !== since) {
         syncPending.current = true;
         return;
       }
-      const merged = applyChanges(current, changes);
+      const merged = applyChanges(current, { ...changes, rows: unpackRows(changes.rows) });
       if (!merged) await reload();
       else {
         cursor.current = merged.cursor;

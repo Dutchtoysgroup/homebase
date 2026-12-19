@@ -3,10 +3,10 @@ import type { RelatedDb } from "./db-compute";
 import type { Props, PropValue, Row } from "./db-model";
 
 /**
- * Voor de eerste weergave van zelfstandige en ingesloten borden en notitielijsten, na de rechtencontrole.
+ * Voor borden en notitielijsten en hun live updates, na de rechtencontrole.
  * Dezelfde kolomnamen, auteurs en tijdstippen komen bij grote borden duizenden keren voor.
  * Geef één JSON-tekst door zodat React niet ook alle losse waarden hoeft te verwerken.
- * Voor de API en live wijzigingen blijft het gewone rijformaat bestaan.
+ * Voor de API en kleine updates blijft het gewone rijformaat bestaan.
  */
 type TransferRows = Row[] | string;
 export type InitialRelated = Record<string, Omit<RelatedDb, "rows"> & { rows: TransferRows }>;
@@ -18,7 +18,7 @@ type PackedRow = [
 const VALUE_OFFSET = 8; // Na de acht vaste velden van PackedRow.
 type Payload = [columns: string[][], people: (string | null)[], rows: PackedRow[]];
 
-function packRows(input: Row[]): TransferRows {
+export function packRows(input: Row[]): TransferRows {
   if (input.length < 100) return input;
   const columns: string[][] = [];
   const columnIndex = new Map<string, number>();
@@ -56,7 +56,7 @@ function packRows(input: Row[]): TransferRows {
   return JSON.stringify(payload);
 }
 
-function unpackRows(input: TransferRows): Row[] {
+export function unpackRows(input: TransferRows): Row[] {
   if (typeof input !== "string") return input;
   const [columns, people, packed]: Payload = JSON.parse(input);
   return packed.map((row): Row => {

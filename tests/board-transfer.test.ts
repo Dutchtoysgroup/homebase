@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { packBoard, unpackBoard } from "@/lib/board-transfer";
+import { packBoard, packRows, unpackBoard, unpackRows } from "@/lib/board-transfer";
+import { applyChanges } from "@/lib/live-merge";
 import type { DatabaseData } from "@/lib/databases";
 import type { Props, Row } from "@/lib/db-model";
 
@@ -26,6 +27,24 @@ function board(count: number): DatabaseData {
 }
 
 describe("Eerste weergave van een bord", () => {
+  it("verwerkt ook grote live wijzigingen, overlap en losse updates van de vorige server", () => {
+    const data = unpackBoard(packBoard(board(250)));
+    const updates = structuredClone(data.rows.slice(1));
+    updates[0]!.title = "Na het openen";
+    const packed = packRows(updates);
+    expect(typeof packed).toBe("string");
+    const change = {
+      cursor: "later", rows: unpackRows(packed), removed: ["item-0"], schemaChanged: false,
+      total: updates.length, commentCounts: { "item-1": 4 },
+    };
+    const merged = applyChanges(data, change)!;
+    expect(merged.rows).toStrictEqual(updates);
+    expect(merged.commentCounts).toEqual({ "item-1": 4 });
+    expect(applyChanges(merged, { ...change, rows: unpackRows(updates) })!.rows).toBe(merged.rows);
+    const small = updates.slice(0, 3);
+    expect(unpackRows(packRows(small))).toBe(small);
+  });
+
   it("hergebruikt de kolomvolgorde alleen bij dezelfde sleutels en laat het prototype ongemoeid", () => {
     const data = board(120);
     for (const [i, row] of data.rows.entries()) {
