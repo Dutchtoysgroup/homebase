@@ -939,15 +939,16 @@ export async function addSubitem(user: CurrentUser, parentId: string, input: { t
   const parent = await getPageAccess(user, parentId);
   if (parent.page.kind !== "row" || !parent.page.parentId) throw new AccessError("Een subitem hoort onder een item van een bord.");
   const databaseId = parent.page.parentId;
-  const data = await getDatabase(user, databaseId);
-  if (!data.schema.board) throw new AccessError("Subitems kunnen alleen op een bord.");
-  const parentRow = data.rows.find((r) => r.id === parentId);
+  const { info, full, perms } = await loadDatabaseInfo(user, databaseId);
+  if (!info.schema.board) throw new AccessError("Subitems kunnen alleen op een bord.");
+  // De rechtencontrole heeft het hoofditem al geladen. Pas dezelfde filters toe als bij het openen van het bord.
+  const [parentRow] = parent.page.deletedAt ? [] : redactRows([toRow(parent.page)], full, perms);
   if (!parentRow) throw new AccessError("Dit item bestaat niet (meer).");
-  if (isSubitemRow(data.schema, parentRow.props)) throw new AccessError("Een subitem kan zelf geen subitems hebben.");
-  let schema = data.schema;
+  if (isSubitemRow(info.schema, parentRow.props)) throw new AccessError("Een subitem kan zelf geen subitems hebben.");
+  let schema = info.schema;
   if (!subitemProperty(schema, databaseId)) {
     schema = startSubitems(schema, databaseId).schema;
-    await saveSchema(user, databaseId, schema, data.schema);
+    await saveSchema(user, databaseId, schema, info.schema);
   }
   const prop = subitemProperty(schema, databaseId)!;
   const group = schema.board!.groupProperty;
