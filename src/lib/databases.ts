@@ -1,6 +1,6 @@
 import "server-only";
 import { t } from "./teksten";
-import { and, asc, desc, eq, inArray, isNull, ne, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
@@ -96,26 +96,9 @@ function skippedGroups(schema: DbSchema, opts: LoadOptions): Set<string> {
   return new Set((gp?.options ?? []).filter((o) => o.archive && !loaded.has(o.id)).map((o) => o.id));
 }
 
-/**
- * Bij welke groep een rij hoort voor archiefgroepen (R5): een subitem hoort bij de groep van zijn hoofditem, ook als
- * hij zelf (nog) in een andere groep staat. Zo gaan subitems mee in en uit het archief. `known`: de rijen van het bord
- * (props per id) waar de hoofditems in staan. Moet hetzelfde rekenen als de SQL in rowGroups.
- */
-function groupResolver(schema: DbSchema, databaseId: string, known: Map<string, Props | null | undefined>) {
-  const gp = schema.board?.groupProperty;
-  const sub = subitemProperty(schema, databaseId);
-  const str = (v: unknown) => (typeof v === "string" ? v : null);
-  return (props: Props | null | undefined): string => {
-    if (!gp) return "";
-    const ref = sub ? props?.[sub.id] : null;
-    const parentId = Array.isArray(ref) && typeof ref[0] === "string" ? ref[0] : null;
-    const parent = parentId ? known.get(parentId) : null;
-    return str(parent?.[gp]) ?? str(props?.[gp]) ?? "";
-  };
-}
-
-/** Dezelfde voorrang als groupResolver. Koppel alleen aan een actief hoofditem
- * op dit bord. Een oude of ongeldige verwijzing valt terug op de eigen groep. */
+/** Een subitem volgt voor het archief de groep van zijn hoofditem, ook als het
+ * zelf bij een andere groep staat. Koppel alleen aan een actief hoofditem op
+ * dit bord. Een oude of ongeldige verwijzing valt terug op de eigen groep. */
 function rowGroups(databaseId: string, schema: DbSchema) {
   const gp = schema.board!.groupProperty;
   const sub = subitemProperty(schema, databaseId);
@@ -312,27 +295,36 @@ async function boardSources(user: CurrentUser, ids: string[], lazyArchive: boole
     return scope ? [{ id, title, ...scope, visible: redactSchema(scope.schema, scope.perms) }] : [];
   });
   if (!allowed.length) return result;
-  const raw = await db.select({ ...rowColumns, databaseId: pages.parentId }).from(pages)
-    .where(and(inArray(pages.parentId, allowed.map(t => t.id)), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+  // Alleen voor een bord dat óók als relatie dient, hebben we de archiefrijen
+  // nodig. Markeer die in dezelfde query zodat de blokken ze kunnen overslaan.
+  const filters: SQL[] = [], archived: SQL[] = [];
+  if (lazyArchive) {
+    const linked = new Set(allowed.flatMap(d => relatedIds(d.visible, d.id).map(key => key.toLowerCase())));
+    for (const { id, schema } of allowed) {
+      const skip = [...skippedGroups(schema, { lazyArchive })];
+      if (!skip.length) continue;
+      const { group } = rowGroups(id, schema);
+      if (linked.has(id)) archived.push(and(eq(pages.parentId, id), inArray(group, skip))!);
+      else filters.push(or(ne(pages.parentId, id), notInArray(group, skip))!);
+    }
+  }
+  const raw = await db.select({ ...rowColumns, databaseId: pages.parentId, ...(archived.length ? { archived: or(...archived)! } : {}) }).from(pages)
+    .where(and(inArray(pages.parentId, allowed.map(t => t.id)), eq(pages.kind, "row"), isNull(pages.deletedAt), ...filters))
     // Onderling hoeven de borden niet gesorteerd te zijn. De volgorde binnen
     // de lijsten hieronder blijft dezelfde als bij rowsOf.
     .orderBy(asc(pages.position), asc(pages.createdAt));
   const byId = new Map<string, Row[]>();
+  const archivedIds = new Set<string>();
   for (const row of raw) {
+    if (row.archived) archivedIds.add(row.id);
     const id = row.databaseId!;
     let list = byId.get(id);
     if (!list) byId.set(id, (list = []));
     list.push(toRow(row));
   }
-  const linked = lazyArchive && new Set(allowed.flatMap(d => relatedIds(d.visible, d.id).map(key => key.toLowerCase())));
   for (const { id, title, level, schema: full, visible: schema, perms } of allowed) {
-    const all = byId.get(id) ?? [];
-    const skip = skippedGroups(full, { lazyArchive });
-    const groupFor = skip.size ? groupResolver(full, id, new Map(all.map(r => [r.id, r.props]))) : null;
-    const rows = redactRows(groupFor ? all.filter(r => !skip.has(groupFor(r.props))) : all, full, perms);
-    // Een blok slaat gesloten archiefgroepen over. Een relatie naar hetzelfde bord
-    // heeft ook de zichtbare rijen in die groepen nodig.
-    const linkedRows = groupFor && linked && linked.has(id) ? redactRows(all, full, perms) : rows;
+    const linkedRows = redactRows(byId.get(id) ?? [], full, perms);
+    const rows = archivedIds.size ? linkedRows.filter(r => !archivedIds.has(r.id)) : linkedRows;
     result.set(id, { id, title, schema, rows, linkedRows, canCreate: can.edit(level), canManage: can.manage(level) });
   }
   return result;
