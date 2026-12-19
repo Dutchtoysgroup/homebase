@@ -19,22 +19,54 @@ import { t } from "./teksten";
 export async function recordChanges(actor: Pick<CurrentUser, "id">, databaseId: string, rowId: string, changes: ActivityChange[], via?: string | null) {
   if (!changes.length) return;
   try {
-    const since = new Date(Date.now() - COALESCE_MS);
-    for (const c of changes) {
-      // Dezelfde persoon, hetzelfde veld, net nog: die regel bijwerken in plaats van een nieuwe.
-      const [last] = await db
-        .select()
-        .from(itemActivity)
-        .where(and(eq(itemActivity.rowId, rowId), eq(itemActivity.kind, "updated"), eq(itemActivity.property, c.property), gt(itemActivity.at, since)))
-        .orderBy(desc(itemActivity.at))
-        .limit(1);
-      if (last && last.actorId === actor.id && (last.via ?? null) === (via ?? null)) {
-        if (sameValue(last.before as Props[string], c.after)) await db.delete(itemActivity).where(eq(itemActivity.id, last.id));
-        else await db.update(itemActivity).set({ after: c.after, at: new Date() }).where(eq(itemActivity.id, last.id));
-        continue;
-      }
-      await db.insert(itemActivity).values({ databaseId, rowId, actorId: actor.id, kind: "updated", property: c.property, before: c.before, after: c.after, via: via ?? null });
+    const fields = changes.map(c => c.property);
+    // Normaal levert changesOf één wijziging per veld. Bij een herhaling
+    // moet de tweede de uitkomst van de eerste kunnen zien.
+    if (new Set(fields).size !== fields.length) {
+      for (const change of changes) await recordChanges(actor, databaseId, rowId, [change], via);
+      return;
     }
+    const since = new Date(Date.now() - COALESCE_MS);
+    const previous = await db.selectDistinctOn([itemActivity.property], {
+      id: itemActivity.id, property: itemActivity.property, actorId: itemActivity.actorId, via: itemActivity.via, before: itemActivity.before,
+    }).from(itemActivity)
+      .where(and(eq(itemActivity.rowId, rowId), eq(itemActivity.kind, "updated"), inArray(itemActivity.property, fields), gt(itemActivity.at, since)))
+      .orderBy(itemActivity.property, desc(itemActivity.at))
+      .limit(fields.length);
+    const latest = new Map(previous.map(a => [a.property, a]));
+    const actions = changes.map((c, i) => {
+      const last = latest.get(c.property);
+      const merge = last && last.actorId === actor.id && last.via === (via ?? null);
+      return {
+        ...c, id: merge ? last.id : null, undo: merge && sameValue(last.before as Props[string], c.after),
+        ago: changes.length - 1 - i,
+      };
+    });
+    // Bij één veld is rechtstreeks schrijven goedkoper dan een JSON-tabel opbouwen.
+    if (actions.length === 1) {
+      const { id, undo, property, before, after } = actions[0]!;
+      if (!id) await db.insert(itemActivity).values({ databaseId, rowId, actorId: actor.id, kind: "updated", property, before, after, via: via ?? null });
+      else if (undo) await db.delete(itemActivity).where(eq(itemActivity.id, id));
+      else await db.update(itemActivity).set({ after, at: sql`statement_timestamp()` }).where(eq(itemActivity.id, id));
+      return;
+    }
+    // Voeg samen, draai terug of voeg toe in één opdracht. Bewaar de volgorde
+    // van de velden en maak een intussen verdwenen regel niet opnieuw aan.
+    // LIMIT geeft de planner de werkelijke omvang van deze kleine set mee.
+    await db.execute(sql`
+      MERGE INTO ${itemActivity} AS a
+      USING (
+        SELECT v.*, statement_timestamp() - v.ago * interval '1 microsecond' AS at
+        FROM jsonb_to_recordset(${JSON.stringify(actions)}::jsonb)
+          AS v(id uuid, property text, before jsonb, after jsonb, undo boolean, ago int)
+        LIMIT ${actions.length}
+      ) AS change ON a.id = change.id
+      WHEN MATCHED AND change.undo THEN DELETE
+      WHEN MATCHED THEN UPDATE SET after = change.after, at = change.at
+      WHEN NOT MATCHED AND change.id IS NULL THEN
+        INSERT (database_id, row_id, actor_id, kind, property, before, after, via, at)
+        VALUES (${databaseId}, ${rowId}, ${actor.id}, 'updated', change.property, change.before, change.after, ${via ?? null}, change.at)
+    `);
   } catch (e) {
     console.error("Activiteit vastleggen mislukt", e);
   }

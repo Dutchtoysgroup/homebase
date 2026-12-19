@@ -6,7 +6,7 @@ import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } 
 import { createDatabase, createRow, deleteRow, getDatabase, restoreRow, updateRow } from "@/lib/databases";
 import { setBoardRule } from "@/lib/boards";
 import { saveAutomation } from "@/lib/automations";
-import { listActivity, revertActivity } from "@/lib/activity";
+import { listActivity, recordChanges, revertActivity } from "@/lib/activity";
 import { activitySentence, changesOf, sameValue } from "@/lib/activity-model";
 import { runTool } from "@/lib/api/tools";
 import type { DbSchema } from "@/lib/db-model";
@@ -52,6 +52,25 @@ describe("activiteitenlog (puur)", () => {
 });
 
 describe("activiteitenlog (server)", () => {
+  it("voegt per veld samen, draait terug en bewaart de volgorde, actor en herkomst", async () => {
+    const row = await createRow(ann, board, { title: "Test" });
+    const save = (user: CurrentUser, via: string | null, fields: [string, string | null, string | null][]) =>
+      recordChanges(user, board, row.id, fields.map(([property, before, after]) => ({ property, before, after })), via);
+    await save(ann, null, [["a", null, "een"], ["b", "oud", "twee"], ["c", "oud", "drie"]]);
+    await save(bob, null, [["c", "drie", "ander"]]);
+    await save(ann, null, [["a", "een", ""], ["b", "twee", "nieuw"], ["c", "ander", "nieuw"], ["d", null, "toegevoegd"]]);
+    await save(ann, "regel", [["d", "toegevoegd", "via"], ["d", "via", "laatste"]]);
+    const log = await listActivity(ann, { rowId: row.id });
+    expect(log.filter(e => e.kind === "updated").map(e => [e.actorName, e.from, e.to, e.via])).toEqual([
+      ["Ann", "toegevoegd", "laatste", "regel"],
+      ["Ann", "", "toegevoegd", null],
+      ["Ann", "ander", "nieuw", null],
+      ["Ann", "oud", "nieuw", null],
+      ["Bob", "drie", "ander", null],
+      ["Ann", "oud", "drie", null],
+    ]);
+  });
+
   it("bladert zonder gaten door wijzigingen binnen dezelfde milliseconde", async () => {
     const row = await createRow(ann, board, { title: "Snelle wijzigingen" });
     await db.insert(itemActivity).values([1, 2, 3].map(n => ({
