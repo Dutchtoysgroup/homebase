@@ -62,8 +62,10 @@ export function Capture() {
     <h1>{t("snel.titel")}</h1>
     {saved ? <>
       <p role="status">{message}</p>
-      <Link href={saved} className="btn primary">{t("snel.open")}</Link>
-      <button className="btn ghost" onClick={cancel}>{t("snel.sluit")}</button>
+      <div className="hb-capture-line">
+        <Link href={saved} className="btn primary">{t("snel.open")}</Link>
+        <button className="btn ghost" onClick={cancel}>{t("snel.sluit")}</button>
+      </div>
     </> : <fieldset disabled={busy} className="pop-form">
       <div className="hb-capture-line">
         {(["note", "todo", "item"] as const).map(k => <button key={k} type="button" className={target === k ? "btn primary small" : "btn small"} aria-pressed={target === k}

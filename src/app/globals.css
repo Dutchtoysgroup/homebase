@@ -1182,7 +1182,7 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 .move-list[aria-busy="true"] { opacity: .6; pointer-events: none; }
 
 /* Korte melding onderin (Toast.tsx) */
-.toast-region { position: fixed; z-index: 1100; left: 50%; bottom: 24px; translate: -50% 0; pointer-events: none; }
+.toast-region { position: fixed; z-index: 1100; left: 50%; bottom: 24px; translate: -50% 0; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
 .toast {
   pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 10px;
   background: var(--foreground); color: var(--background); font-size: 14px; box-shadow: var(--popover-shadow);
@@ -2701,7 +2701,7 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 }
 .mw-filters button[aria-pressed="true"] span { background: var(--accent); color: inherit; }
 .mw-add {
-  display: flex; align-items: center; gap: 9px; padding: 0 8px 0 13px; border-radius: 10px; min-height: 46px; background: var(--card);
+  display: flex; align-items: center; gap: 9px; min-width: 0; padding: 0 8px 0 13px; border-radius: 10px; min-height: 46px; background: var(--card);
   border: 1px solid var(--hairline-strong); box-shadow: var(--shadow-xs);
 }
 .mw-add:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 14%, transparent); }
