@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getDatabase } from "@/lib/databases";
+import { setBoardRule } from "@/lib/boards";
 import { runReminders } from "@/lib/digest";
 import { getAway, setAway } from "@/lib/away";
 import { awayLabel } from "@/lib/away-model";
@@ -25,7 +26,16 @@ beforeAll(async () => {
   const schema = (await getDatabase(lead, bord)).schema;
   const owner = schema.properties.find((p) => p.type === "person")!;
   const due = schema.properties.find((p) => p.type === "date")!;
-  await createRow(lead, bord, { title: `Banner ${stamp}`, props: { [owner.id]: [ann.id], [due.id]: { start: "2026-12-03" } } });
+  const group = schema.properties.find((p) => p.id === schema.board!.groupProperty)!;
+  const [open, gesloten] = group.options!;
+  await setBoardRule(lead, bord, { targetType: "group", targetId: gesloten.id, viewers: [ann.id], editors: null });
+  for (const [title, day, id] of [
+    [`Banner ${stamp}`, "2026-12-03", open.id],
+    [`Vandaag ${stamp}`, "2026-11-30", open.id],
+    [`Verborgen ${stamp}`, "2026-11-30", gesloten.id],
+  ]) {
+    await createRow(lead, bord, { title, props: { [group.id]: id, [owner.id]: [ann.id], [due.id]: { start: day } } });
+  }
 });
 
 describe("afwezig", () => {
@@ -59,6 +69,9 @@ describe("afwezig", () => {
     expect(toSven).toHaveLength(1);
     expect(toSven[0].subject).toBe(`Deadlines van Ann`);
     expect(toSven[0].text).toContain(`Banner ${stamp}`);
+    expect(toSven[0].text).toContain(`Vandaag ${stamp}`);
+    expect(toSven[0].text).not.toContain(`Verborgen ${stamp}`);
+    expect(sent.find((m) => m.to === ann.email)?.text).toContain(`Verborgen ${stamp}`);
     expect(toSven[0].text).toContain("vervanger");
     // Eén keer per dag.
     sent.length = 0;

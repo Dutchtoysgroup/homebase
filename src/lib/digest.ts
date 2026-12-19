@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { mailMutes, notifications, pages, sentLog, spaces, users } from "@/db/schema";
-import type { CurrentUser } from "./access";
+import { batchPageAccess, type CurrentUser } from "./access";
 import { localParts } from "./automation-model";
 import { addDays } from "./db-model";
 import { myTasks } from "./databases";
@@ -158,7 +158,15 @@ async function standInMails(ctx: {
   const away = await db
     .select({ id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, awayUntil: users.awayUntil, deadlineMail: users.deadlineMail, standInId: users.standInId })
     .from(users)
-    .where(and(eq(users.active, true), sql`${users.awayUntil} >= ${today}::date`, sql`${users.standInId} IS NOT NULL`));
+    .where(and(
+      eq(users.active, true),
+      sql`${users.awayUntil} >= ${today}::date`,
+      sql`${users.standInId} IS NOT NULL`,
+      sql`NOT EXISTS (
+        SELECT 1 FROM ${sentLog}
+        WHERE ${sentLog.userId} = ${users.standInId} AND ${sentLog.key} = 'vervang:' || ${users.id}::text || ':' || ${today}
+      )`,
+    ));
   for (const a of away) {
     try {
       const [s] = await db
@@ -175,20 +183,9 @@ async function standInMails(ctx: {
       const setting = parseDeadlineMail(a.deadlineMail);
       const due = mailDue(items, { today, reminderEmail: false, deadlineMail: setting === "uit" ? "team" : setting, ruleOf: (id) => ctx.rules.get(id) ?? DEFAULT_TEAM_MAIL, muted });
       // Alleen wat de vervanger zelf mag zien: een afgeschermd bord blijft afgeschermd.
-      const { getPageAccess } = await import("./access");
-      const visible = async (list: typeof items) => {
-        const out: typeof items = [];
-        for (const t of list) {
-          try {
-            await getPageAccess(standIn, t.id);
-            out.push(t);
-          } catch {
-            /* niet zichtbaar voor de vervanger */
-          }
-        }
-        return out;
-      };
-      const mail = { today: await visible(due.today), tomorrow: await visible(due.tomorrow), soon: await visible(due.soon) };
+      const allowed = await batchPageAccess(standIn, [...due.today, ...due.tomorrow, ...due.soon].map((t) => t.id));
+      const visible = (t: (typeof items)[number]) => allowed.has(t.id);
+      const mail = { today: due.today.filter(visible), tomorrow: due.tomorrow.filter(visible), soon: due.soon.filter(visible) };
       const all = [...mail.today, ...mail.tomorrow, ...mail.soon];
       const key = `vervang:${a.id}:${today}`;
       if (!all.length || !(await claim(s.id, key))) continue;
