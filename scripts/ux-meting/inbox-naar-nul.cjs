@@ -24,10 +24,12 @@ const ANTWOORD = "Staat morgen klaar";
   await page.goto(`${BASE}/inbox`, { waitUntil: "networkidle", timeout: 120000 });
   await page.waitForTimeout(800);
   await page.evaluate(() => {
-    window.__cls = { alles: 0, zonderInvoer: 0 };
+    window.__cls = { alles: 0, zonderInvoer: 0, bronnen: [] };
     new PerformanceObserver((l) => {
       for (const e of l.getEntries()) {
         window.__cls.alles += e.value;
+        // Met UX_METING_BRONNEN=1: welke elementen verschoven (klasse, van y naar y).
+        for (const b of e.sources || []) window.__cls.bronnen.push(`${+e.value.toFixed(3)} ${b.node?.className || b.node?.nodeName || "?"} ${Math.round(b.previousRect.y)}→${Math.round(b.currentRect.y)} h${Math.round(b.previousRect.height)}→${Math.round(b.currentRect.height)}`);
         if (!e.hadRecentInput) window.__cls.zonderInvoer += e.value;
       }
     }).observe({ type: "layout-shift", buffered: false });
@@ -98,7 +100,7 @@ const ANTWOORD = "Staat morgen klaar";
   const resultaat = {
     modus, viewport: `${w}x${h}`, startRegels: start, toetsen, getypt, klikken,
     tijdSec: +((Date.now() - t0) / 1000).toFixed(1), focusOpBody,
-    cls: await page.evaluate(() => ({ alles: +window.__cls.alles.toFixed(3), zonderInvoer: +window.__cls.zonderInvoer.toFixed(3) })),
+    cls: await page.evaluate((bronnen) => ({ alles: +window.__cls.alles.toFixed(3), zonderInvoer: +window.__cls.zonderInvoer.toFixed(3), ...(bronnen ? { bronnen: window.__cls.bronnen } : {}) }), Boolean(process.env.UX_METING_BRONNEN)),
     focusNaAfloop: await page.evaluate(() => `${document.activeElement?.tagName} ${(document.activeElement?.textContent || "").trim().slice(0, 40)}`),
     fouten,
   };

@@ -10,9 +10,9 @@ cd "$(dirname "$0")/../.."
 modus="${1:-toetsen}"
 DB="${DEMO_DATABASE_URL:-postgres://homebase:homebase@localhost:5432/homebase}"
 bash scripts/demo/run.sh > /dev/null
-# De minuutronde van de app maakt de herinneringen uit de demodata aan; wacht daarop, zodat oud en nieuw dezelfde
-# meldingen hebben.
-sleep 70
+# De demodata heeft herinneringen die de minuutronde van de app ergens tijdens een meting als melding zou bezorgen.
+# Haal ze weg, zodat oud en nieuw altijd met dezelfde 10 meldingen beginnen.
+psql "$DB" -q -c "delete from app_homebase.reminders"
 if [ "$modus" = "oud" ]; then
   waarde='{"inbox-naar-nul":{"fase":"uit","testers":[],"uit":[]}}'
 else
