@@ -24,6 +24,7 @@ Stand: 19 december 2026, versie 1.68.2. Voor iedereen, zonder Labs-flag: het zij
   - Mislukt opslaan, dan komt de tekst terug met *Opnieuw*.
 - **Eén ontleding voor alle ingangen.** Notities (ook in Alles en Postvak In), Snel vastleggen, Ctrl+K en de API
   (`quick_capture`) gebruiken dezelfde. Nieuw daarin zijn "12 dec", "3 januari" en "!!" voor hoge prioriteit.
+- **Ctrl+K:** een to-do zonder datum komt op Mijn dag, net als op Mijn werk (besloten na de eerste oplevering).
 - **Snel vastleggen:** Enter bewaart, Shift+Enter geeft een nieuwe regel. De melding zegt wat er herkend is.
 - **Tellers:** de tellers bovenaan Mijn werk tellen nu met dezelfde regel als de vakken.
 - **API:**
@@ -70,8 +71,6 @@ Zelfde demodata (Sanne). Gemaakt met dezelfde stappen voor en na.
   valt die stap weg.
 - **Ctrl+K schuift nog een beetje.** Komen de treffers van de server binnen, dan schuiven *Ga naar* en *Maken* een
   stukje omlaag. Wat al in beeld stond blijft staan, en de gekozen regel blijft gekozen.
-- **Ctrl+K en Mijn dag.** Een to-do zonder datum uit Ctrl+K komt niet op Mijn dag. Alleen de invoer op Mijn werk
-  doet dat (besluit 42).
 - **Prioriteit zonder datum.** Een prioriteit zonder datum maakt van een notitie nog geen to-do. Alleen een datum
   doet dat.
 - **Namen van bordsjablonen.** "Kalender en taken" en "To Do" staan nog als bordsjabloon in het slash-menu. Die

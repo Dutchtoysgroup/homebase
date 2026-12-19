@@ -173,7 +173,10 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
     if (!text.trim() || busy) return;
     setBusy(true);
     try {
-      const r = await quickAddMyWork(text.trim());
+      // Zonder datum op Mijn dag, net als de invoer op Mijn werk (besluit 42); de dag van de browser.
+      const d = new Date();
+      const vandaag = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const r = await quickAddMyWork(text.trim(), undefined, false, { myDay: vandaag });
       if (!r.ok) {
         showToast(r.error, { error: true });
         setBusy(false);
@@ -181,7 +184,7 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
       }
       // Dezelfde ontleding als Mijn werk (MW-17): "12 dec" en "!!" worden herkend; de melding zegt op welke dag.
       const dag = r.day ? dayLabel(r.day, r.today).toLowerCase() : null;
-      showToast(dag ? t("invoer.paletTodoDag", { dag }) : t("palet.todoGemaakt"), { action: { label: t("palet.openen"), run: () => openItem(r.id) } });
+      showToast(dag ? t("invoer.paletTodoDag", { dag }) : r.planned ? t("invoer.paletTodoMijnDag") : t("palet.todoGemaakt"), { action: { label: t("palet.openen"), run: () => openItem(r.id) } });
       done();
     } catch {
       showToast(t("palet.mislukt"), { error: true });
