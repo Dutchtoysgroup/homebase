@@ -1861,6 +1861,13 @@ const nl = {
   "slash.bord.uitleg": "Items in groepen met eigenaar, status en datum, zoals in Monday",
   "slash.leegBord.titel": "Leeg bord",
   "slash.leegBord.uitleg": "Een tabel met alleen namen en tags; de kolommen kies je zelf",
+
+  // Batch 2E (docs/ux-visie.md 3.1 F2, besluiten 12 en 38): compacte kop van Mijn werk en de staten per scherm
+  "mijnWerk.kop.recent": "Afgelopen 14 dagen",
+  "mijnWerk.kop.recentKort": "14 dagen",
+  "mijnWerk.kop.vandaagKort": "Vandaag",
+  "staat.laden": "Laden",
+  "staat.opnieuw": "Opnieuw",
 } as const;
 
 export type TekstKey = keyof typeof nl;

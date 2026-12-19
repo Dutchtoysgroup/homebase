@@ -73,3 +73,77 @@ export function ListSkeleton({ rows = 6, meta = true }: { rows?: number; meta?: 
     </ul>
   );
 }
+
+/**
+ * Eén rij van Mijn werk terwijl hij laadt (bouwsteen F2): de echte rij-klassen (`mw-row`), dus dezelfde hoogte,
+ * opvulling en lijnen. Vinkje, titel met een regel eronder, en rechts de datum.
+ * Samenvoegen met het rijsysteem (F1): als `Rij` een eigen skelet krijgt, kan deze rij daarop overgaan.
+ */
+export function WorkRowSkeleton({ i = 0 }: { i?: number }) {
+  return (
+    <li className="mw-row mw-row-skel" aria-hidden>
+      <Bone w={18} h={18} style={{ borderRadius: 5, margin: "0 3px 0 0", flex: "none" }} />
+      <span className="mw-main">
+        <Bone w={WIDTHS[i % WIDTHS.length]} h={14} style={{ margin: "3px 0", maxWidth: 360 }} />
+        <Bone w={WIDTHS[(i + 3) % WIDTHS.length]} h={11} style={{ margin: "3px 0", maxWidth: 170 }} />
+      </span>
+      <Bone w={52} h={13} style={{ margin: 0, flex: "none" }} />
+    </li>
+  );
+}
+
+/** De kaart rechts op Mijn werk: drie blokken met een kop en een paar regels. */
+export function SideSkeleton({ blocks = [6, 6, 3] }: { blocks?: number[] }) {
+  return (
+    <aside className="mw-side" aria-hidden>
+      {blocks.map((n, b) => (
+        <section className="widget" key={b}>
+          <div className="widget-head"><Bone w="52%" h={16} style={{ margin: "8px 0" }} /></div>
+          <div className="side-skel-lines">
+            {Array.from({ length: n }, (_, i) => <Bone key={i} w={WIDTHS[(b + i) % WIDTHS.length]} h={13} style={{ margin: "12px 0" }} />)}
+          </div>
+        </section>
+      ))}
+    </aside>
+  );
+}
+
+/**
+ * Mijn werk terwijl het laadt: dezelfde kop, tabrij, invoerregel en vakken als het echte scherm (met hun eigen
+ * klassen), zodat de inhoud er straks op zijn plek in valt.
+ */
+export function MyWorkSkeleton({ label }: { label: string }) {
+  return (
+    <article className="page page-plain page-wide my-work delayed" aria-busy="true" aria-label={label}>
+      <header className="page-head mw-headline">
+        <div className="mw-greet">
+          <div className="mw-greet-line">
+            <Bone w="min(340px, 70%)" h={36} style={{ margin: "4px 0 3px" }} />
+            <Bone w={200} h={13} style={{ margin: 0 }} />
+          </div>
+          <div className="mw-greet-line mw-greet-skel">
+            <Bone w="min(520px, 85%)" h={14} style={{ margin: "6px 0" }} />
+          </div>
+        </div>
+        <div className="mw-landscape" aria-hidden />
+      </header>
+      <div className="mw-layout">
+        <div className="mw-main-col">
+          <div className="mw-tabs mw-tabs-skel">
+            <Bone w="min(400px, 70%)" h={15} style={{ margin: "14px 0 15px" }} />
+          </div>
+          <div className="mw-bar"><Bone h={46} style={{ borderRadius: 10, margin: 0 }} /></div>
+          {[2, 4].map((rows, s) => (
+            <section className="mw-section" key={s}>
+              <h2 style={{ padding: "8px 0" }}><Bone w={110} h={16} style={{ margin: 0 }} /></h2>
+              <ul className="mw-list">
+                {Array.from({ length: rows }, (_, i) => <WorkRowSkeleton key={i} i={i + s} />)}
+              </ul>
+            </section>
+          ))}
+        </div>
+        <SideSkeleton />
+      </div>
+    </article>
+  );
+}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, GripVertical, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, Sun, SunDim, Unlink, X } from "lucide-react";
+import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, GripVertical, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, RotateCcw, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
 import { ReturnSummary } from "./ReturnSummary";
@@ -22,6 +22,7 @@ import { dayLabel, parseQuickAdd, shortDay } from "@/lib/notes-model";
 import { bucketOf, myWorkCounts, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
 import { addDays } from "@/lib/db-model";
 import { carryOver, nudgeInPlan, placeInPlan, planIdsFor, removeFromPlan, type DayPlan } from "@/lib/day-plan-model";
+import { MY_WORK_OPEN_COOKIE, serializeMyWorkOpen, writeUiCookie, type MyWorkOpen } from "@/lib/ui-prefs";
 
 /** Slepen naar en binnen Mijn dag (1.60). */
 const PLAN_DRAG = "application/x-homebase-mijn-dag";
@@ -134,7 +135,7 @@ function WorkRow({ defer, children, ...props }: Omit<React.ComponentPropsWithout
   );
 }
 
-export function MyWork({ departure, initial, initialFinished, initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
+export function MyWork({ departure, initial, initialFinished, initialPlan = null, initialOpen, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; initialOpen?: MyWorkOpen; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
   const { items: tasks, edit: setTasks, begin: beginTasks } = useListSnapshot(initial);
   const { items: finished, begin: beginFinished } = useListSnapshot(initialFinished);
   const [finishedError, setFinishedError] = useState(false);
@@ -144,7 +145,16 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropBefore, setDropBefore] = useState<string | null | undefined>(undefined);
   const [filter, setFilter] = useState<Filter>("all");
-  const [open, setOpen] = useState<Partial<Record<MyWorkKey, boolean>>>({});
+  // Open of dicht per vak: wat je zelf klapte, staat in een cookie, zodat de server het al goed tekent (MW-16, besluit 12).
+  const [open, setOpen] = useState<MyWorkOpen>(() => initialOpen ?? {});
+  const chosenOpen = useRef<MyWorkOpen>(initialOpen ?? {});
+  const toggleSection = (key: MyWorkKey, isOpen: boolean) => {
+    chosenOpen.current = { ...chosenOpen.current, [key]: !isOpen };
+    writeUiCookie(MY_WORK_OPEN_COOKIE, serializeMyWorkOpen(chosenOpen.current));
+    setOpen((o) => ({ ...o, [key]: !isOpen }));
+  };
+  // "Terug na afwezigheid" staat open na echte afwezigheid; anders als klein knopje in de kop (MW-14).
+  const [returnOpen, setReturnOpen] = useState(Boolean(departure));
   // Nieuwe to-do's die nog onderweg zijn, en de rij die net is toegevoegd (licht kort op).
   const adding = useRef(0);
   const tempSeq = useRef(0);
@@ -641,15 +651,24 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   };
 
   const now = new Date(`${today}T12:00:00`);
+  // Een lege start (NC-10, MW-14): geen strook met nullen, geen tabrij zonder keuze en geen terugblik zonder werk.
+  const hasWork = tasks.length > 0;
+  const canLookBack = hasWork && !departure;
   return (
     <article className="page page-plain page-wide my-work">
+      {/* Compacte kop (MW-5, besluit 38): begroeting en datum op één regel, de strook eronder, het landschap als lage band. */}
       <header className="page-head mw-headline">
-        <div>
-          <p className="mw-date">
-            {firstName && <span>{tx("mijnWerk.titel")}</span>}
-            <time dateTime={today}>{dayHeading.format(now)}</time>
-          </p>
-          <h1>{firstName ? `${greeting(hour)}, ${firstName}` : tx("mijnWerk.titel")}</h1>
+        <div className="mw-greet">
+          <div className="mw-greet-line">
+            <h1>{firstName ? `${greeting(hour)}, ${firstName}` : tx("mijnWerk.titel")}</h1>
+            <p className="mw-date">
+              {firstName && <span>{tx("mijnWerk.titel")}</span>}
+              <time dateTime={today}>{dayHeading.format(now)}</time>
+            </p>
+          </div>
+          {(hasWork || canLookBack) && (
+          <div className="mw-greet-line">
+          {hasWork && (
           <div className="mw-strip" role="group" aria-label={tx("mijnWerk.dag")}>
             <span className={"mw-stat" + (counts.overdue ? " late" : "")}><AlertCircle aria-hidden /> <strong>{counts.overdue}</strong> {tx("mijnWerk.teLaat")}</span>
             <span className="mw-stat"><Sun aria-hidden /> <strong>{counts.today}</strong> {tx("mijnWerk.vandaag")}</span>
@@ -658,35 +677,57 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
               <Bell aria-hidden /> <strong>{unread}</strong> {unread === 1 ? tx("mijnWerk.melding") : tx("mijnWerk.meldingen")}
             </button>
           </div>
+          )}
+          {canLookBack && !returnOpen && (
+            <button type="button" className="mw-stat mw-lookback" aria-expanded={false} onClick={() => setReturnOpen(true)}>
+              <CalendarClock aria-hidden /> {tx("terug.titel")}
+            </button>
+          )}
+          </div>
+          )}
         </div>
         <DayLandscape hour={hour} />
       </header>
 
       <div className="mw-layout">
       <div className="mw-main-col">
-      <ReturnSummary key={departure ?? "manual"} departure={departure} today={today} tasks={tasks} planned={planIds} onPlan={planIt} />
+      {(departure || returnOpen) && (
+        <ReturnSummary key={departure ?? "manual"} departure={departure} today={today} tasks={tasks} planned={planIds} onPlan={planIt} open={returnOpen} onOpenChange={setReturnOpen} />
+      )}
+      {/* Eén tabrij (besluit 38): links te doen of afgerond, rechts welke soort. Niets om te kiezen: geen rij met nullen (NC-10). */}
+      {(hasWork || finished.length > 0 || view !== "open") && (
+      <div className="mw-tabs">
       <div className="mw-filters mw-views" role="group" aria-label={tx("mijnWerk.weergave")}>
-        {([["open", tx("mijnWerk.teDoen"), counts.items + counts.todos], ["today", tx("mijnWerk.vandaagKlaar"), doneToday.length], ["recent", tx("mijnWerk.recentKlaar"), finished.length]] as const).map(([k, label, n]) => (
-          <button key={k} type="button" aria-pressed={view === k} onClick={() => showView(k)}>
-            {k !== "open" && <CircleCheck aria-hidden />} {label} <span>{n}</span>
+        {([["open", tx("mijnWerk.teDoen"), null, 0], ["today", tx("mijnWerk.vandaagKlaar"), tx("mijnWerk.kop.vandaagKort"), doneToday.length], ["recent", tx("mijnWerk.kop.recent"), tx("mijnWerk.kop.recentKort"), finished.length]] as const).map(([k, label, short, n]) => (
+          <button key={k} type="button" aria-pressed={view === k} title={k === "recent" ? tx("mijnWerk.recentKlaar") : undefined} onClick={() => showView(k)}>
+            {k !== "open" && <CircleCheck aria-hidden />}{" "}
+            {short ? <><span className="mw-tab-long">{label}</span><span className="mw-tab-short" aria-hidden>{short}</span></> : label}
+            {k !== "open" && <> <span>{n}</span></>}
           </button>
         ))}
       </div>
-      <div className="mw-bar">
-        <div className="mw-filters" role="group" aria-label={tx("mijnWerk.toon")}>
+      {(view === "open" ? hasWork : finishedList.length > 0) && (
+        <div className="mw-filters mw-kinds" role="group" aria-label={tx("mijnWerk.toon")}>
           {([["all", tx("mijnWerk.alles"), filterCounts.all], ["item", tx("mijnWerk.items"), filterCounts.item], ["todo", tx("mijnWerk.todos"), filterCounts.todo]] as const).map(([k, label, n]) => (
             <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
               {label} <span>{n}</span>
             </button>
           ))}
         </div>
-        {view === "open" && <QuickTodo add={(value, input) => void addTodo(value, input)} today={today} />}
+      )}
       </div>
+      )}
+      {view === "open" && (
+      <div className="mw-bar">
+        <QuickTodo add={(value, input) => void addTodo(value, input)} today={today} />
+      </div>
+      )}
 
-      {view !== "open" && <FinishedWork tasks={finishedShown} today={today} byDay={view === "recent"} error={finishedError} empty={view === "today" ? tx("mijnWerk.leegVandaagKlaar") : tx("mijnWerk.leegRecentKlaar")} />}
+      {view !== "open" && <FinishedWork tasks={finishedShown} today={today} byDay={view === "recent"} error={finishedError} onRetry={reloadFinished} empty={view === "today" ? tx("mijnWerk.leegVandaagKlaar") : tx("mijnWerk.leegRecentKlaar")} />}
 
       {view === "open" && sections.length === 0 && (
         <div className="empty-state">
+          <ListChecks aria-hidden />
           {filter === "item" ? tx("mijnWerk.leegFilterItems") : filter === "todo" ? tx("mijnWerk.leegFilterTodos") : tx("mijnWerk.leeg")}
           {filter !== "todo" && (
             <Link href={teamHref} className="btn small">{tx("mijnWerk.leegKnop")}</Link>
@@ -722,11 +763,11 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
         return (
           <section key={s.key} className={`mw-section mw-${s.key}` + (isPlan && dragging && dropBefore !== undefined ? " is-drop" : "")} {...dropProps}>
             <h2>
-              <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [s.key]: !isOpen }))}>
+              <button type="button" aria-expanded={isOpen} onClick={() => toggleSection(s.key, isOpen)}>
                 {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {isPlan && <Sun aria-hidden className="mw-plan-icon" />} {label} <span className="muted">{s.count}</span>
               </button>
             </h2>
-            {isPlan && isOpen && <p className="muted mw-plan-hint">{tx("mijnDag.uitleg")}</p>}
+            {isPlan && isOpen && s.count > 0 && <p className="muted mw-plan-hint">{tx("mijnDag.uitleg")}</p>}
             {isOpen && isPlan && carry.length > 0 && (
               <p className="mw-carry">
                 <SunDim aria-hidden /> {carry.length === 1 ? tx("mijnDag.eerderEen") : tx("mijnDag.eerder", { n: carry.length })}
@@ -966,9 +1007,16 @@ function FinishPanel({ title, message, choices, onDone, onClose, onArchive, onCa
  * Afgerond werk (#55): items die op een klaar-status gingen (zoals Live of Afgerond) en afgevinkte to-do's, nieuwste
  * eerst. Bij de afgelopen 14 dagen per dag onder een kopje. Alleen bekijken; terugzetten doe je in het item zelf.
  */
-function FinishedWork({ tasks, today, byDay, error, empty }: { tasks: Task[]; today: string; byDay: boolean; error: boolean; empty: string }) {
-  if (error && !tasks.length) return <div className="empty-state">{tx("mijnWerk.klaarNietGeladen")}</div>;
-  if (!tasks.length) return <div className="empty-state">{empty}</div>;
+function FinishedWork({ tasks, today, byDay, error, empty, onRetry }: { tasks: Task[]; today: string; byDay: boolean; error: boolean; empty: string; onRetry: () => void }) {
+  // Foutstaat (F2): zeggen wat er mis is en opnieuw kunnen proberen.
+  if (error && !tasks.length) return (
+    <div className="empty-state" role="alert">
+      <AlertCircle aria-hidden />
+      {tx("mijnWerk.klaarNietGeladen")}
+      <button type="button" className="btn small" onClick={onRetry}><RotateCcw aria-hidden /> {tx("staat.opnieuw")}</button>
+    </div>
+  );
+  if (!tasks.length) return <div className="empty-state"><CircleCheck aria-hidden />{empty}</div>;
   const days: { day: string; items: Task[] }[] = [];
   for (const t of tasks) {
     const day = byDay ? (t.finishedDay ?? today) : today;
