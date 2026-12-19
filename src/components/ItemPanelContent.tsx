@@ -16,9 +16,8 @@ import { statusDueProperty } from "@/lib/notes-model";
 import { RowProperties } from "@/components/database/RowProperties";
 import { Comments } from "@/components/Comments";
 import { announceRowsChanged } from "@/components/database/useDatabase";
-import type { ItemPanelData } from "@/lib/databases";
 import { TodoSubtasks } from "./TodoSubtasks";
-import { closeItem, ItemLink, readPanelTab, type PanelTab } from "./ItemPanel";
+import { closeItem, ItemLink, readPanelTab, type ItemPanelData, type PanelTab } from "./ItemPanel";
 
 export default function ItemPanelContent({ initial, requestUpdates }: { initial: ItemPanelData; requestUpdates: boolean }) {
   const itemId = initial.id;

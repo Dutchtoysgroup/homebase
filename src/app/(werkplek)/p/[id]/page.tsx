@@ -4,16 +4,16 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { AccessError, childPages, getPageAccessCached, getSidebar, getUserCached, listColleaguesCached, listGrants, listTeamGrants } from "@/lib/access";
+import { AccessError, breadcrumbPages, childPages, getPageAccessCached, getSidebar, getUserCached, listColleaguesCached, listGrants, listTeamGrants } from "@/lib/access";
 import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { newDatabase, newPage, newPageFromTemplate, restore, trash } from "@/app/actions";
 import { PageSharePanel } from "@/components/ShareMenu";
 import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
-import { packBoard } from "@/lib/board-transfer";
-import { getDatabase, getRowContext } from "@/lib/databases";
-import { subtasksOf } from "@/lib/notes";
+import { packBoard, packRelated } from "@/lib/board-transfer";
+import { getDatabaseForView, getRowContext } from "@/lib/databases";
+import { subtasksForPage } from "@/lib/notes";
 import { isBoard as isBoardSchema } from "@/lib/board-model";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_LABELS } from "@/lib/page-templates";
@@ -27,7 +27,7 @@ import { MovePanel } from "@/components/MovePanel";
 import { loadDocWithMeta } from "@/lib/docs";
 import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Table2, Trash2 } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
-import { Comments } from "@/components/Comments";
+import { BoardMaterials, Comments } from "@/components/Comments";
 import { LazyTodoSubtasks as TodoSubtasks } from "@/components/database/Lazy";
 import { VersionHistory } from "@/components/VersionHistory";
 import { FollowButton } from "@/components/FollowButton";
@@ -74,7 +74,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     }
     throw e;
   }
-  const { page, space, ancestors, level } = access;
+  const { page, space, level } = access;
   const editable = can.edit(level) && !page.deletedAt;
   const manageable = can.manage(level);
 
@@ -87,21 +87,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   if (editable && !isDatabase && pendingTemplate(page.content)) {
     await fillTemplate(user, page.id).catch((e) => console.error("Sjabloonpagina vullen mislukt", page.id, e));
   }
-  // Kruimelpad: titels van bovenliggende pagina's alleen tonen als je die zelf mag lezen
-  // (een gedeelde subpagina mag niet verraden hoe de rest van iemands privé-ruimte heet).
-  // Toegang via de ruimte (bijna altijd): dan mag je alle bovenliggende pagina's zien, zonder ze stuk voor stuk na te gaan.
-  const visibleAncestorsPromise = Promise.all(
-    ancestors.map(async (a) => {
-      if (access.viaSpace) return { id: a.id, title: a.title, visible: true };
-      try {
-        await getPageAccessCached(user, a.id);
-        return { id: a.id, title: a.title, visible: true };
-      } catch {
-        return { id: a.id, title: "", visible: false };
-      }
-    }),
-  );
-  const [docMeta, children, grants, colleagues, sidebar, owner, dbData, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, subtasks, visibleAncestors, archiveInfo] = await Promise.all([
+  const [docMeta, children, grants, colleagues, sidebar, owner, database, rowCtx, me, following, ownerInfo, followLevel, checklist, teamGrants, subtasks, visibleAncestors, archiveInfo] = await Promise.all([
     isDatabase ? Promise.resolve(null) : loadDocWithMeta(user, page.id),
     childPages(page.id),
     manageable ? listGrants(page.id) : Promise.resolve([]),
@@ -110,7 +96,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     space.kind === "private" && space.ownerId && space.ownerId !== user.id
       ? db.query.users.findFirst({ where: eq(users.id, space.ownerId), columns: { name: true } })
       : Promise.resolve(null),
-    isDatabase ? getDatabase(user, page.id, { lazyArchive: true, omitSelfRelated: true }) : Promise.resolve(null),
+    isDatabase ? getDatabaseForView(user, page.id) : Promise.resolve(null),
     isRow ? getRowContext(user, page.id) : Promise.resolve(null),
     getUserCached(user.id),
     isDatabase || page.deletedAt ? Promise.resolve(false) : isFollowing(user.id, page.id),
@@ -118,10 +104,11 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     boardPage && !page.deletedAt ? boardFollowLevel(user.id, page.id) : Promise.resolve("mentions" as const),
     boardPage && !page.deletedAt && canManageBoard ? getBoardChecklist(user, page.id).catch(() => null) : Promise.resolve(null),
     manageable && !page.deletedAt ? listTeamGrants(page.id) : [],
-    isRow ? subtasksOf(user, page.id).catch(() => null) : Promise.resolve(null),
-    visibleAncestorsPromise,
+    isRow ? subtasksForPage(user, access).catch(() => null) : Promise.resolve(null),
+    breadcrumbPages(user, access),
     isRow && !page.deletedAt ? rowArchiveInfo(page.id).catch(() => null) : Promise.resolve(null),
   ]);
+  const dbData = database?.data;
   const docState = docMeta?.doc ?? null;
   const fav = !page.deletedAt && sidebar.favorites.some((f) => f.id === page.id);
   const isBoard = Boolean(dbData?.schema.board);
@@ -199,7 +186,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             props={rowCtx.props}
             people={rowCtx.people}
             readOnly={rowCtx.readOnly}
-            related={rowCtx.related}
+            related={packRelated(rowCtx.related)}
             time={rowCtx.time}
             canCreateOptions={rowCtx.canCreateOptions}
             editable={editable}
@@ -207,11 +194,14 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         )}
         {subtasks && <TodoSubtasks key={`s-${page.id}`} parentId={page.id} initial={subtasks} />}
 
+        {isDatabase && !isBoard && !page.deletedAt && <BoardMaterials key={page.id} pageId={page.id} />}
         {dbData?.schema.board ? (
           <BoardView
             key={page.id}
             databaseId={page.id}
             initial={packBoard(dbData)}
+            initialTable={database?.table}
+            materials={!page.deletedAt && <BoardMaterials key={page.id} pageId={page.id} />}
             me={user.id}
             header={{
               boardId: page.id,
@@ -225,7 +215,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             }}
           />
         ) : dbData ? (
-          <DatabaseView key={page.id} databaseId={page.id} initial={dbData} me={user.id} />
+          <DatabaseView key={page.id} databaseId={page.id} initial={packBoard(dbData)} me={user.id} />
         ) : (
           <EditorLoader
             key={page.id}

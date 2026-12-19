@@ -1,33 +1,16 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Row } from "@/lib/db-model";
+import { LARGE } from "./board-model";
 
 const HEIGHT = 38; // .mb-table td
 const BATCH = 5;
 const FIRST = 20;
-export const LARGE = 25; // Grotere groepen hebben een eigen verticale schuifbalk.
 
-/** Onder de eerste groep krijgt een grote tabel alvast haar definitieve hoogte. De kolomkoppen
- * en cellen hoeven pas te bestaan als de groep in beeld komt of de focus krijgt. */
-export function useTableReady(defer: boolean) {
-  const [ready, setReady] = useState(false);
-  const placeholder = useRef<HTMLDivElement>(null);
-  const pending = defer && !ready;
-  useEffect(() => {
-    const el = placeholder.current;
-    if (!pending || !el) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setReady(true);
-      return;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) setReady(true);
-    }, { rootMargin: "24px 0px" });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [pending]);
-  return { pending, placeholder, reveal: () => setReady(true) };
+/** Geschatte ruimte van kop, rijen, invoerregel en totalen bij de standaard rijhoogte. */
+export function tableHeight(rows: number, canAdd: boolean, summary: boolean) {
+  return 35 + rows * HEIGHT + (canAdd ? 36 : 0) + (summary ? 39 : 0);
 }
 
 /** Het eerste item dat tot voorbij y loopt. */
@@ -45,7 +28,7 @@ function firstAt(tops: number[], y: number) {
 /** De volledige lijst blijft de bron voor de selectie, het klembord, het slepen en totalen.
  * De tabel tekent alleen de rijen in en vlak rond het venster. Een open subitem, actief invoerveld
  * of gesleepte rij blijft bestaan, ook als je naar de andere kant van de groep scrolt. */
-export function useTableWindow(rows: Row[], enabled: boolean, expanded: Set<string>, active?: number) {
+export function useTableWindow(rows: Row[], enabled: boolean, expanded: Set<string>, active?: number, placed = "") {
   const container = useRef<HTMLDivElement>(null);
   const [sizes, setSizes] = useState(() => new Map<string, number>());
   const [viewport, setViewport] = useState({ from: 0, to: FIRST, focused: -1 });
@@ -54,7 +37,7 @@ export function useTableWindow(rows: Row[], enabled: boolean, expanded: Set<stri
   const layout = useMemo(() => {
     if (!enabled || !tall) return null;
     const tops = [0];
-    const keep: number[] = [];
+    const keep: number[] = placed ? placed.split(",").map(Number).filter(i => i < rows.length) : [];
     const rowNumbers: number[] = [];
     let rowCount = 1; // kopregel
     for (const [i, row] of rows.entries()) {
@@ -65,7 +48,7 @@ export function useTableWindow(rows: Row[], enabled: boolean, expanded: Set<stri
       tops.push(tops[i]! + (sizes.get(row.id) ?? HEIGHT));
     }
     return { tops, keep, rowNumbers, rowCount };
-  }, [rows, sizes, expanded, dragging, enabled, tall]);
+  }, [rows, sizes, expanded, dragging, enabled, tall, placed]);
 
   useLayoutEffect(() => {
     const el = container.current;

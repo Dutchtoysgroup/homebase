@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pages } from "@/db/schema";
 import { createPage, getSidebar, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, getDatabase } from "@/lib/databases";
+import { createDatabase, createRow, getBlockDatabases, getDatabase, getRowContext, saveSchema } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { listBoards } from "@/lib/board-list";
 import { createDashboard, setDashboard, boardsInDoc } from "@/lib/dashboards";
@@ -89,6 +89,28 @@ beforeAll(async () => {
 });
 
 describe("dashboards (server)", () => {
+  it("deelt bronnen tussen blokken, met dezelfde rechten op gekoppelde en privéborden", async () => {
+    const { id } = await createDatabase(ann, { spaceId: team }, { title: "Statusoverzicht", template: "bord" });
+    const { schema } = await getDatabase(ann, id);
+    await saveSchema(ann, id, { ...schema, properties: [
+      ...schema.properties,
+      { id: "bron", name: "Bron", type: "relation", relation: { databaseId: campagnes } },
+      { id: "anderebron", name: "Ander bord", type: "relation", relation: { databaseId: geheim } },
+    ] });
+    const row = await createRow(ann, id, { title: "Status" });
+    const result = await getBlockDatabases(bob, [id, campagnes, geheim, id, A]);
+    expect(result.map(b => b.id).sort()).toEqual([id, campagnes].sort());
+    const source = result.find(b => b.id === id)!;
+    expect(Object.keys(source.related)).toEqual([campagnes]);
+    expect(source.related[campagnes]!.rows.map(r => r.title)).toEqual(["Zomer", "Winter"]);
+    expect(JSON.stringify(result)).not.toContain("Verrassing");
+    const direct = await getDatabase(bob, id, { lazyArchive: true, omitSelfRelated: true });
+    expect(direct).toMatchObject(source);
+    expect((await getRowContext(bob, row.id))!.related).toEqual(source.related);
+    expect(Object.keys((await getRowContext(ann, row.id))!.related).sort()).toEqual([campagnes, geheim].sort());
+    expect((await getBlockDatabases(ann, [id]))[0]!.related[geheim]!.rows[0]!.title).toBe("Verrassing");
+  });
+
   it("maakt een dashboard met een kalender en zet het bij Borden, met opgetelde getallen", async () => {
     const d = await createDashboard(ann, { spaceId: team, title: "Planning & opvolging", boardIds: [campagnes, content] });
     expect(d.boards).toEqual([campagnes, content]);

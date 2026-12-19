@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { ChevronDown, ChevronRight, Sunrise } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { addDatabaseOption, updateDatabaseRow } from "@/app/actions";
@@ -8,7 +8,7 @@ import { cleanValue, columnFits, isSubitemRow, newId, type Color, type DbSchema,
 import { Cell, type People } from "./cells";
 import { DbExtProvider } from "./context";
 import { announceRowsChanged } from "./useDatabase";
-import type { RelatedDb } from "@/lib/db-compute";
+import { unpackRelated, type InitialRelated } from "@/lib/board-transfer";
 import { t } from "@/lib/teksten";
 import { TYPE_ICONS } from "./property-icons";
 import { isEmptyValue, requiredColumns } from "@/lib/required-fields";
@@ -41,7 +41,7 @@ export function RowProperties({
   people,
   editable,
   readOnly = [],
-  related = {},
+  related: sources,
   time = {},
   canCreateOptions = true,
   collapseEmpty = false,
@@ -56,7 +56,7 @@ export function RowProperties({
   /** Bord: kolommen die je ziet maar niet mag aanpassen. */
   readOnly?: string[];
   /** Gekoppelde databases, voor relatievelden. */
-  related?: Record<string, RelatedDb>;
+  related?: InitialRelated;
   /** Tijdregistratie van deze rij. */
   time?: Record<string, import("@/lib/time-tracking").TimeTotals>;
   /** Nieuwe keuzes maken vanuit een cel (niet in een vergrendelde database zonder volledige toegang). */
@@ -70,6 +70,7 @@ export function RowProperties({
   dueId?: string;
 }) {
   const router = useRouter();
+  const related = useMemo(() => unpackRelated(sources ?? {}), [sources]);
   const [schema, setSchema] = useState(initialSchema);
   const [props, setProps] = useState(initialProps);
   const [error, setError] = useState<string | null>(null);

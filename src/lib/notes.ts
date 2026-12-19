@@ -1,12 +1,14 @@
 import "server-only";
+import { t } from "./teksten";
 import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminders";
 import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { effectivePageGrants, pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
-import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser } from "./access";
-import { createDatabase, createRow, deleteRow, getDatabase, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
+import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser, type PageAccess } from "./access";
+import { createDatabase, createRow, deleteRow, getDatabaseRows, getDatabaseInfo, getDatabaseSelection, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
-import { personalDatabases } from "./personal";
+import { isBoard } from "./board-model";
+import { personalDatabases, type PersonalDatabases } from "./personal";
 import { writeContent } from "./api/content";
 import { localParts } from "./automation-model";
 import { dbSchemaSchema } from "./db-validation";
@@ -49,7 +51,7 @@ import {
   noteLabelsProperty,
   noteParentProperty,
   subtasksByParent,
-  topLevel,
+  noteCounts,
 } from "./notes-model";
 
 /**
@@ -67,7 +69,7 @@ function rowSchema(data: { schema: DbSchema; rows: { id: string; props: Props }[
 export async function notesDatabaseFor(user: CurrentUser, requested?: string | null, opts: { create?: boolean } = { create: true }): Promise<string> {
   if (requested) {
     const access = await getPageAccess(user, requested);
-    if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError("Dit is geen bord met notities.");
+    if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError(t("notities.geenBord"));
     return requested;
   }
   const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { notesPageId: true } });
@@ -104,13 +106,13 @@ export async function todoDatabaseFor(user: CurrentUser): Promise<string | null>
  * herkennen is (naam of TickTick-weergave). Een vinkje "Klaar" alleen maakt er geen notitiedatabase van: dat staat
  * ook op borden van het team, en daar komen geen velden van ons bij.
  */
-async function roleOf(user: CurrentUser, dbId: string): Promise<"notes" | "own" | "team"> {
+async function roleOf(user: CurrentUser, dbId: string, known?: NoteDatabase): Promise<"notes" | "own" | "team"> {
   const p = await personalDatabases(user);
   if (dbId === p.notes) return "notes";
   if (dbId === p.todo || dbId === p.calendar) return "own";
-  const schema = (await getDatabase(user, dbId)).schema;
+  const { schema, title } = known ?? await getDatabaseInfo(user, dbId);
   if (firstOfType(schema, "status")) return "team";
-  return looksLikeNotes(schema, (await getPageAccess(user, dbId)).page.title) ? "notes" : "team";
+  return looksLikeNotes(schema, title) ? "notes" : "team";
 }
 
 /** Te herkennen als notitiedatabase: aan de weergave of de naam. */
@@ -122,12 +124,12 @@ const SMART_NAMES: Record<string, SmartKey> = {
 };
 
 /** Toegewezen taken (borden en gedeelde databases) als items, als je die wilt zien. */
-export async function assignedItems(user: CurrentUser): Promise<NoteItem[]> {
+export async function assignedItems(user: CurrentUser, personal?: PersonalDatabases): Promise<NoteItem[]> {
   const { myTasks } = await import("./databases");
-  return (await myTasks(user, { onlyAssigned: true })).map(assignedItem);
+  return (await myTasks(user, { onlyAssigned: true, personal })).map(assignedItem);
 }
 export function assignedItem(t: Task): NoteItem {
-  const at = new Date().toISOString();
+  const at = t.updatedAt ?? new Date().toISOString();
   return {
     id: t.id,
     title: t.title,
@@ -138,7 +140,7 @@ export function assignedItem(t: Task): NoteItem {
     due: t.day ? t.day + (t.time ? `T${t.time}` : "") : null,
     done: false,
     pinned: false,
-    createdAt: at,
+    createdAt: t.createdAt ?? at,
     updatedAt: at,
     tag: { name: t.databaseTitle || "Database", color: (t.statusColor as Color | null) ?? "gray" },
     priority: 0,
@@ -156,14 +158,14 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
  * Kalender en taken met jou delen; je kunt niet bij hun lijst, alleen bij dat ene item. `mine`: welke van je eigen
  * items je hebt gedeeld, en met wie.
  */
-export async function sharedNotes(user: CurrentUser): Promise<{ items: NoteItem[]; mine: Record<string, string[]> }> {
+export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabases): Promise<{ items: NoteItem[]; mine: Record<string, string[]> }> {
   const [granted, own] = await Promise.all([
     db
       .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt, level: effectivePageGrants.level })
       .from(effectivePageGrants)
       .innerJoin(pages, eq(pages.id, effectivePageGrants.pageId))
       .where(and(eq(effectivePageGrants.userId, user.id), eq(pages.kind, "row"), isNull(pages.deletedAt))),
-    personalDatabases(user),
+    personal ?? personalDatabases(user),
   ]);
   const parentIds = [...new Set(granted.flatMap((r) => (r.parentId ? [r.parentId] : [])))];
   const ownIds = [own.notes, own.todo, own.calendar].filter((x): x is string => Boolean(x));
@@ -222,15 +224,24 @@ export async function sharedNotes(user: CurrentUser): Promise<{ items: NoteItem[
   return { items, mine };
 }
 
-/** Mag je bij de database (lijst) van dit item, of is alleen het item met je gedeeld? */
-async function canOpenList(user: CurrentUser, dbId: string) {
-  return getPageAccess(user, dbId).then(
-    () => true,
-    (e) => {
-      if (e instanceof AccessError) return false;
-      throw e;
-    },
-  );
+/** De rij én de leesrechten op de lijst. Bij een los gedeeld item blijven
+ * alleen de bestaande bewerkingen voor gedeelde notities beschikbaar. */
+async function noteForChange(user: CurrentUser, id: string, copyId?: string) {
+  const { page } = await getPageAccess(user, id);
+  if (page.kind !== "row" || !page.parentId) throw new AccessError(t("notities.geenNotitie"));
+  const dbId = page.parentId;
+  const selection = [page];
+  if (copyId) {
+    const { page: copy } = await getPageAccess(user, copyId);
+    if (copy.kind !== "row" || copy.parentId !== dbId) throw new AccessError(t("notities.ongedaanFout"));
+    selection.push(copy);
+  }
+  const data = await getDatabaseSelection(user, dbId, selection).catch(e => {
+    if (e instanceof AccessError) return null;
+    throw e;
+  });
+  if (data && !data.rows.some(row => row.id === page.id)) throw new AccessError(t("notities.taakWeg"));
+  return { dbId, data };
 }
 
 /**
@@ -271,29 +282,29 @@ async function updateSharedItem(
  */
 export async function listNotes(user: CurrentUser, opts: { databaseId?: string; list?: string; query?: string; limit?: number } = {}) {
   if (!opts.databaseId) await (await import("./notes-migrate")).migrateOldTaskLists(user);
-  const databaseId = await notesDatabaseFor(user, opts.databaseId, { create: false });
   const personal = opts.databaseId ? null : await personalDatabases(user);
-  const [data, todo, calendar, assigned, shared] = await Promise.all([
-    getDatabase(user, databaseId),
-    personal?.todo ? getDatabase(user, personal.todo).catch(() => null) : null,
-    personal?.calendar ? getDatabase(user, personal.calendar).catch(() => null) : null,
-    personal?.showAssigned ? assignedItems(user) : [],
-    personal ? sharedNotes(user) : { items: [], mine: {} as Record<string, string[]> },
+  const databaseId = personal?.notes ?? await notesDatabaseFor(user, opts.databaseId, { create: false });
+  const ids = [databaseId, personal?.todo, personal?.calendar].filter((id): id is string => Boolean(id));
+  const [sources, assigned, shared] = await Promise.all([
+    getDatabaseRows(user, ids),
+    personal?.showAssigned ? assignedItems(user, personal) : [],
+    personal ? sharedNotes(user, personal) : { items: [], mine: {} as Record<string, string[]> },
   ]);
+  const data = sources[databaseId];
+  if (!data) throw new AccessError(t("notities.geenBord"));
+  const todo = personal?.todo ? sources[personal.todo] : null;
+  const calendar = personal?.calendar ? sources[personal.calendar] : null;
   const view = notesViewOf(data.schema);
   const listProp = noteListProperty(data.schema, view);
   const options = listProp?.options ?? [];
   const folders = listProp?.folders ?? [];
-  const loaded = [
+  const items = [
     ...notesItems(data.schema, view, data.rows),
     ...(todo ? todoItems(todo.schema, todo.rows, TODO_LIST, todo.id) : []),
     ...(calendar ? todoItems(calendar.schema, calendar.rows, CALENDAR_LIST, calendar.id) : []),
     ...assigned,
     ...shared.items,
-  ];
-  // Herinneringen zijn persoonlijk (R8).
-  const mine = await remindersFor(user.id, loaded.map((i) => i.id));
-  const items = loaded.map((i) => ({ ...i, reminder: mine[i.id] ?? null, ...(shared.mine[i.id] ? { sharedWith: shared.mine[i.id] } : {}) }));
+  ].map(i => shared.mine[i.id] ? { ...i, sharedWith: shared.mine[i.id] } : i);
   const today = localToday();
   const extraLists = [
     ...(todo ? [{ key: TODO_LIST, name: todo.title || "To Do" }] : []),
@@ -324,14 +335,17 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
         `Lijst "${opts.list}" bestaat niet. Kies uit: ${["Vandaag", "Volgende 7 dagen", "Postvak In", "Vastgezet", ...(personal?.showAssigned ? ["Toegewezen aan mij"] : []), "Gedeeld", "Voltooid", ...extraLists.map((l) => l.name), ...options.map((o) => o.name), ...folders.map((f) => f.name)].join(", ")}.`,
       );
   }
-  const previews = {
-    ...(data.previews ?? (await rowPreviews(data.rows.map((r) => r.id)))),
-    ...(await rowPreviews([...(todo?.rows ?? []), ...(calendar?.rows ?? []), ...assigned, ...shared.items].map((r) => r.id))),
-  };
+  const listed = filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id));
   const q = opts.query?.trim().toLowerCase();
-  const found = filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id))
-    .filter((i) => (q ? i.title.toLowerCase().includes(q) || (previews[i.id] ?? "").toLowerCase().includes(q) : true))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt.localeCompare(a.updatedAt));
+  // Bij zoeken hoort ook de tekst van alle kandidaten bij het filter. Zonder
+  // zoekterm volstaan de voorbeelden van de daadwerkelijk teruggegeven regels.
+  const text = q ? await rowPreviews(listed.map(i => i.id)) : undefined;
+  const found = q && text ? listed.filter(i => i.title.toLowerCase().includes(q) || (text[i.id] ?? "").toLowerCase().includes(q)) : listed;
+  found.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt.localeCompare(a.updatedAt));
+  const result = found.slice(0, opts.limit ?? 100);
+  const resultIds = result.map(i => i.id);
+  const [mine, previews] = await Promise.all([remindersFor(user.id, resultIds), text ?? rowPreviews(resultIds)]);
+  const counts = noteCounts(items, today, options);
   const subtasks = subtasksByParent(items);
   const titleOf = new Map(items.map((i) => [i.id, i.title || "Naamloos"]));
   const listName = (i: NoteItem) =>
@@ -344,18 +358,18 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     title: data.title,
     folders: folders.map((f) => ({ name: f.name, lists: options.filter((o) => o.folder === f.id).map((o) => o.name) })),
     lists: [
-      ...extraLists.map((l) => ({ name: l.name, type: "task" as const, color: null, folder: null, count: items.filter((i) => i.listId === l.key && !i.done).length })),
+      ...extraLists.map((l) => ({ name: l.name, type: "task" as const, color: null, folder: null, count: counts[l.key] ?? 0 })),
       ...options.map((o) => ({
         name: o.name,
         type: listKind(o),
         color: o.color,
         folder: folders.find((f) => f.id === o.folder)?.name ?? null,
-        count: topLevel(items).filter((i) => i.listId === o.id && !(i.kind === "task" && i.done)).length,
+        count: counts[`list:${o.id}`] ?? 0,
       })),
     ],
-    labels: labelOptions.map((o) => ({ name: o.name, color: o.color, count: filterItems(items, `label:${o.id}`, today).length })),
+    labels: labelOptions.map((o) => ({ name: o.name, color: o.color, count: counts[`label:${o.id}`] ?? 0 })),
     total: found.length,
-    notes: found.slice(0, opts.limit ?? 100).map((i) => ({
+    notes: result.map((i) => ({
       id: i.id,
       title: i.title || "Naamloos",
       type: i.kind,
@@ -367,7 +381,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
       deadline: i.due,
       done: i.kind === "task" ? i.done : undefined,
       priority: PRIORITY_NAMES[i.priority].toLowerCase(),
-      reminder: i.reminder,
+      reminder: mine[i.id] ?? null,
       repeat: i.repeat ? { rule: formatRepeat(i.repeat), label: repeatLabel(i.repeat, i.due) } : null,
       pinned: i.pinned,
       labels: i.labels?.length ? i.labels.map(labelName).filter((x): x is string => Boolean(x)) : undefined,
@@ -394,8 +408,11 @@ function repeatText(value: string | null | undefined): string | null | undefined
   if (!rule) throw new AccessError("Onbekende herhaling. Gebruik bijvoorbeeld FREQ=DAILY, FREQ=WEEKLY;BYDAY=MO,TH, FREQ=MONTHLY;INTERVAL=2 of FREQ=YEARLY (met ;FROM=DONE om vanaf het afvinken te rekenen).");
   return formatRepeat(rule);
 }
-async function ensureNoteFields(user: CurrentUser, databaseId: string, wanted: Wanted[]): Promise<DbSchema> {
-  const data = await getDatabase(user, databaseId);
+
+type NoteDatabase = Awaited<ReturnType<typeof getDatabaseInfo>>;
+
+async function ensureNoteFields(user: CurrentUser, databaseId: string, wanted: Wanted[], known?: NoteDatabase): Promise<DbSchema> {
+  const data = known ?? await getDatabaseInfo(user, databaseId);
   const missing = wanted.filter((w) => !data.schema.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
   if (!missing.length) return data.schema;
   if (!data.canEditSchema) throw new AccessError("Je mag de kolommen van dit bord niet aanpassen.");
@@ -426,7 +443,7 @@ async function labelIds(user: CurrentUser, databaseId: string, names: string[]):
   const clean = [...new Set(names.map((n) => n.trim().replace(/^#/, "").slice(0, 40)).filter(Boolean))];
   const missing = clean.filter((n) => !(prop.options ?? []).some((o) => o.name.toLowerCase() === n.toLowerCase()));
   if (missing.length) {
-    const data = await getDatabase(user, databaseId);
+    const data = await getDatabaseInfo(user, databaseId);
     if (!data.canEditSchema) throw new AccessError(`Label "${missing[0]}" bestaat niet, en je mag hier geen labels maken.`);
     const used = (prop.options ?? []).length;
     const added = missing.map((name, n) => ({ id: newId("o"), name, color: LABEL_COLORS[(used + n) % LABEL_COLORS.length] }));
@@ -494,12 +511,12 @@ export async function addNote(
   // Een herhalende taak heeft een deadline nodig; zonder is dat vandaag.
   if (input.repeat && !input.deadline) input = { ...input, deadline: localToday() };
   const databaseId = await notesDatabaseFor(user, input.databaseId);
-  const data = await getDatabase(user, databaseId);
+  const data = await getDatabaseInfo(user, databaseId);
   const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
   const wanted = input.list?.trim().toLowerCase();
   let row: { id: string };
   const personal = input.databaseId ? null : await personalDatabases(user);
-  const own = wanted && personal ? await Promise.all([personal.todo, personal.calendar].filter((x): x is string => Boolean(x)).map((id) => getDatabase(user, id))) : [];
+  const own = wanted && personal ? await Promise.all([personal.todo, personal.calendar].filter((x): x is string => Boolean(x)).map((id) => getDatabaseInfo(user, id))) : [];
   const ownDb = own.find((d) => wanted === (d.title || "").toLowerCase());
   if (ownDb) {
     if (input.labels?.length) throw new AccessError("Labels kunnen alleen in je Notities, niet in je To Do of Kalender.");
@@ -511,7 +528,7 @@ export async function addNote(
     if (wanted && wanted !== "postvak in" && !opt) throw new AccessError(`Lijst "${input.list}" bestaat niet. Maak hem eerst met manage_note_lists.`);
     const needsTask = Boolean(input.deadline) || listKind(opt) === "task";
     const wantedFields = [...(needsTask ? TASK_FIELDS : []), ...(input.pinned ? [{ name: PIN_PROPERTY_NAME, type: "checkbox" as const }] : [])];
-    const schema = wantedFields.length ? await ensureNoteFields(user, databaseId, wantedFields) : data.schema;
+    const schema = wantedFields.length ? await ensureNoteFields(user, databaseId, wantedFields, data) : data.schema;
     const props: Props = {};
     if (opt && listProp) props[listProp.id] = opt.id;
     const due = noteDueProperty(schema);
@@ -542,15 +559,14 @@ export async function addSubtask(
   const access = await getPageAccess(user, parentId);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Een subtaak hoort onder een taak in je Notities.");
   const databaseId = access.page.parentId;
-  if ((await roleOf(user, databaseId)) !== "notes") throw new AccessError("Subtaken kunnen alleen bij taken in je Notities. Op een bord heten ze subitems (add_subitem).");
-  let schema = await ensureNoteFields(user, databaseId, [PARENT_FIELD(databaseId), ...TASK_FIELDS]);
+  const data = await getDatabaseSelection(user, databaseId, [access.page]);
+  if ((await roleOf(user, databaseId, data)) !== "notes") throw new AccessError(t("notities.subtaakBord"));
+  const parent = data.rows[0];
+  if (!parent) throw new AccessError(t("notities.taakWeg"));
+  const schema = await ensureNoteFields(user, databaseId, [PARENT_FIELD(databaseId), ...TASK_FIELDS], data);
   const parentProp = noteParentProperty(schema)!;
-  const data = await getDatabase(user, databaseId);
-  schema = data.schema;
-  const parent = data.rows.find((r) => r.id === parentId);
-  if (!parent) throw new AccessError("Deze taak bestaat niet (meer).");
   const grand = parent.props[parentProp.id];
-  if (Array.isArray(grand) && grand.length && data.rows.some((r) => r.id === grand[0])) throw new AccessError("Een subtaak kan zelf geen subtaken hebben.");
+  if (Array.isArray(grand) && grand[0] && await rowExists(databaseId, grand[0])) throw new AccessError(t("notities.subtaakNiveau"));
   const props: Props = { [parentProp.id]: [parentId] };
   const listProp = noteListProperty(schema, notesViewOf(schema));
   if (listProp && parent.props[listProp.id]) props[listProp.id] = parent.props[listProp.id];
@@ -579,10 +595,18 @@ export interface SubtaskBlock {
  * heeft subitems), een taak die zelf een subtaak is, of een los gedeelde notitie waarvan je de lijst niet mag openen.
  */
 export async function subtasksOf(user: CurrentUser, rowId: string): Promise<SubtaskBlock | null> {
-  const { page, level } = await getPageAccessCached(user, rowId);
+  return subtasksForPage(user, await getPageAccessCached(user, rowId));
+}
+
+/** De itempagina en het paneel hebben de bovenliggende database al gelezen. */
+export async function subtasksForPage(user: CurrentUser, access: PageAccess): Promise<SubtaskBlock | null> {
+  const { page, level } = access;
   if (page.kind !== "row" || !page.parentId || page.deletedAt) return null;
   const databaseId = page.parentId;
-  const schema = await loadSchema(databaseId);
+  const parent = access.ancestors.at(-1);
+  const source = parent?.kind === "database" && parent.id === databaseId ? parent : null;
+  if (isBoard(source?.dbSchema)) return null;
+  const schema = source ? dbSchemaSchema.parse(source.dbSchema) : await loadSchema(databaseId);
   if (schema.board) return null;
   const own = (await personalDatabases(user)).notes === databaseId;
   if (!own && firstOfType(schema, "status")) return null;
@@ -596,7 +620,7 @@ export async function subtasksOf(user: CurrentUser, rowId: string): Promise<Subt
   if (!parentProp) return { items: [], canEdit };
   const parentId = ((page.props as Props | null)?.[parentProp.id] as string[] | null | undefined)?.[0];
   if (parentId && (await rowExists(databaseId, parentId))) return null;
-  const items = notesItems(schema, notesViewOf(schema), await rowsLinkedTo(databaseId, parentProp.id, rowId));
+  const items = notesItems(schema, notesViewOf(schema), await rowsLinkedTo(databaseId, parentProp.id, page.id));
   return { items: items.sort((a, b) => a.createdAt.localeCompare(b.createdAt)), canEdit };
 }
 
@@ -607,11 +631,11 @@ export async function subtasksOf(user: CurrentUser, rowId: string): Promise<Subt
 export async function quickAddTask(user: CurrentUser, title: string, day: string | null, markdown?: string) {
   const p = await personalDatabases(user);
   if (p.todo) {
-    const todo = await getDatabase(user, p.todo);
+    const todo = await getDatabaseInfo(user, p.todo);
     return addNote(user, { title, list: todo.title, deadline: day, markdown });
   }
   const notes = await notesDatabaseFor(user);
-  const list = defaultTaskList((await getDatabase(user, notes)).schema);
+  const list = defaultTaskList((await getDatabaseInfo(user, notes)).schema);
   return addNote(user, { title, list: list?.name, deadline: day, markdown });
 }
 
@@ -698,7 +722,7 @@ export async function itemsForTodo(user: CurrentUser, query: string): Promise<{ 
   let candidates: { id: string }[];
   if (!q) {
     const { myTasks } = await import("./databases");
-    candidates = (await myTasks(user, { onlyAssigned: true })).filter((t) => t.kind === "item").slice(0, 30);
+    candidates = (await myTasks(user, { onlyAssigned: true, personal: p })).filter((t) => t.kind === "item").slice(0, 30);
   } else {
     const { searchPages } = await import("./search");
     candidates = (await searchPages(user, q, 40)).filter((h) => h.kind === "row");
@@ -745,26 +769,18 @@ export async function updateNote(
     labels?: string[];
   },
 ) {
-  // Met je gedeeld, zonder toegang tot de lijst van de eigenaar: alleen dit item.
-  const shared = await getPageAccess(user, input.id);
-  if (shared.page.kind === "row" && shared.page.parentId && !(await canOpenList(user, shared.page.parentId)))
-    return updateSharedItem(user, input.id, shared.page.parentId, input);
-  // Afvinken van een herhalende taak: de deadline schuift door (zie completeNote).
+  const { dbId, data } = await noteForChange(user, input.id);
+  if (!data) return updateSharedItem(user, input.id, dbId, input);
   if (input.done === true) {
-    const r = await completeNote(user, input.id);
-    if (r.next) {
-      const { done: _d, ...rest } = input;
-      if (Object.keys(rest).length > 1) await updateNote(user, rest);
-      return { ok: true, next: r.next };
-    }
+    const r = await completeOpenNote(user, input.id, data);
+    // De status is al opgeslagen. Alleen de eventuele andere velden moeten nog mee.
+    const { done: _d, ...rest } = input;
+    if (Object.keys(rest).length > 1) await updateNote(user, rest);
+    return r.next ? { ok: true, next: r.next } : { ok: true };
   }
-  const access = await getPageAccess(user, input.id);
-  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
-  const dbId = access.page.parentId;
-  const role = await roleOf(user, dbId);
+  const role = await roleOf(user, dbId, data);
   if (role !== "notes") {
     // To Do, Kalender en taken en borden: status en datum. Op borden van het team komen geen velden van ons bij.
-    const data = await getDatabase(user, dbId);
     const props: Props = {};
     const scoped = rowSchema(data, input.id);
     const status = firstOfType(scoped, "status");
@@ -791,7 +807,7 @@ export async function updateNote(
     ...(input.done !== undefined || input.deadline !== undefined ? TASK_FIELDS : []),
     ...(input.pinned !== undefined ? [{ name: PIN_PROPERTY_NAME, type: "checkbox" as const }] : []),
   ];
-  const schema = wanted.length ? await ensureNoteFields(user, dbId, wanted) : (await getDatabase(user, dbId)).schema;
+  const schema = wanted.length ? await ensureNoteFields(user, dbId, wanted, data) : data.schema;
   const props: Props = {};
   const due = noteDueProperty(schema);
   const done = noteDoneProperty(schema);
@@ -815,7 +831,7 @@ export async function updateNote(
   if (input.repeat && input.deadline === undefined) {
     const s2 = await ensureNoteFields(user, dbId, TASK_FIELDS);
     const d2 = noteDueProperty(s2);
-    const current = (await getDatabase(user, dbId)).rows.find((r) => r.id === input.id);
+    const current = data.rows.find((r) => r.id === input.id);
     if (d2 && !(current?.props[d2.id] as { start?: string } | null)?.start) props[d2.id] = { start: localToday() };
   }
   await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
@@ -834,17 +850,19 @@ export async function updateNote(
  * Volledig afgerond), of een gesloten optie (zoals Geannuleerd); zonder keuze de eerste klaar-optie.
  */
 export async function completeNote(user: CurrentUser, id: string, opts: { doneOption?: string } = {}): Promise<{ next: string | null; undo: CompleteUndo }> {
-  const access = await getPageAccess(user, id);
-  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
-  const dbId = access.page.parentId;
-  if (!(await canOpenList(user, dbId))) {
+  const { dbId, data } = await noteForChange(user, id);
+  if (!data) {
     await updateSharedItem(user, id, dbId, { done: true });
     return { next: null, undo: {} };
   }
-  const useStatus = (await roleOf(user, dbId)) !== "notes";
-  const data = await getDatabase(user, dbId);
+  return completeOpenNote(user, id, data, opts);
+}
+
+async function completeOpenNote(user: CurrentUser, id: string, data: Awaited<ReturnType<typeof getDatabaseSelection>>, opts: { doneOption?: string } = {}) {
+  const dbId = data.id;
+  const useStatus = (await roleOf(user, dbId, data)) !== "notes";
   const row = data.rows.find((r) => r.id === id);
-  if (!row) throw new AccessError("Deze taak bestaat niet (meer).");
+  if (!row) throw new AccessError(t("notities.taakWeg"));
   const scoped = rowSchema(data, id);
   const status = firstOfType(scoped, "status");
   const doneOptions = status?.options?.filter((o) => o.group === "done") ?? [];
@@ -864,7 +882,7 @@ export async function completeNote(user: CurrentUser, id: string, opts: { doneOp
   };
   const repProp = noteRepeatProperty(data.schema);
   const rule = repProp ? parseRepeat(row.props[repProp.id]) : null;
-  const schema = useStatus ? data.schema : await ensureNoteFields(user, dbId, TASK_FIELDS);
+  const schema = useStatus ? data.schema : await ensureNoteFields(user, dbId, TASK_FIELDS, data);
   if (!rule) {
     const before = useStatus && status ? ((row.props[status.id] as string | null | undefined) ?? null) : undefined;
     await updateRow(user, id, { props: doneValue(schema) });
@@ -910,16 +928,11 @@ export interface CompleteUndo {
  * Te doen). Herhalend: het afgevinkte exemplaar naar de prullenbak en de oude deadline en herinnering terug.
  */
 export async function undoCompleteNote(user: CurrentUser, id: string, undo: CompleteUndo) {
-  const access = await getPageAccess(user, id);
-  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
-  const dbId = access.page.parentId;
-  if (!(await canOpenList(user, dbId))) return updateSharedItem(user, id, dbId, { done: false });
+  const { dbId, data } = await noteForChange(user, id, undo.copyId);
+  if (!data) return updateSharedItem(user, id, dbId, { done: false });
   if (undo.copyId) {
-    const copy = await getPageAccess(user, undo.copyId);
-    // Alleen een rij uit dezelfde database, die nog afgevinkt is: zo kan dit niets anders weggooien.
-    if (copy.page.kind !== "row" || copy.page.parentId !== dbId) throw new AccessError("Dit kan niet meer ongedaan worden gemaakt.");
-    const useStatus = (await roleOf(user, dbId)) !== "notes";
-    const data = await getDatabase(user, dbId);
+    // Alleen een afgevinkte rij uit dezelfde database mag weg.
+    const useStatus = (await roleOf(user, dbId, data)) !== "notes";
     const schema = rowSchema(data, id);
     const copyRow = data.rows.find((r) => r.id === undo.copyId);
     const status = firstOfType(schema, "status");
@@ -937,7 +950,6 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
     return { ok: true };
   }
   if (undo.status) {
-    const data = await getDatabase(user, dbId);
     const status = firstOfType(rowSchema(data, id), "status");
     if (status?.options?.some((o) => o.id === undo.status)) {
       await updateRow(user, id, { props: { [status.id]: undo.status } });
@@ -949,13 +961,10 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
 
 /** Verzetten naar een andere dag (met behoud van de tijd), overal hetzelfde. */
 export async function rescheduleNote(user: CurrentUser, id: string, day: string) {
-  const access = await getPageAccess(user, id);
-  if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen notitie of taak.");
-  const dbId = access.page.parentId;
-  if (!(await canOpenList(user, dbId))) return updateSharedItem(user, id, dbId, { deadline: day });
-  const role = await roleOf(user, dbId);
-  const data = await getDatabase(user, dbId);
-  const schema = role === "notes" ? await ensureNoteFields(user, dbId, TASK_FIELDS) : data.schema;
+  const { dbId, data } = await noteForChange(user, id);
+  if (!data) return updateSharedItem(user, id, dbId, { deadline: day });
+  const role = await roleOf(user, dbId, data);
+  const schema = role === "notes" ? await ensureNoteFields(user, dbId, TASK_FIELDS, data) : data.schema;
   const due = role === "notes" ? noteDueProperty(schema) : statusDueProperty(rowSchema(data, id));
   if (!due) throw new AccessError("Dit bord heeft geen datumkolom.");
   const current = (data.rows.find((r) => r.id === id)?.props[due.id] as { start?: string } | null)?.start ?? "";
@@ -982,7 +991,7 @@ export async function manageNoteLists(
 ) {
   const databaseId = await notesDatabaseFor(user, input.databaseId);
   if (input.action === "create_label" || input.action === "update_label" || input.action === "delete_label") return manageLabel(user, databaseId, { ...input, action: input.action });
-  const data = await getDatabase(user, databaseId);
+  const data = await getDatabaseInfo(user, databaseId);
   if (!data.canEditSchema) throw new AccessError("Je mag de lijsten van dit bord niet aanpassen.");
   const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
   if (!listProp) throw new AccessError("Dit bord heeft geen keuzekolom voor lijsten.");
@@ -1097,7 +1106,7 @@ async function manageLabel(
     if (input.color) await manageLabel(user, databaseId, { action: "update_label", name, color: input.color });
     return { ok: true };
   }
-  const data = await getDatabase(user, databaseId);
+  const data = await getDatabaseInfo(user, databaseId);
   if (!data.canEditSchema) throw new AccessError("Je mag de labels van dit bord niet aanpassen.");
   const prop = noteLabelsProperty(data.schema);
   const label = prop?.options?.find((o) => o.name.toLowerCase() === name.toLowerCase());
@@ -1119,7 +1128,7 @@ async function manageLabel(
  */
 export async function notesBlockFor(user: CurrentUser): Promise<{ databaseId: string; viewId: string }> {
   const databaseId = await notesDatabaseFor(user);
-  const data = await getDatabase(user, databaseId);
+  const data = await getDatabaseInfo(user, databaseId);
   const own = data.schema.views.find((v) => v.type === "ticktick");
   if (own) return { databaseId, viewId: own.id };
   if (!data.canEditSchema || data.schema.views.length >= 20) return { databaseId, viewId: "" };

@@ -168,8 +168,8 @@ function asDate(v: unknown): DateValue | null {
 }
 
 /**
- * Alle items van de borden als kalenderitems, met kleur en label. Subitems krijgen de kleur van hun hoofditem en
- * horen bij de groep van hun hoofditem. Een item zonder datum staat er niet in.
+ * Alle items van de borden als kalenderitems, met kleur en label. De persoonskleur hoort bij de eigenaar van de rij zelf.
+ * Voor groep en status blijft het hoofditem leidend. Een item zonder datum staat er niet in.
  */
 export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy; label: LabelBy; lowest?: boolean }): { events: CalendarEvent[]; legend: LegendEntry[]; undated: number } {
   const events: CalendarEvent[] = [];
@@ -253,7 +253,7 @@ export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy
         end: end < start ? start : end,
         ...(value.start.length > 10 ? { time: value.start.slice(11, 16) } : {}),
         ...(value.start.length > 10 && value.end && value.end.length > 10 && value.end.slice(0, 10) === start ? { endTime: value.end.slice(11, 16) } : {}),
-        color: colorOf(groupRow, groupRow === row ? cols : itemCols),
+        color: opts.colorBy === "person" ? colorOf(row, cols) : colorOf(groupRow, itemCols),
         ...(label ? { label } : {}),
         subitem: sub,
         moveProperty: b.canEdit && prop?.type === "date" ? prop.id : null,

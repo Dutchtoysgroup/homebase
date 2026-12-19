@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addSubitem, createDatabase, createRow, getDatabase, updateRow } from "@/lib/databases";
+import { setBoardRule } from "@/lib/boards";
 import { addComment } from "@/lib/comments";
 import { boardWork, recentBoardUpdates } from "@/lib/work";
 import { ME, battery, deadlinesThisWeek, personWork, resolvePeople, workItems, workload, type WorkSource } from "@/lib/work-blocks";
@@ -99,6 +100,22 @@ beforeAll(async () => {
 });
 
 describe("werkblokken (server)", () => {
+  it("de limiet geldt per bord tot na het filteren op groepsrechten", async () => {
+    const spaceId = (await ensurePrivateSpace(ann)).id;
+    const a = (await createDatabase(ann, { spaceId }, { title: "Teksten", template: "bord" })).id;
+    const b = (await createDatabase(ann, { spaceId }, { title: "Foto's", template: "bord" })).id;
+    for (const id of [a, b]) await sharePage(ann, id, bob.id, "read");
+    const open = await createRow(ann, a, { title: "Nieuwsbrief" });
+    await addComment(ann, open.id, { body: "De tekst is klaar." });
+    const group = (await getDatabase(ann, b)).schema.properties[0]!;
+    const hidden = group.options![1]!.id;
+    const closed = await createRow(ann, b, { title: "Portretten", props: { [group.id]: hidden } });
+    await setBoardRule(ann, b, { targetType: "group", targetId: hidden, viewers: [ann.id], editors: null });
+    for (let i = 0; i < 4; i++) await addComment(ann, closed.id, { body: `Foto ${i}` });
+    expect((await recentBoardUpdates(bob, [a, b], 1)).map(r => r.rowId)).toEqual([open.id]);
+    expect((await recentBoardUpdates(ann, [a, b], 1)).map(r => r.rowId)).toEqual([closed.id]);
+  });
+
   it("rekent met de rechten van wie vraagt, en geeft recente updates", async () => {
     const id = (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Lancering", template: "bord" })).id;
     const s = (await getDatabase(ann, id)).schema as DbSchema;

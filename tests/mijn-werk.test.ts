@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, updateRow, type Task } from "@/lib/databases";
-import { bucketOf, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
+import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, myWorkOverview, updateRow, type Task } from "@/lib/databases";
+import { changedList, listSnapshot } from "@/lib/list-snapshot";
+import { packList, unpackList } from "@/lib/list-transfer";
+import { bucketOf, workRangeLabel, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
 import { addTodoForItem, completeNote, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
 import { addComment, markUpdatesSeen, toggleLike } from "@/lib/comments";
@@ -35,6 +37,41 @@ const task = (over: Partial<Task>): Task => ({
 });
 
 describe("Mijn werk: regels (R38)", () => {
+  it("verstuurt grote lijsten compact zonder lege of optionele velden te verliezen", () => {
+    const list = Array.from({ length: 100 }, (_, i) => task({
+      title: `Item ${i} "</script>\n"`,
+      ...(i % 3 === 0 ? { finishedAt: "2026-12-01T10:00:00.000Z", finishedDay: "2026-12-01" } : {}),
+      ...(i % 7 === 0 ? { waitingItems: [{ rowId: "x", title: "Test", owners: ["Kim"], otherBlockers: false }] } : {}),
+    }));
+    const small = list.slice(0, 3);
+    expect(packList(small)).toBe(small);
+    const packed = packList(list);
+    expect(typeof packed).toBe("string");
+    expect(packed.length).toBeLessThan(JSON.stringify(list).length);
+    expect(unpackList(JSON.parse(JSON.stringify(packed)))).toStrictEqual(list);
+    list[0].waitingItems = undefined;
+    expect(packList(list)).toBe(list);
+  });
+
+  it.each([2, 100])("stuurt %i taken alleen opnieuw bij gewijzigde inhoud, rechten of volgorde", (size) => {
+    const list = Array.from({ length: size }, (_, i) => task({ title: `Item ${i}` }));
+    const first = listSnapshot(list);
+    expect(changedList(structuredClone(list), first.version)).toBeUndefined();
+    expect(changedList(list)).toEqual(first); // Geen geldige versie na een lokale wijziging.
+    expect(changedList(list.toReversed(), first.version)).toBeDefined();
+    for (const change of [{ title: "Gewijzigd" }, { canEdit: false }]) {
+      const updated = [{ ...list[0], ...change }, ...list.slice(1)];
+      expect(unpackList(changedList(updated, first.version)!.items)).toEqual(updated);
+    }
+    expect(changedList([], first.version)?.items).toEqual([]);
+  });
+
+  it("gebruikt vaste datumbereiken bij het laden, ook over de maand- en jaargrens", () => {
+    expect(workRangeLabel({ start: "2026-03-02", end: "2026-03-07" })).toBe("2–7 mrt");
+    expect(workRangeLabel({ start: "2026-09-27", end: "2026-10-02" })).toBe("27 sep – 2 okt");
+    expect(workRangeLabel({ start: "2026-12-26", end: "2027-01-01" })).toBe("26 dec 2026 – 1 jan 2027");
+  });
+
   it("verdeelt over de periodes", () => {
     expect(bucketOf("2026-12-01", TODAY)).toBe("overdue");
     expect(bucketOf(TODAY, TODAY)).toBe("today");
@@ -324,6 +361,9 @@ describe("Afgerond werk in Mijn werk (#55)", () => {
     await completeNote(kim, todo.id);
 
     const finished = await myFinishedWork(kim, 14);
+    const overview = await myWorkOverview(kim);
+    expect(overview.tasks).toEqual(await myTasks(kim, { withImpact: true }));
+    expect(overview.finished).toEqual(finished);
     const ids = finished.map((t) => t.id);
     expect(ids).toContain(live.id);
     expect(ids).toContain(todo.id);
@@ -363,5 +403,9 @@ describe("Afgerond werk in Mijn werk (#55)", () => {
     expect((await myFinishedWork(kim, 14)).map((t) => t.id)).toContain(back.id);
     await updateRow(kim, back.id, { props: { [status.id]: opt("doing") } });
     expect((await myFinishedWork(kim, 14)).map((t) => t.id)).not.toContain(back.id);
+    const overview = await myWorkOverview(kim);
+    expect(overview.tasks.map(t => t.id)).toContain(back.id);
+    expect(overview.finished?.map(t => t.id)).not.toContain(old.id);
+    expect(overview.finished?.map(t => t.id)).not.toContain(back.id);
   });
 });

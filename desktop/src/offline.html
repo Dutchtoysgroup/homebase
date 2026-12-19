@@ -20,14 +20,16 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="#9ccc3d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.43"/><path d="M2 8.82a15 15 0 0 1 4.18-2.65"/><path d="M22 8.82a15 15 0 0 0-11.29-3.76"/><path d="m2 2 20 20"/></svg>
     <h1>Geen verbinding met Homebase</h1>
     <p>Controleer je internet. Zodra er weer verbinding is, gaat Homebase vanzelf verder.</p>
+    <p id="code" role="status"></p>
     <button id="retry" type="button">Opnieuw proberen</button>
   </div>
   <script>
+    document.getElementById("code").textContent = new URLSearchParams(location.search).get("code") || "";
     const back = new URLSearchParams(location.search).get("terug") || "https://homebase.dashboard-exit.com";
     const go = () => { location.href = back; };
     document.getElementById("retry").addEventListener("click", go);
     window.addEventListener("online", go);
-    setInterval(() => { if (navigator.onLine) fetch(back, { mode: "no-cors" }).then(go, () => {}); }, 15000);
+
   </script>
 </body>
 </html>

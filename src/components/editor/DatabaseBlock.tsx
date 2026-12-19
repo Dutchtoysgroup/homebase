@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getDatabaseData } from "@/app/actions";
+import { getEmbeddedDatabase } from "@/app/actions";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView } from "@/components/database/Lazy";
 import { TableSkeleton } from "@/components/Skeletons";
-import type { DatabaseData } from "@/lib/databases";
 import { pageFilterStore, usePageFilter } from "./page-filter-store";
 
 /** Id van de ingelogde gebruiker, voor filters als "ben ik". Gezet door PageEditor. */
@@ -16,7 +15,8 @@ export const editorUser = { id: "" };
  * daarna houdt het gekozen scherm de gegevens zelf bij.
  */
 export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; viewId: string }) {
-  const [data, setData] = useState<DatabaseData | null>(null);
+  const [screen, setData] = useState<Awaited<ReturnType<typeof getEmbeddedDatabase>> | null>(null);
+  const data = screen?.data;
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -24,7 +24,7 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
     let stopped = false;
     setData(null);
     setFailed(false);
-    getDatabaseData(databaseId, { lazyArchive: true, omitSelfRelated: true })
+    getEmbeddedDatabase(databaseId)
       .then((d) => !stopped && setData(d))
       .catch(() => !stopped && setFailed(true));
     return () => {
@@ -46,7 +46,7 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
       </div>
     );
   }
-  if (!data) {
+  if (!screen || screen.data.id !== databaseId) {
     return (
       <div className="db-block" contentEditable={false}>
         <TableSkeleton rows={4} />
@@ -55,10 +55,10 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
   }
   return (
     <div className="db-block" contentEditable={false}>
-      {data.schema.board ? (
-        <BoardView databaseId={databaseId} initial={data} me={editorUser.id} pageFilter={pageFilter} />
+      {screen.kind === "board" ? (
+        <BoardView key={databaseId} databaseId={databaseId} initial={screen.data} initialTable={screen.table} me={editorUser.id} pageFilter={pageFilter} />
       ) : (
-        <DatabaseView databaseId={databaseId} initial={data} inline initialViewId={viewId || undefined} me={editorUser.id} pageFilter={pageFilter} />
+        <DatabaseView databaseId={databaseId} initial={screen.data} inline initialViewId={viewId || undefined} me={editorUser.id} pageFilter={pageFilter} />
       )}
     </div>
   );

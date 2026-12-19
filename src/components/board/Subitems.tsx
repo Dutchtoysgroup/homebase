@@ -9,6 +9,7 @@ import { type DatabaseApi } from "@/components/database/useDatabase";
 import { type RuleTarget } from "./RulesDialog";
 import { AddColumn, ColumnHeader } from "./columns";
 import { ItemTitle } from "./Group";
+import { PrivateCells, PrivateCols, PrivateHeaders, usePrivateCount } from "./PrivateColumns";
 import { BoardCell } from "./cells";
 
 /** Subitems onder een item: het knopje met het aantal en de tabel met eigen kolommen. */
@@ -69,6 +70,7 @@ export function SubitemRows({
   onAdd: (title: string) => Promise<void>;
   onDelete: (row: Row) => void;
 }) {
+  const privateCount = usePrivateCount();
   const canEditSchema = Boolean(api.data?.canEditSchema);
   return (
     <tr className="mb-sub-wrap" aria-rowindex={rowNumber}>
@@ -79,6 +81,7 @@ export function SubitemRows({
             <colgroup>
               <col className="mb-c-title" />
               {columns.map((c) => <col key={c.id} className={`mb-c-${c.type}`} />)}
+              <PrivateCols />
               <col className="mb-c-add" />
             </colgroup>
             <thead>
@@ -89,6 +92,7 @@ export function SubitemRows({
                     <ColumnHeader api={api} schema={schema} column={c} editable={canEditSchema && (manage || !lockedCols.has(c.id))} locked={lockedCols.has(c.id)} readOnly={roCols.has(c.id)} manage={manage} onRules={onRules} hasSubitems />
                   </th>
                 ))}
+                <PrivateHeaders />
                 <th className="mb-add-col">{canEditSchema && <AddColumn api={api} schema={schema} level="subitem" />}</th>
               </tr>
             </thead>
@@ -118,12 +122,13 @@ export function SubitemRows({
                       />
                     </td>
                   ))}
+                  <PrivateCells rowId={r.id} />
                   <td />
                 </tr>
               ))}
               {editable && (
                 <tr className="mb-sub-row mb-add-row">
-                  <td colSpan={columns.length + 2}>
+                  <td colSpan={columns.length + 2 + privateCount}>
                     <AddItemInput
                       placeholder={t("item.subitemNieuw")}
                       label={t("item.subitemToevoegenAan", { naam: parent.title || t("item.naamloos") })}

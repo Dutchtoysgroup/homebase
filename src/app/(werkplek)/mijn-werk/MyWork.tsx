@@ -5,7 +5,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, GripVertical, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask } from "@/app/actions";
+import { ReturnSummary } from "./ReturnSummary";
 import { DayLandscape } from "./DayLandscape";
+import { useNearViewport } from "@/components/useNearViewport";
 import { ItemLink } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
 import { DeadlinePicker } from "@/components/DeadlinePicker";
@@ -13,8 +15,11 @@ import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
 import { announceRowsChanged, ROWS_CHANGED } from "@/components/database/useDatabase";
 import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from "@/lib/sync-queue";
+import { useListSnapshot } from "@/components/useListSnapshot";
+import type { ListSnapshot } from "@/lib/list-snapshot";
 import type { Task } from "@/lib/databases";
-import { myWorkCounts, myWorkSections, type MyWorkKey } from "@/lib/my-work-model";
+import { shortDay } from "@/lib/notes-model";
+import { myWorkCounts, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
 import { addDays } from "@/lib/db-model";
 import { carryOver, nudgeInPlan, placeInPlan, planIdsFor, removeFromPlan, type DayPlan } from "@/lib/day-plan-model";
 
@@ -27,8 +32,6 @@ type View = "open" | "today" | "recent";
 type Choice = { id: string; name: string; color?: string };
 type FinishChoices = { done: Choice[]; closed: Choice[]; archive: boolean };
 
-const shortDate = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short" });
-const shortDay = (day: string) => shortDate.format(new Date(`${day}T12:00:00`));
 const clock = new Intl.DateTimeFormat("nl-NL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" });
 const dayHeading = new Intl.DateTimeFormat("nl-NL", { weekday: "long", day: "numeric", month: "long" });
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -68,9 +71,22 @@ function QuickTodo({ add, busy }: { add: (input: HTMLInputElement) => Promise<bo
   );
 }
 
-export function MyWork({ initial, initialFinished = [], initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { initial: Task[]; initialFinished?: Task[]; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
-  const [tasks, setTasks] = useState(initial);
-  const [finished, setFinished] = useState(initialFinished);
+/** De hele lijst blijft leesbaar en doorzoekbaar. Maak de menu's, datumkiezers en
+ * knoppen pas bij naderen of focus aan. De titel en het vinkje blijven op hun plek. */
+function WorkRow({ defer, children, ...props }: Omit<React.ComponentPropsWithoutRef<"li">, "children"> & {
+  defer: boolean; children: (ready: boolean) => ReactNode;
+}) {
+  const { pending, placeholder, reveal } = useNearViewport<HTMLLIElement>(defer, "420px 0px");
+  return (
+    <li {...props} ref={placeholder} onFocusCapture={reveal} onPointerEnter={pending ? reveal : undefined}>
+      {children(!pending)}
+    </li>
+  );
+}
+
+export function MyWork({ departure, initial, initialFinished, initialPlan = null, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
+  const { items: tasks, edit: setTasks, begin: beginTasks } = useListSnapshot(initial);
+  const { items: finished, begin: beginFinished } = useListSnapshot(initialFinished);
   const [finishedError, setFinishedError] = useState(false);
   const [view, setView] = useState<View>("open");
   const viewRef = useRef<View>("open");
@@ -88,14 +104,15 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
 
   /** Afgerond werk (#55) opnieuw ophalen: bij een wijziging, en elke minuut alleen als je ernaar kijkt. */
   const reloadFinished = useCallback(() => {
-    getMyFinished().then(
+    const request = beginFinished();
+    getMyFinished(request.version).then(
       (fresh) => {
-        setFinished(fresh);
+        request.apply(fresh);
         setFinishedError(false);
       },
       () => setFinishedError(true),
     );
-  }, []);
+  }, [beginFinished]);
   const showView = (v: View) => {
     viewRef.current = v;
     setView(v);
@@ -106,15 +123,22 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
   const reload = useCallback((withFinished = true) => {
     // Afgevinkt zonder verbinding (R49): niet opnieuw laden tot het is aangekomen, anders komt het terug.
     if (hasPending()) return;
-    if (withFinished) reloadFinished();
-    getMyWork().then(
-      (fresh) => {
-        if (!hasPending()) setTasks(fresh);
+    const openRequest = beginTasks();
+    const finishedRequest = beginFinished();
+    getMyWork(withFinished, openRequest.version, finishedRequest.version).then(
+      ({ tasks, finished }) => {
+        if (!hasPending()) {
+          openRequest.apply(tasks);
+          if (withFinished) {
+            finishedRequest.apply(finished);
+            setFinishedError(finished === null);
+          }
+        }
         setOnlineAgain();
       },
       (e) => isNetworkError(e) && setOffline(),
     );
-  }, [reloadFinished]);
+  }, [beginTasks, beginFinished]);
   useEffect(() => {
     const changed = () => reload();
     const refresh = () => document.visibilityState === "visible" && reload(viewRef.current !== "open");
@@ -131,6 +155,10 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
   const shown = useMemo(() => (filter === "all" ? tasks : tasks.filter((t) => t.kind === filter)), [tasks, filter]);
   const planIds = useMemo(() => planIdsFor(plan, today), [plan, today]);
   const sections = useMemo(() => myWorkSections(shown, today, planIds), [shown, today, planIds]);
+  const firstRows = useMemo(() => {
+    const visible = sections.filter(s => open[s.key] ?? !s.collapsed);
+    return new Set(visible.flatMap(s => s.items.slice(0, 16)).slice(0, 16).map(t => t.id));
+  }, [sections, open]);
   const carry = useMemo(() => carryOver(plan, today, new Set(tasks.map((t) => t.id))), [plan, today, tasks]);
 
   /** Mijn dag opslaan: meteen op het scherm, daarna op de server (alleen voor jou; deadlines blijven staan). */
@@ -263,6 +291,7 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
     if (!value || busy) return false;
     setBusy(true);
     try {
+      const request = beginTasks();
       const result = await quickAddMyWork(value, itemId, !hasPending());
       if (!result.ok) {
         showToast(result.error, { error: true });
@@ -272,7 +301,7 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
       if (itemId) setSubText("");
       if (!result.tasks) reload();
       else if (!hasPending()) {
-        setTasks(result.tasks);
+        request.apply(result.tasks);
         setOnlineAgain();
       }
       return true;
@@ -351,9 +380,10 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
     </button>
   );
 
-  const row = (t: Task, isNested = false, under: Task[] = [], subtasks = 0, inPlan = false) => (
-    <li
+  const row = (t: Task, isNested = false, under: Task[] = [], subtasks = 0, inPlan = false, defer = false) => (
+    <WorkRow
       key={t.id}
+      defer={defer}
       className={`mw-row kind-${t.kind}` + (isNested ? " is-nested" : "") + (inPlan && dropBefore === t.id ? " mw-drop-before" : "") + (dragging === t.id ? " is-dragging" : "")}
       onDragOver={inPlan ? (e) => {
         if (!e.dataTransfer.types.includes(PLAN_DRAG)) return;
@@ -363,121 +393,126 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
       } : undefined}
       onDrop={inPlan ? (e) => dropOnPlan(e, t.id) : undefined}
     >
-      {!isNested && (
-        <span
-          className="mw-grip"
-          draggable
-          title={inPlan ? tx("mijnDag.sleepVolgorde") : tx("mijnDag.sleepNaar")}
-          onDragStart={(e) => {
-            e.dataTransfer.setData(PLAN_DRAG, t.id);
-            e.dataTransfer.effectAllowed = "move";
-            setDragging(t.id);
-          }}
-          onDragEnd={() => {
-            setDragging(null);
-            setDropBefore(undefined);
-          }}
-        >
-          <GripVertical aria-hidden />
-        </span>
-      )}
-      <button
-        type="button"
-        className={"tt-check" + (t.kind === "item" ? " square" : "")}
-        aria-label={`${t.title || "Naamloos"} afvinken`}
-        disabled={!t.canEdit}
-        title={t.canEdit ? (t.kind === "item" ? "Afvinken: de status gaat naar klaar" : "Afvinken") : "Je mag dit item niet aanpassen"}
-        onClick={() => void tryComplete(t)}
-      >
-        <Check aria-hidden />
-      </button>
-      <div className="mw-main">
-        {editing === t.id ? (
-          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-            className="mw-title-input"
-            autoFocus
-            defaultValue={t.title}
-            aria-label={tx("mijnWerk.naamVan", { titel: t.title || "Naamloos" })}
-            onFocus={(e) => e.currentTarget.select()}
-            onKeyDown={(e) => {
-              // Enter bewaart via blur (zo wordt er maar één keer opgeslagen); Escape laat de oude naam staan.
-              if (e.key === "Escape") e.currentTarget.dataset.cancel = "1";
-              if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+      {(ready) => <>
+        {!isNested && (
+          <span
+            className="mw-grip"
+            draggable
+            title={inPlan ? tx("mijnDag.sleepVolgorde") : tx("mijnDag.sleepNaar")}
+            onDragStart={(e) => {
+              e.dataTransfer.setData(PLAN_DRAG, t.id);
+              e.dataTransfer.effectAllowed = "move";
+              setDragging(t.id);
             }}
-            onBlur={(e) => (e.currentTarget.dataset.cancel ? setEditing(null) : void rename(t, e.currentTarget.value))}
+            onDragEnd={() => {
+              setDragging(null);
+              setDropBefore(undefined);
+            }}
+          >
+            {ready && <GripVertical aria-hidden />}
+          </span>
+        )}
+        <button
+          type="button"
+          className={"tt-check" + (t.kind === "item" ? " square" : "")}
+          aria-label={`${t.title || "Naamloos"} afvinken`}
+          disabled={!t.canEdit}
+          title={t.canEdit ? (t.kind === "item" ? "Afvinken: de status gaat naar klaar" : "Afvinken") : "Je mag dit item niet aanpassen"}
+          onClick={() => void tryComplete(t)}
+        >
+          {ready && <Check aria-hidden />}
+        </button>
+        <div className="mw-main">
+          {editing === t.id ? (
+            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+              className="mw-title-input"
+              autoFocus
+              defaultValue={t.title}
+              aria-label={tx("mijnWerk.naamVan", { titel: t.title || "Naamloos" })}
+              onFocus={(e) => e.currentTarget.select()}
+              onKeyDown={(e) => {
+                // Enter bewaart via blur (zo wordt er maar één keer opgeslagen); Escape laat de oude naam staan.
+                if (e.key === "Escape") e.currentTarget.dataset.cancel = "1";
+                if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+              }}
+              onBlur={(e) => (e.currentTarget.dataset.cancel ? setEditing(null) : void rename(t, e.currentTarget.value))}
+            />
+          ) : (
+            <ItemLink id={t.id} className="mw-title">{t.title || "Naamloos"}</ItemLink>
+          )}
+          {!!t.waitingItems?.length && <WaitingItems task={t} />}
+          {!isNested && (
+            <div className="mw-meta">
+              {t.parentTitle && (
+                <span className="mw-parent"><CornerDownRight aria-hidden /> {t.parentTitle}</span>
+              )}
+              {t.kind === "todo" && t.forItemId && (
+                <ItemLink id={t.forItemId} className="mw-parent mw-for-item"><CornerDownRight aria-hidden /> {t.forItemTitle}</ItemLink>
+              )}
+              {t.kind === "item" && <span className="muted">{t.databaseTitle}{t.groupName ? ` · ${t.groupName}` : ""}</span>}
+              {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
+              {t.kind === "item" && foldButton(t.id, under.length)}
+              {subtasks > 0 && (
+                // Het itempaneel toont de subtaken (#51): daar vink je ze af en zet je er een bij.
+                <ItemLink id={t.id} className="mw-parent mw-for-item">
+                  <ListChecks aria-hidden /> {subtasks === 1 ? tx("mijnWerk.subtaak") : tx("mijnWerk.subtaken", { n: subtasks })}
+                </ItemLink>
+              )}
+            </div>
+          )}
+        </div>
+        {t.kind === "item" && (t.statusName ? <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip c-gray mw-nostatus">{tx("mijnWerk.geenStatus")}</span>)}
+        {ready && t.canEdit ? (
+          <DeadlinePicker
+            label={`${tx("verzetten.titel")}: ${t.title || "Naamloos"}`}
+            triggerClassName={t.day ? "mw-day mw-day-btn" + (t.day < today ? " late" : "") : "icon-btn mw-day-add"}
+            trigger={t.day ? <>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</> : <CalendarPlus aria-label={tx("verzetten.toevoegen")} />}
+            current={t.day}
+            today={today}
+            note={t.kind === "item" ? tx("verzetten.teamUitleg") : undefined}
+            onPick={(day) => void reschedule(t, day)}
           />
         ) : (
-          <ItemLink id={t.id} className="mw-title">{t.title || "Naamloos"}</ItemLink>
+          t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>
         )}
-        {!isNested && (
-          <div className="mw-meta">
-            {t.parentTitle && (
-              <span className="mw-parent"><CornerDownRight aria-hidden /> {t.parentTitle}</span>
-            )}
-            {t.kind === "todo" && t.forItemId && (
-              <ItemLink id={t.forItemId} className="mw-parent mw-for-item"><CornerDownRight aria-hidden /> {t.forItemTitle}</ItemLink>
-            )}
-            {t.kind === "item" && <span className="muted">{t.databaseTitle}{t.groupName ? ` · ${t.groupName}` : ""}</span>}
-            {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
-            {t.kind === "item" && foldButton(t.id, under.length)}
-            {subtasks > 0 && (
-              // Het itempaneel toont de subtaken (#51): daar vink je ze af en zet je er een bij.
-              <ItemLink id={t.id} className="mw-parent mw-for-item">
-                <ListChecks aria-hidden /> {subtasks === 1 ? tx("mijnWerk.subtaak") : tx("mijnWerk.subtaken", { n: subtasks })}
-              </ItemLink>
-            )}
-          </div>
+        {ready && <>
+          {t.kind === "item" && addButton(t.id, t.title)}
+          {!inPlan && (
+            <button type="button" className="icon-btn mw-plan-btn" title={tx("mijnDag.zetten")} aria-label={`${tx("mijnDag.zetten")}: ${t.title || "Naamloos"}`} onClick={() => planIt(t)}>
+              <Sun aria-hidden />
+            </button>
+          )}
+          <RowMenu
+            task={t}
+            plan={{
+              planned: planIds.includes(t.id),
+              first: planIds[0] === t.id,
+              last: planIds[planIds.length - 1] === t.id,
+              onPlan: () => planIt(t),
+              onUnplan: () => unplan(t),
+              onNudge: (dir) => savePlan(nudgeInPlan(planIds, t.id, dir)),
+            }}
+            onPostpone={!t.day || t.day <= today ? () => void reschedule(t, addDays(today, 1)) : undefined}
+            onFinish={() => void askFinish(t, true)}
+            onRename={() => setEditing(t.id)}
+            onAddTodo={() => startAdding(t.id)}
+            onLink={(item) => void link(t, item)}
+          />
+        </>}
+        {confirming?.id === t.id && (
+          <FinishPanel
+            title={t.title || "Naamloos"}
+            message={confirming.message}
+            choices={confirming.choices}
+            onDone={(o) => void complete(t, o ?? undefined)}
+            onClose={(o) => void complete(t, { ...o, closed: true })}
+            onArchive={() => void archive(t)}
+            onCancel={() => setConfirming(null)}
+          />
         )}
-      </div>
-      {t.kind === "item" && (t.statusName ? <span className={`chip c-${t.statusColor ?? "gray"}`}>{t.statusName}</span> : <span className="chip c-gray mw-nostatus">{tx("mijnWerk.geenStatus")}</span>)}
-      {t.canEdit ? (
-        <DeadlinePicker
-          label={`${tx("verzetten.titel")}: ${t.title || "Naamloos"}`}
-          triggerClassName={t.day ? "mw-day mw-day-btn" + (t.day < today ? " late" : "") : "icon-btn mw-day-add"}
-          trigger={t.day ? <>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</> : <CalendarPlus aria-label={tx("verzetten.toevoegen")} />}
-          current={t.day}
-          today={today}
-          note={t.kind === "item" ? tx("verzetten.teamUitleg") : undefined}
-          onPick={(day) => void reschedule(t, day)}
-        />
-      ) : (
-        t.day && <span className={"mw-day" + (t.day < today ? " late" : "")}>{t.day === today ? tx("datum.vandaag") : shortDay(t.day)}{t.time ? ` ${t.time}` : ""}</span>
-      )}
-      {t.kind === "item" && addButton(t.id, t.title)}
-      {!inPlan && (
-        <button type="button" className="icon-btn mw-plan-btn" title={tx("mijnDag.zetten")} aria-label={`${tx("mijnDag.zetten")}: ${t.title || "Naamloos"}`} onClick={() => planIt(t)}>
-          <Sun aria-hidden />
-        </button>
-      )}
-      <RowMenu
-        task={t}
-        plan={{
-          planned: planIds.includes(t.id),
-          first: planIds[0] === t.id,
-          last: planIds[planIds.length - 1] === t.id,
-          onPlan: () => planIt(t),
-          onUnplan: () => unplan(t),
-          onNudge: (dir) => savePlan(nudgeInPlan(planIds, t.id, dir)),
-        }}
-        onPostpone={!t.day || t.day <= today ? () => void reschedule(t, addDays(today, 1)) : undefined}
-        onFinish={() => void askFinish(t, true)}
-        onRename={() => setEditing(t.id)}
-        onAddTodo={() => startAdding(t.id)}
-        onLink={(item) => void link(t, item)}
-      />
-      {confirming?.id === t.id && (
-        <FinishPanel
-          title={t.title || "Naamloos"}
-          message={confirming.message}
-          choices={confirming.choices}
-          onDone={(o) => void complete(t, o ?? undefined)}
-          onClose={(o) => void complete(t, { ...o, closed: true })}
-          onArchive={() => void archive(t)}
-          onCancel={() => setConfirming(null)}
-        />
-      )}
-      {t.kind === "item" && nested(t.id, t.title, under)}
-    </li>
+        {t.kind === "item" && nested(t.id, t.title, under)}
+      </>}
+    </WorkRow>
   );
 
   const now = new Date(`${today}T12:00:00`);
@@ -487,7 +522,7 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
         <div>
           <p className="mw-date">
             {firstName && <span>{tx("mijnWerk.titel")}</span>}
-            <time dateTime={today}>{now.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })}</time>
+            <time dateTime={today}>{dayHeading.format(now)}</time>
           </p>
           <h1>{firstName ? `${greeting(hour)}, ${firstName}` : tx("mijnWerk.titel")}</h1>
           <div className="mw-strip" role="group" aria-label={tx("mijnWerk.dag")}>
@@ -504,6 +539,7 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
 
       <div className="mw-layout">
       <div className="mw-main-col">
+      <ReturnSummary key={departure ?? "manual"} departure={departure} today={today} tasks={tasks} planned={planIds} onPlan={planIt} />
       <div className="mw-filters mw-views" role="group" aria-label={tx("mijnWerk.weergave")}>
         {([["open", tx("mijnWerk.teDoen"), counts.items + counts.todos], ["today", tx("mijnWerk.vandaagKlaar"), doneToday.length], ["recent", tx("mijnWerk.recentKlaar"), finished.length]] as const).map(([k, label, n]) => (
           <button key={k} type="button" aria-pressed={view === k} onClick={() => showView(k)}>
@@ -536,7 +572,7 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
       {view === "open" && sections.map((s) => {
         const isOpen = open[s.key] ?? !s.collapsed;
         // De twee periodes schuiven elke dag mee en lopen daardoor vaak over een zondag heen.
-        const label = s.range ? shortDate.formatRange(new Date(s.range.start + "T12:00:00"), new Date(s.range.end + "T12:00:00")) : s.key === "plan" ? tx("mijnDag.titel") : s.label;
+        const label = s.range ? workRangeLabel(s.range) : s.key === "plan" ? tx("mijnDag.titel") : s.label;
         const isPlan = s.key === "plan";
         // Naar Mijn dag slepen (achteraan), of eruit door het in een ander vak los te laten.
         const dropProps = {
@@ -576,7 +612,7 @@ export function MyWork({ initial, initialFinished = [], initialPlan = null, toda
             {isOpen && (
               <ul className="mw-list">
                 {isPlan && s.count === 0 && <li className={"mw-plan-empty" + (dragging ? " is-drop" : "")}>{tx("mijnDag.leeg")}</li>}
-                {s.items.map((t) => row(t, false, s.under[t.id] ?? [], s.subtasks[t.id], isPlan))}
+                {s.items.map((t) => row(t, false, s.under[t.id] ?? [], s.subtasks[t.id], isPlan, !isPlan && !firstRows.has(t.id)))}
                 {isPlan && s.count > 0 && dragging && <li className={"mw-plan-end" + (dropBefore === null ? " mw-drop-before" : "")} aria-hidden />}
                 {s.heads.map((h) => (
                   <li key={h.id} className="mw-row mw-head">
@@ -612,6 +648,32 @@ interface PlanMenu {
   onPlan: () => void;
   onUnplan: () => void;
   onNudge: (dir: -1 | 1) => void;
+}
+
+function WaitingItems({ task }: { task: Task }) {
+  const waiting = task.waitingItems ?? [];
+  const ready = waiting.filter(i => !i.otherBlockers);
+  const later = waiting.filter(i => i.otherBlockers);
+  const label = ready.length ? tx(ready.length === 1 ? "verder.een" : "verder.meer", { n: ready.length })
+    : tx(later.length === 1 ? "verder.andereEen" : "verder.andere", { n: later.length });
+  return (
+    <Popover label={tx("verder.titel") + " · " + label} triggerClassName="mw-impact" width={320}
+      trigger={<><ArrowRight aria-hidden size={14} /> {label}</>}>
+      {close => <div className="menu">
+        {([ready, later] as const).map((items, i) => items.length ? (
+          <div key={i}>
+            <p className="muted pop-note">{tx(i === 0 ? "verder.direct" : "verder.ook")}</p>
+            {items.map(item => (
+              <ItemLink className="menu-item mw-impact-link" key={item.rowId} id={item.rowId} onClick={close}>
+                <span>{item.title || tx("terug.naamloos")}</span>
+                {item.owners.length > 0 && <small className="muted">{item.owners.join(", ")}</small>}
+              </ItemLink>
+            ))}
+          </div>
+        ) : null)}
+      </div>}
+    </Popover>
+  );
 }
 
 function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink }: { task: Task; plan: PlanMenu; onPostpone?: () => void; onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void }) {

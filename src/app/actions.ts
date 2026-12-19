@@ -1,10 +1,15 @@
 "use server";
 
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
+import { packBoard, packRelated } from "@/lib/board-transfer";
+import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
+import { changedList, listSnapshot } from "@/lib/list-snapshot";
+import { personalDatabases, type PersonalDatabases } from "@/lib/personal";
 import { users } from "@/db/schema";
 import { signIn, signOut } from "@/auth";
 import { requireRealUser, requireUser } from "@/lib/session";
@@ -101,7 +106,8 @@ export async function openNote(pageId: string, withLinks = false, shared = false
 export async function getItemPanel(rowId: string, tab?: "updates" | "document") {
   const user = await requireUser();
   try {
-    return { ok: true as const, item: await dbs.itemPanel(user, id.parse(rowId), tab === "updates" || tab === "document" ? tab : undefined) };
+    const item = await dbs.itemPanel(user, id.parse(rowId), tab === "updates" || tab === "document" ? tab : undefined);
+    return { ok: true as const, item: { ...item, ctx: { ...item.ctx, related: packRelated(item.ctx.related) } } };
   } catch (e) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
@@ -147,15 +153,19 @@ export async function addSubitemAction(parentId: string, title: string) {
 }
 
 /** Mijn werk: alles opnieuw ophalen (na afvinken of snel invoeren). */
-export async function getMyWork() {
+export async function getMyWork(withFinished = false, taskVersion?: string, finishedVersion?: string) {
   const user = await requireUser();
-  return dbs.myTasks(user);
+  if (withFinished === true) {
+    const { tasks, finished } = await dbs.myWorkOverview(user);
+    return { tasks: changedList(tasks, taskVersion), finished: finished && changedList(finished, finishedVersion) };
+  }
+  return { tasks: changedList(await dbs.myTasks(user, { withImpact: true }), taskVersion), finished: undefined };
 }
 
 /** Mijn werk (#55): wat je de afgelopen 14 dagen afrondde (Vandaag klaar en Afgelopen 14 dagen). */
-export async function getMyFinished() {
+export async function getMyFinished(version?: string) {
   const user = await requireUser();
-  return dbs.myFinishedWork(user, 14);
+  return changedList(await dbs.myFinishedWork(user, 14), version);
 }
 
 /**
@@ -205,8 +215,8 @@ export async function quickAddMyWork(text: string, itemId?: string, refresh = fa
   }
   // Mijn werk krijgt de bijgewerkte lijst meteen. Het commandopalet heeft alleen het id nodig.
   // Een mislukte verversing mag de al opgeslagen to-do niet als mislukt laten zien.
-  const tasks = refresh === true ? await dbs.myTasks(user).catch(() => null) : null;
-  return { ok: true as const, id: row.id, tasks };
+  const tasks = refresh === true ? await dbs.myTasks(user, { withImpact: true }).catch(() => null) : null;
+  return { ok: true as const, id: row.id, tasks: tasks && listSnapshot(tasks) };
 }
 
 /** Mijn werk: de naam van een to-do of item aanpassen, direct in de lijst. */
@@ -388,19 +398,39 @@ export async function updateAssignedTask(pageId: string, patch: { deadline?: str
 
 /** Notities & taken: de gedeelde notities opnieuw ophalen (met jou gedeeld, en door jou gedeeld). */
 export async function getSharedNotes() {
-  const user = await requireUser();
+  return sharedWithPreviews(await requireUser());
+}
+
+async function sharedWithPreviews(user: access.CurrentUser, personal?: PersonalDatabases) {
   const lib = await import("@/lib/notes");
-  const shared = await lib.sharedNotes(user);
+  const shared = await lib.sharedNotes(user, personal);
   const { rowPreviews } = await import("@/lib/databases");
   return { ...shared, previews: await rowPreviews(shared.items.map((i) => i.id)) };
 }
 
 /** Notities & taken: de toegewezen taken opnieuw ophalen (borden en gedeelde databases). */
-export async function getAssignedTasks() {
+export async function getAssignedTasks(previous?: string) {
   const user = await requireUser();
-  const { getSettings } = await import("@/lib/settings");
-  if (!(await getSettings(user)).showAssigned) return [];
-  return (await import("@/lib/notes")).assignedItems(user);
+  return assignedForNotes(user, await personalDatabases(user), previous);
+}
+
+async function assignedForNotes(user: access.CurrentUser, personal: PersonalDatabases, previous?: string) {
+  const items = personal.showAssigned ? await (await import("@/lib/notes")).assignedItems(user, personal) : [];
+  return changedList(items, previous);
+}
+
+/** Bij focus en elke minuut één verzoek. Houd bij een tijdelijke fout alleen
+ * de vorige gegevens van dat onderdeel vast. Een lege lijst is wél een update. */
+export async function refreshPersonalNotes(includeAssigned: boolean, previous?: string) {
+  const user = await requireUser();
+  const showAssigned = z.boolean().parse(includeAssigned);
+  const personal = personalDatabases(user);
+  const [assigned, shared, reminders] = await Promise.all([
+    showAssigned ? personal.then(p => assignedForNotes(user, p, previous)).catch(() => null) : null,
+    personal.then(p => sharedWithPreviews(user, p)).catch(() => null),
+    import("@/lib/reminders").then(m => m.remindersFor(user.id)).catch(() => null),
+  ]);
+  return { assigned, shared, reminders };
 }
 
 export async function trash(form: FormData) {
@@ -730,10 +760,30 @@ export async function newNotesBlock() {
 
 const loadOptions = z.object({ lazyArchive: z.boolean().optional(), loadedGroups: z.array(z.string().max(40)).max(200).optional(), omitSelfRelated: z.boolean().optional() }).optional();
 
-/** Zonder opties: alle rijen (export, tabellen). Het bord, grafieken, werkblokken en kalenders geven `lazyArchive` mee (R5, 1.64). */
+/** Zonder opties: alle rijen (export, tabellen). Borden geven `lazyArchive` mee (R5, 1.64). */
 export async function getDatabaseData(databaseId: string, opts?: dbs.LoadOptions) {
   const user = await requireUser();
-  return dbs.getDatabase(user, id.parse(databaseId), loadOptions.parse(opts) ?? {});
+  return packBoard(await dbs.getDatabase(user, id.parse(databaseId), loadOptions.parse(opts) ?? {}));
+}
+
+export async function getDatabaseSchema(databaseId: string) {
+  return (await dbs.getDatabaseInfo(await requireUser(), id.parse(databaseId))).schema;
+}
+
+const blockIds = z.array(z.string()).max(MAX_DASHBOARD_BOARDS).transform(ids => ids.filter(key => id.safeParse(key).success));
+
+/** Onafhankelijke bronnen. Een verouderde verwijzing mag de andere blokken niet breken. */
+export async function getBlockDatabasesAction(databaseIds: string[]) {
+  const user = await requireUser();
+  const ids = blockIds.parse(databaseIds);
+  return (await dbs.getBlockDatabases(user, ids)).map(packBoard);
+}
+
+/** Eén antwoord voor een ingesloten bord, inclusief de persoonlijke tabel en zonder dubbele rijen. */
+export async function getEmbeddedDatabase(databaseId: string) {
+  const { data, table } = await dbs.getDatabaseForView(await requireUser(), id.parse(databaseId));
+  if (!data.schema.board) return { kind: "database" as const, data: packBoard(data) };
+  return { kind: "board" as const, data: packBoard(data), table };
 }
 
 /** Alleen wat er sinds `since` veranderde (R5). */
@@ -909,16 +959,38 @@ export async function toggleLikeAction(commentId: string) {
   return commentAction(async () => (await commentsLib()).toggleLike(user, id.parse(commentId)));
 }
 
+export async function recordDecisionAction(input: { commentId: string; reason: string; replacesId?: string }) {
+  const user = await requireUser();
+  return commentAction(async () => (await import("@/lib/decisions")).recordDecision(user, input));
+}
+
 export async function pinCommentAction(commentId: string, pinned: boolean) {
   const user = await requireUser();
   return commentAction(async () => ((await (await commentsLib()).setPinned(user, id.parse(commentId), Boolean(pinned))), {}));
+}
+
+export async function noteChoicesAction(query: string) {
+  const user = await requireUser();
+  const { listNotes, notesDatabaseFor } = await import("@/lib/notes");
+  const databaseId = await notesDatabaseFor(user, null, { create: false }).catch(() => null);
+  if (!databaseId) return [];
+  const { notes } = await listNotes(user, { databaseId, query: z.string().max(200).parse(query), limit: 500 });
+  return notes.filter(n => n.type === "note" && !n.sharedBy).slice(0, 30).map(({ id, title }) => ({ id, title }));
+}
+
+export async function previewNoteAction(noteId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await commentsLib()).previewNoteUpdate(user, id.parse(noteId)));
 }
 
 export async function addCommentAction(pageId: string, input: unknown) {
   const user = await requireUser();
   return commentAction(async () => {
     const lib = await commentsLib();
-    return lib.addComment(user, id.parse(pageId), lib.commentInput.parse(input));
+    const saved = await lib.addComment(user, id.parse(pageId), lib.commentInput.parse(input), { defer: after });
+    // Eén antwoord voor plaatsen én weergeven. Een mislukte verversing mag de update niet verdubbelen.
+    const list = await lib.listComments(user, pageId).catch(() => null);
+    return { ...saved, list };
   });
 }
 
@@ -1479,6 +1551,18 @@ export async function removeCalendarFeedAction() {
   revalidatePath("/instellingen");
 }
 
+export async function returnSummaryAction(day?: string) {
+  const user = await requireUser();
+  return (await import("@/lib/return-summary")).getReturnSummary(user, z.iso.date().optional().parse(day));
+}
+
+export async function dismissReturnAction(start: string) {
+  const user = await requireUser();
+  const result = await (await import("@/lib/return-summary")).dismissReturn(user, z.iso.datetime().parse(start));
+  revalidatePath("/mijn-werk");
+  return result;
+}
+
 // ---- Afwezig (R39) ----
 
 export async function saveAwayAction(form: FormData) {
@@ -1573,10 +1657,10 @@ export async function getActivityAction(by: { rowId?: string; databaseId?: strin
   }));
 }
 
-/** Statuswijzigingen van een bord sinds `since`, voor het verloop per week in een grafiek (4.8 punt 2). */
-export async function getStatusChangesAction(databaseId: string, since: string) {
+/** Statuswijzigingen van de borden sinds `since`, voor het verloop per week in een grafiek (4.8 punt 2). */
+export async function getStatusChangesAction(databaseIds: string[], since: string) {
   const user = await requireUser();
-  return (await import("@/lib/activity")).statusChanges(user, id.parse(databaseId), z.iso.datetime().parse(since));
+  return (await import("@/lib/activity")).statusChangesForBoards(user, blockIds.parse(databaseIds), z.iso.datetime().parse(since));
 }
 
 /** Recente updates op items van deze borden, voor het werkblok Recente updates (4.8 punt 3). */

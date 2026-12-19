@@ -5,7 +5,8 @@
  * meteen ook in de app. De app zelf (dit bestand en preload.ts) werkt zichzelf bij via electron-updater vanuit de
  * GitHub Releases van Dutchtoysgroup/homebase. Zie desktop/README.md en AGENTS.md (§ Desktop-apps).
  */
-import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeTheme, screen, session, shell, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, globalShortcut, Menu, Notification, dialog, ipcMain, nativeTheme, screen, session, shell, type MenuItemConstructorOptions } from "electron";
+import { desktopTeksten as labels } from "./teksten";
 import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import path from "node:path";
@@ -142,6 +143,60 @@ function openExternal(url: string) {
   }
 }
 
+/** Wachten op het hoofddocument. Laat een trage aanvraag gewoon doorlopen en sluit de melding bij herstel. */
+function watchLoading(window: BrowserWindow) {
+  const contents = window.webContents;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let probe: ReturnType<typeof setInterval> | undefined;
+  let prompt: AbortController | undefined;
+  const clear = () => {
+    clearTimeout(timer);
+    prompt?.abort();
+    prompt = undefined;
+  };
+  contents.on("did-start-navigation", ({ isMainFrame, isSameDocument, url }) => {
+    if (!isMainFrame || isSameDocument) return;
+    clear();
+    if (!url.startsWith("file:")) clearInterval(probe);
+    if (SMOKE || !isInApp(url)) return;
+    timer = setTimeout(() => {
+      if (window.isDestroyed() || !contents.isLoadingMainFrame()) return;
+      if (!window.isVisible()) window.show();
+      prompt = new AbortController();
+      const { signal } = prompt;
+      void dialog.showMessageBox(window, {
+        type: "warning", message: labels["verbinding.traag"], detail: labels["verbinding.wachttijd"],
+        buttons: [labels["verbinding.wachten"], labels["verbinding.herladen"]], cancelId: 0, signal,
+      }).then(({ response }) => {
+        if (!signal.aborted && response === 1 && !window.isDestroyed()) void window.loadURL(url).catch(() => {});
+      });
+    }, 5000);
+  });
+  contents.on("did-finish-load", clear);
+  contents.on("did-stop-loading", clear);
+  window.on("closed", () => { clear(); clearInterval(probe); });
+  const offline = (url: string, code: string) => {
+    clear();
+    if (url.startsWith("file:")) return;
+    const terug = isInApp(url) ? url : HOME;
+    void window.loadFile(path.join(__dirname, "offline.html"), { query: { terug, code } });
+    clearInterval(probe);
+    probe = setInterval(async () => {
+      if (!contents.getURL().startsWith("file:")) return;
+      const response = await fetch(HOME + "/api/health", { signal: AbortSignal.timeout(8000) }).catch(() => null);
+      if (response?.ok && !window.isDestroyed() && contents.getURL().startsWith("file:")) {
+        void window.loadURL(terug).catch(() => {});
+      }
+    }, 15000);
+  };
+  contents.on("did-fail-load", (_e, code, description, url, main) => {
+    if (main && code !== -3) offline(url, [description, code].join(" "));
+  });
+  contents.on("did-navigate", (_e, url, status) => {
+    if (isInApp(url) && status >= 500) offline(url, "HTTP " + status);
+  });
+}
+
 function createWindow(startPath = "/") {
   const b = loadBounds();
   win = new BrowserWindow({
@@ -208,11 +263,7 @@ function createWindow(startPath = "/") {
     openExternal(url);
   });
 
-  // Geen verbinding: een eigen scherm met opnieuw proberen, in plaats van een lege pagina.
-  win.webContents.on("did-fail-load", (_e, code, _desc, url, isMain) => {
-    if (!isMain || code === -3 /* afgebroken, bijvoorbeeld door een redirect */) return;
-    void win?.loadFile(path.join(__dirname, "offline.html"), { query: { terug: url || HOME } });
-  });
+  watchLoading(win);
 
   // Rooktest (CI en lokaal): laden, controleren en afsluiten. HOMEBASE_SMOKE=1.
   if (SMOKE) {
@@ -233,16 +284,53 @@ function createWindow(startPath = "/") {
  * systeemvak, geen meldingen: dat blijft bij het hoofdvenster. Links gedragen zich zoals in het hoofdvenster.
  */
 const extraWindows = new Set<BrowserWindow>();
+const capturePath = "/vastleggen?venster=1";
+let captureWindow: BrowserWindow | null = null;
+const captureKeys = ["CommandOrControl+Shift+Space", "CommandOrControl+Alt+J", "Alt+Shift+H"];
+const captureFile = () => path.join(app.getPath("userData"), "vastleggen.json");
+let captureKey = "";
+let unavailable = false;
+function showCapture() {
+  if (captureWindow && !captureWindow.isDestroyed()) {
+    if (captureWindow.isMinimized()) captureWindow.restore();
+    captureWindow.show();
+    captureWindow.focus();
+  } else openExtraWindow(capturePath);
+}
+function registerCapture(next: string) {
+  if (next === captureKey) { unavailable = false; return true; }
+  if (next && (!captureKeys.includes(next) || !globalShortcut.register(next, showCapture))) return false;
+  if (captureKey) globalShortcut.unregister(captureKey);
+  captureKey = next;
+  unavailable = false;
+  return true;
+}
+ipcMain.handle("homebase:capture-key", (event, key?: unknown) => {
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isInApp(event.senderFrame.url)) return null;
+  let ok = !unavailable;
+  if (typeof key === "string") {
+    const previous = captureKey;
+    ok = registerCapture(key);
+    if (ok) {
+      try { fs.writeFileSync(captureFile(), JSON.stringify({ key })); }
+      catch { registerCapture(previous); ok = false; }
+    }
+  }
+  return { ok, current: captureKey, options: captureKeys };
+});
+app.on("will-quit", () => { if (captureKey) globalShortcut.unregister(captureKey); });
+
 function openExtraWindow(pathname: string) {
   // Alleen paden binnen Homebase: één schuine streep vooraan, geen "//" (dat zou een ander domein zijn).
   if (!/^\/(?!\/)[^\s\\]*$/.test(pathname)) return;
   const base = win && !win.isDestroyed() ? win.getBounds() : { x: undefined, y: undefined, width: 1100, height: 800 };
+  const small = pathname === capturePath;
   const offset = 28 * ((extraWindows.size % 6) + 1);
   const extra = new BrowserWindow({
-    x: base.x === undefined ? undefined : base.x + offset,
-    y: base.y === undefined ? undefined : base.y + offset,
-    width: Math.min(base.width, 1100),
-    height: base.height,
+    x: small || base.x === undefined ? undefined : base.x + offset,
+    y: small || base.y === undefined ? undefined : base.y + offset,
+    width: small ? 530 : Math.min(base.width, 1100),
+    height: small ? 620 : base.height,
     minWidth: 380,
     minHeight: 500,
     title: "Homebase",
@@ -253,6 +341,10 @@ function openExtraWindow(pathname: string) {
     autoHideMenuBar: process.platform !== "darwin",
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
+  if (small) {
+    captureWindow = extra;
+    extra.once("closed", () => { if (captureWindow === extra) captureWindow = null; });
+  }
   extraWindows.add(extra);
   extra.on("closed", () => extraWindows.delete(extra));
   extra.once("ready-to-show", () => extra.show());
@@ -267,11 +359,8 @@ function openExtraWindow(pathname: string) {
     e.preventDefault();
     openExternal(url);
   });
-  extra.webContents.on("did-fail-load", (_e, code, _desc, url, isMain) => {
-    if (!isMain || code === -3) return;
-    void extra.loadFile(path.join(__dirname, "offline.html"), { query: { terug: url || HOME } });
-  });
-  void extra.loadURL(HOME + pathname);
+  watchLoading(extra);
+  void extra.loadURL(HOME + pathname).catch(() => {});
 }
 
 ipcMain.on("homebase:open-window", (e, pathname: unknown) => {
@@ -448,6 +537,7 @@ function buildMenu() {
       submenu: [
         { label: "Werkplek", accelerator: "CmdOrCtrl+Shift+H", click: () => openInApp("/") },
         { label: "Mijn werk", click: () => openInApp("/mijn-werk") },
+        { label: labels["desktop.vastleggen"], click: showCapture },
         { label: "Notities & taken", accelerator: "CmdOrCtrl+Shift+T", click: () => openInApp("/notities") },
         { label: "Focus", accelerator: "CmdOrCtrl+Shift+F", click: () => openInApp("/focus") },
         { label: "Nieuwe pagina", accelerator: "CmdOrCtrl+Alt+N", click: () => void openNewPage() },
@@ -539,7 +629,13 @@ app.whenReady().then(() => {
   buildMenu();
   createWindow();
   setupUpdater();
-  if (!SMOKE) setupMeldingen();
+  if (!SMOKE) {
+    setupMeldingen();
+    if (fs.existsSync(captureFile())) {
+      try { unavailable = !registerCapture(JSON.parse(fs.readFileSync(captureFile(), "utf8")).key); }
+      catch { unavailable = true; }
+    }
+  }
   app.on("activate", () => {
     if (!win) createWindow();
     else focusWindow();

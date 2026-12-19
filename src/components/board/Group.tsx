@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, memo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
-import { Archive, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
+import { Archive, ArrowUp, ArrowDown, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
 import { CommentCount } from "@/components/database/CommentCount";
@@ -20,9 +20,12 @@ import { statusDueProperty } from "@/lib/notes-model";
 import { AddColumn, ColumnHeader, SortToggle } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, Summary } from "./cells";
+import { usePlacedRows } from "./Placements";
+import { PrivateCells, PrivateCols, PrivateHeaders, PRIVATE_WIDTH, usePrivateCount } from "./PrivateColumns";
 import { useGrid } from "./grid";
 import { AddItemInput, type SimilarItem } from "./AddItemInput";
-import { LARGE, useTableReady, useTableWindow } from "./useTableWindow";
+import { useNearViewport } from "@/components/useNearViewport";
+import { tableHeight, useTableWindow } from "./useTableWindow";
 
 /** Eén groep van een bord: de kop, de items als regels, slepen, en het menu per item. */
 
@@ -165,6 +168,8 @@ export const Group = memo(function Group({
   collapsed,
   onToggle,
   onSaveGroup,
+  onReorder,
+  movableGroups = [],
   onDeleteGroup,
   canMoveTo,
   archived,
@@ -179,6 +184,8 @@ export const Group = memo(function Group({
   locked: boolean;
   collapsed: boolean;
   onToggle: () => void;
+  movableGroups?: Option[];
+  onReorder?: (from: string, to: string) => void;
   onSaveGroup?: (patch: Partial<Option>) => void;
   onDeleteGroup?: () => void;
   canMoveTo: (groupId: string) => boolean;
@@ -187,24 +194,29 @@ export const Group = memo(function Group({
   /** Groepen onder de eerste pas tekenen als ze in beeld komen. */
   deferTable?: boolean;
 }) {
+  const position = movableGroups.findIndex(g => g.id === group.id);
+  const [groupTarget, setGroupTarget] = useState(false);
+  const groupType = "application/x-homebase-group";
   const [over, setOver] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const colSpan = columns.length + 3;
+  const placed = usePlacedRows(group.id, rows.length);
+  const privateCount = usePrivateCount();
+  const colSpan = columns.length + 3 + privateCount;
   const open = !collapsed && archived === undefined;
-  const { pending, placeholder, reveal } = useTableReady(Boolean(deferTable && open && rows.length > LARGE));
-  const count = archived ?? rows.length;
+  const { pending, placeholder, reveal } = useNearViewport(Boolean(deferTable && open));
+  const count = archived ?? (rows.length + placed.total);
   const titleWidth = widths.title === undefined ? "var(--item-width, 340px)" : `${widths.title}px`;
-  const otherWidth = HANDLE_W + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
+  const otherWidth = HANDLE_W + privateCount * PRIVATE_WIDTH + columns.reduce((a, c) => a + columnWidth(widths, c), 0) + ADD_W;
   const tableMin = `calc(${otherWidth}px + ${titleWidth})`;
   // Deadline met status (2.3): de deadlinekolom van het bord, en de status die zegt of een item klaar is.
   const dueId = statusDueProperty(schema)?.id;
   const statusCol = columns.find((c) => c.type === "status");
   const today = todayNl();
   const grid = useGrid({ api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined });
-  const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active?.r);
+  const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active?.r, placed.positions);
   const canAdd = Boolean(editable && group.id);
-  const summary = open && !pending && rows.length > 0 && columns.some((c) =>
+  const summary = open && (!pending || !tall) && rows.length > 0 && columns.some((c) =>
     ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id])),
   );
   const tableRows = rowCount === undefined ? undefined : rowCount + Number(canAdd) + Number(summary);
@@ -264,8 +276,31 @@ export const Group = memo(function Group({
   const menuKey = `${buttons.map((b) => b.id + b.label).join(",")}|${h.current.moveTargets.map((g) => g.id + g.name).join(",")}|${group.archive ? 1 : 0}`;
 
   return (
-    <section className={`mb-group g-${group.color}`} aria-label={group.name} onFocusCapture={pending ? reveal : undefined}>
+    <section className={`mb-group g-${group.color}${groupTarget ? " mb-group-target" : ""}`} aria-label={group.name} onFocusCapture={reveal}
+      onDragOverCapture={(e) => {
+        if (!onReorder || !e.dataTransfer.types.includes(groupType)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        setGroupTarget(true);
+      }}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setGroupTarget(false);
+      }}
+      onDropCapture={(e) => {
+        if (!onReorder || !e.dataTransfer.types.includes(groupType)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setGroupTarget(false);
+        onReorder(e.dataTransfer.getData(groupType), group.id);
+      }}>
       <header className="mb-group-head">
+        {onReorder && <span className="mb-group-grip" draggable title={t("groep.slepen")}
+          onDragStart={(e) => {
+            e.stopPropagation();
+            e.dataTransfer.setData(groupType, group.id);
+            e.dataTransfer.effectAllowed = "move";
+          }} onDragEnd={() => setGroupTarget(false)}><GripVertical size={16} aria-hidden /></span>}
         <button type="button" className="icon-btn" aria-expanded={!collapsed} aria-label={collapsed ? `${group.name} openklappen` : `${group.name} dichtklappen`} onClick={onToggle}>
           {collapsed ? <ChevronRight aria-hidden /> : <ChevronDown aria-hidden />}
         </button>
@@ -298,6 +333,16 @@ export const Group = memo(function Group({
           <Popover label={`Menu van ${group.name}`} triggerClassName="icon-btn" trigger={<MoreHorizontal aria-hidden />} width={240} onClose={() => setConfirmDelete(false)}>
             {(close) => (
               <div className="menu">
+                {onReorder && position >= 0 && ([-1, 1] as const).map(step => {
+                  const destination = movableGroups[position + step];
+                  return (
+                    <button type="button" className="menu-item" key={step} disabled={!destination}
+                      onClick={() => { if (destination) { close(); onReorder(group.id, destination.id); } }}>
+                      {step < 0 ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden />}
+                      {t(step < 0 ? "groep.omhoog" : "groep.omlaag")}
+                    </button>
+                  );
+                })}
                 {schemaEditable && (
                   <>
                     <button type="button" className="menu-item" onClick={() => { close(); setRenaming(true); }}>
@@ -359,7 +404,8 @@ export const Group = memo(function Group({
       {!collapsed && archived !== undefined && (
         <p className="muted mb-loading" role="status">{archived ? "Items laden…" : "Deze groep is leeg."}</p>
       )}
-      {pending && <div ref={placeholder} className="mb-table-placeholder" aria-busy="true" />}
+      {pending && <div ref={placeholder} className="mb-table-placeholder" aria-busy="true"
+        style={tall ? undefined : { height: tableHeight(rows.length + placed.total, canAdd, summary) }} />}
       {open && !pending && (
         <div ref={container} className={tall ? "mb-scroll is-tall" : "mb-scroll"}
           style={{ "--mb-frozen": `calc(${HANDLE_W}px + ${titleWidth})` } as CSSProperties}>
@@ -368,6 +414,7 @@ export const Group = memo(function Group({
               <col className="mb-c-handle" style={{ width: HANDLE_W }} />
               <col className="mb-c-title" style={{ width: titleWidth }} />
               {columns.map((c) => <col key={c.id} className={`mb-c-${c.type}`} style={{ width: columnWidth(widths, c) }} />)}
+              <PrivateCols />
               <col className="mb-c-add" />
             </colgroup>
             <thead>
@@ -398,6 +445,7 @@ export const Group = memo(function Group({
                     <SortToggle name={c.name} dir={sortDir(sorts, c.id)} onSort={() => onSort(c.id)} />
                   </th>
                 ))}
+                <PrivateHeaders />
                 <th className="mb-add-col">{api.data?.canEditSchema && <AddColumn api={api} schema={schema} level={hasSubitems ? "item" : undefined} />}</th>
               </tr>
             </thead>
@@ -410,6 +458,7 @@ export const Group = memo(function Group({
               {shown.map(({ row, index: r, gap }) => (
                 <Fragment key={row.id}>
                   {gap > 0 && <RowSpace height={gap} colSpan={colSpan} />}
+                  {placed.render(r, colSpan)}
                   <ItemRow
                     row={row}
                     r={r}
@@ -453,6 +502,7 @@ export const Group = memo(function Group({
                 </Fragment>
               ))}
               {bottom > 0 && <RowSpace height={bottom} colSpan={colSpan} />}
+              {placed.render(rows.length, colSpan)}
               {canAdd && (
                 <tr className="mb-add-row" aria-rowindex={rowCount && rowCount + 1}>
                   <td className="mb-edge" />
@@ -485,6 +535,7 @@ export const Group = memo(function Group({
                       <Summary column={c} rows={rows} />
                     </td>
                   ))}
+                  {privateCount > 0 && <td colSpan={privateCount} />}
                   <td />
                 </tr>
               </tfoot>
@@ -744,6 +795,7 @@ const ItemRow = memo(
             />
           </td>
         ))}
+        <PrivateCells rowId={row.id} />
         <td />
       </tr>
     );

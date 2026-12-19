@@ -35,11 +35,11 @@ export async function setDayPlan(user: CurrentUser, ids: string[], day?: string)
 /** Voor de API: de lijst van vandaag met titels, en wat er van een eerdere dag nog open staat. */
 export async function dayPlanView(user: CurrentUser) {
   const today = localParts(new Date()).day;
-  const [plan, tasks] = await Promise.all([getDayPlan(user), myTasks(user)]);
+  const [plan, tasks] = await Promise.all([getDayPlan(user), myTasks(user, { withImpact: true })]);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const describe = (id: string) => {
     const t = byId.get(id)!;
-    return { id, title: t.title, kind: t.kind, deadline: t.day, ...(t.kind === "item" ? { board: t.databaseTitle, status: t.statusName } : {}) };
+    return { id, title: t.title, kind: t.kind, deadline: t.day, ...(t.kind === "item" ? { board: t.databaseTitle, status: t.statusName, ...(t.waitingItems && { waitingItems: t.waitingItems }) } : {}) };
   };
   const ids = planIdsFor(plan, today).filter((id) => byId.has(id));
   const carry = carryOver(plan, today, new Set(byId.keys()));

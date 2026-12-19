@@ -84,7 +84,7 @@ export const users = app.table(
     theme: text("theme").notNull().default("systeem"),
     /** Uiterlijk (#49): het kleurschema; "groen" is de standaard. */
     colorScheme: text("color_scheme").notNull().default("groen"),
-    /** Profielfoto (#45): de sleutel in de bestandsopslag. Leeg = initialen. Elke nieuwe foto krijgt een nieuwe sleutel. */
+    /** Profielfoto (#45): versiesleutel voor de foto, bij oude foto’s de bestandsleutel. Leeg = initialen. Elke nieuwe foto krijgt een nieuwe sleutel. */
     avatarKey: text("avatar_key"),
     /** Focus (pomodoro): instellingen (src/lib/focus-model.ts, FocusSettings). Leeg = de standaard. */
     focusSettings: jsonb("focus_settings"),
@@ -99,6 +99,8 @@ export const users = app.table(
     notificationPush: jsonb("notification_push"),
     /** Afwezig tot en met deze dag (R39), bijvoorbeeld vakantie. Leeg = aanwezig. */
     awayUntil: date("away_until", { mode: "string" }),
+    /** Vertrekmoment voor de persoonlijke terugblik, tot de gebruiker die afsluit. */
+    awayStartedAt: timestamp("away_started_at", { withTimezone: true, precision: 3 }),
     /** Wie je vervangt als je afwezig bent: krijgt dan ook je deadlinemails over items (R39). */
     standInId: uuid("stand_in_id"),
     /** Wanneer iemand de korte rondleiding (R4) afrondde of wegklikte. Leeg = hij start bij het volgende bezoek. */
@@ -107,6 +109,12 @@ export const users = app.table(
   },
   (t) => [uniqueIndex("users_email_idx").on(t.email)],
 );
+
+/** Kleine profielfoto’s apart van de gebruikersrij, zodat de sessie ze nooit mee ophaalt. */
+export const avatarImages = app.table("avatar_images", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  data: bytea("data").notNull(),
+});
 
 /** Gebruikte SSO-tickets (jti), tegen hergebruik. Verlopen regels ruimt de inlogstap zelf op. */
 export const ssoTickets = app.table("sso_tickets", {
@@ -556,6 +564,26 @@ export const comments = app.table(
   ],
 );
 
+/** Een besluit is een momentopname van de update, met per besluit hoogstens één opvolger. */
+export const decisions = app.table(
+  "decisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    commentId: uuid("comment_id").references(() => comments.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    reason: text("reason").notNull(),
+    decidedBy: uuid("decided_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    replacesId: uuid("replaces_id").references((): AnyPgColumn => decisions.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    index("decisions_page_idx").on(t.pageId, t.createdAt),
+    uniqueIndex("decisions_comment_idx").on(t.commentId),
+    uniqueIndex("decisions_replaces_idx").on(t.replacesId),
+  ],
+);
+
 /** Een duimpje op een update (4.5). */
 export const commentLikes = app.table(
   "comment_likes",
@@ -886,3 +914,51 @@ export const pushSubscriptions = app.table(
 export type User = typeof users.$inferSelect;
 export type Space = typeof spaces.$inferSelect;
 export type Page = typeof pages.$inferSelect;
+
+/** Privékolommen staan bewust los van het gedeelde bordschema, de rijgegevens en de geschiedenis. */
+export const personalColumns = app.table("personal_columns", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  boardId: uuid("board_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [uniqueIndex("personal_column_name").on(t.userId, t.boardId, t.name)]);
+
+export const personalCells = app.table("personal_cells", {
+  columnId: uuid("column_id").notNull().references(() => personalColumns.id, { onDelete: "cascade" }),
+  rowId: uuid("row_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  value: text("value").notNull(),
+}, t => [primaryKey({ columns: [t.columnId, t.rowId] }), index("personal_cells_row_idx").on(t.rowId)]);
+
+/** Andere plek voor hetzelfde item. Alleen groep en positie horen bij het doelbord. */
+export const boardPlacements = app.table("board_placements", {
+  boardId: uuid("board_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  rowId: uuid("row_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  groupId: text("group_id").notNull(),
+  position: integer("position").notNull(),
+  placedAt: timestamp("placed_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.boardId, t.rowId] }), index("board_placements_row_idx").on(t.rowId)]);
+
+/** Eén opname voor meerdere aanvraagitems. De foto krijgt per item een eigen bestandsrecht. */
+export const photoShots = app.table("photo_shots", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  boardId: uuid("board_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  linkedAt: timestamp("linked_at", { withTimezone: true }),
+  sourceUrl: text("source_url"),
+}, t => [index("photo_shots_board_idx").on(t.boardId)]);
+
+export const photoRequests = app.table("photo_requests", {
+  shotId: uuid("shot_id").notNull().references(() => photoShots.id, { onDelete: "cascade" }),
+  rowId: uuid("row_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+}, t => [primaryKey({ columns: [t.shotId, t.rowId] }), index("photo_requests_row_idx").on(t.rowId)]);
+
+/** Beoordeling hoort bij die twee passages. Geen kopie van de brontekst bewaren. */
+export const productReviews = app.table("product_reviews", {
+  firstId: uuid("first_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  secondId: uuid("second_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+  fingerprint: text("fingerprint").notNull(),
+  verdict: text("verdict").$type<"error" | "rounding" | "variant">().notNull(),
+}, t => [primaryKey({ columns: [t.firstId, t.secondId, t.fingerprint] }), index("product_reviews_second_idx").on(t.secondId)]);

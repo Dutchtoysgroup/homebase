@@ -23,6 +23,7 @@ import {
   type Row,
   type View,
 } from "./db-model";
+import { t } from "./teksten";
 
 export const DUE_PROPERTY_NAME = "Deadline";
 export const DONE_PROPERTY_NAME = "Klaar";
@@ -292,6 +293,35 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
   return items.filter(open);
 }
 
+/** Tellers voor de zijbalk. Doorloop de open hoofdtaken en notities één keer voor
+ * alle labels, lijsten en mappen, ook wanneer iemand tientallen labels heeft. */
+export function noteCounts(items: NoteItem[], today: string, lists: Pick<Option, "id" | "folder">[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  const open = filterItems(items, "all", today);
+  for (const { key } of SMART_LISTS) {
+    // Vandaag en de komende week tonen ook subtaken met een eigen deadline.
+    const pool = key === "today" || key === "week" ? items : open;
+    counts[key] = key === "done" ? 0 : key === "all" ? open.length : filterItems(pool, key, today).length;
+  }
+  const folderByList = new Map(lists.map(o => [o.id, o.folder]));
+  const add = (key: string) => { counts[key] = (counts[key] ?? 0) + 1; };
+  for (const item of open) {
+    if (item.listId !== null) {
+      add(`list:${item.listId}`);
+      const folder = folderByList.get(item.listId);
+      if (folder) add(`folder:${folder}`);
+    }
+    if (item.labels?.length) {
+      for (const label of new Set(item.labels)) add(`label:${label}`);
+    }
+  }
+  // De oudere To Do en Kalender tellen alle open regels uit hun eigen bron.
+  for (const item of items) {
+    if (!item.done && (item.listId === TODO_LIST || item.listId === CALENDAR_LIST)) add(item.listId);
+  }
+  return counts;
+}
+
 /** Alles behalve subtaken waarvan de hoofdtaak er (nog) is. */
 export function topLevel(items: NoteItem[]): NoteItem[] {
   if (!items.some((i) => i.parentId)) return items;
@@ -419,6 +449,11 @@ export function reminderPresets(due: string | null, today: string): { label: str
 const DAY_NAMES = ["zo", "ma", "di", "wo", "do", "vr", "za"];
 const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 
+/** Vaste Nederlandse notatie, onafhankelijk van tijdzone en versie van de browser. */
+export function shortDay(day: string): string {
+  return `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
+}
+
 /** "Vandaag", "Morgen", "Gisteren", anders "wo 3 dec" (met jaar als het een ander jaar is). */
 export function dayLabel(day: string, today: string): string {
   if (day === today) return "Vandaag";
@@ -426,7 +461,7 @@ export function dayLabel(day: string, today: string): string {
   if (day === addDays(today, -1)) return "Gisteren";
   const d = new Date(`${day}T12:00:00Z`);
   const year = day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`;
-  return `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year}`;
+  return `${DAY_NAMES[d.getUTCDay()]} ${shortDay(day)}${year}`;
 }
 
 /** Kolommen voor het bord van één takenlijst (of een slimme lijst): op deadline. */
@@ -578,7 +613,6 @@ export function nextDue(due: string | null, rule: Repeat, today: string): string
 }
 
 const DAY_SHORT = ["zo", "ma", "di", "wo", "do", "vr", "za"];
-const MONTHS_SHORT = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 const joinNl = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} en ${xs[xs.length - 1]}`);
 
 /** "Elke dag", "Elke werkdag", "Elke week op ma en do", "Elke 2 weken", "Elke maand op de 15e", "Elk jaar op 3 dec". */
@@ -603,7 +637,10 @@ export function repeatLabel(rule: Repeat | null, due: string | null): string {
       label = `${n === 1 ? "Elke maand" : `Elke ${n} maanden`}${day && !rule.fromDone ? ` op de ${repeatAnchor(day, rule, day)}e` : ""}`;
       break;
     case "yearly":
-      label = `${n === 1 ? "Elk jaar" : `Elke ${n} jaar`}${day && !rule.fromDone ? ` op ${repeatAnchor(day, rule, day)} ${MONTHS_SHORT[Number(day.slice(5, 7)) - 1]}` : ""}`;
+      label = n === 1 ? t("notities.elkJaar") : t("notities.elkeJaren", { aantal: n });
+      if (day && !rule.fromDone) {
+        label = t("notities.jaarlijksOp", { ritme: label, dag: repeatAnchor(day, rule, day), maand: MONTHS[Number(day.slice(5, 7)) - 1] });
+      }
       break;
   }
   return rule.fromDone ? `${label} (na afvinken)` : label;

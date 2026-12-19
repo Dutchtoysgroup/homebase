@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { avatarImages, users } from "@/db/schema";
 import { AccessError, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { avatarVersions, readAvatar, removeAvatar, setAvatar } from "@/lib/avatars";
 import { MAX_AVATAR_BYTES, imageTypeOf } from "@/lib/avatar-model";
@@ -31,12 +31,23 @@ describe("profielfoto (#45)", () => {
     const second = await setAvatar(me, jpeg(2));
     expect(second.version).not.toBe(first.version);
     expect((await readAvatar(me.id))!.data[4]).toBe(2);
-    await expect(storage.get(firstKey)).rejects.toThrow();
+    expect(firstKey).not.toBe(await keyOf());
 
-    const secondKey = (await keyOf())!;
+    const photos = () => db.select().from(avatarImages).where(eq(avatarImages.userId, me.id));
+    expect(await photos()).toHaveLength(1);
     await removeAvatar(me);
     expect(await readAvatar(me.id)).toBeNull();
-    await expect(storage.get(secondKey)).rejects.toThrow();
+    expect(await photos()).toHaveLength(0);
+  });
+
+  it("leest oude uploads en vervangt ze door een foto in de database", async () => {
+    const key = await storage.put(Buffer.from(await jpeg(4).arrayBuffer()), "image/jpeg");
+    await db.update(users).set({ avatarKey: key }).where(eq(users.id, me.id));
+    expect((await readAvatar(me.id))?.data[4]).toBe(4);
+    await setAvatar(me, jpeg(5));
+    expect((await readAvatar(me.id))?.data[4]).toBe(5);
+    await expect(storage.get(key)).rejects.toThrow();
+    await removeAvatar(me);
   });
 
   it("kijkt naar de inhoud, niet naar de naam; te groot en uitgezette accounts mogen niet", async () => {

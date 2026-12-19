@@ -9,9 +9,13 @@ import { showToast } from "./Toast";
 
 /** Het midden van de afbeelding, vierkant en verkleind. Zo gaan ook een grote foto en de locatie erin niet mee. */
 async function toSquare(file: File): Promise<Blob> {
-  const image = await createImageBitmap(file);
+  // Ook browsers waarin createImageBitmap bepaalde JPG-profielen weigert.
+  const url = URL.createObjectURL(file);
+  const image = new Image();
   try {
-    const side = Math.min(image.width, image.height);
+    image.src = url;
+    await image.decode();
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = AVATAR_SIZE;
     const ctx = canvas.getContext("2d")!;
@@ -22,7 +26,7 @@ async function toSquare(file: File): Promise<Blob> {
     ctx.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
     return await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("leeg"))), "image/jpeg", 0.9));
   } finally {
-    image.close();
+    URL.revokeObjectURL(url);
   }
 }
 

@@ -54,7 +54,7 @@ export async function propertyUsage(user: CurrentUser, databaseId: string, prope
     if (v.form?.questions.some((q) => q.property === propertyId)) uses.push({ kind: "form", text: `Vraag in formulier "${v.name}"` });
     const how = [
       v.filters.some((f) => f.property === propertyId) && "filter",
-      v.sorts.some((s) => s.property === propertyId) && "sortering",
+      v.sorts.some((s) => s.property === propertyId || s.subitemProperty === propertyId) && "sortering",
       v.colorRules?.some((r) => r.property === propertyId) && "kleur",
       v.groupBy === propertyId && "groepering",
       v.dateProperty === propertyId && "datum",

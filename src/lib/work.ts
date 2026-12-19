@@ -1,13 +1,14 @@
 import "server-only";
 import { archivedRowIds } from "./archive-sql";
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { comments, pageFollows, pages, rowAssignees, users } from "@/db/schema";
 import type { CurrentUser } from "./access";
 import { canSeeRow } from "./board-model";
 import { commentExcerpt } from "./comment-format";
 import { dayKey, type Props } from "./db-model";
-import { chartSource } from "./charts";
+import { chartSources } from "./charts";
 import { ME, MAX_WORK_BOARDS, battery, deadlinesThisWeek, personWork, resolvePeople, workItems, workload, type WorkItem, type WorkKind } from "./work-blocks";
 
 /**
@@ -30,44 +31,48 @@ export interface BoardUpdate {
 
 /** De nieuwste updates (en antwoorden) op items van deze borden. Items en borden die je niet mag zien, vallen weg. */
 export async function recentBoardUpdates(user: CurrentUser, boardIds: string[], limit = 10): Promise<BoardUpdate[]> {
-  const { databaseScope } = await import("./databases");
+  const { databaseScopes } = await import("./databases");
   const n = Math.min(Math.max(limit, 1), 50);
+  const scopes = await databaseScopes(user, [...new Set(boardIds)].slice(0, MAX_WORK_BOARDS));
+  if (!scopes.size) return [];
+
+  // Behoud de limiet per bord. Verborgen items op een druk bord mogen de updates
+  // van een ander bord niet verdringen voordat we de rechten hebben toegepast.
+  const board = alias(pages, "board");
+  const recent = db.select({
+    id: comments.id, rowId: comments.pageId, parentId: comments.parentId, body: comments.body,
+    automation: comments.automation, createdAt: comments.createdAt, rowTitle: pages.title, props: pages.props, author: users.name,
+  })
+    .from(comments)
+    .innerJoin(pages, and(eq(pages.id, comments.pageId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+    .innerJoin(users, eq(users.id, comments.authorId))
+    .where(eq(pages.parentId, board.id))
+    .orderBy(desc(comments.createdAt))
+    .limit(n * 3)
+    .as("recent");
+  const rows = await db.select({
+    boardId: board.id, boardTitle: board.title, id: recent.id, rowId: recent.rowId, parentId: recent.parentId,
+    body: recent.body, automation: recent.automation, createdAt: recent.createdAt, rowTitle: recent.rowTitle,
+    props: recent.props, author: recent.author,
+  })
+    .from(board)
+    .innerJoinLateral(recent, sql`true`)
+    .where(and(inArray(board.id, [...scopes.keys()]), isNull(board.deletedAt), isNull(board.archivedAt)))
+    .orderBy(desc(recent.createdAt));
+
+  const archived = await archivedRowIds(rows.map(r => r.rowId));
   const out: BoardUpdate[] = [];
-  for (const boardId of [...new Set(boardIds)].slice(0, MAX_WORK_BOARDS)) {
-    let scope;
-    try {
-      scope = await databaseScope(user, boardId);
-    } catch {
-      continue;
-    }
-    const [board] = await db.select({ title: pages.title }).from(pages).where(eq(pages.id, boardId));
-    const rows = await db
-      .select({ c: comments, rowTitle: pages.title, props: pages.props, author: users.name })
-      .from(comments)
-      .innerJoin(pages, and(eq(pages.id, comments.pageId), eq(pages.parentId, boardId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
-      .innerJoin(users, eq(users.id, comments.authorId))
-      .orderBy(desc(comments.createdAt))
-      .limit(n * 3);
-    // Gearchiveerde items (1.64) laten we weg; alleen de opgehaalde rijen nakijken.
-    const archived = await archivedRowIds(rows.map((r) => r.c.pageId));
-    for (const r of rows) {
-      if (archived.has(r.c.pageId)) continue;
-      if (!canSeeRow(scope.schema, scope.perms, (r.props as Props | null) ?? {})) continue;
-      out.push({
-        id: r.c.id,
-        boardId,
-        boardTitle: board?.title || "Naamloos",
-        rowId: r.c.pageId,
-        rowTitle: r.rowTitle || "Naamloos",
-        authorName: r.author,
-        automation: r.c.automation,
-        excerpt: commentExcerpt(r.c.body),
-        at: r.c.createdAt.toISOString(),
-        reply: Boolean(r.c.parentId),
-      });
-    }
+  for (const r of rows) {
+    const scope = scopes.get(r.boardId);
+    if (!scope || archived.has(r.rowId) || !canSeeRow(scope.schema, scope.perms, (r.props as Props | null) ?? {})) continue;
+    out.push({
+      id: r.id, boardId: r.boardId, boardTitle: r.boardTitle || "Naamloos",
+      rowId: r.rowId, rowTitle: r.rowTitle || "Naamloos", authorName: r.author,
+      automation: r.automation, excerpt: commentExcerpt(r.body), at: r.createdAt.toISOString(), reply: Boolean(r.parentId),
+    });
+    if (out.length >= n) break;
   }
-  return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, n);
+  return out;
 }
 
 export interface BoardWorkInput {
@@ -93,7 +98,7 @@ const brief = (i: WorkItem, names: Record<string, string>) => ({
 export async function boardWork(user: CurrentUser, input: BoardWorkInput) {
   const ids = [...new Set(input.boardIds)].slice(0, MAX_WORK_BOARDS);
   if (input.kind === "updates") return { kind: input.kind, updates: await recentBoardUpdates(user, ids, input.limit ?? 10) };
-  const sources = await Promise.all(ids.map((id) => chartSource(user, id)));
+  const sources = await chartSources(user, ids);
   const names = Object.assign({}, ...sources.map((s) => s.people ?? {})) as Record<string, string>;
   const items = workItems(sources);
   const today = dayKey(new Date());

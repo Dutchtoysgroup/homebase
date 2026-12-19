@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { itemNameOf } from "@/lib/board-model";
-import { boardTabs, draftDiffers, groupCounts, newBoardView, nextHeaderSort, pickTab, regroupOptions, sortDir, withDraft } from "@/components/board/board-model";
-import type { DbSchema, View } from "@/lib/db-model";
+import { itemNameOf, moveGroup } from "@/lib/board-model";
+import { boardTabs, deferredTables, draftDiffers, groupCounts, newBoardView, nextHeaderSort, pickTab, regroupOptions, sortDir, withDraft } from "@/components/board/board-model";
+import { sortedSubitems, type Row, type DbSchema, type View } from "@/lib/db-model";
 import { dbSchemaSchema } from "@/lib/db-validation";
 
 /** Plan 2.1: opgeslagen weergaven per bord en de werkbalk. */
@@ -137,4 +137,46 @@ describe("samenvatting boven een groep", () => {
     expect(groupCounts(rows, status, "d", "2026-03-02")).toEqual({ open: 3, late: 2 });
     expect(groupCounts(rows, status, undefined, "2026-03-02")).toEqual({ open: 3, late: 0 });
   });
+});
+
+it("sorteert alleen binnen het hoofditem, ook bij aparte deadlinekolommen (#56)", () => {
+  const s = schema([{ id: "v", type: "table", sorts: [{ property: "d", dir: "asc" }] }]);
+  s.properties = [...s.properties.filter(p => p.id !== "d"),
+    { id: "d", name: "Deadline", type: "date", level: "item" },
+    { id: "sd", name: "Deadline", type: "date", level: "subitem" },
+    { id: "pub", name: "Publicatie", type: "date", level: "subitem" }];
+  const row = (id: string, parent?: string, start?: string): Row => ({
+    id, title: id, props: { ...(parent && { ref: [parent] }), ...(start && { sd: { start } }) }, createdAt: "", updatedAt: "",
+  });
+  const rows = [row("a"), row("b"), row("1","a"), row("2","a","2026-03-04"), row("3","b","2026-02-01"), row("4","a","2026-02-28")];
+  const sorted = sortedSubitems(rows, { type: "relation", name: "Hoofditem", id: "ref" }, s, s.views[0]!, { today: "", me: "" });
+  expect(sorted.get("a")?.map(r => r.id)).toEqual(["4","2","1"]);
+  expect(sorted.get("b")?.map(r => r.id)).toEqual(["3"]);
+  rows[3]!.props.pub = { start: "2026-03-01" };
+  rows[5]!.props.pub = { start: "2026-05-01" };
+  const custom = dbSchemaSchema.parse({ ...s, views: [{ ...s.views[0], name: "Campagnes", sorts: [{ property: "d", dir: "asc", subitemProperty: "pub" }] }] });
+  const view = custom.views[0]!;
+  expect(sortedSubitems(rows, { type: "relation", name: "Hoofditem", id: "ref" }, custom, view, { today: "", me: "" }).get("a")?.map(r => r.id)).toEqual(["2","4","1"]);
+  expect(nextHeaderSort(view.sorts, "d")[0]?.subitemProperty).toBe("pub");
+});
+
+it("verplaatst groepen in beide richtingen met vaste archief- en beschermde plekken (#60)", () => {
+  const groups = ["a","b","c","d","e"].map(id => ({ id, name: id, color: "red" as const, archive: id === "b" }));
+  const next = moveGroup(groups, "a", "e", ["c"]);
+  expect(next.map(g => g.id)).toEqual(["d","b","c","e","a"]);
+  expect(moveGroup(next, "a", "d", ["c"])).toEqual(groups);
+  expect(moveGroup(groups, "b", "a")).toBe(groups);
+  expect(moveGroup(groups, "c", "a", ["c"])).toBe(groups);
+});
+
+it("stelt kleine tabellen buiten beeld uit en houdt zoekresultaten en de eerste open groep bereikbaar", () => {
+  const ids = Array.from({ length: 50 }, (_, i) => String(i));
+  const rows = new Map(ids.map(id => [id, Array<Row>(20)]));
+  expect([...deferredTables(ids, rows, new Set(), false)]).toEqual(ids.slice(1));
+  expect([...deferredTables(ids, rows, new Set(["0"]), false)]).toEqual(ids.slice(2));
+  rows.delete("0");
+  expect([...deferredTables(ids, rows, new Set(["rg-1"]), true)]).toEqual(ids.slice(3));
+  const found = deferredTables(ids, new Map([["49", Array<Row>(1)]]), new Set(), false);
+  expect(found.has("48")).toBe(true);
+  expect(found.has("49")).toBe(false);
 });

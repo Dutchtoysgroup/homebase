@@ -414,6 +414,55 @@
       "when": 1797254004399,
       "tag": "0058_uiterlijk",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797596813579,
+      "tag": "0059_profielfoto_opslag",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797597201281,
+      "tag": "0060_terugblik",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797597340603,
+      "tag": "0061_besluiten",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797598321844,
+      "tag": "0062_privekolommen",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797598564737,
+      "tag": "0063_bordplaatsingen",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797598984198,
+      "tag": "0064_opnamelijst",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797599165070,
+      "tag": "0065_productcontrole",
+      "breakpoints": true
     }
   ]
 }

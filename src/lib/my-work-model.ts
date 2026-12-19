@@ -1,4 +1,5 @@
 import { addDays, weekStart } from "./db-model";
+import { shortDay } from "./notes-model";
 import type { Task } from "./databases";
 
 /**
@@ -52,6 +53,15 @@ export const MY_WORK_ORDER: MyWorkKey[] = ["plan", "overdue", "today", "tomorrow
 /** In welk vak hoort een taak? `week` = tot en met 7 dagen vooruit, `soon` = tot en met 14 dagen. */
 export function bucketOf(day: string | null, today: string): Exclude<MyWorkKey, "plan"> {
   return dayBucket(today)(day);
+}
+
+// Intl.formatRange verschilt per ICU-versie (o.a. smalle spaties). React zou bij
+// het starten de hele lijst vervangen en al getypte tekst in het invoerveld wissen.
+export function workRangeLabel({ start, end }: { start: string; end: string }): string {
+  const firstYear = start.slice(0, 4), lastYear = end.slice(0, 4);
+  if (firstYear !== lastYear) return `${shortDay(start)} ${firstYear} – ${shortDay(end)} ${lastYear}`;
+  if (start.slice(5, 7) === end.slice(5, 7)) return `${Number(start.slice(8))}–${shortDay(end)}`;
+  return `${shortDay(start)} – ${shortDay(end)}`;
 }
 
 const FIRST_PERIOD_END = 7;

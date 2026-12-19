@@ -12,7 +12,7 @@
  * - Wie volledige toegang tot het bord heeft, ziet en bewerkt alles en beheert de regels.
  * - Een verborgen kolom of groep verdwijnt op de server uit alles wat je krijgt (schema, rijen, API, zoeken, taken).
  */
-import { withOneDeadline, type DbSchema, type Property, type Props, type Row } from "./db-model";
+import { withOneDeadline, type DbSchema, type Option, type Property, type Props, type Row } from "./db-model";
 
 export const RULE_TARGETS = ["column", "group"] as const;
 export type RuleTarget = (typeof RULE_TARGETS)[number];
@@ -101,11 +101,12 @@ export function redactSchema(schema: DbSchema, perms: BoardPerms): DbSchema {
       // Een samentelling of formule mag niet verklappen wat er in een verborgen kolom staat.
       .filter((p) => !(p.type === "rollup" && p.rollup && hidden.has(p.rollup.relation))),
     templates: schema.templates?.map((t) => ({ ...t, props: Object.fromEntries(Object.entries(t.props).filter(([k]) => !hidden.has(k))) })),
-    viewTrash: schema.viewTrash?.filter((v) => ![...(v.filters ?? []), ...(v.sorts ?? []), ...(v.colorRules ?? [])].some((x) => hidden.has(x.property)) && !(v.visible ?? []).some((id) => hidden.has(id))),
+    viewTrash: schema.viewTrash?.filter((v) => !v.sorts?.some(s => s.subitemProperty && hidden.has(s.subitemProperty)) && ![...(v.filters ?? []), ...(v.sorts ?? []), ...(v.colorRules ?? [])].some((x) => hidden.has(x.property)) && !(v.visible ?? []).some((id) => hidden.has(id))),
     views: schema.views.map((v) => ({
       ...v,
       filters: keep(v.filters, hidden) ?? [],
-      sorts: keep(v.sorts, hidden) ?? [],
+      sorts: (keep(v.sorts, hidden) ?? []).map(s =>
+        s.subitemProperty && hidden.has(s.subitemProperty) ? { property: s.property, dir: s.dir } : s),
       colorRules: keep(v.colorRules, hidden),
       visible: v.visible?.filter((id) => !hidden.has(id)),
       groupBy: v.groupBy && hidden.has(v.groupBy) ? null : v.groupBy,
@@ -212,7 +213,10 @@ export function mergeBoardSchema(current: DbSchema, incoming: DbSchema, perms: B
     return {
       ...v,
       filters: back(v.filters, old.filters),
-      sorts: back(v.sorts, old.sorts),
+      sorts: back(v.sorts.map(s => {
+        const previous = old.sorts.find(o => o.property === s.property)?.subitemProperty;
+        return previous && perms.hiddenColumns.has(previous) ? { ...s, subitemProperty: previous } : s;
+      }), old.sorts),
       colorRules: old.colorRules || v.colorRules ? back(v.colorRules, old.colorRules) : undefined,
       visible: v.visible ? [...v.visible, ...(old.visible ?? []).filter((id) => perms.hiddenColumns.has(id))] : v.visible,
       groupBy: v.groupBy ?? (old.groupBy && perms.hiddenColumns.has(old.groupBy) ? old.groupBy : v.groupBy),
@@ -237,4 +241,16 @@ function mergeGroups(cur: Property, next: Property, perms: BoardPerms, protected
 /** Een regel die niets beperkt, hoeft niet bewaard te worden. */
 export function isEmptyRule(r: Pick<BoardRule, "viewers" | "editors">) {
   return r.viewers === null && r.editors === null;
+}
+
+/** Zet een groep op de plek van de doelgroep. Archief en beschermde groepen houden hun plaats. */
+export function moveGroup(groups: Option[], from: string, to: string, locked: readonly string[] = []): Option[] {
+  const movable = (g: Option) => !g.archive && !locked.includes(g.id);
+  const order = groups.filter(movable);
+  const a = order.findIndex(g => g.id === from);
+  const b = order.findIndex(g => g.id === to);
+  if (a < 0 || b < 0 || a === b) return groups;
+  order.splice(b, 0, ...order.splice(a, 1));
+  let i = 0;
+  return groups.map(g => movable(g) ? order[i++]! : g);
 }

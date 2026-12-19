@@ -4,10 +4,9 @@ import Link from "next/link";
 import { ItemLink } from "@/components/ItemPanel";
 import { useEffect, useMemo, useState } from "react";
 import { BatteryMedium, CalendarClock, ListTodo, MessageSquare, Settings2, Users, X } from "lucide-react";
-import { getDatabaseData, getRelationTargets, recentBoardUpdatesAction } from "@/app/actions";
-import { computeRows } from "@/lib/db-compute";
+import { getRelationTargets, recentBoardUpdatesAction } from "@/app/actions";
+import { loadBlockDatabase, type BlockSource } from "./board-sources";
 import { dayKey } from "@/lib/db-model";
-import type { DatabaseData } from "@/lib/databases";
 import { t } from "@/lib/teksten";
 import { chartBoards, filterPageRows, pageFilterActive } from "@/lib/page-filter";
 import { ME, MAX_WORK_BOARDS, WORK_KINDS, battery, deadlinesThisWeek, personWork, resolvePeople, workItems, workload, type WorkItem, type WorkKind, type WorkSource } from "@/lib/work-blocks";
@@ -178,7 +177,7 @@ export function WorkBlockView({ props, update, editable }: { props: WorkProps; u
   const ids = useMemo(() => chartBoards(props.boards).slice(0, MAX_WORK_BOARDS), [props.boards]);
   const idsKey = ids.join(",");
   const limit = Number(props.limit) || 10;
-  const [data, setData] = useState<(DatabaseData | null)[]>([]);
+  const [data, setData] = useState<(BlockSource | null)[]>([]);
   const [updates, setUpdates] = useState<BoardUpdate[] | null>(null);
   const [targets, setTargets] = useState<Targets | null>(null);
   const [setup, setSetup] = useState(ids.length === 0);
@@ -193,7 +192,7 @@ export function WorkBlockView({ props, update, editable }: { props: WorkProps; u
         const got = await recentBoardUpdatesAction(list, limit).catch(() => []);
         if (!stale) setUpdates(got);
       } else {
-        const got = await Promise.all(list.map((id) => getDatabaseData(id, { lazyArchive: true }).catch(() => null)));
+        const got = await Promise.all(list.map((id) => loadBlockDatabase(id).catch(() => null)));
         if (!stale) setData(got);
       }
       if (!stale) setToday(dayKey(new Date()));
@@ -215,15 +214,13 @@ export function WorkBlockView({ props, update, editable }: { props: WorkProps; u
     for (const d of data) if (d) pageFilterStore.report({ id: d.id, title: d.title, people: d.people });
   }, [data]);
 
-  const people = useMemo(() => Object.assign({}, ...data.filter(Boolean).map((d) => Object.fromEntries(d!.people.map((p) => [p.id, p.name])))) as Record<string, string>, [data]);
+  const people = useMemo(() => Object.assign({}, ...data.map((d) => d?.names)) as Record<string, string>, [data]);
   const sources = useMemo<WorkSource[]>(
     () =>
       data
-        .filter((d): d is DatabaseData => Boolean(d))
+        .filter((d): d is BlockSource => Boolean(d))
         .map((d) => {
-          const names = Object.fromEntries(d.people.map((p) => [p.id, p.name]));
-          const { rows } = computeRows(d.rows, d.schema, { people: names, related: d.related ?? {} });
-          return { id: d.id, title: d.title, schema: d.schema, rows: filterPageRows(rows, d.schema, d.id, pageFilter) };
+          return { id: d.id, title: d.title, schema: d.schema, rows: filterPageRows(d.rows, d.schema, d.id, pageFilter) };
         }),
     [data, pageFilter],
   );

@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getDatabase, updateRow } from "@/lib/databases";
 import { boardChart } from "@/lib/charts";
-import { statusChanges } from "@/lib/activity";
+import { setBoardRule } from "@/lib/boards";
+import { statusChanges, statusChangesForBoards } from "@/lib/activity";
 import { BY_BOARD, BY_STATUS_GROUP, boardsWithout, chartData, chartDataMulti, matchProperty, trendSeries, trendWeeks, type ChartSource } from "@/lib/chart-model";
 import { liveBoardIds } from "@/lib/page-filter";
 import type { DbSchema, Row } from "@/lib/db-model";
@@ -130,8 +131,17 @@ describe("grafiek over borden (server)", () => {
 
     // Bob mag het tweede bord niet zien: dan geen grafiek en geen log.
     await expect(boardChart(bob, { boardIds: [two.id], kind: "number" })).rejects.toThrow();
+    await expect(boardChart(bob, { boardIds: [one.id, two.id], kind: "number" })).rejects.toThrow();
+    const reversed = await boardChart(ann, { boardIds: [two.id, one.id], kind: "bar", groupBy: BY_BOARD });
+    expect(reversed.boards.map(b => b.id)).toEqual([two.id, one.id]);
     await expect(statusChanges(bob, two.id, since)).rejects.toThrow();
     await sharePage(ann, two.id, bob.id, "read");
     expect((await boardChart(bob, { boardIds: [two.id], kind: "number" })).total).toBe(1);
+    const changes = await statusChangesForBoards(bob, [one.id, two.id], since);
+    expect(Object.keys(changes)).toEqual([two.id]);
+    expect(Object.keys(changes[two.id]!)).toEqual([c.id]);
+    await setBoardRule(ann, two.id, { targetType: "column", targetId: two.st, viewers: [ann.id], editors: null });
+    expect(await statusChangesForBoards(bob, [one.id, two.id], since)).toEqual({ [two.id]: {} });
+    expect(Object.keys(await statusChangesForBoards(ann, [two.id, one.id], since)).sort()).toEqual([one.id, two.id].sort());
   });
 });

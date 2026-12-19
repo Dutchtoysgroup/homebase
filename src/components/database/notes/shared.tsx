@@ -117,6 +117,8 @@ export interface NotesProps {
   itemLinks?: ItemLinksSource;
   /** Persoonlijke herinneringen die bij het laden van /notities al beschikbaar zijn. */
   initialReminders?: { byId: Record<string, string>; loadedAt: number };
+  /** Op je eigen scherm haalt dezelfde actie ook de gedeelde en toegewezen items op. */
+  refreshSources?: () => Promise<Record<string, string> | null>;
   /** Alleen "full": de lijst uit de URL (?lijst=today). */
   initialList?: string | null;
   /** Alleen "full": de notitie uit de URL. */

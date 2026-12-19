@@ -1,0 +1,30 @@
+import { expect, it } from "vitest";
+import { createPage, ensurePrivateSpace, sharePage, upsertUserFromLogin } from "@/lib/access";
+import { writeContent } from "@/lib/api/content";
+import { runTool } from "@/lib/api/tools";
+import { compareDocuments, type ProductCheck } from "@/lib/product-check";
+
+it("koppelt beoordelingen aan actuele bronpassages, met lees- en reactierecht op beide bronnen", async () => {
+  const make = async (name: string) => upsertUserFromLogin({ email: name + Date.now() + "@test.local", name, entraOid: name + Date.now() });
+  const a = await make("Controleur"), b = await make("Meekijker");
+  const spaceId = (await ensurePrivateSpace(a)).id;
+  const { id: leftId } = await createPage(a, { spaceId, title: "Briefing" });
+  const { id: rightId } = await createPage(a, { spaceId, title: "Advertentie" });
+  await writeContent(a, leftId, { mode: "replace", markdown: "Diameter 305 cm." });
+  await writeContent(a, rightId, { mode: "replace", markdown: "De doorsnede is 300 cm." });
+  const pair = { leftId, rightId };
+  await sharePage(a, leftId, b.id, "comment");
+  await expect(runTool(b, "compare_product_documents", pair)).rejects.toThrow();
+  await sharePage(a, rightId, b.id, "read");
+  const result = await runTool(b, "compare_product_documents", pair) as ProductCheck;
+  expect(result.left.url).toBe("/p/" + leftId);
+  expect(result.conflicts).toMatchObject([{ left: { literal: "305 cm" }, right: { literal: "300 cm" }, verdict: null }]);
+  const review = { ...pair, fingerprint: result.conflicts[0].fingerprint, verdict: "rounding" };
+  await expect(runTool(b, "review_product_difference", review)).rejects.toThrow();
+  await sharePage(a, rightId, b.id, "comment");
+  await runTool(b, "review_product_difference", review);
+  expect((await compareDocuments(a, { leftId: rightId, rightId: leftId })).conflicts[0].verdict).toBe("rounding");
+  await writeContent(a, rightId, { mode: "replace", markdown: "De diameter is 295 cm." });
+  expect((await compareDocuments(a, pair)).conflicts[0].verdict).toBeNull();
+  await expect(runTool(b, "review_product_difference", review)).rejects.toThrow();
+});

@@ -91,3 +91,32 @@ describe("betere updates", () => {
     await expect(runTool(dirk, "add_comment", { pageId: page, body: "x", mentionTeams: ["Social"] })).rejects.toThrow();
   });
 });
+
+it("laat alleen bewerkers een besluit vastleggen, met één opvolger en blijvende voorgeschiedenis", async () => {
+  const { editComment, deleteComment } = await import("@/lib/comments");
+  const { recordDecision, listDecisions } = await import("@/lib/decisions");
+  const pageId = (await createPage(ann, { spaceId: team, title: "Lanceringsdatum" })).id;
+  await sharePage(ann, pageId, dirk.id, "read");
+  const first = await addComment(cas, pageId, { body: "Uitstel tot vrijdag" });
+  const input = { commentId: first.id, reason: "Vertaling ontbreekt" };
+  await expect(recordDecision(cas, input)).rejects.toThrow();
+  await expect(recordDecision(dirk, input)).rejects.toThrow();
+  await expect(recordDecision(bob, { ...input, reason: "  " })).rejects.toThrow();
+  const saved = await runTool(bob, "record_decision", input) as { id: string };
+  await expect(recordDecision(bob, input)).rejects.toThrow();
+  await editComment(cas, first.id, { body: "Aangepaste tekst" });
+  expect((await listDecisions(dirk, pageId))[0]).toMatchObject({ body: "Uitstel tot vrijdag", author: "Bob" });
+  const other = await addComment(ann, page, { body: "Andere pagina" });
+  await expect(recordDecision(ann, { ...input, commentId: other.id, replacesId: saved.id })).rejects.toThrow();
+  const second = await addComment(ann, pageId, { body: "Live op donderdag" });
+  const third = await addComment(bob, pageId, { body: "Live op woensdag" });
+  const save = (commentId: string) => recordDecision(ann, { commentId, reason: "Vertaling klaar", replacesId: saved.id });
+  const concurrent = await Promise.allSettled([save(second.id), save(third.id)]);
+  expect(concurrent.filter(x => x.status === "fulfilled")).toHaveLength(1);
+  await deleteComment(cas, first.id);
+  const list = (await listComments(dirk, pageId)).decisions;
+  expect(list).toHaveLength(2);
+  expect(list[0]).toMatchObject({ replacesId: saved.id, replacedBy: null });
+  expect(list[1]).toMatchObject({ commentId: null, reason: input.reason, replacedBy: list[0]!.id });
+  expect(await runTool(dirk, "list_decisions", { pageId })).toEqual(list);
+});

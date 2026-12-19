@@ -1,11 +1,12 @@
 import "server-only";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { itemActivity, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { canSeeRow } from "./board-model";
-import { firstOfType, isFinishedGroup, schemaForLevel, statusGroupOf, type Props } from "./db-model";
+import { firstOfType, isFinishedGroup, schemaForLevel, statusGroupOf, type Property, type Props } from "./db-model";
 import type { StatusChange } from "./chart-model";
 import { COALESCE_MS, activitySentence, activityValue, fieldName, sameValue, type ActivityChange, type ActivityKind } from "./activity-model";
 import { t } from "./teksten";
@@ -153,25 +154,43 @@ export async function revertActivity(user: CurrentUser, activityId: string) {
  * items die je niet mag zien staan er niet in.
  */
 export async function statusChanges(user: CurrentUser, databaseId: string, since: string): Promise<Record<string, StatusChange[]>> {
-  const { databaseScope } = await import("./databases");
-  const { schema, perms } = await databaseScope(user, databaseId);
-  const status = firstOfType(schemaForLevel(schema, false), "status");
-  if (!status || perms.hiddenColumns.has(status.id)) return {};
-  const rows = await db
-    .select({ rowId: itemActivity.rowId, before: itemActivity.before, after: itemActivity.after, at: itemActivity.at, props: pages.props })
-    .from(itemActivity)
-    .innerJoin(pages, and(eq(pages.id, itemActivity.rowId), isNull(pages.deletedAt)))
-    .where(and(eq(itemActivity.databaseId, databaseId), eq(itemActivity.kind, "updated"), eq(itemActivity.property, status.id), gte(itemActivity.at, new Date(since))))
-    .orderBy(asc(itemActivity.at))
-    .limit(20_000);
-  const done = (v: unknown) => isFinishedGroup(statusGroupOf(status, (v ?? null) as Props[string]));
-  const out: Record<string, StatusChange[]> = {};
+  const result = await statusChangesForBoards(user, [databaseId], since);
+  const changes = result[databaseId.toLowerCase()];
+  if (!changes) throw new AccessError();
+  return changes;
+}
+
+/** Haal het verloop van een grafiek samen op. Elke bron houdt zijn eigen
+ * statuskolom, rechten en limiet. Ontoegankelijke borden ontbreken in het antwoord. */
+export async function statusChangesForBoards(user: CurrentUser, ids: string[], since: string) {
+  const { databaseScopes } = await import("./databases");
+  const scopes = await databaseScopes(user, ids);
+  const changes: Record<string, Record<string, StatusChange[]>> = {};
+  const visible = new Map<string, Property>();
+  const queries = [...scopes].flatMap(([databaseId, { schema, perms }]) => {
+    changes[databaseId] = {};
+    const status = firstOfType(schemaForLevel(schema, false), "status");
+    if (!status || perms.hiddenColumns.has(status.id)) return [];
+    visible.set(databaseId, status);
+    return [db
+      .select({ databaseId: itemActivity.databaseId, rowId: itemActivity.rowId, before: itemActivity.before, after: itemActivity.after, at: itemActivity.at, props: pages.props })
+      .from(itemActivity)
+      .innerJoin(pages, and(eq(pages.id, itemActivity.rowId), eq(pages.parentId, databaseId), isNull(pages.deletedAt)))
+      .where(and(eq(itemActivity.databaseId, databaseId), eq(itemActivity.kind, "updated"), eq(itemActivity.property, status.id), gte(itemActivity.at, new Date(since))))
+      .orderBy(asc(itemActivity.at))
+      .limit(20_000)];
+  });
+  const [first, second, ...others] = queries;
+  if (!first) return changes;
+  const rows = second ? await unionAll(first, second, ...others).orderBy(asc(itemActivity.at)) : await first;
   for (const r of rows) {
+    const { schema, perms } = scopes.get(r.databaseId)!;
     if (!canSeeRow(schema, perms, (r.props as Props | null) ?? {})) continue;
-    const before = done(r.before);
-    const after = done(r.after);
+    const status = visible.get(r.databaseId)!;
+    const before = isFinishedGroup(statusGroupOf(status, (r.before ?? null) as Props[string]));
+    const after = isFinishedGroup(statusGroupOf(status, (r.after ?? null) as Props[string]));
     if (before === after) continue;
-    (out[r.rowId] ??= []).push({ at: r.at.toISOString(), before, after });
+    (changes[r.databaseId]![r.rowId] ??= []).push({ at: r.at.toISOString(), before, after });
   }
-  return out;
+  return changes;
 }

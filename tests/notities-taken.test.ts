@@ -7,6 +7,7 @@ import {
   dueColumns,
   dueState,
   filterItems,
+  noteCounts,
   formatRepeat,
   nextDue,
   parseQuickAdd,
@@ -31,7 +32,7 @@ import { runReminders as runNoteReminders } from "@/lib/reminders";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
-import { addNote, completeNote, listNotes, manageNoteLists, notesDatabaseFor, todoDatabaseFor, undoCompleteNote, updateNote } from "@/lib/notes";
+import { addNote, assignedItems, completeNote, listNotes, manageNoteLists, notesDatabaseFor, todoDatabaseFor, undoCompleteNote, updateNote } from "@/lib/notes";
 import { notesItems, KIND_BEHAVIOUR } from "@/lib/notes-model";
 import { noteListProperty, notesViewOf } from "@/lib/db-model";
 import { createDatabase } from "@/lib/databases";
@@ -85,6 +86,25 @@ describe("notities en taken: model", () => {
     expect(parseQuickAdd("morgen", TODAY)).toEqual({ title: "morgen", day: null });
     expect(parseQuickAdd("Morgenster ontwerp", TODAY)).toEqual({ title: "Morgenster ontwerp", day: null });
     expect(parseQuickAdd("Reel 32-13", TODAY)).toEqual({ title: "Reel 32-13", day: null });
+  });
+
+  it("telt labels en mappen per losse notitie en neemt subtaken met een deadline mee in Vandaag", () => {
+    const items = [
+      item({ id: "hoofd", listId: "a", labels: ["x", "x", "y"], sharedWith: ["Kim"] }),
+      item({ listId: "b", labels: ["x"], parentId: "hoofd", kind: "task", due: TODAY }),
+      item({ listId: "b", labels: ["x"], parentId: "weg", kind: "task", pinned: true }),
+      item({ listId: "a", labels: ["x"], kind: "task", done: true }),
+      item({ source: "todo", listId: "todo", kind: "task", due: "2026-12-03" }),
+      item({ source: "assigned", kind: "task" }),
+    ];
+    const counts = noteCounts(items, TODAY, [{ id: "a", folder: "f" }, { id: "b", folder: "f" }]);
+    expect(counts).toMatchObject({
+      all: 4, today: 1, week: 2, pinned: 1, done: 0, shared: 1, assigned: 1, todo: 1,
+      "list:a": 1, "list:b": 1, "folder:f": 2, "label:x": 2, "label:y": 1,
+    });
+    for (const key of ["today", "week", "all", "shared", "assigned", "pinned", "label:x", "label:y", "folder:f"]) {
+      expect(counts[key]).toBe(filterItems(items, key, TODAY, () => ["a", "b"]).length);
+    }
   });
 
   it("slimme lijsten: vandaag (met te laat), 7 dagen, postvak in, vastgezet, voltooid", () => {
@@ -228,6 +248,11 @@ describe("notities en taken: server, API en MCP", () => {
     const all = await listNotes(noa);
     expect(all.folders).toEqual([{ name: "Stage", lists: ["Social"] }]);
     expect(all.lists.find((l) => l.name === "Social")).toMatchObject({ type: "task", color: "pink", folder: "Stage", count: 1 });
+    const first = await listNotes(noa, { limit: 1 });
+    expect(first.notes).toEqual(all.notes.slice(0, 1));
+    expect(first.total).toBe(all.total);
+    expect(first.lists).toEqual(all.lists);
+    expect((await listNotes(noa, { query: "TRAMPOLINES", limit: 1 })).notes).toEqual(first.notes);
     expect(all.notes[0].id).toBe(idee.id); // vastgezet eerst
     expect(all.notes.find((n) => n.id === idee.id)).toMatchObject({ type: "note", preview: "Sneeuwpop van trampolines" });
     expect((await listNotes(noa, { list: "Stage" })).notes.map((n) => n.id)).toEqual([reel.id]);
@@ -399,6 +424,10 @@ describe("notities en taken: server, API en MCP", () => {
     const job = await createRow(collega, team.id, { title: "Banner maken", props: { [wie.id]: [me.id], [datum.id]: { start: today } } });
     await sharePage(collega, team.id, me.id, "edit");
 
+    const original = (await getDatabase(collega, team.id)).rows.find(r => r.id === job.id)!;
+    const assignments = await assignedItems(me);
+    expect(assignments[0]).toMatchObject({ id: job.id, createdAt: original.createdAt, updatedAt: original.updatedAt });
+    expect(await assignedItems(me)).toEqual(assignments);
     const vandaag = await listNotes(me, { list: "Vandaag" });
     expect(vandaag.notes.find((n) => n.id === job.id)).toMatchObject({ assigned: true, list: "Campagne" });
     expect((await listNotes(me, { list: "Toegewezen aan mij" })).notes.map((n) => n.id)).toEqual([job.id]);

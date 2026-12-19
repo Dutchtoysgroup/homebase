@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, deletedRows, deleteRow, getDatabase, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
+import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getDatabaseInfo, getDatabaseSelection, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
 import { getBoardRules, setBoardRule } from "@/lib/boards";
 import { duplicatePage } from "@/lib/duplicate";
 import { searchPages } from "@/lib/search";
@@ -97,6 +97,19 @@ describe("borden met rechten (database)", () => {
     expect(Object.keys(data.rows[0].props)).not.toContain(ids.status);
     expect(data.board).toEqual({ manage: false, readOnlyColumns: [ids.eigenaar], readOnlyGroups: [], lockedColumns: [ids.eigenaar], lockedGroups: [], buttons: [], automationCount: 0 });
     expect(data.board?.rules).toBeUndefined();
+    const [source] = await getBlockDatabases(liv, [boardId]);
+    expect(source?.schema).toEqual(data.schema);
+    const info = await getDatabaseInfo(liv, boardId);
+    expect(info).toEqual({ id: boardId, title: data.title, schema: data.schema, canEditSchema: data.canEditSchema });
+    expect(source?.rows).toEqual(data.rows);
+  });
+
+  it("ook bij één bewerking gelden groeps- en kolomrechten en de grens van het bord", async () => {
+    const open = await getPageAccess(liv, openItem);
+    const secret = await getPageAccess(sven, secretItem);
+    const selected = await getDatabaseSelection(liv, boardId, [open.page, secret.page, { ...open.page, parentId: secretItem }]);
+    expect(selected.rows).toEqual((await getDatabase(liv, boardId)).rows);
+    expect(selected.rows[0]!.props).not.toHaveProperty(ids.status);
   });
 
   it("Nikki ziet alles waarvoor ze gekozen is", async () => {
@@ -181,4 +194,187 @@ describe("borden via de API", () => {
     expect(asLiv.board.yourRights.manage).toBe(false);
     await expect(runTool(liv, "get_board_permissions", { boardId: id })).rejects.toThrow(/volledige toegang/);
   });
+});
+
+it("bewaart de groepsvolgorde voor het team en weigert een verplaatsing zonder rechten", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id } = await createDatabase(sven, { spaceId }, { title: "Volgorde", template: "bord" });
+  const groups = async () => (await getDatabase(liv, id)).schema.properties[0]!.options!.map(g => g.id);
+  await sharePage(sven, id, liv.id, "read");
+  const [a, b] = await groups();
+  const move = { databaseId: id, groupId: b, targetId: a };
+  await expect(runTool(liv, "move_board_group", move)).rejects.toThrow();
+  await runTool(sven, "move_board_group", move);
+  expect(await groups()).toEqual([b, a]);
+  await sharePage(sven, id, liv.id, "edit");
+  await setBoardRule(sven, id, { targetType: "group", targetId: a!, viewers: null, editors: [nikki.id] });
+  await expect(runTool(liv, "move_board_group", { ...move, groupId: a, targetId: b })).rejects.toThrow();
+  expect(await groups()).toEqual([b, a]);
+});
+
+it("toont directe opvolgers met eigenaren en andere blokkades, met actuele rechten", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const { setDayPlan } = await import("@/lib/day-plan");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id } = await createDatabase(sven, { spaceId }, { title: "Fotografie", template: "bord" });
+  const { schema } = await getDatabase(sven, id);
+  const [g, person, status] = schema.properties;
+  await saveSchema(sven, id, { ...schema, properties: [...schema.properties,
+    { id: "dep", name: "Wacht op", type: "relation", relation: { databaseId: id }, dependsOn: true }] });
+  await sharePage(sven, id, liv.id, "read");
+  const make = async (title: string, deps: string[], hidden = false) => (await createRow(sven, id, { title, props:
+    { [person.id]: [title === "Foto" ? liv.id : nikki.id], [g.id]: g.options![hidden ? 1 : 0]!.id, dep: deps } })).id;
+  const photo = await make("Foto", []);
+  const copy = await make("Tekst", []);
+  const ad = await make("Advertentie", [photo, copy]);
+  const post = await make("Post", [photo]);
+  const hidden = await make("Geheim", [photo], true);
+  await make("Afhankelijk van verborgen werk", [photo, hidden]);
+  await make("Niet afhankelijk van mijn werk", [copy]);
+  await setBoardRule(sven, id, { targetType: "group", targetId: g.options![1]!.id, viewers: [nikki.id], editors: null });
+  const waiting = async () => (await myTasks(liv, { withImpact: true })).find(t => t.id === photo)?.waitingItems;
+  expect(await waiting()).toEqual(expect.arrayContaining([
+    { rowId: ad, title: "Advertentie", owners: ["Nikki"], otherBlockers: true },
+    { rowId: post, title: "Post", owners: ["Nikki"], otherBlockers: false },
+  ]));
+  expect(await waiting()).toHaveLength(2);
+  const done = status.options!.find(o => o.group === "done")!.id;
+  for (const rowId of [copy, post]) await updateRow(sven, rowId, { props: { [status.id]: done } });
+  await setDayPlan(liv, [photo]);
+  expect(await runTool(liv, "get_day_plan", {})).toMatchObject({ items: [{ id: photo, waitingItems: [{ rowId: ad, otherBlockers: false }] }] });
+  await setBoardRule(sven, id, { targetType: "column", targetId: "dep", viewers: [nikki.id], editors: null });
+  expect(await waiting()).toBeUndefined();
+});
+
+it("scheidt privékolommen van gedeelde gegevens, andere gebruikers en verborgen groepen", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id: boardId } = await createDatabase(sven, { spaceId }, { title: "Eigen stappen", template: "bord" });
+  await sharePage(sven, boardId, liv.id, "read");
+  const { schema } = await getDatabase(sven, boardId);
+  const group = schema.properties[0]!;
+  const targetId = group.options![1]!.id;
+  const { id: rowId } = await createRow(sven, boardId, { title: "Opname", props: { [group.id]: targetId } });
+  const col = await runTool(liv, "save_private_column", { boardId, name: "Mijn stappen" }) as { id: string };
+  const cell = { boardId, rowId, columnId: col.id, value: "Eerst proeflezen" };
+  await runTool(liv, "set_private_cell", cell);
+  const screen = await getDatabaseForView(liv, boardId);
+  expect(screen.table?.columns).toEqual([{ ...col, values: { [rowId]: cell.value } }]);
+  expect(JSON.stringify(screen.data)).not.toContain(cell.value);
+  expect((await getDatabaseForView(sven, boardId)).table).toEqual({ columns: [], placements: [] });
+  await expect(getDatabaseForView(nikki, boardId)).rejects.toThrow();
+  expect(await runTool(liv, "list_private_columns", { boardId })).toMatchObject([{ ...col, values: { [rowId]: cell.value } }]);
+  expect(await runTool(sven, "list_private_columns", { boardId })).toEqual([]);
+  await expect(runTool(sven, "set_private_cell", cell)).rejects.toThrow();
+  await expect(runTool(sven, "delete_private_column", cell)).rejects.toThrow();
+  for (const user of [liv, sven]) {
+    expect(JSON.stringify(await getDatabase(user, boardId))).not.toMatch(/Eerst proeflezen|Mijn stappen/);
+  }
+  await setBoardRule(sven, boardId, { targetType: "group", targetId, viewers: [nikki.id], editors: null });
+  expect(await runTool(liv, "list_private_columns", { boardId })).toEqual([{ ...col, values: {} }]);
+  expect((await getDatabaseForView(liv, boardId)).table?.columns).toEqual([{ ...col, values: {} }]);
+  await expect(runTool(liv, "set_private_cell", cell)).rejects.toThrow();
+  await runTool(liv, "delete_private_column", { boardId, columnId: col.id });
+  expect(await runTool(liv, "list_private_columns", { boardId })).toEqual([]);
+});
+
+it("toont één bronitem op twee borden met onafhankelijke volgorde en zonder extra leesrechten", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const make = async (title: string) => (await createDatabase(sven, { spaceId }, { title, template: "bord" })).id;
+  const source = await make("Bron");
+  const boardId = await make("Tweede bord");
+  const { schema } = await getDatabase(sven, boardId);
+  const [a, b] = schema.properties[0]!.options!;
+  const { id: rowId } = await createRow(sven, source, { title: "Video" });
+  await sharePage(sven, boardId, liv.id, "edit");
+  const place = { boardId, rowId, groupId: a.id, position: 0 };
+  await expect(runTool(liv, "place_board_item", place)).rejects.toThrow();
+  await runTool(sven, "place_board_item", place);
+  const list = () => runTool(liv, "list_placed_items", { boardId });
+  expect(await list()).toEqual([]);
+  await sharePage(sven, source, liv.id, "read");
+  expect(await list()).toMatchObject([{ title: "Video", ...place }]);
+  expect((await getDatabaseForView(liv, boardId)).table?.placements).toEqual(await list());
+  await runTool(liv, "place_board_item", { ...place, groupId: b.id, position: 3 });
+  const date = (await getDatabase(sven, source)).schema.properties.find(p => p.type === "date")!;
+  await updateRow(sven, rowId, { title: "Video FR", props: { [date.id]: { start: "2030-01-03" } } });
+  expect(await list()).toMatchObject([{ rowId, groupId: b.id, position: 3, title: "Video FR", due: "2030-01-03" }]);
+  await setBoardRule(sven, source, { targetType: "column", targetId: date.id, viewers: [nikki.id], editors: null });
+  expect(await list()).toMatchObject([{ due: null }]);
+  await setBoardRule(sven, boardId, { targetType: "group", targetId: b.id, viewers: [nikki.id], editors: null });
+  expect(await list()).toEqual([]);
+  expect((await getDatabaseForView(liv, boardId)).table?.placements).toEqual([]);
+  await expect(runTool(liv, "place_board_item", place)).rejects.toThrow();
+  await runTool(sven, "remove_placed_item", { rowId, boardId });
+  expect((await getDatabase(sven, source)).rows[0]!.title).toBe("Video FR");
+});
+
+it("vergelijkt Excel zonder dubbele of ontbrekende regels te overschrijven en weigert een oud voorbeeld", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const { compareExcel, applyExcel } = await import("@/lib/excel-compare");
+  const { writeXlsx } = await import("@/lib/xlsx");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id: boardId } = await createDatabase(sven, { spaceId }, { title: "Leverdata", template: "bord" });
+  const { schema } = await getDatabase(sven, boardId);
+  const groupId = schema.properties[0].options![0].id;
+  const date = schema.properties.find(p => p.type === "date")!.id;
+  const { id } = await createRow(sven, boardId, { title: "A" });
+  for (const title of ["B", "D", "d"]) await createRow(sven, boardId, { title });
+  const rows = [["Code", "Datum"], ["a", "1-12-2030"], ["C", 45658], ["D"], ["X"], [" x "], ["Y", "31-2-2025"]];
+  const base64 = writeXlsx([{ name: "Blad", rows }]).toString("base64");
+  expect(await runTool(sven, "read_excel_rows", { base64 })).toEqual([{ name: "Blad", rows }]);
+  const spec = { boardId, groupId, key: "title", rows, mapping: [{ column: 0, field: "title" }, { column: 1, field: date }] };
+  await expect(compareExcel(liv, spec)).rejects.toThrow();
+  const diff = await compareExcel(sven, spec);
+  expect(diff.map(d => d.kind)).toEqual(["changed", "new", "skip", "skip", "skip", "skip"]);
+  const selection = { ...spec, choices: [diff[0].id!] };
+  await updateRow(sven, id, { props: { [date]: { start: "2030-12-02" } } });
+  await expect(applyExcel(sven, selection)).rejects.toThrow();
+  const changes = await compareExcel(sven, spec);
+  expect(await runTool(sven, "apply_board_excel", { ...spec, choices: changes.flatMap(d => d.id ? [d.id] : []) }))
+    .toMatchObject({ applied: 2, failed: [] });
+  const result = await getDatabase(sven, boardId);
+  expect(result.rows.map(r => r.title).sort()).toEqual(["A", "B", "C", "D", "d"]);
+  expect(result.rows.find(r => r.id === id)!.props[date]).toMatchObject({ start: "2030-12-01" });
+  expect(result.rows.find(r => r.title === "C")!.props[date]).toMatchObject({ start: "2025-01-01" });
+  expect((await compareExcel(sven, spec)).every(d => d.kind === "skip")).toBe(true);
+});
+
+it("bundelt fotoaanvragen zonder gegevens te vermengen en deelt de foto per aanvraag", async () => {
+  const { runTool } = await import("@/lib/api/tools");
+  const { listShots } = await import("@/lib/photo-shots");
+  const { listComments } = await import("@/lib/comments");
+  const { uploadMeta } = await import("@/lib/files");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id: boardId } = await createDatabase(sven, { spaceId }, { title: "Fotolijst", template: "bord" });
+  const { schema } = await getDatabase(sven, boardId);
+  const group = schema.properties[0];
+  const a = group.options![0].id, b = group.options![1].id;
+  const rowIds = await Promise.all(["Dealer", "Webshop", "Social"].map(async (title, i) =>
+    (await createRow(sven, boardId, { title, props: { [group.id]: i ? a : b } })).id));
+  const spec = { boardId, title: "Trampoline 305", rowIds };
+  const { id: shotId } = await runTool(sven, "create_photo_shot", spec) as { id: string };
+  await sharePage(sven, boardId, liv.id, "edit");
+  await setBoardRule(sven, boardId, { targetType: "group", targetId: b, viewers: [nikki.id], editors: null });
+  expect(await listShots(liv, boardId)).toEqual([]);
+  await expect(runTool(liv, "create_photo_shot", spec)).rejects.toThrow();
+  const link = { boardId, shotId, imageBase64: Buffer.from([137,80,78,71,13,10,26,10]).toString("base64") };
+  await expect(runTool(liv, "link_photo_shot", link)).rejects.toThrow();
+  expect(await runTool(sven, "link_photo_shot", link)).toEqual({ linked: 3, failedUpdates: [] });
+  await expect(runTool(sven, "link_photo_shot", link)).rejects.toThrow();
+  const files = await Promise.all(rowIds.map(async id => {
+    const { threads } = await listComments(sven, id);
+    expect(threads).toHaveLength(1);
+    const file = (await uploadMeta(sven, threads[0].attachments[0].split("/")[0])).row;
+    expect(file.pageId).toBe(id);
+    return file;
+  }));
+  expect(new Set(files.map(f => f.storageKey)).size).toBe(1);
+  await expect(uploadMeta(liv, files[0].id)).rejects.toThrow();
+  expect((await uploadMeta(liv, files[1].id)).row.name).toBe("bronfoto.png");
+  const [shot] = await listShots(sven, boardId);
+  expect(shot.linked).toBe(true);
+  expect(shot.requests.map(r => r.title).sort()).toEqual(["Dealer", "Social", "Webshop"]);
 });

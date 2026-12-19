@@ -3,6 +3,8 @@
 import { t } from "@/lib/teksten";
 import {
   Fragment,
+  createContext,
+  useContext,
   useCallback,
   useEffect,
   useMemo,
@@ -13,7 +15,9 @@ import {
 } from "react";
 import {
   Bold,
+  BookmarkCheck,
   Check,
+  ClipboardPaste,
   CornerDownRight,
   Eye,
   FolderOpen,
@@ -34,21 +38,25 @@ import {
 } from "lucide-react";
 import {
   addCommentAction,
+  noteChoicesAction,
+  previewNoteAction,
   deleteCommentAction,
   editCommentAction,
   findMentionTargets,
   listCommentsAction,
   markUpdatesSeenAction,
   pinCommentAction,
+  recordDecisionAction,
   resolveCommentAction,
   toggleLikeAction,
 } from "@/app/actions";
+import type { Decision } from "@/lib/decisions";
 import type { CommentItem, CommentList, CommentThread } from "@/lib/comments";
 import { AvatarFace } from "./Avatar";
 import { showToast } from "./Toast";
 import { COMMENT_ON_TEXT, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
 import { Bone } from "./Skeletons";
-import { insertLink, parseComment, toggleList, wrapSelection, type Inline } from "@/lib/comment-format";
+import { commentExcerpt, pastedFiles, insertLink, parseComment, toggleList, wrapSelection, type Inline } from "@/lib/comment-format";
 import { describeFileValue, isFileLink } from "@/lib/db-model";
 
 /**
@@ -288,7 +296,8 @@ function Composer({
     setAttachments((cur) => (cur.includes(url) ? cur : [...cur, url]));
   };
   const upload = async (list: FileList | File[] | null) => {
-    if (!list?.length) return;
+    if (!list?.length || busy || uploading) return;
+    if (list.length + attachments.length > 10) return showToast(t("updates.teVeel"), { error: true });
     setUploading(true);
     const added: string[] = [];
     for (const file of Array.from(list)) {
@@ -307,6 +316,21 @@ function Composer({
     setUploading(false);
     if (added.length) setAttachments((cur) => [...cur, ...added].slice(0, 10));
     if (fileInput.current) fileInput.current.value = "";
+  };
+
+  const pasteImage = async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find(x => ["image/png", "image/jpeg", "image/webp"].includes(x));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        await upload([new File([blob], "screenshot." + type.slice(6), { type })]);
+        return;
+      }
+    } catch { /* Plakken met het toetsenbord blijft mogelijk zonder leesrecht. */ }
+    ref.current?.focus();
+    showToast(t("updates.geenAfbeelding"), { error: true });
   };
 
   const submit = () => {
@@ -343,9 +367,10 @@ function Composer({
             detect(e.target.value, e.target.selectionStart);
             grow(e.target);
           }}
-          onPaste={(e) => {
-            // Een screenshot plakken wordt een bijlage.
-            const pasted = Array.from(e.clipboardData.files);
+          readOnly={busy}
+          onPasteCapture={(e) => {
+            e.stopPropagation();
+            const pasted = pastedFiles(e.clipboardData);
             if (pasted.length) {
               e.preventDefault();
               void upload(pasted);
@@ -435,6 +460,10 @@ function Composer({
           <button type="button" className="icon-btn" title={t("bestanden.linkToevoegen")} aria-label={t("bestanden.linkToevoegen")} disabled={attachments.length >= 10} onClick={addLinkAttachment}>
             <FolderOpen aria-hidden />
           </button>
+          <button type="button" className="icon-btn" title={t("updates.plak")} aria-label={t("updates.plak")}
+            disabled={busy || uploading || attachments.length >= 10} onClick={() => void pasteImage()}>
+            <ClipboardPaste aria-hidden />
+          </button>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
         </span>
         <span className="muted hint">
@@ -451,8 +480,88 @@ function Composer({
           disabled={(!text.trim() && !attachments.length) || busy || uploading}
           onClick={submit}
         >
-          <Send aria-hidden /> {submitLabel}
+          <Send aria-hidden /> {busy ? t("updates.bezig") : submitLabel}
         </button>
+      </div>
+    </div>
+  );
+}
+
+const DecisionContext = createContext<Pick<CommentList, "decisions" | "canPin"> | null>(null);
+
+function DecisionLog({ decisions, names }: { decisions: Decision[]; names: string[] }) {
+  if (!decisions.length) return null;
+  const byId = new Map(decisions.map(d => [d.id, d]));
+  const entry = (d: Decision) => (
+    <div key={d.id} className="decision-entry">
+      <small className="muted">{d.author} · {new Date(d.createdAt).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" })}</small>
+      <Body text={d.body} names={names} />
+      <p><b>{t("besluit.reden")}</b> {d.reason}</p>
+    </div>
+  );
+  return (
+    <section className="decision-log">
+      <h3><BookmarkCheck aria-hidden size={16} /> {t("besluit.actueel")}</h3>
+      {decisions.filter(d => !d.replacedBy).map(current => {
+        const earlier: Decision[] = [];
+        for (let d = current.replacesId && byId.get(current.replacesId); d; d = d.replacesId && byId.get(d.replacesId)) earlier.push(d);
+        return (
+          <div key={current.id}>
+            {entry(current)}
+            {earlier.length > 0 && <details>
+              <summary>{t("besluit.geschiedenis", { n: earlier.length })}</summary>
+              {earlier.map(entry)}
+            </details>}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function DecisionControl({ comment, refresh }: { comment: CommentItem; refresh: () => void }) {
+  const data = useContext(DecisionContext);
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [replaces, setReplaces] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!data || !comment.body.trim()) return null;
+  const saved = data.decisions.find(d => d.commentId === comment.id);
+  if (saved) return <span className="tag neutral">{t(saved.replacedBy ? "besluit.vervangen" : "besluit.titel")}</span>;
+  if (!data.canPin) return null;
+  if (!open) return (
+    <button className="btn ghost small" type="button" onClick={() => setOpen(true)}>
+      <BookmarkCheck aria-hidden /> {t("besluit.vastleggen")}
+    </button>
+  );
+  const current = data.decisions.filter(d => !d.replacedBy);
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const result = await recordDecisionAction({ commentId: comment.id, reason, replacesId: replaces || undefined });
+      if (result.ok) {
+        setOpen(false);
+        showToast(t("besluit.opgeslagen"));
+      } else showToast(result.error, { error: true });
+      refresh();
+    } catch { showToast(t("besluit.fout"), { error: true }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="decision-form">
+      <label>{t("besluit.reden")}
+        <textarea autoFocus maxLength={2000} rows={2} value={reason} onChange={e => setReason(e.target.value)} />
+      </label>
+      {current.length > 0 && <label>{t("besluit.vervangt")}
+        <select value={replaces} onChange={e => setReplaces(e.target.value)}>
+          <option value="">{t("besluit.geen")}</option>
+          {current.map(d => <option key={d.id} value={d.id}>{commentExcerpt(d.body, [], 90)}</option>)}
+        </select>
+      </label>}
+      <small className="muted">{t("besluit.uitleg")}</small>
+      <div>
+        <button type="button" className="btn primary small" disabled={busy || !reason.trim()} onClick={submit}>{t("besluit.bewaren")}</button>
+        <button type="button" className="btn ghost small" disabled={busy} onClick={() => setOpen(false)}>{t("updates.annuleren")}</button>
       </div>
     </div>
   );
@@ -471,7 +580,7 @@ function Comment({
   pageId: string;
   names: string[];
   people: Record<string, string>;
-  onChanged: () => void;
+  onChanged: (list?: CommentList | null) => void;
   canComment: boolean;
   root?: { thread: CommentThread; canComment: boolean; canPin: boolean; onReply: () => void };
 }) {
@@ -603,6 +712,7 @@ function Comment({
             <Attachments refs={c.attachments} />
           </>
         )}
+        {!editing && <DecisionControl comment={c} refresh={onChanged} />}
         {!editing && (
           <div className="comment-foot">
             <LikeButton c={c} canLike={canComment} onChanged={onChanged} />
@@ -631,7 +741,7 @@ function Comment({
 }
 
 /** 👍 op een update: aantal, met in de tooltip wie. */
-function LikeButton({ c, canLike, onChanged }: { c: CommentItem; canLike: boolean; onChanged: () => void }) {
+function LikeButton({ c, canLike, onChanged }: { c: CommentItem; canLike: boolean; onChanged: (list?: CommentList | null) => void }) {
   const [state, setState] = useState({ mine: c.likedByMe, n: c.likedBy.length });
   useEffect(() => setState({ mine: c.likedByMe, n: c.likedBy.length }), [c.likedByMe, c.likedBy.length]);
   if (!canLike && state.n === 0) return null;
@@ -671,7 +781,7 @@ function Thread({
   people: Record<string, string>;
   canComment: boolean;
   canPin: boolean;
-  onChanged: () => void;
+  onChanged: (list?: CommentList | null) => void;
 }) {
   const [replying, setReplying] = useState(false);
   const resolved = Boolean(thread.resolvedAt);
@@ -734,7 +844,7 @@ function Thread({
                 showToast(r.error, { error: true });
                 return false;
               }
-              onChanged();
+              onChanged(r.list);
               return true;
             }}
           />
@@ -757,11 +867,16 @@ export function Comments({
   const [showResolved, setShowResolved] = useState(false);
   const scrolled = useRef(false);
 
-  const load = useCallback(() => {
+  const load = useCallback((list?: CommentList | null) => {
+    if (list) {
+      setData(list);
+      return;
+    }
     listCommentsAction(pageId).then(
       (r) =>
         r.ok &&
         setData({
+          decisions: r.decisions,
           threads: r.threads,
           canComment: r.canComment,
           people: r.people,
@@ -824,11 +939,13 @@ export function Comments({
   const open = data.threads.filter((t) => !t.resolvedAt);
   const resolved = data.threads.filter((t) => t.resolvedAt);
   return (
+    <DecisionContext.Provider value={data}>
     <section className="comments" id="reacties" aria-label={label}>
       <h2 className="comments-title">
         <MessageSquare aria-hidden /> {label}
         {open.length > 0 && <span className="tag neutral">{open.length}</span>}
       </h2>
+      <DecisionLog decisions={data.decisions} names={names} />
       {variant === "item" ? (
         <>
           {data.canComment && (
@@ -897,10 +1014,90 @@ export function Comments({
         </>
       )}
     </section>
+    </DecisionContext.Provider>
   );
 }
 
-function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "page" | "item"; onChanged: () => void }) {
+export function BoardMaterials({ pageId }: { pageId: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (ref.current && (location.hash === "#materialen" || location.hash.startsWith("#reactie-"))) ref.current.open = true;
+  }, []);
+  return (
+    <details ref={ref} id="materialen" className="board-materials" onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary>{t("updates.delen")}</summary>
+      <p className="muted">{t("updates.gedeeld")}</p>
+      {open && <Comments pageId={pageId} variant="item" />}
+    </details>
+  );
+}
+
+function NoteCopy({ pageId, onChanged }: { pageId: string; onChanged: (list?: CommentList | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState<{ id: string; title: string }[] | null>(null);
+  const [draft, setDraft] = useState<{ noteId: string; body: string; files: { id: string; name: string }[]; ids: string[] } | null>(null);
+  useEffect(() => {
+    if (!open || draft) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      noteChoicesAction(query).then(rows => { if (!stale) setOptions(rows); }, () => {
+        if (!stale) { setOptions([]); showToast(t("updates.laadFout"), { error: true }); }
+      });
+    }, query ? 200 : 0);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [open, query, draft]);
+  const close = () => { setOpen(false); setDraft(null); setQuery(""); setOptions(null); };
+  const pick = async (noteId: string) => {
+    setBusy(true);
+    try {
+      const r = await previewNoteAction(noteId);
+      if (r.ok) setDraft({ noteId, body: r.body, files: r.files, ids: [] });
+      else showToast(r.error, { error: true });
+    } catch { showToast(t("updates.laadFout"), { error: true }); }
+    finally { setBusy(false); }
+  };
+  const submit = async () => {
+    if (!draft || busy) return;
+    setBusy(true);
+    try {
+      const r = await addCommentAction(pageId, { body: draft.body,
+        copyFromNote: draft.ids.length ? { noteId: draft.noteId, fileIds: draft.ids } : undefined });
+      if (!r.ok) return showToast(r.error, { error: true });
+      close();
+      onChanged(r.list);
+    } catch { showToast(t("updates.uploadMislukt"), { error: true }); }
+    finally { setBusy(false); }
+  };
+  if (!open) return <button type="button" className="btn small ghost" onClick={() => setOpen(true)}>{t("updates.kopie")}</button>;
+  return (
+    <div className="note-copy">
+      {draft ? <>
+        <p>{t("updates.kopieInfo")}</p>
+        <textarea rows={5} aria-label={t("updates.kopieTekst")} value={draft.body} disabled={busy}
+          onChange={e => setDraft({ ...draft, body: e.target.value })} />
+        {draft.body.length > 5000 && <p role="alert">{t("updates.inkorten")}</p>}
+        {draft.files.map(f => <label className="check-row" key={f.id}>
+          <input type="checkbox" checked={draft.ids.includes(f.id)} disabled={busy || (draft.ids.length >= 10 && !draft.ids.includes(f.id))}
+            onChange={e => setDraft({ ...draft, ids: e.target.checked ? [...draft.ids, f.id] : draft.ids.filter(id => id !== f.id) })} />
+          <a target="_blank" rel="noreferrer" href={"/api/files/" + f.id}>{f.name}</a>
+        </label>)}
+        <button type="button" className="btn primary small" disabled={busy || draft.body.length > 5000 || (!draft.body.trim() && !draft.ids.length)} onClick={() => void submit()}>{t("updates.kopiePlaatsen")}</button>
+      </> : <>
+        <input autoFocus maxLength={200} aria-label={t("updates.zoekNotitie")} placeholder={t("updates.zoekNotitie")} value={query} onChange={e => { setQuery(e.target.value); setOptions(null); }} />
+        <div className="item-picker-list">
+          {options?.map(o => <button key={o.id} type="button" className="menu-item" disabled={busy} onClick={() => void pick(o.id)}>{o.title}</button>)}
+          {!options?.length && <p className="muted">{t(options ? "updates.geenNotitie" : "updates.laden")}</p>}
+        </div>
+      </>}
+      <button className="btn ghost small" type="button" disabled={busy} onClick={close}>{t("updates.annuleren")}</button>
+    </div>
+  );
+}
+
+function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "page" | "item"; onChanged: (list?: CommentList | null) => void }) {
   const [quote, setQuote] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState(0);
   // De editor vraagt om een reactie op een stuk tekst: citaat erboven, tekstvak in beeld.
@@ -915,6 +1112,8 @@ function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "
     return () => window.removeEventListener(COMMENT_ON_TEXT, on);
   }, [pageId]);
   return (
+    <>
+    <NoteCopy key={pageId} pageId={pageId} onChanged={onChanged} />
     <Composer
       pageId={pageId}
       focusKey={focusKey}
@@ -937,9 +1136,10 @@ function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "
           return false;
         }
         setQuote(null);
-        onChanged();
+        onChanged(r.list);
         return true;
       }}
     />
+    </>
   );
 }

@@ -17,7 +17,16 @@ import { can } from "@/lib/permissions";
 import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
-import { COLORS, subitemProperty, type Props } from "@/lib/db-model";
+import { capture, captureInput } from "@/lib/capture";
+import * as product from "@/lib/product-check";
+import * as shots from "@/lib/photo-shots";
+import * as excel from "@/lib/excel-compare";
+import * as placements from "@/lib/placements";
+import * as privateCols from "@/lib/personal-columns";
+import { moveGroup } from "@/lib/board-model";
+import { t as translate } from "@/lib/teksten";
+import { sortSchema, type Sort } from "@/lib/db-validation";
+import { COLORS, applyView, sortedSubitems, subitemProperty, type Props, type View } from "@/lib/db-model";
 import { canBeRequired, MAX_REQUIRED, missingRequired, requiredColumns, toggleRequired } from "@/lib/required-fields";
 import { similarTitles } from "@/lib/similar-titles";
 import { readContent, writeContent } from "./content";
@@ -93,11 +102,20 @@ function pageSummary(p: { id: string; title: string; icon?: string | null; kind?
   return { id: p.id, title: p.title || "Naamloos", icon: p.icon ?? null, kind: p.kind, parentId: p.parentId ?? null };
 }
 
-async function databaseView(user: CurrentUser, databaseId: string) {
+async function databaseView(user: CurrentUser, databaseId: string, sorts?: Sort[]) {
   const data = await dbs.getDatabase(user, databaseId);
   // Op de server in Nederlandse tijd (de server draait in UTC): today(), now() en gemaakt/bewerkt om.
   const ctx = { people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related, timeZone: TIME_ZONE };
   const { rows, errors } = computeRows(data.rows, data.schema, ctx);
+  let ordered = rows;
+  if (sorts?.length) {
+    const view: View = { id: "api", name: "API", type: "table", filters: [], sorts };
+    const context = { ...ctx, today: "", me: user.id };
+    const children = sortedSubitems(rows, subitemProperty(data.schema, databaseId), data.schema, view, context);
+    const childIds = new Set([...children.values()].flat().map(r => r.id));
+    const parents = applyView(rows.filter(r => !childIds.has(r.id)), view, data.schema, context);
+    ordered = parents.flatMap(r => [r, ...(children.get(r.id) ?? [])]);
+  }
   return {
     id: data.id,
     title: data.title,
@@ -125,7 +143,7 @@ async function databaseView(user: CurrentUser, databaseId: string) {
         }
       : {}),
     ...(Object.keys(errors).length ? { formulaErrors: errors } : {}),
-    rows: rows.map((r) => ({ id: r.id, title: r.title, values: readableProps(data.schema, r.props, ctx), props: r.props, updatedAt: r.updatedAt })),
+    rows: ordered.map((r) => ({ id: r.id, title: r.title, values: readableProps(data.schema, r.props, ctx), props: r.props, updatedAt: r.updatedAt })),
   };
 }
 
@@ -166,6 +184,30 @@ async function newItemHints(user: CurrentUser, databaseId: string, row: { id: st
   return { ...(missing.length ? { missing } : {}), ...(similar.length ? { similar } : {}) };
 }
 
+const automationSpec = z.object({
+  boardId: uuid,
+  automationId: uuid.optional(),
+  automation: z.object({
+    name: z.string().max(120).optional(),
+    enabled: z.boolean().optional(),
+    level: z.enum(["item", "subitem"]).optional(),
+    trigger: z.record(z.string(), z.unknown()),
+    conditions: z.array(z.unknown()).max(10).optional(),
+    actions: z.array(z.unknown()).min(1).max(10),
+  }),
+});
+
+async function checkConflicts(user: CurrentUser, i: z.infer<typeof automationSpec>) {
+  const { automationInput } = await import("@/lib/automation-model");
+  const { statusConflicts } = await import("@/lib/automation-conflicts");
+  const { listAutomations } = await import("@/lib/automations");
+  const draft = automationInput.parse(i.automation);
+  const { automations } = await listAutomations(user, i.boardId);
+  const { schema, perms } = await dbs.databaseScope(user, i.boardId);
+  const { redactSchema } = await import("@/lib/board-model");
+  return statusConflicts(redactSchema(schema, perms), { ...draft, id: i.automationId }, automations);
+}
+
 export const TOOLS: Tool[] = [
   // --- Wie en wat ------------------------------------------------------------------------------
   tool({
@@ -184,6 +226,20 @@ export const TOOLS: Tool[] = [
       const mail = await import("@/lib/notification-mail");
       return { ...(await (await import("@/lib/settings")).getSettings(user)), notificationMail: await mail.getNotificationMail(user), notificationPush: await mail.getNotificationPush(user) };
     },
+  }),
+  tool({
+    name: "get_return_summary",
+    description: "Terugblik per toegankelijk bord met gewijzigde deadlines, open vragen en actuele besluiten. Vanaf je vertrek of kies since (JJJJ-MM-DD). Zonder vertrek standaard vanaf zeven dagen geleden. Zet open eigen items op Mijn dag met set_day_plan.",
+    input: z.object({ since: z.iso.date().optional() }),
+    write: false,
+    run: async (user, { since }) => (await import("@/lib/return-summary")).getReturnSummary(user, since),
+  }),
+  tool({
+    name: "dismiss_return_summary",
+    description: "Markeer je terugblik als bijgelezen met het vertrekmoment pending uit get_return_summary.",
+    input: z.object({ start: z.iso.datetime() }),
+    write: true,
+    run: async (user, { start }) => (await import("@/lib/return-summary")).dismissReturn(user, start),
   }),
   tool({
     name: "get_away",
@@ -707,14 +763,14 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_database",
-    description: "Kolommen, weergaven en alle items van een bord. Elke item heeft `values` (op kolom- en optienaam) en `props` (op id).",
-    input: z.object({ databaseId: uuid }),
+    description: "Kolommen, weergaven en alle items van een bord. Elke item heeft `values` (op kolom- en optienaam) en `props` (op id). Optionele sorts (property, dir asc/desc en eventueel subitemProperty) sorteren de subitems per hoofditem.",
+    input: z.object({ databaseId: uuid, sorts: z.array(sortSchema).max(5).optional() }),
     write: false,
-    run: async (user, { databaseId }) => databaseView(user, databaseId),
+    run: async (user, { databaseId, sorts }) => databaseView(user, databaseId, sorts),
   }),
   tool({
     name: "update_database_schema",
-    description: "Vervang de kolommen en weergaven van een bord (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number (numberFormat plain/euro/percent; numberUnit = eigen eenheid achter het getal, bv. \"stuks\"; numberSummary = wat er op een bord onder de groep staat: sum, avg, median, min, max, count of none), select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam of als https-link, bijvoorbeeld naar Box; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen bord met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn; fn min/max werkt ook op datums (vroegste/laatste); onlyOpen: true telt alleen gekoppelde items die niet klaar of gestopt zijn, bv. fn min op een deadline = volgende deadline), en op een bord met subitems per kolom level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy, completedTime (Afgerond op: Homebase zet het tijdstip als de status in de groep klaar komt en maakt het leeg als hij terug gaat; bij een nieuw kolom krijgen items die al klaar zijn het moment uit het activiteitenlog). Weergaven: table, board, calendar (dateProperty; op een bord mag dat een datumkolom van subitems zijn, dan toont de kalender de subitems), form (formulier, zie get_form; form = { title, description, questions: [{ property, label, help, required, options }], audience, closed, thanks, group }: options = de keuze-id's die een vraag toont (leeg = alle), group = op een bord de groep waarin inzendingen binnenkomen; een bord kan meer formulieren hebben), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts, groupBy, visible, hidden (kolom-id's die de weergave verbergt; op een bord zijn de weergaven de tabbladen boven het bord), colorRules en mine (Mijn weergave: iedereen ziet alleen de items waar hij of zij in een persoonskolom staat, ook via subitems; zonder opgeslagen weergave met mine heeft elk bord een ingebouwd tabblad Mijn weergave). Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuw item krijgt als er niets is ingevuld. Een bord kan board.itemName hebben: hoe een item daar heet (bv. campagne); de knop en de eerste kolom heten dan zo. Planning (waterval): schedule.workdays (alleen werkdagen: weekend en sluitingsdagen tellen niet mee), schedule.lagProperty (kolom-id van een getalkolom met de wachttijd in dagen na wat een item op wacht; negatief = overlap) en schedule.milestoneProperty (kolom-id van een vinkjeskolom: aangevinkt = mijlpaal, een ruit op de tijdlijn). Op een bord kan een groep (een keuze van het groepveld) archive: true hebben: een archiefgroep, die in de app standaard dicht staat en zijn items pas laadt als je hem openklapt (get_database geeft wel altijd alle items).",
+    description: "Vervang de kolommen en weergaven van een bord (het hele schema zoals get_database het geeft: properties en views, optioneel locked; zonder locked blijft het slot zoals het is). Sjablonen blijven altijd staan; die beheer je met save_row_as_template, update_row_template en delete_row_template. Veldtypes: text, number (numberFormat plain/euro/percent; numberUnit = eigen eenheid achter het getal, bv. \"stuks\"; numberSummary = wat er op een bord onder de groep staat: sum, avg, median, min, max, count of none), select, multiSelect, status, date, person, checkbox, url, phone, email, place, files (bestanden, als bestand-id/naam of als https-link, bijvoorbeeld naar Box; uploaden kan alleen in de app), relation (relation.databaseId; naar de eigen bord met subitems: true = hoofditem van subitems (maak subitems liever met add_subitem), of dependsOn: true = Wacht op voor afhankelijkheden in de tijdlijn), rollup (rollup: relation, target, fn; fn min/max werkt ook op datums (vroegste/laatste); onlyOpen: true telt alleen gekoppelde items die niet klaar of gestopt zijn, bv. fn min op een deadline = volgende deadline), en op een bord met subitems per kolom level: item of subitem (leeg = allebei), formula (formula.expression, bv. prop(\"Prijs\") * 2), id (idPrefix), createdTime, lastEditedTime, createdBy, lastEditedBy, completedTime (Afgerond op: Homebase zet het tijdstip als de status in de groep klaar komt en maakt het leeg als hij terug gaat; bij een nieuw kolom krijgen items die al klaar zijn het moment uit het activiteitenlog). Weergaven: table, board, calendar (dateProperty; op een bord mag dat een datumkolom van subitems zijn, dan toont de kalender de subitems), form (formulier, zie get_form; form = { title, description, questions: [{ property, label, help, required, options }], audience, closed, thanks, group }: options = de keuze-id's die een vraag toont (leeg = alle), group = op een bord de groep waarin inzendingen binnenkomen; een bord kan meer formulieren hebben), timeline (dateProperty met begin en eind, timelineScale day/week/month, groupBy kleurt de balken), list, gallery, ticktick (alleen voor notitiedatabases: groupBy = keuzeveld met de lijsten; vastzetten is het vinkje Vastgezet); met filters, sorts (property, dir en optioneel subitemProperty), groupBy, visible, hidden (kolom-id's die de weergave verbergt; op een bord zijn de weergaven de tabbladen boven het bord), colorRules en mine (Mijn weergave: iedereen ziet alleen de items waar hij of zij in een persoonskolom staat, ook via subitems; zonder opgeslagen weergave met mine heeft elk bord een ingebouwd tabblad Mijn weergave). Filters: { property, op, value }; naast is/isNot/contains enz. ook isAnyOf en isNoneOf (value = lijst met keuze-id's, voor keuze, status en meerkeuze) en inGroup (status, value = todo, doing of done). Een keuze- of statusveld kan defaultOption hebben: de keuze-id die een nieuw item krijgt als er niets is ingevuld. Een bord kan board.itemName hebben: hoe een item daar heet (bv. campagne); de knop en de eerste kolom heten dan zo. Planning (waterval): schedule.workdays (alleen werkdagen: weekend en sluitingsdagen tellen niet mee), schedule.lagProperty (kolom-id van een getalkolom met de wachttijd in dagen na wat een item op wacht; negatief = overlap) en schedule.milestoneProperty (kolom-id van een vinkjeskolom: aangevinkt = mijlpaal, een ruit op de tijdlijn). Op een bord kan een groep (een keuze van het groepveld) archive: true hebben: een archiefgroep, die in de app standaard dicht staat en zijn items pas laadt als je hem openklapt (get_database geeft wel altijd alle items).",
     input: z.object({
       databaseId: uuid,
       schema: z.object({
@@ -736,6 +792,133 @@ export const TOOLS: Tool[] = [
         ...(current.board ? { board: { ...current.board, ...board } } : {}),
         ...(i.schema.schedule ? { schedule: { ...current.schedule, ...i.schema.schedule } } : {}),
       });
+    },
+  }),
+  tool({
+    name: "compare_product_documents",
+    description: "Vergelijk twee leesbare Homebase-documenten of itemteksten op meetbare productspecificaties. Maximaal 50 mogelijke verschillen met passages en bronlinks. Het lokale model kan verschillen missen.",
+    input: product.documentPair,
+    write: false,
+    run: product.compareDocuments,
+  }),
+  tool({
+    name: "review_product_difference",
+    description: "Leg het oordeel van een collega bij de twee bronpassages vast. Gebruik fingerprint uit compare_product_documents en error (fout), rounding (afronding), variant of null (wissen). Vereist reactierecht op beide documenten.",
+    input: product.reviewInput,
+    write: true,
+    run: product.reviewProduct,
+  }),
+  tool({
+    name: "list_photo_shots",
+    description: "Bekijk de opnamelijst met de eigen details per aanvraag. Alleen zichtbaar bij toegang tot alle betrokken items.",
+    input: z.object({ boardId: uuid }),
+    write: false,
+    run: (user, { boardId }) => shots.listShots(user, boardId),
+  }),
+  tool({
+    name: "create_photo_shot",
+    description: "Bundel twee tot vijftig zichtbare, bewerkbare hoofditems op dit bord tot één opname. Elk item blijft zelfstandig.",
+    input: shots.newShot,
+    write: true,
+    run: shots.createShot,
+  }),
+  tool({
+    name: "link_photo_shot",
+    description: "Koppel één bronfoto, via sourceUrl (https) of imageBase64 (jpg, png of webp tot 10 MB). Plaatst een update bij iedere aanvraag. Kan één keer per opname.",
+    input: shots.linkShot,
+    write: true,
+    run: (user, input) => shots.finishShot(user, input),
+  }),
+  tool({
+    name: "cancel_photo_shot",
+    description: "Hef de bundeling op zolang er geen foto is gekoppeld. De aanvragen blijven staan.",
+    input: shots.shotRef,
+    write: true,
+    run: shots.cancelShot,
+  }),
+  tool({
+    name: "read_excel_rows",
+    description: "Lees de bladen van een xlsx (base64, maximaal 8 MB) voor compare_board_excel.",
+    input: z.object({ base64: z.string().max(11200000) }),
+    write: false,
+    run: async (_user, { base64 }) => excel.readWorkbook(Buffer.from(base64, "base64")),
+  }),
+  tool({
+    name: "compare_board_excel",
+    description: "Vergelijk rows inclusief kopregel met zichtbare actieve hoofditems. Mapping koppelt Excel-kolom (vanaf 0) aan veld-id of title. key is het sleutelveld, groupId de groep voor nieuwe items. Lege cellen blijven ongemoeid.",
+    input: excel.compareInput,
+    write: false,
+    run: excel.compareExcel,
+  }),
+  tool({
+    name: "apply_board_excel",
+    description: "Pas met dezelfde invoer alleen gekozen verschillen toe. Geef maximaal 200 id’s uit compare_board_excel mee in choices. Vergelijk opnieuw na een wijziging.",
+    input: excel.applyInput,
+    write: true,
+    run: excel.applyExcel,
+  }),
+  tool({
+    name: "list_placed_items",
+    description: "Bekijk op dit bord de zichtbare items uit andere borden. Open het oorspronkelijke item via rowId voor de status, deadline en updates.",
+    input: z.object({ boardId: uuid }),
+    write: false,
+    run: (user, { boardId }) => placements.listPlacements(user, boardId),
+  }),
+  tool({
+    name: "place_board_item",
+    description: "Toon een bestaand item op een tweede bord of verander daar de groep en plaats. Position is het aantal eigen rijen ervoor. Toegang tot het bronbord blijft vereist.",
+    input: placements.placementInput,
+    write: true,
+    run: placements.placeItem,
+  }),
+  tool({
+    name: "remove_placed_item",
+    description: "Verwijder alleen de extra plaatsing van het item op dit bord.",
+    input: z.object({ boardId: uuid, rowId: uuid }),
+    write: true,
+    run: (user, { boardId, rowId }) => placements.unplaceItem(user, boardId, rowId),
+  }),
+  tool({
+    name: "list_private_columns",
+    description: "Je eigen privékolommen op een bord met per kolom de waarden per zichtbaar item-id. Ze staan los van get_database.",
+    input: z.object({ boardId: uuid }),
+    write: false,
+    run: (user, { boardId }) => privateCols.listPrivateColumns(user, boardId),
+  }),
+  tool({
+    name: "save_private_column",
+    description: "Maak een eigen privékolom op een bord. Met columnId wijzig je de naam van een bestaande privékolom.",
+    input: privateCols.columnInput,
+    write: true,
+    run: privateCols.savePrivateColumn,
+  }),
+  tool({
+    name: "set_private_cell",
+    description: "Bewaar een privéwaarde voor een zichtbaar item of subitem. Een lege tekst wist de waarde.",
+    input: privateCols.cellInput,
+    write: true,
+    run: privateCols.setPrivateCell,
+  }),
+  tool({
+    name: "delete_private_column",
+    description: "Verwijder je eigen privékolom inclusief alle waarden.",
+    input: z.object({ boardId: uuid, columnId: uuid }),
+    write: true,
+    run: (user, { boardId, columnId }) => privateCols.deletePrivateColumn(user, boardId, columnId),
+  }),
+  tool({
+    name: "move_board_group",
+    description: "Verplaats een bordgroep naar de positie van een andere groep. Geef de groep-id’s uit get_database. Archiefgroepen blijven staan.",
+    input: z.object({ databaseId: uuid, groupId: z.string().min(1), targetId: z.string().min(1) }),
+    write: true,
+    run: async (user, { databaseId, groupId, targetId }) => {
+      const { schema, board, canEditSchema } = await dbs.getDatabase(user, databaseId);
+      const group = schema.properties.find(p => p.id === schema.board?.groupProperty);
+      if (!board || !canEditSchema || !group?.options) throw new AccessError(translate("groep.ongeldig"));
+      const options = moveGroup(group.options, groupId, targetId, board.manage ? [] : board.lockedGroups);
+      if (options === group.options) throw new AccessError(translate("groep.ongeldig"));
+      await dbs.saveSchema(user, databaseId, { ...schema, properties: schema.properties.map(p => p === group ? { ...p, options } : p) }, schema);
+      return { groups: options.map(o => o.id) };
     },
   }),
   tool({
@@ -979,6 +1162,13 @@ export const TOOLS: Tool[] = [
     run: async (user, i) => (await import("@/lib/automations")).addRecipe(user, i.boardId, i.recipeId),
   }),
   tool({
+    name: "check_automation_conflicts",
+    description: "Vergelijk een concept met de zichtbare statusregels op dit bord. Toont per mogelijke lus de twee stappen. Dezelfde invoer als save_board_automation.",
+    input: automationSpec,
+    write: false,
+    run: checkConflicts,
+  }),
+  tool({
     name: "save_board_automation",
     description: [
       "Maak (zonder automationId) of wijzig een automatisering op een bord: als <trigger>, en alleen als <conditions>, dan <actions>. Gebruik de id's van kolommen, groepen (keuzes van de kolom Groep) en opties uit get_database. De automatisering draait met jouw rechten.",
@@ -988,20 +1178,13 @@ export const TOOLS: Tool[] = [
       "In teksten: {item}, {bord}, {groep}, {wie}, {datum}, {link}, {kolom:Naam}. Bij recurring zonder perItem en bij itemDeleted kan alleen notify, email, teams, todo, webhook of createItem.",
       "Subitems: level \"subitem\" laat de automatisering op subitems draaien (trigger- en voorwaardekolommen van de subitems). Een voorwaarde met on: \"parent\" kijkt naar het hoofditem; de acties setValue, clear, setDate, moveToGroup, archive, addUpdate en complete met on: \"parent\" passen het hoofditem aan.",
     ].join(" "),
-    input: z.object({
-      boardId: uuid,
-      automationId: uuid.optional(),
-      automation: z.object({
-        name: z.string().max(120).optional(),
-        enabled: z.boolean().optional(),
-        level: z.enum(["item", "subitem"]).optional(),
-        trigger: z.record(z.string(), z.unknown()),
-        conditions: z.array(z.unknown()).max(10).optional(),
-        actions: z.array(z.unknown()).min(1).max(10),
-      }),
-    }),
+    input: automationSpec,
     write: true,
-    run: async (user, i) => (await import("@/lib/automations")).saveAutomation(user, i.boardId, i.automation, i.automationId),
+    run: async (user, i) => {
+      const conflicts = await checkConflicts(user, i);
+      const saved = await (await import("@/lib/automations")).saveAutomation(user, i.boardId, i.automation, i.automationId);
+      return conflicts.length ? { ...saved, conflicts } : saved;
+    },
   }),
   tool({
     name: "set_board_automation_enabled",
@@ -1042,10 +1225,10 @@ export const TOOLS: Tool[] = [
   // --- Mijn taken ------------------------------------------------------------------------------
   tool({
     name: "my_tasks",
-    description: "Je openstaande taken, zoals op het scherm Mijn werk: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en taken van borden en gedeelde borden waar je bij staat. source: own, notes of assigned. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Voor notities, lijsten en filters: list_notes.",
+    description: "Je openstaande taken, zoals op het scherm Mijn werk: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en taken van borden en gedeelde borden waar je bij staat. source: own, notes of assigned. waitingItems vermeldt directe opvolgers met zichtbare eigenaren en otherBlockers als er nog een ander item openstaat. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Voor notities, lijsten en filters: list_notes.",
     input: z.object({}),
     write: false,
-    run: async (user) => dbs.myTasks(user),
+    run: async (user) => dbs.myTasks(user, { withImpact: true }),
   }),
   tool({
     name: "my_finished_tasks",
@@ -1077,6 +1260,13 @@ export const TOOLS: Tool[] = [
       if (i.remove) return (await feed.removeCalendarFeed(user), { url: null });
       return feed.resetCalendarFeed(user);
     },
+  }),
+  tool({
+    name: "quick_capture",
+    description: "Bewaar tekst, een link of een screenshot als privénotitie (note), to-do (todo) of zichtbare update op een item (item met itemId). imageBase64 is een PNG, JPEG of WebP zonder voorvoegsel.",
+    input: captureInput,
+    write: true,
+    run: (user, input) => capture(user, input),
   }),
   tool({
     name: "add_task",
@@ -1123,7 +1313,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_day_plan",
-    description: "Mijn dag: de eigen lijst van de gebruiker voor vandaag (bovenaan Mijn werk), in zijn of haar volgorde. Dit verandert geen deadlines; het is alleen een persoonlijke planning. fromEarlier = wat er op een eerdere lijst stond en nog niet af is (de gebruiker kan dat overnemen).",
+    description: "Mijn dag: de eigen lijst van de gebruiker voor vandaag (bovenaan Mijn werk), in zijn of haar volgorde. waitingItems toont welke items wachten en of ze nog andere blokkades hebben. Dit verandert geen deadlines. fromEarlier = wat er op een eerdere lijst stond en nog niet af is (de gebruiker kan dat overnemen).",
     input: z.object({}),
     write: false,
     run: async (user) => (await import("@/lib/day-plan")).dayPlanView(user),
@@ -1562,6 +1752,20 @@ export const TOOLS: Tool[] = [
 
   // --- Reacties en updates --------------------------------------------------------------------
   tool({
+    name: "list_decisions",
+    description: "Besluiten, redenen en voorgeschiedenis bij een pagina of item. Een actueel besluit heeft geen replacedBy.",
+    input: z.object({ pageId: uuid }),
+    write: false,
+    run: async (user, { pageId }) => (await import("@/lib/decisions")).listDecisions(user, pageId),
+  }),
+  tool({
+    name: "record_decision",
+    description: "Leg de huidige tekst van een update blijvend vast met een reden. Ook als de update wijzigt of verdwijnt, blijft het besluit op de pagina staan. Vervang eventueel een actueel besluit op dezelfde pagina via replacesId. Vereist bewerkrecht.",
+    input: z.object({ commentId: uuid, reason: z.string().trim().min(1).max(2000), replacesId: uuid.optional() }),
+    write: true,
+    run: async (user, input) => (await import("@/lib/decisions")).recordDecision(user, input),
+  }),
+  tool({
     name: "list_comments",
     description: "De updates op een pagina of op een item van een bord: gesprekken met hun antwoorden, oudste eerst. Vastgezette gesprekken staan bovenaan (pinnedAt). Opgeloste gesprekken hebben resolvedAt. Per update likedBy (duim omhoog), seenBy (wie hem zag), teams (genoemde teams) en attachments (bijlagen: \"bestand-id/naam\", te openen via /api/files/bestand-id, of een https-link). body is Markdown (zie add_comment).",
     input: z.object({ pageId: uuid }),
@@ -1573,11 +1777,19 @@ export const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "preview_note_update",
+    description: "Bekijk de tekst en bestanden van een eigen notitie voordat je een kopie deelt met add_comment. De bron blijft privé.",
+    input: z.object({ noteId: uuid }),
+    write: false,
+    run: async (user, { noteId }) => (await import("@/lib/comments")).previewNoteUpdate(user, noteId),
+  }),
+  tool({
     name: "add_comment",
     description: "Schrijf een update op een pagina of een item. Met parentId antwoord je in een bestaand gesprek (en open je het weer als het opgelost was). Wie je in mention zet, krijgt een melding; zet @Naam dan ook in de tekst. Opmaak in body: **vet**, *cursief*, ~~doorgehaald~~, `code`, [tekst](https://…), en regels met '- ' of '1. ' worden een lijst. Bijlagen: https-links (bv. Box of SharePoint) of bestanden die al bij deze pagina horen (\"bestand-id/naam\", zoals in een bestandsveld); uploaden kan alleen in de app. body mag leeg zijn als er een bijlage is. Vraagt minstens 'Kan reageren'.",
     input: z.object({
       pageId: uuid,
       body: z.string().max(5000).default(""),
+      copyFromNote: z.object({ noteId: uuid, fileIds: z.array(uuid).min(1).max(10) }).optional().describe("Geselecteerde bijlagen uit preview_note_update kopiëren voor alle lezers. Zet zelf de gekozen tekst in body."),
       attachments: z.array(z.string().min(1).max(2000)).max(10).optional().describe("Bijlagen: https-links of 'bestand-id/naam' van een bestand op deze pagina"),
       parentId: uuid.optional().describe("Antwoord op dit gesprek (id van een reactie erin)"),
       quote: z.string().max(500).optional().describe("Reageer op dit stuk tekst van de pagina (alleen bij een nieuw gesprek)"),
@@ -1597,7 +1809,7 @@ export const TOOLS: Tool[] = [
           return hit.space.id;
         });
       }
-      return addComment(user, i.pageId, { body: i.body, attachments: i.attachments, parentId: i.parentId ?? null, mentions, teams, quote: i.quote ?? null });
+      return addComment(user, i.pageId, { body: i.body, copyFromNote: i.copyFromNote, attachments: i.attachments, parentId: i.parentId ?? null, mentions, teams, quote: i.quote ?? null });
     },
   }),
   tool({

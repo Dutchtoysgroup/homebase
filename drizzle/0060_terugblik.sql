@@ -1,0 +1,1 @@
+ALTER TABLE "app_homebase"."users" ADD COLUMN "away_started_at" timestamp (3) with time zone;

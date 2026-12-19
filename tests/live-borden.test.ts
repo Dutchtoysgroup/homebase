@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, getDatabaseChanges, getGroupRows, moveRow, saveSchema, updateRow } from "@/lib/databases";
+import { addSubitem, createDatabase, createRow, deleteRow, getBlockDatabases, getDatabase, getDatabaseChanges, getGroupRows, moveRow, saveSchema, updateRow } from "@/lib/databases";
 import { setBoardRule } from "@/lib/boards";
 import { subscribeDatabases } from "@/lib/live";
 import { addGroupRows, applyChanges } from "@/lib/live-merge";
@@ -55,6 +55,8 @@ describe("archiefgroepen (R5)", () => {
 
     const lazy = await getDatabase(eva, boardId, { lazyArchive: true });
     expect(lazy.rows.map((r) => r.title)).toEqual(["Lopend"]);
+    const [source] = await getBlockDatabases(eva, [boardId]);
+    expect(source?.rows).toEqual(lazy.rows);
     expect(lazy.board?.archived).toEqual({ [ids.klaar]: 2 }); // twee items; het subitem telt niet apart
     expect(lazy.cursor).toMatch(/^\d{4}-/);
 
@@ -85,6 +87,32 @@ describe("archiefgroepen (R5)", () => {
 });
 
 describe("alleen wijzigingen ophalen (R5)", () => {
+  it("telt per groep zonder subitems en schermt verborgen groepen af, ook als het archief open is", async () => {
+    const { space } = (await getSidebar(eva)).privateSpace!;
+    const { id } = await createDatabase(eva, { spaceId: space.id }, { title: "Groepstellingen", template: "bord" });
+    const { schema } = await getDatabase(eva, id);
+    const group = schema.properties.find(p => p.id === schema.board!.groupProperty)!;
+    const [active, archive] = group.options!;
+    const hidden = { ...active, id: "verstoptegroep", name: "Verborgen" };
+    group.options = [active, { ...archive, archive: true }, hidden];
+    await saveSchema(eva, id, schema);
+    await sharePage(eva, id, tom.id, "read");
+    await setBoardRule(eva, id, { targetType: "group", targetId: hidden.id, viewers: [eva.id], editors: null });
+    for (const g of [active, active, archive, archive, archive, hidden]) {
+      await createRow(eva, id, { title: g.name, props: { [group.id]: g.id } });
+    }
+    for (const viewer of [tom, eva]) {
+      for (const lazyArchive of [true, false]) {
+        const data = await getDatabase(viewer, id, { lazyArchive });
+        const delta = await getDatabaseChanges(viewer, id, data.cursor!, { lazyArchive });
+        expect(delta.total).toBe(data.rows.length);
+        expect(delta.total).toBe((lazyArchive ? 2 : 5) + Number(viewer === eva));
+        expect(delta.archived).toEqual(lazyArchive ? { [archive.id]: 3 } : undefined);
+        if (viewer === tom) expect(delta.rows.some(r => r.title === hidden.name)).toBe(false);
+      }
+    }
+  });
+
   it("geeft gewijzigde, nieuwe en verwijderde rijen, en het totaal", async () => {
     const start = await getDatabase(eva, boardId, { lazyArchive: true });
     await wait(10);
@@ -112,6 +140,29 @@ describe("alleen wijzigingen ophalen (R5)", () => {
     const fresh = await getDatabase(eva, boardId, { lazyArchive: true });
     expect(merged.rows.map((r) => r.id)).toEqual(fresh.rows.map((r) => r.id));
     expect(nieuw.id).toBeTruthy();
+  });
+
+  it("behoudt ongewijzigde rijen bij overlap, ook bij nieuwe reacties en voorbeelden", async () => {
+    const start = await getDatabase(eva, boardId, { lazyArchive: true });
+    const data = { ...start, previews: {} };
+    const row = start.rows[0];
+    const change = {
+      cursor: "volgende", total: data.rows.length, rows: [structuredClone(row)], removed: [],
+      schemaChanged: false, commentCounts: {}, archived: { ...start.board?.archived },
+    };
+    const overlap = applyChanges(data, change)!;
+    expect(overlap.cursor).toBe("volgende");
+    for (const key of ["rows", "related", "previews", "commentCounts", "board"] as const) {
+      expect(overlap[key]).toBe(data[key]);
+    }
+    const comments = applyChanges(data, { ...change, commentCounts: { [row.id]: 2 }, previews: { [row.id]: "Tekst" } })!;
+    expect(comments.rows).toBe(data.rows);
+    expect(comments.commentCounts?.[row.id]).toBe(2);
+    expect(comments.previews?.[row.id]).toBe("Tekst");
+    expect(applyChanges(comments, change)?.commentCounts?.[row.id]).toBeUndefined();
+    expect(data.commentCounts?.[row.id]).toBeUndefined();
+    const edit = applyChanges(data, { ...change, rows: [{ ...row, props: { ...row.props, extra: true } }] });
+    expect(edit?.rows[0].props.extra).toBe(true);
   });
 
   it("volgt de volgorde na verplaatsen", async () => {

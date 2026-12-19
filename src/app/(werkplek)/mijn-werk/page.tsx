@@ -1,4 +1,6 @@
-import { myFinishedWork, myTasks } from "@/lib/databases";
+import { listSnapshot } from "@/lib/list-snapshot";
+import { myWorkOverview } from "@/lib/databases";
+import { pendingReturn } from "@/lib/return-summary";
 import { getDayPlan } from "@/lib/day-plan";
 import { localParts } from "@/lib/automation-model";
 import { unreadCountCached } from "@/lib/notifications";
@@ -18,21 +20,22 @@ export default async function MyWorkPage() {
   const user = await requireUser();
   const now = new Date();
   const local = localParts(now);
-  const [tasks, finished, plan, unread, sidebar, recent, updates] = await Promise.all([
-    myTasks(user),
-    myFinishedWork(user, 14).catch(() => []),
+  const [{ tasks, finished }, plan, unread, sidebar, recent, updates, departure] = await Promise.all([
+    myWorkOverview(user),
     getDayPlan(user),
     unreadCountCached(user),
     getSidebar(user),
     recentPages(user, 6),
     myRecentUpdates(user, 6).catch(() => []),
+    pendingReturn(user),
   ]);
   const firstTeam = sidebar.teamSpaces[0];
   const teamHref = firstTeam ? `/ruimte/${firstTeam.space.id}` : "/borden";
   return (
     <MyWork
-      initial={tasks}
-      initialFinished={finished}
+      initial={listSnapshot(tasks)}
+      departure={departure}
+      initialFinished={listSnapshot(finished ?? [])}
       initialPlan={plan}
       today={local.day}
       hour={Number(local.time.slice(0, 2))}

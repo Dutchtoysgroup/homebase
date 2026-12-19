@@ -5,21 +5,24 @@
  * Komt er een database bij of gaat er een weg, dan wordt de verbinding opnieuw geopend met de nieuwe lijst.
  *
  * Werkt de verbinding niet (geen toegang, server zonder live, een proxy die het blokkeert), dan merkt `useDatabase`
- * dat via `liveConnected()` en vraagt het zelf af en toe naar wijzigingen.
+ * dat via `liveConnected(id)` en vraagt het zelf af en toe naar wijzigingen.
  */
 type Fn = () => void;
 
 const subs = new Map<string, Set<Fn>>();
+const placementSubs = new Map<string, Set<Fn>>();
 let source: EventSource | null = null;
 let openKey = "";
 let reopenTimer: ReturnType<typeof setTimeout> | null = null;
-let connected = false;
+const connected = new Set<string>();
 let seenReady = false;
 
-export const liveConnected = () => connected;
+export const liveConnected = (databaseId: string) => connected.has(databaseId);
 
 function notifyAll() {
-  for (const set of subs.values()) for (const fn of set) fn();
+  for (const listeners of [subs, placementSubs]) {
+    for (const set of listeners.values()) for (const fn of set) fn();
+  }
 }
 
 function open() {
@@ -29,25 +32,32 @@ function open() {
   if (key === openKey && source && source.readyState !== EventSource.CLOSED) return;
   source?.close();
   source = null;
-  connected = false;
+  connected.clear();
   openKey = key;
   seenReady = false;
   if (!ids.length || typeof EventSource === "undefined") return;
   const es = new EventSource(`/api/live?${ids.map((id) => `db=${id}`).join("&")}`);
   source = es;
-  es.addEventListener("ready", () => {
-    connected = true;
+  es.addEventListener("ready", (event) => {
+    if (source !== es) return;
+    // De server kan databases overslaan (rechten of limiet). Houd daarvoor de terugval op pollen aan.
+    connected.clear();
+    for (const id of (event as MessageEvent<string>).data.split(",")) connected.add(id);
     // Na een onderbreking kan er iets gemist zijn: iedereen haalt even de wijzigingen op.
     if (seenReady) notifyAll();
     seenReady = true;
   });
-  es.addEventListener("change", (e) => {
-    for (const fn of subs.get((e as MessageEvent<string>).data) ?? []) fn();
-  });
+  for (const [event, listeners] of [["change", subs], ["placements", placementSubs]] as const) {
+    es.addEventListener(event, (e) => {
+      if (source !== es) return;
+      for (const fn of listeners.get((e as MessageEvent<string>).data) ?? []) fn();
+    });
+  }
   es.onerror = () => {
-    connected = false;
+    if (source !== es) return;
+    connected.clear();
     // Dicht (bijvoorbeeld 401 of 404): de browser probeert het niet zelf opnieuw. Over een minuut nog eens.
-    if (es.readyState === EventSource.CLOSED && source === es) {
+    if (es.readyState === EventSource.CLOSED) {
       openKey = "";
       reopenTimer ??= setTimeout(open, 60_000);
     }
@@ -73,5 +83,16 @@ export function watchDatabase(databaseId: string, fn: Fn): () => void {
       subs.delete(databaseId);
       scheduleOpen();
     }
+  };
+}
+
+/** Lift mee op de bestaande verbinding van het bord. */
+export function watchPlacements(boardId: string, fn: Fn): () => void {
+  let set = placementSubs.get(boardId);
+  if (!set) placementSubs.set(boardId, (set = new Set()));
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+    if (!set.size) placementSubs.delete(boardId);
   };
 }

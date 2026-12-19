@@ -74,7 +74,7 @@ const filterSchema = z.object({
 });
 export type Filter = z.infer<typeof filterSchema>;
 
-const sortSchema = z.object({ property: id, dir: z.enum(["asc", "desc"]) });
+export const sortSchema = z.object({ property: id, subitemProperty: id.optional(), dir: z.enum(["asc", "desc"]) });
 export type Sort = z.infer<typeof sortSchema>;
 
 const formSchema = z.object({

@@ -3,6 +3,24 @@ import { statusDueProperty } from "@/lib/notes-model";
 
 /** Vaste waarden en kleine hulpjes van het bord (zonder React), gedeeld door de onderdelen in deze map. */
 
+export const LARGE = 25; // Grotere groepen hebben een eigen verticale schuifbalk.
+
+/** Ook vijftig kleine groepen vormen samen een groot bord. Schat de ruimte voor de kop en
+ * invoerregel mee. Bij weinig resultaten staan alle treffers meteen in de pagina, ook onderaan. */
+export function deferredTables(groups: string[], rows: Map<string, Row[]>, collapsed: Set<string>, regrouped: boolean) {
+  const count = (id: string) => rows.get(id)?.length ?? 0;
+  const total = groups.reduce((sum, id) => sum + count(id), 0);
+  const defer = new Set<string>();
+  let space = 0;
+  for (const id of groups) {
+    const n = count(id);
+    if ((regrouped && !n) || collapsed.has(regrouped ? `rg-${id}` : id)) continue;
+    if (space >= 20 && (total > LARGE || (!n && groups.length > 8))) defer.add(id);
+    space += 3 + n;
+  }
+  return defer;
+}
+
 export const DRAG = "application/x-homebase-item";
 
 /** Hoe er nu op deze kolom gesorteerd wordt (alleen de eerste sortering telt, zoals het pijltje in de kop laat zien). */
@@ -16,7 +34,7 @@ export function sortDir(sorts: Sort[], property: string): Sort["dir"] | null {
  */
 export function nextHeaderSort(sorts: Sort[], property: string): Sort[] {
   const dir = sortDir(sorts, property);
-  if (dir === "asc") return [{ property, dir: "desc" }];
+  if (dir === "asc") return [{ ...sorts[0]!, property, dir: "desc" }];
   if (dir === "desc") return [];
   return [{ property, dir: "asc" }];
 }

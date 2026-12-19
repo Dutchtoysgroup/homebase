@@ -5,7 +5,7 @@ import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { saveUpload } from "@/lib/files";
 import { listNotifications } from "@/lib/notifications";
 import { runTool } from "@/lib/api/tools";
-import { commentExcerpt, commentPlain, parseComment, toggleList, wrapSelection } from "@/lib/comment-format";
+import { pastedFiles, commentExcerpt, commentPlain, parseComment, toggleList, wrapSelection } from "@/lib/comment-format";
 
 /** 4.5: opmaak en bijlagen in updates. */
 
@@ -101,4 +101,47 @@ describe("bijlagen", () => {
     const listed = (await runTool(ann, "list_comments", { pageId: page })) as { threads: { id: string; attachments: string[] }[] };
     expect(listed.threads.find((x) => x.id === r.id)!.attachments).toHaveLength(1);
   });
+});
+
+it("leest een geplakte screenshot ook via items en voegt hem maar één keer toe (#53)", () => {
+  const file = new File(["test"], "foto.png", { type: "image/png" });
+  const clipboard = { files: [], items: [{ kind: "file", getAsFile: () => file }] } as unknown as DataTransfer;
+  expect(pastedFiles(clipboard)).toEqual([file]);
+  expect(pastedFiles({ ...clipboard, files: [file] as unknown as FileList })).toEqual([file]);
+});
+
+it("deelt alleen gekozen bijlagen en geen toegang tot de bronnotitie (#61)", async () => {
+  const { addNote } = await import("@/lib/notes");
+  const { readUpload } = await import("@/lib/files");
+  const note = await addNote(ann, { title: "Notitie bij de campagne" });
+  const a = await saveUpload(ann, note.id, png());
+  const b = await saveUpload(ann, note.id, png());
+  const { writeContent } = await import("@/lib/api/content");
+  await writeContent(ann, note.id, { mode: "replace", markdown: "Voorbeeld\n\n![foto](" + a.url + ")" });
+  const before = await runTool(ann, "preview_note_update", { noteId: note.id }) as { body: string; files: { id: string }[] };
+  expect(before.body).toContain("Voorbeeld");
+  expect(before.files.map(f => f.id)).toEqual([a.id]);
+  const copyFromNote = { noteId: note.id, fileIds: [a.id] };
+  await expect(addComment(cas, page, { body: "", copyFromNote })).rejects.toThrow();
+  const c = await addComment(ann, page, { body: before.body, copyFromNote });
+  const copy = (await listComments(cas, page)).threads.find(x => x.id === c.id)!;
+  expect(copy.attachments).toHaveLength(1);
+  expect((await readUpload(cas, copy.attachments[0]!.split("/")[0]!)).data.toString()).toBe("png");
+  for (const file of [a, b]) await expect(readUpload(cas, file.id)).rejects.toThrow();
+});
+
+it("bewaart een screenshot privé en plaatst alleen op uitdrukkelijk verzoek een update", async () => {
+  const { readContent } = await import("@/lib/api/content");
+  const imageBase64 = Buffer.from([137,80,78,71,13,10,26,10]).toString("base64");
+  const save = (target: string, itemId?: string) => runTool(ann, "quick_capture", { target, itemId, text: "Nieuwe foto", imageBase64 }) as Promise<{ id: string }>;
+  const note = await save("note");
+  expect((await readContent(ann, note.id)).markdown).toContain("/api/files/");
+  await expect(readContent(cas, note.id)).rejects.toThrow();
+  const todo = await save("todo");
+  expect((await readContent(ann, todo.id)).markdown).toContain("/api/files/");
+  await expect(save("item")).rejects.toThrow();
+  await expect(save("item", page)).rejects.toThrow();
+  await expect(runTool(cas, "quick_capture", { target: "item", itemId: note.id, text: "Test" })).rejects.toThrow();
+  const update = await save("item", todo.id);
+  expect((await listComments(ann, todo.id)).threads.find(c => c.id === update.id)?.attachments).toHaveLength(1);
 });

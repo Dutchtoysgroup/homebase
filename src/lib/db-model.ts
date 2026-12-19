@@ -6,7 +6,7 @@
  * Elke rij is een pagina (kind "row") onder de database, met waarden per veld-id in `props`.
  * De titel van een rij is de paginatitel; die is geen apart veld.
  */
-import type { DbSchema, Filter, FormConfig, Option, Property, View } from "./db-validation";
+import type { DbSchema, Filter, FormConfig, Option, Property, Sort, View } from "./db-validation";
 export type { DbSchema, Filter, FormConfig, Option, Property, Sort, View } from "./db-validation";
 
 // ---------------------------------------------------------------------------------------------
@@ -499,6 +499,31 @@ export function dayOf(value: PropValue): string | null {
   const v = value as DateValue | null;
   return v && typeof v === "object" && "start" in v ? v.start.slice(0, 10) : null;
 }
+/** Verdeel de rijen één keer over de zichtbare kalenderdagen, in de volgorde van de weergave.
+ * Een periode kan vóór het scherm beginnen en ook over verborgen weekenddagen lopen. */
+export function calendarItems(rows: Row[], property: string, days: string[]) {
+  const byDay = new Map(days.map(day => [day, [] as Row[]]));
+  let undated = 0;
+  for (const row of rows) {
+    const value = row.props[property] as DateValue | null;
+    const start = dayOf(value);
+    if (!start) {
+      undated++;
+      continue;
+    }
+    const end = value?.end?.slice(0, 10) || start;
+    if (end === start) {
+      byDay.get(start)?.push(row);
+    } else {
+      for (const day of days) {
+        if (day > end) break;
+        if (day >= start) byDay.get(day)!.push(row);
+      }
+    }
+  }
+  return { byDay, undated };
+}
+
 /** Maandag van de week waarin `day` valt. */
 export function weekStart(day: string): string {
   const [y, m, d] = day.split("-").map(Number);
@@ -806,6 +831,34 @@ export function applyView(rows: Row[], view: View, schema: DbSchema, ctx: Contex
   return sorted.map(({ row }) => row);
 }
 
+/** Sorteer binnen elk hoofditem. Eigen subitemkolommen hebben andere id’s dan hun tegenhanger. */
+export function subitemSorts(schema: DbSchema, sorts: Sort[]): Sort[] {
+  return sorts.flatMap((sort) => {
+    const field = sort.subitemProperty;
+    if (field && (field === "title" || schema.properties.some(p => p.id === field && columnFits(p, true)))) {
+      return [{ property: field, dir: sort.dir }];
+    }
+    if (sort.property === "title") return [sort];
+    const p = schema.properties.find((c) => c.id === sort.property);
+    if (!p) return [];
+    if (columnFits(p, true)) return [sort];
+    const candidates = schema.properties.filter((c) => c.level === "subitem" && c.type === p.type);
+    const match = candidates.find((c) => c.name.trim().toLowerCase() === p.name.trim().toLowerCase())
+      ?? (candidates.length === 1 && ["status", "date", "person"].includes(p.type) ? candidates[0] : undefined);
+    return match ? [{ ...sort, property: match.id }] : [];
+  });
+}
+
+export function sortedSubitems(rows: Row[], prop: Property | null, schema: DbSchema, view: View, ctx: Context) {
+  const map = subitemsOf(rows, prop);
+  const sorts = subitemSorts(schema, view.sorts);
+  if (sorts.length) {
+    const childView = { ...view, sorts, filters: [] };
+    for (const [id, children] of map) map.set(id, applyView(children, childView, schema, ctx));
+  }
+  return map;
+}
+
 export interface Group {
   /** Optie-id, gebruiker-id, "true"/"false", of "" voor "leeg". */
   key: string;
@@ -920,7 +973,8 @@ export function withoutProperties(schema: DbSchema, ids: Iterable<string>): DbSc
     views: schema.views.map((v) => ({
       ...v,
       filters: v.filters.filter((f) => !gone.has(f.property)),
-      sorts: v.sorts.filter((x) => !gone.has(x.property)),
+      sorts: v.sorts.filter((x) => !gone.has(x.property)).map(s =>
+        s.subitemProperty && gone.has(s.subitemProperty) ? { property: s.property, dir: s.dir } : s),
       ...(v.colorRules ? { colorRules: v.colorRules.filter((r) => !gone.has(r.property)) } : {}),
       ...(v.groupBy && gone.has(v.groupBy) ? { groupBy: null } : {}),
       ...(v.dateProperty && gone.has(v.dateProperty) ? { dateProperty: null } : {}),
