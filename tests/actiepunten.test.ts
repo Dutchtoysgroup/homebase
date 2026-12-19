@@ -30,13 +30,15 @@ describe("één actiepunt", () => {
     const r = await createActionItem(ik, notitie, { text: "Offerte opvragen morgen" });
     expect(r).toMatchObject({ kind: "todo", title: "Offerte opvragen" });
     const [chip] = await taskChips(ik, [r.id]);
-    expect(chip).toMatchObject({ title: "Offerte opvragen", done: false });
+    expect(chip).toMatchObject({
+      title: "Offerte opvragen", done: false, database: { id: r.databaseId, title: r.databaseTitle },
+    });
     expect(chip.missing).toBeFalsy();
   });
 
   it("met een bord en een collega: een item met eigenaar", async () => {
     const r = await createActionItem(ik, notitie, { text: "Banner maken ", people: [collega.id], pages: [notitie, bord] });
-    expect(r).toMatchObject({ kind: "item", databaseId: bord, title: "Banner maken" });
+    expect(r).toMatchObject({ kind: "item", databaseId: bord, databaseTitle: `Campagnes ${stamp}`, title: "Banner maken" });
     const data = await getDatabase(ik, bord);
     const person = data.schema.properties.find((p) => p.type === "person")!;
     expect(data.rows.find((x) => x.id === r.id)!.props[person.id]).toEqual([collega.id]);

@@ -1,6 +1,7 @@
 import "server-only";
 import * as Y from "yjs";
 import { and, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
 import { AccessError, batchPageAccess, getPageAccess, visibleTaskRows, type CurrentUser } from "./access";
@@ -39,9 +40,8 @@ async function writableDatabase(user: CurrentUser, pageId: string) {
   try {
     const access = await getPageAccess(user, pageId);
     if (access.page.kind !== "database" || access.page.deletedAt || !can.edit(access.level)) return null;
-    const [row] = await db.select({ schema: pages.dbSchema, title: pages.title }).from(pages).where(eq(pages.id, pageId));
-    const parsed = dbSchemaSchema.safeParse(row?.schema);
-    return parsed.success ? { id: pageId, title: row!.title, schema: parsed.data } : null;
+    const parsed = dbSchemaSchema.safeParse(access.page.dbSchema);
+    return parsed.success ? { id: pageId, title: access.page.title, schema: parsed.data } : null;
   } catch {
     return null;
   }
@@ -72,9 +72,10 @@ export async function createActionItem(user: CurrentUser, sourcePageId: string |
       const priority = PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag";
       await notes.updateNote(user, { id: row.id, priority }).catch(() => {});
     }
-    const [db0] = await db.select({ id: pages.parentId }).from(pages).where(eq(pages.id, row.id));
-    const [parent] = db0?.id ? await db.select({ title: pages.title }).from(pages).where(eq(pages.id, db0.id)) : [];
-    return { id: row.id, title, kind: "todo", databaseId: db0?.id ?? "", databaseTitle: parent?.title ?? "To Do" };
+    const list = alias(pages, "list");
+    const [parent] = await db.select({ id: pages.parentId, title: list.title }).from(pages)
+      .leftJoin(list, eq(list.id, pages.parentId)).where(eq(pages.id, row.id));
+    return { id: row.id, title, kind: "todo", databaseId: parent?.id ?? "", databaseTitle: parent?.title ?? "To Do" };
   }
 
   const schema = schemaForLevel(board.schema, false);
