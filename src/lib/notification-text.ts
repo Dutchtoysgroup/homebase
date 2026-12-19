@@ -1,4 +1,5 @@
 import type { NotificationItem } from "./notifications";
+import { t } from "./teksten";
 
 /**
  * Meldingen als gewone tekst en een adres, voor de desktop-apps (systeemmeldingen en het menubalk-icoon). Het
@@ -23,6 +24,44 @@ export function excerpt(n: Pick<NotificationItem, "details">): string | null {
   return typeof n.details?.excerpt === "string" && n.details.excerpt ? n.details.excerpt : null;
 }
 
+/**
+ * Herinneringen (IB-12): een zelfgezette herinnering ("set"), of de deadline van vandaag of morgen. Eén bron voor het
+ * belletje, de Inbox, de desktop-apps, push en mail, zodat een zelfgezette herinnering nergens "Morgen is de
+ * deadline" heet.
+ */
+export type ReminderKind = "zelf" | "vandaag" | "morgen";
+
+export function reminderKind(details: NotificationItem["details"]): ReminderKind {
+  if (details?.when === "set") return "zelf";
+  return details?.when === "today" ? "vandaag" : "morgen";
+}
+
+/** "20 dec" uit "2026-12-20" (of een tijdstip): de deadline bij een zelfgezette herinnering. */
+function dueLabel(due: unknown): string | null {
+  if (typeof due !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(due)) return null;
+  return new Date(`${due.slice(0, 10)}T12:00:00Z`).toLocaleDateString("nl-NL", { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/** Wat na de paginatitel komt: de deadline (zelfgezet, "deadline 20 dec") of het tijdstip ("09:00"), of niets. */
+function reminderExtra(details: NotificationItem["details"]): string | null {
+  if (reminderKind(details) === "zelf") {
+    const due = dueLabel(details?.due);
+    return due ? t("melding.herinnering.deadline", { datum: due }) : null;
+  }
+  return details?.time ? String(details.time) : null;
+}
+
+/**
+ * De zin bij een herinnering in stukken rond de paginatitel, zodat het belletje en de Inbox die vet kunnen zetten.
+ * `extra` is de deadline of het tijdstip, om tussen haakjes achter de zin te zetten.
+ */
+export function reminderSentence(n: Pick<NotificationItem, "details">): { voor: string; na: string; extra: string | null } {
+  const kind = reminderKind(n.details);
+  const zin = t(kind === "zelf" ? "melding.herinnering.zelf" : kind === "vandaag" ? "melding.herinnering.vandaag" : "melding.herinnering.morgen");
+  const [voor, na = ""] = zin.split("{pagina}");
+  return { voor, na, extra: reminderExtra(n.details) };
+}
+
 export function notificationText(n: NotificationItem): { title: string; body: string } {
   const who = n.actorName ?? "Iemand";
   const page = n.pageTitle ?? "een pagina waar je niet (meer) bij kunt";
@@ -33,9 +72,13 @@ export function notificationText(n: NotificationItem): { title: string; body: st
         : { title: `${who} noemde je`, body: `In ${page}` };
     case "change":
       return { title: `${who} wijzigde ${page}`, body: Array.isArray(n.details?.fields) ? (n.details.fields as string[]).join(", ") : page };
-    case "reminder":
-      if (n.details?.when === "set") return { title: "Herinnering", body: `${page}${n.details?.due ? ` · deadline ${String(n.details.due).slice(0, 10)}` : ""}` };
-      return { title: n.details?.when === "today" ? "Deadline vandaag" : "Deadline morgen", body: `${page}${n.details?.time ? ` om ${String(n.details.time)}` : ""}` };
+    case "reminder": {
+      const kind = reminderKind(n.details);
+      const extra = reminderExtra(n.details);
+      const title = t(kind === "zelf" ? "melding.herinnering.titelZelf" : kind === "vandaag" ? "melding.herinnering.titelVandaag" : "melding.herinnering.titelMorgen");
+      if (!extra) return { title, body: page };
+      return { title, body: kind === "zelf" ? `${page} · ${extra}` : `${page} ${t("melding.herinnering.om", { tijd: extra })}` };
+    }
     case "comment":
       return { title: n.details?.reply ? `${who} antwoordde in ${page}` : `${who} schreef een update bij ${page}`, body: excerpt(n) ?? page };
     case "share": {
@@ -66,9 +109,10 @@ export function notificationLine(n: NotificationItem): string {
       return `${who} noemde je in ${page}`;
     case "change":
       return `${who} wijzigde ${page}`;
-    case "reminder":
-      if (n.details?.when === "set") return `Herinnering: ${page}`;
-      return `${n.details?.when === "today" ? "Vandaag" : "Morgen"} deadline: ${page}`;
+    case "reminder": {
+      const kind = reminderKind(n.details);
+      return t(kind === "zelf" ? "melding.herinnering.zelf" : kind === "vandaag" ? "melding.herinnering.regelVandaag" : "melding.herinnering.regelMorgen", { pagina: page });
+    }
     case "comment":
       return n.details?.reply ? `${who} antwoordde in ${page}` : `${who} schreef een update bij ${page}`;
     case "share":

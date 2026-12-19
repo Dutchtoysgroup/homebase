@@ -1806,6 +1806,22 @@ const nl = {
   "product.fout": "Fout",
   "product.afronding": "Afronding",
   "product.variant": "Andere variant",
+  // Batch 1C (docs/ux-visie.md 6.A, besluiten 5 en 6): kleine fouten, focus en verouderde teksten
+  "melding.herinnering.zelf": "Herinnering: {pagina}",
+  "melding.herinnering.vandaag": "Vandaag is de deadline van {pagina}",
+  "melding.herinnering.morgen": "Morgen is de deadline van {pagina}",
+  "melding.herinnering.titelZelf": "Herinnering",
+  "melding.herinnering.titelVandaag": "Deadline vandaag",
+  "melding.herinnering.titelMorgen": "Deadline morgen",
+  "melding.herinnering.regelVandaag": "Vandaag deadline: {pagina}",
+  "melding.herinnering.regelMorgen": "Morgen deadline: {pagina}",
+  "melding.herinnering.deadline": "deadline {datum}",
+  "melding.herinnering.om": "om {tijd}",
+  "werkplek.naarInhoud": "Naar de inhoud",
+  "slash.bord.titel": "Bord",
+  "slash.bord.uitleg": "Items in groepen met eigenaar, status en datum, zoals in Monday",
+  "slash.leegBord.titel": "Leeg bord",
+  "slash.leegBord.uitleg": "Een bord zonder kolommen: je kiest zelf wat erin komt",
 } as const;
 
 export type TekstKey = keyof typeof nl;
