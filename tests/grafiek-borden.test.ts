@@ -54,6 +54,24 @@ describe("grafiek over borden (puur)", () => {
     expect(boardsWithout([A, B, C], cfg)).toEqual(["Notities"]);
   });
 
+  it("telt bij statusgroepen alleen hoofditems en houdt nul en ontbrekende getallen uit elkaar", () => {
+    const schema = {
+      ...schemaA,
+      properties: [
+        { id: "parent", name: "Hoofditem", type: "relation", subitems: true, relation: { databaseId: A.id } },
+        { ...status("sub", [["a1", "Klaar", "done"]]), level: "subitem" },
+        ...schemaA.properties,
+      ],
+    } as DbSchema;
+    const rows = [
+      row("p", { sa: "a1", ua: 0 }), row("q", { sa: "a1", ua: 8 }), row("r", { sa: "a1" }),
+      row("s", { sub: "a1", ua: 50, parent: ["p"] }), row("t", { ua: 1 }),
+    ];
+    const result = chartData(rows, schema, { groupBy: BY_STATUS_GROUP, metric: "avg:ua", onlyOpen: false });
+    expect(result.total).toBe(3);
+    expect(result.points.map((p) => [p.label, p.value])).toEqual([["Te doen", 4], ["Geen status", 1]]);
+  });
+
   it("één bord werkt zoals voorheen", () => {
     const { points } = chartData(A.rows, schemaA, { groupBy: "sa", metric: "count", onlyOpen: false });
     expect(points.map((p) => [p.label, p.value])).toEqual([["Te doen", 1], ["Bezig", 1], ["Klaar", 1]]);

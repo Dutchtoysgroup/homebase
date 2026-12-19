@@ -88,8 +88,15 @@ const add = (a: Tally, b: Tally): Tally => ({ sum: a.sum + b.sum, n: a.n + b.n }
 function tally(rows: Row[], metric: string, prop: Property | undefined): Tally {
   if (metric === "count") return { sum: rows.length, n: rows.length };
   if (!prop) return EMPTY;
-  const nums = rows.map((r) => r.props[prop.id]).filter((v): v is number => typeof v === "number");
-  return { sum: nums.reduce((a, b) => a + b, 0), n: nums.length };
+  let sum = 0, n = 0;
+  for (const row of rows) {
+    const v = row.props[prop.id];
+    if (typeof v === "number") {
+      sum += v;
+      n++;
+    }
+  }
+  return { sum, n };
 }
 
 function valueOf(t: Tally, metric: string): number {
@@ -106,12 +113,6 @@ function rowsFor(src: ChartSource, groupProp: Property | undefined, onlyOpen: bo
   const hasLevels = src.schema.properties.some((p) => p.type === "relation" && p.subitems);
   const rows = hasLevels ? src.rows.filter((r) => isSubitemRow(src.schema, r.props) === sub) : src.rows;
   return onlyOpen ? rows.filter((r) => isRowOpen(src.schema, r.props)) : rows;
-}
-
-/** De statusgroep van een rij (van de statuskolom op het niveau van de rij). */
-function statusGroupOfRow(schema: DbSchema, row: Row): StatusGroup | null {
-  const status = firstOfType(schemaForLevel(schema, isSubitemRow(schema, row.props)), "status");
-  return statusGroupOf(status, row.props[status?.id ?? ""] ?? null);
 }
 
 /** Grafiek over een of meer borden. Bij één bord precies zoals voorheen. */
@@ -139,14 +140,24 @@ export function chartDataMulti(sources: ChartSource[], cfg: ChartConfig): { poin
     if (baseGroup && !groupProp) return;
     if (baseMetric && !metricProp) return;
     const rows = rowsFor(src, groupProp, cfg.onlyOpen);
-    total = add(total, tally(rows, cfg.metric, metricProp));
+    const boardTotal = tally(rows, cfg.metric, metricProp);
+    total = add(total, boardTotal);
     if (cfg.groupBy === BY_BOARD) {
-      put(src.id || String(i), src.title || "Naamloos", boardColor(i), i, tally(rows, cfg.metric, metricProp), i);
+      put(src.id || String(i), src.title || "Naamloos", boardColor(i), i, boardTotal, i);
     } else if (cfg.groupBy === BY_STATUS_GROUP) {
+      // Deze groepering heeft geen subitemkolom, dus rowsFor levert alleen hoofditems.
+      const status = firstOfType(schemaForLevel(src.schema, false), "status");
+      const groups = new Map<StatusGroup | null, Row[]>();
+      for (const row of rows) {
+        const group = status ? statusGroupOf(status, row.props[status.id] ?? null) : null;
+        const list = groups.get(group);
+        if (list) list.push(row);
+        else groups.set(group, [row]);
+      }
       const order = ["todo", "doing", "done", "closed"];
       for (const g of [...order, null] as (StatusGroup | null)[]) {
-        const part = rows.filter((r) => statusGroupOfRow(src.schema, r) === g);
-        if (!part.length) continue;
+        const part = groups.get(g);
+        if (!part) continue;
         put(g ?? "", g ? STATUS_GROUP_LABELS[g] : "Geen status", g ? STATUS_COLORS[g] : "gray", i, tally(part, cfg.metric, metricProp), g ? order.indexOf(g) : 99);
       }
     } else if (groupProp) {
