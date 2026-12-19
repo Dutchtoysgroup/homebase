@@ -1622,15 +1622,32 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
     const ref = sub ? r.props?.[sub.id] : null;
     if (Array.isArray(ref) && typeof ref[0] === "string") parentOfRow.set(r.id, ref[0]);
   }
+  // Vaak staat een hoofditem al in de toewijzingen. Hergebruik het binnen dit
+  // verzoek, ook voor de titel. De zichtbaarheid van die titel toetsen we apart.
+  type Parent = Pick<TaskRow, "title" | "db_id" | "props">;
+  let parents: Map<string, Parent> | undefined;
+  async function loadParents(ids: Iterable<string>) {
+    parents ??= new Map(rows.map((r) => [r.id, r]));
+    const missing = [...new Set(ids)].filter((id) => !parents!.has(id));
+    if (missing.length) {
+      const found = await db
+        .select({ id: pages.id, title: pages.title, props: pages.props, parentId: pages.parentId })
+        .from(pages)
+        .where(and(inArray(pages.id, missing), isNull(pages.deletedAt)));
+      for (const f of found) if (f.parentId) {
+        parents.set(f.id, { db_id: f.parentId, title: f.title, props: f.props as Props | null });
+      }
+    }
+    return parents;
+  }
   const parentGroup = new Map<string, string | null>();
   if (parentOfRow.size) {
-    const found = await db
-      .select({ id: pages.id, props: pages.props, parentId: pages.parentId })
-      .from(pages)
-      .where(and(inArray(pages.id, [...new Set(parentOfRow.values())]), isNull(pages.deletedAt)));
-    for (const f of found) {
-      const scope = f.parentId ? scopes.get(f.parentId) : undefined;
-      if (scope?.schema.board) parentGroup.set(f.id, groupOf(scope.schema, (f.props as Props | null) ?? {}) || null);
+    const found = await loadParents(parentOfRow.values());
+    for (const id of new Set(parentOfRow.values())) {
+      const f = found.get(id);
+      if (!f) continue;
+      const scope = scopes.get(f.db_id);
+      if (scope?.schema.board) parentGroup.set(id, groupOf(scope.schema, f.props) || null);
     }
   }
   const isArchivedRow = (r: TaskRow) => {
@@ -1720,13 +1737,14 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
   // Subitems: de naam van het hoofditem erbij, als je dat hoofditem mag zien (een afgeschermde groep blijft geheim).
   const parentIds = [...new Set(tasks.map((t) => t.parentId).filter((x): x is string => Boolean(x)))];
   if (parentIds.length) {
-    const parents = await db.select({ id: pages.id, title: pages.title, props: pages.props, parentId: pages.parentId, deletedAt: pages.deletedAt }).from(pages).where(inArray(pages.id, parentIds));
+    const found = await loadParents(parentIds);
     const titleOf = new Map<string, string>();
-    for (const pr of parents) {
-      if (pr.deletedAt || !pr.parentId) continue;
-      const scope = scopes.get(pr.parentId);
-      if (!scope || !canSeeRow(scope.schema, scope.perms, (pr.props as Props | null) ?? {})) continue;
-      titleOf.set(pr.id, pr.title);
+    for (const id of parentIds) {
+      const pr = found.get(id);
+      if (!pr) continue;
+      const scope = scopes.get(pr.db_id);
+      if (!scope || !canSeeRow(scope.schema, scope.perms, pr.props)) continue;
+      titleOf.set(id, pr.title);
     }
     for (const t of tasks) {
       if (!t.parentId) continue;
