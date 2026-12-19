@@ -263,7 +263,7 @@ function toRow(r: { id: string; title: string; props: unknown; createdAt: Date; 
 const previewText = sql<string>`left(regexp_replace(${pages.searchText}, '\\s+', ' ', 'g'), ${PREVIEW_CHARS})`;
 
 /** Alleen de groepswaarde is nodig voor canSeeRow. Houd het JSON-type intact. */
-function visibilityProps(schema: DbSchema) {
+export function visibilityProps(schema: DbSchema) {
   const group = groupPropertyOf(schema);
   return group
     ? sql<Props>`jsonb_build_object(${group.id}::text, ${pages.props} -> ${group.id}::text)`

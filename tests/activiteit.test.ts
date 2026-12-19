@@ -145,4 +145,16 @@ describe("activiteitenlog (server)", () => {
     await expect(listActivity(stranger, { databaseId: board })).rejects.toThrow();
     expect(await db.select().from(itemActivity).where(eq(itemActivity.databaseId, board))).not.toHaveLength(0);
   });
+
+  it("verbergt ook de oude wijzigingen zodra de groep van een item afgeschermd is", async () => {
+    const row = await createRow(ann, board, { title: "Andere groep" });
+    const group = schema.properties.find(p => p.id === c.groep)!.options![1]!.id;
+    await updateRow(ann, row.id, { props: { [c.groep]: group } });
+    const visible = async () => (await listActivity(bob, { databaseId: board })).filter(a => a.rowId === row.id);
+    expect(await visible()).toHaveLength(2);
+    await setBoardRule(ann, board, { targetType: "group", targetId: group, viewers: [ann.id], editors: null });
+    expect(await visible()).toEqual([]);
+    await expect(listActivity(bob, { rowId: row.id })).rejects.toThrow();
+    expect(await listActivity(ann, { rowId: row.id })).toHaveLength(2);
+  });
 });

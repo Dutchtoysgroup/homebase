@@ -115,8 +115,9 @@ export async function listActivity(user: CurrentUser, by: { rowId?: string; data
     databaseId = access.page.parentId;
   }
   if (!databaseId) throw new AccessError("Geef een item of een bord op.");
-  const { databaseScope } = await import("./databases");
+  const { databaseScope, visibilityProps } = await import("./databases");
   const { schema, perms, level } = await databaseScope(user, databaseId);
+  const checkGroups = perms.hiddenGroups.size > 0;
   const rows = await db
     .select({
       a: {
@@ -125,7 +126,7 @@ export async function listActivity(user: CurrentUser, by: { rowId?: string; data
         // Dit tijdstip is ook het startpunt voor de volgende pagina. Een Date verliest de microseconden.
         at: sql<string>`to_char(${itemActivity.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       },
-      title: pages.title, props: pages.props, deletedAt: pages.deletedAt,
+      title: pages.title, props: checkGroups ? visibilityProps(schema) : sql<null>`null`, deletedAt: pages.deletedAt,
     })
     .from(itemActivity)
     .leftJoin(pages, eq(pages.id, itemActivity.rowId))
@@ -136,9 +137,13 @@ export async function listActivity(user: CurrentUser, by: { rowId?: string; data
       ),
     )
     .orderBy(desc(itemActivity.at))
-    .limit(limit * 2);
+    .limit(checkGroups || perms.hiddenColumns.size ? limit * 2 : limit);
   const visible = rows.filter((r) => canSeeRow(schema, perms, (r.props as Props | null) ?? {}) && !(r.a.property && perms.hiddenColumns.has(r.a.property))).slice(0, limit);
-  const people = await names([...new Set([...visible.flatMap((r) => (r.a.actorId ? [r.a.actorId] : [])), ...peopleIn(visible.map((r) => r.a))])]);
+  // Een relatie bevat ook UUID's, maar voor die items tonen we alleen het aantal.
+  const personFields = new Set(schema.properties.filter(p => p.type === "person").map(p => p.id));
+  const authors = visible.flatMap(({ a }) => a.actorId ? [a.actorId] : []);
+  const mentioned = peopleIn(visible.flatMap(({ a }) => a.property && personFields.has(a.property) ? [a] : []));
+  const people = await names([...new Set([...authors, ...mentioned])]);
   const editable = can.edit(level);
   return visible.map(({ a, title, deletedAt }) => {
     const kind = a.kind as ActivityKind;
