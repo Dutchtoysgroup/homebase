@@ -1,6 +1,7 @@
 import "server-only";
 import { t } from "./teksten";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
@@ -111,6 +112,26 @@ function groupResolver(schema: DbSchema, databaseId: string, known: Map<string, 
     const parent = parentId ? known.get(parentId) : null;
     return str(parent?.[gp]) ?? str(props?.[gp]) ?? "";
   };
+}
+
+const hoofditem = alias(pages, "hoofditem");
+
+/** Dezelfde voorrang als groupResolver. Koppel alleen aan een actief hoofditem
+ * op dit bord. Een oude of ongeldige verwijzing valt terug op de eigen groep. */
+function rowGroups(databaseId: string, schema: DbSchema) {
+  const gp = schema.board!.groupProperty;
+  const sub = subitemProperty(schema, databaseId);
+  const value = (props: typeof pages.props | typeof hoofditem.props) =>
+    sql`CASE WHEN jsonb_typeof(${props} -> ${gp}) = 'string' THEN ${props} ->> ${gp} END`;
+  const own = value(pages.props);
+  const ref = sub && sql`${pages.props} -> ${sub.id}`;
+  const join = ref && and(
+    eq(hoofditem.parentId, databaseId), eq(hoofditem.kind, "row"), isNull(hoofditem.deletedAt),
+    sql`jsonb_typeof(${ref}) = 'array' AND jsonb_typeof(${ref} -> 0) = 'string'`,
+    sql`${hoofditem.id}::text = ${ref} ->> 0`,
+  );
+  const group = join ? sql<string>`coalesce(${value(hoofditem.props)}, ${own}, '')` : sql<string>`coalesce(${own}, '')`;
+  return { group, join };
 }
 
 type GroupIndex = Map<string, Props | null> | { group: string | null; n: number }[];
@@ -271,11 +292,12 @@ function toRow(r: { id: string; title: string; props: unknown; createdAt: Date; 
   };
 }
 
-async function rowsOf(databaseId: string) {
-  return db
-    .select(rowColumns)
-    .from(pages)
-    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+async function rowsOf(databaseId: string, filter?: { schema: DbSchema; groupId: string }) {
+  const groups = filter && rowGroups(databaseId, filter.schema);
+  const query = db.select(rowColumns).from(pages);
+  return (groups?.join ? query.leftJoin(hoofditem, groups.join) : query)
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt),
+      groups && filter ? eq(groups.group, filter.groupId) : undefined))
     .orderBy(asc(pages.position), asc(pages.createdAt));
 }
 
@@ -595,12 +617,12 @@ export async function getGroupRows(user: CurrentUser, databaseId: string, groupI
   const fullSchema = parseSchema(access.page);
   const gp = fullSchema.board?.groupProperty;
   if (!gp) throw new AccessError("Dit is geen bord.");
-  const [{ perms }, allRaw] = await Promise.all([boardPerms(user, databaseId, fullSchema, access.level), rowsOf(databaseId)]);
+  const [{ perms }, raw] = await Promise.all([
+    boardPerms(user, databaseId, fullSchema, access.level),
+    rowsOf(databaseId, { schema: fullSchema, groupId }),
+  ]);
   if (!perms.manage && perms.hiddenGroups.has(groupId)) return { rows: [] as Row[], commentCounts: {} as Record<string, number> };
-  // Ook subitems waarvan het hoofditem in deze groep staat (groupResolver).
-  const all = allRaw.map(toRow);
-  const groupFor = groupResolver(fullSchema, databaseId, new Map(all.map((r) => [r.id, r.props])));
-  const rows = redactRows(all.filter((r) => groupFor(r.props) === groupId), fullSchema, perms);
+  const rows = redactRows(raw.map(toRow), fullSchema, perms);
   const ids = rows.map((r) => r.id);
   const schema = redactSchema(fullSchema, perms);
   const [commentCounts, time] = await Promise.all([
