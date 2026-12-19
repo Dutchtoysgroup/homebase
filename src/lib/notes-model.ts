@@ -363,17 +363,35 @@ const WEEKDAYS: Record<string, number> = {
   zo: 0, zondag: 0, ma: 1, maandag: 1, di: 2, dinsdag: 2, wo: 3, woensdag: 3, do: 4, donderdag: 4, vr: 5, vrijdag: 5, za: 6, zaterdag: 6,
 };
 
+const MONTH_NUMBERS: Record<string, number> = {
+  jan: 1, januari: 1, feb: 2, februari: 2, mrt: 3, maart: 3, apr: 4, april: 4, mei: 5, jun: 6, juni: 6, jul: 7, juli: 7,
+  aug: 8, augustus: 8, sep: 9, sept: 9, september: 9, okt: 10, oktober: 10, nov: 11, november: 11, dec: 12, december: 12,
+};
+
+/** Dag en maand als datum: dit jaar, of volgend jaar als hij al geweest is. Bestaat de dag niet (31-2), dan null. */
+function dayOfMonth(today: string, d: number, mo: number, year?: number): string | null {
+  if (d < 1 || d > 31 || mo < 1 || mo > 12) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  let y = year ?? Number(today.slice(0, 4));
+  let day = `${y}-${pad(mo)}-${pad(d)}`;
+  if (!year && day < today) day = `${++y}-${pad(mo)}-${pad(d)}`;
+  return d <= new Date(Date.UTC(y, mo, 0)).getUTCDate() ? day : null;
+}
+
 /**
  * Snel invoeren zoals in TickTick: "Bellen met Box morgen" geeft de titel "Bellen met Box" en de datum van morgen.
- * Herkent vandaag, morgen, overmorgen, volgende week, een weekdag en 3-12 of 3/12. Een weekdag voluit ("vrijdag",
- * ook "op vrijdag"); kort ("vr") alleen na "op", want "do", "ma" en "za" zijn ook gewone woorden ("to do", "bel ma").
+ * Dit is de ene gedeelde ontleding voor alle ingangen (Mijn werk, Notities, Snel vastleggen, Ctrl+K, de API).
+ * Herkent vandaag, morgen, overmorgen, volgende week, een weekdag, 3-12 of 3/12, en een dag met maandnaam ("12 dec",
+ * "3 januari", "op 3 jan", ook met jaar). Een weekdag voluit ("vrijdag", ook "op vrijdag"); kort ("vr") alleen na
+ * "op", want "do", "ma" en "za" zijn ook gewone woorden ("to do", "bel ma"). Een datum zonder jaar die dit jaar al
+ * geweest is, valt volgend jaar. Prioriteit: !hoog, !middel, !laag (ook !h/!m/!l, !1/!2/!3) en !! (hoog).
  */
 export function parseQuickAdd(text: string, today: string, opts: { dates?: boolean } = {}): { title: string; day: string | null; priority?: Priority } {
-  // Prioriteit: !hoog, !middel, !laag (of !h, !m, !l, of !1, !2, !3 met 1 = hoog).
+  // Prioriteit: !hoog, !middel, !laag (of !h, !m, !l, of !1, !2, !3 met 1 = hoog); !! (of !!!) is hoog.
   let priority: Priority | undefined;
-  const pm = text.match(/(^|\s)!(hoog|h|1|middel|m|2|laag|l|3)(?=\s|$)/i);
+  const pm = text.match(/(^|\s)(?:!(hoog|h|1|middel|m|2|laag|l|3)|!!!?)(?=\s|$)/i);
   if (pm) {
-    const k = pm[2].toLowerCase();
+    const k = (pm[2] ?? "hoog").toLowerCase();
     priority = k === "hoog" || k === "h" || k === "1" ? 3 : k === "middel" || k === "m" || k === "2" ? 2 : 1;
     const rest = (text.slice(0, pm.index) + text.slice(pm.index! + pm[0].length)).replace(/\s+/g, " ").trim();
     if (rest) text = rest;
@@ -394,19 +412,11 @@ export function parseQuickAdd(text: string, today: string, opts: { dates?: boole
       },
     ],
     [
-      /(^|\s)(\d{1,2})[-/](\d{1,2})(?=\s|$)/,
-      (m) => {
-        const d = Number(m[2]);
-        const mo = Number(m[3]);
-        if (d < 1 || d > 31 || mo < 1 || mo > 12) return null;
-        let y = Number(today.slice(0, 4));
-        const pad = (n: number) => String(n).padStart(2, "0");
-        let day = `${y}-${pad(mo)}-${pad(d)}`;
-        if (day < today) day = `${++y}-${pad(mo)}-${pad(d)}`;
-        // Bestaat die dag (31-2, 31-4, 29-2 in een gewoon jaar)? Anders is het geen datum.
-        return d <= new Date(Date.UTC(y, mo, 0)).getUTCDate() ? day : null;
-      },
+      /(^|\s)(?:op\s+)?(\d{1,2})\s+(jan(?:uari)?|feb(?:ruari)?|mrt|maart|apr(?:il)?|mei|juni?|juli?|aug(?:ustus)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?(?:\s+(20\d{2}))?(?=\s|$)/i,
+      (m) => dayOfMonth(today, Number(m[2]), MONTH_NUMBERS[m[3].toLowerCase()], m[4] ? Number(m[4]) : undefined),
     ],
+    // Bestaat die dag (31-2, 31-4, 29-2 in een gewoon jaar)? Anders is het geen datum.
+    [/(^|\s)(\d{1,2})[-/](\d{1,2})(?=\s|$)/, (m) => dayOfMonth(today, Number(m[2]), Number(m[3]))],
   ];
   for (const [re, toDay] of rules) {
     const m = text.match(re);
