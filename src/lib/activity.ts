@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, sql } from "drizzle-o
 import { unionAll } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { itemActivity, pages, users } from "@/db/schema";
-import { AccessError, getPageAccess, type CurrentUser } from "./access";
+import { AccessError, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { canSeeRow } from "./board-model";
 import { firstOfType, isFinishedGroup, schemaForLevel, statusGroupOf, type Property, type Props } from "./db-model";
@@ -108,15 +108,10 @@ async function names(ids: string[]): Promise<Record<string, string>> {
  */
 export async function listActivity(user: CurrentUser, by: { rowId?: string; databaseId?: string }, opts: { limit?: number; before?: string } = {}): Promise<ActivityEntry[]> {
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
-  let databaseId = by.databaseId;
-  if (by.rowId) {
-    const access = await getPageAccess(user, by.rowId);
-    if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item.");
-    databaseId = access.page.parentId;
-  }
-  if (!databaseId) throw new AccessError("Geef een item of een bord op.");
+  const target = by.rowId ? { rowId: by.rowId } : by.databaseId;
+  if (!target) throw new AccessError("Geef een item of een bord op.");
   const { databaseScope, visibilityProps } = await import("./databases");
-  const { schema, perms, level } = await databaseScope(user, databaseId);
+  const { schema, perms, level } = await databaseScope(user, target);
   const checkGroups = perms.hiddenGroups.size > 0;
   const rows = await db
     .select({
@@ -132,7 +127,7 @@ export async function listActivity(user: CurrentUser, by: { rowId?: string; data
     .leftJoin(pages, eq(pages.id, itemActivity.rowId))
     .where(
       and(
-        by.rowId ? eq(itemActivity.rowId, by.rowId) : eq(itemActivity.databaseId, databaseId),
+        typeof target === "string" ? eq(itemActivity.databaseId, target) : eq(itemActivity.rowId, target.rowId),
         opts.before ? lt(itemActivity.at, sql`${opts.before}::timestamptz`) : undefined,
       ),
     )

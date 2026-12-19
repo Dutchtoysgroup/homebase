@@ -1913,7 +1913,18 @@ export async function relationTargets(user: CurrentUser) {
 }
 
 /** Schema en rechten binnen een database voor deze gebruiker (activiteitenlog en andere lezers). */
-export async function databaseScope(user: CurrentUser, databaseId: string) {
+export async function databaseScope(user: CurrentUser, target: string | { rowId: string }) {
+  if (typeof target !== "string") {
+    const row = await getPageAccess(user, target.rowId);
+    if (row.page.kind !== "row" || !row.page.parentId) throw new AccessError("Dit is geen item.");
+    if (row.itemBoard?.id === row.page.parentId) {
+      const { level, perms } = row.itemBoard;
+      if (!can.read(level)) throw new AccessError();
+      return { schema: await rowSchema(row), perms, level };
+    }
+    target = row.page.parentId;
+  }
+  const databaseId = target;
   const access = await getPageAccess(user, databaseId);
   const schema = parseSchema(access.page);
   const perms = await itemPerms(user, databaseId, schema, access.level);

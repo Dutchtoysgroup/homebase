@@ -52,6 +52,15 @@ describe("activiteitenlog (puur)", () => {
 });
 
 describe("activiteitenlog (server)", () => {
+  it("vereist ook voor het log van een los gedeeld item toegang tot het bord", async () => {
+    const reader = await cu("Los");
+    const row = await createRow(ann, board, { title: "Eén item" });
+    await sharePage(ann, row.id, reader.id, "read");
+    await expect(listActivity(reader, { rowId: row.id })).rejects.toThrow();
+    await sharePage(ann, board, reader.id, "read");
+    expect(await listActivity(reader, { rowId: row.id })).toMatchObject([{ kind: "created", canRevert: false }]);
+  });
+
   it("voegt per veld samen, draait terug en bewaart de volgorde, actor en herkomst", async () => {
     const row = await createRow(ann, board, { title: "Test" });
     const save = (user: CurrentUser, via: string | null, fields: [string, string | null, string | null][]) =>
