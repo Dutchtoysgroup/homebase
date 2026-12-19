@@ -208,7 +208,7 @@ export async function statusChanges(user: CurrentUser, databaseId: string, since
 /** Haal het verloop van een grafiek samen op. Elke bron houdt zijn eigen
  * statuskolom, rechten en limiet. Ontoegankelijke borden ontbreken in het antwoord. */
 export async function statusChangesForBoards(user: CurrentUser, ids: string[], since: string) {
-  const { databaseScopes } = await import("./databases");
+  const { databaseScopes, visibilityProps } = await import("./databases");
   const scopes = await databaseScopes(user, ids);
   const changes: Record<string, Record<string, StatusChange[]>> = {};
   const visible = new Map<string, Property>();
@@ -218,7 +218,10 @@ export async function statusChangesForBoards(user: CurrentUser, ids: string[], s
     if (!status || perms.hiddenColumns.has(status.id)) return [];
     visible.set(databaseId, status);
     return [db
-      .select({ databaseId: itemActivity.databaseId, rowId: itemActivity.rowId, before: itemActivity.before, after: itemActivity.after, at: itemActivity.at, props: pages.props })
+      .select({
+        databaseId: itemActivity.databaseId, rowId: itemActivity.rowId, before: itemActivity.before, after: itemActivity.after, at: itemActivity.at,
+        props: perms.hiddenGroups.size ? visibilityProps(schema) : sql<null>`null::jsonb`,
+      })
       .from(itemActivity)
       .innerJoin(pages, and(eq(pages.id, itemActivity.rowId), eq(pages.parentId, databaseId), isNull(pages.deletedAt)))
       .where(and(eq(itemActivity.databaseId, databaseId), eq(itemActivity.kind, "updated"), eq(itemActivity.property, status.id), gte(itemActivity.at, new Date(since))))

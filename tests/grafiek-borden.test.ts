@@ -133,6 +133,26 @@ async function board(title: string) {
 }
 
 describe("grafiek over borden (server)", () => {
+  it("controleert de groep alleen waar nodig, ook bij meerdere ongefilterde borden", async () => {
+    const sources = await Promise.all(["A", "B", "C"].map(board));
+    const ids = sources.map(s => s.id);
+    for (const id of ids) await sharePage(ann, id, bob.id, "read");
+    const target = sources[2]!;
+    const { schema } = await getDatabase(ann, target.id);
+    const group = schema.properties.find(p => p.id === schema.board!.groupProperty)!;
+    const [open, secret] = group.options!;
+    for (const option of [open!, secret!]) {
+      const row = await createRow(ann, target.id, { title: option.name, props: { [group.id]: option.id } });
+      await updateRow(ann, row.id, { props: { [target.st]: target.klaar } });
+    }
+    await setBoardRule(ann, target.id, { targetType: "group", targetId: secret!.id, viewers: [ann.id], editors: null });
+    const since = new Date(Date.now() - 86_400_000).toISOString();
+    const log = await statusChangesForBoards(bob, ids, since);
+    expect(Object.keys(log[target.id]!)).toHaveLength(1);
+    expect(await statusChangesForBoards(bob, [...ids].reverse(), since)).toEqual(log);
+    expect(Object.keys((await statusChangesForBoards(ann, ids, since))[target.id]!)).toHaveLength(2);
+  });
+
   it("rekent over twee borden met de rechten van wie vraagt, ook het verloop", async () => {
     const one = await board("Campagnes");
     const two = await board("Content");
