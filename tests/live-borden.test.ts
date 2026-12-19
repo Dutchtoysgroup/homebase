@@ -87,6 +87,27 @@ describe("archiefgroepen (R5)", () => {
 });
 
 describe("alleen wijzigingen ophalen (R5)", () => {
+  it("verplaatst vooraan, tussenin en achteraan zonder een verwijderd item als buur te tellen", async () => {
+    const { space } = (await getSidebar(eva)).privateSpace!;
+    const { id } = await createDatabase(eva, { spaceId: space.id }, { title: "Sorteren", template: "bord" });
+    const insert = (title: string) => createRow(eva, id, { title });
+    const a = await insert("A");
+    const positions = async () => (await getDatabase(eva, id)).rows.map(r => [r.title, r.position]);
+    await moveRow(eva, a.id, null);
+    expect(await positions()).toEqual([["A", 1]]);
+    const b = await insert("B");
+    const c = await insert("C");
+    await moveRow(eva, c.id, a.id);
+    expect(await positions()).toEqual([["C", 0.5], ["A", 1], ["B", 2]]);
+    await moveRow(eva, c.id, b.id);
+    expect(await positions()).toEqual([["A", 1], ["C", 1.5], ["B", 2]]);
+    await deleteRow(eva, b.id);
+    await moveRow(eva, a.id, null);
+    expect(await positions()).toEqual([["C", 1.5], ["A", 2.5]]);
+    await moveRow(eva, a.id, b.id);
+    expect((await positions()).map(([, pos]) => pos)).toEqual([1.5, 1.5]);
+  });
+
   it("telt per groep zonder subitems en schermt verborgen groepen af, ook als het archief open is", async () => {
     const { space } = (await getSidebar(eva)).privateSpace!;
     const { id } = await createDatabase(eva, { spaceId: space.id }, { title: "Groepstellingen", template: "bord" });

@@ -1148,16 +1148,19 @@ export async function restoreRow(user: CurrentUser, rowId: string) {
 
 export async function moveRow(user: CurrentUser, rowId: string, beforeRowId: string | null) {
   const access = await requireRow(user, rowId);
-  const siblings = await db
-    .select({ id: pages.id, position: pages.position })
-    .from(pages)
-    .where(and(eq(pages.parentId, access.page.parentId!), eq(pages.kind, "row"), isNull(pages.deletedAt)))
-    .orderBy(asc(pages.position), asc(pages.createdAt));
-  const others = siblings.filter((s) => s.id !== rowId);
-  const idx = beforeRowId ? others.findIndex((s) => s.id === beforeRowId) : others.length;
-  const prev = others[idx - 1]?.position ?? (others[0]?.position ?? 1) - 1;
-  const next = others[idx]?.position ?? prev + 2;
-  await db.update(pages).set({ position: (prev + next) / 2 }).where(eq(pages.id, rowId));
+  // Bereken de tussenruimte in dezelfde opdracht als het verplaatsen. Bij
+  // een verdwenen doel blijft de terugval de eerste positie van het bord.
+  const others = sql`parent_id = ${access.page.parentId} AND kind = 'row' AND deleted_at IS NULL AND id <> ${rowId}`;
+  const position = beforeRowId
+    ? sql`coalesce((
+        SELECT (coalesce(prev, position - 1) + position) / 2
+        FROM (
+          SELECT id, position, lag(position) OVER (ORDER BY position, created_at) AS prev
+          FROM ${pages} WHERE ${others}
+        ) AS siblings WHERE id::text = ${beforeRowId}
+      ), (SELECT min(position) FROM ${pages} WHERE ${others}), 1)`
+    : sql`(SELECT coalesce(max(position), 0) + 1 FROM ${pages} WHERE ${others})`;
+  await db.update(pages).set({ position }).where(and(eq(pages.id, rowId), eq(pages.parentId, access.page.parentId!)));
 }
 
 /** Schema en waarden van één rij, voor de eigenschappen bovenaan een rijpagina. */
