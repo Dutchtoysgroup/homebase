@@ -113,12 +113,16 @@ describe("borden met rechten (database)", () => {
   it("een bord onder een afgeschermd item biedt alleen eigenaren met bewerkrechten voor die groep", async () => {
     const { ownerCandidates } = await import("@/lib/board-owner");
     const nested = (await createDatabase(sven, { parentId: secretItem }, { title: "Test", template: "bord" })).id;
+    const sub = await createRow(sven, nested, { title: "Op genest bord" });
+    expect((await getPageAccess(nikki, sub.id)).itemBoard).toBeUndefined();
+    expect((await getRowContext(nikki, sub.id))!.canCreateOptions).toBe(true);
     const idsOf = async () => (await ownerCandidates(sven, nested)).map((p) => p.id);
     expect(await idsOf()).toContain(nikki.id);
     expect(await idsOf()).not.toContain(liv.id);
     await setBoardRule(sven, boardId, { targetType: "group", targetId: ids.later, viewers: null, editors: [nikki.id] });
     try {
       expect(await idsOf()).not.toContain(liv.id);
+      expect((await getRowContext(liv, sub.id))!.canCreateOptions).toBe(false);
     } finally {
       await setBoardRule(sven, boardId, { targetType: "group", targetId: ids.later, viewers: [nikki.id], editors: null });
     }

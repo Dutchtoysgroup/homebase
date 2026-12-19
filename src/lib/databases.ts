@@ -1276,12 +1276,13 @@ export async function getRowContext(user: CurrentUser, rowId: string) {
 async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: string) {
   const rowId = access.page.id;
   const parentMeta = access.ancestors.at(-1)?.id === dbId ? access.ancestors.at(-1)! : null;
+  const known = access.itemBoard?.id === dbId ? access.itemBoard : undefined;
   const [full, people, dbLevel] = await Promise.all([
     parentMeta ? Promise.resolve(parseSchema(parentMeta)) : loadSchema(dbId),
     import("./away").then((m) => m.activePeopleCached()),
     // Een losse rij kan gedeeld zijn zonder de database erboven (bijvoorbeeld een notitie uit iemands privélijst).
     // Dan geen rechten op de database: de rijpagina laadt gewoon, alleen zonder nieuwe keuzes en met de bordregels.
-    getPageAccessCached(user, dbId).then(
+    known?.level ?? getPageAccessCached(user, dbId).then(
       (a) => a.level,
       (e) => {
         if (e instanceof AccessError) return "none" as const;
@@ -1289,7 +1290,7 @@ async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: strin
       },
     ),
   ]);
-  const perms = await itemPerms(user, dbId, full, dbLevel);
+  const perms = known?.perms ?? await itemPerms(user, dbId, full, dbLevel);
   const schema = redactSchema(full, perms);
   const rawProps = (access.page.props as Props | null) ?? {};
   const redactedProps = withOneDeadline(schema, redactProps(rawProps, perms));
