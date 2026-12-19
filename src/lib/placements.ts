@@ -7,7 +7,7 @@ import { boardPlacements, pages } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { archivedRowIds } from "./archive-sql";
 import { canSeeRow, groupPropertyOf, isBoard, redactProps, redactSchema } from "./board-model";
-import { databaseScope, databaseScopes, databaseTitles } from "./databases";
+import { databaseScope, databaseScopes } from "./databases";
 import { firstOfType, isSubitemRow, schemaForLevel, type DateValue, type Props } from "./db-model";
 import { statusDueProperty } from "./notes-model";
 import { can } from "./permissions";
@@ -26,10 +26,9 @@ export async function listPlacements(user: CurrentUser, boardId: string, checked
     .orderBy(asc(boardPlacements.position), desc(boardPlacements.placedAt));
   if (!links.length) return [];
   const [sources, archived] = await Promise.all([
-    databaseScopes(user, [...new Set(links.map(l => l.sourceId!))]),
+    databaseScopes(user, [...new Set(links.map(l => l.sourceId!))], { activeOnly: true }),
     archivedRowIds(links.map(l => l.placement.rowId)),
   ]);
-  const titles = await databaseTitles([...sources.keys()]);
   const groups = groupPropertyOf(target.schema)?.options ?? [];
   return links.flatMap(({ placement: p, title, sourceId, props }) => {
     const source = sourceId && sources.get(sourceId);
@@ -41,7 +40,7 @@ export async function listPlacements(user: CurrentUser, boardId: string, checked
     const status = firstOfType(fields, "status");
     const date = statusDueProperty(fields);
     return [{
-      boardId, rowId: p.rowId, title, sourceId, sourceTitle: titles[sourceId], groupId: p.groupId, position: p.position,
+      boardId, rowId: p.rowId, title, sourceId, sourceTitle: source.title!, groupId: p.groupId, position: p.position,
       status: status?.options?.find(o => o.id === values[status.id])?.name ?? null,
       due: date ? (values[date.id] as DateValue | null)?.start ?? null : null,
       editable: can.edit(target.level) && !target.perms.readOnlyGroups.has(p.groupId),

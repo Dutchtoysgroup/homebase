@@ -1881,13 +1881,6 @@ export async function provisionWorkspace(user: { id: string }) {
   });
 }
 
-/** Alle databases die je mag bewerken, voor "verplaatsen" en koppelingen. */
-export async function databaseTitles(ids: string[]) {
-  if (!ids.length) return {};
-  const rows = await db.select({ id: pages.id, title: pages.title }).from(pages).where(inArray(pages.id, ids));
-  return Object.fromEntries(rows.map((r) => [r.id, r.title]));
-}
-
 /** Databases waar een relatieveld naar mag wijzen: alles wat jij kunt lezen in je ruimtes en wat met je gedeeld is. */
 export async function relationTargets(user: CurrentUser) {
   // Dezelfde drie groepen als in de zijbalk, zonder favorieten, pagina-inhoud

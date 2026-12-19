@@ -2,6 +2,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/live/route";
 import { createPage, ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { listPlacements, placeItem, unplaceItem } from "@/lib/placements";
+import { setBoardRule } from "@/lib/boards";
 import { createDatabase, createRow, getDatabase } from "@/lib/databases";
 
 let reader: CurrentUser;
@@ -38,6 +39,27 @@ it("volgt per scherm alleen toegankelijke databases, één keer en in de gevraag
     await channel.cancel();
   }
   expect((await stream([privateId, pageId])).status).toBe(404);
+});
+
+it("toont de titel van het bronbord alleen zolang het gekoppelde item zichtbaar is", async () => {
+  const firstGroup = async (id: string) => {
+    const { schema } = await getDatabase(owner, id);
+    const group = schema.properties.find(p => p.id === schema.board!.groupProperty)!;
+    return { key: group.id, id: group.options![0].id };
+  };
+  const group = await firstGroup(other);
+  const item = await createRow(owner, other, { title: "Uit ander bord", props: { [group.key]: group.id } });
+  const rule = { targetType: "group", targetId: group.id, editors: null };
+  await placeItem(owner, { boardId: shared, groupId: (await firstGroup(shared)).id, rowId: item.id, position: 0 });
+  try {
+    expect(await listPlacements(reader, shared)).toMatchObject([{ title: item.title, sourceTitle: "Ook gedeeld", editable: false }]);
+    await setBoardRule(owner, other, { ...rule, viewers: [owner.id] });
+    expect(await listPlacements(reader, shared)).toEqual([]);
+    expect(await listPlacements(owner, shared)).toMatchObject([{ sourceTitle: "Ook gedeeld", editable: true }]);
+  } finally {
+    await setBoardRule(owner, other, { ...rule, viewers: null });
+    await unplaceItem(owner, shared, item.id);
+  }
 });
 
 it("stuurt bij plaatsen, verplaatsen en losmaken alleen het id van het doelbord", async () => {
