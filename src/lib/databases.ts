@@ -1,6 +1,6 @@
 import "server-only";
 import { t } from "./teksten";
-import { and, asc, desc, eq, inArray, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, max, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
@@ -1787,15 +1787,22 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
 async function finishedMoments(tasks: Task[], fields: Map<string, { id: string; isDone: (v: unknown) => boolean; updatedAt: Date | string | undefined }>, since: Date): Promise<Task[]> {
   if (!tasks.length) return [];
   const { localParts } = await import("./automation-model");
+  // Dezelfde status kan vaker terugkomen. Het laatste moment per waarde
+  // volstaat. Ook een ouder moment telt mee om de terugval op updatedAt te
+  // voorkomen als iemand later alleen de titel aanpast.
+  const targets = tasks.map((t) => ({ id: t.id, field: fields.get(t.id)!.id }));
   const log = await db
-    .select({ rowId: itemActivity.rowId, property: itemActivity.property, after: itemActivity.after, at: itemActivity.at })
+    .select({ rowId: itemActivity.rowId, after: itemActivity.after, at: max(itemActivity.at) })
     .from(itemActivity)
-    .where(and(inArray(itemActivity.rowId, tasks.map((t) => t.id)), eq(itemActivity.kind, "updated")))
-    .orderBy(desc(itemActivity.at));
+    .innerJoin(sql`jsonb_to_recordset(${JSON.stringify(targets)}::jsonb) AS f(id uuid, field text)`,
+      sql`${itemActivity.rowId} = f.id AND ${itemActivity.property} = f.field`)
+    .where(eq(itemActivity.kind, "updated"))
+    .groupBy(itemActivity.rowId, itemActivity.after);
   const moment = new Map<string, Date>();
   for (const e of log) {
     const f = fields.get(e.rowId);
-    if (!f || moment.has(e.rowId) || e.property !== f.id || !f.isDone(e.after)) continue;
+    const previous = moment.get(e.rowId);
+    if (!e.at || (previous && previous >= e.at) || !f?.isDone(e.after)) continue;
     moment.set(e.rowId, e.at);
   }
   const out: Task[] = [];
