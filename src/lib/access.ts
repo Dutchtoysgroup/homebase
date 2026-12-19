@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, inArray, isNull, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, effectivePageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
@@ -497,21 +497,27 @@ const isBoardSql = sql<boolean>`(${pages.dbSchema} -> 'board') IS NOT NULL`;
 const isDashboardSql = sql<boolean>`coalesce(${pages.kind} = 'page' AND ${pages.content} ? 'dashboard', false)`;
 const treeColumns = { id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, position: pages.position, kind: pages.kind, board: isBoardSql, dashboard: isDashboardSql, archived: sql<boolean>`${pages.archivedAt} IS NOT NULL` };
 
-/**
- * Alles voor de zijbalk. Vier queries tegelijk en daarna één voor de pagina's van alle ruimtes, in plaats van
- * een reeks na elkaar. Per verzoek één keer (React cache): de layout, de pagina en de startpagina delen hem.
- */
+async function sidebarSpaces(userId: string) {
+  const memberships = await db
+    .select({ space: spaces, level: spaceMembers.level })
+    .from(spaces)
+    .leftJoin(spaceMembers, and(eq(spaces.id, spaceMembers.spaceId), eq(spaceMembers.userId, userId)))
+    .where(or(
+      and(eq(spaces.kind, "private"), eq(spaces.ownerId, userId)),
+      and(isNotNull(spaceMembers.userId), isNull(spaces.deletedAt)),
+    ))
+    .orderBy(asc(spaces.name));
+  const own = memberships.find(({ space }) => space.kind === "private" && space.ownerId === userId)?.space;
+  const teams = memberships.filter(({ space, level }) => level !== null && !space.deletedAt);
+  return { own, teams };
+}
+
+/** Vier parallelle queries, één keer per verzoek voor de layout, pagina en startpagina. */
 export const getSidebar = cache(async (user: CurrentUser) => sidebarFor(user.id));
 
 const sidebarFor = cache(async (userId: string) => {
-  const [own, teams, shared, favs, allPages] = await Promise.all([
-    db.query.spaces.findFirst({ where: and(eq(spaces.kind, "private"), eq(spaces.ownerId, userId)) }),
-    db
-      .select({ space: spaces, level: spaceMembers.level })
-      .from(spaceMembers)
-      .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
-      .where(and(eq(spaceMembers.userId, userId), isNull(spaces.deletedAt)))
-      .orderBy(asc(spaces.name)),
+  const [{ own, teams }, shared, favs, allPages] = await Promise.all([
+    sidebarSpaces(userId),
     // Pagina's die met mij gedeeld zijn in ruimtes waar ik zelf geen toegang toe heb.
     db
       .select({ ...treeColumns, level: effectivePageGrants.level, spaceId: pages.spaceId, note: sql<boolean>`${pages.kind} = 'row' AND ${personalListSql}` })
