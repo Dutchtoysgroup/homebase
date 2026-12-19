@@ -1818,6 +1818,7 @@ const nl = {
   "melding.herinnering.deadline": "deadline {datum}",
   "melding.herinnering.om": "om {tijd}",
   "werkplek.naarInhoud": "Naar de inhoud",
+  "palet.bezig": "Zoeken…",
   "slash.bord.titel": "Bord",
   "slash.bord.uitleg": "Items in groepen met eigenaar, status en datum, zoals in Monday",
   "slash.leegBord.titel": "Leeg bord",
