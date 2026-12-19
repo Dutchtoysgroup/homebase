@@ -1893,15 +1893,27 @@ export async function databaseTitles(ids: string[]) {
 
 /** Databases waar een relatieveld naar mag wijzen: alles wat jij kunt lezen in je ruimtes en wat met je gedeeld is. */
 export async function relationTargets(user: CurrentUser) {
-  const { getSidebar } = await import("./access");
-  const sb = await getSidebar(user);
-  const out: { id: string; title: string; spaceName: string }[] = [];
-  for (const s of [sb.privateSpace, ...sb.teamSpaces]) {
-    if (!s) continue;
-    for (const p of s.pages) if (p.kind === "database") out.push({ id: p.id, title: p.title || "Naamloos bord", spaceName: s.space.kind === "private" ? "Privé" : s.space.name });
-  }
-  for (const p of sb.sharedWithMe) if (p.kind === "database") out.push({ id: p.id, title: p.title || "Naamloos bord", spaceName: "Gedeeld met mij" });
-  return out;
+  // Dezelfde drie groepen als in de zijbalk, zonder favorieten, pagina-inhoud
+  // of losse items. Een expliciete deling binnen je eigen ruimte telt één keer.
+  const rows = await db.execute<{ id: string; title: string; spaceName: string }>(sql`
+    WITH targets AS (
+      SELECT p.id, p.title, p.position, p.created_at, s.name,
+        CASE WHEN s.kind = 'private' AND s.owner_id = ${user.id} THEN 0
+             WHEN m.user_id IS NOT NULL THEN 1 ELSE 2 END AS section
+      FROM pages p JOIN spaces s ON s.id = p.space_id
+      LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ${user.id}
+      WHERE p.kind = 'database' AND p.deleted_at IS NULL AND s.deleted_at IS NULL AND (
+        (s.kind = 'private' AND s.owner_id = ${user.id}) OR m.user_id IS NOT NULL
+        OR p.id IN (SELECT page_id FROM effective_page_grants WHERE user_id = ${user.id})
+      )
+    )
+    SELECT id, coalesce(nullif(title, ''), 'Naamloos bord') AS title,
+      CASE section WHEN 0 THEN 'Privé' WHEN 1 THEN name ELSE 'Gedeeld met mij' END AS "spaceName"
+    FROM targets
+    ORDER BY section, CASE WHEN section = 1 THEN name WHEN section = 2 THEN title END,
+      position, created_at
+  `);
+  return [...rows];
 }
 
 /** Schema en rechten binnen een database voor deze gebruiker (activiteitenlog en andere lezers). */

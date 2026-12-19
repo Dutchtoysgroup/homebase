@@ -12,10 +12,13 @@ import {
   recentPages,
   restorePage,
   sharePage,
+  unsharePage,
+  sharePageWithTeam,
   trashPage,
   upsertUserFromLogin,
   type CurrentUser,
 } from "@/lib/access";
+import { createDatabase, relationTargets } from "@/lib/databases";
 import { adminOverview, createTeamSpace, setTeamMember, setUserActive } from "@/lib/admin";
 
 let liv: CurrentUser, nikki: CurrentUser, beheerder: CurrentUser;
@@ -213,4 +216,35 @@ describe("prullenbak (R63)", () => {
     await sharePage(liv, parent.id, nikki.id, "edit");
     expect((await listTrash(nikki)).map(p => p.id)).not.toContain(child.id);
   });
+});
+
+it("toont als relatiedoel alleen zichtbare databases in de volgorde van de zijbalk", async () => {
+  const team = await createTeamSpace(beheerder, `Project ${stamp}`);
+  await setTeamMember(beheerder, team.id, liv.id, "read");
+  await setTeamMember(beheerder, team.id, nikki.id, "edit");
+  const board = await createDatabase(beheerder, { spaceId: team.id }, { title: "Team" });
+  await sharePage(beheerder, board.id, liv.id, "edit");
+  const privateSpace = { spaceId: await privateSpaceId(nikki) };
+  const secret = await createDatabase(nikki, privateSpace, { title: "Niet gedeeld" });
+  const a = await createDatabase(nikki, privateSpace, { title: "Zeta" });
+  const b = await createDatabase(nikki, privateSpace, { title: "Alfa" });
+  await sharePageWithTeam(nikki, a.id, team.id, "read");
+  await sharePage(nikki, b.id, liv.id, "comment");
+  const sidebar = await getSidebar(liv);
+  const expected = [...[sidebar.privateSpace!, ...sidebar.teamSpaces].flatMap(s => s.pages
+    .filter(p => p.kind === "database")
+    .map(p => ({ id: p.id, title: p.title || "Naamloos bord", spaceName: s.space.kind === "private" ? "Privé" : s.space.name }))),
+    ...sidebar.sharedWithMe.filter(p => p.kind === "database")
+      .map(p => ({ id: p.id, title: p.title || "Naamloos bord", spaceName: "Gedeeld met mij" }))];
+  expect(await relationTargets(liv)).toEqual(expected);
+  expect(expected.some(p => p.id === a.id)).toBe(true);
+  expect(expected.some(p => p.id === b.id)).toBe(true);
+  expect((await relationTargets(beheerder)).some(p => p.id === secret.id)).toBe(false);
+  await unsharePage(nikki, b.id, liv.id);
+  await setTeamMember(beheerder, team.id, liv.id, null);
+  const after = await relationTargets(liv);
+  expect(after.some(p => p.id === a.id || p.id === b.id || p.id === secret.id)).toBe(false);
+  expect(after.find(p => p.id === board.id)?.spaceName).toBe("Gedeeld met mij");
+  await trashPage(beheerder, board.id);
+  expect((await relationTargets(liv)).some(p => p.id === board.id)).toBe(false);
 });
