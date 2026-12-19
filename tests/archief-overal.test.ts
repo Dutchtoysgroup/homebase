@@ -72,6 +72,27 @@ describe("gearchiveerd werk telt nergens mee", () => {
     expect((await ids(bob)).has(item.id)).toBe(true);
   });
 
+  it("houdt bij een kapotte of bordvreemde koppeling de eigen groep aan", async () => {
+    const space = await ensurePrivateSpace(ann);
+    const board = (await createDatabase(ann, { spaceId: space.id }, { template: "bord" })).id;
+    const parent = await createRow(ann, board, { title: "Test" });
+    const child = await addSubitem(ann, parent.id, { title: "Test deel" });
+    const s = (await getDatabase(ann, board)).schema;
+    const gp = s.board!.groupProperty;
+    const sub = s.properties.find(p => p.type === "relation" && p.subitems)!;
+    const [active, archived] = s.properties.find(p => p.id === gp)!.options!;
+    await setGroupArchived(ann, board, archived.id, true);
+    const foreign = await createRow(ann, bord, { title: "Ander bord" });
+    await db.update(pages).set({ props: { [gp]: archived.id } }).where(eq(pages.id, foreign.id));
+    for (const ref of [foreign.id, "geen uuid"]) {
+      await db.update(pages).set({ props: { [sub.id]: [ref], [gp]: active.id } }).where(eq(pages.id, child.id));
+      expect(await archivedRowIds([child.id, parent.id, board, foreign.id, child.id])).toEqual(new Set());
+    }
+    await db.update(pages).set({ props: { [sub.id]: [parent.id], [gp]: archived.id } }).where(eq(pages.id, child.id));
+    await db.update(pages).set({ deletedAt: new Date() }).where(eq(pages.id, parent.id));
+    expect(await archivedRowIds([child.id, child.id, board])).toEqual(new Set([child.id]));
+  });
+
   it("op een gearchiveerd bord telt niets mee", async () => {
     const ander = (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Oud bord", template: "bord" })).id;
     const s = (await getDatabase(ann, ander)).schema;
