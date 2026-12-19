@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, getPageAccessCached, inPageAudience, type CurrentUser } from "./access";
@@ -140,17 +140,21 @@ export async function keepBoard(user: CurrentUser, boardId: string) {
 export async function runStaleBoardCheck(now = new Date()) {
   const cutoff = new Date(now.getTime() - STALE_DAYS * 86_400_000);
   const candidates = await db
-    .select({ id: pages.id, spaceId: pages.spaceId, ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`, schema: pages.dbSchema, last: lastActivitySql, notified: pages.staleNotifiedAt })
+    .select({ id: pages.id, spaceId: pages.spaceId, ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`, last: lastActivitySql, notified: pages.staleNotifiedAt })
     .from(pages)
-    .where(and(eq(pages.kind, "database"), isNull(pages.deletedAt), isNull(pages.archivedAt), sql`(${pages.dbSchema} -> 'board') IS NOT NULL`));
+    .where(and(
+      eq(pages.kind, "database"), isNull(pages.deletedAt), isNull(pages.archivedAt),
+      // Een recent aangepast bord hoeft zijn items niet meer na te lopen.
+      lt(pages.updatedAt, cutoff),
+      sql`jsonb_typeof(${pages.dbSchema} #> '{board,groupProperty}') = 'string'`,
+    ));
   let sent = 0;
   for (const b of candidates) {
-    if (!isBoard(b.schema)) continue;
     const last = new Date(b.last);
     if (last >= cutoff) continue;
     if (b.notified && b.notified >= last) continue;
-    const owner = await db.query.users.findFirst({ where: eq(users.id, b.ownerId), columns: { active: true } });
-    await db.update(pages).set({ staleNotifiedAt: now }).where(eq(pages.id, b.id));
+    const [owner] = await db.update(pages).set({ staleNotifiedAt: now }).where(eq(pages.id, b.id))
+      .returning({ active: sql<boolean>`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${b.ownerId} AND ${users.active})` });
     // Eigenaar weg (account uit): niemand om het te vragen. De beheerder ziet het bij Werk overdragen.
     if (!owner?.active) continue;
     const days = Math.floor((now.getTime() - last.getTime()) / 86_400_000);
