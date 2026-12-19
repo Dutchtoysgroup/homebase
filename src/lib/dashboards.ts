@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pages } from "@/db/schema";
-import { AccessError, createPage, getPageAccess, requirePageLevel, type CurrentUser } from "./access";
+import { AccessError, batchDatabaseAccess, createPage, requirePageLevel, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { dashboardOf, MAX_DASHBOARD_BOARDS, starterBlocks, uniqueBoards, withDashboard } from "./dashboard-model";
@@ -50,12 +50,8 @@ async function checkBoards(user: CurrentUser, ids: string[]): Promise<string[]> 
   const list = uniqueBoards(ids);
   if (!list.length) throw new AccessError(t("dashboard.kiesBord"));
   if (list.length > MAX_DASHBOARD_BOARDS) throw new AccessError(t("dashboard.teVeel", { n: MAX_DASHBOARD_BOARDS }));
-  for (const id of list) {
-    const access = await getPageAccess(user, id).catch(() => null);
-    if (!access || access.page.kind !== "database" || !isBoard(access.page.dbSchema) || access.page.deletedAt) {
-      throw new AccessError(t("dashboard.geenBord"));
-    }
-  }
+  const access = await batchDatabaseAccess(user, list, true).catch(() => null);
+  if (!access || list.some(id => !isBoard(access.get(id)?.dbSchema))) throw new AccessError(t("dashboard.geenBord"));
   return list;
 }
 

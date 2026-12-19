@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pages } from "@/db/schema";
-import { createPage, getSidebar, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createPage, getSidebar, trashPage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getBlockDatabases, getDatabase, getRowContext, saveSchema } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { listBoards, listBoardChoices } from "@/lib/board-list";
@@ -159,6 +159,10 @@ describe("dashboards (server)", () => {
 
   it("weigert borden die je niet kunt openen, gewone tabellen en te veel borden", async () => {
     await expect(createDashboard(bob, { spaceId: team, title: "X", boardIds: [geheim] })).rejects.toThrow();
+    const weg = await createDatabase(ann, { spaceId: team }, { title: "Verwijderd", template: "bord" });
+    await trashPage(ann, weg.id);
+    await expect(createDashboard(ann, { spaceId: team, title: "X", boardIds: [campagnes, weg.id] })).rejects.toThrow();
+    await expect(createDashboard(bob, { spaceId: team, title: "X", boardIds: [campagnes, geheim] })).rejects.toThrow();
     const tabel = (await createDatabase(ann, { spaceId: team }, { title: "Tabel", template: "leeg" })).id;
     await expect(createDashboard(ann, { spaceId: team, title: "X", boardIds: [tabel] })).rejects.toThrow();
     await expect(createDashboard(ann, { spaceId: team, title: "X", boardIds: [] })).rejects.toThrow();
