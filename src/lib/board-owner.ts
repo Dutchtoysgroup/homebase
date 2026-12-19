@@ -39,7 +39,9 @@ async function log(actor: CurrentUser, action: string, pageId: string, details: 
 }
 
 /** Laatste wijziging aan een bord of zijn items (rijen tellen mee, ook verwijderde). */
-const lastActivitySql = sql<Date>`greatest(${pages.updatedAt}, coalesce((SELECT max(r.updated_at) FROM app_homebase.pages r WHERE r.parent_id = ${pages.id} AND r.kind = 'row'), ${pages.updatedAt}))`;
+// Houd pages.id hier expliciet gekwalificeerd. Drizzle laat bij één
+// buitentabel de tabelnaam weg en dan verwijst id naar de rij zelf.
+const lastActivitySql = sql<Date>`greatest(${pages.updatedAt}, coalesce((SELECT max(r.updated_at) FROM app_homebase.pages r WHERE r.parent_id = pages.id AND r.kind = 'row'), ${pages.updatedAt}))`;
 
 async function loadBoard(user: CurrentUser, boardId: string, cached = false) {
   const access = cached ? await getPageAccessCached(user, boardId) : await getPageAccess(user, boardId);

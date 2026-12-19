@@ -74,6 +74,24 @@ describe("bordeigenaar", () => {
 });
 
 describe("stille borden en archiveren", () => {
+  it("een oud bord met een pas bijgewerkt item is niet stil, een inactieve eigenaar krijgt geen melding", async () => {
+    const old = new Date(Date.now() - 105 * 86_400_000);
+    const fresh = (await createDatabase(ann, { spaceId: team }, { template: "bord" })).id;
+    const former = await cu("Inactief");
+    const quiet = (await createDatabase(former, { spaceId: (await ensurePrivateSpace(former)).id }, { template: "bord" })).id;
+    await createRow(ann, fresh, { title: "Recent" });
+    await db.update(pages).set({ updatedAt: old }).where(eq(pages.id, fresh));
+    await db.update(pages).set({ updatedAt: old }).where(eq(pages.id, quiet));
+    await db.update(users).set({ active: false }).where(eq(users.id, former.id));
+    expect((await boardOwnerInfo(ann, fresh)).stale).toBe(false);
+    await runStaleBoardCheck();
+    const [active] = await db.select().from(pages).where(eq(pages.id, fresh));
+    expect(active.staleNotifiedAt).toBeNull();
+    const [inactive] = await db.select().from(pages).where(eq(pages.id, quiet));
+    expect(inactive.staleNotifiedAt).not.toBeNull();
+    expect(await db.select().from(notifications).where(eq(notifications.pageId, quiet))).toHaveLength(0);
+  });
+
   it("na 90 dagen stilte één keer de vraag Archiveren?, pas opnieuw na een nieuwe wijziging", async () => {
     const old = new Date(Date.now() - 100 * 86_400_000);
     await db.update(pages).set({ updatedAt: old }).where(eq(pages.id, board));
