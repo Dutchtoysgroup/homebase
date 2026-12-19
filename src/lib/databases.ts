@@ -489,11 +489,34 @@ async function loadDatabaseInfo(user: CurrentUser, databaseId: string) {
   const schema = redactSchema(full, perms);
   const canEdit = can.edit(level) && !page.deletedAt;
   const info = { id: page.id, title: page.title, schema, canEditSchema: canEdit && (!schema.locked || can.manage(level)) };
-  return { info, full, perms, rules };
+  return { info, full, perms, rules, canEdit };
 }
 
 export async function getDatabaseInfo(user: CurrentUser, databaseId: string) {
   return (await loadDatabaseInfo(user, databaseId)).info;
+}
+
+/** Excel vergelijken en fotoaanvragen gebruiken alleen zichtbare hoofditems
+ * in actieve groepen. Een lege selectie betekent geen rijen. */
+export async function getActiveBoardItems(user: CurrentUser, databaseId: string, ids?: string[]) {
+  const { info: { schema }, full, perms, canEdit } = await loadDatabaseInfo(user, databaseId);
+  const group = groupPropertyOf(schema);
+  const active = group?.options?.filter(o => !o.archive).map(o => o.id) ?? [];
+  const sub = schema.properties.find(p => p.type === "relation" && p.subitems);
+  const load = group && active.length && (!ids || ids.length);
+  const [rows, people] = await Promise.all([
+    load ? db.select(rowColumns).from(pages).where(and(
+      eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt),
+      ids ? inArray(pages.id, [...new Set(ids)]) : undefined,
+      inArray(sql`CASE WHEN jsonb_typeof(${pages.props} -> ${group.id}) = 'string' THEN ${pages.props} ->> ${group.id} END`, active),
+      sub ? sql`NOT ${hasParent(sql`${pages.props} -> ${sub.id}`)}` : undefined,
+    )) : [],
+    load && schema.properties.some(p => p.type === "person") ? import("./away").then(m => m.activePeopleCached()) : [],
+  ]);
+  return {
+    schema, canEdit, rows: redactRows(rows.map(toRow), full, perms), people,
+    readOnlyGroups: perms.readOnlyGroups, readOnlyColumns: [...perms.readOnlyColumns],
+  };
 }
 
 export async function moveBoardGroup(user: CurrentUser, databaseId: string, groupId: string, targetId: string) {

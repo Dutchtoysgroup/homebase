@@ -396,6 +396,27 @@ it("vergelijkt Excel zonder dubbele of ontbrekende regels te overschrijven en we
   expect((await compareExcel(sven, spec)).every(d => d.kind === "skip")).toBe(true);
 });
 
+it("selecteert voor foto's en Excel alleen actieve hoofditems uit het bedoelde bord", async () => {
+  const { getActiveBoardItems, addSubitem } = await import("@/lib/databases");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id } = await createDatabase(sven, { spaceId }, { title: "Hoofditems", template: "bord" });
+  const other = await createDatabase(sven, { spaceId }, { title: "Ander bord", template: "bord" });
+  const { schema } = await getDatabaseInfo(sven, id);
+  const group = schema.properties[0];
+  const later = group.options![1];
+  const one = await createRow(sven, id, { title: "Eerste" });
+  const two = await createRow(sven, id, { title: "Tweede" });
+  const old = await createRow(sven, id, { title: "Archief", props: { [group.id]: later.id } });
+  const foreign = await createRow(sven, other.id, { title: "Elders" });
+  later.archive = true;
+  await saveSchema(sven, id, schema);
+  const child = await addSubitem(sven, one.id, { title: "Subitem" });
+  const selected = async (ids?: string[]) => (await getActiveBoardItems(sven, id, ids)).rows.map(r => r.id).sort();
+  expect(await selected([])).toEqual([]);
+  expect(await selected([foreign.id, one.id, one.id, old.id, child.id])).toEqual([one.id]);
+  expect(await selected()).toEqual([one.id, two.id].sort());
+});
+
 it("bundelt fotoaanvragen zonder gegevens te vermengen en deelt de foto per aanvraag", async () => {
   const { runTool } = await import("@/lib/api/tools");
   const { listShots } = await import("@/lib/photo-shots");
