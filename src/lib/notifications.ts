@@ -220,9 +220,15 @@ export async function unreadPerTab(user: CurrentUser): Promise<Record<InboxTab, 
   return { all: row?.all ?? 0, mentions: row?.mentions ?? 0, assigned: row?.assigned ?? 0, saved: row?.saved ?? 0 };
 }
 
-export async function unreadCount(user: CurrentUser): Promise<number> {
+/**
+ * Het getal op de bel en het icoon van de desktop-app. Met Inbox naar nul (Labs) telt het items, net als Te doen in
+ * de Inbox (één regel per item); anders meldingen.
+ */
+export async function unreadCount(user: Pick<CurrentUser, "id">): Promise<number> {
+  const { labVoor } = await import("./labs");
+  const perItem = await labVoor(user, "inbox-naar-nul").catch(() => false);
   const [row] = await db
-    .select({ n: sql<number>`count(*)::int` })
+    .select({ n: perItem ? sql<number>`count(distinct coalesce(${notifications.pageId}::text, 'n:' || ${notifications.id}::text))::int` : sql<number>`count(*)::int` })
     .from(notifications)
     .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt)));
   return row?.n ?? 0;

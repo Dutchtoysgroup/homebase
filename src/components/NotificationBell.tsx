@@ -60,8 +60,11 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
   const open = (n: NotificationItem, close: () => void) => {
     if (!n.read) {
       setItems((list) => list?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null);
-      setUnread((u) => Math.max(0, u - 1));
-      void markNotificationsRead([n.id]).then(tellDesktop);
+      // Niet zelf aftellen: met Inbox naar nul telt de bel items, en een item kan nog andere ongelezen meldingen hebben.
+      void markNotificationsRead([n.id]).then(() => {
+        tellDesktop();
+        refreshCount();
+      });
     }
     const to = href(n);
     if (to) {
