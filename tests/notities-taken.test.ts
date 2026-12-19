@@ -283,6 +283,23 @@ describe("notities en taken: server, API en MCP", () => {
     await createRow(noa, notes, { title: "Gewone rij" });
   });
 
+  it("combineert nieuwe velden bij het herhalen van een gewone notitie en bewaart de eerste deadline", async () => {
+    const me = await upsertUserFromLogin({ entraOid: null, email: `nt-velden-${stamp}@test.local`, name: "Taken" });
+    const { id } = await addNote(me, { title: "Rondgang" });
+    const today = localParts(new Date()).day;
+    await updateNote(me, { id, priority: "hoog", repeat: "FREQ=DAILY", pinned: true, labels: ["Huis"] });
+    expect((await listNotes(me)).notes.find(n => n.id === id)).toMatchObject({
+      deadline: today, priority: "hoog", pinned: true, labels: ["Huis"], repeat: { label: "Elke dag" },
+    });
+    const { next } = await completeNote(me, id);
+    expect(next).toBe(nextDue(today, parseRepeat("FREQ=DAILY")!, today));
+    await updateNote(me, { id, repeat: "FREQ=WEEKLY", labels: [], priority: "middel" });
+    expect((await listNotes(me)).notes.find(n => n.id === id)).toMatchObject({ deadline: next, priority: "middel", pinned: true });
+    const { schema } = await getDatabase(me, await notesDatabaseFor(me));
+    const names = schema.properties.map(p => p.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   it("prioriteit en herinnering via de MCP, en de herinnering komt één keer als melding", async () => {
     const u = await upsertUserFromLogin({ entraOid: null, email: `nt-rem-${stamp}@test.local`, name: "Rem" });
     const rem: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
