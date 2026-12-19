@@ -1378,8 +1378,8 @@ export async function boardSwitchList() {
 
 export async function boardsForNewItem() {
   const user = await requireUser();
-  const { listBoards } = await import("@/lib/board-list");
-  const spaces = await listBoards(user);
+  const { listBoardChoices } = await import("@/lib/board-list");
+  const spaces = await listBoardChoices(user);
   return spaces.flatMap((s) =>
     s.boards
       .filter((b) => !b.archivedAt)

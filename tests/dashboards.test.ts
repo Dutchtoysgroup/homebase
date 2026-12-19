@@ -5,7 +5,7 @@ import { pages } from "@/db/schema";
 import { createPage, getSidebar, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getBlockDatabases, getDatabase, getRowContext, saveSchema } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
-import { listBoards } from "@/lib/board-list";
+import { listBoards, listBoardChoices } from "@/lib/board-list";
 import { createDashboard, setDashboard, boardsInDoc } from "@/lib/dashboards";
 import { boardsOfBlock, dashboardOf, starterBlocks, sumStats, uniqueBoards, withDashboard } from "@/lib/dashboard-model";
 import { boardNavFromSidebar, boardTree } from "@/lib/board-nav-model";
@@ -136,6 +136,8 @@ describe("dashboards (server)", () => {
 
     const space = (await listBoards(bob)).find((s) => s.id === team)!;
     const dash = space.boards.find((b) => b.id === d.id)!;
+    expect((await listBoardChoices(bob)).find(s => s.id === team)?.boards.map(b => [b.id, b.kind]))
+      .toEqual(space.boards.map(b => [b.id, b.kind]));
     expect(dash).toMatchObject({ kind: "dashboard", title: "Planning & opvolging", items: 3, open: 3, late: 2 });
     expect(dash.connected!.map((c) => c.title).sort()).toEqual(["Campagnes", "Content"]);
     expect(space.boards.find((b) => b.id === campagnes)!.kind).toBe("board");

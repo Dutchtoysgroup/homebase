@@ -47,7 +47,7 @@ export interface BoardSpace {
 
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
 
-export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
+async function boardScope(user: CurrentUser) {
   const sb = await getSidebar(user);
   const spaceLevel = new Map<string, Level>();
   if (sb.privateSpace) spaceLevel.set(sb.privateSpace.space.id, "full");
@@ -68,9 +68,43 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
     for (const r of rows) sharedLevel.set(r.id, levelOf.get(r.root) ?? "read");
   }
 
-  // Dezelfde toegang en paginagegevens voor de borden en dashboards.
-  // Een bord dat ook via een gedeelde pagina bereikbaar is komt maar één keer terug.
-  const entries = await boardPages([...spaceLevel.keys()], [...sharedLevel.keys()]);
+  const boardFilter = and(
+    or(inArray(pages.spaceId, [...spaceLevel.keys()]), inArray(pages.id, [...sharedLevel.keys()])),
+    isNull(pages.deletedAt),
+    or(
+      and(eq(pages.kind, "database"), sql`(${pages.dbSchema} -> 'board') IS NOT NULL`),
+      and(eq(pages.kind, "page"), sql`${pages.content} ? 'dashboard'`),
+    ),
+  );
+  return { sb, spaceLevel, sharedLevel, boardFilter };
+}
+
+/** Keuzelijsten gebruiken geen itemtellingen, bordregels, volledige schema's of dashboardinhoud. */
+export async function listBoardChoices(user: CurrentUser, boardId?: string) {
+  const { sb, spaceLevel, boardFilter } = await boardScope(user);
+  const favorites = new Set(sb.favorites.map(f => f.id));
+  const rows = await db.select({
+    id: pages.id, title: pages.title, kind: pages.kind, spaceId: pages.spaceId,
+    updatedAt: pages.updatedAt, archivedAt: pages.archivedAt,
+    ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`,
+  }).from(pages).where(and(
+    boardFilter,
+    boardId ? eq(pages.id, boardId) : undefined,
+    // Hetzelfde criterium als isBoard, ook bij oude of onvolledige schema's.
+    or(eq(pages.kind, "page"), sql`jsonb_typeof(${pages.dbSchema} #> '{board,groupProperty}') = 'string'`),
+  )).orderBy(sql`${pages.kind} = 'page'`);
+  return spacesOf(sb, rows.map(b => ({
+    id: b.id, title: b.title || "Naamloos", ownerId: b.ownerId, favorite: favorites.has(b.id),
+    kind: b.kind === "database" ? "board" as const : "dashboard" as const,
+    updatedAt: b.updatedAt.toISOString(),
+    archivedAt: b.kind === "database" && b.archivedAt ? b.archivedAt.toISOString() : null,
+    spaceId: b.spaceId, shared: !spaceLevel.has(b.spaceId),
+  })));
+}
+
+export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
+  const { sb, spaceLevel, sharedLevel, boardFilter } = await boardScope(user);
+  const entries = await boardPages(boardFilter);
   const all = entries.filter((b) => b.kind === "database" && isBoard(b.schema));
   const dashboards = entries.filter((b) => b.kind === "page");
   // Alleen kijkrechten kunnen een telling veranderen, en alleen zonder volledig bordbeheer.
@@ -127,8 +161,7 @@ export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
   return spacesOf(sb, [...summaries, ...dashboardSummaries]);
 }
 
-async function boardPages(spaceIds: string[], sharedIds: string[]) {
-  if (!spaceIds.length && !sharedIds.length) return [];
+async function boardPages(visible: Awaited<ReturnType<typeof boardScope>>["boardFilter"]) {
   const parent = alias(pages, "parent");
   const ownerId = sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`;
   return db.select({
@@ -139,14 +172,7 @@ async function boardPages(spaceIds: string[], sharedIds: string[]) {
   }).from(pages)
     .leftJoin(users, eq(users.id, ownerId))
     .leftJoin(parent, eq(parent.id, pages.parentId))
-    .where(and(
-      or(inArray(pages.spaceId, spaceIds), inArray(pages.id, sharedIds)),
-      isNull(pages.deletedAt),
-      or(
-        and(eq(pages.kind, "database"), sql`(${pages.dbSchema} -> 'board') IS NOT NULL`),
-        and(eq(pages.kind, "page"), sql`${pages.content} ? 'dashboard'`),
-      ),
-    ));
+    .where(visible);
 }
 
 function spacesOf<T extends { spaceId: string; shared: boolean; title: string }>(

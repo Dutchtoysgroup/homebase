@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/session";
-import { listBoards } from "@/lib/board-list";
+import { listBoardChoices } from "@/lib/board-list";
 import { AccessError } from "@/lib/access";
 import { RecipeGallery } from "@/components/board/RecipeGallery";
 import { t } from "@/lib/teksten";
@@ -12,7 +12,7 @@ export const metadata = { title: "Recepten voor automatiseringen" };
  */
 export default async function RecipesPage({ searchParams }: { searchParams: Promise<{ bord?: string }> }) {
   const user = await requireUser();
-  const [spaces, params] = await Promise.all([listBoards(user), searchParams]);
+  const [spaces, params] = await Promise.all([listBoardChoices(user), searchParams]);
   const boards = spaces.flatMap((s) => s.boards.filter((b) => !b.archivedAt).map((b) => ({ id: b.id, title: b.title || "Naamloos bord", spaceName: s.name })));
   const boardId = params.bord && boards.some((b) => b.id === params.bord) ? params.bord : null;
   let board: Awaited<ReturnType<typeof import("@/lib/automations").boardRecipes>> | null = null;
