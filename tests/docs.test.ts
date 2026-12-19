@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pages } from "@/db/schema";
+import { pagePresence, pages } from "@/db/schema";
 import { AccessError, createPage, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { applyDocUpdate, loadDoc, pullDoc } from "@/lib/docs";
 import { saveUpload, readUpload } from "@/lib/files";
@@ -104,6 +104,14 @@ describe("opslaan en samenvoegen", () => {
     const forNikki = await pullDoc(nikki, page.id, null, false);
     expect(forNikki.update).not.toBeNull();
     expect(forNikki.others).toEqual([{ name: "Liv", editing: true }]);
+    // Ook zonder documentwijziging moeten de aanwezigheid en de bewerkstatus kloppen.
+    const vector = toBase64(Y.encodeStateVector(a));
+    const livZiet = await pullDoc(liv, page.id, vector, false, forNikki.updatedAt);
+    expect(livZiet).toEqual({ update: null, others: [{ name: "Nikki", editing: false }], updatedAt: forNikki.updatedAt });
+    expect((await pullDoc(nikki, page.id, vector, false, livZiet.updatedAt)).others).toEqual([{ name: "Liv", editing: false }]);
+    await db.update(pagePresence).set({ seenAt: sql`now() - interval '30 seconds'` }).where(eq(pagePresence.pageId, page.id));
+    expect((await pullDoc(nikki, page.id, vector, false, livZiet.updatedAt)).others).toEqual([]);
+    expect((await pullDoc(liv, page.id, vector, false, livZiet.updatedAt)).others).toEqual([{ name: "Nikki", editing: false }]);
   });
 
   it("geeft ook door wat een ander alleen weghaalde", async () => {

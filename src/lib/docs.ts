@@ -1,6 +1,6 @@
 import "server-only";
 import * as Y from "yjs";
-import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pagePresence, pageVersions, pages, users } from "@/db/schema";
 import { can } from "./permissions";
@@ -206,37 +206,33 @@ export async function pullDoc(
   const updatedAt = access.page.updatedAt.toISOString();
   const unchanged = Boolean(knownUpdatedAt && stateVectorB64 && knownUpdatedAt === updatedAt);
 
-  const [, others, [row]] = await Promise.all([
-    db
-      .insert(pagePresence)
-      .values({ pageId, userId: user.id, editing, seenAt: new Date() })
-      .onConflictDoUpdate({
-        target: [pagePresence.pageId, pagePresence.userId],
-        set: { editing, seenAt: new Date() },
-        where: sql`${pagePresence.editing} IS DISTINCT FROM EXCLUDED.editing OR ${pagePresence.seenAt} < now() - make_interval(secs => ${PRESENCE_THROTTLE_SECONDS})`,
-      }),
-    db
-      .select({ name: users.name, editing: pagePresence.editing })
-      .from(pagePresence)
-      .innerJoin(users, eq(users.id, pagePresence.userId))
-      .where(
-        and(
-          eq(pagePresence.pageId, pageId),
-          ne(pagePresence.userId, user.id),
-          gt(pagePresence.seenAt, sql`now() - make_interval(secs => ${PRESENCE_WINDOW_SECONDS})`),
-        ),
-      ),
-    // Ongewijzigd sinds de vorige poll (zelfde updatedAt): niets uit `pages` nodig.
-    unchanged
-      ? Promise.resolve([])
-      : db.select({ doc: pages.doc, updatedAt: pages.updatedAt }).from(pages).where(eq(pages.id, pageId)),
-  ]);
+  // Eén verbinding per poll. De andere lezers zien we in dezelfde
+  // momentopname, ons eigen aanwezigheidsbericht hoort nooit in die lijst.
+  const [row] = await db.execute<{
+    others: PullResult["others"];
+    doc?: Buffer | null;
+    updated_at: Date | string;
+  }>(sql`
+    WITH aanwezigheid AS (
+      INSERT INTO ${pagePresence} AS p (page_id, user_id, editing, seen_at)
+      VALUES (${pageId}, ${user.id}, ${editing}, now())
+      ON CONFLICT (page_id, user_id) DO UPDATE SET editing = excluded.editing, seen_at = excluded.seen_at
+      WHERE p.editing IS DISTINCT FROM excluded.editing
+         OR p.seen_at < now() - make_interval(secs => ${PRESENCE_THROTTLE_SECONDS})
+    )
+    SELECT to_json(ARRAY(SELECT ander FROM (
+      SELECT u.name, p.editing FROM ${pagePresence} p JOIN ${users} u ON u.id = p.user_id
+      WHERE p.page_id = ${pageId} AND p.user_id <> ${user.id}
+        AND p.seen_at > now() - make_interval(secs => ${PRESENCE_WINDOW_SECONDS})
+    ) ander)) AS others
+    ${unchanged ? sql`` : sql`, doc, updated_at FROM ${pages} WHERE id = ${pageId}`}`);
+  const others = row?.others ?? [];
 
   if (!row?.doc) return { update: null, others, updatedAt };
   // Diff rechtstreeks op de opgeslagen bytes, inclusief de verwijderingen. Geef de versie mee uit
   // dezelfde databaselezing, ook als iemand tussen de rechtencontrole en deze lezing heeft opgeslagen.
   const diff = stateVectorB64 ? Y.diffUpdate(row.doc, fromBase64(stateVectorB64)) : row.doc;
-  return { update: diff.byteLength > 2 ? toBase64(diff) : null, others, updatedAt: row.updatedAt.toISOString() };
+  return { update: diff.byteLength > 2 ? toBase64(diff) : null, others, updatedAt: new Date(row.updated_at).toISOString() };
 }
 
 /**
