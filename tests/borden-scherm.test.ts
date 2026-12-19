@@ -105,7 +105,7 @@ it("geeft dezelfde keuzelijst voor privé, team en via een gedeelde bovenliggend
     const expected = (await listBoards(user)).map(space => ({
       ...space,
       boards: space.boards.map(({ id, title, kind, archivedAt, ownerId, favorite, updatedAt }) =>
-        ({ id, title, kind, archivedAt, ownerId, favorite, updatedAt })),
+        ({ id, title, kind, archivedAt, archivedBy: null, ownerId, favorite, updatedAt })),
     }));
     expect(await listBoardChoices(user)).toEqual(expected);
   }

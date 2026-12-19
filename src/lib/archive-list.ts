@@ -1,7 +1,7 @@
 import "server-only";
 import { inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pages, users } from "@/db/schema";
+import { users } from "@/db/schema";
 import type { CurrentUser } from "./access";
 import { listBoardChoices } from "./board-list";
 import { canSeeRow } from "./board-model";
@@ -65,12 +65,12 @@ export interface ArchiveOverview {
   me: string;
 }
 
-type BoardRef = { id: string; title: string; space: string; archivedAt: string | null; ownerId: string };
+type BoardRef = { id: string; title: string; space: string; archivedAt: string | null; archivedBy: string | null; ownerId: string };
 
 export async function listArchive(user: CurrentUser, opts: { boardId?: string } = {}): Promise<ArchiveOverview> {
   const spaces = await listBoardChoices(user, opts.boardId);
   const boards: BoardRef[] = spaces.flatMap((s) =>
-    s.boards.filter((b) => b.kind === "board").map((b) => ({ id: b.id, title: b.title, space: s.name, archivedAt: b.archivedAt, ownerId: b.ownerId })),
+    s.boards.filter((b) => b.kind === "board").map((b) => ({ id: b.id, title: b.title, space: s.name, archivedAt: b.archivedAt, archivedBy: b.archivedBy, ownerId: b.ownerId })),
   );
   if (!boards.length) return { entries: [], boards: [], me: user.id };
 
@@ -97,6 +97,7 @@ export async function listArchive(user: CurrentUser, opts: { boardId?: string } 
       groups: visible.filter((o) => !o.archive).map((o) => ({ id: o.id, name: o.name, color: o.color })),
     });
     if (b.archivedAt) {
+      if (b.archivedBy) userIds.add(b.archivedBy);
       entries.push({
         kind: "board",
         id: b.id,
@@ -107,7 +108,7 @@ export async function listArchive(user: CurrentUser, opts: { boardId?: string } 
         from: null,
         inGroup: null,
         archivedAt: b.archivedAt,
-        archivedBy: null,
+        archivedBy: b.archivedBy ? { id: b.archivedBy, name: "" } : null,
         count: 0,
         canRestore: can.manage(level) || b.ownerId === user.id,
       });
@@ -115,12 +116,6 @@ export async function listArchive(user: CurrentUser, opts: { boardId?: string } 
     const archiveGroups = visible.filter((o) => o.archive);
     if (archiveGroups.length) withArchive.push({ board: b, schema, gp, archiveIds: archiveGroups.map((o) => o.id), canEdit, perms });
   }
-
-  // Wie een bord archiveerde staat bij het bord zelf.
-  const archivedBoardIds = entries.filter((e) => e.kind === "board").map((e) => e.id);
-  const boardBy = archivedBoardIds.length
-    ? new Map((await db.select({ id: pages.id, by: pages.archivedBy }).from(pages).where(inArray(pages.id, archivedBoardIds))).map((r) => [r.id, r.by]))
-    : new Map<string, string | null>();
 
   if (withArchive.length) {
     const byBoard = new Map(withArchive.map(w => [w.board.id, w]));
@@ -208,13 +203,6 @@ export async function listArchive(user: CurrentUser, opts: { boardId?: string } 
     }
   }
 
-  for (const e of entries) if (e.kind === "board") {
-    const by = boardBy.get(e.id);
-    if (by) {
-      userIds.add(by);
-      e.archivedBy = { id: by, name: "" };
-    }
-  }
   const names = userIds.size
     ? new Map((await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [...userIds]))).map((u) => [u.id, u.name]))
     : new Map<string, string>();

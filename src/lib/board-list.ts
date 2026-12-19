@@ -85,7 +85,7 @@ export async function listBoardChoices(user: CurrentUser, boardId?: string) {
   const favorites = new Set(sb.favorites.map(f => f.id));
   const rows = await db.select({
     id: pages.id, title: pages.title, kind: pages.kind, spaceId: pages.spaceId,
-    updatedAt: pages.updatedAt, archivedAt: pages.archivedAt,
+    updatedAt: pages.updatedAt, archivedAt: pages.archivedAt, archivedBy: pages.archivedBy,
     ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`,
   }).from(pages).where(and(
     boardFilter,
@@ -98,6 +98,7 @@ export async function listBoardChoices(user: CurrentUser, boardId?: string) {
     kind: b.kind === "database" ? "board" as const : "dashboard" as const,
     updatedAt: b.updatedAt.toISOString(),
     archivedAt: b.kind === "database" && b.archivedAt ? b.archivedAt.toISOString() : null,
+    archivedBy: b.archivedBy,
     spaceId: b.spaceId, shared: !spaceLevel.has(b.spaceId),
   })));
 }
