@@ -37,9 +37,3 @@ export async function setBoardApiBlocked(user: CurrentUser, databaseId: string, 
   }
   return { databaseId, apiBlocked: blocked };
 }
-
-/** Is dit bord afgeschermd, zelf of via zijn ruimte (of een pagina erboven)? Voor de melding boven het bord. */
-export async function boardApiState(user: CurrentUser, databaseId: string): Promise<{ own: boolean; inherited: boolean }> {
-  const access = await getPageAccess(user, databaseId);
-  return { own: access.page.apiBlocked, inherited: access.space.apiBlocked || access.ancestors.some((a) => a.apiBlocked) };
-}

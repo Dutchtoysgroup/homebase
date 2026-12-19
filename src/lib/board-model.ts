@@ -74,10 +74,6 @@ export function resolveBoardPerms(rules: BoardRule[], userId: string, manage: bo
   return perms;
 }
 
-export function hasLimits(perms: BoardPerms) {
-  return !perms.manage && (perms.hiddenColumns.size > 0 || perms.readOnlyColumns.size > 0 || perms.hiddenGroups.size > 0 || perms.readOnlyGroups.size > 0);
-}
-
 /** Kan deze gebruiker dit item zien? */
 export function canSeeRow(schema: DbSchema, perms: BoardPerms, props: Props | null | undefined) {
   if (perms.manage || !schema.board) return true;

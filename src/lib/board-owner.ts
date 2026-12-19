@@ -163,18 +163,3 @@ export async function runStaleBoardCheck(now = new Date()) {
   }
   return { sent };
 }
-
-/** Voor Werk overdragen (R37): alle borden waarvan `fromUserId` eigenaar is. */
-export async function boardsOwnedBy(fromUserId: string) {
-  return db
-    .select({ id: pages.id, title: pages.title, spaceId: pages.spaceId, archivedAt: pages.archivedAt })
-    .from(pages)
-    .where(
-      and(
-        eq(pages.kind, "database"),
-        isNull(pages.deletedAt),
-        sql`(${pages.dbSchema} -> 'board') IS NOT NULL`,
-        sql`coalesce(${pages.ownerId}, ${pages.createdBy}) = ${fromUserId}`,
-      ),
-    );
-}
