@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { rowArchivedSql } from "./archive-sql";
 import type { CurrentUser } from "./access";
 import { firstOfType, isSubitemRow, notesViewOf, schemaForLevel, type DbSchema, type Props } from "./db-model";
 
@@ -47,60 +48,60 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30, 
   // Ctrl+K en keuzelijsten gebruiken de inhoud alleen om te zoeken.
   const snippet = opts.snippets === false ? sql`''::text` : sql`ts_headline('dutch', left(concat_ws(' ', nullif(h.search_text, ''), nullif(h.extra_text, '')), 5000), query.q,
                'StartSel=[[[, StopSel=]]], MaxWords=18, MinWords=6, MaxFragments=1')`;
-  const [rows, guarded] = await Promise.all([
-    db.execute<{
-      id: string;
-      title: string;
-      parent_id: string | null;
-      space_name: string;
-      space_kind: "private" | "team";
-      kind: string;
-      snippet: string;
-      updated_at: Date;
-    }>(sql`
-      WITH RECURSIVE granted AS (
-        SELECT g.page_id AS id FROM effective_page_grants g WHERE g.user_id = ${user.id}
-        UNION
-        SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
-      ),
-      query AS (SELECT to_tsquery('dutch', ${tsq}) AS q),
-      hits AS (
-        SELECT p.id, p.title, p.parent_id, p.kind::text AS kind, s.name AS space_name, s.kind AS space_kind,
-               p.updated_at, p.search_text, p.extra_text,
-               ts_rank(p.search_vector, query.q) AS rank
-        FROM pages p
-        JOIN spaces s ON s.id = p.space_id
-        CROSS JOIN query
-        WHERE p.deleted_at IS NULL
-          AND s.deleted_at IS NULL
-          AND (
-            (s.kind = 'private' AND s.owner_id = ${user.id})
-            OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
-            OR p.id IN (SELECT id FROM granted)
-          )
-          AND (p.search_vector @@ query.q OR p.title ILIKE ${like})
-          -- Gearchiveerd (1.64): borden in het archief zoek je in het Archief, niet hier. Items: hieronder, na de LIMIT.
-          AND NOT (p.kind = 'database' AND p.archived_at IS NOT NULL)
-        ORDER BY rank DESC, p.updated_at DESC
-        LIMIT ${limit + 10}
-      )
-      -- ts_headline (duur) alleen voor de uiteindelijke treffers, niet voor elke rij die aan de zoekvraag voldoet.
-      SELECT h.id, h.title, h.parent_id, h.kind, h.space_name, h.space_kind, h.updated_at,
-             ${snippet} AS snippet
-      FROM hits h
+  const rows = await db.execute<{
+    id: string;
+    title: string;
+    parent_id: string | null;
+    space_name: string;
+    space_kind: "private" | "team";
+    kind: string;
+    snippet: string;
+    guarded: boolean;
+    updated_at: Date;
+  }>(sql`
+    WITH RECURSIVE granted AS (
+      SELECT g.page_id AS id FROM effective_page_grants g WHERE g.user_id = ${user.id}
+      UNION
+      SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
+    ),
+    query AS (SELECT to_tsquery('dutch', ${tsq}) AS q),
+    hits AS (
+      SELECT p.id, p.title, p.parent_id, p.kind::text AS kind, s.name AS space_name, s.kind AS space_kind,
+             p.updated_at, p.props, p.search_text, p.extra_text,
+             ts_rank(p.search_vector, query.q) AS rank
+      FROM pages p
+      JOIN spaces s ON s.id = p.space_id
       CROSS JOIN query
-      ORDER BY h.rank DESC, h.updated_at DESC`),
-    // Tegelijk: bestaat er überhaupt een afgeschermde bordgroep? Zo niet, dan hoeft er niets extra gecontroleerd.
-    db.execute<{ id: number }>(sql`SELECT 1 AS id FROM board_rules WHERE target_type = 'group' AND viewers IS NOT NULL LIMIT 1`),
-  ]);
+      WHERE p.deleted_at IS NULL
+        AND s.deleted_at IS NULL
+        AND (
+          (s.kind = 'private' AND s.owner_id = ${user.id})
+          OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = ${user.id})
+          OR p.id IN (SELECT id FROM granted)
+        )
+        AND (p.search_vector @@ query.q OR p.title ILIKE ${like})
+        -- Gearchiveerd (1.64): borden in het archief zoek je in het Archief, niet hier. Items: hieronder, na de LIMIT.
+        AND NOT (p.kind = 'database' AND p.archived_at IS NOT NULL)
+      ORDER BY rank DESC, p.updated_at DESC
+      LIMIT ${limit + 10}
+    )
+    -- ts_headline (duur) alleen voor de uiteindelijke treffers, niet voor elke rij die aan de zoekvraag voldoet.
+    SELECT h.id, h.title, h.parent_id, h.kind, h.space_name, h.space_kind, h.updated_at,
+           ${snippet} AS snippet,
+           EXISTS (SELECT 1 FROM board_rules WHERE target_type = 'group' AND viewers IS NOT NULL) AS guarded
+    FROM hits h
+    CROSS JOIN query
+    WHERE CASE WHEN h.kind = 'row' THEN NOT coalesce((
+      SELECT d.archived_at IS NOT NULL OR ${rowArchivedSql("h", "d")}
+      FROM pages d WHERE d.id = h.parent_id AND d.kind = 'database'
+    ), false) ELSE true END
+    ORDER BY h.rank DESC, h.updated_at DESC
+    LIMIT ${limit}`);
 
-  // Items in afgeschermde groepen van een bord (of pagina's daaronder): alleen tonen als je ze echt mag openen.
-  // Alles met een bovenliggende pagina kan onder zo'n bord hangen; dat controleren we in één ronde.
-  // Gearchiveerde items (1.64) alleen voor de treffers zelf nakijken: goedkoper dan voor elke rij die aan de zoekvraag voldoet.
-  const rowHits = rows.filter((r) => r.kind === "row").map((r) => r.id);
-  const archived = rowHits.length ? await (await import("./archive-sql")).archivedRowIds(rowHits) : new Set<string>();
-  let visible = rows.filter((r) => !archived.has(r.id)).slice(0, limit);
-  const checkable = guarded.length ? visible.filter((r) => r.kind === "row" || r.parent_id !== null) : [];
+  // Onder een afgeschermde groep kan ook een gewone pagina hangen.
+  // Controleer die rechten samen voor de overgebleven treffers.
+  let visible = [...rows];
+  const checkable = visible[0]?.guarded ? visible.filter((r) => r.kind === "row" || r.parent_id !== null) : [];
   if (checkable.length) {
     const { batchPageAccess } = await import("./access");
     const allowed = await batchPageAccess(user, checkable.map((r) => r.id));
