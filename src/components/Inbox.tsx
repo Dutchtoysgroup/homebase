@@ -35,26 +35,44 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
   const [more, setMore] = useState(false);
   const [replying, setReplying] = useState<string | null>(null);
   const seq = useRef(0);
+  // De oudste melding die nu in de lijst staat: verversen haalt tot daar op, zodat "Meer laden" niet verloren gaat.
+  const oldest = useRef<string | null>(null);
+  useEffect(() => {
+    oldest.current = items?.length ? items[items.length - 1].createdAt : null;
+  }, [items]);
 
   const tellDesktop = () => desktop()?.refreshNotifications?.();
 
+  /**
+   * `before`: de volgende 40 ophalen (Meer laden). `upTo`: verversen tot en met die melding, ook als dat meer dan 40
+   * zijn (IB-13: na Meer laden klapte de lijst bij elke actie terug naar de eerste 40).
+   */
   const load = useCallback(
-    async (before?: string) => {
+    async (before?: string, upTo?: string | null) => {
       const mine = ++seq.current;
-      const r = await getInboxAction(tab, unreadOnly, before);
+      let r = await getInboxAction(tab, unreadOnly, before);
       if (mine !== seq.current) return;
-      setItems((list) => (before ? [...(list ?? []), ...r.items] : r.items));
-      setCounts(r.counts);
+      const counts = r.counts;
+      let fetched = r.items;
+      for (let i = 0; upTo && r.items.length === PAGE && fetched[fetched.length - 1].createdAt > upTo && i < 20; i++) {
+        r = await getInboxAction(tab, unreadOnly, fetched[fetched.length - 1].createdAt);
+        if (mine !== seq.current) return;
+        fetched = [...fetched, ...r.items];
+      }
+      setItems((list) => (before ? [...(list ?? []), ...fetched] : fetched));
+      setCounts(counts);
       setMore(r.items.length === PAGE);
     },
     [tab, unreadOnly],
   );
+  /** Opnieuw ophalen na een actie, met alles wat al geladen was. */
+  const refresh = useCallback(() => void load(undefined, oldest.current), [load]);
   useEffect(() => {
     setItems(null);
     void load();
   }, [load]);
   // Antwoorden zet de meldingen over dat item op gelezen (besluit 1): de lijst en tellers volgen.
-  useEffect(() => onNotificationsRead(() => void load()), [load]);
+  useEffect(() => onNotificationsRead(refresh), [refresh]);
 
   const pick = (id: InboxTab) => {
     setTab(id);
@@ -72,7 +90,7 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
     if (read) await markNotificationsRead([n.id]);
     else await markNotificationsUnreadAction([n.id]);
     tellDesktop();
-    void load();
+    refresh();
   };
 
   const toggleSaved = async (n: NotificationItem) => {
@@ -96,7 +114,7 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
     setItems((list) => (unreadOnly ? [] : list?.map((x) => ({ ...x, read: true })) ?? null));
     await markNotificationsRead();
     tellDesktop();
-    void load();
+    refresh();
   };
 
   const emptyKey = unreadOnly && tab !== "saved" ? "inbox.leegOngelezen" : TABS.find((x) => x.id === tab)!.empty;
