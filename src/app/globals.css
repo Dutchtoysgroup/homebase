@@ -3140,10 +3140,13 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 
 /* Inbox naar nul (Labs, docs/ux-visie.md 4.1). Vaste vakken per regel, zodat niets verspringt: open/dicht, wie,
    titel en samenvatting, bord, moment, acties. Rijhoogte vast, ook in de laadstaat. */
-.inul-pagina { max-width: 1040px; }
 .inul-kop h1 { display: flex; align-items: center; gap: 10px; }
 .inul-kop h1 .tag { font-size: 11.5px; letter-spacing: 0; height: 22px; }
-.inul { --inul-h: 56px; --inul-kol: 28px 32px minmax(0, 1fr) 150px 76px 164px; }
+/* Hetzelfde raster als Borden (.boards-home, 1032 px): ook een lijst met kolommen. Is de kolom smaller dan 860 px,
+   dan staat het bord in de samenvatting. */
+.inul-pagina { max-width: 1032px; }
+.inul { container: inul / inline-size; --inul-h: 56px; --inul-kol: 28px 32px minmax(0, 1fr) 150px 76px 164px; }
+.inul-tab-breuk { display: none; }
 .inul-labs { display: flex; align-items: center; gap: 8px; margin: -12px 0 14px; font-size: 13px; color: var(--muted-foreground); }
 .inul-labs svg { width: 14px; height: 14px; flex: none; color: var(--accent-foreground); }
 .inul-labs a { color: inherit; text-underline-offset: 2px; }
@@ -3162,10 +3165,11 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 
 .inul-lijst { border-top: 1px solid var(--hairline); outline: none; }
 .inul-blok-kop { font-size: 12px; font-weight: 600; color: var(--muted-foreground); padding: 14px 8px 6px; border-bottom: 1px solid var(--hairline); letter-spacing: .01em; }
-.inul-rij-wrap { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--response-fast) var(--ease-spring), opacity var(--response-fast) ease-out; }
-.inul-rij-wrap.weg { grid-template-rows: 0fr; opacity: 0; pointer-events: none; }
-.inul-rij-binnen { min-height: 0; overflow: hidden; border-bottom: 1px solid var(--hairline); }
-.inul-rij-wrap.weg .inul-rij-binnen { border-bottom-color: transparent; }
+/* Afhandelen: de regel vervaagt op zijn plek; daarna glijden de regels eronder omhoog met een transform (schuif() in
+   InboxNul.tsx), zodat niets verspringt. */
+.inul-rij-wrap { transition: opacity var(--response-fast) ease-out; }
+.inul-rij-wrap.weg { opacity: 0; pointer-events: none; }
+.inul-rij-binnen { border-bottom: 1px solid var(--hairline); }
 @media (prefers-reduced-motion: reduce) { .inul-rij-wrap { transition: none; } }
 .inul-rij {
   display: grid; grid-template-columns: var(--inul-kol); align-items: center; column-gap: 8px; height: var(--inul-h);
@@ -3269,14 +3273,14 @@ svg.inul-later-wanneer { width: 15px; height: 15px; }
 .inul-hulp dd { margin: 0; }
 .inul-hulp p { margin: 10px 0 0; font-size: 12.5px; }
 
-@media (max-width: 900px) {
-  .inul { --inul-kol: 28px 32px minmax(0, 1fr) 70px 164px; }
+@container inul (max-width: 860px) {
+  .inul-lijst { --inul-kol: 28px 32px minmax(0, 1fr) 64px 164px; }
   .inul-c-bord { display: none; }
   .inul-sub-bord { display: inline; }
 }
 /* Telefoon (390 px): één duim. Tikdoelen van 44 px; Afhandelen en ⋯ altijd zichtbaar, de rest zit in ⋯. */
 @media (max-width: 640px) {
-  .inul { --inul-h: 64px; --inul-kol: 32px minmax(0, 1fr) 44px 44px; }
+  .inul, .inul .inul-lijst { --inul-h: 64px; --inul-kol: 32px minmax(0, 1fr) 44px 44px; }
   .inul-rij { column-gap: 8px; padding: 0 0 0 10px; }
   .inul-c-klap, .inul-c-tijd { display: none; }
   .inul-sub-tijd { display: inline; }
@@ -3289,12 +3293,19 @@ svg.inul-later-wanneer { width: 15px; height: 15px; }
   .inul-antwoord-knoppen .btn { flex: 1; height: 40px; justify-content: center; }
   .inul-antwoord-knoppen kbd { display: none; }
   .inul-balk { flex-wrap: wrap; }
-  .inul-tabs { width: 100%; order: 2; }
+  /* Twee rijen die allebei passen: de weergaven (Te doen, Later, Afgehandeld) en de filters. */
+  .inul-tabs { width: 100%; order: 2; flex-wrap: wrap; overflow: visible; row-gap: 2px; }
+  .inul-tabs .tab { flex: 1 1 auto; justify-content: center; }
+  .inul-tab-breuk { display: block; flex-basis: 100%; height: 0; }
+  .inul-tab-filter { margin-left: 0; }
+  .inul-tab-filter::before { display: none; }
   .inul-gereedschap { margin-left: auto; }
   .inul-hulp-knop { display: none; }
-  .inul-tabs .tab { height: 34px; padding: 0 12px; }
+  .inul-tabs .tab { height: 34px; padding: 0 8px; }
   .inul-later-keuze { min-height: 44px; }
   .inul-labs { margin-top: -8px; }
+  /* Ruimte voor twee regels, zodat "komt terug · in Mijn werk" de nul-staat niet laat groeien als hij binnenkomt. */
+  .inul-nul-regels { min-height: 44px; }
 }
 
 /* Betere updates (4.5): duimpje, gezien door, vastzetten, @team */

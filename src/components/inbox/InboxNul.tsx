@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCheck, FlaskConical, Keyboard, Search } from "lucide-react";
@@ -56,6 +56,43 @@ const VERDWIJN_MS = 170;
 
 const minderBeweging = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** Waar elke regel nu op het scherm staat (met een lopende verschuiving erbij), voor het schuiven hieronder. */
+function posities(lijst: HTMLElement | null): Map<string, number> {
+  const m = new Map<string, number>();
+  lijst?.querySelectorAll<HTMLElement>(":scope > [data-key]").forEach((el) => m.set(el.dataset.key!, el.getBoundingClientRect().top));
+  return m;
+}
+
+/**
+ * Een weggehaalde of uitgeklapte regel laat de rest niet verspringen: de regels eronder staan direct op hun nieuwe
+ * plek, maar beginnen visueel waar ze stonden en glijden met een transform naar hun plek (FLIP). Een transform telt
+ * niet als verschuiving van de layout, en de beweging loopt soepel door als je snel achter elkaar afhandelt.
+ */
+function schuif(lijst: HTMLElement | null, voor: Map<string, number>) {
+  if (!lijst) return;
+  const els = [...lijst.querySelectorAll<HTMLElement>(":scope > [data-key]")];
+  for (const el of els) {
+    el.style.transition = "none";
+    el.style.transform = "";
+  }
+  const verschil = els.map((el) => {
+    const was = voor.get(el.dataset.key!);
+    return was === undefined ? 0 : was - el.getBoundingClientRect().top;
+  });
+  els.forEach((el, i) => {
+    if (Math.abs(verschil[i]) >= 0.5) el.style.transform = `translateY(${verschil[i]}px)`;
+  });
+  void lijst.offsetHeight;
+  requestAnimationFrame(() => {
+    els.forEach((el, i) => {
+      if (Math.abs(verschil[i]) < 0.5) return;
+      el.style.transition = "transform var(--response-fast) var(--ease-spring)";
+      el.style.transform = "";
+      el.addEventListener("transitionend", () => { el.style.transition = ""; }, { once: true });
+    });
+  });
+}
+
 function doelVan(r: InboxRegel) {
   return r.pageId ? { pageId: r.pageId } : { ids: r.ids };
 }
@@ -83,6 +120,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
   const rijen = useRef(new Map<string, HTMLDivElement>());
   const leegKop = useRef<HTMLHeadingElement>(null);
   const lijstRef = useRef<HTMLDivElement>(null);
+  const teSchuiven = useRef<Map<string, number> | null>(null);
   const zoekVeld = useRef<HTMLInputElement>(null);
   const concepten = useRef(new Map<string, string>());
   const laadSeq = useRef(0);
@@ -106,6 +144,13 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     } else if (leegKop.current) leegKop.current.focus();
     else lijstRef.current?.focus();
   }, [focusVraag, actief]);
+
+  // Na het weghalen van een regel: de rest glijdt omhoog in plaats van te verspringen.
+  useLayoutEffect(() => {
+    const voor = teSchuiven.current;
+    teSchuiven.current = null;
+    if (voor) schuif(lijstRef.current, voor);
+  }, [regels, uitgeklapt, antwoord]);
 
   // De eerste regel heeft de focus bij binnenkomst; terug van een pagina dezelfde regel (IB-9).
   useEffect(() => {
@@ -254,14 +299,21 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
 
   const zetRegel = (key: string, fn: (r: InboxRegel) => InboxRegel) => setRegels((lijst) => lijst?.map((x) => (x.key === key ? fn(x) : x)) ?? null);
 
+  /** Leg vast waar de regels nu staan, vlak voor een wijziging die ze verplaatst; de layout-effect laat ze glijden. */
+  const voorSchuiven = () => {
+    if (!minderBeweging() && !teSchuiven.current) teSchuiven.current = posities(lijstRef.current);
+  };
+
   /** Laat een regel wegglijden; de focus gaat meteen naar de volgende (of vorige). */
   const laatGaan = (regel: InboxRegel) => {
     const volgende = volgendeNa(keys, regel.key);
     setWeg((s) => new Set(s).add(regel.key));
-    if (uitgeklapt === regel.key) setUitgeklapt(null);
-    if (antwoord === regel.key) setAntwoord(null);
     ga(volgende);
     window.setTimeout(() => {
+      // Een open antwoordveld vervaagt mee en gaat pas samen met de regel weg, zodat de rest maar één keer schuift.
+      voorSchuiven();
+      setUitgeklapt((u) => (u === regel.key ? null : u));
+      setAntwoord((a) => (a === regel.key ? null : a));
       setRegels((lijst) => lijst?.filter((x) => x.key !== regel.key) ?? null);
       setWeg((s) => {
         const n = new Set(s);
@@ -273,6 +325,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
 
   /** Zet een regel terug op zijn plek (na een mislukte opslag, of bij Ongedaan maken). */
   const zetTerug = (regel: InboxRegel, index: number) => {
+    voorSchuiven();
     setWeg((s) => {
       if (!s.has(regel.key)) return s;
       const n = new Set(s);
@@ -424,11 +477,13 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
   const antwoorden = (regel: InboxRegel) => {
     if (!regel.pageId || (!regel.antwoordOp && !regel.magReageren)) return showToast(t("inboxNul.antwoordenKanNiet"));
     setActief(regel.key);
+    voorSchuiven();
     setUitgeklapt(regel.key);
     setAntwoord(regel.key);
   };
 
   const annuleer = (regel: InboxRegel) => {
+    voorSchuiven();
     setAntwoord(null);
     setUitgeklapt(null);
     ga(regel.key);
@@ -440,6 +495,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     const verdwijnt = verdwijntNaAfhandelen(weergave);
     if (verdwijnt) laatGaan(regel);
     else {
+      voorSchuiven();
       setAntwoord(null);
       setUitgeklapt(null);
       zetRegel(regel.key, (x) => ({ ...x, ongelezen: 0 }));
@@ -448,6 +504,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     const terug = (fout: string) => {
       if (verdwijnt) zetTerug(regel, index);
       else zetRegel(regel.key, () => regel);
+      voorSchuiven();
       setUitgeklapt(regel.key);
       setAntwoord(regel.key);
       showToast(`${t("inboxNul.nietVerstuurd")}: ${fout}`, { error: true, action: { label: t("inboxNul.opnieuw"), run: () => void verstuur(regel, tekst) } });
@@ -493,6 +550,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
 
   const klap = (regel: InboxRegel, open?: boolean) => {
     const nu = open ?? uitgeklapt !== regel.key;
+    voorSchuiven();
     setUitgeklapt(nu ? regel.key : null);
     if (!nu && antwoord === regel.key) setAntwoord(null);
     ga(regel.key);
@@ -607,8 +665,9 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
       <div className="inul-balk">
         <div className="tabs inul-tabs" role="tablist" aria-label={t("inbox.titel")}>
           {TABS.map((x, i) => (
+            <Fragment key={x.id}>
+            {i === 3 && <span className="inul-tab-breuk" role="presentation" />}
             <button
-              key={x.id}
               type="button"
               role="tab"
               aria-selected={weergave === x.id}
@@ -621,12 +680,13 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
                 e.stopPropagation();
                 const volgende = TABS[(tabIndex + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
                 void kiesTab(volgende.id);
-                (e.currentTarget.parentElement?.children[TABS.indexOf(volgende)] as HTMLElement | undefined)?.focus();
+                (e.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[role=tab]")[TABS.indexOf(volgende)])?.focus();
               }}
             >
               {t(x.label)}
               {x.teller && <span className="count">{tellers[x.teller] || ""}</span>}
             </button>
+            </Fragment>
           ))}
         </div>
         <span className="inul-gereedschap">
@@ -700,7 +760,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
           {regels.map((r, i) => {
             const eersteGewone = weergave === "todo" && !r.terug && i > 0 && Boolean(regels[i - 1]?.terug);
             return (
-              <div key={r.key} role="presentation" className="inul-rij-plek">
+              <div key={r.key} role="presentation" className="inul-rij-plek" data-key={r.key}>
                 {eersteGewone && <div className="inul-blok-kop" role="presentation">{t("inboxNul.blokTeDoen")}</div>}
                 <InboxRij
                   r={r}
@@ -717,7 +777,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
             );
           })}
           {nul && (
-            <div className="inul-nul">
+            <div className="inul-nul" data-key="nul">
               {weergave === "todo" ? (
                 <>
                   <CheckCheck aria-hidden className="inul-nul-icoon" />
