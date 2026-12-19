@@ -24,6 +24,7 @@ import {
   type View,
 } from "./db-model";
 import { t } from "./teksten";
+import { isTeLaat } from "./te-laat";
 
 export const DUE_PROPERTY_NAME = "Deadline";
 export const DONE_PROPERTY_NAME = "Klaar";
@@ -247,7 +248,7 @@ export const dueDay = (due: string | null) => (due ? dayOf({ start: due }) : nul
 export function dueState(due: string | null, today: string): "overdue" | "today" | "week" | "later" | null {
   const d = dueDay(due);
   if (!d) return null;
-  if (d < today) return "overdue";
+  if (isTeLaat(d, today)) return "overdue";
   if (d === today) return "today";
   if (d <= addDays(today, 6)) return "week";
   return "later";

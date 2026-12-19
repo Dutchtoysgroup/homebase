@@ -1,4 +1,5 @@
 import "server-only";
+import { vandaagNl } from "./te-laat";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, pages, users } from "@/db/schema";
@@ -44,7 +45,7 @@ export interface BoardSpace {
   boards: BoardSummary[];
 }
 
-const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+const today = () => vandaagNl();
 
 export async function listBoards(user: CurrentUser): Promise<BoardSpace[]> {
   const sb = await getSidebar(user);

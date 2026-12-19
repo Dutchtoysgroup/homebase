@@ -1,4 +1,5 @@
-import { isFinishedGroup, newId, type Row, standardStatusOptions, type DbSchema, type Option, type Property, type PropertyType, type Sort, type View, type ViewType } from "@/lib/db-model";
+import { deadlineDag, isTeLaat, vandaagNl } from "@/lib/te-laat";
+import { isFinishedGroup, newId, type StatusGroup, type Row, standardStatusOptions, type DbSchema, type Option, type Property, type PropertyType, type Sort, type View, type ViewType } from "@/lib/db-model";
 import { statusDueProperty } from "@/lib/notes-model";
 
 /** Vaste waarden en kleine hulpjes van het bord (zonder React), gedeeld door de onderdelen in deze map. */
@@ -154,30 +155,61 @@ export function withColumn(schema: DbSchema, col: Property): DbSchema {
  */
 export function dueState(value: unknown, statusGroup: string | null, today: string): "late" | "done" | null {
   if (statusGroup === "done") return value ? "done" : null;
-  const v = value as { start?: string; end?: string } | null;
-  const day = (v?.end ?? v?.start)?.slice(0, 10);
-  if (!day || statusGroup === "closed") return null;
-  return day < today ? "late" : null;
+  if (statusGroup === "closed") return null;
+  // Eén telregel voor "te laat" (F7): src/lib/te-laat.ts.
+  return isTeLaat(value, today) ? "late" : null;
 }
 
-/** De kop telt de zichtbare hoofditems in deze weergave. Een gestopt item telt
- * net als in het bordenoverzicht niet meer mee bij open of te laat. */
-export function groupCounts(rows: Pick<Row, "props">[], status: Property, dueId: string | undefined, today: string) {
-  const groups = new Map(status.options?.map((o) => [o.id, o.group]));
+/** Een regel in een groep zoals de tellers hem zien: de statusgroep en de deadline. */
+export interface CountedRow {
+  group: StatusGroup | null | undefined;
+  due: unknown;
+}
+
+/** Open en te laat over regels die al naar statusgroep en deadline zijn vertaald (ook geplaatste items, BO-12). */
+export function countOpenLate(rows: Iterable<CountedRow>, today: string) {
   let open = 0;
   let late = 0;
   for (const row of rows) {
-    const value = row.props[status.id];
-    const group = typeof value === "string" ? groups.get(value) : undefined;
-    if (isFinishedGroup(group)) continue;
+    if (isFinishedGroup(row.group)) continue;
     open++;
-    if (dueId && dueState(row.props[dueId], group ?? null, today) === "late") late++;
+    if (isTeLaat(row.due, today)) late++;
   }
   return { open, late };
 }
 
+/** Een item van dit bord als getelde regel. */
+export function countedRow(row: Pick<Row, "props">, status: Property | undefined, dueId: string | undefined): CountedRow {
+  const value = status ? row.props[status.id] : null;
+  const group = status && typeof value === "string" ? status.options?.find((o) => o.id === value)?.group : undefined;
+  return { group, due: dueId ? row.props[dueId] : null };
+}
+
+/** De kop telt de zichtbare hoofditems in deze weergave. Een gestopt item telt
+ * net als in het bordenoverzicht niet meer mee bij open of te laat. `extra`: geplaatste items van een ander bord. */
+export function groupCounts(rows: Pick<Row, "props">[], status: Property, dueId: string | undefined, today: string, extra: CountedRow[] = []) {
+  return countOpenLate([...rows.map((r) => countedRow(r, status, dueId)), ...(dueId ? extra : extra.map((e) => ({ ...e, due: null })))], today);
+}
+
+/**
+ * De voet onder de deadlinekolom (besluit 26, BO-14): eerste en laatste deadline en hoeveel er te laat zijn, met
+ * dezelfde regel en dezelfde "vandaag" als de kop. Afgeronde items tellen niet als te laat.
+ */
+export function dueSummary(rows: CountedRow[], today: string): { first: string; last: string; late: number } | null {
+  let first = "";
+  let last = "";
+  for (const r of rows) {
+    const day = deadlineDag(r.due);
+    if (!day) continue;
+    if (!first || day < first) first = day;
+    if (!last || day > last) last = day;
+  }
+  if (!first) return null;
+  return { first, last, late: countOpenLate(rows, today).late };
+}
+
 /** Vandaag in Nederland, als JJJJ-MM-DD. */
-export const todayNl = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+export const todayNl = () => vandaagNl();
 
 // ---------------------------------------------------------------------------------------------
 // Weergaven en werkbalk (plan 2.1: "Opgeslagen weergaven per bord" en "Werkbalk")
