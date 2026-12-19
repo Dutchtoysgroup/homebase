@@ -36,7 +36,7 @@ export interface BoardChartInput {
  * teamoverzicht slaat ontoegankelijke borden over. De API en MCP weigeren dan de aanvraag. */
 export async function chartSources(user: CurrentUser, ids: string[], opts: { skipInaccessible?: boolean } = {}) {
   const { getBlockDatabases } = await import("./databases");
-  const data = await getBlockDatabases(user, ids);
+  const data = await getBlockDatabases(user, ids, "computed");
   const byId = new Map(data.map(d => [d.id, d]));
   const missing = !opts.skipInaccessible && ids.find(id => !byId.has(id.toLowerCase()));
   if (missing) {

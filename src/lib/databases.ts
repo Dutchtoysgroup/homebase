@@ -286,11 +286,12 @@ function parseSchema(page: { kind: string; dbSchema: unknown }): DbSchema {
   return dbSchemaSchema.parse(page.dbSchema);
 }
 
-type BoardSource = RelatedDb & { canManage: boolean; linkedRows: Row[] };
+type BoardSource = RelatedDb & { canManage: boolean; linkedRows: Row[]; links: string[] };
+type BlockRelations = "all" | "computed";
 
 /** Borden samen ophalen zonder de extra gegevens voor een bewerkbare tabel, zoals
  * reacties, tijdregistratie en automatiseringen. Alleen toegankelijke bronnen gaan mee. */
-async function boardSources(user: CurrentUser, ids: string[], lazyArchive: boolean) {
+async function boardSources(user: CurrentUser, ids: string[], block?: BlockRelations) {
   const result = new Map<string, BoardSource>();
   if (!ids.length) return result;
   const [scopes, titles] = await Promise.all([
@@ -299,16 +300,18 @@ async function boardSources(user: CurrentUser, ids: string[], lazyArchive: boole
   ]);
   const allowed = titles.flatMap(({ id, title }) => {
     const scope = scopes.get(id);
-    return scope ? [{ id, title, ...scope, visible: redactSchema(scope.schema, scope.perms) }] : [];
+    if (!scope) return [];
+    const visible = redactSchema(scope.schema, scope.perms);
+    return [{ id, title, ...scope, visible, links: block ? relatedIds(visible, id, block) : [] }];
   });
   if (!allowed.length) return result;
   // Alleen voor een bord dat óók als relatie dient, hebben we de archiefrijen
   // nodig. Markeer die in dezelfde query zodat de blokken ze kunnen overslaan.
   const filters: SQL[] = [], archived: SQL[] = [];
-  if (lazyArchive) {
-    const linked = new Set(allowed.flatMap(d => relatedIds(d.visible, d.id).map(key => key.toLowerCase())));
+  if (block) {
+    const linked = new Set(allowed.flatMap(d => d.links.map(key => key.toLowerCase())));
     for (const { id, schema } of allowed) {
-      const skip = [...skippedGroups(schema, { lazyArchive })];
+      const skip = [...skippedGroups(schema, { lazyArchive: true })];
       if (!skip.length) continue;
       const { group } = rowGroups(id, schema);
       if (linked.has(id)) archived.push(and(eq(pages.parentId, id), inArray(group, skip))!);
@@ -329,36 +332,46 @@ async function boardSources(user: CurrentUser, ids: string[], lazyArchive: boole
     if (!list) byId.set(id, (list = []));
     list.push(toRow(row));
   }
-  for (const { id, title, level, schema: full, visible: schema, perms } of allowed) {
+  for (const { id, title, level, schema: full, visible: schema, perms, links } of allowed) {
     const linkedRows = redactRows(byId.get(id) ?? [], full, perms);
     const rows = archivedIds.size ? linkedRows.filter(r => !archivedIds.has(r.id)) : linkedRows;
-    result.set(id, { id, title, schema, rows, linkedRows, canCreate: can.edit(level), canManage: can.manage(level) });
+    result.set(id, { id, title, schema, rows, linkedRows, links, canCreate: can.edit(level), canManage: can.manage(level) });
   }
   return result;
 }
 
-function relatedIds(schema: DbSchema, selfId: string) {
-  return [...new Set(schema.properties.flatMap(p => p.type === "relation" && p.relation && p.relation.databaseId !== selfId ? [p.relation.databaseId] : []))];
+function relatedIds(schema: DbSchema, selfId: string, mode: BlockRelations = "all") {
+  // Blokken gebruiken de relaties alleen in computeRows. Formules kunnen via
+  // een kolomnaam alle relaties lezen. Een samentelling noemt het veld zelf.
+  const required = mode === "computed" && !schema.properties.some(p => p.type === "formula")
+    ? new Set(schema.properties.flatMap(p => p.type === "rollup" && p.rollup ? [p.rollup.relation] : []))
+    : null;
+  const ids = new Set<string>();
+  for (const p of schema.properties) {
+    if (p.type !== "relation" || !p.relation || p.relation.databaseId === selfId) continue;
+    if (!required || required.has(p.id)) ids.add(p.relation.databaseId);
+  }
+  return [...ids];
 }
 
 /** Bron voor grafieken, werkblokken en kalenders. De browser herstelt zelfrelaties.
  * Ook voor meerdere blokken op dezelfde pagina lezen we een gekoppeld bord maar één keer. */
-export async function getBlockDatabases(user: CurrentUser, ids: string[]): Promise<DatabaseData[]> {
+export async function getBlockDatabases(user: CurrentUser, ids: string[], relations: BlockRelations = "all"): Promise<DatabaseData[]> {
   if (!ids.length) return [];
   const [sources, people] = await Promise.all([
-    boardSources(user, [...new Set(ids)], true),
+    boardSources(user, [...new Set(ids)], relations),
     import("./away").then(m => m.activePeopleCached()),
   ]);
-  const linked = [...new Set([...sources.values()].flatMap(d => relatedIds(d.schema, d.id)))];
+  const linked = [...new Set([...sources.values()].flatMap(d => d.links))];
   const asked = new Set(ids.map(id => id.toLowerCase()));
   const references = await getDatabaseRows(user, linked.filter(id => !asked.has(id.toLowerCase())));
   for (const key of linked) {
     const source = sources.get(key.toLowerCase());
     if (source) references[key] = asRelated(key, source);
   }
-  return [...sources.values()].map(({ id, title, schema, rows, canCreate, canManage }) => {
+  return [...sources.values()].map(({ id, title, schema, rows, links, canCreate, canManage }) => {
     const related: Record<string, RelatedDb> = {};
-    for (const key of relatedIds(schema, id)) {
+    for (const key of links) {
       if (references[key]) related[key] = references[key];
     }
     const canEdit = Boolean(canCreate);
@@ -374,7 +387,7 @@ function asRelated(id: string, source: BoardSource): RelatedDb {
  * Een ontbrekende of afgeschermde bron krijgt geen titel of rijen in het antwoord. */
 export async function getDatabaseRows(user: CurrentUser, ids: string[]): Promise<Record<string, RelatedDb>> {
   if (!ids.length) return {};
-  const sources = await boardSources(user, ids, false);
+  const sources = await boardSources(user, ids);
   const related: Record<string, RelatedDb> = {};
   for (const id of ids) {
     const source = sources.get(id.toLowerCase());

@@ -776,7 +776,7 @@ const blockIds = z.array(z.string()).max(MAX_DASHBOARD_BOARDS).transform(ids => 
 export async function getBlockDatabasesAction(databaseIds: string[]) {
   const user = await requireUser();
   const ids = blockIds.parse(databaseIds);
-  return (await dbs.getBlockDatabases(user, ids)).map(packBoard);
+  return (await dbs.getBlockDatabases(user, ids, "computed")).map(packBoard);
 }
 
 /** Eén antwoord voor een ingesloten bord, inclusief de persoonlijke tabel en zonder dubbele rijen. */

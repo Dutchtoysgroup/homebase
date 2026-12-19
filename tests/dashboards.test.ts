@@ -109,6 +109,21 @@ describe("dashboards (server)", () => {
     expect((await getRowContext(bob, row.id))!.related).toEqual(source.related);
     expect(Object.keys((await getRowContext(ann, row.id))!.related).sort()).toEqual([campagnes, geheim].sort());
     expect((await getBlockDatabases(ann, [id]))[0]!.related[geheim]!.rows[0]!.title).toBe("Verrassing");
+    const linked = async (viewer: CurrentUser) => (await getBlockDatabases(viewer, [id], "computed"))[0]!.related;
+    expect(await linked(ann)).toEqual({});
+    const current = (await getDatabase(ann, id)).schema;
+    await saveSchema(ann, id, { ...current, properties: [
+      ...current.properties,
+      { id: "n", name: "Aantal", type: "rollup", rollup: { relation: "bron", target: "title", fn: "count" } },
+    ] }, current);
+    expect(Object.keys(await linked(ann))).toEqual([campagnes]);
+    const counted = (await getDatabase(ann, id)).schema;
+    await saveSchema(ann, id, { ...counted, properties: [
+      ...counted.properties,
+      { id: "naam", name: "Resultaat", type: "formula", formula: { expression: 'prop("Ander bord")' } },
+    ] }, counted);
+    expect(Object.keys(await linked(ann)).sort()).toEqual([campagnes, geheim].sort());
+    expect(Object.keys(await linked(bob))).toEqual([campagnes]);
   });
 
   it("maakt een dashboard met een kalender en zet het bij Borden, met opgetelde getallen", async () => {
