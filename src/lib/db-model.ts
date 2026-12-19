@@ -429,12 +429,22 @@ export function oneDeadline(property: Pick<Property, "type" | "name">, value: Da
 
 /** Hetzelfde voor alle waarden van een rij, bij het lezen. Wat er is opgeslagen, blijft staan tot iemand het aanpast. */
 export function withOneDeadline(schema: DbSchema, props: Props): Props {
-  let out = props;
-  for (const p of schema.properties) {
-    const v = p.type === "date" ? (props[p.id] as DateValue | null | undefined) : null;
-    if (v?.end && isDeadlineColumn(p)) out = { ...out, [p.id]: oneDeadline(p, v) };
-  }
-  return out;
+  return deadlineReader(schema)(props);
+}
+
+/** Bepaal de deadlinevelden één keer voor een hele lijst met hetzelfde schema. */
+export function deadlineReader(schema: DbSchema) {
+  const deadlines = schema.properties.filter(isDeadlineColumn);
+  return (props: Props) => {
+    let out = props;
+    for (const p of deadlines) {
+      const v = props[p.id] as DateValue | null | undefined;
+      if (!v?.end) continue;
+      if (out === props) out = { ...props };
+      out[p.id] = oneDeadline(p, v);
+    }
+    return out;
+  };
 }
 
 /** Controleert en normaliseert een waarde voor een veld. Ongeldige waarden worden null. */
