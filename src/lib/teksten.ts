@@ -1806,6 +1806,22 @@ const nl = {
   "product.fout": "Fout",
   "product.afronding": "Afronding",
   "product.variant": "Andere variant",
+
+  // Ongedaan maken op het bord (BO-2, BO-3, BO-4): wat er na Ctrl+Z of Ongedaan maken in de melding staat
+  "ongedaanBord.naam": "Naam teruggezet",
+  "ongedaanBord.veld": "{veld} teruggezet",
+  "ongedaanBord.wijziging": "Wijziging teruggedraaid",
+  "ongedaanBord.toegevoegd": "Nieuw item weggehaald",
+  "ongedaanBord.item": "Item teruggezet",
+  "ongedaanBord.items": "{n} items teruggezet",
+  "ongedaanBord.verplaatst": "Item staat weer op zijn oude plek",
+  "ongedaanBord.gearchiveerd": "Item staat weer op het bord",
+  "ongedaanBord.bulk": "Wijziging bij {n} items teruggedraaid",
+  "ongedaanBord.cellen": "{n} cellen teruggezet",
+  "ongedaanBord.plakken": "Plakken teruggedraaid",
+  "ongedaanBord.groep": "Groep en items teruggezet",
+  "ongedaanBord.deels": "{stap}. Wat intussen weer gewijzigd was, is niet teruggezet.",
+  "ongedaanBord.conflict": "Niet teruggezet: dit is intussen weer gewijzigd.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

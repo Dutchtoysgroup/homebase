@@ -9,7 +9,7 @@ import { CommentCount } from "@/components/database/CommentCount";
 import { ItemLink, openItem } from "@/components/ItemPanel";
 import { listNames, missingRequired } from "@/lib/required-fields";
 import { Popover } from "@/components/database/Popover";
-import { type DatabaseApi } from "@/components/database/useDatabase";
+import { undoStep, type DatabaseApi } from "@/components/database/useDatabase";
 import { type RuleTarget } from "./RulesDialog";
 import { archiveRowAction, runButtonAction, unarchiveRowAction } from "@/app/actions";
 import { t } from "@/lib/teksten";
@@ -227,11 +227,16 @@ export const Group = memo(function Group({
     try {
       const r = await archiveRowAction(row.id);
       await api.reload(true);
-      showToast(t("archief.gearchiveerd", { item: name }), {
-        action: {
-          label: t("ongedaan"),
-          run: () => void unarchiveRowAction(row.id, r.previousGroupId).then(() => api.reload(true), () => showToast(t("archief.mislukt"), { error: true })),
+      // Ook met Ctrl+Z terug te halen (BO-2): de stap staat op de stapel van het bord.
+      const stepId = api.remember({
+        label: t("ongedaanBord.gearchiveerd"),
+        run: async () => {
+          await unarchiveRowAction(row.id, r.previousGroupId);
+          return { restored: 1, skipped: 0, reload: true };
         },
+      });
+      showToast(t("archief.gearchiveerd", { item: name }), {
+        action: { label: t("ongedaan"), run: () => undoStep(api, stepId) },
       });
     } catch {
       showToast(t("archief.mislukt"), { error: true });
@@ -245,8 +250,11 @@ export const Group = memo(function Group({
     e.preventDefault();
     const row = api.data?.rows.find((r) => r.id === id);
     if (!row) return;
-    if (row.props[groupProp.id] !== group.id) void api.updateRow(id, { props: { [groupProp.id]: group.id } });
-    if (beforeId !== id) void api.moveRow(id, beforeId);
+    // Naar een andere groep en op een andere plek: samen één stap.
+    api.batch(t("ongedaanBord.verplaatst"), () => {
+      if (row.props[groupProp.id] !== group.id) void api.updateRow(id, { props: { [groupProp.id]: group.id } });
+      if (beforeId !== id) void api.moveRow(id, beforeId);
+    });
   };
   const acceptsDrop = Boolean(group.id) && canMoveTo(group.id);
 
@@ -264,7 +272,6 @@ export const Group = memo(function Group({
     buttons,
     moveTargets: allGroups.filter((g) => g.id !== group.id && canMoveTo(g.id)),
     groupProp,
-    groupId: group.id,
     allGroups,
     acceptsDrop,
     setOver,
@@ -365,9 +372,9 @@ export const Group = memo(function Group({
                     onClick={() => {
                       close();
                       const was = Boolean(group.archive);
-                      onSaveGroup({ archive: !was });
+                      const { stepId } = api.batch(t("ongedaanBord.wijziging"), () => void onSaveGroup({ archive: !was }));
                       showToast(t(was ? "archief.groepTerug" : "archief.groepGearchiveerd", { groep: group.name }), {
-                        action: { label: t("ongedaan"), run: () => onSaveGroup({ archive: was }) },
+                        action: { label: t("ongedaan"), run: () => undoStep(api, stepId) },
                       });
                     }}
                   >
@@ -668,7 +675,6 @@ interface RowHandlers {
   buttons: { id: string; label: string }[];
   moveTargets: Option[];
   groupProp: Property;
-  groupId: string;
   allGroups: Option[];
   acceptsDrop: boolean;
   setOver: React.Dispatch<React.SetStateAction<string | null>>;
@@ -705,7 +711,7 @@ const sameRow = (a: Row, b: Row) => a === b || (a.title === b.title && a.updated
 
 const ItemRow = memo(
   function ItemRow({ row, r, rowNumber, h, columns, schema, people, editable, dueId, statusId, today, selected, over, expanded, subCount }: ItemRowProps) {
-    const { api, cellProps, roCols, groupProp, groupId, allGroups } = h.current;
+    const { api, cellProps, roCols, groupProp, allGroups } = h.current;
     const statusCol = statusId ? columns.find((c) => c.id === statusId) : undefined;
     const due = dueId ? dueClass(row.props[dueId], statusGroupOf(statusCol, row.props[statusId ?? ""] ?? null), today) : "";
     const missing = new Set(missingRequired(schema, row).map((c) => c.id));
@@ -768,10 +774,10 @@ const ItemRow = memo(
             groups={h.current.moveTargets}
             editable={editable}
             onMove={(gid) => {
-              void api.updateRow(row.id, { props: { [groupProp.id]: gid } });
+              const { stepId } = api.batch(t("ongedaanBord.verplaatst"), () => void api.updateRow(row.id, { props: { [groupProp.id]: gid } }));
               const to = allGroups.find((g) => g.id === gid)?.name ?? "";
               showToast(t("archief.verplaatst", { item: row.title || t("item.naamloos"), groep: to }), {
-                action: { label: t("ongedaan"), run: () => void h.current.api.updateRow(row.id, { props: { [groupProp.id]: groupId || null } }) },
+                action: { label: t("ongedaan"), run: () => undoStep(h.current.api, stepId) },
               });
             }}
             onArchive={h.current.archiveItem ? () => void h.current.archiveItem?.(row) : undefined}
