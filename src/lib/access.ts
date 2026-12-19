@@ -857,6 +857,34 @@ export async function pageSharing(user: CurrentUser, pageId: string) {
 }
 export type PageSharing = Awaited<ReturnType<typeof pageSharing>>;
 
+export interface PageSharePreview {
+  count: number;
+  userCount: number;
+  grants: { userId: string; name: string }[];
+  teamGrants: { name: string; icon: string | null }[];
+}
+
+/** Alleen de teller op een pagina en de zichtbare avatars op een bord.
+ * Het deelpaneel haalt bij openen de actuele, volledige lijst op. */
+export async function pageSharePreview({ page, level }: PageAccess): Promise<PageSharePreview | null> {
+  if (!can.manage(level) || page.deletedAt) return null;
+  const teams = sql`FROM page_team_grants g JOIN spaces s ON s.id = g.space_id
+    WHERE g.page_id = ${page.id} AND s.deleted_at IS NULL`;
+  const board = page.kind === "database" && isBoard(page.dbSchema);
+  const [row] = await db.execute<Omit<PageSharePreview, "count"> & { teamCount: number }>(sql`
+    SELECT (SELECT count(*)::int FROM page_grants WHERE page_id = ${page.id}) AS "userCount",
+           (SELECT count(*)::int ${teams}) AS "teamCount"
+           ${board ? sql`,
+             ARRAY(SELECT json_build_object('userId', u.id, 'name', u.name)
+                   FROM page_grants g JOIN users u ON u.id = g.user_id
+                   WHERE g.page_id = ${page.id} ORDER BY u.name LIMIT 3) AS grants,
+             ARRAY(SELECT json_build_object('name', s.name, 'icon', s.icon)
+                   ${teams} ORDER BY s.name LIMIT 2) AS "teamGrants"` : sql``}
+  `);
+  const { userCount, teamCount, grants = [], teamGrants = [] } = row!;
+  return { count: userCount + teamCount, userCount, grants, teamGrants };
+}
+
 export async function listGrants(pageId: string) {
   return db
     .select({ userId: users.id, name: users.name, email: users.email, level: pageGrants.level })
