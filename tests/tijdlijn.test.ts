@@ -58,9 +58,14 @@ describe("subitems", () => {
   });
 });
 
-import { cascadeDependencies, dependencyConflicts } from "@/lib/db-model";
+import { CALENDAR_DAYS, cascade, planItems, scheduleConflicts } from "@/lib/schedule-model";
 
 describe("afhankelijkheden", () => {
+  const plan = (rows: Row[]) => planItems(rows, {
+    dateProp: { id: "d", name: "Datum", type: "date" },
+    depProp: { id: "w", name: "Wacht op", type: "relation" },
+    lagProp: null, milestoneProp: null, workdays: false,
+  });
   const r = (id: string, start: string, end: string | null, deps: string[] = []): Row => ({
     id,
     title: id,
@@ -71,16 +76,17 @@ describe("afhankelijkheden", () => {
 
   it("schuift wachtende items (en hun opvolgers) door, met behoud van duur", () => {
     const rows = [r("a", "2026-12-01", "2026-12-03"), r("b", "2026-12-04", "2026-12-05", ["a"]), r("c", "2026-12-06", null, ["b"]), r("x", "2026-12-20", null, ["a"])];
-    const moved = cascadeDependencies(rows, "d", "w", "a", { start: "2026-12-01", end: "2026-12-07" });
+    const moved = cascade(plan(rows), CALENDAR_DAYS, "a", { start: "2026-12-01", end: "2026-12-07" });
     expect(Object.fromEntries(moved)).toEqual({
       b: { start: "2026-12-08", end: "2026-12-09" },
-      c: { start: "2026-12-10" },
+      c: { start: "2026-12-10", end: "2026-12-10" },
     });
   });
 
   it("volgt een rondje niet eindeloos en ziet conflicten", () => {
     const rows = [r("a", "2026-12-01", null, ["b"]), r("b", "2026-12-02", null, ["a"])];
-    expect(cascadeDependencies(rows, "d", "w", "a", { start: "2026-12-05" }).size).toBe(1);
-    expect([...dependencyConflicts([r("a", "2026-12-01", "2026-12-04"), r("b", "2026-12-03", null, ["a"])], "d", "w")]).toEqual(["b"]);
+    expect(cascade(plan(rows), CALENDAR_DAYS, "a", { start: "2026-12-05", end: "2026-12-05" }).size).toBe(1);
+    const conflicts = plan([r("a", "2026-12-01", "2026-12-04"), r("b", "2026-12-03", null, ["a"])]);
+    expect([...scheduleConflicts(conflicts, CALENDAR_DAYS)]).toEqual(["b"]);
   });
 });
