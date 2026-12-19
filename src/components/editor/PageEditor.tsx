@@ -1,7 +1,7 @@
 "use client";
 
 import "./blocknote.css";
-import dynamic from "next/dynamic";
+import { loadInBrowser } from "./loadInBrowser";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as Y from "yjs";
@@ -36,15 +36,19 @@ import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
 import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
 import { PageFilterBar } from "./PageFilterBar";
 
-const CalendarBlockView = dynamic(() => import("./CalendarBlock").then((m) => m.CalendarBlockView), { ssr: false });
-const ChartBlockView = dynamic(() => import("./ChartBlock").then((m) => m.ChartBlockView), { ssr: false });
-const WorkBlockView = dynamic(() => import("./WorkBlock").then((m) => m.WorkBlockView), { ssr: false });
 import { pageFilterStore } from "./page-filter-store";
 import { liveBoardIds } from "@/lib/page-filter";
 import { parseSources } from "@/lib/calendar-block";
 import { TaskChip } from "./TaskChip";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay } from "./templates";
+
+// Eén import voor de live blokken. Ook op een trage verbinding starten hun
+// effecten in dezelfde render en kan board-sources de borden samen ophalen.
+const blocks = () => import("./DashboardBlocks");
+const CalendarBlockView = loadInBrowser(() => blocks().then(m => m.CalendarBlockView));
+const ChartBlockView = loadInBrowser(() => blocks().then(m => m.ChartBlockView));
+const WorkBlockView = loadInBrowser(() => blocks().then(m => m.WorkBlockView));
 
 // Icoontjes voor onze eigen menu-items, even groot als die van BlockNote zelf (18 px).
 const DB_TEMPLATE_ICONS: Record<DbTemplate, LucideIcon> = {
