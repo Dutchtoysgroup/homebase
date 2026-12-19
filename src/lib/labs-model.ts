@@ -1,0 +1,121 @@
+import { z } from "zod";
+import { t, type TekstKey } from "./teksten";
+
+/**
+ * Homebase Labs (docs/ux-visie.md, hoofdstuk 5): nieuwe functies eerst bij een paar testers. Puur (geen database),
+ * zodat het te testen is en ook in de browser kan draaien.
+ *
+ * De instellingen staan onder één sleutel `labs` in `app_settings`:
+ *
+ *   { "inbox-naar-nul": { "fase": "testers", "testers": ["<id>"], "uit": [] } }
+ *
+ * Een nieuwe flag: zet hem in LABS (met een naam en één zin uitleg in teksten.ts). Meer is niet nodig; zonder
+ * instelling staat hij uit. Een flag schrijft alleen in bestaande vormen, zodat uitzetten altijd veilig is.
+ */
+export const LABS = {
+  "inbox-naar-nul": { naam: "labs.inboxNaarNul.naam", uitleg: "labs.inboxNaarNul.uitleg" },
+  // Later: "dagstart", "een-regel", "zijbalk-per-team", "mobiel-duim".
+} as const satisfies Record<string, { naam: TekstKey; uitleg: TekstKey }>;
+
+export type LabFlag = keyof typeof LABS;
+export const LAB_FLAGS = Object.keys(LABS) as [LabFlag, ...LabFlag[]];
+
+/** uit = niemand, testers = alleen wie in `testers` staat, iedereen = iedereen behalve wie in `uit` staat. */
+export const LAB_FASES = ["uit", "testers", "iedereen"] as const;
+export type LabFase = (typeof LAB_FASES)[number];
+
+export const isLabFlag = (v: unknown): v is LabFlag => typeof v === "string" && Object.hasOwn(LABS, v);
+
+export const labNaam = (flag: LabFlag) => t(LABS[flag].naam);
+export const labUitleg = (flag: LabFlag) => t(LABS[flag].uitleg);
+export const faseNaam = (fase: LabFase) => t(`labs.fase.${fase}` as const);
+
+const ids = z
+  .array(z.uuid())
+  .max(500)
+  .default([])
+  .transform((a) => [...new Set(a)]);
+
+export const labInstelling = z.object({ fase: z.enum(LAB_FASES), testers: ids, uit: ids });
+export type LabInstelling = z.infer<typeof labInstelling>;
+
+/** De gelezen instellingen: alleen bekende flags. Een bekende flag zonder instelling staat uit. */
+export type LabsInstellingen = Partial<Record<LabFlag, LabInstelling>>;
+
+const labsSchema = z.object(Object.fromEntries(LAB_FLAGS.map((f) => [f, labInstelling.optional()])) as Record<LabFlag, z.ZodOptional<typeof labInstelling>>);
+
+/**
+ * Leest de jsonb uit `app_settings`. Sleutels die de code niet kent, vallen weg (een oudere versie van de app leest
+ * zo gewoon wat een nieuwere schreef). Klopt de waarde niet, dan staat alles uit.
+ */
+export function parseLabs(raw: unknown): LabsInstellingen {
+  const parsed = labsSchema.safeParse(raw);
+  if (!parsed.success) return {};
+  const out: LabsInstellingen = {};
+  for (const f of LAB_FLAGS) if (parsed.data[f]) out[f] = parsed.data[f];
+  return out;
+}
+
+/** Staat `flag` aan voor deze gebruiker? Onbekende flags en flags zonder instelling staan uit. */
+export function labAan(flag: string, gebruikerId: string, instellingen: LabsInstellingen): boolean {
+  if (!isLabFlag(flag)) return false;
+  const s = instellingen[flag];
+  if (!s || s.uit.includes(gebruikerId)) return false;
+  if (s.fase === "iedereen") return true;
+  if (s.fase === "testers") return s.testers.includes(gebruikerId);
+  return false;
+}
+
+/** Alle flags die voor deze gebruiker aan staan, in de vaste volgorde van LABS. */
+export function labsAan(gebruikerId: string, instellingen: LabsInstellingen): LabFlag[] {
+  return LAB_FLAGS.filter((f) => labAan(f, gebruikerId, instellingen));
+}
+
+/**
+ * Zou de flag aan staan als deze gebruiker hem niet zelf had uitgezet? Dat bepaalt of "Weer aanzetten" mag: je kunt
+ * jezelf nooit in iets zetten waar je niet voor gekozen bent.
+ */
+export function labVoorJou(flag: LabFlag, gebruikerId: string, instellingen: LabsInstellingen): boolean {
+  const s = instellingen[flag];
+  if (!s) return false;
+  return s.fase === "iedereen" || (s.fase === "testers" && s.testers.includes(gebruikerId));
+}
+
+export interface MijnLab {
+  flag: LabFlag;
+  naam: string;
+  uitleg: string;
+  /** Staat nu aan. */
+  aan: boolean;
+  /** Je hebt hem zelf uitgezet (en mag hem weer aanzetten). */
+  zelfUitgezet: boolean;
+}
+
+/** Wat een gebruiker in Instellingen ziet: alles wat voor hem aan staat of wat hij zelf heeft uitgezet. */
+export function mijnLabs(gebruikerId: string, instellingen: LabsInstellingen): MijnLab[] {
+  return LAB_FLAGS.filter((f) => labVoorJou(f, gebruikerId, instellingen)).map((f) => ({
+    flag: f,
+    naam: labNaam(f),
+    uitleg: labUitleg(f),
+    aan: labAan(f, gebruikerId, instellingen),
+    zelfUitgezet: Boolean(instellingen[f]?.uit.includes(gebruikerId)),
+  }));
+}
+
+/** Invoer voor een beheerder: alleen wat meegegeven wordt, verandert. */
+export const labWijziging = z.object({
+  fase: z.enum(LAB_FASES).optional(),
+  testers: z.array(z.uuid()).max(500).optional(),
+  uit: z.array(z.uuid()).max(500).optional(),
+});
+export type LabWijziging = z.infer<typeof labWijziging>;
+
+/** De nieuwe instelling van één flag na een wijziging door een beheerder. */
+export function pasLabAan(huidig: LabInstelling | undefined, w: LabWijziging): LabInstelling {
+  const basis = huidig ?? { fase: "uit" as const, testers: [], uit: [] };
+  return {
+    fase: w.fase ?? basis.fase,
+    testers: w.testers ? [...new Set(w.testers)] : basis.testers,
+    uit: w.uit ? [...new Set(w.uit)] : basis.uit,
+  };
+}
