@@ -22,6 +22,8 @@ import { ThemeSync } from "@/components/ThemeSync";
 import { parseColorScheme, parseTheme } from "@/lib/theme";
 import { Tour } from "@/components/Tour";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
+import { labsVoor } from "@/lib/labs";
+import { LabsProvider } from "@/components/Labs";
 
 async function InitialFocus() {
   const user = await requireUser();
@@ -35,13 +37,19 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
   const oudeLogin = isOudeRoute(real.loginVia) && oudeLoginActief() ? oudeLoginDatum() : null;
   // Hergebruikt de gecachte gebruikersregel uit requireUser: scheelt twee extra queries per paginaweergave.
   // Profielfoto's zijn versiering: lukt het ophalen niet, dan staan er initialen.
-  const [fullUser, avatars] = await Promise.all([getUserCached(user.id), avatarVersions().catch(() => ({}))]);
+  // Homebase Labs: van de bekeken gebruiker (bij "Bekijk als" de testgebruiker). Lukt lezen niet, dan staat alles uit.
+  const [fullUser, avatars, labs] = await Promise.all([
+    getUserCached(user.id),
+    avatarVersions().catch(() => ({})),
+    labsVoor(user).catch(() => new Set<never>()),
+  ]);
   const updateReminder = parseUpdateReminder(fullUser?.updateReminder);
   const seenTour = Boolean(fullUser?.tourDoneAt);
   const sidebarWidth = clampSidebarWidth((await cookies()).get(SIDEBAR_COOKIE)?.value);
   // Het uiterlijk van wie er echt achter het scherm zit, ook bij "Bekijk als".
   const realUser = real.id === user.id ? fullUser : await getUserCached(real.id);
   return (
+    <LabsProvider flags={[...labs]}>
     <AvatarProvider versions={avatars}>
     <ThemeSync theme={parseTheme(realUser?.theme)} colorScheme={parseColorScheme(realUser?.colorScheme)} />
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>
@@ -67,5 +75,6 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
       </Suspense>
     </div>
     </AvatarProvider>
+    </LabsProvider>
   );
 }
