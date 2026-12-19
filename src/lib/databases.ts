@@ -295,15 +295,12 @@ type BlockRelations = "all" | "computed";
 async function boardSources(user: CurrentUser, ids: string[], block?: BlockRelations) {
   const result = new Map<string, BoardSource>();
   if (!ids.length) return result;
-  const [scopes, titles] = await Promise.all([
-    databaseScopes(user, ids),
-    db.select({ id: pages.id, title: pages.title }).from(pages).where(and(inArray(pages.id, ids), isNull(pages.deletedAt))),
-  ]);
-  const allowed = titles.flatMap(({ id, title }) => {
-    const scope = scopes.get(id);
-    if (!scope) return [];
+  const scopes = await databaseScopes(user, ids, { activeOnly: true });
+  const allowed = [...scopes].flatMap(([id, scope]) => {
+    const title = scope.title;
+    if (title == null) return [];
     const visible = redactSchema(scope.schema, scope.perms);
-    return [{ id, title, ...scope, visible, links: block ? relatedIds(visible, id, block) : [] }];
+    return [{ id, ...scope, title, visible, links: block ? relatedIds(visible, id, block) : [] }];
   });
   if (!allowed.length) return result;
   // Alleen voor een bord dat óók als relatie dient, hebben we de archiefrijen
@@ -1926,12 +1923,13 @@ export async function databaseScope(user: CurrentUser, databaseId: string) {
 
 /** Leesrechten en bordregels tegelijk voor alle betrokken borden. Alleen op de server
  * gebruiken en net als bij databaseScope altijd per rij en kolom de rechten toepassen.
- * Mijn werk leest ook oudere schema's en valideert zijn eigen Notities na het afschermen. */
-export async function databaseScopes(user: CurrentUser, ids: string[], opts: { raw?: boolean } = {}) {
-  const scopes = new Map<string, Awaited<ReturnType<typeof databaseScope>>>();
+ * Mijn werk leest ook oudere schema's en valideert zijn eigen Notities na het afschermen.
+ * Actieve bronnen voor blokken en relaties krijgen hun titel uit de rechtencontrole. */
+export async function databaseScopes(user: CurrentUser, ids: string[], opts: { raw?: boolean; activeOnly?: boolean } = {}) {
+  const scopes = new Map<string, Awaited<ReturnType<typeof databaseScope>> & { title?: string }>();
   if (!ids.length || !user.active) return scopes;
   const [allowed, rules] = await Promise.all([
-    batchDatabaseAccess(user, ids),
+    batchDatabaseAccess(user, ids, opts.activeOnly),
     db
       .select({ pageId: boardRules.pageId, targetType: boardRules.targetType, targetId: boardRules.targetId, viewers: boardRules.viewers, editors: boardRules.editors })
       .from(boardRules)
@@ -1943,7 +1941,7 @@ export async function databaseScopes(user: CurrentUser, ids: string[], opts: { r
     list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: r.editors ?? null });
     rulesByBoard.set(r.pageId, list);
   }
-  for (const [id, { dbSchema, level }] of allowed) {
+  for (const [id, { dbSchema, level, title }] of allowed) {
     let schema = dbSchema as DbSchema;
     if (!opts.raw) {
       const parsed = dbSchemaSchema.safeParse(dbSchema);
@@ -1952,7 +1950,7 @@ export async function databaseScopes(user: CurrentUser, ids: string[], opts: { r
     }
     const rules = schema.board && rulesByBoard.get(id);
     const perms = rules?.length ? resolveBoardPerms(rules, user.id, can.manage(level)) : NO_LIMITS;
-    scopes.set(id, { schema, perms, level });
+    scopes.set(id, { schema, perms, level, ...(title !== undefined && { title }) });
   }
   return scopes;
 }

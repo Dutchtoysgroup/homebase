@@ -332,10 +332,10 @@ export async function breadcrumbPages(user: CurrentUser, { ancestors, viaSpace }
  * of een bovenliggende database mee. */
 export async function batchDatabaseAccess(user: CurrentUser, ids: string[], activeOnly = false) {
   const { levels, byId } = await resolvePageBatch(user, ids, activeOnly ? "activeDatabases" : "databases");
-  const allowed = new Map<string, { level: Level; dbSchema: unknown }>();
+  const allowed = new Map<string, { level: Level; dbSchema: unknown; title?: string }>();
   for (const [id, level] of levels) {
     const root = byId.get(id);
-    if (root?.kind === "database" && root.db_schema) allowed.set(id, { level, dbSchema: root.db_schema });
+    if (root?.kind === "database" && root.db_schema) allowed.set(id, { level, dbSchema: root.db_schema, title: root.title });
   }
   return allowed;
 }
@@ -394,7 +394,7 @@ async function resolvePageBatch(user: CurrentUser, pageIds: string[], mode: "lev
       SELECT id, bool_or(depth = 0) AS requested, bool_or(depth > 0) AS ancestor FROM chain GROUP BY id
     )
     SELECT n.requested, p.id, p.parent_id, p.kind, p.api_blocked,
-           ${tasks ? sql`CASE WHEN n.requested THEN p.title END AS title,` : sql``}
+           ${tasks || activeDatabases ? sql`CASE WHEN n.requested THEN p.title END AS title,` : sql``}
            -- Voor groepsrechten telt alleen een bord boven een item. Ook als
            -- iemand dat bord én een van zijn items tegelijk opvraagt.
            CASE WHEN p.kind = 'database' AND (n.ancestor OR ${mode === "databases" || activeDatabases}) THEN p.db_schema END AS db_schema,

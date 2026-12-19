@@ -161,6 +161,8 @@ describe("dashboards (server)", () => {
     await expect(createDashboard(bob, { spaceId: team, title: "X", boardIds: [geheim] })).rejects.toThrow();
     const weg = await createDatabase(ann, { spaceId: team }, { title: "Verwijderd", template: "bord" });
     await trashPage(ann, weg.id);
+    const active = await getBlockDatabases(bob, [weg.id, geheim, content, content]);
+    expect(active.map(d => [d.id, d.title])).toEqual([[content, "Content"]]);
     await expect(createDashboard(ann, { spaceId: team, title: "X", boardIds: [campagnes, weg.id] })).rejects.toThrow();
     await expect(createDashboard(bob, { spaceId: team, title: "X", boardIds: [campagnes, geheim] })).rejects.toThrow();
     const tabel = (await createDatabase(ann, { spaceId: team }, { title: "Tabel", template: "leeg" })).id;
