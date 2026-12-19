@@ -6,6 +6,7 @@ import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getDatabase, updateRow } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { addComment } from "@/lib/comments";
+import { notify } from "@/lib/notifications";
 import { boardFollowLevel, isFollowing, setBoardFollow, setFollow } from "@/lib/follows";
 import { getNotificationPush, setNotificationPush } from "@/lib/notification-mail";
 import { parseNotificationPush, wantsPush } from "@/lib/notification-mail-model";
@@ -67,6 +68,20 @@ describe("een bord volgen", () => {
     await expect(setBoardFollow(bob, page, "none")).rejects.toThrow(/bord/);
     await setFollow(bob, page, true);
     expect(await isFollowing(bob.id, page)).toBe(true);
+  });
+
+  it("filtert demping en recente meldingen per persoon en per afzender", async () => {
+    const item = await createRow(ann, board, { title: "Teams" });
+    await setBoardFollow(cas, board, "none");
+    const basis = { userIds: [ann.id, bob.id, bob.id, cas.id], actor: ann, kind: "mention" as const, pageId: item.id };
+    await notify({ ...basis, details: { team: "Groep" } });
+    expect(await kinds(cas, [item.id])).toEqual([]);
+    await notify(basis);
+    await notify({ ...basis, actor: cas });
+    expect(await kinds(ann, [item.id])).toEqual(["mention"]);
+    expect(await kinds(bob, [item.id])).toEqual(["mention", "mention"]);
+    expect(await kinds(cas, [item.id])).toEqual(["mention"]);
+    await setBoardFollow(cas, board, "mentions");
   });
 });
 

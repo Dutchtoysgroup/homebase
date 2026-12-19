@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications, pageFollows, pages } from "@/db/schema";
+import { pageFollows, pages } from "@/db/schema";
 import { AccessError, getPageAccess, pageAudience, type CurrentUser } from "./access";
 import { isBoard } from "./board-model";
 import { notify } from "./notifications";
@@ -57,30 +57,13 @@ export async function followersOf(pageId: string): Promise<string[]> {
   return [...new Set(rows.map((r) => r.id))].filter((id) => audience.has(id));
 }
 
-/** Wie dit bord (of het bord van dit item) op "Niets" heeft staan. */
-export async function mutedOn(pageId: string, userIds: string[]): Promise<Set<string>> {
-  if (!userIds.length) return new Set();
-  const rows = await db.execute<{ id: string }>(sql`
-    SELECT f.user_id AS id FROM ${pageFollows} f
-    WHERE f.level = 'none' AND f.user_id IN (${sql.join(userIds.map((u) => sql`${u}::uuid`), sql`, `)})
-      AND (f.page_id = ${pageId} OR f.page_id = (SELECT p.parent_id FROM ${pages} p WHERE p.id = ${pageId} AND p.kind = 'row'))`);
-  return new Set(rows.map((r) => r.id));
-}
-
 /**
  * Melding aan volgers dat iets veranderde. Wie binnen tien minuten weer iets aanpast, geeft geen nieuwe melding
  * (iemand die een rij invult, wijzigt vaak meerdere velden achter elkaar).
  */
 export async function notifyFollowersOfChange(actor: CurrentUser, pageId: string, fields: string[]) {
   try {
-    const ids = (await followersOf(pageId)).filter((id) => id !== actor.id);
-    if (!ids.length) return;
-    const recent = await db
-      .select({ userId: notifications.userId })
-      .from(notifications)
-      .where(and(eq(notifications.pageId, pageId), eq(notifications.kind, "change"), eq(notifications.actorId, actor.id), sql`${notifications.createdAt} > now() - interval '10 minutes'`));
-    const skip = new Set(recent.map((r) => r.userId));
-    await notify({ userIds: ids.filter((id) => !skip.has(id)), actor, kind: "change", pageId, details: { fields: fields.slice(0, 5) } });
+    await notify({ userIds: await followersOf(pageId), actor, kind: "change", pageId, details: { fields: fields.slice(0, 5) } });
   } catch (e) {
     console.error("Melding aan volgers mislukt", e);
   }
