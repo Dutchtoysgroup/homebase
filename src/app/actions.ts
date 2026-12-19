@@ -107,7 +107,9 @@ export async function getItemPanel(rowId: string, tab?: "updates" | "document") 
   const user = await requireUser();
   try {
     const item = await dbs.itemPanel(user, id.parse(rowId), tab === "updates" || tab === "document" ? tab : undefined);
-    return { ok: true as const, item: { ...item, ctx: { ...item.ctx, related: packRelated(item.ctx.related) } } };
+    // Het item is open: een toewijzing of deelmelding erover is gelezen (besluit 1). Na de rechtencontrole hierboven.
+    const readNotifications = await (await import("@/lib/notifications")).markReadOnPage(user, rowId, "opened");
+    return { ok: true as const, readNotifications, item: { ...item, ctx: { ...item.ctx, related: packRelated(item.ctx.related) } } };
   } catch (e) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
@@ -943,15 +945,23 @@ export async function listCommentsAction(pageId: string) {
   return commentAction(async () => {
     const lib = await commentsLib();
     const list = await lib.listComments(user, id.parse(pageId));
-    if (list.threads.length) await lib.markUpdatesSeen(user, pageId);
-    return list;
+    const readNotifications = list.threads.length ? await lib.markUpdatesSeen(user, pageId) : 0;
+    return { ...list, readNotifications };
   });
 }
 
-/** Alleen voor bij het openen meegeleverde gesprekken, nadat ze in beeld zijn gekomen. */
+/** Alleen voor bij het openen meegeleverde gesprekken, nadat ze in beeld zijn gekomen. Geeft het aantal nu gelezen meldingen. */
 export async function markUpdatesSeenAction(pageId: string) {
   const user = await requireUser();
-  await (await commentsLib()).markUpdatesSeen(user, id.parse(pageId));
+  return (await commentsLib()).markUpdatesSeen(user, id.parse(pageId));
+}
+
+/** Een pagina is geopend (los, niet in het itempaneel): toewijzing en deelmelding erover zijn gelezen (besluit 1). */
+export async function markPageOpenedAction(pageId: string) {
+  const user = await requireUser();
+  const pid = id.parse(pageId);
+  await access.getPageAccess(user, pid);
+  return (await import("@/lib/notifications")).markReadOnPage(user, pid, "opened");
 }
 
 export async function toggleLikeAction(commentId: string) {
@@ -988,9 +998,12 @@ export async function addCommentAction(pageId: string, input: unknown) {
   return commentAction(async () => {
     const lib = await commentsLib();
     const saved = await lib.addComment(user, id.parse(pageId), lib.commentInput.parse(input), { defer: after });
+    // Wie antwoordt, heeft de updates gezien: "gezien door" en de meldingen erover gelezen (besluit 1). Alleen hier in
+    // de app; add_comment via de API laat "gelezen" met rust.
+    const readNotifications = await lib.markUpdatesSeen(user, pageId).catch(() => 0);
     // Eén antwoord voor plaatsen én weergeven. Een mislukte verversing mag de update niet verdubbelen.
     const list = await lib.listComments(user, pageId).catch(() => null);
-    return { ...saved, list };
+    return { ...saved, list, readNotifications };
   });
 }
 
@@ -1575,11 +1588,14 @@ export async function returnSummaryAction(day?: string) {
   return (await import("@/lib/return-summary")).getReturnSummary(user, z.iso.date().optional().parse(day));
 }
 
-export async function dismissReturnAction(start: string) {
+/** "Bijgelezen": de terugblik weg, en jouw meldingen over de updates die erin stonden gelezen (besluit 1). */
+export async function dismissReturnAction(start: string, commentIds: string[] = []) {
   const user = await requireUser();
+  const ids = z.array(id).max(1000).parse(commentIds);
   const result = await (await import("@/lib/return-summary")).dismissReturn(user, z.iso.datetime().parse(start));
+  const readNotifications = await (await import("@/lib/notifications")).markReadForComments(user, ids);
   revalidatePath("/mijn-werk");
-  return result;
+  return { ...result, readNotifications };
 }
 
 // ---- Afwezig (R39) ----

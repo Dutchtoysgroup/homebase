@@ -10,6 +10,7 @@ import type { NotificationItem } from "@/lib/notifications";
 import { notificationHref as href } from "@/lib/notification-text";
 import { ago, describe } from "./NotificationText";
 import { desktop } from "@/lib/desktop-client";
+import { onNotificationsRead } from "@/lib/notification-events";
 import { Popover } from "./database/Popover";
 import { Bone } from "./Skeletons";
 
@@ -37,10 +38,13 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
     window.addEventListener("focus", refreshCount);
     // De desktop-app ziet nieuwe meldingen soms eerder (of heeft er een gelezen gemarkeerd): dan de teller bijwerken.
     const off = desktop()?.onNotifications?.((n) => setUnread(n.unread));
+    // De server zette meldingen op gelezen omdat je een item opende of de updates zag (besluit 1).
+    const offRead = onNotificationsRead(refreshCount);
     return () => {
       clearInterval(t);
       window.removeEventListener("focus", refreshCount);
       off?.();
+      offRead();
     };
   }, [refreshCount]);
 

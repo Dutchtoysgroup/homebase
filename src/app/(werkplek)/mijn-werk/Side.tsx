@@ -37,7 +37,7 @@ export function MyWorkSide({ sidebar, recent, updates, now }: { sidebar: Sidebar
           <ul className="widget-list ov-updates">
             {updates.map((u) => (
               <li key={u.id}>
-                <ItemLink id={u.rowId}>
+                <ItemLink id={u.rowId} updates>
                   <span className="grow">
                     <span className="ov-update-head">
                       <b>{u.automation ? t("overzicht.automatisering", { naam: u.automation }) : u.authorName}</b> <span className="muted">{u.reply ? t("overzicht.antwoordOp") : t("overzicht.op")}</span> {u.rowTitle}

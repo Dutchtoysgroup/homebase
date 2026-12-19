@@ -55,6 +55,7 @@ import type { CommentItem, CommentList, CommentThread } from "@/lib/comments";
 import { AvatarFace } from "./Avatar";
 import { showToast } from "./Toast";
 import { COMMENT_ON_TEXT, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
+import { announceNotificationsRead } from "@/lib/notification-events";
 import { Bone } from "./Skeletons";
 import { commentExcerpt, pastedFiles, insertLink, parseComment, toggleList, wrapSelection, type Inline } from "@/lib/comment-format";
 import { describeFileValue, isFileLink } from "@/lib/db-model";
@@ -844,6 +845,7 @@ function Thread({
                 showToast(r.error, { error: true });
                 return false;
               }
+              announceNotificationsRead(r.readNotifications);
               onChanged(r.list);
               return true;
             }}
@@ -873,22 +875,24 @@ export function Comments({
       return;
     }
     listCommentsAction(pageId).then(
-      (r) =>
-        r.ok &&
+      (r) => {
+        if (!r.ok) return;
         setData({
           decisions: r.decisions,
           threads: r.threads,
           canComment: r.canComment,
           people: r.people,
           canPin: r.canPin,
-        }),
+        });
+        announceNotificationsRead(r.readNotifications);
+      },
       () => {},
     );
   }, [pageId]);
 
   useEffect(() => {
     if (!initial) load();
-    else if (initial.threads.length) void markUpdatesSeenAction(pageId).catch(() => {});
+    else if (initial.threads.length) void markUpdatesSeenAction(pageId).then(announceNotificationsRead, () => {});
     const refresh = () => document.visibilityState === "visible" && load();
     const t = setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);
@@ -1067,6 +1071,7 @@ function NoteCopy({ pageId, onChanged }: { pageId: string; onChanged: (list?: Co
         copyFromNote: draft.ids.length ? { noteId: draft.noteId, fileIds: draft.ids } : undefined });
       if (!r.ok) return showToast(r.error, { error: true });
       close();
+      announceNotificationsRead(r.readNotifications);
       onChanged(r.list);
     } catch { showToast(t("updates.uploadMislukt"), { error: true }); }
     finally { setBusy(false); }
@@ -1136,6 +1141,7 @@ function NewComment({ pageId, variant, onChanged }: { pageId: string; variant: "
           return false;
         }
         setQuote(null);
+        announceNotificationsRead(r.readNotifications);
         onChanged(r.list);
         return true;
       }}

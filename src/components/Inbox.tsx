@@ -7,6 +7,7 @@ import { addCommentAction, getInboxAction, markNotificationsRead, markNotificati
 import type { InboxTab, NotificationItem } from "@/lib/notifications";
 import { notificationHref } from "@/lib/notification-text";
 import { desktop } from "@/lib/desktop-client";
+import { announceNotificationsRead, onNotificationsRead } from "@/lib/notification-events";
 import { t, type TekstKey } from "@/lib/teksten";
 import { ago, describe } from "./NotificationText";
 import { showToast } from "./Toast";
@@ -52,6 +53,8 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
     setItems(null);
     void load();
   }, [load]);
+  // Antwoorden zet de meldingen over dat item op gelezen (besluit 1): de lijst en tellers volgen.
+  useEffect(() => onNotificationsRead(() => void load()), [load]);
 
   const pick = (id: InboxTab) => {
     setTab(id);
@@ -163,7 +166,7 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
                     commentId={String(n.details?.commentId)}
                     onDone={() => {
                       setReplying(null);
-                      if (!n.read) void setRead(n, true);
+                      if (!n.read) patch(n.id, { read: true });
                     }}
                   />
                 )}
@@ -192,6 +195,7 @@ function ReplyBox({ pageId, commentId, onDone }: { pageId: string; commentId: st
     if (!r.ok) return showToast(r.error, { error: true });
     showToast(t("inbox.verstuurd"), { success: true });
     onDone();
+    announceNotificationsRead(r.readNotifications);
   };
   return (
     <form
