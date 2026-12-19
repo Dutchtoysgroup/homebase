@@ -100,7 +100,7 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30, 
 
   // Onder een afgeschermde groep kan ook een gewone pagina hangen.
   // Controleer die rechten samen voor de overgebleven treffers.
-  let visible = [...rows];
+  let visible: (typeof rows)[number][] = rows;
   const checkable = visible[0]?.guarded ? visible.filter((r) => r.kind === "row" || r.parent_id !== null) : [];
   if (checkable.length) {
     const { batchPageAccess } = await import("./access");
@@ -177,20 +177,27 @@ export interface HitInfo {
 /** Zoekresultaten aanvullen met hun soort en status, voor Ctrl+K en de zoekpagina. */
 export async function describeHits(user: CurrentUser, hits: Pick<SearchHit, "id" | "kind">[]): Promise<Record<string, HitInfo>> {
   const out: Record<string, HitInfo> = {};
-  const { personalDatabases } = await import("./personal");
   const rowIds = hits.filter((h) => h.kind === "row").map((h) => h.id);
   const [rows, own] = await Promise.all([
     rowIds.length
       ? db.execute<{ id: string; parent_id: string | null; props: Props | null }>(sql`SELECT id, parent_id, props FROM pages WHERE id IN (${sql.join(rowIds.map((x) => sql`${x}::uuid`), sql`, `)})`)
       : Promise.resolve([]),
-    personalDatabases(user),
+    rowIds.length ? import("./personal").then((m) => m.personalDatabases(user)) : null,
   ]);
   const dbIds = [...new Set([...hits.filter((h) => h.kind === "database").map((h) => h.id), ...rows.map((r) => r.parent_id).filter((x): x is string => Boolean(x))])];
   const schemas = new Map<string, DbSchema>();
   if (dbIds.length) {
-    const found = await db.execute<{ id: string; db_schema: DbSchema | null }>(sql`SELECT id, db_schema FROM pages WHERE id IN (${sql.join(dbIds.map((x) => sql`${x}::uuid`), sql`, `)})`);
+    // Zonder item is alleen het onderscheid tussen een bord en een database nodig.
+    const fields = rowIds.length ? sql`db_schema` : sql`jsonb_build_object('board', db_schema -> 'board')`;
+    const found = await db.execute<{ id: string; db_schema: DbSchema | null }>(sql`SELECT id, ${fields} AS db_schema FROM pages WHERE id IN (${sql.join(dbIds.map((x) => sql`${x}::uuid`), sql`, `)})`);
     for (const f of found) if (f.db_schema) schemas.set(f.id, f.db_schema);
   }
+  for (const h of hits) {
+    if (h.kind === "page") out[h.id] = { type: "page", status: null, href: `/p/${h.id}` };
+    else if (h.kind === "database") out[h.id] = { type: schemas.get(h.id)?.board ? "board" : "database", status: null, href: `/p/${h.id}` };
+  }
+  if (!own || !rows.length) return out;
+
   const { notesItems, noteDoneProperty } = await import("./notes-model");
   const { databaseScopes } = await import("./databases");
   const scopeIds = new Set<string>();
@@ -202,10 +209,6 @@ export async function describeHits(user: CurrentUser, hits: Pick<SearchHit, "id"
     if (firstOfType(schemaForLevel(schema, sub), "status")) scopeIds.add(r.parent_id);
   }
   const scopes = await databaseScopes(user, [...scopeIds]);
-  for (const h of hits) {
-    if (h.kind === "page") out[h.id] = { type: "page", status: null, href: `/p/${h.id}` };
-    else if (h.kind === "database") out[h.id] = { type: schemas.get(h.id)?.board ? "board" : "database", status: null, href: `/p/${h.id}` };
-  }
   for (const r of rows) {
     const schema = r.parent_id ? schemas.get(r.parent_id) : undefined;
     const props = r.props ?? {};
