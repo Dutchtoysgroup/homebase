@@ -429,6 +429,11 @@ export function parseQuickAdd(text: string, today: string, opts: { dates?: boole
   return { title: text.trim(), day: null, ...(priority ? { priority } : {}) };
 }
 
+/** Wat de ontleding herkende, voor de API en meldingen: de dag en de prioriteit op naam ("hoog", "middel", "laag"). */
+export function recognizedOf(parsed: { day: string | null; priority?: Priority }): { day: string | null; priority: "hoog" | "middel" | "laag" | null } {
+  return { day: parsed.day, priority: parsed.priority ? (PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag") : null };
+}
+
 /**
  * Wat er per soort lijst anders is. Notitielijsten zijn om te schrijven en terug te vinden; takenlijsten om af te
  * werken. Eén plek, zodat lijst, snel toevoegen, sorteren en het menu hetzelfde beslissen.

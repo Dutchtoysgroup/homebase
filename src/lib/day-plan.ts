@@ -6,7 +6,7 @@ import type { CurrentUser } from "./access";
 import { AccessError } from "./access";
 import { localParts } from "./automation-model";
 import { myTasks } from "./databases";
-import { carryOver, MAX_DAY_PLAN, parseDayPlan, planIdsFor, prunePlan, type DayPlan } from "./day-plan-model";
+import { carryOver, MAX_DAY_PLAN, parseDayPlan, placeInPlan, planIdsFor, prunePlan, removeFromPlan, type DayPlan } from "./day-plan-model";
 
 /** Mijn dag (1.60): jouw eigen lijst voor vandaag. Alleen jij ziet hem; deadlines en het bord veranderen niet. */
 
@@ -30,6 +30,32 @@ export async function setDayPlan(user: CurrentUser, ids: string[], day?: string)
   const plan = { day: d, ids: prunePlan([...new Set(ids)], open) };
   await db.update(users).set({ dayPlan: plan }).where(eq(users.id, user.id));
   return plan;
+}
+
+/**
+ * Eén taak achteraan Mijn dag zetten (besluit 10 en 42: een nieuwe to-do zonder datum). Leest en schrijft in één
+ * transactie, zodat twee snelle toevoegingen elkaar niet overschrijven. Een lijst van een eerdere dag wordt een nieuwe
+ * lijst voor vandaag, net als bij het zonnetje.
+ */
+export async function addToDayPlan(user: CurrentUser, id: string, day?: string): Promise<DayPlan> {
+  return changeDayPlan(user, day, (ids) => placeInPlan(ids, id));
+}
+
+/** Eén taak van Mijn dag halen (bij Ongedaan maken van een nieuwe to-do). */
+export async function removeFromDayPlan(user: CurrentUser, id: string, day?: string): Promise<DayPlan> {
+  return changeDayPlan(user, day, (ids) => removeFromPlan(ids, id));
+}
+
+async function changeDayPlan(user: CurrentUser, day: string | undefined, change: (ids: string[]) => string[]): Promise<DayPlan> {
+  const today = localParts(new Date()).day;
+  const d = day ?? today;
+  if (!DAY.test(d) || Math.abs(Date.parse(d) - Date.parse(today)) > 36 * 3600_000) throw new AccessError("Je kunt alleen je lijst voor vandaag plannen.");
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ plan: users.dayPlan }).from(users).where(eq(users.id, user.id)).for("update");
+    const plan = { day: d, ids: change(planIdsFor(parseDayPlan(row?.plan), d)).slice(0, MAX_DAY_PLAN) };
+    await tx.update(users).set({ dayPlan: plan }).where(eq(users.id, user.id));
+    return plan;
+  });
 }
 
 /** Voor de API: de lijst van vandaag met titels, en wat er van een eerdere dag nog open staat. */
