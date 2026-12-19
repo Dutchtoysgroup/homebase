@@ -288,12 +288,6 @@ export async function myRemindersAction(pageIds?: string[]) {
   return (await import("@/lib/reminders")).remindersFor(user.id, pageIds ? z.array(id).max(2000).parse(pageIds) : undefined);
 }
 
-/** TickTick-weergave: de voorvertoningen in de notitielijst bijwerken. */
-export async function refreshNotePreviews(databaseId: string) {
-  const user = await requireUser();
-  return dbs.notePreviews(user, id.parse(databaseId));
-}
-
 export async function findMentionTargets(query: string, pageId?: string, opts: { anyone?: boolean } = {}) {
   const user = await requireUser();
   return mentionTargets(user, z.string().max(100).parse(query), pageId ? id.parse(pageId) : undefined, { anyone: opts.anyone === true });
@@ -908,12 +902,6 @@ export async function runButtonAction(automationId: string, rowId: string) {
   return boardAction(async () => (await automations()).runButton(user, id.parse(automationId), id.parse(rowId)));
 }
 
-/** Borden waar een automatisering een item op kan maken (voor "maak een item op een ander bord"). */
-export async function boardRecipesAction(boardId: string) {
-  const user = await requireUser();
-  return boardAction(async () => (await automations()).boardRecipes(user, id.parse(boardId)));
-}
-
 export async function addRecipeAction(boardId: string, recipeId: string) {
   const user = await requireUser();
   return boardAction(async () => (await automations()).addRecipe(user, id.parse(boardId), z.string().max(60).parse(recipeId)));
@@ -1112,11 +1100,6 @@ export async function deleteTimeEntryAction(entryId: string) {
   const r = await commentAction(async () => ((await (await timeLib()).deleteEntry(user, id.parse(entryId))), {}));
   revalidatePath("/uren");
   return r;
-}
-
-export async function runningTimerAction() {
-  const user = await requireUser();
-  return (await timeLib()).runningTimer(user);
 }
 
 // --- Startchecklist (beheer) -----------------------------------------------------------------
@@ -1491,12 +1474,6 @@ export async function decideOAuth(form: FormData) {
   redirect(str(form, "decision") === "allow" ? await issueCode(me, check.req) : denyRedirect(check.req));
 }
 
-export async function getOAuthConnections() {
-  const user = await requireUser();
-  const { listConnections } = await import("@/lib/oauth");
-  return listConnections(user);
-}
-
 export async function revokeOAuthConnection(form: FormData) {
   const user = await requireUser();
   const { revokeConnection } = await import("@/lib/oauth");
@@ -1593,11 +1570,6 @@ export async function archiveRowAction(rowId: string) {
 export async function boardArchiveAction(boardId: string) {
   const user = await requireUser();
   return commentAction(async () => (await import("@/lib/archive-list")).listArchive(user, { boardId: id.parse(boardId) }));
-}
-
-export async function archiveOverviewAction() {
-  const user = await requireUser();
-  return commentAction(async () => (await import("@/lib/archive-list")).listArchive(user));
 }
 
 export async function setGroupArchivedAction(boardId: string, groupId: string, archived: boolean) {
