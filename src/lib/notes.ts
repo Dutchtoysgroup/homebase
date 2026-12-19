@@ -412,48 +412,47 @@ function repeatText(value: string | null | undefined): string | null | undefined
 
 type NoteDatabase = Awaited<ReturnType<typeof getDatabaseInfo>>;
 
-async function ensureNoteFields(user: CurrentUser, databaseId: string, wanted: Wanted[], known?: NoteDatabase): Promise<DbSchema> {
-  const data = known ?? await getDatabaseInfo(user, databaseId);
+/** Bij elkaar horende kolommen en labelopties in één keer bewaren. saveSchema controleert de
+ * oorspronkelijke indeling opnieuw onder de schrijfvergrendeling, ook bij het toevoegen van een label. */
+async function ensureNoteFields(user: CurrentUser, data: NoteDatabase, wanted: Wanted[], labels?: string[], color?: Color): Promise<DbSchema> {
   const missing = wanted.filter((w) => !data.schema.properties.some((p) => p.type === w.type && p.name.trim().toLowerCase() === w.name.toLowerCase()));
-  if (!missing.length) return data.schema;
-  if (!data.canEditSchema) throw new AccessError("Je mag de kolommen van dit bord niet aanpassen.");
-  return saveSchema(
-    user,
-    databaseId,
-    {
-      ...data.schema,
-      properties: [
-        ...data.schema.properties,
-        ...missing.map((m) => ({ id: newId("p"), name: m.name, type: m.type, ...(m.options ? { options: m.options } : {}), ...(m.relation ? { relation: m.relation } : {}), ...(m.subitems ? { subitems: true } : {}) })),
-      ],
-    },
-    data.schema,
-  );
+  if (missing.length && !data.canEditSchema) throw new AccessError("Je mag de kolommen van dit bord niet aanpassen.");
+  let schema = data.schema;
+  if (missing.length) {
+    schema = { ...schema, properties: [...schema.properties, ...missing.map(field => ({ id: newId("p"), ...field }))] };
+  }
+  if (labels?.length) {
+    const prop = noteLabelsProperty(schema)!;
+    const options = prop.options ?? [];
+    const existing = new Set(options.map(o => o.name.toLowerCase()));
+    const names = labels.filter(name => !existing.has(name.toLowerCase()));
+    if (names.length) {
+      if (!data.canEditSchema) throw new AccessError(`Label "${names[0]}" bestaat niet, en je mag hier geen labels maken.`);
+      const added = names.map((name, i) => ({ id: newId("o"), name, color: color ?? LABEL_COLORS[(options.length + i) % LABEL_COLORS.length] }));
+      schema = { ...schema, properties: schema.properties.map(p => p === prop ? { ...p, options: [...options, ...added] } : p) };
+    }
+  }
+  return schema === data.schema ? schema : saveSchema(user, data.id, schema, data.schema);
 }
 
 /** Het veld Hoofdtaak (#36): een relatie naar dezelfde database, zoals Hoofditem bij subitems op een bord. */
 const PARENT_FIELD = (databaseId: string): Wanted => ({ name: PARENT_PROPERTY_NAME, type: "relation", relation: { databaseId }, subitems: true });
 
-/**
- * Labels (#35) op naam: bestaande labels op naam (hoofdletters maken niet uit), nieuwe komen erbij. Het veld Labels
- * komt er zo nodig bij. Geeft de optie-id's.
- */
-async function labelIds(user: CurrentUser, databaseId: string, names: string[]): Promise<{ schema: DbSchema; prop: Property; ids: string[] }> {
-  let schema = await ensureNoteFields(user, databaseId, [LABELS_FIELD]);
-  let prop = noteLabelsProperty(schema)!;
-  const clean = [...new Set(names.map((n) => n.trim().replace(/^#/, "").slice(0, 40)).filter(Boolean))];
-  const missing = clean.filter((n) => !(prop.options ?? []).some((o) => o.name.toLowerCase() === n.toLowerCase()));
-  if (missing.length) {
-    const data = await getDatabaseInfo(user, databaseId);
-    if (!data.canEditSchema) throw new AccessError(`Label "${missing[0]}" bestaat niet, en je mag hier geen labels maken.`);
-    const used = (prop.options ?? []).length;
-    const added = missing.map((name, n) => ({ id: newId("o"), name, color: LABEL_COLORS[(used + n) % LABEL_COLORS.length] }));
-    const next: Property = { ...prop, options: [...(prop.options ?? []), ...added] };
-    schema = await saveSchema(user, databaseId, { ...data.schema, properties: data.schema.properties.map((p) => (p.id === prop.id ? next : p)) }, data.schema);
-    prop = noteLabelsProperty(schema)!;
+/** Labels zijn hoofdletterongevoelig. Bij dubbele invoer bepaalt de eerste spelling de naam. */
+function labelNames(names: string[]) {
+  const unique = new Map<string, string>();
+  for (const raw of names) {
+    const name = raw.trim().replace(/^#/, "").slice(0, 40);
+    if (name && !unique.has(name.toLowerCase())) unique.set(name.toLowerCase(), name);
   }
-  const ids = clean.map((n) => (prop.options ?? []).find((o) => o.name.toLowerCase() === n.toLowerCase())!.id);
-  return { schema, prop, ids };
+  return [...unique.values()];
+}
+
+function labelProps(schema: DbSchema, names: string[]): Props {
+  const prop = noteLabelsProperty(schema)!;
+  const ids = new Map<string, string>();
+  for (const o of prop.options ?? []) if (!ids.has(o.name.toLowerCase())) ids.set(o.name.toLowerCase(), o.id);
+  return { [prop.id]: names.map(name => ids.get(name.toLowerCase())!) };
 }
 const LABEL_COLORS = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"] as const satisfies readonly Color[];
 const TASK_FIELDS: Wanted[] = [
@@ -523,18 +522,20 @@ export async function addNote(
   if (ownDb) {
     if (input.labels?.length) throw new AccessError("Labels kunnen alleen in je Notities, niet in je To Do of Kalender.");
     const date = statusDueProperty(ownDb.schema);
-    const schema = await ensureNoteFields(user, ownDb.id, extraFields(input), ownDb);
+    const schema = await ensureNoteFields(user, ownDb, extraFields(input));
     const extra = extraProps(schema, input);
     row = await createRow(user, ownDb.id, { title: input.title, props: { ...(date && input.deadline ? { [date.id]: deadlineValue(input.deadline) } : {}), ...extra } });
   } else {
     const opt = wanted && wanted !== "postvak in" ? listProp?.options?.find((o) => o.name.toLowerCase() === wanted) : undefined;
     if (wanted && wanted !== "postvak in" && !opt) throw new AccessError(`Lijst "${input.list}" bestaat niet. Maak hem eerst met manage_note_lists.`);
     const needsTask = Boolean(input.deadline) || listKind(opt) === "task";
-    const schema = await ensureNoteFields(user, databaseId, [
+    const labels = input.labels?.length ? labelNames(input.labels) : undefined;
+    const schema = await ensureNoteFields(user, data, [
       ...(needsTask ? TASK_FIELDS : []),
       ...(input.pinned ? [{ name: PIN_PROPERTY_NAME, type: "checkbox" as const }] : []),
       ...extraFields(input),
-    ], data);
+      ...(labels ? [LABELS_FIELD] : []),
+    ], labels);
     const props: Props = {};
     if (opt && listProp) props[listProp.id] = opt.id;
     const due = noteDueProperty(schema);
@@ -542,10 +543,7 @@ export async function addNote(
     const pin = notePinProperty(schema);
     if (input.pinned && pin) props[pin.id] = true;
     Object.assign(props, extraProps(schema, input));
-    if (input.labels?.length) {
-      const l = await labelIds(user, databaseId, input.labels);
-      props[l.prop.id] = l.ids;
-    }
+    if (labels) Object.assign(props, labelProps(schema, labels));
     row = await createRow(user, databaseId, { title: input.title, props });
   }
   if (input.markdown) await writeContent(user, row.id, { markdown: input.markdown, mode: "replace" });
@@ -572,17 +570,17 @@ export async function addSubtask(
   const existing = noteParentProperty(data.schema);
   const grand = existing && parent.props[existing.id];
   if (Array.isArray(grand) && grand[0] && await rowExists(databaseId, grand[0])) throw new AccessError(t("notities.subtaakNiveau"));
-  const schema = await ensureNoteFields(user, databaseId, [PARENT_FIELD(databaseId), ...TASK_FIELDS, ...extraFields(input)], data);
+  const labels = input.labels?.length ? labelNames(input.labels) : undefined;
+  const schema = await ensureNoteFields(user, data, [
+    PARENT_FIELD(databaseId), ...TASK_FIELDS, ...extraFields(input), ...(labels ? [LABELS_FIELD] : []),
+  ], labels);
   const props: Props = { [noteParentProperty(schema)!.id]: [parentId] };
   const listProp = noteListProperty(schema, notesViewOf(schema));
   if (listProp && parent.props[listProp.id]) props[listProp.id] = parent.props[listProp.id];
   const due = noteDueProperty(schema);
   if (input.deadline && due) props[due.id] = deadlineValue(input.deadline);
   Object.assign(props, extraProps(schema, input));
-  if (input.labels?.length) {
-    const l = await labelIds(user, databaseId, input.labels);
-    props[l.prop.id] = l.ids;
-  }
+  if (labels) Object.assign(props, labelProps(schema, labels));
   const row = await createRow(user, databaseId, { title: input.title, props });
   if (input.markdown) await writeContent(user, row.id, { markdown: input.markdown, mode: "replace" });
   if (input.reminder) await setReminder(user, row.id, input.reminder);
@@ -803,7 +801,7 @@ export async function updateNote(
     if (input.list !== undefined || input.pinned !== undefined || input.labels !== undefined) throw new AccessError("Deze taak staat niet in je Notities: een lijst, labels of vastzetten kan hier niet.");
     if (role === "team" && (input.priority !== undefined || input.repeat !== undefined))
       throw new AccessError("Dit is een taak van een bord of gedeeld bord: prioriteit en herhaling stel je daar in.");
-    const schema = await ensureNoteFields(user, dbId, extraFields(input), data);
+    const schema = await ensureNoteFields(user, data, extraFields(input));
     Object.assign(props, extraProps(schema, input));
     if (input.repeat && input.deadline === undefined && date && !(data.rows.find((r) => r.id === input.id)?.props[date.id] as { start?: string } | null)?.start) props[date.id] = { start: localToday() };
     await updateRow(user, input.id, { ...(input.title !== undefined ? { title: input.title } : {}), props });
@@ -811,13 +809,14 @@ export async function updateNote(
     return { ok: true };
   }
   const taskFields = input.done !== undefined || input.deadline !== undefined;
-  const schema = await ensureNoteFields(user, dbId, [
+  const labels = input.labels && labelNames(input.labels);
+  const schema = await ensureNoteFields(user, data, [
     ...(taskFields ? TASK_FIELDS : []),
     ...(input.pinned !== undefined ? [{ name: PIN_PROPERTY_NAME, type: "checkbox" as const }] : []),
     ...extraFields(input),
-    ...(input.labels !== undefined ? [LABELS_FIELD] : []),
+    ...(labels ? [LABELS_FIELD] : []),
     ...(input.repeat && !taskFields ? TASK_FIELDS : []),
-  ], data);
+  ], labels);
   const props: Props = {};
   const due = noteDueProperty(schema);
   const done = noteDoneProperty(schema);
@@ -834,10 +833,7 @@ export async function updateNote(
     props[listProp.id] = opt?.id ?? null;
   }
   Object.assign(props, extraProps(schema, input));
-  if (input.labels !== undefined) {
-    const l = await labelIds(user, dbId, input.labels);
-    props[l.prop.id] = l.ids;
-  }
+  if (labels) Object.assign(props, labelProps(schema, labels));
   if (input.repeat && input.deadline === undefined && due) {
     const current = data.rows.find((r) => r.id === input.id);
     if (!(current?.props[due.id] as { start?: string } | null)?.start) props[due.id] = { start: localToday() };
@@ -890,7 +886,7 @@ async function completeOpenNote(user: CurrentUser, id: string, data: Awaited<Ret
   };
   const repProp = noteRepeatProperty(data.schema);
   const rule = repProp ? parseRepeat(row.props[repProp.id]) : null;
-  const schema = useStatus ? data.schema : await ensureNoteFields(user, dbId, TASK_FIELDS, data);
+  const schema = useStatus ? data.schema : await ensureNoteFields(user, data, TASK_FIELDS);
   if (!rule) {
     const before = useStatus && status ? ((row.props[status.id] as string | null | undefined) ?? null) : undefined;
     await updateRow(user, id, { props: doneValue(schema) });
@@ -972,7 +968,7 @@ export async function rescheduleNote(user: CurrentUser, id: string, day: string)
   const { dbId, data } = await noteForChange(user, id);
   if (!data) return updateSharedItem(user, id, dbId, { deadline: day });
   const role = await roleOf(user, dbId, data);
-  const schema = role === "notes" ? await ensureNoteFields(user, dbId, TASK_FIELDS, data) : data.schema;
+  const schema = role === "notes" ? await ensureNoteFields(user, data, TASK_FIELDS) : data.schema;
   const due = role === "notes" ? noteDueProperty(schema) : statusDueProperty(rowSchema(data, id));
   if (!due) throw new AccessError("Dit bord heeft geen datumkolom.");
   const current = (data.rows.find((r) => r.id === id)?.props[due.id] as { start?: string } | null)?.start ?? "";
@@ -1107,16 +1103,15 @@ async function manageLabel(
   input: { action: "create_label" | "update_label" | "delete_label"; name: string; newName?: string; color?: Color },
 ) {
   const name = input.name.trim().replace(/^#/, "");
+  const data = await getDatabaseInfo(user, databaseId);
+  const prop = noteLabelsProperty(data.schema);
   if (input.action === "create_label") {
-    const { prop } = await labelIds(user, databaseId, []);
-    if ((prop.options ?? []).some((o) => o.name.toLowerCase() === name.toLowerCase())) throw new AccessError(`Label "${name}" bestaat al.`);
-    await labelIds(user, databaseId, [name]);
-    if (input.color) await manageLabel(user, databaseId, { action: "update_label", name, color: input.color });
+    const labels = labelNames([input.name]);
+    if ((prop?.options ?? []).some(o => o.name.toLowerCase() === labels[0]?.toLowerCase())) throw new AccessError(`Label "${name}" bestaat al.`);
+    await ensureNoteFields(user, data, [LABELS_FIELD], labels, input.color);
     return { ok: true };
   }
-  const data = await getDatabaseInfo(user, databaseId);
   if (!data.canEditSchema) throw new AccessError("Je mag de labels van dit bord niet aanpassen.");
-  const prop = noteLabelsProperty(data.schema);
   const label = prop?.options?.find((o) => o.name.toLowerCase() === name.toLowerCase());
   if (!prop || !label) throw new AccessError(`Label "${name}" bestaat niet.`);
   const newName = input.newName?.trim().replace(/^#/, "").slice(0, 40);

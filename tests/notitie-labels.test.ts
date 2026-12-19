@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { AccessError, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { addNote, listNotes, manageNoteLists, updateNote } from "@/lib/notes";
+import { AccessError, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { getDatabaseInfo, saveSchema } from "@/lib/databases";
+import { addNote, listNotes, manageNoteLists, notesDatabaseFor, updateNote } from "@/lib/notes";
 import { parseQuickLabels } from "@/lib/notes-model";
 
 /** #35: to-do's en notities op onderwerp ordenen met labels, en daarop filteren. */
@@ -47,6 +48,21 @@ describe("labels in Notities & taken", () => {
     expect((await listNotes(noa, { list: "#klant" })).notes).toEqual([]);
 
     await expect(listNotes(noa, { list: "#bestaatniet" })).rejects.toBeInstanceOf(AccessError);
+  });
+
+  it("maakt labelopties één keer en respecteert een vergrendeld bord", async () => {
+    const owner = await upsertUserFromLogin({ entraOid: null, email: `label-owner-${Date.now()}@test.local`, name: "Eigenaar" });
+    const databaseId = await notesDatabaseFor(owner);
+    await manageNoteLists(owner, { action: "create_label", name: "#Controle", color: "red" });
+    await addNote(owner, { title: "Lijst", labels: ["Foto", "foto", "#foto", "Controle"], repeat: "FREQ=DAILY" });
+    const { schema } = await getDatabaseInfo(owner, databaseId);
+    await saveSchema(owner, databaseId, { ...schema, locked: true }, schema);
+    await sharePage(owner, databaseId, noa.id, "edit");
+    const extra = await addNote(noa, { databaseId, title: "Aanvulling", labels: ["controle", "FOTO"] });
+    await expect(addNote(noa, { databaseId, title: "Fout", labels: ["Nieuw"] })).rejects.toThrow(/geen labels/);
+    const result = await listNotes(owner);
+    expect(result.labels).toMatchObject([{ name: "Controle", color: "red", count: 2 }, { name: "Foto", count: 2 }]);
+    expect(result.notes.find(n => n.id === extra.id)?.labels).toEqual(["Controle", "Foto"]);
   });
 
   it("beheert labels met manage_note_lists", async () => {
