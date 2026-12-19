@@ -1,5 +1,5 @@
 import { valueText } from "./value-text";
-import type { RelatedDb } from "./db-compute";
+import { rowIndex, type RelatedDb } from "./db-compute";
 import { describeFileValue, isSubitemRow, subitemsOf, type DateValue, type DbSchema, type Property, type PropValue, type Row } from "./db-model";
 import type { Cell, OutSheet } from "./xlsx";
 
@@ -53,7 +53,10 @@ export function exportCell(p: Property, value: PropValue | undefined, ctx: Pick<
       return typeof value === "string" ? value.replace("T", " ").slice(0, 16) : dateText(value) || null;
     case "relation": {
       const db = p.relation ? ctx.related[p.relation.databaseId] : undefined;
-      return ((value as string[]) ?? []).map((id) => db?.rows.find((r) => r.id === id)?.title || "Naamloos").join(", ") || null;
+      const ids = value as string[];
+      if (!ids.length) return null;
+      const rows = db && rowIndex(db.rows);
+      return ids.map((id) => rows?.get(id)?.title || "Naamloos").join(", ");
     }
     case "files":
       return (
