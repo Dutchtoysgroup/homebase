@@ -1,6 +1,6 @@
 import "server-only";
 import { AccessError, createPage, setPageIcon, type CurrentUser } from "./access";
-import { createDatabase, getDatabase, saveSchema } from "./databases";
+import { createDatabase, getDatabaseInfo, saveSchema } from "./databases";
 import { HUB_DEFS, HUB_TEMPLATES, formViewOf, hubBoardSchema, hubPageBlocks, type HubTemplateId } from "./hub-templates";
 
 /**
@@ -42,7 +42,7 @@ export function hubTemplateList() {
 
 async function makeBoard(user: CurrentUser, target: { spaceId?: string; parentId?: string | null }, def: (typeof HUB_DEFS)[HubTemplateId]["boards"][number], title: string) {
   const page = await createDatabase(user, target, { template: "bord", title });
-  const base = (await getDatabase(user, page.id)).schema;
+  const base = (await getDatabaseInfo(user, page.id)).schema;
   const schema = hubBoardSchema(base, def, page.id);
   await saveSchema(user, page.id, schema);
   const { addRecipe } = await import("./automations");
