@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
 import type { CurrentUser } from "./access";
-import { listBoards } from "./board-list";
+import { listBoardChoices } from "./board-list";
 import { canSeeRow } from "./board-model";
 import { databaseScopes } from "./databases";
 import { subitemProperty, type DbSchema, type Props } from "./db-model";
@@ -68,11 +68,10 @@ export interface ArchiveOverview {
 type BoardRef = { id: string; title: string; space: string; archivedAt: string | null; ownerId: string };
 
 export async function listArchive(user: CurrentUser, opts: { boardId?: string } = {}): Promise<ArchiveOverview> {
-  const spaces = await listBoards(user);
-  let boards: BoardRef[] = spaces.flatMap((s) =>
+  const spaces = await listBoardChoices(user, opts.boardId);
+  const boards: BoardRef[] = spaces.flatMap((s) =>
     s.boards.filter((b) => b.kind === "board").map((b) => ({ id: b.id, title: b.title, space: s.name, archivedAt: b.archivedAt, ownerId: b.ownerId })),
   );
-  if (opts.boardId) boards = boards.filter((b) => b.id === opts.boardId);
   if (!boards.length) return { entries: [], boards: [], me: user.id };
 
   const scopes = await databaseScopes(user, boards.map((b) => b.id));
