@@ -1821,7 +1821,7 @@ const nl = {
   "slash.bord.titel": "Bord",
   "slash.bord.uitleg": "Items in groepen met eigenaar, status en datum, zoals in Monday",
   "slash.leegBord.titel": "Leeg bord",
-  "slash.leegBord.uitleg": "Een bord zonder kolommen: je kiest zelf wat erin komt",
+  "slash.leegBord.uitleg": "Een tabel met alleen namen en tags; de kolommen kies je zelf",
 } as const;
 
 export type TekstKey = keyof typeof nl;

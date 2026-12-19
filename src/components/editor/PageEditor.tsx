@@ -433,8 +433,9 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         editor.insertBlocks(blocks as any, at, "after");
       };
       const dbItem = (template: DbTemplate, aliases: string[]): DefaultReactSuggestionItem => ({
-        title: template === "leeg" ? "Bord" : template === "bord" ? DB_TEMPLATE_LABELS.bord : `Bord: ${DB_TEMPLATE_LABELS[template]}`,
-        subtext: template === "leeg" ? "Lege tabel met eigen kolommen" : "Tabel, bord of kalender, midden op de pagina",
+        // Elke titel is uniek: het menu gebruikt hem als sleutel, en twee keer "Bord" liet spookregels staan (PB-5).
+        title: template === "leeg" ? t("slash.leegBord.titel") : template === "bord" ? DB_TEMPLATE_LABELS.bord : `Bord: ${DB_TEMPLATE_LABELS[template]}`,
+        subtext: template === "leeg" ? t("slash.leegBord.uitleg") : "Tabel, bord of kalender, midden op de pagina",
         group: "Borden",
         icon: menuIcon(DB_TEMPLATE_ICONS[template]),
         aliases: ["database", "tabel", "kalender", ...aliases],
@@ -448,8 +449,8 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         },
       });
       const boardItem: DefaultReactSuggestionItem = {
-        title: "Bord",
-        subtext: "Items in groepen met eigenaar, status en datum, zoals in Monday",
+        title: t("slash.bord.titel"),
+        subtext: t("slash.bord.uitleg"),
         group: "Borden",
         icon: menuIcon(DB_TEMPLATE_ICONS.bord),
         aliases: ["bord", "board", "monday", "project", "projecten", "planning"],
