@@ -298,8 +298,9 @@ it("toont één bronitem op twee borden met onafhankelijke volgorde en zonder ex
   expect(await list()).toMatchObject([{ title: "Video", ...place }]);
   // Het bord krijgt wat het nodig heeft om het item als gewone rij te tekenen (besluit 27); de API blijft gelijk.
   const shown = (await getDatabaseForView(liv, boardId)).table?.placements;
-  expect(shown).toMatchObject(await list());
-  expect(Object.keys((await list())[0]).sort()).toEqual(["boardId", "due", "editable", "groupId", "position", "rowId", "sourceId", "sourceTitle", "status", "title"]);
+  const api = (await list()) as Record<string, unknown>[];
+  expect(shown).toMatchObject(api);
+  expect(Object.keys(api[0]!).sort()).toEqual(["boardId", "due", "editable", "groupId", "position", "rowId", "sourceId", "sourceTitle", "status", "title"]);
   await runTool(liv, "place_board_item", { ...place, groupId: b.id, position: 3 });
   const sourceSchema = (await getDatabase(sven, source)).schema;
   const date = sourceSchema.properties.find(p => p.type === "date")!;
