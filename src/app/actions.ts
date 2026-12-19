@@ -195,30 +195,51 @@ export async function setDayPlanAction(ids: string[], day: string) {
 
 /**
  * Mijn werk: snel een to-do erbij (tekst zoals "Briefing sturen morgen !!"). Met `itemId` hoort de to-do bij dat item
- * op een bord (1.50); alleen jij ziet hem.
+ * op een bord (1.50); alleen jij ziet hem. Met `myDay` (de dag van de browser) komt een to-do zonder datum op Mijn dag
+ * (besluit 10 en 42), zodat hij nooit in het dichte vak Zonder datum verdwijnt. Het antwoord zegt wat er herkend is.
  */
-export async function quickAddMyWork(text: string, itemId?: string, refresh = false) {
+export async function quickAddMyWork(text: string, itemId?: string, refresh = false, options: { myDay?: string | null } = {}) {
   const user = await requireUser();
-  const { parseQuickAdd, PRIORITY_NAMES } = await import("@/lib/notes-model");
+  const { parseQuickAdd, recognizedOf } = await import("@/lib/notes-model");
   const { localParts } = await import("@/lib/automation-model");
-  const parsed = parseQuickAdd(z.string().min(1).max(300).parse(text), localParts(new Date()).day);
+  const today = localParts(new Date()).day;
+  const parsed = parseQuickAdd(z.string().min(1).max(300).parse(text), today);
   if (!parsed.title.trim()) return { ok: false as const, error: "Typ eerst wat je wilt doen." };
+  const { day, priority } = recognizedOf(parsed);
   const notes = await import("@/lib/notes");
   let row: { id: string };
   try {
-    row = itemId ? await notes.addTodoForItem(user, id.parse(itemId), parsed.title, parsed.day) : await dbs.quickAddTodo(user, parsed.title, parsed.day);
+    if (itemId) {
+      row = await notes.addTodoForItem(user, id.parse(itemId), parsed.title, day);
+      if (priority) await notes.updateNote(user, { id: row.id, priority }).catch(() => {});
+    } else row = await notes.quickAddTask(user, parsed.title, day, undefined, priority ?? undefined);
   } catch (e) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
   }
-  if (parsed.priority) {
-    const priority = PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag";
-    await notes.updateNote(user, { id: row.id, priority }).catch(() => {});
+  let planned = false;
+  if (!day && !itemId && options.myDay) {
+    const plan = await (await import("@/lib/day-plan")).addToDayPlan(user, row.id, z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(options.myDay)).catch(() => null);
+    planned = Boolean(plan?.ids.includes(row.id));
   }
   // Mijn werk krijgt de bijgewerkte lijst meteen. Het commandopalet heeft alleen het id nodig.
   // Een mislukte verversing mag de al opgeslagen to-do niet als mislukt laten zien.
   const tasks = refresh === true ? await dbs.myTasks(user, { withImpact: true }).catch(() => null) : null;
-  return { ok: true as const, id: row.id, tasks: tasks && listSnapshot(tasks) };
+  return { ok: true as const, id: row.id, title: parsed.title, day, today, priority, planned, tasks: tasks && listSnapshot(tasks) };
+}
+
+/** Ongedaan maken van een nieuwe to-do uit Mijn werk: echt weg (naar de prullenbak) en van Mijn dag af. */
+export async function undoQuickAddMyWork(rowId: string, myDay?: string) {
+  const user = await requireUser();
+  const pageId = id.parse(rowId);
+  try {
+    await dbs.deleteRow(user, pageId);
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+  if (myDay) await (await import("@/lib/day-plan")).removeFromDayPlan(user, pageId, z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(myDay)).catch(() => null);
+  return { ok: true as const };
 }
 
 /** Mijn werk: de naam van een to-do of item aanpassen, direct in de lijst. */
