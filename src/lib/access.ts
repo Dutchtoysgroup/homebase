@@ -929,26 +929,53 @@ export async function childPages(pageId: string) {
 export async function moveTargets(user: CurrentUser, pageId: string): Promise<{ value: string; label: string }[]> {
   const access = await getPageAccess(user, pageId);
   if (!can.manage(access.level)) throw new AccessError();
-  const sidebar = await getSidebar(user);
+  const { own, teams } = await sidebarSpaces(user.id);
+  const editable = [
+    ...(own && !own.deletedAt ? [own] : []),
+    ...teams.filter(t => t.level && can.edit(t.level)).map(t => t.space),
+  ];
+  if (!editable.length) return [];
+  const targets = await db.select({
+    id: pages.id, parentId: pages.parentId, spaceId: pages.spaceId, title: pages.title, kind: pages.kind,
+  }).from(pages)
+    .where(and(inArray(pages.spaceId, editable.map(s => s.id)), isNull(pages.deletedAt), ne(pages.kind, "row")))
+    .orderBy(asc(pages.position), asc(pages.createdAt));
+
+  const bySpace = new Map<string, typeof targets>();
+  for (const p of targets) {
+    const list = bySpace.get(p.spaceId);
+    if (list) list.push(p);
+    else bySpace.set(p.spaceId, [p]);
+  }
+
   const out: { value: string; label: string }[] = [];
-  const editableSpaces = [...(sidebar.privateSpace ? [sidebar.privateSpace] : []), ...sidebar.teamSpaces.filter((t) => can.edit(t.level))];
-  for (const s of editableSpaces) {
-    out.push({ value: `space:${s.space.id}`, label: `${s.space.name} (bovenaan)` });
-    const byId = new Map(s.pages.map((p) => [p.id, p]));
-    const excluded = new Set([pageId]);
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const p of s.pages) if (p.parentId && excluded.has(p.parentId) && !excluded.has(p.id)) { excluded.add(p.id); grew = true; }
+  for (const space of editable) {
+    out.push({ value: `space:${space.id}`, label: `${space.name} (bovenaan)` });
+    const list = bySpace.get(space.id) ?? [];
+    const ids = new Set(list.map(p => p.id));
+    const children = new Map<string, string[]>();
+    const depths = new Map<string, number>([[pageId, -1]]);
+    for (const p of list) {
+      if (p.id === pageId) continue;
+      if (!p.parentId || !ids.has(p.parentId)) {
+        depths.set(p.id, 0);
+        continue;
+      }
+      const siblings = children.get(p.parentId);
+      if (siblings) siblings.push(p.id);
+      else children.set(p.parentId, [p.id]);
     }
-    const depth = (p: TreePage) => {
-      let d = 0;
-      for (let cur = p; cur.parentId && byId.has(cur.parentId) && d < 50; cur = byId.get(cur.parentId)!) d++;
-      return d;
-    };
-    for (const p of s.pages) {
-      if (excluded.has(p.id) || p.kind !== "page") continue;
-      out.push({ value: `page:${p.id}`, label: `${s.space.name} / ${"  ".repeat(depth(p))}${p.title || "Naamloos"}` });
+    // Map bezoekt ook de zojuist toegevoegde kinderen. -1 sluit de
+    // verplaatste tak uit, hoe diep die ook is. Inspringen stopt bij 50.
+    for (const [id, depth] of depths) {
+      for (const child of children.get(id) ?? []) {
+        depths.set(child, depth < 0 ? -1 : Math.min(depth + 1, 50));
+      }
+    }
+    for (const p of list) {
+      const depth = depths.get(p.id) ?? 50;
+      if (depth < 0 || p.kind !== "page") continue;
+      out.push({ value: `page:${p.id}`, label: `${space.name} / ${"  ".repeat(depth)}${p.title || "Naamloos"}` });
     }
   }
   return out;

@@ -9,6 +9,7 @@ import {
   getSidebar,
   listTrash,
   movePage,
+  moveTargets,
   recentPages,
   restorePage,
   sharePage,
@@ -124,10 +125,28 @@ describe("teamruimtes, verplaatsen (R52) en overdragen (R81)", () => {
     const root = await createPage(liv, { spaceId });
     const ids = Array.from({ length: 102 }, () => crypto.randomUUID());
     await db.insert(pages).values(ids.map((id, i) => ({
-      id, spaceId, parentId: ids[i - 1] ?? root.id, createdBy: liv.id,
+      id, spaceId, parentId: ids[i - 1] ?? root.id, createdBy: liv.id, position: 102 - i,
     })));
+    const choices = new Set((await moveTargets(liv, root.id)).map(c => c.value));
+    expect([root.id, ...ids].some(id => choices.has(`page:${id}`))).toBe(false);
     await expect(movePage(liv, root.id, { parentId: ids.at(-1) })).rejects.toThrow(/eigen subpagina/);
     expect((await getPageAccess(liv, root.id)).page.parentId).toBeNull();
+  });
+
+  it("biedt alleen bewerkbare ruimtes en pagina's als bestemming aan", async () => {
+    const team = await createTeamSpace(beheerder, `Verplaatsen ${stamp}`);
+    const parent = await createPage(beheerder, { spaceId: team.id });
+    const child = await createPage(beheerder, { parentId: parent.id, title: "Keuze" });
+    const page = await createPage(liv, { spaceId: await privateSpaceId(liv) });
+    await setTeamMember(beheerder, team.id, liv.id, "read");
+    expect((await moveTargets(liv, page.id)).some(c => c.value === `space:${team.id}`)).toBe(false);
+    await expect(moveTargets(liv, child.id)).rejects.toBeInstanceOf(AccessError);
+    await setTeamMember(beheerder, team.id, liv.id, "edit");
+    const options = await moveTargets(liv, page.id);
+    expect(options).toContainEqual({ value: `page:${child.id}`, label: `${team.name} /   Keuze` });
+    expect(options.some(c => c.value === `space:${team.id}`)).toBe(true);
+    await trashPage(beheerder, parent.id);
+    expect((await moveTargets(liv, page.id)).some(c => c.value === `page:${child.id}`)).toBe(false);
   });
 
   it("telt leden in het beheerdersoverzicht goed, zonder gegevens per persoon", async () => {
