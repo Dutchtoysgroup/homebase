@@ -1,0 +1,220 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { notifications } from "@/db/schema";
+import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createDatabase, createRow, getDatabase } from "@/lib/databases";
+import { pages } from "@/db/schema";
+import { listNotifications, notify, unreadPerTab } from "@/lib/notifications";
+import { runNotificationMails } from "@/lib/notification-mail";
+import { zetLab } from "@/lib/labs";
+import { haalInbox, handelAf, herstel, pakOp, zetOpLater, zetPersonenTerug, zetTerugVanLater } from "@/lib/inbox-nul";
+import { runTool } from "@/lib/api/tools";
+
+/** Inbox naar nul (Labs): afhandelen, later en terugkomen, "Ik pak het op", de API en de flag. */
+
+let current: CurrentUser;
+vi.mock("@/lib/session", () => ({ requireUser: async () => current, requireRealUser: async () => current }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+
+const stamp = Date.now();
+const cu = async (name: string, isAdmin = false): Promise<CurrentUser> => {
+  const u = await upsertUserFromLogin({ entraOid: null, email: `inul-${name}-${stamp}@test.local`, name: `${name} ${stamp}`, isAdmin });
+  return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+};
+let ann: CurrentUser, bob: CurrentUser, nikki: CurrentUser, board: string, zomer: string, budget: string, losse: string, eigenaar: string;
+
+const UUR = 3600_000;
+const over = (ms: number) => new Date(Date.now() + ms);
+const personen = async (id: string) => ((await db.select({ props: pages.props }).from(pages).where(eq(pages.id, id)))[0].props as Record<string, unknown> | null)?.[eigenaar] ?? [];
+const d = (n: { details: unknown }) => (n.details ?? {}) as Record<string, unknown>;
+const meldingen = (user: CurrentUser, pageId: string) =>
+  db.select().from(notifications).where(eq(notifications.userId, user.id)).then((r) => r.filter((n) => n.pageId === pageId));
+const meld = (wie: CurrentUser[], pageId: string, kind: "comment" | "change" = "comment") =>
+  notify({ userIds: wie.map((u) => u.id), actor: ann, kind, pageId, details: { commentId: crypto.randomUUID() } });
+
+beforeAll(async () => {
+  const admin = await cu("Beheer", true);
+  [ann, bob, nikki] = await Promise.all([cu("Ann"), cu("Bob"), cu("Nikki")]);
+  await zetLab(admin, "inbox-naar-nul", { fase: "testers", testers: [bob.id] });
+  board = (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Campagnes", template: "bord" })).id;
+  await sharePage(ann, board, bob.id, "edit");
+  await sharePage(ann, board, nikki.id, "comment");
+  eigenaar = (await getDatabase(ann, board)).schema.properties.find((p) => p.type === "person")!.id;
+  [zomer, budget, losse] = await Promise.all(["Zomeractie", "Budget januari", "Losse eindjes"].map(async (title) => (await createRow(ann, board, { title })).id));
+  // Bob: drie updates over Zomeractie, één over Budget, één over Losse eindjes. Nikki: twee over Zomeractie.
+  for (let i = 0; i < 3; i++) await meld([bob, nikki], zomer);
+  await meld([bob], budget);
+  await meld([bob], losse);
+  await meld([nikki], zomer, "change");
+});
+
+describe("groeperen en afhandelen", () => {
+  it("Te doen: één regel per item, met tellers in regels", async () => {
+    const p = await haalInbox(bob, { weergave: "todo" });
+    const titels = p.regels.map((r) => r.titel);
+    expect(titels).toEqual(expect.arrayContaining(["Zomeractie", "Budget januari", "Losse eindjes"]));
+    const z = p.regels.find((r) => r.pageId === zomer)!;
+    expect(z).toMatchObject({ ongelezen: 3, bord: "Campagnes", magReageren: true, persoonKolom: expect.any(String) });
+    expect(z.soorten.update).toBe(3);
+    expect(p.tellers.todo).toBe(p.regels.length);
+  });
+
+  it("afhandelen = gelezen, per item; ongedaan maken zet alles terug", async () => {
+    const voor = await handelAf(bob, { pageId: losse });
+    expect(voor).toHaveLength(1);
+    expect((await meldingen(bob, losse)).every((n) => n.readAt)).toBe(true);
+    expect((await haalInbox(bob, { weergave: "todo" })).regels.some((r) => r.pageId === losse)).toBe(false);
+    expect((await haalInbox(bob, { weergave: "done" })).regels.some((r) => r.pageId === losse)).toBe(true);
+    await herstel(bob, voor);
+    expect((await meldingen(bob, losse)).every((n) => !n.readAt)).toBe(true);
+    // Een ander kan jouw meldingen niet afhandelen.
+    expect(await handelAf(nikki, { pageId: losse })).toEqual([]);
+    expect((await meldingen(bob, losse)).every((n) => !n.readAt)).toBe(true);
+  });
+});
+
+describe("later", () => {
+  it("op later: gelezen, geen mail meer, met details.later; staat onder Later", async () => {
+    const tot = over(2 * UUR).toISOString();
+    const voor = await zetOpLater(bob, { pageId: budget }, { tot, ofEerder: true });
+    expect(voor).toHaveLength(1);
+    const [n] = await meldingen(bob, budget);
+    expect(n.readAt).not.toBeNull();
+    expect(n.mailedAt).not.toBeNull();
+    expect(n.details).toMatchObject({ later: { tot, ofEerder: true, gezetOp: expect.any(String) } });
+    const mailedAt = n.mailedAt!.getTime();
+    // De mailronde (na meer dan tien minuten) slaat hem over.
+    const send = vi.fn(async () => {});
+    await runNotificationMails(over(11 * 60_000), { send });
+    expect((await meldingen(bob, budget))[0].mailedAt!.getTime()).toBe(mailedAt);
+    const later = await haalInbox(bob, { weergave: "later" });
+    expect(later.regels.map((r) => [r.pageId, r.later?.tot])).toEqual([[budget, tot]]);
+    expect(later.tellers.later).toBe(1);
+    expect((await haalInbox(bob, { weergave: "todo" })).regels.some((r) => r.pageId === budget)).toBe(false);
+    expect((await haalInbox(bob, { weergave: "done" })).regels.some((r) => r.pageId === budget)).toBe(false);
+  });
+
+  it("terug op tijd: bij het ophalen van de inbox en in de minuutronde, met terugOm tijd", async () => {
+    const p = await haalInbox(bob, { weergave: "todo" }, over(3 * UUR));
+    const terug = p.regels[0];
+    expect(terug.pageId).toBe(budget);
+    expect(terug.terug).toMatchObject({ om: "tijd" });
+    expect(terug.later).toBeNull();
+    const [n] = await meldingen(bob, budget);
+    expect(n.readAt).toBeNull();
+    expect(n.details).not.toHaveProperty("later");
+
+    // Nog een keer, nu via de ronde zelf (los van de flag: ook voor wie hem niet heeft).
+    await meld([nikki], budget);
+    await db.update(notifications).set({ readAt: new Date(), details: { later: { tot: over(-60_000).toISOString(), ofEerder: false } } }).where(eq(notifications.userId, nikki.id));
+    expect(await zetTerugVanLater(new Date(), nikki.id)).toBeGreaterThan(0);
+    expect((await db.select().from(notifications).where(eq(notifications.userId, nikki.id))).every((x) => !x.readAt && d(x).terugOm === "tijd")).toBe(true);
+  });
+
+  it("of eerder: terug zodra er iets gebeurt (notify), met wie en wat; zonder ofEerder blijft hij liggen", async () => {
+    await handelAf(bob, { pageId: budget });
+    await zetOpLater(bob, { pageId: zomer }, { tot: over(48 * UUR).toISOString(), ofEerder: true });
+    await zetOpLater(bob, { pageId: losse }, { tot: over(48 * UUR).toISOString(), ofEerder: false });
+    await meld([bob], zomer);
+    await meld([bob], losse);
+    const z = await meldingen(bob, zomer);
+    expect(z).toHaveLength(4);
+    expect(z.every((n) => !n.readAt)).toBe(true);
+    const oud = z.filter((n) => d(n).terugOm);
+    expect(oud).toHaveLength(3);
+    expect(oud[0].details).toMatchObject({ terugOm: "activiteit", terugWie: ann.name, terugSoort: "comment" });
+    expect(oud[0].details).not.toHaveProperty("later");
+    const l = await meldingen(bob, losse);
+    expect(l.filter((n) => n.readAt && d(n).later)).toHaveLength(1);
+    const p = await haalInbox(bob, { weergave: "todo" });
+    expect(p.regels[0]).toMatchObject({ pageId: zomer, terug: { om: "activiteit", wie: ann.name } });
+  });
+
+  it("hooguit 90 dagen vooruit, niet in het verleden", async () => {
+    await expect(zetOpLater(bob, { pageId: zomer }, { tot: over(91 * 24 * UUR).toISOString() })).rejects.toThrow(/90/);
+    await expect(zetOpLater(bob, { pageId: zomer }, { tot: over(-UUR).toISOString() })).rejects.toThrow();
+    await expect(runTool(bob, "update_notification", { pageId: zomer, later: { tot: over(91 * 24 * UUR).toISOString() } })).rejects.toThrow(/90/);
+    expect((await meldingen(bob, zomer)).every((n) => !n.readAt)).toBe(true);
+  });
+});
+
+describe("Ik pak het op", () => {
+  it("zet jou in de personenkolom; ongedaan maken zet hem terug", async () => {
+    const r = await pakOp(bob, zomer);
+    expect(r).toMatchObject({ propId: eigenaar, voor: [], al: false });
+    expect(await personen(zomer)).toEqual([bob.id]);
+    expect((await pakOp(bob, zomer)).al).toBe(true);
+    await zetPersonenTerug(bob, zomer, r.propId, r.voor);
+    expect(await personen(zomer)).toEqual([]);
+    // Alleen wie het item mag bewerken.
+    await expect(pakOp(nikki, zomer)).rejects.toThrow();
+  });
+});
+
+describe("API en MCP", () => {
+  it("met de flag: grouped, en per item afhandelen of op later zetten", async () => {
+    const lijst = (await runTool(bob, "list_notifications", { grouped: true })) as { view: string; groups: { pageId: string; title: string; summary: string; unread: number }[]; counts: { todo: number } };
+    expect(lijst.view).toBe("todo");
+    const z = lijst.groups.find((g) => g.pageId === zomer)!;
+    expect(z).toMatchObject({ title: "Zomeractie", unread: 4, summary: "4 updates" });
+
+    expect(await runTool(bob, "update_notification", { pageId: zomer, read: true })).toMatchObject({ ok: true, changed: 4 });
+    const done = (await runTool(bob, "list_notifications", { grouped: true, view: "done", search: "zomer" })) as { groups: { pageId: string }[] };
+    expect(done.groups.map((g) => g.pageId)).toEqual([zomer]);
+
+    // Terug naar Te doen, dan op later (later geldt voor wat nog open staat).
+    expect(await runTool(bob, "update_notification", { pageId: zomer, read: false })).toMatchObject({ ok: true, changed: 4 });
+    const tot = over(5 * UUR).toISOString();
+    expect(await runTool(bob, "update_notification", { pageId: zomer, later: { tot } })).toMatchObject({ ok: true, changed: 4 });
+    const later = (await runTool(bob, "list_notifications", { grouped: true, view: "later" })) as { groups: { pageId: string; later: { tot: string; ofEerder: boolean } }[] };
+    expect(later.groups.find((g) => g.pageId === zomer)!.later).toEqual({ tot, ofEerder: true });
+    await runTool(bob, "update_notification", { pageId: zomer, later: null });
+    expect((await meldingen(bob, zomer)).every((n) => !n.readAt && !d(n).later)).toBe(true);
+
+    expect(await runTool(bob, "mark_notifications_read", { pageId: zomer })).toMatchObject({ ok: true, changed: 4 });
+    await runTool(bob, "update_notification", { pageId: budget, read: false });
+    const ids = (await meldingen(bob, budget)).map((n) => n.id);
+    await runTool(bob, "mark_notifications_read", { ids, later: { tot, ofEerder: false } });
+    expect((await meldingen(bob, budget)).every((n) => n.readAt && (d(n).later as { ofEerder: boolean }).ofEerder === false)).toBe(true);
+  });
+
+  it("zonder de flag: de nieuwe parameters weigeren netjes, bestaande aanroepen werken zoals altijd", async () => {
+    const [n] = (await db.select().from(notifications).where(eq(notifications.userId, nikki.id))).filter((x) => x.pageId === zomer);
+    await expect(runTool(nikki, "list_notifications", { grouped: true })).rejects.toThrow(/Homebase Labs/);
+    await expect(runTool(nikki, "update_notification", { pageId: zomer, read: true })).rejects.toThrow(/Homebase Labs/);
+    await expect(runTool(nikki, "update_notification", { id: n.id, later: { tot: over(UUR).toISOString() } })).rejects.toThrow(/Homebase Labs/);
+    await expect(runTool(nikki, "mark_notifications_read", { pageId: zomer })).rejects.toThrow(/Homebase Labs/);
+    await expect(runTool(nikki, "list_notifications", { view: "later" })).rejects.toThrow(/grouped/);
+    expect((await db.select().from(notifications).where(eq(notifications.id, n.id)))[0].readAt).toBeNull();
+
+    const oud = (await runTool(nikki, "list_notifications", {})) as { unread: number; counts: Record<string, number>; items: { id: string }[] };
+    expect(Object.keys(oud).sort()).toEqual(["counts", "items", "unread"]);
+    expect(oud.items.length).toBe(oud.unread);
+    expect(await runTool(nikki, "update_notification", { id: n.id, read: true })).toEqual({ ok: true });
+    expect(await runTool(nikki, "mark_notifications_read", {})).toEqual({ ok: true });
+    expect((await unreadPerTab(nikki)).all).toBe(0);
+  });
+
+  it("zonder de flag blijft de oude Inbox precies hetzelfde", async () => {
+    await meld([nikki], losse);
+    const voor = [await listNotifications(nikki, 40), await unreadPerTab(nikki)];
+    // De nieuwe Inbox van een ander en de ronde "terug van later" raken Nikki's meldingen niet.
+    await haalInbox(bob, { weergave: "todo" });
+    await zetTerugVanLater();
+    await handelAf(bob, { alles: true });
+    expect([await listNotifications(nikki, 40), await unreadPerTab(nikki)]).toEqual(voor);
+    const items = voor[0] as Awaited<ReturnType<typeof listNotifications>>;
+    expect(items.every((i) => !("later" in (i.details ?? {})))).toBe(true);
+  });
+
+  it("de serveracties weigeren zonder flag", async () => {
+    const acties = await import("@/app/inbox-actions");
+    current = nikki;
+    expect(await acties.haalInboxAction("todo")).toEqual({ ok: false, error: expect.stringMatching(/Homebase Labs/) });
+    expect(await acties.handelAfAction({ pageId: losse })).toMatchObject({ ok: false });
+    current = bob;
+    const r = await acties.haalInboxAction("todo");
+    expect(r.ok).toBe(true);
+  });
+});
