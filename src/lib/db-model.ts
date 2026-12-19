@@ -171,12 +171,16 @@ export const NUMBER_SUMMARIES = ["sum", "avg", "median", "min", "max", "count", 
 export type NumberSummary = (typeof NUMBER_SUMMARIES)[number];
 export const NUMBER_SUMMARY_LABELS: Record<NumberSummary, string> = { sum: "Som", avg: "Gemiddelde", median: "Mediaan", min: "Laagste", max: "Hoogste", count: "Aantal ingevuld", none: "Geen" };
 
+const euroFormat = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" });
+const numberFormat = new Intl.NumberFormat("nl-NL");
+
 /** Een getal tonen zoals het veld het wil: euro, procent, of met een eigen eenheid ("12 stuks"). */
 export function formatNumberValue(property: Pick<Property, "numberFormat" | "numberUnit">, n: number): string {
-  if (property.numberFormat === "euro") return n.toLocaleString("nl-NL", { style: "currency", currency: "EUR" });
-  if (property.numberFormat === "percent") return `${n.toLocaleString("nl-NL")}%`;
+  if (property.numberFormat === "euro") return euroFormat.format(n);
+  const formatted = numberFormat.format(n);
+  if (property.numberFormat === "percent") return `${formatted}%`;
   const unit = property.numberUnit?.trim();
-  return unit ? `${n.toLocaleString("nl-NL")} ${unit}` : n.toLocaleString("nl-NL");
+  return unit ? `${formatted} ${unit}` : formatted;
 }
 
 /**
