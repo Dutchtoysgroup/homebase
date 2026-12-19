@@ -334,8 +334,10 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
           <kbd>Esc</kbd>
         </div>
         <ul className="palette-list" id="palette-list" role="listbox">
-          {/* Nog aan het zoeken en niets lokaal: de plek van de resultaten alvast bezet, geen valse lege staat. */}
-          {searching && hits.length === 0 && <li className="palette-empty" role="presentation" aria-live="polite">{t("palet.bezig")}</li>}
+          {/* Op de plek van de resultaten: eerst "Zoeken…" (geen valse lege staat), pas na het zoeken "Niets gevonden." (NAV-6). */}
+          {searchQ.length >= 2 && hits.length === 0 && (
+            <li className="palette-empty" role="presentation" aria-live="polite">{searching ? t("palet.bezig") : t("palet.geenResultaten")}</li>
+          )}
           {items.map((item, i) => (
             <li key={item.key} role="presentation">
               {item.group && item.group !== items[i - 1]?.group && <div className="palette-group">{heading(item.group)}</div>}
@@ -358,9 +360,6 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
               </button>
             </li>
           ))}
-          {mode.kind === "search" && searchQ.length >= 2 && !searching && hits.length === 0 && (
-            <li className="palette-empty" role="presentation">{t("palet.geenResultaten")}</li>
-          )}
           {mode.kind === "pickBoard" && boards && items.length === 0 && <li className="palette-empty" role="presentation">{t("palet.geenBorden")}</li>}
           {mode.kind === "todo" && <li className="palette-empty palette-help" role="presentation">{t("palet.todoUitleg")}</li>}
           {mode.kind !== "search" && mode.kind !== "pickBoard" && <li className="palette-empty palette-help" role="presentation">{t("palet.terugUitleg")}</li>}
