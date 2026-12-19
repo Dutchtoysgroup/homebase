@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { favorites, users } from "@/db/schema";
 import * as access from "@/lib/access";
-import { AccessError, getSidebar, type CurrentUser } from "@/lib/access";
+import { AccessError, type CurrentUser } from "@/lib/access";
 import * as admin from "@/lib/admin";
 import * as dbs from "@/lib/databases";
 import { IMPORT_TYPES, type ImportType } from "@/lib/monday-import-model";
@@ -1791,14 +1791,16 @@ export const TOOLS: Tool[] = [
     write: true,
     run: async (user, i) => {
       const { addComment } = await import("@/lib/comments");
-      const mentions = await colleagueIds(i.mention ?? []);
+      const [mentions, mine] = await Promise.all([
+        colleagueIds(i.mention ?? []),
+        i.mentionTeams?.length ? access.myTeams(user) : [],
+      ]);
       let teams: string[] = [];
       if (i.mentionTeams?.length) {
-        const { teamSpaces } = await getSidebar(user);
         teams = i.mentionTeams.map((x) => {
-          const hit = teamSpaces.find((t) => t.space.id === x || t.space.name.toLowerCase() === x.trim().toLowerCase());
+          const hit = mine.find((t) => t.id === x || t.name.toLowerCase() === x.trim().toLowerCase());
           if (!hit) throw new AccessError(`Team "${x}" niet gevonden, of je zit er niet in.`);
-          return hit.space.id;
+          return hit.id;
         });
       }
       return addComment(user, i.pageId, { body: i.body, copyFromNote: i.copyFromNote, attachments: i.attachments, parentId: i.parentId ?? null, mentions, teams, quote: i.quote ?? null });
