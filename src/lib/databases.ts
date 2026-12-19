@@ -466,7 +466,13 @@ export async function notePreviews(user: CurrentUser, databaseId: string): Promi
 }
 
 export async function getDatabase(user: CurrentUser, databaseId: string, opts: LoadOptions = {}): Promise<DatabaseData> {
-  return (await loadDatabase(user, databaseId, opts, false)).data;
+  return (await loadDatabase(user, databaseId, opts, "refresh")).data;
+}
+
+/** Volledig leesbaar bord voor de API en exports, zonder de extra gegevens
+ * voor de interactieve weergave (reactietellers, timers, voorvertoningen en live verversen). */
+export async function getDatabaseForExport(user: CurrentUser, databaseId: string) {
+  return (await loadDatabase(user, databaseId, {}, "export")).data;
 }
 
 export interface BoardTableData {
@@ -530,19 +536,20 @@ export async function getDatabaseSelection(user: CurrentUser, databaseId: string
 /** Alleen voor de eerste weergave van een bord. De persoonlijke gegevens blijven los van
  * het gedeelde bord, zodat ze nooit in exports, automatiseringen of get_database belanden. */
 export function getDatabaseForView(user: CurrentUser, databaseId: string) {
-  return loadDatabase(user, databaseId, { lazyArchive: true, omitSelfRelated: true }, true);
+  return loadDatabase(user, databaseId, { lazyArchive: true, omitSelfRelated: true }, "view");
 }
 
-async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOptions, forView: boolean): Promise<{
+async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOptions, mode: "view" | "refresh" | "export"): Promise<{
   data: DatabaseData; table?: BoardTableData;
 }> {
   const access = await getPageAccessCached(user, databaseId);
   const fullSchema = parseSchema(access.page);
   const skip = skippedGroups(fullSchema, opts);
-  const wantPreviews = Boolean(opts.includePreviews) || fullSchema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title);
-  const hasTime = fullSchema.properties.some((p) => p.type === "timeTracking");
-  const table = forView && !!fullSchema.board;
-  const snapshot = makeCursor(databaseId, { viewerId: table ? user.id : undefined, archive: skip.size ? fullSchema : undefined });
+  const interactive = mode !== "export";
+  const wantPreviews = interactive && (Boolean(opts.includePreviews) || fullSchema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title));
+  const hasTime = interactive && fullSchema.properties.some((p) => p.type === "timeTracking");
+  const table = mode === "view" && !!fullSchema.board;
+  const snapshot = interactive ? makeCursor(databaseId, { viewerId: table ? user.id : undefined, archive: skip.size ? fullSchema : undefined }) : undefined;
   const rights = boardPerms(user, databaseId, fullSchema, access.level, { showRules: true });
   const readable = rights.then(({ perms }) => redactSchema(fullSchema, perms));
   const [stamp, rawRows, people, { perms, rules }, schema, related, rawCommentCounts, rawTime, rawAutomations, tableData] = await Promise.all([
@@ -552,10 +559,10 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
     rights,
     readable,
     readable.then(schema => getDatabaseRows(user, relatedIds(schema, databaseId))),
-    import("./comments").then((m) => m.openThreadCountsForDatabase(databaseId)),
+    interactive ? import("./comments").then((m) => m.openThreadCountsForDatabase(databaseId)) : undefined,
     hasTime ? import("./time-tracking").then((m) => m.timeTotalsForDatabase(user, databaseId)) : Promise.resolve(undefined),
     fullSchema.board ? import("./automations").then((m) => m.loadBoardAutomations(databaseId)) : Promise.resolve(undefined),
-    table ? Promise.all([snapshot, rights]).then(async ([state, { perms }]) => {
+    table && snapshot ? Promise.all([snapshot, rights]).then(async ([state, { perms }]) => {
       const scope = { schema: fullSchema, level: access.level, perms };
       // Bij een tijdelijke fout kan de browser het ontbrekende deel opnieuw opvragen.
       const [columns, placements] = await Promise.all([
@@ -568,7 +575,7 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
   const rows = redactRows(rawRows.map(toRow), fullSchema, perms);
   const canEdit = can.edit(access.level) && !access.page.deletedAt;
 
-  const filteredOut = skip.size > 0 || rows.length !== rawRows.length;
+  const filteredOut = interactive && (skip.size > 0 || rows.length !== rawRows.length);
   const visibleIds = filteredOut ? new Set(rows.map((r) => r.id)) : null;
 
   let previews: Record<string, string> | undefined;
@@ -582,7 +589,7 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
   }
 
   let commentCounts = rawCommentCounts;
-  if (filteredOut) {
+  if (filteredOut && rawCommentCounts) {
     commentCounts = {};
     for (const [id, n] of Object.entries(rawCommentCounts)) if (visibleIds!.has(id)) commentCounts[id] = n;
   }
@@ -613,7 +620,7 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
     canManage: can.manage(access.level),
     people,
     related,
-    commentCounts,
+    ...(commentCounts && { commentCounts }),
     ...(previews !== undefined ? { previews } : {}),
     ...(time !== undefined ? { time } : {}),
     ...(fullSchema.board && autoSum
@@ -626,11 +633,11 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
             lockedGroups: rules.filter((r) => r.targetType === "group" && !perms.hiddenGroups.has(r.targetId)).map((r) => r.targetId),
             ...(perms.manage ? { rules } : {}),
             ...autoSum,
-            ...(skip.size ? { archived: archiveCounts(skip, perms, stamp.groups ?? {}) } : {}),
+            ...(skip.size ? { archived: archiveCounts(skip, perms, stamp?.groups ?? {}) } : {}),
           },
         }
       : {}),
-    cursor: stamp.cursor,
+    ...(stamp && { cursor: stamp.cursor }),
   };
   return { data, table: tableData };
 }

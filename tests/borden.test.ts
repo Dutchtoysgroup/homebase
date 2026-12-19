@@ -103,6 +103,11 @@ describe("borden met rechten (database)", () => {
     const info = await getDatabaseInfo(liv, boardId);
     expect(info).toEqual({ id: boardId, title: data.title, schema: data.schema, canEditSchema: data.canEditSchema });
     expect(source?.rows).toEqual(data.rows);
+    const { getDatabaseForExport } = await import("@/lib/databases");
+    const { cursor, commentCounts, ...expected } = data;
+    expect(cursor).toBeTruthy();
+    expect(commentCounts).toEqual({});
+    expect(await getDatabaseForExport(liv, boardId)).toEqual(expected);
   });
 
   it("ook bij één bewerking gelden groeps- en kolomrechten en de grens van het bord", async () => {

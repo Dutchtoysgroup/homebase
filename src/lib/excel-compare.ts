@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { AccessError, type CurrentUser } from "./access";
 import { groupOf, groupPropertyOf } from "./board-model";
-import { createRow, getDatabase, updateRow } from "./databases";
+import { createRow, getDatabaseForExport, updateRow } from "./databases";
 import { isSubitemRow, type Props, type Row } from "./db-model";
 import { excelFields } from "./excel-fields";
 import { copyText, parseCellText } from "./grid-model";
@@ -34,7 +34,7 @@ const norm = (v: unknown) => String(v ?? "").trim().toLowerCase();
 
 async function planExcel(user: CurrentUser, input: CompareInput) {
   const { boardId, groupId, key, rows, mapping } = compareInput.parse(input);
-  const { schema, rows: items, board, canEdit, people } = await getDatabase(user, boardId);
+  const { schema, rows: items, board, canEdit, people } = await getDatabaseForExport(user, boardId);
   const group = groupPropertyOf(schema);
   const invalid = () => new AccessError(t("excel.koppeling"));
   if (!canEdit || !board || !group || !group.options?.some(o => o.id === groupId && !o.archive) ||

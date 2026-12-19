@@ -100,7 +100,7 @@ function pageSummary(p: { id: string; title: string; icon?: string | null; kind?
 }
 
 async function databaseView(user: CurrentUser, databaseId: string, sorts?: Sort[]) {
-  const data = await dbs.getDatabase(user, databaseId);
+  const data = await dbs.getDatabaseForExport(user, databaseId);
   // Op de server in Nederlandse tijd (de server draait in UTC): today(), now() en gemaakt/bewerkt om.
   const ctx = { people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related, timeZone: TIME_ZONE };
   const { rows, errors } = computeRows(data.rows, data.schema, ctx);
