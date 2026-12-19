@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { notifications, pages } from "@/db/schema";
 import { AccessError, batchPageAccess, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
-import { listNotifications } from "./notifications";
+import { inboxRegelSleutel, listNotifications } from "./notifications";
 import { t } from "./teksten";
 import {
   MELDINGEN_PER_REGEL,
@@ -30,7 +30,8 @@ import {
  */
 
 const N = notifications;
-const sleutel = sql<string>`coalesce(${N.pageId}::text, 'n:' || ${N.id}::text)`;
+// Dezelfde sleutel als de ongelezen-teller (unreadCount), zodat Te doen en de bel hetzelfde tellen.
+const sleutel = inboxRegelSleutel;
 const heeftLater = sql`coalesce(${N.details} ? 'later', false)`;
 /** details zonder later en zonder de reden van terugkomen. */
 const schoon = sql`(coalesce(${N.details}, '{}'::jsonb) - 'later' - 'terugOm' - 'terugOp' - 'terugTot' - 'terugWie' - 'terugSoort')`;

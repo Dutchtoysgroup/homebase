@@ -220,15 +220,19 @@ export async function unreadPerTab(user: CurrentUser): Promise<Record<InboxTab, 
   return { all: row?.all ?? 0, mentions: row?.mentions ?? 0, assigned: row?.assigned ?? 0, saved: row?.saved ?? 0 };
 }
 
+/** De regel in de Inbox (naar nul) waar een melding bij hoort: één per item, anders de melding zelf. */
+export const inboxRegelSleutel = sql<string>`coalesce(${notifications.pageId}::text, 'n:' || ${notifications.id}::text)`;
+
 /**
- * Het getal op de bel en het icoon van de desktop-app. Met Inbox naar nul (Labs) telt het items, net als Te doen in
- * de Inbox (één regel per item); anders meldingen.
+ * De ene ongelezen-teller (F7; IB-8, besluit 35): het getal op de bel, bij Inbox in de zijbalk, op Mijn werk, op het
+ * icoon van de desktop-app en in de samenvatting per mail. Met Inbox naar nul (Labs) telt het items, net als Te doen
+ * in de Inbox (één regel per item); anders meldingen. In de browser houdt src/lib/unread-client.ts het getal bij.
  */
 export async function unreadCount(user: Pick<CurrentUser, "id">): Promise<number> {
   const { labVoor } = await import("./labs");
   const perItem = await labVoor(user, "inbox-naar-nul").catch(() => false);
   const [row] = await db
-    .select({ n: perItem ? sql<number>`count(distinct coalesce(${notifications.pageId}::text, 'n:' || ${notifications.id}::text))::int` : sql<number>`count(*)::int` })
+    .select({ n: perItem ? sql<number>`count(distinct ${inboxRegelSleutel})::int` : sql<number>`count(*)::int` })
     .from(notifications)
     .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt)));
   return row?.n ?? 0;

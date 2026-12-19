@@ -4,6 +4,7 @@ import { logout, newPage } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { MobileNav } from "./MobileNav";
 import { NotificationBell } from "./NotificationBell";
+import { InboxCount } from "./InboxCount";
 import { FeedbackButton } from "./FeedbackButton";
 import { feedbackEnabled } from "@/lib/feedback";
 import type { CurrentUser } from "@/lib/access";
@@ -66,6 +67,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         </NavLink>
         <NavLink href="/inbox">
           <Inbox className="icon" aria-hidden /> {t("inbox.titel")}
+          <InboxCount initial={unread} />
         </NavLink>
         <FocusNav />
         <NavLink href="/uren">

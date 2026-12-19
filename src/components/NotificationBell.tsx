@@ -1,52 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { t } from "@/lib/teksten";
 import { Bell, CheckCheck, Inbox } from "lucide-react";
-import { getNotifications, getUnreadNotificationCount, markNotificationsRead } from "@/app/actions";
+import { getNotifications, markNotificationsRead } from "@/app/actions";
 import type { NotificationItem } from "@/lib/notifications";
 import { notificationHref as href } from "@/lib/notification-text";
 import { ago, describe } from "./NotificationText";
 import { desktop } from "@/lib/desktop-client";
-import { onNotificationsRead } from "@/lib/notification-events";
+import { announceNotificationsRead } from "@/lib/notification-events";
+import { setUnread, useUnreadCount } from "@/lib/unread-client";
 import { Popover } from "./database/Popover";
 import { Bone } from "./Skeletons";
 
-const POLL_MS = 45_000;
-// De mobiele balk en de zijbalk staan gelijktijdig op de pagina. Deel hun lopende verzoek.
-let counting: Promise<number> | null = null;
-
-/** Het belletje: ongelezen meldingen tellen, en bij openen de laatste 40 tonen. */
+/**
+ * Het belletje: ongelezen meldingen tellen, en bij openen de laatste 40 tonen. Het getal is de ene ongelezen-teller
+ * (src/lib/unread-client.ts), dezelfde als bij Inbox in de zijbalk, op Mijn werk en op het icoon van de desktop-app.
+ */
 export function NotificationBell({ initialUnread }: { initialUnread: number }) {
   const router = useRouter();
-  const [unread, setUnread] = useState(initialUnread);
+  const unread = useUnreadCount(initialUnread);
   const [items, setItems] = useState<NotificationItem[] | null>(null);
-
-  const refreshCount = useCallback(() => {
-    if (document.visibilityState !== "visible") return;
-    counting ??= getUnreadNotificationCount().finally(() => { counting = null; });
-    counting.then(setUnread, () => {});
-  }, []);
-
-  /** De desktop-app houdt de teller op het icoon bij; na gelezen markeren meteen laten bijwerken. */
-  const tellDesktop = () => desktop()?.refreshNotifications?.();
-
-  useEffect(() => {
-    const t = setInterval(refreshCount, POLL_MS);
-    window.addEventListener("focus", refreshCount);
-    // De desktop-app ziet nieuwe meldingen soms eerder (of heeft er een gelezen gemarkeerd): dan de teller bijwerken.
-    const off = desktop()?.onNotifications?.((n) => setUnread(n.unread));
-    // De server zette meldingen op gelezen omdat je een item opende of de updates zag (besluit 1).
-    const offRead = onNotificationsRead(refreshCount);
-    return () => {
-      clearInterval(t);
-      window.removeEventListener("focus", refreshCount);
-      off?.();
-      offRead();
-    };
-  }, [refreshCount]);
 
   const load = () =>
     getNotifications().then(
@@ -61,10 +37,8 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
     if (!n.read) {
       setItems((list) => list?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null);
       // Niet zelf aftellen: met Inbox naar nul telt de bel items, en een item kan nog andere ongelezen meldingen hebben.
-      void markNotificationsRead([n.id]).then(() => {
-        tellDesktop();
-        refreshCount();
-      });
+      // De melding zegt het tegen alle tellers (en de Inbox, als die open staat), en tegen de desktop-app.
+      void markNotificationsRead([n.id]).then(() => announceNotificationsRead(1));
     }
     const to = href(n);
     if (to) {
@@ -98,7 +72,7 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
                   onClick={() => {
                     setItems((list) => list?.map((x) => ({ ...x, read: true })) ?? null);
                     setUnread(0);
-                    void markNotificationsRead().then(tellDesktop);
+                    void markNotificationsRead().then(() => announceNotificationsRead(1));
                   }}
                 >
                   <CheckCheck aria-hidden /> Alles gelezen
