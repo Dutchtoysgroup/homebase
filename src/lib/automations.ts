@@ -60,7 +60,9 @@ const appUrl = () => (process.env.AUTH_URL ?? "https://homebase.dashboard-exit.c
 
 type Stored = typeof boardAutomations.$inferSelect;
 
-function parseStored(r: Stored): AutomationInput | null {
+type Rule = Pick<Stored, "id" | "name" | "enabled" | "level" | "trigger" | "conditions" | "actions">;
+
+function parseStored(r: Rule): AutomationInput | null {
   const parsed = automationInput.safeParse({ name: r.name, enabled: r.enabled, level: r.level ?? undefined, trigger: r.trigger, conditions: r.conditions, actions: r.actions });
   return parsed.success ? parsed.data : null;
 }
@@ -781,35 +783,29 @@ export async function addRecipe(user: CurrentUser, boardId: string, recipeId: st
   return saveAutomation(user, boardId, r.draft);
 }
 
-/** Knoppen voor de items van een bord (alleen aanstaande knop-automatiseringen die jij mag zien). */
-export async function boardButtons(user: CurrentUser, boardId: string, schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
-  const rows = await db
-    .select()
-    .from(boardAutomations)
-    .where(and(eq(boardAutomations.pageId, boardId), eq(boardAutomations.enabled, true), sql`${boardAutomations.trigger}->>'type' = 'button'`));
-  return rows.flatMap((r) => {
-    const a = parseStored(r);
-    return a && a.trigger.type === "button" && visibleTo(a, schema, perms) ? [{ id: r.id, label: a.trigger.label || "Uitvoeren" }] : [];
-  });
-}
-
-/** Laadt de ruwe automatiseringen van een bord (kan parallel met rijen en rechten). */
+/** Voor de bordkop telt elke regel mee. Alleen van actieve knoppen zijn
+ * de voorwaarden en acties nodig om hun zichtbaarheid te kunnen controleren. */
 export async function loadBoardAutomations(boardId: string) {
-  return db.select().from(boardAutomations).where(eq(boardAutomations.pageId, boardId));
+  const [summary] = await db.select({
+    automationCount: sql<number>`count(*)::int`,
+    rules: sql<Rule[] | null>`jsonb_agg(jsonb_build_object(
+      'id', id, 'name', name, 'enabled', enabled, 'level', level,
+      'trigger', trigger, 'conditions', conditions, 'actions', actions
+    )) FILTER (WHERE enabled AND trigger ->> 'type' = 'button')`,
+  }).from(boardAutomations).where(eq(boardAutomations.pageId, boardId));
+  return summary;
 }
 
-export function summarizeBoardAutomations(rows: Stored[], schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
-  const buttons = rows.flatMap((r) => {
-    if (!r.enabled) return [];
+export function summarizeBoardAutomations(
+  { rules, automationCount }: Awaited<ReturnType<typeof loadBoardAutomations>>,
+  schema: DbSchema,
+  perms: ReturnType<typeof resolveBoardPerms>,
+) {
+  const buttons = (rules ?? []).flatMap((r) => {
     const a = parseStored(r);
     return a && a.trigger.type === "button" && visibleTo(a, schema, perms) ? [{ id: r.id, label: a.trigger.label || "Uitvoeren" }] : [];
   });
-  return { buttons, automationCount: rows.length };
-}
-
-/** Aantal automatiseringen én zichtbare knoppen in één database-ronde (voor het openen van een bord). */
-export async function boardAutomationSummary(boardId: string, schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
-  return summarizeBoardAutomations(await loadBoardAutomations(boardId), schema, perms);
+  return { buttons, automationCount };
 }
 
 /** Controleert of de gebruiker alles waarnaar de automatisering verwijst, mag gebruiken. */

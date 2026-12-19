@@ -204,11 +204,6 @@ async function boardPerms(user: CurrentUser, databaseId: string, schema: DbSchem
   return { perms: resolveBoardPerms(rules, user.id, can.manage(level)), rules };
 }
 
-async function automationSummary(boardId: string, schema: DbSchema, perms: BoardPerms) {
-  const { boardAutomationSummary } = await import("./automations");
-  return boardAutomationSummary(boardId, schema, perms);
-}
-
 /** Kolommen en groepen met een regel: die richt alleen iemand met volledige toegang anders in. */
 function protectedTargets(rules: BoardRule[]) {
   return {

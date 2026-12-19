@@ -15,7 +15,6 @@ import {
 } from "@/lib/automations";
 import { describeAutomation, eventMatches, itemDayFor, localParts, recurringDue, renderTemplate } from "@/lib/automation-model";
 import { makeDbSchema } from "@/lib/db-templates";
-import type { DbSchema } from "@/lib/db-model";
 
 const stamp = Date.now();
 let sven: CurrentUser, liv: CurrentUser;
@@ -152,6 +151,9 @@ describe("automatiseringen op een bord", () => {
     expect(asLiv.automations).toHaveLength(0);
     expect(asLiv.hidden).toBe(1);
     expect((await listAutomations(sven, b.id)).automations).toHaveLength(1);
+    await saveAutomation(sven, b.id, { trigger: { type: "button", label: "Verplaatsen" }, actions: [{ type: "moveToGroup", group: b.g.later }] });
+    expect((await getDatabase(liv, b.id)).board).toMatchObject({ automationCount: 2, buttons: [] });
+    expect((await getDatabase(sven, b.id)).board).toMatchObject({ automationCount: 2, buttons: [{ label: "Verplaatsen" }] });
   });
 
   it("acties die een item nodig hebben, kunnen niet bij een terugkerende trigger voor het hele bord", async () => {
@@ -172,6 +174,7 @@ describe("automatiseringen op een bord", () => {
     expect(now.props[b.c.status]).toBe(b.s.klaar);
     expect(now.title).toBe("✔ Factuur");
     await setAutomationEnabled(sven, id, false);
+    expect((await getDatabase(sven, b.id)).board).toMatchObject({ automationCount: 1, buttons: [] });
     await expect(runButton(sven, id, row.id)).rejects.toThrow(/staat uit/);
   });
 
