@@ -1356,7 +1356,7 @@ export async function transferAllWorkAction(input: {
 /** Snelzoeken (Ctrl K): de beste treffers, zonder de zoekpagina te openen. */
 export async function quickSearch(query: string) {
   const user = await requireUser();
-  const hits = await searchPages(user, z.string().max(200).parse(query), 8);
+  const hits = await searchPages(user, z.string().max(200).parse(query), 8, { snippets: false });
   const info = await (await import("@/lib/search")).describeHits(user, hits);
   return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.spaceName, type: info[h.id]?.type ?? "page", status: info[h.id]?.status ?? null, href: info[h.id]?.href ?? `/p/${h.id}` }));
 }

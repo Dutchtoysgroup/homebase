@@ -27,7 +27,10 @@ describe("zoeken in velden en updates", () => {
   it("vindt tekst in een veld, met een stukje tekst eromheen", async () => {
     await createRow(ik, bord, { title: "Samenwerking A", props: { [tekst]: `Instagram ${stamp}kanaal` } });
     expect(await found(`${stamp}kanaal`)).toEqual(["Samenwerking A"]);
-    expect((await searchPages(ik, `${stamp}kanaal`))[0].snippet).toContain("<b>");
+    const full = await searchPages(ik, `${stamp}kanaal`);
+    expect(full[0].snippet).toContain("<b>");
+    const quick = await searchPages(ik, `${stamp}kanaal`, 30, { snippets: false });
+    expect(quick).toEqual(full.map((h) => ({ ...h, snippet: "" })));
   });
 
   it("vindt een persoon op naam en een keuze op naam", async () => {

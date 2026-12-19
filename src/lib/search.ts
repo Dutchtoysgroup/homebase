@@ -38,12 +38,15 @@ function escapeHtml(s: string) {
  * Zoeken in titels en inhoud (R70). Alleen pagina's waar je normale toegang toe hebt: je eigen privé-ruimte,
  * je teamruimtes en wat met je gedeeld is (inclusief subpagina's). Ook beheerders zien niets van andermans privé-ruimte.
  */
-export async function searchPages(user: CurrentUser, input: string, limit = 30): Promise<SearchHit[]> {
+export async function searchPages(user: CurrentUser, input: string, limit = 30, opts: { snippets?: boolean } = {}): Promise<SearchHit[]> {
   const q = input.trim().slice(0, 200);
   const tsq = toPrefixQuery(q);
   if (!tsq || !user.active) return [];
   const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
 
+  // Ctrl+K en keuzelijsten gebruiken de inhoud alleen om te zoeken.
+  const snippet = opts.snippets === false ? sql`''::text` : sql`ts_headline('dutch', left(concat_ws(' ', nullif(h.search_text, ''), nullif(h.extra_text, '')), 5000), query.q,
+               'StartSel=[[[, StopSel=]]], MaxWords=18, MinWords=6, MaxFragments=1')`;
   const [rows, guarded] = await Promise.all([
     db.execute<{
       id: string;
@@ -83,8 +86,7 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
       )
       -- ts_headline (duur) alleen voor de uiteindelijke treffers, niet voor elke rij die aan de zoekvraag voldoet.
       SELECT h.id, h.title, h.parent_id, h.kind, h.space_name, h.space_kind, h.updated_at,
-             ts_headline('dutch', left(concat_ws(' ', nullif(h.search_text, ''), nullif(h.extra_text, '')), 5000), query.q,
-               'StartSel=[[[, StopSel=]]], MaxWords=18, MinWords=6, MaxFragments=1') AS snippet
+             ${snippet} AS snippet
       FROM hits h
       CROSS JOIN query
       ORDER BY h.rank DESC, h.updated_at DESC`),
@@ -125,7 +127,7 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
  */
 export async function mentionTargets(user: CurrentUser, input: string, pageId?: string, opts: { anyone?: boolean } = {}) {
   const q = input.trim();
-  const pagesFound = q ? await searchPages(user, q, 8) : [];
+  const pagesFound = q ? await searchPages(user, q, 8, { snippets: false }) : [];
   const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
   let audience: string[] | null = null;
   if (pageId && opts.anyone) {

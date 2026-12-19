@@ -725,7 +725,7 @@ export async function itemsForTodo(user: CurrentUser, query: string): Promise<{ 
     candidates = (await myTasks(user, { onlyAssigned: true, personal: p })).filter((t) => t.kind === "item").slice(0, 30);
   } else {
     const { searchPages } = await import("./search");
-    candidates = (await searchPages(user, q, 40)).filter((h) => h.kind === "row");
+    candidates = (await searchPages(user, q, 40, { snippets: false })).filter((h) => h.kind === "row");
   }
   if (!candidates.length) return [];
   const rows = await db
