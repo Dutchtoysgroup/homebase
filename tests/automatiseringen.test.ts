@@ -197,6 +197,24 @@ describe("automatiseringen op een bord", () => {
     expect(copy.props[archief.c.status]).toBe(archief.s.vast);
   });
 
+  it("houdt de dag en het tijdstip per regel uit elkaar als een eerdere regel al heeft gedraaid", async () => {
+    const b = await newBoard("Dagstart");
+    for (const time of ["09:00", "13:00"]) {
+      await saveAutomation(sven, b.id, {
+        trigger: { type: "recurring", every: "day", time },
+        actions: [{ type: "createItem", group: b.g.dezeWeek, name: `Overleg ${time}` }],
+      });
+    }
+    await db.update(boardAutomations).set({ updatedAt: new Date("2026-11-30T08:00:00Z") }).where(eq(boardAutomations.pageId, b.id));
+    const titles = async () => (await getDatabase(sven, b.id)).rows.map((r) => r.title).filter((t) => t.startsWith("Overleg ")).sort();
+    await runScheduledAutomations(new Date("2026-12-01T08:00:00Z"));
+    expect(await titles()).toEqual(["Overleg 09:00"]);
+    await runScheduledAutomations(new Date("2026-12-01T12:00:00Z"));
+    expect(await titles()).toEqual(["Overleg 09:00", "Overleg 13:00"]);
+    await runScheduledAutomations(new Date("2026-12-02T08:00:00Z"));
+    expect(await titles()).toEqual(["Overleg 09:00", "Overleg 09:00", "Overleg 13:00"]);
+  });
+
   it("datum komt eraan en terugkerend: draait één keer op het tijdstip", async () => {
     const b = await newBoard("Planner");
     const today = localParts(new Date("2026-12-01T10:00:00Z")).day;

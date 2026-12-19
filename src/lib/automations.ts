@@ -604,31 +604,33 @@ async function claim(automationId: string, key: string) {
 }
 
 export async function runScheduledAutomations(now = new Date()) {
+  const local = localParts(now);
+  const fireKey = `p:${local.day}`;
+  // Deze controle loopt elke minuut. Lees alleen tijdregels die nu aan de beurt kunnen zijn.
+  // Ook na deze voorselectie beslist de unieke claim wie de acties daadwerkelijk mag uitvoeren.
   const list = await db
     .select()
     .from(boardAutomations)
-    .where(and(eq(boardAutomations.enabled, true), sql`(${boardAutomations.trigger} ->> 'type') IN ('dateArrives', 'recurring')`));
-  if (!list.length) return { ran: 0 };
-  const local = localParts(now);
+    .where(and(
+      eq(boardAutomations.enabled, true),
+      sql`(${boardAutomations.trigger} ->> 'time') collate "C" <= ${local.time}`,
+      sql`(${boardAutomations.trigger} ->> 'type' = 'dateArrives' or (
+        ${boardAutomations.trigger} ->> 'type' = 'recurring' and not exists (
+          select 1 from ${automationFired}
+          where ${automationFired.automationId} = ${boardAutomations.id} and ${automationFired.key} = ${fireKey}
+        )
+      ))`,
+    ));
   let ran = 0;
   let people: Record<string, string> | null = null;
   for (const r of list) {
     const a = parseStored(r);
     if (!a) continue;
     const t = a.trigger as Extract<Trigger, { type: "dateArrives" | "recurring" }>;
-    if (local.time < t.time) continue;
     if (t.type === "recurring" && !recurringDue(t, local)) continue;
     const skipToday = changedAfter(r, local, t.time);
 
     if (t.type === "recurring") {
-      const fireKey = `p:${local.day}`;
-      // Eerst licht controleren of hij vandaag al liep, voordat we het hele bord en alle rijen laden.
-      const [already] = await db
-        .select({ k: automationFired.key })
-        .from(automationFired)
-        .where(and(eq(automationFired.automationId, r.id), eq(automationFired.key, fireKey)))
-        .limit(1);
-      if (already) continue;
       const board = await loadBoard(r.pageId);
       // Gearchiveerd bord (R40): tijdautomatiseringen slapen tot het bord terug is.
       if (!board || board.archived) continue;
