@@ -17,11 +17,13 @@ export function useListSnapshot<T extends Task | NoteItem>(initial: ListSnapshot
     const atStart = edits.current;
     return {
       version: version.current,
-      apply(fresh: ListSnapshot<T> | null | undefined) {
+      /** Geeft terug of de verse lijst is overgenomen. */
+      apply(fresh: ListSnapshot<T> | null | undefined): boolean {
         // Een eerder gestarte verversing mag een nieuwe lokale wijziging niet terugdraaien.
-        if (!fresh || edits.current !== atStart) return;
+        if (!fresh || edits.current !== atStart) return false;
         version.current = fresh.version;
         setItems(unpackList(fresh.items));
+        return true;
       },
     };
   }, []);

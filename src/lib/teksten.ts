@@ -761,6 +761,8 @@ const nl = {
   "invoer.opMijnDag": "Op Mijn dag",
   "invoer.opDag": "Op {dag}",
   "invoer.bijItem": "Bij {item}",
+  "invoer.zonderDatum": "Bij Zonder datum",
+  "invoer.bezig": "Wordt opgeslagen…",
   "invoer.openen": "Openen",
   "invoer.ongedaan": "Ongedaan maken",
   "invoer.weggehaald": "\"{titel}\" weggehaald",
