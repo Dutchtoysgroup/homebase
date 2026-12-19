@@ -183,16 +183,16 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
   const errors: Record<string, string> = {};
   if (!computed.length) return { rows, errors };
 
+  const formulas = computed.filter((p) => p.type === "formula");
   const parsed = new Map<string, Node>();
-  for (const p of schema.properties) {
-    if (p.type !== "formula") continue;
+  for (const p of formulas) {
     try {
       parsed.set(p.id, parseFormula(p.formula?.expression ?? ""));
     } catch (e) {
       errors[p.id] = e instanceof FormulaError ? e.message : "De formule klopt niet.";
     }
   }
-  const byName = new Map(schema.properties.map((p) => [p.name.toLowerCase(), p]));
+  const byName = new Map(parsed.size ? schema.properties.map((p) => [p.name.toLowerCase(), p] as const) : []);
 
   // Gekoppelde databases met hun eigen uitgerekende velden (formules, gemaakt/bewerkt), zodat een samentelling ook
   // over een formule kan. Eén niveau diep: samentellingen dáár blijven leeg (zo kunnen twee databases die elkaar
@@ -242,6 +242,7 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
       else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, relatedContext, relatedOf, childrenOf);
     }
     // Formules als laatste, op aanvraag en met bewaking tegen kringverwijzingen.
+    if (!parsed.size) return { ...row, props };
     const busy = new Set<string>();
     const done = new Set<string>();
     const formulaValue = (p: Property): PropValue => {
@@ -281,7 +282,7 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
       props[p.id] = value;
       return value;
     };
-    for (const p of schema.properties) if (p.type === "formula") formulaValue(p);
+    for (const p of formulas) formulaValue(p);
     return { ...row, props };
   });
   return { rows: out, errors };
