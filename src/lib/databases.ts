@@ -987,10 +987,10 @@ export async function createRow(
     ? { space: { id: viaForm.spaceId }, page: { kind: "database" as const, deletedAt: null }, level: "edit" as const }
     : await requirePageLevel(user, databaseId, can.edit);
   if (access.page.kind !== "database" || access.page.deletedAt) throw new AccessError("Hier kun je geen item toevoegen.");
-  const schema = await loadSchema(databaseId);
+  const schema = "dbSchema" in access.page ? parseSchema(access.page) : await loadSchema(databaseId);
   const given = cleanProps(schema, input.props ?? {});
   // Een formulier vraagt alleen wat de maker erin zette; rechten per kolom gelden daar niet.
-  const { perms } = viaForm ? { perms: NO_LIMITS } : await boardPerms(user, databaseId, schema, access.level);
+  const perms = viaForm || can.manage(access.level) ? NO_LIMITS : (await boardPerms(user, databaseId, schema, access.level)).perms;
   asAccessError(() => checkItemChange(schema, perms, given, null));
   const props = withDefaults(schema, given);
   // Bord: een nieuw item zonder groep komt in de eerste groep die je mag aanpassen.
@@ -1002,15 +1002,8 @@ export async function createRow(
   await checkRelations(user, schema, props);
   Object.assign(props, completedPatch(schema, {}, props as Props, new Date().toISOString()));
   const idProps = schema.properties.filter((p) => p.type === "id");
-  const row = await db.transaction(async (tx) => {
-    // ID's oplopend en uniek: tegelijk toegevoegde rijen wachten even op elkaar.
-    if (idProps.length) await tx.execute(sql`SELECT id FROM pages WHERE id = ${databaseId} FOR UPDATE`);
-    for (const p of idProps) {
-      const [m] = await tx.execute<{ max: number | null }>(sql`
-        SELECT max((props->>${p.id})::numeric)::int AS max FROM pages WHERE parent_id = ${databaseId} AND kind = 'row' AND jsonb_typeof(props->${p.id}) = 'number'`);
-      props[p.id] = (m?.max ?? 0) + 1;
-    }
-    const [r] = await tx
+  const insert = async (client: Pick<typeof db, "insert">, position: number | ReturnType<typeof sql>) => {
+    const [r] = await client
       .insert(pages)
       .values({
         spaceId: access.space.id,
@@ -1020,11 +1013,25 @@ export async function createRow(
         props,
         createdBy: user.id,
         updatedBy: user.id,
-        position: await nextPosition(databaseId),
+        position,
       })
       .returning(rowColumns);
     return r;
-  });
+  };
+  // Eén INSERT zonder extra verbinding voor de positie. Alleen ID-kolommen vereisen
+  // een slot op het bord en daarna een nieuwe momentopname voor unieke nummers.
+  const row = !idProps.length
+    ? await insert(db, sql`(SELECT coalesce(max(position), 0) + 1 FROM ${pages} WHERE parent_id = ${databaseId})`)
+    : await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT id FROM ${pages} WHERE id = ${databaseId} FOR UPDATE`);
+        const maxima = idProps.map(p => sql`max((props->>${p.id})::numeric)
+          FILTER (WHERE kind = 'row' AND jsonb_typeof(props->${p.id}) = 'number')`);
+        const [last] = await tx.execute<{ position: number; ids: (number | null)[] }>(sql`
+          SELECT coalesce(max(position), 0) + 1 AS position, to_json(ARRAY[${sql.join(maxima, sql`, `)}]::int[]) AS ids
+          FROM ${pages} WHERE parent_id = ${databaseId}`);
+        idProps.forEach((p, i) => { props[p.id] = (last.ids[i] ?? 0) + 1; });
+        return insert(tx, last.position);
+      });
   if (!opts.quiet) {
     await (await import("./activity")).recordEvent(user, databaseId, row.id, "created", viaForm ? "formulier" : null);
     await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props), schema);
@@ -1035,13 +1042,19 @@ export async function createRow(
     const now = await rowState(row.id);
     if (now) return { ...toRow({ ...row, ...now }), props: withOneDeadline(schema, redactProps(now.props, perms)) };
   }
-  return { ...toRow(row), props: withOneDeadline(schema, redactProps(toRow(row).props, perms)) };
+  const created = toRow(row);
+  return { ...created, props: withOneDeadline(schema, redactProps(created.props, perms)) };
 }
 
 async function requireRow(user: CurrentUser, rowId: string) {
   const access = await requirePageLevel(user, rowId, can.edit);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Dit is geen item in een bord.");
   return access;
+}
+
+async function rowSchema(access: PageAccess) {
+  const parent = access.ancestors.at(-1);
+  return parent?.id === access.page.parentId && parent?.kind === "database" ? parseSchema(parent) : loadSchema(access.page.parentId!);
 }
 
 export async function updateRow(
@@ -1052,8 +1065,7 @@ export async function updateRow(
   opts: { via?: string; expectedUpdatedAt?: string } = {},
 ) {
   const access = await requireRow(user, rowId);
-  const parentDb = access.ancestors.at(-1);
-  const schema = parentDb?.kind === "database" ? dbSchemaSchema.parse(parentDb.dbSchema) : await loadSchema(access.page.parentId!);
+  const schema = await rowSchema(access);
   // Samenvoegen in de database zelf, zodat twee mensen die tegelijk verschillende cellen van dezelfde rij aanpassen elkaars wijziging niet wissen.
   const patchProps = cleanProps(schema, patch.props ?? {});
   if (schema.board) {
@@ -1096,8 +1108,8 @@ export async function updateRow(
 /** Rij naar de prullenbak. Voor rijen volstaan bewerkrechten op de database, zoals in Notion. */
 export async function deleteRow(user: CurrentUser, rowId: string) {
   const access = await requireRow(user, rowId);
-  const schema = await loadSchema(access.page.parentId!);
-  const prior = schema.board ? await rowState(rowId) : null;
+  const schema = await rowSchema(access);
+  const prior = schema.board ? { title: access.page.title, props: (access.page.props as Props | null) ?? {} } : null;
   // Met alles wat onder de rij hangt (subpagina's, inline databases), net als bij een gewone pagina.
   await trashTree(rowId, user.id);
   await (await import("./activity")).recordEvent(user, access.page.parentId!, rowId, "deleted");
@@ -1123,7 +1135,7 @@ export async function restoreRow(user: CurrentUser, rowId: string) {
   const row = await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { parentId: true, kind: true, deletedAt: true, props: true } });
   if (row?.kind !== "row" || !row.parentId) throw new AccessError("Dit is geen item in een bord.");
   const dbAccess = await requirePageLevel(user, row.parentId, can.edit);
-  const schema = await loadSchema(row.parentId);
+  const schema = parseSchema(dbAccess.page);
   if (schema.board) {
     const { perms } = await boardPerms(user, row.parentId, schema, dbAccess.level);
     const group = groupOf(schema, row.props as Props | null);
