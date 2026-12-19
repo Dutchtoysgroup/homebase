@@ -296,11 +296,21 @@ it("toont één bronitem op twee borden met onafhankelijke volgorde en zonder ex
   expect(await list()).toEqual([]);
   await sharePage(sven, source, liv.id, "read");
   expect(await list()).toMatchObject([{ title: "Video", ...place }]);
-  expect((await getDatabaseForView(liv, boardId)).table?.placements).toEqual(await list());
+  // Het bord krijgt wat het nodig heeft om het item als gewone rij te tekenen (besluit 27); de API blijft gelijk.
+  const shown = (await getDatabaseForView(liv, boardId)).table?.placements;
+  expect(shown).toMatchObject(await list());
+  expect(Object.keys((await list())[0]).sort()).toEqual(["boardId", "due", "editable", "groupId", "position", "rowId", "sourceId", "sourceTitle", "status", "title"]);
   await runTool(liv, "place_board_item", { ...place, groupId: b.id, position: 3 });
-  const date = (await getDatabase(sven, source)).schema.properties.find(p => p.type === "date")!;
-  await updateRow(sven, rowId, { title: "Video FR", props: { [date.id]: { start: "2030-01-03" } } });
-  expect(await list()).toMatchObject([{ rowId, groupId: b.id, position: 3, title: "Video FR", due: "2030-01-03" }]);
+  const sourceSchema = (await getDatabase(sven, source)).schema;
+  const date = sourceSchema.properties.find(p => p.type === "date")!;
+  const status = sourceSchema.properties.find(p => p.type === "status")!;
+  const owner = sourceSchema.properties.find(p => p.type === "person")!;
+  const doing = status.options!.find(o => o.group === "doing")!;
+  await updateRow(sven, rowId, { title: "Video FR", props: { [date.id]: { start: "2030-01-03" }, [status.id]: doing.id, [owner.id]: [sven.id] } });
+  expect(await list()).toMatchObject([{ rowId, groupId: b.id, position: 3, title: "Video FR", due: "2030-01-03", status: doing.name }]);
+  expect((await getDatabaseForView(liv, boardId)).table?.placements).toMatchObject([
+    { rowId, statusColor: doing.color, statusGroup: "doing", dueValue: { start: "2030-01-03" }, owners: [sven.id] },
+  ]);
   await setBoardRule(sven, source, { targetType: "column", targetId: date.id, viewers: [nikki.id], editors: null });
   expect(await list()).toMatchObject([{ due: null }]);
   await setBoardRule(sven, boardId, { targetType: "group", targetId: b.id, viewers: [nikki.id], editors: null });
