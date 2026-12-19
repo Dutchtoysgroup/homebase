@@ -6,7 +6,7 @@ import { createDatabase, createRow, getDatabase, saveSchema, updateRow } from "@
 import { addDays, newId } from "@/lib/db-model";
 import { localParts } from "@/lib/automation-model";
 import { completeNote, undoCompleteNote } from "@/lib/notes";
-import { reminderOf, remindersFor, runReminders, setReminder } from "@/lib/reminders";
+import { reminderOf, remindersFor, runReminders, setReminder, shiftReminders } from "@/lib/reminders";
 import { runTool } from "@/lib/api/tools";
 import { db, pgClient } from "@/db";
 import { notifications, reminders, users } from "@/db/schema";
@@ -97,6 +97,23 @@ describe("herinneringen op items van een bord", () => {
 });
 
 describe("herhalen: herinneringen schuiven mee", () => {
+  it("behoudt datum en lokale tijd per gebruiker bij een schrikkeldag of zomertijd en laat andere items staan", async () => {
+    const item = await createRow(eigenaar, bord, { title: "Agenda" });
+    const ander = await createRow(eigenaar, bord, { title: "Los" });
+    await setReminder(ik, item.id, "2028-02-28");
+    await setReminder(eigenaar, item.id, "2028-03-25T18:45");
+    await setReminder(ik, ander.id, "2028-02-28");
+    await shiftReminders(item.id, 0);
+    expect(await reminderOf(ik.id, item.id)).toBe("2028-02-28");
+    await shiftReminders(item.id, 1);
+    expect(await reminderOf(ik.id, item.id)).toBe("2028-02-29");
+    expect(await reminderOf(eigenaar.id, item.id)).toBe("2028-03-26T18:45");
+    expect(await reminderOf(ik.id, ander.id)).toBe("2028-02-28");
+    await shiftReminders(item.id, -1);
+    expect(await reminderOf(ik.id, item.id)).toBe("2028-02-28");
+    expect(await reminderOf(eigenaar.id, item.id)).toBe("2028-03-25T18:45");
+  });
+
   it("van iedereen, evenveel dagen, en terug bij ongedaan maken", async () => {
     const herhaal = newId("p");
     const schema = (await getDatabase(eigenaar, bord)).schema;

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, reminders, sentLog, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
@@ -62,27 +62,17 @@ export async function reminderOf(userId: string, pageId: string): Promise<string
   return (await remindersFor(userId, [pageId]))[pageId] ?? null;
 }
 
-/**
- * Een herhalende taak schuift door: alle herinneringen op die taak schuiven evenveel dagen mee (de tijd blijft).
- * Geeft de oude waarden terug (gebruiker → tijdstip), om terug te kunnen zetten.
- */
-export async function shiftReminders(pageId: string, days: number): Promise<Record<string, string>> {
+/** Een herhalende taak schuift door. Schuif alle nog ongewijzigde herinneringen mee en behoud hun lokale tijd. */
+export async function shiftReminders(pageId: string, days: number): Promise<void> {
+  if (!days) return;
   const found = await db.select({ userId: reminders.userId, at: reminders.at }).from(reminders).where(eq(reminders.pageId, pageId));
-  if (!days) return Object.fromEntries(found.map((r) => [r.userId, r.at]));
-  for (const r of found) {
-    await db
-      .update(reminders)
-      .set({ at: addDays(r.at.slice(0, 10), days) + r.at.slice(10) })
-      .where(and(eq(reminders.userId, r.userId), eq(reminders.pageId, pageId)));
-  }
-  return Object.fromEntries(found.map((r) => [r.userId, r.at]));
-}
-
-/** Herinneringen terugzetten zoals ze waren (afvinken ongedaan maken). */
-export async function restoreReminders(pageId: string, before: Record<string, string>) {
-  for (const [userId, at] of Object.entries(before)) {
-    await db.update(reminders).set({ at }).where(and(eq(reminders.userId, userId), eq(reminders.pageId, pageId)));
-  }
+  if (!found.length) return;
+  const shifts = found.map(({ userId, at }) => ({ id: userId, was: at, next: addDays(at.slice(0, 10), days) + at.slice(10) }));
+  await db.execute(sql`
+    update ${reminders} as r set at = s.next
+    from jsonb_to_recordset(${JSON.stringify(shifts)}::jsonb) as s(id uuid, was text, next text)
+    where r.page_id = ${pageId} and r.user_id = s.id and r.at = s.was
+  `);
 }
 
 type Send = (to: string, mail: { subject: string; text: string; html: string }) => Promise<void>;
