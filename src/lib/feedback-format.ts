@@ -117,6 +117,8 @@ export interface FeedbackContext {
   desktopVersion?: string | null;
   platform?: string | null;
   browser?: string | null;
+  /** Functies uit Homebase Labs die voor de melder aan staan, zodat een fout in een Labs-functie herkenbaar is. */
+  labs?: readonly string[];
 }
 
 export function issueBody(description: string, ctx: FeedbackContext): string {
@@ -139,6 +141,7 @@ export function issueBody(description: string, ctx: FeedbackContext): string {
     `- Homebase-versie: ${code(ctx.serverVersion)}`,
     `- Gebruikt in: ${code(where)}`,
     `- Browser en systeem: ${ctx.browser ? code(ctx.browser) : "—"}`,
+    ...(ctx.labs?.length ? [`- Homebase Labs: ${ctx.labs.map(code).join(", ")}`] : []),
     `- Melding: ${code(ctx.reference)}`,
     "",
     "<sub>Verstuurd met de feedbackknop van Homebase.</sub>",

@@ -108,6 +108,8 @@ export async function sendFeedback(user: CurrentUser, raw: FeedbackInput, client
     desktopVersion: client.desktopVersion?.replace(/[^\d.]/g, "").slice(0, 20) || null,
     platform: platformName(client.platform),
     browser: describeUserAgent(client.userAgent),
+    // Wat de melder uitprobeert in Homebase Labs, uit de server (niet uit het formulier).
+    labs: [...(await (await import("./labs")).labsVoor(user).catch(() => new Set<string>()))],
   });
 
   try {
