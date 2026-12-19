@@ -313,13 +313,17 @@ export function eventMatches(trigger: Trigger, schema: DbSchema, ev: ItemEvent):
 
 export const TIME_ZONE = "Europe/Amsterdam";
 
+function localFormatter(timeZone: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23",
+  });
+}
+let amsterdam: Intl.DateTimeFormat | undefined;
+
 /** Datum ("2026-12-01"), tijd ("09:05") en weekdag (1 = maandag) in Nederlandse tijd. */
 export function localParts(d: Date, timeZone = TIME_ZONE) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" })
-      .formatToParts(d)
-      .map((p) => [p.type, p.value]),
-  );
+  const formatter = timeZone === TIME_ZONE ? (amsterdam ??= localFormatter(TIME_ZONE)) : localFormatter(timeZone);
+  const parts = Object.fromEntries(formatter.formatToParts(d).map((p) => [p.type, p.value]));
   const weekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(parts.weekday) + 1;
   return { day: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}`, weekday };
 }

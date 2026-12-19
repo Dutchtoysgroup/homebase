@@ -72,6 +72,10 @@ describe("model", () => {
 
   it("rekent tijd in Nederlandse tijd en weet wanneer iets afgaat", () => {
     expect(localParts(new Date("2026-12-01T08:30:00Z"))).toEqual({ day: "2026-12-01", time: "09:30", weekday: 2 });
+    expect(localParts(new Date("2026-03-29T00:59:00Z")).time).toBe("01:59");
+    const summer = new Date("2026-03-29T01:00:00Z");
+    expect(localParts(summer, "UTC").time).toBe("01:00");
+    expect(localParts(summer)).toEqual({ day: "2026-03-29", time: "03:00", weekday: 7 });
     expect(itemDayFor("2026-12-01", -2)).toBe("2026-12-03");
     expect(recurringDue({ type: "recurring", every: "month", monthDay: 31, time: "09:00" }, { day: "2026-02-28", weekday: 6 })).toBe(true);
     expect(recurringDue({ type: "recurring", every: "weekday", time: "09:00" }, { day: "2026-12-05", weekday: 6 })).toBe(false);
