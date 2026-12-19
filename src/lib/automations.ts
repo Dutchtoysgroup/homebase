@@ -4,7 +4,7 @@ import { archivedRowsOf } from "./archive-model";
 import { maskTeamsUrl } from "./teams";
 import { maskWebhookUrl } from "./webhook-model";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { and, desc, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { automationFired, automationRuns, boardAutomations, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser } from "./access";
@@ -15,6 +15,7 @@ import {
   automationInput,
   conditionSchema,
   describeAction,
+  describeAutomation,
   describeTrigger,
   eventMatches,
   itemDayFor,
@@ -35,7 +36,7 @@ import {
   type TemplateContext,
   type Trigger,
 } from "./automation-model";
-import { resolveBoardPerms } from "./board-model";
+import { NO_LIMITS, redactSchema, resolveBoardPerms } from "./board-model";
 import { dbSchemaSchema } from "./db-validation";
 import { addDays, dayOf, dependencyProperty, isComputed, isSubitemRow, matches, schemaForLevel, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
 import { noteDoneProperty } from "./notes-model";
@@ -702,7 +703,7 @@ async function boardFor(user: CurrentUser, boardId: string) {
   if (access.page.kind !== "database") throw new AccessError("Dit is geen bord.");
   const schema = dbSchemaSchema.parse(access.page.dbSchema);
   if (!schema.board) throw new AccessError("Automatiseringen bestaan alleen op borden.");
-  const perms = resolveBoardPerms(await loadBoardRules(boardId), user.id, can.manage(access.level));
+  const perms = can.manage(access.level) ? NO_LIMITS : resolveBoardPerms(await loadBoardRules(boardId), user.id, false);
   return { access, schema, perms };
 }
 
@@ -727,11 +728,18 @@ function toAutomation(r: Stored, a: AutomationInput, names: Record<string, strin
   };
 }
 
-export async function listAutomations(user: CurrentUser, boardId: string) {
+export async function listAutomations(user: CurrentUser, boardId: string, { sentences = false } = {}) {
   const { access, schema, perms } = await boardFor(user, boardId);
   const rows = await db.select().from(boardAutomations).where(eq(boardAutomations.pageId, boardId)).orderBy(boardAutomations.createdAt);
-  const names = await peopleMap();
-  const out: (Automation & { canChange: boolean })[] = [];
+  // De maker blijft vermeld na uitdiensttreding. De zinnen in de API
+  // gebruiken alleen actieve collega's en het afgeschermde schema.
+  const creators = [...new Set(rows.map((r) => r.createdBy))];
+  const people = creators.length ? await db.select({ id: users.id, name: users.name, active: users.active }).from(users)
+    .where(or(inArray(users.id, creators), sentences ? eq(users.active, true) : undefined)) : [];
+  const names = Object.fromEntries(people.map((p) => [p.id, p.name]));
+  const readable = sentences ? redactSchema(schema, perms) : null;
+  const active = sentences ? Object.fromEntries(people.filter((p) => p.active).map((p) => [p.id, p.name])) : {};
+  const out: (Automation & { canChange: boolean; sentence?: string })[] = [];
   let hidden = 0;
   for (const r of rows) {
     const a = parseStored(r);
@@ -749,7 +757,7 @@ export async function listAutomations(user: CurrentUser, boardId: string) {
         x.type === "teams" ? { ...x, url: maskTeamsUrl(x.url) } : x.type === "webhook" ? { ...x, url: maskWebhookUrl(x.url), secret: x.secret ? "••••" : undefined } : x,
       );
     }
-    out.push({ ...shown, canChange });
+    out.push({ ...shown, canChange, ...(readable ? { sentence: describeAutomation(shown, readable, active) } : {}) });
   }
   return { automations: out, hidden, canCreate: can.edit(access.level) && !access.page.deletedAt, canManage: can.manage(access.level), me: user.id };
 }

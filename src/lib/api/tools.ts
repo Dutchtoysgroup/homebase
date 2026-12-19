@@ -1133,11 +1133,7 @@ export const TOOLS: Tool[] = [
     write: false,
     run: async (user, { boardId }) => {
       const { listAutomations } = await import("@/lib/automations");
-      const { describeAutomation } = await import("@/lib/automation-model");
-      const data = await dbs.getDatabase(user, boardId);
-      const names = Object.fromEntries(data.people.map((p) => [p.id, p.name]));
-      const r = await listAutomations(user, boardId);
-      return { ...r, automations: r.automations.map((a) => ({ ...a, sentence: describeAutomation(a, data.schema, names) })) };
+      return listAutomations(user, boardId, { sentences: true });
     },
   }),
   tool({
