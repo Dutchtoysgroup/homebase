@@ -35,7 +35,11 @@ function optionIndex(options: Option[] | undefined): Map<string, Option> | null 
  * aangevinkt (zoals bij to-do's). Een subitem kijkt naar zijn eigen statuskolom.
  */
 export function isRowOpen(schema: DbSchema, props: Props): boolean {
-  const scoped = schemaForLevel(schema, isSubitemRow(schema, props));
+  return isOpenAtLevel(schemaForLevel(schema, isSubitemRow(schema, props)), props);
+}
+
+/** Voor een reeks rijen waarvan de kolommen al op item- of subitemniveau zijn geselecteerd. */
+export function isOpenAtLevel(scoped: DbSchema, props: Props): boolean {
   const status = firstOfType(scoped, "status");
   if (status) return !isFinishedGroup(statusGroupOf(status, props[status.id] ?? null));
   const box = noteDoneProperty(scoped);

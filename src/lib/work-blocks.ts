@@ -1,5 +1,5 @@
 import { addDays, isSubitemRow, schemaForLevel, subitemProperty, weekStart, firstOfType, statusGroupOf, type Color, type DbSchema, type Row, type StatusGroup } from "./db-model";
-import { isRowOpen } from "./db-compute";
+import { isOpenAtLevel } from "./db-compute";
 import { statusDueProperty } from "./notes-model";
 import { MY_WORK_LABELS, MY_WORK_ORDER, dayBucket, type MyWorkKey } from "./my-work-model";
 
@@ -50,20 +50,26 @@ export function workItems(sources: WorkSource[]): WorkItem[] {
   const out: WorkItem[] = [];
   for (const src of sources) {
     const sub = subitemProperty(src.schema, src.id);
+    const fields = (schema: DbSchema) => ({
+      schema, due: statusDueProperty(schema), status: firstOfType(schema, "status"),
+      owners: schema.properties.filter((p) => p.type === "person"),
+    });
+    const main = fields(schemaForLevel(src.schema, false));
+    const child = sub ? fields(schemaForLevel(src.schema, true)) : main;
     const titles = new Map(src.rows.map((r) => [r.id, r.title]));
     for (const row of src.rows) {
       const isSub = isSubitemRow(src.schema, row.props);
-      const scoped = schemaForLevel(src.schema, isSub);
       const parentRaw = sub ? row.props[sub.id] : null;
       const parentId = isSub && Array.isArray(parentRaw) && parentRaw[0] && parentRaw[0] !== row.id ? String(parentRaw[0]) : null;
       // Een subitem waarvan het hoofditem er niet (meer) is of dat je niet mag zien, telt niet mee.
       if (isSub && (!parentId || !titles.has(parentId))) continue;
-      const due = statusDueProperty(scoped);
-      const status = firstOfType(scoped, "status");
+      const { schema, due, status, owners } = isSub ? child : main;
       const option = status ? status.options?.find((o) => o.id === row.props[status.id]) : undefined;
-      const people = scoped.properties
-        .filter((p) => p.type === "person")
-        .flatMap((p) => (Array.isArray(row.props[p.id]) ? (row.props[p.id] as unknown[]).map(String) : []));
+      const people = new Set<string>();
+      for (const p of owners) {
+        const ids = row.props[p.id];
+        if (Array.isArray(ids)) for (const id of ids) people.add(String(id));
+      }
       out.push({
         boardId: src.id,
         boardTitle: src.title,
@@ -72,9 +78,9 @@ export function workItems(sources: WorkSource[]): WorkItem[] {
         parentId,
         parentTitle: parentId ? (titles.get(parentId) ?? null) : null,
         due: due ? dayOf(row.props[due.id]) : null,
-        people: [...new Set(people)],
+        people: [...people],
         status: option ? { label: option.name, color: option.color as Color, group: statusGroupOf(status, option.id) } : null,
-        open: isRowOpen(src.schema, row.props),
+        open: isOpenAtLevel(schema, row.props),
       });
     }
   }

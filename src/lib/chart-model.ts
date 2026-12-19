@@ -1,5 +1,5 @@
 import { addDays, dayKey, firstOfType, groupRows, isSubitemRow, schemaForLevel, statusGroupOf, weekStart, STATUS_GROUP_LABELS, type Color, type DbSchema, type Property, type Row, type StatusGroup } from "./db-model";
-import { isRowOpen } from "./db-compute";
+import { isOpenAtLevel } from "./db-compute";
 
 /**
  * Grafieken voor dashboards (zoals de dashboardwidgets van Monday en de grafieken van Notion): rijen van een of meer
@@ -111,8 +111,11 @@ function valueOf(t: Tally, metric: string): number {
 function rowsFor(src: ChartSource, groupProp: Property | undefined, onlyOpen: boolean): Row[] {
   const sub = groupProp?.level === "subitem";
   const hasLevels = src.schema.properties.some((p) => p.type === "relation" && p.subitems);
-  const rows = hasLevels ? src.rows.filter((r) => isSubitemRow(src.schema, r.props) === sub) : src.rows;
-  return onlyOpen ? rows.filter((r) => isRowOpen(src.schema, r.props)) : rows;
+  if (!hasLevels && !onlyOpen) return src.rows;
+  const scoped = onlyOpen ? schemaForLevel(src.schema, hasLevels && sub) : null;
+  return src.rows.filter((r) =>
+    (!hasLevels || isSubitemRow(src.schema, r.props) === sub) && (!scoped || isOpenAtLevel(scoped, r.props)),
+  );
 }
 
 /** Grafiek over een of meer borden. Bij één bord precies zoals voorheen. */
@@ -245,6 +248,7 @@ export function trendSeries(sources: TrendSource[], measure: TrendMeasure, weeks
   const ends = mondays.map((m, i) => i === mondays.length - 1 ? today : addDays(m, 6));
   const values = mondays.map(() => 0);
   for (const src of sources) {
+    const main = schemaForLevel(src.schema, false);
     for (const row of src.rows) {
       if (isSubitemRow(src.schema, row.props)) continue;
       const changes = src.changes[row.id];
@@ -267,7 +271,7 @@ export function trendSeries(sources: TrendSource[], measure: TrendMeasure, weeks
         const created = localDay(row.createdAt);
         // De wijzigingen staan op tijd. Loop ze één keer langs en neem de
         // laatste stand mee naar de volgende week, ook als het item heropent.
-        let done = changes?.[0]?.before ?? !isRowOpen(src.schema, row.props);
+        let done = changes?.[0]?.before ?? !isOpenAtLevel(main, row.props);
         let next = 0;
         let day = changes?.length ? localDay(changes[0].at) : null;
         for (let i = 0; i < ends.length; i++) {
