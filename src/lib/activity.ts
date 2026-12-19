@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { itemActivity, pages, users } from "@/db/schema";
@@ -86,13 +86,21 @@ export async function listActivity(user: CurrentUser, by: { rowId?: string; data
   const { databaseScope } = await import("./databases");
   const { schema, perms, level } = await databaseScope(user, databaseId);
   const rows = await db
-    .select({ a: itemActivity, title: pages.title, props: pages.props, deletedAt: pages.deletedAt })
+    .select({
+      a: {
+        id: itemActivity.id, rowId: itemActivity.rowId, actorId: itemActivity.actorId, kind: itemActivity.kind,
+        property: itemActivity.property, before: itemActivity.before, after: itemActivity.after, via: itemActivity.via,
+        // Dit tijdstip is ook het startpunt voor de volgende pagina. Een Date verliest de microseconden.
+        at: sql<string>`to_char(${itemActivity.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      },
+      title: pages.title, props: pages.props, deletedAt: pages.deletedAt,
+    })
     .from(itemActivity)
     .leftJoin(pages, eq(pages.id, itemActivity.rowId))
     .where(
       and(
         by.rowId ? eq(itemActivity.rowId, by.rowId) : eq(itemActivity.databaseId, databaseId),
-        opts.before ? lt(itemActivity.at, new Date(opts.before)) : undefined,
+        opts.before ? lt(itemActivity.at, sql`${opts.before}::timestamptz`) : undefined,
       ),
     )
     .orderBy(desc(itemActivity.at))
@@ -115,7 +123,7 @@ export async function listActivity(user: CurrentUser, by: { rowId?: string; data
       rowTitle: title || "Naamloos",
       kind,
       actorName,
-      at: a.at.toISOString(),
+      at: a.at,
       field,
       from,
       to,

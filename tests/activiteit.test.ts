@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { itemActivity } from "@/db/schema";
 import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
@@ -52,6 +52,21 @@ describe("activiteitenlog (puur)", () => {
 });
 
 describe("activiteitenlog (server)", () => {
+  it("bladert zonder gaten door wijzigingen binnen dezelfde milliseconde", async () => {
+    const row = await createRow(ann, board, { title: "Snelle wijzigingen" });
+    await db.insert(itemActivity).values([1, 2, 3].map(n => ({
+      databaseId: board, actorId: ann.id, rowId: row.id, kind: "updated", property: "title",
+      before: "Oud", after: "Titel " + n,
+      at: sql`timestamptz '2026-01-01 12:00:00.001+00' + ${n} * interval '1 microsecond'`,
+    })));
+    let before = "2026-01-01T12:00:00.002Z";
+    for (const n of [3, 2, 1]) {
+      const log = await runTool(ann, "get_activity", { rowId: row.id, limit: 1, before }) as { at: string; to: string }[];
+      expect(log).toMatchObject([{ to: "Titel " + n }]);
+      before = log[0]!.at;
+    }
+  });
+
   it("legt aanmaken en wijzigen vast; snel na elkaar hetzelfde veld wordt één regel", async () => {
     const row = await createRow(ann, board, { title: "Zomeractie" });
     await updateRow(ann, row.id, { props: { [c.status]: s.bezig } });
