@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { and, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
-import { AccessError, getPageAccess, getPageAccessCached, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, getPageAccessCached, visibleTaskRows, type CurrentUser } from "./access";
 import { localParts } from "./automation-model";
 import { isRowOpen } from "./db-compute";
 import { dbSchemaSchema } from "./db-validation";
@@ -112,32 +112,28 @@ export type TaskChipInfo =
 export async function taskChips(user: CurrentUser, ids: string[]): Promise<TaskChipInfo[]> {
   const unique = [...new Set(ids)].slice(0, 200);
   if (!unique.length) return [];
-  const rows = await db
-    .select({ id: pages.id, title: pages.title, props: pages.props, parentId: pages.parentId })
-    .from(pages)
-    .where(and(inArray(pages.id, unique), eq(pages.kind, "row"), isNull(pages.deletedAt)));
-  const parentIds = [...new Set(rows.map((r) => r.parentId).filter((x): x is string => Boolean(x)))];
+  const byId = await visibleTaskRows(user, unique);
+  const parentIds = [...new Set([...byId.values()].map((r) => r.parentId))];
+  const [boards, archived] = await Promise.all([
+    parentIds.length ? db.select({ id: pages.id, title: pages.title, schema: pages.dbSchema })
+      .from(pages).where(inArray(pages.id, parentIds)) : [],
+    import("./archive-sql").then(m => m.archivedRowIds([...byId.keys()])),
+  ]);
   const parents = new Map<string, { title: string; schema: DbSchema }>();
-  if (parentIds.length) {
-    for (const p of await db.select({ id: pages.id, title: pages.title, schema: pages.dbSchema }).from(pages).where(inArray(pages.id, parentIds))) {
-      const parsed = dbSchemaSchema.safeParse(p.schema);
-      if (parsed.success) parents.set(p.id, { title: p.title, schema: parsed.data });
-    }
+  for (const p of boards) {
+    const parsed = dbSchemaSchema.safeParse(p.schema);
+    if (parsed.success) parents.set(p.id, { title: p.title, schema: parsed.data });
   }
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  // Gearchiveerd (1.64) telt als afgerond: geen open taak meer.
-  const archived = await (await import("./archive-sql")).archivedRowIds(rows.map((r) => r.id));
   const out: TaskChipInfo[] = [];
   for (const id of unique) {
     const r = byId.get(id);
-    const parent = r?.parentId ? parents.get(r.parentId) : undefined;
-    const access = r && parent ? await getPageAccessCached(user, id).catch(() => null) : null;
-    if (!r || !parent || !access) {
+    const parent = r && parents.get(r.parentId);
+    if (!r || !parent) {
       out.push({ id, missing: true });
       continue;
     }
     const props = (r.props as Props | null) ?? {};
-    const sub = subitemProperty(parent.schema, r.parentId!);
+    const sub = subitemProperty(parent.schema, r.parentId);
     const isSub = Boolean(sub && Array.isArray(props[sub.id]) && (props[sub.id] as unknown[]).length);
     const schema = schemaForLevel(parent.schema, isSub);
     const statusProp = firstOfType(schema, "status");
@@ -150,8 +146,8 @@ export async function taskChips(user: CurrentUser, ids: string[]): Promise<TaskC
       done: archived.has(id) || !isRowOpen(schema, props),
       status: option ? { name: option.name, color: option.color ?? "gray", group: option.group ?? "todo" } : null,
       due,
-      database: { id: r.parentId!, title: parent.title },
-      editable: can.edit(access.level) && !access.page.deletedAt,
+      database: { id: r.parentId, title: parent.title },
+      editable: r.editable,
     });
   }
   return out;

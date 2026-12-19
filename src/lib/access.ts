@@ -340,12 +340,27 @@ export async function batchDatabaseAccess(user: CurrentUser, ids: string[]) {
   return allowed;
 }
 
-async function resolvePageBatch(user: CurrentUser, pageIds: string[]) {
+/** Voor actiepunten zijn de titel en eigenschappen van de toegestane items
+ * nodig. Lees dezelfde versie waarop de groepsrechten zijn toegepast. */
+export async function visibleTaskRows(user: CurrentUser, ids: string[]) {
+  const { levels, byId } = await resolvePageBatch(user, ids, true);
+  const items = new Map<string, { title: string; props: unknown; parentId: string; editable: boolean }>();
+  for (const [id, level] of levels) {
+    const r = byId.get(id);
+    if (r?.parent_id && r.title != null) {
+      items.set(id, { title: r.title, props: r.props, parentId: r.parent_id, editable: can.edit(level) });
+    }
+  }
+  return items;
+}
+
+async function resolvePageBatch(user: CurrentUser, pageIds: string[], tasks = false) {
   const unique = [...new Set(pageIds)];
   const levels = new Map<string, Level>();
 
   type BatchRow = {
     requested: boolean;
+    title?: string;
     id: string;
     parent_id: string | null;
     kind: PageMeta["kind"];
@@ -367,6 +382,7 @@ async function resolvePageBatch(user: CurrentUser, pageIds: string[]) {
     WITH RECURSIVE chain AS (
       SELECT p.id, p.parent_id, 0 AS depth FROM app_homebase.pages p
        WHERE p.id IN (${sql.join(unique.map((id) => sql`${id}::uuid`), sql`, `)})
+         ${tasks ? sql`AND p.kind = 'row' AND p.deleted_at IS NULL` : sql``}
       UNION
       SELECT p.id, p.parent_id, c.depth + 1
         FROM app_homebase.pages p JOIN chain c ON p.id = c.parent_id
@@ -375,6 +391,7 @@ async function resolvePageBatch(user: CurrentUser, pageIds: string[]) {
       SELECT id, bool_or(depth = 0) AS requested FROM chain GROUP BY id
     )
     SELECT n.requested, p.id, p.parent_id, p.kind, p.api_blocked,
+           ${tasks ? sql`CASE WHEN n.requested THEN p.title END AS title,` : sql``}
            CASE WHEN p.kind = 'database' THEN p.db_schema END AS db_schema,
            CASE WHEN p.kind = 'row' THEN p.props END AS props,
            g.level AS grant_level,

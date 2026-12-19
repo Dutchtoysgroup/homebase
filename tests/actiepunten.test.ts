@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPage, ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, getDatabase } from "@/lib/databases";
+import { createDatabase, createRow, deleteRow, getDatabase } from "@/lib/databases";
+import { setBoardRule } from "@/lib/boards";
 import { boardTargets, convertActionItems, createActionItem, taskChips } from "@/lib/action-items";
 import { readContent, writeContent } from "@/lib/api/content";
 import { runTool } from "@/lib/api/tools";
@@ -53,6 +54,26 @@ describe("één actiepunt", () => {
   it("wat je niet kunt zien, is 'missing'", async () => {
     const r = await createActionItem(ik, notitie, { text: "Privé dingetje" });
     expect((await taskChips(collega, [r.id]))[0]).toEqual({ id: r.id, missing: true });
+  });
+
+  it("dezelfde chip maar één keer, in volgorde, met verborgen, alleen-lezen en verwijderde items", async () => {
+    const id = (await createDatabase(ik, { spaceId }, { title: "Notulen", template: "bord" })).id;
+    await sharePage(ik, id, collega.id, "edit");
+    const { schema } = await getDatabase(ik, id);
+    const group = schema.properties.find(p => p.id === schema.board!.groupProperty)!;
+    const [a, b] = group.options!;
+    const maak = (g: string) => createRow(ik, id, { title: g, props: { [group.id]: g } });
+    const hidden = await maak(a.id);
+    const read = await maak(b.id);
+    const removed = await maak(b.id);
+    await deleteRow(ik, removed.id);
+    await setBoardRule(ik, id, { targetType: "group", targetId: a.id, viewers: [ik.id], editors: null });
+    await setBoardRule(ik, id, { targetType: "group", targetId: b.id, viewers: null, editors: [ik.id] });
+    expect(await taskChips(collega, [read.id, hidden.id, read.id, id, removed.id])).toEqual([
+      expect.objectContaining({ id: read.id, editable: false, title: b.id }),
+      { id: hidden.id, missing: true }, { id, missing: true }, { id: removed.id, missing: true },
+    ]);
+    expect((await taskChips(ik, [hidden.id]))[0]).toMatchObject({ editable: true, title: a.id });
   });
 
   it("# vindt borden waar je in mag schrijven", async () => {
