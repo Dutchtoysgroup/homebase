@@ -1861,6 +1861,13 @@ const nl = {
   "slash.bord.uitleg": "Items in groepen met eigenaar, status en datum, zoals in Monday",
   "slash.leegBord.titel": "Leeg bord",
   "slash.leegBord.uitleg": "Een tabel met alleen namen en tags; de kolommen kies je zelf",
+
+  // Batch 2D (docs/ux-visie.md 3.1, F1): één rijsysteem en één datumnotatie (src/lib/datum.ts, src/components/Rij.tsx)
+  "datum.morgen": "Morgen",
+  "datum.dagenKort": "zo,ma,di,wo,do,vr,za",
+  "datum.maandenKort": "jan,feb,mrt,apr,mei,jun,jul,aug,sep,okt,nov,dec",
+  "datum.teLaat": "te laat",
+  "rij.laden": "Laden",
 } as const;
 
 export type TekstKey = keyof typeof nl;

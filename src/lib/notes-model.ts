@@ -24,6 +24,7 @@ import {
   type View,
 } from "./db-model";
 import { t } from "./teksten";
+import { formatDay } from "./datum";
 
 export const DUE_PROPERTY_NAME = "Deadline";
 export const DONE_PROPERTY_NAME = "Klaar";
@@ -461,7 +462,6 @@ export function reminderPresets(due: string | null, today: string): { label: str
   return out.filter((o, i) => o.value.slice(0, 10) >= today && out.findIndex((x) => x.value === o.value) === i);
 }
 
-const DAY_NAMES = ["zo", "ma", "di", "wo", "do", "vr", "za"];
 const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 
 /** Vaste Nederlandse notatie, onafhankelijk van tijdzone en versie van de browser. */
@@ -469,14 +469,9 @@ export function shortDay(day: string): string {
   return `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
 }
 
-/** "Vandaag", "Morgen", "Gisteren", anders "wo 3 dec" (met jaar als het een ander jaar is). */
+/** "Vandaag", "Morgen", "Gisteren", anders "wo 3 dec" (met jaar als het een ander jaar is): `formatDay` (F1). */
 export function dayLabel(day: string, today: string): string {
-  if (day === today) return "Vandaag";
-  if (day === addDays(today, 1)) return "Morgen";
-  if (day === addDays(today, -1)) return "Gisteren";
-  const d = new Date(`${day}T12:00:00Z`);
-  const year = day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`;
-  return `${DAY_NAMES[d.getUTCDay()]} ${shortDay(day)}${year}`;
+  return formatDay(day, { today, tijd: false });
 }
 
 /** Kolommen voor het bord van één takenlijst (of een slimme lijst): op deadline. */
