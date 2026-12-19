@@ -45,6 +45,7 @@ import { parseSources } from "@/lib/calendar-block";
 import { TaskChip } from "./TaskChip";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay } from "./templates";
+import { onEditorFocusRequest } from "@/lib/editor-focus";
 
 // Icoontjes voor onze eigen menu-items, even groot als die van BlockNote zelf (18 px).
 const DB_TEMPLATE_ICONS: Record<DbTemplate, LucideIcon> = {
@@ -208,6 +209,20 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   useEffect(() => {
     readyRef.current?.(() => editor.focus(), doc);
   }, [editor, doc]);
+  // Enter in de paginatitel (PB-2): de cursor aan het begin van de inhoud.
+  useEffect(() => {
+    if (!editable) return;
+    return onEditorFocusRequest(pageId, () => {
+      const first = editor.document[0];
+      try {
+        if (first) editor.setTextCursorPosition(first, "start");
+      } catch {
+        // Een blok zonder tekst (bord, afbeelding): dan focust de editor waar hij is.
+      }
+      editor.focus();
+      return true;
+    });
+  }, [editor, editable, pageId]);
 
   // --- Opslaan (R29): wijzigingen bundelen en na een korte pauze versturen ----------------
   // De wachtrij (src/lib/save-queue.ts) hoort bij dit document en blijft na sluiten doorwerken tot alles verstuurd is.

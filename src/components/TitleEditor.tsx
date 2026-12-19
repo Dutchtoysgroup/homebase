@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { saveTitle } from "@/app/actions";
 import { publishTitle, useDocumentTitle } from "@/lib/live-titles";
+import { focusEditorStart } from "@/lib/editor-focus";
 
 /** Paginatitel die automatisch wordt opgeslagen (R29). */
 /** `autoSize`: zo breed als de titel zelf (de titelregel van een bord), met de opmaak van `className` op de buitenkant. */
@@ -61,7 +62,10 @@ export function TitleEditor({ pageId, initial, editable, className = "title-inpu
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
       e.preventDefault();
-      e.currentTarget.blur();
+      // Naar het begin van de inhoud (PB-2), zoals in Notion; zonder editor (bord, nog aan het laden) alleen klaar.
+      // Beide halen de focus uit de titel, en onBlur slaat hem op.
+      const input = e.currentTarget;
+      if (!focusEditorStart(pageId)) input.blur();
     },
   };
   return (
