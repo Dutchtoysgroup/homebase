@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
 import type { PersonalDatabases } from "./personal";
-import { AccessError, batchDatabaseAccess, descendantIds, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser, type PageAccess, type PageMeta, getPageAccessCached } from "./access";
+import { AccessError, batchDatabaseAccess, getPageAccess, loadBoardRules, requirePageLevel, restoreTree, trashTree, type CurrentUser, type PageAccess, type PageMeta, getPageAccessCached } from "./access";
 import {
   BoardPermissionError,
   NO_LIMITS,
@@ -1099,11 +1099,7 @@ export async function deleteRow(user: CurrentUser, rowId: string) {
   const schema = await loadSchema(access.page.parentId!);
   const prior = schema.board ? await rowState(rowId) : null;
   // Met alles wat onder de rij hangt (subpagina's, inline databases), net als bij een gewone pagina.
-  const ids = await descendantIds(rowId);
-  await db
-    .update(pages)
-    .set({ deletedAt: new Date(), deletedBy: user.id })
-    .where(and(inArray(pages.id, ids), isNull(pages.deletedAt)));
+  await trashTree(rowId, user.id);
   await (await import("./activity")).recordEvent(user, access.page.parentId!, rowId, "deleted");
   if (prior) await fireItemEvent(user, access.page.parentId!, rowId, { kind: "deleted", before: prior, after: prior });
 }
@@ -1134,8 +1130,7 @@ export async function restoreRow(user: CurrentUser, rowId: string) {
     if (group && perms.readOnlyGroups.has(group)) throw new AccessError("Je mag items in deze groep niet terugzetten.");
   }
   if (!row.deletedAt) return;
-  const ids = await descendantIds(rowId);
-  await db.update(pages).set({ deletedAt: null, deletedBy: null }).where(and(inArray(pages.id, ids), eq(pages.deletedAt, row.deletedAt)));
+  await restoreTree(rowId, row.deletedAt);
   await (await import("./activity")).recordEvent(user, row.parentId, rowId, "restored");
 }
 

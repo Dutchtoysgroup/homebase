@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, spaces } from "@/db/schema";
@@ -100,7 +100,19 @@ describe("teamruimtes, verplaatsen (R52) en overdragen (R81)", () => {
   it("weigert een pagina onder zijn eigen subpagina te zetten", async () => {
     const a = await createPage(liv, { spaceId: await privateSpaceId(liv), title: "A" });
     const b = await createPage(liv, { parentId: a.id, title: "B" });
+    await expect(movePage(liv, a.id, { parentId: a.id })).rejects.toThrow(/eigen subpagina/);
     await expect(movePage(liv, a.id, { parentId: b.id })).rejects.toThrow(/eigen subpagina/);
+  });
+
+  it("controleert ook een bestemming voorbij de grens van het kruimelpad", async () => {
+    const spaceId = await privateSpaceId(liv);
+    const root = await createPage(liv, { spaceId });
+    const ids = Array.from({ length: 102 }, () => crypto.randomUUID());
+    await db.insert(pages).values(ids.map((id, i) => ({
+      id, spaceId, parentId: ids[i - 1] ?? root.id, createdBy: liv.id,
+    })));
+    await expect(movePage(liv, root.id, { parentId: ids.at(-1) })).rejects.toThrow(/eigen subpagina/);
+    expect((await getPageAccess(liv, root.id)).page.parentId).toBeNull();
   });
 
   it("telt leden in het beheerdersoverzicht goed, zonder gegevens per persoon", async () => {
@@ -138,6 +150,22 @@ describe("teamruimtes, verplaatsen (R52) en overdragen (R81)", () => {
 });
 
 describe("prullenbak (R63)", () => {
+  it("herstelt geen eerder verwijderde subpagina, ook binnen dezelfde milliseconde", async () => {
+    const root = await createPage(liv, { spaceId: await privateSpaceId(liv) });
+    const child = await createPage(liv, { parentId: root.id });
+    const earlier = await createPage(liv, { parentId: child.id });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await trashPage(liv, earlier.id);
+      await trashPage(liv, root.id);
+    } finally {
+      vi.useRealTimers();
+    }
+    await restorePage(liv, root.id);
+    expect((await getPageAccess(liv, child.id)).page.deletedAt).toBeNull();
+    expect((await getPageAccess(liv, earlier.id)).page.deletedAt).not.toBeNull();
+  });
+
   it("zet een pagina met subpagina's in de prullenbak en weer terug", async () => {
     const p = await createPage(liv, { spaceId: await privateSpaceId(liv), title: "Weg ermee" });
     const sub = await createPage(liv, { parentId: p.id, title: "Ook weg" });

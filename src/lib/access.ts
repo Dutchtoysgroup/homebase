@@ -633,25 +633,41 @@ export async function renamePage(user: CurrentUser, pageId: string, title: strin
     .where(eq(pages.id, pageId));
 }
 
-export async function descendantIds(pageId: string): Promise<string[]> {
-  const rows = await db.execute<{ id: string }>(sql`
+// Houd ook bij grote borden de hele boom in PostgreSQL. Rechten op de wortel
+// controleert de aanroeper (pagina's en borditems hebben verschillende regels).
+function pageTree(pageId: string) {
+  return sql`
     WITH RECURSIVE tree AS (
-      SELECT id FROM pages WHERE id = ${pageId}
+      SELECT id, deleted_at FROM ${pages} WHERE id = ${pageId}
       UNION ALL
-      SELECT p.id FROM pages p JOIN tree t ON p.parent_id = t.id
+      SELECT p.id, p.deleted_at FROM ${pages} p JOIN tree t ON p.parent_id = t.id
+    )`;
+}
+
+export async function trashTree(pageId: string, userId: string) {
+  // Houd de milliseconde van deze actie apart van eerder verwijderde subpagina's.
+  await db.execute(sql`
+    ${pageTree(pageId)}
+    UPDATE ${pages} SET deleted_by = ${userId}, deleted_at = greatest(
+      ${new Date().toISOString()}::timestamptz,
+      (SELECT date_trunc('milliseconds', max(deleted_at)) + interval '1 millisecond' FROM tree)
     )
-    SELECT id FROM tree`);
-  return rows.map((r) => r.id);
+    WHERE id IN (SELECT id FROM tree) AND deleted_at IS NULL
+  `);
+}
+
+export async function restoreTree(pageId: string, deletedAt: Date) {
+  await db.execute(sql`
+    ${pageTree(pageId)}
+    UPDATE ${pages} SET deleted_at = NULL, deleted_by = NULL
+    WHERE id IN (SELECT id FROM tree) AND deleted_at = ${deletedAt.toISOString()}::timestamptz
+  `);
 }
 
 /** Naar de prullenbak (R63), inclusief subpagina's. */
 export async function trashPage(user: CurrentUser, pageId: string) {
   await requirePageLevel(user, pageId, can.manage);
-  const ids = await descendantIds(pageId);
-  await db
-    .update(pages)
-    .set({ deletedAt: new Date(), deletedBy: user.id })
-    .where(and(inArray(pages.id, ids), isNull(pages.deletedAt)));
+  await trashTree(pageId, user.id);
 }
 
 export async function restorePage(user: CurrentUser, pageId: string) {
@@ -659,9 +675,8 @@ export async function restorePage(user: CurrentUser, pageId: string) {
   if (!can.manage(access.level)) throw new AccessError();
   const deletedAt = access.page.deletedAt;
   if (!deletedAt) return;
-  const ids = await descendantIds(pageId);
   // Alleen terugzetten wat in dezelfde actie is verwijderd.
-  await db.update(pages).set({ deletedAt: null, deletedBy: null }).where(and(inArray(pages.id, ids), eq(pages.deletedAt, deletedAt)));
+  await restoreTree(pageId, deletedAt);
   // Staat de bovenliggende pagina nog in de prullenbak, dan komt deze pagina in de wortel van de ruimte.
   const parent = access.ancestors.at(-1);
   if (parent?.deletedAt) await db.update(pages).set({ parentId: null }).where(eq(pages.id, pageId));
@@ -699,7 +714,12 @@ export async function movePage(user: CurrentUser, pageId: string, target: { spac
     if (t.page.kind !== "page") throw new AccessError("Je kunt een pagina niet in een bord of item zetten.");
     targetSpaceId = t.space.id;
     targetLevel = t.level;
-    isDescendant = (await descendantIds(pageId)).includes(target.parentId);
+    // getPageAccess heeft het pad al tot 100 niveaus opgehaald.
+    isDescendant = t.page.id === source.page.id || t.ancestors.some(p => p.id === source.page.id);
+    if (!isDescendant && t.ancestors.length >= 100) {
+      const [match] = await db.execute(sql`${pageTree(pageId)} SELECT 1 FROM tree WHERE id = ${target.parentId} LIMIT 1`);
+      isDescendant = !!match;
+    }
   } else if (target.spaceId) {
     const t = await getSpaceAccess(user, target.spaceId);
     targetSpaceId = t.space.id;
@@ -709,13 +729,15 @@ export async function movePage(user: CurrentUser, pageId: string, target: { spac
   if (!canMove({ pageLevel: source.level, targetLevel, targetIsDescendant: isDescendant })) {
     throw new AccessError(isDescendant ? "Een pagina kan niet onder zijn eigen subpagina." : "Je mag de pagina niet daarheen verplaatsen.");
   }
-  const ids = await descendantIds(pageId);
+  const position = await nextPosition(targetSpaceId, target.parentId ?? null);
   await db.transaction(async (tx) => {
     await tx
       .update(pages)
-      .set({ parentId: target.parentId ?? null, position: await nextPosition(targetSpaceId, target.parentId ?? null), updatedBy: user.id, updatedAt: new Date() })
+      .set({ parentId: target.parentId ?? null, position, updatedBy: user.id, updatedAt: new Date() })
       .where(eq(pages.id, pageId));
-    if (targetSpaceId !== source.space.id) await tx.update(pages).set({ spaceId: targetSpaceId }).where(inArray(pages.id, ids));
+    if (targetSpaceId !== source.space.id) {
+      await tx.execute(sql`${pageTree(pageId)} UPDATE ${pages} SET space_id = ${targetSpaceId} WHERE id IN (SELECT id FROM tree)`);
+    }
   });
 }
 
