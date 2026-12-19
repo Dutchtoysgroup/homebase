@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { AccessError, createPage, getPageAccess, getSidebar, listTrash, trashPage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import {
   createSharedSpace,
@@ -86,10 +86,14 @@ describe("pagina-icoon", () => {
     await setSharedSpaceMember(liv, space.id, nikki.id, "edit");
     const page = await createPage(liv, { spaceId: space.id, title: "Blijft" });
     const earlier = await createPage(liv, { spaceId: space.id, title: "Was al weg" });
-    await trashPage(liv, earlier.id);
-
-    await expect(trashSharedSpace(nikki, space.id)).rejects.toBeInstanceOf(AccessError);
-    await trashSharedSpace(liv, space.id);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await trashPage(liv, earlier.id);
+      await expect(trashSharedSpace(nikki, space.id)).rejects.toBeInstanceOf(AccessError);
+      await trashSharedSpace(liv, space.id);
+    } finally {
+      vi.useRealTimers();
+    }
     expect((await getSidebar(nikki)).teamSpaces.map((t) => t.space.id)).not.toContain(space.id);
     await expect(getPageAccess(nikki, page.id)).rejects.toBeInstanceOf(AccessError);
     await expect(createPage(liv, { spaceId: space.id, title: "Nieuw" })).rejects.toBeInstanceOf(AccessError);

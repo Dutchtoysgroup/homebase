@@ -1,6 +1,6 @@
 import "server-only";
 import { rowArchivedSql } from "./archive-sql";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, rowAssignees, spaceMembers, spaces, users } from "@/db/schema";
 import { AccessError, getSpaceAccess, type CurrentUser } from "./access";
@@ -80,14 +80,22 @@ export async function setSharedSpaceIcon(actor: CurrentUser, spaceId: string, ic
 /** Teamruimte met al zijn pagina's naar de prullenbak. Pagina's en ruimte krijgen hetzelfde tijdstip. */
 export async function trashSharedSpace(actor: CurrentUser, spaceId: string) {
   const { space } = await requireManager(actor, spaceId);
-  const at = new Date();
-  await db.transaction(async (tx) => {
-    await tx
-      .update(pages)
-      .set({ deletedAt: at, deletedBy: actor.id })
-      .where(and(eq(pages.spaceId, spaceId), isNull(pages.deletedAt)));
-    await tx.update(spaces).set({ deletedAt: at, deletedBy: actor.id }).where(eq(spaces.id, spaceId));
-  });
+  // Terugzetten herkent de actie aan de milliseconde. Een net daarvoor los
+  // verwijderde pagina mag dus ook bij een snelle tweede actie niet meekomen.
+  await db.execute(sql`
+    WITH ruimte AS (
+      UPDATE ${spaces}
+      SET deleted_by = ${actor.id}, deleted_at = greatest(
+        ${new Date().toISOString()}::timestamptz,
+        (SELECT date_trunc('milliseconds', max(deleted_at)) + interval '1 millisecond'
+         FROM ${pages} WHERE space_id = ${spaceId} AND deleted_at IS NOT NULL)
+      )
+      WHERE id = ${spaceId} AND deleted_at IS NULL
+      RETURNING id, deleted_at
+    )
+    UPDATE ${pages} p SET deleted_at = r.deleted_at, deleted_by = ${actor.id}
+    FROM ruimte r WHERE p.space_id = r.id AND p.deleted_at IS NULL
+  `);
   await log(actor, "teamruimte.verwijderd", { spaceId, details: { name: space.name } });
 }
 
