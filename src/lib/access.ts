@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { and, asc, desc, eq, inArray, isNull, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog, boardRules, effectivePageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
+import { boardRules, effectivePageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
 import { groupOf, isBoard, resolveBoardPerms, type BoardRule } from "./board-model";
 import { API_BLOCKED_MESSAGE, viaApi } from "./api-scope";

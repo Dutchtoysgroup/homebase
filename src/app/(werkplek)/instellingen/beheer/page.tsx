@@ -22,7 +22,7 @@ import { ClosureDays } from "@/components/ClosureDays";
 import { t } from "@/lib/teksten";
 import { GiveOnboarding } from "@/components/GiveOnboarding";
 import { WorkHandover } from "@/components/WorkHandover";
-import { Activity, ArrowRight, ArrowRightLeft, CalendarOff, Eye, FlaskConical, ListChecks, FileText, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
+import { Activity, ArrowRight, ArrowRightLeft, CalendarOff, Eye, FlaskConical, ListChecks, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
@@ -59,7 +59,6 @@ const ACTIONS: Record<string, string> = {
 const fmt = (d: Date | null) =>
   d ? d.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Amsterdam" }) : "nooit";
 
-const fmtDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("nl-NL", { dateStyle: "medium", timeZone: "Europe/Amsterdam" });
 
 export default async function AdminPage() {
   const user = await requireUser();

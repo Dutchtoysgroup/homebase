@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { focusChartAction } from "@/app/focus-actions";
 import { chartPeriod, focusChart, formatFocusTime, type ChartRange, type ChartRecord } from "@/lib/focus-model";

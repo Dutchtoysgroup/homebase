@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { pages, personalCells, personalColumns } from "@/db/schema";
-import { AccessError, getPageAccess, type CurrentUser } from "./access";
+import { AccessError, type CurrentUser } from "./access";
 import { canSeeRow, isBoard } from "./board-model";
 import { databaseScope } from "./databases";
 import type { Props } from "./db-model";

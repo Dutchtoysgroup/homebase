@@ -24,7 +24,6 @@ import {
   SlidersHorizontal,
   Table2,
   Trash2,
-  Type,
   ArrowUpDown,
   X,
   Kanban,
