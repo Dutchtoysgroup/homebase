@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications, pages } from "@/db/schema";
-import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { notifications, pages, users } from "@/db/schema";
+import { createPage, ensurePrivateSpace, getPageAccess, sharePage, sharePageWithTeam, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getDatabase, myTasks } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { boardOwnerInfo, ownerCandidates, runStaleBoardCheck, setBoardArchived, setBoardOwner, keepBoard } from "@/lib/board-owner";
@@ -43,6 +43,22 @@ describe("bordeigenaar", () => {
     await expect(setBoardOwner(cas, board, cas.id)).rejects.toThrow(/eigenaar/);
     await expect(setBoardOwner(bob, board, cas.id)).rejects.toThrow(/niet bewerken/);
     await expect(setBoardOwner(bob, board, dirk.id)).rejects.toThrow(/niet bewerken/);
+  });
+
+  it("een gedeeld teambord gebruikt dezelfde bewerkrechten als de pagina, ook via een bovenliggende pagina", async () => {
+    const parent = await createPage(ann, { spaceId: (await ensurePrivateSpace(ann)).id });
+    const nested = (await createDatabase(ann, { parentId: parent.id }, { title: "Test", template: "bord" })).id;
+    const former = await cu("Oud");
+    await sharePageWithTeam(ann, parent.id, team, "comment");
+    await sharePage(ann, parent.id, bob.id, "edit");
+    await sharePage(ann, nested, dirk.id, "edit");
+    await sharePage(ann, nested, former.id, "edit");
+    await db.update(users).set({ active: false }).where(eq(users.id, former.id));
+    const candidates = () => ownerCandidates(ann, nested).then((rows) => rows.map((r) => r.id));
+    expect(await candidates()).toEqual([ann.id, bob.id, dirk.id]);
+    await sharePageWithTeam(ann, parent.id, team, "edit");
+    expect((await getPageAccess(cas, nested)).level).toBe("edit");
+    expect(await candidates()).toEqual([ann.id, bob.id, cas.id, dirk.id]);
   });
 
   it("eigenaar overdragen geeft een melding, en staat op Borden", async () => {

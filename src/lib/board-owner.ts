@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, users } from "@/db/schema";
-import { AccessError, getPageAccess, getPageAccessCached, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, getPageAccessCached, inPageAudience, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { notify } from "./notifications";
@@ -77,11 +77,15 @@ export async function boardOwnerInfo(user: CurrentUser, boardId: string): Promis
 
 /** Wie eigenaar kan worden: actieve collega's die het bord mogen bewerken. */
 export async function ownerCandidates(user: CurrentUser, boardId: string) {
-  await loadBoard(user, boardId);
-  const { pageAudience } = await import("./access");
-  const ids = [...(await pageAudience(boardId))];
-  if (!ids.length) return [];
-  const people = await db.select({ id: users.id, name: users.name, isAdmin: users.isAdmin, active: users.active, email: users.email }).from(users).where(inArray(users.id, ids));
+  const { access } = await loadBoard(user, boardId);
+  const scope = inPageAudience(boardId, "edit");
+  if (!access.ancestors.some((p) => p.kind === "row")) {
+    const people = await db.select({ id: users.id, name: users.name }).from(users).where(scope);
+    return people.sort((a, b) => a.name.localeCompare(b.name, "nl"));
+  }
+  // Onder een item kan het bovenliggende bord de groep afschermen of
+  // alleen-lezen maken. Controleer dan ook de groepsregels per kandidaat.
+  const people = await db.select({ id: users.id, name: users.name, isAdmin: users.isAdmin, active: users.active, email: users.email }).from(users).where(scope);
   const ok = await Promise.all(people.map(async (p) => ((await getPageAccess(p, boardId).then((a) => can.edit(a.level), () => false)) ? { id: p.id, name: p.name } : null)));
   return ok.filter((p): p is { id: string; name: string } => !!p).sort((a, b) => a.name.localeCompare(b.name, "nl"));
 }

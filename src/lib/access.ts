@@ -953,7 +953,10 @@ export async function moveTargets(user: CurrentUser, pageId: string): Promise<{ 
  * Wie een pagina kan lezen: de eigenaar van de privé-ruimte of de leden van de gedeelde ruimte, plus iedereen met wie
  * de pagina (of een bovenliggende pagina) gedeeld is. Alleen actieve accounts. Voor @-vermelden en meldingen.
  */
-export function inPageAudience(pageId: string) {
+export function inPageAudience(pageId: string, minimum: "read" | "edit" = "read") {
+  // Bij bewerken telt alleen eigendom van een privéruimte of een
+  // bewerkrecht op ten minste één niveau. Groepsregels staan hier los van.
+  const edit = minimum === "edit";
   return sql`${users.active} AND ${users.id} IN (
     WITH RECURSIVE chain AS (
       SELECT id, parent_id, space_id, 0 AS depth FROM pages WHERE id = ${pageId}
@@ -963,11 +966,15 @@ export function inPageAudience(pageId: string) {
     target_space AS (
       SELECT s.id, s.kind, s.owner_id FROM chain c JOIN spaces s ON s.id = c.space_id WHERE c.depth = 0
     )
-    SELECT owner_id AS id FROM target_space WHERE owner_id IS NOT NULL
+    SELECT owner_id AS id FROM target_space WHERE owner_id IS NOT NULL ${edit ? sql`AND kind = 'private'` : sql``}
     UNION ALL
     SELECT sm.user_id AS id FROM space_members sm JOIN target_space ts ON sm.space_id = ts.id WHERE ts.kind = 'team'
+      ${edit ? sql`AND sm.level IN ('edit', 'full')` : sql``}
     UNION ALL
-    SELECT e.user_id AS id FROM chain c CROSS JOIN LATERAL (SELECT user_id FROM effective_page_grants WHERE page_id = c.id) e
+    SELECT e.user_id AS id FROM chain c CROSS JOIN LATERAL (
+      SELECT user_id FROM effective_page_grants WHERE page_id = c.id
+        ${edit ? sql`AND level IN ('edit', 'full')` : sql``}
+    ) e
   )`;
 }
 
