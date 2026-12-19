@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { users, type User } from "@/db/schema";
 import { getUserCached, type CurrentUser } from "./access";
 import { isNotesDatabase } from "./db-model";
 
@@ -26,6 +26,11 @@ export interface PersonalDatabases {
 export const personalDatabases = cache(async (user: Pick<CurrentUser, "id">): Promise<PersonalDatabases> => {
   const me = await getUserCached(user.id);
   if (!me) return { notes: null, todo: null, calendar: null, showAssigned: false };
+  return resolvePersonalDatabases(me);
+});
+
+/** Gebruik dezelfde controle wanneer de verwijzingen van de gebruiker in dit verzoek al zijn gelezen. */
+export async function resolvePersonalDatabases(me: Pick<User, "id" | "notesPageId" | "todoPageId" | "calendarPageId" | "showAssigned">): Promise<PersonalDatabases> {
   // Controleer opgeslagen verwijzingen op de primaire sleutel. Zoek in
   // dezelfde ronde alleen nog ontbrekende lijsten op naam in de privéruimte.
   const lijsten = await db.execute<{ id: string; title: string | null }>(sql`
@@ -36,7 +41,7 @@ export const personalDatabases = cache(async (user: Pick<CurrentUser, "id">): Pr
     SELECT id, NULL AS title, NULL AS created_at FROM bekend
     UNION ALL
     SELECT p.id, p.title, p.created_at FROM pages p JOIN spaces s ON s.id = p.space_id
-      WHERE s.kind = 'private' AND s.owner_id = ${user.id}
+      WHERE s.kind = 'private' AND s.owner_id = ${me.id}
         AND p.kind = 'database' AND p.deleted_at IS NULL
         AND ((NOT EXISTS (SELECT 1 FROM bekend WHERE id = ${me.notesPageId}) AND p.title ILIKE '%not%')
           OR (${!me.calendarPageId} AND p.title ILIKE '%kalender en taken%'))
@@ -57,7 +62,7 @@ export const personalDatabases = cache(async (user: Pick<CurrentUser, "id">): Pr
       const c = found.find((x) => x.title.trim().toLowerCase() === "kalender en taken");
       if (c) calendar = patch.calendarPageId = c.id;
     }
-    if (Object.keys(patch).length) await db.update(users).set(patch).where(eq(users.id, user.id));
+    if (Object.keys(patch).length) await db.update(users).set(patch).where(eq(users.id, me.id));
   }
   return { notes, todo: keep(me.todoPageId), calendar, showAssigned: me.showAssigned };
-});
+}

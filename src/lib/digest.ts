@@ -8,6 +8,7 @@ import { localParts } from "./automation-model";
 import { addDays } from "./db-model";
 import { myTasks } from "./databases";
 import { notify } from "./notifications";
+import { resolvePersonalDatabases } from "./personal";
 import { DEFAULT_TEAM_MAIL, digestMail, digestPeriod, digestTasks, dueForReminder, isEmptyDigest, mailDue, parseDeadlineMail, reminderMail, SEND_HOUR, type DigestContent, type Digest, type TeamMailRule } from "./digest-model";
 
 /**
@@ -57,6 +58,7 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
   const people = await db
     .select({
       id: users.id, name: users.name, email: users.email, isAdmin: users.isAdmin, active: users.active,
+      notesPageId: users.notesPageId, todoPageId: users.todoPageId, calendarPageId: users.calendarPageId, showAssigned: users.showAssigned,
       deadlineReminders: users.deadlineReminders, reminderEmail: users.reminderEmail, deadlineMail: users.deadlineMail,
       digest: users.digest, reminderSent: sentLog.key, digestSent: digestSent.key,
       // PostgreSQL berekent deze bovengrens één keer, ook voor teams met een oudere instelling.
@@ -97,6 +99,7 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
       if (!p.deadlineReminders && !wantMail && !period) continue;
       const days = wantMail ? Math.max(1, DEFAULT_TEAM_MAIL.days, p.maxDays ?? 0) : 1;
       const tasks = await myTasks(user, {
+        personal: await resolvePersonalDatabases(p),
         reminderWindow: period ? undefined : { from: today, until: addDays(today, days + 1) },
       });
       if (p.deadlineReminders) {
