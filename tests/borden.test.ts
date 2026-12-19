@@ -110,6 +110,20 @@ describe("borden met rechten (database)", () => {
     expect(await getDatabaseForExport(liv, boardId)).toEqual(expected);
   });
 
+  it("een bord onder een afgeschermd item biedt alleen eigenaren met bewerkrechten voor die groep", async () => {
+    const { ownerCandidates } = await import("@/lib/board-owner");
+    const nested = (await createDatabase(sven, { parentId: secretItem }, { title: "Test", template: "bord" })).id;
+    const idsOf = async () => (await ownerCandidates(sven, nested)).map((p) => p.id);
+    expect(await idsOf()).toContain(nikki.id);
+    expect(await idsOf()).not.toContain(liv.id);
+    await setBoardRule(sven, boardId, { targetType: "group", targetId: ids.later, viewers: null, editors: [nikki.id] });
+    try {
+      expect(await idsOf()).not.toContain(liv.id);
+    } finally {
+      await setBoardRule(sven, boardId, { targetType: "group", targetId: ids.later, viewers: [nikki.id], editors: null });
+    }
+  });
+
   it("ook bij één bewerking gelden groeps- en kolomrechten en de grens van het bord", async () => {
     const open = await getPageAccess(liv, openItem);
     const secret = await getPageAccess(sven, secretItem);
