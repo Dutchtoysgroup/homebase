@@ -1,0 +1,121 @@
+"use server";
+
+import { z } from "zod";
+import { AccessError } from "@/lib/access";
+import { requireUser } from "@/lib/session";
+import { vereisLab } from "@/lib/labs";
+import { INBOX_WEERGAVEN, LAB } from "@/lib/inbox-nul-model";
+import type { InboxPagina, InboxTellers, MeldingStand } from "@/lib/inbox-nul";
+import type { InboxRegel } from "@/lib/inbox-nul-model";
+
+/**
+ * Inbox naar nul (Labs, besluit 8 en 18): de serveracties van de nieuwe Inbox. Zonder flag weigeren ze netjes ("Dit
+ * zit nog in Homebase Labs"). Fouten voor de gebruiker komen als tekst terug; Next verbergt anders de melding.
+ */
+export type InboxResultaat<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+async function veilig<T extends object>(fn: () => Promise<T>): Promise<InboxResultaat<T>> {
+  try {
+    return { ok: true, ...(await fn()) };
+  } catch (e) {
+    if (e instanceof AccessError) return { ok: false, error: e.message };
+    if (e instanceof z.ZodError) return { ok: false, error: e.issues[0]?.message ?? "Deze invoer klopt niet." };
+    console.error("Inbox naar nul:", e);
+    return { ok: false, error: "Dat is niet gelukt. Probeer het zo nog eens." };
+  }
+}
+
+async function tester() {
+  const user = await requireUser();
+  await vereisLab(user, LAB);
+  return user;
+}
+
+const lib = () => import("@/lib/inbox-nul");
+
+/** Eén bladzijde regels van een weergave (Te doen, Later, Afgehandeld, Vermeldingen, Toegewezen, Bewaard). */
+export async function haalInboxAction(weergave: string, vanaf = 0, zoek = ""): Promise<InboxResultaat<InboxPagina>> {
+  return veilig(async () => {
+    const user = await tester();
+    const w = z.enum(INBOX_WEERGAVEN).parse(weergave);
+    return (await lib()).haalInbox(user, { weergave: w, vanaf: z.number().int().min(0).max(10_000).parse(vanaf), zoek: z.string().max(200).parse(zoek) });
+  });
+}
+
+/** Afhandelen: alle meldingen van dit item (of deze id's, of alles) op gelezen. */
+type Gewijzigd = { standen: MeldingStand[]; tellers: InboxTellers };
+
+export async function handelAfAction(doel: { pageId?: string | null; ids?: string[]; alles?: boolean }): Promise<InboxResultaat<Gewijzigd>> {
+  return veilig(async () => {
+    const user = await tester();
+    const l = await lib();
+    const standen = await l.handelAf(user, l.doelSchema.parse(doel));
+    return { standen, tellers: await l.inboxTellers(user) };
+  });
+}
+
+/** Terug naar Te doen (vanuit Afgehandeld of een filter): weer ongelezen. */
+export async function terugNaarTeDoenAction(doel: { pageId?: string | null; ids?: string[] }): Promise<InboxResultaat<Gewijzigd>> {
+  return veilig(async () => {
+    const user = await tester();
+    const l = await lib();
+    const standen = await l.terugNaarTeDoen(user, l.doelSchema.parse(doel));
+    return { standen, tellers: await l.inboxTellers(user) };
+  });
+}
+
+/** Later: tot een moment, en standaard "of eerder als er iets gebeurt". */
+export async function zetOpLaterAction(doel: { pageId?: string | null; ids?: string[] }, later: { tot: string; ofEerder: boolean }): Promise<InboxResultaat<Gewijzigd>> {
+  return veilig(async () => {
+    const user = await tester();
+    const l = await lib();
+    const w = z.object({ tot: z.iso.datetime({ offset: true }), ofEerder: z.boolean() }).parse(later);
+    const standen = await l.zetOpLater(user, l.doelSchema.parse(doel), w);
+    return { standen, tellers: await l.inboxTellers(user) };
+  });
+}
+
+/** Ongedaan maken: de meldingen terug zoals ze stonden. */
+export async function herstelAction(standen: MeldingStand[]): Promise<InboxResultaat<{ n: number; tellers: InboxTellers }>> {
+  return veilig(async () => {
+    const user = await tester();
+    const l = await lib();
+    const n = await l.herstel(user, standen);
+    return { n, tellers: await l.inboxTellers(user) };
+  });
+}
+
+/** Eén regel opnieuw ophalen (na het zijpaneel: misschien las je daar al iets). */
+export async function vernieuwRegelAction(weergave: string, key: string): Promise<InboxResultaat<{ regel: InboxRegel | null; tellers: InboxTellers }>> {
+  return veilig(async () => {
+    const user = await tester();
+    const l = await lib();
+    const k = z.union([z.uuid(), z.string().regex(/^n:[0-9a-f-]{36}$/i)]).parse(key);
+    const [regel, tellers] = await Promise.all([l.regelVoor(user, z.enum(INBOX_WEERGAVEN).parse(weergave), k), l.inboxTellers(user)]);
+    return { regel, tellers };
+  });
+}
+
+/** "Ik pak het op" (besluit 24): jij in de personenkolom van het item. */
+export async function pakOpAction(pageId: string): Promise<InboxResultaat<{ kolom: string; propId: string; voor: string[]; al: boolean }>> {
+  return veilig(async () => {
+    const user = await tester();
+    return (await lib()).pakOp(user, z.uuid().parse(pageId));
+  });
+}
+
+export async function zetPersonenTerugAction(pageId: string, propId: string, waarde: string[]): Promise<InboxResultaat> {
+  return veilig(async () => {
+    const user = await tester();
+    await (await lib()).zetPersonenTerug(user, z.uuid().parse(pageId), z.string().min(1).max(100).parse(propId), z.array(z.uuid()).max(100).parse(waarde));
+    return {};
+  });
+}
+
+/** Voor de nul-staat: hoeveel er vandaag in Mijn werk staat. */
+export async function vandaagInMijnWerkAction(): Promise<InboxResultaat<{ n: number }>> {
+  return veilig(async () => {
+    const user = await tester();
+    return { n: await (await lib()).vandaagInMijnWerk(user) };
+  });
+}
