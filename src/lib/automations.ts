@@ -4,7 +4,7 @@ import { archivedRowsOf } from "./archive-model";
 import { maskTeamsUrl } from "./teams";
 import { maskWebhookUrl } from "./webhook-model";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { automationFired, automationRuns, boardAutomations, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser } from "./access";
@@ -508,7 +508,11 @@ export async function onItemEvent(input: { boardId: string; rowId: string; actor
   if (wants("subitemsDone")) {
     const parentId = parentIdOf(board.schema, input.event.after.props);
     const parent = parentId ? await itemRow(parentId) : null;
-    if (parent && !parent.deletedAt && (await allFinished(board.schema, input.boardId, await subitemIds(board.schema, input.boardId, parent.id)))) {
+    const sub = board.schema.properties.find((p) => p.type === "relation" && p.subitems);
+    if (parent && !parent.deletedAt && sub && await allFinished(board.schema, input.boardId,
+      ne(pages.id, parent.id), eq(pages.kind, "row"),
+      sql`${pages.props} -> ${sub.id} @> ${JSON.stringify([parent.id])}::jsonb`,
+    )) {
       await dispatch(parsed, input.boardId, board, people, input.actor, parent.id, { kind: "subitemsDone", before: null, after: { title: parent.title, props: parent.props } });
     }
   }
@@ -521,7 +525,7 @@ export async function onItemEvent(input: { boardId: string; rowId: string; actor
     for (const w of waiting) {
       const props = (w.props as Props | null) ?? {};
       const deps = Array.isArray(props[dep.id]) ? (props[dep.id] as string[]) : [];
-      if (await allFinished(board.schema, input.boardId, deps)) {
+      if (deps.length && await allFinished(board.schema, input.boardId, inArray(pages.id, deps))) {
         await dispatch(parsed, input.boardId, board, people, input.actor, w.id, { kind: "dependencyDone", before: null, after: { title: w.title, props } });
       }
     }
@@ -552,24 +556,12 @@ async function dispatch(
   return ran;
 }
 
-/** De subitems van een item (niet verwijderd). */
-async function subitemIds(schema: DbSchema, boardId: string, parentId: string): Promise<string[]> {
-  const sub = schema.properties.find((p) => p.type === "relation" && p.subitems);
-  if (!sub) return [];
-  const rows = await db
-    .select({ id: pages.id })
-    .from(pages)
-    .where(and(eq(pages.parentId, boardId), eq(pages.kind, "row"), isNull(pages.deletedAt), sql`${pages.props} -> ${sub.id} @> ${JSON.stringify([parentId])}::jsonb`));
-  return rows.map((r) => r.id).filter((id) => id !== parentId);
-}
-
 /** Zijn al deze items klaar (en is er minstens één)? Verwijderde items tellen niet mee. */
-async function allFinished(schema: DbSchema, boardId: string, ids: string[]): Promise<boolean> {
-  if (!ids.length) return false;
+async function allFinished(schema: DbSchema, boardId: string, ...conditions: SQL[]): Promise<boolean> {
   const rows = await db
     .select({ props: pages.props })
     .from(pages)
-    .where(and(inArray(pages.id, ids), eq(pages.parentId, boardId), isNull(pages.deletedAt)));
+    .where(and(eq(pages.parentId, boardId), isNull(pages.deletedAt), ...conditions));
   return rows.length > 0 && rows.every((r) => !isRowOpen(schema, (r.props as Props | null) ?? {}));
 }
 
