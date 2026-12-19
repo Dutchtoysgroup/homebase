@@ -179,6 +179,25 @@ describe("borden met rechten (database)", () => {
     expect(ctx.readOnly).toContain(ids.eigenaar);
   });
 
+  it("een los gedeeld item geeft geen rechten op het bord of zijn afgeschermde kolommen", async () => {
+    const space = (await getSidebar(sven)).privateSpace!.space;
+    const board = await createDatabase(sven, { spaceId: space.id }, { title: "Eigen bord", template: "bord" });
+    const status = (await getDatabase(sven, board.id)).schema.properties.find(p => p.type === "status")!;
+    const row = await createRow(sven, board.id, { title: "Los gedeeld" });
+    await sharePage(sven, row.id, liv.id, "edit");
+    await setBoardRule(sven, board.id, { targetType: "column", targetId: status.id, viewers: [sven.id], editors: null });
+    const access = await getPageAccess(liv, row.id);
+    expect(access.level).toBe("edit");
+    expect(access.itemBoard?.level).toBe("none");
+    const ctx = (await getRowContext(liv, row.id))!;
+    expect(ctx.canCreateOptions).toBe(false);
+    expect(ctx.props).not.toHaveProperty(status.id);
+    await expect(updateRow(liv, row.id, { title: "Anders" })).rejects.toThrow(AccessError);
+    await sharePage(sven, board.id, liv.id, "edit");
+    await updateRow(liv, row.id, { title: "Wel bewerkbaar" });
+    await expect(updateRow(liv, row.id, { props: { [status.id]: null } })).rejects.toThrow(AccessError);
+  });
+
   it("Liv mag de titel aanpassen, maar geen alleen-lezen of verborgen kolom, en geen item naar de afgeschermde groep", async () => {
     await updateRow(liv, openItem, { title: "Kerstcampagne 2026" });
     await expect(updateRow(liv, openItem, { props: { [ids.eigenaar]: [] } })).rejects.toThrow(/Eigenaar/);

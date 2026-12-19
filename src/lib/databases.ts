@@ -1169,8 +1169,11 @@ export async function updateRow(
   const patchProps = cleanProps(schema, patch.props ?? {});
   if (schema.board) {
     // Rechten op het bord zelf (niet op het item): een gedeeld item maakt je geen beheerder van het bord.
-    const boardAccess = await getPageAccess(user, access.page.parentId!);
-    const perms = await itemPerms(user, access.page.parentId!, schema, boardAccess.level);
+    const boardId = access.page.parentId!;
+    const known = access.itemBoard?.id === boardId ? access.itemBoard : undefined;
+    const level = known?.level ?? (await getPageAccess(user, boardId)).level;
+    if (!can.read(level)) throw new AccessError();
+    const perms = known?.perms ?? await itemPerms(user, boardId, schema, level);
     asAccessError(() => checkItemChange(schema, perms, patchProps, groupOf(schema, access.page.props as Props | null)));
   }
   await checkRelations(user, schema, patchProps);

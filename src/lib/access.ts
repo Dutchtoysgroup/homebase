@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, isNotNull, ne, or, sql } from "dri
 import { db } from "@/db";
 import { boardRules, effectivePageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
-import { groupOf, isBoard, resolveBoardPerms, type BoardRule } from "./board-model";
+import { groupOf, isBoard, NO_LIMITS, resolveBoardPerms, type BoardPerms, type BoardRule } from "./board-model";
 import { API_BLOCKED_MESSAGE, viaApi } from "./api-scope";
 
 export class AccessError extends Error {
@@ -229,6 +229,8 @@ export interface PageAccess {
   level: Level;
   /** Toegang via de ruimte zelf (eigen privé-ruimte of lid), dus ook tot alle bovenliggende pagina's. */
   viaSpace: boolean;
+  /** Alleen op de server, voor een item direct onder een bord in de wortel van dezelfde ruimte. */
+  itemBoard?: { id: string; level: Level; perms: BoardPerms };
 }
 
 /**
@@ -293,20 +295,26 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
   const viaSpace = can.read(resolveAccess({ ...spaceInput, grants: [] }).level);
 
   // Een item op een bord (of een pagina daaronder): groepen kunnen afgeschermd zijn (src/lib/board-model.ts).
+  let itemBoard: PageAccess["itemBoard"];
   const i = chain.findIndex((p, n) => p.kind === "row" && chain[n + 1]?.kind === "database" && isBoard(chain[n + 1].dbSchema));
   if (i >= 0) {
     const board = chain[i + 1]!;
     const boardIds = new Set(chain.slice(i + 1).map((p) => p.id));
     const boardLevel = resolveAccess({ ...spaceInput, grants: grantRows.filter((g) => boardIds.has(g.pageId)).map((g) => g.level) }).level;
+    // Een genest bord kan zelf onder een afgeschermd item hangen. Controleer
+    // het dan apart. Een deling op het item telt nooit mee voor het bord.
+    const rootBoard = i === 0 && !board.parentId && page.spaceId === board.spaceId;
+    let perms = NO_LIMITS;
     if (!can.manage(boardLevel)) {
-      const perms = resolveBoardPerms(await loadBoardRules(board.id, "group"), user.id, false);
+      perms = resolveBoardPerms(await loadBoardRules(board.id, rootBoard ? undefined : "group"), user.id, false);
       const group = groupOf(board.dbSchema as never, chain[i]!.props as never);
       if (group && perms.hiddenGroups.has(group)) throw new AccessError();
       if (group && perms.readOnlyGroups.has(group) && can.edit(result.level)) result.level = "comment";
     }
+    if (rootBoard) itemBoard = { id: board.id, level: boardLevel, perms };
   }
 
-  return { page, space, ancestors: chain.slice(1).reverse(), ...result, viaSpace };
+  return { page, space, ancestors: chain.slice(1).reverse(), ...result, viaSpace, ...(itemBoard && { itemBoard }) };
 }
 
 /**
