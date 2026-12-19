@@ -1,6 +1,6 @@
 # Oplevering: Inbox naar nul (vlaggenschip 1, Labs)
 
-Stand: 19 december 2026, versie 1.68.0. Achter de Labs-flag `inbox-naar-nul`; wie de flag niet heeft, ziet de
+Stand: 19 december 2026, versie 1.68.1. Achter de Labs-flag `inbox-naar-nul`; wie de flag niet heeft, ziet de
 huidige Inbox. Visie en scenario: `docs/ux-visie.md` 4.1.
 
 ## Wat er is
@@ -25,20 +25,22 @@ huidige Inbox. Visie en scenario: `docs/ux-visie.md` 4.1.
 ## M4-meting
 
 Zelfde demodata (Sanne, 10 ongelezen meldingen = 8 items), opnieuw te draaien met
-`bash scripts/ux-meting/inbox.sh <oud|toetsen|muis> [breedte] [hoogte]`. In de nieuwe Inbox doet het scenario meer
+`bash scripts/ux-meting/inbox.sh <oud|toetsen|muis> [breedte] [hoogte]` (ververst de demodata en haalt de
+demoherinneringen weg, zodat elke meting met dezelfde meldingen begint). In de nieuwe Inbox doet het scenario meer
 dan alleen gelezen zetten: één antwoord, één keer later, één keer openen in het zijpaneel, de rest afhandelen.
 
-| Meting | Toetsen | Klikken | Getypt | Tijd | Focus op `body` | CLS zonder eigen invoer |
-|---|---|---|---|---|---|---|
-| Oud, toetsenbord, 1440 | 112 | 0 | 18 | 11,2 s | 1× | 0 |
-| **Nieuw, toetsenbord, 1440** | **12** | 0 | 18 | 5,8 s | 0× | 0 |
-| Nieuw, alleen muis, 1440 | 0 | 10 | 18 | 3,4 s | 0× | 0 |
-| Oud, toetsenbord, 390 | 54 | 0 | 18 | 7,2 s | 1× | 0 |
-| **Nieuw, toetsenbord, 390** | **12** | 0 | 18 | 5,7 s | 0× | 0 |
-| Nieuw, aantikken, 390 | 0 | 12 | 18 | 3,7 s | 0× | 0 |
+| Meting | Toetsen | Klikken | Getypt | Tijd | Focus op `body` | CLS (officieel) | Ruwe verschuiving |
+|---|---|---|---|---|---|---|---|
+| Oud, toetsenbord, 1440 | 112 | 0 | 18 | 11,1 s | 1× | 0 | 0,037 |
+| **Nieuw, toetsenbord, 1440** | **12** | 0 | 18 | 5,8 s | 0× | 0 | 0,061 |
+| Nieuw, alleen muis, 1440 | 0 | 10 | 18 | 4,0 s | 0× | 0 | 0,001 |
+| Oud, toetsenbord, 390 | 54 | 0 | 18 | 7,2 s | 1× | 0 | 0,119 |
+| **Nieuw, toetsenbord, 390** | **12** | 0 | 18 | 5,6 s | 0× | 0 | 0,345 |
+| Nieuw, aantikken, 390 | 0 | 12 | 18 | 3,9 s | 0× | 0 | 0,018 |
 
 Tijden zijn van een script, niet van een mens; ze laten de verhouding zien. In de audit (1.65) kostte de oude Inbox
-87 toetsaanslagen voor 7 meldingen.
+87 toetsaanslagen voor 7 meldingen. "CLS (officieel)" laat verschuivingen vlak na je eigen invoer weg, zoals Google
+dat doet; "ruwe verschuiving" telt alles wat Chrome meldt. Wat daar nog staat, zie hieronder.
 
 ## Muiscontrole (spelregel "de muis verliest nooit iets")
 
@@ -48,11 +50,20 @@ staan ook in het menu ⋯, met de sneltoets ernaast. Ongedaan maken staat als kn
 
 ## Wat werkte en wat niet
 
-- Werkt: van 112 naar 12 toetsen, focus valt nooit meer weg, en na nul staat de focus op "Alles afgehandeld".
-- Eerlijk: het inklappen van een afgehandelde regel schuift de regels eronder omhoog. Dat is bedoelde beweging
-  direct na je eigen actie (CLS zonder recente invoer is 0), maar opgeteld is het 0,17 op 1440 en 0,62 op 390. Als
-  het in gebruik onrustig voelt, kan de regel eerst vervagen en pas daarna inklappen.
-- De tabs passen op 390 niet naast elkaar en schuiven horizontaal (zoals in de oude Inbox).
-- De nieuwe Inbox is breder dan de oude (de kolom begint verder links), om plaats en tijd op één regel te houden.
-- Te doen telt items, de bel telt meldingen; bij 8 items kan de bel dus 10 zeggen.
-- "Later" werkt alleen op open meldingen; een afgehandelde melding zet je eerst terug naar Te doen.
+- Werkt: van 112 naar 12 toetsen, de focus valt nooit meer weg, en na nul staat de focus op "Alles afgehandeld".
+- Opgelost in 1.68.1:
+  - **Beweging.** Een afgehandelde regel vervaagt op zijn plek; daarna glijden de regels eronder omhoog met een
+    transform, in plaats van dat de regel inklapt en alles meeschuift. Hetzelfde bij ongedaan maken en bij het
+    openen en sluiten van een antwoordveld; de nul-staat glijdt mee. Met "minder beweging" aan gebeurt het zonder
+    animatie. De ruwe verschuiving met de muis ging van 0,17 naar 0,001 (1440) en van 0,52 naar 0,018 (390).
+  - **Tabs op 390.** Twee rijen die allebei passen: de weergaven (Te doen, Later, Afgehandeld) en de filters.
+  - **Breedte.** De Inbox staat op hetzelfde raster als Borden (1032 px): beide zijn lijsten met kolommen. Is de
+    kolom smaller dan 860 px (bijvoorbeeld met de zijbalk breed), dan staat het bord in de samenvatting.
+  - **Bel en Te doen.** Met de flag telt de bel (en het icoon van de desktop-app) items, net als Te doen.
+  - **Later vanuit Afgehandeld.** Kan nu ook: de nieuwste melding van het item gaat op later, zoals "Terug naar Te
+    doen" ook de nieuwste terugzet. Ook via de API (`update_notification`, `mark_notifications_read`).
+- Nog eerlijk te melden: open je een antwoordveld binnen een derde seconde nadat je een andere regel afhandelde
+  (het toetsenbordscenario doet dat), dan telt Chrome het omlaag glijden één keer als verschuiving (0,06 op 1440,
+  0,35 op 390). Op het scherm glijdt het soepel, en in de officiële CLS telt het niet mee (direct na je eigen
+  toets). De rest van de ruwe verschuiving op 390 komt van de meldingen onderin die op elkaar stapelen (Ongedaan
+  maken), een onderdeel van de hele app.
