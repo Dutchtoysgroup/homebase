@@ -296,16 +296,21 @@ function parseSchema(page: { kind: string; dbSchema: unknown }): DbSchema {
   return dbSchemaSchema.parse(page.dbSchema);
 }
 
+type BoardSource = RelatedDb & { canManage: boolean; linkedRows: Row[] };
+
 /** Borden samen ophalen zonder de extra gegevens voor een bewerkbare tabel, zoals
  * reacties, tijdregistratie en automatiseringen. Alleen toegankelijke bronnen gaan mee. */
 async function boardSources(user: CurrentUser, ids: string[], lazyArchive: boolean) {
-  const result = new Map<string, RelatedDb & { canManage: boolean }>();
+  const result = new Map<string, BoardSource>();
   if (!ids.length) return result;
   const [scopes, titles] = await Promise.all([
     databaseScopes(user, ids),
     db.select({ id: pages.id, title: pages.title }).from(pages).where(and(inArray(pages.id, ids), isNull(pages.deletedAt))),
   ]);
-  const allowed = titles.filter(t => scopes.has(t.id));
+  const allowed = titles.flatMap(({ id, title }) => {
+    const scope = scopes.get(id);
+    return scope ? [{ id, title, ...scope, visible: redactSchema(scope.schema, scope.perms) }] : [];
+  });
   if (!allowed.length) return result;
   const raw = await db.select({ ...rowColumns, databaseId: pages.parentId }).from(pages)
     .where(and(inArray(pages.parentId, allowed.map(t => t.id)), eq(pages.kind, "row"), isNull(pages.deletedAt)))
@@ -319,14 +324,16 @@ async function boardSources(user: CurrentUser, ids: string[], lazyArchive: boole
     if (!list) byId.set(id, (list = []));
     list.push(toRow(row));
   }
-  for (const { id, title } of allowed) {
-    const { level, schema: full, perms } = scopes.get(id)!;
-    const schema = redactSchema(full, perms);
+  const linked = lazyArchive && new Set(allowed.flatMap(d => relatedIds(d.visible, d.id).map(key => key.toLowerCase())));
+  for (const { id, title, level, schema: full, visible: schema, perms } of allowed) {
     const all = byId.get(id) ?? [];
     const skip = skippedGroups(full, { lazyArchive });
     const groupFor = skip.size ? groupResolver(full, id, new Map(all.map(r => [r.id, r.props]))) : null;
     const rows = redactRows(groupFor ? all.filter(r => !skip.has(groupFor(r.props))) : all, full, perms);
-    result.set(id, { id, title, schema, rows, canCreate: can.edit(level), canManage: can.manage(level) });
+    // Een blok slaat gesloten archiefgroepen over. Een relatie naar hetzelfde bord
+    // heeft ook de zichtbare rijen in die groepen nodig.
+    const linkedRows = groupFor && linked && linked.has(id) ? redactRows(all, full, perms) : rows;
+    result.set(id, { id, title, schema, rows, linkedRows, canCreate: can.edit(level), canManage: can.manage(level) });
   }
   return result;
 }
@@ -344,7 +351,12 @@ export async function getBlockDatabases(user: CurrentUser, ids: string[]): Promi
     import("./away").then(m => m.activePeopleCached()),
   ]);
   const linked = [...new Set([...sources.values()].flatMap(d => relatedIds(d.schema, d.id)))];
-  const references = await getDatabaseRows(user, linked);
+  const asked = new Set(ids.map(id => id.toLowerCase()));
+  const references = await getDatabaseRows(user, linked.filter(id => !asked.has(id.toLowerCase())));
+  for (const key of linked) {
+    const source = sources.get(key.toLowerCase());
+    if (source) references[key] = asRelated(key, source);
+  }
   return [...sources.values()].map(({ id, title, schema, rows, canCreate, canManage }) => {
     const related: Record<string, RelatedDb> = {};
     for (const key of relatedIds(schema, id)) {
@@ -355,6 +367,10 @@ export async function getBlockDatabases(user: CurrentUser, ids: string[]): Promi
   });
 }
 
+function asRelated(id: string, source: BoardSource): RelatedDb {
+  return { id, title: source.title, schema: source.schema, rows: source.linkedRows, canCreate: source.canCreate };
+}
+
 /** Lees alleen schema en rijen voor gerelateerde borden en notitielijsten.
  * Een ontbrekende of afgeschermde bron krijgt geen titel of rijen in het antwoord. */
 export async function getDatabaseRows(user: CurrentUser, ids: string[]): Promise<Record<string, RelatedDb>> {
@@ -363,7 +379,7 @@ export async function getDatabaseRows(user: CurrentUser, ids: string[]): Promise
   const related: Record<string, RelatedDb> = {};
   for (const id of ids) {
     const source = sources.get(id.toLowerCase());
-    if (source) related[id] = { id, title: source.title, schema: source.schema, rows: source.rows, canCreate: source.canCreate };
+    if (source) related[id] = asRelated(id, source);
   }
   return related;
 }

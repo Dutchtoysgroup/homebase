@@ -77,6 +77,29 @@ describe("archiefgroepen (R5)", () => {
     expect(opened.rows).toHaveLength(4);
   });
 
+  it("gebruikt de volledige, toegestane rijenset voor een relatie naar een geopend bord", async () => {
+    const space = (await getSidebar(eva)).privateSpace!.space.id;
+    const { id } = await createDatabase(eva, { spaceId: space }, { title: "Takenoverzicht", template: "bord" });
+    const overview = (await getDatabase(eva, id)).schema;
+    await saveSchema(eva, id, { ...overview, properties: [
+      ...overview.properties,
+      { id: "bron", name: "Bron", type: "relation", relation: { databaseId: boardId } },
+    ] }, overview);
+    await sharePage(eva, id, tom.id, "read");
+    const overviewFor = async (user: CurrentUser) => {
+      const blocks = await getBlockDatabases(user, [id, boardId]);
+      expect(blocks.find(b => b.id === boardId)!.rows.map(r => r.title)).toEqual(["Lopend"]);
+      return blocks.find(b => b.id === id)!.related[boardId]!.rows;
+    };
+    expect(await overviewFor(eva)).toEqual((await getDatabase(eva, boardId)).rows);
+    await setBoardRule(eva, boardId, { targetType: "group", targetId: ids.klaar, viewers: [eva.id], editors: null });
+    try {
+      expect(await overviewFor(tom)).toEqual((await getDatabase(tom, boardId)).rows);
+    } finally {
+      await setBoardRule(eva, boardId, { targetType: "group", targetId: ids.klaar, viewers: null, editors: null });
+    }
+  });
+
   it("een groep die je niet mag zien, geeft niets", async () => {
     await setBoardRule(eva, boardId, { targetType: "group", targetId: ids.klaar, viewers: [eva.id], editors: null });
     expect((await getGroupRows(tom, boardId, ids.klaar)).rows).toEqual([]);
