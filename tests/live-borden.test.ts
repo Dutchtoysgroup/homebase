@@ -82,6 +82,10 @@ describe("archiefgroepen (R5)", () => {
     expect((await getGroupRows(tom, boardId, ids.klaar)).rows).toEqual([]);
     const lazy = await getDatabase(tom, boardId, { lazyArchive: true });
     expect(lazy.board?.archived).toEqual({});
+    const delta = await getDatabaseChanges(tom, boardId, lazy.cursor!, { lazyArchive: true });
+    expect(delta.archived).toEqual({});
+    expect(delta.total).toBe(lazy.rows.length);
+    expect(delta.rows.some(r => r.id === sub)).toBe(false);
     await setBoardRule(eva, boardId, { targetType: "group", targetId: ids.klaar, viewers: null, editors: null });
   });
 
@@ -108,6 +112,9 @@ describe("archiefgroepen (R5)", () => {
       const current = await getDatabase(eva, id, { lazyArchive: true });
       expect(current.rows.map(r => r.id)).toEqual([child.id, second.id]);
       expect(current.board?.archived).toEqual({ [archive.id]: 0 });
+      const delta = await getDatabaseChanges(eva, id, current.cursor!, { lazyArchive: true });
+      expect(delta.total).toBe(2);
+      expect(delta.archived).toEqual(current.board?.archived);
     }
   });
 });

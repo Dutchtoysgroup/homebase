@@ -1,7 +1,6 @@
 import "server-only";
 import { t } from "./teksten";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, asc, desc, eq, inArray, isNull, notInArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
@@ -99,7 +98,7 @@ function skippedGroups(schema: DbSchema, opts: LoadOptions): Set<string> {
 /**
  * Bij welke groep een rij hoort voor archiefgroepen (R5): een subitem hoort bij de groep van zijn hoofditem, ook als
  * hij zelf (nog) in een andere groep staat. Zo gaan subitems mee in en uit het archief. `known`: de rijen van het bord
- * (props per id) waar de hoofditems in staan. Moet hetzelfde rekenen als de SQL in groupCounts.
+ * (props per id) waar de hoofditems in staan. Moet hetzelfde rekenen als de SQL in rowGroups.
  */
 function groupResolver(schema: DbSchema, databaseId: string, known: Map<string, Props | null | undefined>) {
   const gp = schema.board?.groupProperty;
@@ -114,81 +113,56 @@ function groupResolver(schema: DbSchema, databaseId: string, known: Map<string, 
   };
 }
 
-const hoofditem = alias(pages, "hoofditem");
-
 /** Dezelfde voorrang als groupResolver. Koppel alleen aan een actief hoofditem
  * op dit bord. Een oude of ongeldige verwijzing valt terug op de eigen groep. */
 function rowGroups(databaseId: string, schema: DbSchema) {
   const gp = schema.board!.groupProperty;
   const sub = subitemProperty(schema, databaseId);
-  const value = (props: typeof pages.props | typeof hoofditem.props) =>
+  const value = (props: SQL) =>
     sql`CASE WHEN jsonb_typeof(${props} -> ${gp}) = 'string' THEN ${props} ->> ${gp} END`;
-  const own = value(pages.props);
-  const ref = sub && sql`${pages.props} -> ${sub.id}`;
-  const join = ref && and(
-    eq(hoofditem.parentId, databaseId), eq(hoofditem.kind, "row"), isNull(hoofditem.deletedAt),
-    sql`jsonb_typeof(${ref}) = 'array' AND jsonb_typeof(${ref} -> 0) = 'string'`,
-    sql`${hoofditem.id}::text = ${ref} ->> 0`,
-  );
-  const group = join ? sql<string>`coalesce(${value(hoofditem.props)}, ${own}, '')` : sql<string>`coalesce(${own}, '')`;
-  return { group, join };
+  const own = sql<string>`coalesce(${value(sql`pages.props`)}, '')`;
+  const ref = sub && sql`pages.props -> ${sub.id}`;
+  // Zoek alleen voor echte subitems een ouder op via de primaire sleutel.
+  // Houd de controle op het bord in de projectie, zodat ook een net gevuld
+  // bord geen herhaalde scans op parent_id veroorzaakt.
+  const group = ref ? sql<string>`coalesce(CASE WHEN jsonb_typeof(${ref}) = 'array'
+    AND (${ref} ->> 0) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    THEN (SELECT CASE WHEN h.parent_id = ${databaseId} AND h.kind = 'row' AND h.deleted_at IS NULL
+      THEN ${value(sql`h.props`)} END FROM ${pages} h WHERE h.id = (${ref} ->> 0)::uuid)
+    END, ${own})` : own;
+  const isSubitem = ref
+    ? sql<boolean>`coalesce(jsonb_typeof(${ref}) = 'array' AND ${ref} -> 0 IS NOT NULL, false)`
+    : sql<boolean>`false`;
+  return { group, isSubitem, own };
 }
 
-type GroupIndex = Map<string, Props | null> | { group: string | null; n: number }[];
-
-/** Zonder subitems volstaat één aantal per groep. Anders hebben we de groep van elk
- * hoofditem nodig om ook zijn subitems buiten beeld te houden als hij in het archief staat. */
-async function rowIndex(databaseId: string, schema: DbSchema): Promise<GroupIndex> {
-  const gp = schema.board?.groupProperty;
-  const sub = subitemProperty(schema, databaseId);
-  const active = and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt));
-  if (gp && !sub) {
-    return db.select({ group: sql<string | null>`${pages.props} ->> ${gp}`, n: sql<number>`count(*)::int` })
-      .from(pages).where(active).groupBy(sql`1`);
-  }
-  const found = await db
-    .select({
-      id: pages.id,
-      g: gp ? sql<string | null>`${pages.props} ->> ${gp}` : sql<string | null>`NULL`,
-      p: sub ? sql<string | null>`${pages.props} -> ${sub.id} ->> 0` : sql<string | null>`NULL`,
-    })
-    .from(pages)
-    .where(active);
-  return new Map(
-    found.map((r) => {
-      const props: Props = {};
-      if (gp && r.g !== null) props[gp] = r.g;
-      if (sub && r.p !== null) props[sub.id] = [r.p];
-      return [r.id, props];
-    }),
-  );
-}
-
-/**
- * Tellen wat de browser hoort te hebben (R5): `total` = de rijen die je ziet buiten de dichte archiefgroepen (precies
- * wat getDatabase meestuurt), `archived` = het aantal per dichte archiefgroep.
- */
-function tally(schema: DbSchema, databaseId: string, perms: BoardPerms, skip: Set<string>, index: GroupIndex) {
-  const groupFor = groupResolver(schema, databaseId, Array.isArray(index) ? new Map() : index);
-  // Het aantal bij een dichte groep telt alleen items, net als een open groep (subitems staan onder hun item).
-  const sub = subitemProperty(schema, databaseId);
-  const isSubitem = (props: Props | null) => Boolean(sub && Array.isArray(props?.[sub.id]) && (props[sub.id] as unknown[]).length);
-  let total = 0;
+function archiveCounts(skip: Set<string>, perms: BoardPerms, counts: Record<string, number>) {
   const archived: Record<string, number> = {};
-  for (const g of skip) if (perms.manage || !perms.hiddenGroups.has(g)) archived[g] = 0;
-  const count = (props: Props | null, n: number) => {
-    if (!canSeeRow(schema, perms, props)) return;
-    const g = groupFor(props);
-    if (!skip.has(g)) total += n;
-    else if (g in archived && !isSubitem(props)) archived[g] += n;
-  };
-  if (Array.isArray(index)) {
-    const gp = schema.board!.groupProperty;
-    for (const { group, n } of index) count(group === null ? null : { [gp]: group }, n);
-  } else {
-    for (const props of index.values()) count(props, 1);
+  for (const id of skip) if (perms.manage || !perms.hiddenGroups.has(id)) archived[id] = Object.hasOwn(counts, id) ? counts[id] : 0;
+  return archived;
+}
+
+/** De eigen groep bepaalt de rechten, de groep van het hoofditem het archief.
+ * We tellen per combinatie, zodat ook met subitems geen lijst met alle rijen nodig is. */
+async function tally(schema: DbSchema, databaseId: string, perms: BoardPerms, skip: Set<string>) {
+  const { group, isSubitem, own } = rowGroups(databaseId, schema);
+  const query = db.select({
+    own,
+    archive: skip.size ? group : own,
+    n: sql<number>`count(*)::int`,
+    top: sql<number>`count(*) FILTER (WHERE NOT ${isSubitem})::int`,
+  }).from(pages);
+  const counts = await query
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+    .groupBy(sql`1, 2`);
+  let total = 0;
+  const archived = archiveCounts(skip, perms, {});
+  for (const row of counts) {
+    if (!canSeeRow(schema, perms, { [schema.board!.groupProperty]: row.own })) continue;
+    if (!skip.has(row.archive)) total += row.n;
+    else if (Object.hasOwn(archived, row.archive)) archived[row.archive] += row.top;
   }
-  return { total, archived, groupFor };
+  return { total, archived };
 }
 
 /** Zoveel tekens van de inhoud per notitie in de lijst. */
@@ -292,36 +266,23 @@ function toRow(r: { id: string; title: string; props: unknown; createdAt: Date; 
   };
 }
 
-async function rowsOf(databaseId: string, filter?: { schema: DbSchema; groupId: string }) {
-  const groups = filter && rowGroups(databaseId, filter.schema);
-  const query = db.select(rowColumns).from(pages);
-  return (groups?.join ? query.leftJoin(hoofditem, groups.join) : query)
-    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt),
-      groups && filter ? eq(groups.group, filter.groupId) : undefined))
-    .orderBy(asc(pages.position), asc(pages.createdAt));
-}
+const previewText = sql<string>`left(regexp_replace(${pages.searchText}, '\\s+', ' ', 'g'), ${PREVIEW_CHARS})`;
 
-async function rowsWithPreviewsOf(databaseId: string) {
-  return db
-    .select({
-      ...rowColumns,
-      preview: sql<string>`left(regexp_replace(${pages.searchText}, '\\s+', ' ', 'g'), ${PREVIEW_CHARS})`,
-    })
-    .from(pages)
-    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+type ArchiveFilter = { schema: DbSchema } & ({ groupId: string } | { skip: Set<string> });
+async function rowsOf(databaseId: string, filter?: ArchiveFilter, previews = false) {
+  const groups = filter && rowGroups(databaseId, filter.schema);
+  const condition = groups && filter && ("skip" in filter
+    ? notInArray(groups.group, [...filter.skip])
+    : eq(groups.group, filter.groupId));
+  const query = db.select({ ...rowColumns, ...(previews ? { preview: previewText } : {}) }).from(pages);
+  return query
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt), condition))
     .orderBy(asc(pages.position), asc(pages.createdAt));
 }
 
 function parseSchema(page: { kind: string; dbSchema: unknown }): DbSchema {
   if (page.kind !== "database") throw new AccessError("Dit is geen bord.");
   return dbSchemaSchema.parse(page.dbSchema);
-}
-
-/** Dezelfde archief- en rechtenfilter voor het bord, gekoppelde bronnen en dashboardblokken. */
-function visibleRows(databaseId: string, fullSchema: DbSchema, perms: BoardPerms, skip: Set<string>, everyRow: Row[]) {
-  const counted = skip.size ? tally(fullSchema, databaseId, perms, skip, new Map(everyRow.map((r) => [r.id, r.props]))) : null;
-  const allRows = counted ? everyRow.filter((r) => !skip.has(counted.groupFor(r.props))) : everyRow;
-  return { rows: redactRows(allRows, fullSchema, perms), counted };
 }
 
 /** Borden samen ophalen zonder de extra gegevens voor een bewerkbare tabel, zoals
@@ -350,7 +311,10 @@ async function boardSources(user: CurrentUser, ids: string[], lazyArchive: boole
   for (const { id, title } of allowed) {
     const { level, schema: full, perms } = scopes.get(id)!;
     const schema = redactSchema(full, perms);
-    const { rows } = visibleRows(id, full, perms, skippedGroups(full, { lazyArchive }), byId.get(id) ?? []);
+    const all = byId.get(id) ?? [];
+    const skip = skippedGroups(full, { lazyArchive });
+    const groupFor = skip.size ? groupResolver(full, id, new Map(all.map(r => [r.id, r.props]))) : null;
+    const rows = redactRows(groupFor ? all.filter(r => !skip.has(groupFor(r.props))) : all, full, perms);
     result.set(id, { id, title, schema, rows, canCreate: can.edit(level), canManage: can.manage(level) });
   }
   return result;
@@ -459,11 +423,11 @@ export async function hasDefaultTemplate(user: CurrentUser, databaseId: string):
 export async function notePreviews(user: CurrentUser, databaseId: string): Promise<Record<string, string>> {
   const access = await getPageAccessCached(user, databaseId);
   const fullSchema = parseSchema(access.page);
-  const [{ perms }, found] = await Promise.all([boardPerms(user, databaseId, fullSchema, access.level), rowsWithPreviewsOf(databaseId)]);
+  const [{ perms }, found] = await Promise.all([boardPerms(user, databaseId, fullSchema, access.level), rowsOf(databaseId, undefined, true)]);
   const out: Record<string, string> = {};
   for (const r of found) {
     if (!canSeeRow(fullSchema, perms, r.props as Props | null)) continue;
-    const t = r.preview.trim();
+    const t = r.preview?.trim();
     if (t) out[r.id] = t;
   }
   return out;
@@ -517,12 +481,12 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
   const wantPreviews = Boolean(opts.includePreviews) || fullSchema.views.some((v) => v.type === "ticktick") || isNotesDatabase(access.page.title);
   const hasTime = fullSchema.properties.some((p) => p.type === "timeTracking");
   const table = forView && !!fullSchema.board;
-  const snapshot = makeCursor(databaseId, { viewerId: table ? user.id : undefined });
+  const snapshot = makeCursor(databaseId, { viewerId: table ? user.id : undefined, archive: skip.size ? fullSchema : undefined });
   const rights = boardPerms(user, databaseId, fullSchema, access.level);
   const readable = rights.then(({ perms }) => redactSchema(fullSchema, perms));
   const [stamp, rawRows, people, { perms, rules }, schema, related, rawCommentCounts, rawTime, rawAutomations, tableData] = await Promise.all([
     snapshot,
-    wantPreviews ? rowsWithPreviewsOf(databaseId) : rowsOf(databaseId),
+    rowsOf(databaseId, skip.size ? { schema: fullSchema, skip } : undefined, wantPreviews),
     import("./away").then((m) => m.activePeopleCached()),
     rights,
     readable,
@@ -540,17 +504,16 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
       return { columns, placements };
     }) : undefined,
   ]);
-  const everyRow = rawRows.map(toRow);
-  const { rows, counted } = visibleRows(databaseId, fullSchema, perms, skip, everyRow);
+  const rows = redactRows(rawRows.map(toRow), fullSchema, perms);
   const canEdit = can.edit(access.level) && !access.page.deletedAt;
 
-  const filteredOut = rows.length !== everyRow.length;
-  const visibleIds = filteredOut || wantPreviews ? new Set(rows.map((r) => r.id)) : null;
+  const filteredOut = skip.size > 0 || rows.length !== rawRows.length;
+  const visibleIds = filteredOut ? new Set(rows.map((r) => r.id)) : null;
 
   let previews: Record<string, string> | undefined;
   if (wantPreviews) {
     previews = {};
-    for (const r of rawRows as { id: string; preview?: string }[]) {
+    for (const r of rawRows) {
       if (filteredOut && !visibleIds!.has(r.id)) continue;
       const t = r.preview?.trim();
       if (t) previews[r.id] = t;
@@ -602,7 +565,7 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
             lockedGroups: rules.filter((r) => r.targetType === "group" && !perms.hiddenGroups.has(r.targetId)).map((r) => r.targetId),
             ...(perms.manage ? { rules } : {}),
             ...autoSum,
-            ...(counted ? { archived: counted.archived } : {}),
+            ...(skip.size ? { archived: archiveCounts(skip, perms, stamp.groups ?? {}) } : {}),
           },
         }
       : {}),
@@ -657,7 +620,7 @@ export interface DatabaseChanges {
  * Het tijdstip van de server plus de versie van het schema (changed_at van de database zelf, tot op de microseconde).
  * Een rij die tijdens het ophalen verandert, komt de volgende keer mee door de marge hieronder.
  */
-async function makeCursor(databaseId: string, { viewerId, count }: { viewerId?: string; count?: boolean }) {
+async function makeCursor(databaseId: string, { viewerId, count, archive }: { viewerId?: string; count?: boolean; archive?: DbSchema }) {
   // Twee indexcontroles in de bestaande query. Een bord zonder deze extra's heeft
   // zo geen extra databaseverzoeken en ook geen tweede laadronde na het openen.
   const flags = viewerId ? sql`,
@@ -667,11 +630,22 @@ async function makeCursor(databaseId: string, { viewerId, count }: { viewerId?: 
   // extra retour naar de database als er geen groepen apart geteld hoeven te worden.
   const total = count ? sql`, (SELECT count(*)::int FROM pages
     WHERE parent_id = ${databaseId} AND kind = 'row' AND deleted_at IS NULL) AS total` : sql``;
-  const [r] = await db.execute<{ now: string; schema_at: string | null; has_columns?: boolean; has_links?: boolean; total?: number }>(
+  // Alleen hoofditems tellen op de kop van een dichte archiefgroep. Voor
+  // die telling volstaat de eigen groep en is geen koppeling aan de ouder nodig.
+  let groups = sql``;
+  if (archive) {
+    const { own, isSubitem } = rowGroups(databaseId, archive);
+    groups = sql`, (SELECT jsonb_object_agg(g, n) FROM (
+      SELECT ${own} AS g, count(*)::int AS n FROM ${pages}
+      WHERE parent_id = ${databaseId} AND kind = 'row' AND deleted_at IS NULL AND NOT ${isSubitem}
+      GROUP BY 1
+    ) counts) AS groups`;
+  }
+  const [r] = await db.execute<{ now: string; schema_at: string | null; has_columns?: boolean; has_links?: boolean; total?: number; groups?: Record<string, number> | null }>(
     sql`SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now,
-        (SELECT changed_at::text FROM pages WHERE id = ${databaseId}) AS schema_at${flags}${total}`,
+        (SELECT changed_at::text FROM pages WHERE id = ${databaseId}) AS schema_at${flags}${total}${groups}`,
   );
-  return { cursor: `${r.now}|${r.schema_at ?? ""}`, has_columns: r.has_columns, has_links: r.has_links, total: r.total };
+  return { cursor: `${r.now}|${r.schema_at ?? ""}`, has_columns: r.has_columns, has_links: r.has_links, total: r.total, groups: r.groups };
 }
 
 /** Marge voor transacties die vóór `since` begonnen maar pas later zichtbaar werden. Dubbel ophalen kan geen kwaad. */
@@ -684,12 +658,12 @@ export async function getDatabaseChanges(user: CurrentUser, databaseId: string, 
   const from = new Date(new Date(at).getTime() - CHANGE_OVERLAP_MS);
   if (Number.isNaN(from.getTime())) throw new AccessError("Ongeldig tijdstip.");
   const skip = skippedGroups(fullSchema, opts);
+  const groups = skip.size ? rowGroups(databaseId, fullSchema) : null;
+  const query = db.select({ ...rowColumns, deletedAt: pages.deletedAt, archive: groups?.group ?? sql<string>`''` }).from(pages);
   const [{ cursor, total: active }, { perms }, changed] = await Promise.all([
     makeCursor(databaseId, { count: !skip.size }),
     boardPerms(user, databaseId, fullSchema, access.level),
-    db
-      .select({ ...rowColumns, deletedAt: pages.deletedAt, parentId: pages.parentId })
-      .from(pages)
+    query
       .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), sql`${pages.changedAt} > ${from.toISOString()}`)),
   ]);
   // Het schema (of de titel) veranderde, of de database is weg: dan laadt de browser alles opnieuw.
@@ -697,23 +671,14 @@ export async function getDatabaseChanges(user: CurrentUser, databaseId: string, 
     return { cursor, rows: [], removed: [], total: 0, commentCounts: {}, schemaChanged: true };
   }
   const needsTally = skip.size > 0 || (!perms.manage && perms.hiddenGroups.size > 0);
-  let total: number;
-  let archived: Record<string, number> = {};
-  let groupFor: ((props: Props | null | undefined) => string) | null = null;
-  if (needsTally) {
-    const index = await rowIndex(databaseId, fullSchema);
-    const t = tally(fullSchema, databaseId, perms, skip, index);
-    total = t.total;
-    archived = t.archived;
-    groupFor = t.groupFor;
-  } else {
-    total = active!; // Geen verborgen of overgeslagen groepen.
-  }
+  const { total, archived } = needsTally
+    ? await tally(fullSchema, databaseId, perms, skip)
+    : { total: active!, archived: {} };
   const rows: Row[] = [];
   const removed: string[] = [];
   for (const r of changed) {
     const row = toRow(r);
-    if (r.deletedAt || !canSeeRow(fullSchema, perms, row.props) || (groupFor && skip.has(groupFor(row.props)))) removed.push(row.id);
+    if (r.deletedAt || !canSeeRow(fullSchema, perms, row.props) || skip.has(r.archive)) removed.push(row.id);
     else rows.push(row);
   }
   const visible = redactRows(rows, fullSchema, perms);
