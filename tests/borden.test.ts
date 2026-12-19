@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getDatabaseInfo, getDatabaseSelection, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
+import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getDatabaseInfo, getDatabaseSelection, getRowContext, myTasks, notePreviews, saveSchema, updateRow } from "@/lib/databases";
 import { getBoardRules, setBoardRule } from "@/lib/boards";
+import { writeContent } from "@/lib/api/content";
 import { duplicatePage } from "@/lib/duplicate";
 import { searchPages } from "@/lib/search";
 import { checkItemChange, mergeBoardSchema, redactSchema, resolveBoardPerms, type BoardRule } from "@/lib/board-model";
@@ -125,6 +126,12 @@ describe("borden met rechten (database)", () => {
     const tasks = (await myTasks(liv)).map((t) => t.id);
     expect(tasks).toContain(openItem);
     expect(tasks).not.toContain(secretItem);
+  });
+
+  it("voorvertoningen tonen alleen gevulde notities in zichtbare groepen", async () => {
+    await writeContent(sven, secretItem, { markdown: "Vertrouwelijk", mode: "replace" });
+    expect(await notePreviews(liv, boardId)).toEqual({});
+    expect(await notePreviews(nikki, boardId)).toEqual({ [secretItem]: "Vertrouwelijk" });
   });
 
   it("de itempagina toont geen verborgen kolommen en markeert alleen-lezen kolommen", async () => {

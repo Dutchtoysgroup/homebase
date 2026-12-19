@@ -1,6 +1,6 @@
 import "server-only";
 import { t } from "./teksten";
-import { and, asc, desc, eq, inArray, isNull, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
@@ -12,6 +12,7 @@ import {
   canSeeRow,
   checkItemChange,
   groupOf,
+  groupPropertyOf,
   mergeBoardSchema,
   redactProps,
   redactRows,
@@ -264,6 +265,14 @@ function toRow(r: { id: string; title: string; props: unknown; createdAt: Date; 
 
 const previewText = sql<string>`left(regexp_replace(${pages.searchText}, '\\s+', ' ', 'g'), ${PREVIEW_CHARS})`;
 
+/** Alleen de groepswaarde is nodig voor canSeeRow. Houd het JSON-type intact. */
+function visibilityProps(schema: DbSchema) {
+  const group = groupPropertyOf(schema);
+  return group
+    ? sql<Props>`jsonb_build_object(${group.id}::text, ${pages.props} -> ${group.id}::text)`
+    : sql<null>`null`;
+}
+
 type ArchiveFilter = { schema: DbSchema } & ({ groupId: string } | { skip: Set<string> });
 async function rowsOf(databaseId: string, filter?: ArchiveFilter, previews = false) {
   const groups = filter && rowGroups(databaseId, filter.schema);
@@ -419,10 +428,16 @@ export async function hasDefaultTemplate(user: CurrentUser, databaseId: string):
 export async function notePreviews(user: CurrentUser, databaseId: string): Promise<Record<string, string>> {
   const access = await getPageAccessCached(user, databaseId);
   const fullSchema = parseSchema(access.page);
-  const [{ perms }, found] = await Promise.all([boardPerms(user, databaseId, fullSchema, access.level), rowsOf(databaseId, undefined, true)]);
+  const [{ perms }, found] = await Promise.all([
+    boardPerms(user, databaseId, fullSchema, access.level),
+    db.select({ id: pages.id, props: visibilityProps(fullSchema), preview: previewText })
+      .from(pages)
+      .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt), ne(pages.searchText, "")))
+      .orderBy(asc(pages.position), asc(pages.createdAt)),
+  ]);
   const out: Record<string, string> = {};
   for (const r of found) {
-    if (!canSeeRow(fullSchema, perms, r.props as Props | null)) continue;
+    if (!canSeeRow(fullSchema, perms, r.props)) continue;
     const t = r.preview?.trim();
     if (t) out[r.id] = t;
   }
@@ -1106,12 +1121,12 @@ export async function deletedRows(user: CurrentUser, databaseId: string) {
   const schema = parseSchema(access.page);
   const { perms } = await boardPerms(user, databaseId, schema, access.level);
   const rows = await db
-    .select({ id: pages.id, title: pages.title, deletedAt: pages.deletedAt, props: pages.props })
+    .select({ id: pages.id, title: pages.title, deletedAt: pages.deletedAt, props: visibilityProps(schema) })
     .from(pages)
     .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), sql`${pages.deletedAt} IS NOT NULL`))
     .orderBy(sql`${pages.deletedAt} DESC`)
     .limit(200);
-  return rows.filter((r) => canSeeRow(schema, perms, r.props as Props | null)).map(({ props: _p, ...r }) => r);
+  return rows.filter((r) => canSeeRow(schema, perms, r.props)).map(({ props: _p, ...r }) => r);
 }
 
 /** Rij terugzetten: bewerkrechten op de database volstaan, net als bij verwijderen. */
