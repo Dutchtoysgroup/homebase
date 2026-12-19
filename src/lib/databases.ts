@@ -48,6 +48,7 @@ import {
   completedPatch,
 } from "./db-model";
 import { dbSchemaSchema } from "./db-validation";
+import { compactTitle, MIN_TITLE_CHARS, similarTitles } from "./similar-titles";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
 import type { RelatedDb } from "./db-compute";
 
@@ -96,6 +97,12 @@ function skippedGroups(schema: DbSchema, opts: LoadOptions): Set<string> {
   return new Set((gp?.options ?? []).filter((o) => o.archive && !loaded.has(o.id)).map((o) => o.id));
 }
 
+function hasParent(ref: SQL | null) {
+  return ref
+    ? sql<boolean>`coalesce(jsonb_typeof(${ref}) = 'array' AND ${ref} -> 0 IS NOT NULL, false)`
+    : sql<boolean>`false`;
+}
+
 /** Een subitem volgt voor het archief de groep van zijn hoofditem, ook als het
  * zelf bij een andere groep staat. Koppel alleen aan een actief hoofditem op
  * dit bord. Een oude of ongeldige verwijzing valt terug op de eigen groep. */
@@ -114,10 +121,7 @@ function rowGroups(databaseId: string, schema: DbSchema) {
     THEN (SELECT CASE WHEN h.parent_id = ${databaseId} AND h.kind = 'row' AND h.deleted_at IS NULL
       THEN ${value(sql`h.props`)} END FROM ${pages} h WHERE h.id = (${ref} ->> 0)::uuid)
     END, ${own})` : own;
-  const isSubitem = ref
-    ? sql<boolean>`coalesce(jsonb_typeof(${ref}) = 'array' AND ${ref} -> 0 IS NOT NULL, false)`
-    : sql<boolean>`false`;
-  return { group, isSubitem, own };
+  return { group, isSubitem: hasParent(ref), own };
 }
 
 function archiveCounts(skip: Set<string>, perms: BoardPerms, counts: Record<string, number>) {
@@ -481,6 +485,25 @@ async function loadDatabaseInfo(user: CurrentUser, databaseId: string) {
 
 export async function getDatabaseInfo(user: CurrentUser, databaseId: string) {
   return (await loadDatabaseInfo(user, databaseId)).info;
+}
+
+/** Na invoer via de API zijn alleen de titels en zichtbare groepen nodig,
+ * ook voor items uit een archiefgroep. Subitems tellen niet mee. */
+export async function getSimilarItems(user: CurrentUser, databaseId: string, row: { id: string; title: string }) {
+  const { info: { schema }, full, perms } = await loadDatabaseInfo(user, databaseId);
+  if (compactTitle(row.title).length < MIN_TITLE_CHARS) return { schema, similar: [] };
+  const sub = subitemProperty(schema, databaseId);
+  const rows = await db.select({ id: pages.id, title: pages.title, props: visibilityProps(full) }).from(pages)
+    .where(and(eq(pages.parentId, databaseId), eq(pages.kind, "row"), isNull(pages.deletedAt), ne(pages.id, row.id),
+      sub ? sql`NOT ${hasParent(sql`${pages.props} -> ${sub.id}`)}` : undefined))
+    .orderBy(asc(pages.position), asc(pages.createdAt));
+  const names = new Map(groupPropertyOf(schema)?.options?.map((o) => [o.id, o.name]));
+  const visible = rows.filter((r) => canSeeRow(full, perms, r.props));
+  const similar = similarTitles(row.title, visible).map(({ id, title, props }) => {
+    const group = names.get(groupOf(schema, props));
+    return { id, title, ...(group ? { group } : {}) };
+  });
+  return { schema, similar };
 }
 
 /** De rij kwam al mee met getPageAccess. Controleer daarnaast de rechten op

@@ -210,6 +210,24 @@ describe("borden met rechten (database)", () => {
 });
 
 describe("borden via de API", () => {
+  it("toont alleen vergelijkbare hoofditems in zichtbare groepen, met de groepsnaam", async () => {
+    const { runTool } = await import("@/lib/api/tools");
+    const { id } = await runTool(sven, "create_database", { template: "bord", title: "Dubbelen" }) as { id: string };
+    const [group] = (await getDatabaseInfo(sven, id)).schema.properties;
+    const [a, b] = group.options!;
+    const task = { title: "Pool StarterKit" };
+    const keep = await createRow(sven, id, { ...task, props: { [group.id]: a.id } });
+    await createRow(sven, id, { ...task, props: { [group.id]: b.id } });
+    const trashed = await createRow(sven, id, task);
+    await deleteRow(sven, trashed.id);
+    const { addSubitem } = await import("@/lib/databases");
+    await addSubitem(sven, keep.id, task);
+    await sharePage(sven, id, liv.id, "edit");
+    await setBoardRule(sven, id, { targetType: "group", targetId: b.id, viewers: [nikki.id], editors: null });
+    const result = await runTool(liv, "add_row", { databaseId: id, title: "Pool Starter Kit" }) as { similar: unknown[] };
+    expect(result.similar).toEqual([{ id: keep.id, title: task.title, group: a.name }]);
+  });
+
   it("schermt een kolom af op naam en collega's op e-mail", async () => {
     const { runTool } = await import("@/lib/api/tools");
     const { id } = (await runTool(sven, "create_database", { template: "bord", title: "API-bord" })) as { id: string };

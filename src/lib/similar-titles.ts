@@ -75,11 +75,12 @@ export function titleSimilarity(a: string, b: string): number {
 }
 
 export const SIMILAR_THRESHOLD = 0.8;
+export const MIN_TITLE_CHARS = 4;
 
 /** De items die op `title` lijken, best passend eerst (hoogstens `limit`). */
 export function similarTitles<T extends SimilarCandidate>(title: string, candidates: T[], limit = 3): (T & { score: number })[] {
   const query = prepare(title);
-  if (query.compact.length < 4) return [];
+  if (query.compact.length < MIN_TITLE_CHARS) return [];
   const matches = [];
   for (const candidate of candidates) {
     const score = similarity(query, prepare(candidate.title), SIMILAR_THRESHOLD);

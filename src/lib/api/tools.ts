@@ -28,7 +28,6 @@ import { t as translate } from "@/lib/teksten";
 import { sortSchema, type Sort } from "@/lib/db-validation";
 import { COLORS, applyView, sortedSubitems, subitemProperty, type Props, type View } from "@/lib/db-model";
 import { canBeRequired, MAX_REQUIRED, missingRequired, requiredColumns, toggleRequired } from "@/lib/required-fields";
-import { similarTitles } from "@/lib/similar-titles";
 import { readContent, writeContent } from "./content";
 import { runViaApi, stripBlocked } from "@/lib/api-scope";
 import { apiBlockedIds } from "@/lib/api-block";
@@ -180,18 +179,8 @@ async function propResolver(databaseId: string, user: CurrentUser, inputs: (Reco
 
 /** Na add_row (1.60): welke verplichte kolommen nog leeg zijn, en welke items er al bijna zo heten. */
 async function newItemHints(user: CurrentUser, databaseId: string, row: { id: string; title: string; props: Props; createdAt: string }) {
-  const data = await dbs.getDatabase(user, databaseId);
-  const missing = missingRequired(data.schema, row).map((c) => c.name);
-  const groupProp = data.schema.board ? data.schema.properties.find((p) => p.id === data.schema.board!.groupProperty) : undefined;
-  const groupName = new Map((groupProp?.options ?? []).map((o) => [o.id, o.name]));
-  const sub = subitemProperty(data.schema, databaseId);
-  const candidates = data.rows
-    .filter((r) => r.id !== row.id && !(sub && Array.isArray(r.props[sub.id]) && (r.props[sub.id] as unknown[]).length))
-    .map((r) => ({ id: r.id, title: r.title }));
-  const similar = similarTitles(row.title, candidates).map((m) => {
-    const g = groupProp ? groupName.get(data.rows.find((r) => r.id === m.id)?.props[groupProp.id] as string) : undefined;
-    return { id: m.id, title: m.title, ...(g ? { group: g } : {}) };
-  });
+  const { schema, similar } = await dbs.getSimilarItems(user, databaseId, row);
+  const missing = missingRequired(schema, row).map((c) => c.name);
   return { ...(missing.length ? { missing } : {}), ...(similar.length ? { similar } : {}) };
 }
 
