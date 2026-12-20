@@ -524,6 +524,43 @@ async function checkForUpdatesInteractive() {
 }
 
 // --- Menu ------------------------------------------------------------------------------------
+
+/**
+ * Bewerk › Herstel en Opnieuw (besluit 48). Vroeger met de rollen "undo" en "redo": die doen alleen de tekst-undo van
+ * het venster, dus buiten een tekstveld gebeurde er niets. Nu vraagt het menu eerst de web-app (preload.ts →
+ * window.homebaseDesktop.onEditCommand): buiten een tekstveld draait die je laatste stap terug. Zegt de web-app nee
+ * (tekstveld, of een web-app zonder die functie), dan stuurt de preload "homebase:edit-native" terug en doet het venster
+ * het zelf. Buiten Homebase (inlogpagina, offline-scherm) meteen het oude gedrag.
+ *
+ * De toets zelf gaat eerst naar de pagina (Ctrl+Z komt daar als keydown aan, ook met de rol "undo"; getest in Electron
+ * 45 op Linux). Op Windows en Linux registreren we de sneltoets daarom niet bij het menu: anders kwam dezelfde aanslag
+ * ook nog via het menu. Op macOS gaat een Cmd-toets die de pagina niet afhandelt naar het menu (zo werkt Cmd+Z in een
+ * tekstveld); de web-app herkent die echo van een aanslag die hij zelf al afhandelde.
+ */
+function editItem(command: "undo" | "redo"): MenuItemConstructorOptions {
+  const mac = process.platform === "darwin";
+  return {
+    label: command === "undo" ? "Herstel" : "Opnieuw",
+    accelerator: command === "undo" ? "CmdOrCtrl+Z" : process.platform === "win32" ? "Control+Y" : "Shift+CmdOrCtrl+Z",
+    registerAccelerator: mac,
+    click: () => sendEdit(command),
+  };
+}
+
+function sendEdit(command: "undo" | "redo") {
+  const contents = BrowserWindow.getFocusedWindow()?.webContents;
+  if (!contents || contents.isDestroyed()) return;
+  if (isInApp(contents.getURL())) contents.send("homebase:edit-command", command);
+  else nativeEdit(contents, command);
+}
+
+function nativeEdit(contents: Electron.WebContents, command: "undo" | "redo") {
+  if (command === "redo") contents.redo();
+  else contents.undo();
+}
+
+ipcMain.on("homebase:edit-native", (e, command: unknown) => nativeEdit(e.sender, command === "redo" ? "redo" : "undo"));
+
 function buildMenu() {
   const mac = process.platform === "darwin";
   const checkItem: MenuItemConstructorOptions = { label: "Controleren op updates…", click: () => void checkForUpdatesInteractive() };
@@ -531,7 +568,7 @@ function buildMenu() {
     ...(mac
       ? [{ label: "Homebase", submenu: [{ role: "about" as const, label: "Over Homebase" }, checkItem, { type: "separator" as const }, { role: "hide" as const, label: "Verberg Homebase" }, { role: "hideOthers" as const, label: "Verberg andere" }, { role: "unhide" as const, label: "Toon alles" }, { type: "separator" as const }, { role: "quit" as const, label: "Stop Homebase" }] }]
       : []),
-    { label: "Bewerk", submenu: [{ role: "undo", label: "Herstel" }, { role: "redo", label: "Opnieuw" }, { type: "separator" }, { role: "cut", label: "Knip" }, { role: "copy", label: "Kopieer" }, { role: "paste", label: "Plak" }, { role: "pasteAndMatchStyle", label: "Plak zonder opmaak" }, { role: "selectAll", label: "Alles selecteren" }] },
+    { label: "Bewerk", submenu: [editItem("undo"), editItem("redo"), { type: "separator" }, { role: "cut", label: "Knip" }, { role: "copy", label: "Kopieer" }, { role: "paste", label: "Plak" }, { role: "pasteAndMatchStyle", label: "Plak zonder opmaak" }, { role: "selectAll", label: "Alles selecteren" }] },
     {
       label: "Ga",
       submenu: [

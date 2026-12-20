@@ -1,14 +1,31 @@
 /**
  * Wat de web-app van de app mag weten en vragen, via window.homebaseDesktop. Niets anders: geen Node, geen bestanden.
  * De web-app gebruikt dit voor de versiemelding en de knop "Nu bijwerken" (src/components/DesktopUpdate.tsx) en om
- * de teller van de meldingen gelijk te houden met het icoon (src/components/NotificationBell.tsx), en om een pagina in
- * een eigen venster te openen (src/components/PageMenu.tsx).
+ * de teller van de meldingen gelijk te houden met het icoon (src/components/NotificationBell.tsx), om een pagina in
+ * een eigen venster te openen (src/components/PageMenu.tsx), en om Bewerk › Herstel door te geven aan de
+ * ongedaan-maken-laag (src/components/UndoLayer.tsx).
  */
 import { contextBridge, ipcRenderer, webFrame } from "electron";
 
 type UpdateState = { status: string; version?: string; percent?: number; message?: string };
 
 const ua = navigator.userAgent.match(/HomebaseDesktop\/([\d.]+)/);
+
+type EditCommand = "undo" | "redo";
+/** Wat de web-app aanmeldde voor Bewerk › Herstel en Opnieuw (besluit 48). Leeg: het oude gedrag. */
+let editHandler: ((command: EditCommand) => unknown) | null = null;
+// Het menu vraagt eerst de web-app; handelt die het niet af (geen functie, of de focus staat in een tekstveld), dan
+// doet het venster het zelf (tekst-undo), zoals vroeger met de rol "undo".
+ipcRenderer.on("homebase:edit-command", (_e, c: unknown) => {
+  const command: EditCommand = c === "redo" ? "redo" : "undo";
+  let handled = false;
+  try {
+    handled = editHandler?.(command) === true;
+  } catch {
+    handled = false;
+  }
+  if (!handled) ipcRenderer.send("homebase:edit-native", command);
+});
 
 contextBridge.exposeInMainWorld("homebaseDesktop", {
   version: ua?.[1] ?? "",
@@ -51,5 +68,12 @@ contextBridge.exposeInMainWorld("homebaseDesktop", {
     };
     ipcRenderer.on("homebase:focus-command", handler);
     return () => ipcRenderer.removeListener("homebase:focus-command", handler);
+  },
+  // Vanaf de versie na 1.69.0: Bewerk › Herstel en Opnieuw. De functie zegt of de web-app het afhandelde (true).
+  onEditCommand: (cb: (command: EditCommand) => unknown) => {
+    editHandler = cb;
+    return () => {
+      if (editHandler === cb) editHandler = null;
+    };
   },
 });
