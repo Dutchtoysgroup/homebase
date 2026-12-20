@@ -1,0 +1,2 @@
+ALTER TABLE "app_homebase"."item_activity" ADD COLUMN "batch_id" uuid;--> statement-breakpoint
+CREATE INDEX "item_activity_batch_idx" ON "app_homebase"."item_activity" USING btree ("batch_id") WHERE "app_homebase"."item_activity"."batch_id" IS NOT NULL;

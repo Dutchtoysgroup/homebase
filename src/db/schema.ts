@@ -887,8 +887,17 @@ export const itemActivity = app.table(
     after: jsonb("after"),
     via: text("via"),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Besluit 13: regels van één bulkactie (bulk aanpassen, archiveren of verwijderen, plakken, een item met subitems)
+     * delen dit kenmerk, zodat ze ook na herladen en via de API in één stap terug kunnen. Leeg = een losse wijziging.
+     */
+    batchId: uuid("batch_id"),
   },
-  (t) => [index("item_activity_row_idx").on(t.rowId, t.at.desc()), index("item_activity_db_idx").on(t.databaseId, t.at.desc())],
+  (t) => [
+    index("item_activity_row_idx").on(t.rowId, t.at.desc()),
+    index("item_activity_db_idx").on(t.databaseId, t.at.desc()),
+    index("item_activity_batch_idx").on(t.batchId).where(sql`${t.batchId} IS NOT NULL`),
+  ],
 );
 
 /**
