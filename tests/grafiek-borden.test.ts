@@ -54,6 +54,24 @@ describe("grafiek over borden (puur)", () => {
     expect(boardsWithout([A, B, C], cfg)).toEqual(["Notities"]);
   });
 
+  it("telt bij statusgroepen alleen hoofditems en houdt nul en ontbrekende getallen uit elkaar", () => {
+    const schema = {
+      ...schemaA,
+      properties: [
+        { id: "parent", name: "Hoofditem", type: "relation", subitems: true, relation: { databaseId: A.id } },
+        { ...status("sub", [["a1", "Klaar", "done"]]), level: "subitem" },
+        ...schemaA.properties,
+      ],
+    } as DbSchema;
+    const rows = [
+      row("p", { sa: "a1", ua: 0 }), row("q", { sa: "a1", ua: 8 }), row("r", { sa: "a1" }),
+      row("s", { sub: "a1", ua: 50, parent: ["p"] }), row("t", { ua: 1 }),
+    ];
+    const result = chartData(rows, schema, { groupBy: BY_STATUS_GROUP, metric: "avg:ua", onlyOpen: false });
+    expect(result.total).toBe(3);
+    expect(result.points.map((p) => [p.label, p.value])).toEqual([["Te doen", 4], ["Geen status", 1]]);
+  });
+
   it("één bord werkt zoals voorheen", () => {
     const { points } = chartData(A.rows, schemaA, { groupBy: "sa", metric: "count", onlyOpen: false });
     expect(points.map((p) => [p.label, p.value])).toEqual([["Te doen", 1], ["Bezig", 1], ["Klaar", 1]]);
@@ -80,6 +98,17 @@ describe("grafiek over borden (puur)", () => {
     expect(trendSeries(src, "open", 3, today).at(-1)!.current).toBe(true);
   });
 
+  it("gebruikt de laatste wijziging op zondag en stopt in de huidige week bij vandaag", () => {
+    const changes = { a: [
+      { at: "2026-11-29T11:00:00", before: true, after: false },
+      { at: "2026-11-29T23:59:59", before: false, after: true },
+      { at: "2026-11-30T00:00:00", before: true, after: false },
+      { at: "2026-12-03T08:00:00", before: false, after: true },
+    ] };
+    const rows = [row("a", { sa: "a3" }), row("b", { sa: "a1" }, "2026-11-29T13:00:00")];
+    expect(trendSeries([{ schema: schemaA, rows, changes }], "open", 3, "2026-12-02").map(p => p.value)).toEqual([0, 1, 2]);
+  });
+
   it("de kopregel van de pagina kent ook de extra borden van een grafiek", () => {
     const blocks = [{ type: "chart", props: { databaseId: "a", boards: JSON.stringify(["b", "c"]) } }, { type: "chart", props: { databaseId: "b", boards: "kapot" } }];
     expect(liveBoardIds(blocks).ids).toEqual(["a", "b", "c"]);
@@ -104,6 +133,26 @@ async function board(title: string) {
 }
 
 describe("grafiek over borden (server)", () => {
+  it("controleert de groep alleen waar nodig, ook bij meerdere ongefilterde borden", async () => {
+    const sources = await Promise.all(["A", "B", "C"].map(board));
+    const ids = sources.map(s => s.id);
+    for (const id of ids) await sharePage(ann, id, bob.id, "read");
+    const target = sources[2]!;
+    const { schema } = await getDatabase(ann, target.id);
+    const group = schema.properties.find(p => p.id === schema.board!.groupProperty)!;
+    const [open, secret] = group.options!;
+    for (const option of [open!, secret!]) {
+      const row = await createRow(ann, target.id, { title: option.name, props: { [group.id]: option.id } });
+      await updateRow(ann, row.id, { props: { [target.st]: target.klaar } });
+    }
+    await setBoardRule(ann, target.id, { targetType: "group", targetId: secret!.id, viewers: [ann.id], editors: null });
+    const since = new Date(Date.now() - 86_400_000).toISOString();
+    const log = await statusChangesForBoards(bob, ids, since);
+    expect(Object.keys(log[target.id]!)).toHaveLength(1);
+    expect(await statusChangesForBoards(bob, [...ids].reverse(), since)).toEqual(log);
+    expect(Object.keys((await statusChangesForBoards(ann, ids, since))[target.id]!)).toHaveLength(2);
+  });
+
   it("rekent over twee borden met de rechten van wie vraagt, ook het verloop", async () => {
     const one = await board("Campagnes");
     const two = await board("Content");

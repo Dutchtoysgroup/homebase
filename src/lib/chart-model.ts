@@ -1,5 +1,5 @@
 import { addDays, dayKey, firstOfType, groupRows, isSubitemRow, schemaForLevel, statusGroupOf, weekStart, STATUS_GROUP_LABELS, type Color, type DbSchema, type Property, type Row, type StatusGroup } from "./db-model";
-import { isRowOpen } from "./db-compute";
+import { isOpenAtLevel } from "./db-compute";
 
 /**
  * Grafieken voor dashboards (zoals de dashboardwidgets van Monday en de grafieken van Notion): rijen van een of meer
@@ -88,8 +88,15 @@ const add = (a: Tally, b: Tally): Tally => ({ sum: a.sum + b.sum, n: a.n + b.n }
 function tally(rows: Row[], metric: string, prop: Property | undefined): Tally {
   if (metric === "count") return { sum: rows.length, n: rows.length };
   if (!prop) return EMPTY;
-  const nums = rows.map((r) => r.props[prop.id]).filter((v): v is number => typeof v === "number");
-  return { sum: nums.reduce((a, b) => a + b, 0), n: nums.length };
+  let sum = 0, n = 0;
+  for (const row of rows) {
+    const v = row.props[prop.id];
+    if (typeof v === "number") {
+      sum += v;
+      n++;
+    }
+  }
+  return { sum, n };
 }
 
 function valueOf(t: Tally, metric: string): number {
@@ -104,14 +111,11 @@ function valueOf(t: Tally, metric: string): number {
 function rowsFor(src: ChartSource, groupProp: Property | undefined, onlyOpen: boolean): Row[] {
   const sub = groupProp?.level === "subitem";
   const hasLevels = src.schema.properties.some((p) => p.type === "relation" && p.subitems);
-  const rows = hasLevels ? src.rows.filter((r) => isSubitemRow(src.schema, r.props) === sub) : src.rows;
-  return onlyOpen ? rows.filter((r) => isRowOpen(src.schema, r.props)) : rows;
-}
-
-/** De statusgroep van een rij (van de statuskolom op het niveau van de rij). */
-function statusGroupOfRow(schema: DbSchema, row: Row): StatusGroup | null {
-  const status = firstOfType(schemaForLevel(schema, isSubitemRow(schema, row.props)), "status");
-  return statusGroupOf(status, row.props[status?.id ?? ""] ?? null);
+  if (!hasLevels && !onlyOpen) return src.rows;
+  const scoped = onlyOpen ? schemaForLevel(src.schema, hasLevels && sub) : null;
+  return src.rows.filter((r) =>
+    (!hasLevels || isSubitemRow(src.schema, r.props) === sub) && (!scoped || isOpenAtLevel(scoped, r.props)),
+  );
 }
 
 /** Grafiek over een of meer borden. Bij één bord precies zoals voorheen. */
@@ -139,14 +143,24 @@ export function chartDataMulti(sources: ChartSource[], cfg: ChartConfig): { poin
     if (baseGroup && !groupProp) return;
     if (baseMetric && !metricProp) return;
     const rows = rowsFor(src, groupProp, cfg.onlyOpen);
-    total = add(total, tally(rows, cfg.metric, metricProp));
+    const boardTotal = tally(rows, cfg.metric, metricProp);
+    total = add(total, boardTotal);
     if (cfg.groupBy === BY_BOARD) {
-      put(src.id || String(i), src.title || "Naamloos", boardColor(i), i, tally(rows, cfg.metric, metricProp), i);
+      put(src.id || String(i), src.title || "Naamloos", boardColor(i), i, boardTotal, i);
     } else if (cfg.groupBy === BY_STATUS_GROUP) {
+      // Deze groepering heeft geen subitemkolom, dus rowsFor levert alleen hoofditems.
+      const status = firstOfType(schemaForLevel(src.schema, false), "status");
+      const groups = new Map<StatusGroup | null, Row[]>();
+      for (const row of rows) {
+        const group = status ? statusGroupOf(status, row.props[status.id] ?? null) : null;
+        const list = groups.get(group);
+        if (list) list.push(row);
+        else groups.set(group, [row]);
+      }
       const order = ["todo", "doing", "done", "closed"];
       for (const g of [...order, null] as (StatusGroup | null)[]) {
-        const part = rows.filter((r) => statusGroupOfRow(src.schema, r) === g);
-        if (!part.length) continue;
+        const part = groups.get(g);
+        if (!part) continue;
         put(g ?? "", g ? STATUS_GROUP_LABELS[g] : "Geen status", g ? STATUS_COLORS[g] : "gray", i, tally(part, cfg.metric, metricProp), g ? order.indexOf(g) : 99);
       }
     } else if (groupProp) {
@@ -226,32 +240,20 @@ export function trendWeeks(weeks: number, today: string): string[] {
 const localDay = (iso: string) => dayKey(new Date(iso));
 
 /**
- * Was dit item klaar op dag `day` (aan het eind van die dag)? De laatste wijziging tot en met die dag zegt het; is
- * die er niet, dan de toestand van vóór de eerste wijziging daarna; zonder wijzigingen zoals het nu is.
- */
-function doneOn(changes: StatusChange[] | undefined, doneNow: boolean, day: string): boolean {
-  if (!changes?.length) return doneNow;
-  let state: boolean | null = null;
-  for (const c of changes) {
-    if (localDay(c.at) <= day) state = c.after;
-    else return state ?? c.before;
-  }
-  return state ?? doneNow;
-}
-
-/**
  * Het verloop per week over een of meer borden: open items aan het eind van elke week (deze week: nu), nieuwe items
  * per week, of items die in die week klaar kwamen. Alleen items, geen subitems.
  */
 export function trendSeries(sources: TrendSource[], measure: TrendMeasure, weeks: number, today: string): TrendPoint[] {
   const mondays = trendWeeks(weeks, today);
+  const ends = mondays.map((m, i) => i === mondays.length - 1 ? today : addDays(m, 6));
   const values = mondays.map(() => 0);
   for (const src of sources) {
-    const items = src.rows.filter((r) => !isSubitemRow(src.schema, r.props));
-    for (const row of items) {
-      const created = localDay(row.createdAt);
+    const main = schemaForLevel(src.schema, false);
+    for (const row of src.rows) {
+      if (isSubitemRow(src.schema, row.props)) continue;
       const changes = src.changes[row.id];
       if (measure === "created") {
+        const created = localDay(row.createdAt);
         const i = mondays.findIndex((m, n) => created >= m && (n === mondays.length - 1 || created < mondays[n + 1]));
         if (i >= 0 && created <= today) values[i]++;
       } else if (measure === "done") {
@@ -266,11 +268,19 @@ export function trendSeries(sources: TrendSource[], measure: TrendMeasure, weeks
           }
         }
       } else {
-        const doneNow = !isRowOpen(src.schema, row.props);
-        mondays.forEach((m, i) => {
-          const end = i === mondays.length - 1 ? today : addDays(m, 6);
-          if (created <= end && !doneOn(changes, doneNow, end)) values[i]++;
-        });
+        const created = localDay(row.createdAt);
+        // De wijzigingen staan op tijd. Loop ze één keer langs en neem de
+        // laatste stand mee naar de volgende week, ook als het item heropent.
+        let done = changes?.[0]?.before ?? !isOpenAtLevel(main, row.props);
+        let next = 0;
+        let day = changes?.length ? localDay(changes[0].at) : null;
+        for (let i = 0; i < ends.length; i++) {
+          while (day !== null && day <= ends[i]) {
+            done = changes[next++].after;
+            day = next < changes.length ? localDay(changes[next].at) : null;
+          }
+          if (created <= ends[i] && !done) values[i]++;
+        }
       }
     }
   }

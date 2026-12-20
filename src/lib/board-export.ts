@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { comments, users } from "@/db/schema";
 import { AccessError, type CurrentUser } from "./access";
 import { boardSheets } from "./board-export-model";
-import { getDatabase } from "./databases";
+import { getDatabaseForExport } from "./databases";
 import { computeRows } from "./db-compute";
 import { writeXlsx } from "./xlsx";
 
@@ -16,7 +16,7 @@ const appUrl = () => (process.env.AUTH_URL ?? "https://homebase.dashboard-exit.c
 
 /** Een bord of database als Excel-bestand (R2), met alles wat jij mag zien: items, subitems en updates. */
 export async function boardWorkbook(user: CurrentUser, databaseId: string): Promise<{ title: string; data: Buffer }> {
-  const data = await getDatabase(user, databaseId).catch((e) => {
+  const data = await getDatabaseForExport(user, databaseId).catch((e) => {
     throw e instanceof AccessError ? e : new AccessError("Dit is geen bord.");
   });
   const people = Object.fromEntries(data.people.map((p) => [p.id, p.name]));

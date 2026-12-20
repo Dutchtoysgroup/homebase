@@ -51,11 +51,6 @@ export const MY_WORK_LABELS: Record<MyWorkKey, string> = {
 };
 export const MY_WORK_ORDER: MyWorkKey[] = ["plan", "overdue", "today", "tomorrow", "week", "soon", "later", "none"];
 
-/** In welk vak hoort een taak? `week` = tot en met 7 dagen vooruit, `soon` = tot en met 14 dagen. */
-export function bucketOf(day: string | null, today: string): Exclude<MyWorkKey, "plan"> {
-  return dayBucket(today)(day);
-}
-
 // Intl.formatRange verschilt per ICU-versie (o.a. smalle spaties). React zou bij
 // het starten de hele lijst vervangen en al getypte tekst in het invoerveld wissen.
 export function workRangeLabel({ start, end }: { start: string; end: string }): string {
@@ -68,8 +63,8 @@ export function workRangeLabel({ start, end }: { start: string; end: string }): 
 const FIRST_PERIOD_END = 7;
 const SECOND_PERIOD_END = 14;
 
-// Bereken de datumgrenzen één keer voor de hele lijst.
-function dayBucket(today: string) {
+/** Bepaal de grenzen één keer per lijst. Week loopt tot en met dag 7, soon tot en met dag 14. */
+export function dayBucket(today: string) {
   const tomorrow = addDays(today, 1);
   const week = addDays(today, FIRST_PERIOD_END);
   const soon = addDays(today, SECOND_PERIOD_END);
@@ -83,6 +78,11 @@ function dayBucket(today: string) {
     if (day <= soon) return "soon";
     return "later";
   };
+}
+
+/** Voor één losse datum, bijvoorbeeld direct na het toevoegen van een taak. */
+export function bucketOf(day: string | null, today: string) {
+  return dayBucket(today)(day);
 }
 
 /**

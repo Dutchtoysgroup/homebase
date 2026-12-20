@@ -5,12 +5,12 @@ import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, BellRing, ChevronDown, ChevronLeft, Copy, Crown, History, ListChecks, MoreHorizontal, ShieldOff, Trash2, UserPlus, UsersRound } from "lucide-react";
 import { duplicatePageAction, trashPageAction, boardOwnerCandidatesAction, startBoardChecklistAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction } from "@/app/actions";
 import { SharePanel } from "@/components/ShareMenu";
+import type { PageSharePreview } from "@/lib/access";
 import type { BoardFollowLevel } from "@/lib/follows";
 import type { BoardOwnerInfo } from "@/lib/board-owner";
 import type { BoardChecklist } from "@/lib/board-checklist";
 import { ChecklistChip } from "./BoardChecklist";
 import { STALE_DAYS } from "@/lib/board-owner-model";
-import type { Level } from "@/lib/permissions";
 import { Popover } from "@/components/database/Popover";
 import { TitleEditor } from "@/components/TitleEditor";
 import { FavoriteButton } from "@/components/PageToggles";
@@ -38,8 +38,8 @@ export interface BoardHeaderProps {
   /** Null als het bord in de prullenbak staat. */
   owner: BoardOwnerInfo | null;
   follow: BoardFollowLevel;
-  /** Alleen bij volledige toegang: wie het bord apart gedeeld heeft, en met wie je het nog kunt delen. */
-  share: { grants: { userId: string; name: string; level: Level }[]; teamGrants?: { name: string; icon: string | null }[]; colleagues: { id: string; name: string }[] } | null;
+  /** Alleen bij volledige toegang: wie het bord afzonderlijk kan zien. De volledige keuzelijst komt bij het openen van Delen. */
+  share: PageSharePreview | null;
   /** De overstapchecklist (fase 7), als het bord er een heeft. */
   checklist?: BoardChecklist | null;
 }
@@ -77,7 +77,6 @@ export function BoardHeader({
     return r.ok;
   };
   const days = info ? Math.floor((Date.now() - new Date(info.lastActivity).getTime()) / 86_400_000) : 0;
-  const grants = sharing?.grants ?? [];
 
   return (
     <div className="mb-head">
@@ -140,11 +139,11 @@ export function BoardHeader({
               width={360}
               trigger={
                 <>
-                  {grants.length + (sharing.teamGrants?.length ?? 0) > 0 && (
+                  {sharing.count > 0 && (
                     <span className="mb-faces" aria-hidden>
-                      {(sharing.teamGrants ?? []).slice(0, 2).map((g) => <span key={g.name} className="mb-avatar small team" title={g.name}>{g.icon || <UsersRound />}</span>)}
-                      {grants.slice(0, 3).map((g) => <span key={g.userId} className="mb-avatar small" title={g.name}><AvatarFace userId={g.userId}>{initials(g.name)}</AvatarFace></span>)}
-                      {grants.length > 3 && <span className="mb-avatar small more">+{grants.length - 3}</span>}
+                      {sharing.teamGrants.map((g) => <span key={g.name} className="mb-avatar small team" title={g.name}>{g.icon || <UsersRound />}</span>)}
+                      {sharing.grants.map((g) => <span key={g.userId} className="mb-avatar small" title={g.name}><AvatarFace userId={g.userId}>{initials(g.name)}</AvatarFace></span>)}
+                      {sharing.userCount > sharing.grants.length && <span className="mb-avatar small more">+{sharing.userCount - sharing.grants.length}</span>}
                     </span>
                   )}
                   <span className="btn small mb-share-btn"><UserPlus aria-hidden /> <span className="lbl">{t("bordkop.delen")}</span></span>

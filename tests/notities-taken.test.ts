@@ -283,6 +283,23 @@ describe("notities en taken: server, API en MCP", () => {
     await createRow(noa, notes, { title: "Gewone rij" });
   });
 
+  it("combineert nieuwe velden bij het herhalen van een gewone notitie en bewaart de eerste deadline", async () => {
+    const me = await upsertUserFromLogin({ entraOid: null, email: `nt-velden-${stamp}@test.local`, name: "Taken" });
+    const { id } = await addNote(me, { title: "Rondgang" });
+    const today = localParts(new Date()).day;
+    await updateNote(me, { id, priority: "hoog", repeat: "FREQ=DAILY", pinned: true, labels: ["Huis"] });
+    expect((await listNotes(me)).notes.find(n => n.id === id)).toMatchObject({
+      deadline: today, priority: "hoog", pinned: true, labels: ["Huis"], repeat: { label: "Elke dag" },
+    });
+    const { next } = await completeNote(me, id);
+    expect(next).toBe(nextDue(today, parseRepeat("FREQ=DAILY")!, today));
+    await updateNote(me, { id, repeat: "FREQ=WEEKLY", labels: [], priority: "middel" });
+    expect((await listNotes(me)).notes.find(n => n.id === id)).toMatchObject({ deadline: next, priority: "middel", pinned: true });
+    const { schema } = await getDatabase(me, await notesDatabaseFor(me));
+    const names = schema.properties.map(p => p.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   it("prioriteit en herinnering via de MCP, en de herinnering komt één keer als melding", async () => {
     const u = await upsertUserFromLogin({ entraOid: null, email: `nt-rem-${stamp}@test.local`, name: "Rem" });
     const rem: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
@@ -462,6 +479,15 @@ describe("notities en taken: server, API en MCP", () => {
     await runTool(me, "update_settings", { showAssigned: true });
     expect((await listNotes(me)).notes.some((n) => n.id === job2.id)).toBe(true);
     await updateRow(collega, job2.id, { title: "Copy schrijven (v2)" });
+  });
+
+  it("voegt een snelle taak in een oudere werkplek toe aan To Do en laat de kalender apart", async () => {
+    const me = await upsertUserFromLogin({ entraOid: null, email: `nt-oud-${stamp}@test.local`, name: "To Do" });
+    const { todo, calendar } = await legacyWorkplace(me, { calendar: true });
+    await runTool(me, "add_task", { title: "Boodschappen", day: "2030-01-02" });
+    await addNote(me, { title: "Afspraak", list: "Kalender en taken", deadline: "2030-01-03" });
+    expect((await getDatabase(me, todo)).rows.map(r => r.title)).toEqual(["Boodschappen"]);
+    expect((await getDatabase(me, calendar!)).rows.map(r => r.title)).toEqual(["Afspraak"]);
   });
 
   it("nieuwe werkplek zonder To Do: add_task, my_tasks, complete_task en reschedule_task werken met Notities & taken", async () => {

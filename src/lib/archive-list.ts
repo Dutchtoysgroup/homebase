@@ -1,12 +1,12 @@
 import "server-only";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pages, users } from "@/db/schema";
+import { users } from "@/db/schema";
 import type { CurrentUser } from "./access";
-import { listBoards } from "./board-list";
+import { listBoardChoices } from "./board-list";
 import { canSeeRow } from "./board-model";
 import { databaseScopes } from "./databases";
-import { subitemProperty, type DbSchema, type Props } from "./db-model";
+import { subitemProperty, type DbSchema } from "./db-model";
 import { can } from "./permissions";
 import { isArchiveBin } from "./archive-model";
 
@@ -65,14 +65,13 @@ export interface ArchiveOverview {
   me: string;
 }
 
-type BoardRef = { id: string; title: string; space: string; archivedAt: string | null; ownerId: string };
+type BoardRef = { id: string; title: string; space: string; archivedAt: string | null; archivedBy: string | null; ownerId: string };
 
 export async function listArchive(user: CurrentUser, opts: { boardId?: string } = {}): Promise<ArchiveOverview> {
-  const spaces = await listBoards(user);
-  let boards: BoardRef[] = spaces.flatMap((s) =>
-    s.boards.filter((b) => b.kind === "board").map((b) => ({ id: b.id, title: b.title, space: s.name, archivedAt: b.archivedAt, ownerId: b.ownerId })),
+  const spaces = await listBoardChoices(user, opts.boardId);
+  const boards: BoardRef[] = spaces.flatMap((s) =>
+    s.boards.filter((b) => b.kind === "board").map((b) => ({ id: b.id, title: b.title, space: s.name, archivedAt: b.archivedAt, archivedBy: b.archivedBy, ownerId: b.ownerId })),
   );
-  if (opts.boardId) boards = boards.filter((b) => b.id === opts.boardId);
   if (!boards.length) return { entries: [], boards: [], me: user.id };
 
   const scopes = await databaseScopes(user, boards.map((b) => b.id));
@@ -98,6 +97,7 @@ export async function listArchive(user: CurrentUser, opts: { boardId?: string } 
       groups: visible.filter((o) => !o.archive).map((o) => ({ id: o.id, name: o.name, color: o.color })),
     });
     if (b.archivedAt) {
+      if (b.archivedBy) userIds.add(b.archivedBy);
       entries.push({
         kind: "board",
         id: b.id,
@@ -108,7 +108,7 @@ export async function listArchive(user: CurrentUser, opts: { boardId?: string } 
         from: null,
         inGroup: null,
         archivedAt: b.archivedAt,
-        archivedBy: null,
+        archivedBy: b.archivedBy ? { id: b.archivedBy, name: "" } : null,
         count: 0,
         canRestore: can.manage(level) || b.ownerId === user.id,
       });
@@ -117,69 +117,48 @@ export async function listArchive(user: CurrentUser, opts: { boardId?: string } 
     if (archiveGroups.length) withArchive.push({ board: b, schema, gp, archiveIds: archiveGroups.map((o) => o.id), canEdit, perms });
   }
 
-  // Wie een bord archiveerde staat bij het bord zelf.
-  const archivedBoardIds = entries.filter((e) => e.kind === "board").map((e) => e.id);
-  const boardBy = archivedBoardIds.length
-    ? new Map((await db.select({ id: pages.id, by: pages.archivedBy }).from(pages).where(inArray(pages.id, archivedBoardIds))).map((r) => [r.id, r.by]))
-    : new Map<string, string | null>();
-
   if (withArchive.length) {
-    // Eén query: alle rijen die zelf in een archiefgroep staan, over alle borden.
-    const conditions = withArchive.map(
-      (w) => sql`(${pages.parentId} = ${w.board.id} AND ${pages.props} ->> ${w.gp} IN (${sql.join(w.archiveIds.map((id) => sql`${id}`), sql`, `)}))`,
-    );
-    const found = await db
-      .select({ id: pages.id, title: pages.title, parentId: pages.parentId, props: pages.props, archivedAt: pages.archivedAt, archivedBy: pages.archivedBy, archivedFrom: pages.archivedFrom })
-      .from(pages)
-      .where(and(eq(pages.kind, "row"), isNull(pages.deletedAt), sql`(${sql.join(conditions, sql` OR `)})`));
-
-    const byBoard = new Map(withArchive.map((w) => [w.board.id, w]));
-    const subOf = new Map(withArchive.map((w) => [w.board.id, subitemProperty(w.schema, w.board.id)]));
-    const parentRef = (boardId: string, props: Props): string | null => {
-      const sub = subOf.get(boardId);
-      const ref = sub ? props[sub.id] : null;
-      return Array.isArray(ref) && typeof ref[0] === "string" ? ref[0] : null;
-    };
-
-    // Subitems horen bij de groep van hun hoofditem (zoals op het bord). Staat het hoofditem niet in het archief, dan
-    // is het subitem dat ook niet; is het hoofditem weg, dan telt het subitem als los item.
-    const archivedIds = new Set(found.map((r) => r.id));
-    const subRows = found.filter((r) => parentRef(r.parentId!, (r.props as Props | null) ?? {}));
-    const otherParents = [...new Set(subRows.map((r) => parentRef(r.parentId!, (r.props as Props) ?? {})!).filter((id) => !archivedIds.has(id)))];
-    const liveParents = otherParents.length
-      ? new Set((await db.select({ id: pages.id }).from(pages).where(and(inArray(pages.id, otherParents), isNull(pages.deletedAt)))).map((r) => r.id))
-      : new Set<string>();
-
-    const items = found.filter((r) => {
-      const parent = parentRef(r.parentId!, (r.props as Props | null) ?? {});
-      return !parent || (!archivedIds.has(parent) && !liveParents.has(parent));
-    });
-
-    // Aantal subitems per gearchiveerd item: alle subitems die naar het item wijzen, in welke groep ze zelf ook staan.
-    const itemIds = items.map((r) => r.id);
-    const subCount = new Map<string, number>();
-    const withSub = withArchive.filter((w) => subOf.get(w.board.id) && items.some((r) => r.parentId === w.board.id));
-    if (withSub.length && itemIds.length) {
-      // Het hoofditem waar een subitem naar wijst; de subitemkolom verschilt per bord.
-      const ref = sql<string | null>`CASE ${pages.parentId} ${sql.join(withSub.map((w) => sql`WHEN ${w.board.id} THEN ${pages.props} -> ${subOf.get(w.board.id)!.id} ->> 0`), sql` `)} END`;
-      const subs = await db
-        .select({ parent: ref, n: sql<number>`count(*)::int` })
-        .from(pages)
-        .where(and(eq(pages.kind, "row"), isNull(pages.deletedAt), inArray(pages.parentId, withSub.map((w) => w.board.id)), sql`${ref} IN (${sql.join(itemIds.map((id) => sql`${id}`), sql`, `)})`))
-        .groupBy(sql`1`);
-      for (const s of subs) if (s.parent) subCount.set(s.parent, s.n);
-    }
+    const byBoard = new Map(withArchive.map(w => [w.board.id, w]));
+    const config = withArchive.map(w => ({
+      id: w.board.id, gp: w.gp, groups: w.archiveIds, sub: subitemProperty(w.schema, w.board.id)?.id,
+    }));
+    // Alleen de zichtbare archiefgroepen leveren items. Een subitem volgt
+    // zijn hoofditem, ook bij een andere groep. Zonder bestaand hoofditem
+    // blijft het wel als los item in zijn eigen archiefgroep staan.
+    const items = await db.execute<{
+      id: string; title: string; board: string; grp: string; archived_at: string | null;
+      archived_from: string | null; archived_by: string | null; subitems: number;
+    }>(sql`
+      WITH config AS (
+        SELECT * FROM jsonb_to_recordset(${JSON.stringify(config)}::jsonb) AS c(id uuid, gp text, groups text[], sub text)
+      ), candidates AS MATERIALIZED (
+        SELECT p.id, p.parent_id AS board, p.title, p.archived_at, p.archived_by, p.archived_from,
+          p.props ->> c.gp AS grp, p.props ->> c.gp = ANY(c.groups) AS archived,
+          CASE WHEN jsonb_typeof(p.props -> c.sub) = 'array'
+                AND jsonb_typeof(p.props -> c.sub -> 0) = 'string'
+               THEN p.props -> c.sub ->> 0 END AS ref
+        FROM config c JOIN app_homebase.pages p ON p.parent_id = c.id
+        WHERE p.kind = 'row' AND p.deleted_at IS NULL
+          AND (p.props ->> c.gp = ANY(c.groups) OR jsonb_typeof(p.props -> c.sub -> 0) = 'string')
+      ), counted AS (
+        SELECT i.*, parent.id AS linked,
+          count(parent.id) OVER (PARTITION BY i.board, coalesce(parent.id, i.id))::int AS subitems
+        FROM candidates i LEFT JOIN app_homebase.pages parent ON parent.deleted_at IS NULL
+          AND parent.id = CASE WHEN pg_input_is_valid(i.ref, 'uuid') THEN i.ref::uuid END
+      )
+      SELECT id, title, board, grp, archived_at, archived_from, archived_by, subitems
+      FROM counted WHERE archived AND linked IS NULL`);
 
     const groupCount = new Map<string, number>();
     for (const r of items) {
-      const w = byBoard.get(r.parentId!)!;
-      const props = (r.props as Props | null) ?? {};
+      const w = byBoard.get(r.board)!;
+      const props = { [w.gp]: r.grp };
       if (!canSeeRow(w.schema, w.perms, props)) continue;
       const options = w.schema.properties.find((p) => p.id === w.gp)?.options ?? [];
       const group = options.find((o) => o.id === props[w.gp])!;
       const bin = isArchiveBin(group);
-      const from = r.archivedFrom ? options.find((o) => o.id === r.archivedFrom && !o.archive) : undefined;
-      const by = r.archivedBy ?? (bin ? null : (group.archivedBy ?? null));
+      const from = r.archived_from ? options.find((o) => o.id === r.archived_from && !o.archive) : undefined;
+      const by = r.archived_by ?? (bin ? null : (group.archivedBy ?? null));
       if (by) userIds.add(by);
       if (!bin) groupCount.set(`${w.board.id}:${group.id}`, (groupCount.get(`${w.board.id}:${group.id}`) ?? 0) + 1);
       entries.push({
@@ -192,9 +171,9 @@ export async function listArchive(user: CurrentUser, opts: { boardId?: string } 
         from: from ? { id: from.id, name: from.name, color: from.color } : null,
         inGroup: bin ? null : { id: group.id, name: group.name, color: group.color },
         // In een gearchiveerde groep: de datum van de groep, tenzij het item zelf een datum heeft.
-        archivedAt: r.archivedAt ? r.archivedAt.toISOString() : bin ? null : (group.archivedAt ?? null),
+        archivedAt: r.archived_at ? new Date(r.archived_at).toISOString() : bin ? null : (group.archivedAt ?? null),
         archivedBy: by ? { id: by, name: "" } : null,
-        count: subCount.get(r.id) ?? 0,
+        count: r.subitems,
         canRestore: w.canEdit,
       });
     }
@@ -224,13 +203,6 @@ export async function listArchive(user: CurrentUser, opts: { boardId?: string } 
     }
   }
 
-  for (const e of entries) if (e.kind === "board") {
-    const by = boardBy.get(e.id);
-    if (by) {
-      userIds.add(by);
-      e.archivedBy = { id: by, name: "" };
-    }
-  }
   const names = userIds.size
     ? new Map((await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [...userIds]))).map((u) => [u.id, u.name]))
     : new Map<string, string>();

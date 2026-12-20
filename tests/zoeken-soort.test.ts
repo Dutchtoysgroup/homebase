@@ -31,6 +31,10 @@ describe("soort en status van zoekresultaten", () => {
 
     const hits = await searchPages(ann, word, 20);
     const info = await describeHits(ann, hits);
+    expect(await describeHits(ann, [])).toEqual({});
+    expect(await describeHits(ann, hits.filter((h) => h.id === page.id || h.id === board))).toEqual({
+      [page.id]: info[page.id], [board]: info[board],
+    });
     expect(info[page.id]).toMatchObject({ type: "page", href: `/p/${page.id}` });
     expect(info[board]).toMatchObject({ type: "board" });
     expect(info[item.id]).toMatchObject({ type: "item", status: { label: bezig.name }, href: `?item=${item.id}` });

@@ -1,36 +1,21 @@
 import "server-only";
-import * as Y from "yjs";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pages } from "@/db/schema";
-import { AccessError, createPage, getPageAccess, requirePageLevel, type CurrentUser } from "./access";
+import { AccessError, batchDatabaseAccess, createPage, requirePageLevel, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { dashboardOf, MAX_DASHBOARD_BOARDS, starterBlocks, uniqueBoards, withDashboard } from "./dashboard-model";
-import { liveBoardIds } from "./yjs-text";
+import { boardsInDoc } from "./yjs-text";
 import { t } from "./teksten";
 
 /**
  * Dashboards (1.59): een pagina die andere borden verbindt en bij Borden staat. Zie src/lib/dashboard-model.ts.
  */
 
-/** De borden die de blokken in een opgeslagen document tonen (kalender, werkblok, grafiek, bord). */
-export function boardsInDoc(state: Uint8Array | null | undefined): string[] {
-  if (!state?.length) return [];
-  const doc = new Y.Doc();
-  try {
-    Y.applyUpdate(doc, state);
-    return liveBoardIds(doc);
-  } catch {
-    return [];
-  } finally {
-    doc.destroy();
-  }
-}
-
 async function boardsOnPage(pageId: string): Promise<string[]> {
   const [row] = await db.select({ doc: pages.doc }).from(pages).where(eq(pages.id, pageId));
-  return boardsInDoc(row?.doc ? new Uint8Array(row.doc) : null);
+  return boardsInDoc(row?.doc);
 }
 
 /** Zet een pagina als dashboard bij Borden (of haal hem daar weg). De pagina en haar blokken blijven zoals ze zijn. */
@@ -50,12 +35,8 @@ async function checkBoards(user: CurrentUser, ids: string[]): Promise<string[]> 
   const list = uniqueBoards(ids);
   if (!list.length) throw new AccessError(t("dashboard.kiesBord"));
   if (list.length > MAX_DASHBOARD_BOARDS) throw new AccessError(t("dashboard.teVeel", { n: MAX_DASHBOARD_BOARDS }));
-  for (const id of list) {
-    const access = await getPageAccess(user, id).catch(() => null);
-    if (!access || access.page.kind !== "database" || !isBoard(access.page.dbSchema) || access.page.deletedAt) {
-      throw new AccessError(t("dashboard.geenBord"));
-    }
-  }
+  const access = await batchDatabaseAccess(user, list, true).catch(() => null);
+  if (!access || list.some(id => !isBoard(access.get(id)?.dbSchema))) throw new AccessError(t("dashboard.geenBord"));
   return list;
 }
 

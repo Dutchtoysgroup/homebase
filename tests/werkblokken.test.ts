@@ -74,6 +74,18 @@ describe("werkblokken (puur)", () => {
     expect(workload(items, today, ["bob"]).map((r) => r.person)).toEqual(["bob"]);
   });
 
+  it("verbergt een hoofditem alleen bij de eigenaar van de subtaak en toont ook geselecteerde mensen zonder werk", () => {
+    const board = { ...src, rows: [
+      row("hoofd", { own: ["ann", "bob"], dl: { start: "2026-11-28" } }),
+      row("sub", { par: ["hoofd"], sown: ["ann", "ann"], sdl: { start: today } }),
+    ] };
+    expect(workload(workItems([board]), today, ["ann", "bob", "chris"])).toEqual([
+      { person: "bob", open: 1, overdue: 1, week: 0 },
+      { person: "ann", open: 1, overdue: 0, week: 1 },
+      { person: "chris", open: 0, overdue: 0, week: 0 },
+    ]);
+  });
+
   it("statusbatterij: alleen items, per statusgroep, met percentage klaar", () => {
     const [b] = battery([src], items);
     expect(b.total).toBe(6);

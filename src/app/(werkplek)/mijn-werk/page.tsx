@@ -22,12 +22,13 @@ export default async function MyWorkPage() {
   const user = await requireUser();
   const now = new Date();
   const local = localParts(now);
+  const navigation = getSidebar(user);
   const [{ tasks, finished }, plan, unread, sidebar, recent, updates, departure, jar] = await Promise.all([
     myWorkOverview(user),
     getDayPlan(user),
     unreadCountCached(user),
-    getSidebar(user),
-    recentPages(user, 6),
+    navigation,
+    navigation.then((data) => recentPages(data, 6)),
     myRecentUpdates(user, 6).catch(() => []),
     pendingReturn(user),
     cookies(),

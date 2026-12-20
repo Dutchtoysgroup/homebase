@@ -1,8 +1,8 @@
 import "server-only";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, users } from "@/db/schema";
-import { AccessError, getPageAccess, getPageAccessCached, type CurrentUser } from "./access";
+import { AccessError, getPageAccess, getPageAccessCached, inPageAudience, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { notify } from "./notifications";
@@ -39,7 +39,9 @@ async function log(actor: CurrentUser, action: string, pageId: string, details: 
 }
 
 /** Laatste wijziging aan een bord of zijn items (rijen tellen mee, ook verwijderde). */
-const lastActivitySql = sql<Date>`greatest(${pages.updatedAt}, coalesce((SELECT max(r.updated_at) FROM app_homebase.pages r WHERE r.parent_id = ${pages.id} AND r.kind = 'row'), ${pages.updatedAt}))`;
+// Houd pages.id hier expliciet gekwalificeerd. Drizzle laat bij één
+// buitentabel de tabelnaam weg en dan verwijst id naar de rij zelf.
+const lastActivitySql = sql<Date>`greatest(${pages.updatedAt}, coalesce((SELECT max(r.updated_at) FROM app_homebase.pages r WHERE r.parent_id = pages.id AND r.kind = 'row'), ${pages.updatedAt}))`;
 
 async function loadBoard(user: CurrentUser, boardId: string, cached = false) {
   const access = cached ? await getPageAccessCached(user, boardId) : await getPageAccess(user, boardId);
@@ -77,11 +79,15 @@ export async function boardOwnerInfo(user: CurrentUser, boardId: string): Promis
 
 /** Wie eigenaar kan worden: actieve collega's die het bord mogen bewerken. */
 export async function ownerCandidates(user: CurrentUser, boardId: string) {
-  await loadBoard(user, boardId);
-  const { pageAudience } = await import("./access");
-  const ids = [...(await pageAudience(boardId))];
-  if (!ids.length) return [];
-  const people = await db.select({ id: users.id, name: users.name, isAdmin: users.isAdmin, active: users.active, email: users.email }).from(users).where(inArray(users.id, ids));
+  const { access } = await loadBoard(user, boardId);
+  const scope = inPageAudience(boardId, "edit");
+  if (!access.ancestors.some((p) => p.kind === "row")) {
+    const people = await db.select({ id: users.id, name: users.name }).from(users).where(scope);
+    return people.sort((a, b) => a.name.localeCompare(b.name, "nl"));
+  }
+  // Onder een item kan het bovenliggende bord de groep afschermen of
+  // alleen-lezen maken. Controleer dan ook de groepsregels per kandidaat.
+  const people = await db.select({ id: users.id, name: users.name, isAdmin: users.isAdmin, active: users.active, email: users.email }).from(users).where(scope);
   const ok = await Promise.all(people.map(async (p) => ((await getPageAccess(p, boardId).then((a) => can.edit(a.level), () => false)) ? { id: p.id, name: p.name } : null)));
   return ok.filter((p): p is { id: string; name: string } => !!p).sort((a, b) => a.name.localeCompare(b.name, "nl"));
 }
@@ -134,17 +140,21 @@ export async function keepBoard(user: CurrentUser, boardId: string) {
 export async function runStaleBoardCheck(now = new Date()) {
   const cutoff = new Date(now.getTime() - STALE_DAYS * 86_400_000);
   const candidates = await db
-    .select({ id: pages.id, spaceId: pages.spaceId, ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`, schema: pages.dbSchema, last: lastActivitySql, notified: pages.staleNotifiedAt })
+    .select({ id: pages.id, spaceId: pages.spaceId, ownerId: sql<string>`coalesce(${pages.ownerId}, ${pages.createdBy})`, last: lastActivitySql, notified: pages.staleNotifiedAt })
     .from(pages)
-    .where(and(eq(pages.kind, "database"), isNull(pages.deletedAt), isNull(pages.archivedAt), sql`(${pages.dbSchema} -> 'board') IS NOT NULL`));
+    .where(and(
+      eq(pages.kind, "database"), isNull(pages.deletedAt), isNull(pages.archivedAt),
+      // Een recent aangepast bord hoeft zijn items niet meer na te lopen.
+      lt(pages.updatedAt, cutoff),
+      sql`jsonb_typeof(${pages.dbSchema} #> '{board,groupProperty}') = 'string'`,
+    ));
   let sent = 0;
   for (const b of candidates) {
-    if (!isBoard(b.schema)) continue;
     const last = new Date(b.last);
     if (last >= cutoff) continue;
     if (b.notified && b.notified >= last) continue;
-    const owner = await db.query.users.findFirst({ where: eq(users.id, b.ownerId), columns: { active: true } });
-    await db.update(pages).set({ staleNotifiedAt: now }).where(eq(pages.id, b.id));
+    const [owner] = await db.update(pages).set({ staleNotifiedAt: now }).where(eq(pages.id, b.id))
+      .returning({ active: sql<boolean>`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${b.ownerId} AND ${users.active})` });
     // Eigenaar weg (account uit): niemand om het te vragen. De beheerder ziet het bij Werk overdragen.
     if (!owner?.active) continue;
     const days = Math.floor((now.getTime() - last.getTime()) / 86_400_000);
@@ -152,19 +162,4 @@ export async function runStaleBoardCheck(now = new Date()) {
     sent++;
   }
   return { sent };
-}
-
-/** Voor Werk overdragen (R37): alle borden waarvan `fromUserId` eigenaar is. */
-export async function boardsOwnedBy(fromUserId: string) {
-  return db
-    .select({ id: pages.id, title: pages.title, spaceId: pages.spaceId, archivedAt: pages.archivedAt })
-    .from(pages)
-    .where(
-      and(
-        eq(pages.kind, "database"),
-        isNull(pages.deletedAt),
-        sql`(${pages.dbSchema} -> 'board') IS NOT NULL`,
-        sql`coalesce(${pages.ownerId}, ${pages.createdBy}) = ${fromUserId}`,
-      ),
-    );
 }

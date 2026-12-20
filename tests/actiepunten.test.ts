@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPage, ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, getDatabase } from "@/lib/databases";
+import { createDatabase, createRow, deleteRow, getDatabase } from "@/lib/databases";
+import { setBoardRule } from "@/lib/boards";
 import { boardTargets, convertActionItems, createActionItem, taskChips } from "@/lib/action-items";
 import { readContent, writeContent } from "@/lib/api/content";
 import { runTool } from "@/lib/api/tools";
@@ -29,13 +30,15 @@ describe("één actiepunt", () => {
     const r = await createActionItem(ik, notitie, { text: "Offerte opvragen morgen" });
     expect(r).toMatchObject({ kind: "todo", title: "Offerte opvragen" });
     const [chip] = await taskChips(ik, [r.id]);
-    expect(chip).toMatchObject({ title: "Offerte opvragen", done: false });
+    expect(chip).toMatchObject({
+      title: "Offerte opvragen", done: false, database: { id: r.databaseId, title: r.databaseTitle },
+    });
     expect(chip.missing).toBeFalsy();
   });
 
   it("met een bord en een collega: een item met eigenaar", async () => {
     const r = await createActionItem(ik, notitie, { text: "Banner maken ", people: [collega.id], pages: [notitie, bord] });
-    expect(r).toMatchObject({ kind: "item", databaseId: bord, title: "Banner maken" });
+    expect(r).toMatchObject({ kind: "item", databaseId: bord, databaseTitle: `Campagnes ${stamp}`, title: "Banner maken" });
     const data = await getDatabase(ik, bord);
     const person = data.schema.properties.find((p) => p.type === "person")!;
     expect(data.rows.find((x) => x.id === r.id)!.props[person.id]).toEqual([collega.id]);
@@ -55,8 +58,41 @@ describe("één actiepunt", () => {
     expect((await taskChips(collega, [r.id]))[0]).toEqual({ id: r.id, missing: true });
   });
 
+  it("dezelfde chip maar één keer, in volgorde, met verborgen, alleen-lezen en verwijderde items", async () => {
+    const id = (await createDatabase(ik, { spaceId }, { title: "Notulen", template: "bord" })).id;
+    await sharePage(ik, id, collega.id, "edit");
+    const { schema } = await getDatabase(ik, id);
+    const group = schema.properties.find(p => p.id === schema.board!.groupProperty)!;
+    const [a, b] = group.options!;
+    const maak = (g: string) => createRow(ik, id, { title: g, props: { [group.id]: g } });
+    const hidden = await maak(a.id);
+    const read = await maak(b.id);
+    const removed = await maak(b.id);
+    await deleteRow(ik, removed.id);
+    await setBoardRule(ik, id, { targetType: "group", targetId: a.id, viewers: [ik.id], editors: null });
+    await setBoardRule(ik, id, { targetType: "group", targetId: b.id, viewers: null, editors: [ik.id] });
+    expect(await taskChips(collega, [read.id, hidden.id, read.id, id, removed.id])).toEqual([
+      expect.objectContaining({ id: read.id, editable: false, title: b.id }),
+      { id: hidden.id, missing: true }, { id, missing: true }, { id: removed.id, missing: true },
+    ]);
+    expect((await taskChips(ik, [hidden.id]))[0]).toMatchObject({ editable: true, title: a.id });
+  });
+
   it("# vindt borden waar je in mag schrijven", async () => {
     expect(await boardTargets(ik, `Campagnes ${stamp}`)).toEqual([{ id: bord, title: `Campagnes ${stamp}`, isBoard: true }]);
+  });
+
+  it("# telt de eerste acht bewerkbare resultaten en laat privé- en leesborden weg", async () => {
+    const title = `Acties ${stamp}`;
+    const ids: string[] = [];
+    for (let i = 0; i < 11; i++) {
+      const { id } = await createDatabase(ik, { spaceId }, { title: `${title} ${i}`, template: "bord" });
+      if (i < 10) await sharePage(ik, id, collega.id, i === 9 ? "read" : "edit");
+      if (i < 9) ids.push(id);
+    }
+    const matches = await boardTargets(collega, title);
+    expect(matches).toHaveLength(8);
+    expect(matches.every(m => ids.includes(m.id))).toBe(true);
   });
 });
 

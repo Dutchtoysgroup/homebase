@@ -12,7 +12,7 @@
  * - Wie volledige toegang tot het bord heeft, ziet en bewerkt alles en beheert de regels.
  * - Een verborgen kolom of groep verdwijnt op de server uit alles wat je krijgt (schema, rijen, API, zoeken, taken).
  */
-import { withOneDeadline, type DbSchema, type Option, type Property, type Props, type Row } from "./db-model";
+import { deadlineReader, type DbSchema, type Option, type Property, type Props, type Row } from "./db-model";
 
 export const RULE_TARGETS = ["column", "group"] as const;
 export type RuleTarget = (typeof RULE_TARGETS)[number];
@@ -74,10 +74,6 @@ export function resolveBoardPerms(rules: BoardRule[], userId: string, manage: bo
   return perms;
 }
 
-export function hasLimits(perms: BoardPerms) {
-  return !perms.manage && (perms.hiddenColumns.size > 0 || perms.readOnlyColumns.size > 0 || perms.hiddenGroups.size > 0 || perms.readOnlyGroups.size > 0);
-}
-
 /** Kan deze gebruiker dit item zien? */
 export function canSeeRow(schema: DbSchema, perms: BoardPerms, props: Props | null | undefined) {
   if (perms.manage || !schema.board) return true;
@@ -123,13 +119,14 @@ export function redactProps(props: Props, perms: BoardPerms): Props {
 
 /** Items zoals deze gebruiker ze mag zien: zonder items in verborgen groepen, zonder waarden van verborgen kolommen. */
 export function redactRows(all: Row[], schema: DbSchema, perms: BoardPerms): Row[] {
-  const rows = all.map((r) => {
-    const props = withOneDeadline(schema, r.props);
-    return props === r.props ? r : { ...r, props };
-  });
-  if (!schema.board || perms.manage || (!perms.hiddenGroups.size && !perms.hiddenColumns.size)) return rows;
-  const visible = perms.hiddenGroups.size ? rows.filter((r) => canSeeRow(schema, perms, r.props)) : rows;
-  return perms.hiddenColumns.size ? visible.map((r) => ({ ...r, props: redactProps(r.props, perms) })) : visible;
+  const read = deadlineReader(schema);
+  const rows: Row[] = [];
+  for (const r of all) {
+    if (perms.hiddenGroups.size && !canSeeRow(schema, perms, r.props)) continue;
+    const props = read(schema.board ? redactProps(r.props, perms) : r.props);
+    rows.push(props === r.props ? r : { ...r, props });
+  }
+  return rows;
 }
 
 export class BoardPermissionError extends Error {}

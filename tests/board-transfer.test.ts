@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { packBoard, unpackBoard } from "@/lib/board-transfer";
+import { packBoard, packRows, unpackBoard, unpackRows } from "@/lib/board-transfer";
+import { applyChanges } from "@/lib/live-merge";
 import type { DatabaseData } from "@/lib/databases";
 import type { Props, Row } from "@/lib/db-model";
 
@@ -26,6 +27,36 @@ function board(count: number): DatabaseData {
 }
 
 describe("Eerste weergave van een bord", () => {
+  it("verwerkt ook grote live wijzigingen, overlap en losse updates van de vorige server", () => {
+    const data = unpackBoard(packBoard(board(250)));
+    const updates = structuredClone(data.rows.slice(1));
+    updates[0]!.title = "Na het openen";
+    const packed = packRows(updates);
+    expect(typeof packed).toBe("string");
+    const change = {
+      cursor: "later", rows: unpackRows(packed), removed: ["item-0"], schemaChanged: false,
+      total: updates.length, commentCounts: { "item-1": 4 },
+    };
+    const merged = applyChanges(data, change)!;
+    expect(merged.rows).toStrictEqual(updates);
+    expect(merged.commentCounts).toEqual({ "item-1": 4 });
+    expect(applyChanges(merged, { ...change, rows: unpackRows(updates) })!.rows).toBe(merged.rows);
+    const small = updates.slice(0, 3);
+    expect(unpackRows(packRows(small))).toBe(small);
+  });
+
+  it("hergebruikt de kolomvolgorde alleen bij dezelfde sleutels en laat het prototype ongemoeid", () => {
+    const data = board(120);
+    for (const [i, row] of data.rows.entries()) {
+      row.props = i % 12 === 0 ? { b: i, a: null } : { a: i, b: false };
+    }
+    data.rows[11].props = Object.fromEntries([["__proto__", ["los"]], ["a", "blijft staan"]]);
+    const restored = unpackBoard(packBoard(data)).rows;
+    expect(restored).toStrictEqual(data.rows);
+    expect(Object.getPrototypeOf(restored[11].props)).toBe(Object.prototype);
+    expect(Object.keys(restored[12].props)).toEqual(["b", "a"]);
+  });
+
   it("herstelt ook lege en anders geordende velden, nulwaarden, auteurs en subitems exact", () => {
     const data = board(1300);
     const original = structuredClone(data);

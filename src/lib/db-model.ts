@@ -171,12 +171,16 @@ export const NUMBER_SUMMARIES = ["sum", "avg", "median", "min", "max", "count", 
 export type NumberSummary = (typeof NUMBER_SUMMARIES)[number];
 export const NUMBER_SUMMARY_LABELS: Record<NumberSummary, string> = { sum: "Som", avg: "Gemiddelde", median: "Mediaan", min: "Laagste", max: "Hoogste", count: "Aantal ingevuld", none: "Geen" };
 
+const euroFormat = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" });
+const numberFormat = new Intl.NumberFormat("nl-NL");
+
 /** Een getal tonen zoals het veld het wil: euro, procent, of met een eigen eenheid ("12 stuks"). */
 export function formatNumberValue(property: Pick<Property, "numberFormat" | "numberUnit">, n: number): string {
-  if (property.numberFormat === "euro") return n.toLocaleString("nl-NL", { style: "currency", currency: "EUR" });
-  if (property.numberFormat === "percent") return `${n.toLocaleString("nl-NL")}%`;
+  if (property.numberFormat === "euro") return euroFormat.format(n);
+  const formatted = numberFormat.format(n);
+  if (property.numberFormat === "percent") return `${formatted}%`;
   const unit = property.numberUnit?.trim();
-  return unit ? `${n.toLocaleString("nl-NL")} ${unit}` : n.toLocaleString("nl-NL");
+  return unit ? `${formatted} ${unit}` : formatted;
 }
 
 /**
@@ -425,12 +429,22 @@ export function oneDeadline(property: Pick<Property, "type" | "name">, value: Da
 
 /** Hetzelfde voor alle waarden van een rij, bij het lezen. Wat er is opgeslagen, blijft staan tot iemand het aanpast. */
 export function withOneDeadline(schema: DbSchema, props: Props): Props {
-  let out = props;
-  for (const p of schema.properties) {
-    const v = p.type === "date" ? (props[p.id] as DateValue | null | undefined) : null;
-    if (v?.end && isDeadlineColumn(p)) out = { ...out, [p.id]: oneDeadline(p, v) };
-  }
-  return out;
+  return deadlineReader(schema)(props);
+}
+
+/** Bepaal de deadlinevelden één keer voor een hele lijst met hetzelfde schema. */
+export function deadlineReader(schema: DbSchema) {
+  const deadlines = schema.properties.filter(isDeadlineColumn);
+  return (props: Props) => {
+    let out = props;
+    for (const p of deadlines) {
+      const v = props[p.id] as DateValue | null | undefined;
+      if (!v?.end) continue;
+      if (out === props) out = { ...props };
+      out[p.id] = oneDeadline(p, v);
+    }
+    return out;
+  };
 }
 
 /** Controleert en normaliseert een waarde voor een veld. Ongeldige waarden worden null. */
@@ -560,71 +574,6 @@ export function dependencyProperty(schema: DbSchema, databaseId: string): Proper
   return schema.properties.find((p) => p.type === "relation" && p.dependsOn && p.relation?.databaseId === databaseId) ?? null;
 }
 
-/**
- * Afhankelijkheden doorschuiven (zoals in Monday): als een item verschuift of langer duurt, schuiven items die erop
- * wachten mee, zodat ze pas de dag na het eind beginnen. Hun duur blijft gelijk. Items die al later beginnen, blijven
- * staan. Rondjes (A wacht op B wacht op A) worden niet eindeloos gevolgd.
- * Geeft de nieuwe datumwaarden van de items die verschuiven (niet van het item zelf).
- */
-export function cascadeDependencies(
-  rows: Row[],
-  dateProp: string,
-  depProp: string,
-  changedId: string,
-  changedValue: DateValue,
-): Map<string, DateValue> {
-  const values = new Map<string, DateValue>();
-  for (const r of rows) {
-    const v = r.props[dateProp] as DateValue | null;
-    if (v && typeof v === "object" && "start" in v) values.set(r.id, v);
-  }
-  values.set(changedId, changedValue);
-  const waitsOn = new Map<string, string[]>();
-  for (const r of rows) {
-    const deps = r.props[depProp];
-    if (Array.isArray(deps)) for (const d of deps as string[]) waitsOn.set(d, [...(waitsOn.get(d) ?? []), r.id]);
-  }
-  const out = new Map<string, DateValue>();
-  const queue = [changedId];
-  const seen = new Set<string>([changedId]);
-  while (queue.length) {
-    const id = queue.shift()!;
-    const v = values.get(id);
-    if (!v) continue;
-    const end = (v.end ?? v.start).slice(0, 10);
-    for (const next of waitsOn.get(id) ?? []) {
-      if (seen.has(next)) continue;
-      const nv = values.get(next);
-      if (!nv) continue;
-      const start = nv.start.slice(0, 10);
-      if (start > end) continue;
-      const shift = diffDays(start, addDays(end, 1));
-      const moved = shiftDate(nv, "move", shift);
-      values.set(next, moved);
-      out.set(next, moved);
-      seen.add(next);
-      queue.push(next);
-    }
-  }
-  return out;
-}
-
-/** Items die beginnen vóór (of op) het eind van iets waarop ze wachten. */
-export function dependencyConflicts(rows: Row[], dateProp: string, depProp: string): Set<string> {
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const bad = new Set<string>();
-  for (const r of rows) {
-    const v = r.props[dateProp] as DateValue | null;
-    const deps = r.props[depProp];
-    if (!v || !Array.isArray(deps)) continue;
-    for (const d of deps as string[]) {
-      const dv = byId.get(d)?.props[dateProp] as DateValue | null | undefined;
-      if (dv && v.start.slice(0, 10) <= (dv.end ?? dv.start).slice(0, 10)) bad.add(r.id);
-    }
-  }
-  return bad;
-}
-
 /** Het veld dat subitems aan hun hoofditem koppelt (een relatie naar de eigen database). */
 export function subitemProperty(schema: DbSchema, databaseId: string): Property | null {
   return schema.properties.find((p) => p.type === "relation" && p.subitems && p.relation?.databaseId === databaseId) ?? null;
@@ -683,7 +632,9 @@ export function subitemsOf(rows: Row[], prop: Property | null): Map<string, Row[
     const v = r.props[prop.id];
     const parent = Array.isArray(v) ? (v[0] as string | undefined) : undefined;
     if (!parent || parent === r.id || !ids.has(parent)) continue;
-    map.set(parent, [...(map.get(parent) ?? []), r]);
+    const children = map.get(parent);
+    if (children) children.push(r);
+    else map.set(parent, [r]);
   }
   return map;
 }

@@ -6,7 +6,8 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { packBoard, packRelated } from "@/lib/board-transfer";
+import { packBoard, packRelated, packRows } from "@/lib/board-transfer";
+import { MAX_TASK_CHIPS } from "@/lib/task-chip-model";
 import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
 import { changedList, listSnapshot } from "@/lib/list-snapshot";
 import { personalDatabases, type PersonalDatabases } from "@/lib/personal";
@@ -311,12 +312,6 @@ export async function myRemindersAction(pageIds?: string[]) {
   return (await import("@/lib/reminders")).remindersFor(user.id, pageIds ? z.array(id).max(2000).parse(pageIds) : undefined);
 }
 
-/** TickTick-weergave: de voorvertoningen in de notitielijst bijwerken. */
-export async function refreshNotePreviews(databaseId: string) {
-  const user = await requireUser();
-  return dbs.notePreviews(user, id.parse(databaseId));
-}
-
 export async function findMentionTargets(query: string, pageId?: string, opts: { anyone?: boolean } = {}) {
   const user = await requireUser();
   return mentionTargets(user, z.string().max(100).parse(query), pageId ? id.parse(pageId) : undefined, { anyone: opts.anyone === true });
@@ -342,7 +337,7 @@ export async function makeActionItem(sourcePageId: string, line: { text: string;
 /** De live chips: hoe de taken er nu voor staan. */
 export async function taskChipsAction(ids: string[]) {
   const user = await requireUser();
-  return (await import("@/lib/action-items")).taskChips(user, z.array(id).max(200).parse(ids));
+  return (await import("@/lib/action-items")).taskChips(user, z.array(id).max(MAX_TASK_CHIPS).parse(ids));
 }
 
 /** Het menu achter #: borden en databases waar je een item op kunt zetten. */
@@ -793,7 +788,7 @@ const blockIds = z.array(z.string()).max(MAX_DASHBOARD_BOARDS).transform(ids => 
 export async function getBlockDatabasesAction(databaseIds: string[]) {
   const user = await requireUser();
   const ids = blockIds.parse(databaseIds);
-  return (await dbs.getBlockDatabases(user, ids)).map(packBoard);
+  return (await dbs.getBlockDatabases(user, ids, "computed")).map(packBoard);
 }
 
 /** Eén antwoord voor een ingesloten bord, inclusief de persoonlijke tabel en zonder dubbele rijen. */
@@ -804,9 +799,11 @@ export async function getEmbeddedDatabase(databaseId: string) {
 }
 
 /** Alleen wat er sinds `since` veranderde (R5). */
-export async function getDatabaseChangesAction(databaseId: string, since: string, opts?: dbs.LoadOptions) {
+export async function getDatabaseChangesAction(databaseId: string, since: string, opts?: dbs.LoadOptions, compact = false) {
   const user = await requireUser();
-  return dbs.getDatabaseChanges(user, id.parse(databaseId), z.string().min(1).max(100).parse(since), loadOptions.parse(opts) ?? {});
+  const changes = await dbs.getDatabaseChanges(user, id.parse(databaseId), z.string().min(1).max(100).parse(since), loadOptions.parse(opts) ?? {});
+  // Een tabblad van vóór de uitrol verwacht ook bij grote updates een lijst.
+  return compact === true ? { ...changes, rows: packRows(changes.rows) } : changes;
 }
 
 /** De items van een archiefgroep die je openklapt (R5). */
@@ -933,12 +930,6 @@ export async function runAutomationNowAction(automationId: string) {
 export async function runButtonAction(automationId: string, rowId: string) {
   const user = await requireUser();
   return boardAction(async () => (await automations()).runButton(user, id.parse(automationId), id.parse(rowId)));
-}
-
-/** Borden waar een automatisering een item op kan maken (voor "maak een item op een ander bord"). */
-export async function boardRecipesAction(boardId: string) {
-  const user = await requireUser();
-  return boardAction(async () => (await automations()).boardRecipes(user, id.parse(boardId)));
 }
 
 export async function addRecipeAction(boardId: string, recipeId: string) {
@@ -1150,11 +1141,6 @@ export async function deleteTimeEntryAction(entryId: string) {
   const r = await commentAction(async () => ((await (await timeLib()).deleteEntry(user, id.parse(entryId))), {}));
   revalidatePath("/uren");
   return r;
-}
-
-export async function runningTimerAction() {
-  const user = await requireUser();
-  return (await timeLib()).runningTimer(user);
 }
 
 // --- Startchecklist (beheer) -----------------------------------------------------------------
@@ -1416,7 +1402,7 @@ export async function transferAllWorkAction(input: {
 /** Snelzoeken (Ctrl K): de beste treffers, zonder de zoekpagina te openen. */
 export async function quickSearch(query: string) {
   const user = await requireUser();
-  const hits = await searchPages(user, z.string().max(200).parse(query), 8);
+  const hits = await searchPages(user, z.string().max(200).parse(query), 8, { snippets: false });
   const info = await (await import("@/lib/search")).describeHits(user, hits);
   return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.spaceName, type: info[h.id]?.type ?? "page", status: info[h.id]?.status ?? null, href: info[h.id]?.href ?? `/p/${h.id}` }));
 }
@@ -1438,8 +1424,8 @@ export async function boardSwitchList() {
 
 export async function boardsForNewItem() {
   const user = await requireUser();
-  const { listBoards } = await import("@/lib/board-list");
-  const spaces = await listBoards(user);
+  const { listBoardChoices } = await import("@/lib/board-list");
+  const spaces = await listBoardChoices(user);
   return spaces.flatMap((s) =>
     s.boards
       .filter((b) => !b.archivedAt)
@@ -1549,12 +1535,6 @@ export async function decideOAuth(form: FormData) {
   redirect(str(form, "decision") === "allow" ? await issueCode(me, check.req) : denyRedirect(check.req));
 }
 
-export async function getOAuthConnections() {
-  const user = await requireUser();
-  const { listConnections } = await import("@/lib/oauth");
-  return listConnections(user);
-}
-
 export async function revokeOAuthConnection(form: FormData) {
   const user = await requireUser();
   const { revokeConnection } = await import("@/lib/oauth");
@@ -1657,6 +1637,7 @@ export async function boardArchiveAction(boardId: string) {
   return commentAction(async () => (await import("@/lib/archive-list")).listArchive(user, { boardId: id.parse(boardId) }));
 }
 
+/** Het hele archief opnieuw ophalen, na Ongedaan maken op de archiefpagina (F3). */
 export async function archiveOverviewAction() {
   const user = await requireUser();
   return commentAction(async () => (await import("@/lib/archive-list")).listArchive(user));

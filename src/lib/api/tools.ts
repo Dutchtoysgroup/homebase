@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { favorites, users } from "@/db/schema";
 import * as access from "@/lib/access";
-import { AccessError, getSidebar, type CurrentUser } from "@/lib/access";
+import { AccessError, type CurrentUser } from "@/lib/access";
 import * as admin from "@/lib/admin";
 import * as dbs from "@/lib/databases";
 import { IMPORT_TYPES, type ImportType } from "@/lib/monday-import-model";
@@ -23,17 +23,14 @@ import * as shots from "@/lib/photo-shots";
 import * as excel from "@/lib/excel-compare";
 import * as placements from "@/lib/placements";
 import * as privateCols from "@/lib/personal-columns";
-import { moveGroup } from "@/lib/board-model";
-import { t as translate } from "@/lib/teksten";
 import { sortSchema, type Sort } from "@/lib/db-validation";
 import { COLORS, applyView, sortedSubitems, subitemProperty, type Props, type View } from "@/lib/db-model";
 import { canBeRequired, MAX_REQUIRED, missingRequired, requiredColumns, toggleRequired } from "@/lib/required-fields";
-import { similarTitles } from "@/lib/similar-titles";
 import { readContent, writeContent } from "./content";
 import { runViaApi, stripBlocked } from "@/lib/api-scope";
 import { apiBlockedIds } from "@/lib/api-block";
 import { HUB_TEMPLATES } from "@/lib/hub-templates";
-import { PropError, readableProps, resolveProps } from "./props";
+import { inputProperty, PropError, readableProps, resolveProps } from "./props";
 import { computeRows } from "@/lib/db-compute";
 import { TIME_ZONE } from "@/lib/automation-model";
 import * as focusModel from "@/lib/focus-model";
@@ -88,16 +85,22 @@ async function teamId(user: CurrentUser, team: string): Promise<string> {
   return hit.id;
 }
 
-async function colleagueId(ref: string): Promise<string> {
+async function colleagueIds(refs: string[]): Promise<string[]> {
+  if (!refs.length) return [];
+  // Eén actuele lijst per opdracht, ook bij meerdere kijkers, bewerkers of vermeldingen.
   const all = await access.listColleagues();
-  const n = ref.trim().toLowerCase();
-  const hit = all.find((c) => c.id === ref) ?? all.find((c) => c.email.toLowerCase() === n) ?? all.filter((c) => c.name.toLowerCase() === n);
-  if (Array.isArray(hit)) {
-    if (hit.length === 1) return hit[0].id;
-    throw new AccessError(hit.length ? `Meerdere collega's heten "${ref}"; gebruik het e-mailadres.` : `Collega "${ref}" niet gevonden.`);
-  }
-  if (!hit) throw new AccessError(`Collega "${ref}" niet gevonden.`);
-  return hit.id;
+  return refs.map(ref => {
+    const n = ref.trim().toLowerCase();
+    const hit = all.find(c => c.id === ref) ?? all.find(c => c.email.toLowerCase() === n);
+    if (hit) return hit.id;
+    const matches = all.filter(c => c.name.toLowerCase() === n);
+    if (matches.length === 1) return matches[0].id;
+    throw new AccessError(matches.length ? `Meerdere collega's heten "${ref}"; gebruik het e-mailadres.` : `Collega "${ref}" niet gevonden.`);
+  });
+}
+
+async function colleagueId(ref: string) {
+  return (await colleagueIds([ref]))[0];
 }
 
 /** Waar iets komt: onder een pagina, in een ruimte, of (zonder beide) in je privé-ruimte. */
@@ -111,7 +114,7 @@ function pageSummary(p: { id: string; title: string; icon?: string | null; kind?
 }
 
 async function databaseView(user: CurrentUser, databaseId: string, sorts?: Sort[]) {
-  const data = await dbs.getDatabase(user, databaseId);
+  const data = await dbs.getDatabaseForExport(user, databaseId);
   // Op de server in Nederlandse tijd (de server draait in UTC): today(), now() en gemaakt/bewerkt om.
   const ctx = { people: Object.fromEntries(data.people.map((p) => [p.id, p.name])), related: data.related, timeZone: TIME_ZONE };
   const { rows, errors } = computeRows(data.rows, data.schema, ctx);
@@ -157,17 +160,28 @@ async function databaseView(user: CurrentUser, databaseId: string, sorts?: Sort[
 
 async function rowProps(databaseId: string, user: CurrentUser, props: Record<string, unknown> | undefined) {
   if (!props) return undefined;
-  return (await propResolver(databaseId, user))(props);
+  return (await propResolver(databaseId, user, [props]))(props);
 }
 
-/** Waarden op naam omzetten naar ons model; laadt de database één keer, ook voor veel rijen (add_rows). */
-async function propResolver(databaseId: string, user: CurrentUser) {
-  const data = await dbs.getDatabase(user, databaseId);
-  const related = Object.fromEntries(Object.entries(data.related).map(([id, r]) => [id, r.rows.map((x) => ({ id: x.id, title: x.title }))]));
-  const colleagues = await access.listColleagues();
+/** Haal alleen namen op voor de ingevulde velden, één keer voor de hele invoer van add_rows. */
+async function propResolver(databaseId: string, user: CurrentUser, inputs: (Record<string, unknown> | undefined)[]) {
+  const { schema } = await dbs.getDatabaseInfo(user, databaseId);
+  const keys = new Set(inputs.flatMap(input => input ? Object.keys(input) : []));
+  const linked = new Set<string>();
+  let hasPeople = false;
+  for (const key of keys) {
+    const column = inputProperty(schema, key);
+    if (column?.type === "person") hasPeople = true;
+    if (column?.type === "relation" && column.relation) linked.add(column.relation.databaseId);
+  }
+  const [colleagues, boards] = await Promise.all([
+    hasPeople ? access.listColleagues() : [],
+    dbs.getDatabaseRows(user, [...linked]),
+  ]);
+  const related = Object.fromEntries(Object.entries(boards).map(([id, board]) => [id, board.rows]));
   return (props: Record<string, unknown>) => {
     try {
-      return resolveProps(data.schema, props, colleagues, related);
+      return resolveProps(schema, props, colleagues, related);
     } catch (e) {
       if (e instanceof PropError) throw new AccessError(e.message);
       throw e;
@@ -177,18 +191,8 @@ async function propResolver(databaseId: string, user: CurrentUser) {
 
 /** Na add_row (1.60): welke verplichte kolommen nog leeg zijn, en welke items er al bijna zo heten. */
 async function newItemHints(user: CurrentUser, databaseId: string, row: { id: string; title: string; props: Props; createdAt: string }) {
-  const data = await dbs.getDatabase(user, databaseId);
-  const missing = missingRequired(data.schema, row).map((c) => c.name);
-  const groupProp = data.schema.board ? data.schema.properties.find((p) => p.id === data.schema.board!.groupProperty) : undefined;
-  const groupName = new Map((groupProp?.options ?? []).map((o) => [o.id, o.name]));
-  const sub = subitemProperty(data.schema, databaseId);
-  const candidates = data.rows
-    .filter((r) => r.id !== row.id && !(sub && Array.isArray(r.props[sub.id]) && (r.props[sub.id] as unknown[]).length))
-    .map((r) => ({ id: r.id, title: r.title }));
-  const similar = similarTitles(row.title, candidates).map((m) => {
-    const g = groupProp ? groupName.get(data.rows.find((r) => r.id === m.id)?.props[groupProp.id] as string) : undefined;
-    return { id: m.id, title: m.title, ...(g ? { group: g } : {}) };
-  });
+  const { schema, similar } = await dbs.getSimilarItems(user, databaseId, row);
+  const missing = missingRequired(schema, row).map((c) => c.name);
   return { ...(missing.length ? { missing } : {}), ...(similar.length ? { similar } : {}) };
 }
 
@@ -325,7 +329,7 @@ export const TOOLS: Tool[] = [
         spaces: [sb.privateSpace, ...sb.teamSpaces].filter(Boolean).map((s) => space(s!)),
         sharedWithMe: sb.sharedWithMe.map((p) => ({ ...pageSummary(p), level: p.level })),
         favorites: sb.favorites.map(pageSummary),
-        recent: await access.recentPages(user, 10),
+        recent: await access.recentPages(sb, 10),
       };
     },
   }),
@@ -800,7 +804,7 @@ export const TOOLS: Tool[] = [
     }),
     write: true,
     run: async (user, i) => {
-      const current = (await dbs.getDatabase(user, i.databaseId)).schema;
+      const current = (await dbs.getDatabaseInfo(user, i.databaseId)).schema;
       // board en schedule vullen aan wat er al staat (get_database geeft board met extra's zoals groups en yourRights).
       const { groups: _g, yourRights: _r, ...board } = i.schema.board ?? {};
       return dbs.saveSchema(user, i.databaseId, {
@@ -928,15 +932,7 @@ export const TOOLS: Tool[] = [
     description: "Verplaats een bordgroep naar de positie van een andere groep. Geef de groep-id’s uit get_database. Archiefgroepen blijven staan.",
     input: z.object({ databaseId: uuid, groupId: z.string().min(1), targetId: z.string().min(1) }),
     write: true,
-    run: async (user, { databaseId, groupId, targetId }) => {
-      const { schema, board, canEditSchema } = await dbs.getDatabase(user, databaseId);
-      const group = schema.properties.find(p => p.id === schema.board?.groupProperty);
-      if (!board || !canEditSchema || !group?.options) throw new AccessError(translate("groep.ongeldig"));
-      const options = moveGroup(group.options, groupId, targetId, board.manage ? [] : board.lockedGroups);
-      if (options === group.options) throw new AccessError(translate("groep.ongeldig"));
-      await dbs.saveSchema(user, databaseId, { ...schema, properties: schema.properties.map(p => p === group ? { ...p, options } : p) }, schema);
-      return { groups: options.map(o => o.id) };
-    },
+    run: (user, { databaseId, groupId, targetId }) => dbs.moveBoardGroup(user, databaseId, groupId, targetId),
   }),
   tool({
     name: "set_board_column_width",
@@ -944,7 +940,7 @@ export const TOOLS: Tool[] = [
     input: z.object({ databaseId: uuid, column: z.string().min(1), width: z.number().int().min(60).max(800).nullable() }),
     write: true,
     run: async (user, i) => {
-      const { schema } = await dbs.getDatabase(user, i.databaseId);
+      const { schema } = await dbs.getDatabaseInfo(user, i.databaseId);
       if (!schema.board) throw new AccessError("Kolombreedtes zijn er alleen op een bord.");
       const key = i.column === "title" ? "title" : (schema.properties.find((p) => p.id === i.column) ?? schema.properties.find((p) => p.name.toLowerCase() === i.column.toLowerCase()))?.id;
       if (!key) throw new AccessError(`Onbekende kolom "${i.column}".`);
@@ -961,7 +957,7 @@ export const TOOLS: Tool[] = [
     input: z.object({ databaseId: uuid, columns: z.array(z.string().min(1)).max(MAX_REQUIRED) }),
     write: true,
     run: async (user, i) => {
-      const { schema } = await dbs.getDatabase(user, i.databaseId);
+      const { schema } = await dbs.getDatabaseInfo(user, i.databaseId);
       if (!schema.board) throw new AccessError("Verplichte velden zijn er alleen op een bord.");
       const ids = i.columns.map((c) => {
         const col = schema.properties.find((p) => p.id === c) ?? schema.properties.find((p) => p.name.toLowerCase() === c.toLowerCase());
@@ -989,7 +985,7 @@ export const TOOLS: Tool[] = [
     }),
     write: true,
     run: async (user, i) => {
-      const data = await dbs.getDatabase(user, i.databaseId);
+      const data = await dbs.getDatabaseInfo(user, i.databaseId);
       const prop = data.schema.properties.find((p) => p.id === i.property) ?? data.schema.properties.find((p) => p.name.toLowerCase() === i.property.toLowerCase());
       if (!prop) throw new AccessError(`Onbekende kolom "${i.property}".`);
       const option = { id: `opt_${crypto.randomUUID().slice(0, 8)}`, name: i.name, color: i.color ?? "gray", ...(i.group ? { group: i.group } : {}) };
@@ -1026,7 +1022,7 @@ export const TOOLS: Tool[] = [
     }),
     write: true,
     run: async (user, i) => {
-      const resolve = await propResolver(i.databaseId, user);
+      const resolve = await propResolver(i.databaseId, user, i.rows.map(row => row.values));
       const errors: { index: number; title?: string; error: string }[] = [];
       const prepared = i.rows.map((r, index) => {
         try {
@@ -1130,7 +1126,7 @@ export const TOOLS: Tool[] = [
     }),
     write: true,
     run: async (user, i) => {
-      const data = await dbs.getDatabase(user, i.boardId);
+      const data = await dbs.getDatabaseInfo(user, i.boardId);
       if (!data.schema.board) throw new AccessError("Dit is geen bord.");
       const n = i.target.trim().toLowerCase();
       const list =
@@ -1139,12 +1135,12 @@ export const TOOLS: Tool[] = [
           : (data.schema.properties.find((p) => p.id === data.schema.board!.groupProperty)?.options ?? []);
       const hit = list.find((x) => x.id === i.target) ?? list.find((x) => x.name.toLowerCase() === n);
       if (!hit) throw new AccessError(`${i.targetType === "column" ? "Kolom" : "Groep"} "${i.target}" niet gevonden.`);
-      const ids = async (refs: string[] | null | undefined) => (refs ? Promise.all(refs.map(colleagueId)) : null);
+      const ids = await colleagueIds([...(i.viewers ?? []), ...(i.editors ?? [])]);
       return (await import("@/lib/boards")).setBoardRule(user, i.boardId, {
         targetType: i.targetType,
         targetId: hit.id,
-        viewers: await ids(i.viewers),
-        editors: await ids(i.editors),
+        viewers: i.viewers ? ids.slice(0, i.viewers.length) : null,
+        editors: i.editors ? ids.slice(i.viewers?.length ?? 0) : null,
       });
     },
   }),
@@ -1158,11 +1154,7 @@ export const TOOLS: Tool[] = [
     write: false,
     run: async (user, { boardId }) => {
       const { listAutomations } = await import("@/lib/automations");
-      const { describeAutomation } = await import("@/lib/automation-model");
-      const data = await dbs.getDatabase(user, boardId);
-      const names = Object.fromEntries(data.people.map((p) => [p.id, p.name]));
-      const r = await listAutomations(user, boardId);
-      return { ...r, automations: r.automations.map((a) => ({ ...a, sentence: describeAutomation(a, data.schema, names) })) };
+      return listAutomations(user, boardId, { sentences: true });
     },
   }),
   tool({
@@ -1834,14 +1826,16 @@ export const TOOLS: Tool[] = [
     write: true,
     run: async (user, i) => {
       const { addComment } = await import("@/lib/comments");
-      const mentions = await Promise.all((i.mention ?? []).map(colleagueId));
+      const [mentions, mine] = await Promise.all([
+        colleagueIds(i.mention ?? []),
+        i.mentionTeams?.length ? access.myTeams(user) : [],
+      ]);
       let teams: string[] = [];
       if (i.mentionTeams?.length) {
-        const { teamSpaces } = await getSidebar(user);
         teams = i.mentionTeams.map((x) => {
-          const hit = teamSpaces.find((t) => t.space.id === x || t.space.name.toLowerCase() === x.trim().toLowerCase());
+          const hit = mine.find((t) => t.id === x || t.name.toLowerCase() === x.trim().toLowerCase());
           if (!hit) throw new AccessError(`Team "${x}" niet gevonden, of je zit er niet in.`);
-          return hit.space.id;
+          return hit.id;
         });
       }
       return addComment(user, i.pageId, { body: i.body, copyFromNote: i.copyFromNote, attachments: i.attachments, parentId: i.parentId ?? null, mentions, teams, quote: i.quote ?? null });
@@ -1871,7 +1865,7 @@ export const TOOLS: Tool[] = [
     write: true,
     run: async (user, i) => {
       const { editComment } = await import("@/lib/comments");
-      await editComment(user, i.commentId, { body: i.body, attachments: i.attachments, mentions: await Promise.all((i.mention ?? []).map(colleagueId)) });
+      await editComment(user, i.commentId, { body: i.body, attachments: i.attachments, mentions: await colleagueIds(i.mention ?? []) });
       return { ok: true };
     },
   }),
@@ -2240,7 +2234,10 @@ export const TOOLS: Tool[] = [
     description: "Draag het open werk van een lid over aan een ander lid van dezelfde team, bijvoorbeeld bij een vertrek: in elk item en subitem in de ruimte komt de nieuwe persoon op de plek van de oude in de personenkolommen. Klaar, gesloten of gearchiveerd werk blijft staan. Voor teamleads en leden met volledige toegang. Geeft het aantal overgedragen (moved) en overgeslagen (skipped) items.",
     input: z.object({ spaceId: uuid, from: person, to: person }),
     write: true,
-    run: async (user, i) => spacesLib.transferTeamWork(user, i.spaceId, await colleagueId(i.from), await colleagueId(i.to)),
+    run: async (user, i) => {
+      const [from, to] = await colleagueIds([i.from, i.to]);
+      return spacesLib.transferTeamWork(user, i.spaceId, from, to);
+    },
   }),
 
   tool({
@@ -2258,7 +2255,7 @@ export const TOOLS: Tool[] = [
     write: true,
     run: async (user, i) => {
       const lib = await import("@/lib/offboarding");
-      const [from, to] = await Promise.all([isUuid(i.from) ? i.from : colleagueId(i.from), colleagueId(i.to)]);
+      const [from, to] = isUuid(i.from) ? [i.from, await colleagueId(i.to)] : await colleagueIds([i.from, i.to]);
       const result = await lib.transferAllWork(user, { fromUserId: from, toUserId: to, spaceId: i.spaceId, items: i.items, automations: i.automations, boards: i.boards, deactivate: i.deactivate });
       const toUser = await (await import("@/lib/access")).getUser(to);
       return { ...result, lines: lib.describeResult(result, toUser?.name ?? "de opvolger") };

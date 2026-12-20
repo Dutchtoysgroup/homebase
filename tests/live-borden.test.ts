@@ -77,16 +77,93 @@ describe("archiefgroepen (R5)", () => {
     expect(opened.rows).toHaveLength(4);
   });
 
+  it("gebruikt de volledige, toegestane rijenset voor een relatie naar een geopend bord", async () => {
+    const space = (await getSidebar(eva)).privateSpace!.space.id;
+    const { id } = await createDatabase(eva, { spaceId: space }, { title: "Takenoverzicht", template: "bord" });
+    const overview = (await getDatabase(eva, id)).schema;
+    await saveSchema(eva, id, { ...overview, properties: [
+      ...overview.properties,
+      { id: "bron", name: "Bron", type: "relation", relation: { databaseId: boardId } },
+    ] }, overview);
+    await sharePage(eva, id, tom.id, "read");
+    const overviewFor = async (user: CurrentUser) => {
+      const blocks = await getBlockDatabases(user, [id, boardId]);
+      expect(blocks.find(b => b.id === boardId)!.rows.map(r => r.title)).toEqual(["Lopend"]);
+      return blocks.find(b => b.id === id)!.related[boardId]!.rows;
+    };
+    expect(await overviewFor(eva)).toEqual((await getDatabase(eva, boardId)).rows);
+    await setBoardRule(eva, boardId, { targetType: "group", targetId: ids.klaar, viewers: [eva.id], editors: null });
+    try {
+      expect(await overviewFor(tom)).toEqual((await getDatabase(tom, boardId)).rows);
+    } finally {
+      await setBoardRule(eva, boardId, { targetType: "group", targetId: ids.klaar, viewers: null, editors: null });
+    }
+  });
+
   it("een groep die je niet mag zien, geeft niets", async () => {
     await setBoardRule(eva, boardId, { targetType: "group", targetId: ids.klaar, viewers: [eva.id], editors: null });
     expect((await getGroupRows(tom, boardId, ids.klaar)).rows).toEqual([]);
     const lazy = await getDatabase(tom, boardId, { lazyArchive: true });
     expect(lazy.board?.archived).toEqual({});
+    const delta = await getDatabaseChanges(tom, boardId, lazy.cursor!, { lazyArchive: true });
+    expect(delta.archived).toEqual({});
+    expect(delta.total).toBe(lazy.rows.length);
+    expect(delta.rows.some(r => r.id === sub)).toBe(false);
     await setBoardRule(eva, boardId, { targetType: "group", targetId: ids.klaar, viewers: null, editors: null });
+  });
+
+  it("volgt alleen actieve hoofditems op hetzelfde bord en houdt de volgorde aan", async () => {
+    const { space } = (await getSidebar(eva)).privateSpace!;
+    const { id } = await createDatabase(eva, { spaceId: space.id }, { title: "Deeltaken", template: "bord" });
+    const { schema } = await getDatabase(eva, id);
+    const group = schema.properties.find(p => p.id === schema.board!.groupProperty)!;
+    const [active, archive] = group.options!;
+    archive.archive = true;
+    await saveSchema(eva, id, schema);
+    const parent = await createRow(eva, id, { title: "Hoofditem", props: { [group.id]: archive.id } });
+    const child = await addSubitem(eva, parent.id, { title: "Deeltaak" });
+    await updateRow(eva, child.id, { props: { [group.id]: active.id } });
+    const second = await createRow(eva, id, { title: "Tweede", props: { [group.id]: active.id } });
+    const titles = async () => (await getGroupRows(eva, id, active.id)).rows.map(r => r.title);
+    expect(await titles()).toEqual(["Tweede"]);
+    await deleteRow(eva, parent.id);
+    expect(await titles()).toEqual(["Deeltaak", "Tweede"]);
+    const ref = (await getDatabase(eva, id)).schema.properties.find(p => p.subitems)!;
+    for (const link of [[oud], ["geen-id"], [null], "geen-lijst", []]) {
+      await pgClient`UPDATE pages SET props = props || ${JSON.stringify({ [ref.id]: link })}::jsonb WHERE id = ${child.id}`;
+      expect(await titles()).toEqual(["Deeltaak", "Tweede"]);
+      const current = await getDatabase(eva, id, { lazyArchive: true });
+      expect(current.rows.map(r => r.id)).toEqual([child.id, second.id]);
+      expect(current.board?.archived).toEqual({ [archive.id]: 0 });
+      const delta = await getDatabaseChanges(eva, id, current.cursor!, { lazyArchive: true });
+      expect(delta.total).toBe(2);
+      expect(delta.archived).toEqual(current.board?.archived);
+    }
   });
 });
 
 describe("alleen wijzigingen ophalen (R5)", () => {
+  it("verplaatst vooraan, tussenin en achteraan zonder een verwijderd item als buur te tellen", async () => {
+    const { space } = (await getSidebar(eva)).privateSpace!;
+    const { id } = await createDatabase(eva, { spaceId: space.id }, { title: "Sorteren", template: "bord" });
+    const insert = (title: string) => createRow(eva, id, { title });
+    const a = await insert("A");
+    const positions = async () => (await getDatabase(eva, id)).rows.map(r => [r.title, r.position]);
+    await moveRow(eva, a.id, null);
+    expect(await positions()).toEqual([["A", 1]]);
+    const b = await insert("B");
+    const c = await insert("C");
+    await moveRow(eva, c.id, a.id);
+    expect(await positions()).toEqual([["C", 0.5], ["A", 1], ["B", 2]]);
+    await moveRow(eva, c.id, b.id);
+    expect(await positions()).toEqual([["A", 1], ["C", 1.5], ["B", 2]]);
+    await deleteRow(eva, b.id);
+    await moveRow(eva, a.id, null);
+    expect(await positions()).toEqual([["C", 1.5], ["A", 2.5]]);
+    await moveRow(eva, a.id, b.id);
+    expect((await positions()).map(([, pos]) => pos)).toEqual([1.5, 1.5]);
+  });
+
   it("telt per groep zonder subitems en schermt verborgen groepen af, ook als het archief open is", async () => {
     const { space } = (await getSidebar(eva)).privateSpace!;
     const { id } = await createDatabase(eva, { spaceId: space.id }, { title: "Groepstellingen", template: "bord" });

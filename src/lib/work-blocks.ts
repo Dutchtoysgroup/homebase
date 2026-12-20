@@ -1,8 +1,8 @@
 import { addDays, isSubitemRow, schemaForLevel, subitemProperty, weekStart, firstOfType, statusGroupOf, type Color, type DbSchema, type Row, type StatusGroup } from "./db-model";
-import { isRowOpen } from "./db-compute";
+import { isOpenAtLevel } from "./db-compute";
 import { statusDueProperty } from "./notes-model";
 import { deadlineDag, isTeLaat } from "./te-laat";
-import { MY_WORK_LABELS, MY_WORK_ORDER, bucketOf, type MyWorkKey } from "./my-work-model";
+import { MY_WORK_LABELS, MY_WORK_ORDER, dayBucket, type MyWorkKey } from "./my-work-model";
 
 /**
  * Werkblokken voor dashboardpagina's (plan 4.8 punt 3): het werk van een persoon of team, de workload per persoon, een
@@ -46,20 +46,26 @@ export function workItems(sources: WorkSource[]): WorkItem[] {
   const out: WorkItem[] = [];
   for (const src of sources) {
     const sub = subitemProperty(src.schema, src.id);
+    const fields = (schema: DbSchema) => ({
+      schema, due: statusDueProperty(schema), status: firstOfType(schema, "status"),
+      owners: schema.properties.filter((p) => p.type === "person"),
+    });
+    const main = fields(schemaForLevel(src.schema, false));
+    const child = sub ? fields(schemaForLevel(src.schema, true)) : main;
     const titles = new Map(src.rows.map((r) => [r.id, r.title]));
     for (const row of src.rows) {
       const isSub = isSubitemRow(src.schema, row.props);
-      const scoped = schemaForLevel(src.schema, isSub);
       const parentRaw = sub ? row.props[sub.id] : null;
       const parentId = isSub && Array.isArray(parentRaw) && parentRaw[0] && parentRaw[0] !== row.id ? String(parentRaw[0]) : null;
       // Een subitem waarvan het hoofditem er niet (meer) is of dat je niet mag zien, telt niet mee.
       if (isSub && (!parentId || !titles.has(parentId))) continue;
-      const due = statusDueProperty(scoped);
-      const status = firstOfType(scoped, "status");
+      const { schema, due, status, owners } = isSub ? child : main;
       const option = status ? status.options?.find((o) => o.id === row.props[status.id]) : undefined;
-      const people = scoped.properties
-        .filter((p) => p.type === "person")
-        .flatMap((p) => (Array.isArray(row.props[p.id]) ? (row.props[p.id] as unknown[]).map(String) : []));
+      const people = new Set<string>();
+      for (const p of owners) {
+        const ids = row.props[p.id];
+        if (Array.isArray(ids)) for (const id of ids) people.add(String(id));
+      }
       out.push({
         boardId: src.id,
         boardTitle: src.title,
@@ -69,9 +75,9 @@ export function workItems(sources: WorkSource[]): WorkItem[] {
         parentTitle: parentId ? (titles.get(parentId) ?? null) : null,
         // Bij een looptijd telt de einddatum, net als op het bord (één telregel, src/lib/te-laat.ts).
         due: due ? deadlineDag(row.props[due.id]) : null,
-        people: [...new Set(people)],
+        people: [...people],
         status: option ? { label: option.name, color: option.color as Color, group: statusGroupOf(status, option.id) } : null,
-        open: isRowOpen(src.schema, row.props),
+        open: isOpenAtLevel(schema, row.props),
       });
     }
   }
@@ -83,7 +89,8 @@ export const resolvePeople = (people: string[], me: string) => [...new Set(peopl
 
 /** Subitems gaan voor (zoals in Mijn werk): een hoofditem valt weg als dezelfde persoon bij een open subitem staat. */
 function withoutCovered(items: WorkItem[]): WorkItem[] {
-  const covered = new Set(items.map((i) => i.parentId).filter((x): x is string => Boolean(x)));
+  const covered = new Set<string>();
+  for (const i of items) if (i.parentId) covered.add(i.parentId);
   return items.filter((i) => !covered.has(i.rowId));
 }
 
@@ -97,9 +104,11 @@ export interface WorkSection {
 
 /** Het open werk van een persoon of team, per periode, zoals Mijn werk. */
 export function personWork(items: WorkItem[], people: string[], today: string): WorkSection[] {
-  const mine = withoutCovered(items.filter((i) => i.open && i.people.some((p) => people.includes(p))));
+  const selected = new Set(people);
+  const mine = withoutCovered(items.filter((i) => i.open && i.people.some((p) => selected.has(p))));
+  const bucket = dayBucket(today);
   const map = new Map<MyWorkKey, WorkItem[]>(MY_WORK_ORDER.map((k) => [k, []]));
-  for (const i of mine) map.get(bucketOf(i.due, today))!.push(i);
+  for (const i of mine) map.get(bucket(i.due))!.push(i);
   return MY_WORK_ORDER.map((key) => ({ key, label: MY_WORK_LABELS[key], items: map.get(key)!.sort(byDue) })).filter((s) => s.items.length > 0);
 }
 
@@ -113,18 +122,29 @@ export interface WorkloadRow {
 
 /** Workload per persoon: open, te laat en deze week, met de regel "subitems gaan voor" per persoon. */
 export function workload(items: WorkItem[], today: string, only: string[] = []): WorkloadRow[] {
-  const open = items.filter((i) => i.open);
-  const people = only.length ? only : [...new Set(open.flatMap((i) => i.people))];
+  const byPerson = new Map<string, WorkItem[]>();
+  const selected = only.length ? new Set(only) : null;
+  for (const item of items) {
+    if (!item.open) continue;
+    for (const person of item.people) {
+      if (selected && !selected.has(person)) continue;
+      const list = byPerson.get(person);
+      if (list) list.push(item);
+      else byPerson.set(person, [item]);
+    }
+  }
+  const bucket = dayBucket(today);
+  const people = only.length ? only : [...byPerson.keys()];
   return people
     .map((person) => {
-      const mine = withoutCovered(open.filter((i) => i.people.includes(person)));
-      const buckets = mine.map((i) => bucketOf(i.due, today));
-      return {
-        person,
-        open: mine.length,
-        overdue: buckets.filter((b) => b === "overdue").length,
-        week: buckets.filter((b) => b === "today" || b === "tomorrow" || b === "week").length,
-      };
+      const mine = withoutCovered(byPerson.get(person) ?? []);
+      let overdue = 0, week = 0;
+      for (const item of mine) {
+        const b = bucket(item.due);
+        if (b === "overdue") overdue++;
+        if (b === "today" || b === "tomorrow" || b === "week") week++;
+      }
+      return { person, open: mine.length, overdue, week };
     })
     .sort((a, b) => b.open - a.open || b.overdue - a.overdue);
 }

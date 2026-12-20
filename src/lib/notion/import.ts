@@ -3,7 +3,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { ServerBlockNoteEditor } from "@blocknote/server-util";
 import { db } from "@/db";
-import { auditLog, files, importJobs, pages, spaces, users } from "@/db/schema";
+import { auditLog, files, importJobs, pages, users } from "@/db/schema";
 import { editorSchema } from "@/components/editor/schema";
 import { AccessError, getSpaceAccess, type CurrentUser } from "../access";
 import { can } from "../permissions";

@@ -4,7 +4,7 @@ import { archivedRowsOf } from "./archive-model";
 import { maskTeamsUrl } from "./teams";
 import { maskWebhookUrl } from "./webhook-model";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { automationFired, automationRuns, boardAutomations, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, loadBoardRules, requirePageLevel, type CurrentUser } from "./access";
@@ -15,9 +15,9 @@ import {
   automationInput,
   conditionSchema,
   describeAction,
+  describeAutomation,
   describeTrigger,
   eventMatches,
-  isTimed,
   itemDayFor,
   levelFits,
   onParent,
@@ -36,7 +36,7 @@ import {
   type TemplateContext,
   type Trigger,
 } from "./automation-model";
-import { resolveBoardPerms } from "./board-model";
+import { NO_LIMITS, redactSchema, resolveBoardPerms } from "./board-model";
 import { dbSchemaSchema } from "./db-validation";
 import { addDays, dayOf, dependencyProperty, isComputed, isSubitemRow, matches, schemaForLevel, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
 import { noteDoneProperty } from "./notes-model";
@@ -60,7 +60,9 @@ const appUrl = () => (process.env.AUTH_URL ?? "https://homebase.dashboard-exit.c
 
 type Stored = typeof boardAutomations.$inferSelect;
 
-function parseStored(r: Stored): AutomationInput | null {
+type Rule = Pick<Stored, "id" | "name" | "enabled" | "level" | "trigger" | "conditions" | "actions">;
+
+function parseStored(r: Rule): AutomationInput | null {
   const parsed = automationInput.safeParse({ name: r.name, enabled: r.enabled, level: r.level ?? undefined, trigger: r.trigger, conditions: r.conditions, actions: r.actions });
   return parsed.success ? parsed.data : null;
 }
@@ -482,26 +484,36 @@ async function contextFor(r: Stored, input: AutomationInput, boardId: string, bo
 // Gebeurtenissen (vanuit src/lib/databases.ts)
 // ---------------------------------------------------------------------------------------------
 
+/** Geeft aan of een regel op het item zelf is uitgevoerd. */
 export async function onItemEvent(input: { boardId: string; rowId: string; actor: CurrentUser; event: ItemEvent }) {
   const list = await db
     .select()
     .from(boardAutomations)
-    .where(and(eq(boardAutomations.pageId, input.boardId), eq(boardAutomations.enabled, true)));
-  if (!list.length) return;
+    .where(and(
+      eq(boardAutomations.pageId, input.boardId),
+      eq(boardAutomations.enabled, true),
+      sql`(${boardAutomations.trigger} ->> 'type') NOT IN ('button', 'dateArrives', 'recurring')`,
+    ));
+  if (!list.length) return false;
   const board = await loadBoard(input.boardId);
-  if (!board) return;
-  const people = await peopleMap();
+  if (!board) return false;
+  let names: ReturnType<typeof peopleMap> | undefined;
+  const people = () => names ??= peopleMap();
   const parsed = list.map((r) => ({ r, a: parseStored(r) })).filter((x): x is { r: Stored; a: AutomationInput } => Boolean(x.a));
-  await dispatch(parsed, input.boardId, board, people, input.actor, input.rowId, input.event);
+  const ran = await dispatch(parsed, input.boardId, board, people, input.actor, input.rowId, input.event);
   // 4.7: ging dit item net op klaar, dan kan dat een hoofditem ("alle subitems klaar") of een wachtend item ("alles
   // waar het op wacht is klaar") laten afgaan. Alleen uitzoeken als er zo'n automatisering is.
   const wants = (type: string) => parsed.some((x) => x.a.trigger.type === type);
-  if (input.event.kind !== "updated" || !input.event.before || (!wants("subitemsDone") && !wants("dependencyDone"))) return;
-  if (!isRowOpen(board.schema, input.event.before.props) || isRowOpen(board.schema, input.event.after.props)) return;
+  if (input.event.kind !== "updated" || !input.event.before || (!wants("subitemsDone") && !wants("dependencyDone"))) return ran;
+  if (!isRowOpen(board.schema, input.event.before.props) || isRowOpen(board.schema, input.event.after.props)) return ran;
   if (wants("subitemsDone")) {
     const parentId = parentIdOf(board.schema, input.event.after.props);
     const parent = parentId ? await itemRow(parentId) : null;
-    if (parent && !parent.deletedAt && (await allFinished(board.schema, input.boardId, await subitemIds(board.schema, input.boardId, parent.id)))) {
+    const sub = board.schema.properties.find((p) => p.type === "relation" && p.subitems);
+    if (parent && !parent.deletedAt && sub && await allFinished(board.schema, input.boardId,
+      ne(pages.id, parent.id), eq(pages.kind, "row"),
+      sql`${pages.props} -> ${sub.id} @> ${JSON.stringify([parent.id])}::jsonb`,
+    )) {
       await dispatch(parsed, input.boardId, board, people, input.actor, parent.id, { kind: "subitemsDone", before: null, after: { title: parent.title, props: parent.props } });
     }
   }
@@ -514,11 +526,12 @@ export async function onItemEvent(input: { boardId: string; rowId: string; actor
     for (const w of waiting) {
       const props = (w.props as Props | null) ?? {};
       const deps = Array.isArray(props[dep.id]) ? (props[dep.id] as string[]) : [];
-      if (await allFinished(board.schema, input.boardId, deps)) {
+      if (deps.length && await allFinished(board.schema, input.boardId, inArray(pages.id, deps))) {
         await dispatch(parsed, input.boardId, board, people, input.actor, w.id, { kind: "dependencyDone", before: null, after: { title: w.title, props } });
       }
     }
   }
+  return ran;
 }
 
 /** Alle automatiseringen van het bord die op deze gebeurtenis passen, uitvoeren. */
@@ -526,39 +539,30 @@ async function dispatch(
   list: { r: Stored; a: AutomationInput }[],
   boardId: string,
   board: { schema: DbSchema; title: string },
-  people: Record<string, string>,
+  people: typeof peopleMap,
   actor: CurrentUser,
   rowId: string,
   event: ItemEvent,
 ) {
   const today = localParts(new Date()).day;
+  let ran = false;
   for (const { r, a } of list) {
-    if (isTimed(a.trigger) || a.trigger.type === "button") continue;
     if (!eventMatches(a.trigger, board.schema, event)) continue;
     if (!(await applies(a, board.schema, event.after, r.createdBy, today))) continue;
-    const ctx = await contextFor(r, a, boardId, board, actor, rowId, people);
-    if (ctx) await execute({ ...ctx, deleted: event.kind === "deleted" });
+    const ctx = await contextFor(r, a, boardId, board, actor, rowId, await people());
+    if (!ctx) continue;
+    await execute({ ...ctx, deleted: event.kind === "deleted" });
+    ran = true;
   }
-}
-
-/** De subitems van een item (niet verwijderd). */
-async function subitemIds(schema: DbSchema, boardId: string, parentId: string): Promise<string[]> {
-  const sub = schema.properties.find((p) => p.type === "relation" && p.subitems);
-  if (!sub) return [];
-  const rows = await db
-    .select({ id: pages.id })
-    .from(pages)
-    .where(and(eq(pages.parentId, boardId), eq(pages.kind, "row"), isNull(pages.deletedAt), sql`${pages.props} -> ${sub.id} @> ${JSON.stringify([parentId])}::jsonb`));
-  return rows.map((r) => r.id).filter((id) => id !== parentId);
+  return ran;
 }
 
 /** Zijn al deze items klaar (en is er minstens één)? Verwijderde items tellen niet mee. */
-async function allFinished(schema: DbSchema, boardId: string, ids: string[]): Promise<boolean> {
-  if (!ids.length) return false;
+async function allFinished(schema: DbSchema, boardId: string, ...conditions: SQL[]): Promise<boolean> {
   const rows = await db
     .select({ props: pages.props })
     .from(pages)
-    .where(and(inArray(pages.id, ids), eq(pages.parentId, boardId), isNull(pages.deletedAt)));
+    .where(and(eq(pages.parentId, boardId), isNull(pages.deletedAt), ...conditions));
   return rows.length > 0 && rows.every((r) => !isRowOpen(schema, (r.props as Props | null) ?? {}));
 }
 
@@ -600,31 +604,33 @@ async function claim(automationId: string, key: string) {
 }
 
 export async function runScheduledAutomations(now = new Date()) {
+  const local = localParts(now);
+  const fireKey = `p:${local.day}`;
+  // Deze controle loopt elke minuut. Lees alleen tijdregels die nu aan de beurt kunnen zijn.
+  // Ook na deze voorselectie beslist de unieke claim wie de acties daadwerkelijk mag uitvoeren.
   const list = await db
     .select()
     .from(boardAutomations)
-    .where(and(eq(boardAutomations.enabled, true), sql`(${boardAutomations.trigger} ->> 'type') IN ('dateArrives', 'recurring')`));
-  if (!list.length) return { ran: 0 };
-  const local = localParts(now);
+    .where(and(
+      eq(boardAutomations.enabled, true),
+      sql`(${boardAutomations.trigger} ->> 'time') collate "C" <= ${local.time}`,
+      sql`(${boardAutomations.trigger} ->> 'type' = 'dateArrives' or (
+        ${boardAutomations.trigger} ->> 'type' = 'recurring' and not exists (
+          select 1 from ${automationFired}
+          where ${automationFired.automationId} = ${boardAutomations.id} and ${automationFired.key} = ${fireKey}
+        )
+      ))`,
+    ));
   let ran = 0;
   let people: Record<string, string> | null = null;
   for (const r of list) {
     const a = parseStored(r);
     if (!a) continue;
     const t = a.trigger as Extract<Trigger, { type: "dateArrives" | "recurring" }>;
-    if (local.time < t.time) continue;
     if (t.type === "recurring" && !recurringDue(t, local)) continue;
     const skipToday = changedAfter(r, local, t.time);
 
     if (t.type === "recurring") {
-      const fireKey = `p:${local.day}`;
-      // Eerst licht controleren of hij vandaag al liep, voordat we het hele bord en alle rijen laden.
-      const [already] = await db
-        .select({ k: automationFired.key })
-        .from(automationFired)
-        .where(and(eq(automationFired.automationId, r.id), eq(automationFired.key, fireKey)))
-        .limit(1);
-      if (already) continue;
       const board = await loadBoard(r.pageId);
       // Gearchiveerd bord (R40): tijdautomatiseringen slapen tot het bord terug is.
       if (!board || board.archived) continue;
@@ -699,7 +705,7 @@ async function boardFor(user: CurrentUser, boardId: string) {
   if (access.page.kind !== "database") throw new AccessError("Dit is geen bord.");
   const schema = dbSchemaSchema.parse(access.page.dbSchema);
   if (!schema.board) throw new AccessError("Automatiseringen bestaan alleen op borden.");
-  const perms = resolveBoardPerms(await loadBoardRules(boardId), user.id, can.manage(access.level));
+  const perms = can.manage(access.level) ? NO_LIMITS : resolveBoardPerms(await loadBoardRules(boardId), user.id, false);
   return { access, schema, perms };
 }
 
@@ -724,11 +730,18 @@ function toAutomation(r: Stored, a: AutomationInput, names: Record<string, strin
   };
 }
 
-export async function listAutomations(user: CurrentUser, boardId: string) {
+export async function listAutomations(user: CurrentUser, boardId: string, { sentences = false } = {}) {
   const { access, schema, perms } = await boardFor(user, boardId);
   const rows = await db.select().from(boardAutomations).where(eq(boardAutomations.pageId, boardId)).orderBy(boardAutomations.createdAt);
-  const names = await peopleMap();
-  const out: (Automation & { canChange: boolean })[] = [];
+  // De maker blijft vermeld na uitdiensttreding. De zinnen in de API
+  // gebruiken alleen actieve collega's en het afgeschermde schema.
+  const creators = [...new Set(rows.map((r) => r.createdBy))];
+  const people = creators.length ? await db.select({ id: users.id, name: users.name, active: users.active }).from(users)
+    .where(or(inArray(users.id, creators), sentences ? eq(users.active, true) : undefined)) : [];
+  const names = Object.fromEntries(people.map((p) => [p.id, p.name]));
+  const readable = sentences ? redactSchema(schema, perms) : null;
+  const active = sentences ? Object.fromEntries(people.filter((p) => p.active).map((p) => [p.id, p.name])) : {};
+  const out: (Automation & { canChange: boolean; sentence?: string })[] = [];
   let hidden = 0;
   for (const r of rows) {
     const a = parseStored(r);
@@ -746,7 +759,7 @@ export async function listAutomations(user: CurrentUser, boardId: string) {
         x.type === "teams" ? { ...x, url: maskTeamsUrl(x.url) } : x.type === "webhook" ? { ...x, url: maskWebhookUrl(x.url), secret: x.secret ? "••••" : undefined } : x,
       );
     }
-    out.push({ ...shown, canChange });
+    out.push({ ...shown, canChange, ...(readable ? { sentence: describeAutomation(shown, readable, active) } : {}) });
   }
   return { automations: out, hidden, canCreate: can.edit(access.level) && !access.page.deletedAt, canManage: can.manage(access.level), me: user.id };
 }
@@ -781,35 +794,29 @@ export async function addRecipe(user: CurrentUser, boardId: string, recipeId: st
   return saveAutomation(user, boardId, r.draft);
 }
 
-/** Knoppen voor de items van een bord (alleen aanstaande knop-automatiseringen die jij mag zien). */
-export async function boardButtons(user: CurrentUser, boardId: string, schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
-  const rows = await db
-    .select()
-    .from(boardAutomations)
-    .where(and(eq(boardAutomations.pageId, boardId), eq(boardAutomations.enabled, true), sql`${boardAutomations.trigger}->>'type' = 'button'`));
-  return rows.flatMap((r) => {
-    const a = parseStored(r);
-    return a && a.trigger.type === "button" && visibleTo(a, schema, perms) ? [{ id: r.id, label: a.trigger.label || "Uitvoeren" }] : [];
-  });
-}
-
-/** Laadt de ruwe automatiseringen van een bord (kan parallel met rijen en rechten). */
+/** Voor de bordkop telt elke regel mee. Alleen van actieve knoppen zijn
+ * de voorwaarden en acties nodig om hun zichtbaarheid te kunnen controleren. */
 export async function loadBoardAutomations(boardId: string) {
-  return db.select().from(boardAutomations).where(eq(boardAutomations.pageId, boardId));
+  const [summary] = await db.select({
+    automationCount: sql<number>`count(*)::int`,
+    rules: sql<Rule[] | null>`jsonb_agg(jsonb_build_object(
+      'id', id, 'name', name, 'enabled', enabled, 'level', level,
+      'trigger', trigger, 'conditions', conditions, 'actions', actions
+    )) FILTER (WHERE enabled AND trigger ->> 'type' = 'button')`,
+  }).from(boardAutomations).where(eq(boardAutomations.pageId, boardId));
+  return summary;
 }
 
-export function summarizeBoardAutomations(rows: Stored[], schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
-  const buttons = rows.flatMap((r) => {
-    if (!r.enabled) return [];
+export function summarizeBoardAutomations(
+  { rules, automationCount }: Awaited<ReturnType<typeof loadBoardAutomations>>,
+  schema: DbSchema,
+  perms: ReturnType<typeof resolveBoardPerms>,
+) {
+  const buttons = (rules ?? []).flatMap((r) => {
     const a = parseStored(r);
     return a && a.trigger.type === "button" && visibleTo(a, schema, perms) ? [{ id: r.id, label: a.trigger.label || "Uitvoeren" }] : [];
   });
-  return { buttons, automationCount: rows.length };
-}
-
-/** Aantal automatiseringen én zichtbare knoppen in één database-ronde (voor het openen van een bord). */
-export async function boardAutomationSummary(boardId: string, schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) {
-  return summarizeBoardAutomations(await loadBoardAutomations(boardId), schema, perms);
+  return { buttons, automationCount };
 }
 
 /** Controleert of de gebruiker alles waarnaar de automatisering verwijst, mag gebruiken. */

@@ -1,6 +1,6 @@
 import "server-only";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
-import { cleanProps, createRow, getDatabase, saveSchema, SchemaConflictError } from "./databases";
+import { cleanProps, createRow, getDatabaseInfo, getDatabaseSelection, saveSchema, SchemaConflictError } from "./databases";
 import { isComputed, newId, type DbSchema } from "./db-model";
 
 /**
@@ -36,7 +36,7 @@ function withDefault(templates: Template[], id: string, isDefault: boolean | und
  */
 async function changeTemplates(user: CurrentUser, databaseId: string, change: (schema: DbSchema) => Template[]) {
   for (let attempt = 1; ; attempt++) {
-    const data = await getDatabase(user, databaseId);
+    const data = await getDatabaseInfo(user, databaseId);
     if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van dit bord niet aanpassen.");
     const templates = change(data.schema);
     try {
@@ -61,7 +61,7 @@ export async function saveRowAsTemplate(user: CurrentUser, rowId: string, name: 
   const access = await getPageAccess(user, rowId);
   if (access.page.kind !== "row" || !access.page.parentId) throw new AccessError("Alleen een item van een bord kan een sjabloon worden.");
   const databaseId = access.page.parentId;
-  const data = await getDatabase(user, databaseId);
+  const data = await getDatabaseSelection(user, databaseId, [access.page]);
   if (!data.canEditSchema) throw new AccessError("Je mag de sjablonen van dit bord niet aanpassen.");
   const row = data.rows.find((r) => r.id === rowId);
   if (!row) throw new AccessError("Dit item bestaat niet (meer).");
@@ -122,7 +122,7 @@ export async function deleteTemplate(user: CurrentUser, databaseId: string, temp
  * een meegegeven `title` vervangt de titel van het sjabloon. Zonder `templateId`: het standaardsjabloon.
  */
 export async function createFromTemplate(user: CurrentUser, databaseId: string, templateId: string | undefined, extra: Record<string, unknown> = {}, title?: string) {
-  const data = await getDatabase(user, databaseId);
+  const data = await getDatabaseInfo(user, databaseId);
   const t = templateId ? (data.schema.templates ?? []).find((x) => x.id === templateId) : defaultTemplate(data.schema);
   if (!t) throw new AccessError(templateId ? "Dit sjabloon bestaat niet (meer)." : "Dit bord heeft geen standaardsjabloon.");
   const today = new Date().toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", day: "numeric", month: "long", year: "numeric" });

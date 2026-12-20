@@ -35,7 +35,11 @@ function optionIndex(options: Option[] | undefined): Map<string, Option> | null 
  * aangevinkt (zoals bij to-do's). Een subitem kijkt naar zijn eigen statuskolom.
  */
 export function isRowOpen(schema: DbSchema, props: Props): boolean {
-  const scoped = schemaForLevel(schema, isSubitemRow(schema, props));
+  return isOpenAtLevel(schemaForLevel(schema, isSubitemRow(schema, props)), props);
+}
+
+/** Voor een reeks rijen waarvan de kolommen al op item- of subitemniveau zijn geselecteerd. */
+export function isOpenAtLevel(scoped: DbSchema, props: Props): boolean {
   const status = firstOfType(scoped, "status");
   if (status) return !isFinishedGroup(statusGroupOf(status, props[status.id] ?? null));
   const box = noteDoneProperty(scoped);
@@ -124,34 +128,63 @@ function toProp(v: FValue): PropValue {
 /** Subitems per hoofditem, voor een samentelling via de subitemrelatie. */
 type ChildrenOf = (rel: RelatedDb, propId: string, parentId: string) => Row[];
 
-function rollupValue(prop: Property, row: Row, schema: DbSchema, ctx: ComputeContext, relatedOf: (id: string) => RelatedDb | undefined, childrenOf: ChildrenOf): PropValue {
-  const cfg = prop.rollup;
-  if (!cfg) return null;
-  const relProp = schema.properties.find((p) => p.id === cfg.relation && p.type === "relation");
-  const rel = relProp?.relation && relatedOf(relProp.relation.databaseId);
-  if (!relProp || !rel) return null;
-  const ids = (row.props[relProp.id] as string[] | undefined) ?? [];
-  // Via de subitemrelatie (Hoofditem): op een hoofditem tellen zijn subitems mee (R7), bijvoorbeeld de volgende
-  // deadline van de subitems. Op een subitem wijst de relatie gewoon naar zijn hoofditem.
+// Alle samentellingen op dezelfde relatie lezen per rij dezelfde koppelingen.
+// Bewaar alleen die ene rij. De volgende berekening kan andere leesrechten hebben.
+function relatedReader(rel: RelatedDb, prop: Property, childrenOf: ChildrenOf) {
   const byId = rowIndex(rel.rows);
-  const found = relProp.subitems && !ids.length ? childrenOf(rel, relProp.id, row.id) : ids.map((id) => byId.get(id));
-  const linked = found.filter((r): r is Row => !!r && (!cfg.onlyOpen || isRowOpen(rel.schema, r.props)));
-  const target = cfg.target === "title" ? undefined : rel.schema.properties.find((p) => p.id === cfg.target);
-  const values = linked.map((r) => (cfg.target === "title" ? r.title : readable(target, r.props[cfg.target], { ...ctx, related: {} })));
-  const nums = values.flatMap((v) => (Array.isArray(v) ? v : [v])).filter((v): v is number => typeof v === "number");
-  // Kleinste/grootste over datums (R7): de vroegste of laatste begindatum, bijvoorbeeld "volgende deadline".
-  const dates = values.map(dateStart).filter((d): d is string => d !== null).sort();
-  if ((cfg.fn === "min" || cfg.fn === "max") && dates.length && !nums.length) return { start: cfg.fn === "min" ? dates[0] : dates[dates.length - 1] };
+  let current: Props | undefined;
+  let linked: Row[] = [];
+  let open: Row[] | undefined;
+  return (id: string, props: Props, onlyOpen?: boolean) => {
+    if (props !== current) {
+      current = props;
+      open = undefined;
+      const ids = (props[prop.id] as string[] | undefined) ?? [];
+      if (prop.subitems && !ids.length) {
+        // Op het hoofditem wijst de relatie omgekeerd naar zijn subitems.
+        linked = childrenOf(rel, prop.id, id);
+      } else {
+        linked = [];
+        for (const key of ids) {
+          const row = byId.get(key);
+          if (row) linked.push(row);
+        }
+      }
+    }
+    if (!onlyOpen) return linked;
+    return open ??= linked.filter((r) => isRowOpen(rel.schema, r.props));
+  };
+}
+
+function rollupValue(cfg: NonNullable<Property["rollup"]>, linked: Row[], target: Property | undefined, ctx: ComputeContext): PropValue {
+  if (cfg.fn === "count") return linked.length;
+  const values = linked.map((r) => (cfg.target === "title" ? r.title : readable(target, r.props[cfg.target], ctx)));
   switch (cfg.fn) {
-    case "count": return linked.length;
     case "countNotEmpty": return values.filter((v) => !(v === null || v === "" || v === false || (Array.isArray(v) && !v.length))).length;
-    case "sum": return nums.reduce((a, b) => a + b, 0);
-    case "average": return nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100 : null;
-    case "min": return nums.length ? Math.min(...nums) : null;
-    case "max": return nums.length ? Math.max(...nums) : null;
     case "percentChecked": return linked.length ? Math.round((values.filter((v) => v === true).length / linked.length) * 100) : null;
     case "list": return [...new Set(values.flatMap((v) => (Array.isArray(v) ? v : [v])).map((v) => toText(v)).filter(Boolean))];
   }
+
+  // Min en max hebben alleen de uiterste waarde nodig. Getallen blijven
+  // voorgaan op datums, ook bij formulekolommen met verschillende uitkomsten.
+  let number: number | null = null, date: string | null = null, count = 0;
+  const extreme = cfg.fn === "min" || cfg.fn === "max";
+  for (const value of values) {
+    if (extreme && !count) {
+      const start = dateStart(value);
+      if (start !== null && (date === null || (cfg.fn === "min" ? start < date : start > date))) date = start;
+    }
+    for (const n of Array.isArray(value) ? value : [value]) {
+      if (typeof n !== "number") continue;
+      count++;
+      if (cfg.fn === "min") number = Math.min(number ?? Infinity, n);
+      else if (cfg.fn === "max") number = Math.max(number ?? -Infinity, n);
+      else number = (number ?? 0) + n;
+    }
+  }
+  if (cfg.fn === "sum") return number ?? 0;
+  if (cfg.fn === "average") return number === null ? null : Math.round((number / count) * 100) / 100;
+  return number ?? (date === null ? null : { start: date });
 }
 
 export interface ComputeResult {
@@ -166,27 +199,28 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
   const errors: Record<string, string> = {};
   if (!computed.length) return { rows, errors };
 
+  const formulas = computed.filter((p) => p.type === "formula");
   const parsed = new Map<string, Node>();
-  for (const p of schema.properties) {
-    if (p.type !== "formula") continue;
+  for (const p of formulas) {
     try {
       parsed.set(p.id, parseFormula(p.formula?.expression ?? ""));
     } catch (e) {
       errors[p.id] = e instanceof FormulaError ? e.message : "De formule klopt niet.";
     }
   }
-  const byName = new Map(schema.properties.map((p) => [p.name.toLowerCase(), p]));
+  const byName = new Map(parsed.size ? schema.properties.map((p) => [p.name.toLowerCase(), p] as const) : []);
 
   // Gekoppelde databases met hun eigen uitgerekende velden (formules, gemaakt/bewerkt), zodat een samentelling ook
   // over een formule kan. Eén niveau diep: samentellingen dáár blijven leeg (zo kunnen twee databases die elkaar
   // samentellen niet eindeloos doorrekenen).
+  const relatedContext: ComputeContext = { ...ctx, related: {} };
   const relatedCache = new Map<string, RelatedDb>();
   const relatedOf = (id: string): RelatedDb | undefined => {
     const rel = ctx.related[id];
     if (!rel) return undefined;
     let hit = relatedCache.get(id);
     if (!hit) {
-      hit = { ...rel, rows: computeRows(rel.rows, rel.schema, { ...ctx, related: {} }).rows };
+      hit = { ...rel, rows: computeRows(rel.rows, rel.schema, relatedContext).rows };
       relatedCache.set(id, hit);
     }
     return hit;
@@ -212,6 +246,21 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
     return index.get(parentId) ?? [];
   };
 
+  if (!rows.length) return { rows, errors };
+  const readers = new Map<Property, ReturnType<typeof relatedReader>>();
+  const rollups = new Map<Property, (id: string, props: Props) => PropValue>();
+  for (const p of computed) {
+    const cfg = p.rollup;
+    if (p.type !== "rollup" || !cfg) continue;
+    const field = schema.properties.find((f) => f.id === cfg.relation && f.type === "relation");
+    const rel = field?.relation && relatedOf(field.relation.databaseId);
+    if (!field || !rel) continue;
+    const read = readers.get(field) ?? relatedReader(rel, field, childrenOf);
+    readers.set(field, read);
+    const target = cfg.target === "title" ? undefined : rel.schema.properties.find((f) => f.id === cfg.target);
+    rollups.set(p, (id, props) => rollupValue(cfg, read(id, props, cfg.onlyOpen), target, relatedContext));
+  }
+
   const out = rows.map((row) => {
     const props: Props = { ...row.props };
     for (const p of computed) {
@@ -221,9 +270,10 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
       else if (p.type === "lastEditedBy") props[p.id] = row.updatedBy ? [row.updatedBy] : [];
       // Afgerond op (R55): het tijdstip staat bij de rij (door de server gezet), hier in de tijdzone van de lezer.
       else if (p.type === "completedTime") props[p.id] = typeof row.props[p.id] === "string" ? { start: localStamp(row.props[p.id] as string, ctx.timeZone) } : null;
-      else if (p.type === "rollup") props[p.id] = rollupValue(p, { ...row, props }, schema, ctx, relatedOf, childrenOf);
+      else if (p.type === "rollup") props[p.id] = rollups.get(p)?.(row.id, props) ?? null;
     }
     // Formules als laatste, op aanvraag en met bewaking tegen kringverwijzingen.
+    if (!parsed.size) return { ...row, props };
     const busy = new Set<string>();
     const done = new Set<string>();
     const formulaValue = (p: Property): PropValue => {
@@ -263,7 +313,7 @@ export function computeRows(rows: Row[], schema: DbSchema, ctx: ComputeContext):
       props[p.id] = value;
       return value;
     };
-    for (const p of schema.properties) if (p.type === "formula") formulaValue(p);
+    for (const p of formulas) formulaValue(p);
     return { ...row, props };
   });
   return { rows: out, errors };

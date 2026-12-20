@@ -55,6 +55,12 @@ describe("@-vermelden en meldingen", () => {
     const people = (await mentionTargets(liv, String(stamp), page.id)).people.map((p) => p.id);
     expect(people).toContain(nikki.id);
     expect(people).not.toContain(sam.id);
+    expect(people).not.toContain(liv.id);
+    const taak = await mentionTargets(liv, String(stamp), page.id, { anyone: true });
+    expect(taak.people.map((p) => p.id)).toEqual(expect.arrayContaining([liv.id, nikki.id, sam.id]));
+    expect(taak.teams).toEqual([]);
+    await expect(mentionTargets(sam, String(stamp), page.id, { anyone: true })).rejects.toThrow();
+    await expect(mentionTargets(sam, String(stamp), page.id)).rejects.toThrow();
   });
 
   it("meldt toevoegen aan een ruimte en aan een persoonsveld, en markeert gelezen", async () => {
@@ -81,6 +87,19 @@ describe("@-vermelden en meldingen", () => {
     await applyDocUpdate(liv, page.id, await mentionUpdate(liv.id, "Liv"));
     expect((await listNotifications(liv)).some((n) => n.kind === "mention" && n.pageId === page.id)).toBe(false);
   });
+
+  it("meldt een gezamenlijke toewijzing alleen aan de andere lezers van het bord", async () => {
+    const board = await createDatabase(liv, await priv(liv), { template: "bord", title: "Toewijzen" });
+    await sharePage(liv, board.id, nikki.id, "read");
+    const person = (await getDatabase(liv, board.id)).schema.properties.find(p => p.type === "person")!;
+    const row = await createRow(liv, board.id, { title: "Overleg", props: { [person.id]: [liv.id] } });
+    await updateRow(liv, row.id, { props: { [person.id]: [liv.id, nikki.id, sam.id] } });
+    const notified = async (viewer: CurrentUser) =>
+      (await listNotifications(viewer)).some(n => n.kind === "assigned" && n.pageId === row.id);
+    expect(await notified(liv)).toBe(false);
+    expect(await notified(nikki)).toBe(true);
+    expect(await notified(sam)).toBe(false);
+  });
 });
 
 describe("databases: nieuwe velden, relaties, slot en verwijderde rijen", () => {
@@ -95,6 +114,19 @@ describe("databases: nieuwe velden, relaties, slot en verwijderde rijen", () => 
     expect(rows.find((r) => r.id === a.id)?.props.pid).toBe(1);
     expect(rows.find((r) => r.id === b.id)?.props.pid).toBe(2);
     expect(rows.find((r) => r.id === c.id)?.props.pid).toBe(3); // zelf invullen kan niet
+  });
+
+  it("nummert meerdere ID-velden ook bij gelijktijdige invoer door na een verwijdering", async () => {
+    const { id } = await createDatabase(liv, await priv(liv), { template: "leeg", title: "Nummering" });
+    const { schema } = await getDatabase(liv, id);
+    await saveSchema(liv, id, { ...schema, properties: [
+      ...schema.properties, { id: "pid", name: "Nummer", type: "id" }, { id: "sid", name: "Volgnummer", type: "id" },
+    ] });
+    const first = await createRow(liv, id, { title: "Eerste" });
+    await deleteRow(liv, first.id);
+    const rows = await Promise.all(Array.from({ length: 5 }, (_, i) => createRow(liv, id, { title: String(i) })));
+    for (const key of ["pid", "sid"]) expect(rows.map(r => r.props[key]).sort()).toEqual([2, 3, 4, 5, 6]);
+    expect(rows.map(r => r.position).sort()).toEqual([2, 3, 4, 5, 6]);
   });
 
   it("koppelt alleen rijen uit de gekoppelde database, en laadt die voor titels", async () => {

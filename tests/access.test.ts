@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import { eq, sql } from "drizzle-orm";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, spaces } from "@/db/schema";
 import {
@@ -9,12 +9,17 @@ import {
   getSidebar,
   listTrash,
   movePage,
+  moveTargets,
+  recentPages,
   restorePage,
   sharePage,
+  unsharePage,
+  sharePageWithTeam,
   trashPage,
   upsertUserFromLogin,
   type CurrentUser,
 } from "@/lib/access";
+import { createDatabase, relationTargets } from "@/lib/databases";
 import { adminOverview, createTeamSpace, setTeamMember, setUserActive } from "@/lib/admin";
 
 let liv: CurrentUser, nikki: CurrentUser, beheerder: CurrentUser;
@@ -56,6 +61,17 @@ describe("privé-ruimte en delen", () => {
     const plan = await createPage(liv, { spaceId: await privateSpaceId(liv), title: "Alleen lezen" });
     await sharePage(liv, plan.id, nikki.id, "edit");
     await expect(sharePage(nikki, plan.id, beheerder.id, "read")).rejects.toBeInstanceOf(AccessError);
+  });
+
+  it("gebruikt de ruimtes en afzonderlijk gedeelde pagina's van dezelfde zijbalk voor recent", async () => {
+    const gedeeld = await createPage(nikki, { spaceId: await privateSpaceId(nikki), title: "Fotografie" });
+    const eigen = await createPage(liv, { spaceId: await privateSpaceId(liv), title: "Script" });
+    const ander = await createPage(nikki, { spaceId: await privateSpaceId(nikki), title: "Persoonlijk" });
+    await sharePage(nikki, gedeeld.id, liv.id, "read");
+    const recent = await recentPages(await getSidebar(liv), 20);
+    expect(recent.find(p => p.id === gedeeld.id)?.spaceName).toBe("Gedeeld met mij");
+    expect(recent.find(p => p.id === eigen.id)?.spaceName).toBe("Privé");
+    expect(recent.some(p => p.id === ander.id)).toBe(false);
   });
 });
 
@@ -100,7 +116,37 @@ describe("teamruimtes, verplaatsen (R52) en overdragen (R81)", () => {
   it("weigert een pagina onder zijn eigen subpagina te zetten", async () => {
     const a = await createPage(liv, { spaceId: await privateSpaceId(liv), title: "A" });
     const b = await createPage(liv, { parentId: a.id, title: "B" });
+    await expect(movePage(liv, a.id, { parentId: a.id })).rejects.toThrow(/eigen subpagina/);
     await expect(movePage(liv, a.id, { parentId: b.id })).rejects.toThrow(/eigen subpagina/);
+  });
+
+  it("controleert ook een bestemming voorbij de grens van het kruimelpad", async () => {
+    const spaceId = await privateSpaceId(liv);
+    const root = await createPage(liv, { spaceId });
+    const ids = Array.from({ length: 102 }, () => crypto.randomUUID());
+    await db.insert(pages).values(ids.map((id, i) => ({
+      id, spaceId, parentId: ids[i - 1] ?? root.id, createdBy: liv.id, position: 102 - i,
+    })));
+    const choices = new Set((await moveTargets(liv, root.id)).map(c => c.value));
+    expect([root.id, ...ids].some(id => choices.has(`page:${id}`))).toBe(false);
+    await expect(movePage(liv, root.id, { parentId: ids.at(-1) })).rejects.toThrow(/eigen subpagina/);
+    expect((await getPageAccess(liv, root.id)).page.parentId).toBeNull();
+  });
+
+  it("biedt alleen bewerkbare ruimtes en pagina's als bestemming aan", async () => {
+    const team = await createTeamSpace(beheerder, `Verplaatsen ${stamp}`);
+    const parent = await createPage(beheerder, { spaceId: team.id });
+    const child = await createPage(beheerder, { parentId: parent.id, title: "Keuze" });
+    const page = await createPage(liv, { spaceId: await privateSpaceId(liv) });
+    await setTeamMember(beheerder, team.id, liv.id, "read");
+    expect((await moveTargets(liv, page.id)).some(c => c.value === `space:${team.id}`)).toBe(false);
+    await expect(moveTargets(liv, child.id)).rejects.toBeInstanceOf(AccessError);
+    await setTeamMember(beheerder, team.id, liv.id, "edit");
+    const options = await moveTargets(liv, page.id);
+    expect(options).toContainEqual({ value: `page:${child.id}`, label: `${team.name} /   Keuze` });
+    expect(options.some(c => c.value === `space:${team.id}`)).toBe(true);
+    await trashPage(beheerder, parent.id);
+    expect((await moveTargets(liv, page.id)).some(c => c.value === `page:${child.id}`)).toBe(false);
   });
 
   it("telt leden in het beheerdersoverzicht goed, zonder gegevens per persoon", async () => {
@@ -138,6 +184,22 @@ describe("teamruimtes, verplaatsen (R52) en overdragen (R81)", () => {
 });
 
 describe("prullenbak (R63)", () => {
+  it("herstelt geen eerder verwijderde subpagina, ook binnen dezelfde milliseconde", async () => {
+    const root = await createPage(liv, { spaceId: await privateSpaceId(liv) });
+    const child = await createPage(liv, { parentId: root.id });
+    const earlier = await createPage(liv, { parentId: child.id });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await trashPage(liv, earlier.id);
+      await trashPage(liv, root.id);
+    } finally {
+      vi.useRealTimers();
+    }
+    await restorePage(liv, root.id);
+    expect((await getPageAccess(liv, child.id)).page.deletedAt).toBeNull();
+    expect((await getPageAccess(liv, earlier.id)).page.deletedAt).not.toBeNull();
+  });
+
   it("zet een pagina met subpagina's in de prullenbak en weer terug", async () => {
     const p = await createPage(liv, { spaceId: await privateSpaceId(liv), title: "Weg ermee" });
     const sub = await createPage(liv, { parentId: p.id, title: "Ook weg" });
@@ -157,4 +219,51 @@ describe("prullenbak (R63)", () => {
     await sharePage(liv, p.id, nikki.id, "edit");
     await expect(trashPage(nikki, p.id)).rejects.toBeInstanceOf(AccessError);
   });
+
+  it("toont alleen herstelbare pagina's, ook bij overgeërfde rechten", async () => {
+    const spaceId = await privateSpaceId(liv);
+    const parent = await createPage(liv, { spaceId, title: "Gedeeld" });
+    const child = await createPage(liv, { parentId: parent.id, title: "Oude versie" });
+    const own = await createPage(liv, { spaceId, title: "Privé" });
+    await sharePage(liv, parent.id, nikki.id, "full");
+    await trashPage(liv, child.id);
+    await trashPage(liv, own.id);
+    const visible = (await listTrash(nikki)).map(p => p.id);
+    expect(visible).toContain(child.id);
+    expect(visible).not.toContain(own.id);
+    expect(await listTrash({ ...nikki, active: false })).toEqual([]);
+    await sharePage(liv, parent.id, nikki.id, "edit");
+    expect((await listTrash(nikki)).map(p => p.id)).not.toContain(child.id);
+  });
+});
+
+it("toont als relatiedoel alleen zichtbare databases in de volgorde van de zijbalk", async () => {
+  const team = await createTeamSpace(beheerder, `Project ${stamp}`);
+  await setTeamMember(beheerder, team.id, liv.id, "read");
+  await setTeamMember(beheerder, team.id, nikki.id, "edit");
+  const board = await createDatabase(beheerder, { spaceId: team.id }, { title: "Team" });
+  await sharePage(beheerder, board.id, liv.id, "edit");
+  const privateSpace = { spaceId: await privateSpaceId(nikki) };
+  const secret = await createDatabase(nikki, privateSpace, { title: "Niet gedeeld" });
+  const a = await createDatabase(nikki, privateSpace, { title: "Zeta" });
+  const b = await createDatabase(nikki, privateSpace, { title: "Alfa" });
+  await sharePageWithTeam(nikki, a.id, team.id, "read");
+  await sharePage(nikki, b.id, liv.id, "comment");
+  const sidebar = await getSidebar(liv);
+  const expected = [...[sidebar.privateSpace!, ...sidebar.teamSpaces].flatMap(s => s.pages
+    .filter(p => p.kind === "database")
+    .map(p => ({ id: p.id, title: p.title || "Naamloos bord", spaceName: s.space.kind === "private" ? "Privé" : s.space.name }))),
+    ...sidebar.sharedWithMe.filter(p => p.kind === "database")
+      .map(p => ({ id: p.id, title: p.title || "Naamloos bord", spaceName: "Gedeeld met mij" }))];
+  expect(await relationTargets(liv)).toEqual(expected);
+  expect(expected.some(p => p.id === a.id)).toBe(true);
+  expect(expected.some(p => p.id === b.id)).toBe(true);
+  expect((await relationTargets(beheerder)).some(p => p.id === secret.id)).toBe(false);
+  await unsharePage(nikki, b.id, liv.id);
+  await setTeamMember(beheerder, team.id, liv.id, null);
+  const after = await relationTargets(liv);
+  expect(after.some(p => p.id === a.id || p.id === b.id || p.id === secret.id)).toBe(false);
+  expect(after.find(p => p.id === board.id)?.spaceName).toBe("Gedeeld met mij");
+  await trashPage(beheerder, board.id);
+  expect((await relationTargets(liv)).some(p => p.id === board.id)).toBe(false);
 });

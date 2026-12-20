@@ -5,7 +5,8 @@ import { pages } from "@/db/schema";
 import { ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { resolveProps } from "@/lib/api/props";
 import { createDatabase, createRow, getDatabase, myTasks, updateRow } from "@/lib/databases";
-import { cleanValue, isDeadlineColumn, withOneDeadline, type DbSchema, type Property } from "@/lib/db-model";
+import { cleanValue, isDeadlineColumn, withOneDeadline, type DbSchema, type Property, type Row } from "@/lib/db-model";
+import { redactRows, resolveBoardPerms } from "@/lib/board-model";
 import { rescheduleItem } from "@/lib/schedule";
 
 const col = (name: string, type: Property["type"] = "date") => ({ id: "d", name, type }) as Property;
@@ -31,6 +32,25 @@ describe("deadline is één dag", () => {
     expect(withOneDeadline(schema, { d: range, p: range })).toEqual({ d: { start: "2026-12-04" }, p: range });
     const same = { d: { start: "2026-12-04" } };
     expect(withOneDeadline(schema, same)).toBe(same);
+  });
+
+  it("normaliseert meerdere oude deadlines zonder verborgen waarden terug te zetten", () => {
+    const schema = {
+      board: { groupProperty: "g" },
+      properties: [col("Deadline"), { ...col("Einddatum"), id: "e" }, { ...col("Deadline privé"), id: "h" }, { ...col("Groep", "select"), id: "g" }],
+    } as DbSchema;
+    const range = { start: "2026-12-01", end: "2026-12-04" };
+    const original = Object.freeze({ d: range, e: range, h: range, g: "open" });
+    const base = { title: "Test", createdAt: range.start, updatedAt: range.end };
+    const rows: Row[] = [{ ...base, id: "a", props: original }, { ...base, id: "b", props: { ...original, g: "dicht" } }];
+    const perms = resolveBoardPerms([
+      { targetType: "column", targetId: "h", viewers: [], editors: null },
+      { targetType: "group", targetId: "dicht", viewers: [], editors: null },
+    ], "me", false);
+    expect(redactRows(rows, schema, perms)).toEqual([
+      { ...base, id: "a", props: { d: { start: range.end }, e: { start: range.end }, g: "open" } },
+    ]);
+    expect(original.d).toBe(range);
   });
 
   it("de API legt uit waarom een periode niet kan", () => {
@@ -60,5 +80,7 @@ describe("deadline is één dag", () => {
     await db.update(pages).set({ props: { ...(raw.props as object), [due]: { start: "2030-02-01", end: "2030-02-05" } } }).where(eq(pages.id, row.id));
     expect((await getDatabase(noa, board)).rows[0].props[due]).toEqual({ start: "2030-02-05" });
     expect((await myTasks(noa)).find((t) => t.id === row.id)?.day).toBe("2030-02-05");
+    const reminders = await myTasks(noa, { reminderWindow: { from: "2030-02-05", until: "2030-02-06" } });
+    expect(reminders.find((t) => t.id === row.id)?.day).toBe("2030-02-05");
   });
 });

@@ -1,6 +1,6 @@
 import { valueText } from "./value-text";
-import type { RelatedDb } from "./db-compute";
-import { describeFileValue, isSubitemRow, type DateValue, type DbSchema, type Property, type PropValue, type Row } from "./db-model";
+import { rowIndex, type RelatedDb } from "./db-compute";
+import { describeFileValue, isSubitemRow, subitemsOf, type DateValue, type DbSchema, type Property, type PropValue, type Row } from "./db-model";
 import type { Cell, OutSheet } from "./xlsx";
 
 /**
@@ -53,7 +53,10 @@ export function exportCell(p: Property, value: PropValue | undefined, ctx: Pick<
       return typeof value === "string" ? value.replace("T", " ").slice(0, 16) : dateText(value) || null;
     case "relation": {
       const db = p.relation ? ctx.related[p.relation.databaseId] : undefined;
-      return ((value as string[]) ?? []).map((id) => db?.rows.find((r) => r.id === id)?.title || "Naamloos").join(", ") || null;
+      const ids = value as string[];
+      if (!ids.length) return null;
+      const rows = db && rowIndex(db.rows);
+      return ids.map((id) => rows?.get(id)?.title || "Naamloos").join(", ");
     }
     case "files":
       return (
@@ -86,26 +89,19 @@ export function boardSheets(input: ExportInput): OutSheet[] {
   const groupProp = schema.board ? schema.properties.find((p) => p.id === schema.board!.groupProperty) : undefined;
   const subProp = schema.properties.find((p) => p.type === "relation" && p.subitems);
   const columns = schema.properties.filter((p) => p !== groupProp && p !== subProp && !SKIP.has(p.type));
-  const hasSubs = !!subProp && input.rows.some((r) => isSubitemRow(schema, r.props));
 
   // Items op volgorde van hun groep, subitems direct onder hun item.
   const items = input.rows.filter((r) => !isSubitemRow(schema, r.props));
+  const hasSubs = items.length !== input.rows.length;
   const order = new Map((groupProp?.options ?? []).map((o, i) => [o.id, i]));
   const groupIndex = (r: Row) => order.get(r.props[groupProp?.id ?? ""] as string) ?? order.size;
   items.sort((a, b) => groupIndex(a) - groupIndex(b) || (a.position ?? 0) - (b.position ?? 0));
-  const subsOf = new Map<string, Row[]>();
-  if (subProp) {
-    for (const r of input.rows) {
-      const parent = isSubitemRow(schema, r.props) ? (r.props[subProp.id] as string[])[0] : undefined;
-      if (parent) subsOf.set(parent, [...(subsOf.get(parent) ?? []), r]);
-    }
-  }
-  const byId = new Map(input.rows.map((r) => [r.id, r]));
+  const subsOf = subitemsOf(input.rows, subProp ?? null);
   const groupName = (r: Row) => groupProp?.options?.find((o) => o.id === r.props[groupProp.id])?.name ?? "";
 
   const header: Cell[] = [...(groupProp ? ["Groep"] : []), "Item", ...(hasSubs ? ["Soort", "Hoofditem"] : []), ...columns.map((c) => c.name), "Aangemaakt", "Bijgewerkt"];
-  const line = (r: Row, sub: boolean): Cell[] => {
-    const parent = sub && subProp ? byId.get((r.props[subProp.id] as string[])[0] ?? "") : undefined;
+  const line = (r: Row, parent?: Row): Cell[] => {
+    const sub = !!parent;
     return [
       ...(groupProp ? [groupName(parent ?? r) || null] : []),
       r.title || "Naamloos",
@@ -117,8 +113,8 @@ export function boardSheets(input: ExportInput): OutSheet[] {
   };
   const rows: Cell[][] = [header];
   for (const item of items) {
-    rows.push(line(item, false));
-    for (const s of (subsOf.get(item.id) ?? []).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))) rows.push(line(s, true));
+    rows.push(line(item));
+    for (const s of (subsOf.get(item.id) ?? []).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))) rows.push(line(s, item));
   }
   const widths = header.map((h, i) => Math.min(50, Math.max(String(h ?? "").length + 2, ...rows.slice(1, 200).map((r) => String(r[i] ?? "").length + 1))));
 

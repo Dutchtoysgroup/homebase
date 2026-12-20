@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { AccessError, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getDatabaseInfo, getDatabaseSelection, getRowContext, myTasks, saveSchema, updateRow } from "@/lib/databases";
+import { AccessError, batchPageAccess, getPageAccess, getSidebar, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createDatabase, createRow, deletedRows, deleteRow, getBlockDatabases, getDatabase, getDatabaseForView, getDatabaseInfo, getDatabaseSelection, getRowContext, myTasks, notePreviews, saveSchema, updateRow } from "@/lib/databases";
 import { getBoardRules, setBoardRule } from "@/lib/boards";
+import { writeContent } from "@/lib/api/content";
 import { duplicatePage } from "@/lib/duplicate";
 import { searchPages } from "@/lib/search";
 import { checkItemChange, mergeBoardSchema, redactSchema, resolveBoardPerms, type BoardRule } from "@/lib/board-model";
@@ -102,6 +103,29 @@ describe("borden met rechten (database)", () => {
     const info = await getDatabaseInfo(liv, boardId);
     expect(info).toEqual({ id: boardId, title: data.title, schema: data.schema, canEditSchema: data.canEditSchema });
     expect(source?.rows).toEqual(data.rows);
+    const { getDatabaseForExport } = await import("@/lib/databases");
+    const { cursor, commentCounts, ...expected } = data;
+    expect(cursor).toBeTruthy();
+    expect(commentCounts).toEqual({});
+    expect(await getDatabaseForExport(liv, boardId)).toEqual(expected);
+  });
+
+  it("een bord onder een afgeschermd item biedt alleen eigenaren met bewerkrechten voor die groep", async () => {
+    const { ownerCandidates } = await import("@/lib/board-owner");
+    const nested = (await createDatabase(sven, { parentId: secretItem }, { title: "Test", template: "bord" })).id;
+    const sub = await createRow(sven, nested, { title: "Op genest bord" });
+    expect((await getPageAccess(nikki, sub.id)).itemBoard).toBeUndefined();
+    expect((await getRowContext(nikki, sub.id))!.canCreateOptions).toBe(true);
+    const idsOf = async () => (await ownerCandidates(sven, nested)).map((p) => p.id);
+    expect(await idsOf()).toContain(nikki.id);
+    expect(await idsOf()).not.toContain(liv.id);
+    await setBoardRule(sven, boardId, { targetType: "group", targetId: ids.later, viewers: null, editors: [nikki.id] });
+    try {
+      expect(await idsOf()).not.toContain(liv.id);
+      expect((await getRowContext(liv, sub.id))!.canCreateOptions).toBe(false);
+    } finally {
+      await setBoardRule(sven, boardId, { targetType: "group", targetId: ids.later, viewers: [nikki.id], editors: null });
+    }
   });
 
   it("ook bij één bewerking gelden groeps- en kolomrechten en de grens van het bord", async () => {
@@ -120,6 +144,10 @@ describe("borden met rechten (database)", () => {
 
   it("een item in een afgeschermde groep kun je niet openen, zoeken of als taak zien", async () => {
     await expect(getPageAccess(liv, secretItem)).rejects.toBeInstanceOf(AccessError);
+    const levels = await batchPageAccess(liv, [boardId, secretItem, openItem]);
+    expect(levels.get(boardId)).toBe("edit");
+    expect(levels.get(openItem)).toBe("edit");
+    expect(levels.has(secretItem)).toBe(false);
     expect((await searchPages(liv, "budgetplan")).map((h) => h.id)).not.toContain(secretItem);
     expect((await searchPages(nikki, "budgetplan")).map((h) => h.id)).toContain(secretItem);
     const tasks = (await myTasks(liv)).map((t) => t.id);
@@ -127,10 +155,51 @@ describe("borden met rechten (database)", () => {
     expect(tasks).not.toContain(secretItem);
   });
 
+  it("voorvertoningen tonen alleen gevulde notities in zichtbare groepen", async () => {
+    await writeContent(sven, secretItem, { markdown: "Vertrouwelijk", mode: "replace" });
+    expect(await notePreviews(liv, boardId)).toEqual({});
+    expect(await notePreviews(nikki, boardId)).toEqual({ [secretItem]: "Vertrouwelijk" });
+  });
+
+  it("controleert twee relaties naar hetzelfde bord met behoud van kolom, volgorde en groepsrechten", async () => {
+    const spaceId = (await getSidebar(liv)).privateSpace!.space.id;
+    const { id } = await createDatabase(liv, { spaceId }, { title: "Uitvoering", template: "bord" });
+    const { schema: source } = await getDatabaseInfo(liv, id);
+    await saveSchema(liv, id, { ...source, properties: [...source.properties,
+      { id: "a", name: "Vorig", type: "relation", relation: { databaseId: boardId } },
+      { id: "b", name: "Volgend", type: "relation", relation: { databaseId: boardId } },
+    ] });
+    const other = await createRow(sven, boardId, { title: "Extra campagne" });
+    const row = await createRow(liv, id, { props: {
+      a: [other.id, secretItem, openItem], b: [openItem, other.id, secretItem],
+    } });
+    expect(row.props.a).toEqual([other.id, openItem]);
+    expect(row.props.b).toEqual([openItem, other.id]);
+  });
+
   it("de itempagina toont geen verborgen kolommen en markeert alleen-lezen kolommen", async () => {
     const ctx = (await getRowContext(liv, openItem))!;
     expect(ctx.schema.properties.map((p) => p.id)).not.toContain(ids.status);
     expect(ctx.readOnly).toContain(ids.eigenaar);
+  });
+
+  it("een los gedeeld item geeft geen rechten op het bord of zijn afgeschermde kolommen", async () => {
+    const space = (await getSidebar(sven)).privateSpace!.space;
+    const board = await createDatabase(sven, { spaceId: space.id }, { title: "Eigen bord", template: "bord" });
+    const status = (await getDatabase(sven, board.id)).schema.properties.find(p => p.type === "status")!;
+    const row = await createRow(sven, board.id, { title: "Los gedeeld" });
+    await sharePage(sven, row.id, liv.id, "edit");
+    await setBoardRule(sven, board.id, { targetType: "column", targetId: status.id, viewers: [sven.id], editors: null });
+    const access = await getPageAccess(liv, row.id);
+    expect(access.level).toBe("edit");
+    expect(access.itemBoard?.level).toBe("none");
+    const ctx = (await getRowContext(liv, row.id))!;
+    expect(ctx.canCreateOptions).toBe(false);
+    expect(ctx.props).not.toHaveProperty(status.id);
+    await expect(updateRow(liv, row.id, { title: "Anders" })).rejects.toThrow(AccessError);
+    await sharePage(sven, board.id, liv.id, "edit");
+    await updateRow(liv, row.id, { title: "Wel bewerkbaar" });
+    await expect(updateRow(liv, row.id, { props: { [status.id]: null } })).rejects.toThrow(AccessError);
   });
 
   it("Liv mag de titel aanpassen, maar geen alleen-lezen of verborgen kolom, en geen item naar de afgeschermde groep", async () => {
@@ -183,12 +252,37 @@ describe("borden met rechten (database)", () => {
 });
 
 describe("borden via de API", () => {
+  it("toont alleen vergelijkbare hoofditems in zichtbare groepen, met de groepsnaam", async () => {
+    const { runTool } = await import("@/lib/api/tools");
+    const { id } = await runTool(sven, "create_database", { template: "bord", title: "Dubbelen" }) as { id: string };
+    const [group] = (await getDatabaseInfo(sven, id)).schema.properties;
+    const [a, b] = group.options!;
+    const task = { title: "Pool StarterKit" };
+    const keep = await createRow(sven, id, { ...task, props: { [group.id]: a.id } });
+    await createRow(sven, id, { ...task, props: { [group.id]: b.id } });
+    const trashed = await createRow(sven, id, task);
+    await deleteRow(sven, trashed.id);
+    const { addSubitem } = await import("@/lib/databases");
+    await addSubitem(sven, keep.id, task);
+    await sharePage(sven, id, liv.id, "edit");
+    await setBoardRule(sven, id, { targetType: "group", targetId: b.id, viewers: [nikki.id], editors: null });
+    const result = await runTool(liv, "add_row", { databaseId: id, title: "Pool Starter Kit" }) as { similar: unknown[] };
+    expect(result.similar).toEqual([{ id: keep.id, title: task.title, group: a.name }]);
+  });
+
   it("schermt een kolom af op naam en collega's op e-mail", async () => {
     const { runTool } = await import("@/lib/api/tools");
     const { id } = (await runTool(sven, "create_database", { template: "bord", title: "API-bord" })) as { id: string };
     await sharePage(sven, id, liv.id, "edit");
     const rule = (await runTool(sven, "set_board_permission", { boardId: id, targetType: "column", target: "status", viewers: [sven.email] })) as BoardRule;
     expect(rule.viewers).toEqual([sven.id]);
+    const set = (viewers: string[] | null, editors: string[]) =>
+      runTool(sven, "set_board_permission", { boardId: id, targetType: "column", target: "status", viewers, editors });
+    expect(await set(null, [liv.email])).toMatchObject({ viewers: null, editors: [liv.id] });
+    expect(await set([], [liv.id])).toMatchObject({ viewers: [], editors: [] });
+    expect(await set([sven.email.toUpperCase(), nikki.id, sven.id], [nikki.email, sven.id, liv.id]))
+      .toMatchObject({ viewers: [sven.id, nikki.id], editors: [nikki.id, sven.id] });
+    await expect(set([sven.id], ["geen-collega@test.local"])).rejects.toThrow(/niet gevonden/);
     const asLiv = (await runTool(liv, "get_database", { databaseId: id })) as { properties: { name: string }[]; board: { yourRights: { manage: boolean } } };
     expect(asLiv.properties.map((p) => p.name)).toEqual(["Groep", "Eigenaar", "Deadline"]);
     expect(asLiv.board.yourRights.manage).toBe(false);
@@ -211,6 +305,10 @@ it("bewaart de groepsvolgorde voor het team en weigert een verplaatsing zonder r
   await setBoardRule(sven, id, { targetType: "group", targetId: a!, viewers: null, editors: [nikki.id] });
   await expect(runTool(liv, "move_board_group", { ...move, groupId: a, targetId: b })).rejects.toThrow();
   expect(await groups()).toEqual([b, a]);
+  expect((await getDatabase(sven, id)).board?.lockedGroups).toContain(a);
+  await runTool(sven, "move_board_group", { ...move, groupId: a, targetId: b });
+  expect(await groups()).toEqual([a, b]);
+  expect((await getDatabase(sven, id)).board?.rules).toHaveLength(1);
 });
 
 it("toont directe opvolgers met eigenaren en andere blokkades, met actuele rechten", async () => {
@@ -351,6 +449,27 @@ it("vergelijkt Excel zonder dubbele of ontbrekende regels te overschrijven en we
   expect(result.rows.find(r => r.id === id)!.props[date]).toMatchObject({ start: "2030-12-01" });
   expect(result.rows.find(r => r.title === "C")!.props[date]).toMatchObject({ start: "2025-01-01" });
   expect((await compareExcel(sven, spec)).every(d => d.kind === "skip")).toBe(true);
+});
+
+it("selecteert voor foto's en Excel alleen actieve hoofditems uit het bedoelde bord", async () => {
+  const { getActiveBoardItems, addSubitem } = await import("@/lib/databases");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id } = await createDatabase(sven, { spaceId }, { title: "Hoofditems", template: "bord" });
+  const other = await createDatabase(sven, { spaceId }, { title: "Ander bord", template: "bord" });
+  const { schema } = await getDatabaseInfo(sven, id);
+  const group = schema.properties[0];
+  const later = group.options![1];
+  const one = await createRow(sven, id, { title: "Eerste" });
+  const two = await createRow(sven, id, { title: "Tweede" });
+  const old = await createRow(sven, id, { title: "Archief", props: { [group.id]: later.id } });
+  const foreign = await createRow(sven, other.id, { title: "Elders" });
+  later.archive = true;
+  await saveSchema(sven, id, schema);
+  const child = await addSubitem(sven, one.id, { title: "Subitem" });
+  const selected = async (ids?: string[]) => (await getActiveBoardItems(sven, id, ids)).rows.map(r => r.id).sort();
+  expect(await selected([])).toEqual([]);
+  expect(await selected([foreign.id, one.id, one.id, old.id, child.id])).toEqual([one.id]);
+  expect(await selected()).toEqual([one.id, two.id].sort());
 });
 
 it("bundelt fotoaanvragen zonder gegevens te vermengen en deelt de foto per aanvraag", async () => {

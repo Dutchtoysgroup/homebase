@@ -15,7 +15,6 @@ import {
 } from "@/lib/automations";
 import { describeAutomation, eventMatches, itemDayFor, localParts, recurringDue, renderTemplate } from "@/lib/automation-model";
 import { makeDbSchema } from "@/lib/db-templates";
-import type { DbSchema } from "@/lib/db-model";
 
 const stamp = Date.now();
 let sven: CurrentUser, liv: CurrentUser;
@@ -73,6 +72,10 @@ describe("model", () => {
 
   it("rekent tijd in Nederlandse tijd en weet wanneer iets afgaat", () => {
     expect(localParts(new Date("2026-12-01T08:30:00Z"))).toEqual({ day: "2026-12-01", time: "09:30", weekday: 2 });
+    expect(localParts(new Date("2026-03-29T00:59:00Z")).time).toBe("01:59");
+    const summer = new Date("2026-03-29T01:00:00Z");
+    expect(localParts(summer, "UTC").time).toBe("01:00");
+    expect(localParts(summer)).toEqual({ day: "2026-03-29", time: "03:00", weekday: 7 });
     expect(itemDayFor("2026-12-01", -2)).toBe("2026-12-03");
     expect(recurringDue({ type: "recurring", every: "month", monthDay: 31, time: "09:00" }, { day: "2026-02-28", weekday: 6 })).toBe(true);
     expect(recurringDue({ type: "recurring", every: "weekday", time: "09:00" }, { day: "2026-12-05", weekday: 6 })).toBe(false);
@@ -152,6 +155,9 @@ describe("automatiseringen op een bord", () => {
     expect(asLiv.automations).toHaveLength(0);
     expect(asLiv.hidden).toBe(1);
     expect((await listAutomations(sven, b.id)).automations).toHaveLength(1);
+    await saveAutomation(sven, b.id, { trigger: { type: "button", label: "Verplaatsen" }, actions: [{ type: "moveToGroup", group: b.g.later }] });
+    expect((await getDatabase(liv, b.id)).board).toMatchObject({ automationCount: 2, buttons: [] });
+    expect((await getDatabase(sven, b.id)).board).toMatchObject({ automationCount: 2, buttons: [{ label: "Verplaatsen" }] });
   });
 
   it("acties die een item nodig hebben, kunnen niet bij een terugkerende trigger voor het hele bord", async () => {
@@ -172,6 +178,7 @@ describe("automatiseringen op een bord", () => {
     expect(now.props[b.c.status]).toBe(b.s.klaar);
     expect(now.title).toBe("✔ Factuur");
     await setAutomationEnabled(sven, id, false);
+    expect((await getDatabase(sven, b.id)).board).toMatchObject({ automationCount: 1, buttons: [] });
     await expect(runButton(sven, id, row.id)).rejects.toThrow(/staat uit/);
   });
 
@@ -188,6 +195,24 @@ describe("automatiseringen op een bord", () => {
     expect(copy).toBeTruthy();
     expect(copy.props[archief.c.groep]).toBe(archief.g.later);
     expect(copy.props[archief.c.status]).toBe(archief.s.vast);
+  });
+
+  it("houdt de dag en het tijdstip per regel uit elkaar als een eerdere regel al heeft gedraaid", async () => {
+    const b = await newBoard("Dagstart");
+    for (const time of ["09:00", "13:00"]) {
+      await saveAutomation(sven, b.id, {
+        trigger: { type: "recurring", every: "day", time },
+        actions: [{ type: "createItem", group: b.g.dezeWeek, name: `Overleg ${time}` }],
+      });
+    }
+    await db.update(boardAutomations).set({ updatedAt: new Date("2026-11-30T08:00:00Z") }).where(eq(boardAutomations.pageId, b.id));
+    const titles = async () => (await getDatabase(sven, b.id)).rows.map((r) => r.title).filter((t) => t.startsWith("Overleg ")).sort();
+    await runScheduledAutomations(new Date("2026-12-01T08:00:00Z"));
+    expect(await titles()).toEqual(["Overleg 09:00"]);
+    await runScheduledAutomations(new Date("2026-12-01T12:00:00Z"));
+    expect(await titles()).toEqual(["Overleg 09:00", "Overleg 13:00"]);
+    await runScheduledAutomations(new Date("2026-12-02T08:00:00Z"));
+    expect(await titles()).toEqual(["Overleg 09:00", "Overleg 09:00", "Overleg 13:00"]);
   });
 
   it("datum komt eraan en terugkerend: draait één keer op het tijdstip", async () => {

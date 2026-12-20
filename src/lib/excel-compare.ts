@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { AccessError, type CurrentUser } from "./access";
 import { groupOf, groupPropertyOf } from "./board-model";
-import { createRow, getDatabase, updateRow } from "./databases";
-import { isSubitemRow, type Props, type Row } from "./db-model";
+import { createRow, getActiveBoardItems, updateRow } from "./databases";
+import type { Props, Row } from "./db-model";
 import { excelFields } from "./excel-fields";
 import { copyText, parseCellText } from "./grid-model";
 import { t } from "./teksten";
@@ -34,22 +34,20 @@ const norm = (v: unknown) => String(v ?? "").trim().toLowerCase();
 
 async function planExcel(user: CurrentUser, input: CompareInput) {
   const { boardId, groupId, key, rows, mapping } = compareInput.parse(input);
-  const { schema, rows: items, board, canEdit, people } = await getDatabase(user, boardId);
+  const { schema, rows: items, readOnlyGroups, readOnlyColumns, canEdit, people } = await getActiveBoardItems(user, boardId);
   const group = groupPropertyOf(schema);
   const invalid = () => new AccessError(t("excel.koppeling"));
-  if (!canEdit || !board || !group || !group.options?.some(o => o.id === groupId && !o.archive) ||
-    board.readOnlyGroups.includes(groupId)) throw invalid();
-  const fields = excelFields(schema, board.readOnlyColumns);
+  if (!canEdit || !group || !group.options?.some(o => o.id === groupId && !o.archive) ||
+    readOnlyGroups.has(groupId)) throw invalid();
+  const fields = excelFields(schema, readOnlyColumns);
   const keyColumn = mapping.find(m => m.field === key)?.column;
   if (keyColumn == null || !fields.some(f => f.key && f.id === key) ||
     mapping.some(m => !fields.some(f => f.id === m.field) || m.column >= rows[0].length) ||
     new Set(mapping.map(m => m.field)).size !== mapping.length ||
     new Set(mapping.map(m => m.column)).size !== mapping.length) throw invalid();
 
-  const active = new Set(group.options.filter(o => !o.archive).map(o => o.id));
   const existing = new Map<string, Row | null>();
   for (const row of items) {
-    if (isSubitemRow(schema, row.props) || !active.has(groupOf(schema, row.props))) continue;
     const k = norm(key === "title" ? row.title : row.props[key]);
     existing.set(k, existing.has(k) ? null : row);
   }
@@ -82,7 +80,7 @@ async function planExcel(user: CurrentUser, input: CompareInput) {
     const skip = (field: string) => differences.push({ line, key: label, kind: "skip", field, before: "", after: "" });
     if (!k) { skip(t("excel.leeg")); continue; }
     if (row === null || counts.get(k)! > 1) { skip(t("excel.dubbel")); continue; }
-    if (row && board.readOnlyGroups.includes(groupOf(schema, row.props))) { skip(t("excel.lezen")); continue; }
+    if (row && readOnlyGroups.has(groupOf(schema, row.props))) { skip(t("excel.lezen")); continue; }
     const add = (field: string, before: string, after: string, patch: Plan["patch"]) => {
       const id = createHash("sha256").update(JSON.stringify([boardId, key, k, line, row?.id, row?.updatedAt, patch])).digest("hex");
       differences.push({ line, key: label, kind: row ? "changed" : "new", field, before, after, id });

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, reminders, sentLog, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
@@ -62,27 +62,17 @@ export async function reminderOf(userId: string, pageId: string): Promise<string
   return (await remindersFor(userId, [pageId]))[pageId] ?? null;
 }
 
-/**
- * Een herhalende taak schuift door: alle herinneringen op die taak schuiven evenveel dagen mee (de tijd blijft).
- * Geeft de oude waarden terug (gebruiker → tijdstip), om terug te kunnen zetten.
- */
-export async function shiftReminders(pageId: string, days: number): Promise<Record<string, string>> {
+/** Een herhalende taak schuift door. Schuif alle nog ongewijzigde herinneringen mee en behoud hun lokale tijd. */
+export async function shiftReminders(pageId: string, days: number): Promise<void> {
+  if (!days) return;
   const found = await db.select({ userId: reminders.userId, at: reminders.at }).from(reminders).where(eq(reminders.pageId, pageId));
-  if (!days) return Object.fromEntries(found.map((r) => [r.userId, r.at]));
-  for (const r of found) {
-    await db
-      .update(reminders)
-      .set({ at: addDays(r.at.slice(0, 10), days) + r.at.slice(10) })
-      .where(and(eq(reminders.userId, r.userId), eq(reminders.pageId, pageId)));
-  }
-  return Object.fromEntries(found.map((r) => [r.userId, r.at]));
-}
-
-/** Herinneringen terugzetten zoals ze waren (afvinken ongedaan maken). */
-export async function restoreReminders(pageId: string, before: Record<string, string>) {
-  for (const [userId, at] of Object.entries(before)) {
-    await db.update(reminders).set({ at }).where(and(eq(reminders.userId, userId), eq(reminders.pageId, pageId)));
-  }
+  if (!found.length) return;
+  const shifts = found.map(({ userId, at }) => ({ id: userId, was: at, next: addDays(at.slice(0, 10), days) + at.slice(10) }));
+  await db.execute(sql`
+    update ${reminders} as r set at = s.next
+    from jsonb_to_recordset(${JSON.stringify(shifts)}::jsonb) as s(id uuid, was text, next text)
+    where r.page_id = ${pageId} and r.user_id = s.id and r.at = s.was
+  `);
 }
 
 type Send = (to: string, mail: { subject: string; text: string; html: string }) => Promise<void>;
@@ -99,8 +89,12 @@ export async function runReminders(now = new Date(), opts: { send?: Send | null 
   const since = `${addDays(local.day, -1)}T${local.time}`;
   const result = { sent: 0, mails: 0 };
 
-  // Alleen een dag (zonder tijd) is om 09:00: die valt binnen dezelfde dagen, dus op de dag filteren en daarna precies.
-  const due = await db
+  // Elke minuut kijken we een etmaal terug. Sla al afgehandelde combinaties van persoon, taak en tijd over
+  // vóór het ophalen van de taakinhoud en de rechtencontrole. De unieke claim blijft nodig bij gelijktijdige runs.
+  const scheduledAt = sql`case when length(${reminders.at}) = 10
+    then ${reminders.at} || ${`T${REMINDER_DEFAULT_TIME}`}
+    else left(${reminders.at}, 16) end`;
+  const list = await db
     .select({
       userId: reminders.userId,
       pageId: reminders.pageId,
@@ -120,11 +114,18 @@ export async function runReminders(now = new Date(), opts: { send?: Send | null 
     .from(reminders)
     .innerJoin(pages, eq(pages.id, reminders.pageId))
     .innerJoin(users, eq(users.id, reminders.userId))
-    .where(and(gte(reminders.at, since.slice(0, 10)), lte(reminders.at, `${nowKey}~`), isNull(pages.deletedAt), eq(users.active, true)));
-  const list = due.filter((r) => {
-    const at = reminderAt(r.at);
-    return at !== null && at <= nowKey && at >= since;
-  });
+    .where(and(
+      gte(reminders.at, since.slice(0, 10)),
+      lte(reminders.at, `${nowKey}~`),
+      isNull(pages.deletedAt),
+      eq(users.active, true),
+      sql`${scheduledAt} between ${since} and ${nowKey}`,
+      sql`not exists (
+        select 1 from ${sentLog}
+        where ${sentLog.userId} = ${reminders.userId}
+          and ${sentLog.key} = 'noterem:' || ${reminders.pageId}::text || ':' || ${scheduledAt}
+      )`,
+    ));
   if (!list.length) return result;
   // Gearchiveerd (1.64): geen herinnering meer, net als bij klaar.
   const archived = await (await import("./archive-sql")).archivedRowIds(list.map((r) => r.pageId));

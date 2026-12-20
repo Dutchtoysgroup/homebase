@@ -70,6 +70,33 @@ describe("herinneringen: versturen", () => {
     // soms langer dan de standaard 5 seconden.
   }, 30_000);
 
+  it("probeert een mislukte mail opnieuw en blijft nieuwe deadlines op dezelfde dag melden", async () => {
+    const now = new Date("2028-03-06T09:00:00Z");
+    await db.update(users).set({ deadlineReminders: true, reminderEmail: true, digest: "dagelijks" }).where(eq(users.id, liv.id));
+    await quickAddTodo(liv, "Eerste deadline", "2028-03-06");
+    await quickAddTodo(liv, "Nog open van vorige week", "2028-02-28");
+    const mails: string[] = [];
+    let failed = false;
+    const send = async (to: string, m: { text: string }) => {
+      if (to !== liv.email) return;
+      if (!failed) {
+        failed = true;
+        throw new Error("eenmalige verzendfout");
+      }
+      mails.push(m.text);
+    };
+    expect((await runReminders(now, { send })).failed).toBe(1);
+    await runReminders(now, { send });
+    expect(mails).toHaveLength(2);
+    expect(mails.filter((m) => m.includes("Nog open van vorige week"))).toHaveLength(1);
+    const count = async () => (await listNotifications(liv)).filter((n) => n.kind === "reminder").length;
+    const before = await count();
+    await quickAddTodo(liv, "Later toegevoegd", "2028-03-06");
+    await runReminders(now, { send });
+    expect(await count()).toBe(before + 1);
+    expect(mails).toHaveLength(2);
+  }, 30_000);
+
   it("doet niets vóór 8 uur", async () => {
     expect(await runReminders(new Date("2026-11-30T05:00:00Z"), { send: async () => {} })).toEqual({ reminders: 0, mails: 0, failed: 0 });
   });

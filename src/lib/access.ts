@@ -1,10 +1,10 @@
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, inArray, isNull, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog, boardRules, effectivePageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
+import { boardRules, effectivePageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
-import { groupOf, isBoard, resolveBoardPerms, type BoardRule } from "./board-model";
+import { groupOf, isBoard, NO_LIMITS, resolveBoardPerms, type BoardPerms, type BoardRule } from "./board-model";
 import { API_BLOCKED_MESSAGE, viaApi } from "./api-scope";
 
 export class AccessError extends Error {
@@ -229,6 +229,8 @@ export interface PageAccess {
   level: Level;
   /** Toegang via de ruimte zelf (eigen privé-ruimte of lid), dus ook tot alle bovenliggende pagina's. */
   viaSpace: boolean;
+  /** Alleen op de server, voor een item direct onder een bord in de wortel van dezelfde ruimte. */
+  itemBoard?: { id: string; level: Level; perms: BoardPerms };
 }
 
 /**
@@ -293,20 +295,26 @@ export async function getPageAccess(user: CurrentUser, pageId: string): Promise<
   const viaSpace = can.read(resolveAccess({ ...spaceInput, grants: [] }).level);
 
   // Een item op een bord (of een pagina daaronder): groepen kunnen afgeschermd zijn (src/lib/board-model.ts).
+  let itemBoard: PageAccess["itemBoard"];
   const i = chain.findIndex((p, n) => p.kind === "row" && chain[n + 1]?.kind === "database" && isBoard(chain[n + 1].dbSchema));
   if (i >= 0) {
     const board = chain[i + 1]!;
     const boardIds = new Set(chain.slice(i + 1).map((p) => p.id));
     const boardLevel = resolveAccess({ ...spaceInput, grants: grantRows.filter((g) => boardIds.has(g.pageId)).map((g) => g.level) }).level;
+    // Een genest bord kan zelf onder een afgeschermd item hangen. Controleer
+    // het dan apart. Een deling op het item telt nooit mee voor het bord.
+    const rootBoard = i === 0 && !board.parentId && page.spaceId === board.spaceId;
+    let perms = NO_LIMITS;
     if (!can.manage(boardLevel)) {
-      const perms = resolveBoardPerms(await loadBoardRules(board.id, "group"), user.id, false);
+      perms = resolveBoardPerms(await loadBoardRules(board.id, rootBoard ? undefined : "group"), user.id, false);
       const group = groupOf(board.dbSchema as never, chain[i]!.props as never);
       if (group && perms.hiddenGroups.has(group)) throw new AccessError();
       if (group && perms.readOnlyGroups.has(group) && can.edit(result.level)) result.level = "comment";
     }
+    if (rootBoard) itemBoard = { id: board.id, level: boardLevel, perms };
   }
 
-  return { page, space, ancestors: chain.slice(1).reverse(), ...result, viaSpace };
+  return { page, space, ancestors: chain.slice(1).reverse(), ...result, viaSpace, ...(itemBoard && { itemBoard }) };
 }
 
 /**
@@ -330,28 +338,45 @@ export async function breadcrumbPages(user: CurrentUser, { ancestors, viaSpace }
 /** Alleen voor het bepalen van kolom- en groepsrechten op de server. Gebruik het schema
  * uit dezelfde query als de rechtencheck. Geef nooit een schema van een geweigerde pagina
  * of een bovenliggende database mee. */
-export async function batchDatabaseAccess(user: CurrentUser, ids: string[]) {
-  const { levels, byRoot } = await resolvePageBatch(user, ids);
-  const allowed = new Map<string, { level: Level; dbSchema: unknown }>();
+export async function batchDatabaseAccess(user: CurrentUser, ids: string[], activeOnly = false) {
+  const { levels, byId } = await resolvePageBatch(user, ids, activeOnly ? "activeDatabases" : "databases");
+  const allowed = new Map<string, { level: Level; dbSchema: unknown; title?: string }>();
   for (const [id, level] of levels) {
-    const root = byRoot.get(id)?.[0];
-    if (root?.kind === "database" && root.db_schema) allowed.set(id, { level, dbSchema: root.db_schema });
+    const root = byId.get(id);
+    if (root?.kind === "database" && root.db_schema) allowed.set(id, { level, dbSchema: root.db_schema, title: root.title });
   }
   return allowed;
 }
 
-async function resolvePageBatch(user: CurrentUser, pageIds: string[]) {
+/** Voor actiepunten zijn de titel en eigenschappen van de toegestane items
+ * nodig. Lees dezelfde versie waarop de groepsrechten zijn toegepast. */
+export async function visibleTaskRows(user: CurrentUser, ids: string[]) {
+  const { levels, byId } = await resolvePageBatch(user, ids, "tasks");
+  const items = new Map<string, { title: string; props: unknown; parentId: string; editable: boolean }>();
+  for (const [id, level] of levels) {
+    const r = byId.get(id);
+    if (r?.parent_id && r.title != null) {
+      items.set(id, { title: r.title, props: r.props, parentId: r.parent_id, editable: can.edit(level) });
+    }
+  }
+  return items;
+}
+
+async function resolvePageBatch(user: CurrentUser, pageIds: string[], mode: "levels" | "databases" | "activeDatabases" | "tasks" = "levels") {
+  const tasks = mode === "tasks";
+  const activeDatabases = mode === "activeDatabases";
   const unique = [...new Set(pageIds)];
   const levels = new Map<string, Level>();
 
   type BatchRow = {
-    root_id: string;
+    requested: boolean;
+    title?: string;
     id: string;
+    parent_id: string | null;
     kind: PageMeta["kind"];
     db_schema: unknown;
     props: unknown;
     api_blocked: boolean;
-    depth: number;
     grant_level: GrantLevel | null;
     s_kind: Space["kind"] | null;
     s_owner_id: string | null;
@@ -359,41 +384,53 @@ async function resolvePageBatch(user: CurrentUser, pageIds: string[]) {
     s_api_blocked: boolean | null;
     membership_level: Level | null;
   };
-  const byRoot = new Map<string, BatchRow[]>();
-  if (!unique.length || !user.active) return { levels, byRoot };
+  const byId = new Map<string, BatchRow>();
+  if (!unique.length || !user.active) return { levels, byId };
+  // Veel meldingen en zoekresultaten hebben hetzelfde bovenliggende bord.
+  // Doorloop per diepte alleen unieke pagina's en stuur elk schema één keer mee.
   const rows = await db.execute<BatchRow>(sql`
     WITH RECURSIVE chain AS (
-      SELECT p.id AS root_id, p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.api_blocked, 0 AS depth
-        FROM app_homebase.pages p
+      SELECT p.id, p.parent_id, 0 AS depth FROM app_homebase.pages p
        WHERE p.id IN (${sql.join(unique.map((id) => sql`${id}::uuid`), sql`, `)})
-      UNION ALL
-      SELECT c.root_id, p.id, p.space_id, p.parent_id, p.kind, p.db_schema, p.props, p.api_blocked, c.depth + 1
-        FROM app_homebase.pages p
-        JOIN chain c ON p.id = c.parent_id
+         ${tasks ? sql`AND p.kind = 'row' AND p.deleted_at IS NULL` : sql``}
+         ${activeDatabases ? sql`AND p.kind = 'database' AND p.deleted_at IS NULL` : sql``}
+      UNION
+      SELECT p.id, p.parent_id, c.depth + 1
+        FROM app_homebase.pages p JOIN chain c ON p.id = c.parent_id
        WHERE c.depth < 100
+    ), needed AS (
+      SELECT id, bool_or(depth = 0) AS requested, bool_or(depth > 0) AS ancestor FROM chain GROUP BY id
     )
-    SELECT c.root_id, c.id, c.kind, c.db_schema, c.props, c.api_blocked, c.depth,
+    SELECT n.requested, p.id, p.parent_id, p.kind, p.api_blocked,
+           ${tasks || activeDatabases ? sql`CASE WHEN n.requested THEN p.title END AS title,` : sql``}
+           -- Voor groepsrechten telt alleen een bord boven een item. Ook als
+           -- iemand dat bord én een van zijn items tegelijk opvraagt.
+           CASE WHEN p.kind = 'database' AND (n.ancestor OR ${mode === "databases" || activeDatabases}) THEN p.db_schema END AS db_schema,
+           CASE WHEN p.kind = 'row' THEN p.props END AS props,
            g.level AS grant_level,
            s.kind AS s_kind, s.owner_id AS s_owner_id, s.deleted_at AS s_deleted_at, s.api_blocked AS s_api_blocked,
            sm.level AS membership_level
-      FROM chain c
-      LEFT JOIN LATERAL (SELECT e.level FROM app_homebase.effective_page_grants e WHERE e.page_id = c.id AND e.user_id = ${user.id}) g ON true
-      LEFT JOIN app_homebase.spaces s ON c.depth = 0 AND s.id = c.space_id
-      LEFT JOIN app_homebase.space_members sm ON c.depth = 0 AND sm.space_id = c.space_id AND sm.user_id = ${user.id}
-     ORDER BY c.root_id, c.depth`);
-
-  for (const r of rows) {
-    const list = byRoot.get(r.root_id);
-    if (list) list.push(r);
-    else byRoot.set(r.root_id, [r]);
-  }
+      FROM needed n JOIN app_homebase.pages p ON p.id = n.id
+      LEFT JOIN app_homebase.effective_page_grants g ON g.page_id = p.id AND g.user_id = ${user.id}
+      LEFT JOIN app_homebase.spaces s ON n.requested AND s.id = p.space_id
+      LEFT JOIN app_homebase.space_members sm ON n.requested AND sm.space_id = p.space_id AND sm.user_id = ${user.id}
+     ORDER BY p.id`);
+  for (const r of rows) byId.set(r.id, r);
 
   const pendingBoardChecks: { rootId: string; boardId: string; boardSchema: unknown; rowProps: unknown; level: Level }[] = [];
   const api = viaApi();
 
-  for (const [rootId, chain] of byRoot) {
-    const first = chain[0];
-    if (!first.s_kind || first.s_deleted_at) continue;
+  for (const [rootId, first] of byId) {
+    if (!first.requested || !first.s_kind || first.s_deleted_at) continue;
+    // Net als getPageAccess: hooguit 100 ouders, ook als er meer in de set zitten.
+    const chain = [first];
+    let parentId = first.parent_id;
+    while (parentId && chain.length <= 100) {
+      const parent = byId.get(parentId);
+      if (!parent) break;
+      chain.push(parent);
+      parentId = parent.parent_id;
+    }
     if (api && (first.s_api_blocked || chain.some((c) => c.api_blocked))) continue;
     const spaceInput = { user, space: { kind: first.s_kind, ownerId: first.s_owner_id }, membership: first.membership_level ?? null };
     const grants = chain.filter((c) => c.grant_level).map((c) => ({ pageId: c.id, level: c.grant_level! }));
@@ -425,15 +462,16 @@ async function resolvePageBatch(user: CurrentUser, pageIds: string[]) {
       list.push({ targetType: r.targetType, targetId: r.targetId, viewers: r.viewers ?? null, editors: r.editors ?? null });
       rulesByBoard.set(r.pageId, list);
     }
+    const byBoard = new Map(boardIds.map(id => [id, resolveBoardPerms(rulesByBoard.get(id) ?? [], user.id, false)]));
     for (const item of pendingBoardChecks) {
-      const perms = resolveBoardPerms(rulesByBoard.get(item.boardId) ?? [], user.id, false);
+      const perms = byBoard.get(item.boardId)!;
       const group = groupOf(item.boardSchema as never, item.rowProps as never);
       if (group && perms.hiddenGroups.has(group)) continue;
       levels.set(item.rootId, group && perms.readOnlyGroups.has(group) && can.edit(item.level) ? "comment" : item.level);
     }
   }
 
-  return { levels, byRoot };
+  return { levels, byId };
 }
 
 /** Rechtenregels van een bord, eventueel alleen voor kolommen of groepen. */
@@ -489,21 +527,27 @@ const isBoardSql = sql<boolean>`(${pages.dbSchema} -> 'board') IS NOT NULL`;
 const isDashboardSql = sql<boolean>`coalesce(${pages.kind} = 'page' AND ${pages.content} ? 'dashboard', false)`;
 const treeColumns = { id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, position: pages.position, kind: pages.kind, board: isBoardSql, dashboard: isDashboardSql, archived: sql<boolean>`${pages.archivedAt} IS NOT NULL` };
 
-/**
- * Alles voor de zijbalk. Vier queries tegelijk en daarna één voor de pagina's van alle ruimtes, in plaats van
- * een reeks na elkaar. Per verzoek één keer (React cache): de layout, de pagina en de startpagina delen hem.
- */
+async function sidebarSpaces(userId: string) {
+  const memberships = await db
+    .select({ space: spaces, level: spaceMembers.level })
+    .from(spaces)
+    .leftJoin(spaceMembers, and(eq(spaces.id, spaceMembers.spaceId), eq(spaceMembers.userId, userId)))
+    .where(or(
+      and(eq(spaces.kind, "private"), eq(spaces.ownerId, userId)),
+      and(isNotNull(spaceMembers.userId), isNull(spaces.deletedAt)),
+    ))
+    .orderBy(asc(spaces.name));
+  const own = memberships.find(({ space }) => space.kind === "private" && space.ownerId === userId)?.space;
+  const teams = memberships.filter(({ space, level }) => level !== null && !space.deletedAt);
+  return { own, teams };
+}
+
+/** Vier parallelle queries, één keer per verzoek voor de layout, pagina en startpagina. */
 export const getSidebar = cache(async (user: CurrentUser) => sidebarFor(user.id));
 
 const sidebarFor = cache(async (userId: string) => {
-  const [own, teams, shared, favs, allPages] = await Promise.all([
-    db.query.spaces.findFirst({ where: and(eq(spaces.kind, "private"), eq(spaces.ownerId, userId)) }),
-    db
-      .select({ space: spaces, level: spaceMembers.level })
-      .from(spaceMembers)
-      .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
-      .where(and(eq(spaceMembers.userId, userId), isNull(spaces.deletedAt)))
-      .orderBy(asc(spaces.name)),
+  const [{ own, teams }, shared, favs, allPages] = await Promise.all([
+    sidebarSpaces(userId),
     // Pagina's die met mij gedeeld zijn in ruimtes waar ik zelf geen toegang toe heb.
     db
       .select({ ...treeColumns, level: effectivePageGrants.level, spaceId: pages.spaceId, note: sql<boolean>`${pages.kind} = 'row' AND ${personalListSql}` })
@@ -554,8 +598,7 @@ const sidebarFor = cache(async (userId: string) => {
  * Recent bewerkte pagina's (geen databaserijen) in de ruimtes waar ik bij kan en in pagina's die met mij gedeeld
  * zijn, voor het overzicht. Met wie het het laatst aanpaste.
  */
-export async function recentPages(user: CurrentUser, limit = 8) {
-  const sidebar = await getSidebar(user);
+export async function recentPages(sidebar: Awaited<ReturnType<typeof getSidebar>>, limit = 8) {
   const spaceIds = [sidebar.privateSpace?.space.id, ...sidebar.teamSpaces.map((t) => t.space.id)].filter(Boolean) as string[];
   const sharedIds = sidebar.sharedWithMe.map((p) => p.id);
   if (!spaceIds.length && !sharedIds.length) return [];
@@ -633,25 +676,41 @@ export async function renamePage(user: CurrentUser, pageId: string, title: strin
     .where(eq(pages.id, pageId));
 }
 
-export async function descendantIds(pageId: string): Promise<string[]> {
-  const rows = await db.execute<{ id: string }>(sql`
+// Houd ook bij grote borden de hele boom in PostgreSQL. Rechten op de wortel
+// controleert de aanroeper (pagina's en borditems hebben verschillende regels).
+function pageTree(pageId: string) {
+  return sql`
     WITH RECURSIVE tree AS (
-      SELECT id FROM pages WHERE id = ${pageId}
+      SELECT id, deleted_at FROM ${pages} WHERE id = ${pageId}
       UNION ALL
-      SELECT p.id FROM pages p JOIN tree t ON p.parent_id = t.id
+      SELECT p.id, p.deleted_at FROM ${pages} p JOIN tree t ON p.parent_id = t.id
+    )`;
+}
+
+export async function trashTree(pageId: string, userId: string) {
+  // Houd de milliseconde van deze actie apart van eerder verwijderde subpagina's.
+  await db.execute(sql`
+    ${pageTree(pageId)}
+    UPDATE ${pages} SET deleted_by = ${userId}, deleted_at = greatest(
+      ${new Date().toISOString()}::timestamptz,
+      (SELECT date_trunc('milliseconds', max(deleted_at)) + interval '1 millisecond' FROM tree)
     )
-    SELECT id FROM tree`);
-  return rows.map((r) => r.id);
+    WHERE id IN (SELECT id FROM tree) AND deleted_at IS NULL
+  `);
+}
+
+export async function restoreTree(pageId: string, deletedAt: Date) {
+  await db.execute(sql`
+    ${pageTree(pageId)}
+    UPDATE ${pages} SET deleted_at = NULL, deleted_by = NULL
+    WHERE id IN (SELECT id FROM tree) AND deleted_at = ${deletedAt.toISOString()}::timestamptz
+  `);
 }
 
 /** Naar de prullenbak (R63), inclusief subpagina's. */
 export async function trashPage(user: CurrentUser, pageId: string) {
   await requirePageLevel(user, pageId, can.manage);
-  const ids = await descendantIds(pageId);
-  await db
-    .update(pages)
-    .set({ deletedAt: new Date(), deletedBy: user.id })
-    .where(and(inArray(pages.id, ids), isNull(pages.deletedAt)));
+  await trashTree(pageId, user.id);
 }
 
 export async function restorePage(user: CurrentUser, pageId: string) {
@@ -659,9 +718,8 @@ export async function restorePage(user: CurrentUser, pageId: string) {
   if (!can.manage(access.level)) throw new AccessError();
   const deletedAt = access.page.deletedAt;
   if (!deletedAt) return;
-  const ids = await descendantIds(pageId);
   // Alleen terugzetten wat in dezelfde actie is verwijderd.
-  await db.update(pages).set({ deletedAt: null, deletedBy: null }).where(and(inArray(pages.id, ids), eq(pages.deletedAt, deletedAt)));
+  await restoreTree(pageId, deletedAt);
   // Staat de bovenliggende pagina nog in de prullenbak, dan komt deze pagina in de wortel van de ruimte.
   const parent = access.ancestors.at(-1);
   if (parent?.deletedAt) await db.update(pages).set({ parentId: null }).where(eq(pages.id, pageId));
@@ -669,6 +727,7 @@ export async function restorePage(user: CurrentUser, pageId: string) {
 
 /** Prullenbak: alleen de bovenste verwijderde pagina's die ik mag terugzetten. */
 export async function listTrash(user: CurrentUser) {
+  if (!user.active) return [];
   // Na 30 dagen definitief weg, inclusief geüploade bestanden. Mag de prullenbak nooit blokkeren.
   await (await import("./files")).purgeExpiredTrash().catch((e) => console.error("Prullenbak opruimen mislukt", e));
   const rows = await db
@@ -679,27 +738,11 @@ export async function listTrash(user: CurrentUser) {
     .where(and(isNotNull(pages.deletedAt), isNull(spaces.deletedAt)))
     .orderBy(desc(pages.deletedAt))
     .limit(500);
-  // Snelle weg: in ruimtes waar ik volledige toegang heb, mag ik alles terugzetten zonder per pagina te controleren.
-  const sidebar = await getSidebar(user);
-  const fullSpaces = new Set(
-    [sidebar.privateSpace, ...sidebar.teamSpaces].filter((x) => x && can.manage(x.level)).map((x) => x!.space.id),
-  );
-  const out: typeof rows = [];
-  for (const r of rows) {
-    const parentInSameDeletion = r.parentId && rows.some((o) => o.id === r.parentId && o.deletedAt?.getTime() === r.deletedAt?.getTime());
-    if (parentInSameDeletion) continue;
-    if (fullSpaces.has(r.spaceId)) {
-      out.push(r);
-      continue;
-    }
-    try {
-      const a = await getPageAccess(user, r.id);
-      if (can.manage(a.level)) out.push(r);
-    } catch {
-      /* geen toegang */
-    }
-  }
-  return out;
+  const removed = new Map(rows.map(r => [r.id, r.deletedAt!.getTime()]));
+  const roots = rows.filter(r => !r.parentId || removed.get(r.parentId) !== r.deletedAt!.getTime());
+  // Eén controle voor alle bovenste pagina's, inclusief overgeërfde rechten en API-afscherming.
+  const levels = await batchPageAccess(user, roots.map(r => r.id));
+  return roots.filter(r => can.manage(levels.get(r.id) ?? "none"));
 }
 
 /** Een pagina met subpagina's verplaatsen, ook naar een andere ruimte (R52). */
@@ -714,7 +757,12 @@ export async function movePage(user: CurrentUser, pageId: string, target: { spac
     if (t.page.kind !== "page") throw new AccessError("Je kunt een pagina niet in een bord of item zetten.");
     targetSpaceId = t.space.id;
     targetLevel = t.level;
-    isDescendant = (await descendantIds(pageId)).includes(target.parentId);
+    // getPageAccess heeft het pad al tot 100 niveaus opgehaald.
+    isDescendant = t.page.id === source.page.id || t.ancestors.some(p => p.id === source.page.id);
+    if (!isDescendant && t.ancestors.length >= 100) {
+      const [match] = await db.execute(sql`${pageTree(pageId)} SELECT 1 FROM tree WHERE id = ${target.parentId} LIMIT 1`);
+      isDescendant = !!match;
+    }
   } else if (target.spaceId) {
     const t = await getSpaceAccess(user, target.spaceId);
     targetSpaceId = t.space.id;
@@ -724,13 +772,15 @@ export async function movePage(user: CurrentUser, pageId: string, target: { spac
   if (!canMove({ pageLevel: source.level, targetLevel, targetIsDescendant: isDescendant })) {
     throw new AccessError(isDescendant ? "Een pagina kan niet onder zijn eigen subpagina." : "Je mag de pagina niet daarheen verplaatsen.");
   }
-  const ids = await descendantIds(pageId);
+  const position = await nextPosition(targetSpaceId, target.parentId ?? null);
   await db.transaction(async (tx) => {
     await tx
       .update(pages)
-      .set({ parentId: target.parentId ?? null, position: await nextPosition(targetSpaceId, target.parentId ?? null), updatedBy: user.id, updatedAt: new Date() })
+      .set({ parentId: target.parentId ?? null, position, updatedBy: user.id, updatedAt: new Date() })
       .where(eq(pages.id, pageId));
-    if (targetSpaceId !== source.space.id) await tx.update(pages).set({ spaceId: targetSpaceId }).where(inArray(pages.id, ids));
+    if (targetSpaceId !== source.space.id) {
+      await tx.execute(sql`${pageTree(pageId)} UPDATE ${pages} SET space_id = ${targetSpaceId} WHERE id IN (SELECT id FROM tree)`);
+    }
   });
 }
 
@@ -837,6 +887,34 @@ export async function pageSharing(user: CurrentUser, pageId: string) {
 }
 export type PageSharing = Awaited<ReturnType<typeof pageSharing>>;
 
+export interface PageSharePreview {
+  count: number;
+  userCount: number;
+  grants: { userId: string; name: string }[];
+  teamGrants: { name: string; icon: string | null }[];
+}
+
+/** Alleen de teller op een pagina en de zichtbare avatars op een bord.
+ * Het deelpaneel haalt bij openen de actuele, volledige lijst op. */
+export async function pageSharePreview({ page, level }: PageAccess): Promise<PageSharePreview | null> {
+  if (!can.manage(level) || page.deletedAt) return null;
+  const teams = sql`FROM page_team_grants g JOIN spaces s ON s.id = g.space_id
+    WHERE g.page_id = ${page.id} AND s.deleted_at IS NULL`;
+  const board = page.kind === "database" && isBoard(page.dbSchema);
+  const [row] = await db.execute<Omit<PageSharePreview, "count"> & { teamCount: number }>(sql`
+    SELECT (SELECT count(*)::int FROM page_grants WHERE page_id = ${page.id}) AS "userCount",
+           (SELECT count(*)::int ${teams}) AS "teamCount"
+           ${board ? sql`,
+             ARRAY(SELECT json_build_object('userId', u.id, 'name', u.name)
+                   FROM page_grants g JOIN users u ON u.id = g.user_id
+                   WHERE g.page_id = ${page.id} ORDER BY u.name LIMIT 3) AS grants,
+             ARRAY(SELECT json_build_object('name', s.name, 'icon', s.icon)
+                   ${teams} ORDER BY s.name LIMIT 2) AS "teamGrants"` : sql``}
+  `);
+  const { userCount, teamCount, grants = [], teamGrants = [] } = row!;
+  return { count: userCount + teamCount, userCount, grants, teamGrants };
+}
+
 export async function listGrants(pageId: string) {
   return db
     .select({ userId: users.id, name: users.name, email: users.email, level: pageGrants.level })
@@ -892,8 +970,6 @@ export async function listColleagues() {
     .orderBy(asc(users.name));
 }
 
-export const listColleaguesCached = cache(listColleagues);
-
 export async function childPages(pageId: string) {
   return db
     .select(treeColumns)
@@ -909,26 +985,53 @@ export async function childPages(pageId: string) {
 export async function moveTargets(user: CurrentUser, pageId: string): Promise<{ value: string; label: string }[]> {
   const access = await getPageAccess(user, pageId);
   if (!can.manage(access.level)) throw new AccessError();
-  const sidebar = await getSidebar(user);
+  const { own, teams } = await sidebarSpaces(user.id);
+  const editable = [
+    ...(own && !own.deletedAt ? [own] : []),
+    ...teams.filter(t => t.level && can.edit(t.level)).map(t => t.space),
+  ];
+  if (!editable.length) return [];
+  const targets = await db.select({
+    id: pages.id, parentId: pages.parentId, spaceId: pages.spaceId, title: pages.title, kind: pages.kind,
+  }).from(pages)
+    .where(and(inArray(pages.spaceId, editable.map(s => s.id)), isNull(pages.deletedAt), ne(pages.kind, "row")))
+    .orderBy(asc(pages.position), asc(pages.createdAt));
+
+  const bySpace = new Map<string, typeof targets>();
+  for (const p of targets) {
+    const list = bySpace.get(p.spaceId);
+    if (list) list.push(p);
+    else bySpace.set(p.spaceId, [p]);
+  }
+
   const out: { value: string; label: string }[] = [];
-  const editableSpaces = [...(sidebar.privateSpace ? [sidebar.privateSpace] : []), ...sidebar.teamSpaces.filter((t) => can.edit(t.level))];
-  for (const s of editableSpaces) {
-    out.push({ value: `space:${s.space.id}`, label: `${s.space.name} (bovenaan)` });
-    const byId = new Map(s.pages.map((p) => [p.id, p]));
-    const excluded = new Set([pageId]);
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const p of s.pages) if (p.parentId && excluded.has(p.parentId) && !excluded.has(p.id)) { excluded.add(p.id); grew = true; }
+  for (const space of editable) {
+    out.push({ value: `space:${space.id}`, label: `${space.name} (bovenaan)` });
+    const list = bySpace.get(space.id) ?? [];
+    const ids = new Set(list.map(p => p.id));
+    const children = new Map<string, string[]>();
+    const depths = new Map<string, number>([[pageId, -1]]);
+    for (const p of list) {
+      if (p.id === pageId) continue;
+      if (!p.parentId || !ids.has(p.parentId)) {
+        depths.set(p.id, 0);
+        continue;
+      }
+      const siblings = children.get(p.parentId);
+      if (siblings) siblings.push(p.id);
+      else children.set(p.parentId, [p.id]);
     }
-    const depth = (p: TreePage) => {
-      let d = 0;
-      for (let cur = p; cur.parentId && byId.has(cur.parentId) && d < 50; cur = byId.get(cur.parentId)!) d++;
-      return d;
-    };
-    for (const p of s.pages) {
-      if (excluded.has(p.id) || p.kind !== "page") continue;
-      out.push({ value: `page:${p.id}`, label: `${s.space.name} / ${"  ".repeat(depth(p))}${p.title || "Naamloos"}` });
+    // Map bezoekt ook de zojuist toegevoegde kinderen. -1 sluit de
+    // verplaatste tak uit, hoe diep die ook is. Inspringen stopt bij 50.
+    for (const [id, depth] of depths) {
+      for (const child of children.get(id) ?? []) {
+        depths.set(child, depth < 0 ? -1 : Math.min(depth + 1, 50));
+      }
+    }
+    for (const p of list) {
+      const depth = depths.get(p.id) ?? 50;
+      if (depth < 0 || p.kind !== "page") continue;
+      out.push({ value: `page:${p.id}`, label: `${space.name} / ${"  ".repeat(depth)}${p.title || "Naamloos"}` });
     }
   }
   return out;
@@ -938,8 +1041,11 @@ export async function moveTargets(user: CurrentUser, pageId: string): Promise<{ 
  * Wie een pagina kan lezen: de eigenaar van de privé-ruimte of de leden van de gedeelde ruimte, plus iedereen met wie
  * de pagina (of een bovenliggende pagina) gedeeld is. Alleen actieve accounts. Voor @-vermelden en meldingen.
  */
-export async function pageAudience(pageId: string): Promise<Set<string>> {
-  const rows = await db.execute<{ id: string }>(sql`
+export function inPageAudience(pageId: string, minimum: "read" | "edit" = "read") {
+  // Bij bewerken telt alleen eigendom van een privéruimte of een
+  // bewerkrecht op ten minste één niveau. Groepsregels staan hier los van.
+  const edit = minimum === "edit";
+  return sql`${users.active} AND ${users.id} IN (
     WITH RECURSIVE chain AS (
       SELECT id, parent_id, space_id, 0 AS depth FROM pages WHERE id = ${pageId}
       UNION ALL
@@ -947,14 +1053,20 @@ export async function pageAudience(pageId: string): Promise<Set<string>> {
     ),
     target_space AS (
       SELECT s.id, s.kind, s.owner_id FROM chain c JOIN spaces s ON s.id = c.space_id WHERE c.depth = 0
-    ),
-    candidate_ids AS (
-      SELECT owner_id AS id FROM target_space WHERE owner_id IS NOT NULL
-      UNION
-      SELECT sm.user_id AS id FROM space_members sm JOIN target_space ts ON sm.space_id = ts.id WHERE ts.kind = 'team'
-      UNION
-      SELECT e.user_id AS id FROM chain c CROSS JOIN LATERAL (SELECT user_id FROM effective_page_grants WHERE page_id = c.id) e
     )
-    SELECT u.id FROM users u JOIN candidate_ids ci ON ci.id = u.id WHERE u.active = true`);
+    SELECT owner_id AS id FROM target_space WHERE owner_id IS NOT NULL ${edit ? sql`AND kind = 'private'` : sql``}
+    UNION ALL
+    SELECT sm.user_id AS id FROM space_members sm JOIN target_space ts ON sm.space_id = ts.id WHERE ts.kind = 'team'
+      ${edit ? sql`AND sm.level IN ('edit', 'full')` : sql``}
+    UNION ALL
+    SELECT e.user_id AS id FROM chain c CROSS JOIN LATERAL (
+      SELECT user_id FROM effective_page_grants WHERE page_id = c.id
+        ${edit ? sql`AND level IN ('edit', 'full')` : sql``}
+    ) e
+  )`;
+}
+
+export async function pageAudience(pageId: string): Promise<Set<string>> {
+  const rows = await db.select({ id: users.id }).from(users).where(inPageAudience(pageId));
   return new Set(rows.map((u) => u.id));
 }

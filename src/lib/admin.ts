@@ -1,8 +1,8 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, pages, spaceMembers, spaces, users } from "@/db/schema";
-import { AccessError, ensurePrivateSpace, getSpaceAccess, type CurrentUser } from "./access";
+import { AccessError, type CurrentUser } from "./access";
 import { can, type GrantLevel } from "./permissions";
 import { createSharedSpace, setSharedSpaceMember } from "./spaces";
 

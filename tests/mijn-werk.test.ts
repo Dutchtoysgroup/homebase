@@ -3,7 +3,7 @@ import { AccessError, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser 
 import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, myWorkOverview, updateRow, type Task } from "@/lib/databases";
 import { changedList, listSnapshot } from "@/lib/list-snapshot";
 import { packList, unpackList } from "@/lib/list-transfer";
-import { bucketOf, workRangeLabel, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
+import { dayBucket, workRangeLabel, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
 import { addTodoForItem, completeNote, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
 import { addComment, markUpdatesSeen, toggleLike } from "@/lib/comments";
@@ -73,13 +73,14 @@ describe("Mijn werk: regels (R38)", () => {
   });
 
   it("verdeelt over de periodes", () => {
-    expect(bucketOf("2026-12-01", TODAY)).toBe("overdue");
-    expect(bucketOf(TODAY, TODAY)).toBe("today");
-    expect(bucketOf("2026-12-04", TODAY)).toBe("tomorrow");
-    expect(bucketOf("2026-12-10", TODAY)).toBe("week");
-    expect(bucketOf("2026-12-17", TODAY)).toBe("soon");
-    expect(bucketOf("2026-12-18", TODAY)).toBe("later");
-    expect(bucketOf(null, TODAY)).toBe("none");
+    const bucket = dayBucket(TODAY);
+    expect(bucket("2026-12-01")).toBe("overdue");
+    expect(bucket(TODAY)).toBe("today");
+    expect(bucket("2026-12-04")).toBe("tomorrow");
+    expect(bucket("2026-12-10")).toBe("week");
+    expect(bucket("2026-12-17")).toBe("soon");
+    expect(bucket("2026-12-18")).toBe("later");
+    expect(bucket(null)).toBe("none");
   });
 
   it("de datums in de tussenkoppen volgen de vakken, ook over de jaargrens", () => {

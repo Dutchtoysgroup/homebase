@@ -454,7 +454,6 @@ function Builder({
             )}
             <ActionEditor
               action={x}
-              schema={schema}
               columns={onParent(x) ? writableOf(parentColumns) : writable}
               allColumns={columns}
               parentPersons={sub ? parentColumns.filter((c) => c.type === "person" && c.level === "item") : []}
@@ -753,7 +752,6 @@ function ConditionValue({ property: p, people, value, onChange }: { property?: P
 
 function ActionEditor({
   action: x,
-  schema,
   columns,
   allColumns,
   parentPersons,
@@ -765,7 +763,6 @@ function ActionEditor({
   onChange,
 }: {
   action: Action;
-  schema: DbSchema;
   columns: Property[];
   allColumns: Property[];
   /** Bij een automatisering op subitems: persoonskolommen van het hoofditem. */

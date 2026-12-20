@@ -3,7 +3,7 @@ import { createPage, ensurePrivateSpace, sharePage, toggleFavorite, upsertUserFr
 import { addSubitem, createDatabase, createRow, getDatabase } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { setBoardRule } from "@/lib/boards";
-import { listBoards } from "@/lib/board-list";
+import { listBoards, listBoardChoices } from "@/lib/board-list";
 import { boardStats } from "@/lib/board-list-model";
 import { NO_LIMITS } from "@/lib/board-model";
 import { runTool } from "@/lib/api/tools";
@@ -98,4 +98,16 @@ describe("borden (server)", () => {
     expect(boards.find((b) => b.id === board)).toMatchObject({ items: 3, open: 3 });
     expect((await listBoards(ann)).flatMap((s) => s.boards).find((b) => b.id === id)?.items).toBe(2);
   });
+});
+
+it("geeft dezelfde keuzelijst voor privé, team en via een gedeelde bovenliggende pagina", async () => {
+  for (const user of [ann, bob, cas]) {
+    const expected = (await listBoards(user)).map(space => ({
+      ...space,
+      boards: space.boards.map(({ id, title, kind, archivedAt, ownerId, favorite, updatedAt }) =>
+        ({ id, title, kind, archivedAt, archivedBy: null, ownerId, favorite, updatedAt })),
+    }));
+    expect(await listBoardChoices(user)).toEqual(expected);
+  }
+  expect((await listBoardChoices(cas, board)).flatMap(s => s.boards)).toEqual([]);
 });

@@ -25,6 +25,16 @@ describe("mogelijke dubbelen", () => {
     expect(similarTitles("Black Friday 15% korting", items).map((x) => x.id)).toEqual(["2"]);
   });
 
+  it("behoudt de exacte grens, woordscore en extra velden van een treffer", () => {
+    const titles = ["abcdexyzij", "abcdefghxy", "xxabcdefghij", "abcdefgh", "abcdefghij", "abcdefghijabc"];
+    const candidates = titles.map((title, i) => ({ id: String(i), title, hint: i }));
+    const all = similarTitles("abcdefghij", candidates, 20);
+    expect(all.map((x) => x.hint)).toEqual([4, 2, 3, 1]);
+    for (const x of all) expect(x.score).toBe(titleSimilarity("abcdefghij", x.title));
+    expect(titleSimilarity("abcdefghij", "abcdexyzij")).toBe(0.7);
+    expect(similarTitles("Actie vandaag", [{ id: "1", title: "vandaag actie actie actie" }])[0]?.score).toBe(1);
+  });
+
   it("geen ruis bij korte of echt andere namen", () => {
     expect(similarTitles("Poo", items)).toEqual([]);
     expect(similarTitles("Pool cover", items)).toEqual([]);

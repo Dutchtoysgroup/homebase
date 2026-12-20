@@ -66,6 +66,16 @@ describe("bord naar Excel", () => {
     await expect(boardWorkbook(bob, job!.rootPageId!)).rejects.toBeInstanceOf(AccessError);
   });
 
+  it("exporteert gekoppelde titels op volgorde zonder afgeschermde titels te tonen", () => {
+    const column = { id: "r", name: "R", type: "relation" as const, relation: { databaseId: "taken" } };
+    const rows = ["a", "b"].map(id => ({ id, title: id.toUpperCase(), createdAt: "", updatedAt: "", props: {} }));
+    const board = { id: "taken", title: "Taken", rows, schema: { properties: [], views: [] } };
+    const ctx = { people: {}, related: { taken: board }, appUrl: "https://x" };
+    expect(exportCell(column, ["b", "weg", "a"], ctx)).toBe("B, Naamloos, A");
+    expect(exportCell(column, ["a"], { ...ctx, related: {} })).toBe("Naamloos");
+    expect(exportCell(column, [], ctx)).toBeNull();
+  });
+
   it("getallen blijven getallen", () => {
     const ctx = { people: {}, related: {}, appUrl: "https://x" };
     expect(exportCell({ id: "n", name: "N", type: "number" }, 12.5, ctx)).toBe(12.5);

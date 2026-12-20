@@ -57,7 +57,9 @@ describe("inbox", () => {
     expect(await listNotifications(bob, 40, { unreadOnly: true })).toEqual([]);
     const saved = await listNotifications(bob, 40, { tab: "saved" });
     expect(saved.map((n) => [n.id, n.saved, n.read])).toEqual([[mention!.id, true, true]]);
+    expect(await unreadPerTab(bob)).toEqual({ all: 0, mentions: 0, assigned: 0, saved: 1 });
     await markUnread(bob, [mention!.id]);
+    expect(await unreadPerTab(bob)).toEqual({ all: 1, mentions: 1, assigned: 0, saved: 1 });
     expect((await listNotifications(bob, 40, { unreadOnly: true })).map((n) => n.id)).toEqual([mention!.id]);
     await expect(setSaved(ann, mention!.id, false)).rejects.toThrow(/bestaat niet/);
   });

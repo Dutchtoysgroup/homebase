@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications, pages } from "@/db/schema";
-import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { notifications, pages, users } from "@/db/schema";
+import { createPage, ensurePrivateSpace, getPageAccess, sharePage, sharePageWithTeam, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getDatabase, myTasks } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
 import { boardOwnerInfo, ownerCandidates, runStaleBoardCheck, setBoardArchived, setBoardOwner, keepBoard } from "@/lib/board-owner";
@@ -45,6 +45,22 @@ describe("bordeigenaar", () => {
     await expect(setBoardOwner(bob, board, dirk.id)).rejects.toThrow(/niet bewerken/);
   });
 
+  it("een gedeeld teambord gebruikt dezelfde bewerkrechten als de pagina, ook via een bovenliggende pagina", async () => {
+    const parent = await createPage(ann, { spaceId: (await ensurePrivateSpace(ann)).id });
+    const nested = (await createDatabase(ann, { parentId: parent.id }, { title: "Test", template: "bord" })).id;
+    const former = await cu("Oud");
+    await sharePageWithTeam(ann, parent.id, team, "comment");
+    await sharePage(ann, parent.id, bob.id, "edit");
+    await sharePage(ann, nested, dirk.id, "edit");
+    await sharePage(ann, nested, former.id, "edit");
+    await db.update(users).set({ active: false }).where(eq(users.id, former.id));
+    const candidates = () => ownerCandidates(ann, nested).then((rows) => rows.map((r) => r.id));
+    expect(await candidates()).toEqual([ann.id, bob.id, dirk.id]);
+    await sharePageWithTeam(ann, parent.id, team, "edit");
+    expect((await getPageAccess(cas, nested)).level).toBe("edit");
+    expect(await candidates()).toEqual([ann.id, bob.id, cas.id, dirk.id]);
+  });
+
   it("eigenaar overdragen geeft een melding, en staat op Borden", async () => {
     await setBoardOwner(bob, board, ann.id);
     const [n] = await db.select().from(notifications).where(and(eq(notifications.userId, ann.id), eq(notifications.kind, "boardOwner")));
@@ -58,6 +74,24 @@ describe("bordeigenaar", () => {
 });
 
 describe("stille borden en archiveren", () => {
+  it("een oud bord met een pas bijgewerkt item is niet stil, een inactieve eigenaar krijgt geen melding", async () => {
+    const old = new Date(Date.now() - 105 * 86_400_000);
+    const fresh = (await createDatabase(ann, { spaceId: team }, { template: "bord" })).id;
+    const former = await cu("Inactief");
+    const quiet = (await createDatabase(former, { spaceId: (await ensurePrivateSpace(former)).id }, { template: "bord" })).id;
+    await createRow(ann, fresh, { title: "Recent" });
+    await db.update(pages).set({ updatedAt: old }).where(eq(pages.id, fresh));
+    await db.update(pages).set({ updatedAt: old }).where(eq(pages.id, quiet));
+    await db.update(users).set({ active: false }).where(eq(users.id, former.id));
+    expect((await boardOwnerInfo(ann, fresh)).stale).toBe(false);
+    await runStaleBoardCheck();
+    const [active] = await db.select().from(pages).where(eq(pages.id, fresh));
+    expect(active.staleNotifiedAt).toBeNull();
+    const [inactive] = await db.select().from(pages).where(eq(pages.id, quiet));
+    expect(inactive.staleNotifiedAt).not.toBeNull();
+    expect(await db.select().from(notifications).where(eq(notifications.pageId, quiet))).toHaveLength(0);
+  });
+
   it("na 90 dagen stilte één keer de vraag Archiveren?, pas opnieuw na een nieuwe wijziging", async () => {
     const old = new Date(Date.now() - 100 * 86_400_000);
     await db.update(pages).set({ updatedAt: old }).where(eq(pages.id, board));

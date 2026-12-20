@@ -9,6 +9,10 @@ describe("getallen", () => {
     expect(formatNumberValue({ numberUnit: "stuks" }, 1200)).toBe("1.200 stuks");
     expect(formatNumberValue({ numberFormat: "percent", numberUnit: "stuks" }, 12)).toBe("12%");
     expect(formatNumberValue({}, 3.5)).toBe("3,5");
+    for (const amount of [-1999.99, -0, 0, 3.125]) {
+      expect(formatNumberValue({ numberFormat: "euro" }, amount))
+        .toBe(amount.toLocaleString("nl-NL", { style: "currency", currency: "EUR" }));
+    }
   });
 
   it("samenvatting over ingevulde cellen", () => {

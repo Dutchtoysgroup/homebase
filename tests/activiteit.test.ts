@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { itemActivity } from "@/db/schema";
 import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, deleteRow, getDatabase, restoreRow, updateRow } from "@/lib/databases";
 import { setBoardRule } from "@/lib/boards";
 import { saveAutomation } from "@/lib/automations";
-import { listActivity, revertActivity } from "@/lib/activity";
+import { listActivity, recordChanges, revertActivity } from "@/lib/activity";
 import { activitySentence, changesOf, sameValue } from "@/lib/activity-model";
 import { runTool } from "@/lib/api/tools";
 import type { DbSchema } from "@/lib/db-model";
@@ -52,6 +52,49 @@ describe("activiteitenlog (puur)", () => {
 });
 
 describe("activiteitenlog (server)", () => {
+  it("vereist ook voor het log van een los gedeeld item toegang tot het bord", async () => {
+    const reader = await cu("Los");
+    const row = await createRow(ann, board, { title: "Eén item" });
+    await sharePage(ann, row.id, reader.id, "read");
+    await expect(listActivity(reader, { rowId: row.id })).rejects.toThrow();
+    await sharePage(ann, board, reader.id, "read");
+    expect(await listActivity(reader, { rowId: row.id })).toMatchObject([{ kind: "created", canRevert: false }]);
+  });
+
+  it("voegt per veld samen, draait terug en bewaart de volgorde, actor en herkomst", async () => {
+    const row = await createRow(ann, board, { title: "Test" });
+    const save = (user: CurrentUser, via: string | null, fields: [string, string | null, string | null][]) =>
+      recordChanges(user, board, row.id, fields.map(([property, before, after]) => ({ property, before, after })), via);
+    await save(ann, null, [["a", null, "een"], ["b", "oud", "twee"], ["c", "oud", "drie"]]);
+    await save(bob, null, [["c", "drie", "ander"]]);
+    await save(ann, null, [["a", "een", ""], ["b", "twee", "nieuw"], ["c", "ander", "nieuw"], ["d", null, "toegevoegd"]]);
+    await save(ann, "regel", [["d", "toegevoegd", "via"], ["d", "via", "laatste"]]);
+    const log = await listActivity(ann, { rowId: row.id });
+    expect(log.filter(e => e.kind === "updated").map(e => [e.actorName, e.from, e.to, e.via])).toEqual([
+      ["Ann", "toegevoegd", "laatste", "regel"],
+      ["Ann", "", "toegevoegd", null],
+      ["Ann", "ander", "nieuw", null],
+      ["Ann", "oud", "nieuw", null],
+      ["Bob", "drie", "ander", null],
+      ["Ann", "oud", "drie", null],
+    ]);
+  });
+
+  it("bladert zonder gaten door wijzigingen binnen dezelfde milliseconde", async () => {
+    const row = await createRow(ann, board, { title: "Snelle wijzigingen" });
+    await db.insert(itemActivity).values([1, 2, 3].map(n => ({
+      databaseId: board, actorId: ann.id, rowId: row.id, kind: "updated", property: "title",
+      before: "Oud", after: "Titel " + n,
+      at: sql`timestamptz '2026-01-01 12:00:00.001+00' + ${n} * interval '1 microsecond'`,
+    })));
+    let before = "2026-01-01T12:00:00.002Z";
+    for (const n of [3, 2, 1]) {
+      const log = await runTool(ann, "get_activity", { rowId: row.id, limit: 1, before }) as { at: string; to: string }[];
+      expect(log).toMatchObject([{ to: "Titel " + n }]);
+      before = log[0]!.at;
+    }
+  });
+
   it("legt aanmaken en wijzigen vast; snel na elkaar hetzelfde veld wordt één regel", async () => {
     const row = await createRow(ann, board, { title: "Zomeractie" });
     await updateRow(ann, row.id, { props: { [c.status]: s.bezig } });
@@ -110,5 +153,17 @@ describe("activiteitenlog (server)", () => {
     const stranger = await cu("Cas");
     await expect(listActivity(stranger, { databaseId: board })).rejects.toThrow();
     expect(await db.select().from(itemActivity).where(eq(itemActivity.databaseId, board))).not.toHaveLength(0);
+  });
+
+  it("verbergt ook de oude wijzigingen zodra de groep van een item afgeschermd is", async () => {
+    const row = await createRow(ann, board, { title: "Andere groep" });
+    const group = schema.properties.find(p => p.id === c.groep)!.options![1]!.id;
+    await updateRow(ann, row.id, { props: { [c.groep]: group } });
+    const visible = async () => (await listActivity(bob, { databaseId: board })).filter(a => a.rowId === row.id);
+    expect(await visible()).toHaveLength(2);
+    await setBoardRule(ann, board, { targetType: "group", targetId: group, viewers: [ann.id], editors: null });
+    expect(await visible()).toEqual([]);
+    await expect(listActivity(bob, { rowId: row.id })).rejects.toThrow();
+    expect(await listActivity(ann, { rowId: row.id })).toHaveLength(2);
   });
 });

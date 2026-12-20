@@ -99,6 +99,30 @@ describe("tools", () => {
     expect((await run<{ rows: unknown[] }>(liv, "get_database", { databaseId: dbPage.id })).rows).toHaveLength(3);
   });
 
+  it("zoekt personen en gekoppelde items ook voor de laatste rij en controleert toegang tot elk bord", async () => {
+    const create = (user: CurrentUser) => run<{ id: string }>(user, "create_database", { template: "leeg", title: "Test" });
+    const [{ id }, other, hidden] = await Promise.all([create(liv), create(liv), create(nikki)]);
+    const source = await run<{ id: string }>(liv, "add_row", { databaseId: other.id, title: "Bron" });
+    await run(nikki, "add_row", { databaseId: hidden.id, title: "Privé" });
+    await run(nikki, "share_page", { pageId: hidden.id, person: liv.id, level: "read" });
+    const schema = await run<{ views: unknown[] }>(liv, "get_database", { databaseId: id });
+    await run(liv, "update_database_schema", { databaseId: id, schema: { views: schema.views, properties: [
+      { id: "p", type: "person", name: "Eigenaar" },
+      { id: "a", type: "relation", name: "Ander", relation: { databaseId: other.id } },
+      { id: "b", type: "relation", name: "Zelf", relation: { databaseId: id } },
+      { id: "c", type: "relation", name: "Verborgen", relation: { databaseId: hidden.id } },
+    ] } });
+    await run(nikki, "unshare_page", { pageId: hidden.id, person: liv.id });
+    const self = await run<{ id: string }>(liv, "add_row", { databaseId: id, title: "Basis" });
+    await run(liv, "add_rows", { databaseId: id, rows: [
+      { title: "Leeg" },
+      { title: "Gevuld", values: { " eigenaar ": nikki.email, a: "Bron", Zelf: self.id } },
+    ] });
+    const data = await getDatabase(liv, id);
+    expect(data.rows.find(r => r.title === "Gevuld")!.props).toMatchObject({ p: [nikki.id], a: [source.id], b: [self.id] });
+    await expect(run(liv, "add_row", { databaseId: id, values: { Verborgen: "Privé" } })).rejects.toThrow(/niet gevonden/);
+  });
+
   it("schema via de API: sjablonen en slot blijven staan, en get_database toont de sjablonen", async () => {
     const dbPage = await run<{ id: string }>(liv, "create_database", { template: "leeg", title: "Schema API" });
     const row = await run<{ id: string }>(liv, "add_row", { databaseId: dbPage.id, title: "Basis" });

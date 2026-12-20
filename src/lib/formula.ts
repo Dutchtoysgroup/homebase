@@ -152,15 +152,24 @@ const toDate = (v: FValue) => (isDate(v) ? new Date(v.start.length > 10 ? v.star
 const pad = (n: number) => String(n).padStart(2, "0");
 const fromDate = (d: Date, withTime = false) => ({ start: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}${withTime ? `T${pad(d.getHours())}:${pad(d.getMinutes())}` : ""}` });
 
+// Bij een export gebruiken duizenden cellen dezelfde tijdzone. Bewaar alleen
+// de laatste formatter, nooit de datum of de uitkomst van een formule.
+let lastFormatter: { zone: string; format: Intl.DateTimeFormat } | undefined;
+
 /**
  * Nu als datum(+tijd), in een tijdzone (op de server: Nederlandse tijd) of anders op de eigen klok (in de browser).
  * Zo is today() om 00:30 in Nederland ook op een server in UTC al de nieuwe dag.
  */
 export function stampIn(d: Date, timeZone: string | undefined, withTime: boolean): { start: string } {
   if (!timeZone) return fromDate(d, withTime);
+  if (lastFormatter?.zone !== timeZone) {
+    lastFormatter = {
+      zone: timeZone,
+      format: new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+    };
+  }
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-      .formatToParts(d)
+    lastFormatter.format.formatToParts(d)
       .map((x) => [x.type, x.value]),
   );
   return { start: `${p.year}-${p.month}-${p.day}${withTime ? `T${p.hour}:${p.minute}` : ""}` };

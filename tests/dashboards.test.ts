@@ -2,11 +2,13 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pages } from "@/db/schema";
-import { createPage, getSidebar, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createPage, getSidebar, trashPage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getBlockDatabases, getDatabase, getRowContext, saveSchema } from "@/lib/databases";
 import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
-import { listBoards } from "@/lib/board-list";
-import { createDashboard, setDashboard, boardsInDoc } from "@/lib/dashboards";
+import { listBoards, listBoardChoices } from "@/lib/board-list";
+import { createDashboard, setDashboard } from "@/lib/dashboards";
+import * as Y from "yjs";
+import { boardsInDoc, FRAGMENT } from "@/lib/yjs-text";
 import { boardsOfBlock, dashboardOf, starterBlocks, sumStats, uniqueBoards, withDashboard } from "@/lib/dashboard-model";
 import { boardNavFromSidebar, boardTree } from "@/lib/board-nav-model";
 import { runTool } from "@/lib/api/tools";
@@ -17,6 +19,31 @@ const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 
 describe("dashboards (puur)", () => {
+  it.each([
+    ["calendar", "sources", JSON.stringify([{ databaseId: A }])],
+    ["work", "boards", JSON.stringify([A])],
+    ["chart", "boards", JSON.stringify([A])],
+    ["chart", "databaseId", A],
+    ["database", "databaseId", A],
+  ])("herkent %s met alleen %s ook na een tweede wijziging", (type, key, value) => {
+    const doc = new Y.Doc();
+    const text = new Y.XmlElement("paragraph");
+    doc.getXmlFragment(FRAGMENT).insert(0, [text]);
+    text.insert(0, [new Y.XmlText("Gewone tekst")]);
+    expect(boardsInDoc(Y.encodeStateAsUpdate(doc))).toEqual([]);
+    const block = new Y.XmlElement(type.toUpperCase());
+    doc.getXmlFragment(FRAGMENT).insert(1, [block]);
+    block.setAttribute(key, "oud");
+    block.setAttribute(key, value);
+    const bytes = Y.encodeStateAsUpdate(doc);
+    const padded = Buffer.concat([Buffer.alloc(10), bytes]);
+    expect(boardsInDoc(padded.subarray(10))).toEqual([A]);
+    doc.getXmlFragment(FRAGMENT).delete(1);
+    text.insert(1, [new Y.XmlText("boards en sources")]);
+    expect(boardsInDoc(Y.encodeStateAsUpdate(doc))).toEqual([]);
+    doc.destroy();
+  });
+
   it("leest de borden uit elk soort blok", () => {
     expect(boardsOfBlock("calendar", { sources: JSON.stringify([{ databaseId: A }, { databaseId: B }, { databaseId: "geen-id" }]) })).toEqual([A, B]);
     expect(boardsOfBlock("work", { boards: JSON.stringify([B]) })).toEqual([B]);
@@ -109,6 +136,21 @@ describe("dashboards (server)", () => {
     expect((await getRowContext(bob, row.id))!.related).toEqual(source.related);
     expect(Object.keys((await getRowContext(ann, row.id))!.related).sort()).toEqual([campagnes, geheim].sort());
     expect((await getBlockDatabases(ann, [id]))[0]!.related[geheim]!.rows[0]!.title).toBe("Verrassing");
+    const linked = async (viewer: CurrentUser) => (await getBlockDatabases(viewer, [id], "computed"))[0]!.related;
+    expect(await linked(ann)).toEqual({});
+    const current = (await getDatabase(ann, id)).schema;
+    await saveSchema(ann, id, { ...current, properties: [
+      ...current.properties,
+      { id: "n", name: "Aantal", type: "rollup", rollup: { relation: "bron", target: "title", fn: "count" } },
+    ] }, current);
+    expect(Object.keys(await linked(ann))).toEqual([campagnes]);
+    const counted = (await getDatabase(ann, id)).schema;
+    await saveSchema(ann, id, { ...counted, properties: [
+      ...counted.properties,
+      { id: "naam", name: "Resultaat", type: "formula", formula: { expression: 'prop("Ander bord")' } },
+    ] }, counted);
+    expect(Object.keys(await linked(ann)).sort()).toEqual([campagnes, geheim].sort());
+    expect(Object.keys(await linked(bob))).toEqual([campagnes]);
   });
 
   it("maakt een dashboard met een kalender en zet het bij Borden, met opgetelde getallen", async () => {
@@ -121,6 +163,8 @@ describe("dashboards (server)", () => {
 
     const space = (await listBoards(bob)).find((s) => s.id === team)!;
     const dash = space.boards.find((b) => b.id === d.id)!;
+    expect((await listBoardChoices(bob)).find(s => s.id === team)?.boards.map(b => [b.id, b.kind]))
+      .toEqual(space.boards.map(b => [b.id, b.kind]));
     expect(dash).toMatchObject({ kind: "dashboard", title: "Planning & opvolging", items: 3, open: 3, late: 2 });
     expect(dash.connected!.map((c) => c.title).sort()).toEqual(["Campagnes", "Content"]);
     expect(space.boards.find((b) => b.id === campagnes)!.kind).toBe("board");
@@ -142,6 +186,12 @@ describe("dashboards (server)", () => {
 
   it("weigert borden die je niet kunt openen, gewone tabellen en te veel borden", async () => {
     await expect(createDashboard(bob, { spaceId: team, title: "X", boardIds: [geheim] })).rejects.toThrow();
+    const weg = await createDatabase(ann, { spaceId: team }, { title: "Verwijderd", template: "bord" });
+    await trashPage(ann, weg.id);
+    const active = await getBlockDatabases(bob, [weg.id, geheim, content, content]);
+    expect(active.map(d => [d.id, d.title])).toEqual([[content, "Content"]]);
+    await expect(createDashboard(ann, { spaceId: team, title: "X", boardIds: [campagnes, weg.id] })).rejects.toThrow();
+    await expect(createDashboard(bob, { spaceId: team, title: "X", boardIds: [campagnes, geheim] })).rejects.toThrow();
     const tabel = (await createDatabase(ann, { spaceId: team }, { title: "Tabel", template: "leeg" })).id;
     await expect(createDashboard(ann, { spaceId: team, title: "X", boardIds: [tabel] })).rejects.toThrow();
     await expect(createDashboard(ann, { spaceId: team, title: "X", boardIds: [] })).rejects.toThrow();

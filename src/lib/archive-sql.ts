@@ -16,26 +16,33 @@ import { db } from "@/db";
  */
 export function rowArchivedSql(row = "r", board = "d"): SQL {
   if (!/^[a-z_][a-z0-9_]*$/i.test(row) || !/^[a-z_][a-z0-9_]*$/i.test(board)) throw new Error("Ongeldige alias");
-  const schema = `${board}.db_schema`;
-  const gp = `(${schema} -> 'board' ->> 'groupProperty')`;
-  // Met JSON-paden in plaats van het schema per rij uit te pakken: dit staat in Mijn werk en de mails voor iedereen,
-  // dus het moet goedkoop zijn. Eerst de snelle vraag of het bord überhaupt een archiefgroep heeft.
+  const { group, archives, subitems } = archiveFields(board);
+  // Sla de verwijzing naar het hoofditem over op borden zonder archiefgroep.
   return sql.raw(`COALESCE((
-    jsonb_path_exists(${schema}, '$.properties[*].options[*] ? (@.archive == true)')
-    AND jsonb_path_query_array(${schema}, '$.properties[*] ? (@.id == $gp).options[*] ? (@.archive == true).id', jsonb_build_object('gp', ${gp}))
-      @> to_jsonb(COALESCE(
-        (SELECT arch_p.props ->> ${gp}
-           FROM pages arch_p
-          -- Het hoofditem op de sleutel (snel); een kapotte verwijzing telt als geen hoofditem.
-          WHERE arch_p.id = (
-              SELECT CASE WHEN arch_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN arch_ref::uuid END
-              FROM (SELECT ${row}.props -> (
-                jsonb_path_query_first(${schema}, '$.properties[*] ? (@.type == "relation" && @.subitems == true && @.relation.databaseId == $self).id', jsonb_build_object('self', ${board}.id::text)) #>> '{}'
-              ) ->> 0 AS arch_ref) AS arch_r)
-            AND arch_p.parent_id = ${board}.id
-            AND arch_p.deleted_at IS NULL),
-        ${row}.props ->> ${gp}))
+    jsonb_path_exists(${board}.db_schema, '$.properties[*].options[*] ? (@.archive == true)')
+    AND ${archives} @> to_jsonb(${itemGroup(row, board, group, subitems)})
   ), false)`);
+}
+
+function archiveFields(board: string) {
+  const schema = `${board}.db_schema`;
+  const group = `(${schema} -> 'board' ->> 'groupProperty')`;
+  const archives = `jsonb_path_query_array(${schema}, '$.properties[*] ? (@.id == $gp).options[*] ? (@.archive == true).id', jsonb_build_object('gp', ${group}))`;
+  const subitems = `(jsonb_path_query_first(${schema}, '$.properties[*] ? (@.type == "relation" && @.subitems == true && @.relation.databaseId == $self).id', jsonb_build_object('self', ${board}.id::text)) #>> '{}')`;
+  return { group, archives, subitems };
+}
+
+// Zoek eerst op de unieke sleutel om geen andere items van het bord te
+// doorlopen. Alleen een actief hoofditem op hetzelfde bord telt.
+function itemGroup(row: string, board: string, group: string, subitems: string) {
+  return `COALESCE(
+    (SELECT CASE WHEN arch_p.parent_id = ${board}.id AND arch_p.deleted_at IS NULL
+                 THEN arch_p.props ->> ${group} END
+       FROM pages arch_p
+      WHERE arch_p.id = (
+          SELECT CASE WHEN arch_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN arch_ref::uuid END
+          FROM (SELECT ${row}.props -> ${subitems} ->> 0 AS arch_ref) AS arch_r)),
+    ${row}.props ->> ${group})`;
 }
 
 /**
@@ -45,12 +52,19 @@ export function rowArchivedSql(row = "r", board = "d"): SQL {
 export async function archivedRowIds(ids: string[]): Promise<Set<string>> {
   const unique = [...new Set(ids)];
   if (!unique.length) return new Set();
+  // Bereken de archiefgroepen en de subitemkolom één keer per bord.
+  const { group, archives, subitems } = archiveFields("d");
   const rows = await db.execute<{ id: string }>(sql`
-    SELECT r.id
-    FROM pages r
-    JOIN pages d ON d.id = r.parent_id AND d.kind = 'database'
-    WHERE r.kind = 'row' AND r.id IN (${sql.join(unique.map((id) => sql`${id}::uuid`), sql`, `)})
-      AND (d.archived_at IS NOT NULL OR ${rowArchivedSql("r", "d")})`);
+    WITH items AS MATERIALIZED (
+      SELECT id, parent_id, props FROM pages
+       WHERE kind = 'row' AND id = ANY(${sql.param(unique)}::uuid[])
+    ), boards AS MATERIALIZED (
+      SELECT d.id, d.archived_at, ${sql.raw(group)} AS gp, ${sql.raw(archives)} AS archives, ${sql.raw(subitems)} AS sub
+      FROM pages d WHERE d.kind = 'database' AND d.id IN (SELECT parent_id FROM items)
+    )
+    SELECT r.id FROM items r JOIN boards d ON d.id = r.parent_id
+     WHERE d.archived_at IS NOT NULL OR (jsonb_array_length(d.archives) > 0
+       AND d.archives @> to_jsonb(${sql.raw(itemGroup("r", "d", "d.gp", "d.sub"))}))`);
   return new Set([...rows].map((r) => r.id));
 }
 

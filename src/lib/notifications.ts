@@ -1,8 +1,8 @@
 import "server-only";
 import { cache } from "react";
-import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications, pages, spaces, users } from "@/db/schema";
+import { notifications, pageFollows, pages, spaces, users } from "@/db/schema";
 import { batchPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 
@@ -27,47 +27,33 @@ export async function notify(input: {
   try {
     const ids = [...new Set(input.userIds)].filter((id) => id && (input.allowSelf || id !== input.actor.id));
     if (!ids.length) return;
-    let targets = ids;
-    // Dezelfde vermelding op dezelfde pagina binnen tien minuten telt maar één keer (iemand die typt en herstelt).
-    if (input.kind === "mention" && input.pageId) {
-      const recent = await db
-        .select({ userId: notifications.userId })
-        .from(notifications)
-        .where(
-          and(
-            inArray(notifications.userId, ids),
-            eq(notifications.kind, "mention"),
-            eq(notifications.pageId, input.pageId),
-            eq(notifications.actorId, input.actor.id),
-            sql`${notifications.createdAt} > now() - interval '10 minutes'`,
-          ),
-        );
-      const skip = new Set(recent.map((r) => r.userId));
-      targets = ids.filter((id) => !skip.has(id));
-    }
-    // Een bord op "Niets" (4.5): geen meldingen over dat bord, behalve een persoonlijke @-vermelding. Herinneringen
-    // (die je zelf zette) en meldingen over eigenaarschap komen wel.
-    if (input.pageId && MUTABLE.has(input.kind) && !(input.kind === "mention" && !input.details?.team)) {
-      const muted = await (await import("./follows")).mutedOn(input.pageId, targets);
-      targets = targets.filter((id) => !muted.has(id));
-    }
-    if (!targets.length) return;
-    const made = await db
-      .insert(notifications)
-      .values(
-        targets.map((userId) => ({
-          userId,
-          actorId: input.actor.id,
-          kind: input.kind,
-          pageId: input.pageId ?? null,
-          spaceId: input.spaceId ?? null,
-          details: input.details ?? null,
-        })),
-      )
-      .returning({ id: notifications.id, userId: notifications.userId });
+    // Controleer demping en de tienminutengrens bij het schrijven. Een
+    // persoonlijke @ mag ook door bij een gedempt bord, een team-@ niet.
+    const deduplicate = input.pageId && (input.kind === "mention" || input.kind === "change");
+    const respectMute = input.pageId && MUTABLE.has(input.kind) && (input.kind !== "mention" || input.details?.team);
+    const made = await db.execute<{ id: string; userId: string }>(sql`
+      INSERT INTO ${notifications} (user_id, actor_id, kind, page_id, space_id, details)
+      SELECT target.id, ${input.actor.id}, ${input.kind}, ${input.pageId ?? null}, ${input.spaceId ?? null},
+             ${input.details ? JSON.stringify(input.details) : null}::jsonb
+      FROM unnest(${sql.param(ids)}::uuid[]) AS target(id)
+      WHERE true
+        ${deduplicate ? sql`AND NOT EXISTS (
+          SELECT 1 FROM ${notifications} n
+          WHERE n.user_id = target.id AND n.kind = ${input.kind} AND n.page_id = ${input.pageId}
+            AND n.actor_id = ${input.actor.id} AND n.created_at > now() - interval '10 minutes'
+        )` : sql``}
+        ${respectMute ? sql`AND NOT EXISTS (
+          SELECT 1 FROM ${pageFollows} f
+          WHERE f.user_id = target.id AND f.level = 'none'
+            AND (f.page_id = ${input.pageId} OR f.page_id = (
+              SELECT p.parent_id FROM ${pages} p WHERE p.id = ${input.pageId} AND p.kind = 'row'
+            ))
+        )` : sql``}
+      RETURNING id, user_id AS "userId"`);
+    if (!made.length) return;
     // Inbox naar nul (T2, besluit 8): stond er iets over dit item op later met "of eerder als er iets gebeurt", dan
     // komt dat nu terug, met wie er iets deed. Los van de flag, zodat uitzetten altijd veilig is.
-    if (input.pageId) await laterTerugBijActiviteit(targets, input.pageId, input.actor.id, input.kind);
+    if (input.pageId) await laterTerugBijActiviteit(made.map((n) => n.userId), input.pageId, input.actor.id, input.kind);
     // Ook als pushmelding op telefoon en computer (R23). Niet wachten: de actie zelf hoeft daar niet op te wachten.
     void import("./push").then((m) => m.pushNotifications(made)).catch((e) => console.error("Pushmelding mislukt", e));
   } catch (e) {
@@ -216,7 +202,9 @@ export async function unreadPerTab(user: CurrentUser): Promise<Record<InboxTab, 
       saved: sql<number>`count(*) filter (where ${notifications.savedAt} is not null)::int`,
     })
     .from(notifications)
-    .where(eq(notifications.userId, user.id));
+    // Een gelezen melding telt alleen nog mee als die bewaard is.
+    // Beide deelverzamelingen hebben een eigen gedeeltelijke index.
+    .where(and(eq(notifications.userId, user.id), or(isNull(notifications.readAt), isNotNull(notifications.savedAt))));
   return { all: row?.all ?? 0, mentions: row?.mentions ?? 0, assigned: row?.assigned ?? 0, saved: row?.saved ?? 0 };
 }
 

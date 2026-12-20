@@ -5,6 +5,7 @@ import { archiveRow, setGroupArchived, unarchiveRow } from "@/lib/archive";
 import { archivedRowIds } from "@/lib/archive-sql";
 import { listArchive } from "@/lib/archive-list";
 import { setBoardArchived } from "@/lib/board-owner";
+import { setBoardRule } from "@/lib/boards";
 import type { DbSchema, Props } from "@/lib/db-model";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -69,6 +70,27 @@ describe("gearchiveerd werk telt nergens mee", () => {
     expect((await ids(bob)).has(item.id)).toBe(false);
     await setGroupArchived(ann, bord, q2, false);
     expect((await ids(bob)).has(item.id)).toBe(true);
+  });
+
+  it("houdt bij een kapotte of bordvreemde koppeling de eigen groep aan", async () => {
+    const space = await ensurePrivateSpace(ann);
+    const board = (await createDatabase(ann, { spaceId: space.id }, { template: "bord" })).id;
+    const parent = await createRow(ann, board, { title: "Test" });
+    const child = await addSubitem(ann, parent.id, { title: "Test deel" });
+    const s = (await getDatabase(ann, board)).schema;
+    const gp = s.board!.groupProperty;
+    const sub = s.properties.find(p => p.type === "relation" && p.subitems)!;
+    const [active, archived] = s.properties.find(p => p.id === gp)!.options!;
+    await setGroupArchived(ann, board, archived.id, true);
+    const foreign = await createRow(ann, bord, { title: "Ander bord" });
+    await db.update(pages).set({ props: { [gp]: archived.id } }).where(eq(pages.id, foreign.id));
+    for (const ref of [foreign.id, "geen uuid"]) {
+      await db.update(pages).set({ props: { [sub.id]: [ref], [gp]: active.id } }).where(eq(pages.id, child.id));
+      expect(await archivedRowIds([child.id, parent.id, board, foreign.id, child.id])).toEqual(new Set());
+    }
+    await db.update(pages).set({ props: { [sub.id]: [parent.id], [gp]: archived.id } }).where(eq(pages.id, child.id));
+    await db.update(pages).set({ deletedAt: new Date() }).where(eq(pages.id, parent.id));
+    expect(await archivedRowIds([child.id, child.id, board])).toEqual(new Set([child.id]));
   });
 
   it("op een gearchiveerd bord telt niets mee", async () => {
@@ -178,5 +200,21 @@ describe("het archief als overzicht", () => {
     const e = (await listArchive(bob)).entries.find((x) => x.id === ander)!;
     expect(e).toMatchObject({ kind: "board", title: "Bobs oude bord", archivedBy: { name: "Bob" }, canRestore: true });
     expect((await listArchive(ann)).entries.some((x) => x.id === ander)).toBe(false);
+  });
+
+  it("volgt het hoofditem, houdt wezen zichtbaar en sluit afgeschermde archiefgroepen uit", async () => {
+    const item = await createRow(ann, bord, { title: "Lente", props: { [gp]: q1 } });
+    const sub = await addSubitem(ann, item.id, { title: "Omslag" });
+    const [{ props }] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, sub.id));
+    await db.update(pages).set({ props: { ...(props as Props), [gp]: q2 } }).where(eq(pages.id, sub.id));
+    await setGroupArchived(ann, bord, q2, true);
+    const ids = async (user: CurrentUser) => (await listArchive(user, { boardId: bord })).entries.map(e => e.id);
+    expect(await ids(bob)).not.toContain(sub.id);
+    await db.update(pages).set({ deletedAt: new Date() }).where(eq(pages.id, item.id));
+    expect(await ids(bob)).toContain(sub.id);
+    await setBoardRule(ann, bord, { targetType: "group", targetId: q2, viewers: [ann.id], editors: null });
+    expect(await ids(bob)).not.toContain(sub.id);
+    expect(await ids(bob)).not.toContain(q2);
+    expect(await ids(ann)).toContain(sub.id);
   });
 });

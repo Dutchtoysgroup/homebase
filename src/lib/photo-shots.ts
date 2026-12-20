@@ -7,8 +7,7 @@ import { AccessError, batchPageAccess, type CurrentUser } from "./access";
 import { imageTypeOf } from "./avatar-model";
 import { groupOf, groupPropertyOf } from "./board-model";
 import { addComment } from "./comments";
-import { getDatabase } from "./databases";
-import { isSubitemRow } from "./db-model";
+import { getActiveBoardItems } from "./databases";
 import { copyText } from "./grid-model";
 import { can } from "./permissions";
 import { storage } from "./storage";
@@ -26,10 +25,10 @@ export const linkShot = shotRef.extend({
 const denied = () => new AccessError(t("foto.fout"));
 
 async function requests(user: CurrentUser, boardId: string, ids: string[]) {
-  const [{ rows, board, schema, people, canEdit }, rights] = await Promise.all([
-    getDatabase(user, boardId), batchPageAccess(user, ids),
+  const [{ rows, readOnlyGroups, schema, people, canEdit }, rights] = await Promise.all([
+    getActiveBoardItems(user, boardId, ids), batchPageAccess(user, ids),
   ]);
-  if (!board) throw denied();
+  if (!schema.board) throw denied();
   const names = Object.fromEntries(people.map(p => [p.id, p.name]));
   const group = groupPropertyOf(schema);
   const fields = schema.properties.filter(p => p.id !== group?.id &&
@@ -37,11 +36,10 @@ async function requests(user: CurrentUser, boardId: string, ids: string[]) {
   const result = new Map<string, { id: string; title: string; editable: boolean; details: { name: string; value: string }[] }>();
   for (const row of rows) {
     const level = rights.get(row.id);
-    if (!level || isSubitemRow(schema, row.props)) continue;
+    if (!level) continue;
     const g = groupOf(schema, row.props);
-    if (!group?.options?.some(o => o.id === g && !o.archive)) continue;
     result.set(row.id, {
-      id: row.id, title: row.title, editable: canEdit && can.edit(level) && !board.readOnlyGroups.includes(g),
+      id: row.id, title: row.title, editable: canEdit && can.edit(level) && !readOnlyGroups.has(g),
       details: fields.flatMap(p => {
         const value = copyText(p, row.props[p.id], names);
         return value ? [{ name: p.name, value }] : [];

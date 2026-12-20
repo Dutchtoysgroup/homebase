@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluate, FormulaError, parseFormula, type FValue } from "@/lib/formula";
+import { evaluate, FormulaError, parseFormula, stampIn, type FValue } from "@/lib/formula";
 import { computeRows, nextIdNumber } from "@/lib/db-compute";
 import type { DbSchema, Row } from "@/lib/db-model";
 
@@ -161,6 +161,14 @@ describe("samentellingen over uitgerekende velden en verwijderde koppelingen (ge
 });
 
 describe("datums in formules: zomer- en wintertijd, en Nederlandse tijd op de server (gebied 5, groep G)", () => {
+  it("wisselt van tijdzone en hergebruikt geen eerdere datum", () => {
+    const now = new Date("2026-12-31T23:59:00Z");
+    expect(stampIn(now, "Europe/Amsterdam", true).start).toBe("2027-01-01T00:59");
+    expect(stampIn(new Date("2026-05-01T10:00:00Z"), "Europe/Amsterdam", false).start).toBe("2026-05-01");
+    expect(stampIn(now, "UTC", true).start).toBe("2026-12-31T23:59");
+    expect(stampIn(now, "Europe/Amsterdam", false).start).toBe("2027-01-01");
+  });
+
   const inTz = <T,>(tz: string, fn: () => T): T => {
     const old = process.env.TZ;
     process.env.TZ = tz;
@@ -212,7 +220,6 @@ describe("datums in formules: zomer- en wintertijd, en Nederlandse tijd op de se
     const { ensurePrivateSpace, upsertUserFromLogin } = await import("@/lib/access");
     const { createDatabase, createRow, getDatabase, saveSchema } = await import("@/lib/databases");
     const { runTool } = await import("@/lib/api/tools");
-    const { stampIn } = await import("@/lib/formula");
     const u = await upsertUserFromLogin({ entraOid: null, email: `formule-g-${Date.now()}@test.local`, name: "G" });
     const me = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
     const d = await createDatabase(me, { spaceId: (await ensurePrivateSpace(me)).id }, { title: "Tijd", template: "leeg" });
@@ -246,7 +253,7 @@ describe("samentellingen met datums en alleen open (R7)", () => {
     r("a4444444-4444-4444-8444-444444444444", "Gestopt", { st: "stop", dl: { start: "2026-12-05" }, uren: 8 }),
   ];
   const ctx = { people: {}, related: { [SUB]: { id: SUB, title: "Taken", schema: taken, rows } } };
-  const schemaWith = (fn: "min" | "max" | "count" | "sum", target: string, onlyOpen?: boolean): DbSchema => ({
+  const schemaWith = (fn: "min" | "max" | "count" | "sum" | "average" | "countNotEmpty", target: string, onlyOpen?: boolean): DbSchema => ({
     properties: [
       { id: "rel", name: "Taken", type: "relation", relation: { databaseId: SUB } },
       { id: "x", name: "X", type: "rollup", rollup: { relation: "rel", target, fn, ...(onlyOpen ? { onlyOpen } : {}) } },
@@ -255,9 +262,42 @@ describe("samentellingen met datums en alleen open (R7)", () => {
   });
   const value = (s: DbSchema) => computeRows([r("p", "Project", { rel: rows.map((x) => x.id) })], s, ctx).rows[0].props.x;
 
+  it("hergebruikt de koppelingen alleen binnen een rij en houdt open en alle taken apart", () => {
+    const schema = schemaWith("sum", "uren", true);
+    schema.properties.push(
+      { ...schemaWith("sum", "uren").properties[1], id: "alles" },
+      { ...schemaWith("count", "title", true).properties[1], id: "aantal" },
+    );
+    const source = [
+      r("p", "Eerste", { rel: rows.map((x) => x.id) }),
+      r("q", "Tweede", { rel: [rows[1].id, "weg", rows[1].id] }),
+      r("s", "Leeg", {}),
+    ];
+    expect(computeRows(source, schema, ctx).rows.map((row) => row.props)).toMatchObject([
+      { x: 6, alles: 15, aantal: 2 },
+      { x: 4, alles: 4, aantal: 2 },
+      { x: 0, alles: 0, aantal: 0 },
+    ]);
+    expect(computeRows(source, schema, { people: {}, related: {} }).rows[0].props).toMatchObject({
+      x: null, alles: null, aantal: null,
+    });
+  });
+
   it("geeft de vroegste en laatste datum", () => {
     expect(value(schemaWith("min", "dl"))).toEqual({ start: "2026-12-01" });
     expect(value(schemaWith("max", "dl"))).toEqual({ start: "2026-12-20" });
+  });
+
+  it("telt alleen getallen mee bij een gemengde reeks en houdt lege gemiddelden leeg", () => {
+    const mixed = { ...ctx, related: { [SUB]: { ...ctx.related[SUB],
+      rows: rows.map((row, i) => ({ ...row, props: { x: [{ start: "2026-03-12" }, 0, -3, null][i] } })),
+    } } };
+    const source = [r("p", "Project", { rel: rows.map((x) => x.id) })];
+    for (const [fn, expected] of [["min", -3], ["max", 0], ["average", -1.5], ["sum", -3], ["countNotEmpty", 3]] as const) {
+      expect(computeRows(source, schemaWith(fn, "x"), mixed).rows[0].props.x).toBe(expected);
+    }
+    expect(value(schemaWith("average", "dl"))).toBeNull();
+    expect(value(schemaWith("sum", "dl"))).toBe(0);
   });
 
   it("volgende deadline: de vroegste van de open taken", () => {
