@@ -33,10 +33,12 @@ type Props = {
   tasks: Task[];
   planned: string[];
   onPlan: (task: Task) => void;
+  /** Open of dicht houdt Mijn werk bij: zonder afwezigheid staat de knop in de kop (MW-14). */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
-export function ReturnSummary({ today, departure, tasks, planned, onPlan }: Props) {
-  const [open, setOpen] = useState(Boolean(departure));
+export function ReturnSummary({ today, departure, tasks, planned, onPlan, open, onOpenChange: setOpen }: Props) {
   const [since, setSince] = useState<string>();
   const [projects, setProjects] = useState<ReturnProject[]>();
   const [failed, setFailed] = useState(false);

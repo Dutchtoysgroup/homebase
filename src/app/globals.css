@@ -2137,6 +2137,10 @@ a.chart-title:hover { text-decoration: underline; }
 .tt-note-meta { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted-foreground); }
 .tt-note-meta .tt-dot { width: 7px; height: 7px; margin: 0 0 0 8px; }
 .tt-empty { padding: 18px 16px; font-size: 13.5px; }
+.tt-empty .tt-empty-next { display: flex; width: fit-content; margin-top: 10px; }
+/* Notities laadt (F2): velden en notities in hun echte maat. */
+.notes-skel-field { display: flex; align-items: center; }
+.notes-skel-note { min-height: 108px; align-content: start; cursor: default; }
 
 .tt-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; }
 .tt-empty-detail { margin: auto; text-align: center; display: grid; justify-items: center; gap: 4px; padding: 24px; }
@@ -2644,13 +2648,17 @@ a.chart-title:hover { text-decoration: underline; }
 /* Mijn werk (R17, R38): to-do's en items samen, per periode. */
 /* Mijn werk (V4): links de lijst, rechts updates, recent, favorieten en teams; smal onder elkaar. */
 .page.my-work { width: 100%; max-width: 1280px; margin: 0 auto; padding: clamp(20px, 3.2vw, 52px) clamp(16px, 4vw, 72px) 72px; container: work / inline-size; }
-.mw-headline { grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: end; margin-bottom: 30px; }
+/* Compacte kop (MW-5, besluit 38): begroeting en datum op één regel, de strook eronder, het landschap als lage band. */
+.mw-headline { grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: end; margin-bottom: 20px; }
 .mw-headline h1 { font-size: clamp(28px, 3.4cqi, 39px); overflow-wrap: anywhere; }
-.mw-headline .mw-date { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; color: var(--muted-foreground); font-size: 13px; font-weight: 500; }
+.mw-greet { display: grid; gap: 8px; min-width: 0; }
+.mw-greet-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px clamp(12px, 2cqi, 24px); min-width: 0; }
+.mw-greet-line:has(.mw-stat) { align-items: center; }
+.mw-headline .mw-date { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--muted-foreground); font-size: 13px; font-weight: 500; }
 .mw-date span { color: var(--accent-foreground); font-weight: 650; }
 .mw-date span::after { content: ""; display: inline-block; vertical-align: middle; width: 3px; height: 3px; border-radius: 50%; margin-left: 10px; background: var(--hairline-strong); }
 .mw-landscape {
-  width: min(29cqi, 340px); color: light-dark(#295a43, #c2e9bf);
+  width: auto; height: clamp(64px, 7.4cqi, 80px); aspect-ratio: 360 / 112; margin-bottom: -6px; color: light-dark(#295a43, #c2e9bf);
   --paper: light-dark(#fffdf4, #304e41); --sky: light-dark(#efb741, #f9d783); --far: light-dark(#e2eddf, #294238);
   --hill: light-dark(#b4d7b6, #396353); --field: light-dark(#c9e78f, #4a784d);
 }
@@ -2683,6 +2691,7 @@ a.chart-title:hover { text-decoration: underline; }
 .team-beheer { display: flex; align-items: center; gap: 8px; margin: 28px 0 8px; font-size: 18px; }
 .team-beheer svg { width: 18px; height: 18px; color: var(--muted-foreground); }
 .mw-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px clamp(12px, 2cqi, 24px); margin-top: 12px; }
+.mw-greet .mw-strip { margin-top: 0; }
 .mw-stat {
   display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0; font-size: 13px; border: 0; background: none;
   color: var(--muted-foreground); font-variant-numeric: tabular-nums;
@@ -2693,6 +2702,16 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 .mw-stat svg { width: 16px; height: 16px; margin-right: 1px; }
 .mw-stat.late, .mw-stat.late strong { color: var(--c-red-fg); }
 .mw-bar { display: grid; gap: 16px; margin-bottom: 22px; }
+/* Eén tabrij: te doen of afgerond links, de soort rechts; past het niet, dan loopt hij door op de volgende regel. */
+.mw-tabs {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; column-gap: 12px; margin-bottom: 14px;
+  background: linear-gradient(var(--hairline), var(--hairline)) left bottom / 100% 1px no-repeat;
+}
+.mw-tabs .mw-filters { gap: clamp(8px, 1.2cqi, 16px); }
+.mw-filters.mw-kinds button { font-size: 13px; }
+/* Op een smal scherm korte namen ("Vandaag", "14 dagen"); het vinkje ervoor zegt al dat het om afgerond werk gaat. */
+.mw-filters span:is(.mw-tab-long, .mw-tab-short) { display: inline; min-width: 0; padding: 0; border-radius: 0; background: none; color: inherit; font: inherit; line-height: inherit; }
+.mw-filters span.mw-tab-short { display: none; }
 .mw-filters { display: flex; gap: clamp(12px, 2cqi, 22px); border-bottom: 1px solid var(--hairline); }
 .mw-filters button {
   display: flex; align-items: center; gap: 7px; border: 0; border-bottom: 2px solid transparent; background: none;
@@ -2826,6 +2845,8 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 }
 @container work (max-width: 570px) {
   .mw-headline { margin-bottom: 16px; }
+  .mw-filters span.mw-tab-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .mw-filters span.mw-tab-short { display: inline; }
   .mw-strip { display: grid; grid-template-columns: auto 1fr; column-gap: 22px; }
   .mw-stat { font-size: 12px; }
   .mw-bar .mw-filters { flex-wrap: wrap; }
@@ -3201,8 +3222,17 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .inbox-tools { display: flex; align-items: center; gap: 12px; font-size: 13px; }
 .inbox-unread { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--muted-foreground); }
 .inbox-tools .btn svg { width: 14px; height: 14px; }
-.inbox-loading { display: grid; gap: 6px; }
-.inbox-empty { padding: 24px 0; }
+/* Staten van de Inbox (F2): skelet met de maat van een melding, leeg met een volgende stap, fout met Opnieuw. */
+.inbox-skel .inbox-item { min-height: 65px; }
+.inbox-skel .inbox-main { cursor: default; }
+.inbox-empty { margin-top: 4px; }
+.inbox-tools .btn[data-keep-space] { visibility: hidden; }
+.inbox-skel-bar { min-height: 32px; align-items: flex-start; }
+.skel-smal { display: none; }
+@media (max-width: 760px) {
+  .skel-smal { display: block; }
+  .inbox-skel-bar { min-height: 62px; }
+}
 .inbox-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hairline); }
 .inbox-item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; padding: 4px 4px; border-bottom: 1px solid var(--hairline); }
 .inbox-item.unread { background: color-mix(in oklch, var(--primary) 6%, transparent); }
@@ -3765,6 +3795,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .archive-filter:disabled { opacity: .6; }
 .archive-period { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .archive-period .icon-btn svg { width: 16px; height: 16px; }
+.search-empty { margin-top: 16px; }
 .archive-empty { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .archive-empty svg { width: 18px; height: 18px; flex: none; }
 .archive-bulk { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--info-soft); font-size: 13.5px; font-weight: 500; }
@@ -3917,7 +3948,14 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .avatar-settings { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 
 /* Mijn werk (#55): te doen of afgerond, en de rijen met afgerond werk. */
-.mw-views { margin-bottom: 14px; }
+.mw-views { margin-bottom: 0; }
+/* Mijn werk laadt (F2): het skelet heeft de maten van de echte kop, tabrij en rijen. */
+.side-skel-lines { padding: 0 0 4px; }
+@container work (max-width: 570px) {
+  .mw-greet-skel { min-height: 86px; align-items: start; }
+  .mw-tabs-skel { min-height: 84px; }
+  .mw-section h2:has(> .skeleton) { min-height: 40px; display: flex; align-items: center; padding: 0 !important; }
+}
 .mw-views button svg { width: 15px; height: 15px; }
 .mw-row.is-finished .tt-check.is-done { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); cursor: default; }
 .mw-row.is-finished .tt-check.is-done svg { opacity: 1; }

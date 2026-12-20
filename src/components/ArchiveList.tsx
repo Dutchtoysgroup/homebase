@@ -43,6 +43,7 @@ export function ArchiveList({
   single = false,
   onChanged,
   today = vandaag(),
+  initialQuery = "",
 }: {
   entries: ArchiveEntry[];
   boards: ArchiveBoardInfo[];
@@ -51,9 +52,11 @@ export function ArchiveList({
   onChanged?: () => void;
   /** Vandaag in Amsterdam; de pagina geeft hem mee, zodat server en browser dezelfde datum tonen. */
   today?: string;
+  /** Een zoekterm uit de adresbalk (?q=), bijvoorbeeld vanuit Zoeken zonder treffers. */
+  initialQuery?: string;
 }) {
   const [entries, setEntries] = useState(initial);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQuery);
   const [kind, setKind] = useState<ArchiveKind | "">("");
   const [board, setBoard] = useState("");
   const [by, setBy] = useState("");
@@ -203,8 +206,10 @@ export function ArchiveList({
 
   if (!entries.length) {
     return (
+      // Lege staat (F2): wat hier komt en hoe het er komt.
       <p className="muted archive-empty">
-        <Archive aria-hidden /> {single ? t("archief.leegBord") : t("archief.leeg")}
+        <Archive aria-hidden /> {single ? t("archief.leegBord") : t("staat.archief.leeg")}
+        {!single && <WorkspaceLink href="/borden" className="btn small">{t("staat.archief.naarBorden")}</WorkspaceLink>}
       </p>
     );
   }

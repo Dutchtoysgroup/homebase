@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { describeHits, searchPages } from "@/lib/search";
 import { t } from "@/lib/teksten";
-import { Search, SearchX } from "lucide-react";
+import { Archive, Search, SearchX } from "lucide-react";
 import { formatDay, vandaag } from "@/lib/datum";
 import { RijDatum } from "@/components/Rij";
 
@@ -34,7 +34,21 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         </div>
         <button className="btn primary" type="submit" style={{ height: 44, padding: "0 18px", borderRadius: 12 }}>{t("zoeken.knop")}</button>
       </form>
-      {q && hits.length === 0 && <div className="empty-state" style={{ marginTop: 16 }}><SearchX aria-hidden />{t("zoeken.niets", { q })}</div>}
+      {/* Staten (F2): zonder zoekterm uitleg, zonder treffers een volgende stap (het archief telt niet mee in zoeken). */}
+      {!q && (
+        <div className="empty-state search-empty">
+          <Search aria-hidden />
+          {t("staat.zoeken.start")}
+        </div>
+      )}
+      {q && hits.length === 0 && (
+        <div className="empty-state search-empty">
+          <SearchX aria-hidden />
+          {t("zoeken.niets", { q })}
+          <span className="muted">{t("staat.zoeken.archiefUitleg")}</span>
+          <Link href={`/archief?q=${encodeURIComponent(q)}`} className="btn small"><Archive aria-hidden /> {t("staat.zoeken.inArchief")}</Link>
+        </div>
+      )}
       {hits.length > 0 && <p className="muted" style={{ margin: "16px 2px 0", fontSize: 13 }}>{t(hits.length === 1 ? "zoeken.aantalEen" : "zoeken.aantal", { n: hits.length })}</p>}
       <ol className="search-hits tablewrap rij-lijst" style={{ padding: hits.length ? 6 : 0, border: hits.length ? undefined : 0, marginTop: 8 }}>
         {hits.map((h) => (

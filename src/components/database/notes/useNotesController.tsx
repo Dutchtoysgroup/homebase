@@ -19,6 +19,7 @@ import { Popover } from "../Popover";
 import { DRAG, LabelIcon, LabelMenu, ListMenu, reminderLabel } from "../notes-parts";
 import { t } from "@/lib/teksten";
 import { isTeLaat, vandaagNl } from "@/lib/te-laat";
+import { NOTES_COOKIE, serializeNotesPrefs, writeUiCookie } from "@/lib/ui-prefs";
 
 import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored, TASK_FIELDS, VIEW_LABELS, Wanted, bytesToB64, isTyping, readStored, useColumnWidths } from "./shared";
 import { NoteEntry, type EntryActions } from "./NoteEntry";
@@ -27,6 +28,14 @@ type OpenedNote = CachedNote & { links?: PageLink[] };
 const isShared = (i: NoteItem | null | undefined) => i?.source === "shared" || Boolean(i?.sharedWith?.length);
 const previewOf = (doc: Y.Doc) => extractText(doc).replace(/\s+/g, " ").trim().slice(0, PREVIEW);
 const titleOrder = new Intl.Collator("nl", { sensitivity: "base" });
+/** Een onthouden lijst; van vóór 1.25 heette Postvak In "none" en hadden lijsten geen voorvoegsel. */
+function knownList(list: string) {
+  const known = /^(list|folder|label):/.test(list) || SMART_LISTS.some((x) => x.key === list) || list === TODO_LIST || list === CALENDAR_LIST;
+  return list === "none" ? "inbox" : known ? list : `list:${list}`;
+}
+const sortsOf = (sorts: Record<string, string> | undefined): Record<string, Sort> =>
+  Object.fromEntries(Object.entries(sorts ?? {}).filter((e): e is [string, Sort] => SORT_ORDER.includes(e[1] as Sort)));
+
 /** Eigen sleep-type voor lijsten en mappen in de zijbalk. */
 const LIST_DRAG = "application/x-homebase-lijst";
 
@@ -59,13 +68,15 @@ export function useNotesController(props: NotesProps) {
   const labelOptions: Option[] = useMemo(() => labelProp?.options ?? [], [labelProp]);
   const fullHref = useCallback((noteId?: string) => `/notities?db=${databaseId}${noteId ? `&notitie=${noteId}` : ""}`, [databaseId]);
 
-  const [list, setList] = useState<string>(initialList ?? "all");
-  const [sorts, setSorts] = useState<Record<string, Sort>>({});
+  // Wat je hier koos, komt bij het volle scherm uit een cookie: de server tekent meteen de goede lijst (NT-16, besluit 12).
+  const prefs = full ? (props.initialPrefs ?? null) : null;
+  const [list, setList] = useState<string>(() => initialList ?? (prefs?.list ? knownList(prefs.list) : "all"));
+  const [sorts, setSorts] = useState<Record<string, Sort>>(() => sortsOf(prefs?.sorts));
   const [legacySort, setLegacySort] = useState<Sort | null>(null);
-  const [views, setViews] = useState<Record<string, ListView>>({});
-  const [closed, setClosed] = useState<string[]>(["done-group"]);
+  const [views, setViews] = useState<Record<string, ListView>>(() => prefs?.views ?? {});
+  const [closed, setClosed] = useState<string[]>(() => prefs?.closed ?? ["done-group"]);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelected ?? null);
-  const [sideOpen, setSideOpen] = useState(true);
+  const [sideOpen, setSideOpen] = useState(() => prefs?.side ?? true);
   const [query, setQuery] = useState("");
   const [newList, setNewList] = useState<{ kind: ItemKind | null; name: string } | null>(null);
   const newListRef = useRef<HTMLDivElement>(null);
@@ -92,17 +103,16 @@ export function useNotesController(props: NotesProps) {
   // --- Onthouden (per database, in deze browser) -------------------------------------------------------------
   useEffect(() => {
     const s = readStored(databaseId);
-    if (s.list && !initialList) {
-      // Van vóór 1.25: "none" heet nu Postvak In, en lijsten hadden geen voorvoegsel.
-      const known = /^(list|folder|label):/.test(s.list) || SMART_LISTS.some((x) => x.key === s.list) || s.list === TODO_LIST || s.list === CALENDAR_LIST;
-      setList(s.list === "none" ? "inbox" : known ? s.list : `list:${s.list}`);
+    // Met een cookie stond alles al goed; zonder (eerste keer, of in een pagina) nog uit deze browser.
+    if (!prefs) {
+      if (s.list && !initialList) setList(knownList(s.list));
+      if (s.sorts) setSorts(sortsOf(s.sorts));
+      if (s.side === false) setSideOpen(false);
+      if (s.views) setViews(s.views);
+      if (s.closed) setClosed(s.closed);
     }
     if (s.sort && SORT_ORDER.includes(s.sort)) setLegacySort(s.sort);
-    if (s.sorts) setSorts(Object.fromEntries(Object.entries(s.sorts).filter(([, v]) => SORT_ORDER.includes(v))));
     setSound(soundsEnabled());
-    if (s.side === false) setSideOpen(false);
-    if (s.views) setViews(s.views);
-    if (s.closed) setClosed(s.closed);
     if (mode === "page" && s.selected && window.matchMedia("(min-width: 900px)").matches) setSelectedId(s.selected);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [databaseId, mode]);
@@ -112,7 +122,8 @@ export function useNotesController(props: NotesProps) {
     } catch {
       /* geen opslag beschikbaar */
     }
-  }, [databaseId, list, legacySort, sorts, sideOpen, views, closed, selectedId]);
+    if (full) writeUiCookie(NOTES_COOKIE, serializeNotesPrefs({ db: databaseId, list, side: sideOpen, views, closed, sorts }));
+  }, [databaseId, full, list, legacySort, sorts, sideOpen, views, closed, selectedId]);
   const toggleClosed = (key: string) => setClosed((c) => (c.includes(key) ? c.filter((x) => x !== key) : [...c, key]));
 
   // --- De notitie in de URL (volle scherm) ---------------------------------------------------------------------

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCheck, Circle, CircleDot, Reply, Star } from "lucide-react";
+import Link from "next/link";
+import { AlertCircle, CheckCheck, Circle, CircleDot, Inbox as InboxIcon, Reply, RotateCcw, Star } from "lucide-react";
 import { addCommentAction, getInboxAction, markNotificationsRead, markNotificationsUnreadAction, setNotificationSavedAction } from "@/app/actions";
 import type { InboxTab, NotificationItem } from "@/lib/notifications";
 import { notificationHref } from "@/lib/notification-text";
@@ -26,13 +27,19 @@ const TABS: { id: InboxTab; label: TekstKey; empty: TekstKey }[] = [
 ];
 const PAGE = 40;
 
-export function Inbox({ initialTab }: { initialTab: InboxTab }) {
+/** De eerste lijst, al op de server opgehaald (IB-10): dan staat er bij binnenkomst geen skelet. */
+export type InboxStart = { items: NotificationItem[]; counts: Record<InboxTab, number> };
+
+export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?: InboxStart | null }) {
   const router = useRouter();
   const [tab, setTab] = useState<InboxTab>(initialTab);
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const [items, setItems] = useState<NotificationItem[] | null>(null);
-  const [counts, setCounts] = useState<Record<InboxTab, number> | null>(null);
-  const [more, setMore] = useState(false);
+  const [items, setItems] = useState<NotificationItem[] | null>(initial?.items ?? null);
+  const [counts, setCounts] = useState<Record<InboxTab, number> | null>(initial?.counts ?? null);
+  const [more, setMore] = useState(initial ? initial.items.length === PAGE : false);
+  // Foutstaat (FU-7): het skelet blijft niet eeuwig staan; er komt een uitleg met Opnieuw.
+  const [failed, setFailed] = useState(false);
+  const usedInitial = useRef(Boolean(initial));
   const [replying, setReplying] = useState<string | null>(null);
   const seq = useRef(0);
   // De oudste melding die nu in de lijst staat: verversen haalt tot daar op, zodat "Meer laden" niet verloren gaat.
@@ -49,25 +56,39 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
   const load = useCallback(
     async (before?: string, upTo?: string | null) => {
       const mine = ++seq.current;
-      let r = await getInboxAction(tab, unreadOnly, before);
-      if (mine !== seq.current) return;
-      const counts = r.counts;
-      let fetched = r.items;
-      for (let i = 0; upTo && r.items.length === PAGE && fetched[fetched.length - 1].createdAt > upTo && i < 20; i++) {
-        r = await getInboxAction(tab, unreadOnly, fetched[fetched.length - 1].createdAt);
+      try {
+        let r = await getInboxAction(tab, unreadOnly, before);
         if (mine !== seq.current) return;
-        fetched = [...fetched, ...r.items];
+        const counts = r.counts;
+        let fetched = r.items;
+        for (let i = 0; upTo && r.items.length === PAGE && fetched[fetched.length - 1].createdAt > upTo && i < 20; i++) {
+          r = await getInboxAction(tab, unreadOnly, fetched[fetched.length - 1].createdAt);
+          if (mine !== seq.current) return;
+          fetched = [...fetched, ...r.items];
+        }
+        setItems((list) => (before ? [...(list ?? []), ...fetched] : fetched));
+        setCounts(counts);
+        setMore(r.items.length === PAGE);
+        setFailed(false);
+      } catch {
+        if (mine !== seq.current) return;
+        // Bij verversen blijft de lijst staan die er al was; alleen zonder lijst de foutstaat.
+        if (before) showToast(t("staat.inbox.meerFout"), { error: true });
+        else setFailed(true);
       }
-      setItems((list) => (before ? [...(list ?? []), ...fetched] : fetched));
-      setCounts(counts);
-      setMore(r.items.length === PAGE);
     },
     [tab, unreadOnly],
   );
   /** Opnieuw ophalen na een actie, met alles wat al geladen was. */
   const refresh = useCallback(() => void load(undefined, oldest.current), [load]);
   useEffect(() => {
+    // De eerste lijst kwam van de server: niet meteen opnieuw ophalen en geen skelet tonen.
+    if (usedInitial.current) {
+      usedInitial.current = false;
+      return;
+    }
     setItems(null);
+    setFailed(false);
     void load();
   }, [load]);
   // Antwoorden zet de meldingen over dat item op gelezen (besluit 1): de lijst en tellers volgen.
@@ -137,20 +158,39 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
               <input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} /> {t("inbox.alleenOngelezen")}
             </label>
           )}
-          {counts && counts.all > 0 && (
-            <button type="button" className="btn ghost small" onClick={() => void allRead()}>
+          {counts && (
+            // Blijft zijn plek houden als alles gelezen is, zodat de werkbalk niet krimpt (IB-10).
+            <button type="button" className="btn ghost small" onClick={() => void allRead()} disabled={counts.all === 0} aria-hidden={counts.all === 0 || undefined} data-keep-space={counts.all === 0 || undefined}>
               <CheckCheck aria-hidden /> {t("inbox.allesGelezen")}
             </button>
           )}
         </span>
       </div>
 
-      {!items && (
-        <div className="inbox-loading">
-          {[0, 1, 2, 3].map((i) => <Bone key={i} h={52} style={{ borderRadius: 10 }} />)}
+      {!items && failed && (
+        <div className="empty-state inbox-empty" role="alert">
+          <AlertCircle aria-hidden />
+          {t("staat.inbox.fout")}
+          <button type="button" className="btn small" onClick={() => { setFailed(false); void load(); }}>
+            <RotateCcw aria-hidden /> {t("staat.opnieuw")}
+          </button>
         </div>
       )}
-      {items?.length === 0 && <p className="muted inbox-empty">{t(emptyKey)}</p>}
+      {!items && !failed && <InboxSkeleton />}
+      {items?.length === 0 && (
+        // Lege staat (IB-16): wat hier komt, en een volgende stap.
+        <div className="empty-state inbox-empty">
+          <InboxIcon aria-hidden />
+          {t(emptyKey)}
+          {unreadOnly && tab !== "saved" ? (
+            <button type="button" className="btn small" onClick={() => setUnreadOnly(false)}>{t("staat.inbox.gelezenTonen")}</button>
+          ) : tab !== "all" ? (
+            <button type="button" className="btn small" onClick={() => pick("all")}>{t("staat.inbox.alleTonen")}</button>
+          ) : (
+            <Link href="/mijn-werk" className="btn small">{t("staat.naarMijnWerk")}</Link>
+          )}
+        </div>
+      )}
       {items && items.length > 0 && (
         <ul className="inbox-list" role="tabpanel">
           {items.map((n) => {
@@ -200,6 +240,26 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
         </button>
       )}
     </div>
+  );
+}
+
+/** Laden: rijen met de maat van een echte melding (icoon, tekst, tijd, knoppen), zodat er daarna niets springt. */
+export function InboxSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <ul className="inbox-list inbox-skel" aria-busy="true" aria-label={t("staat.laden")}>
+      {Array.from({ length: rows }, (_, i) => (
+        <li key={i} className="inbox-item">
+          <span className="inbox-main">
+            <Bone w={16} h={16} style={{ margin: "2px 0 0", flex: "none" }} />
+            <span className="inbox-text">
+              <Bone w={["72%", "58%", "66%", "80%", "50%"][i % 5]} h={13} style={{ margin: "3px 0 8px" }} />
+              <Bone w={90} h={10} style={{ margin: 0 }} />
+            </span>
+          </span>
+          <span className="inbox-actions"><Bone w={56} h={20} style={{ margin: "4px 6px 0 0" }} /></span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
