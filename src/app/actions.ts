@@ -840,24 +840,37 @@ export async function addDatabaseOption(databaseId: string, propertyId: string, 
 
 const rowInput = z.object({ title: z.string().max(300).optional(), props: z.record(z.string(), z.unknown()).optional() });
 
-export async function addDatabaseRow(databaseId: string, input: unknown) {
+/**
+ * Besluit 13: een optioneel batch-id uit de browser. Meer aanroepen met hetzelfde id (een bulkactie, plakken, een
+ * item met subitems) komen in het activiteitenlog als één bulkactie, die ook na herladen in één stap terug kan.
+ */
+const batchInput = id.nullish();
+const inBatch = async <T,>(user: { id: string }, batchId: unknown, fn: () => Promise<T>) =>
+  (await import("@/lib/activity-batch")).inClientBatch(user, batchInput.parse(batchId), fn);
+
+export async function addDatabaseRow(databaseId: string, input: unknown, batchId?: string | null) {
   const user = await requireUser();
   const dbId = id.parse(databaseId);
   const i = rowInput.parse(input);
-  // Heeft de database een standaardsjabloon, dan begint een nieuwe rij daarmee (zoals in Notion). Wat je zelf al
-  // invulde (naam, groep, waarden uit een filter) gaat voor.
-  if (await dbs.hasDefaultTemplate(user, dbId)) return (await rowTemplates()).createFromTemplate(user, dbId, undefined, i.props ?? {}, i.title);
-  return dbs.createRow(user, dbId, i);
+  return inBatch(user, batchId, async () => {
+    // Heeft de database een standaardsjabloon, dan begint een nieuwe rij daarmee (zoals in Notion). Wat je zelf al
+    // invulde (naam, groep, waarden uit een filter) gaat voor.
+    if (await dbs.hasDefaultTemplate(user, dbId)) return (await rowTemplates()).createFromTemplate(user, dbId, undefined, i.props ?? {}, i.title);
+    return dbs.createRow(user, dbId, i);
+  });
 }
 
-export async function updateDatabaseRow(rowId: string, patch: unknown) {
+export async function updateDatabaseRow(rowId: string, patch: unknown, batchId?: string | null) {
   const user = await requireUser();
-  await dbs.updateRow(user, id.parse(rowId), rowInput.parse(patch));
+  const rid = id.parse(rowId);
+  const p = rowInput.parse(patch);
+  await inBatch(user, batchId, () => dbs.updateRow(user, rid, p));
 }
 
-export async function deleteDatabaseRow(rowId: string) {
+export async function deleteDatabaseRow(rowId: string, batchId?: string | null) {
   const user = await requireUser();
-  await dbs.deleteRow(user, id.parse(rowId));
+  const rid = id.parse(rowId);
+  await inBatch(user, batchId, () => dbs.deleteRow(user, rid));
 }
 
 export async function moveDatabaseRow(rowId: string, beforeRowId: string | null) {
@@ -1478,9 +1491,10 @@ export async function getDeletedRows(databaseId: string) {
   return dbs.deletedRows(user, id.parse(databaseId));
 }
 
-export async function restoreDatabaseRow(rowId: string) {
+export async function restoreDatabaseRow(rowId: string, batchId?: string | null) {
   const user = await requireUser();
-  await dbs.restoreRow(user, id.parse(rowId));
+  const rid = id.parse(rowId);
+  await inBatch(user, batchId, () => dbs.restoreRow(user, rid));
 }
 
 // --- Meldingen -------------------------------------------------------------------------------
@@ -1637,9 +1651,10 @@ export async function clearAwayAction() {
 
 // ---- Archiveren (R21) ----
 
-export async function archiveRowAction(rowId: string) {
+export async function archiveRowAction(rowId: string, batchId?: string | null) {
   const user = await requireUser();
-  return (await import("@/lib/archive")).archiveRow(user, id.parse(rowId));
+  const rid = id.parse(rowId);
+  return inBatch(user, batchId, async () => (await import("@/lib/archive")).archiveRow(user, rid));
 }
 
 /** 1.60: het archief van een bord (knop Archief in de bordkop) en het overkoepelende archief. */
@@ -1667,9 +1682,10 @@ export async function restoreArchivedRowAction(rowId: string, toGroupId: string 
   return r;
 }
 
-export async function unarchiveRowAction(rowId: string, toGroupId: string | null) {
+export async function unarchiveRowAction(rowId: string, toGroupId: string | null, batchId?: string | null) {
   const user = await requireUser();
-  return (await import("@/lib/archive")).unarchiveRow(user, id.parse(rowId), toGroupId);
+  const rid = id.parse(rowId);
+  return inBatch(user, batchId, async () => (await import("@/lib/archive")).unarchiveRow(user, rid, toGroupId));
 }
 
 // ---- Pushmeldingen (R23) ----
@@ -1728,6 +1744,15 @@ export async function recentBoardUpdatesAction(boardIds: string[], limit?: numbe
 export async function revertActivityAction(activityId: string) {
   const user = await requireUser();
   return commentAction(async () => (await import("@/lib/activity")).revertActivity(user, id.parse(activityId)));
+}
+
+/**
+ * Besluit 13: een hele bulkactie (alles met dit batch-id) in één keer terugdraaien, ook na herladen. Geeft
+ * `{ ok: true, batchId, revertBatchId, restored, skipped, reverted, notReverted }` of `{ ok: false, error }`.
+ */
+export async function revertActivityBatchAction(batchId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await import("@/lib/activity")).revertActivityBatch(user, id.parse(batchId)));
 }
 
 /** Planning (fase 2b): sluitingsdagen en de basislijn voor de tijdlijn. */
