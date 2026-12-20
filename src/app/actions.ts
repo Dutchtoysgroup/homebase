@@ -456,23 +456,6 @@ export async function refreshPersonalNotes(includeAssigned: boolean, previous?: 
   return { assigned, shared, reminders };
 }
 
-export async function trash(form: FormData) {
-  const user = await requireUser();
-  const pageId = id.parse(str(form, "pageId"));
-  const { page } = await access.getPageAccess(user, pageId);
-  await access.trashPage(user, pageId);
-  revalidatePath("/", "layout");
-  redirect(page.parentId ? `/p/${page.parentId}` : "/");
-}
-
-export async function restore(form: FormData) {
-  const user = await requireUser();
-  const pageId = id.parse(str(form, "pageId"));
-  await access.restorePage(user, pageId);
-  revalidatePath("/", "layout");
-  redirect(`/p/${pageId}`);
-}
-
 export async function favorite(form: FormData) {
   const user = await requireUser();
   const pageId = id.parse(str(form, "pageId"));
@@ -530,29 +513,39 @@ export async function renamePageAction(pageId: string, title: string) {
   return menuAction(async () => (await access.renamePage(user, id.parse(pageId), z.string().max(300).parse(title)), {}));
 }
 
+/** Naar de prullenbak. Geeft de bovenliggende pagina mee, zodat het scherm daarheen kan als je op de pagina zelf was. */
 export async function trashPageAction(pageId: string) {
   const user = await requireUser();
-  return menuAction(async () => (await access.trashPage(user, id.parse(pageId)), {}));
-}
-
-/** Doel is "space:<id>" of "page:<id>", net als bij `move`. */
-export async function movePageAction(pageId: string, target: string) {
-  const user = await requireUser();
   return menuAction(async () => {
-    const [kind, targetId] = z.string().max(60).parse(target).split(":");
-    await access.movePage(user, id.parse(pageId), kind === "page" ? { parentId: id.parse(targetId) } : { spaceId: id.parse(targetId) });
-    return {};
+    const pid = id.parse(pageId);
+    const { page } = await access.getPageAccess(user, pid);
+    await access.trashPage(user, pid);
+    return { parentId: page.parentId };
   });
 }
 
-/** Doel is "space:<id>" (wortel van een ruimte) of "page:<id>" (onder een pagina). */
-export async function move(form: FormData) {
+/**
+ * Uit de prullenbak terugzetten zonder door te sturen (Ongedaan maken na "naar de prullenbak", en de knop Terugzetten).
+ * Met de controle van access.restorePage; via de API is dit restore_page.
+ */
+export async function restorePageAction(pageId: string) {
   const user = await requireUser();
-  const pageId = id.parse(str(form, "pageId"));
-  const [kind, targetId] = str(form, "target").split(":");
-  await access.movePage(user, pageId, kind === "page" ? { parentId: id.parse(targetId) } : { spaceId: id.parse(targetId) });
-  revalidatePath("/", "layout");
-  redirect(`/p/${pageId}`);
+  return menuAction(async () => (await access.restorePage(user, id.parse(pageId)), {}));
+}
+
+/**
+ * Doel is "space:<id>" (wortel van een ruimte) of "page:<id>" (onder een pagina). Geeft de oude plek terug (`from`,
+ * in dezelfde vorm), zodat Ongedaan maken de pagina daar weer kan neerzetten.
+ */
+export async function movePageAction(pageId: string, target: string) {
+  const user = await requireUser();
+  return menuAction(async () => {
+    const pid = id.parse(pageId);
+    const [kind, targetId] = z.string().max(60).parse(target).split(":");
+    const before = await access.getPageAccess(user, pid);
+    await access.movePage(user, pid, kind === "page" ? { parentId: id.parse(targetId) } : { spaceId: id.parse(targetId) });
+    return { from: before.page.parentId ? `page:${before.page.parentId}` : `space:${before.space.id}` };
+  });
 }
 
 export async function share(form: FormData) {

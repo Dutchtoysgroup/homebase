@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, BellRing, ChevronDown, ChevronLeft, Copy, Crown, History, ListChecks, MoreHorizontal, ShieldOff, Trash2, UserPlus, UsersRound } from "lucide-react";
-import { duplicatePageAction, boardOwnerCandidatesAction, startBoardChecklistAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction, trash } from "@/app/actions";
+import { duplicatePageAction, trashPageAction, boardOwnerCandidatesAction, startBoardChecklistAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction } from "@/app/actions";
 import { SharePanel } from "@/components/ShareMenu";
 import type { BoardFollowLevel } from "@/lib/follows";
 import type { BoardOwnerInfo } from "@/lib/board-owner";
@@ -15,8 +15,9 @@ import { Popover } from "@/components/database/Popover";
 import { TitleEditor } from "@/components/TitleEditor";
 import { FavoriteButton } from "@/components/PageToggles";
 import { MovePanel } from "@/components/MovePanel";
-import { SubmitButton } from "@/components/SubmitButton";
-import { showToast } from "@/components/Toast";
+import { TrashPageButton } from "@/components/PageUndo";
+import { offerUndo } from "@/components/UndoLayer";
+import { pageDuplicateStep } from "@/lib/undo-steps";
 import { t } from "@/lib/teksten";
 import { AvatarFace } from "@/components/Avatar";
 import { initials } from "./BoardView";
@@ -174,6 +175,7 @@ export function BoardHeader({
                 archive={() => void run(setBoardArchivedAction(boardId, true)).then((ok) => ok && close())}
                 setApi={(blocked) => void run(setBoardApiBlockedAction(boardId, blocked))}
                 canTrash={Boolean(sharing)}
+                title={title}
                 checklistOpen={Boolean(checklist && !checklist.closed)}
                 startChecklist={() => {
                   setBusy(true);
@@ -224,6 +226,7 @@ function InfoPanel({ boardId, info, busy, pick }: { boardId: string; info: Board
 /** ⋯ naast Delen: alles wat je zelden nodig hebt. */
 function MoreMenu({
   boardId,
+  title,
   info,
   follow,
   busy,
@@ -236,6 +239,7 @@ function MoreMenu({
   startChecklist,
 }: {
   boardId: string;
+  title: string;
   info: BoardOwnerInfo | null;
   follow: BoardFollowLevel;
   busy: boolean;
@@ -273,7 +277,7 @@ function MoreMenu({
           </select>
         </label>
       )}
-      {canTrash && <MovePanel pageId={boardId} />}
+      {canTrash && <MovePanel pageId={boardId} title={title} />}
       {info?.canManage && !info.archivedAt && (
         <button type="button" className="menu-item" disabled={busy} onClick={archive} title={t("bord.archiverenUitleg")}>
           <Archive aria-hidden /> {t("bord.archiveren")}
@@ -291,12 +295,9 @@ function MoreMenu({
         </label>
       )}
       {canTrash && (
-        <form action={trash}>
-          <input type="hidden" name="pageId" value={boardId} />
-          <SubmitButton className="menu-item danger">
-            <Trash2 aria-hidden /> {t("bordkop.prullenbak")}
-          </SubmitButton>
-        </form>
+        <TrashPageButton pageId={boardId} title={title} className="menu-item danger">
+          <Trash2 aria-hidden /> {t("bordkop.prullenbak")}
+        </TrashPageButton>
       )}
     </div>
   );
@@ -317,8 +318,16 @@ function DuplicatePanel({ boardId, canManage, close }: { boardId: string; canMan
     setBusy(false);
     if (!r.ok) return setError(r.error);
     close();
-    showToast(r.inPrivateSpace ? t("dupliceren.klaarPrive", { titel: r.title }) : t("dupliceren.klaar", { titel: r.title }));
-    router.push(`/p/${r.id}`);
+    const copy = `/p/${r.id}`;
+    // Ongedaan maken (F3): de kopie naar de prullenbak, en terug naar dit bord als je nog op de kopie staat.
+    offerUndo(
+      r.inPrivateSpace ? t("dupliceren.klaarPrive", { titel: r.title }) : t("dupliceren.klaar", { titel: r.title }),
+      pageDuplicateStep({ id: r.id, title: r.title }, {
+        trash: trashPageAction,
+        after: () => (window.location.pathname === copy ? router.push(`/p/${boardId}`) : router.refresh()),
+      }),
+    );
+    router.push(copy);
   };
   return (
     <div className="board-owner-panel duplicate-panel">

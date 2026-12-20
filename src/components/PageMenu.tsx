@@ -18,7 +18,10 @@ import {
 import { getMoveTargets, getPageMenuInfo, movePageAction, setFavoriteAction } from "@/app/actions";
 import type { PageMenuInfo } from "@/lib/access";
 import { desktop } from "@/lib/desktop-client";
+import { t as tx } from "@/lib/teksten";
+import { isPlace, pageMoveStep } from "@/lib/undo-steps";
 import { showToast } from "./Toast";
+import { offerUndo } from "./UndoLayer";
 
 export interface MenuPage {
   id: string;
@@ -355,7 +358,10 @@ function MoveView({ page, title, onBack, onDone }: { page: MenuPage; title: stri
     const r = await movePageAction(page.id, t.value);
     setBusy(false);
     if (r.ok) {
-      showToast(`${title || "Naamloos"} staat nu in ${t.depth < 0 ? t.space : t.name}`);
+      const text = tx("ongedaan2.pagina.verplaatst", { titel: title || tx("item.naamloos"), plek: t.depth < 0 ? t.space : t.name });
+      // Ongedaan maken (F3): terug naar de oude plek. De server ververst de zijbalk zelf (revalidatePath).
+      if (isPlace(r.from)) offerUndo(text, pageMoveStep({ id: page.id, title }, r.from, { move: movePageAction }));
+      else showToast(text);
       onDone(t.value);
     } else setError(r.error);
   }
