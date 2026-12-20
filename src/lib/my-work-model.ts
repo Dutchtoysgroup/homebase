@@ -1,5 +1,6 @@
 import { addDays, weekStart } from "./db-model";
 import { shortDay } from "./notes-model";
+import { isTeLaat } from "./te-laat";
 import type { Task } from "./databases";
 
 /**
@@ -74,7 +75,8 @@ function dayBucket(today: string) {
   const soon = addDays(today, SECOND_PERIOD_END);
   return (day: string | null): Exclude<MyWorkKey, "plan"> => {
     if (!day) return "none";
-    if (day < today) return "overdue";
+    // Eén telregel voor "te laat" (src/lib/te-laat.ts). Wat hier staat, is open.
+    if (isTeLaat(day, today)) return "overdue";
     if (day === today) return "today";
     if (day === tomorrow) return "tomorrow";
     if (day <= week) return "week";

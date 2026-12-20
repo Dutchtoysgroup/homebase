@@ -5,7 +5,7 @@ import { pages, pageTeamGrants } from "@/db/schema";
 import type { CurrentUser } from "./access";
 import { isBoard } from "./board-model";
 import { chartSources } from "./charts";
-import { dayKey } from "./db-model";
+import { isTeLaat, vandaagNl } from "./te-laat";
 import { getSharedSpace } from "./spaces";
 import { recentBoardUpdates } from "./work";
 import { battery, deadlinesThisWeek, workItems, workload, type WorkItem } from "./work-blocks";
@@ -75,7 +75,7 @@ export async function teamOverview(user: CurrentUser, spaceId: string): Promise<
   const counted = all.slice(0, MAX_TEAM_BOARDS);
   const sources = await chartSources(user, counted.map(b => b.id), { skipInaccessible: true });
   const items = workItems(sources);
-  const today = dayKey(new Date());
+  const today = vandaagNl();
 
   const names = new Map(members.map((m) => [m.id, m.name]));
   const memberIds = members.map((m) => m.id);
@@ -88,7 +88,7 @@ export async function teamOverview(user: CurrentUser, spaceId: string): Promise<
   for (const i of items) {
     if (i.parentId || !i.open) continue;
     openByBoard.set(i.boardId, (openByBoard.get(i.boardId) ?? 0) + 1);
-    if (i.due && i.due < today) lateByBoard.set(i.boardId, (lateByBoard.get(i.boardId) ?? 0) + 1);
+    if (isTeLaat(i.due, today)) lateByBoard.set(i.boardId, (lateByBoard.get(i.boardId) ?? 0) + 1);
   }
   const sharedById = new Map(counted.map((s) => [s.id, s.shared]));
   const boards = battery(sources, items)

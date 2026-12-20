@@ -1,5 +1,6 @@
 import { t } from "./teksten";
 import { shortDay } from "./away-model";
+import { isTeLaat } from "./te-laat";
 
 /**
  * Herinneringen en overzichtsmails: pure functies (geen database), zodat ze te testen zijn. Zie src/lib/digest.ts.
@@ -114,7 +115,7 @@ export interface DigestContent {
 /** Overzicht samenstellen: te laat, binnenkort (tot en met `until`), en hoeveel taken zonder datum. */
 export function digestTasks(tasks: DueTask[], today: string, until: string): Pick<DigestContent, "overdue" | "upcoming" | "undated"> {
   return {
-    overdue: tasks.filter((t) => t.day && t.day < today),
+    overdue: tasks.filter((t) => isTeLaat(t.day, today)),
     upcoming: tasks.filter((t) => t.day && t.day >= today && t.day <= until),
     undated: tasks.filter((t) => !t.day).length,
   };

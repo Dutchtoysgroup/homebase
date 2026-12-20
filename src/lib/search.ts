@@ -106,10 +106,18 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30):
     visible = visible.filter((r) => !checkSet.has(r.id) || allowed.has(r.id));
   }
 
+  // Een gedeelde notitie of to-do van een collega heet "Van Nikki", net als in de zijbalk en Notities (NAV-8).
+  const { eigenarenVanLijsten, vanCollega } = await import("./gedeeld");
+  const owners = await eigenarenVanLijsten(visible.flatMap((r) => (r.kind === "row" && r.space_kind === "private" && r.parent_id ? [r.parent_id] : [])));
+  const sharedBy = (r: (typeof visible)[number]) => {
+    const owner = r.kind === "row" && r.parent_id ? owners.get(r.parent_id) : undefined;
+    return owner && owner.id !== user.id ? vanCollega(owner.name) : null;
+  };
+
   return visible.map((r) => ({
     id: r.id,
     title: r.title,
-    spaceName: r.space_kind === "private" ? "Privé" : r.space_name,
+    spaceName: sharedBy(r) ?? (r.space_kind === "private" ? "Privé" : r.space_name),
     spaceKind: r.space_kind,
     kind: r.kind,
     // Eerst escapen, dan pas onze eigen markeringen omzetten naar <b>.
@@ -189,10 +197,12 @@ export async function describeHits(user: CurrentUser, hits: Pick<SearchHit, "id"
     for (const f of found) if (f.db_schema) schemas.set(f.id, f.db_schema);
   }
   const { notesItems, noteDoneProperty } = await import("./notes-model");
+  const { eigenarenVanLijsten, gedeeldeNotitieHref } = await import("./gedeeld");
+  const owners = await eigenarenVanLijsten(rows.flatMap((r) => (r.parent_id && r.parent_id !== own.notes && r.parent_id !== own.todo && r.parent_id !== own.calendar ? [r.parent_id] : [])));
   const { databaseScopes } = await import("./databases");
   const scopeIds = new Set<string>();
   for (const r of rows) {
-    if (!r.parent_id || r.parent_id === own.notes || r.parent_id === own.todo || r.parent_id === own.calendar) continue;
+    if (!r.parent_id || r.parent_id === own.notes || r.parent_id === own.todo || r.parent_id === own.calendar || owners.has(r.parent_id)) continue;
     const schema = schemas.get(r.parent_id);
     if (!schema) continue;
     const sub = isSubitemRow(schema, r.props ?? {});
@@ -218,6 +228,12 @@ export async function describeHits(user: CurrentUser, hits: Pick<SearchHit, "id"
       out[r.id] = { type: item?.kind === "task" ? "todo" : "note", status: done, href };
     } else if (r.parent_id === own.todo || r.parent_id === own.calendar) {
       out[r.id] = { type: "todo", status: done, href };
+    } else if (owners.has(r.parent_id!)) {
+      // Gedeeld met mij (src/lib/gedeeld.ts): een notitie of to-do van een collega opent in Notities & taken, net als
+      // via de zijbalk (NAV-8).
+      const owner = owners.get(r.parent_id!)!;
+      const kind = owner.lijst === "notes" ? notesItems(schema, notesViewOf(schema), [{ id: r.id, title: "", props, createdAt: "", updatedAt: "" }])[0]?.kind : "task";
+      out[r.id] = { type: kind === "task" ? "todo" : "note", status: done, href: owner.id === user.id ? href : gedeeldeNotitieHref(r.id) };
     } else {
       const sub = isSubitemRow(schema, props);
       const status = firstOfType(schemaForLevel(schema, sub), "status");

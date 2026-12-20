@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, memo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
+import { Fragment, memo, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { Archive, ArrowUp, ArrowDown, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
@@ -14,13 +14,13 @@ import { type RuleTarget } from "./RulesDialog";
 import { archiveRowAction, runButtonAction, unarchiveRowAction } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
-import { DRAG, dueState, groupCounts, sortDir, todayNl } from "./board-model";
+import { DRAG, countedRow, dueState, groupCounts, sortDir, todayNl, type CountedRow } from "./board-model";
 import { itemNameOf } from "@/lib/board-model";
 import { statusDueProperty } from "@/lib/notes-model";
 import { AddColumn, ColumnHeader, SortToggle } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
-import { BoardCell, Summary } from "./cells";
-import { usePlacedRows } from "./Placements";
+import { BoardCell, DueSummary, Summary } from "./cells";
+import { placedCounted, usePlacedRows } from "./Placements";
 import { PrivateCells, PrivateCols, PrivateHeaders, PRIVATE_WIDTH, usePrivateCount } from "./PrivateColumns";
 import { useGrid } from "./grid";
 import { AddItemInput, type SimilarItem } from "./AddItemInput";
@@ -71,19 +71,24 @@ interface Shared {
 }
 
 /** De tellers blijven staan als de groep dicht is. Gebruik alleen de getoonde kolommen. */
-const GroupCounts = memo(function GroupCounts({ rows, status, dueId, today }: {
+const GroupCounts = memo(function GroupCounts({ rows, status, dueId, today, placed = NONE }: {
   rows: Row[]; status: Property; dueId?: string; today: string;
+  /** Geplaatste items van een ander bord tellen mee (besluit 27). */
+  placed?: CountedRow[];
 }) {
-  if (!rows.length || !status.options?.some((o) => o.group)) return null;
-  const { open, late } = groupCounts(rows, status, dueId, today);
+  const total = rows.length + placed.length;
+  if (!total || !status.options?.some((o) => o.group)) return null;
+  const { open, late } = groupCounts(rows, status, dueId, today, placed);
   return (
     <span className="mb-group-counts">
       {late > 0 && <span className="mb-group-late">{t("borden.telaat", { n: late })}</span>}
       <span>{t("borden.open", { n: open })}</span>
-      <span className="mb-group-meter" aria-hidden><span style={{ width: `${100 * open / rows.length}%` }} /></span>
+      <span className="mb-group-meter" aria-hidden><span style={{ width: `${100 * open / total}%` }} /></span>
     </span>
   );
 });
+
+const NONE: CountedRow[] = [];
 
 const dueClass = (value: unknown, group: string | null, today: string) => {
   const st = dueState(value, group, today);
@@ -216,8 +221,16 @@ export const Group = memo(function Group({
   const grid = useGrid({ api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined });
   const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active?.r, placed.positions);
   const canAdd = Boolean(editable && group.id);
+  // Geplaatste items van een ander bord tellen mee in de kop en de voet (besluit 27).
+  const placedCounts = useMemo(() => placed.links.map(placedCounted), [placed.links]);
+  const dueShown = columns.some((c) => c.id === dueId) ? dueId : undefined;
+  const dueRows = useMemo(
+    () => (dueShown ? [...rows.map((r) => countedRow(r, statusCol, dueShown)), ...placedCounts] : NONE),
+    [rows, statusCol, dueShown, placedCounts],
+  );
+  const placedCtx = { columns, statusId: statusCol?.id, dueId: dueShown, people, today, privateCount, editable };
   const summary = open && (!pending || !tall) && rows.length > 0 && columns.some((c) =>
-    ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id])),
+    ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id])) || (c.id === dueShown && placedCounts.some((p) => p.due)),
   );
   const tableRows = rowCount === undefined ? undefined : rowCount + Number(canAdd) + Number(summary);
 
@@ -404,7 +417,7 @@ export const Group = memo(function Group({
           </Popover>
         )}
         {statusCol && archived === undefined && (
-          <GroupCounts rows={rows} status={statusCol} dueId={columns.some((c) => c.id === dueId) ? dueId : undefined} today={today} />
+          <GroupCounts rows={rows} status={statusCol} dueId={dueShown} today={today} placed={placedCounts} />
         )}
       </header>
 
@@ -465,7 +478,7 @@ export const Group = memo(function Group({
               {shown.map(({ row, index: r, gap }) => (
                 <Fragment key={row.id}>
                   {gap > 0 && <RowSpace height={gap} colSpan={colSpan} />}
-                  {placed.render(r, colSpan)}
+                  {placed.render(r, placedCtx)}
                   <ItemRow
                     row={row}
                     r={r}
@@ -509,7 +522,7 @@ export const Group = memo(function Group({
                 </Fragment>
               ))}
               {bottom > 0 && <RowSpace height={bottom} colSpan={colSpan} />}
-              {placed.render(rows.length, colSpan)}
+              {placed.render(rows.length, placedCtx)}
               {canAdd && (
                 <tr className="mb-add-row" aria-rowindex={rowCount && rowCount + 1}>
                   <td className="mb-edge" />
@@ -539,7 +552,7 @@ export const Group = memo(function Group({
                   <td />
                   {columns.map((c) => (
                     <td key={c.id}>
-                      <Summary column={c} rows={rows} />
+                      {c.id === dueShown ? <DueSummary rows={dueRows} today={today} /> : <Summary column={c} rows={rows} />}
                     </td>
                   ))}
                   {privateCount > 0 && <td colSpan={privateCount} />}

@@ -1869,6 +1869,24 @@ const nl = {
   "datum.teLaat": "te laat",
   "rij.laden": "Laden",
   "rij.bewerkt": "Laatst bewerkt {datum}",
+
+  // Batch 2F (docs/ux-visie.md F7, besluiten 26, 27 en 35): één bron per begrip, de groepsvoet en geplaatste items
+  "teller.teLaat": "{n} te laat",
+  "teller.voetBereik": "{van} → {tot}",
+  "teller.voetUitleg": "Eerste en laatste deadline. Te laat telt alleen wat nog open is, net als bovenaan de groep.",
+  "teller.voetUitlegDatum": "Eerste en laatste datum",
+  "teller.inbox": "{n} ongelezen in je Inbox",
+  "bordRij.van": "van {bord}",
+  "bordRij.vanUitleg": "Dit item staat op het bord {bord}. Status, deadline en updates zijn gedeeld met dat bord.",
+  "bordRij.menu": "Menu van {item}",
+  "bordRij.openen": "Openen",
+  "bordRij.naarBord": "Naar {bord}",
+  "bordRij.weggehaald": "{item} staat niet meer op dit bord",
+  "bordRij.terug": "{item} staat weer op dit bord",
+  "bordRij.wegMislukt": "Weghalen is niet gelukt. Probeer het opnieuw.",
+  "teller.gedeeldVan": "Van {naam}",
+  "teller.gedeeldMetMij": "Gedeeld met mij",
+  "teller.doorMijGedeeld": "Door mij gedeeld",
 } as const;
 
 export type TekstKey = keyof typeof nl;

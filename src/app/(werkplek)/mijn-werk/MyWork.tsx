@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, GripVertical, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
+import { useUnreadCount } from "@/lib/unread-client";
 import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
 import { ReturnSummary } from "./ReturnSummary";
 import { DayLandscape } from "./DayLandscape";
@@ -242,6 +243,8 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   };
   // Eén telregel voor strook en vak (MW-15): wat op Mijn dag staat, telt in dat vak en niet nog eens als te laat.
   const counts = useMemo(() => myWorkCounts(tasks, today, planIds), [tasks, today, planIds]);
+  // Eén ongelezen-teller (F7): hetzelfde getal als de bel en Inbox in de zijbalk, en het loopt mee als je iets leest.
+  const unreadNow = useUnreadCount(unread);
   const doneToday = useMemo(() => finished.filter((t) => t.finishedDay === today), [finished, today]);
   /** De lijst bij de gekozen weergave en het filter (Alles, Items, To-do's). */
   const finishedShown = useMemo(() => {
@@ -658,7 +661,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             <span className="mw-stat"><Sun aria-hidden /> <strong>{counts.today}</strong> {tx("mijnWerk.vandaag")}</span>
             <span className="mw-stat"><CalendarClock aria-hidden /> <strong>{counts.restOfWeek}</strong> {tx("overzicht.dezeWeekAantal")}</span>
             <button type="button" className="mw-stat" onClick={() => [...document.querySelectorAll<HTMLElement>(".mobile-bar .bell, .brand-row .bell")].find((bell) => bell.getClientRects().length)?.click()}>
-              <Bell aria-hidden /> <strong>{unread}</strong> {unread === 1 ? tx("mijnWerk.melding") : tx("mijnWerk.meldingen")}
+              <Bell aria-hidden /> <strong>{unreadNow}</strong> {unreadNow === 1 ? tx("mijnWerk.melding") : tx("mijnWerk.meldingen")}
             </button>
           </div>
         </div>

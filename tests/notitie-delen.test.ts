@@ -62,6 +62,24 @@ describe("notitie delen", () => {
     expect(viaAnn.notes.find((x) => x.id === noteId)).toMatchObject({ sharedWith: ["Liv"] });
   });
 
+  it("één betekenis van gedeeld met mij: zijbalk, Notities en zoeken zeggen hetzelfde (F7, NT-4, NT-5, NAV-8)", async () => {
+    const { searchPages, describeHits } = await import("@/lib/search");
+    const { isDoorMijGedeeld, isGedeeldMetMij } = await import("@/lib/notes-model");
+    const sidebarNotes = (await getSidebar(liv)).sharedWithMe.filter((p) => p.note).map((p) => p.id);
+    expect((await sharedNotes(liv)).items.map((i) => i.id).sort()).toEqual(sidebarNotes.sort());
+    // Zoeken noemt hem zoals Notities ("Van Ann", een notitie) en opent hem op dezelfde plek als de zijbalk.
+    const hit = (await searchPages(liv, "Ideeën kerst")).find((h) => h.id === noteId)!;
+    expect(hit.spaceName).toBe("Van Ann");
+    expect((await describeHits(liv, [hit]))[noteId]).toMatchObject({ type: "note", href: `/notities?notitie=${noteId}` });
+    // Voor Ann zelf blijft het haar eigen notitie in Privé.
+    expect((await searchPages(ann, "Ideeën kerst")).find((h) => h.id === noteId)?.spaceName).toBe("Privé");
+    // In de lijst Gedeeld: met mij gedeeld en door mij gedeeld apart.
+    const forLiv = (await sharedNotes(liv)).items.find((i) => i.id === noteId)!;
+    expect(isGedeeldMetMij(forLiv)).toBe(true);
+    expect(isDoorMijGedeeld({ source: "notes", sharedWith: ["Liv"] })).toBe(true);
+    expect(isDoorMijGedeeld({ source: "notes", sharedWith: [] })).toBe(false);
+  });
+
   it("Liv zet een deadline, vinkt af en weer open, zonder de lijst van Ann", async () => {
     await updateNote(ann, { id: noteId, deadline: "2026-12-20" }); // Ann maakt er een taak van
     await updateNote(liv, { id: noteId, deadline: "2026-12-22", title: "Ideeën kerst" });

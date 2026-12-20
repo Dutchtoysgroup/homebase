@@ -25,6 +25,7 @@ import {
 } from "./db-model";
 import { t } from "./teksten";
 import { formatDay } from "./datum";
+import { isTeLaat } from "./te-laat";
 
 export const DUE_PROPERTY_NAME = "Deadline";
 export const DONE_PROPERTY_NAME = "Klaar";
@@ -244,11 +245,19 @@ export function todoItems(schema: DbSchema, rows: Row[], listId: string = TODO_L
 
 export const dueDay = (due: string | null) => (due ? dayOf({ start: due }) : null);
 
+/**
+ * Gedeeld met mij (één betekenis, src/lib/gedeeld.ts): een notitie of to-do van een collega die met jou gedeeld is.
+ * De slimme lijst Gedeeld toont die apart van wat jij zelf deelde (NT-5).
+ */
+export const isGedeeldMetMij = (i: Pick<NoteItem, "source">) => i.source === "shared";
+/** Door mij gedeeld: je eigen notitie of to-do die je met collega's of een team deelde. */
+export const isDoorMijGedeeld = (i: Pick<NoteItem, "source" | "sharedWith">) => i.source !== "shared" && Boolean(i.sharedWith?.length);
+
 /** Hoe dringend: te laat, vandaag, deze week, later. */
 export function dueState(due: string | null, today: string): "overdue" | "today" | "week" | "later" | null {
   const d = dueDay(due);
   if (!d) return null;
-  if (d < today) return "overdue";
+  if (isTeLaat(d, today)) return "overdue";
   if (d === today) return "today";
   if (d <= addDays(today, 6)) return "week";
   return "later";
@@ -280,7 +289,7 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
     case "assigned":
       return items.filter((i) => i.source === "assigned" && open(i));
     case "shared":
-      return items.filter((i) => (i.source === "shared" || Boolean(i.sharedWith?.length)) && open(i));
+      return items.filter((i) => (isGedeeldMetMij(i) || isDoorMijGedeeld(i)) && open(i));
     case TODO_LIST:
     case CALENDAR_LIST:
       return items.filter((i) => i.listId === key);

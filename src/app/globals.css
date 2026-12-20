@@ -1245,6 +1245,11 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
   background: var(--primary); color: var(--primary-foreground, #111); font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center;
   box-shadow: 0 0 0 2px var(--sidebar, var(--background));
 }
+/* De teller bij Inbox in de zijbalk (besluit 35): hetzelfde getal en dezelfde vorm als op de bel. */
+.side-count {
+  margin-left: auto; flex: none; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px;
+  background: var(--primary); color: var(--primary-foreground, #111); font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center;
+}
 .notif-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 8px; }
 .notif-list { list-style: none; margin: 0; padding: 0; max-height: min(60vh, 460px); overflow: auto; }
 .notif-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
@@ -3969,8 +3974,10 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hb-capture input { max-width: 100%; }
 .hb-capture-hint { font-size: 12.5px; margin: -6px 0 0; }
 
-.mb-linked .mb-title a { display: block; padding: 6px 12px; text-decoration: underline; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mb-link-body { display: flex; gap: 14px; align-items: center; padding-inline: 8px; font-size: 13px; }
+/* Een geplaatst item van een ander bord is een gewone regel (besluit 27); alleen het label "van <bord>" is extra. */
+.mb-placed .mb-edge svg { color: var(--muted-foreground); }
+.mb-placed .mb-sub-space { visibility: hidden; }
+.mb-from { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted-foreground); }
 
 .mb-dialog.mb-tool { width: min(680px, calc(100vw - 24px)); max-height: 88dvh; overflow: auto; font-size: 14px; }
 .mb-tool .tool-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; align-items: center; }

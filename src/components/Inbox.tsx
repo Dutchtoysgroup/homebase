@@ -6,8 +6,8 @@ import { CheckCheck, Circle, CircleDot, Reply, Star } from "lucide-react";
 import { addCommentAction, getInboxAction, markNotificationsRead, markNotificationsUnreadAction, setNotificationSavedAction } from "@/app/actions";
 import type { InboxTab, NotificationItem } from "@/lib/notifications";
 import { notificationHref } from "@/lib/notification-text";
-import { desktop } from "@/lib/desktop-client";
 import { announceNotificationsRead, onNotificationsRead } from "@/lib/notification-events";
+import { unreadChanged } from "@/lib/unread-client";
 import { t, type TekstKey } from "@/lib/teksten";
 import { ago, describe } from "./NotificationText";
 import { showToast } from "./Toast";
@@ -41,7 +41,6 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
     oldest.current = items?.length ? items[items.length - 1].createdAt : null;
   }, [items]);
 
-  const tellDesktop = () => desktop()?.refreshNotifications?.();
 
   /**
    * `before`: de volgende 40 ophalen (Meer laden). `upTo`: verversen tot en met die melding, ook als dat meer dan 40
@@ -89,7 +88,8 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
     patch(n.id, { read });
     if (read) await markNotificationsRead([n.id]);
     else await markNotificationsUnreadAction([n.id]);
-    tellDesktop();
+    // De bel, de zijbalk, Mijn werk en het icoon van de desktop-app tellen meteen mee (F7).
+    unreadChanged();
     refresh();
   };
 
@@ -105,7 +105,7 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
   };
 
   const open = (n: NotificationItem) => {
-    if (!n.read) void markNotificationsRead([n.id]).then(tellDesktop);
+    if (!n.read) void markNotificationsRead([n.id]).then(unreadChanged);
     const to = notificationHref(n);
     if (to) router.push(to);
   };
@@ -113,7 +113,8 @@ export function Inbox({ initialTab }: { initialTab: InboxTab }) {
   const allRead = async () => {
     setItems((list) => (unreadOnly ? [] : list?.map((x) => ({ ...x, read: true })) ?? null));
     await markNotificationsRead();
-    tellDesktop();
+    // De bel, de zijbalk, Mijn werk en het icoon van de desktop-app tellen meteen mee (F7).
+    unreadChanged();
     refresh();
   };
 

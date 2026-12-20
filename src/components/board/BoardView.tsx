@@ -15,7 +15,7 @@ import type { RuleTarget } from "./RulesDialog";
 import { showToast } from "@/components/Toast";
 import { restoreDatabaseRow } from "@/app/actions";
 import { t } from "@/lib/teksten";
-import { PlacementContext, PlacementDialog, usePlacements } from "./Placements";
+import { PlacementContext, PlacementDialog, removePlacement, usePlacements } from "./Placements";
 import { PrivateContext, PrivateMenu, usePrivateColumns } from "./PrivateColumns";
 import { Group } from "./Group";
 import { itemNameOf, moveGroup } from "@/lib/board-model";
@@ -464,7 +464,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     <DbExtProvider value={ext}>
       <PrivateContext.Provider value={personal}>
       <PlacementContext.Provider value={!regroupBy && !pageActive && !person && !view.mine && !view.filters.length
-        ? { edit: placement.edit, links: placement.links.filter(l => !q || l.title.toLowerCase().includes(q)) } : null}>
+        ? { edit: placement.edit, remove: (link) => void removePlacement(link, placement.reload, api), links: placement.links.filter(l => !q || l.title.toLowerCase().includes(q)) } : null}>
       <ToolbarSlotProvider value={slot}>
       <div className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => {
         // Ctrl+Z met de focus in het bord: de laatste stap van dit bord terug (BO-2).
@@ -718,7 +718,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
       </div>
       </ToolbarSlotProvider>
       {placement.editing && <PlacementDialog boardId={databaseId} current={placement.editing} groups={liveGroups.filter(g => !roGroups.has(g.id))}
-        onClose={() => placement.edit(null)} reload={placement.reload} />}
+        onClose={() => placement.edit(null)} reload={placement.reload} api={api} />}
       </PlacementContext.Provider>
       </PrivateContext.Provider>
     </DbExtProvider>

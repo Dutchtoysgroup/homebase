@@ -513,7 +513,7 @@ async function loadDatabase(user: CurrentUser, databaseId: string, opts: LoadOpt
       // Bij een tijdelijke fout kan de browser het ontbrekende deel opnieuw opvragen.
       const [columns, placements] = await Promise.all([
         state.has_columns ? import("./personal-columns").then(m => m.listPrivateColumns(user, databaseId, scope)).catch(() => undefined) : [],
-        state.has_links ? import("./placements").then(m => m.listPlacements(user, databaseId, scope)).catch(() => undefined) : [],
+        state.has_links ? import("./placements").then(m => m.placementRows(user, databaseId, scope)).catch(() => undefined) : [],
       ]);
       return { columns, placements };
     }) : undefined,

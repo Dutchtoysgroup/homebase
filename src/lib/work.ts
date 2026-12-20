@@ -7,7 +7,8 @@ import { comments, pageFollows, pages, rowAssignees, users } from "@/db/schema";
 import type { CurrentUser } from "./access";
 import { canSeeRow } from "./board-model";
 import { commentExcerpt } from "./comment-format";
-import { dayKey, type Props } from "./db-model";
+import { type Props } from "./db-model";
+import { vandaagNl } from "./te-laat";
 import { chartSources } from "./charts";
 import { ME, MAX_WORK_BOARDS, battery, deadlinesThisWeek, personWork, resolvePeople, workItems, workload, type WorkItem, type WorkKind } from "./work-blocks";
 
@@ -101,7 +102,7 @@ export async function boardWork(user: CurrentUser, input: BoardWorkInput) {
   const sources = await chartSources(user, ids);
   const names = Object.assign({}, ...sources.map((s) => s.people ?? {})) as Record<string, string>;
   const items = workItems(sources);
-  const today = dayKey(new Date());
+  const today = vandaagNl();
   const people = resolvePeople(input.people?.length ? input.people : [ME], user.id);
   switch (input.kind) {
     case "person":

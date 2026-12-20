@@ -1,6 +1,7 @@
 import { canSeeRow, type BoardPerms } from "./board-model";
-import { dayOf, isSubitemRow, schemaForLevel, statusGroupOf, type DbSchema, type Props } from "./db-model";
+import { isSubitemRow, schemaForLevel, statusGroupOf, type DbSchema, type Props } from "./db-model";
 import { statusDueProperty } from "./notes-model";
+import { isTeLaat } from "./te-laat";
 
 /**
  * Het scherm Borden: per bord een paar getallen. Alleen items (geen subitems), niet in een archiefgroep, en alleen
@@ -31,8 +32,8 @@ export function boardStats(schema: DbSchema, rows: { props: Props | null }[], pe
     const group = status ? statusGroupOf(status, props[status.id] ?? null) : null;
     if (group === "done" || group === "closed") continue;
     out.open++;
-    const day = due ? dayOf(props[due.id] ?? null) : null;
-    if (day && day < today) out.late++;
+    // Eén telregel met de kop van een bordgroep (src/lib/te-laat.ts): bij een looptijd telt de einddatum.
+    if (due && isTeLaat(props[due.id], today)) out.late++;
     if (people.some((p) => Array.isArray(props[p.id]) && (props[p.id] as string[]).includes(me))) out.mine++;
   }
   return out;
