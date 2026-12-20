@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { cancelShotAction, finishShotAction, listShotsAction } from "@/app/photo-shots";
+import { cancelShotAction, createShotAction, finishShotAction, listShotsAction } from "@/app/photo-shots";
+import { offerUndo } from "@/components/UndoLayer";
 import type { Shot } from "@/lib/photo-shots";
 import { t } from "@/lib/teksten";
+import { shotCancelStep } from "@/lib/undo-steps";
 import type { ToolProps } from "./BoardTools";
 
 export default function PhotoShots({ boardId, reload }: ToolProps) {
@@ -23,7 +25,7 @@ export default function PhotoShots({ boardId, reload }: ToolProps) {
       const file = data.get("image");
       const size = file instanceof File ? file.size : 0;
       if (size > 10 * 1024 ** 2 || !!size === !!String(data.get("url") || "").trim()) return setMessage(t("foto.bestand"));
-    } else if (!confirm(t("foto.zeker"))) return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -31,7 +33,14 @@ export default function PhotoShots({ boardId, reload }: ToolProps) {
         const { linked, failedUpdates } = await finishShotAction(boardId, shot.id, data);
         setMessage(failedUpdates.length ? t("foto.deels", { aantal: failedUpdates.length }) : t("foto.klaar", { aantal: linked }));
         reload();
-      } else await cancelShotAction(boardId, shot.id);
+      } else {
+        // Besluit 47: geen vraag vooraf, wel Ongedaan maken (dezelfde aanvragen weer samen, onder dezelfde naam).
+        await cancelShotAction(boardId, shot.id);
+        offerUndo(t("ongedaan2.foto.opgeheven", { titel: shot.title }), shotCancelStep(boardId, shot, {
+          create: createShotAction,
+          after: () => listShotsAction(boardId).then(setShots, () => undefined),
+        }));
+      }
       setShots(await listShotsAction(boardId));
     } catch { setMessage(t("foto.fout")); }
     finally { setBusy(false); }

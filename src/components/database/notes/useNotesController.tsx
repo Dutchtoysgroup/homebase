@@ -16,6 +16,7 @@ import { runFocus, useFocusState } from "@/components/focus/focus-store";
 import { prepareEditor } from "@/components/Preload";
 import { showToast } from "@/components/Toast";
 import { rememberUndo, showUndoToast, undoAndTell } from "@/components/UndoLayer";
+import { combineSteps, type UndoStep } from "@/lib/undo-model";
 import { Popover } from "../Popover";
 import { DRAG, LabelIcon, LabelMenu, ListMenu, reminderLabel } from "../notes-parts";
 import { t } from "@/lib/teksten";
@@ -437,6 +438,17 @@ export function useNotesController(props: NotesProps) {
   const REPEAT_FIELD: Wanted = { name: REPEAT_PROPERTY_NAME, type: "text" };
 
   /** Herhaling zetten; zonder deadline begint hij vandaag. */
+  /**
+   * Een wijziging aan items als één stap op de app-brede stapel (F3, NT-11): Ctrl+Z en de knop in een melding. Notities
+   * zet niet elke wijziging vanzelf op de stapel (geen `undoAll`); dit doet het voor een losse handeling. Terugdraaien
+   * vergelijkt met wat er nu staat (de conflictregel) en kan dus alleen zolang Notities open is.
+   */
+  const asStep = (label: string, change: (undo: UndoStep[]) => void): string | null => {
+    const parts: UndoStep[] = [];
+    change(parts);
+    return parts.length ? rememberUndo({ ...combineSteps("", label, parts), needsScope: true }) : null;
+  };
+
   const setRepeat = async (i: NoteItem, rule: Repeat | null) => {
     const s = await ensureFields(i.source === "notes" && rule && !i.due ? [REPEAT_FIELD, ...TASK_FIELDS] : [REPEAT_FIELD], i.source === "todo" ? i.listId! : "notes");
     const prop = s && noteRepeatProperty(s);
@@ -461,15 +473,16 @@ export function useNotesController(props: NotesProps) {
       }
       return;
     }
+    const label = t("ongedaan.datum", { titel: i.title || t("item.naamloos") });
     const src = srcOf(i);
     if (src) {
       const date = statusDue(src.schema);
-      if (date) await src.api.updateRow(i.id, { props: { [date.id]: day ? { start: day } : null } });
+      if (date) asStep(label, (undo) => void src.api.updateRow(i.id, { props: { [date.id]: day ? { start: day } : null } }, { undo }));
       return;
     }
     const s = await ensureFields(TASK_FIELDS);
     const due = s && noteDueProperty(s);
-    if (due) await api.updateRow(i.id, { props: { [due.id]: day ? { start: day } : null } });
+    if (due) asStep(label, (undo) => void api.updateRow(i.id, { props: { [due.id]: day ? { start: day } : null } }, { undo }));
   };
 
   /** Even laten staan (doorgestreept) na afvinken; weg na anderhalve seconde of bij ongedaan maken. */
@@ -554,11 +567,14 @@ export function useNotesController(props: NotesProps) {
     await api.updateRow(i.id, { props: { [done.id]: !i.done } });
   };
 
-  const togglePin = async (i: NoteItem) => {
-    if (i.source !== "notes") return;
+  /** Vastzetten of losmaken; één stap op de stapel. Geeft het id van de stap (voor een melding). */
+  const togglePin = async (i: NoteItem): Promise<string | null> => {
+    if (i.source !== "notes") return null;
     const s = await ensureFields([{ name: PIN_PROPERTY_NAME, type: "checkbox" }]);
     const pin = s && notePinProperty(s);
-    if (pin) await api.updateRow(i.id, { props: { [pin.id]: !i.pinned } });
+    if (!pin) return null;
+    const titel = i.title || t("item.naamloos");
+    return asStep(i.pinned ? t("ongedaan2.notities.weerVast", { titel }) : t("ongedaan2.notities.weerLos", { titel }), (undo) => void api.updateRow(i.id, { props: { [pin.id]: !i.pinned } }, { undo }));
   };
 
   // --- Labels (#35) ---------------------------------------------------------------------------------------------
@@ -585,11 +601,11 @@ export function useNotesController(props: NotesProps) {
     const all = [...(prop.options ?? []), ...added];
     return clean.map((n) => find(all, n)!.id);
   };
-  const setLabels = async (i: NoteItem, ids: string[]) => {
-    if (i.source !== "notes") return void showToast(t("labels.alleenNotities"));
+  const setLabels = async (i: NoteItem, ids: string[]): Promise<string | null> => {
+    if (i.source !== "notes") return (showToast(t("labels.alleenNotities")), null);
     const s = await ensureFields([LABEL_FIELD]);
     const prop = s && noteLabelsProperty(s);
-    if (prop) await api.updateRow(i.id, { props: { [prop.id]: ids } });
+    return !prop ? null : asStep(t("ongedaan2.notities.labels", { titel: i.title || t("item.naamloos") }), (undo) => void api.updateRow(i.id, { props: { [prop.id]: ids } }, { undo }));
   };
   const toggleLabel = (i: NoteItem, id: string) => {
     const now = i.labels ?? [];
@@ -622,7 +638,7 @@ export function useNotesController(props: NotesProps) {
   const setPriority = async (i: NoteItem, level: Priority) => {
     const s = await ensureFields([priorityField()], i.source === "todo" ? i.listId! : "notes");
     const prop = s && notePriorityProperty(s);
-    if (prop) await apiOf(i).updateRow(i.id, { props: { [prop.id]: priorityValue(prop, level) } });
+    if (prop) asStep(t("ongedaan2.notities.prioriteit", { titel: i.title || t("item.naamloos") }), (undo) => void apiOf(i).updateRow(i.id, { props: { [prop.id]: priorityValue(prop, level) } }, { undo }));
   };
 
   /** Je eigen herinnering (R8): alleen jij krijgt hem, ook op een item van een bord. */
@@ -650,26 +666,24 @@ export function useNotesController(props: NotesProps) {
 
   const moveToList = (i: NoteItem, optionId: string | null, feedback = false) => {
     if (i.source !== "notes" || !listProp || i.listId === optionId) return;
-    const from = i.listId;
-    // De subtaken gaan mee naar de nieuwe lijst.
+    // De subtaken gaan mee naar de nieuwe lijst; samen één stap (ook bij slepen, dan zonder melding).
     const kids = subtasks.get(i.id) ?? [];
-    void api.updateRow(i.id, { props: { [listProp.id]: optionId } });
-    for (const k of kids) void api.updateRow(k.id, { props: { [listProp.id]: optionId } });
+    const stepId = asStep(t("ongedaan2.notities.terugInLijst", { titel: i.title || t("item.naamloos") }), (undo) => {
+      void api.updateRow(i.id, { props: { [listProp.id]: optionId } }, { undo });
+      for (const k of kids) void api.updateRow(k.id, { props: { [listProp.id]: optionId } }, { undo });
+    });
     if (!feedback) return;
     const target = optionId ? options.find((o) => o.id === optionId) : null;
-    // Het type volgt de lijst: van een notitielijst naar een takenlijst wordt het een taak (en andersom).
+    // Het type volgt de lijst: van een notitielijst naar een takenlijst wordt het een to-do (en andersom).
     const kindNow = i.done ? "task" : target ? listKind(target) : i.due ? "task" : "note";
-    const change = kindNow !== i.kind ? (kindNow === "task" ? ", nu een taak" : ", nu een notitie") : "";
-    showToast(`Verplaatst naar ${target ? `"${target.name || "Naamloos"}"` : "Postvak In"}${change}`, {
-      action: {
-        label: "Ongedaan maken",
-        icon: "undo",
-        run: () => {
-          void api.updateRow(i.id, { props: { [listProp.id]: from } });
-          for (const k of kids) void api.updateRow(k.id, { props: { [listProp.id]: k.listId ?? null } });
-        },
-      },
-    });
+    const lijst = target?.name || t("item.naamloos");
+    const text =
+      kindNow === i.kind
+        ? target ? t("ongedaan2.notities.naarLijst", { lijst }) : t("ongedaan2.notities.naarPostvak")
+        : kindNow === "task"
+          ? target ? t("ongedaan2.notities.nuToDo", { lijst }) : t("ongedaan2.notities.postvakNuToDo")
+          : target ? t("ongedaan2.notities.nuNotitie", { lijst }) : t("ongedaan2.notities.postvakNuNotitie");
+    showUndoToast(text, stepId);
   };
 
   // --- Subtaken (#36) -------------------------------------------------------------------------------------------
@@ -700,8 +714,8 @@ export function useNotesController(props: NotesProps) {
   const detachSubtask = async (i: NoteItem) => {
     const pp = noteParentProperty(schema);
     if (!pp || i.source !== "notes") return;
-    await api.updateRow(i.id, { props: { [pp.id]: [] } });
-    showToast(t("subtaken.losGemaakt", { titel: i.title || "Naamloos" }));
+    const stepId = asStep(t("ongedaan2.notities.weerSubtaak", { titel: i.title || t("item.naamloos") }), (undo) => void api.updateRow(i.id, { props: { [pp.id]: [] } }, { undo }));
+    showUndoToast(t("subtaken.losGemaakt", { titel: i.title || t("item.naamloos") }), stepId);
   };
 
   const remove = (i: NoteItem) => {
@@ -1003,11 +1017,11 @@ export function useNotesController(props: NotesProps) {
     if (key.startsWith("label:")) {
       const l = labelOptions.find((o) => o.id === key.slice(6));
       if (i.source !== "notes" || !l) return { ok: false, why: t("labels.alleenNotities") };
-      return { ok: true, run: () => void (!(i.labels ?? []).includes(l.id) && setLabels(i, [...(i.labels ?? []), l.id]).then(() => showToast(`#${l.name} erbij`))) };
+      return { ok: true, run: () => void (!(i.labels ?? []).includes(l.id) && setLabels(i, [...(i.labels ?? []), l.id]).then((stepId) => showUndoToast(`#${l.name} erbij`, stepId))) };
     }
     if (key === "pinned")
       return i.source === "notes"
-        ? { ok: true, run: () => void (!i.pinned && togglePin(i).then(() => showToast("Vastgezet", { action: { label: "Ongedaan maken", icon: "undo", run: () => void togglePin({ ...i, pinned: true }) } }))) }
+        ? { ok: true, run: () => void (!i.pinned && togglePin(i).then((stepId) => showUndoToast(t("ongedaan2.notities.vastgezet"), stepId))) }
         : { ok: false, why: "Vastzetten kan alleen in je Notities." };
     if (key === "today" || key === "week") {
       if (i.kind !== "task") return { ok: false, why: "Een notitie heeft geen deadline. Zet hem eerst in een takenlijst." };

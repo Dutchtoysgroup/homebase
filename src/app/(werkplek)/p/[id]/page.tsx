@@ -7,7 +7,8 @@ import { users } from "@/db/schema";
 import { AccessError, breadcrumbPages, childPages, getPageAccessCached, getSidebar, getUserCached, listColleaguesCached, listGrants, listTeamGrants } from "@/lib/access";
 import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
-import { newDatabase, newPageFromTemplate, restore, trash } from "@/app/actions";
+import { newDatabase, newPageFromTemplate } from "@/app/actions";
+import { RestorePageButton, TrashPageButton } from "@/components/PageUndo";
 import { PageSharePanel } from "@/components/ShareMenu";
 import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
@@ -166,10 +167,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             <Trash2 aria-hidden />
             Deze pagina staat in de prullenbak.
             {manageable && (
-              <form action={restore} style={{ marginLeft: "auto" }}>
-                <input type="hidden" name="pageId" value={page.id} />
-                <SubmitButton className="btn">Terugzetten</SubmitButton>
-              </form>
+              <RestorePageButton pageId={page.id} title={page.title} className="btn" style={{ marginLeft: "auto" }}>{t("ongedaan2.pagina.terugzetten")}</RestorePageButton>
             )}
           </div>
         )}
@@ -277,12 +275,9 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           <div className="page-actions">
             <PageSharePanel key={page.id} pageId={page.id} count={grants.length + teamGrants.length} />
 
-            {!isRow && <MovePanel pageId={page.id} />}
+            {!isRow && <MovePanel pageId={page.id} title={page.title} />}
 
-            <form action={trash} className="danger-zone">
-              <input type="hidden" name="pageId" value={page.id} />
-              <SubmitButton className="btn danger small"><Trash2 aria-hidden /> Naar prullenbak</SubmitButton>
-            </form>
+            <TrashPageButton pageId={page.id} title={page.title} formClassName="danger-zone" className="btn danger small"><Trash2 aria-hidden /> {t("ongedaan2.pagina.naarPrullenbak")}</TrashPageButton>
           </div>
         )}
       </article>

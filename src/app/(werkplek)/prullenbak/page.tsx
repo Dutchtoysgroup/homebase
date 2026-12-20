@@ -1,7 +1,9 @@
 import { listTrash } from "@/lib/access";
 import { listTrashedSpaces } from "@/lib/spaces";
 import { requireUser } from "@/lib/session";
-import { restore, restoreSharedSpace } from "@/app/actions";
+import { restoreSharedSpace } from "@/app/actions";
+import { RestorePageButton } from "@/components/PageUndo";
+import { t } from "@/lib/teksten";
 import { FileText, RotateCcw, Trash2, UsersRound } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -49,10 +51,7 @@ export default async function TrashPage() {
                 <td><span className="row" style={{ gap: 10, flexWrap: "nowrap" }}><FileText className="icon" aria-hidden />{p.title || "Naamloos"}</span></td>
                 <td className="muted">{when(p.deletedAt)}</td>
                 <td style={{ textAlign: "right" }}>
-                  <form action={restore}>
-                    <input type="hidden" name="pageId" value={p.id} />
-                    <SubmitButton className="btn small"><RotateCcw aria-hidden /> Terugzetten</SubmitButton>
-                  </form>
+                  <RestorePageButton pageId={p.id} title={p.title} open className="btn small"><RotateCcw aria-hidden /> {t("ongedaan2.pagina.terugzetten")}</RestorePageButton>
                 </td>
               </tr>
             ))}

@@ -26,7 +26,11 @@ import {
 import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { useIsDark } from "@/components/ThemeSync";
-import { findBoardTargets, findMentionTargets, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate } from "@/app/actions";
+import { deleteDatabaseRow, findBoardTargets, findMentionTargets, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, trashPageAction } from "@/app/actions";
+import { rememberUndo, showUndoToast, undoBatch } from "@/components/UndoLayer";
+import { must } from "@/lib/undo-steps";
+import { undoStack, type UndoTarget } from "@/lib/undo-stack";
+import type { UndoStep } from "@/lib/undo-model";
 import { FRAGMENT, emptyDocSeed, seedEmptyDoc, seedNewLines } from "@/lib/yjs-text";
 import { createSaveQueue, type SaveState } from "@/lib/save-queue";
 import { t } from "@/lib/teksten";
@@ -357,8 +361,12 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
 
   // --- Actiepunten (4.4): een regel met een vinkje wordt een to-do of een item ---------------
   type AnyBlock = { id: string; type: string; props: Record<string, unknown>; content?: unknown; children: AnyBlock[] };
+  /**
+   * PB-9 (F3): een actiepunt maken is één stap op de stapel. Terugdraaien haalt de to-do of het item weg (naar de
+   * prullenbak) en zet de regel terug zoals hij was, als daar nog het chipje van dit actiepunt staat.
+   */
   const convertBlock = useCallback(
-    async (block: AnyBlock): Promise<string | null> => {
+    async (block: AnyBlock, undo?: UndoTarget): Promise<string | null> => {
       const parts = Array.isArray(block.content) ? (block.content as { type: string; text?: string; props?: Record<string, string> }[]) : [];
       if (parts.some((c) => c.type === "mention" && c.props?.kind === "task")) return null;
       const line = { text: "", people: [] as string[], pages: [] as string[] };
@@ -371,23 +379,46 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       if (!line.text.trim()) return "Typ eerst wat er moet gebeuren.";
       const r = await makeActionItem(pageId, line).catch(() => ({ ok: false as const, error: "Het actiepunt kon niet gemaakt worden. Probeer het opnieuw." }));
       if (!r.ok) return r.error;
+      const before = { type: block.type, props: block.props, content: block.content };
       editor.updateBlock(block.id, {
         type: "paragraph",
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         content: [{ type: "mention", props: { kind: "task", targetId: r.id, label: r.title } }, " "] as any,
       });
+      rememberUndo(
+        {
+          label: t("ongedaan2.editor.actiepuntWeg", { titel: r.title || t("item.naamloos") }),
+          scope: `pagina:${pageId}`,
+          run: async () => {
+            await deleteDatabaseRow(r.id);
+            try {
+              const now = editor.getBlock(block.id) as unknown as AnyBlock | undefined;
+              const chip = Array.isArray(now?.content) && (now.content as { type: string; props?: Record<string, string> }[]).some((c) => c.type === "mention" && c.props?.targetId === r.id);
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              if (chip) editor.updateBlock(block.id, before as any);
+            } catch {
+              /* de editor is al dicht: de to-do is wel weg */
+            }
+            return { restored: 1, skipped: 0 };
+          },
+        },
+        undo,
+      );
       return null;
     },
     [editor, pageId],
   );
+
   const convertCurrentLine = useCallback(async () => {
     const block = editor.getTextCursorPosition().block as unknown as AnyBlock;
     if (block.type !== "checkListItem" && block.type !== "paragraph" && block.type !== "bulletListItem" && block.type !== "numberedListItem") {
       alertOnce("Een actiepunt maak je van een regel met tekst, het liefst met een vinkje ervoor.");
       return;
     }
-    const error = await convertBlock(block);
+    const parts: UndoStep[] = [];
+    const error = await convertBlock(block, parts);
     if (error) alertOnce(error);
+    else if (parts[0]) showUndoToast(t("ongedaan2.editor.gemaakt1"), rememberUndo(parts[0]));
   }, [editor, convertBlock]);
   const convertAllOpen = useCallback(async () => {
     const open: AnyBlock[] = [];
@@ -401,13 +432,17 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     if (!open.length) return alertOnce("Er staan geen open vinkjes in deze tekst.");
     const errors: string[] = [];
     let made = 0;
+    // Alles samen één stap (F3).
+    const { stepId, bucket } = undoBatch(t("ongedaan2.editor.actiepuntenWeg", { n: open.length }), () => undefined, { keepOpen: true, scope: `pagina:${pageId}` });
     for (const b of open) {
-      const error = await convertBlock(b);
+      const error = await convertBlock(b, bucket);
       if (error) errors.push(error);
       else made++;
     }
     if (errors.length) alertOnce(`${made} actiepunt${made === 1 ? "" : "en"} gemaakt. Niet gelukt bij ${errors.length}: ${[...new Set(errors)].join(" ")}`);
-  }, [editor, convertBlock]);
+    if (made) showUndoToast(made === 1 ? t("ongedaan2.editor.gemaakt1") : t("ongedaan2.editor.gemaakt", { n: made }), stepId);
+    if (!made && stepId) undoStack().drop(stepId);
+  }, [editor, convertBlock, pageId]);
   // Ctrl+Enter (Cmd+Enter) op een regel met een vinkje: maak er een taak van.
   const wrapRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -430,7 +465,30 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       const insertAfterCursor = (blocks: unknown[]) => {
         const at = editor.getTextCursorPosition().block;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        editor.insertBlocks(blocks as any, at, "after");
+        return editor.insertBlocks(blocks as any, at, "after");
+      };
+      /**
+       * PB-9 (F3): een nieuw bord midden op de pagina is ook een subpagina. Ongedaan maken haalt het blok weg en zet het
+       * bord in de prullenbak (daar nog 30 dagen terug te zetten). Ctrl+Z in de tekst haalt alleen het blok weg.
+       */
+      const insertBoard = (databaseId: string) => {
+        const [block] = insertAfterCursor([{ type: "database", props: { databaseId } }]);
+        showUndoToast(
+          t("ongedaan2.editor.bordGemaakt"),
+          rememberUndo({
+            label: t("ongedaan2.editor.bordWeg"),
+            scope: `pagina:${pageId}`,
+            run: async () => {
+              try {
+                if (block && editor.getBlock(block.id)) editor.removeBlocks([block.id]);
+              } catch {
+                /* de editor is al dicht */
+              }
+              await must(trashPageAction(databaseId));
+              return { restored: 1, skipped: 0 };
+            },
+          }),
+        );
       };
       const dbItem = (template: DbTemplate, aliases: string[]): DefaultReactSuggestionItem => ({
         // Elke titel is uniek: het menu gebruikt hem als sleutel, en twee keer "Bord" liet spookregels staan (PB-5).
@@ -441,8 +499,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         aliases: ["database", "tabel", "kalender", ...aliases],
         onItemClick: async () => {
           try {
-            const databaseId = await newInlineDatabase(pageId, template);
-            insertAfterCursor([{ type: "database", props: { databaseId } }]);
+            insertBoard(await newInlineDatabase(pageId, template));
           } catch {
             alertOnce("Het bord kon niet gemaakt worden. Heb je bewerkrechten op deze pagina?");
           }
@@ -456,8 +513,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         aliases: ["bord", "board", "monday", "project", "projecten", "planning"],
         onItemClick: async () => {
           try {
-            const databaseId = await newInlineDatabase(pageId, "bord");
-            insertAfterCursor([{ type: "database", props: { databaseId } }]);
+            insertBoard(await newInlineDatabase(pageId, "bord"));
           } catch {
             alertOnce("Het bord kon niet gemaakt worden. Heb je bewerkrechten op deze pagina?");
           }

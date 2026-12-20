@@ -1,17 +1,20 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Kanban, LayoutList, MoreHorizontal, Rows3, Search, Trash2 } from "lucide-react";
-import { deleteDatabaseRow, restoreArchivedRowAction, setBoardArchivedAction, setGroupArchivedAction } from "@/app/actions";
+import { archiveOverviewAction, archiveRowAction, boardArchiveAction, deleteDatabaseRow, restoreArchivedRowAction, restoreDatabaseRow, setBoardArchivedAction, setGroupArchivedAction } from "@/app/actions";
 import { AvatarFace } from "@/components/Avatar";
 import { Popover } from "@/components/database/Popover";
 import { WorkspaceLink } from "@/components/Preload";
 import { showToast } from "@/components/Toast";
+import { offerUndo } from "@/components/UndoLayer";
 import type { ArchiveBoardInfo, ArchiveEntry, ArchiveKind } from "@/lib/archive-list";
 import { archiveMonth } from "@/lib/archive-model";
 import { t, type TekstKey } from "@/lib/teksten";
 import { vandaag } from "@/lib/datum";
 import { RijDatum } from "@/components/Rij";
+import { archiveRestoreStep, archiveTrashStep } from "@/lib/undo-steps";
 
 const fullDate = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" });
 const monthName = new Intl.DateTimeFormat("nl-NL", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -41,6 +44,7 @@ export function ArchiveList({
   boards,
   me,
   single = false,
+  boardId,
   onChanged,
   today = vandaag(),
   initialQuery = "",
@@ -49,12 +53,15 @@ export function ArchiveList({
   boards: ArchiveBoardInfo[];
   me: string;
   single?: boolean;
+  /** Bij `single`: het bord, om na Ongedaan maken het archief opnieuw op te halen. */
+  boardId?: string;
   onChanged?: () => void;
   /** Vandaag in Amsterdam; de pagina geeft hem mee, zodat server en browser dezelfde datum tonen. */
   today?: string;
   /** Een zoekterm uit de adresbalk (?q=), bijvoorbeeld vanuit Zoeken zonder treffers. */
   initialQuery?: string;
 }) {
+  const router = useRouter();
   const [entries, setEntries] = useState(initial);
   const [q, setQ] = useState(initialQuery);
   const [kind, setKind] = useState<ArchiveKind | "">("");
@@ -146,6 +153,21 @@ export function ArchiveList({
     return r.ok ? null : r.error;
   };
 
+  /** Na Ongedaan maken: het archief opnieuw ophalen (datum en "door" komen van de server), en het bord bijwerken. */
+  const refetch = async () => {
+    const r = await (single && boardId ? boardArchiveAction(boardId) : archiveOverviewAction()).catch(() => null);
+    if (r?.ok) setEntries(r.entries);
+    onChanged?.();
+  };
+  /** Ongedaan maken na terugzetten (F3): weer in het archief. */
+  const undoRestore = (list: ArchiveEntry[]) =>
+    archiveRestoreStep(list, {
+      archiveItem: (rowId) => archiveRowAction(rowId),
+      archiveGroup: (board, groupId) => setGroupArchivedAction(board, groupId, true),
+      archiveBoard: (board) => setBoardArchivedAction(board, true),
+      after: refetch,
+    });
+
   const restore = async (e: ArchiveEntry, toGroup?: { id: string; name: string } | null) => {
     setBusy(keyOf(e));
     const error = await restoreOne(e, toGroup?.id);
@@ -153,11 +175,15 @@ export function ArchiveList({
     if (error) return showToast(error, { error: true });
     drop([keyOf(e)]);
     const href = e.kind === "item" ? `/p/${e.id}` : `/p/${e.boardId}`;
-    if (e.kind === "item") {
-      const groep = toGroup?.name ?? e.from?.name ?? boardInfo.get(e.boardId)?.groups[0]?.name ?? "de eerste groep";
-      showToast(t("archief.teruggezet", { item: e.title || t("item.naamloos"), groep }), { href, linkText: e.boardTitle, success: true });
-    } else if (e.kind === "group") showToast(t("archief.groepTeruggezet", { groep: e.title }), { href, linkText: e.boardTitle, success: true });
-    else showToast(t("archief.bordTeruggezet", { bord: e.title }), { href, linkText: t("archief.openen"), success: true });
+    // "Openen" (naar het bord of item) en "Ongedaan maken" in dezelfde melding.
+    const open = [{ label: e.kind === "board" ? t("archief.openen") : e.boardTitle, run: () => void router.push(href) }];
+    const text =
+      e.kind === "item"
+        ? t("archief.teruggezet", { item: e.title || t("item.naamloos"), groep: toGroup?.name ?? e.from?.name ?? boardInfo.get(e.boardId)?.groups[0]?.name ?? "de eerste groep" })
+        : e.kind === "group"
+          ? t("archief.groepTeruggezet", { groep: e.title })
+          : t("archief.bordTeruggezet", { bord: e.title });
+    offerUndo(text, undoRestore([e]), { actions: open, success: true });
     onChanged?.();
   };
 
@@ -174,18 +200,23 @@ export function ArchiveList({
     }
     setBusy(null);
     drop(done);
-    if (done.length) showToast(t("archief.meerTeruggezet", { n: done.length }), { success: true });
-    if (error) showToast(error, { error: true });
+    const back = list.filter((e) => done.includes(keyOf(e)));
+    // Eén stap voor de hele selectie. Lukte een deel niet, dan staat dat in dezelfde melding.
+    const text = t("archief.meerTeruggezet", { n: back.length });
+    if (back.length) offerUndo(error ? `${text}. ${error}` : text, undoRestore(back), { success: !error });
+    else if (error) showToast(error, { error: true });
     if (done.length) onChanged?.();
   };
 
+  /** Besluit 47: geen vraag vooraf, wel Ongedaan maken (het item komt terug, nog steeds in het archief). */
   const trash = async (e: ArchiveEntry) => {
-    if (!window.confirm(t("archief.prullenbakVraag", { item: e.title || t("item.naamloos") }))) return;
     setBusy(keyOf(e));
     try {
       await deleteDatabaseRow(e.id);
       drop([keyOf(e)]);
-      showToast(t("archief.inPrullenbak", { item: e.title || t("item.naamloos") }), { href: "/prullenbak", linkText: "Prullenbak" });
+      offerUndo(t("archief.inPrullenbak", { item: e.title || t("item.naamloos") }), archiveTrashStep(e, { restoreRow: (rowId) => restoreDatabaseRow(rowId), after: refetch }), {
+        actions: [{ label: t("ongedaan2.prullenbak"), run: () => void router.push("/prullenbak") }],
+      });
       onChanged?.();
     } catch {
       showToast(t("archief.mislukt"), { error: true });
