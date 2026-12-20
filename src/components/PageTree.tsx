@@ -4,9 +4,9 @@ import { WorkspaceLink } from "@/components/Preload";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChevronRight, FileText, Kanban, MoreHorizontal, Plus, Table2 } from "lucide-react";
-import { duplicatePageAction, newPage, renamePageAction, trashPageAction } from "@/app/actions";
+import { duplicatePageAction, renamePageAction, trashPageAction } from "@/app/actions";
 import { publishTitle, useLiveTitles } from "@/lib/live-titles";
-import { SubmitButton } from "@/components/SubmitButton";
+import { NewPageButton, usePendingPages } from "@/components/NewPageButton";
 import { PageMenu, pageShortcut, type MenuPage, type PageActions } from "./PageMenu";
 import { showToast } from "./Toast";
 
@@ -40,11 +40,14 @@ type OpenMenu = { page: MenuPage; anchor: { x: number; y: number }; returnFocus:
  */
 export function PageTree({
   items,
+  spaceId,
   canAdd,
   canManage = canAdd,
   favoriteIds = [],
 }: {
   items: TreeItem[];
+  /** De ruimte van deze boom: een nieuwe pagina zonder ouder (de + in de kop) komt hier bovenaan de boom. */
+  spaceId?: string;
   canAdd: boolean;
   canManage?: boolean;
   favoriteIds?: string[];
@@ -58,6 +61,12 @@ export function PageTree({
   const [, startTransition] = useTransition();
   const title = useLiveTitles();
   const favorites = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  // Net aangemaakt (F6): "Naamloos" staat er meteen, tot de echte pagina in de boom staat.
+  const allPending = usePendingPages();
+  const pending = useMemo(() => {
+    const ids = new Set(items.map((i) => i.id));
+    return allPending.filter((p) => !(p.real && ids.has(p.real)) && (p.parentId ? ids.has(p.parentId) : p.spaceId === spaceId));
+  }, [allPending, items, spaceId]);
 
   const children = useMemo(() => {
     const map = new Map<string | null, TreeItem[]>();
@@ -71,6 +80,11 @@ export function PageTree({
     }
     return map;
   }, [items]);
+
+  useEffect(() => {
+    for (const p of pending) if (p.parentId && !open.has(p.parentId)) setOpenState(p.parentId, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- alleen als er een nieuwe pagina bij komt
+  }, [pending]);
 
   useEffect(() => {
     const stored = readOpen();
@@ -142,7 +156,8 @@ export function PageTree({
 
   function render(parent: string | null) {
     const list = children.get(parent) ?? [];
-    if (!list.length) return null;
+    const fresh = pending.filter((p) => (p.parentId ?? null) === parent);
+    if (!list.length && !fresh.length) return null;
     return (
       <ul className="tree">
         {list.map((item) => {
@@ -212,12 +227,9 @@ export function PageTree({
                     <MoreHorizontal aria-hidden />
                   </button>
                   {canAdd && item.kind !== "database" && (
-                    <form action={newPage}>
-                      <input type="hidden" name="parentId" value={item.id} />
-                      <SubmitButton className="add-btn" aria-label={`Subpagina in ${name}`} title="Subpagina toevoegen">
-                        <Plus aria-hidden />
-                      </SubmitButton>
-                    </form>
+                    <NewPageButton parentId={item.id} className="add-btn" aria-label={`Subpagina in ${name}`} title="Subpagina toevoegen">
+                      <Plus aria-hidden />
+                    </NewPageButton>
                   )}
                 </span>
               </div>
@@ -225,7 +237,24 @@ export function PageTree({
             </li>
           );
         })}
+        {/* Onderaan, waar de server een nieuwe pagina ook zet. */}
+        {fresh.map(pendingRow)}
       </ul>
+    );
+  }
+
+  /** Een pagina die de server nog maakt: dezelfde regel als de andere, al gemarkeerd als de pagina die opent. */
+  function pendingRow(p: { temp: string }) {
+    return (
+      <li key={p.temp} ref={(el) => el?.scrollIntoView({ block: "nearest" })}>
+        <div className="tree-row">
+          <button type="button" className="twisty empty" aria-hidden tabIndex={-1}><ChevronRight aria-hidden /></button>
+          <span className="side-link" aria-current="page">
+            <FileText className="icon" aria-hidden />
+            <span>Naamloos</span>
+          </span>
+        </div>
+      </li>
     );
   }
 

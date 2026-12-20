@@ -7,7 +7,7 @@ import { users } from "@/db/schema";
 import { AccessError, breadcrumbPages, childPages, getPageAccessCached, getSidebar, getUserCached, listColleaguesCached, listGrants, listTeamGrants } from "@/lib/access";
 import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
-import { newDatabase, newPage, newPageFromTemplate, restore, trash } from "@/app/actions";
+import { newDatabase, newPageFromTemplate, restore, trash } from "@/app/actions";
 import { PageSharePanel } from "@/components/ShareMenu";
 import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
@@ -27,6 +27,7 @@ import { MovePanel } from "@/components/MovePanel";
 import { loadDocWithMeta } from "@/lib/docs";
 import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Table2, Trash2 } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
+import { NewPageButton } from "@/components/NewPageButton";
 import { BoardMaterials, Comments } from "@/components/Comments";
 import { PageOpened } from "@/components/PageOpened";
 import { LazyTodoSubtasks as TodoSubtasks } from "@/components/database/Lazy";
@@ -246,10 +247,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
 
         {editable && isEmptyPage && (
           <div className="row page-add">
-            <form action={newPage}>
-              <input type="hidden" name="parentId" value={page.id} />
-              <SubmitButton className="btn ghost small"><FilePlus2 aria-hidden /> Subpagina</SubmitButton>
-            </form>
+            <NewPageButton parentId={page.id} className="btn ghost small"><FilePlus2 aria-hidden /> Subpagina</NewPageButton>
             <form action={newPageFromTemplate} className="row">
               <input type="hidden" name="parentId" value={page.id} />
               <select name="template" aria-label="Sjabloon" id="page-template">
