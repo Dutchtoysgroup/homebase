@@ -20,8 +20,9 @@ import type { DatabaseData } from "@/lib/databases";
 import { addGroupRows, applyChanges, withSelfRelated } from "@/lib/live-merge";
 import { liveConnected, watchDatabase } from "./live-client";
 import { enqueue, hasPending, isNetworkError, setOffline, setOnlineAgain, shouldQueue, supersede, type QueueJob } from "@/lib/sync-queue";
-import { combineSteps, diffCells, previousNeighbour, pushStep, revertPatch, takeStep, type UndoOutcome, type UndoStep } from "@/lib/undo-model";
-import { showToast } from "@/components/Toast";
+import { diffCells, previousNeighbour, revertPatch, type UndoOutcome, type UndoStep } from "@/lib/undo-model";
+import { undoStack, type NewUndoStep, type UndoTarget } from "@/lib/undo-stack";
+import { undoAndTell, undoFromKey, useUndoScope } from "@/components/UndoLayer";
 import { t } from "@/lib/teksten";
 
 /** Seintje dat er buiten dit scherm een rij is gewijzigd (bijvoorbeeld in het itempaneel). */
@@ -37,21 +38,17 @@ const FULL_RELOAD_MS = 5 * 60_000;
 const SYNC_DEBOUNCE_MS = 150;
 
 export type { UndoStep } from "@/lib/undo-model";
+export type { NewUndoStep, UndoTarget } from "@/lib/undo-stack";
 
-/**
- * Waar een nieuwe stap heen gaat: `false` nergens (zelf al een stap terugdraaien), een lijst om er later één stap van
- * te maken (`batch`), of (niets) de stapel.
- */
-export type UndoTarget = false | UndoStep[];
-/** Een stap om op de stapel te zetten; id en tijd komen er vanzelf bij. */
-export type NewUndoStep = Omit<UndoStep, "id" | "at">;
+/** De scope van een bord of tabel in de ongedaan-maken-laag (src/lib/undo-stack.ts). */
+export const dbScope = (databaseId: string) => `db:${databaseId}`;
 
-/**
- * Welke database als laatste iets veranderde: alleen die reageert op Cmd+Z, ook als er meer databases op een pagina
- * staan (blokken midden op een pagina).
- */
-let lastActive: string | null = null;
-export const isLastActive = (databaseId: string) => lastActive === databaseId;
+/** Wat een open bord aan zijn stappen meegeeft (`live` in de laag): terugdraaien met wat er nu op het scherm staat. */
+interface LiveBoard {
+  revertCells: (step: UndoStep) => Promise<UndoOutcome>;
+  moveBack: (rowId: string, back: string | null) => Promise<UndoOutcome>;
+  removeRow: (rowId: string) => Promise<unknown>;
+}
 
 /**
  * Laadt een database en houdt hem bij. Wijzigingen zijn direct zichtbaar (optimistisch) en gaan daarna naar de server;
@@ -64,7 +61,7 @@ export const isLastActive = (databaseId: string) => lastActive === databaseId;
  * `enabled: false`: niets laden of bijhouden (een bron die er niet is, zoals een ontbrekende To Do).
  * `lazyArchive`: archiefgroepen van een bord pas laden als je ze openklapt (`openGroup`).
  * `undoAll`: elke wijziging komt op de stapel voor Ongedaan maken (bord en tabel). Zonder: alleen verwijderen en
- * velden of weergaven (Notities, tot de app-brede laag uit batch 3 er is).
+ * velden of weergaven (Notities). De stapel is die van de hele app (src/lib/undo-stack.ts, scope `db:<id>`).
  */
 export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { enabled?: boolean; lazyArchive?: boolean; undoAll?: boolean } = {}) {
   const enabled = opts.enabled !== false;
@@ -86,52 +83,25 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
   const syncPending = useRef(false);
   const syncing = useRef(false);
   /**
-   * Ongedaan maken (BO-2, BO-3, BO-4): één stapel per bord met elke wijziging die je hier doet. Ctrl+Z pakt de
-   * bovenste stap, de knop in een melding precies die van de melding (`undo(id)`). Zie `src/lib/undo-model.ts`.
+   * Ongedaan maken (BO-2, BO-3, BO-4): elke wijziging die je hier doet, komt op de stapel van de hele app (scope
+   * `db:<id>`). Ctrl+Z pakt de laatste stap, waar je ook bent; de knop in een melding precies die van de melding
+   * (`undo(id)`). Zie `src/lib/undo-stack.ts`.
    */
-  const undoStack = useRef<UndoStep[]>([]);
-  /** Tijdens `batch`: hier komen de stappen, niet op de stapel. */
-  const collecting = useRef<UndoStep[] | null>(null);
+  const scope = dbScope(databaseId);
   /** Een stap op de stapel (of in de lopende `batch`). Geeft het id terug, voor de knop in een melding. */
   const remember = useCallback(
-    (step: NewUndoStep, target?: UndoTarget): string | null => {
-      if (target === false) return null;
-      const full: UndoStep = { ...step, id: newId("u"), at: Date.now() };
-      const bucket = target ?? collecting.current;
-      if (bucket) {
-        bucket.push(full);
-        return full.id;
-      }
-      undoStack.current = pushStep(undoStack.current, full, full.at);
-      lastActive = databaseId;
-      return undoStack.current.at(-1)?.id ?? null;
-    },
-    [databaseId],
+    (step: NewUndoStep, target?: UndoTarget): string | null => undoStack().push({ scope, ...step }, target),
+    [scope],
   );
   /**
-   * Alles wat `fn` (synchroon) verandert, is samen één stap (`label`: wat er na terugdraaien in de melding staat): een item met subitems, plakken, een bulkactie. Wat er
-   * later nog bij hoort (items die na het plakken worden gemaakt), geef je `bucket` mee als `{ undo: bucket }`.
+   * Alles wat `fn` (synchroon) verandert, is samen één stap (`label`: wat er na terugdraaien in de melding staat): een
+   * item met subitems, plakken, een bulkactie. Wat er later nog bij hoort (items die na het plakken worden gemaakt),
+   * geef je `bucket` mee als `{ undo: bucket }`.
    */
   const batch = useCallback(
-    <T,>(label: string | null, fn: () => T, opts: { keepOpen?: boolean } = {}): { result: T; stepId: string | null; bucket: UndoStep[] } => {
-      if (collecting.current) return { result: fn(), stepId: null, bucket: collecting.current };
-      const bucket: UndoStep[] = [];
-      collecting.current = bucket;
-      let result: T;
-      try {
-        result = fn();
-      } finally {
-        collecting.current = null;
-      }
-      if (!bucket.length && !opts.keepOpen) return { result, stepId: null, bucket };
-      // Eén stap erin: die stap zelf (zonder label: met zijn eigen beschrijving, zoals "Status teruggezet").
-      const step =
-        bucket.length === 1 && !opts.keepOpen
-          ? { ...bucket[0]!, label: label ?? bucket[0]!.label, mergeKey: label ? undefined : bucket[0]!.mergeKey }
-          : combineSteps("", label ?? t("ongedaanBord.wijziging"), bucket);
-      return { result, stepId: remember(step), bucket };
-    },
-    [remember],
+    <T,>(label: string | null, fn: () => T, opts: { keepOpen?: boolean } = {}): { result: T; stepId: string | null; bucket: UndoStep[] } =>
+      undoStack().batch(label, fn, { ...opts, scope }),
+    [scope],
   );
 
   /** Opnieuw laden. Met force ook als er nog een opslag loopt (na een conflict of bij terugdraaien). */
@@ -301,7 +271,9 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
               label: keys.length === 1 && keys[0] === "title" ? t("ongedaanBord.naam") : name ? t("ongedaanBord.veld", { veld: name }) : t("ongedaanBord.wijziging"),
               cells: [change],
               mergeKey: `cell:${rowId}:${keys.sort().join(",")}`,
-              run: (s) => revertCells.current(s),
+              // Vergelijken met wat er nu staat (de conflictregel): dat kan alleen met het bord open.
+              needsScope: true,
+              run: (s, live) => (live as LiveBoard).revertCells(s),
             },
             opts.undo,
           );
@@ -357,9 +329,11 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         {
           label: t("ongedaanBord.toegevoegd"),
           isEmpty: () => !created,
-          run: async () => {
+          run: async (_s, live) => {
             if (!created) return { restored: 0, skipped: 0 };
-            await removeRowRef.current(created, { undo: false });
+            // Het bord is dicht: dan alleen op de server weghalen.
+            if (live) await (live as LiveBoard).removeRow(created);
+            else await deleteDatabaseRow(created);
             return { restored: 1, skipped: 0 };
           },
         },
@@ -402,8 +376,6 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
     },
     [run, remember],
   );
-  const removeRowRef = useRef(removeRow);
-  removeRowRef.current = removeRow;
 
   const moveRow = useCallback(
     (rowId: string, beforeRowId: string | null, opts: { undo?: UndoTarget } = {}) => {
@@ -413,12 +385,8 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         remember(
           {
             label: t("ongedaanBord.verplaatst"),
-            run: async () => {
-              // Staat het item waar het voor stond niet meer op het bord: dan achteraan.
-              const target = back && dataRef.current?.rows.some((r) => r.id === back) ? back : null;
-              await moveRowRef.current(rowId, target, { undo: false });
-              return { restored: 1, skipped: 0 };
-            },
+            needsScope: true,
+            run: (_s, live) => (live as LiveBoard).moveBack(rowId, back),
           },
           opts.undo,
         );
@@ -438,8 +406,17 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
     },
     [run, remember, undoAll],
   );
-  const moveRowRef = useRef(moveRow);
-  moveRowRef.current = moveRow;
+  /** Wat de stappen van dit bord nodig hebben zolang het open is (zie `LiveBoard`). */
+  const live: LiveBoard = {
+    revertCells: (step) => revertCells.current(step),
+    moveBack: async (rowId, back) => {
+      // Staat het item waar het voor stond niet meer op het bord: dan achteraan.
+      const target = back && dataRef.current?.rows.some((r) => r.id === back) ? back : null;
+      await moveRow(rowId, target, { undo: false });
+      return { restored: 1, skipped: 0 };
+    },
+    removeRow: (rowId) => removeRow(rowId, { undo: false }),
+  };
 
   /**
    * Velden en weergaven opslaan. De server weigert als iemand anders het schema intussen aanpaste (conflict). Met
@@ -480,25 +457,25 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
   );
 
   /**
-   * Een stap terugdraaien: zonder `id` de laatste (Ctrl+Z), met `id` precies die stap (de knop in een melding). Geeft
-   * de tekst voor de melding terug, of null als er niets te melden is. `quiet`: alleen iets melden als niet alles
-   * terug kon (de melding met de knop zei al wat er gebeurde).
+   * Een stap terugdraaien: zonder `id` de laatste van de hele app (Ctrl+Z), met `id` precies die stap (de knop in een
+   * melding). Geeft de tekst voor de melding terug, of null als er niets te melden is. `quiet`: alleen iets melden als
+   * niet alles terug kon (de melding met de knop zei al wat er gebeurde).
    */
   const undo = useCallback(async (id?: string, opts: { quiet?: boolean } = {}) => {
-    const { step, rest } = takeStep(undoStack.current, id);
-    undoStack.current = rest;
-    if (!step) return null;
-    try {
-      const out = await step.run(step);
-      if (out?.reload) await reload(true);
-      if (out?.skipped) return out.restored ? t("ongedaanBord.deels", { stap: step.label }) : t("ongedaanBord.conflict");
-      return opts.quiet ? null : step.label;
-    } catch {
-      setError("Terugdraaien is niet gelukt. Ik heb het bord opnieuw geladen.");
-      await reload(true);
-      return null;
-    }
-  }, [reload]);
+    const r = await undoStack().undo(id);
+    if (r.status === "done" && opts.quiet) return null;
+    return r.text;
+  }, []);
+
+  // Zolang dit bord open is: na terugdraaien opnieuw laden; stappen die het bord nodig hebben, kunnen terug.
+  useUndoScope(scope, {
+    reload: () => reload(true),
+    onError: () => {
+      setError(t("ongedaan.bordMislukt"));
+      return reload(true);
+    },
+    live,
+  });
 
   /** Nieuwe keuze toevoegen aan een veld (vanuit een cel). Geeft de nieuwe optie terug. */
   const createOption = useCallback(
@@ -538,63 +515,20 @@ export type DatabaseApi = ReturnType<typeof useDatabase>;
 
 /**
  * De knop Ongedaan maken in een melding: precies die stap terug (en van de stapel af). Alleen een melding als niet
- * alles terug kon, of met `tell` de beschrijving van de stap.
+ * alles terug kon, of met `tell` de beschrijving van de stap. (`api` blijft voor de vorm; de stapel is die van de app.)
  */
-export function undoStep(api: Pick<DatabaseApi, "undo">, stepId: string | null, tell = false) {
+export function undoStep(_api: Pick<DatabaseApi, "undo"> | null, stepId: string | null, tell = false) {
   if (!stepId) return;
-  void api.undo(stepId, { quiet: !tell }).then((text) => text && showToast(text));
-}
-
-/** Cmd+Z of Ctrl+Z (zonder Shift: dat is opnieuw doen). */
-const isUndoKey = (e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; key: string }) =>
-  (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z";
-
-/**
- * Typ je in het bord zelf (een naam, een zoekveld, een cel in bewerking)? Anders dan `typingIn` telt de editor
- * eromheen niet mee: een bord op een pagina staat in een blok met `contenteditable="false"`.
- */
-function editingInBoard(target: EventTarget | null) {
-  const el = target as HTMLElement | null;
-  if (!el?.closest) return false;
-  if (el.closest("input, textarea, select, dialog[open]")) return true;
-  const editable = el.closest("[contenteditable]");
-  return Boolean(editable && editable.getAttribute("contenteditable") !== "false");
+  void undoAndTell(stepId, { quiet: !tell });
 }
 
 /**
  * Ctrl+Z terwijl de focus in het bord staat (op een cel na een keuze, op een knop). Het bord houdt zijn toetsen voor
- * zich (zodat de editor eromheen ze niet krijgt); daarom vangen we Ctrl+Z hier zelf af. Geeft true als hij is
- * afgehandeld.
+ * zich (zodat de editor eromheen ze niet krijgt); daarom vangen we Ctrl+Z hier zelf af en geven hem aan de laag, die
+ * je laatste stap terugdraait (ook als die niet op dit bord was). Geeft true als hij is afgehandeld.
  */
-export function handleUndoKey(e: React.KeyboardEvent, api: Pick<DatabaseApi, "undo">) {
-  if (!isUndoKey(e) || editingInBoard(e.target)) return false;
-  e.preventDefault();
+export function handleUndoKey(e: React.KeyboardEvent, _api?: Pick<DatabaseApi, "undo">) {
+  if (!undoFromKey(e)) return false;
   e.stopPropagation();
-  void api.undo().then((label) => label && showToast(label));
   return true;
-}
-
-/** Staat de focus in iets waar Cmd+Z al iets anders betekent (tekstveld, keuzelijst, de editor)? */
-function typingIn(target: EventTarget | null) {
-  const el = target as HTMLElement | null;
-  if (!el?.closest) return false;
-  return Boolean(el.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], .bn-editor, dialog[open]"));
-}
-
-/**
- * Cmd+Z (Mac) of Ctrl+Z: de laatste stap in deze database terugdraaien (een celwaarde, toevoegen, verwijderen,
- * verplaatsen, archiveren, plakken, bulk, weergaven en velden). Alleen buiten tekstvelden en de editor, en alleen in
- * de database die als laatste iets veranderde.
- */
-export function useUndoShortcut(api: Pick<DatabaseApi, "undo">, databaseId: string, onUndone: (label: string) => void) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isUndoKey(e)) return;
-      if (typingIn(e.target) || !isLastActive(databaseId)) return;
-      e.preventDefault();
-      void api.undo().then((label) => label && onUndone(label));
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [api, databaseId, onUndone]);
 }

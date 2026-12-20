@@ -12,7 +12,7 @@ import { CALENDAR_LIST, TODO_LIST, type NoteItem } from "@/lib/notes-model";
 import { getAssignedTasks, getSharedNotes, refreshPersonalNotes, setShowAssigned, setTodoItem } from "@/app/actions";
 import { TickTickView, type AssignedSource, type ItemLinksSource, type NotesProps, type SharedSource, type TodoSource } from "./TickTickView";
 import { t } from "@/lib/teksten";
-import { useDatabase, useUndoShortcut, type DatabaseApi } from "./useDatabase";
+import { useDatabase, type DatabaseApi } from "./useDatabase";
 import { showToast } from "@/components/Toast";
 
 const EMPTY = "00000000-0000-0000-0000-000000000000";
@@ -67,7 +67,6 @@ export function NotesApp({
   // Hooks altijd in dezelfde volgorde: zonder To Do of Kalender een lege, ongebruikte bron.
   const todoApi = useDatabase(todoInitial?.id ?? EMPTY, todoInitial ?? undefined, { enabled: Boolean(todoInitial) });
   const calendarApi = useDatabase(calendarInitial?.id ?? `${EMPTY.slice(0, -1)}1`, calendarInitial ?? undefined, { enabled: Boolean(calendarInitial) });
-  useUndoShortcut(api, databaseId, (label) => showToast(label));
   const data = api.data ?? initial;
   const view = useMemo(() => notesViewOf(data.schema), [data.schema]);
 

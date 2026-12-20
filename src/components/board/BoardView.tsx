@@ -10,7 +10,7 @@ import type { InitialBoard } from "@/lib/board-transfer";
 import { TableSkeleton } from "@/components/Skeletons";
 import { DbExtProvider, type DbExt } from "@/components/database/context";
 import { TemplateMenu } from "@/components/database/TemplateMenu";
-import { handleUndoKey, undoStep, useDatabase, useUndoShortcut } from "@/components/database/useDatabase";
+import { handleUndoKey, undoStep, useDatabase } from "@/components/database/useDatabase";
 import type { RuleTarget } from "./RulesDialog";
 import { showToast } from "@/components/Toast";
 import { restoreDatabaseRow } from "@/app/actions";
@@ -114,7 +114,6 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
       /* geen opslag */
     }
   };
-  useUndoShortcut(api, databaseId, (label) => showToast(label));
 
   /**
    * Kolombreedtes (R20). Wie het bord mag inrichten, slaat ze op in het bord (voor iedereen); anderen houden hun

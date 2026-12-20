@@ -15,6 +15,7 @@ import { isRunning } from "@/lib/focus-model";
 import { runFocus, useFocusState } from "@/components/focus/focus-store";
 import { prepareEditor } from "@/components/Preload";
 import { showToast } from "@/components/Toast";
+import { rememberUndo, showUndoToast, undoAndTell } from "@/components/UndoLayer";
 import { Popover } from "../Popover";
 import { DRAG, LabelIcon, LabelMenu, ListMenu, reminderLabel } from "../notes-parts";
 import { t } from "@/lib/teksten";
@@ -485,19 +486,18 @@ export function useNotesController(props: NotesProps) {
     playSound("complete");
     linger(i.id, true);
     setTimeout(() => linger(i.id, false), 1500);
+    // Ook met Ctrl+Z terug (de app-brede stapel, src/lib/undo-stack.ts), waar je ook bent.
+    const stepId = rememberUndo({
+      label: t("ongedaan.afgevinkt", { titel: i.title || "Naamloos" }),
+      scope: "notities",
+      run: async () => {
+        linger(i.id, false);
+        await undo();
+      },
+    });
     showToast(extra ? `Taak voltooid · ${extra}` : "Taak voltooid", {
       success: true,
-      action: {
-        label: "Ongedaan maken",
-        icon: "undo",
-        run: () => {
-          linger(i.id, false);
-          void undo().then(
-            () => showToast(`"${i.title || "Naamloos"}" staat weer open`),
-            () => showToast("Terugdraaien is niet gelukt. Zet hem zelf weer open.", { error: true }),
-          );
-        },
-      },
+      action: { label: t("ongedaan"), icon: "undo", run: () => void undoAndTell(stepId) },
     });
   };
 
@@ -599,18 +599,17 @@ export function useNotesController(props: NotesProps) {
     const [id] = await labelsByName([name]);
     if (id && !(i.labels ?? []).includes(id)) await setLabels(i, [...(i.labels ?? []), id]);
   };
-  const saveLabelProp = (change: (p: Property) => Property, undoLabel = "Labels teruggezet") => {
-    if (!labelProp) return;
+  /** Geeft het id van de stap voor Ongedaan maken (voor de knop in de melding). */
+  const saveLabelProp = (change: (p: Property) => Property, undoLabel = "Labels teruggezet"): string | null => {
+    if (!labelProp) return null;
     const apply = (s: DbSchema): DbSchema => ({ ...s, properties: s.properties.map((p) => (p.id === labelProp.id ? change(p) : p)) });
-    void api.saveSchema(apply(schema), { apply, undoLabel });
+    return api.batch(null, () => void api.saveSchema(apply(schema), { apply, undoLabel })).stepId;
   };
   const patchLabel = (o: Option, patch: Partial<Option>) => saveLabelProp((p) => ({ ...p, options: (p.options ?? []).map((x) => (x.id === o.id ? { ...x, ...patch } : x)) }));
   const deleteLabel = (o: Option) => {
-    saveLabelProp((p) => ({ ...p, options: (p.options ?? []).filter((x) => x.id !== o.id) }));
+    const stepId = saveLabelProp((p) => ({ ...p, options: (p.options ?? []).filter((x) => x.id !== o.id) }));
     if (list === `label:${o.id}`) setList("all");
-    showToast(t("labels.verwijderd", { naam: o.name }), {
-      action: { label: "Ongedaan maken", run: () => void api.undo().then((label) => label && showToast(label)) },
-    });
+    showUndoToast(t("labels.verwijderd", { naam: o.name }), stepId);
   };
   const labelMenu = (o: Option) =>
     schemaEditable ? (
@@ -709,11 +708,9 @@ export function useNotesController(props: NotesProps) {
     const idx = ordered.findIndex((r) => r.id === i.id);
     const next = ordered[idx + 1] ?? ordered[idx - 1] ?? null;
     const a = apiOf(i);
-    void a.removeRow(i.id);
+    const { stepId } = a.batch(null, () => void a.removeRow(i.id));
     select(next && next.id !== i.id && window.matchMedia("(min-width: 900px)").matches ? next.id : null);
-    showToast(`"${i.title || "Naamloos"}" staat in de prullenbak`, {
-      action: { label: "Ongedaan maken", run: () => void a.undo().then((label) => label && showToast(label)) },
-    });
+    showUndoToast(`"${i.title || "Naamloos"}" staat in de prullenbak`, stepId);
   };
 
   const creating = useRef(false);
@@ -797,10 +794,11 @@ export function useNotesController(props: NotesProps) {
   };
 
   // --- Lijsten en mappen beheren (opties en mappen van het keuzeveld) ---------------------------------------
-  const saveListProp = (change: (p: Property) => Property, undoLabel = "Lijsten teruggezet") => {
-    if (!listProp) return;
+  /** Geeft het id van de stap voor Ongedaan maken (voor de knop in de melding). */
+  const saveListProp = (change: (p: Property) => Property, undoLabel = "Lijsten teruggezet"): string | null => {
+    if (!listProp) return null;
     const apply = (s: DbSchema): DbSchema => ({ ...s, properties: s.properties.map((p) => (p.id === listProp.id ? change(p) : p)) });
-    void api.saveSchema(apply(schema), { apply, undoLabel });
+    return api.batch(null, () => void api.saveSchema(apply(schema), { apply, undoLabel })).stepId;
   };
   const patchList = (o: Option, patch: Partial<Option>) =>
     saveListProp((p) => ({ ...p, options: (p.options ?? []).map((x) => (x.id === o.id ? { ...x, ...patch } : x)) }));
@@ -814,11 +812,9 @@ export function useNotesController(props: NotesProps) {
     setList(`list:${option.id}`);
   };
   const deleteList = (o: Option) => {
-    saveListProp((p) => ({ ...p, options: (p.options ?? []).filter((x) => x.id !== o.id) }));
+    const stepId = saveListProp((p) => ({ ...p, options: (p.options ?? []).filter((x) => x.id !== o.id) }));
     if (list === `list:${o.id}`) setList("all");
-    showToast(`Lijst "${o.name}" verwijderd; wat erin stond, staat nu in Postvak In`, {
-      action: { label: "Ongedaan maken", run: () => void api.undo().then((label) => label && showToast(label)) },
-    });
+    showUndoToast(`Lijst "${o.name}" verwijderd; wat erin stond, staat nu in Postvak In`, stepId);
   };
   const addFolder = (name: string): string | null => {
     if (!listProp) return null;

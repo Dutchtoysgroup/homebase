@@ -9,7 +9,7 @@ import { applyView, dayKey, defaultsFromView, matches, type Color, type Context,
 import { computeRows } from "@/lib/db-compute";
 import type { InitialBoard } from "@/lib/board-transfer";
 import { AddViewButton, ViewSettings } from "./menus";
-import { handleUndoKey, undoStep, useDatabase, useUndoShortcut } from "./useDatabase";
+import { handleUndoKey, undoStep, useDatabase } from "./useDatabase";
 import { showToast } from "@/components/Toast";
 import type { DbSchema, View } from "@/lib/db-model";
 import { DbExtProvider, type DbExt } from "./context";
@@ -65,7 +65,6 @@ export function DatabaseView({
   }, [databaseId, initialViewId, inline]);
 
   const ctx: Context = useMemo(() => ({ today: dayKey(new Date()), me }), [me]);
-  useUndoShortcut(api, databaseId, (label) => showToast(label));
 
   // Bestaat de gekozen weergave niet meer (verwijderd, of het opslaan van een kopie mislukte), kies dan zichtbaar de
   // eerste. Anders lijkt een andere weergave de gekozen weergave, en raakt "verwijderen" de verkeerde.
