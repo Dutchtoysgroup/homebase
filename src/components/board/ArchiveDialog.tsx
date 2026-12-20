@@ -35,7 +35,7 @@ export function ArchiveDialog({ boardId, onClose, onChanged }: { boardId: string
         <p className="muted small archive-intro">{t("archief.uitleg")}</p>
         {error && <p className="error" role="alert">{error}</p>}
         {!data && !error && <p className="muted" role="status">{t("archief.laden")}</p>}
-        {data && <ArchiveList single entries={data.entries} boards={data.boards} me={data.me} onChanged={onChanged} />}
+        {data && <ArchiveList single boardId={boardId} entries={data.entries} boards={data.boards} me={data.me} onChanged={onChanged} />}
       </div>
     </dialog>
   );
