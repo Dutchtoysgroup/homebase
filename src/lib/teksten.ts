@@ -1868,6 +1868,7 @@ const nl = {
   "datum.maandenKort": "jan,feb,mrt,apr,mei,jun,jul,aug,sep,okt,nov,dec",
   "datum.teLaat": "te laat",
   "rij.laden": "Laden",
+  "rij.bewerkt": "Laatst bewerkt {datum}",
 } as const;
 
 export type TekstKey = keyof typeof nl;
