@@ -40,7 +40,19 @@ Stand: 20 december 2026, versie 1.70.0. Voor iedereen, zonder Labs-flag. De onde
 - **Inbox (IB-11):** gelezen, ongelezen, bewaren en *Alles gelezen*. Ongedaan maken van *Alles gelezen* zet precies die
   meldingen terug op ongelezen. *Inbox naar nul* (Labs) gebruikt nu dezelfde stapel; de eigen kleine stapel is weg.
 - **Notities:** verwijderen, afvinken (ook vanuit de felicitatiemelding), labels en lijsten.
-- **Overige schermen (K):** _volgt_.
+- **Pagina's (PB-9):**
+  - naar de prullenbak, vanuit de paginavoet, het bordmenu en de zijbalk; de melding heeft ook *Prullenbak*;
+  - terugzetten uit de prullenbak;
+  - verplaatsen;
+  - een pagina of bord dupliceren (ongedaan maken zet de kopie in de prullenbak);
+  - een bord of actiepunt maken in de pagina-editor.
+- **Versie terugzetten** uit de geschiedenis, met de conflictregel. Is de pagina intussen gewijzigd, dan staat er "Niet
+  teruggezet: dit is intussen weer gewijzigd."
+- **Archief:** terugzetten (ook meerdere tegelijk, als één stap, met *Openen*) en naar de prullenbak.
+- **Uren:** tijd weghalen.
+- **Fotobundeling** opheffen.
+- **Notities (NT-11):** naar een andere lijst, vastzetten, labels, prioriteit, deadline en een subtaak losmaken.
+- **Een melding in een open venster,** zoals bij de fotobundeling, is nu ook met de muis aan te klikken.
 
 **Snel zonder spinners (F6)**
 - **Wat je maakt of weghaalt, staat er meteen,** met een tijdelijk id; de server volgt. Geldt voor:
@@ -85,7 +97,37 @@ Stand: 20 december 2026, versie 1.70.0. Voor iedereen, zonder Labs-flag. De onde
 Een vraag vooraf kun je niet als screenshot vastleggen. Daarom staat hieronder per plek wat er gebeurde en wat er nu
 gebeurt.
 
-_volgt na het samenvoegen van K_
+Er waren 11 plekken met `confirm()`; er zijn er nog 7.
+
+| Plek | Voor | Na |
+|---|---|---|
+| Bord, meerdere items verwijderen | vraag vooraf | geen vraag; één stap met *Ongedaan maken* |
+| Fotobundeling opheffen | vraag vooraf | geen vraag; ongedaan maken maakt de bundel opnieuw |
+| Versie terugzetten | vraag vooraf | geen vraag; ongedaan maken met de conflictregel |
+| Archief, naar de prullenbak | vraag vooraf | geen vraag; ongedaan maken zet het terug in het archief |
+| Uren, tijd weghalen | vraag vooraf | geen vraag; ongedaan maken boekt dezelfde tijd opnieuw. Een **lopende** timer houdt de vraag |
+
+Deze blijven staan, omdat terugdraaien er een wijziging aan het datamodel of de API voor nodig heeft:
+
+| Plek | Waarom nog een vraag |
+|---|---|
+| Update verwijderen (Comments) | wordt echt verwijderd, met de reacties; nodig is "verwijderd op" in het datamodel |
+| Automatisering verwijderen | het logboek gaat mee; nodig is zacht verwijderen in het datamodel |
+| Sjabloon verwijderen | nodig is een functie om een sjabloon terug te zetten, met API-tool |
+| Privékolom wissen | opnieuw maken verliest de plek en waarden op verborgen items |
+| Startchecklist geven (beheer) | raakt iedereen tegelijk; nodig is een nieuwe beheerfunctie |
+| Snel vastleggen, tekst weggooien | beschermt tekst die nog niet is opgeslagen; blijft volgens besluit 47 |
+
+## Na
+
+| | |
+|---|---|
+| Activiteit van een bord na herladen: een bulkactie als één groep, met *Alles terugdraaien* (rechtsboven de groep) | [activiteit-bulkactie.png](batch-3/activiteit-bulkactie.png) |
+| Bord: twee items in bulk gearchiveerd en met Ctrl+Z terug ("2 items teruggezet") | [bord-bulk-ctrl-z.png](batch-3/bord-bulk-ctrl-z.png) |
+| Zijbalk op 390: pagina naar de prullenbak, met *Prullenbak* en *Ongedaan maken* | [zijbalk-prullenbak-390.png](batch-3/zijbalk-prullenbak-390.png) |
+| Inbox op 390: gelezen, daarna Ctrl+Z ("Weer ongelezen", teller weer 10) | [inbox-ctrl-z-390.png](batch-3/inbox-ctrl-z-390.png) |
+
+Elke schermafbeelding heeft een "voor" zonder iets om te laten zien: er was geen knop, geen groep en geen Ctrl+Z.
 
 ## Hoe snel (F6)
 
@@ -124,9 +166,16 @@ Azure. "Voor" is 1.69.0, "na" deze batch, beide in dev-modus.
 - **`get_activity`** geeft per regel `batchId` en `canRevertBatch`.
 - **`update_rows` en `add_rows`** geven het `batchId` van hun wijziging terug.
 - **Server-acties** voor rijen kregen een optioneel laatste argument `batchId`; oude aanroepen werken zoals voorheen.
+- **Nieuwe server-acties** in de app, zonder nieuwe rechten: `restorePageAction` (de API had `restore_page` al) en
+  `createPageAction` (de API had `create_page` al). `trashPageAction` en `movePageAction` geven nu ook terug waar de
+  pagina stond. De oude formulier-acties `newPage`, `trash`, `restore` en `move` zijn weg.
 
 ## Wat nog niet kan, of twijfelachtig is
 
+- **"Vandaag klaar" in Mijn werk** kan nog niets weer openzetten (FU-2). Dat vraagt een actie die een afgevinkt item
+  heropent zonder te weten welke status het had; zie de besluiten.
+- **Verplaatsen ongedaan maken** zet de pagina achteraan bij de oude plek; de oude volgorde komt niet terug.
+- **Uren ongedaan maken** boekt dezelfde duur opnieuw, met begintijd 09:00 en een nieuw id.
 - **Herladen wist de stapel.** Na herladen kan een bulkactie nog wel terug via Activiteit (besluit 13); losse stappen
   niet.
 - **Een deadline verzetten vanaf "geen datum"** kan niet terug. Daarvoor is een actie nodig die een datum leeg maakt,
@@ -142,4 +191,16 @@ Azure. "Voor" is 1.69.0, "na" deze batch, beide in dev-modus.
 
 ## Controle
 
-_volgt_
+- `npm run typecheck`, `npm run desktop:typecheck` en `npm run build` slagen.
+- `npm test`: 136 bestanden, 1031 tests, allemaal groen. Nieuw zijn de tests van de ongedaan-maken-laag, het
+  batch-id, optimistisch opslaan en de nieuwe stappen per plek.
+- In de browser nagelopen op 1440 en 390, met de muis en met Ctrl+Z:
+  - Inbox, gelezen en terug;
+  - bulk archiveren en terug;
+  - *Alles terugdraaien* na herladen;
+  - pagina naar de prullenbak via de zijbalk en terug;
+  - een nieuwe pagina.
+
+  De overige plekken zijn door de bouwers zelf in de browser getest. Bord dupliceren en verplaatsen via het
+  paginamenu zijn alleen door tests gedekt.
+- Desktop: de rooktest en Playwright in Electron slagen op Linux. macOS is niet getest.
