@@ -41,6 +41,18 @@ export interface HomebaseDesktop {
    * geeft de functie om hem weer af te melden. Ontbreekt in oudere apps: daar werkt Ctrl+Z via de toets in de pagina.
    */
   onEditCommand?(cb: (command: "undo" | "redo") => boolean): () => void;
+  /**
+   * Vanaf de versie na 1.70.0 (batch 4, besluit 48): de commando's voor het Ga-menu en "Sneltoetsen…" in Help, uit
+   * het register (src/lib/desktop-menu.ts). De app bouwt er het menu mee; de vaste onderdelen (Nieuwe pagina, Terug,
+   * Vooruit) blijven staan. Ontbreekt in oudere apps: die houden hun eigen Ga-menu.
+   */
+  setCommands?(list: import("./desktop-menu").DesktopMenuCommando[]): void;
+  /**
+   * Vanaf de versie na 1.70.0 (batch 4, besluit 48): een menu-item vraagt de web-app een commando-id uit te voeren.
+   * De functie geeft true als dat lukte; bij false valt de app terug op de oude navigatie (het pad laden). Eén functie
+   * tegelijk; geeft de functie om hem weer af te melden. Ontbreekt in oudere apps.
+   */
+  onCommand?(cb: (id: string) => boolean): () => void;
 }
 
 export function desktop(): HomebaseDesktop | null {
