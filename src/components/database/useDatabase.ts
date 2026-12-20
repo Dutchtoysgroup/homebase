@@ -23,6 +23,7 @@ import { enqueue, hasPending, isNetworkError, setOffline, setOnlineAgain, should
 import { combineSteps, diffCells, previousNeighbour, pushStep, revertPatch, takeStep, type UndoOutcome, type UndoStep } from "@/lib/undo-model";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
+import { newBatchId } from "@/lib/activity-model";
 
 /** Seintje dat er buiten dit scherm een rij is gewijzigd (bijvoorbeeld in het itempaneel). */
 export const ROWS_CHANGED = "homebase:rows-changed";
@@ -92,6 +93,13 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
   const undoStack = useRef<UndoStep[]>([]);
   /** Tijdens `batch`: hier komen de stappen, niet op de stapel. */
   const collecting = useRef<UndoStep[] | null>(null);
+  /**
+   * Besluit 13: het batch-id van de lopende `batch` (en per bucket, voor wat er later nog bij komt). Gaat mee naar de
+   * server, zodat de bulkactie ook na herladen in één stap terug kan (revertActivityBatchAction).
+   */
+  const activeBatch = useRef<string | null>(null);
+  const bucketBatch = useRef(new WeakMap<UndoStep[], string>());
+  const batchFor = (undo?: UndoTarget) => activeBatch.current ?? (Array.isArray(undo) ? bucketBatch.current.get(undo) : undefined) ?? null;
   /** Een stap op de stapel (of in de lopende `batch`). Geeft het id terug, voor de knop in een melding. */
   const remember = useCallback(
     (step: NewUndoStep, target?: UndoTarget): string | null => {
@@ -113,23 +121,27 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
    * later nog bij hoort (items die na het plakken worden gemaakt), geef je `bucket` mee als `{ undo: bucket }`.
    */
   const batch = useCallback(
-    <T,>(label: string | null, fn: () => T, opts: { keepOpen?: boolean } = {}): { result: T; stepId: string | null; bucket: UndoStep[] } => {
-      if (collecting.current) return { result: fn(), stepId: null, bucket: collecting.current };
+    <T,>(label: string | null, fn: () => T, opts: { keepOpen?: boolean } = {}): { result: T; stepId: string | null; bucket: UndoStep[]; batchId: string | null } => {
+      if (collecting.current) return { result: fn(), stepId: null, bucket: collecting.current, batchId: activeBatch.current };
       const bucket: UndoStep[] = [];
+      const batchId = newBatchId();
+      if (batchId) bucketBatch.current.set(bucket, batchId);
       collecting.current = bucket;
+      activeBatch.current = batchId;
       let result: T;
       try {
         result = fn();
       } finally {
         collecting.current = null;
+        activeBatch.current = null;
       }
-      if (!bucket.length && !opts.keepOpen) return { result, stepId: null, bucket };
+      if (!bucket.length && !opts.keepOpen) return { result, stepId: null, bucket, batchId };
       // Eén stap erin: die stap zelf (zonder label: met zijn eigen beschrijving, zoals "Status teruggezet").
       const step =
         bucket.length === 1 && !opts.keepOpen
           ? { ...bucket[0]!, label: label ?? bucket[0]!.label, mergeKey: label ? undefined : bucket[0]!.mergeKey }
           : combineSteps("", label ?? t("ongedaanBord.wijziging"), bucket);
-      return { result, stepId: remember(step), bucket };
+      return { result, stepId: remember(step), bucket, batchId };
     },
     [remember],
   );
@@ -283,6 +295,7 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
 
   const updateRow = useCallback(
     (rowId: string, patch: { title?: string; props?: Props }, opts: { undo?: UndoTarget } = {}) => {
+      const batchId = batchFor(opts.undo);
       const before = dataRef.current;
       const was = before?.rows.find((r) => r.id === rowId);
       if (was && before && opts.undo !== false && (undoAll || opts.undo)) {
@@ -324,13 +337,13 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
       // Per veld een eigen plek in de wachtrij: een latere waarde voor hetzelfde veld vervangt de vorige.
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
       const jobs: QueueJob[] = [];
-      if (patch.title !== undefined) jobs.push({ key: `row:${rowId}:title`, label: `Naam van ${title}`, run: () => updateDatabaseRow(rowId, { title: patch.title }) });
+      if (patch.title !== undefined) jobs.push({ key: `row:${rowId}:title`, label: `Naam van ${title}`, run: () => updateDatabaseRow(rowId, { title: patch.title }, batchId) });
       for (const [k, v] of Object.entries(patch.props ?? {})) {
         const name = dataRef.current?.schema.properties.find((p) => p.id === k)?.name ?? "Veld";
-        jobs.push({ key: `row:${rowId}:p:${k}`, label: `${name} van ${title}`, run: () => updateDatabaseRow(rowId, { props: { [k]: v } }) });
+        jobs.push({ key: `row:${rowId}:p:${k}`, label: `${name} van ${title}`, run: () => updateDatabaseRow(rowId, { props: { [k]: v } }, batchId) });
       }
       if (!shouldQueue()) supersede(jobs.map((j) => j.key));
-      return run(() => updateDatabaseRow(rowId, patch), jobs);
+      return run(() => updateDatabaseRow(rowId, patch, batchId), jobs);
     },
     [run, remember, undoAll],
   );
@@ -352,6 +365,7 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
     async (input: { title?: string; props?: Props }, opts: { undo?: UndoTarget } = {}) => {
       // De stap komt er meteen op (de volgorde klopt dan ook als je intussen iets anders doet); het item zelf pas als
       // de server het heeft gemaakt. Mislukt dat, dan is de stap leeg en slaat Ctrl+Z hem over.
+      const batchId = batchFor(opts.undo);
       let created: string | null = null;
       if (undoAll || opts.undo) remember(
         {
@@ -365,7 +379,7 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         },
         opts.undo,
       );
-      const row = await run(() => addDatabaseRow(databaseId, input));
+      const row = await run(() => addDatabaseRow(databaseId, input, batchId));
       if (row) created = (row as Row).id;
       if (row)
         setData((d) => {
@@ -381,6 +395,7 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
 
   const removeRow = useCallback(
     (rowId: string, opts: { undo?: UndoTarget } = {}) => {
+      const batchId = batchFor(opts.undo);
       setData((d) => {
         if (!d) return d;
         const rows = d.rows.filter((r) => r.id !== rowId);
@@ -398,7 +413,7 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         opts.undo,
       );
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
-      return run(() => deleteDatabaseRow(rowId), [{ key: `row:${rowId}:delete`, label: `${title} verwijderen`, run: () => deleteDatabaseRow(rowId) }]);
+      return run(() => deleteDatabaseRow(rowId, batchId), [{ key: `row:${rowId}:delete`, label: `${title} verwijderen`, run: () => deleteDatabaseRow(rowId, batchId) }]);
     },
     [run, remember],
   );
