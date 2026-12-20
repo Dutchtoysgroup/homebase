@@ -2000,6 +2000,12 @@ const nl = {
   "ongedaan2.notities.labels": "Labels van \"{titel}\" teruggezet",
   "ongedaan2.notities.prioriteit": "Prioriteit van \"{titel}\" teruggezet",
   "ongedaan2.notities.weerSubtaak": "\"{titel}\" hoort weer bij de to-do erboven",
+  "ongedaan2.editor.bordGemaakt": "Bord gemaakt",
+  "ongedaan2.editor.bordWeg": "Het nieuwe bord staat in de prullenbak",
+  "ongedaan2.editor.gemaakt1": "Actiepunt gemaakt",
+  "ongedaan2.editor.gemaakt": "{n} actiepunten gemaakt",
+  "ongedaan2.editor.actiepuntWeg": "\"{titel}\" weggehaald; de regel staat er weer",
+  "ongedaan2.editor.actiepuntenWeg": "{n} actiepunten weggehaald; de regels staan er weer",
 } as const;
 
 export type TekstKey = keyof typeof nl;
