@@ -1868,6 +1868,11 @@ const nl = {
   "mijnWerk.kop.vandaagKort": "Vandaag",
   "staat.laden": "Laden",
   "staat.opnieuw": "Opnieuw",
+  "staat.naarMijnWerk": "Naar Mijn werk",
+  "staat.inbox.fout": "De meldingen konden niet geladen worden. Controleer je verbinding en probeer het opnieuw.",
+  "staat.inbox.meerFout": "Oudere meldingen laden is niet gelukt. Probeer het opnieuw.",
+  "staat.inbox.alleTonen": "Alle meldingen tonen",
+  "staat.inbox.gelezenTonen": "Ook gelezen meldingen tonen",
 } as const;
 
 export type TekstKey = keyof typeof nl;

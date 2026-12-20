@@ -36,13 +36,18 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       </article>
     );
   }
+  const initialTab = tab === "mentions" || tab === "assigned" || tab === "saved" ? tab : "all";
+  // De eerste lijst gaat mee (IB-10): geen skelet bij binnenkomst. Lukt het niet, dan haalt de Inbox hem zelf op.
+  const { listNotifications, unreadPerTab } = await import("@/lib/notifications");
+  const initial = await Promise.all([listNotifications(user, 40, { tab: initialTab, unreadOnly: false }), unreadPerTab(user)])
+    .then(([items, counts]) => ({ items, counts }), () => null);
   return (
     <article className="page page-plain inbox-page">
       <header className="page-head">
         <h1>{t("inbox.titel")}</h1>
         <p className="muted">{t("inbox.intro")}</p>
       </header>
-      <Inbox initialTab={tab === "mentions" || tab === "assigned" || tab === "saved" ? tab : "all"} />
+      <Inbox initialTab={initialTab} initial={initial} />
     </article>
   );
 }

@@ -3148,8 +3148,17 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 .inbox-tools { display: flex; align-items: center; gap: 12px; font-size: 13px; }
 .inbox-unread { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--muted-foreground); }
 .inbox-tools .btn svg { width: 14px; height: 14px; }
-.inbox-loading { display: grid; gap: 6px; }
-.inbox-empty { padding: 24px 0; }
+/* Staten van de Inbox (F2): skelet met de maat van een melding, leeg met een volgende stap, fout met Opnieuw. */
+.inbox-skel .inbox-item { min-height: 65px; }
+.inbox-skel .inbox-main { cursor: default; }
+.inbox-empty { margin-top: 4px; }
+.inbox-tools .btn[data-keep-space] { visibility: hidden; }
+.inbox-skel-bar { min-height: 32px; align-items: flex-start; }
+.skel-smal { display: none; }
+@media (max-width: 760px) {
+  .skel-smal { display: block; }
+  .inbox-skel-bar { min-height: 62px; }
+}
 .inbox-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hairline); }
 .inbox-item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; padding: 4px 4px; border-bottom: 1px solid var(--hairline); }
 .inbox-item.unread { background: color-mix(in oklch, var(--primary) 6%, transparent); }
