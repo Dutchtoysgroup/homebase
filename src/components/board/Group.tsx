@@ -14,7 +14,8 @@ import { type RuleTarget } from "./RulesDialog";
 import { archiveRowAction, runButtonAction, unarchiveRowAction } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
-import { stableKey } from "@/lib/optimistisch";
+import { opslaan } from "@/components/opslaan";
+import { stableKey, withRealId } from "@/lib/optimistisch";
 import { DRAG, countedRow, dueState, groupCounts, sortDir, todayNl, type CountedRow } from "./board-model";
 import { itemNameOf } from "@/lib/board-model";
 import { statusDueProperty } from "@/lib/notes-model";
@@ -235,26 +236,42 @@ export const Group = memo(function Group({
   );
   const tableRows = rowCount === undefined ? undefined : rowCount + Number(canAdd) + Number(summary);
 
-  /** R21: naar de archiefgroep (die komt er zo nodig bij), met één klik terug. */
-  const archiveItem = async (row: Row) => {
+  /**
+   * R21: naar de archiefgroep (die komt er zo nodig bij), met één klik terug. Het item is meteen weg (F6, BO-8); lukt
+   * het niet, dan staat het weer op zijn plek met "Niet opgeslagen · Opnieuw".
+   */
+  const archiveItem = (row: Row) => {
     const name = row.title || t("item.naamloos");
-    try {
-      const r = await archiveRowAction(row.id);
-      await api.reload(true);
-      // Ook met Ctrl+Z terug te halen (BO-2): de stap staat op de stapel van het bord.
-      const stepId = api.remember({
-        label: t("ongedaanBord.gearchiveerd"),
-        run: async () => {
-          await unarchiveRowAction(row.id, r.previousGroupId);
-          return { restored: 1, skipped: 0, reload: true };
-        },
-      });
-      showToast(t("archief.gearchiveerd", { item: name }), {
-        action: { label: t("ongedaan"), run: () => undoStep(api, stepId) },
-      });
-    } catch {
-      showToast(t("archief.mislukt"), { error: true });
-    }
+    let at = -1;
+    void opslaan({
+      key: `row:${row.id}:archief`,
+      apply: () => api.editRows((rows) => {
+        at = rows.findIndex((r) => r.id === row.id);
+        return rows.filter((r) => r.id !== row.id);
+      }),
+      send: () => withRealId(row.id, (id) => archiveRowAction(id)),
+      commit: (r) => {
+        void api.reload(true);
+        if (!r) return;
+        // Ook met Ctrl+Z terug te halen (BO-2): de stap staat op de stapel van het bord.
+        const stepId = api.remember({
+          label: t("ongedaanBord.gearchiveerd"),
+          run: async () => {
+            await unarchiveRowAction(row.id, r.previousGroupId);
+            return { restored: 1, skipped: 0, reload: true };
+          },
+        });
+        showToast(t("archief.gearchiveerd", { item: name }), {
+          action: { label: t("ongedaan"), run: () => undoStep(api, stepId) },
+        });
+      },
+      revert: () => api.editRows((rows) => {
+        if (rows.some((r) => r.id === row.id)) return rows;
+        const next = [...rows];
+        next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, row);
+        return next;
+      }),
+    });
   };
 
   const drop = (e: React.DragEvent, beforeId: string | null) => {
