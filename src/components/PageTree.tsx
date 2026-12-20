@@ -5,6 +5,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChevronRight, FileText, Kanban, MoreHorizontal, Plus, Table2 } from "lucide-react";
 import { duplicatePageAction, renamePageAction, trashPageAction } from "@/app/actions";
+import { offerUndo } from "@/components/UndoLayer";
+import { trashPageWithUndo } from "@/components/PageUndo";
+import { pageDuplicateStep } from "@/lib/undo-steps";
+import { t } from "@/lib/teksten";
 import { publishTitle, useLiveTitles } from "@/lib/live-titles";
 import { NewPageButton, usePendingPages } from "@/components/NewPageButton";
 import { PageMenu, pageShortcut, type MenuPage, type PageActions } from "./PageMenu";
@@ -129,7 +133,16 @@ export function PageTree({
         const r = await duplicatePageAction(page.id);
         if (!r.ok) return showToast(r.error, { error: true });
         if (r.parentId) setOpenState(r.parentId, true);
-        showToast(r.inPrivateSpace ? "Kopie gemaakt in je privé-ruimte" : "Kopie gemaakt", { href: `/p/${r.id}` });
+        // Ongedaan maken (F3): de kopie naar de prullenbak, en terug naar het origineel als je op de kopie staat.
+        const copy = `/p/${r.id}`;
+        offerUndo(
+          r.inPrivateSpace ? "Kopie gemaakt in je privé-ruimte" : "Kopie gemaakt",
+          pageDuplicateStep({ id: r.id, title: r.title }, {
+            trash: trashPageAction,
+            after: () => (window.location.pathname === copy ? router.push(`/p/${page.id}`) : router.refresh()),
+          }),
+          { actions: [{ label: t("ongedaan2.openen"), run: () => router.push(copy) }] },
+        );
       });
     },
     rename(page) {
@@ -141,11 +154,8 @@ export function PageTree({
     },
     trash(page) {
       startTransition(async () => {
-        const leave = containsActive(page.id);
-        const r = await trashPageAction(page.id);
-        if (!r.ok) return showToast(r.error, { error: true });
-        showToast(`${title(page.id, page.title) || "Naamloos"} staat in de prullenbak`, { href: "/prullenbak", linkText: "Prullenbak" });
-        if (leave) router.push(page.parentId ? `/p/${page.parentId}` : "/");
+        // Met Ongedaan maken en Ctrl+Z (F3, PB-9), zoals in de paginavoet.
+        await trashPageWithUndo(router, { id: page.id, title: title(page.id, page.title) }, { leave: containsActive(page.id) });
       });
     },
   };
