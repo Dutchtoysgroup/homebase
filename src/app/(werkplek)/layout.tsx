@@ -8,6 +8,7 @@ import { SidebarResizer } from "@/components/SidebarResizer";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
 import { Toaster } from "@/components/Toast";
 import { UndoLayer } from "@/components/UndoLayer";
+import { ToetsenLaag } from "@/components/Toetsen";
 import { ConnectionBar } from "@/components/ConnectionBar";
 import { FocusEngine } from "@/components/focus/FocusEngine";
 import { idleFocus } from "@/lib/focus";
@@ -63,6 +64,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
       <CommandPalette known={sidebar ? knownTargets(sidebar) : []} />
       <Toaster />
       <UndoLayer />
+      <ToetsenLaag />
       <ConnectionBar />
       <Suspense fallback={null}><InitialFocus /></Suspense>
       <Sidebar user={user} />

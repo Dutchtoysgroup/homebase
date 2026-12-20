@@ -3395,6 +3395,10 @@ svg.inul-later-wanneer { width: 15px; height: 15px; }
 .inul-hulp dt { display: flex; gap: 4px; }
 .inul-hulp dd { margin: 0; }
 .inul-hulp p { margin: 10px 0 0; font-size: 12.5px; }
+.toetsen-overzicht section + section { margin-top: 10px; }
+.toetsen-overzicht h3 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
+.toetsen-overzicht dt { flex-wrap: wrap; align-items: center; }
+.toetsen-overzicht .toets-keuze { display: inline-flex; gap: 4px; align-items: center; }
 
 @container inul (max-width: 860px) {
   .inul-lijst { --inul-kol: 28px 32px minmax(0, 1fr) 64px 164px; }
