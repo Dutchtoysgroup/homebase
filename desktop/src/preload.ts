@@ -2,8 +2,9 @@
  * Wat de web-app van de app mag weten en vragen, via window.homebaseDesktop. Niets anders: geen Node, geen bestanden.
  * De web-app gebruikt dit voor de versiemelding en de knop "Nu bijwerken" (src/components/DesktopUpdate.tsx) en om
  * de teller van de meldingen gelijk te houden met het icoon (src/components/NotificationBell.tsx), om een pagina in
- * een eigen venster te openen (src/components/PageMenu.tsx), en om Bewerk › Herstel door te geven aan de
- * ongedaan-maken-laag (src/components/UndoLayer.tsx).
+ * een eigen venster te openen (src/components/PageMenu.tsx), om Bewerk › Herstel door te geven aan de
+ * ongedaan-maken-laag (src/components/UndoLayer.tsx), en voor het Ga-menu en "Sneltoetsen…" uit het commandoregister
+ * (src/components/DesktopCommandos.tsx).
  */
 import { contextBridge, ipcRenderer, webFrame } from "electron";
 
@@ -25,6 +26,21 @@ ipcRenderer.on("homebase:edit-command", (_e, c: unknown) => {
     handled = false;
   }
   if (!handled) ipcRenderer.send("homebase:edit-native", command);
+});
+
+/** Wat de web-app aanmeldde voor de menu-items uit het register (Ga-menu, Sneltoetsen…; besluit 48). Leeg: terugval. */
+let commandHandler: ((id: string) => unknown) | null = null;
+// Een menu-item vraagt eerst de web-app (voerUit in src/components/Toetsen.tsx). Lukt dat niet (geen functie, een
+// pagina buiten de werkplek, of het commando kan hier niet), dan doet de app het oude: het pad laden.
+ipcRenderer.on("homebase:command", (_e, id: unknown) => {
+  if (typeof id !== "string") return;
+  let handled = false;
+  try {
+    handled = commandHandler?.(id) === true;
+  } catch {
+    handled = false;
+  }
+  if (!handled) ipcRenderer.send("homebase:command-fallback", id);
 });
 
 contextBridge.exposeInMainWorld("homebaseDesktop", {
@@ -74,6 +90,16 @@ contextBridge.exposeInMainWorld("homebaseDesktop", {
     editHandler = cb;
     return () => {
       if (editHandler === cb) editHandler = null;
+    };
+  },
+  // Vanaf de versie na 1.70.0 (batch 4): het Ga-menu en "Sneltoetsen…" uit het register van de web-app. De app
+  // controleert de lijst zelf (src/ga-menu.ts).
+  setCommands: (list: unknown) => ipcRenderer.send("homebase:commands", Array.isArray(list) ? list : null),
+  // Vanaf de versie na 1.70.0: een menu-item uitvoeren. De functie zegt of het lukte (true); anders de terugval.
+  onCommand: (cb: (id: string) => unknown) => {
+    commandHandler = cb;
+    return () => {
+      if (commandHandler === cb) commandHandler = null;
     };
   },
 });
