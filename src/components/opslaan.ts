@@ -28,6 +28,7 @@ if (typeof window !== "undefined") {
       url.searchParams.delete("item");
       url.searchParams.delete("tab");
     }
-    window.history.replaceState(window.history.state, "", url);
+    // Zonder eigen state, zoals closeItem: dan neemt de router van Next de nieuwe URL over.
+    window.history.replaceState(null, "", url);
   });
 }

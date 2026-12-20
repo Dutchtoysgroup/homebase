@@ -7,7 +7,9 @@ import { addDatabaseRow, boardsForNewItem, quickAddMyWork, quickAddNoteAction, q
 import { openItem } from "./ItemPanel";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
-import { dayLabel } from "@/lib/notes-model";
+import { dayLabel, parseQuickAdd } from "@/lib/notes-model";
+import { opslaan } from "./opslaan";
+import { isNetworkError } from "@/lib/sync-queue";
 import { recentBoards, type RecentBoard } from "@/lib/recent-boards";
 import { matchKnown, mergeHits, type KnownTarget } from "@/lib/palette-local";
 
@@ -69,7 +71,6 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
   const [boards, setBoards] = useState<Board[] | null>(null);
   const [recent, setRecent] = useState<RecentBoard[]>([]);
   const [active, setActive] = useState(0);
-  const [busy, setBusy] = useState(false);
   const [pending, startTransition] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
@@ -164,59 +165,69 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
     if (open) inputRef.current?.focus();
   }, [mode, open]);
 
-  const done = () => {
+  /** Een open bord of Mijn werk haalt het nieuwe item of de nieuwe to-do op (zie ROWS_CHANGED in useDatabase.ts). */
+  const announceRowsChanged = () => window.dispatchEvent(new Event("homebase:rows-changed"));
+
+  /**
+   * Maken zonder wachten (F6, FU-6): het palet gaat meteen dicht en wat je maakte, staat er (een melding met Openen, of
+   * het paneel van het nieuwe item); de server volgt. Lukt het niet, dan "Niet opgeslagen · Opnieuw".
+   */
+  const addTodo = (text: string) => {
+    if (!text.trim()) return;
     setOpen(false);
-    setBusy(false);
+    // Zonder datum op Mijn dag, net als de invoer op Mijn werk (besluit 42); de dag van de browser.
+    const d = new Date();
+    const vandaag = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    // Dezelfde ontleding als Mijn werk en de server (MW-17): "12 dec" en "!!" worden herkend; de melding zegt op welke dag.
+    const day = parseQuickAdd(text.trim(), vandaag).day;
+    void opslaan({
+      create: true,
+      apply: (temp) => {
+        const dag = day ? dayLabel(day, vandaag).toLowerCase() : null;
+        showToast(dag ? t("invoer.paletTodoDag", { dag }) : t("invoer.paletTodoMijnDag"), { action: { label: t("palet.openen"), run: () => openItem(temp) } });
+      },
+      send: () => quickAddMyWork(text.trim(), undefined, false, { myDay: vandaag }),
+      failure: (r) => !r.ok && r.error,
+      idOf: (r) => (r.ok ? r.id : ""),
+      commit: () => announceRowsChanged(),
+      revert: () => {},
+    });
   };
 
-  const addTodo = async (text: string) => {
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try {
-      // Zonder datum op Mijn dag, net als de invoer op Mijn werk (besluit 42); de dag van de browser.
-      const d = new Date();
-      const vandaag = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      const r = await quickAddMyWork(text.trim(), undefined, false, { myDay: vandaag });
-      if (!r.ok) {
-        showToast(r.error, { error: true });
-        setBusy(false);
-        return;
-      }
-      // Dezelfde ontleding als Mijn werk (MW-17): "12 dec" en "!!" worden herkend; de melding zegt op welke dag.
-      const dag = r.day ? dayLabel(r.day, r.today).toLowerCase() : null;
-      showToast(dag ? t("invoer.paletTodoDag", { dag }) : r.planned ? t("invoer.paletTodoMijnDag") : t("palet.todoGemaakt"), { action: { label: t("palet.openen"), run: () => openItem(r.id) } });
-      done();
-    } catch {
-      showToast(t("palet.mislukt"), { error: true });
-      setBusy(false);
-    }
+  const addNote = (text: string) => {
+    if (!text.trim()) return;
+    setOpen(false);
+    router.prefetch("/notities");
+    void opslaan({
+      apply: () => {},
+      send: () => quickAddNoteAction(text.trim()),
+      // De notitie opent zodra hij er is; het palet zit dan al lang niet meer in de weg.
+      commit: (r) => router.push(r.url),
+      revert: () => {},
+    });
   };
 
-  const addNote = async (text: string) => {
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try {
-      const r = await quickAddNoteAction(text.trim());
-      done();
-      router.push(r.url);
-    } catch {
-      showToast(t("palet.mislukt"), { error: true });
-      setBusy(false);
-    }
-  };
-
-  const addItem = async (board: { id: string; title: string }, text: string) => {
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try {
-      const row = await addDatabaseRow(board.id, { title: text.trim() });
-      done();
-      showToast(t("palet.itemGemaakt", { bord: board.title }));
-      openItem(row.id);
-    } catch {
-      showToast(t("palet.itemMislukt", { bord: board.title }), { error: true });
-      setBusy(false);
-    }
+  const addItem = (board: { id: string; title: string }, text: string) => {
+    if (!text.trim()) return;
+    setOpen(false);
+    void opslaan({
+      create: true,
+      // Het paneel van het nieuwe item staat meteen open; het laadt zodra het echte id er is.
+      apply: (temp) => {
+        showToast(t("palet.itemGemaakt", { bord: board.title }));
+        openItem(temp);
+      },
+      send: () =>
+        addDatabaseRow(board.id, { title: text.trim() }).then(
+          (row) => ({ ok: true as const, id: row.id }),
+          (e) => (isNetworkError(e) ? Promise.reject(e) : { ok: false as const, error: t("palet.itemMislukt", { bord: board.title }) }),
+        ),
+      failure: (r) => !r.ok && r.error,
+      idOf: (r) => (r.ok ? r.id : ""),
+      // Staat dat bord open, dan komt het item er ook in.
+      commit: () => announceRowsChanged(),
+      revert: () => {},
+    });
   };
 
   const items = useMemo((): Item[] => {
@@ -258,7 +269,7 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
     const recentItems = recent.map((b) => ({ group: "recent" as const, key: `r-${b.id}`, label: b.title || "Naamloos", icon: <Kanban aria-hidden />, href: `/p/${b.id}` }));
     return q ? [...found, ...goto, ...make] : [...recentItems, ...make, ...goto];
     // eslint-disable-next-line react-hooks/exhaustive-deps -- de acties lezen de laatste stand bij het kiezen
-  }, [hits, query, mode, boards, busy, recent]);
+  }, [hits, query, mode, boards, recent]);
 
   // Komen er treffers van de server bij, dan blijft dezelfde regel gekozen en niet hetzelfde regelnummer (NAV-6).
   const anchor = useRef<{ items: Item[]; q: string; key?: string }>({ items: [], q: "" });
@@ -327,7 +338,6 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
             aria-expanded="true"
             aria-controls="palette-list"
             aria-activedescendant={items[active] ? `pal-${items[active].key}` : undefined}
-            disabled={busy}
             onKeyDown={(e) => {
               if (e.key === "Escape") setOpen(false);
               else if (e.key === "Backspace" && !query && mode.kind !== "search") { e.preventDefault(); enter({ kind: "search" }); }
@@ -336,7 +346,7 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
               else if (e.key === "Enter") { e.preventDefault(); go(items[active]); }
             }}
           />
-          {(pending || busy) && <span className="palette-spinner" aria-hidden />}
+          {pending && <span className="palette-spinner" aria-hidden />}
           <kbd>Esc</kbd>
         </div>
         <ul className="palette-list" id="palette-list" role="listbox">
