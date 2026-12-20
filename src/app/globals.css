@@ -3725,6 +3725,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .archive-filter:disabled { opacity: .6; }
 .archive-period { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .archive-period .icon-btn svg { width: 16px; height: 16px; }
+.search-empty { margin-top: 16px; }
 .archive-empty { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .archive-empty svg { width: 18px; height: 18px; flex: none; }
 .archive-bulk { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--info-soft); font-size: 13.5px; font-weight: 500; }

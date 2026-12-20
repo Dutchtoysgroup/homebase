@@ -51,15 +51,18 @@ export function ArchiveList({
   me,
   single = false,
   onChanged,
+  initialQuery = "",
 }: {
   entries: ArchiveEntry[];
   boards: ArchiveBoardInfo[];
   me: string;
   single?: boolean;
   onChanged?: () => void;
+  /** Een zoekterm uit de adresbalk (?q=), bijvoorbeeld vanuit Zoeken zonder treffers. */
+  initialQuery?: string;
 }) {
   const [entries, setEntries] = useState(initial);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQuery);
   const [kind, setKind] = useState<ArchiveKind | "">("");
   const [board, setBoard] = useState("");
   const [by, setBy] = useState("");
@@ -209,8 +212,10 @@ export function ArchiveList({
 
   if (!entries.length) {
     return (
+      // Lege staat (F2): wat hier komt en hoe het er komt.
       <p className="muted archive-empty">
-        <Archive aria-hidden /> {single ? t("archief.leegBord") : t("archief.leeg")}
+        <Archive aria-hidden /> {single ? t("archief.leegBord") : t("staat.archief.leeg")}
+        {!single && <WorkspaceLink href="/borden" className="btn small">{t("staat.archief.naarBorden")}</WorkspaceLink>}
       </p>
     );
   }

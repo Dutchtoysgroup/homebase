@@ -1878,6 +1878,11 @@ const nl = {
   "staat.notities.toegewezenLeeg": "Niets aan jou toegewezen. Items op borden waarin jij als persoon staat, komen hier vanzelf.",
   "staat.notities.gedeeldLeeg": "Nog niets met je gedeeld. Deelt een collega een notitie of to-do met je, dan staat die hier.",
   "staat.notities.alleenBekijken": "Hier staat nog niets. Deze lijst kun je alleen bekijken.",
+  "staat.zoeken.start": "Zoek in de titels en tekst van alle pagina's, items, notities en to-do's die jij kunt zien.",
+  "staat.zoeken.archiefUitleg": "Gearchiveerd werk staat niet in de zoekresultaten.",
+  "staat.zoeken.inArchief": "Zoeken in het archief",
+  "staat.archief.naarBorden": "Naar de borden",
+  "staat.archief.leeg": "Er staat nog niets in het archief. Wat je op een bord archiveert (een item, een groep of een heel bord), komt hier en zet je hier ook weer terug.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

@@ -6,8 +6,9 @@ import { t } from "@/lib/teksten";
 export const metadata = { title: "Archief" };
 
 /** Het archief (1.60, overzicht in 1.64), zoals in Monday: gearchiveerde items, groepen en borden, met Terugzetten. */
-export default async function ArchivePage() {
+export default async function ArchivePage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const user = await requireUser();
+  const q = ((await searchParams).q ?? "").slice(0, 200);
   const { entries, boards, me } = await listArchive(user);
   return (
     <article className="page page-plain page-full archive-page">
@@ -15,7 +16,7 @@ export default async function ArchivePage() {
         <h1>{t("archief.titel")}</h1>
         <p className="muted">{t("archief.overzichtUitleg")}</p>
       </header>
-      <ArchiveList entries={entries} boards={boards} me={me} />
+      <ArchiveList entries={entries} boards={boards} me={me} initialQuery={q} />
     </article>
   );
 }
