@@ -12,6 +12,7 @@ import { notificationHref } from "@/lib/notification-text";
 import { announceNotificationsRead } from "@/lib/notification-events";
 import { openItem } from "@/components/ItemPanel";
 import { showToast } from "@/components/Toast";
+import { offerUndo } from "@/components/UndoLayer";
 import { Bone } from "@/components/Skeletons";
 import { t, type TekstKey } from "@/lib/teksten";
 import { InboxRij, isTerugzetten, regelTitel, type RijActies } from "./InboxRij";
@@ -22,7 +23,8 @@ import { actieVoor, metToets } from "./toetsen";
 /**
  * Inbox naar nul (Labs-flag `inbox-naar-nul`, docs/ux-visie.md 4.1). Eén regel per item; afhandelen, later,
  * antwoorden in de regel en openen in het zijpaneel, met de muis (knoppen en menu ⋯) en met één toets. Alles direct
- * (optimistisch) en terug te draaien met Ongedaan maken of Ctrl+Z; mislukt de server, dan komt de regel terug.
+ * (optimistisch) en terug te draaien met Ongedaan maken of Ctrl+Z (de stapel van de hele app, src/lib/undo-stack.ts);
+ * mislukt de server, dan komt de regel terug.
  *
  * Focus: er is altijd één actieve regel (roving tabindex in een grid). Na afhandelen gaat hij naar de volgende, of
  * de vorige als het de laatste was; is de lijst leeg, dan naar de kop van de nul-staat. Nooit naar de pagina zelf.
@@ -48,8 +50,8 @@ const LEEG: Record<InboxWeergave, TekstKey> = {
 
 /** Een stap die terug kan: meldingen terugzetten, of "Ik pak het op" terugdraaien. */
 type Stap =
-  | { id: number; soort: "standen"; standen: MeldingStand[]; regel: InboxRegel; index: number; weergave: InboxWeergave; verdween: boolean }
-  | { id: number; soort: "pakOp"; regel: InboxRegel; propId: string; voor: string[] };
+  | { soort: "standen"; standen: MeldingStand[]; regel: InboxRegel; index: number; weergave: InboxWeergave; verdween: boolean }
+  | { soort: "pakOp"; regel: InboxRegel; propId: string; voor: string[] };
 
 const SESSIE = "hb-inbox-nul";
 const VERDWIJN_MS = 170;
@@ -115,8 +117,6 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
   const [vandaag, setVandaag] = useState<number | null>(vandaagStart);
   const [ladenMeer, setLadenMeer] = useState(false);
   const [focusVraag, setFocusVraag] = useState(0);
-  const stapels = useRef<Stap[]>([]);
-  const stapSeq = useRef(0);
   const rijen = useRef(new Map<string, HTMLDivElement>());
   const leegKop = useRef<HTMLHeadingElement>(null);
   const lijstRef = useRef<HTMLDivElement>(null);
@@ -340,12 +340,12 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     ga(regel.key);
   };
 
+  /** Een stap terugdraaien. Lukt het niet, dan een fout: de laag zet de stap terug en biedt "Opnieuw". */
   const ongedaan = async (s: Stap) => {
-    stapels.current = stapels.current.filter((x) => x.id !== s.id);
     if (s.soort === "pakOp") {
       const r = await zetPersonenTerugAction(s.regel.pageId!, s.propId, s.voor);
-      if (!r.ok) return showToast(t("inboxNul.nietOpgeslagen"), { error: true, action: { label: t("inboxNul.opnieuw"), run: () => void ongedaan(s) } });
-      return showToast(t("inboxNul.teruggezet"));
+      if (!r.ok) throw new Error(r.error);
+      return;
     }
     if (s.weergave === weergave) {
       if (s.verdween) zetTerug(s.regel, s.index);
@@ -355,11 +355,23 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
       }
     }
     const r = await herstelAction(s.standen);
-    if (!r.ok) return showToast(t("inboxNul.nietOpgeslagen"), { error: true, action: { label: t("inboxNul.opnieuw"), run: () => void ongedaan(s) } });
+    if (!r.ok) throw new Error(r.error);
     setTellers(r.tellers);
     announceNotificationsRead(1);
-    showToast(t("inboxNul.teruggezet"));
   };
+  /**
+   * Een stap op de stapel van de hele app, met de melding en de knop Ongedaan maken. Ook na weggaan van de Inbox:
+   * terugzetten gaat via de server; staat de Inbox open, dan komt de regel ook weer in beeld.
+   */
+  const bied = (tekst: string, s: Stap) =>
+    offerUndo(tekst, {
+      label: t("inboxNul.teruggezet"),
+      scope: "inbox-nul",
+      run: async () => {
+        await ongedaanRef.current(s);
+        return { restored: 1, skipped: 0 };
+      },
+    });
 
   /**
    * Eén wijziging aan een regel: meteen in beeld, de server volgt. Mislukt het, dan komt de regel terug met
@@ -389,9 +401,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     }
     setTellers(r.tellers);
     announceNotificationsRead(r.standen.length || 1);
-    const s: Stap = { id: ++stapSeq.current, soort: "standen", standen: r.standen, regel, index, weergave, verdween: opts.verdwijnt };
-    stapels.current = [...stapels.current.slice(-19), s];
-    showToast(opts.tekst, { action: { label: t("inboxNul.ongedaan"), run: () => void ongedaan(s) } });
+    bied(opts.tekst, { soort: "standen", standen: r.standen, regel, index, weergave, verdween: opts.verdwijnt });
     return true;
   };
 
@@ -454,14 +464,22 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     }, minderBeweging() ? 0 : VERDWIJN_MS);
     setTellers(r.tellers);
     announceNotificationsRead(r.standen.length || 1);
-    const herstel = async () => {
-      setRegels(voor);
-      ga(voor[0]?.key ?? null);
-      const h = await herstelAction(r.standen);
-      if (h.ok) setTellers(h.tellers);
-      else showToast(t("inboxNul.nietOpgeslagen"), { error: true });
-    };
-    showToast(t("inboxNul.allesAfgehandeld", { n: voor.length }), { action: { label: t("inboxNul.ongedaan"), run: () => void herstel() } });
+    const zichtbaarVoor = weergave;
+    offerUndo(t("inboxNul.allesAfgehandeld", { n: voor.length }), {
+      label: t("inboxNul.teruggezet"),
+      scope: "inbox-nul",
+      run: async () => {
+        if (weergaveRef.current === zichtbaarVoor) {
+          setRegels(voor);
+          ga(voor[0]?.key ?? null);
+        }
+        const h = await herstelAction(r.standen);
+        if (!h.ok) throw new Error(h.error);
+        setTellers(h.tellers);
+        announceNotificationsRead(1);
+        return { restored: voor.length, skipped: 0 };
+      },
+    });
   };
 
   const openen = (regel: InboxRegel) => {
@@ -519,9 +537,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     concepten.current.delete(regel.key);
     setTellers(af.tellers);
     announceNotificationsRead(af.standen.length || 1);
-    const s: Stap = { id: ++stapSeq.current, soort: "standen", standen: af.standen, regel, index, weergave, verdween: verdwijnt };
-    stapels.current = [...stapels.current.slice(-19), s];
-    showToast(t("inboxNul.verstuurd"), { action: { label: t("inboxNul.ongedaan"), run: () => void ongedaan(s) } });
+    bied(t("inboxNul.verstuurd"), { soort: "standen", standen: af.standen, regel, index, weergave, verdween: verdwijnt });
   };
 
   const pakOp = async (regel: InboxRegel) => {
@@ -529,9 +545,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     const r = await pakOpAction(regel.pageId).catch(() => ({ ok: false as const, error: t("inboxNul.nietOpgeslagen") }));
     if (!r.ok) return showToast(r.error, { error: true });
     if (r.al) return showToast(t("inboxNul.pakOp.al", { kolom: r.kolom }));
-    const s: Stap = { id: ++stapSeq.current, soort: "pakOp", regel, propId: r.propId, voor: r.voor };
-    stapels.current = [...stapels.current.slice(-19), s];
-    showToast(t("inboxNul.pakOp.gedaan", { kolom: r.kolom }), { action: { label: t("inboxNul.ongedaan"), run: () => void ongedaan(s) } });
+    bied(t("inboxNul.pakOp.gedaan", { kolom: r.kolom }), { soort: "pakOp", regel, propId: r.propId, voor: r.voor });
   };
 
   const bewaren = async (regel: InboxRegel) => {
@@ -590,7 +604,8 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
       const doel = e.target as HTMLElement | null;
       if (doel?.closest("input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu'], .item-panel")) return;
       const actie = actieVoor(e);
-      if (!actie) return;
+      // Ctrl+Z hoort bij de laag van de hele app (src/components/UndoLayer.tsx): je laatste stap, waar die ook was.
+      if (!actie || actie === "ongedaan") return;
       // Een knop in de regel zelf: Enter en Spatie zijn voor die knop.
       if ((e.key === "Enter" || e.key === " ") && doel?.closest("button, a")) return;
       const regel = s.regels.find((r) => r.key === s.actief) ?? null;
@@ -616,12 +631,6 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
         case "zoeken":
           if (s.weergave !== "done") await kiesTabRef.current("done");
           return zoekVeld.current?.focus();
-        case "ongedaan": {
-          const laatsteStap = stapels.current.at(-1);
-          if (laatsteStap) await ongedaanRef.current(laatsteStap);
-          else showToast(t("inboxNul.nietsTerug"));
-          return;
-        }
       }
       if (!regel) return;
       switch (actie) {
@@ -648,6 +657,8 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
   kiesTabRef.current = kiesTab;
   const ongedaanRef = useRef(ongedaan);
   ongedaanRef.current = ongedaan;
+  const weergaveRef = useRef(weergave);
+  weergaveRef.current = weergave;
 
   // --- Weergave -------------------------------------------------------------------------------
 
