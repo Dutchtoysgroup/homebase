@@ -240,17 +240,44 @@ export function NewFolderButton({ onCreate }: { onCreate: (name: string) => void
   );
 }
 
-/** Titel van de notitie of taak: opslaan bij verlaten of Enter (dan door naar de tekst). */
+/**
+ * Titel van de notitie of taak. Opslaan gebeurt al tijdens het typen, na een korte pauze (NT-10, F6): herladen of het
+ * venster sluiten laat dan geen "Naamloos" meer achter. Verlaten of Enter (dan door naar de tekst) slaat meteen op.
+ */
+const TITLE_PAUSE_MS = 600;
 export function NoteTitle({ title: initial, editable, autoFocus, done, onSave, onEnter }: { title: string; editable: boolean; autoFocus: boolean; done?: boolean; onSave: (title: string) => void; onEnter: () => void }) {
   const [title, setTitle] = useState(initial);
   const focused = useRef(false);
   useEffect(() => {
     if (!focused.current) setTitle(initial);
   }, [initial]);
+  // Wat het laatst is opgeslagen (of binnenkwam), zodat dezelfde titel niet twee keer gaat.
+  const saved = useRef(initial);
+  useEffect(() => {
+    if (!focused.current) saved.current = initial;
+  }, [initial]);
+  const latest = useRef({ title, onSave });
+  latest.current = { title, onSave };
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const save = () => {
-    const t = title.trim();
-    if (t !== initial) onSave(t);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const t = latest.current.title.trim();
+    if (t === saved.current) return;
+    saved.current = t;
+    latest.current.onSave(t);
   };
+  // Wisselen van notitie of het scherm sluiten terwijl de pauze nog loopt: toch opslaan.
+  useEffect(() => () => {
+    if (timer.current) save();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- alleen bij weggaan
+  }, []);
+  useEffect(() => {
+    const flush = () => timer.current && save();
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- save leest de laatste stand via refs
+  }, []);
   if (!editable) return <h1 className={"tt-title" + (done ? " done" : "")}>{initial || "Naamloos"}</h1>;
   return (
     <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
@@ -260,7 +287,12 @@ export function NoteTitle({ title: initial, editable, autoFocus, done, onSave, o
       placeholder="Titel"
       aria-label="Titel"
       onFocus={() => (focused.current = true)}
-      onChange={(e) => setTitle(e.target.value)}
+      onChange={(e) => {
+        setTitle(e.target.value);
+        latest.current.title = e.target.value;
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(save, TITLE_PAUSE_MS);
+      }}
       onBlur={() => {
         focused.current = false;
         save();
