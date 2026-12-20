@@ -50,91 +50,129 @@ export const NoteEntry = memo(function NoteEntry({
   text, today, timestamp, opt, sourceTitle, kids, parent, labelOptions, currentLabel, itemTitle,
 }: EntryProps) {
   const brief = compact && !active && !dragging && !justDone && !menuOpen;
-  const contents = brief ? [i.title || t("item.naamloos"), text, opt?.name, i.tag?.name].filter(Boolean).join(" · ") : (
+  const title = i.title || t("item.naamloos");
+  // Het datumvak is voor de deadline van een to-do; bij een notitie staat wanneer hij bewerkt (of gemaakt) is vooraan
+  // in de regel eronder, zodat de titel de ruimte houdt.
+  const due = i.kind === "task" ? <DueLabel due={i.due} today={today} done={i.done} className={card ? undefined : "rij-datum-plek"} /> : null;
+  const stamp = i.kind === "task" ? null : <span className="tt-note-date">{noteDate(timestamp, { today })}</span>;
+  // Subtaken (#36): bij een hoofdtaak hoeveel er af zijn; bij een losse subtaak (Vandaag, 7 dagen) de hoofdtaak.
+  const done = kids?.filter((k) => k.done).length ?? 0;
+  const chips = [
+    kids?.length ? (
+      <span key="kids" className={"tt-meta-chip tt-sub-progress" + (done === kids.length ? " all" : "")} title={t("subtaken.voortgang", { af: done, totaal: kids.length })}>
+        <ListChecks aria-hidden className="tt-meta-icon" />
+        {done}/{kids.length}
+      </span>
+    ) : parent ? (
+      <span key="parent" className="tt-meta-chip tt-for-item" title={t("subtaken.hoortBij", { titel: parent.title || t("item.naamloos") })}>
+        <CornerDownRight aria-hidden className="tt-meta-icon" />
+        {parent.title || t("item.naamloos")}
+      </span>
+    ) : null,
+    i.repeat && !i.done && (
+      <span key="repeat" className="tt-meta-chip" title={repeatLabel(i.repeat, i.due)}>
+        <RepeatIcon aria-label={t("notities.herhaalt")} className="tt-meta-icon" />
+      </span>
+    ),
+    i.reminder && !i.done && (
+      <span key="reminder" className="tt-meta-chip" title={t("notities.herinneringOp", { datum: reminderLabel(i.reminder, today) })}>
+        <Bell aria-label={t("notities.herinnering")} className="tt-meta-icon" />
+      </span>
+    ),
+    opt && (
+      <span key="opt" className="tt-meta-chip">
+        <span className={`tt-dot c-${opt.color}`} aria-hidden />
+        {opt.name}
+      </span>
+    ),
+    ...(i.labels ?? []).map((id) => {
+      const l = labelOptions.find((o) => o.id === id);
+      return l && l.id !== currentLabel ? (
+        <span key={`label-${id}`} className="tt-meta-chip tt-label-chip">
+          <span className={`tt-dot c-${l.color}`} aria-hidden />#{l.name}
+        </span>
+      ) : null;
+    }),
+    sourceTitle && (
+      <span key="source" className="tt-meta-chip">
+        <SquareCheckBig aria-hidden className="tt-meta-icon" />
+        {sourceTitle}
+      </span>
+    ),
+    itemTitle !== undefined && (
+      <span key="item" className="tt-meta-chip tt-for-item" title={t("notities.bijItem", { titel: itemTitle })}>
+        <CornerDownRight aria-hidden className="tt-meta-icon" />
+        {itemTitle}
+      </span>
+    ),
+    i.source === "shared" ? (
+      <span key="tag" className="tt-meta-chip" title={t("notities.metJeGedeeld")}>
+        <Share2 aria-hidden className="tt-meta-icon" />
+        {i.tag?.name}
+      </span>
+    ) : (
+      i.tag && (
+        <span key="tag" className="tt-meta-chip">
+          <span className={`tt-dot c-${i.tag.color}`} aria-hidden />
+          {i.tag.name}
+        </span>
+      )
+    ),
+    i.sharedWith?.length ? (
+      <span key="with" className="tt-meta-chip" title={t("delen.gedeeld", { naam: i.sharedWith.join(", ") })}>
+        <Share2 aria-hidden className="tt-meta-icon" />
+        {t("notities.met", { wie: i.sharedWith.length === 1 ? i.sharedWith[0]!.split(/\s+/)[0]! : i.sharedWith.length })}
+      </span>
+    ) : null,
+  ].filter(Boolean);
+  const check = i.kind === "task" && (
+    <CheckButton className={card ? undefined : "rij-vink"} done={i.done} pop={justDone} priority={i.priority} disabled={!editable} onToggle={() => actions.current.toggleDone(i)} label={i.done ? t("notities.heropenen") : t("notities.afvinken")} />
+  );
+  const marks = (
+    <>
+      {i.kind === "note" && i.priority > 0 && <Flag aria-label={t("notities.prioriteit", { waarde: PRIORITY_NAMES[i.priority].toLowerCase() })} className={`tt-flag p-${i.priority}`} />}
+      {i.pinned && <Pin aria-label={t("notities.vastgezet")} className="tt-pin-mark" />}
+    </>
+  );
+  // Kaart in de kolommen: de datum vooraan in de regel eronder. In de lijst (F1): een rij met de datum rechts, op
+  // dezelfde plek in elke rij. Ver buiten beeld (brief) hetzelfde raster met alleen tekst, dus even hoog.
+  const contents = card ? (
     <>
       <span className="tt-note-title">
-        {i.kind === "task" && <CheckButton done={i.done} pop={justDone} priority={i.priority} disabled={!editable} onToggle={() => actions.current.toggleDone(i)} label={i.done ? t("notities.heropenen") : t("notities.afvinken")} />}
-        <span className={i.kind === "task" && i.done ? "done" : undefined}>{i.title || t("item.naamloos")}</span>
-        {i.kind === "note" && i.priority > 0 && <Flag aria-label={t("notities.prioriteit", { waarde: PRIORITY_NAMES[i.priority].toLowerCase() })} className={`tt-flag p-${i.priority}`} />}
-        {i.pinned && <Pin aria-label={t("notities.vastgezet")} className="tt-pin-mark" />}
+        {check}
+        <span className={i.kind === "task" && i.done ? "done" : undefined}>{title}</span>
+        {marks}
       </span>
       {text && <span className="tt-note-preview">{text}</span>}
       <span className="tt-note-meta">
-        {i.kind === "task" ? <DueLabel due={i.due} today={today} done={i.done} /> : noteDate(timestamp)}
-        {(() => {
-          // Subtaken (#36): bij een hoofdtaak hoeveel er af zijn; bij een losse subtaak (Vandaag, 7 dagen) de hoofdtaak.
-          if (kids?.length) {
-            const done = kids.filter((k) => k.done).length;
-            return (
-              <span className={"tt-meta-chip tt-sub-progress" + (done === kids.length ? " all" : "")} title={t("subtaken.voortgang", { af: done, totaal: kids.length })}>
-                <ListChecks aria-hidden className="tt-meta-icon" />
-                {done}/{kids.length}
-              </span>
-            );
-          }
-          return parent ? (
-            <span className="tt-meta-chip tt-for-item" title={t("subtaken.hoortBij", { titel: parent.title || t("item.naamloos") })}>
-              <CornerDownRight aria-hidden className="tt-meta-icon" />
-              {parent.title || t("item.naamloos")}
-            </span>
-          ) : null;
-        })()}
-        {i.repeat && !i.done && (
-          <span className="tt-meta-chip" title={repeatLabel(i.repeat, i.due)}>
-            <RepeatIcon aria-label={t("notities.herhaalt")} className="tt-meta-icon" />
-          </span>
-        )}
-        {i.reminder && !i.done && (
-          <span className="tt-meta-chip" title={t("notities.herinneringOp", { datum: reminderLabel(i.reminder, today) })}>
-            <Bell aria-label={t("notities.herinnering")} className="tt-meta-icon" />
-          </span>
-        )}
-        {opt && (
-          <span className="tt-meta-chip">
-            <span className={`tt-dot c-${opt.color}`} aria-hidden />
-            {opt.name}
-          </span>
-        )}
-        {i.labels?.map((id) => {
-          const l = labelOptions.find((o) => o.id === id);
-          return l && l.id !== currentLabel ? (
-            <span key={id} className="tt-meta-chip tt-label-chip">
-              <span className={`tt-dot c-${l.color}`} aria-hidden />#{l.name}
-            </span>
-          ) : null;
-        })}
-        {sourceTitle && (
-          <span className="tt-meta-chip">
-            <SquareCheckBig aria-hidden className="tt-meta-icon" />
-            {sourceTitle}
-          </span>
-        )}
-        {itemTitle !== undefined && (
-          <span className="tt-meta-chip tt-for-item" title={t("notities.bijItem", { titel: itemTitle })}>
-            <CornerDownRight aria-hidden className="tt-meta-icon" />
-            {itemTitle}
-          </span>
-        )}
-        {i.source === "shared" ? (
-          <span className="tt-meta-chip" title={t("notities.metJeGedeeld")}>
-            <Share2 aria-hidden className="tt-meta-icon" />
-            {i.tag?.name}
-          </span>
-        ) : (
-          i.tag && (
-            <span className="tt-meta-chip">
-              <span className={`tt-dot c-${i.tag.color}`} aria-hidden />
-              {i.tag.name}
-            </span>
-          )
-        )}
-        {i.sharedWith?.length ? (
-          <span className="tt-meta-chip" title={t("delen.gedeeld", { naam: i.sharedWith.join(", ") })}>
-            <Share2 aria-hidden className="tt-meta-icon" />
-            {t("notities.met", { wie: i.sharedWith.length === 1 ? i.sharedWith[0]!.split(/\s+/)[0]! : i.sharedWith.length })}
-          </span>
-        ) : null}
+        {due ?? stamp}
+        {chips}
       </span>
+    </>
+  ) : brief ? (
+    <>
+      {i.kind === "task" && <span className="tt-check rij-vink" aria-hidden />}
+      <span className="rij-hoofd">
+        <span className="tt-note-title">
+          <span>{title}</span>
+        </span>
+        {text && <span className="tt-note-preview">{text}</span>}
+        {(stamp || chips.length > 0) && <span className="tt-note-meta">{[stamp && noteDate(timestamp, { today }), opt?.name, i.tag?.name, sourceTitle, itemTitle, parent?.title].filter(Boolean).join(" · ") || "\u00a0"}</span>}
+      </span>
+      {due}
+    </>
+  ) : (
+    <>
+      {check}
+      <span className="rij-hoofd">
+        <span className="tt-note-title">
+          <span className={i.kind === "task" && i.done ? "done" : undefined}>{title}</span>
+          {marks}
+        </span>
+        {text && <span className="tt-note-preview">{text}</span>}
+        {(stamp || chips.length > 0) && <span className="tt-note-meta">{stamp}{chips}</span>}
+      </span>
+      {due}
     </>
   );
   if (card) return contents;
@@ -142,7 +180,7 @@ export const NoteEntry = memo(function NoteEntry({
     return (
       <li>
         {/* In de editor komt een klik op een gewone link niet aan; daarom zelf navigeren. */}
-        <a href={href} className={"tt-note" + (i.kind === "task" ? " task" : "")} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (e.preventDefault(), actions.current.openWidget(href))}>
+        <a href={href} className={"tt-note rij" + (i.kind === "task" ? " task" : "")} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (e.preventDefault(), actions.current.openWidget(href))}>
           {contents}
         </a>
       </li>
@@ -162,8 +200,8 @@ export const NoteEntry = memo(function NoteEntry({
         }}
         onDragEnd={() => actions.current.drag(null)}
         className={
-          "tt-note" +
-          (brief ? (text ? " tt-brief has-text" : " tt-brief") : "") +
+          "tt-note rij" +
+          (brief ? " tt-brief" : "") +
           (i.kind === "task" ? " task" : "") +
           (active ? " active" : "") +
           (justDone ? " just-done" : "") +
