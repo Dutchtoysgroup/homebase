@@ -6,7 +6,10 @@ import { History, RotateCcw, X } from "lucide-react";
 import { listVersionsAction, restoreVersionAction, versionContentAction } from "@/app/actions";
 import type { VersionList } from "@/lib/versions";
 import { useIsDark } from "./ThemeSync";
+import { t } from "@/lib/teksten";
+import { versionRestoreStep } from "@/lib/undo-steps";
 import { showToast } from "./Toast";
+import { offerUndo } from "./UndoLayer";
 
 /**
  * Paginageschiedenis, zoals in Notion: links de versies (nieuwste eerst), rechts een voorbeeld. Het voorbeeld staat in
@@ -88,15 +91,36 @@ function HistoryDialog({ pageId, onClose }: { pageId: string; onClose: () => voi
     };
   }, [selected]);
 
+  /**
+   * Besluit 47: geen vraag vooraf. Terugzetten bewaart eerst de huidige stand als versie; Ongedaan maken (melding en
+   * Ctrl+Z) zet die weer terug, zolang niemand de pagina intussen wijzigde.
+   */
   const restore = async () => {
     if (!selected || !list) return;
     const v = list.versions.find((x) => x.id === selected);
-    if (!v || !confirm(`De pagina terugzetten naar de versie van ${stamp(v.editedAt).toLowerCase()}? De huidige versie blijft in de geschiedenis staan.`)) return;
+    if (!v) return;
+    const known = new Set(list.versions.map((x) => x.id));
     setBusy(true);
     const r = await restoreVersionAction(selected);
+    if (!r.ok) {
+      setBusy(false);
+      return showToast(r.error, { error: true });
+    }
+    // De stand van vlak ervoor: de versie die er nu bij kwam.
+    const after = await listVersionsAction(pageId).catch(() => null);
     setBusy(false);
-    if (!r.ok) return showToast(r.error, { error: true });
-    showToast("Versie teruggezet.");
+    const saved = after?.ok ? after.versions.find((x) => !known.has(x.id) && x.restore) : undefined;
+    const text = t("ongedaan2.versie.teruggezet", { wanneer: stamp(v.editedAt).toLowerCase() });
+    if (after?.ok && saved) {
+      offerUndo(
+        text,
+        versionRestoreStep({ savedVersionId: saved.id, updatedAt: after.current.updatedAt }, {
+          current: () => listVersionsAction(pageId),
+          restore: restoreVersionAction,
+          after: () => router.refresh(),
+        }),
+      );
+    } else showToast(text);
     ref.current?.close();
     router.refresh();
   };
