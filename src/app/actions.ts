@@ -54,13 +54,14 @@ export async function acceptPrivacy() {
 
 // --- Pagina's -------------------------------------------------------------------------------
 
-export async function newPage(form: FormData) {
+/** Nieuwe pagina zonder doorverwijzing (F6): de knop zet hem meteen in de zijbalk en opent hem met het id dat hier terugkomt. */
+export async function createPageAction(target: { spaceId?: string | null; parentId?: string | null }) {
   const user = await requireUser();
-  const parentId = form.get("parentId") ? id.parse(str(form, "parentId")) : null;
-  const spaceId = form.get("spaceId") ? id.parse(str(form, "spaceId")) : undefined;
+  const parentId = target.parentId ? id.parse(target.parentId) : null;
+  const spaceId = target.spaceId ? id.parse(target.spaceId) : undefined;
   const page = await access.createPage(user, { parentId, spaceId });
   revalidatePath("/", "layout");
-  redirect(`/p/${page.id}`);
+  return { id: page.id };
 }
 
 export async function saveTitle(pageId: string, title: string) {
