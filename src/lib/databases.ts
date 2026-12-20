@@ -225,7 +225,10 @@ function protectedTargets(rules: BoardRule[]) {
 /** Automatiseringen van een bord laten reageren op een wijziging. Mag de wijziging zelf nooit laten mislukken. */
 async function fireItemEvent(user: CurrentUser, boardId: string, rowId: string, event: import("./automation-model").ItemEvent) {
   try {
-    await (await import("./automations")).onItemEvent({ boardId, rowId, actor: user, event });
+    // Wat een automatisering daarop doet, hoort niet bij de bulkactie (besluit 13): "Alles terugdraaien" draait alleen
+    // terug wat je zelf deed, net als Ongedaan maken in de browser.
+    const { outsideActivityBatch } = await import("./activity-batch");
+    await outsideActivityBatch(async () => (await import("./automations")).onItemEvent({ boardId, rowId, actor: user, event }));
   } catch (e) {
     console.error("Automatiseringen uitvoeren mislukt:", e);
   }

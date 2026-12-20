@@ -1,15 +1,16 @@
 import "server-only";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { itemActivity, pages, users } from "@/db/schema";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { canSeeRow } from "./board-model";
-import { firstOfType, isFinishedGroup, schemaForLevel, statusGroupOf, type Property, type Props } from "./db-model";
+import { firstOfType, isComputed, isFinishedGroup, schemaForLevel, statusGroupOf, type Property, type Props } from "./db-model";
 import type { StatusChange } from "./chart-model";
 import { COALESCE_MS, activitySentence, activityValue, fieldName, sameValue, type ActivityChange, type ActivityKind } from "./activity-model";
 import { t } from "./teksten";
+import { currentActivityBatch, withActivityBatch } from "./activity-batch";
 
 /**
  * Activiteitenlog (4.6). Vastleggen mag een wijziging nooit laten mislukken: fouten worden gelogd en genegeerd.
@@ -18,22 +19,24 @@ import { t } from "./teksten";
 
 export async function recordChanges(actor: Pick<CurrentUser, "id">, databaseId: string, rowId: string, changes: ActivityChange[], via?: string | null) {
   if (!changes.length) return;
+  const batchId = currentActivityBatch();
   try {
     const since = new Date(Date.now() - COALESCE_MS);
     for (const c of changes) {
-      // Dezelfde persoon, hetzelfde veld, net nog: die regel bijwerken in plaats van een nieuwe.
+      // Dezelfde persoon, hetzelfde veld, net nog (en in dezelfde bulkactie, of allebei los): die regel bijwerken in
+      // plaats van een nieuwe.
       const [last] = await db
         .select()
         .from(itemActivity)
         .where(and(eq(itemActivity.rowId, rowId), eq(itemActivity.kind, "updated"), eq(itemActivity.property, c.property), gt(itemActivity.at, since)))
         .orderBy(desc(itemActivity.at))
         .limit(1);
-      if (last && last.actorId === actor.id && (last.via ?? null) === (via ?? null)) {
+      if (last && last.actorId === actor.id && (last.via ?? null) === (via ?? null) && (last.batchId ?? null) === batchId) {
         if (sameValue(last.before as Props[string], c.after)) await db.delete(itemActivity).where(eq(itemActivity.id, last.id));
         else await db.update(itemActivity).set({ after: c.after, at: new Date() }).where(eq(itemActivity.id, last.id));
         continue;
       }
-      await db.insert(itemActivity).values({ databaseId, rowId, actorId: actor.id, kind: "updated", property: c.property, before: c.before, after: c.after, via: via ?? null });
+      await db.insert(itemActivity).values({ databaseId, rowId, actorId: actor.id, kind: "updated", property: c.property, before: c.before, after: c.after, via: via ?? null, batchId });
     }
   } catch (e) {
     console.error("Activiteit vastleggen mislukt", e);
@@ -42,7 +45,7 @@ export async function recordChanges(actor: Pick<CurrentUser, "id">, databaseId: 
 
 export async function recordEvent(actor: Pick<CurrentUser, "id">, databaseId: string, rowId: string, kind: Exclude<ActivityKind, "updated">, via?: string | null) {
   try {
-    await db.insert(itemActivity).values({ databaseId, rowId, actorId: actor.id, kind, via: via ?? null });
+    await db.insert(itemActivity).values({ databaseId, rowId, actorId: actor.id, kind, via: via ?? null, batchId: currentActivityBatch() });
   } catch (e) {
     console.error("Activiteit vastleggen mislukt", e);
   }
@@ -62,6 +65,13 @@ export interface ActivityEntry {
   sentence: string;
   /** Kun je deze wijziging terugzetten (een gewijzigd veld dat je mag aanpassen)? */
   canRevert: boolean;
+  /**
+   * Besluit 13: regels met hetzelfde kenmerk horen bij één bulkactie (bulk aanpassen, archiveren of verwijderen,
+   * plakken, een item met subitems). Leeg = een losse wijziging.
+   */
+  batchId: string | null;
+  /** Kun je de hele bulkactie in één keer terugdraaien (revert_activity met batchId)? Per item kijkt de server nog. */
+  canRevertBatch: boolean;
 }
 
 async function names(ids: string[]): Promise<Record<string, string>> {
@@ -122,6 +132,8 @@ export async function listActivity(user: CurrentUser, by: { rowId?: string; data
       via: a.via,
       sentence: activitySentence({ kind, actorName, field, from, to, via: a.via }),
       canRevert,
+      batchId: a.batchId ?? null,
+      canRevertBatch: Boolean(a.batchId) && editable,
     };
   });
 }
@@ -146,6 +158,230 @@ export async function revertActivity(user: CurrentUser, activityId: string) {
   if (a.property === "title") await updateRow(user, a.rowId, { title: typeof before === "string" ? before : "" }, { via: "terugzetten" });
   else await updateRow(user, a.rowId, { props: { [a.property]: before } }, { via: "terugzetten" });
   return { rowId: a.rowId };
+}
+
+/** Waarom een regel van een bulkactie niet terugging. */
+export type BatchRevertReason = "gewijzigd" | "geenRecht" | "weg" | "kanNiet" | "alTerug";
+
+/** Eén regel uit het antwoord van revertActivityBatch: een veld of een heel item. */
+export interface BatchRevertLine {
+  rowId: string;
+  rowTitle: string;
+  /** De naam van het veld, of leeg bij een heel item (verwijderd, gemaakt of teruggezet). */
+  field: string;
+  /** Wat de bulkactie deed: updated (een veld), deleted, created of restored (een heel item). */
+  kind: ActivityKind;
+  /** Alleen als het niet terugging: waarom. */
+  reason?: BatchRevertReason;
+  /** Bij "gewijzigd": wie het veld daarna wijzigde en wanneer (ISO). */
+  changedBy?: string;
+  changedAt?: string;
+  /** De regel in gewone taal. */
+  sentence: string;
+}
+
+export interface BatchRevertResult {
+  batchId: string;
+  /** Het kenmerk van het terugdraaien zelf (dat kan ook weer in één stap terug). Leeg als er niets veranderde. */
+  revertBatchId: string | null;
+  /** Velden en items die terug zijn. */
+  restored: number;
+  /** Wat niet terug kon (intussen gewijzigd, geen recht, weg). "alTerug" telt niet mee. */
+  skipped: number;
+  reverted: BatchRevertLine[];
+  notReverted: BatchRevertLine[];
+}
+
+const shortWhen = (at: Date) => at.toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" });
+
+/**
+ * Besluit 13: een hele bulkactie (alles met hetzelfde `batch_id`) in één keer terugdraaien, ook na herladen en via de
+ * API. Met dezelfde rechten als zelf aanpassen: wie het bord niet mag bewerken, krijgt een fout; per item en kolom
+ * gelden de bordregels (wat niet mag, wordt overgeslagen). De conflictregel is die van de browser
+ * (src/lib/undo-model.ts, revertPatch): een veld gaat alleen terug als het nog is wat de bulkactie achterliet.
+ * Verwijderde items komen terug via restoreRow, items die de bulkactie maakte of terugzette gaan weer naar de
+ * prullenbak. Het terugdraaien is zelf ook een batch (`revertBatchId`).
+ */
+export async function revertActivityBatch(user: CurrentUser, batchId: string): Promise<BatchRevertResult> {
+  const entries = await db.select().from(itemActivity).where(eq(itemActivity.batchId, batchId)).orderBy(asc(itemActivity.at));
+  if (!entries.length) throw new AccessError(t("activiteit.batch.bestaatNiet"));
+  const { databaseScope, updateRow, deleteRow, restoreRow } = await import("./databases");
+  const { unarchiveRow, markArchived } = await import("./archive");
+  const scopes = new Map<string, Awaited<ReturnType<typeof databaseScope>>>();
+  for (const databaseId of new Set(entries.map((e) => e.databaseId))) {
+    const scope = await databaseScope(user, databaseId);
+    if (!can.edit(scope.level)) throw new AccessError(t("activiteit.batch.geenRecht"));
+    scopes.set(databaseId, scope);
+  }
+
+  // Per item: wat de bulkactie als eerste met het item deed (gemaakt, verwijderd, teruggezet) en per veld de waarde
+  // van vóór de bulkactie en wat hij achterliet.
+  type Field = { property: string; before: Props[string] | null; after: Props[string] | null; at: Date };
+  type Plan = { databaseId: string; event: Exclude<ActivityKind, "updated"> | null; fields: Map<string, Field>; last: Date };
+  const plans = new Map<string, Plan>();
+  for (const e of entries) {
+    const plan: Plan = plans.get(e.rowId) ?? { databaseId: e.databaseId, event: null, fields: new Map(), last: e.at };
+    plans.set(e.rowId, plan);
+    plan.last = e.at;
+    if (e.kind !== "updated") {
+      plan.event ??= e.kind as Plan["event"];
+      continue;
+    }
+    if (!e.property) continue;
+    const f = plan.fields.get(e.property);
+    if (f) Object.assign(f, { after: e.after, at: e.at });
+    else plan.fields.set(e.property, { property: e.property, before: (e.before ?? null) as Props[string] | null, after: (e.after ?? null) as Props[string] | null, at: e.at });
+  }
+
+  const rowIds = [...plans.keys()];
+  const rows = new Map(
+    (await db.select({ id: pages.id, title: pages.title, props: pages.props, deletedAt: pages.deletedAt }).from(pages).where(inArray(pages.id, rowIds))).map((r) => [r.id, r]),
+  );
+  const people = await names(peopleIn(entries));
+
+  /** De laatste wijziging aan dit veld ná de bulkactie, buiten de bulkactie: wie zette er iets anders in? */
+  const laterChange = async (rowId: string, property: string, since: Date) => {
+    const [later] = await db
+      .select({ actorId: itemActivity.actorId, at: itemActivity.at })
+      .from(itemActivity)
+      .where(
+        and(
+          eq(itemActivity.rowId, rowId),
+          eq(itemActivity.kind, "updated"),
+          eq(itemActivity.property, property),
+          gt(itemActivity.at, since),
+          or(isNull(itemActivity.batchId), ne(itemActivity.batchId, batchId)),
+        ),
+      )
+      .orderBy(desc(itemActivity.at))
+      .limit(1);
+    if (!later) return null;
+    const name = later.actorId ? (people[later.actorId] ?? (await names([later.actorId]))[later.actorId]) : undefined;
+    return { by: name || t("activiteit.iemand"), at: later.at };
+  };
+
+  const reverted: BatchRevertLine[] = [];
+  const notReverted: BatchRevertLine[] = [];
+  let touched = false;
+  const ordered = [...plans].sort((a, b) => b[1].last.getTime() - a[1].last.getTime());
+
+  const revertBatchId = await withActivityBatch(async (newBatch) => {
+    for (const [rowId, plan] of ordered) {
+      const { schema, perms } = scopes.get(plan.databaseId)!;
+      const row = rows.get(rowId);
+      const visible = Boolean(row) && canSeeRow(schema, perms, (row!.props as Props | null) ?? {});
+      const rowTitle = visible ? row!.title || "Naamloos" : t("activiteit.batch.verborgenItem");
+      // Een afgeschermde kolom noemen we niet bij naam.
+      const hiddenOr = (property: string) => (property !== "title" && perms.hiddenColumns.has(property) ? t("activiteit.batch.verborgenVeld") : fieldName(schema, property));
+      const line = (kind: ActivityKind, field: string, rest: Omit<BatchRevertLine, "rowId" | "rowTitle" | "kind" | "field">): BatchRevertLine => ({ rowId, rowTitle, field, kind, ...rest });
+      if (!row || !visible) {
+        notReverted.push(
+          line(plan.event ?? "updated", "", row ? { reason: "geenRecht", sentence: t("activiteit.batch.redenGeenRecht") } : { reason: "weg", sentence: t("activiteit.batch.redenWeg") }),
+        );
+        continue;
+      }
+
+      let exists = !row.deletedAt;
+      if (plan.event) {
+        // Vóór de bulkactie bestond het item als hij het verwijderde; niet als hij het maakte of terugzette.
+        const shouldExist = plan.event === "deleted";
+        if (shouldExist === exists) notReverted.push(line(plan.event, "", { reason: "alTerug", sentence: t("activiteit.batch.alTerug") }));
+        else {
+          try {
+            if (shouldExist) await restoreRow(user, rowId);
+            else await deleteRow(user, rowId);
+            exists = shouldExist;
+            touched = true;
+            reverted.push(line(plan.event, "", { sentence: shouldExist ? t("activiteit.batch.itemTerug") : t("activiteit.batch.itemWeg") }));
+          } catch (e) {
+            if (!(e instanceof AccessError)) throw e;
+            notReverted.push(line(plan.event, "", { reason: "geenRecht", sentence: t("activiteit.batch.redenGeenRecht") }));
+          }
+        }
+        // Gemaakt of teruggezet in de bulkactie: weer weg is genoeg, de velden doen er dan niet toe.
+        if (plan.event !== "deleted") continue;
+      }
+      if (!plan.fields.size) continue;
+      if (!exists) {
+        for (const f of plan.fields.values()) notReverted.push(line("updated", hiddenOr(f.property), { reason: "weg", sentence: t("activiteit.batch.redenWeg") }));
+        continue;
+      }
+
+      const [now] = await db.select({ title: pages.title, props: pages.props }).from(pages).where(eq(pages.id, rowId));
+      const current = (now?.props as Props | null) ?? {};
+      const gp = schema.board?.groupProperty;
+      const groups = gp ? (schema.properties.find((p) => p.id === gp)?.options ?? []) : [];
+      const inArchive = (v: unknown) => typeof v === "string" && groups.some((o) => o.id === v && o.archive);
+      const patch: { title?: string; props: Props } = { props: {} };
+      const lines: BatchRevertLine[] = [];
+      let unarchiveTo: string | null | undefined;
+      let rearchiveFrom: string | null | undefined;
+      for (const f of plan.fields.values()) {
+        const isTitle = f.property === "title";
+        const prop = isTitle ? null : schema.properties.find((p) => p.id === f.property);
+        if (!isTitle && perms.hiddenColumns.has(f.property)) {
+          notReverted.push(line("updated", t("activiteit.batch.verborgenVeld"), { reason: "geenRecht", sentence: t("activiteit.batch.redenGeenRecht") }));
+          continue;
+        }
+        const field = fieldName(schema, f.property);
+        if (!isTitle && (!prop || prop.type === "timeTracking" || isComputed(prop.type))) {
+          notReverted.push(line("updated", field, { reason: "kanNiet", sentence: t("activiteit.batch.redenKanNiet") }));
+          continue;
+        }
+        if (prop && perms.readOnlyColumns.has(prop.id)) {
+          notReverted.push(line("updated", field, { reason: "geenRecht", sentence: t("activiteit.batch.redenGeenRecht") }));
+          continue;
+        }
+        const value = isTitle ? now?.title || null : (current[f.property] ?? null);
+        if (!sameValue(value, f.after)) {
+          if (sameValue(value, f.before)) {
+            notReverted.push(line("updated", field, { reason: "alTerug", sentence: t("activiteit.batch.alTerug") }));
+            continue;
+          }
+          const later = await laterChange(rowId, f.property, f.at);
+          notReverted.push(
+            line("updated", field, {
+              reason: "gewijzigd",
+              ...(later ? { changedBy: later.by, changedAt: later.at.toISOString() } : {}),
+              sentence: later ? t("activiteit.batch.gewijzigdDoor", { wie: later.by, wanneer: shortWhen(later.at) }) : t("activiteit.batch.gewijzigd"),
+            }),
+          );
+          continue;
+        }
+        if (isTitle) patch.title = typeof f.before === "string" ? f.before : "";
+        else if (f.property === gp && inArchive(f.after) && !inArchive(f.before)) unarchiveTo = typeof f.before === "string" ? f.before : null;
+        else {
+          patch.props[f.property] = f.before;
+          if (f.property === gp && inArchive(f.before) && !inArchive(f.after)) rearchiveFrom = typeof f.after === "string" ? f.after : null;
+        }
+        lines.push(line("updated", field, { sentence: t("activiteit.batch.veldTerug", { veld: field, van: activityValue(schema, f.property, f.before, people) || t("activiteit.batch.leeg") }) }));
+      }
+      if (!lines.length) continue;
+      try {
+        // Uit het archief via de gewone route: dan verdwijnen ook wanneer, door wie en uit welke groep.
+        if (unarchiveTo !== undefined) await unarchiveRow(user, rowId, unarchiveTo);
+        if (patch.title !== undefined || Object.keys(patch.props).length) {
+          await updateRow(user, rowId, { ...(patch.title !== undefined ? { title: patch.title } : {}), props: patch.props }, { via: "terugzetten" });
+        }
+        if (rearchiveFrom !== undefined) await markArchived(rowId, user.id, rearchiveFrom);
+        touched = true;
+        reverted.push(...lines);
+      } catch (e) {
+        if (!(e instanceof AccessError)) throw e;
+        notReverted.push(...lines.map((l) => ({ ...l, reason: "geenRecht" as const, sentence: t("activiteit.batch.redenGeenRecht") })));
+      }
+    }
+    return newBatch;
+  });
+
+  return {
+    batchId,
+    revertBatchId: touched ? revertBatchId : null,
+    restored: reverted.length,
+    skipped: notReverted.filter((l) => l.reason !== "alTerug").length,
+    reverted,
+    notReverted,
+  };
 }
 
 /**

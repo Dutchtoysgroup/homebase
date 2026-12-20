@@ -1019,7 +1019,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_rows",
-    description: "Voeg veel items tegelijk toe (tot 200), bijvoorbeeld bij een overstap uit Notion of Excel. Elke item is { title, values } zoals bij add_row. Eerst worden alle items gecontroleerd; klopt er één niet, dan wordt er niets toegevoegd en krijg je per item de fout. Sjablonen worden niet toegepast.",
+    description: "Voeg veel items tegelijk toe (tot 200), bijvoorbeeld bij een overstap uit Notion of Excel. Elke item is { title, values } zoals bij add_row. Eerst worden alle items gecontroleerd; klopt er één niet, dan wordt er niets toegevoegd en krijg je per item de fout. Sjablonen worden niet toegepast. Geeft batchId terug: revert_activity met die batchId haalt alle toegevoegde items in één keer weer weg.",
     input: z.object({
       databaseId: uuid,
       rows: z.array(z.object({ title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() })).min(1).max(200),
@@ -1038,16 +1038,20 @@ export const TOOLS: Tool[] = [
       });
       if (errors.length) throw new AccessError(`Er is niets toegevoegd: ${errors.length} van de ${i.rows.length} items kloppen niet. ${errors.slice(0, 10).map((e) => `Item ${e.index + 1}${e.title ? ` (${e.title})` : ""}: ${e.error}`).join(" · ")}`);
       const created: { id: string; title: string }[] = [];
-      for (const [index, r] of prepared.entries()) {
-        try {
-          const row = await dbs.createRow(user, i.databaseId, r!);
-          created.push({ id: row.id, title: row.title });
-        } catch (e) {
-          // Halverwege mis (bijvoorbeeld rechten veranderd): zeg precies wat er wel staat.
-          throw new AccessError(`Item ${index + 1} kon niet worden toegevoegd (${e instanceof Error ? e.message : String(e)}). De ${created.length} items ervoor staan er wel: ${created.map((c) => c.id).join(", ")}`);
+      // Besluit 13: samen één bulkactie, in één keer terug te draaien met revert_activity en batchId.
+      const { withActivityBatch } = await import("@/lib/activity-batch");
+      return withActivityBatch(async (batchId) => {
+        for (const [index, r] of prepared.entries()) {
+          try {
+            const row = await dbs.createRow(user, i.databaseId, r!);
+            created.push({ id: row.id, title: row.title });
+          } catch (e) {
+            // Halverwege mis (bijvoorbeeld rechten veranderd): zeg precies wat er wel staat.
+            throw new AccessError(`Item ${index + 1} kon niet worden toegevoegd (${e instanceof Error ? e.message : String(e)}). De ${created.length} items ervoor staan er wel (batchId ${batchId}): ${created.map((c) => c.id).join(", ")}`);
+          }
         }
-      }
-      return { added: created.length, rows: created };
+        return { added: created.length, rows: created, batchId };
+      });
     },
   }),
   tool({
@@ -1064,25 +1068,29 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "update_rows",
-    description: "Meerdere items van één bord in één keer aanpassen (zoals meerdere items selecteren op een bord): dezelfde kolommen krijgen bij elk item dezelfde waarde, op kolomnaam zoals bij update_row. Ook om items naar een andere groep te zetten (het groepveld). Een item die je niet mag aanpassen, wordt overgeslagen en staat in skipped. Hoogstens 200 items.",
+    description: "Meerdere items van één bord in één keer aanpassen (zoals meerdere items selecteren op een bord): dezelfde kolommen krijgen bij elk item dezelfde waarde, op kolomnaam zoals bij update_row. Ook om items naar een andere groep te zetten (het groepveld). Een item die je niet mag aanpassen, wordt overgeslagen en staat in skipped. Hoogstens 200 items. Geeft batchId terug: revert_activity met die batchId draait de hele wijziging in één keer terug.",
     input: z.object({ databaseId: uuid, rowIds: z.array(uuid).min(1).max(200), values: z.record(z.string(), z.unknown()) }),
     write: true,
     run: async (user, i) => {
       const props = await rowProps(i.databaseId, user, i.values);
       const skipped: { rowId: string; reason: string }[] = [];
       let updated = 0;
-      for (const rowId of [...new Set(i.rowIds)]) {
-        try {
-          const a = await access.getPageAccess(user, rowId);
-          if (a.page.kind !== "row" || a.page.parentId !== i.databaseId) throw new AccessError("Dit item hoort niet bij dit bord.");
-          await dbs.updateRow(user, rowId, { props });
-          updated++;
-        } catch (e) {
-          if (!(e instanceof AccessError)) throw e;
-          skipped.push({ rowId, reason: e.message });
+      // Besluit 13: samen één bulkactie, in één keer terug te draaien met revert_activity en batchId.
+      const { withActivityBatch } = await import("@/lib/activity-batch");
+      return withActivityBatch(async (batchId) => {
+        for (const rowId of [...new Set(i.rowIds)]) {
+          try {
+            const a = await access.getPageAccess(user, rowId);
+            if (a.page.kind !== "row" || a.page.parentId !== i.databaseId) throw new AccessError("Dit item hoort niet bij dit bord.");
+            await dbs.updateRow(user, rowId, { props });
+            updated++;
+          } catch (e) {
+            if (!(e instanceof AccessError)) throw e;
+            skipped.push({ rowId, reason: e.message });
+          }
         }
-      }
-      return { updated, skipped };
+        return { updated, skipped, batchId };
+      });
     },
   }),
   tool({
@@ -2088,7 +2096,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_activity",
-    description: "Het activiteitenlog: wie wat wanneer aanpaste, nieuwste eerst. Geef rowId (één item) of databaseId (een heel bord). Per regel: kind (created, updated, deleted, restored), field, from, to, via (automatisering of terugzetten), at en sentence (de zin zoals in de app). before = een tijdstip om verder terug te bladeren. Kolommen en groepen die je niet mag zien, staan er niet in.",
+    description: "Het activiteitenlog: wie wat wanneer aanpaste, nieuwste eerst. Geef rowId (één item) of databaseId (een heel bord). Per regel: kind (created, updated, deleted, restored), field, from, to, via (automatisering of terugzetten), at, sentence (de zin zoals in de app), canRevert (deze ene wijziging terug te zetten), batchId en canRevertBatch. Regels met dezelfde batchId horen bij één bulkactie (meerdere items tegelijk aanpassen, archiveren of verwijderen, plakken, een item met subitems, update_rows, add_rows); leeg = een losse wijziging. Zo'n bulkactie draai je in één keer terug met revert_activity en batchId. before = een tijdstip om verder terug te bladeren. Kolommen en groepen die je niet mag zien, staan er niet in.",
     input: z.object({ rowId: uuid.optional(), databaseId: uuid.optional(), limit: z.number().int().min(1).max(200).optional(), before: z.iso.datetime().optional() }),
     write: false,
     run: async (user, i) => (await import("@/lib/activity")).listActivity(user, { rowId: i.rowId, databaseId: i.databaseId }, { limit: i.limit, before: i.before }),
@@ -2132,10 +2140,17 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "revert_activity",
-    description: "Zet één wijziging uit het activiteitenlog terug (id uit get_activity, alleen als canRevert): de kolom krijgt weer de waarde van daarvoor.",
-    input: z.object({ id: uuid }),
+    description:
+      "Zet wijzigingen uit het activiteitenlog terug. Geef óf id (één wijziging uit get_activity, alleen als canRevert: de kolom krijgt weer de waarde van daarvoor; antwoord { rowId }) óf batchId (een hele bulkactie in één keer, de batchId uit get_activity, update_rows of add_rows; alleen als canRevertBatch). Bij batchId geldt per item en kolom dezelfde rechtencontrole als bij zelf aanpassen, en de conflictregel: een veld gaat alleen terug als het nog is wat de bulkactie achterliet. Verwijderde items komen terug uit de prullenbak (zoals restore_row), items die de bulkactie maakte gaan weer naar de prullenbak, gearchiveerde items staan weer op het bord. Antwoord bij batchId: restored en skipped (aantallen), reverted en notReverted (per regel rowId, rowTitle, field, kind, sentence en bij notReverted reason: gewijzigd (met changedBy en changedAt), geenRecht, weg, kanNiet of alTerug) en revertBatchId (het terugdraaien zelf, ook weer in één keer terug te draaien).",
+    input: z.object({ id: uuid.optional(), batchId: uuid.optional() }),
     write: true,
-    run: async (user, { id }) => (await import("@/lib/activity")).revertActivity(user, id),
+    run: async (user, i) => {
+      const lib = await import("@/lib/activity");
+      if (i.id && i.batchId) throw new AccessError("Geef óf id óf batchId, niet allebei.");
+      if (i.batchId) return lib.revertActivityBatch(user, i.batchId);
+      if (!i.id) throw new AccessError("Geef id (één wijziging) of batchId (een hele bulkactie).");
+      return lib.revertActivity(user, i.id);
+    },
   }),
   tool({
     name: "list_deleted_rows",

@@ -3082,6 +3082,12 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .activity-undo svg { width: 14px; height: 14px; }
 .activity-created .activity-text, .activity-deleted .activity-text, .activity-restored .activity-text { color: var(--muted-foreground); }
 .activity-empty { font-size: 13.5px; }
+/* Besluit 13: de regels van één bulkactie samen, met één knop voor alles. */
+.activity-list li.activity-batch { display: block; }
+.activity-batch-head { display: grid; grid-template-columns: 1fr auto auto; align-items: start; gap: 4px 10px; }
+.activity-batch-head .activity-text { font-weight: 600; }
+.activity-batch-list { margin: 4px 0 0; padding-left: 12px; border-left: 2px solid var(--hairline); }
+.activity-batch-list li:last-child { padding-bottom: 0; }
 .activity-dialog { width: min(640px, calc(100vw - 24px)); }
 .activity-dialog-body { max-height: min(70vh, 640px); overflow-y: auto; }
 

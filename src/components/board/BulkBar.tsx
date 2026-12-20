@@ -10,6 +10,7 @@ import { undoStep, type DatabaseApi } from "@/components/database/useDatabase";
 import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
+import { newBatchId } from "@/lib/activity-model";
 import { BoardCell } from "./cells";
 
 /**
@@ -63,9 +64,11 @@ export function BulkBar({
 
   const archive = async () => {
     const done: { id: string; prev: string | null }[] = [];
+    // Besluit 13: samen één bulkactie in het activiteitenlog, ook na herladen in één stap terug.
+    const batchId = newBatchId();
     for (const r of rows) {
       try {
-        const res = await archiveRowAction(r.id);
+        const res = await archiveRowAction(r.id, batchId);
         done.push({ id: r.id, prev: res.previousGroupId });
       } catch {
         /* overslaan: geen recht of al weg */
@@ -77,7 +80,8 @@ export function BulkBar({
       ? api.remember({
           label: t("ongedaanBord.items", { n: done.length }),
           run: async () => {
-            await Promise.all(done.map((d) => unarchiveRowAction(d.id, d.prev)));
+            const back = newBatchId();
+            await Promise.all(done.map((d) => unarchiveRowAction(d.id, d.prev, back)));
             return { restored: done.length, skipped: 0, reload: true };
           },
         })
