@@ -96,6 +96,17 @@ export function supersede(keys: string[]) {
 }
 
 /**
+ * Iets nieuws kreeg zijn echte id (F6, `optimistisch.ts`): wijzigingen die al klaarstonden voor het tijdelijke id
+ * heten voortaan naar het echte, zodat een nieuwere waarde voor hetzelfde veld ze nog steeds vervangt.
+ */
+export function renameKeys(from: string, to: string) {
+  // Precies dit id: "tijdelijk-a-1" is niet het begin van "tijdelijk-a-10".
+  const exact = new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![0-9a-z])", "gi");
+  // Op de plek zelf: de wachtrij herkent een lopende wijziging aan het object.
+  for (const e of [...jobs, ...failed]) e.key = e.key.replace(exact, to);
+}
+
+/**
  * Een wijziging versturen. Lukt het niet door de verbinding, dan gaat hij in de wachtrij en geeft dit `queued`.
  * Weigert de server, dan gooit dit de fout door (de aanroeper laat die zien).
  */

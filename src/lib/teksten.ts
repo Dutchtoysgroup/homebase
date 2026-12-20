@@ -1909,6 +1909,11 @@ const nl = {
   "staat.zoeken.inArchief": "Zoeken in het archief",
   "staat.archief.naarBorden": "Naar de borden",
   "staat.archief.leeg": "Er staat nog niets in het archief. Wat je op een bord archiveert (een item, een groep of een heel bord), komt hier en zet je hier ook weer terug.",
+
+  // Batch 3H (docs/ux-visie.md 3.1 F6): snelheid zonder spinners. Wat je maakt, staat er meteen; mislukt het, dan terug.
+  "opslaan.nietOpgeslagen": "Niet opgeslagen",
+  "opslaan.nietOpgeslagenOmdat": "Niet opgeslagen: {reden}",
+  "opslaan.opnieuw": "Opnieuw",
 } as const;
 
 export type TekstKey = keyof typeof nl;
