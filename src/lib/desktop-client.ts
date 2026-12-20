@@ -34,6 +34,13 @@ export interface HomebaseDesktop {
   setFocus?(focus: import("./focus-model").DesktopFocus | null): void;
   /** Vanaf 1.33.0: een knop in het menu van het menubalk-icoon (pauzeren, doorgaan, stoppen, pauze overslaan). */
   onFocusCommand?(cb: (command: "pause" | "resume" | "stop" | "skip") => void): () => void;
+  /**
+   * Vanaf de versie na 1.69.0 (batch 3, besluit 48): Bewerk › Herstel en Opnieuw in het menu van de app vragen eerst
+   * de web-app. De functie geeft true als de web-app het afhandelde (buiten een tekstveld: je laatste stap terug, zie
+   * src/components/UndoLayer.tsx); bij false doet de app het oude (tekst-undo van het venster). Eén functie tegelijk;
+   * geeft de functie om hem weer af te melden. Ontbreekt in oudere apps: daar werkt Ctrl+Z via de toets in de pagina.
+   */
+  onEditCommand?(cb: (command: "undo" | "redo") => boolean): () => void;
 }
 
 export function desktop(): HomebaseDesktop | null {

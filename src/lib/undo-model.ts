@@ -1,12 +1,14 @@
 import type { PropValue } from "./db-model";
 
 /**
- * De stapel voor Ongedaan maken van één bord of tabel (BO-2, BO-3, BO-4; docs/ux-visie.md 3.1, F3). De pure kant:
- * stappen erop zetten, er één afhalen, stappen samenvoegen en bepalen welke celwaarden terug mogen.
+ * Ongedaan maken, de pure kant (BO-2, BO-3, BO-4; docs/ux-visie.md 3.1, F3): stappen erop zetten, er één afhalen,
+ * stappen samenvoegen en bepalen welke celwaarden terug mogen. De stapel zelf (één per tabblad, voor de hele app) staat
+ * in `src/lib/undo-stack.ts`; dit bestand weet niets van React, meldingen of toetsen.
  *
  * Elke wijziging die je doet is één stap: een celwaarde, toevoegen, verwijderen, verplaatsen, archiveren, plakken of een
- * bulkactie. Wat bij elkaar hoort (een item met zijn subitems, plakken van meer cellen, bulk) is samen één stap.
- * Ctrl+Z pakt altijd de bovenste stap; de knop in een melding precies de stap van die melding.
+ * bulkactie, een to-do afvinken of een melding gelezen maken. Wat bij elkaar hoort (een item met zijn subitems, plakken
+ * van meer cellen, bulk) is samen één stap. Ctrl+Z pakt altijd de bovenste stap; de knop in een melding precies de
+ * stap van die melding.
  */
 
 /** Wat terugdraaien opleverde. `skipped`: waarden die intussen weer gewijzigd waren en dus bleven staan. */
@@ -32,8 +34,20 @@ export interface UndoStep {
   id: string;
   /** Wat er na terugdraaien in de melding staat ("Status teruggezet"). */
   label: string;
-  /** Draait de stap terug. Krijgt de stap zelf mee: bij samengevoegde celstappen staan de waarden in `cells`. */
-  run: (step: UndoStep) => Promise<UndoOutcome | void>;
+  /**
+   * Draait de stap terug. Krijgt de stap zelf mee (bij samengevoegde celstappen staan de waarden in `cells`) en wat
+   * het scherm van de stap nu aanbiedt (`live`, zie `scope`): leeg als dat scherm niet open is.
+   */
+  run: (step: UndoStep, live?: unknown) => Promise<UndoOutcome | void>;
+  /**
+   * Waar de stap bij hoort, bijvoorbeeld `db:<id>` (een bord of tabel), `mijn-werk` of `inbox`. Na terugdraaien laadt
+   * dat scherm opnieuw als de stap daarom vraagt (`reload`), en het scherm geeft `live` mee aan `run`.
+   */
+  scope?: string;
+  /** Alleen terug te draaien als het scherm van `scope` open is (een celwaarde: vergelijken met wat er nu staat). */
+  needsScope?: boolean;
+  /** Bij een samengestelde stap (`combineSteps`): de stappen erin. Die lijst mag nog groeien. */
+  parts?: UndoStep[];
   /** Celwijzigingen van deze stap (voor samenvoegen en de conflictregel). */
   cells?: CellChange[];
   /** Twee stappen met dezelfde sleutel kort na elkaar worden één stap (typen in een naam). */
@@ -44,8 +58,10 @@ export interface UndoStep {
   isEmpty?: () => boolean;
 }
 
-/** Zoveel stappen per bord. */
+/** Zoveel stappen per bord (de standaard van `pushStep`). */
 export const UNDO_LIMIT = 20;
+/** Zoveel stappen in de stapel van de hele app (één per tabblad). */
+export const APP_UNDO_LIMIT = 50;
 /** Binnen deze tijd worden wijzigingen aan hetzelfde veld één stap. */
 export const MERGE_MS = 2000;
 
@@ -77,6 +93,25 @@ export function takeStep(stack: readonly UndoStep[], id?: string): { step: UndoS
 }
 
 /**
+ * De volgende stap voor Ctrl+Z of de knop in een melding, met oog voor schermen die niet meer open zijn. `alive` zegt
+ * of het scherm van een scope open is. Een stap met `needsScope` waarvan het scherm dicht is, is verlopen: hij gaat van
+ * de stapel en komt terug in `expired` (de laag meldt dat kort), en Ctrl+Z draait dan bij deze keer niets anders terug.
+ * Lege stappen bovenop vallen stil weg, zoals bij `takeStep`.
+ */
+export function takeNext(
+  stack: readonly UndoStep[],
+  opts: { id?: string; alive?: (scope: string) => boolean } = {},
+): { step: UndoStep | null; rest: UndoStep[]; expired: UndoStep | null } {
+  const { step, rest } = takeStep(stack, opts.id);
+  if (!step) return { step: null, rest, expired: null };
+  const gone = needsScope(step) && step.scope !== undefined && !(opts.alive?.(step.scope) ?? false);
+  return gone ? { step: null, rest, expired: step } : { step, rest, expired: null };
+}
+
+/** Heeft de stap (of een stap erin) het scherm van zijn scope nodig? */
+export const needsScope = (step: UndoStep): boolean => Boolean(step.needsScope || step.parts?.some((p) => !p.isEmpty?.() && needsScope(p)));
+
+/**
  * Meer stappen als één (een item met subitems, plakken, bulk). `steps` mag nog groeien nadat de stap op de stapel
  * staat (items die na het plakken nog bij de server worden gemaakt). Terugdraaien gaat in omgekeerde volgorde; laden
  * gebeurt één keer, aan het eind.
@@ -85,12 +120,14 @@ export function combineSteps(id: string, label: string, steps: UndoStep[]): Undo
   return {
     id,
     label,
+    scope: steps.find((s) => s.scope !== undefined)?.scope,
+    parts: steps,
     isEmpty: () => steps.every((s) => s.isEmpty?.() ?? false),
-    run: async () => {
+    run: async (_self, live) => {
       const total: UndoOutcome = { restored: 0, skipped: 0 };
       for (const s of [...steps].reverse()) {
         if (s.isEmpty?.()) continue;
-        const out = await s.run(s);
+        const out = await s.run(s, live);
         if (!out) {
           total.restored++;
           continue;
