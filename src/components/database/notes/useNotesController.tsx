@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as Y from "yjs";
 import { Columns3, CalendarDays, List as ListIcon, MoreHorizontal, SquareCheckBig } from "lucide-react";
 import { addDays, firstOfType, newId, noteListProperty, notesViewOf, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
-import { LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
+import { isGedeeldMetMij, LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
 import type { PageLink } from "@/lib/page-links";
 import { completeNoteTask, myRemindersAction, openNote, setReminderAction, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
@@ -255,6 +255,14 @@ export function useNotesController(props: NotesProps) {
       if (overdue.length) out.push({ key: "overdue", label: "Te laat", items: overdue });
       const days = [...new Set(visibleItems.map((i) => dueDay(i.due)!).filter((d) => d >= today))].sort();
       for (const d of days) out.push({ key: d, label: dayLabel(d, today), items: visibleItems.filter((i) => dueDay(i.due) === d) });
+      return out;
+    }
+    // Gedeeld (NT-5): eerst wat met jou gedeeld is, dan wat jij deelde. Eén betekenis van "gedeeld met mij".
+    if (list === "shared") {
+      const withMe = visibleItems.filter(isGedeeldMetMij);
+      const byMe = visibleItems.filter((i) => !isGedeeldMetMij(i));
+      if (withMe.length) out.push({ key: "shared-with-me", label: t("teller.gedeeldMetMij"), items: withMe });
+      if (byMe.length) out.push({ key: "shared-by-me", label: t("teller.doorMijGedeeld"), items: byMe, collapsible: true });
       return out;
     }
     const pinned: NoteItem[] = [];

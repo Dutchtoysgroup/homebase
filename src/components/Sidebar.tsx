@@ -10,6 +10,7 @@ import { feedbackEnabled } from "@/lib/feedback";
 import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
 import { unreadCountCached } from "@/lib/notifications";
+import { gedeeldeNotitieHref } from "@/lib/gedeeld";
 import { can } from "@/lib/permissions";
 import { AvatarFace } from "./Avatar";
 import { NavLink } from "./NavLink";
@@ -127,7 +128,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
           <h4>Gedeeld met mij</h4>
           {sharedPages.map((p) => (
             // Een gedeelde notitie of to-do opent in Notities & taken (als pagina kan daar via ⋯).
-            <NavLink key={p.id} href={p.note ? `/notities?notitie=${p.id}` : `/p/${p.id}`}>
+            <NavLink key={p.id} href={p.note ? gedeeldeNotitieHref(p.id) : `/p/${p.id}`}>
               <Users className="icon" aria-hidden /> <span><LiveTitle id={p.id} initial={p.title} /></span>
             </NavLink>
           ))}

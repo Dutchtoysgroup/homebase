@@ -1876,6 +1876,9 @@ const nl = {
   "bordRij.weggehaald": "{item} staat niet meer op dit bord",
   "bordRij.terug": "{item} staat weer op dit bord",
   "bordRij.wegMislukt": "Weghalen is niet gelukt. Probeer het opnieuw.",
+  "teller.gedeeldVan": "Van {naam}",
+  "teller.gedeeldMetMij": "Gedeeld met mij",
+  "teller.doorMijGedeeld": "Door mij gedeeld",
 } as const;
 
 export type TekstKey = keyof typeof nl;
