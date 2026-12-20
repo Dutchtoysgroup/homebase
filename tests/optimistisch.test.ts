@@ -170,10 +170,11 @@ describe("optimistisch maken met een tijdelijk id", () => {
       },
       notify,
     );
-    expect(outcome).toEqual({ ok: false, error: "De server is even weg" });
+    // Wat de server gooit, is geen tekst voor de gebruiker: alleen "Niet opgeslagen".
+    expect(outcome).toEqual({ ok: false, error: null });
     expect(s.items).toEqual([]);
     expect(notes).toHaveLength(1);
-    expect(notes[0].error).toBe("De server is even weg");
+    expect(notes[0].error).toBeNull();
 
     fail = false;
     notes[0].retry();
@@ -267,7 +268,7 @@ describe("optimistisch maken met een tijdelijk id", () => {
     await tick();
     online = true;
     await flushForTests();
-    expect(await done).toMatchObject({ ok: false, error: "Je hebt geen bewerkrecht." });
+    expect(await done).toMatchObject({ ok: false, error: null });
     expect(s.items).toEqual([]);
     expect(notes).toHaveLength(1);
     expect(queueSnapshot().failed).toEqual([]);

@@ -14,6 +14,7 @@ import { type RuleTarget } from "./RulesDialog";
 import { archiveRowAction, runButtonAction, unarchiveRowAction } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
+import { stableKey } from "@/lib/optimistisch";
 import { DRAG, countedRow, dueState, groupCounts, sortDir, todayNl, type CountedRow } from "./board-model";
 import { itemNameOf } from "@/lib/board-model";
 import { statusDueProperty } from "@/lib/notes-model";
@@ -476,7 +477,7 @@ export const Group = memo(function Group({
               onDrop={(e) => drop(e, null)}
             >
               {shown.map(({ row, index: r, gap }) => (
-                <Fragment key={row.id}>
+                <Fragment key={stableKey(row.id)}>
                   {gap > 0 && <RowSpace height={gap} colSpan={colSpan} />}
                   {placed.render(r, placedCtx)}
                   <ItemRow

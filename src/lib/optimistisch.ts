@@ -195,7 +195,11 @@ export type Notify = (error: string | null, retry: () => void) => void;
 const latest = new Map<string, number>();
 let attemptSeq = 0;
 
-const messageOf = (e: unknown) => (e instanceof Error && e.message ? e.message : null);
+/**
+ * Wat een serveractie gooit, is geen tekst voor de gebruiker (in productie verbergt Next de melding, in ontwikkeling
+ * is hij technisch). Alleen een antwoord als `{ ok: false, error }` heeft een uitleg; anders alleen "Niet opgeslagen".
+ */
+const messageOf = (_e: unknown): string | null => null;
 
 /**
  * Een actie optimistisch uitvoeren: `apply` meteen, dan `send`. Geeft de uitkomst als de server antwoordde (staat de

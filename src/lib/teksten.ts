@@ -1914,6 +1914,7 @@ const nl = {
   "opslaan.nietOpgeslagen": "Niet opgeslagen",
   "opslaan.nietOpgeslagenOmdat": "Niet opgeslagen: {reden}",
   "opslaan.opnieuw": "Opnieuw",
+  "opslaan.toevoegen": "{titel} toevoegen",
 } as const;
 
 export type TekstKey = keyof typeof nl;

@@ -22,6 +22,8 @@ import { liveConnected, watchDatabase } from "./live-client";
 import { enqueue, hasPending, isNetworkError, setOffline, setOnlineAgain, shouldQueue, supersede, type QueueJob } from "@/lib/sync-queue";
 import { combineSteps, diffCells, previousNeighbour, pushStep, revertPatch, takeStep, type UndoOutcome, type UndoStep } from "@/lib/undo-model";
 import { showToast } from "@/components/Toast";
+import { opslaan } from "@/components/opslaan";
+import { swapId, withRealId, withRealIds } from "@/lib/optimistisch";
 import { t } from "@/lib/teksten";
 
 /** Seintje dat er buiten dit scherm een rij is gewijzigd (bijvoorbeeld in het itempaneel). */
@@ -52,6 +54,47 @@ export type NewUndoStep = Omit<UndoStep, "id" | "at">;
  */
 let lastActive: string | null = null;
 export const isLastActive = (databaseId: string) => lastActive === databaseId;
+
+/**
+ * Een wijziging naar de server met echte id's (F6): voor een item dat nog wordt gemaakt wacht dit op het echte id; is
+ * het maken mislukt, dan gebeurt er niets.
+ */
+const saveRow = (rowId: string, patch: { title?: string; props?: Props }) =>
+  withRealId(rowId, async (id) => {
+    const ready = await withRealIds(patch);
+    if (ready) await updateDatabaseRow(id, ready);
+  });
+
+/** Nieuwe rijen in de database, ook in de eigen kopie voor relaties naar zichzelf. */
+function withRows(d: DatabaseData, rows: Row[]): DatabaseData {
+  const self = d.related[d.id];
+  return self ? { ...d, rows, related: { ...d.related, [d.id]: { ...self, rows } } } : { ...d, rows };
+}
+
+/** Een nieuwe rij zoals hij er meteen staat (F6): wat je invulde, achteraan, tot de server de echte terugstuurt. */
+function draftRow(temp: string, d: DatabaseData, input: { title?: string; props?: Props }): Row {
+  const now = new Date().toISOString();
+  const props: Props = {};
+  for (const [k, v] of Object.entries(input.props ?? {})) {
+    const p = d.schema.properties.find((x) => x.id === k);
+    if (p) props[k] = cleanValue(p, v);
+  }
+  const position = d.rows.reduce((max, r) => Math.max(max, r.position ?? 0), 0) + 1;
+  return { id: temp, title: input.title ?? "", props, createdAt: now, updatedAt: now, position };
+}
+
+/**
+ * De echte rij in plaats van de tijdelijke, op dezelfde plek. Wat je intussen al aanpaste, blijft staan (die
+ * wijzigingen gaan met het echte id alsnog naar de server). Kwam de echte rij al binnen via een seintje, dan niet
+ * dubbel. Verwijzingen naar het tijdelijke id (subitems) gaan mee.
+ */
+function settleRow(rows: Row[], temp: string, real: Row): Row[] {
+  const draft = rows.find((r) => r.id === temp);
+  if (!draft) return rows;
+  const merged: Row = { ...real, title: draft.title || real.title, props: { ...real.props, ...draft.props } };
+  const out = rows.some((r) => r.id === real.id) ? rows.filter((r) => r.id !== temp).map((r) => (r.id === real.id ? merged : r)) : rows.map((r) => (r.id === temp ? merged : r));
+  return out.map((r) => (r.id === real.id ? r : swapId(r, temp, real.id)));
+}
 
 /**
  * Laadt een database en houdt hem bij. Wijzigingen zijn direct zichtbaar (optimistisch) en gaan daarna naar de server;
@@ -324,13 +367,13 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
       // Per veld een eigen plek in de wachtrij: een latere waarde voor hetzelfde veld vervangt de vorige.
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
       const jobs: QueueJob[] = [];
-      if (patch.title !== undefined) jobs.push({ key: `row:${rowId}:title`, label: `Naam van ${title}`, run: () => updateDatabaseRow(rowId, { title: patch.title }) });
+      if (patch.title !== undefined) jobs.push({ key: `row:${rowId}:title`, label: `Naam van ${title}`, run: () => saveRow(rowId, { title: patch.title }) });
       for (const [k, v] of Object.entries(patch.props ?? {})) {
         const name = dataRef.current?.schema.properties.find((p) => p.id === k)?.name ?? "Veld";
-        jobs.push({ key: `row:${rowId}:p:${k}`, label: `${name} van ${title}`, run: () => updateDatabaseRow(rowId, { props: { [k]: v } }) });
+        jobs.push({ key: `row:${rowId}:p:${k}`, label: `${name} van ${title}`, run: () => saveRow(rowId, { props: { [k]: v } }) });
       }
       if (!shouldQueue()) supersede(jobs.map((j) => j.key));
-      return run(() => updateDatabaseRow(rowId, patch), jobs);
+      return run(() => saveRow(rowId, patch), jobs);
     },
     [run, remember, undoAll],
   );
@@ -365,18 +408,34 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         },
         opts.undo,
       );
-      const row = await run(() => addDatabaseRow(databaseId, input));
-      if (row) created = (row as Row).id;
-      if (row)
-        setData((d) => {
-          if (!d) return d;
-          const rows = [...d.rows, row as Row];
-          const self = d.related[d.id];
-          return self ? { ...d, rows, related: { ...d.related, [d.id]: { ...self, rows } } } : { ...d, rows };
-        });
-      return row as Row | undefined;
+      // Het item staat er meteen, met een tijdelijk id; de server volgt (F6, BO-8). Mislukt het, dan gaat het weer weg
+      // met "Niet opgeslagen · Opnieuw".
+      const outcome = await opslaan<Row>({
+        create: true,
+        // Zonder verbinding blijft het nieuwe item staan en gaat het mee met de wachtrij (R49).
+        queue: { key: `row:new:${newId()}`, label: t("opslaan.toevoegen", { titel: input.title || t("item.naamloos") }) },
+        apply: (temp) => setData((d) => d && withRows(d, [...d.rows, draftRow(temp, d, input)])),
+        send: async () => {
+          inFlight.current++;
+          try {
+            // Een subitem onder een item dat zelf nog wordt gemaakt: wacht op het echte id van dat item.
+            const ready = await withRealIds(input);
+            if (!ready) throw new Error(t("opslaan.nietOpgeslagen"));
+            return (await addDatabaseRow(databaseId, ready)) as Row;
+          } finally {
+            inFlight.current = Math.max(0, inFlight.current - 1);
+            if (inFlight.current === 0 && syncPending.current) setTimeout(() => void syncRef.current(), SYNC_DEBOUNCE_MS);
+          }
+        },
+        idOf: (row) => row.id,
+        commit: (row, temp) => setData((d) => d && withRows(d, settleRow(d.rows, temp, row))),
+        revert: (temp) => setData((d) => d && withRows(d, d.rows.filter((r) => r.id !== temp))),
+      });
+      const row = outcome.ok ? outcome.result : undefined;
+      if (row) created = row.id;
+      return row;
     },
-    [databaseId, run, remember, undoAll],
+    [databaseId, remember, undoAll],
   );
 
   const removeRow = useCallback(
@@ -398,7 +457,8 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         opts.undo,
       );
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
-      return run(() => deleteDatabaseRow(rowId), [{ key: `row:${rowId}:delete`, label: `${title} verwijderen`, run: () => deleteDatabaseRow(rowId) }]);
+      const remove = () => withRealId(rowId, (id) => deleteDatabaseRow(id));
+      return run(remove, [{ key: `row:${rowId}:delete`, label: `${title} verwijderen`, run: remove }]);
     },
     [run, remember],
   );
@@ -434,7 +494,11 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         return self ? { ...d, rows: rest, related: { ...d.related, [d.id]: { ...self, rows: rest } } } : { ...d, rows: rest };
       });
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
-      return run(() => moveDatabaseRow(rowId, beforeRowId), [{ key: `row:${rowId}:move`, label: `${title} verplaatsen`, run: () => moveDatabaseRow(rowId, beforeRowId) }]);
+      const move = () => withRealId(rowId, async (id) => {
+        const before = beforeRowId && (await withRealIds(beforeRowId));
+        return moveDatabaseRow(id, before || null);
+      });
+      return run(move, [{ key: `row:${rowId}:move`, label: `${title} verplaatsen`, run: move }]);
     },
     [run, remember, undoAll],
   );
@@ -527,10 +591,13 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
     [data, databaseId, run],
   );
 
+  /** Alleen op het scherm (F6): een rij meteen weg of terug, terwijl de server nog bezig is. */
+  const editRows = useCallback((fn: (rows: Row[]) => Row[]) => setData((d) => d && withRows(d, fn(d.rows))), []);
+
   // Stabiel bij lokaal zoeken, selecteren en in- of uitklappen. Anders verandert ook de context van elke cel.
   return useMemo(
-    () => ({ data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, remember, batch, openGroup }),
-    [data, error, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, remember, batch, openGroup],
+    () => ({ data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, remember, batch, openGroup, editRows }),
+    [data, error, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, remember, batch, openGroup, editRows],
   );
 }
 
