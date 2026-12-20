@@ -12,6 +12,7 @@ import { unreadChanged } from "@/lib/unread-client";
 import { t, type TekstKey } from "@/lib/teksten";
 import { ago, describe } from "./NotificationText";
 import { showToast } from "./Toast";
+import { offerUndo, useUndoScope } from "./UndoLayer";
 import { Bone } from "./Skeletons";
 
 /**
@@ -105,16 +106,41 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
 
   const patch = (id: string, change: Partial<NotificationItem>) => setItems((list) => list?.map((x) => (x.id === id ? { ...x, ...change } : x)) ?? null);
 
-  const setRead = async (n: NotificationItem, read: boolean) => {
-    patch(n.id, { read });
-    if (read) await markNotificationsRead([n.id]);
-    else await markNotificationsUnreadAction([n.id]);
-    // De bel, de zijbalk, Mijn werk en het icoon van de desktop-app tellen meteen mee (F7).
+  // Ongedaan maken (IB-11, F3): gelezen, ongelezen, Alles gelezen en bewaren zijn één stap op de stapel van de hele
+  // app, met een knop in de melding en Ctrl+Z. Zolang de inbox open is, laadt hij daarna opnieuw.
+  useUndoScope("inbox", { reload: () => refresh() });
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  /** Gelezen of ongelezen op de server, met de tellers erachteraan (F7: bel, zijbalk, Mijn werk, desktop-icoon). */
+  const markServer = async (ids: string[], read: boolean) => {
+    for (let i = 0; i < ids.length; i += 100) {
+      const part = ids.slice(i, i + 100);
+      if (read) await markNotificationsRead(part);
+      else await markNotificationsUnreadAction(part);
+    }
     unreadChanged();
-    refresh();
   };
 
-  const toggleSaved = async (n: NotificationItem) => {
+  const setRead = async (n: NotificationItem, read: boolean) => {
+    patch(n.id, { read });
+    await markServer([n.id], read);
+    refresh();
+    offerUndo(read ? t("ongedaan.gelezenGezet") : t("ongedaan.ongelezenGezet"), {
+      label: read ? t("ongedaan.weerOngelezen") : t("ongedaan.weerGelezen"),
+      scope: "inbox",
+      run: async () => {
+        // De conflictregel: staat hij intussen al weer zo (zelf geopend of teruggezet), dan niets doen.
+        const now = itemsRef.current?.find((x) => x.id === n.id);
+        if (now && now.read !== read) return { restored: 0, skipped: 1 };
+        patch(n.id, { read: !read });
+        await markServer([n.id], !read);
+        return { restored: 1, skipped: 0, reload: true };
+      },
+    });
+  };
+
+  const toggleSaved = async (n: NotificationItem, undoable = true) => {
     patch(n.id, { saved: !n.saved });
     const r = await setNotificationSavedAction(n.id, !n.saved);
     if (!r.ok) {
@@ -123,6 +149,18 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
     }
     if (tab === "saved" && n.saved) setItems((list) => list?.filter((x) => x.id !== n.id) ?? null);
     setCounts((c) => (c ? { ...c, saved: c.saved + (n.saved ? -1 : 1) } : c));
+    if (!undoable) return;
+    offerUndo(n.saved ? t("inbox.nietBewaren") : t("ongedaan.bewaard"), {
+      label: n.saved ? t("ongedaan.nietBewaardTerug") : t("ongedaan.bewaardTerug"),
+      scope: "inbox",
+      run: async () => {
+        const back = await setNotificationSavedAction(n.id, n.saved);
+        if (!back.ok) throw new Error(back.error);
+        if (!n.saved) patch(n.id, { saved: false });
+        setCounts((c) => (c ? { ...c, saved: c.saved + (n.saved ? 1 : -1) } : c));
+        return { restored: 1, skipped: 0, reload: true };
+      },
+    });
   };
 
   const open = (n: NotificationItem) => {
@@ -131,12 +169,46 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
     if (to) router.push(to);
   };
 
+  /**
+   * Alles gelezen (IB-11), nu terug te draaien. Eerst halen we op welke meldingen ongelezen zijn (ook die nog niet in
+   * de lijst staan), zodat Ongedaan maken precies die weer ongelezen zet. Zijn het er erg veel, dan alles in één keer
+   * zoals vroeger; Ongedaan maken zet dan de ongelezen meldingen terug die we kenden.
+   */
   const allRead = async () => {
+    const shown = itemsRef.current ?? [];
     setItems((list) => (unreadOnly ? [] : list?.map((x) => ({ ...x, read: true })) ?? null));
-    await markNotificationsRead();
-    // De bel, de zijbalk, Mijn werk en het icoon van de desktop-app tellen meteen mee (F7).
-    unreadChanged();
+    const ids = new Set(shown.filter((x) => !x.read).map((x) => x.id));
+    let complete = false;
+    try {
+      let before: string | undefined;
+      for (let i = 0; i < 25; i++) {
+        const r = await getInboxAction("all", true, before);
+        for (const x of r.items) ids.add(x.id);
+        if (r.items.length < PAGE) {
+          complete = true;
+          break;
+        }
+        before = r.items[r.items.length - 1].createdAt;
+      }
+    } catch {
+      complete = false;
+    }
+    if (complete) await markServer([...ids], true);
+    else {
+      await markNotificationsRead();
+      unreadChanged();
+    }
     refresh();
+    if (!ids.size) return;
+    const list = [...ids];
+    offerUndo(list.length === 1 ? t("ongedaan.allesGelezenEen") : t("ongedaan.allesGelezen", { n: list.length }), {
+      label: t("ongedaan.allesTerug"),
+      scope: "inbox",
+      run: async () => {
+        await markServer(list, false);
+        return { restored: list.length, skipped: 0, reload: true };
+      },
+    });
   };
 
   const emptyKey = unreadOnly && tab !== "saved" ? "inbox.leegOngelezen" : TABS.find((x) => x.id === tab)!.empty;
