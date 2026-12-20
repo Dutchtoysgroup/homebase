@@ -150,8 +150,8 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
     if (tab === "saved" && n.saved) setItems((list) => list?.filter((x) => x.id !== n.id) ?? null);
     setCounts((c) => (c ? { ...c, saved: c.saved + (n.saved ? -1 : 1) } : c));
     if (!undoable) return;
-    offerUndo(n.saved ? t("inbox.nietBewaren") : t("ongedaan.bewaard"), {
-      label: n.saved ? t("ongedaan.nietBewaardTerug") : t("ongedaan.bewaardTerug"),
+    offerUndo(n.saved ? t("ongedaan.nietMeerBewaard") : t("ongedaan.bewaard"), {
+      label: n.saved ? t("ongedaan.weerBewaard") : t("ongedaan.nietMeerBewaard"),
       scope: "inbox",
       run: async () => {
         const back = await setNotificationSavedAction(n.id, n.saved);

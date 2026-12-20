@@ -1929,18 +1929,16 @@ const nl = {
   "ongedaan.mijnDagOvergenomen": "Overgenomen taken staan niet meer op Mijn dag",
   "ongedaan.overgenomen": "{n} taken staan weer op Mijn dag",
   "ongedaan.overgenomenEen": "1 taak staat weer op Mijn dag",
-  "ongedaan.todoWeg": "\"{titel}\" weggehaald",
   "ongedaan.gelezenGezet": "Gelezen",
   "ongedaan.weerOngelezen": "Weer ongelezen",
   "ongedaan.weerGelezen": "Weer gelezen",
   "ongedaan.ongelezenGezet": "Ongelezen",
   "ongedaan.allesGelezen": "{n} meldingen gelezen",
   "ongedaan.allesGelezenEen": "1 melding gelezen",
-  "ongedaan.allesTerug": "Je ongelezen meldingen zijn weer ongelezen",
+  "ongedaan.allesTerug": "Die meldingen zijn weer ongelezen",
   "ongedaan.bewaard": "Bewaard",
-  "ongedaan.bewaardTerug": "Niet meer bewaard",
-  "ongedaan.nietBewaardTerug": "Weer bewaard",
-  "ongedaan.inbox": "Teruggezet",
+  "ongedaan.nietMeerBewaard": "Niet meer bewaard",
+  "ongedaan.weerBewaard": "Weer bewaard",
 } as const;
 
 export type TekstKey = keyof typeof nl;
