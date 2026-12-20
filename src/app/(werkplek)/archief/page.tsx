@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/session";
 import { listArchive } from "@/lib/archive-list";
 import { ArchiveList } from "@/components/ArchiveList";
 import { t } from "@/lib/teksten";
+import { vandaag } from "@/lib/datum";
 
 export const metadata = { title: "Archief" };
 
@@ -15,7 +16,7 @@ export default async function ArchivePage() {
         <h1>{t("archief.titel")}</h1>
         <p className="muted">{t("archief.overzichtUitleg")}</p>
       </header>
-      <ArchiveList entries={entries} boards={boards} me={me} />
+      <ArchiveList entries={entries} boards={boards} me={me} today={vandaag()} />
     </article>
   );
 }

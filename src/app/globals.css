@@ -3792,6 +3792,15 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .archive-group-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; background: var(--group-color, var(--muted-foreground)); flex: none; margin-right: 5px; vertical-align: 0; }
 .archive-person { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; max-width: 170px; }
 .archive-date { white-space: nowrap; color: var(--muted-foreground); }
+/* F1: de datum in de vaste notatie, en op een touchscherm één tikdoelmaat voor vinkjes en knoppen (MOB-1). */
+.archive-check-hit { display: inline-grid; place-items: center; vertical-align: middle; cursor: pointer; }
+.archive-date .rij-datum { padding: 0; margin: 0; font-size: inherit; text-align: left; }
+@media (pointer: coarse) {
+  .archive-table .archive-check { width: var(--tik); }
+  .archive-check-hit { width: var(--tik); height: var(--tik); margin: -6px 0; }
+  .archive-action .icon-btn, .archive-expand { width: var(--tik); min-width: var(--tik); height: var(--tik); }
+  .archive-action .btn { min-height: var(--tik); }
+}
 .archive-table .archive-action { text-align: right; white-space: nowrap; width: 1%; }
 .archive-action .btn svg { width: 14px; height: 14px; }
 .archive-action .icon-btn { vertical-align: middle; margin-left: 0; }
