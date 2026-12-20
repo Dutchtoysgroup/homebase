@@ -91,8 +91,8 @@ export function BulkBar({
     });
   };
 
+  /** Besluit 47: geen vraag vooraf; het is één stap, terug met de melding of Ctrl+Z. */
   const remove = () => {
-    if (!confirm(n === 1 ? t("bulk.verwijderVraag1") : t("bulk.verwijderVraag", { n }))) return;
     const ids = rows.flatMap((r) => [r.id, ...(subitems.get(r.id) ?? []).map((c) => c.id)]);
     // Items met hun subitems: samen één stap.
     const { stepId } = api.batch(t("ongedaanBord.items", { n }), () => {

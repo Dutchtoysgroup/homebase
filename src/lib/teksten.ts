@@ -330,8 +330,6 @@ const nl = {
   "bulk.archiveren": "Archiveren",
   "bulk.gearchiveerd": "{n} items gearchiveerd",
   "bulk.verwijderen": "Verwijderen",
-  "bulk.verwijderVraag": "Deze {n} items verwijderen? Hun subitems gaan mee.",
-  "bulk.verwijderVraag1": "Dit item verwijderen? De subitems gaan mee.",
   "bulk.verwijderd": "{n} items verwijderd",
   "bulk.wissen": "Selectie wissen (Esc)",
   "bulk.selecteer": "{item} selecteren",
