@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { CircleCheck, Undo2 } from "lucide-react";
 
 /**
@@ -29,6 +30,15 @@ function subscribe(l: () => void) {
   };
 }
 
+/** Een venster dat met showModal() open staat (oudere browsers zonder :modal: elk open venster). */
+function isModal(d: HTMLDialogElement) {
+  try {
+    return d.matches(":modal");
+  } catch {
+    return true;
+  }
+}
+
 export function Toaster() {
   const toast = useSyncExternalStore(subscribe, () => current, () => null);
   const [hidden, setHidden] = useState<number | null>(null);
@@ -39,8 +49,21 @@ export function Toaster() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Een open venster (modale dialog) maakt de rest van de pagina onklikbaar. Verschijnt de melding terwijl er een
+  // venster open is, dan staat hij in dat venster, zodat "Ongedaan maken" ook met de muis werkt (spelregel 1.4).
+  const [host, setHost] = useState<HTMLDialogElement | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const open = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].filter(isModal).at(-1) ?? null;
+    setHost(open);
+    if (!open) return;
+    const back = () => setHost(null);
+    open.addEventListener("close", back);
+    return () => open.removeEventListener("close", back);
+  }, [toast]);
+
   const visible = toast && hidden !== toast.id;
-  return (
+  const region = (
     <div className="toast-region" role="status" aria-live="polite">
       {visible && (
         <div className={"toast" + (toast.error ? " toast-error" : "") + (toast.success ? " toast-success" : "")} key={toast.id}>
@@ -79,4 +102,5 @@ export function Toaster() {
       )}
     </div>
   );
+  return host && host.isConnected ? createPortal(region, host) : region;
 }
