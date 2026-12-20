@@ -63,6 +63,12 @@ export const COMMANDOS: readonly Commando[] = [
   { id: "lijst.nieuw", label: "commando.lijst.nieuw", toetsen: ["n"], scopes: ["notities", "bord"], groep: "lijst", tool: "add_row", kern: true },
   { id: "lijst.zoeken", label: "commando.lijst.zoeken", toetsen: ["/"], scopes: ["lijst"], groep: "lijst", tool: "search_pages" },
 
+  // 4S: wat alleen Inbox naar nul kent (src/components/inbox/toetsen.ts). Dezelfde toetsen, nu uit het register.
+  { id: "inbox.uitklappen", label: "commando.inbox.uitklappen", toetsen: ["arrowright"], scopes: ["inbox"], groep: "lijst", tool: null }, // 4S
+  { id: "inbox.inklappen", label: "commando.inbox.inklappen", toetsen: ["arrowleft"], scopes: ["inbox"], groep: "lijst", tool: null }, // 4S
+  { id: "inbox.eerste", label: "commando.inbox.eerste", toetsen: ["home"], scopes: ["inbox"], groep: "lijst", tool: null }, // 4S
+  { id: "inbox.laatste", label: "commando.inbox.laatste", toetsen: ["end"], scopes: ["inbox"], groep: "lijst", tool: null }, // 4S
+
   // --- Bewerken -----------------------------------------------------------------------------------------------------
   { id: "bewerk.ongedaan", label: "commando.bewerk.ongedaan", toetsen: ["mod+z"], scopes: ["overal"], groep: "bewerk", tool: "revert_activity", kern: true },
 
