@@ -5,6 +5,7 @@ import { CalendarCheck, CalendarRange, CircleCheckBig, Inbox, Layers, Pin, Share
 import { type DbSchema, type Option, type Property, type Row, type View } from "@/lib/db-model";
 import { DONE_PROPERTY_NAME, DUE_PROPERTY_NAME, type ListView, type NoteItem, type SmartKey } from "@/lib/notes-model";
 import type { DatabaseApi } from "../useDatabase";
+import type { NotesPrefs } from "@/lib/ui-prefs";
 
 /** Gedeeld door TickTickView en zijn delen: types, vaste waarden, kleine hulpjes en de verstelbare kolommen. */
 
@@ -121,6 +122,8 @@ export interface NotesProps {
   refreshSources?: () => Promise<Record<string, string> | null>;
   /** Alleen "full": de lijst uit de URL (?lijst=today). */
   initialList?: string | null;
+  /** Alleen "full": wat je hier koos (lijst, zijbalk, weergaven), uit de cookie, zodat de server het al tekent (NT-16). */
+  initialPrefs?: NotesPrefs | null;
   /** Alleen "full": de notitie uit de URL. */
   initialSelected?: string | null;
 }

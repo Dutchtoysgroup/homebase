@@ -2132,6 +2132,10 @@ a.chart-title:hover { text-decoration: underline; }
 .tt-note-meta { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted-foreground); }
 .tt-note-meta .tt-dot { width: 7px; height: 7px; margin: 0 0 0 8px; }
 .tt-empty { padding: 18px 16px; font-size: 13.5px; }
+.tt-empty .tt-empty-next { display: flex; width: fit-content; margin-top: 10px; }
+/* Notities laadt (F2): velden en notities in hun echte maat. */
+.notes-skel-field { display: flex; align-items: center; }
+.notes-skel-note { min-height: 108px; align-content: start; cursor: default; }
 
 .tt-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; }
 .tt-empty-detail { margin: auto; text-align: center; display: grid; justify-items: center; gap: 4px; padding: 24px; }

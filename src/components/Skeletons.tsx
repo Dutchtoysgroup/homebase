@@ -147,3 +147,36 @@ export function MyWorkSkeleton({ label }: { label: string }) {
     </article>
   );
 }
+
+/**
+ * Notities & taken terwijl het laadt: dezelfde drie kolommen (lijsten, de lijst, de notitie) met hun eigen klassen.
+ * Op de telefoon valt de rechterkolom weg en worden de lijsten een strook, net als op het echte scherm.
+ */
+export function NotesSkeleton({ label }: { label: string }) {
+  return (
+    <article className="notes-page delayed" aria-busy="true" aria-label={label}>
+      <div className="tt tt-full">
+        <nav className="tt-side" aria-hidden>
+          <Bone w="56%" h={16} style={{ margin: "11px 8px 19px" }} />
+          {Array.from({ length: 7 }, (_, i) => <Bone key={i} w={WIDTHS[i % WIDTHS.length]} h={13} style={{ margin: "0 8px 20px", maxWidth: 150 }} />)}
+        </nav>
+        <section className="tt-middle" aria-hidden>
+          <div className="tt-middle-head"><Bone w="40%" h={18} style={{ margin: "5px 0" }} /></div>
+          <div className="tt-add notes-skel-field"><Bone w="62%" h={12} style={{ margin: 0 }} /></div>
+          <div className="tt-search notes-skel-field"><Bone w="40%" h={12} style={{ margin: 0 }} /></div>
+          <div className="tt-notes">
+            <Bone w={90} h={12} style={{ margin: "8px 10px 9px" }} />
+            {Array.from({ length: 5 }, (_, i) => (
+              <div className="tt-note notes-skel-note" key={i}>
+                <Bone w={WIDTHS[i % WIDTHS.length]} h={14} style={{ margin: "2px 0 8px", maxWidth: 260 }} />
+                <Bone w="90%" h={11} style={{ margin: "0 0 6px" }} />
+                <Bone w="40%" h={11} style={{ margin: 0 }} />
+              </div>
+            ))}
+          </div>
+        </section>
+        <div className="tt-detail" aria-hidden />
+      </div>
+    </article>
+  );
+}

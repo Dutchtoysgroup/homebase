@@ -1873,6 +1873,11 @@ const nl = {
   "staat.inbox.meerFout": "Oudere meldingen laden is niet gelukt. Probeer het opnieuw.",
   "staat.inbox.alleTonen": "Alle meldingen tonen",
   "staat.inbox.gelezenTonen": "Ook gelezen meldingen tonen",
+  "staat.notities.geenResultaten": "Niets gevonden voor \"{q}\" in deze lijst.",
+  "staat.notities.overalZoeken": "Overal zoeken",
+  "staat.notities.toegewezenLeeg": "Niets aan jou toegewezen. Items op borden waarin jij als persoon staat, komen hier vanzelf.",
+  "staat.notities.gedeeldLeeg": "Nog niets met je gedeeld. Deelt een collega een notitie of to-do met je, dan staat die hier.",
+  "staat.notities.alleenBekijken": "Hier staat nog niets. Deze lijst kun je alleen bekijken.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

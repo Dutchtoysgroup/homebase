@@ -166,10 +166,21 @@ export function NotesList({ ui }: { ui: NotesUi }) {
             </div>
           ))}
           {!groups.length && (
-            <p className="muted tt-empty">
-              {query
-                ? t("notities.geenResultaten")
-                : list === "today"
+            // Lege staat (F2, NT-9): wat hier komt, en waar mogelijk een volgende stap; nooit "typ hierboven" zonder veld.
+            <div className="muted tt-empty">
+              {query ? (
+                <>
+                  {t("staat.notities.geenResultaten", { q: query })}
+                  <Link href={`/zoeken?q=${encodeURIComponent(query)}`} className="btn small tt-empty-next">{t("staat.notities.overalZoeken")}</Link>
+                </>
+              ) : list === ASSIGNED_LIST ? (
+                <>
+                  {t("staat.notities.toegewezenLeeg")}
+                  <Link href="/mijn-werk" className="btn small tt-empty-next">{t("staat.naarMijnWerk")}</Link>
+                </>
+              ) : list === SHARED_LIST ? (
+                t("staat.notities.gedeeldLeeg")
+              ) : (<>{list === "today"
                   ? t("notities.vandaagLeeg")
                   : list === "week"
                     ? t("notities.weekLeeg")
@@ -181,8 +192,8 @@ export function NotesList({ ui }: { ui: NotesUi }) {
                           ? t("labels.leeg")
                         : editable
                           ? behaviour.empty
-                          : t("notities.leeg")}
-            </p>
+                          : t("staat.notities.alleenBekijken")}</>)}
+            </div>
           )}
         </div>
       )}
