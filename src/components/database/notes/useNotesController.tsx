@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { Columns3, CalendarDays, List as ListIcon, MoreHorizontal, SquareCheckBig } from "lucide-react";
-import { addDays, dayKey, firstOfType, newId, noteListProperty, notesViewOf, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
-import { LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
+import { addDays, firstOfType, newId, noteListProperty, notesViewOf, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
+import { isGedeeldMetMij, LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
 import { extractText } from "@/lib/yjs-text";
 import type { PageLink } from "@/lib/page-links";
 import { completeNoteTask, myRemindersAction, openNote, setReminderAction, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
@@ -18,6 +18,8 @@ import { showToast } from "@/components/Toast";
 import { Popover } from "../Popover";
 import { DRAG, LabelIcon, LabelMenu, ListMenu, reminderLabel } from "../notes-parts";
 import { t } from "@/lib/teksten";
+import { isTeLaat, vandaagNl } from "@/lib/te-laat";
+import { NOTES_COOKIE, serializeNotesPrefs, writeUiCookie } from "@/lib/ui-prefs";
 
 import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored, TASK_FIELDS, VIEW_LABELS, Wanted, bytesToB64, isTyping, readStored, useColumnWidths } from "./shared";
 import { NoteEntry, type EntryActions } from "./NoteEntry";
@@ -26,6 +28,14 @@ type OpenedNote = CachedNote & { links?: PageLink[] };
 const isShared = (i: NoteItem | null | undefined) => i?.source === "shared" || Boolean(i?.sharedWith?.length);
 const previewOf = (doc: Y.Doc) => extractText(doc).replace(/\s+/g, " ").trim().slice(0, PREVIEW);
 const titleOrder = new Intl.Collator("nl", { sensitivity: "base" });
+/** Een onthouden lijst; van vóór 1.25 heette Postvak In "none" en hadden lijsten geen voorvoegsel. */
+function knownList(list: string) {
+  const known = /^(list|folder|label):/.test(list) || SMART_LISTS.some((x) => x.key === list) || list === TODO_LIST || list === CALENDAR_LIST;
+  return list === "none" ? "inbox" : known ? list : `list:${list}`;
+}
+const sortsOf = (sorts: Record<string, string> | undefined): Record<string, Sort> =>
+  Object.fromEntries(Object.entries(sorts ?? {}).filter((e): e is [string, Sort] => SORT_ORDER.includes(e[1] as Sort)));
+
 /** Eigen sleep-type voor lijsten en mappen in de zijbalk. */
 const LIST_DRAG = "application/x-homebase-lijst";
 
@@ -48,7 +58,7 @@ export function useNotesController(props: NotesProps) {
   const srcByList = (key: string) => sources.find((x) => x.listId === key);
   const full = mode === "full";
   const router = useRouter();
-  const today = dayKey(new Date());
+  const today = vandaagNl();
   const listProp = noteListProperty(schema, view);
   const pinProp = notePinProperty(schema);
   const options: Option[] = useMemo(() => listProp?.options ?? [], [listProp]);
@@ -58,13 +68,15 @@ export function useNotesController(props: NotesProps) {
   const labelOptions: Option[] = useMemo(() => labelProp?.options ?? [], [labelProp]);
   const fullHref = useCallback((noteId?: string) => `/notities?db=${databaseId}${noteId ? `&notitie=${noteId}` : ""}`, [databaseId]);
 
-  const [list, setList] = useState<string>(initialList ?? "all");
-  const [sorts, setSorts] = useState<Record<string, Sort>>({});
+  // Wat je hier koos, komt bij het volle scherm uit een cookie: de server tekent meteen de goede lijst (NT-16, besluit 12).
+  const prefs = full ? (props.initialPrefs ?? null) : null;
+  const [list, setList] = useState<string>(() => initialList ?? (prefs?.list ? knownList(prefs.list) : "all"));
+  const [sorts, setSorts] = useState<Record<string, Sort>>(() => sortsOf(prefs?.sorts));
   const [legacySort, setLegacySort] = useState<Sort | null>(null);
-  const [views, setViews] = useState<Record<string, ListView>>({});
-  const [closed, setClosed] = useState<string[]>(["done-group"]);
+  const [views, setViews] = useState<Record<string, ListView>>(() => prefs?.views ?? {});
+  const [closed, setClosed] = useState<string[]>(() => prefs?.closed ?? ["done-group"]);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelected ?? null);
-  const [sideOpen, setSideOpen] = useState(true);
+  const [sideOpen, setSideOpen] = useState(() => prefs?.side ?? true);
   const [query, setQuery] = useState("");
   const [newList, setNewList] = useState<{ kind: ItemKind | null; name: string } | null>(null);
   const newListRef = useRef<HTMLDivElement>(null);
@@ -91,17 +103,16 @@ export function useNotesController(props: NotesProps) {
   // --- Onthouden (per database, in deze browser) -------------------------------------------------------------
   useEffect(() => {
     const s = readStored(databaseId);
-    if (s.list && !initialList) {
-      // Van vóór 1.25: "none" heet nu Postvak In, en lijsten hadden geen voorvoegsel.
-      const known = /^(list|folder|label):/.test(s.list) || SMART_LISTS.some((x) => x.key === s.list) || s.list === TODO_LIST || s.list === CALENDAR_LIST;
-      setList(s.list === "none" ? "inbox" : known ? s.list : `list:${s.list}`);
+    // Met een cookie stond alles al goed; zonder (eerste keer, of in een pagina) nog uit deze browser.
+    if (!prefs) {
+      if (s.list && !initialList) setList(knownList(s.list));
+      if (s.sorts) setSorts(sortsOf(s.sorts));
+      if (s.side === false) setSideOpen(false);
+      if (s.views) setViews(s.views);
+      if (s.closed) setClosed(s.closed);
     }
     if (s.sort && SORT_ORDER.includes(s.sort)) setLegacySort(s.sort);
-    if (s.sorts) setSorts(Object.fromEntries(Object.entries(s.sorts).filter(([, v]) => SORT_ORDER.includes(v))));
     setSound(soundsEnabled());
-    if (s.side === false) setSideOpen(false);
-    if (s.views) setViews(s.views);
-    if (s.closed) setClosed(s.closed);
     if (mode === "page" && s.selected && window.matchMedia("(min-width: 900px)").matches) setSelectedId(s.selected);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [databaseId, mode]);
@@ -111,7 +122,8 @@ export function useNotesController(props: NotesProps) {
     } catch {
       /* geen opslag beschikbaar */
     }
-  }, [databaseId, list, legacySort, sorts, sideOpen, views, closed, selectedId]);
+    if (full) writeUiCookie(NOTES_COOKIE, serializeNotesPrefs({ db: databaseId, list, side: sideOpen, views, closed, sorts }));
+  }, [databaseId, full, list, legacySort, sorts, sideOpen, views, closed, selectedId]);
   const toggleClosed = (key: string) => setClosed((c) => (c.includes(key) ? c.filter((x) => x !== key) : [...c, key]));
 
   // --- De notitie in de URL (volle scherm) ---------------------------------------------------------------------
@@ -250,10 +262,18 @@ export function useNotesController(props: NotesProps) {
   const groups = useMemo(() => {
     const out: { key: string; label: string; items: NoteItem[]; collapsible?: boolean }[] = [];
     if (list === "today" || list === "week") {
-      const overdue = visibleItems.filter((i) => dueDay(i.due)! < today);
+      const overdue = visibleItems.filter((i) => isTeLaat(i.due, today));
       if (overdue.length) out.push({ key: "overdue", label: "Te laat", items: overdue });
       const days = [...new Set(visibleItems.map((i) => dueDay(i.due)!).filter((d) => d >= today))].sort();
       for (const d of days) out.push({ key: d, label: dayLabel(d, today), items: visibleItems.filter((i) => dueDay(i.due) === d) });
+      return out;
+    }
+    // Gedeeld (NT-5): eerst wat met jou gedeeld is, dan wat jij deelde. Eén betekenis van "gedeeld met mij".
+    if (list === "shared") {
+      const withMe = visibleItems.filter(isGedeeldMetMij);
+      const byMe = visibleItems.filter((i) => !isGedeeldMetMij(i));
+      if (withMe.length) out.push({ key: "shared-with-me", label: t("teller.gedeeldMetMij"), items: withMe });
+      if (byMe.length) out.push({ key: "shared-by-me", label: t("teller.doorMijGedeeld"), items: byMe, collapsible: true });
       return out;
     }
     const pinned: NoteItem[] = [];
@@ -697,7 +717,11 @@ export function useNotesController(props: NotesProps) {
   };
 
   const creating = useRef(false);
-  /** Nieuw item in de lijst die open staat. In een takencontext herkent de titel datums ("morgen", "vrijdag", "op vr", "3-12"). */
+  /**
+   * Nieuw item in de lijst die open staat. De titel herkent datums ("morgen", "vrijdag", "op vr", "3-12", "12 dec") en
+   * prioriteit ("!hoog", "!!") met dezelfde ontleding als overal (NT-1): een datum maakt het een to-do, ook in Alles en
+   * Postvak In. Alleen in een notitielijst blijft de tekst zoals je hem typt, want daar blijft het een notitie.
+   */
   const create = async (rawTitle: string, focus: "title" | "stay" | { openBody: () => boolean }, explicitDay?: string | null) => {
     if (creating.current) return false;
     const toTodo = isStatusList ? (srcByList(list) ?? null) : null;
@@ -707,9 +731,10 @@ export function useNotesController(props: NotesProps) {
       // Labels (#label) eerst, alleen in je Notities; dan herhaling ("elke maandag", "elke werkdag", …), dan datum en
       // prioriteit uit wat overblijft.
       const tagged = !toTodo && rawTitle ? parseQuickLabels(rawTitle) : { title: rawTitle, labels: [] as string[] };
-      const repeated = isTaskContext && tagged.title ? parseQuickRepeat(tagged.title, today) : null;
+      const readsDates = !(currentOption && listKind(currentOption) === "note");
+      const repeated = readsDates && tagged.title ? parseQuickRepeat(tagged.title, today) : null;
       const parsed: { title: string; day: string | null; priority?: Priority } = tagged.title
-        ? parseQuickAdd(repeated ? repeated.title : tagged.title, today, { dates: isTaskContext && !repeated })
+        ? parseQuickAdd(repeated ? repeated.title : tagged.title, today, { dates: readsDates && !repeated })
         : { title: tagged.title, day: null };
       if (repeated) parsed.day = repeated.day;
       const day = explicitDay ?? parsed.day ?? (list === "today" || list === "week" ? today : null);
@@ -1151,7 +1176,7 @@ export function useNotesController(props: NotesProps) {
    * notitielijst krijgt er geen; heeft hij er al een (van vroeger), dan kun je die nog zien en weghalen.
    */
   const datesFor = (i: NoteItem) => i.kind === "task" || !(i.source === "notes" && optionOf(i));
-  const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : dueDay(i.due)! < today ? " overdue" : dueDay(i.due) === today ? " today" : "");
+  const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : isTeLaat(i.due, today) ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
   return { subtasks, canHaveSubtasks, addSubtask, detachSubtask, labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, updatePreview, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
 }

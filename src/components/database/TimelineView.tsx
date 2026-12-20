@@ -315,7 +315,10 @@ export function TimelineView({
 
   const applyConfirm = () => {
     if (!confirm) return;
-    for (const [id, v] of confirm.moved) api.updateRow(id, { props: { [dateProp.id]: v.end === v.start ? { start: v.start } : v } });
+    // Alles wat meeschuift: samen één stap voor Ctrl+Z.
+    api.batch(t("ongedaanBord.bulk", { n: confirm.moved.size }), () => {
+      for (const [id, v] of confirm.moved) void api.updateRow(id, { props: { [dateProp.id]: v.end === v.start ? { start: v.start } : v } });
+    });
     showToast(t(confirm.moved.size === 1 ? "tijdlijn.geschovenEen" : "tijdlijn.geschoven", { n: confirm.moved.size }));
     setConfirm(null);
   };

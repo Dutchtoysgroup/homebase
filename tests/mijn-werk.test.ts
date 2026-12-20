@@ -107,6 +107,21 @@ describe("Mijn werk: regels (R38)", () => {
     const c = myWorkCounts([task({ day: "2026-12-01" }), task({ day: TODAY, kind: "todo" }), task({ day: TODAY })], TODAY);
     expect(c).toEqual({ overdue: 1, today: 2, restOfWeek: 0, items: 2, todos: 1 });
   });
+
+  it("de strook telt zoals het vak (MW-15): to-do's onder een item tellen mee, Mijn dag niet", () => {
+    const late = task({ id: "late", day: "2026-12-01" });
+    const under = task({ id: "u", kind: "todo", source: "notes", forItemId: "late", forItemTitle: "x" });
+    const other = task({ id: "o", day: "2026-12-02" });
+    const friday = task({ id: "f", day: "2026-12-04" });
+    const underFriday = task({ id: "uf", kind: "todo", source: "notes", forItemId: "f", forItemTitle: "x" });
+    const tasks = [late, under, other, friday, underFriday];
+    const box = (key: string, plan?: string[]) => myWorkSections(tasks, TODAY, plan).find((s) => s.key === key)?.count ?? 0;
+    expect(myWorkCounts(tasks, TODAY)).toMatchObject({ overdue: box("overdue"), restOfWeek: 2 });
+    expect(box("overdue")).toBe(3);
+    // Op Mijn dag gezet: uit het vak Te laat, en dus ook uit de strook.
+    expect(myWorkCounts(tasks, TODAY, ["o"]).overdue).toBe(box("overdue", ["o"]));
+    expect(box("overdue", ["o"])).toBe(2);
+  });
 });
 
 describe("Mijn werk en het itempaneel op een echt bord", () => {

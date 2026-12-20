@@ -1,6 +1,8 @@
 /**
  * Inhoud van sjabloonpagina's. De server vult een pagina hiermee bij het aanmaken
  * (zie fillTemplate in src/lib/api/content.ts en setTemplate in src/lib/docs.ts). Teksten komen uit het huidige Notion-sjabloon van de stagiairs.
+ * Alleen nieuwe pagina's krijgen deze inhoud; pagina's die al bestaan blijven zoals ze zijn. Verwijs naar schermen met
+ * hun huidige naam (Mijn werk, Borden, Notities & taken, Inbox); tests/verwijzingen.test.ts bewaakt dat.
  */
 type B = Record<string, unknown>;
 
@@ -46,7 +48,7 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
                 p(t("Zet elke ochtend (of om tien voor vijf voor de volgende dag) je taken in Notities & taken. Houd ze klein, dan kun je veel afvinken.", { italic: true })),
                 h(2, "Belangrijke documenten en linkjes"),
                 toggle("Notities", [p(mention(refs.notes, "Notities"), " · tip: maak de titel logisch, bijvoorbeeld \"Instagram carousel Pico 3 september\".")]),
-                toggle("Tools en linkjes", [bullet("Box: bestanden"), bullet("Monday: projecten met het team"), bullet("Canva en Adobe: ontwerpen"), bullet("Weavy: AI-beelden")]),
+                toggle("Tools en linkjes", [bullet("Box: bestanden"), bullet("Borden in Homebase: projecten met je team"), bullet("Canva en Adobe: ontwerpen"), bullet("Weavy: AI-beelden")]),
                 toggle("Tips en tricks", [p(mention(refs.tips, "Tips en tricks"))]),
                 toggle("Belangrijke documenten", [p("Sleep hier documenten in, zoals het personeelshandboek.")]),
                 h(2, "Mijlpalen"),
@@ -77,17 +79,17 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
     case "tips":
       return [
         h(2, "Dagelijks plannen"),
-        bullet("Vul elke ochtend (of aan het einde van de vorige werkdag) je taken voor die dag in bij je To Do."),
+        bullet("Zet elke ochtend (of aan het einde van de vorige werkdag) je to-do's voor die dag in Notities & taken."),
         bullet("Houd taken klein en concreet, zodat je ze ook echt kunt afvinken. \"Blog schrijven\" is te groot en vaag; \"Blog: intro en kopje 1 schrijven\" werkt beter."),
         bullet("Krijg je een taak niet af? Schuif hem door naar morgen in Notities & taken, in plaats van hem te laten liggen."),
         h(2, "Wekelijks plannen"),
-        bullet("Kijk aan het begin van de week welke deadlines en afspraken eraan komen, in Kalender en taken."),
+        bullet("Kijk aan het begin van de week in Mijn werk welke deadlines eraan komen, en zet afspraken in je agenda."),
         bullet("Verdeel grotere taken over meerdere dagen, zodat je ruimte hebt als iets tegenzit."),
         h(2, "Prioriteren"),
         bullet("Wat heeft een harde deadline, en waar wachten collega's op? Doe dat eerst."),
         bullet("Twijfel je wat voorgaat? Vraag het je teamlead, in plaats van te gokken."),
         h(2, "Gebruik twee plekken, niet meer"),
-        p("Je To Do voor kleine, dagelijkse taken; Kalender en taken voor deadlines en afspraken. Verspreid je planning niet over losse notities of je geheugen."),
+        p("Notities & taken voor je eigen to-do's; Mijn werk voor alles wat aan jou is toegewezen, met de deadlines. Verspreid je planning niet over losse notities of je geheugen."),
         h(2, "Notities maken"),
         bullet("Maak de titel logisch. Niet: \"Instagram post\". Wel: \"Instagram carousel Pico 3 september\"."),
         bullet("Typ / voor een menu met blokken, bijvoorbeeld /lijst. Met Tab spring je in."),
@@ -170,11 +172,11 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
         bullet(t("Afbeeldingen: ", { bold: true }), "sleep of plak ze gewoon in de pagina."),
         bullet(t("Opslaan ", { bold: true }), "gaat vanzelf."),
         h(2, "Probeer het meteen"),
-        check("Zet in Notities & taken je eerste taak voor vandaag"),
+        check("Zet in Notities & taken je eerste to-do voor vandaag"),
         check("Maak links met + een nieuwe pagina, met een kopje, een lijstje en een afbeelding"),
         check("Zoek iets terug met Zoeken (of Ctrl+K)"),
         toggle("Goed om te weten", [
-          p("Je privé-ruimte is van jou: niemand anders ziet hem, ook beheerders niet, tenzij je iets deelt. Zet hier geen wachtwoorden neer. Bestanden blijven in Box, projecten waar collega's op wachten in Monday."),
+          p("Je privé-ruimte is van jou: niemand anders ziet hem, ook beheerders niet, tenzij je iets deelt. Zet hier geen wachtwoorden neer. Bestanden blijven in Box; werk waar collega's op wachten, zet je op een bord van je team."),
         ]),
       ];
   }

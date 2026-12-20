@@ -217,7 +217,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                     </li>
                   )}
                   <li className="muted tt-menu-note">
-                    Gemaakt {noteDate(selected.createdAt)} · bewerkt {noteDate(liveTime[selected.id] ?? selected.updatedAt)}
+                    Gemaakt {noteDate(selected.createdAt, { today, inZin: true })} · bewerkt {noteDate(liveTime[selected.id] ?? selected.updatedAt, { today, inZin: true })}
                   </li>
                 </ul>
               )}

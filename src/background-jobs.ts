@@ -5,7 +5,7 @@
  *   Uit te zetten met FEEDBACK_MAIL_POLL=off.
  * - Herinneringen en overzichtsmails (src/lib/digest.ts): elk kwartier. Uit te zetten met REMINDERS_POLL=off.
  * - Persoonlijke herinneringen op taken, notities en items (src/lib/reminders.ts): elke minuut. Ook uit met
- *   REMINDERS_POLL=off.
+ *   REMINDERS_POLL=off. In dezelfde ronde: meldingen die van later terugkomen (Inbox naar nul, src/lib/inbox-nul.ts).
  * - Meldingen per mail, gebundeld (src/lib/notification-mail.ts, R12): elke minuut. Uit te zetten met
  *   NOTIFICATION_MAIL=off.
  * - Paginageschiedenis (src/lib/versions.ts): versies ouder dan 90 dagen opruimen, eens per zes uur.
@@ -64,6 +64,14 @@ export function startBackgroundJobs() {
         if (r.sent) console.log(`Herinneringen: ${r.sent} melding(en), ${r.mails} mail(s).`);
       } catch (e) {
         console.error("Herinneringen mislukt:", e instanceof Error ? e.message : e);
+      }
+      // Inbox naar nul: meldingen op later waarvan het moment voorbij is, weer ongelezen (los van de Labs-flag).
+      try {
+        const { zetTerugVanLater } = await import("./lib/inbox-nul");
+        const n = await zetTerugVanLater();
+        if (n) console.log(`Terug van later: ${n} melding(en).`);
+      } catch (e) {
+        console.error("Terug van later mislukt:", e instanceof Error ? e.message : e);
       }
     });
   }

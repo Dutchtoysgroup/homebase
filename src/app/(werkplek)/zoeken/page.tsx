@@ -2,7 +2,9 @@ import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { describeHits, searchPages } from "@/lib/search";
 import { t } from "@/lib/teksten";
-import { Search, SearchX } from "lucide-react";
+import { Archive, Search, SearchX } from "lucide-react";
+import { formatDay, vandaag } from "@/lib/datum";
+import { RijDatum } from "@/components/Rij";
 
 export const metadata = { title: t("zoeken.titel") };
 
@@ -12,6 +14,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const hits = q ? await searchPages(user, q) : [];
   // Wat elk resultaat is en de status (plan 4.10); items en to-do's openen in het zijpaneel.
   const info = hits.length ? await describeHits(user, hits) : {};
+  const today = vandaag();
   return (
     <article className="page page-plain">
       <header className="page-head"><h1>{t("zoeken.titel")}</h1></header>
@@ -31,22 +34,38 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         </div>
         <button className="btn primary" type="submit" style={{ height: 44, padding: "0 18px", borderRadius: 12 }}>{t("zoeken.knop")}</button>
       </form>
-      {q && hits.length === 0 && <div className="empty-state" style={{ marginTop: 16 }}><SearchX aria-hidden />{t("zoeken.niets", { q })}</div>}
+      {/* Staten (F2): zonder zoekterm uitleg, zonder treffers een volgende stap (het archief telt niet mee in zoeken). */}
+      {!q && (
+        <div className="empty-state search-empty">
+          <Search aria-hidden />
+          {t("staat.zoeken.start")}
+        </div>
+      )}
+      {q && hits.length === 0 && (
+        <div className="empty-state search-empty">
+          <SearchX aria-hidden />
+          {t("zoeken.niets", { q })}
+          <span className="muted">{t("staat.zoeken.archiefUitleg")}</span>
+          <Link href={`/archief?q=${encodeURIComponent(q)}`} className="btn small"><Archive aria-hidden /> {t("staat.zoeken.inArchief")}</Link>
+        </div>
+      )}
       {hits.length > 0 && <p className="muted" style={{ margin: "16px 2px 0", fontSize: 13 }}>{t(hits.length === 1 ? "zoeken.aantalEen" : "zoeken.aantal", { n: hits.length })}</p>}
-      <ol className="search-hits tablewrap" style={{ padding: hits.length ? 6 : 0, border: hits.length ? undefined : 0, marginTop: 8 }}>
+      <ol className="search-hits tablewrap rij-lijst" style={{ padding: hits.length ? 6 : 0, border: hits.length ? undefined : 0, marginTop: 8 }}>
         {hits.map((h) => (
           <li key={h.id}>
-            <Link href={info[h.id]?.href.startsWith("?") ? `/zoeken?q=${encodeURIComponent(q)}&${info[h.id].href.slice(1)}` : (info[h.id]?.href ?? `/p/${h.id}`)} scroll={false} className="hit">
-              <span className="hit-title">
-                {h.title || "Naamloos"}
-                {info[h.id] && <span className="palette-type">{t(`palet.soort.${info[h.id].type}`)}</span>}
-                {info[h.id]?.status && <span className={`chip c-${info[h.id].status!.color} palette-status`}>{info[h.id].status!.label}</span>}
+            {/* Eén rij (F1): titel met soort, ruimte en fragment; status en datum (laatst bewerkt) in vaste vakken. */}
+            <Link href={info[h.id]?.href.startsWith("?") ? `/zoeken?q=${encodeURIComponent(q)}&${info[h.id].href.slice(1)}` : (info[h.id]?.href ?? `/p/${h.id}`)} scroll={false} className="hit rij">
+              <span className="rij-hoofd">
+                <span className="hit-title">
+                  {h.title || "Naamloos"}
+                  {info[h.id] && <span className="palette-type">{t(`palet.soort.${info[h.id].type}`)}</span>}
+                </span>
+                <span className="muted hit-meta">{h.spaceName}</span>
+                {/* snippet is in src/lib/search.ts ge-escaped; alleen <b> komt erdoor */}
+                {h.snippet && <span className="hit-snippet" dangerouslySetInnerHTML={{ __html: h.snippet }} />}
               </span>
-              <span className="muted hit-meta">
-                {h.spaceName} · {h.updatedAt.toLocaleDateString("nl-NL", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}
-              </span>
-              {/* snippet is in src/lib/search.ts ge-escaped; alleen <b> komt erdoor */}
-              {h.snippet && <span className="hit-snippet" dangerouslySetInnerHTML={{ __html: h.snippet }} />}
+              {info[h.id]?.status && <span className={`chip c-${info[h.id].status!.color} palette-status rij-status`}>{info[h.id].status!.label}</span>}
+              <RijDatum value={h.updatedAt} today={today} deadline={false} tijd="vandaag" title={t("rij.bewerkt", { datum: formatDay(h.updatedAt, { today, inZin: true }) })} />
             </Link>
           </li>
         ))}

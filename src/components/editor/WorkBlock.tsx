@@ -6,8 +6,8 @@ import { useEffect, useMemo, useState } from "react";
 import { BatteryMedium, CalendarClock, ListTodo, MessageSquare, Settings2, Users, X } from "lucide-react";
 import { getRelationTargets, recentBoardUpdatesAction } from "@/app/actions";
 import { loadBlockDatabase, type BlockSource } from "./board-sources";
-import { dayKey } from "@/lib/db-model";
 import { t } from "@/lib/teksten";
+import { isTeLaat, vandaagNl } from "@/lib/te-laat";
 import { chartBoards, filterPageRows, pageFilterActive } from "@/lib/page-filter";
 import { ME, MAX_WORK_BOARDS, WORK_KINDS, battery, deadlinesThisWeek, personWork, resolvePeople, workItems, workload, type WorkItem, type WorkKind, type WorkSource } from "@/lib/work-blocks";
 import type { BoardUpdate } from "@/lib/work";
@@ -145,7 +145,7 @@ function ItemLine({ item, today, people }: { item: WorkItem; today: string; peop
         )}
         {people && item.people.length > 0 && <span className="muted">{item.people.map((p) => people[p] ?? "?").join(", ")}</span>}
         <span className="muted">{item.boardTitle}</span>
-        {item.due && <span className={"work-due" + (item.due < today ? " late" : "")}>{dateLabel(item.due, today)}</span>}
+        {item.due && <span className={"work-due" + (isTeLaat(item.due, today) ? " late" : "")}>{dateLabel(item.due, today)}</span>}
       </span>
     </li>
   );
@@ -181,7 +181,7 @@ export function WorkBlockView({ props, update, editable }: { props: WorkProps; u
   const [updates, setUpdates] = useState<BoardUpdate[] | null>(null);
   const [targets, setTargets] = useState<Targets | null>(null);
   const [setup, setSetup] = useState(ids.length === 0);
-  const [today, setToday] = useState(() => dayKey(new Date()));
+  const [today, setToday] = useState(() => vandaagNl());
 
   useEffect(() => {
     if (!idsKey) return setData([]);
@@ -195,7 +195,7 @@ export function WorkBlockView({ props, update, editable }: { props: WorkProps; u
         const got = await Promise.all(list.map((id) => loadBlockDatabase(id).catch(() => null)));
         if (!stale) setData(got);
       }
-      if (!stale) setToday(dayKey(new Date()));
+      if (!stale) setToday(vandaagNl());
     };
     void load();
     const timer = setInterval(() => document.visibilityState === "visible" && load(), 60_000);

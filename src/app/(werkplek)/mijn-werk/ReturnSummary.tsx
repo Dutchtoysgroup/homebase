@@ -6,6 +6,7 @@ import { ChevronDown, ChevronRight, CalendarClock, Sun } from "lucide-react";
 import { dismissReturnAction, returnSummaryAction } from "@/app/actions";
 import { ItemLink } from "@/components/ItemPanel";
 import { showToast } from "@/components/Toast";
+import { announceNotificationsRead } from "@/lib/notification-events";
 import type { Task } from "@/lib/databases";
 import type { ReturnChange, ReturnProject } from "@/lib/return-summary";
 import { addDays } from "@/lib/db-model";
@@ -32,10 +33,12 @@ type Props = {
   tasks: Task[];
   planned: string[];
   onPlan: (task: Task) => void;
+  /** Open of dicht houdt Mijn werk bij: zonder afwezigheid staat de knop in de kop (MW-14). */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
-export function ReturnSummary({ today, departure, tasks, planned, onPlan }: Props) {
-  const [open, setOpen] = useState(Boolean(departure));
+export function ReturnSummary({ today, departure, tasks, planned, onPlan, open, onOpenChange: setOpen }: Props) {
   const [since, setSince] = useState<string>();
   const [projects, setProjects] = useState<ReturnProject[]>();
   const [failed, setFailed] = useState(false);
@@ -54,7 +57,10 @@ export function ReturnSummary({ today, departure, tasks, planned, onPlan }: Prop
     if (!departure) return;
     setSaving(true);
     try {
-      await dismissReturnAction(departure);
+      // De vragen die hier stonden, heb je gelezen: hun meldingen ook (besluit 1).
+      const shown = (projects ?? []).flatMap(p => p.items.flatMap(i => i.changes.flatMap(c => c.kind === "question" ? [c.commentId] : [])));
+      const r = await dismissReturnAction(departure, shown.slice(0, 1000));
+      announceNotificationsRead(r.readNotifications);
       setOpen(false);
     } catch { showToast(t("terug.fout"), { error: true }); }
     finally { setSaving(false); }

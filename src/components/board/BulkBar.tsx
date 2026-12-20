@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { createShotAction } from "@/app/photo-shots";
 import { Camera, Archive, ArrowRightLeft, PenLine, Trash2, X } from "lucide-react";
-import { archiveRowAction, restoreDatabaseRow, unarchiveRowAction } from "@/app/actions";
+import { archiveRowAction, unarchiveRowAction } from "@/app/actions";
 import { isComputed, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
 import type { People } from "@/components/database/cells";
-import type { DatabaseApi } from "@/components/database/useDatabase";
+import { undoStep, type DatabaseApi } from "@/components/database/useDatabase";
 import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
@@ -53,13 +53,12 @@ export function BulkBar({
   const editable = columns.filter((c) => !isComputed(c.type) && !readOnly.has(c.id) && c.type !== "timeTracking" && c.type !== "files" && c.id !== groupProp.id);
   const target = editable.find((c) => c.id === column);
 
-  /** Dezelfde waarde bij alle geselecteerde items, met Ongedaan maken naar de oude waarden. */
+  /** Dezelfde waarde bij alle geselecteerde items: één stap, met Ongedaan maken naar de oude waarden. */
   const setAll = (prop: Property, value: PropValue, message: string) => {
-    const before = rows.map((r) => [r.id, r.props[prop.id] ?? null] as const);
-    for (const r of rows) void api.updateRow(r.id, { props: { [prop.id]: value } });
-    showToast(message, {
-      action: { label: t("ongedaan"), run: () => before.forEach(([id, v]) => void api.updateRow(id, { props: { [prop.id]: v } })) },
+    const { stepId } = api.batch(t("ongedaanBord.bulk", { n }), () => {
+      for (const r of rows) void api.updateRow(r.id, { props: { [prop.id]: value } });
     });
+    showToast(message, { action: { label: t("ongedaan"), run: () => undoStep(api, stepId) } });
   };
 
   const archive = async () => {
@@ -74,25 +73,29 @@ export function BulkBar({
     }
     onClear();
     await api.reload(true);
+    const stepId = done.length
+      ? api.remember({
+          label: t("ongedaanBord.items", { n: done.length }),
+          run: async () => {
+            await Promise.all(done.map((d) => unarchiveRowAction(d.id, d.prev)));
+            return { restored: done.length, skipped: 0, reload: true };
+          },
+        })
+      : null;
     showToast(t("bulk.gearchiveerd", { n: done.length }), {
-      action: { label: t("ongedaan"), run: () => void Promise.all(done.map((d) => unarchiveRowAction(d.id, d.prev))).then(() => api.reload(true)) },
+      action: { label: t("ongedaan"), run: () => undoStep(api, stepId) },
     });
   };
 
   const remove = () => {
     if (!confirm(n === 1 ? t("bulk.verwijderVraag1") : t("bulk.verwijderVraag", { n }))) return;
     const ids = rows.flatMap((r) => [r.id, ...(subitems.get(r.id) ?? []).map((c) => c.id)]);
-    for (const id of ids) void api.removeRow(id);
-    onClear();
-    showToast(t("bulk.verwijderd", { n }), {
-      action: {
-        label: t("ongedaan"),
-        run: () => void (async () => {
-          for (const id of ids) await restoreDatabaseRow(id);
-          await api.reload(true);
-        })(),
-      },
+    // Items met hun subitems: samen één stap.
+    const { stepId } = api.batch(t("ongedaanBord.items", { n }), () => {
+      for (const id of ids) void api.removeRow(id);
     });
+    onClear();
+    showToast(t("bulk.verwijderd", { n }), { action: { label: t("ongedaan"), run: () => undoStep(api, stepId) } });
   };
 
   return (

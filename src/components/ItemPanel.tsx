@@ -5,6 +5,7 @@ import { useEffect, useState, type ComponentPropsWithoutRef } from "react";
 import { X } from "lucide-react";
 import { getItemPanel } from "@/app/actions";
 import { t } from "@/lib/teksten";
+import { announceNotificationsRead } from "@/lib/notification-events";
 import { prepareEditor } from "./Preload";
 import { Bone, SkeletonLines } from "./Skeletons";
 
@@ -83,7 +84,10 @@ function Panel({ itemId, requestUpdates }: { itemId: string; requestUpdates: boo
     Promise.all([loadPanel(), getItemPanel(itemId, tab === "updates" || tab === "document" ? tab : undefined)]).then(
       ([module, result]) => {
         if (stale) return;
-        if (result.ok) setReady({ Content: module.default, item: result.item });
+        if (result.ok) {
+          setReady({ Content: module.default, item: result.item });
+          announceNotificationsRead(result.readNotifications);
+        }
         else setError(result.error);
       },
       () => { if (!stale) setError(t("item.ladenFout")); },

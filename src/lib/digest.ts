@@ -7,7 +7,7 @@ import { batchPageAccess, type CurrentUser } from "./access";
 import { localParts } from "./automation-model";
 import { addDays } from "./db-model";
 import { myTasks } from "./databases";
-import { notify } from "./notifications";
+import { notify, unreadCount } from "./notifications";
 import { resolvePersonalDatabases } from "./personal";
 import { DEFAULT_TEAM_MAIL, digestMail, digestPeriod, digestTasks, dueForReminder, isEmptyDigest, mailDue, parseDeadlineMail, reminderMail, SEND_HOUR, type DigestContent, type Digest, type TeamMailRule } from "./digest-model";
 
@@ -146,7 +146,8 @@ export async function runReminders(now = new Date(), opts: { send?: (to: string,
               .leftJoin(pages, eq(pages.id, notifications.pageId))
               .where(and(eq(notifications.userId, p.id), inArray(notifications.kind, ["mention", "comment"]), isNull(notifications.readAt), gt(notifications.createdAt, since), isNull(pages.deletedAt)))
               .limit(10);
-            const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(notifications).where(and(eq(notifications.userId, p.id), isNull(notifications.readAt)));
+            // Hetzelfde getal als de bel (één ongelezen-teller, F7).
+            const n = await unreadCount({ id: p.id });
             const content: DigestContent = {
               ...digestTasks(tasks, today, weekly ? addDays(today, 6) : tomorrow),
               mentions: mentions.flatMap((m) => (m.pageId ? [{ who: m.who ?? "Iemand", page: m.page || "Naamloos", href: `${appUrl()}/p/${m.pageId}` }] : [])),

@@ -7,7 +7,9 @@ import { addDatabaseRow, boardsForNewItem, quickAddMyWork, quickAddNoteAction, q
 import { openItem } from "./ItemPanel";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
+import { dayLabel } from "@/lib/notes-model";
 import { recentBoards, type RecentBoard } from "@/lib/recent-boards";
+import { matchKnown, mergeHits, type KnownTarget } from "@/lib/palette-local";
 
 interface Item {
   key: string;
@@ -57,12 +59,13 @@ type Board = { id: string; title: string; spaceName: string; favorite: boolean; 
  * tekst en toont wat elk resultaat is (pagina, bord, item, to-do, notitie) met de status. Maakt ook een to-do, een
  * notitie of een item op een bord (plan 4.10). Met pijltjes en Enter te bedienen; Backspace in een leeg veld gaat terug.
  */
-export function CommandPalette() {
+export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<Mode>({ kind: "search" });
-  const [hits, setHits] = useState<Item[]>([]);
+  // Treffers van de server, met de zoekvraag waar ze bij horen (NAV-6: pas daarna kan "Niets gevonden." kloppen).
+  const [server, setServer] = useState<{ q: string; hits: Item[] }>({ q: "", hits: [] });
   const [boards, setBoards] = useState<Board[] | null>(null);
   const [recent, setRecent] = useState<RecentBoard[]>([]);
   const [active, setActive] = useState(0);
@@ -93,7 +96,7 @@ export function CommandPalette() {
       const here = /^\/p\/([0-9a-f-]{36})/.exec(window.location.pathname)?.[1];
       setRecent(recentBoards().filter((b) => b.id !== here).slice(0, 5));
       setQuery("");
-      setHits([]);
+      setServer({ q: "", hits: [] });
       setActive(0);
       setMode({ kind: "search" });
       requestAnimationFrame(() => inputRef.current?.focus());
@@ -104,7 +107,7 @@ export function CommandPalette() {
   useEffect(() => {
     const q = query.trim();
     if (mode.kind !== "search" || q.length < 2) {
-      setHits([]);
+      setServer({ q: "", hits: [] });
       return;
     }
     const mine = ++seq.current;
@@ -112,8 +115,9 @@ export function CommandPalette() {
       startTransition(async () => {
         const result = await quickSearch(q).catch(() => []);
         if (mine !== seq.current) return; // er is intussen verder getypt
-        setHits(
-          result.map((h) => ({
+        setServer({
+          q,
+          hits: result.map((h) => ({
             key: h.id,
             label: h.title || "Naamloos",
             hint: h.spaceName,
@@ -122,12 +126,27 @@ export function CommandPalette() {
             icon: HIT_ICONS[h.type as HitType] ?? <FileText aria-hidden />,
             href: h.href.startsWith("?") ? `${window.location.pathname}${h.href}` : h.href,
           })),
-        );
-        setActive(0);
+        });
       });
     }, 160);
     return () => clearTimeout(timer);
   }, [query, mode.kind]);
+
+  // Wat de zijbalk al kent meteen tonen, en de treffers van de server eronder aanvullen (NAV-6).
+  const searchQ = mode.kind === "search" ? query.trim() : "";
+  const searching = searchQ.length >= 2 && server.q !== searchQ;
+  const hits = useMemo((): Item[] => {
+    if (searchQ.length < 2) return [];
+    const local = matchKnown(known, searchQ).map((k): Item => ({
+      key: k.id,
+      label: k.title,
+      hint: k.space,
+      type: t(`palet.soort.${k.type}`),
+      icon: HIT_ICONS[k.type],
+      href: `/p/${k.id}`,
+    }));
+    return mergeHits(local, server.q === searchQ ? server.hits : []);
+  }, [known, searchQ, server]);
 
   // De borden pas ophalen als iemand "Nieuw item op…" kiest.
   useEffect(() => {
@@ -154,13 +173,18 @@ export function CommandPalette() {
     if (!text.trim() || busy) return;
     setBusy(true);
     try {
-      const r = await quickAddMyWork(text.trim());
+      // Zonder datum op Mijn dag, net als de invoer op Mijn werk (besluit 42); de dag van de browser.
+      const d = new Date();
+      const vandaag = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const r = await quickAddMyWork(text.trim(), undefined, false, { myDay: vandaag });
       if (!r.ok) {
         showToast(r.error, { error: true });
         setBusy(false);
         return;
       }
-      showToast(t("palet.todoGemaakt"), { action: { label: t("palet.openen"), run: () => openItem(r.id) } });
+      // Dezelfde ontleding als Mijn werk (MW-17): "12 dec" en "!!" worden herkend; de melding zegt op welke dag.
+      const dag = r.day ? dayLabel(r.day, r.today).toLowerCase() : null;
+      showToast(dag ? t("invoer.paletTodoDag", { dag }) : r.planned ? t("invoer.paletTodoMijnDag") : t("palet.todoGemaakt"), { action: { label: t("palet.openen"), run: () => openItem(r.id) } });
       done();
     } catch {
       showToast(t("palet.mislukt"), { error: true });
@@ -236,6 +260,18 @@ export function CommandPalette() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- de acties lezen de laatste stand bij het kiezen
   }, [hits, query, mode, boards, busy, recent]);
 
+  // Komen er treffers van de server bij, dan blijft dezelfde regel gekozen en niet hetzelfde regelnummer (NAV-6).
+  const anchor = useRef<{ items: Item[]; q: string; key?: string }>({ items: [], q: "" });
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    if (a.items !== items && a.q === query && a.key) {
+      const i = items.findIndex((x) => x.key === a.key);
+      a.items = items;
+      if (i >= 0 && i !== active) return setActive(i);
+    }
+    anchor.current = { items, q: query, key: items[active]?.key };
+  }, [items, active, query]);
+
   // De gekozen treffer alvast laden, zodat hij na Enter direct opent.
   const activeHref = items[active]?.href;
   useEffect(() => {
@@ -304,6 +340,10 @@ export function CommandPalette() {
           <kbd>Esc</kbd>
         </div>
         <ul className="palette-list" id="palette-list" role="listbox">
+          {/* Op de plek van de resultaten: eerst "Zoeken…" (geen valse lege staat), pas na het zoeken "Niets gevonden." (NAV-6). */}
+          {searchQ.length >= 2 && hits.length === 0 && (
+            <li className="palette-empty" role="presentation" aria-live="polite">{searching ? t("palet.bezig") : t("palet.geenResultaten")}</li>
+          )}
           {items.map((item, i) => (
             <li key={item.key} role="presentation">
               {item.group && item.group !== items[i - 1]?.group && <div className="palette-group">{heading(item.group)}</div>}
@@ -326,9 +366,6 @@ export function CommandPalette() {
               </button>
             </li>
           ))}
-          {mode.kind === "search" && query.trim().length >= 2 && !pending && hits.length === 0 && (
-            <li className="palette-empty" role="presentation">{t("palet.geenResultaten")}</li>
-          )}
           {mode.kind === "pickBoard" && boards && items.length === 0 && <li className="palette-empty" role="presentation">{t("palet.geenBorden")}</li>}
           {mode.kind === "todo" && <li className="palette-empty palette-help" role="presentation">{t("palet.todoUitleg")}</li>}
           {mode.kind !== "search" && mode.kind !== "pickBoard" && <li className="palette-empty palette-help" role="presentation">{t("palet.terugUitleg")}</li>}

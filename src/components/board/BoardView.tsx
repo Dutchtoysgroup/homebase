@@ -10,12 +10,12 @@ import type { InitialBoard } from "@/lib/board-transfer";
 import { TableSkeleton } from "@/components/Skeletons";
 import { DbExtProvider, type DbExt } from "@/components/database/context";
 import { TemplateMenu } from "@/components/database/TemplateMenu";
-import { useDatabase, useUndoShortcut } from "@/components/database/useDatabase";
+import { handleUndoKey, undoStep, useDatabase, useUndoShortcut } from "@/components/database/useDatabase";
 import type { RuleTarget } from "./RulesDialog";
 import { showToast } from "@/components/Toast";
 import { restoreDatabaseRow } from "@/app/actions";
 import { t } from "@/lib/teksten";
-import { PlacementContext, PlacementDialog, usePlacements } from "./Placements";
+import { PlacementContext, PlacementDialog, removePlacement, usePlacements } from "./Placements";
 import { PrivateContext, PrivateMenu, usePrivateColumns } from "./PrivateColumns";
 import { Group } from "./Group";
 import { itemNameOf, moveGroup } from "@/lib/board-model";
@@ -58,7 +58,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
   const placement = usePlacements(databaseId, initialTable?.placements);
   const personal = usePrivateColumns(databaseId, initialTable?.columns);
   const { sortRows } = personal;
-  const api = useDatabase(databaseId, initial, { lazyArchive: true });
+  const api = useDatabase(databaseId, initial, { lazyArchive: true, undoAll: true });
   const { data, error } = api;
   const [query, setQuery] = useState("");
   /** Hier zet een weergave (tijdlijn, kalender) zijn eigen knoppen neer, rechts in de werkbalk. */
@@ -390,12 +390,14 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     },
     [schema, groupProp, subProp, databaseId, api],
   );
-  /** Een item weg = zijn subitems ook weg, zoals in Monday. */
+  /** Een item weg = zijn subitems ook weg, zoals in Monday. Samen één stap: terug komt alles terug (BO-3). */
   const onDelete = useCallback(
     (row: Row) => {
-      for (const c of subitems.get(row.id) ?? []) void api.removeRow(c.id);
-      void api.removeRow(row.id);
-      showToast(`"${row.title || "Naamloos"}" verwijderd`, { action: { label: "Ongedaan maken", run: () => void api.undo().then((l) => l && showToast(l)) } });
+      const { stepId } = api.batch(t("ongedaanBord.item"), () => {
+        for (const c of subitems.get(row.id) ?? []) void api.removeRow(c.id);
+        void api.removeRow(row.id);
+      });
+      showToast(`"${row.title || "Naamloos"}" verwijderd`, { action: { label: "Ongedaan maken", run: () => undoStep(api, stepId, true) } });
     },
     [subitems, api],
   );
@@ -440,8 +442,8 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
 
   const firstEditableGroup = liveGroups.find((g) => !roGroups.has(g.id));
 
-  const saveGroups = (options: Option[]) =>
-    api.saveSchema({ ...schema, properties: schema.properties.map((p) => (p.id === groupProp.id ? { ...p, options } : p)) });
+  const saveGroups = (options: Option[], opts: { noUndo?: boolean } = {}) =>
+    api.saveSchema({ ...schema, properties: schema.properties.map((p) => (p.id === groupProp.id ? { ...p, options } : p)) }, opts);
 
   const movableGroups = data.canEditSchema ? liveGroups.filter(g => access.manage || !lockedGroups.has(g.id)) : [];
   const reorder = (from: string, to: string) => {
@@ -462,9 +464,11 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     <DbExtProvider value={ext}>
       <PrivateContext.Provider value={personal}>
       <PlacementContext.Provider value={!regroupBy && !pageActive && !person && !view.mine && !view.filters.length
-        ? { edit: placement.edit, links: placement.links.filter(l => !q || l.title.toLowerCase().includes(q)) } : null}>
+        ? { edit: placement.edit, remove: (link) => void removePlacement(link, placement.reload, api), links: placement.links.filter(l => !q || l.title.toLowerCase().includes(q)) } : null}>
       <ToolbarSlotProvider value={slot}>
       <div className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => {
+        // Ctrl+Z met de focus in het bord: de laatste stap van dit bord terug (BO-2).
+        if (handleUndoKey(e, api)) return;
         // Laat op een zelfstandig bord de sneltoets voor zoeken de werkplek bereiken.
         if (header && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") return;
         e.stopPropagation();
@@ -484,9 +488,11 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
             }}
             onRename={(x, name) => void api.saveSchema({ ...schema, views: schema.views.map((v) => (v.id === x.key ? { ...v, name } : v)) })}
             onDelete={(x) => {
-              void api.saveSchema({ ...schema, views: schema.views.filter((v) => v.id !== x.key) }, { undoLabel: t("weergave.toegevoegd", { naam: x.label }) });
+              const { stepId } = api.batch(t("weergave.toegevoegd", { naam: x.label }), () =>
+                void api.saveSchema({ ...schema, views: schema.views.filter((v) => v.id !== x.key) }, { undoLabel: t("weergave.toegevoegd", { naam: x.label }) }),
+              );
               chooseTab("table");
-              showToast(t("weergave.verwijderd", { naam: x.label }), { action: { label: t("ongedaan"), run: () => void api.undo().then((l) => l && showToast(l)) } });
+              showToast(t("weergave.verwijderd", { naam: x.label }), { action: { label: t("ongedaan"), run: () => undoStep(api, stepId, true) } });
             }}
           />
           <span className="mb-tabs-right">
@@ -639,21 +645,21 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
               // Een dichte archiefgroep: eerst de items ophalen, anders blijven ze achter zonder groep.
               const unloaded = access.archived?.[g.id] !== undefined ? await api.openGroup(g.id) : [];
               const ids = new Set([...computed.rows.filter((x) => x.props[groupProp.id] === g.id), ...unloaded].map((r) => r.id));
-              for (const id of ids) void api.removeRow(id);
+              for (const id of ids) void api.removeRow(id, { undo: false });
               const before = groups;
-              await saveGroups(groups.filter((x) => x.id !== g.id));
-              // R21: één klik terug, groep en items samen (niet stuk voor stuk uit de prullenbak).
-              showToast(t("archief.groepVerwijderd", { groep: g.name, n: ids.size }), {
-                action: {
-                  label: t("ongedaan"),
-                  run: () =>
-                    void (async () => {
-                      const cur = api.data?.schema ?? schema;
-                      await api.saveSchema({ ...cur, properties: cur.properties.map((p) => (p.id === groupProp.id ? { ...p, options: before } : p)) }, { noUndo: true });
-                      for (const id of ids) await restoreDatabaseRow(id);
-                      await api.reload(true);
-                    })(),
+              await saveGroups(groups.filter((x) => x.id !== g.id), { noUndo: true });
+              // R21: één klik terug, groep en items samen (niet stuk voor stuk uit de prullenbak). Ook met Ctrl+Z.
+              const stepId = api.remember({
+                label: t("ongedaanBord.groep"),
+                run: async () => {
+                  const cur = api.data?.schema ?? schema;
+                  await api.saveSchema({ ...cur, properties: cur.properties.map((p) => (p.id === groupProp.id ? { ...p, options: before } : p)) }, { noUndo: true });
+                  for (const id of ids) await restoreDatabaseRow(id);
+                  return { restored: ids.size + 1, skipped: 0, reload: true };
                 },
+              });
+              showToast(t("archief.groepVerwijderd", { groep: g.name, n: ids.size }), {
+                action: { label: t("ongedaan"), run: () => undoStep(api, stepId) },
               });
             }}
             canMoveTo={(id) => data.canEdit && !roGroups.has(id)}
@@ -712,7 +718,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
       </div>
       </ToolbarSlotProvider>
       {placement.editing && <PlacementDialog boardId={databaseId} current={placement.editing} groups={liveGroups.filter(g => !roGroups.has(g.id))}
-        onClose={() => placement.edit(null)} reload={placement.reload} />}
+        onClose={() => placement.edit(null)} reload={placement.reload} api={api} />}
       </PlacementContext.Provider>
       </PrivateContext.Provider>
     </DbExtProvider>

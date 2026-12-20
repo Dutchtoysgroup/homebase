@@ -20,6 +20,9 @@ import type { DatabaseData } from "@/lib/databases";
 import { addGroupRows, applyChanges, withSelfRelated } from "@/lib/live-merge";
 import { liveConnected, watchDatabase } from "./live-client";
 import { enqueue, hasPending, isNetworkError, setOffline, setOnlineAgain, shouldQueue, supersede, type QueueJob } from "@/lib/sync-queue";
+import { combineSteps, diffCells, previousNeighbour, pushStep, revertPatch, takeStep, type UndoOutcome, type UndoStep } from "@/lib/undo-model";
+import { showToast } from "@/components/Toast";
+import { t } from "@/lib/teksten";
 
 /** Seintje dat er buiten dit scherm een rij is gewijzigd (bijvoorbeeld in het itempaneel). */
 export const ROWS_CHANGED = "homebase:rows-changed";
@@ -33,11 +36,15 @@ const FULL_RELOAD_MS = 5 * 60_000;
 /** Een reeks seintjes kort na elkaar wordt één keer ophalen. */
 const SYNC_DEBOUNCE_MS = 150;
 
-/** Eén stap terug (Cmd+Z / Ctrl+Z): weergaven, velden en verwijderde rijen. */
-export interface UndoStep {
-  label: string;
-  run: () => Promise<unknown>;
-}
+export type { UndoStep } from "@/lib/undo-model";
+
+/**
+ * Waar een nieuwe stap heen gaat: `false` nergens (zelf al een stap terugdraaien), een lijst om er later één stap van
+ * te maken (`batch`), of (niets) de stapel.
+ */
+export type UndoTarget = false | UndoStep[];
+/** Een stap om op de stapel te zetten; id en tijd komen er vanzelf bij. */
+export type NewUndoStep = Omit<UndoStep, "id" | "at">;
 
 /**
  * Welke database als laatste iets veranderde: alleen die reageert op Cmd+Z, ook als er meer databases op een pagina
@@ -56,9 +63,12 @@ export const isLastActive = (databaseId: string) => lastActive === databaseId;
  *
  * `enabled: false`: niets laden of bijhouden (een bron die er niet is, zoals een ontbrekende To Do).
  * `lazyArchive`: archiefgroepen van een bord pas laden als je ze openklapt (`openGroup`).
+ * `undoAll`: elke wijziging komt op de stapel voor Ongedaan maken (bord en tabel). Zonder: alleen verwijderen en
+ * velden of weergaven (Notities, tot de app-brede laag uit batch 3 er is).
  */
-export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { enabled?: boolean; lazyArchive?: boolean } = {}) {
+export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { enabled?: boolean; lazyArchive?: boolean; undoAll?: boolean } = {}) {
   const enabled = opts.enabled !== false;
+  const undoAll = Boolean(opts.undoAll);
   const lazyArchive = Boolean(opts.lazyArchive);
   const [data, setData] = useState<DatabaseData | null>(() => (initial ? withSelfRelated(unpackBoard(initial)) : null));
   const [error, setError] = useState<string | null>(null);
@@ -75,13 +85,53 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
   /** Er kwam een seintje terwijl we opsloegen of al aan het ophalen waren: daarna nog een keer. */
   const syncPending = useRef(false);
   const syncing = useRef(false);
+  /**
+   * Ongedaan maken (BO-2, BO-3, BO-4): één stapel per bord met elke wijziging die je hier doet. Ctrl+Z pakt de
+   * bovenste stap, de knop in een melding precies die van de melding (`undo(id)`). Zie `src/lib/undo-model.ts`.
+   */
   const undoStack = useRef<UndoStep[]>([]);
-  const pushUndo = useCallback(
-    (step: UndoStep) => {
-      undoStack.current = [...undoStack.current.slice(-19), step];
+  /** Tijdens `batch`: hier komen de stappen, niet op de stapel. */
+  const collecting = useRef<UndoStep[] | null>(null);
+  /** Een stap op de stapel (of in de lopende `batch`). Geeft het id terug, voor de knop in een melding. */
+  const remember = useCallback(
+    (step: NewUndoStep, target?: UndoTarget): string | null => {
+      if (target === false) return null;
+      const full: UndoStep = { ...step, id: newId("u"), at: Date.now() };
+      const bucket = target ?? collecting.current;
+      if (bucket) {
+        bucket.push(full);
+        return full.id;
+      }
+      undoStack.current = pushStep(undoStack.current, full, full.at);
       lastActive = databaseId;
+      return undoStack.current.at(-1)?.id ?? null;
     },
     [databaseId],
+  );
+  /**
+   * Alles wat `fn` (synchroon) verandert, is samen één stap (`label`: wat er na terugdraaien in de melding staat): een item met subitems, plakken, een bulkactie. Wat er
+   * later nog bij hoort (items die na het plakken worden gemaakt), geef je `bucket` mee als `{ undo: bucket }`.
+   */
+  const batch = useCallback(
+    <T,>(label: string | null, fn: () => T, opts: { keepOpen?: boolean } = {}): { result: T; stepId: string | null; bucket: UndoStep[] } => {
+      if (collecting.current) return { result: fn(), stepId: null, bucket: collecting.current };
+      const bucket: UndoStep[] = [];
+      collecting.current = bucket;
+      let result: T;
+      try {
+        result = fn();
+      } finally {
+        collecting.current = null;
+      }
+      if (!bucket.length && !opts.keepOpen) return { result, stepId: null, bucket };
+      // Eén stap erin: die stap zelf (zonder label: met zijn eigen beschrijving, zoals "Status teruggezet").
+      const step =
+        bucket.length === 1 && !opts.keepOpen
+          ? { ...bucket[0]!, label: label ?? bucket[0]!.label, mergeKey: label ? undefined : bucket[0]!.mergeKey }
+          : combineSteps("", label ?? t("ongedaanBord.wijziging"), bucket);
+      return { result, stepId: remember(step), bucket };
+    },
+    [remember],
   );
 
   /** Opnieuw laden. Met force ook als er nog een opslag loopt (na een conflict of bij terugdraaien). */
@@ -228,8 +278,35 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
     [reload],
   );
 
+  /** Celwijzigingen terugdraaien, met de conflictregel: alleen wat nog is wat jij achterliet. */
+  const revertCells = useRef<(step: UndoStep) => Promise<UndoOutcome>>(null!);
+
   const updateRow = useCallback(
-    (rowId: string, patch: { title?: string; props?: Props }) => {
+    (rowId: string, patch: { title?: string; props?: Props }, opts: { undo?: UndoTarget } = {}) => {
+      const before = dataRef.current;
+      const was = before?.rows.find((r) => r.id === rowId);
+      if (was && before && opts.undo !== false && (undoAll || opts.undo)) {
+        const after: { title?: string; props: Props } = { props: {} };
+        if (patch.title !== undefined) after.title = patch.title;
+        for (const [k, v] of Object.entries(patch.props ?? {})) {
+          const p = before.schema.properties.find((x) => x.id === k);
+          if (p) after.props[k] = cleanValue(p, v);
+        }
+        const change = diffCells(rowId, was, after);
+        if (change) {
+          const keys = [...(change.after.title !== undefined ? ["title"] : []), ...Object.keys(change.after.props)];
+          const name = keys.length === 1 && keys[0] !== "title" ? before.schema.properties.find((p) => p.id === keys[0])?.name : undefined;
+          remember(
+            {
+              label: keys.length === 1 && keys[0] === "title" ? t("ongedaanBord.naam") : name ? t("ongedaanBord.veld", { veld: name }) : t("ongedaanBord.wijziging"),
+              cells: [change],
+              mergeKey: `cell:${rowId}:${keys.sort().join(",")}`,
+              run: (s) => revertCells.current(s),
+            },
+            opts.undo,
+          );
+        }
+      }
       setData((d) => {
         if (!d) return d;
         const rows = d.rows.map((r) => {
@@ -255,12 +332,41 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
       if (!shouldQueue()) supersede(jobs.map((j) => j.key));
       return run(() => updateDatabaseRow(rowId, patch), jobs);
     },
-    [run],
+    [run, remember, undoAll],
   );
+  revertCells.current = async (step: UndoStep) => {
+    const out: UndoOutcome = { restored: 0, skipped: 0 };
+    const saves: Promise<unknown>[] = [];
+    for (const change of step.cells ?? []) {
+      const current = dataRef.current?.rows.find((r) => r.id === change.rowId);
+      const r = revertPatch(current, change);
+      out.restored += r.restored;
+      out.skipped += r.skipped;
+      if (r.patch) saves.push(updateRow(change.rowId, { ...(r.patch.title !== undefined ? { title: r.patch.title } : {}), props: r.patch.props }, { undo: false }));
+    }
+    await Promise.all(saves);
+    return out;
+  };
 
   const addRow = useCallback(
-    async (input: { title?: string; props?: Props }) => {
+    async (input: { title?: string; props?: Props }, opts: { undo?: UndoTarget } = {}) => {
+      // De stap komt er meteen op (de volgorde klopt dan ook als je intussen iets anders doet); het item zelf pas als
+      // de server het heeft gemaakt. Mislukt dat, dan is de stap leeg en slaat Ctrl+Z hem over.
+      let created: string | null = null;
+      if (undoAll || opts.undo) remember(
+        {
+          label: t("ongedaanBord.toegevoegd"),
+          isEmpty: () => !created,
+          run: async () => {
+            if (!created) return { restored: 0, skipped: 0 };
+            await removeRowRef.current(created, { undo: false });
+            return { restored: 1, skipped: 0 };
+          },
+        },
+        opts.undo,
+      );
       const row = await run(() => addDatabaseRow(databaseId, input));
+      if (row) created = (row as Row).id;
       if (row)
         setData((d) => {
           if (!d) return d;
@@ -270,26 +376,53 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         });
       return row as Row | undefined;
     },
-    [databaseId, run],
+    [databaseId, run, remember, undoAll],
   );
 
   const removeRow = useCallback(
-    (rowId: string) => {
+    (rowId: string, opts: { undo?: UndoTarget } = {}) => {
       setData((d) => {
         if (!d) return d;
         const rows = d.rows.filter((r) => r.id !== rowId);
         const self = d.related[d.id];
         return self ? { ...d, rows, related: { ...d.related, [d.id]: { ...self, rows } } } : { ...d, rows };
       });
-      pushUndo({ label: "Item teruggezet", run: async () => { await restoreDatabaseRow(rowId); await reload(true); } });
+      remember(
+        {
+          label: t("ongedaanBord.item"),
+          run: async () => {
+            await restoreDatabaseRow(rowId);
+            return { restored: 1, skipped: 0, reload: true };
+          },
+        },
+        opts.undo,
+      );
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
       return run(() => deleteDatabaseRow(rowId), [{ key: `row:${rowId}:delete`, label: `${title} verwijderen`, run: () => deleteDatabaseRow(rowId) }]);
     },
-    [run, pushUndo, reload],
+    [run, remember],
   );
+  const removeRowRef = useRef(removeRow);
+  removeRowRef.current = removeRow;
 
   const moveRow = useCallback(
-    (rowId: string, beforeRowId: string | null) => {
+    (rowId: string, beforeRowId: string | null, opts: { undo?: UndoTarget } = {}) => {
+      const order = dataRef.current?.rows ?? [];
+      const back = previousNeighbour(order, rowId);
+      if ((undoAll || opts.undo) && back !== undefined && back !== beforeRowId) {
+        remember(
+          {
+            label: t("ongedaanBord.verplaatst"),
+            run: async () => {
+              // Staat het item waar het voor stond niet meer op het bord: dan achteraan.
+              const target = back && dataRef.current?.rows.some((r) => r.id === back) ? back : null;
+              await moveRowRef.current(rowId, target, { undo: false });
+              return { restored: 1, skipped: 0 };
+            },
+          },
+          opts.undo,
+        );
+      }
       setData((d) => {
         if (!d) return d;
         const moving = d.rows.find((r) => r.id === rowId);
@@ -303,8 +436,10 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
       const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
       return run(() => moveDatabaseRow(rowId, beforeRowId), [{ key: `row:${rowId}:move`, label: `${title} verplaatsen`, run: () => moveDatabaseRow(rowId, beforeRowId) }]);
     },
-    [run],
+    [run, remember, undoAll],
   );
+  const moveRowRef = useRef(moveRow);
+  moveRowRef.current = moveRow;
 
   /**
    * Velden en weergaven opslaan. De server weigert als iemand anders het schema intussen aanpaste (conflict). Met
@@ -316,13 +451,13 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
       const base = data?.schema;
       setData((d) => (d ? { ...d, schema: next } : d));
       if (base && !opts.noUndo) {
-        pushUndo({
+        remember({
           label: opts.undoLabel ?? "Wijziging teruggedraaid",
           run: async () => {
             const fresh = await getDatabaseSchema(databaseId);
             const r = await saveDatabaseSchema(databaseId, base, fresh);
             if (!r.ok) throw new Error(r.error);
-            await reload(true);
+            return { restored: 1, skipped: 0, reload: true };
           },
         });
       }
@@ -341,16 +476,23 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         return r;
       });
     },
-    [databaseId, run, data, pushUndo, reload],
+    [databaseId, run, data, remember, reload],
   );
 
-  /** De laatste stap terugdraaien. Geeft de beschrijving terug, of null als er niets terug te draaien is. */
-  const undo = useCallback(async () => {
-    const step = undoStack.current.pop();
+  /**
+   * Een stap terugdraaien: zonder `id` de laatste (Ctrl+Z), met `id` precies die stap (de knop in een melding). Geeft
+   * de tekst voor de melding terug, of null als er niets te melden is. `quiet`: alleen iets melden als niet alles
+   * terug kon (de melding met de knop zei al wat er gebeurde).
+   */
+  const undo = useCallback(async (id?: string, opts: { quiet?: boolean } = {}) => {
+    const { step, rest } = takeStep(undoStack.current, id);
+    undoStack.current = rest;
     if (!step) return null;
     try {
-      await step.run();
-      return step.label;
+      const out = await step.run(step);
+      if (out?.reload) await reload(true);
+      if (out?.skipped) return out.restored ? t("ongedaanBord.deels", { stap: step.label }) : t("ongedaanBord.conflict");
+      return opts.quiet ? null : step.label;
     } catch {
       setError("Terugdraaien is niet gelukt. Ik heb het bord opnieuw geladen.");
       await reload(true);
@@ -387,12 +529,50 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
 
   // Stabiel bij lokaal zoeken, selecteren en in- of uitklappen. Anders verandert ook de context van elke cel.
   return useMemo(
-    () => ({ data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, openGroup }),
-    [data, error, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, openGroup],
+    () => ({ data, error, setError, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, remember, batch, openGroup }),
+    [data, error, reload, updateRow, addRow, removeRow, moveRow, saveSchema, createOption, undo, remember, batch, openGroup],
   );
 }
 
 export type DatabaseApi = ReturnType<typeof useDatabase>;
+
+/**
+ * De knop Ongedaan maken in een melding: precies die stap terug (en van de stapel af). Alleen een melding als niet
+ * alles terug kon, of met `tell` de beschrijving van de stap.
+ */
+export function undoStep(api: Pick<DatabaseApi, "undo">, stepId: string | null, tell = false) {
+  if (!stepId) return;
+  void api.undo(stepId, { quiet: !tell }).then((text) => text && showToast(text));
+}
+
+/** Cmd+Z of Ctrl+Z (zonder Shift: dat is opnieuw doen). */
+const isUndoKey = (e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; key: string }) =>
+  (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z";
+
+/**
+ * Typ je in het bord zelf (een naam, een zoekveld, een cel in bewerking)? Anders dan `typingIn` telt de editor
+ * eromheen niet mee: een bord op een pagina staat in een blok met `contenteditable="false"`.
+ */
+function editingInBoard(target: EventTarget | null) {
+  const el = target as HTMLElement | null;
+  if (!el?.closest) return false;
+  if (el.closest("input, textarea, select, dialog[open]")) return true;
+  const editable = el.closest("[contenteditable]");
+  return Boolean(editable && editable.getAttribute("contenteditable") !== "false");
+}
+
+/**
+ * Ctrl+Z terwijl de focus in het bord staat (op een cel na een keuze, op een knop). Het bord houdt zijn toetsen voor
+ * zich (zodat de editor eromheen ze niet krijgt); daarom vangen we Ctrl+Z hier zelf af. Geeft true als hij is
+ * afgehandeld.
+ */
+export function handleUndoKey(e: React.KeyboardEvent, api: Pick<DatabaseApi, "undo">) {
+  if (!isUndoKey(e) || editingInBoard(e.target)) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  void api.undo().then((label) => label && showToast(label));
+  return true;
+}
 
 /** Staat de focus in iets waar Cmd+Z al iets anders betekent (tekstveld, keuzelijst, de editor)? */
 function typingIn(target: EventTarget | null) {
@@ -402,13 +582,14 @@ function typingIn(target: EventTarget | null) {
 }
 
 /**
- * Cmd+Z (Mac) of Ctrl+Z: de laatste stap in deze database terugdraaien (weergave verwijderd, veld aangepast, rij
- * verwijderd). Alleen buiten tekstvelden en de editor, en alleen in de database die als laatste iets veranderde.
+ * Cmd+Z (Mac) of Ctrl+Z: de laatste stap in deze database terugdraaien (een celwaarde, toevoegen, verwijderen,
+ * verplaatsen, archiveren, plakken, bulk, weergaven en velden). Alleen buiten tekstvelden en de editor, en alleen in
+ * de database die als laatste iets veranderde.
  */
 export function useUndoShortcut(api: Pick<DatabaseApi, "undo">, databaseId: string, onUndone: (label: string) => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
+      if (!isUndoKey(e)) return;
       if (typingIn(e.target) || !isLastActive(databaseId)) return;
       e.preventDefault();
       void api.undo().then((label) => label && onUndone(label));

@@ -40,6 +40,7 @@ export function NotesApp({
   initialReminders,
   initialSelected,
   initialList,
+  initialPrefs,
 }: {
   databaseId: string;
   initial: InitialBoard;
@@ -57,6 +58,7 @@ export function NotesApp({
   initialReminders?: NotesProps["initialReminders"];
   initialSelected: string | null;
   initialList: string | null;
+  initialPrefs?: NotesProps["initialPrefs"];
 }) {
   const initial = useMemo(() => unpackBoard(start), [start]);
   const todoInitial = useMemo(() => packedTodo && unpackBoard(packedTodo), [packedTodo]);
@@ -196,6 +198,7 @@ export function NotesApp({
         refreshSources={personal ? refreshSources : undefined}
         initialSelected={initialSelected}
         initialList={initialList}
+        initialPrefs={initialPrefs}
       />
       <footer className="notes-foot muted">
         <WorkspaceLink href={`/p/${databaseId}`}>

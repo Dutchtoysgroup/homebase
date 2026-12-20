@@ -1,14 +1,15 @@
 import "server-only";
 import { t } from "./teksten";
 import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminders";
-import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { effectivePageGrants, pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
+import { pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
 import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser, type PageAccess } from "./access";
 import { createDatabase, createRow, deleteRow, getDatabaseRows, getDatabaseInfo, getDatabaseSelection, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { personalDatabases, type PersonalDatabases } from "./personal";
+import { eigenarenVanLijsten, gedeeldMetMij, vanCollega } from "./gedeeld";
 import { writeContent } from "./api/content";
 import { localParts } from "./automation-model";
 import { dbSchemaSchema } from "./db-validation";
@@ -150,32 +151,24 @@ export function assignedItem(t: Task): NoteItem {
   };
 }
 
-/** Voornaam, voor labels als "Van Ann". */
-const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
-
 /**
  * Gedeelde notities en to-do's (de slimme lijst Gedeeld). `items`: wat collega's uit hun eigen Notities, To Do of
- * Kalender en taken met jou delen; je kunt niet bij hun lijst, alleen bij dat ene item. `mine`: welke van je eigen
- * items je hebt gedeeld, en met wie.
+ * Kalender en taken met jou delen; je kunt niet bij hun lijst, alleen bij dat ene item. Dezelfde betekenis van
+ * "gedeeld met mij" als de zijbalk (src/lib/gedeeld.ts). `mine`: welke van je eigen items je hebt gedeeld, en met wie.
  */
 export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabases): Promise<{ items: NoteItem[]; mine: Record<string, string[]> }> {
-  const [granted, own] = await Promise.all([
-    db
-      .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt, level: effectivePageGrants.level })
-      .from(effectivePageGrants)
-      .innerJoin(pages, eq(pages.id, effectivePageGrants.pageId))
-      .where(and(eq(effectivePageGrants.userId, user.id), eq(pages.kind, "row"), isNull(pages.deletedAt))),
-    personal ?? personalDatabases(user),
-  ]);
+  const [shared, own] = await Promise.all([gedeeldMetMij(user), personal ?? personalDatabases(user)]);
+  const level = new Map(shared.filter((p) => p.kind === "row" && p.note).map((p) => [p.id, p.level]));
+  const granted = level.size
+    ? await db
+        .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt })
+        .from(pages)
+        .where(and(inArray(pages.id, [...level.keys()]), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+    : [];
   const parentIds = [...new Set(granted.flatMap((r) => (r.parentId ? [r.parentId] : [])))];
   const ownIds = [own.notes, own.todo, own.calendar].filter((x): x is string => Boolean(x));
   const [owners, parents, mineRows, mineTeams] = await Promise.all([
-    parentIds.length
-      ? db
-          .select({ id: users.id, name: users.name, notes: users.notesPageId, todo: users.todoPageId, calendar: users.calendarPageId })
-          .from(users)
-          .where(or(inArray(users.notesPageId, parentIds), inArray(users.todoPageId, parentIds), inArray(users.calendarPageId, parentIds)))
-      : Promise.resolve([]),
+    eigenarenVanLijsten(parentIds),
     parentIds.length
       ? db.select({ id: pages.id, dbSchema: pages.dbSchema }).from(pages).where(and(inArray(pages.id, parentIds), eq(pages.kind, "database"), isNull(pages.deletedAt)))
       : Promise.resolve([]),
@@ -200,23 +193,16 @@ export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabase
       : Promise.resolve([]),
   ]);
   const schemaByParent = new Map(parents.map((p) => [p.id, dbSchemaSchema.parse(p.dbSchema)]));
-  const ownerByDb = new Map<string, (typeof owners)[number]>();
-  for (const o of owners) {
-    if (o.id === user.id) continue;
-    if (o.notes) ownerByDb.set(o.notes, o);
-    if (o.todo) ownerByDb.set(o.todo, o);
-    if (o.calendar) ownerByDb.set(o.calendar, o);
-  }
   const items: NoteItem[] = [];
   for (const r of granted) {
     if (!r.parentId) continue;
-    const owner = ownerByDb.get(r.parentId);
+    const owner = owners.get(r.parentId);
     const schema = schemaByParent.get(r.parentId);
-    if (!owner || !schema) continue; // geen notitie of to-do (bijvoorbeeld een los item van een bord)
+    if (!owner || owner.id === user.id || !schema) continue; // geen notitie of to-do van een collega
     const row = { id: r.id, title: r.title, props: (r.props as Props | null) ?? {}, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() };
-    const [item] = owner.notes === r.parentId ? notesItems(schema, notesViewOf(schema), [row]) : todoItems(schema, [row]);
+    const [item] = owner.lijst === "notes" ? notesItems(schema, notesViewOf(schema), [row]) : todoItems(schema, [row]);
     if (!item) continue;
-    items.push({ ...item, source: "shared", listId: SHARED_LIST, dbId: r.parentId, pinned: false, tag: { name: `Van ${firstName(owner.name)}`, color: "gray" }, editable: can.edit(r.level) });
+    items.push({ ...item, source: "shared", listId: SHARED_LIST, dbId: r.parentId, pinned: false, tag: { name: vanCollega(owner.name), color: "gray" }, editable: can.edit(level.get(r.id)!) });
   }
   const mine: Record<string, string[]> = {};
   for (const r of mineTeams) (mine[r.pageId] ??= []).push(`Team ${r.name}`);
@@ -511,8 +497,8 @@ export function addNote(user: CurrentUser, input: NewNote) {
 }
 
 /** 'Snel iets erbij' kiest je oude To Do of anders de eerste takenlijst in Notities. */
-export function quickAddTask(user: CurrentUser, title: string, day: string | null, markdown?: string) {
-  return createNote(user, { title, deadline: day, markdown }, true);
+export function quickAddTask(user: CurrentUser, title: string, day: string | null, markdown?: string, priority?: PriorityName) {
+  return createNote(user, { title, deadline: day, markdown, priority }, true);
 }
 
 async function createNote(user: CurrentUser, input: NewNote, defaultTask: boolean) {

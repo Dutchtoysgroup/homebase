@@ -1,4 +1,5 @@
 import "server-only";
+import { vandaagNl } from "./te-laat";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
@@ -45,7 +46,7 @@ export interface BoardSpace {
   boards: BoardSummary[];
 }
 
-const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+const today = () => vandaagNl();
 
 async function boardScope(user: CurrentUser) {
   const sb = await getSidebar(user);

@@ -7,9 +7,10 @@ import { ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, ChevronRight, Fl
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
 import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, sameRepeat, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
 import { DateTimeInput } from "@/components/DateInput";
+import { formatDay } from "@/lib/datum";
 
 /** Rond afvinkrondje zoals in TickTick. */
-export function CheckButton({ done, disabled, onToggle, label, priority = 0, pop = false }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string; priority?: Priority; pop?: boolean }) {
+export function CheckButton({ done, disabled, onToggle, label, priority = 0, pop = false, className }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string; priority?: Priority; pop?: boolean; className?: string }) {
   return (
     <span
       role="checkbox"
@@ -17,7 +18,7 @@ export function CheckButton({ done, disabled, onToggle, label, priority = 0, pop
       aria-checked={done}
       aria-label={label}
       aria-disabled={disabled || undefined}
-      className={"tt-check" + (done ? " on" : "") + (priority ? ` p-${priority}` : "") + (pop ? " pop" : "")}
+      className={"tt-check" + (done ? " on" : "") + (priority ? ` p-${priority}` : "") + (pop ? " pop" : "") + (className ? ` ${className}` : "")}
       onClick={(e) => {
         e.stopPropagation();
         if (!disabled) onToggle();
@@ -35,13 +36,18 @@ export function CheckButton({ done, disabled, onToggle, label, priority = 0, pop
   );
 }
 
-/** Deadline als korte tekst met kleur: rood als hij verlopen is. */
-export function DueLabel({ due, today, done }: { due: string | null; today: string; done?: boolean }) {
+/** Deadline als korte tekst met kleur (rood als hij verlopen is), in de vaste notatie `formatDay` (F1). */
+export function DueLabel({ due, today, done, className }: { due: string | null; today: string; done?: boolean; className?: string }) {
   const day = dueDay(due);
-  if (!day) return null;
+  if (!day || !due) return null;
   const state = done ? null : dueState(due, today);
-  const time = due && due.length === 16 ? ` ${due.slice(11)}` : "";
-  return <span className={"tt-due" + (state ? ` ${state}` : "")}>{dayLabel(day, today)}{time}</span>;
+  const time = due.length === 16 ? due.slice(11) : null;
+  return (
+    <span className={"tt-due" + (state ? ` ${state}` : "") + (className ? ` ${className}` : "")}>
+      {formatDay(day, { today, time })}
+      {state === "overdue" && <span className="sr-only"> ({t("datum.teLaat")})</span>}
+    </span>
+  );
 }
 
 /** De snelle invoer heeft geen invloed op de lijst tot je op Enter drukt. Bij een lijstwissel

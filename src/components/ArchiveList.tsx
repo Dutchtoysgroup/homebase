@@ -10,6 +10,8 @@ import { showToast } from "@/components/Toast";
 import type { ArchiveBoardInfo, ArchiveEntry, ArchiveKind } from "@/lib/archive-list";
 import { archiveMonth } from "@/lib/archive-model";
 import { t, type TekstKey } from "@/lib/teksten";
+import { vandaag } from "@/lib/datum";
+import { RijDatum } from "@/components/Rij";
 
 const fullDate = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" });
 const monthName = new Intl.DateTimeFormat("nl-NL", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -24,17 +26,6 @@ const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("");
 const monthLabel = (m: string) => (m ? monthName.format(new Date(`${m}-01T00:00:00Z`)).replace(/^./, (c) => c.toUpperCase()) : t("archief.datumOnbekend"));
-
-/** "2 mnd geleden", zoals in Monday; de precieze datum staat in de tooltip. */
-function ago(at: string, now = Date.now()): string {
-  const days = Math.floor((now - Date.parse(at)) / 86_400_000);
-  if (days <= 0) return t("archief.vandaag");
-  if (days === 1) return t("archief.gisteren");
-  if (days < 14) return t("archief.dagenGeleden", { n: days });
-  if (days < 60) return t("archief.wekenGeleden", { n: Math.floor(days / 7) });
-  if (days < 365) return t("archief.maandenGeleden", { n: Math.floor(days / 30) });
-  return t("archief.jaarGeleden", { n: Math.floor(days / 365) });
-}
 
 const KIND_ICON: Record<ArchiveKind, typeof Rows3> = { item: Rows3, group: LayoutList, board: Kanban };
 const KIND_LABEL: Record<ArchiveKind, TekstKey> = { item: "archief.soortItem", group: "archief.soortGroep", board: "archief.soortBord" };
@@ -51,15 +42,21 @@ export function ArchiveList({
   me,
   single = false,
   onChanged,
+  today = vandaag(),
+  initialQuery = "",
 }: {
   entries: ArchiveEntry[];
   boards: ArchiveBoardInfo[];
   me: string;
   single?: boolean;
   onChanged?: () => void;
+  /** Vandaag in Amsterdam; de pagina geeft hem mee, zodat server en browser dezelfde datum tonen. */
+  today?: string;
+  /** Een zoekterm uit de adresbalk (?q=), bijvoorbeeld vanuit Zoeken zonder treffers. */
+  initialQuery?: string;
 }) {
   const [entries, setEntries] = useState(initial);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQuery);
   const [kind, setKind] = useState<ArchiveKind | "">("");
   const [board, setBoard] = useState("");
   const [by, setBy] = useState("");
@@ -209,8 +206,10 @@ export function ArchiveList({
 
   if (!entries.length) {
     return (
+      // Lege staat (F2): wat hier komt en hoe het er komt.
       <p className="muted archive-empty">
-        <Archive aria-hidden /> {single ? t("archief.leegBord") : t("archief.leeg")}
+        <Archive aria-hidden /> {single ? t("archief.leegBord") : t("staat.archief.leeg")}
+        {!single && <WorkspaceLink href="/borden" className="btn small">{t("staat.archief.naarBorden")}</WorkspaceLink>}
       </p>
     );
   }
@@ -228,7 +227,9 @@ export function ArchiveList({
         <tr className={"archive-row" + (nested ? " is-nested" : "") + (selected.has(k) ? " is-selected" : "")}>
           <td className="archive-check">
             {e.canRestore && !nested && (
-              <input type="checkbox" checked={selected.has(k)} onChange={() => setSelected((s) => toggle(s, k))} aria-label={t("archief.selecteer", { naam: e.title || t("item.naamloos") })} />
+              <label className="archive-check-hit">
+                <input type="checkbox" checked={selected.has(k)} onChange={() => setSelected((s) => toggle(s, k))} aria-label={t("archief.selecteer", { naam: e.title || t("item.naamloos") })} />
+              </label>
             )}
           </td>
           <td className="archive-name">
@@ -294,10 +295,9 @@ export function ArchiveList({
             )}
           </td>
           <td className="archive-date">
+            {/* Dezelfde datumnotatie als in de andere lijsten (F1); de precieze datum en tijd in de tooltip. */}
             {e.archivedAt ? (
-              <time dateTime={e.archivedAt} title={fullDate.format(new Date(e.archivedAt))}>
-                {ago(e.archivedAt)}
-              </time>
+              <RijDatum value={e.archivedAt} today={today} deadline={false} tijd="vandaag" title={fullDate.format(new Date(e.archivedAt))} />
             ) : (
               <span className="muted" title={t("archief.datumOnbekendUitleg")}>
                 {t("archief.onbekend")}
@@ -465,12 +465,14 @@ export function ArchiveList({
               <tr>
                 <th className="archive-check">
                   {selectable.length > 0 && (
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map(keyOf)))}
-                      aria-label={t("archief.alles")}
-                    />
+                    <label className="archive-check-hit">
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map(keyOf)))}
+                        aria-label={t("archief.alles")}
+                      />
+                    </label>
                   )}
                 </th>
                 <th>{t("archief.kolomNaam")}</th>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, memo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
+import { Fragment, memo, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { Archive, ArrowUp, ArrowDown, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
@@ -9,18 +9,18 @@ import { CommentCount } from "@/components/database/CommentCount";
 import { ItemLink, openItem } from "@/components/ItemPanel";
 import { listNames, missingRequired } from "@/lib/required-fields";
 import { Popover } from "@/components/database/Popover";
-import { type DatabaseApi } from "@/components/database/useDatabase";
+import { undoStep, type DatabaseApi } from "@/components/database/useDatabase";
 import { type RuleTarget } from "./RulesDialog";
 import { archiveRowAction, runButtonAction, unarchiveRowAction } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
-import { DRAG, dueState, groupCounts, sortDir, todayNl } from "./board-model";
+import { DRAG, countedRow, dueState, groupCounts, sortDir, todayNl, type CountedRow } from "./board-model";
 import { itemNameOf } from "@/lib/board-model";
 import { statusDueProperty } from "@/lib/notes-model";
 import { AddColumn, ColumnHeader, SortToggle } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
-import { BoardCell, Summary } from "./cells";
-import { usePlacedRows } from "./Placements";
+import { BoardCell, DueSummary, Summary } from "./cells";
+import { placedCounted, usePlacedRows } from "./Placements";
 import { PrivateCells, PrivateCols, PrivateHeaders, PRIVATE_WIDTH, usePrivateCount } from "./PrivateColumns";
 import { useGrid } from "./grid";
 import { AddItemInput, type SimilarItem } from "./AddItemInput";
@@ -71,19 +71,24 @@ interface Shared {
 }
 
 /** De tellers blijven staan als de groep dicht is. Gebruik alleen de getoonde kolommen. */
-const GroupCounts = memo(function GroupCounts({ rows, status, dueId, today }: {
+const GroupCounts = memo(function GroupCounts({ rows, status, dueId, today, placed = NONE }: {
   rows: Row[]; status: Property; dueId?: string; today: string;
+  /** Geplaatste items van een ander bord tellen mee (besluit 27). */
+  placed?: CountedRow[];
 }) {
-  if (!rows.length || !status.options?.some((o) => o.group)) return null;
-  const { open, late } = groupCounts(rows, status, dueId, today);
+  const total = rows.length + placed.length;
+  if (!total || !status.options?.some((o) => o.group)) return null;
+  const { open, late } = groupCounts(rows, status, dueId, today, placed);
   return (
     <span className="mb-group-counts">
       {late > 0 && <span className="mb-group-late">{t("borden.telaat", { n: late })}</span>}
       <span>{t("borden.open", { n: open })}</span>
-      <span className="mb-group-meter" aria-hidden><span style={{ width: `${100 * open / rows.length}%` }} /></span>
+      <span className="mb-group-meter" aria-hidden><span style={{ width: `${100 * open / total}%` }} /></span>
     </span>
   );
 });
+
+const NONE: CountedRow[] = [];
 
 const dueClass = (value: unknown, group: string | null, today: string) => {
   const st = dueState(value, group, today);
@@ -216,8 +221,16 @@ export const Group = memo(function Group({
   const grid = useGrid({ api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined });
   const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active?.r, placed.positions);
   const canAdd = Boolean(editable && group.id);
+  // Geplaatste items van een ander bord tellen mee in de kop en de voet (besluit 27).
+  const placedCounts = useMemo(() => placed.links.map(placedCounted), [placed.links]);
+  const dueShown = columns.some((c) => c.id === dueId) ? dueId : undefined;
+  const dueRows = useMemo(
+    () => (dueShown ? [...rows.map((r) => countedRow(r, statusCol, dueShown)), ...placedCounts] : NONE),
+    [rows, statusCol, dueShown, placedCounts],
+  );
+  const placedCtx = { columns, statusId: statusCol?.id, dueId: dueShown, people, today, privateCount, editable };
   const summary = open && (!pending || !tall) && rows.length > 0 && columns.some((c) =>
-    ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id])),
+    ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id])) || (c.id === dueShown && placedCounts.some((p) => p.due)),
   );
   const tableRows = rowCount === undefined ? undefined : rowCount + Number(canAdd) + Number(summary);
 
@@ -227,11 +240,16 @@ export const Group = memo(function Group({
     try {
       const r = await archiveRowAction(row.id);
       await api.reload(true);
-      showToast(t("archief.gearchiveerd", { item: name }), {
-        action: {
-          label: t("ongedaan"),
-          run: () => void unarchiveRowAction(row.id, r.previousGroupId).then(() => api.reload(true), () => showToast(t("archief.mislukt"), { error: true })),
+      // Ook met Ctrl+Z terug te halen (BO-2): de stap staat op de stapel van het bord.
+      const stepId = api.remember({
+        label: t("ongedaanBord.gearchiveerd"),
+        run: async () => {
+          await unarchiveRowAction(row.id, r.previousGroupId);
+          return { restored: 1, skipped: 0, reload: true };
         },
+      });
+      showToast(t("archief.gearchiveerd", { item: name }), {
+        action: { label: t("ongedaan"), run: () => undoStep(api, stepId) },
       });
     } catch {
       showToast(t("archief.mislukt"), { error: true });
@@ -245,8 +263,11 @@ export const Group = memo(function Group({
     e.preventDefault();
     const row = api.data?.rows.find((r) => r.id === id);
     if (!row) return;
-    if (row.props[groupProp.id] !== group.id) void api.updateRow(id, { props: { [groupProp.id]: group.id } });
-    if (beforeId !== id) void api.moveRow(id, beforeId);
+    // Naar een andere groep en op een andere plek: samen één stap.
+    api.batch(t("ongedaanBord.verplaatst"), () => {
+      if (row.props[groupProp.id] !== group.id) void api.updateRow(id, { props: { [groupProp.id]: group.id } });
+      if (beforeId !== id) void api.moveRow(id, beforeId);
+    });
   };
   const acceptsDrop = Boolean(group.id) && canMoveTo(group.id);
 
@@ -264,7 +285,6 @@ export const Group = memo(function Group({
     buttons,
     moveTargets: allGroups.filter((g) => g.id !== group.id && canMoveTo(g.id)),
     groupProp,
-    groupId: group.id,
     allGroups,
     acceptsDrop,
     setOver,
@@ -365,9 +385,9 @@ export const Group = memo(function Group({
                     onClick={() => {
                       close();
                       const was = Boolean(group.archive);
-                      onSaveGroup({ archive: !was });
+                      const { stepId } = api.batch(t("ongedaanBord.wijziging"), () => void onSaveGroup({ archive: !was }));
                       showToast(t(was ? "archief.groepTerug" : "archief.groepGearchiveerd", { groep: group.name }), {
-                        action: { label: t("ongedaan"), run: () => onSaveGroup({ archive: was }) },
+                        action: { label: t("ongedaan"), run: () => undoStep(api, stepId) },
                       });
                     }}
                   >
@@ -397,7 +417,7 @@ export const Group = memo(function Group({
           </Popover>
         )}
         {statusCol && archived === undefined && (
-          <GroupCounts rows={rows} status={statusCol} dueId={columns.some((c) => c.id === dueId) ? dueId : undefined} today={today} />
+          <GroupCounts rows={rows} status={statusCol} dueId={dueShown} today={today} placed={placedCounts} />
         )}
       </header>
 
@@ -458,7 +478,7 @@ export const Group = memo(function Group({
               {shown.map(({ row, index: r, gap }) => (
                 <Fragment key={row.id}>
                   {gap > 0 && <RowSpace height={gap} colSpan={colSpan} />}
-                  {placed.render(r, colSpan)}
+                  {placed.render(r, placedCtx)}
                   <ItemRow
                     row={row}
                     r={r}
@@ -502,7 +522,7 @@ export const Group = memo(function Group({
                 </Fragment>
               ))}
               {bottom > 0 && <RowSpace height={bottom} colSpan={colSpan} />}
-              {placed.render(rows.length, colSpan)}
+              {placed.render(rows.length, placedCtx)}
               {canAdd && (
                 <tr className="mb-add-row" aria-rowindex={rowCount && rowCount + 1}>
                   <td className="mb-edge" />
@@ -532,7 +552,7 @@ export const Group = memo(function Group({
                   <td />
                   {columns.map((c) => (
                     <td key={c.id}>
-                      <Summary column={c} rows={rows} />
+                      {c.id === dueShown ? <DueSummary rows={dueRows} today={today} /> : <Summary column={c} rows={rows} />}
                     </td>
                   ))}
                   {privateCount > 0 && <td colSpan={privateCount} />}
@@ -668,7 +688,6 @@ interface RowHandlers {
   buttons: { id: string; label: string }[];
   moveTargets: Option[];
   groupProp: Property;
-  groupId: string;
   allGroups: Option[];
   acceptsDrop: boolean;
   setOver: React.Dispatch<React.SetStateAction<string | null>>;
@@ -705,7 +724,7 @@ const sameRow = (a: Row, b: Row) => a === b || (a.title === b.title && a.updated
 
 const ItemRow = memo(
   function ItemRow({ row, r, rowNumber, h, columns, schema, people, editable, dueId, statusId, today, selected, over, expanded, subCount }: ItemRowProps) {
-    const { api, cellProps, roCols, groupProp, groupId, allGroups } = h.current;
+    const { api, cellProps, roCols, groupProp, allGroups } = h.current;
     const statusCol = statusId ? columns.find((c) => c.id === statusId) : undefined;
     const due = dueId ? dueClass(row.props[dueId], statusGroupOf(statusCol, row.props[statusId ?? ""] ?? null), today) : "";
     const missing = new Set(missingRequired(schema, row).map((c) => c.id));
@@ -768,10 +787,10 @@ const ItemRow = memo(
             groups={h.current.moveTargets}
             editable={editable}
             onMove={(gid) => {
-              void api.updateRow(row.id, { props: { [groupProp.id]: gid } });
+              const { stepId } = api.batch(t("ongedaanBord.verplaatst"), () => void api.updateRow(row.id, { props: { [groupProp.id]: gid } }));
               const to = allGroups.find((g) => g.id === gid)?.name ?? "";
               showToast(t("archief.verplaatst", { item: row.title || t("item.naamloos"), groep: to }), {
-                action: { label: t("ongedaan"), run: () => void h.current.api.updateRow(row.id, { props: { [groupProp.id]: groupId || null } }) },
+                action: { label: t("ongedaan"), run: () => undoStep(h.current.api, stepId) },
               });
             }}
             onArchive={h.current.archiveItem ? () => void h.current.archiveItem?.(row) : undefined}

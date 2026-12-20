@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notificationHref, notificationLine, notificationText } from "@/lib/notification-text";
+import { notificationHref, notificationLine, notificationText, reminderSentence } from "@/lib/notification-text";
 import type { NotificationItem } from "@/lib/notifications";
 
 const base: NotificationItem = { id: "1", kind: "mention", createdAt: new Date().toISOString(), read: false, actorName: "Liv", pageId: "p1", pageTitle: "Plan", spaceId: null, spaceName: null, details: null, saved: false, itemOf: null, canReply: false };
@@ -20,5 +20,25 @@ describe("meldingen als tekst voor de desktop-apps", () => {
     expect(notificationHref(base)).toBe("/p/p1");
     expect(notificationHref({ kind: "space", pageId: null, spaceId: "s1" })).toBe("/ruimte/s1");
     expect(notificationHref({ kind: "mention", pageId: null, spaceId: null })).toBeNull();
+  });
+});
+
+describe("herinneringen heten overal hetzelfde (IB-12)", () => {
+  const zelf: NotificationItem = { ...base, kind: "reminder", details: { when: "set", due: "2026-12-20", note: true } };
+  const morgen: NotificationItem = { ...base, kind: "reminder", details: { when: "tomorrow", day: "2026-12-20", time: "09:00" } };
+  const vandaag: NotificationItem = { ...base, kind: "reminder", details: { when: "today", day: "2026-12-19" } };
+
+  it("een zelfgezette herinnering is geen deadline van morgen", () => {
+    expect(reminderSentence(zelf)).toEqual({ voor: "Herinnering: ", na: "", extra: "deadline 20 dec" });
+    expect(notificationText(zelf)).toEqual({ title: "Herinnering", body: "Plan · deadline 20 dec" });
+    expect(notificationLine(zelf)).toBe("Herinnering: Plan");
+    expect(reminderSentence({ details: { when: "set" } }).extra).toBeNull();
+  });
+
+  it("de deadline van vandaag of morgen, met het tijdstip", () => {
+    expect(reminderSentence(morgen)).toEqual({ voor: "Morgen is de deadline van ", na: "", extra: "09:00" });
+    expect(notificationText(morgen)).toEqual({ title: "Deadline morgen", body: "Plan om 09:00" });
+    expect(notificationLine(vandaag)).toBe("Vandaag deadline: Plan");
+    expect(notificationText(vandaag)).toEqual({ title: "Deadline vandaag", body: "Plan" });
   });
 });

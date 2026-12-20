@@ -51,11 +51,37 @@ export async function notify(input: {
         )` : sql``}
       RETURNING id, user_id AS "userId"`);
     if (!made.length) return;
+    // Inbox naar nul (T2, besluit 8): stond er iets over dit item op later met "of eerder als er iets gebeurt", dan
+    // komt dat nu terug, met wie er iets deed. Los van de flag, zodat uitzetten altijd veilig is.
+    if (input.pageId) await laterTerugBijActiviteit(made.map((n) => n.userId), input.pageId, input.actor.id, input.kind);
     // Ook als pushmelding op telefoon en computer (R23). Niet wachten: de actie zelf hoeft daar niet op te wachten.
     void import("./push").then((m) => m.pushNotifications(made)).catch((e) => console.error("Pushmelding mislukt", e));
   } catch (e) {
     console.error("Melding maken mislukt", e);
   }
+}
+
+/**
+ * "Of eerder als er iets gebeurt" (Inbox naar nul, T2): meldingen van deze mensen over deze pagina die op later staan
+ * met ofEerder, komen terug als ongelezen, met `terugOm: "activiteit"`, wie het was en wat voor melding. mailedAt
+ * blijft staan: daar komt geen mail meer over (de nieuwe melding zelf volgt de gewone regels).
+ */
+async function laterTerugBijActiviteit(userIds: string[], pageId: string, actorId: string, kind: NotificationKind) {
+  if (!userIds.length) return;
+  await db
+    .update(notifications)
+    .set({
+      readAt: null,
+      details: sql`(coalesce(${notifications.details}, '{}'::jsonb) - 'later' - 'terugOm' - 'terugOp' - 'terugTot' - 'terugWie' - 'terugSoort') || jsonb_strip_nulls(jsonb_build_object('terugOm', 'activiteit', 'terugOp', ${new Date().toISOString()}::text, 'terugWie', (select ${users.name} from ${users} where ${users.id} = ${actorId}), 'terugSoort', ${kind}::text))`,
+    })
+    .where(
+      and(
+        inArray(notifications.userId, userIds),
+        eq(notifications.pageId, pageId),
+        isNotNull(notifications.readAt),
+        sql`${notifications.details} -> 'later' ->> 'ofEerder' = 'true'`,
+      ),
+    );
 }
 
 export interface NotificationItem {
@@ -182,9 +208,19 @@ export async function unreadPerTab(user: CurrentUser): Promise<Record<InboxTab, 
   return { all: row?.all ?? 0, mentions: row?.mentions ?? 0, assigned: row?.assigned ?? 0, saved: row?.saved ?? 0 };
 }
 
-export async function unreadCount(user: CurrentUser): Promise<number> {
+/** De regel in de Inbox (naar nul) waar een melding bij hoort: één per item, anders de melding zelf. */
+export const inboxRegelSleutel = sql<string>`coalesce(${notifications.pageId}::text, 'n:' || ${notifications.id}::text)`;
+
+/**
+ * De ene ongelezen-teller (F7; IB-8, besluit 35): het getal op de bel, bij Inbox in de zijbalk, op Mijn werk, op het
+ * icoon van de desktop-app en in de samenvatting per mail. Met Inbox naar nul (Labs) telt het items, net als Te doen
+ * in de Inbox (één regel per item); anders meldingen. In de browser houdt src/lib/unread-client.ts het getal bij.
+ */
+export async function unreadCount(user: Pick<CurrentUser, "id">): Promise<number> {
+  const { labVoor } = await import("./labs");
+  const perItem = await labVoor(user, "inbox-naar-nul").catch(() => false);
   const [row] = await db
-    .select({ n: sql<number>`count(*)::int` })
+    .select({ n: perItem ? sql<number>`count(distinct ${inboxRegelSleutel})::int` : sql<number>`count(*)::int` })
     .from(notifications)
     .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt)));
   return row?.n ?? 0;
@@ -198,4 +234,49 @@ export async function markRead(user: CurrentUser, ids?: string[]) {
     .update(notifications)
     .set({ readAt: new Date() })
     .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt), ids ? inArray(notifications.id, ids) : undefined));
+}
+
+/**
+ * Gelezen volgt wat je doet (besluit 1; IB-3, IB-4). Alleen jouw eigen meldingen, en alleen over die ene pagina of dat
+ * ene item: een subitem is een eigen pagina en houdt zijn meldingen. De mail en de samenvatting slaan gelezen meldingen
+ * over (notification-mail.ts, digest.ts), dus hierna komt er ook geen mail meer over.
+ *
+ * - "updates": je zag de updates (itempaneel, updates onder een pagina) of schreef er zelf een. Dan zijn de meldingen
+ *   over updates gelezen: een nieuwe update of antwoord ("comment") en een @-vermelding in een update.
+ * - "opened": je opende het item of de pagina. Dan zijn de meldingen "toegewezen" en "gedeeld met jou" gelezen.
+ * - Al het andere (wijzigingen, herinneringen, automatiseringen, vermeldingen in de tekst) blijft tot je het zelf leest.
+ *
+ * Alleen de app roept dit aan. Via de API en de MCP verandert "gelezen" alleen met mark_notifications_read en
+ * update_notification: een agent die leest of schrijft, wil niet zeggen dat jij het zag.
+ * Geeft terug hoeveel meldingen nu gelezen zijn, zodat het scherm de bel meteen kan bijwerken.
+ */
+export async function markReadOnPage(user: Pick<CurrentUser, "id">, pageId: string, what: "updates" | "opened"): Promise<number> {
+  const kinds =
+    what === "updates"
+      ? sql`(${notifications.kind} = 'comment' OR (${notifications.kind} = 'mention' AND (${notifications.details} ->> 'comment') = 'true'))`
+      : inArray(notifications.kind, ["assigned", "share"]);
+  const rows = await db
+    .update(notifications)
+    .set({ readAt: new Date() })
+    .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt), eq(notifications.pageId, pageId), kinds))
+    .returning({ id: notifications.id });
+  return rows.length;
+}
+
+/** "Bijgelezen" in de terugblik: jouw meldingen over precies de updates die daarin stonden. */
+export async function markReadForComments(user: Pick<CurrentUser, "id">, commentIds: string[]): Promise<number> {
+  if (!commentIds.length) return 0;
+  const rows = await db
+    .update(notifications)
+    .set({ readAt: new Date() })
+    .where(
+      and(
+        eq(notifications.userId, user.id),
+        isNull(notifications.readAt),
+        inArray(notifications.kind, ["comment", "mention"]),
+        inArray(sql<string>`${notifications.details} ->> 'commentId'`, commentIds),
+      ),
+    )
+    .returning({ id: notifications.id });
+  return rows.length;
 }

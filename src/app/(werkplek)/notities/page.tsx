@@ -1,5 +1,7 @@
 import { migrateOldTaskLists } from "@/lib/notes-migrate";
 import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
+import { NOTES_COOKIE, parseNotesPrefs } from "@/lib/ui-prefs";
 import { AccessError } from "@/lib/access";
 import { getDatabase, rowPreviews } from "@/lib/databases";
 import { listSnapshot } from "@/lib/list-snapshot";
@@ -35,7 +37,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     if (e instanceof AccessError) notFound();
     throw e;
   }
-  const [data, todo, calendar, assigned, shared, itemLinks, reminders] = await Promise.all([
+  const [data, todo, calendar, assigned, shared, itemLinks, reminders, jar] = await Promise.all([
     getDatabase(user, databaseId, { omitSelfRelated: true }),
     personal?.todo ? getDatabase(user, personal.todo, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
     personal?.calendar ? getDatabase(user, personal.calendar, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
@@ -45,6 +47,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     // To-do's bij een item (1.50): alleen bij je eigen Notities.
     personal ? todoItemLinks(user).catch(() => ({})) : {},
     remindersFor(user.id).then((byId) => ({ byId, loadedAt: Date.now() }), () => undefined),
+    cookies(),
   ]);
   const externalIds = [...assigned, ...shared.items].map((r) => r.id);
   const extraPreviews = {
@@ -71,6 +74,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
         initialReminders={reminders}
         initialSelected={selected}
         initialList={params.lijst && LIST.test(params.lijst) ? params.lijst : null}
+        initialPrefs={parseNotesPrefs(jar.get(NOTES_COOKIE)?.value, databaseId)}
       />
     </article>
   );

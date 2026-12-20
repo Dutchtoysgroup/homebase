@@ -1,4 +1,6 @@
+import { cookies } from "next/headers";
 import { listSnapshot } from "@/lib/list-snapshot";
+import { MY_WORK_OPEN_COOKIE, parseMyWorkOpen } from "@/lib/ui-prefs";
 import { myWorkOverview } from "@/lib/databases";
 import { pendingReturn } from "@/lib/return-summary";
 import { getDayPlan } from "@/lib/day-plan";
@@ -21,7 +23,7 @@ export default async function MyWorkPage() {
   const now = new Date();
   const local = localParts(now);
   const navigation = getSidebar(user);
-  const [{ tasks, finished }, plan, unread, sidebar, recent, updates, departure] = await Promise.all([
+  const [{ tasks, finished }, plan, unread, sidebar, recent, updates, departure, jar] = await Promise.all([
     myWorkOverview(user),
     getDayPlan(user),
     unreadCountCached(user),
@@ -29,6 +31,7 @@ export default async function MyWorkPage() {
     navigation.then((data) => recentPages(data, 6)),
     myRecentUpdates(user, 6).catch(() => []),
     pendingReturn(user),
+    cookies(),
   ]);
   const firstTeam = sidebar.teamSpaces[0];
   const teamHref = firstTeam ? `/ruimte/${firstTeam.space.id}` : "/borden";
@@ -43,6 +46,7 @@ export default async function MyWorkPage() {
       unread={unread}
       firstName={user.name.split(" ")[0]}
       teamHref={teamHref}
+      initialOpen={parseMyWorkOpen(jar.get(MY_WORK_OPEN_COOKIE)?.value)}
       side={<MyWorkSide sidebar={sidebar} recent={recent} updates={updates} now={now} />}
     />
   );

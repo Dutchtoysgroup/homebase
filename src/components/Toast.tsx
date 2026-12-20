@@ -10,13 +10,14 @@ import { CircleCheck, Undo2 } from "lucide-react";
  */
 /** `icon: "undo"` toont alleen een klein pijltje terug (met `label` als naam voor schermlezers en tooltip). */
 type ToastAction = { label: string; run: () => void; icon?: "undo" };
-type Toast = { id: number; text: string; href?: string; linkText?: string; error?: boolean; success?: boolean; action?: ToastAction };
+/** `actions`: meer knoppen na `action`, bijvoorbeeld "Openen · Ongedaan maken" (spelregel: alles ook met de muis). */
+type Toast = { id: number; text: string; href?: string; linkText?: string; error?: boolean; success?: boolean; action?: ToastAction; actions?: ToastAction[] };
 
 let current: Toast | null = null;
 let seq = 0;
 const listeners = new Set<() => void>();
 
-export function showToast(text: string, opts: { href?: string; linkText?: string; error?: boolean; success?: boolean; action?: ToastAction } = {}) {
+export function showToast(text: string, opts: { href?: string; linkText?: string; error?: boolean; success?: boolean; action?: ToastAction; actions?: ToastAction[] } = {}) {
   current = { id: ++seq, text, ...opts };
   for (const l of listeners) l();
 }
@@ -34,7 +35,7 @@ export function Toaster() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setHidden(toast.id), toast.error || (toast.action && !toast.success) ? 8000 : toast.success ? 5000 : 3500);
+    const t = setTimeout(() => setHidden(toast.id), toast.error || ((toast.action || toast.actions?.length) && !toast.success) ? 8000 : toast.success ? 5000 : 3500);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -50,6 +51,11 @@ export function Toaster() {
               {toast.linkText ?? "Openen"}
             </Link>
           )}
+          {toast.actions?.map((a) => (
+            <button key={a.label} type="button" className="toast-link toast-action" onClick={() => { setHidden(toast.id); a.run(); }}>
+              {a.label}
+            </button>
+          ))}
           {toast.action &&
             (toast.action.icon === "undo" ? (
               <button

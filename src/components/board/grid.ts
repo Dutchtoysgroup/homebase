@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { Property, PropValue, Row } from "@/lib/db-model";
 import { copyText, inRange, isPastable, normRange, parseCellText, parseTsv, toTsv, type GridRange } from "@/lib/grid-model";
-import type { DatabaseApi } from "@/components/database/useDatabase";
+import { undoStep, type DatabaseApi } from "@/components/database/useDatabase";
 import type { People } from "@/components/database/cells";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
@@ -15,7 +15,8 @@ import { t } from "@/lib/teksten";
  * - Ctrl/Cmd+C kopieert de selectie als tabel, Ctrl/Cmd+V plakt uit Excel of Google Sheets (meer regels dan er
  *   items zijn: er komen items bij);
  * - Ctrl/Cmd+D trekt de bovenste waarde door naar beneden; Delete maakt de selectie leeg;
- * - wat in één keer meer cellen verandert, krijgt een melding met Ongedaan maken.
+ * - wat in één keer meer cellen verandert, krijgt een melding met Ongedaan maken, en is één stap voor Ctrl+Z
+ *   (plakken met nieuwe items erbij ook).
  *
  * Kolom 0 is de naam van het item; kolom 1 en verder zijn `columns`.
  */
@@ -80,9 +81,12 @@ export function useGrid(opts: {
   const valueAt = (row: Row, c: number): PropValue => (c === 0 ? row.title : (row.props[columns[c - 1]!.id] ?? null));
   const textAt = (row: Row, c: number) => (c === 0 ? row.title : copyText(columns[c - 1]!, row.props[columns[c - 1]!.id], names));
 
-  /** Veel cellen in één keer, met één melding en Ongedaan maken. */
+  /**
+   * Veel cellen in één keer: één stap op de stapel, met één melding en Ongedaan maken. Met `keepOpen` horen latere
+   * toevoegingen (via `bucket`) nog bij dezelfde stap.
+   */
   const apply = useCallback(
-    (changes: { row: Row; c: number; value: PropValue }[], label: (n: number) => string) => {
+    (changes: { row: Row; c: number; value: PropValue }[], label: (n: number) => string, opts: { keepOpen?: boolean; undoLabel?: string } = {}) => {
       const byRow = new Map<string, { row: Row; title?: string; props: Record<string, PropValue>; old: { title?: string; props: Record<string, PropValue> } }>();
       for (const ch of changes) {
         const e = byRow.get(ch.row.id) ?? { row: ch.row, props: {}, old: { props: {} } };
@@ -97,13 +101,16 @@ export function useGrid(opts: {
         byRow.set(ch.row.id, e);
       }
       const patch = (title: string | undefined, props: Record<string, PropValue>) => ({ ...(title !== undefined ? { title } : {}), ...(Object.keys(props).length ? { props } : {}) });
-      for (const e of byRow.values()) void api.updateRow(e.row.id, patch(e.title, e.props));
       const n = changes.length;
-      if (n > 1) {
-        showToast(label(n), {
-          action: { label: t("ongedaan"), run: () => { for (const e of byRow.values()) void api.updateRow(e.row.id, patch(e.old.title, e.old.props)); } },
-        });
-      }
+      const step = api.batch(
+        n > 1 || opts.keepOpen ? (opts.undoLabel ?? t("ongedaanBord.cellen", { n })) : null,
+        () => {
+          for (const e of byRow.values()) void api.updateRow(e.row.id, patch(e.title, e.props));
+        },
+        { keepOpen: opts.keepOpen },
+      );
+      if (n > 1) showToast(label(n), { action: { label: t("ongedaan"), run: () => undoStep(api, step.stepId) } });
+      return step;
     },
     [api, columns],
   );
@@ -204,9 +211,10 @@ export function useGrid(opts: {
       }
       if (fresh && (fresh.title || Object.keys(fresh.props).length > Object.keys(newRowProps ?? {}).length)) extra.push(fresh);
     }
-    apply(changes, (n) => t("raster.geplakt", { n }));
+    // Plakken is één stap, ook met de items die erbij komen.
+    const { bucket } = apply(changes, (n) => t("raster.geplakt", { n }), { keepOpen: extra.length > 0, undoLabel: t("ongedaanBord.plakken") });
     if (extra.length) {
-      for (const x of extra.slice(0, 100)) await api.addRow({ title: x.title, props: x.props as never });
+      for (const x of extra.slice(0, 100)) await api.addRow({ title: x.title, props: x.props as never }, { undo: bucket });
       showToast(t("raster.nieuweItems", { n: Math.min(extra.length, 100) }));
     }
     if (skipped) showToast(t("raster.overgeslagen", { n: skipped }), { error: true });

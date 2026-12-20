@@ -9,7 +9,7 @@ import { applyView, dayKey, defaultsFromView, matches, type Color, type Context,
 import { computeRows } from "@/lib/db-compute";
 import type { InitialBoard } from "@/lib/board-transfer";
 import { AddViewButton, ViewSettings } from "./menus";
-import { useDatabase, useUndoShortcut } from "./useDatabase";
+import { handleUndoKey, undoStep, useDatabase, useUndoShortcut } from "./useDatabase";
 import { showToast } from "@/components/Toast";
 import type { DbSchema, View } from "@/lib/db-model";
 import { DbExtProvider, type DbExt } from "./context";
@@ -47,7 +47,7 @@ export function DatabaseView({
   /** De gedeelde filters uit de kopregel van de pagina (4.8 punt 4), als deze database een blok op een pagina is. */
   pageFilter?: PageFilter;
 }) {
-  const api = useDatabase(databaseId, initial);
+  const api = useDatabase(databaseId, initial, { undoAll: true });
   const { data, error } = api;
   const [viewId, setViewId] = useState<string | undefined>(initialViewId);
 
@@ -145,17 +145,15 @@ export function DatabaseView({
     if (data.schema.views.length < 2) return;
     const i = data.schema.views.findIndex((x) => x.id === v.id);
     const without = (views: View[]) => (views.length > 1 ? views.filter((x) => x.id !== v.id) : views);
-    void api.saveSchema({ ...data.schema, views: without(data.schema.views) }, {
-      apply: (fresh: DbSchema) => ({ ...fresh, views: without(fresh.views) }),
-      undoLabel: `Weergave "${v.name}" teruggezet`,
-    });
+    const { stepId } = api.batch(null, () =>
+      void api.saveSchema({ ...data.schema, views: without(data.schema.views) }, {
+        apply: (fresh: DbSchema) => ({ ...fresh, views: without(fresh.views) }),
+        undoLabel: `Weergave "${v.name}" teruggezet`,
+      }),
+    );
     setViewId(data.schema.views[i === 0 ? 1 : 0]?.id);
-    showToast(`Weergave "${v.name}" verwijderd`, {
-      action: {
-        label: "Ongedaan maken",
-        run: () => void api.undo().then((label) => label && showToast(label)),
-      },
-    });
+    // Precies deze stap terug, ook als er intussen iets anders op de stapel kwam.
+    showToast(`Weergave "${v.name}" verwijderd`, { action: { label: "Ongedaan maken", run: () => undoStep(api, stepId, true) } });
   };
   return (
     <DbExtProvider value={ext}>
@@ -163,7 +161,11 @@ export function DatabaseView({
       className={"db" + (inline ? " db-inline" : "")}
       contentEditable={false}
       // In de editor: toetsen en plakken niet laten doorlopen naar de editor eromheen.
-      onKeyDown={(e) => e.stopPropagation()}
+      // Ctrl+Z met de focus in de tabel: de laatste stap van deze tabel terug.
+      onKeyDown={(e) => {
+        handleUndoKey(e, api);
+        e.stopPropagation();
+      }}
       onPaste={(e) => e.stopPropagation()}
       onCopy={(e) => e.stopPropagation()}
       onCut={(e) => e.stopPropagation()}

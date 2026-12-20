@@ -11,7 +11,9 @@ import { ConnectionBar } from "@/components/ConnectionBar";
 import { FocusEngine } from "@/components/focus/FocusEngine";
 import { idleFocus } from "@/lib/focus";
 import { ItemPanelHost } from "@/components/ItemPanel";
-import { getUserCached } from "@/lib/access";
+import { getSidebar, getUserCached } from "@/lib/access";
+import { knownTargets } from "@/lib/palette-local";
+import { t } from "@/lib/teksten";
 import { requireRealUser, requireUser } from "@/lib/session";
 import { entraEnabled } from "@/auth";
 import { isOudeRoute, oudeLoginActief, oudeLoginDatum } from "@/lib/oude-login";
@@ -22,6 +24,8 @@ import { ThemeSync } from "@/components/ThemeSync";
 import { parseColorScheme, parseTheme } from "@/lib/theme";
 import { Tour } from "@/components/Tour";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
+import { labsVoor } from "@/lib/labs";
+import { LabsProvider } from "@/components/Labs";
 
 async function InitialFocus() {
   const user = await requireUser();
@@ -35,23 +39,33 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
   const oudeLogin = isOudeRoute(real.loginVia) && oudeLoginActief() ? oudeLoginDatum() : null;
   // Hergebruikt de gecachte gebruikersregel uit requireUser: scheelt twee extra queries per paginaweergave.
   // Profielfoto's zijn versiering: lukt het ophalen niet, dan staan er initialen.
-  const [fullUser, avatars] = await Promise.all([getUserCached(user.id), avatarVersions().catch(() => ({}))]);
+  // Homebase Labs: van de bekeken gebruiker (bij "Bekijk als" de testgebruiker). Lukt lezen niet, dan staat alles uit.
+  // De zijbalk (React cache: dezelfde gegevens als in <Sidebar>, geen extra query) geeft Ctrl+K wat hij meteen kan tonen.
+  const [fullUser, avatars, labs, sidebar] = await Promise.all([
+    getUserCached(user.id),
+    avatarVersions().catch(() => ({})),
+    labsVoor(user).catch(() => new Set<never>()),
+    getSidebar(user).catch(() => null),
+  ]);
   const updateReminder = parseUpdateReminder(fullUser?.updateReminder);
   const seenTour = Boolean(fullUser?.tourDoneAt);
   const sidebarWidth = clampSidebarWidth((await cookies()).get(SIDEBAR_COOKIE)?.value);
   // Het uiterlijk van wie er echt achter het scherm zit, ook bij "Bekijk als".
   const realUser = real.id === user.id ? fullUser : await getUserCached(real.id);
   return (
+    <LabsProvider flags={[...labs]}>
     <AvatarProvider versions={avatars}>
+    {/* Eerst in de tabvolgorde: over de zijbalk heen naar de inhoud. Alleen zichtbaar als hij focus heeft. */}
+    <a href="#inhoud" className="skip-link">{t("werkplek.naarInhoud")}</a>
     <ThemeSync theme={parseTheme(realUser?.theme)} colorScheme={parseColorScheme(realUser?.colorScheme)} />
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>
-      <CommandPalette />
+      <CommandPalette known={sidebar ? knownTargets(sidebar) : []} />
       <Toaster />
       <ConnectionBar />
       <Suspense fallback={null}><InitialFocus /></Suspense>
       <Sidebar user={user} />
       <SidebarResizer initial={sidebarWidth} />
-      <div className="main">
+      <main className="main" id="inhoud" tabIndex={-1}>
         {user.viewedBy && <BekijkAlsBalk naam={user.name} />}
         {oudeLogin && !user.viewedBy && (
           <Suspense fallback={null}>
@@ -60,12 +74,13 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
         )}
         <DesktopUpdate reminder={updateReminder} />
         {children}
-      </div>
+      </main>
       {!seenTour && <Tour start />}
       <Suspense fallback={null}>
         <ItemPanelHost />
       </Suspense>
     </div>
     </AvatarProvider>
+    </LabsProvider>
   );
 }

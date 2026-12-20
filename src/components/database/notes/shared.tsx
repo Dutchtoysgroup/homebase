@@ -5,6 +5,8 @@ import { CalendarCheck, CalendarRange, CircleCheckBig, Inbox, Layers, Pin, Share
 import { type DbSchema, type Option, type Property, type Row, type View } from "@/lib/db-model";
 import { DONE_PROPERTY_NAME, DUE_PROPERTY_NAME, type ListView, type NoteItem, type SmartKey } from "@/lib/notes-model";
 import type { DatabaseApi } from "../useDatabase";
+import { formatDay } from "@/lib/datum";
+import type { NotesPrefs } from "@/lib/ui-prefs";
 
 /** Gedeeld door TickTickView en zijn delen: types, vaste waarden, kleine hulpjes en de verstelbare kolommen. */
 
@@ -27,12 +29,9 @@ export const TASK_FIELDS: Wanted[] = [
   { name: DONE_PROPERTY_NAME, type: "checkbox" },
 ];
 
-/** "23 nov 2026", zoals in TickTick; vandaag als tijd. */
-const noteTime = new Intl.DateTimeFormat("nl-NL", { hour: "2-digit", minute: "2-digit" });
-export function noteDate(iso: string, now = new Date()): string {
-  const d = new Date(iso);
-  if (d.toDateString() === now.toDateString()) return noteTime.format(d);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+/** Wanneer een notitie bewerkt of gemaakt is, in de vaste notatie (F1): "Vandaag 14:05", "Gisteren", "ma 23 nov". */
+export function noteDate(iso: string, opties: { today?: string; inZin?: boolean } = {}): string {
+  return formatDay(iso, { ...opties, tijd: "vandaag" });
 }
 
 export function bytesToB64(bytes: Uint8Array): string {
@@ -121,6 +120,8 @@ export interface NotesProps {
   refreshSources?: () => Promise<Record<string, string> | null>;
   /** Alleen "full": de lijst uit de URL (?lijst=today). */
   initialList?: string | null;
+  /** Alleen "full": wat je hier koos (lijst, zijbalk, weergaven), uit de cookie, zodat de server het al tekent (NT-16). */
+  initialPrefs?: NotesPrefs | null;
   /** Alleen "full": de notitie uit de URL. */
   initialSelected?: string | null;
 }

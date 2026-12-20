@@ -17,7 +17,12 @@ export const placementInput = z.object({
   boardId: z.uuid(), rowId: z.uuid(), groupId: z.string().min(1).max(100), position: z.number().int().min(0).max(1000000),
 });
 
-export async function listPlacements(user: CurrentUser, boardId: string, checked?: Awaited<ReturnType<typeof databaseScope>>) {
+/**
+ * Geplaatste items van andere borden op dit bord, met wat het bord nodig heeft om ze als gewone rij te tekenen
+ * (besluit 27, BO-12): de status met kleur en statusgroep, de deadline als datumwaarde en de eigenaar. Alles zoals jij
+ * het op het bronbord mag zien.
+ */
+export async function placementRows(user: CurrentUser, boardId: string, checked?: Awaited<ReturnType<typeof databaseScope>>) {
   const target = checked ?? await databaseScope(user, boardId);
   if (!isBoard(target.schema)) throw new AccessError();
   const links = await db.select({ placement: boardPlacements, title: pages.title, props: pages.props, sourceId: pages.parentId })
@@ -39,16 +44,29 @@ export async function listPlacements(user: CurrentUser, boardId: string, checked
     const values = redactProps((props ?? {}) as Props, source.perms);
     const status = firstOfType(fields, "status");
     const date = statusDueProperty(fields);
+    const owner = firstOfType(fields, "person");
+    const option = status?.options?.find(o => o.id === values[status.id]);
+    const dueValue = date ? (values[date.id] as DateValue | null) ?? null : null;
+    const owners = owner && Array.isArray(values[owner.id]) ? (values[owner.id] as string[]) : [];
     return [{
       boardId, rowId: p.rowId, title, sourceId, sourceTitle: source.title!, groupId: p.groupId, position: p.position,
-      status: status?.options?.find(o => o.id === values[status.id])?.name ?? null,
-      due: date ? (values[date.id] as DateValue | null)?.start ?? null : null,
+      status: option?.name ?? null,
+      due: dueValue?.start ?? null,
       editable: can.edit(target.level) && !target.perms.readOnlyGroups.has(p.groupId),
+      statusColor: option?.color ?? null,
+      statusGroup: option?.group ?? null,
+      dueValue,
+      owners,
     }];
   });
 }
 
-export type Placement = Awaited<ReturnType<typeof listPlacements>>[number];
+export type Placement = Awaited<ReturnType<typeof placementRows>>[number];
+
+/** Voor de API en de MCP (`list_placed_items`): hetzelfde antwoord als voorheen, zonder de velden voor het raster. */
+export async function listPlacements(user: CurrentUser, boardId: string, checked?: Awaited<ReturnType<typeof databaseScope>>) {
+  return (await placementRows(user, boardId, checked)).map(({ statusColor: _c, statusGroup: _g, dueValue: _d, owners: _o, ...rest }) => rest);
+}
 
 async function editableTarget(user: CurrentUser, boardId: string) {
   const { schema, level, perms } = await databaseScope(user, boardId);

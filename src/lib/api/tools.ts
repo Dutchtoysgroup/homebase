@@ -34,6 +34,7 @@ import { inputProperty, PropError, readableProps, resolveProps } from "./props";
 import { computeRows } from "@/lib/db-compute";
 import { TIME_ZONE } from "@/lib/automation-model";
 import * as focusModel from "@/lib/focus-model";
+import { LAB_FASES, LAB_FLAGS } from "@/lib/labs-model";
 
 /**
  * Alles wat een gebruiker in Homebase kan, als tools. Eén register voor de MCP (/api/mcp en de DTG Platform-MCP)
@@ -66,6 +67,13 @@ const target = {
   spaceId: uuid.optional().describe("Of in de wortel van deze ruimte (zonder beide: je privé-ruimte)"),
 };
 const person = z.string().min(1).describe("Collega: id, e-mailadres of naam");
+const labFlag = z.enum(LAB_FLAGS).describe(`Functie in Homebase Labs: ${LAB_FLAGS.join(", ")}`);
+
+/** Homebase Labs zoals in Instellingen: wat voor jou aan staat of wat je zelf hebt uitgezet. */
+async function labsView(user: CurrentUser) {
+  const { mijnLabsVoor } = await import("@/lib/labs");
+  return (await mijnLabsVoor(user)).map((l) => ({ flag: l.flag, name: l.naam, description: l.uitleg, on: l.aan, turnedOffByMe: l.zelfUitgezet }));
+}
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
@@ -223,12 +231,12 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_settings",
-    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken; Mijn werk en meldingen tonen ze altijd), theme en colorScheme (licht of donker, en het kleurschema), notificationMail (welke meldingen ook per mail komen) en notificationPush (welke als push- of desktopmelding komen).",
+    description: "Je persoonlijke instellingen in Homebase: narrowPages (pagina's smaller in plaats van over de hele breedte), updateReminder (hoe vaak de desktop-app vraagt om bij te werken), herinneringen en mail, showAssigned (taken van borden tonen in Notities & taken; Mijn werk en meldingen tonen ze altijd), theme en colorScheme (licht of donker, en het kleurschema), notificationMail (welke meldingen ook per mail komen), notificationPush (welke als push- of desktopmelding komen) en labs (de functies uit Homebase Labs die je uitprobeert: on = staat aan, turnedOffByMe = je hebt hem zelf uitgezet; leeg als je nergens aan meedoet).",
     input: z.object({}),
     write: false,
     run: async (user) => {
       const mail = await import("@/lib/notification-mail");
-      return { ...(await (await import("@/lib/settings")).getSettings(user)), notificationMail: await mail.getNotificationMail(user), notificationPush: await mail.getNotificationPush(user) };
+      return { ...(await (await import("@/lib/settings")).getSettings(user)), notificationMail: await mail.getNotificationMail(user), notificationPush: await mail.getNotificationPush(user), labs: await labsView(user) };
     },
   }),
   tool({
@@ -282,15 +290,24 @@ export const TOOLS: Tool[] = [
         .object(Object.fromEntries(["mention", "comment", "assigned", "share", "space", "automation", "change"].map((k) => [k, z.boolean().optional()])) as Record<"mention" | "comment" | "assigned" | "share" | "space" | "automation" | "change", z.ZodOptional<z.ZodBoolean>>)
         .optional()
         .describe("Meldingen per mail (gebundeld: pas als je ze 10 minuten niet in Homebase zag, hoogstens één mail per kwartier), per soort aan of uit: mention (@), comment (updates en antwoorden), assigned, share, space, automation (standaard aan) en change (wijzigingen op gevolgde pagina's, standaard uit)"),
+      labs: z
+        .partialRecord(labFlag, z.boolean())
+        .optional()
+        .describe("Homebase Labs voor jezelf, per functie: false = voor mij uitzetten, true = weer aanzetten. Weer aanzetten kan alleen als je tester bent of de functie voor iedereen aan staat; zelf aanzetten waar je niet voor gekozen bent, kan niet (dat doet een beheerder)."),
     }),
     write: true,
-    run: async (user, { notificationMail, notificationPush, ...rest }) => {
+    run: async (user, { notificationMail, notificationPush, labs, ...rest }) => {
+      if (labs) {
+        const { zelfUitzetten } = await import("@/lib/labs");
+        for (const [flag, on] of Object.entries(labs)) if (on !== undefined) await zelfUitzetten(user, flag, { weerAan: on });
+      }
       const settings = await (await import("@/lib/settings")).setSettings(user, rest);
       const mail = await import("@/lib/notification-mail");
       return {
         ...settings,
         notificationMail: notificationMail ? await mail.setNotificationMail(user, notificationMail) : await mail.getNotificationMail(user),
         notificationPush: notificationPush ? await mail.setNotificationPush(user, notificationPush) : await mail.getNotificationPush(user),
+        labs: await labsView(user),
       };
     },
   }),
@@ -1255,7 +1272,8 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "quick_capture",
-    description: "Bewaar tekst, een link of een screenshot als privénotitie (note), to-do (todo) of zichtbare update op een item (item met itemId). imageBase64 is een PNG, JPEG of WebP zonder voorvoegsel.",
+    description:
+      "Bewaar tekst, een link of een screenshot als privénotitie (note), to-do (todo) of zichtbare update op een item (item met itemId). imageBase64 is een PNG, JPEG of WebP zonder voorvoegsel. Net als in de app leest de eerste regel datums en prioriteit (\"morgen\", \"vrijdag\", \"12 dec\", \"3-1\", \"!hoog\", \"!!\"): met een datum wordt het een to-do op die dag, ook als je note kiest; bij todo telt ook de prioriteit. parse: false bewaart de tekst precies zoals hij is. Het antwoord geeft kind (note of todo) en recognized (day en priority, of null).",
     input: captureInput,
     write: true,
     run: (user, input) => capture(user, input),
@@ -1263,8 +1281,13 @@ export const TOOLS: Tool[] = [
   tool({
     name: "add_task",
     description:
-      "Zet snel een taak erbij, eventueel op een dag: in je To Do als je die nog hebt, anders in de eerste takenlijst van je Notities. Met itemId hoort de to-do bij dat item op een bord (alleen jij ziet hem; op het bord verandert niets). Meer mogelijkheden (lijst, prioriteit, herinnering, herhalen): add_note.",
-    input: z.object({ title: z.string().min(1).max(300), day: day.optional(), itemId: uuid.optional().describe("Item op een bord waar deze to-do bij hoort") }),
+      "Zet snel een taak erbij, eventueel op een dag: in je To Do als je die nog hebt, anders in de eerste takenlijst van je Notities. Met itemId hoort de to-do bij dat item op een bord (alleen jij ziet hem; op het bord verandert niets). myDay: true zet een to-do zonder day ook op Mijn dag, zoals de invoer op Mijn werk doet. De titel wordt niet ontleed; wil je \"morgen !hoog\" laten herkennen, gebruik quick_capture. Meer mogelijkheden (lijst, prioriteit, herinnering, herhalen): add_note.",
+    input: z.object({
+      title: z.string().min(1).max(300),
+      day: day.optional(),
+      itemId: uuid.optional().describe("Item op een bord waar deze to-do bij hoort"),
+      myDay: z.boolean().optional().describe("Zonder day: zet de to-do ook op Mijn dag (vandaag)"),
+    }),
     write: true,
     run: async (user, i) => {
       if (i.itemId) {
@@ -1272,6 +1295,10 @@ export const TOOLS: Tool[] = [
         return { ok: true, id: r.id, item: r.item };
       }
       const r = await dbs.quickAddTodo(user, i.title.trim(), i.day ?? null);
+      if (i.myDay && !i.day) {
+        const plan = await (await import("@/lib/day-plan")).addToDayPlan(user, r.id);
+        return { ok: true, id: r.id, myDay: plan.ids.includes(r.id) };
+      }
       return { ok: true, id: r.id };
     },
   }),
@@ -1860,34 +1887,111 @@ export const TOOLS: Tool[] = [
   // --- Meldingen ------------------------------------------------------------------------------
   tool({
     name: "list_notifications",
-    description: "Je inbox (nieuwste eerst): wie je noemde met @, een update bij jouw werk schreef, iets met je deelde, je aan een ruimte toevoegde of je in een persoonskolom zette. tab: all (standaard), mentions (Ik ben genoemd), assigned (Toegewezen) of saved (Bewaard); unreadOnly voor alleen ongelezen; before (tijdstip) om verder terug te bladeren. Per melding saved, itemOf (het bord als het om een item gaat) en canReply: dan kun je antwoorden met add_comment, met parentId = details.commentId. Met het aantal ongelezen per tabblad.",
-    input: z.object({ limit: z.number().int().min(1).max(100).optional(), tab: z.enum(["all", "mentions", "assigned", "saved"]).optional(), unreadOnly: z.boolean().optional(), before: z.iso.datetime().optional() }),
+    description:
+      "Je inbox (nieuwste eerst): wie je noemde met @, een update bij jouw werk schreef, iets met je deelde, je aan een ruimte toevoegde of je in een persoonskolom zette. tab: all (standaard), mentions (Ik ben genoemd), assigned (Toegewezen) of saved (Bewaard); unreadOnly voor alleen ongelezen; before (tijdstip) om verder terug te bladeren. Per melding saved, itemOf (het bord als het om een item gaat) en canReply: dan kun je antwoorden met add_comment, met parentId = details.commentId. Met het aantal ongelezen per tabblad. " +
+      "grouped: true (Homebase Labs, Inbox naar nul) geeft één regel per item, zoals het scherm: view todo (Te doen, ongelezen; standaard), later (op later gezet, met wanneer het terugkomt) of done (Afgehandeld, met search op de titel), of een tab als filter; per regel pageId, title, board, summary (\"3 updates, 1 vermelding\"), actors, unread, latestAt, later ({ tot, ofEerder }), returned (terug van later: om tijd of activiteit, met wie) en de nieuwste meldingen. Bladeren met offset (aantal regels dat je al hebt). Afhandelen of later per item: update_notification met pageId.",
+    input: z.object({
+      limit: z.number().int().min(1).max(100).optional(),
+      tab: z.enum(["all", "mentions", "assigned", "saved"]).optional(),
+      unreadOnly: z.boolean().optional(),
+      before: z.iso.datetime().optional(),
+      grouped: z.boolean().optional().describe("Homebase Labs (Inbox naar nul): één regel per item, zoals het scherm."),
+      view: z.enum(["todo", "later", "done"]).optional().describe("Alleen met grouped: Te doen (standaard), Later of Afgehandeld."),
+      search: z.string().max(200).optional().describe("Alleen met grouped: zoek op de titel van het item of de pagina."),
+      offset: z.number().int().min(0).max(10_000).optional().describe("Alleen met grouped: hoeveel regels je al hebt."),
+    }),
     write: false,
-    run: async (user, { limit, tab, unreadOnly, before }) => {
-      const { listNotifications, unreadPerTab } = await import("@/lib/notifications");
-      const [items, counts] = await Promise.all([listNotifications(user, limit ?? 30, { tab, unreadOnly, before }), unreadPerTab(user)]);
-      return { unread: counts.all, counts, items };
+    run: async (user, { limit, tab, unreadOnly, before, grouped, view, search, offset }) => {
+      if (!grouped) {
+        if (view || search !== undefined || offset !== undefined) throw new AccessError("view, search en offset werken alleen met grouped: true.");
+        const { listNotifications, unreadPerTab } = await import("@/lib/notifications");
+        const [items, counts] = await Promise.all([listNotifications(user, limit ?? 30, { tab, unreadOnly, before }), unreadPerTab(user)]);
+        return { unread: counts.all, counts, items };
+      }
+      await (await import("@/lib/labs")).vereisLab(user, "inbox-naar-nul");
+      const { haalInbox } = await import("@/lib/inbox-nul");
+      const { samenvatting } = await import("@/lib/inbox-nul-model");
+      const weergave = view ?? (tab && tab !== "all" ? tab : "todo");
+      const p = await haalInbox(user, { weergave, vanaf: offset, zoek: search, aantal: limit });
+      return {
+        view: weergave,
+        counts: p.tellers,
+        more: p.meer,
+        groups: p.regels.map((r) => ({
+          pageId: r.pageId,
+          key: r.key,
+          title: r.titel,
+          itemOf: r.itemOf,
+          board: r.bord,
+          summary: samenvatting(r.soorten),
+          kinds: r.soorten,
+          actors: r.wie.map((w) => w.naam),
+          unread: r.ongelezen,
+          latestAt: r.laatste,
+          saved: r.bewaard,
+          later: r.later ? { tot: r.later.tot, ofEerder: r.later.ofEerder } : null,
+          returned: r.terug,
+          replyTo: r.antwoordOp,
+          notificationIds: r.ids,
+          notifications: r.meldingen.slice(0, 10).map(({ actorId: _a, ...n }) => n),
+        })),
+      };
     },
   }),
   tool({
     name: "update_notification",
-    description: "Eén melding in je inbox aanpassen: read (gelezen of weer ongelezen) en/of saved (bewaren onder Bewaard, of daar weghalen).",
-    input: z.object({ id: uuid, read: z.boolean().optional(), saved: z.boolean().optional() }),
+    description:
+      "Een melding in je inbox aanpassen: read (gelezen of weer ongelezen) en/of saved (bewaren onder Bewaard, of daar weghalen). " +
+      "Homebase Labs (Inbox naar nul): met pageId in plaats van id geldt het voor alle meldingen van dat item (read: true = afhandelen, read: false = terug naar Te doen); later: { tot, ofEerder } zet wat nog open staat op later, of de nieuwste melding als alles al afgehandeld is (tot = tijdstip, hooguit 90 dagen vooruit; ofEerder standaard true: terug zodra er iets nieuws over het item komt), later: null haalt ze nu terug. Op later gaat er intussen geen mail over.",
+    input: z.object({
+      id: uuid.optional(),
+      pageId: uuid.optional().describe("Homebase Labs: alle meldingen van dit item."),
+      read: z.boolean().optional(),
+      saved: z.boolean().optional(),
+      later: z.object({ tot: z.iso.datetime({ offset: true }), ofEerder: z.boolean().optional() }).nullable().optional().describe("Homebase Labs: op later zetten, of (null) nu terughalen."),
+    }),
     write: true,
-    run: async (user, { id, read, saved }) => {
+    run: async (user, { id, pageId, read, saved, later }) => {
+      if (!id && !pageId) throw new AccessError("Geef id (één melding) of pageId (alle meldingen van een item).");
+      if (pageId || later !== undefined) {
+        await (await import("@/lib/labs")).vereisLab(user, "inbox-naar-nul");
+        if (saved !== undefined && !id) throw new AccessError("Bewaren gaat per melding: geef id.");
+        const lib = await import("@/lib/inbox-nul");
+        const doel = pageId ? { pageId } : { ids: [id!] };
+        let changed = 0;
+        if (saved !== undefined) await (await import("@/lib/notifications")).setSaved(user, id!, saved);
+        if (later) changed += (await lib.zetOpLater(user, doel, { tot: later.tot, ofEerder: later.ofEerder ?? true })).length;
+        else if (later === null) changed += (await lib.haalTerug(user, doel)).length;
+        if (read === true) changed += (await lib.handelAf(user, doel)).length;
+        if (read === false) changed += (await lib.terugNaarTeDoen(user, doel)).length;
+        return { ok: true, changed };
+      }
       const { markRead, markUnread, setSaved } = await import("@/lib/notifications");
-      if (saved !== undefined) await setSaved(user, id, saved);
-      if (read === true) await markRead(user, [id]);
-      if (read === false) await markUnread(user, [id]);
+      if (saved !== undefined) await setSaved(user, id!, saved);
+      if (read === true) await markRead(user, [id!]);
+      if (read === false) await markUnread(user, [id!]);
       return { ok: true };
     },
   }),
   tool({
     name: "mark_notifications_read",
-    description: "Markeer meldingen als gelezen: de opgegeven id's, of zonder ids alles.",
-    input: z.object({ ids: z.array(uuid).max(100).optional() }),
+    description:
+      "Markeer meldingen als gelezen: de opgegeven id's, of zonder ids alles. Homebase Labs (Inbox naar nul): pageId handelt alle meldingen van dat item af; later: { tot, ofEerder } zet de opgegeven meldingen (ids of pageId) die nog open staan op later in plaats van gelezen; is alles al afgehandeld, dan de nieuwste (hooguit 90 dagen vooruit).",
+    input: z.object({
+      ids: z.array(uuid).max(100).optional(),
+      pageId: uuid.optional().describe("Homebase Labs: alle meldingen van dit item."),
+      later: z.object({ tot: z.iso.datetime({ offset: true }), ofEerder: z.boolean().optional() }).optional().describe("Homebase Labs: op later in plaats van gelezen."),
+    }),
     write: true,
-    run: async (user, { ids }) => {
+    run: async (user, { ids, pageId, later }) => {
+      if (pageId || later) {
+        await (await import("@/lib/labs")).vereisLab(user, "inbox-naar-nul");
+        const lib = await import("@/lib/inbox-nul");
+        if (!pageId && !ids?.length) throw new AccessError("Later gaat over een item (pageId) of bepaalde meldingen (ids).");
+        const doel = pageId ? { pageId } : { ids };
+        const changed = later ? (await lib.zetOpLater(user, doel, { tot: later.tot, ofEerder: later.ofEerder ?? true })).length : (await lib.handelAf(user, doel)).length;
+        return { ok: true, changed };
+      }
       const { markRead } = await import("@/lib/notifications");
       await markRead(user, ids);
       return { ok: true };
@@ -2188,11 +2292,11 @@ export const TOOLS: Tool[] = [
   // --- Beheer (alleen beheerders) ---------------------------------------------------------------
   tool({
     name: "admin_overview",
-    description: "Beheer: alle gebruikers (naam, e-mail, beheerder, actief), de teams waar je zelf lid van bent en het beheerlog. Geen inzage in privé-pagina's of in ruimtes waar je niet voor bent uitgenodigd.",
+    description: "Beheer: alle gebruikers (naam, e-mail, beheerder, actief), de teams waar je zelf lid van bent, het beheerlog en Homebase Labs (per functie de fase, de testers, wie hem zelf uitzette en bij hoeveel collega's hij aan staat). Geen inzage in privé-pagina's of in ruimtes waar je niet voor bent uitgenodigd.",
     input: z.object({}),
     write: false,
     adminOnly: true,
-    run: async (user) => admin.adminOverview(user),
+    run: async (user) => ({ ...(await admin.adminOverview(user)), labs: await (await import("@/lib/labs")).labsOverzicht(user) }),
   }),
   tool({
     name: "admin_usage",
@@ -2248,7 +2352,37 @@ export const TOOLS: Tool[] = [
     adminOnly: true,
     run: async (user, i) => (await import("@/lib/test-users")).createTestUser(user, i),
   }),
+  tool({
+    name: "admin_set_lab",
+    description:
+      "Beheer: zet een functie in Homebase Labs aan of uit. fase: uit (niemand), testers (alleen de testers) of iedereen (iedereen behalve wie hem zelf uitzette). testers vervangt de lijst testers (id, e-mailadres of naam; ook testgebruikers, zodat je met Bekijk als beide toestanden ziet). uit vervangt de lijst van wie hem voor zichzelf uitzette. Wat je weglaat, blijft. Komt in het beheerlog. Geeft de nieuwe stand terug.",
+    input: z.object({
+      flag: labFlag,
+      fase: z.enum(LAB_FASES).optional(),
+      testers: z.array(person).max(500).optional(),
+      uit: z.array(person).max(500).optional(),
+    }),
+    write: true,
+    adminOnly: true,
+    run: async (user, i) => {
+      const labs = await import("@/lib/labs");
+      const ids = async (refs?: string[]) => (refs ? Promise.all(refs.map(labPersonId)) : undefined);
+      await labs.zetLab(user, i.flag, { fase: i.fase, testers: await ids(i.testers), uit: await ids(i.uit) });
+      return (await labs.labsOverzicht(user)).find((l) => l.flag === i.flag);
+    },
+  }),
 ];
+
+/** Een gebruiker voor Labs: een collega of een testgebruiker (die staan niet in list_colleagues), op id, e-mail of naam. */
+async function labPersonId(ref: string): Promise<string> {
+  const all = await db.select({ id: users.id, email: users.email, name: users.name }).from(users).where(eq(users.active, true));
+  const n = ref.trim().toLowerCase();
+  const byId = all.find((u) => u.id === ref) ?? all.find((u) => u.email.toLowerCase() === n);
+  if (byId) return byId.id;
+  const named = all.filter((u) => u.name.trim().toLowerCase() === n);
+  if (named.length === 1) return named[0].id;
+  throw new AccessError(named.length ? `Meerdere collega's heten "${ref}"; gebruik het e-mailadres of id.` : `Collega "${ref}" niet gevonden.`);
+}
 
 export function toolsFor(user: CurrentUser): Tool[] {
   return TOOLS.filter((t) => (!t.adminOnly || user.isAdmin) && (t.name !== "admin_usage" || usageEnabled()));

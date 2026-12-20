@@ -108,7 +108,9 @@ export async function getItemPanel(rowId: string, tab?: "updates" | "document") 
   const user = await requireUser();
   try {
     const item = await dbs.itemPanel(user, id.parse(rowId), tab === "updates" || tab === "document" ? tab : undefined);
-    return { ok: true as const, item: { ...item, ctx: { ...item.ctx, related: packRelated(item.ctx.related) } } };
+    // Het item is open: een toewijzing of deelmelding erover is gelezen (besluit 1). Na de rechtencontrole hierboven.
+    const readNotifications = await (await import("@/lib/notifications")).markReadOnPage(user, rowId, "opened");
+    return { ok: true as const, readNotifications, item: { ...item, ctx: { ...item.ctx, related: packRelated(item.ctx.related) } } };
   } catch (e) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
@@ -194,30 +196,51 @@ export async function setDayPlanAction(ids: string[], day: string) {
 
 /**
  * Mijn werk: snel een to-do erbij (tekst zoals "Briefing sturen morgen !!"). Met `itemId` hoort de to-do bij dat item
- * op een bord (1.50); alleen jij ziet hem.
+ * op een bord (1.50); alleen jij ziet hem. Met `myDay` (de dag van de browser) komt een to-do zonder datum op Mijn dag
+ * (besluit 10 en 42), zodat hij nooit in het dichte vak Zonder datum verdwijnt. Het antwoord zegt wat er herkend is.
  */
-export async function quickAddMyWork(text: string, itemId?: string, refresh = false) {
+export async function quickAddMyWork(text: string, itemId?: string, refresh = false, options: { myDay?: string | null } = {}) {
   const user = await requireUser();
-  const { parseQuickAdd, PRIORITY_NAMES } = await import("@/lib/notes-model");
+  const { parseQuickAdd, recognizedOf } = await import("@/lib/notes-model");
   const { localParts } = await import("@/lib/automation-model");
-  const parsed = parseQuickAdd(z.string().min(1).max(300).parse(text), localParts(new Date()).day);
+  const today = localParts(new Date()).day;
+  const parsed = parseQuickAdd(z.string().min(1).max(300).parse(text), today);
   if (!parsed.title.trim()) return { ok: false as const, error: "Typ eerst wat je wilt doen." };
+  const { day, priority } = recognizedOf(parsed);
   const notes = await import("@/lib/notes");
   let row: { id: string };
   try {
-    row = itemId ? await notes.addTodoForItem(user, id.parse(itemId), parsed.title, parsed.day) : await dbs.quickAddTodo(user, parsed.title, parsed.day);
+    if (itemId) {
+      row = await notes.addTodoForItem(user, id.parse(itemId), parsed.title, day);
+      if (priority) await notes.updateNote(user, { id: row.id, priority }).catch(() => {});
+    } else row = await notes.quickAddTask(user, parsed.title, day, undefined, priority ?? undefined);
   } catch (e) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
   }
-  if (parsed.priority) {
-    const priority = PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag";
-    await notes.updateNote(user, { id: row.id, priority }).catch(() => {});
+  let planned = false;
+  if (!day && !itemId && options.myDay) {
+    const plan = await (await import("@/lib/day-plan")).addToDayPlan(user, row.id, z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(options.myDay)).catch(() => null);
+    planned = Boolean(plan?.ids.includes(row.id));
   }
   // Mijn werk krijgt de bijgewerkte lijst meteen. Het commandopalet heeft alleen het id nodig.
   // Een mislukte verversing mag de al opgeslagen to-do niet als mislukt laten zien.
   const tasks = refresh === true ? await dbs.myTasks(user, { withImpact: true }).catch(() => null) : null;
-  return { ok: true as const, id: row.id, tasks: tasks && listSnapshot(tasks) };
+  return { ok: true as const, id: row.id, title: parsed.title, day, today, priority, planned, tasks: tasks && listSnapshot(tasks) };
+}
+
+/** Ongedaan maken van een nieuwe to-do uit Mijn werk: echt weg (naar de prullenbak) en van Mijn dag af. */
+export async function undoQuickAddMyWork(rowId: string, myDay?: string) {
+  const user = await requireUser();
+  const pageId = id.parse(rowId);
+  try {
+    await dbs.deleteRow(user, pageId);
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+  if (myDay) await (await import("@/lib/day-plan")).removeFromDayPlan(user, pageId, z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(myDay)).catch(() => null);
+  return { ok: true as const };
 }
 
 /** Mijn werk: de naam van een to-do of item aanpassen, direct in de lijst. */
@@ -934,15 +957,23 @@ export async function listCommentsAction(pageId: string) {
   return commentAction(async () => {
     const lib = await commentsLib();
     const list = await lib.listComments(user, id.parse(pageId));
-    if (list.threads.length) await lib.markUpdatesSeen(user, pageId);
-    return list;
+    const readNotifications = list.threads.length ? await lib.markUpdatesSeen(user, pageId) : 0;
+    return { ...list, readNotifications };
   });
 }
 
-/** Alleen voor bij het openen meegeleverde gesprekken, nadat ze in beeld zijn gekomen. */
+/** Alleen voor bij het openen meegeleverde gesprekken, nadat ze in beeld zijn gekomen. Geeft het aantal nu gelezen meldingen. */
 export async function markUpdatesSeenAction(pageId: string) {
   const user = await requireUser();
-  await (await commentsLib()).markUpdatesSeen(user, id.parse(pageId));
+  return (await commentsLib()).markUpdatesSeen(user, id.parse(pageId));
+}
+
+/** Een pagina is geopend (los, niet in het itempaneel): toewijzing en deelmelding erover zijn gelezen (besluit 1). */
+export async function markPageOpenedAction(pageId: string) {
+  const user = await requireUser();
+  const pid = id.parse(pageId);
+  await access.getPageAccess(user, pid);
+  return (await import("@/lib/notifications")).markReadOnPage(user, pid, "opened");
 }
 
 export async function toggleLikeAction(commentId: string) {
@@ -979,9 +1010,12 @@ export async function addCommentAction(pageId: string, input: unknown) {
   return commentAction(async () => {
     const lib = await commentsLib();
     const saved = await lib.addComment(user, id.parse(pageId), lib.commentInput.parse(input), { defer: after });
+    // Wie antwoordt, heeft de updates gezien: "gezien door" en de meldingen erover gelezen (besluit 1). Alleen hier in
+    // de app; add_comment via de API laat "gelezen" met rust.
+    const readNotifications = await lib.markUpdatesSeen(user, pageId).catch(() => 0);
     // Eén antwoord voor plaatsen én weergeven. Een mislukte verversing mag de update niet verdubbelen.
     const list = await lib.listComments(user, pageId).catch(() => null);
-    return { ...saved, list };
+    return { ...saved, list, readNotifications };
   });
 }
 
@@ -1114,6 +1148,25 @@ export async function saveOnboardingAction(form: FormData) {
     items: str(form, "items").split("\n").map((l) => l.trim()).filter(Boolean),
   });
   revalidatePath("/instellingen/beheer");
+}
+
+/** Homebase Labs, beheer: fase en testers van één functie. De beheerderscontrole zit in zetLab. */
+export async function saveLabAction(form: FormData) {
+  const user = await requireUser();
+  const { zetLab } = await import("@/lib/labs");
+  await zetLab(user, str(form, "flag"), {
+    fase: z.enum(["uit", "testers", "iedereen"]).parse(str(form, "fase")),
+    testers: form.getAll("testers").map((v) => id.parse(String(v))),
+  });
+  revalidatePath("/", "layout");
+}
+
+/** Homebase Labs, voor jezelf: "Voor mij uitzetten" of "Weer aanzetten". Raakt alleen je eigen id. */
+export async function zelfLabAction(form: FormData) {
+  const user = await requireUser();
+  const { zelfUitzetten } = await import("@/lib/labs");
+  await zelfUitzetten(user, str(form, "flag"), { weerAan: str(form, "aan") === "true" });
+  revalidatePath("/", "layout");
 }
 
 export async function giveOnboardingAction() {
@@ -1536,11 +1589,14 @@ export async function returnSummaryAction(day?: string) {
   return (await import("@/lib/return-summary")).getReturnSummary(user, z.iso.date().optional().parse(day));
 }
 
-export async function dismissReturnAction(start: string) {
+/** "Bijgelezen": de terugblik weg, en jouw meldingen over de updates die erin stonden gelezen (besluit 1). */
+export async function dismissReturnAction(start: string, commentIds: string[] = []) {
   const user = await requireUser();
+  const ids = z.array(id).max(1000).parse(commentIds);
   const result = await (await import("@/lib/return-summary")).dismissReturn(user, z.iso.datetime().parse(start));
+  const readNotifications = await (await import("@/lib/notifications")).markReadForComments(user, ids);
   revalidatePath("/mijn-werk");
-  return result;
+  return { ...result, readNotifications };
 }
 
 // ---- Afwezig (R39) ----

@@ -1,6 +1,7 @@
 import { addDays, isSubitemRow, schemaForLevel, subitemProperty, weekStart, firstOfType, statusGroupOf, type Color, type DbSchema, type Row, type StatusGroup } from "./db-model";
 import { isOpenAtLevel } from "./db-compute";
 import { statusDueProperty } from "./notes-model";
+import { deadlineDag, isTeLaat } from "./te-laat";
 import { MY_WORK_LABELS, MY_WORK_ORDER, dayBucket, type MyWorkKey } from "./my-work-model";
 
 /**
@@ -40,11 +41,6 @@ export interface WorkItem {
   open: boolean;
 }
 
-const dayOf = (v: unknown): string | null =>
-  v && typeof v === "object" && !Array.isArray(v) && typeof (v as { start?: unknown }).start === "string" && (v as { start: string }).start
-    ? (v as { start: string }).start.slice(0, 10)
-    : null;
-
 /** Alle items en subitems van de borden, met deadline, personen en status op hun eigen niveau. */
 export function workItems(sources: WorkSource[]): WorkItem[] {
   const out: WorkItem[] = [];
@@ -77,7 +73,8 @@ export function workItems(sources: WorkSource[]): WorkItem[] {
         title: row.title || "Naamloos",
         parentId,
         parentTitle: parentId ? (titles.get(parentId) ?? null) : null,
-        due: due ? dayOf(row.props[due.id]) : null,
+        // Bij een looptijd telt de einddatum, net als op het bord (één telregel, src/lib/te-laat.ts).
+        due: due ? deadlineDag(row.props[due.id]) : null,
         people: [...people],
         status: option ? { label: option.name, color: option.color as Color, group: statusGroupOf(status, option.id) } : null,
         open: isOpenAtLevel(schema, row.props),
@@ -179,7 +176,7 @@ export function deadlinesThisWeek(items: WorkItem[], today: string, withOverdue:
   const to = addDays(from, 6);
   const open = items.filter((i) => i.open && i.due);
   return {
-    overdue: withOverdue ? open.filter((i) => i.due! < today).sort(byDue) : [],
+    overdue: withOverdue ? open.filter((i) => isTeLaat(i.due, today)).sort(byDue) : [],
     week: open.filter((i) => i.due! >= (withOverdue ? today : from) && i.due! <= to).sort(byDue),
   };
 }

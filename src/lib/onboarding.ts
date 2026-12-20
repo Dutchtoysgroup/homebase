@@ -17,9 +17,9 @@ export const DEFAULT_ONBOARDING = {
   intro: "Vink af wat je gedaan hebt. Vragen? Stel ze aan je begeleider of in het team.",
   items: [
     "Kennismaken met je begeleider en je buddy",
-    "Inloggen in Box, Monday, Canva en Adobe",
+    "Inloggen in Box, Canva en Adobe",
     "Het personeelshandboek lezen",
-    "Je werkplek in Homebase verkennen: Notities & taken en Overzicht",
+    "Je werkplek in Homebase verkennen: Mijn werk, Borden en Notities & taken",
     "Je eerste weekplanning maken in Notities & taken",
     "Een rondleiding door het magazijn en de showroom",
     "Je stagedoelen opschrijven en bespreken",

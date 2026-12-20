@@ -662,6 +662,24 @@ describe("snel toevoegen: korte dagnamen en ongeldige datums (bugcheck groep D)"
     expect(parseQuickAdd("Schrikkel 29-2", "2027-12-01")).toEqual({ title: "Schrikkel", day: "2028-02-29" });
     expect(parseQuickAdd("Oud en nieuw 31-12", TODAY)).toEqual({ title: "Oud en nieuw", day: "2026-12-31" });
   });
+
+  it('dag met maandnaam ("12 dec", "3 jan", "3 januari") en !! als hoge prioriteit (MW-17, NAV-7)', () => {
+    // TODAY is 1 december 2026.
+    expect(parseQuickAdd("Palet offerte 12 dec !!", TODAY)).toEqual({ title: "Palet offerte", day: "2026-12-12", priority: 3 });
+    expect(parseQuickAdd("Jaarplan 3 jan", TODAY)).toEqual({ title: "Jaarplan", day: "2027-01-03" });
+    expect(parseQuickAdd("Jaarplan op 3 januari", TODAY)).toEqual({ title: "Jaarplan", day: "2027-01-03" });
+    expect(parseQuickAdd("Kick-off 1 Maart", TODAY)).toEqual({ title: "Kick-off", day: "2027-03-01" });
+    expect(parseQuickAdd("Beurs 15 sept.", TODAY)).toEqual({ title: "Beurs", day: "2027-09-15" });
+    expect(parseQuickAdd("Terugblik 30 nov", TODAY)).toEqual({ title: "Terugblik", day: "2027-11-30" });
+    expect(parseQuickAdd("Planning 5 mei 2028", TODAY)).toEqual({ title: "Planning", day: "2028-05-05" });
+    expect(parseQuickAdd("Factuur 30 feb", TODAY)).toEqual({ title: "Factuur 30 feb", day: null });
+    expect(parseQuickAdd("Stuur 2 mails", TODAY)).toEqual({ title: "Stuur 2 mails", day: null });
+    expect(parseQuickAdd("Banner !!! morgen", TODAY)).toEqual({ title: "Banner", day: "2026-12-02", priority: 3 });
+    // !! gelijk aan !hoog; los of vastgeplakt blijft het tekst.
+    expect(parseQuickAdd("Box bellen !!", TODAY)).toEqual(parseQuickAdd("Box bellen !hoog", TODAY));
+    expect(parseQuickAdd("Wauw!!", TODAY)).toEqual({ title: "Wauw!!", day: null });
+    expect(parseQuickAdd("!!", TODAY)).toEqual({ title: "!!", day: null });
+  });
 });
 
 describe("herhalende taken op een bord en veel notities (groep K)", () => {

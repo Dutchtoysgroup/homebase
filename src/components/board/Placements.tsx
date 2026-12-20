@@ -1,13 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Link2, Pencil, X } from "lucide-react";
+import { ChevronRight, Link2, ListTree, MoreHorizontal, Pencil, X } from "lucide-react";
 import { listPlacementsAction, placeItemAction, unplaceItemAction } from "@/app/placements";
 import { ItemLink } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
 import { liveConnected, watchPlacements } from "@/components/database/live-client";
-import { ROWS_CHANGED } from "@/components/database/useDatabase";
-import type { Option } from "@/lib/db-model";
+import type { Option, Property } from "@/lib/db-model";
+import type { People } from "@/components/database/cells";
+import { Popover } from "@/components/database/Popover";
+import { ROWS_CHANGED, undoStep, type DatabaseApi } from "@/components/database/useDatabase";
+import { showToast } from "@/components/Toast";
+import { BoardCell } from "./cells";
+import { dueState, type CountedRow } from "./board-model";
 import type { Placement } from "@/lib/placements";
 import { t } from "@/lib/teksten";
 
@@ -52,34 +58,133 @@ export function usePlacements(boardId: string, initial?: Placement[]) {
   return { links, edit, editing, reload };
 }
 
-export const PlacementContext = createContext<Pick<ReturnType<typeof usePlacements>, "links" | "edit"> | null>(null);
+/** Wat het bord met geplaatste items doet: tonen, de plaatsing aanpassen en weghalen (met Ongedaan maken). */
+export const PlacementContext = createContext<(Pick<ReturnType<typeof usePlacements>, "links" | "edit"> & { remove?: (link: Placement) => void }) | null>(null);
+
+/**
+ * Alleen hier weghalen, met Ongedaan maken (besluit 27): een melding met knop, en Ctrl+Z op het bord. Terugzetten
+ * plaatst het item weer in dezelfde groep op dezelfde plek.
+ */
+export async function removePlacement(link: Placement, reload: () => void, api?: Pick<DatabaseApi, "remember" | "undo">) {
+  try {
+    await unplaceItemAction(link.boardId, link.rowId);
+  } catch {
+    showToast(t("bordRij.wegMislukt"), { error: true });
+    return false;
+  }
+  reload();
+  const name = link.title || t("item.naamloos");
+  const back = async () => {
+    await placeItemAction({ boardId: link.boardId, rowId: link.rowId, groupId: link.groupId, position: link.position });
+    reload();
+  };
+  const stepId = api?.remember({ label: t("bordRij.terug", { item: name }), run: async () => { await back(); return { restored: 1, skipped: 0 }; } }) ?? null;
+  showToast(t("bordRij.weggehaald", { item: name }), {
+    action: {
+      label: t("ongedaan"),
+      run: () => {
+        if (api && stepId) undoStep(api, stepId, true);
+        else void back().then(() => showToast(t("bordRij.terug", { item: name })), () => showToast(t("plaats.anders"), { error: true }));
+      },
+    },
+  });
+  return true;
+}
+
+/** Wat een geplaatste regel van de groep nodig heeft om net zo uit te lijnen als de andere regels. */
+export interface PlacedRowContext {
+  columns: Property[];
+  statusId?: string;
+  dueId?: string;
+  people: People;
+  today: string;
+  privateCount: number;
+  /** Bewerkbaar bord: de andere regels hebben dan vooraan een knop voor subitems; hier houdt een lege plek de naam op één lijn. */
+  editable: boolean;
+}
+
+/** Een geplaatst item als getelde regel voor de kop en de voet van de groep (besluit 27). */
+export const placedCounted = (link: Placement): CountedRow => ({ group: link.statusGroup ?? null, due: link.dueValue });
+
 export function usePlacedRows(groupId: string, count: number) {
   const data = useContext(PlacementContext);
   const slots = new Map<number, Placement[]>();
-  let total = 0;
+  const links: Placement[] = [];
   for (const link of data?.links ?? []) {
     if (link.groupId !== groupId) continue;
     const index = Math.min(count, link.position);
     slots.set(index, [...(slots.get(index) ?? []), link]);
-    total++;
+    links.push(link);
   }
-  const render = (index: number, span: number) => slots.get(index)?.map(link =>
-    <tr key={link.rowId} className="mb-linked">
-      <td className="mb-edge"><Link2 size={14} aria-label={t("plaats.titel")} /></td>
-      <td className="mb-title"><ItemLink id={link.rowId} updates>{link.title || t("item.naamloos")}</ItemLink></td>
-      <td colSpan={span - 2}><div className="mb-link-body">
-        <span className="muted">{link.sourceTitle}</span>
-        {link.status && <span className="tag neutral">{link.status}</span>}
-        {link.due && <time dateTime={link.due}>{link.due.replace(/^(\d{4})-(\d{2})-(\d{2})/, "$3-$2-$1").replace("T", " ")}</time>}
-        {link.editable && <button className="icon-btn" type="button" aria-label={t("plaats.wijzig")} title={t("plaats.wijzig")}
-          onClick={() => data?.edit(link)}><Pencil size={14} /></button>}
-      </div></td>
-    </tr>);
-  return { total, render, positions: [...slots.keys()].join(",") };
+  const render = (index: number, ctx: PlacedRowContext) => slots.get(index)?.map(link =>
+    <PlacedRow key={link.rowId} link={link} ctx={ctx} onEdit={data?.edit} onRemove={data?.remove} />);
+  return { total: links.length, links, render, positions: [...slots.keys()].join(",") };
 }
 
-export function PlacementDialog({ boardId, groups, current, onClose, reload }: {
+/**
+ * Een item van een ander bord als gewone regel (besluit 27, BO-12): dezelfde kolommen en uitlijning als de andere
+ * regels. De eigenaar, de status (met zijn eigen kleur) en de deadline komen van het bronbord; aanpassen doe je in het
+ * item zelf. In de naamkolom een klein label "van <bord>".
+ */
+function PlacedRow({ link, ctx, onEdit, onRemove }: { link: Placement; ctx: PlacedRowContext; onEdit?: (link: Placement) => void; onRemove?: (link: Placement) => void }) {
+  const { columns, statusId, dueId, people, today, privateCount, editable } = ctx;
+  const owner = columns.find((c) => c.type === "person");
+  const name = link.title || t("item.naamloos");
+  const due = dueState(link.dueValue, link.statusGroup ?? null, today);
+  const cell = (c: Property) => {
+    if (c.id === statusId) {
+      const option: Option | null = link.status ? { id: `placed-${link.rowId}`, name: link.status, color: (link.statusColor ?? "gray") as Option["color"] } : null;
+      return <BoardCell column={{ ...c, options: option ? [option] : [] }} value={option?.id ?? null} people={people} editable={false} onChange={noop} onCreateOption={none} />;
+    }
+    if (c.id === dueId) return <BoardCell column={c} value={link.dueValue} people={people} editable={false} onChange={noop} onCreateOption={none} />;
+    if (c.id === owner?.id) return <BoardCell column={c} value={link.owners} people={people} editable={false} onChange={noop} onCreateOption={none} />;
+    return null;
+  };
+  return (
+    <tr className="mb-placed">
+      <td className="mb-edge"><Link2 size={14} aria-hidden /></td>
+      <td className="mb-title">
+        <div className="mb-title-wrap">
+          {editable && <span className="mb-sub-toggle mb-sub-space" aria-hidden><ChevronRight /><ListTree /></span>}
+          <span className="mb-title-inner" title={t("bordRij.vanUitleg", { bord: link.sourceTitle ?? "" })}>
+            <ItemLink id={link.rowId} className="row-link">{name}</ItemLink>
+            <span className="mb-from">{t("bordRij.van", { bord: link.sourceTitle ?? "" })}</span>
+          </span>
+        </div>
+        <Popover label={t("bordRij.menu", { item: name })} triggerClassName="icon-btn mb-item-menu" trigger={<MoreHorizontal aria-hidden />} width={230}>
+          {(close) => (
+            <div className="menu">
+              <ItemLink id={link.rowId} className="menu-item" onClick={close}>{t("bordRij.openen")}</ItemLink>
+              <Link href={`/p/${link.sourceId}`} className="menu-item" onClick={close}>{t("bordRij.naarBord", { bord: link.sourceTitle ?? "" })}</Link>
+              {link.editable && onEdit && (
+                <button type="button" className="menu-item" onClick={() => { close(); onEdit(link); }}>
+                  <Pencil aria-hidden /> {t("plaats.wijzig")}
+                </button>
+              )}
+              {link.editable && onRemove && (
+                <button type="button" className="menu-item" onClick={() => { close(); onRemove(link); }}>
+                  <X aria-hidden /> {t("plaats.weg")}
+                </button>
+              )}
+            </div>
+          )}
+        </Popover>
+      </td>
+      {columns.map((c) => (
+        <td key={c.id} className={`mb-cell mb-t-${c.type}` + (c.id === dueId && due ? ` mb-due-${due}` : "")}>{cell(c)}</td>
+      ))}
+      {privateCount > 0 && <td colSpan={privateCount} />}
+      <td />
+    </tr>
+  );
+}
+
+const noop = () => {};
+const none = () => null;
+
+export function PlacementDialog({ boardId, groups, current, onClose, reload, api }: {
   boardId: string; groups: Option[]; current: Placement | "new"; onClose: () => void; reload: () => void;
+  api?: Pick<DatabaseApi, "remember" | "undo">;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const link = current === "new" ? null : current;
@@ -93,9 +198,14 @@ export function PlacementDialog({ boardId, groups, current, onClose, reload }: {
     if (!item || busy) return;
     setError(false);
     setBusy(true);
+    if (remove && link) {
+      const done = await removePlacement(link, reload, api);
+      setBusy(false);
+      if (done) onClose();
+      return;
+    }
     try {
-      if (remove) await unplaceItemAction(boardId, item.id);
-      else await placeItemAction({ boardId, rowId: item.id, groupId, position });
+      await placeItemAction({ boardId, rowId: item.id, groupId, position });
       reload();
       onClose();
     } catch { setError(true); }

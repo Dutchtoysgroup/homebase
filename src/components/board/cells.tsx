@@ -4,8 +4,10 @@ import { t } from "@/lib/teksten";
 import { awayLabel } from "@/lib/away-model";
 import { memo, useState } from "react";
 import { Check, Search, UserRound } from "lucide-react";
-import { NUMBER_SUMMARY_LABELS, dayKey, personColor, personColors, formatNumberValue, summarizeNumbers, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
-import { Cell, peopleIndex, type People } from "@/components/database/cells";
+import { NUMBER_SUMMARY_LABELS, personColor, personColors, formatNumberValue, summarizeNumbers, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
+import { Cell, formatDay, peopleIndex, type People } from "@/components/database/cells";
+import { deadlineDag } from "@/lib/te-laat";
+import { dueSummary, type CountedRow } from "./board-model";
 import { useDbExt } from "@/components/database/context";
 import { Popover } from "@/components/database/Popover";
 import { AvatarFace } from "@/components/Avatar";
@@ -146,19 +148,26 @@ export const Summary = memo(function Summary({ column, rows }: { column: Propert
     );
   }
   if (column.type === "date") {
-    let minDay = "";
-    let maxDay = "";
-    let late = 0;
-    const today = dayKey(new Date());
-    for (const r of rows) {
-      const d = (r.props[column.id] as { start?: string } | null)?.start?.slice(0, 10);
-      if (!d) continue;
-      if (!minDay || d < minDay) minDay = d;
-      if (!maxDay || d > maxDay) maxDay = d;
-      if (d < today) late++;
-    }
-    if (!minDay) return null;
-    return <div className="mb-sum muted" title="Eerste en laatste datum">{minDay.slice(5).split("-").reverse().join("-")} → {maxDay.slice(5).split("-").reverse().join("-")}{late ? ` · ${late} verlopen` : ""}</div>;
+    // Een gewone datumkolom: alleen de eerste en laatste datum. De deadlinekolom heeft DueSummary (besluit 26).
+    const days = rows.map((r) => deadlineDag(r.props[column.id])).filter((d): d is string => Boolean(d)).sort();
+    if (!days.length) return null;
+    return <div className="mb-sum muted" title={t("teller.voetUitlegDatum")}>{t("teller.voetBereik", { van: formatDay(days[0]!), tot: formatDay(days.at(-1)!) })}</div>;
   }
   return null;
+});
+
+/**
+ * Onder de deadlinekolom (besluit 26, BO-14): telt en noteert zoals de kop. "15 dec → 21 dec · 3 te laat", met
+ * dezelfde regel en dezelfde "vandaag" als de kop; afgeronde items tellen niet als te laat. Ook de geplaatste items
+ * van een ander bord tellen mee (besluit 27).
+ */
+export const DueSummary = memo(function DueSummary({ rows, today }: { rows: CountedRow[]; today: string }) {
+  const sum = dueSummary(rows, today);
+  if (!sum) return null;
+  const range = t("teller.voetBereik", { van: formatDay(sum.first), tot: formatDay(sum.last) });
+  return (
+    <div className="mb-sum muted" title={t("teller.voetUitleg")}>
+      {sum.late > 0 ? `${range} · ${t("teller.teLaat", { n: sum.late })}` : range}
+    </div>
+  );
 });
