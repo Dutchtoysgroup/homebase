@@ -11,7 +11,7 @@ type Found = { id: string; title: string; board: string };
  * To-do's bij een item (1.50): kies het item op een bord waar een eigen to-do bij hoort. Zonder zoekterm de items die
  * aan jou zijn toegewezen; met zoekterm alle items die je mag zien. Staat in een Popover (Mijn werk, Notities & taken).
  */
-export function ItemPicker({ current, onPick, onUnlink }: { current?: string | null; onPick: (item: { id: string; title: string }) => void; onUnlink?: () => void }) {
+export function ItemPicker({ current, onPick, onUnlink }: { current?: string | null; onPick: (item: { id: string; title: string; board?: string }) => void; onUnlink?: () => void }) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Found[] | null>(null);
 
@@ -54,7 +54,7 @@ export function ItemPicker({ current, onPick, onUnlink }: { current?: string | n
         <ul className="item-picker-list" role="listbox" aria-label={t("bijItem.zoekenLabel")}>
           {list.map((f) => (
             <li key={f.id} role="option" aria-selected={false}>
-              <button type="button" className="menu-item" onClick={() => onPick({ id: f.id, title: f.title })}>
+              <button type="button" className="menu-item" onClick={() => onPick({ id: f.id, title: f.title, board: f.board })}>
                 <span className="item-picker-title">{f.title}</span>
                 <span className="muted item-picker-board">{f.board}</span>
               </button>

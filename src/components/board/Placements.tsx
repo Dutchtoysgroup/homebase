@@ -12,6 +12,8 @@ import type { People } from "@/components/database/cells";
 import { Popover } from "@/components/database/Popover";
 import { ROWS_CHANGED, undoStep, type DatabaseApi } from "@/components/database/useDatabase";
 import { showToast } from "@/components/Toast";
+import { opslaan } from "@/components/opslaan";
+import { isNetworkError } from "@/lib/sync-queue";
 import { BoardCell } from "./cells";
 import { dueState, type CountedRow } from "./board-model";
 import type { Placement } from "@/lib/placements";
@@ -55,8 +57,22 @@ export function usePlacements(boardId: string, initial?: Placement[]) {
       window.removeEventListener(ROWS_CHANGED, reload);
     };
   }, [boardId, reload, initial]);
-  return { links, edit, editing, reload };
+  return { links, edit, editing, reload, change: setLinks };
 }
+
+/** Alleen op het scherm (F6): plaatsingen meteen aanpassen terwijl de server nog bezig is. */
+type ChangeLinks = (fn: (links: Placement[]) => Placement[]) => void;
+
+/** De plaatsing van één item vervangen of toevoegen, op volgorde van positie (zoals de server ze geeft). */
+const withLink = (links: Placement[], link: Placement) =>
+  [...links.filter((l) => l.rowId !== link.rowId), link].sort((a, b) => a.position - b.position);
+
+/** Wat de server bij een weigering gooit, is geen tekst voor de gebruiker; dit wel. */
+const placeResult = (p: Promise<unknown>) =>
+  p.then(
+    () => ({ ok: true as const }),
+    (e) => (isNetworkError(e) ? Promise.reject(e) : { ok: false as const, error: t("plaats.anders") }),
+  );
 
 /** Wat het bord met geplaatste items doet: tonen, de plaatsing aanpassen en weghalen (met Ongedaan maken). */
 export const PlacementContext = createContext<(Pick<ReturnType<typeof usePlacements>, "links" | "edit"> & { remove?: (link: Placement) => void }) | null>(null);
@@ -65,15 +81,18 @@ export const PlacementContext = createContext<(Pick<ReturnType<typeof usePlaceme
  * Alleen hier weghalen, met Ongedaan maken (besluit 27): een melding met knop, en Ctrl+Z op het bord. Terugzetten
  * plaatst het item weer in dezelfde groep op dezelfde plek.
  */
-export async function removePlacement(link: Placement, reload: () => void, api?: Pick<DatabaseApi, "remember" | "undo">) {
-  try {
-    await unplaceItemAction(link.boardId, link.rowId);
-  } catch {
-    showToast(t("bordRij.wegMislukt"), { error: true });
-    return false;
-  }
-  reload();
+export async function removePlacement(link: Placement, reload: () => void, api?: Pick<DatabaseApi, "remember" | "undo">, change?: ChangeLinks) {
   const name = link.title || t("item.naamloos");
+  // Meteen weg (F6); lukt het niet, dan staat hij weer op zijn plek met "Niet opgeslagen · Opnieuw".
+  const outcome = await opslaan({
+    key: `plaats:${link.boardId}:${link.rowId}`,
+    apply: () => change?.((links) => links.filter((l) => l.rowId !== link.rowId)),
+    send: () => placeResult(unplaceItemAction(link.boardId, link.rowId)),
+    failure: (r) => !r.ok && r.error,
+    revert: () => change?.((links) => withLink(links, link)),
+  });
+  if (!outcome.ok) return false;
+  reload();
   const back = async () => {
     await placeItemAction({ boardId: link.boardId, rowId: link.rowId, groupId: link.groupId, position: link.position });
     reload();
@@ -155,7 +174,8 @@ function PlacedRow({ link, ctx, onEdit, onRemove }: { link: Placement; ctx: Plac
           {(close) => (
             <div className="menu">
               <ItemLink id={link.rowId} className="menu-item" onClick={close}>{t("bordRij.openen")}</ItemLink>
-              <Link href={`/p/${link.sourceId}`} className="menu-item" onClick={close}>{t("bordRij.naarBord", { bord: link.sourceTitle ?? "" })}</Link>
+              {/* Net geplaatst (F6): het bronbord is pas bekend als de server antwoordt. */}
+              {link.sourceId && <Link href={`/p/${link.sourceId}`} className="menu-item" onClick={close}>{t("bordRij.naarBord", { bord: link.sourceTitle ?? "" })}</Link>}
               {link.editable && onEdit && (
                 <button type="button" className="menu-item" onClick={() => { close(); onEdit(link); }}>
                   <Pencil aria-hidden /> {t("plaats.wijzig")}
@@ -182,34 +202,39 @@ function PlacedRow({ link, ctx, onEdit, onRemove }: { link: Placement; ctx: Plac
 const noop = () => {};
 const none = () => null;
 
-export function PlacementDialog({ boardId, groups, current, onClose, reload, api }: {
+export function PlacementDialog({ boardId, groups, current, onClose, reload, api, change }: {
   boardId: string; groups: Option[]; current: Placement | "new"; onClose: () => void; reload: () => void;
   api?: Pick<DatabaseApi, "remember" | "undo">;
+  change?: ChangeLinks;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const link = current === "new" ? null : current;
-  const [item, setItem] = useState(link ? { id: link.rowId, title: link.title } : null);
+  const [item, setItem] = useState<{ id: string; title: string; board?: string } | null>(link ? { id: link.rowId, title: link.title } : null);
   const [groupId, group] = useState(link?.groupId ?? groups[0]?.id ?? "");
   const [position, setPosition] = useState(link?.position ?? 0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
   useEffect(() => { ref.current?.showModal(); }, []);
-  const save = async (remove: boolean) => {
-    if (!item || busy) return;
-    setError(false);
-    setBusy(true);
-    if (remove && link) {
-      const done = await removePlacement(link, reload, api);
-      setBusy(false);
-      if (done) onClose();
-      return;
-    }
-    try {
-      await placeItemAction({ boardId, rowId: item.id, groupId, position });
-      reload();
-      onClose();
-    } catch { setError(true); }
-    finally { setBusy(false); }
+  /**
+   * Meteen klaar (F6, BO-8): de dialoog gaat dicht en het item staat direct op zijn plek; de server volgt. Lukt het
+   * niet, dan gaat het item weer weg (of terug naar waar het stond) met "Niet opgeslagen · Opnieuw".
+   */
+  const save = (remove: boolean) => {
+    if (!item) return;
+    onClose();
+    if (remove && link) return void removePlacement(link, reload, api, change);
+    const draft: Placement = link
+      ? { ...link, groupId, position }
+      : {
+          boardId, rowId: item.id, title: item.title, sourceId: "", sourceTitle: item.board ?? "", groupId, position,
+          status: null, due: null, editable: false, statusColor: null, statusGroup: null, dueValue: null, owners: [],
+        };
+    void opslaan({
+      key: `plaats:${boardId}:${item.id}`,
+      apply: () => change?.((links) => withLink(links, draft)),
+      send: () => placeResult(placeItemAction({ boardId, rowId: item.id, groupId, position })),
+      failure: (r) => !r.ok && r.error,
+      commit: () => reload(),
+      revert: () => change?.((links) => (link ? withLink(links, link) : links.filter((l) => l.rowId !== item.id))),
+    });
   };
   return <dialog className="mb-dialog" ref={ref} onClose={onClose} aria-label={t("plaats.titel")}>
     <header><h2>{t("plaats.titel")}</h2><button className="icon-btn" onClick={onClose} aria-label={t("snel.sluit")}><X /></button></header>
@@ -217,16 +242,15 @@ export function PlacementDialog({ boardId, groups, current, onClose, reload, api
       <p className="muted pop-note">{t("plaats.uitleg")}</p>
       {!item ? <ItemPicker onPick={setItem} /> : <>
         <strong>{item.title}</strong>
-        {!link && <button className="btn ghost small" type="button" disabled={busy}
-          onClick={() => { setItem(null); setError(false); }}>{t("snel.wijzig")}</button>}
-        {error && <span role="alert">{t("plaats.anders")}</span>}
+        {!link && <button className="btn ghost small" type="button"
+          onClick={() => setItem(null)}>{t("snel.wijzig")}</button>}
         <label>{t("plaats.groep")}<select className="pop-input" value={groupId} onChange={e => group(e.target.value)}>
           {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
         </select></label>
         <label>{t("plaats.positie")}<input className="pop-input" type="number" min={0} step={1} value={position}
           onChange={e => setPosition(Number(e.target.value))} /></label>
-        <button type="button" className="btn primary" disabled={!groupId || busy || position < 0 || position > 1000000 || !Number.isInteger(position)} onClick={() => save(false)}>{t("plaats.bewaar")}</button>
-        {link && <button type="button" className="btn ghost" disabled={busy} onClick={() => save(true)}>{t("plaats.weg")}</button>}
+        <button type="button" className="btn primary" disabled={!groupId || position < 0 || position > 1000000 || !Number.isInteger(position)} onClick={() => save(false)}>{t("plaats.bewaar")}</button>
+        {link && <button type="button" className="btn ghost" onClick={() => save(true)}>{t("plaats.weg")}</button>}
       </>}
     </div>
   </dialog>;
