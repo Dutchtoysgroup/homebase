@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { getItemPanel } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { announceNotificationsRead } from "@/lib/notification-events";
+import { isTempId } from "@/lib/optimistisch";
 import { prepareEditor } from "./Preload";
 import { Bone, SkeletonLines } from "./Skeletons";
 
@@ -66,7 +67,8 @@ export function ItemLink({ id, updates, onClick, ...props }: Omit<ComponentProps
 export function ItemPanelHost() {
   const params = useSearchParams();
   const itemId = params.get("item");
-  if (!itemId || !UUID.test(itemId)) return null;
+  // Een tijdelijk id (F6): het item wordt nog gemaakt. Het paneel staat al open en laadt zodra het echte id er is.
+  if (!itemId || !(UUID.test(itemId) || isTempId(itemId))) return null;
   return <Panel key={itemId} itemId={itemId} requestUpdates={params.get("tab") === "updates"} />;
 }
 
@@ -78,6 +80,7 @@ function Panel({ itemId, requestUpdates }: { itemId: string; requestUpdates: boo
   const [initialRequest] = useState(requestUpdates);
 
   useEffect(() => {
+    if (isTempId(itemId)) return;
     let stale = false;
     const tab = readPanelTab(initialRequest);
     if (tab === "document") prepareEditor();

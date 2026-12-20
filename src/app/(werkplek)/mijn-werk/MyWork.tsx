@@ -15,6 +15,7 @@ import { DeadlinePicker } from "@/components/DeadlinePicker";
 import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
 import { offerUndo, rememberUndo, useUndoScope } from "@/components/UndoLayer";
+import { opslaan } from "@/components/opslaan";
 import { announceRowsChanged, ROWS_CHANGED } from "@/components/database/useDatabase";
 import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from "@/lib/sync-queue";
 import { useListSnapshot } from "@/components/useListSnapshot";
@@ -354,26 +355,40 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     announceRowsChanged();
   };
 
-  /** Naar de archiefgroep van het bord (R21); met Ongedaan maken terug naar de groep waar het stond. */
-  const archive = async (t: Task) => {
+  /**
+   * Naar de archiefgroep van het bord (R21); met Ongedaan maken terug naar de groep waar het stond. De rij is meteen
+   * weg (F6); lukt het niet, dan staat hij weer op zijn plek met "Niet opgeslagen · Opnieuw".
+   */
+  const archive = (t: Task) => {
     setConfirming(null);
-    setTasks((cur) => cur.filter((x) => x.id !== t.id));
-    try {
-      const r = await archiveRowAction(t.id);
-      const titel = t.title || "Naamloos";
-      offerUndo(tx("afvinken.gearchiveerd", { titel }), {
-        label: tx("ongedaan.gearchiveerd", { titel }),
-        scope: "mijn-werk",
-        run: async () => {
-          await unarchiveRowAction(t.id, r.previousGroupId);
-          announceRowsChanged();
-          return { restored: 1, skipped: 0, reload: true };
-        },
-      });
-    } catch {
-      showToast(tx("afvinken.archiverenMislukt"), { error: true });
-    }
-    reload();
+    let at = -1;
+    void opslaan({
+      key: `row:${t.id}:archief`,
+      apply: () => setTasks((cur) => {
+        at = cur.findIndex((x) => x.id === t.id);
+        return cur.filter((x) => x.id !== t.id);
+      }),
+      send: () => archiveRowAction(t.id),
+      commit: (r) => {
+        const titel = t.title || "Naamloos";
+        offerUndo(tx("afvinken.gearchiveerd", { titel }), {
+          label: tx("ongedaan.gearchiveerd", { titel }),
+          scope: "mijn-werk",
+          run: async () => {
+            await unarchiveRowAction(t.id, r.previousGroupId);
+            announceRowsChanged();
+            return { restored: 1, skipped: 0, reload: true };
+          },
+        });
+        reload();
+      },
+      revert: () => setTasks((cur) => {
+        if (cur.some((x) => x.id === t.id)) return cur;
+        const next = [...cur];
+        next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, t);
+        return next;
+      }),
+    });
   };
 
   /**

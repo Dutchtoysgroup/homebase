@@ -1940,7 +1940,6 @@ const nl = {
   "ongedaan.nietMeerBewaard": "Niet meer bewaard",
   "ongedaan.weerBewaard": "Weer bewaard",
 
-
   // Batch 3J (docs/ux-visie.md besluit 13): een bulkactie in het activiteitenlog in één keer terugdraaien
   "activiteit.batch.kop": "{wie} wijzigde {n} items in één keer",
   "activiteit.batch.kop1": "{wie} deed {n} wijzigingen in één keer",
@@ -1964,6 +1963,12 @@ const nl = {
   "activiteit.batch.redenGeenRecht": "Mag je niet aanpassen; niet teruggezet",
   "activiteit.batch.redenWeg": "Dit item staat in de prullenbak of bestaat niet meer; niet teruggezet",
   "activiteit.batch.redenKanNiet": "Deze kolom is er niet meer of kun je niet terugzetten",
+
+  // Batch 3H (docs/ux-visie.md 3.1 F6): snelheid zonder spinners. Wat je maakt, staat er meteen; mislukt het, dan terug.
+  "opslaan.nietOpgeslagen": "Niet opgeslagen",
+  "opslaan.nietOpgeslagenOmdat": "Niet opgeslagen: {reden}",
+  "opslaan.opnieuw": "Opnieuw",
+  "opslaan.toevoegen": "{titel} toevoegen",
 } as const;
 
 export type TekstKey = keyof typeof nl;

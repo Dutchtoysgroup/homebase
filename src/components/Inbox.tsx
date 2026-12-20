@@ -13,6 +13,7 @@ import { t, type TekstKey } from "@/lib/teksten";
 import { ago, describe } from "./NotificationText";
 import { showToast } from "./Toast";
 import { offerUndo, useUndoScope } from "./UndoLayer";
+import { opslaan } from "./opslaan";
 import { Bone } from "./Skeletons";
 
 /**
@@ -122,20 +123,53 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
     unreadChanged();
   };
 
-  const setRead = async (n: NotificationItem, read: boolean) => {
-    patch(n.id, { read });
-    await markServer([n.id], read);
-    refresh();
-    offerUndo(read ? t("ongedaan.gelezenGezet") : t("ongedaan.ongelezenGezet"), {
-      label: read ? t("ongedaan.weerOngelezen") : t("ongedaan.weerGelezen"),
-      scope: "inbox",
-      run: async () => {
-        // De conflictregel: staat hij intussen al weer zo (zelf geopend of teruggezet), dan niets doen.
-        const now = itemsRef.current?.find((x) => x.id === n.id);
-        if (now && now.read !== read) return { restored: 0, skipped: 1 };
-        patch(n.id, { read: !read });
-        await markServer([n.id], !read);
-        return { restored: 1, skipped: 0, reload: true };
+  /**
+   * (On)gelezen (IB-2, F6): meteen zichtbaar. Met "Alleen ongelezen" verdwijnt de melding direct en gaat de focus naar
+   * dezelfde knop bij de volgende melding (of de vorige), zodat je kunt doorgaan. Lukt het niet, dan staat hij weer op
+   * zijn plek met "Niet opgeslagen · Opnieuw".
+   */
+  const setRead = (n: NotificationItem, read: boolean) => {
+    const hide = read && unreadOnly && tab !== "saved";
+    let at = -1;
+    void opslaan({
+      key: `melding:${n.id}:gelezen`,
+      apply: () => {
+        if (!hide) return patch(n.id, { read });
+        const list = itemsRef.current ?? [];
+        at = list.findIndex((x) => x.id === n.id);
+        const next = list[at + 1] ?? list[at - 1];
+        setItems((cur) => cur?.filter((x) => x.id !== n.id) ?? null);
+        requestAnimationFrame(() => {
+          const target = next && document.querySelector<HTMLElement>(`[data-melding="${CSS.escape(next.id)}"] .inbox-read`);
+          target?.focus();
+        });
+      },
+      send: () => (read ? markNotificationsRead([n.id]) : markNotificationsUnreadAction([n.id])),
+      commit: () => {
+        // De bel, de zijbalk, Mijn werk en het icoon van de desktop-app tellen meteen mee (F7).
+        unreadChanged();
+        refresh();
+        offerUndo(read ? t("ongedaan.gelezenGezet") : t("ongedaan.ongelezenGezet"), {
+          label: read ? t("ongedaan.weerOngelezen") : t("ongedaan.weerGelezen"),
+          scope: "inbox",
+          run: async () => {
+            // De conflictregel: staat hij intussen al weer zo (zelf geopend of teruggezet), dan niets doen.
+            const now = itemsRef.current?.find((x) => x.id === n.id);
+            if (now && now.read !== read) return { restored: 0, skipped: 1 };
+            patch(n.id, { read: !read });
+            await markServer([n.id], !read);
+            return { restored: 1, skipped: 0, reload: true };
+          },
+        });
+      },
+      revert: () => {
+        if (!hide) return patch(n.id, { read: n.read });
+        setItems((cur) => {
+          if (!cur || cur.some((x) => x.id === n.id)) return cur;
+          const next = [...cur];
+          next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, n);
+          return next;
+        });
       },
     });
   };
@@ -270,7 +304,7 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
             const Icon = d.icon;
             const to = notificationHref(n);
             return (
-              <li key={n.id} className={"inbox-item" + (n.read ? "" : " unread")}>
+              <li key={n.id} data-melding={n.id} className={"inbox-item" + (n.read ? "" : " unread")}>
                 <button type="button" className="inbox-main" onClick={() => open(n)} disabled={!to && n.read}>
                   <Icon aria-hidden className="inbox-icon" />
                   <span className="inbox-text">
@@ -287,7 +321,7 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
                   <button type="button" className={"icon-btn" + (n.saved ? " on" : "")} title={n.saved ? t("inbox.nietBewaren") : t("inbox.bewaren")} aria-label={n.saved ? t("inbox.nietBewaren") : t("inbox.bewaren")} aria-pressed={n.saved} onClick={() => void toggleSaved(n)}>
                     <Star aria-hidden />
                   </button>
-                  <button type="button" className="icon-btn" title={n.read ? t("inbox.ongelezen") : t("inbox.gelezen")} aria-label={n.read ? t("inbox.ongelezen") : t("inbox.gelezen")} onClick={() => void setRead(n, !n.read)}>
+                  <button type="button" className="icon-btn inbox-read" title={n.read ? t("inbox.ongelezen") : t("inbox.gelezen")} aria-label={n.read ? t("inbox.ongelezen") : t("inbox.gelezen")} onClick={() => setRead(n, !n.read)}>
                     {n.read ? <Circle aria-hidden /> : <CircleDot aria-hidden />}
                   </button>
                 </span>

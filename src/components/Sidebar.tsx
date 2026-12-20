@@ -1,6 +1,6 @@
 import { WorkspaceLink } from "@/components/Preload";
 import { Archive, BookOpen, Download, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Timer, NotebookText, Inbox } from "lucide-react";
-import { logout, newPage } from "@/app/actions";
+import { logout } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { MobileNav } from "./MobileNav";
 import { NotificationBell } from "./NotificationBell";
@@ -21,6 +21,7 @@ import { boardNavFromSidebar } from "@/lib/board-nav-model";
 import { SearchButton } from "./CommandPalette";
 import { HomebaseMark } from "./Logo";
 import { SubmitButton } from "@/components/SubmitButton";
+import { NewPageButton } from "@/components/NewPageButton";
 import { t } from "@/lib/teksten";
 
 export function initials(name: string) {
@@ -91,12 +92,9 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <section className="side-section">
           <h4>
             Privé
-            <form action={newPage}>
-              <input type="hidden" name="spaceId" value={data.privateSpace.space.id} />
-              <SubmitButton className="add-btn" aria-label="Nieuwe privé-pagina" title="Nieuwe pagina"><Plus aria-hidden /></SubmitButton>
-            </form>
+            <NewPageButton spaceId={data.privateSpace.space.id} className="add-btn" aria-label="Nieuwe privé-pagina" title="Nieuwe pagina"><Plus aria-hidden /></NewPageButton>
           </h4>
-          <PageTree items={withoutBoards(data.privateSpace.pages)} canAdd favoriteIds={favoriteIds} />
+          <PageTree items={withoutBoards(data.privateSpace.pages)} spaceId={data.privateSpace.space.id} canAdd favoriteIds={favoriteIds} />
         </section>
       )}
 
@@ -108,14 +106,11 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
             <span className="side-section-tools">
               <WorkspaceLink href={`/ruimte/${space.id}`} className="add-btn" aria-label={`Teamoverzicht en leden van ${space.name}`} title="Teamoverzicht en leden"><Users aria-hidden /></WorkspaceLink>
               {can.edit(level) && (
-                <form action={newPage}>
-                  <input type="hidden" name="spaceId" value={space.id} />
-                  <SubmitButton className="add-btn" aria-label={`Nieuwe pagina in ${space.name}`} title="Nieuwe pagina"><Plus aria-hidden /></SubmitButton>
-                </form>
+                <NewPageButton spaceId={space.id} className="add-btn" aria-label={`Nieuwe pagina in ${space.name}`} title="Nieuwe pagina"><Plus aria-hidden /></NewPageButton>
               )}
             </span>
           </h4>
-          <PageTree items={withoutBoards(pages)} canAdd={can.edit(level)} canManage={can.manage(level)} favoriteIds={favoriteIds} />
+          <PageTree items={withoutBoards(pages)} spaceId={space.id} canAdd={can.edit(level)} canManage={can.manage(level)} favoriteIds={favoriteIds} />
         </section>
       ))}
 
