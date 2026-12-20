@@ -14,6 +14,7 @@ import { ItemPicker } from "@/components/ItemPicker";
 import { DeadlinePicker } from "@/components/DeadlinePicker";
 import { Popover } from "@/components/database/Popover";
 import { showToast } from "@/components/Toast";
+import { offerUndo, rememberUndo, useUndoScope } from "@/components/UndoLayer";
 import { announceRowsChanged, ROWS_CHANGED } from "@/components/database/useDatabase";
 import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from "@/lib/sync-queue";
 import { useListSnapshot } from "@/components/useListSnapshot";
@@ -227,6 +228,14 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   }, [sections, open]);
   const carry = useMemo(() => carryOver(plan, today, new Set(tasks.map((t) => t.id))), [plan, today, tasks]);
 
+  // Ongedaan maken (MW-9, F3): elke stap staat op de stapel van de hele app; zolang Mijn werk open is, laadt het na
+  // terugdraaien opnieuw. Stappen lezen wat er nu op het scherm staat via deze refs (de conflictregel).
+  useUndoScope("mijn-werk", { reload: () => reload() });
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+  const planRef = useRef(plan);
+  planRef.current = plan;
+
   /** Mijn dag opslaan: meteen op het scherm, daarna op de server (alleen voor jou; deadlines blijven staan). */
   const savePlan = (ids: string[]) => {
     const before = plan;
@@ -236,12 +245,48 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       showToast(tx("mijnDag.nietGelukt"), { error: true });
     });
   };
+  /**
+   * Een wijziging aan Mijn dag als stap: terug naar `before` als de lijst nog is wat jij achterliet; anders alleen deze
+   * taak terug op (of van) zijn plek, zodat wat je intussen anders deed blijft staan.
+   */
+  const planStep = (label: string, before: string[], after: string[], id: string | null) => ({
+    label,
+    scope: "mijn-werk",
+    run: async () => {
+      const current = planIdsFor(planRef.current, today);
+      let ids = before;
+      if (current.join() !== after.join()) {
+        if (!id) return { restored: 0, skipped: 1 };
+        const i = before.indexOf(id);
+        ids = i < 0 ? removeFromPlan(current, id) : placeInPlan(current, id, before.slice(i + 1).find((x) => current.includes(x) && x !== id) ?? null);
+      }
+      setPlan({ day: today, ids });
+      await setDayPlanAction(ids, today);
+      return { restored: 1, skipped: 0 };
+    },
+  });
+  /** Mijn dag aanpassen als één stap; met `toast` een melding met Ongedaan maken, anders alleen op de stapel (Ctrl+Z). */
+  const changePlan = (ids: string[], step: { label: string; id: string | null; toast?: string }) => {
+    const before = planIds;
+    savePlan(ids);
+    const s = planStep(step.label, before, ids, step.id);
+    if (step.toast) offerUndo(step.toast, s);
+    else rememberUndo(s);
+  };
   const planIt = (t: Task, before: string | null = null) => {
     const wasPlanned = planIds.includes(t.id);
-    savePlan(placeInPlan(planIds, t.id, before));
-    if (!wasPlanned) showToast(tx("mijnDag.gezet", { titel: t.title || "Naamloos" }));
+    const titel = t.title || "Naamloos";
+    changePlan(placeInPlan(planIds, t.id, before), {
+      label: wasPlanned ? tx("ongedaan.mijnDag") : tx("ongedaan.mijnDagGezet", { titel }),
+      id: t.id,
+      toast: wasPlanned ? undefined : tx("mijnDag.gezet", { titel }),
+    });
   };
-  const unplan = (t: Task) => savePlan(removeFromPlan(planIds, t.id));
+  /** Van Mijn dag halen (MW-9): nu met een melding en Ongedaan maken. */
+  const unplan = (t: Task) => {
+    const titel = t.title || "Naamloos";
+    changePlan(removeFromPlan(planIds, t.id), { label: tx("ongedaan.mijnDagGehaald", { titel }), id: t.id, toast: tx("ongedaan.mijnDagWeg", { titel }) });
+  };
   const dropOnPlan = (e: React.DragEvent, before: string | null) => {
     const dragged = e.dataTransfer.getData(PLAN_DRAG);
     e.preventDefault();
@@ -292,7 +337,16 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       }
       const r = a.result;
       const text = option?.closed ? tx("afvinken.gezet", { titel, status: option.name }) : r.next ? `"${titel}" afgevinkt; de volgende keer staat klaar` : `"${titel}" afgevinkt`;
-      showToast(text, { action: { label: "Ongedaan maken", run: () => void undoCompleteNoteTask(t.id, r.undo).then(announceRowsChanged) } });
+      offerUndo(text, {
+        label: tx("ongedaan.afgevinkt", { titel }),
+        scope: "mijn-werk",
+        run: async () => {
+          await undoCompleteNoteTask(t.id, r.undo);
+          // Ook een open itempaneel en andere schermen tellen mee; Mijn werk laadt zelf opnieuw.
+          announceRowsChanged();
+          return { restored: 1, skipped: 0 };
+        },
+      });
     } catch {
       showToast("Afvinken is niet gelukt.", { error: true });
     }
@@ -306,8 +360,15 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     setTasks((cur) => cur.filter((x) => x.id !== t.id));
     try {
       const r = await archiveRowAction(t.id);
-      showToast(tx("afvinken.gearchiveerd", { titel: t.title || "Naamloos" }), {
-        action: { label: "Ongedaan maken", run: () => void unarchiveRowAction(t.id, r.previousGroupId).then(() => reload()) },
+      const titel = t.title || "Naamloos";
+      offerUndo(tx("afvinken.gearchiveerd", { titel }), {
+        label: tx("ongedaan.gearchiveerd", { titel }),
+        scope: "mijn-werk",
+        run: async () => {
+          await unarchiveRowAction(t.id, r.previousGroupId);
+          announceRowsChanged();
+          return { restored: 1, skipped: 0, reload: true };
+        },
       });
     } catch {
       showToast(tx("afvinken.archiverenMislukt"), { error: true });
@@ -315,16 +376,33 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     reload();
   };
 
-  /** De deadline verzetten (1.60), in het echte deadlineveld; met Ongedaan maken terug naar de vorige dag. */
-  const reschedule = async (t: Task, day: string, undo = true) => {
+  /**
+   * De deadline verzetten (1.60), in het echte deadlineveld; met Ongedaan maken (knop en Ctrl+Z) terug naar de vorige
+   * dag, als hij nog staat waar jij hem zette. Had de taak nog geen deadline, dan kan hij niet terug naar "geen datum":
+   * daar is (nog) geen serveractie voor; de melding heeft dan geen knop.
+   */
+  const reschedule = async (t: Task, day: string) => {
     const before = t.day;
+    const titel = t.title || "Naamloos";
     setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, day } : x)));
     const r = await rescheduleMyWork(t.id, day).catch(() => null);
     if (!r?.ok) showToast(r?.error ?? tx("verzetten.nietGelukt"), { error: true });
-    else if (undo) {
-      showToast(tx("verzetten.gezet", { titel: t.title || "Naamloos", dag: formatDay(day, { today, inZin: true }) }), before ? {
-        action: { label: "Ongedaan maken", run: () => void reschedule({ ...t, day }, before, false) },
-      } : undefined);
+    else {
+      const text = tx("verzetten.gezet", { titel, dag: formatDay(day, { today, inZin: true }) });
+      if (before) {
+        offerUndo(text, {
+          label: tx("ongedaan.datum", { titel }),
+          scope: "mijn-werk",
+          run: async () => {
+            const now = tasksRef.current.find((x) => x.id === t.id);
+            if (now && now.day !== day) return { restored: 0, skipped: 1 };
+            setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, day: before } : x)));
+            const back = await rescheduleMyWork(t.id, before);
+            if (!back.ok) throw new Error(back.error);
+            return { restored: 1, skipped: 0, reload: true };
+          },
+        });
+      } else showToast(text);
     }
     reload();
   };
@@ -333,23 +411,49 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     setEditing(null);
     const title = value.trim();
     if (!title || title === t.title) return;
+    const before = t.title;
     setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, title } : x)));
     const r = await renameMyWork(t.id, title).catch(() => null);
     if (!r?.ok) showToast(r?.error ?? tx("mijnWerk.naamNietGelukt"), { error: true });
+    else if (before.trim()) {
+      // MW-9: naam aanpassen is nu ook terug te draaien (alleen als de naam nog is wat jij erin zette).
+      offerUndo(tx("ongedaan.naamGezet"), {
+        label: tx("ongedaan.naam"),
+        scope: "mijn-werk",
+        run: async () => {
+          const now = tasksRef.current.find((x) => x.id === t.id);
+          if (now && now.title !== title) return { restored: 0, skipped: 1 };
+          setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, title: before } : x)));
+          const back = await renameMyWork(t.id, before);
+          if (!back.ok) throw new Error(back.error);
+          announceRowsChanged();
+          return { restored: 1, skipped: 0 };
+        },
+      });
+    }
     reload();
   };
 
-  /** Een to-do bij een item zetten of eraf halen; met Ongedaan maken terug naar hoe het was. */
-  const link = async (t: Task, item: { id: string; title: string } | null, undo = true) => {
+  /** Een to-do bij een item zetten of eraf halen; met Ongedaan maken (knop en Ctrl+Z) terug naar hoe het was. */
+  const link = async (t: Task, item: { id: string; title: string } | null) => {
     const before = t.forItemId ? { id: t.forItemId, title: t.forItemTitle ?? "" } : null;
     setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, forItemId: item?.id ?? null, forItemTitle: item?.title ?? null } : x)));
     const r = await setTodoItem(t.id, item?.id ?? null).catch(() => null);
     if (!r?.ok) {
       showToast(r?.error ?? tx("bijItem.nietGelukt"), { error: true });
-    } else if (undo) {
+    } else {
       const titel = t.title || "Naamloos";
-      showToast(item ? tx("bijItem.gezet", { titel, item: item.title }) : tx("bijItem.losGemaakt", { titel }), {
-        action: { label: "Ongedaan maken", run: () => void link({ ...t, forItemId: item?.id ?? null }, before, false) },
+      offerUndo(item ? tx("bijItem.gezet", { titel, item: item.title }) : tx("bijItem.losGemaakt", { titel }), {
+        label: tx("ongedaan.bijItem", { titel }),
+        scope: "mijn-werk",
+        run: async () => {
+          const now = tasksRef.current.find((x) => x.id === t.id);
+          if (now && (now.forItemId ?? null) !== (item?.id ?? null)) return { restored: 0, skipped: 1 };
+          setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, forItemId: before?.id ?? null, forItemTitle: before?.title ?? null } : x)));
+          const back = await setTodoItem(t.id, before?.id ?? null);
+          if (!back.ok) throw new Error(back.error);
+          return { restored: 1, skipped: 0, reload: true };
+        },
       });
     }
     reload();
@@ -403,22 +507,18 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     const where = result.planned ? tx("invoer.opMijnDag")
       : result.day ? tx("invoer.opDag", { dag: formatDay(result.day, { today, inZin: true }) })
         : under ? tx("invoer.bijItem", { item: under.title || "Naamloos" }) : tx("invoer.zonderDatum");
-    showToast(where, {
-      actions: [
-        { label: tx("invoer.openen"), run: () => openItem(id) },
-        { label: tx("invoer.ongedaan"), run: () => void undoAdd(id, result.title, result.planned) },
-      ],
-    });
-  };
-
-  /** Ongedaan maken van een nieuwe to-do: echt weg, ook van Mijn dag. */
-  const undoAdd = async (id: string, title: string, planned: boolean) => {
-    setTasks((cur) => cur.filter((x) => x.id !== id));
-    if (planned) setPlan((p) => p && { ...p, ids: p.ids.filter((x) => x !== id) });
-    const r = await undoQuickAddMyWork(id, planned ? today : undefined).catch(() => null);
-    if (r?.ok) showToast(tx("invoer.weggehaald", { titel: title || "Naamloos" }));
-    else showToast(r?.error ?? tx("invoer.nietWeg"), { error: true });
-    reload();
+    // Ongedaan maken van een nieuwe to-do (knop en Ctrl+Z): echt weg, ook van Mijn dag.
+    offerUndo(where, {
+      label: tx("invoer.weggehaald", { titel: result.title || "Naamloos" }),
+      scope: "mijn-werk",
+      run: async () => {
+        setTasks((cur) => cur.filter((x) => x.id !== id));
+        if (result.planned) setPlan((p) => p && { ...p, ids: p.ids.filter((x) => x !== id) });
+        const r = await undoQuickAddMyWork(id, result.planned ? today : undefined);
+        if (!r.ok) throw new Error(r.error);
+        return { restored: 1, skipped: 0, reload: true };
+      },
+    }, { actions: [{ label: tx("invoer.openen"), run: () => openItem(id) }] });
   };
 
   // De nieuwe rij in beeld en kort laten oplichten.
@@ -630,7 +730,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
               last: planIds[planIds.length - 1] === t.id,
               onPlan: () => planIt(t),
               onUnplan: () => unplan(t),
-              onNudge: (dir) => savePlan(nudgeInPlan(planIds, t.id, dir)),
+              onNudge: (dir) => changePlan(nudgeInPlan(planIds, t.id, dir), { label: tx("ongedaan.mijnDag"), id: t.id }),
             }}
             onPostpone={!t.day || t.day <= today ? () => void reschedule(t, addDays(today, 1)) : undefined}
             onFinish={() => void askFinish(t, true)}
@@ -777,7 +877,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             {isOpen && isPlan && carry.length > 0 && (
               <p className="mw-carry">
                 <SunDim aria-hidden /> {carry.length === 1 ? tx("mijnDag.eerderEen") : tx("mijnDag.eerder", { n: carry.length })}
-                <button type="button" className="btn small" onClick={() => savePlan([...planIds, ...carry.filter((id) => !planIds.includes(id))])}>{tx("mijnDag.overnemen")}</button>
+                <button type="button" className="btn small" onClick={() => changePlan([...planIds, ...carry.filter((id) => !planIds.includes(id))], { label: tx("ongedaan.mijnDagOvergenomen"), id: null, toast: carry.length === 1 ? tx("ongedaan.overgenomenEen") : tx("ongedaan.overgenomen", { n: carry.length }) })}>{tx("mijnDag.overnemen")}</button>
                 <button type="button" className="btn ghost small" onClick={() => savePlan(planIds)}>{tx("mijnDag.nietOvernemen")}</button>
               </p>
             )}
