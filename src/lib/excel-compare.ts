@@ -133,11 +133,15 @@ export async function applyExcel(user: CurrentUser, input: z.infer<typeof applyI
     }
   }
   const failed: string[] = [];
-  for (const [id, { row, patch }] of selected) {
-    try {
-      if (row) await updateRow(user, row.id, patch, { expectedUpdatedAt: row.updatedAt });
-      else await createRow(user, spec.boardId, patch);
-    } catch { failed.push(id); }
-  }
-  return { applied: selected.size - failed.length, failed };
+  // Besluit 13: alle gekozen verschillen samen één bulkactie, in één keer terug te draaien (revert_activity, batchId).
+  const { withActivityBatch } = await import("./activity-batch");
+  return withActivityBatch(async (batchId) => {
+    for (const [id, { row, patch }] of selected) {
+      try {
+        if (row) await updateRow(user, row.id, patch, { expectedUpdatedAt: row.updatedAt });
+        else await createRow(user, spec.boardId, patch);
+      } catch { failed.push(id); }
+    }
+    return { applied: selected.size - failed.length, failed, batchId };
+  });
 }

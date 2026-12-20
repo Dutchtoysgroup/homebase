@@ -168,6 +168,12 @@ export async function boardSchedule(user: CurrentUser, boardId: string, dateProp
  * werkdagen valt een nieuw begin nooit in een weekend of op een sluitingsdag. Geeft terug wat er verschoof.
  */
 export async function rescheduleItem(user: CurrentUser, rowId: string, input: { start?: string; end?: string; moveDependents?: boolean }) {
+  // Besluit 13: het item en wat erachter aan schuift samen één bulkactie, in één keer terug te draaien.
+  const { withActivityBatch } = await import("./activity-batch");
+  return withActivityBatch(() => rescheduleChain(user, rowId, input));
+}
+
+async function rescheduleChain(user: CurrentUser, rowId: string, input: { start?: string; end?: string; moveDependents?: boolean }) {
   const [row] = await db.select({ parentId: pages.parentId, kind: pages.kind }).from(pages).where(eq(pages.id, rowId));
   if (!row || row.kind !== "row" || !row.parentId) throw new AccessError("Dit item bestaat niet (meer).");
   const boardId = row.parentId;

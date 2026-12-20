@@ -189,6 +189,12 @@ export async function setTeamLead(actor: CurrentUser, spaceId: string, userId: s
  * klopt de geschiedenis). Zoekt via de werkindex. Alleen voor teamleads en leden met volledige toegang.
  */
 export async function transferTeamWork(actor: CurrentUser, spaceId: string, fromUserId: string, toUserId: string) {
+  // Besluit 13: alle overgedragen items samen één bulkactie in het activiteitenlog.
+  const { withActivityBatch } = await import("./activity-batch");
+  return withActivityBatch(() => transferTeamWorkNow(actor, spaceId, fromUserId, toUserId));
+}
+
+async function transferTeamWorkNow(actor: CurrentUser, spaceId: string, fromUserId: string, toUserId: string) {
   await requireManager(actor, spaceId);
   if (fromUserId === toUserId) throw new AccessError("Kies een andere collega om het werk aan over te dragen.");
   const to = await db

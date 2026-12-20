@@ -186,25 +186,29 @@ export async function transferAllWork(
   //    bord moet kunnen bewerken: het werk komt dan in het activiteitenlog als "Werk overdragen".
   if (input.items !== false) {
     const { updateRow } = await import("./databases");
+    const { withActivityBatch } = await import("./activity-batch");
     const work = await openWork(ids, from.id, to.id);
     result.items.skipped = work.done;
-    for (const r of work.open) {
-      if (!(await canEdit(to, r.boardId))) {
-        result.items.notAllowed++;
-        continue;
+    // Besluit 13: alle overgedragen items samen één bulkactie in het activiteitenlog.
+    await withActivityBatch(async () => {
+      for (const r of work.open) {
+        if (!(await canEdit(to, r.boardId))) {
+          result.items.notAllowed++;
+          continue;
+        }
+        const by = (await canEdit(actor, r.boardId)) ? actor : actor.isAdmin ? to : null;
+        if (!by) {
+          result.items.notAllowed++;
+          continue;
+        }
+        try {
+          await updateRow(by, r.id, { props: r.patch }, { via: "Werk overdragen" });
+          result.items.moved++;
+        } catch {
+          result.items.notAllowed++;
+        }
       }
-      const by = (await canEdit(actor, r.boardId)) ? actor : actor.isAdmin ? to : null;
-      if (!by) {
-        result.items.notAllowed++;
-        continue;
-      }
-      try {
-        await updateRow(by, r.id, { props: r.patch }, { via: "Werk overdragen" });
-        result.items.moved++;
-      } catch {
-        result.items.notAllowed++;
-      }
-    }
+    });
   }
 
   const boards = await boardsIn(ids);

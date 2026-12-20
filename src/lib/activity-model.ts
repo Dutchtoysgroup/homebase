@@ -76,3 +76,37 @@ export function activitySentence(e: { kind: ActivityKind; actorName: string; fie
   if (e.via) s += e.via === "terugzetten" ? ` ${t("activiteit.viaTerug")}` : ` ${t("activiteit.via", { via: e.via })}`;
   return s;
 }
+
+/**
+ * Besluit 13: een nieuw batch-id voor een bulkactie in de browser, zodat de server alle regels ervan hetzelfde
+ * kenmerk geeft. Null als de browser geen `crypto.randomUUID` heeft (dan gewoon losse regels).
+ */
+export function newBatchId(): string | null {
+  return typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : null;
+}
+
+/**
+ * Regels van het log samen tonen: alle regels met hetzelfde batch-id (minstens twee) worden één groep, op de plek van
+ * de nieuwste. Wat ertussen gebeurde (een automatisering die op de bulkactie reageerde, een collega) staat er los
+ * onder. Verder blijft de volgorde zoals hij was (nieuwste eerst).
+ */
+export function groupByBatch<T extends { batchId: string | null }>(entries: readonly T[]): { batchId: string | null; entries: T[] }[] {
+  const count = new Map<string, number>();
+  for (const e of entries) if (e.batchId) count.set(e.batchId, (count.get(e.batchId) ?? 0) + 1);
+  const groups = new Map<string, { batchId: string | null; entries: T[] }>();
+  const out: { batchId: string | null; entries: T[] }[] = [];
+  for (const e of entries) {
+    if (!e.batchId || (count.get(e.batchId) ?? 0) < 2) {
+      out.push({ batchId: null, entries: [e] });
+      continue;
+    }
+    const g = groups.get(e.batchId);
+    if (g) g.entries.push(e);
+    else {
+      const fresh = { batchId: e.batchId, entries: [e] };
+      groups.set(e.batchId, fresh);
+      out.push(fresh);
+    }
+  }
+  return out;
+}

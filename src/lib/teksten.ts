@@ -1909,6 +1909,30 @@ const nl = {
   "staat.zoeken.inArchief": "Zoeken in het archief",
   "staat.archief.naarBorden": "Naar de borden",
   "staat.archief.leeg": "Er staat nog niets in het archief. Wat je op een bord archiveert (een item, een groep of een heel bord), komt hier en zet je hier ook weer terug.",
+
+  // Batch 3J (docs/ux-visie.md besluit 13): een bulkactie in het activiteitenlog in één keer terugdraaien
+  "activiteit.batch.kop": "{wie} wijzigde {n} items in één keer",
+  "activiteit.batch.kop1": "{wie} deed {n} wijzigingen in één keer",
+  "activiteit.batch.alles": "Alles terugdraaien",
+  "activiteit.batch.allesUitleg": "Alle wijzigingen van deze bulkactie in één keer terugdraaien. Wat intussen weer is gewijzigd, blijft staan.",
+  "activiteit.batch.klaar": "Alles teruggezet ({n})",
+  "activiteit.batch.deels": "{n} teruggezet, {m} niet: dat was intussen weer gewijzigd of mag je niet aanpassen.",
+  "activiteit.batch.niets": "Niets teruggezet: dit was intussen al teruggezet of weer gewijzigd.",
+  "activiteit.batch.bestaatNiet": "Deze bulkactie bestaat niet (meer).",
+  "activiteit.batch.geenRecht": "Je mag dit bord niet aanpassen, dus ook deze bulkactie niet terugdraaien.",
+  "activiteit.batch.nietVanJou": "Dit kenmerk hoort bij de bulkactie van iemand anders.",
+  "activiteit.batch.verborgenItem": "Een item dat je niet mag zien",
+  "activiteit.batch.verborgenVeld": "een afgeschermde kolom",
+  "activiteit.batch.leeg": "leeg",
+  "activiteit.batch.veldTerug": "{veld} is weer \"{van}\"",
+  "activiteit.batch.itemTerug": "Teruggezet uit de prullenbak",
+  "activiteit.batch.itemWeg": "Weer naar de prullenbak",
+  "activiteit.batch.alTerug": "Stond al terug",
+  "activiteit.batch.gewijzigd": "Intussen weer gewijzigd; niet teruggezet",
+  "activiteit.batch.gewijzigdDoor": "{wie} wijzigde dit daarna ({wanneer}); niet teruggezet",
+  "activiteit.batch.redenGeenRecht": "Mag je niet aanpassen; niet teruggezet",
+  "activiteit.batch.redenWeg": "Dit item staat in de prullenbak of bestaat niet meer; niet teruggezet",
+  "activiteit.batch.redenKanNiet": "Deze kolom is er niet meer of kun je niet terugzetten",
 } as const;
 
 export type TekstKey = keyof typeof nl;
