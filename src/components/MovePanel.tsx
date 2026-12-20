@@ -49,7 +49,9 @@ export function MovePanel({ pageId, title }: { pageId: string; title: string }) 
               const r = await movePageAction(pageId, target).catch(() => ({ ok: false as const, error: t("ongedaan2.mislukt") }));
               if (!r.ok) return setError(r.error);
               setError(null);
-              const place = targets.find((x) => x.value === target)?.label.replace(/\s+/g, " ").trim() ?? "";
+              // "Privé (bovenaan)" wordt "Privé", "Privé /   Plan" wordt "Plan" (zoals in het paginamenu).
+              const label = targets.find((x) => x.value === target)?.label ?? "";
+              const place = (target.startsWith("space:") ? label.replace(/ \(bovenaan\)$/, "") : label.split(" / ").slice(1).join(" / ") || label).trim();
               const step = isPlace(r.from) ? pageMoveStep({ id: pageId, title }, r.from, { move: movePageAction, after: () => router.refresh() }) : null;
               const text = t("ongedaan2.pagina.verplaatst", { titel: title || t("item.naamloos"), plek: place });
               if (step) offerUndo(text, step);
