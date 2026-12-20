@@ -4,7 +4,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Clock, Square, Trash2 } from "lucide-react";
 import { deleteTimeEntryAction, logTimeAction, stopTimerAction } from "@/app/actions";
+import { t } from "@/lib/teksten";
+import { timeEntryStep } from "@/lib/undo-steps";
 import { showToast } from "./Toast";
+import { offerUndo } from "./UndoLayer";
 import { DateInput } from "@/components/DateInput";
 
 export function StopRunning() {
@@ -25,17 +28,23 @@ export function StopRunning() {
   );
 }
 
-export function DeleteTimeEntry({ id }: { id: string }) {
+/**
+ * Tijd weghalen in het urenoverzicht. Besluit 47: geen vraag vooraf, maar een melding met Ongedaan maken (dezelfde
+ * minuten op dezelfde dag, met dezelfde notitie). Een timer die nog loopt, kan niet terug: daar blijft de vraag.
+ */
+export function DeleteTimeEntry({ entry }: { entry: { id: string; pageId: string; endedAt: string | null; seconds: number; day: string; note: string | null } }) {
   const router = useRouter();
   return (
     <button
       type="button"
       className="icon-btn"
-      aria-label="Deze tijd weghalen"
+      aria-label={t("ongedaan2.tijd.weghalen")}
       onClick={async () => {
-        if (!confirm("Deze tijd weghalen?")) return;
-        const r = await deleteTimeEntryAction(id);
+        const step = timeEntryStep(entry, { log: logTimeAction, after: () => router.refresh() });
+        if (!step && !confirm(t("ongedaan2.tijd.lopendVraag"))) return;
+        const r = await deleteTimeEntryAction(entry.id);
         if (!r.ok) return showToast(r.error, { error: true });
+        if (step) offerUndo(t("ongedaan2.tijd.weg"), step);
         router.refresh();
       }}
     >

@@ -62,7 +62,7 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
                       <Link href={`/p/${e.pageId}`}>{e.title}</Link>
                       <span className="muted">{e.databaseTitle}{e.note ? ` · ${e.note}` : ""}</span>
                       <span className="num">{e.endedAt ? formatDuration(e.seconds) : "loopt"}</span>
-                      <DeleteTimeEntry id={e.id} />
+                      <DeleteTimeEntry entry={{ id: e.id, pageId: e.pageId, endedAt: e.endedAt, seconds: e.seconds, day: e.day, note: e.note }} />
                     </li>
                   ))}
                 </ul>
