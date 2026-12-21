@@ -2,7 +2,8 @@
 
 import { t } from "@/lib/teksten";
 import { AddItemInput } from "./AddItemInput";
-import { ListTree, ChevronDown, ChevronRight, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { ListTree, ChevronDown, ChevronRight, GripVertical, Trash2 } from "lucide-react";
 import { type DbSchema, type Property, type Row } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
 import { type DatabaseApi } from "@/components/database/useDatabase";
@@ -11,6 +12,7 @@ import { AddColumn, ColumnHeader } from "./columns";
 import { ItemTitle } from "./Group";
 import { PrivateCells, PrivateCols, PrivateHeaders, usePrivateCount } from "./PrivateColumns";
 import { BoardCell } from "./cells";
+import { SUB_DRAG } from "./board-model";
 
 /** Subitems onder een item: het knopje met het aantal en de tabel met eigen kolommen. */
 
@@ -52,6 +54,7 @@ export function SubitemRows({
   editable,
   colSpan,
   onAdd,
+  onMove,
   onDelete,
 }: {
   parent: Row;
@@ -68,9 +71,38 @@ export function SubitemRows({
   editable: boolean;
   colSpan: number;
   onAdd: (title: string) => Promise<void>;
+  /** Een gesleept subitem hier loslaten (vóór `beforeId`, of achteraan). Niet gegeven = deze groep neemt niets aan. */
+  onMove?: (subId: string, beforeId: string | null) => void;
   onDelete: (row: Row) => void;
 }) {
   const privateCount = usePrivateCount();
+  const [over, setOver] = useState<string | null>(null);
+  const accepts = (e: React.DragEvent) => Boolean(onMove) && e.dataTransfer.types.includes(SUB_DRAG);
+  const dropAt = (beforeId: string | null) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!accepts(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = "move";
+      setOver(beforeId ?? "");
+    },
+    onDragLeave: () => setOver((o) => (o === (beforeId ?? "") ? null : o)),
+    onDrop: (e: React.DragEvent) => {
+      if (!accepts(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOver(null);
+      const id = e.dataTransfer.getData(SUB_DRAG);
+      if (id && id !== beforeId) onMove!(id, beforeId);
+    },
+  });
+  // Slepen aan de greep of aan de naam (die is ook een link: zo blijft hij als link in een pagina te zetten).
+  const dragStart = (r: Row) => (e: React.DragEvent) => {
+    const el = e.target;
+    if (!editable || !(el instanceof Element) || !el.closest(".mb-sub-grip, a.row-link")) return;
+    e.dataTransfer.setData(SUB_DRAG, r.id);
+    e.dataTransfer.effectAllowed = "all";
+  };
   const canEditSchema = Boolean(api.data?.canEditSchema);
   return (
     <tr className="mb-sub-wrap" aria-rowindex={rowNumber}>
@@ -96,11 +128,16 @@ export function SubitemRows({
                 <th className="mb-add-col">{canEditSchema && <AddColumn api={api} schema={schema} level="subitem" />}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody {...dropAt(null)}>
               {rows.map((r) => (
-                <tr key={r.id} className="mb-sub-row">
+                <tr key={r.id} className={"mb-sub-row" + (over === r.id ? " mb-drop-before" : "")} onDragStart={dragStart(r)} {...dropAt(r.id)}>
                   <td className="mb-title">
                     <div className="mb-title-wrap">
+                      {editable && (
+                        <span className="mb-handle mb-sub-grip" draggable title={t("subitem.slepen")}>
+                          <GripVertical aria-hidden />
+                        </span>
+                      )}
                       <ItemTitle row={r} editable={editable} onRename={(title) => void api.updateRow(r.id, { title })} />
                       {editable && (
                         <button type="button" className="icon-btn mb-sub-delete" aria-label={`Subitem ${r.title || "Naamloos"} verwijderen`} onClick={() => onDelete(r)}>
@@ -127,7 +164,7 @@ export function SubitemRows({
                 </tr>
               ))}
               {editable && (
-                <tr className="mb-sub-row mb-add-row">
+                <tr className={"mb-sub-row mb-add-row" + (over === "" ? " mb-drop-before" : "")}>
                   <td colSpan={columns.length + 2 + privateCount}>
                     <AddItemInput
                       placeholder={t("item.subitemNieuw")}

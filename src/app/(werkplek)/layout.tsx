@@ -6,6 +6,7 @@ import { avatarVersions } from "@/lib/avatars";
 import { Sidebar } from "@/components/Sidebar";
 import { SidebarResizer } from "@/components/SidebarResizer";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
+import { KeepDesktopZoom } from "@/components/DesktopZoom";
 import { Toaster } from "@/components/Toast";
 import { UndoLayer } from "@/components/UndoLayer";
 import { ConnectionBar } from "@/components/ConnectionBar";
@@ -75,6 +76,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
           </Suspense>
         )}
         <DesktopUpdate reminder={updateReminder} />
+        <KeepDesktopZoom />
         {children}
       </main>
       {!seenTour && <Tour start />}
