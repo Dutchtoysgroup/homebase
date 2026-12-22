@@ -41,6 +41,9 @@ Mediaan van negen keer, op de testdatabase, bij de collega met wie de lijst gede
 | Notities laden (gedeeld deel) | 5,4 ms | 27,6 ms |
 | Zoeken in Notities | 12,8 ms | 20,8 ms |
 
+In de gewone zijbalk (zonder *per team*) komt daar het ophalen van de gedeelde lijsten bij: 7 ms bij 2.000 notities,
+1 ms zonder gedeelde lijst.
+
 Bij de eigenaar verandert er niets merkbaars. De grens uit het voorstel (merkbaar trager is niet live) is niet geraakt.
 
 ## Goed om te weten
