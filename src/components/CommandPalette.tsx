@@ -368,9 +368,8 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
     const nieuwOpBord: Item | null = board
       ? { key: "h-item", group: "hier", label: t("palet.nieuwItemOp", { bord: board.title }), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "item", board: { id: board.id, title: board.title } }) }
       : null;
-    // Eerst wat het scherm zelf kan (met een open item: Snel vastleggen bij dit item), dan een item op dit bord. Heeft
-    // het bord zelf "Nieuw in deze lijst" (N), dan is dat de betere weg: het item komt meteen op zijn plek.
-    // "Nieuw item op <bord>" zegt meer dan "Nieuw in deze lijst" en vraagt meteen de naam; niet allebei.
+    // Eerst wat het scherm zelf kan (met een open item: Snel vastleggen bij dit item), dan een item op dit bord:
+    // "Nieuw item op <bord>" zegt meer dan "Nieuw in deze lijst" en vraagt meteen de naam, dus niet allebei.
     const hier = [
       ...(q ? zoekCommandos(ctx.hier, q) : ctx.hier).filter((c) => !nieuwOpBord || c.id !== "lijst.nieuw").map((c) => commandoItem(c, "hier")),
       ...(nieuwOpBord && bevatWoorden(nieuwOpBord.label, q) ? [nieuwOpBord] : []),
