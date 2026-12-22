@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, MoonStar, Play, SkipForward, Sun, Sunrise, X } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, MoonStar, Play, SkipForward, Sun, Sunrise, Trash2, X } from "lucide-react";
 import { DeadlinePicker } from "@/components/DeadlinePicker";
 import { ItemLink } from "@/components/ItemPanel";
 import { LabsLabel } from "@/components/Labs";
@@ -114,7 +114,7 @@ export function ParkMenu({ today, onPick }: { today: string; onPick: (day: strin
  * Doorlopen: wat te laat is, één voor één. Spatie klaar, M op Mijn dag, L later voor mij, D deadline, J overslaan. Bij
  * een item op een bord staat er vooraf bij wat het hele team merkt. Ctrl+Z zet terug wat je net deed.
  */
-export function WalkThrough({ queue, tasks, today, planned, postponed, finishPanel, onFinish, onPlan, onLater, onDeadline, onPark, onClose }: {
+export function WalkThrough({ queue, tasks, today, planned, postponed, finishPanel, onFinish, onPlan, onLater, onDeadline, onPark, onRemove, titel, onClose }: {
   queue: string[];
   tasks: ReadonlyMap<string, Task>;
   today: string;
@@ -127,8 +127,13 @@ export function WalkThrough({ queue, tasks, today, planned, postponed, finishPan
   onLater: (t: Task) => void;
   onDeadline: (t: Task, day: string) => void;
   onPark: (t: Task, day: string) => void;
+  /** Een eigen to-do zonder datum mag hier ook weg (met Ongedaan maken). */
+  onRemove: (t: Task) => void;
+  /** Wat je doorloopt: wat te laat is, of wat geen datum heeft. */
+  titel: "laat" | "geen";
   onClose: () => void;
 }) {
+  const kop = t(titel === "geen" ? "dagstart.zonderDatumTitel" : "dagstart.doorlopenTitel");
   const [at, setAt] = useState(0);
   const root = useRef<HTMLElement>(null);
   const mac = opMac();
@@ -164,21 +169,21 @@ export function WalkThrough({ queue, tasks, today, planned, postponed, finishPan
 
   const tip = (key: TekstKey, cmd: string) => metToets(t(key), cmd, mac);
   return (
-    <section ref={root} className="mw-start mw-walk" tabIndex={-1} aria-label={t("dagstart.doorlopenTitel")} onKeyDown={(e) => {
+    <section ref={root} className="mw-start mw-walk" tabIndex={-1} aria-label={kop} onKeyDown={(e) => {
       if (e.key === "Escape" && !document.querySelector(".popover")) {
         e.stopPropagation();
         onClose();
       }
     }}>
       <header>
-        <h2>{t("dagstart.doorlopenTitel")}</h2>
+        <h2>{kop}</h2>
         {task && <span className="muted" aria-live="polite">{t("dagstart.stap", { n: i + 1, totaal: queue.length })}</span>}
         <button type="button" className="icon-btn" title={t("dagstart.stoppen")} aria-label={t("dagstart.stoppen")} onClick={onClose}><X aria-hidden /></button>
       </header>
       <progress className="mw-walk-balk" max={queue.length} value={i} aria-label={t("dagstart.voortgang")} />
       {!task ? (
         <div className="mw-walk-klaar">
-          <p><Check aria-hidden /> {t("dagstart.allesGezien")}</p>
+          <p><Check aria-hidden /> {t(titel === "geen" ? "dagstart.zonderDatumGezien" : "dagstart.allesGezien")}</p>
           <button type="button" className="btn primary small" onClick={onClose}>{t("dagstart.naarMijnWerk")}</button>
         </div>
       ) : (
@@ -199,13 +204,16 @@ export function WalkThrough({ queue, tasks, today, planned, postponed, finishPan
               <button type="button" className="btn small" disabled={planned.has(task.id)} title={tip("mijnDag.zetten", "lijst.mijnDag")} onClick={() => act(onPlan)}><Sun aria-hidden /> {planned.has(task.id) ? t("terug.gepland") : t("dagstart.knopMijnDag")}</button>
               <button type="button" className="btn small" disabled={own && !task.canEdit} title={tip(own ? "verzetten.naarMorgen" : "dagstart.laterUitleg", "lijst.later")} onClick={() => act(onLater)}><Sunrise aria-hidden /> {own ? t("dagstart.knopMorgen") : t("dagstart.knopLater")}</button>
               {task.canEdit && (
-                <DeadlinePicker key={task.id} label={t("verzetten.titel")} triggerClassName="btn small mw-walk-dag" trigger={<><CalendarClock aria-hidden /> {t("dagstart.knopDeadline")}</>} current={task.day} today={today}
+                <DeadlinePicker key={task.id} label={t("verzetten.titel")} triggerClassName="btn small mw-walk-dag" trigger={<><CalendarClock aria-hidden /> {t(titel === "geen" ? "dagstart.knopPlannen" : "dagstart.knopDeadline")}</>} current={task.day} today={today}
                   note={own ? undefined : t("verzetten.teamUitleg")} onPick={(day) => act((x) => onDeadline(x, day))} />
               )}
               {own && task.canEdit && !task.repeat && (
                 <Popover key={`park-${task.id}`} label={t("dagstart.parkeren")} triggerClassName="btn small" trigger={<><MoonStar aria-hidden /> {t("dagstart.parkeren")}</>} width={290}>
                   {(close) => <ParkMenu today={today} onPick={(day) => (close(), act((x) => onPark(x, day)))} />}
                 </Popover>
+              )}
+              {titel === "geen" && own && task.canEdit && (
+                <button type="button" className="btn small" onClick={() => act(onRemove, false)}><Trash2 aria-hidden /> {t("dagstart.knopWeg")}</button>
               )}
               <button type="button" className="btn ghost small" title={tip("dagstart.knopOverslaan", "lijst.volgende")} onClick={next}><SkipForward aria-hidden /> {t("dagstart.knopOverslaan")}</button>
             </div>

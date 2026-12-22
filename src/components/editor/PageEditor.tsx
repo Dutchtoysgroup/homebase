@@ -23,10 +23,10 @@ import {
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
-import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, Table2, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, FilePlus2, FileText, SquareCheckBig, Table2, UserRound, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { useIsDark } from "@/components/ThemeSync";
-import { deleteDatabaseRow, findBoardTargets, findMentionTargets, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, trashPageAction } from "@/app/actions";
+import { deleteDatabaseRow, findBoardTargets, findMentionTargets, maakVerwezenPaginaAction, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, trashPageAction, verwijsMenuAction } from "@/app/actions";
 import { rememberUndo, showUndoToast, undoBatch } from "@/components/UndoLayer";
 import { must } from "@/lib/undo-steps";
 import { undoStack, type UndoTarget } from "@/lib/undo-stack";
@@ -47,6 +47,8 @@ import { pageFilterStore } from "./page-filter-store";
 import { liveBoardIds } from "@/lib/page-filter";
 import { parseSources } from "@/lib/calendar-block";
 import { TaskChip } from "./TaskChip";
+import { VerwijzingKaart } from "./VerwijzingKaart";
+import { useLab } from "@/components/Labs";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay } from "./templates";
 import { onEditorFocusRequest } from "@/lib/editor-focus";
@@ -80,6 +82,8 @@ function MentionChip({ kind, targetId, label }: { kind: string; targetId: string
       <a
         href={`/p/${targetId}`}
         className="mention mention-page"
+        data-verwijzing={targetId}
+        data-verwijzing-label={label}
         contentEditable={false}
         onClick={(e) => {
           e.preventDefault();
@@ -651,6 +655,73 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     [editor, pageId],
   );
 
+  // Slim verwijzen (Labs): hetzelfde menu achter @ en [[, met wat recent is en als laatste een nieuwe pagina.
+  const slim = useLab("slim-verwijzen");
+  const slimItems = useCallback(
+    async (query: string): Promise<DefaultReactSuggestionItem[]> => {
+      const action = editor.getTextCursorPosition().block.type === "checkListItem";
+      const menu = await verwijsMenuAction(query.slice(0, 100), pageId, action);
+      const voegIn = (kind: "page" | "person" | "task", targetId: string, label: string) =>
+        editor.insertInlineContent([{ type: "mention", props: { kind, targetId, label } }, " "]);
+      const doel = (group: string) => (p: { id: string; title: string; spaceName: string; kind: string }): DefaultReactSuggestionItem => ({
+        title: p.title,
+        subtext: p.kind === "row" ? t("verwijzen.itemOp", { plek: p.spaceName }) : p.spaceName,
+        group,
+        icon: menuIcon(p.kind === "row" ? SquareCheckBig : p.kind === "database" ? Table2 : FileText),
+        onItemClick: () => voegIn(p.kind === "row" ? "task" : "page", p.id, p.title),
+      });
+      const paginas = [...menu.recent.map(doel(t("verwijzen.recent"))), ...menu.pages.map(doel(t("verwijzen.paginas")))];
+      const mensen = menu.people.map((p) => ({
+        title: p.name,
+        subtext: t(action ? "verwijzen.wordtEigenaar" : "verwijzen.krijgtMelding"),
+        group: t(action ? "verwijzen.collegas" : "verwijzen.collegasHier"),
+        icon: menuIcon(UserRound),
+        onItemClick: () => voegIn("person", p.id, p.name),
+      }));
+      const { nieuw } = menu;
+      return [
+        ...(action ? [...mensen, ...paginas] : [...paginas, ...mensen]),
+        ...(nieuw ? [{
+          title: t("verwijzen.nieuw", { titel: nieuw.titel }),
+          subtext: t("verwijzen.nieuwIn", { plek: nieuw.plek }),
+          group: t("verwijzen.nieuwKop"),
+          icon: menuIcon(FilePlus2),
+          onItemClick: () => {
+            // De plek in de tekst vasthouden: je kunt verder typen terwijl de pagina gemaakt wordt.
+            const blok = editor.getTextCursorPosition().block.id;
+            void maakVerwezenPaginaAction(pageId, nieuw.titel).then((r) => {
+              if (!r.ok) return showToast(r.error, { error: true });
+              if (editor.getBlock(blok) && editor.getTextCursorPosition().block.id !== blok) editor.setTextCursorPosition(blok, "end");
+              voegIn("page", r.id, r.title);
+              const id = rememberUndo({
+                label: t("verwijzen.gemaaktTerug", { titel: r.title }),
+                run: async () => {
+                  await must(trashPageAction(r.id));
+                  const eigen = (b: unknown): boolean => Boolean(b && typeof b === "object" && (b as { type?: string; props?: { targetId?: string } }).type === "mention" && (b as { props?: { targetId?: string } }).props?.targetId === r.id);
+                  editor.forEachBlock((b) => {
+                    const inhoud = b.content as unknown;
+                    if (Array.isArray(inhoud) && inhoud.some(eigen)) editor.updateBlock(b, { content: inhoud.filter((x) => !eigen(x)) as never });
+                    return true;
+                  });
+                  return { restored: 1, skipped: 0 };
+                },
+              });
+              showUndoToast(t("verwijzen.gemaakt", { titel: r.title, plek: r.plek }), id, {});
+            }, () => showToast(t("verzetten.nietGelukt"), { error: true }));
+          },
+        }] : []),
+      ];
+    },
+    [editor, pageId],
+  );
+  /** De verwijzing direct naast de cursor (of die geselecteerd is), voor de kaart met Ctrl of Cmd. */
+  const naastCursor = useCallback((): string | null => {
+    const sel = editor.prosemirrorState.selection;
+    const node = "node" in sel ? (sel as unknown as { node: typeof sel.$from.nodeAfter }).node : null;
+    for (const n of [node, sel.$from.nodeBefore, sel.$from.nodeAfter]) if (n?.type.name === "mention" && n.attrs.kind !== "person") return n.attrs.targetId as string;
+    return null;
+  }, [editor]);
+
   // # : een bord noemen, voor een actiepunt dat een item moet worden.
   const boardItems = useCallback(
     async (query: string): Promise<DefaultReactSuggestionItem[]> => {
@@ -747,10 +818,12 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       <BlockNoteView theme={dark ? "dark" : "light"} editor={editor} editable={editable} slashMenu={false} formattingToolbar={false} sideMenu={!compact} className="editor">
         <FormattingToolbarController formattingToolbar={Opmaakbalk} />
         <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
-        <SuggestionMenuController triggerCharacter="@" getItems={mentionItems} />
+        <SuggestionMenuController triggerCharacter="@" getItems={slim ? slimItems : mentionItems} />
+        {slim && <SuggestionMenuController triggerCharacter="[[" getItems={slimItems} />}
         <SuggestionMenuController triggerCharacter="#" getItems={boardItems} />
         {editable && <ActieBijRegel wrap={wrapRef} maak={convertLines} />}
       </BlockNoteView>
+      {slim && <VerwijzingKaart wrap={wrapRef} naastCursor={naastCursor} />}
     </div>
   );
 }

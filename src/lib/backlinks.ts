@@ -1,7 +1,11 @@
 import "server-only";
-import { sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
+import * as Y from "yjs";
 import { db } from "@/db";
+import { pages } from "@/db/schema";
 import { batchPageAccess, getPageAccessCached, type CurrentUser, type PageAccess } from "./access";
+import { OPEN_VERWIJZINGEN } from "./verwijzen-model";
+import { zinMet } from "./yjs-text";
 
 /**
  * Verwijzingen naar een pagina (zoals de backlinks van Notion): pagina's met een @-verwijzing of link naar deze
@@ -17,6 +21,8 @@ export interface Backlink {
   icon: string | null;
   kind: string;
   via: "tekst" | "relatie";
+  /** De regel waarin de verwijzing staat; alleen gevuld door `metZinnen`, bij een paar verwijzingen. */
+  zin?: string | null;
 }
 
 export async function getBacklinks(user: CurrentUser, pageId: string, limit = 30): Promise<Backlink[]> {
@@ -46,4 +52,23 @@ export async function backlinksForPage(user: CurrentUser, access: PageAccess, li
     if (levels.has(r.id)) out.push({ id: r.id, title: r.title || "Naamloos", icon: r.icon, kind: r.kind, via: r.via });
   }
   return out;
+}
+
+/**
+ * De zin erbij, bij een paar verwijzingen (bij meer kost het lezen van al die teksten meer dan het oplevert). `links`
+ * komt uit getBacklinks: de rechten op de bronpagina's zijn dus al gecontroleerd.
+ */
+export async function metZinnen(links: Backlink[], pageId: string): Promise<Backlink[]> {
+  const bron = links.filter((l) => l.via === "tekst").map((l) => l.id);
+  if (!bron.length || links.length > OPEN_VERWIJZINGEN) return links;
+  const docs = await db.select({ id: pages.id, doc: pages.doc }).from(pages).where(inArray(pages.id, bron));
+  const zinnen = new Map<string, string | null>();
+  for (const { id, doc } of docs) {
+    if (!doc) continue;
+    const y = new Y.Doc();
+    Y.applyUpdate(y, new Uint8Array(doc));
+    zinnen.set(id, zinMet(y, pageId));
+    y.destroy();
+  }
+  return links.map((l) => ({ ...l, zin: zinnen.get(l.id) ?? null }));
 }

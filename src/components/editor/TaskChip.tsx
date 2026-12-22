@@ -52,7 +52,7 @@ export function TaskChip({ targetId, label }: { targetId: string; label: string 
   };
 
   return (
-    <span className={"mention task-chip" + (done ? " is-done" : "")} contentEditable={false} data-task-id={targetId}>
+    <span className={"mention task-chip" + (done ? " is-done" : "")} contentEditable={false} data-task-id={targetId} data-verwijzing={targetId} data-verwijzing-label={title}>
       <button
         type="button"
         className="task-chip-check"

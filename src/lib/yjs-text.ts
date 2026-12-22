@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { kortZin } from "./verwijzen-model";
 import { boardsOfBlock, LIVE_BLOCKS, uniqueBoards } from "./dashboard-model";
 
 /** Naam van het Yjs-fragment waarin BlockNote de pagina bewaart. Niet wijzigen: bestaande pagina's gebruiken deze naam. */
@@ -39,6 +40,54 @@ export function extractText(doc: Y.Doc): string {
   const tail = rest.join("").trim();
   if (tail) lines.push(tail);
   return lines.join("\n").slice(0, 200_000);
+}
+
+/** De regel waarin een document voor het eerst naar `targetId` verwijst, ingekort rond de verwijzing. Null als hij er niet staat, of als er verder niets op die regel staat (dan zegt de regel niets nieuws). */
+export function zinMet(doc: Y.Doc, targetId: string): string | null {
+  let tekst = "";
+  let plek = -1;
+  /** De tekst van de regel buiten de verwijzing zelf. */
+  let rest = "";
+  const lees = (node: unknown): void => {
+    if (node instanceof Y.XmlText) {
+      for (const op of node.toDelta() as { insert: unknown; attributes?: { link?: { href?: string } } }[]) {
+        if (typeof op.insert !== "string") lees(op.insert);
+        else {
+          if (plek < 0 && op.attributes?.link?.href?.includes(targetId)) plek = tekst.length;
+          tekst += op.insert;
+          if (!op.attributes?.link?.href?.includes(targetId)) rest += op.insert;
+        }
+      }
+    } else if (node instanceof Y.XmlElement) {
+      // Een ingesprongen regel is een eigen regel.
+      if (node.nodeName === "blockGroup") return;
+      if (node.nodeName === "mention") {
+        if (plek < 0 && node.getAttribute("targetId") === targetId) plek = tekst.length;
+        const label = node.getAttribute("label");
+        if (typeof label === "string" && node.getAttribute("targetId") !== targetId) rest += label;
+        if (typeof label === "string") tekst += (node.getAttribute("kind") === "person" ? "@" : "") + label;
+        return;
+      }
+      for (const c of node.toArray()) lees(c);
+      if (node.nodeName === "tableCell" || node.nodeName === "tableHeader") tekst += " ";
+    }
+  };
+  const zoek = (node: Y.XmlElement | Y.XmlFragment): string | null => {
+    for (const c of node.toArray()) {
+      if (!(c instanceof Y.XmlElement)) continue;
+      if (c.nodeName === "blockContainer") {
+        tekst = "";
+        plek = -1;
+        rest = "";
+        for (const kind of c.toArray()) lees(kind);
+        if (plek >= 0 && /[\p{L}\p{N}]/u.test(rest)) return kortZin(tekst, plek);
+      }
+      const dieper = zoek(c);
+      if (dieper) return dieper;
+    }
+    return null;
+  };
+  return zoek(doc.getXmlFragment(FRAGMENT));
 }
 
 export function toBase64(bytes: Uint8Array): string {

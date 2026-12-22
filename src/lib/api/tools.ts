@@ -1461,10 +1461,13 @@ export const TOOLS: Tool[] = [
 
   tool({
     name: "get_backlinks",
-    description: "Pagina's die naar deze pagina verwijzen: met een @-verwijzing of link in hun tekst, of items met een relatie ernaar. Alleen wat je zelf kunt openen.",
+    description: "Pagina's die naar deze pagina verwijzen: met een @-verwijzing of link in hun tekst, of items met een relatie ernaar. Bij hoogstens drie verwijzingen staat in `zin` de regel waarin je genoemd wordt. Alleen wat je zelf kunt openen.",
     input: z.object({ pageId: uuid }),
     write: false,
-    run: async (user, { pageId }) => ({ links: await (await import("@/lib/backlinks")).getBacklinks(user, pageId) }),
+    run: async (user, { pageId }) => {
+      const { getBacklinks, metZinnen } = await import("@/lib/backlinks");
+      return { links: await metZinnen(await getBacklinks(user, pageId), pageId) };
+    },
   }),
   tool({
     name: "get_page_links",

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CornerDownRight, Flag, GripVertical, Info, Link2, List, ListChecks, MessageCircleQuestion, MoonStar, MoreHorizontal, Pencil, Plus, Repeat as RepeatIcon, RotateCcw, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { useUnreadCount } from "@/lib/unread-client";
-import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, deleteTaskListAction, moveMyWork, remindMyWork, quickAddMyWork, maakRegelItemAction, renameMyWork, restoreTaskListAction, saveTaskListAction, setReminderAction, setTodoItem, updateMyWork, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
+import { archiveRowAction, deleteDatabaseRow, restoreDatabaseRow, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, deleteTaskListAction, moveMyWork, remindMyWork, quickAddMyWork, maakRegelItemAction, renameMyWork, restoreTaskListAction, saveTaskListAction, setReminderAction, setTodoItem, updateMyWork, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
 import { ReturnSummary } from "./ReturnSummary";
 import { DayLandscape } from "./DayLandscape";
 import { ListChoice, ListFilterMenu } from "./TaskLists";
@@ -332,6 +332,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     ? dayProposal(tasks, { today, plan: initialPlan, questions: new Map(Object.entries(dayStart.questions)) }) : null);
   const [start, setStart] = useState(dayStartState);
   const [walk, setWalk] = useState<string[] | null>(null);
+  const [walkSoort, setWalkSoort] = useState<"laat" | "geen">("laat");
   const startEnter = useRef<(() => void) | null>(null);
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const keepStart = (value: "open" | "klein" | "weg") => {
@@ -622,6 +623,26 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     return change(t, { day: null, time: null, reminder: at }, () => both(null, at),
       () => both(t.time ? `${t.day}T${t.time}` : t.day, t.reminder ?? null, !t.listId && t.source === "notes" ? "postvak in" : undefined),
       tx("dagstart.geparkeerd", { titel: titelVan(t), dag: formatDay(day, { today, inZin: true }) }));
+  };
+  /** Een eigen to-do weg (Doorlopen, zonder datum): naar de prullenbak, en met Ongedaan maken terug. */
+  const weg = async (t: Task) => {
+    const titel = titelVan(t);
+    const plek = tasksRef.current.findIndex((x) => x.id === t.id);
+    setTasks((cur) => cur.filter((x) => x.id !== t.id));
+    if (!(await deleteDatabaseRow(t.id).then(() => true, () => false))) {
+      setTasks((cur) => (cur.some((x) => x.id === t.id) ? cur : cur.toSpliced(Math.max(0, plek), 0, t)));
+      return void showToast(tx("dagstart.wegFout"), { error: true });
+    }
+    announceRowsChanged();
+    offerUndo(tx("dagstart.wegGezet", { titel }), {
+      label: tx("dagstart.wegTerug", { titel }),
+      scope: "mijn-werk",
+      run: async () => {
+        await restoreDatabaseRow(t.id);
+        announceRowsChanged();
+        return { restored: 1, skipped: 0 };
+      },
+    });
   };
   /** Alles wat te laat is naar vandaag (MW-11), als één stap terug te draaien. */
   const moveLate = async (list: Task[]) => {
@@ -1273,7 +1294,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             const s = planStep(tx("ongedaan.dagstart"), before, after, null);
             offerUndo(tx("dagstart.staatKlaar"), { ...s, run: async () => { const x = await s.run(); if (x.restored) keepStart("open"); return x; } });
           }}
-          onWalk={() => setWalk(proposal!.late)}
+          onWalk={() => { setWalkSoort("laat"); setWalk(proposal!.late); }}
           onAway={() => keepStart("weg")}
           onSmall={(small) => keepStart(small ? "klein" : "open")}
         />
@@ -1291,6 +1312,8 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
           onLater={(t) => void (t.kind === "todo" ? reschedule(t, addDays(today, 1)) : remindLater(t, addDays(today, 1)))}
           onDeadline={(t, day) => void reschedule(t, day)}
           onPark={(t, day) => void park(t, day)}
+          onRemove={(t) => void weg(t)}
+          titel={walkSoort}
           onClose={() => { setConfirming(null); setWalk(null); }}
         />
       )}
@@ -1377,7 +1400,11 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
               </button>
               {s.key === "overdue" && isOpen && <LateMenu tasks={s.items} today={today} onMove={(l) => void moveLate(l)} onRemind={(l) => void remindLate(l)} />}
               {s.key === "overdue" && isOpen && lab && !walk && s.items.length > 1 && (
-                <button type="button" className="mw-late-btn" onClick={() => { setWalk(s.items.map((t) => t.id)); }}>{tx("dagstart.doorlopenKort")}</button>
+                <button type="button" className="mw-late-btn" onClick={() => { setWalkSoort("laat"); setWalk(s.items.map((t) => t.id)); }}>{tx("dagstart.doorlopenKort")}</button>
+              )}
+              {/* Ook als het vak dicht is: juist daar verdwijnt anders iets ongezien. */}
+              {s.key === "none" && lab && !walk && s.items.length > 0 && (
+                <button type="button" className="mw-late-btn" onClick={() => { setWalkSoort("geen"); setWalk(s.items.map((t) => t.id)); }}>{tx("dagstart.doorlopenKort")}</button>
               )}
             </h2>
             {isPlan && isOpen && s.count > 0 && <p className="muted mw-plan-hint">{tx("mijnDag.uitleg")}</p>}

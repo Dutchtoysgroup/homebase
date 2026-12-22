@@ -479,6 +479,26 @@ export async function findMentionTargets(query: string, pageId?: string, opts: {
   return mentionTargets(user, z.string().max(100).parse(query), pageId ? id.parse(pageId) : undefined, { anyone: opts.anyone === true });
 }
 
+/** Slim verwijzen (Labs): het menu achter @ en [[, met wat recent is en een nieuwe pagina. */
+export async function verwijsMenuAction(query: string, pageId: string, anyone: boolean) {
+  const user = await requireUser();
+  await (await import("@/lib/labs")).vereisLab(user, "slim-verwijzen");
+  return (await import("@/lib/verwijzen")).verwijsMenu(user, z.string().max(100).parse(query), id.parse(pageId), { anyone: anyone === true });
+}
+
+export async function maakVerwezenPaginaAction(pageId: string, titel: string) {
+  const user = await requireUser();
+  return menuAction(async () => {
+    await (await import("@/lib/labs")).vereisLab(user, "slim-verwijzen");
+    return (await import("@/lib/verwijzen")).maakVerwezenPagina(user, id.parse(pageId), z.string().trim().min(1).max(100).parse(titel));
+  });
+}
+
+export async function verwijzingKaartAction(pageId: string) {
+  const user = await requireUser();
+  return (await import("@/lib/verwijzen")).verwijzingKaart(user, id.parse(pageId));
+}
+
 // --- Actiepunten uit notities (4.4) ---------------------------------------------------------
 
 /** Eén regel met een vinkje wordt een to-do of een item (Ctrl+Enter in de editor). */
