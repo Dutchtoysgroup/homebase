@@ -348,9 +348,11 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
     const nieuwOpBord: Item | null = board
       ? { key: "h-item", group: "hier", label: t("palet.nieuwItemOp", { bord: board.title }), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "item", board: { id: board.id, title: board.title } }) }
       : null;
+    // Eerst wat het scherm zelf kan (met een open item: Snel vastleggen bij dit item), dan een item op dit bord. Heeft
+    // het bord zelf "Nieuw in deze lijst" (N), dan is dat de betere weg: het item komt meteen op zijn plek.
     const hier = [
-      ...(nieuwOpBord && bevatWoorden(nieuwOpBord.label, q) ? [nieuwOpBord] : []),
       ...(q ? zoekCommandos(ctx.hier, q) : ctx.hier).map((c) => commandoItem(c, "hier")),
+      ...(nieuwOpBord && !hierIds.has("lijst.nieuw") && bevatWoorden(nieuwOpBord.label, q) ? [nieuwOpBord] : []),
     ];
     // De rest van het register, zonder wat al bij "Op dit scherm" staat.
     const rest = paletCommandos().filter((c) => !hierIds.has(c.id));
@@ -396,15 +398,16 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
   }, [hits, query, mode, boards, recent, ctx, board]);
 
   // Komen er treffers van de server bij, dan blijft dezelfde regel gekozen en niet hetzelfde regelnummer (NAV-6).
-  const anchor = useRef<{ items: Item[]; q: string; key?: string }>({ items: [], q: "" });
+  // Alleen binnen één keer openen: een nieuwe context (ander scherm) begint weer bovenaan.
+  const anchor = useRef<{ items: Item[]; q: string; ctx?: typeof ctx; key?: string }>({ items: [], q: "" });
   useLayoutEffect(() => {
     const a = anchor.current;
-    if (a.items !== items && a.q === query && a.key) {
+    if (a.items !== items && a.q === query && a.ctx === ctx && a.key) {
       const i = items.findIndex((x) => x.key === a.key);
       a.items = items;
       if (i >= 0 && i !== active) return setActive(i);
     }
-    anchor.current = { items, q: query, key: items[active]?.key };
+    anchor.current = { items, q: query, ctx, key: items[active]?.key };
   }, [items, active, query]);
 
   // De gekozen treffer alvast laden, zodat hij na Enter direct opent.
