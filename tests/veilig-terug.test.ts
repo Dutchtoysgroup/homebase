@@ -23,6 +23,10 @@ describe("de weg terug na Snel vastleggen (BO-10)", () => {
       "/%0a/evil.com".replace("%0a", "\n"),
       "/\u0000/evil.com",
       "/\u007f/evil.com",
+      // Komt pas na het oplossen op "//evil.com" uit.
+      "/.//evil.com",
+      "/a/..//evil.com",
+      "/%2e//evil.com",
     ]) {
       expect(veiligTerug(kwaad), JSON.stringify(kwaad)).toBeUndefined();
     }

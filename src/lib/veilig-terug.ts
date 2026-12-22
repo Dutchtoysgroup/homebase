@@ -21,6 +21,8 @@ export function veiligTerug(terug: unknown): string | undefined {
   if (url.origin !== BASIS) return undefined;
   // Niet terug naar het vastleggen zelf.
   if (url.pathname === "/vastleggen" || url.pathname.startsWith("/vastleggen/")) return undefined;
+  // "/.//evil.com" en "/a/..//evil.com" worden bij het oplossen "//evil.com": het resultaat telt, niet de invoer.
+  if (url.pathname.startsWith("//")) return undefined;
   return url.pathname + url.search + url.hash;
 }
 
