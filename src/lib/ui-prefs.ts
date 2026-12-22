@@ -56,14 +56,18 @@ export function serializeMyWorkOpen(open: MyWorkOpen): string {
 
 export const NOTES_COOKIE = "hb-notities";
 
-/** Wat het scherm Notities onthoudt, voor één notitiedatabase (de laatst gebruikte). */
-export interface NotesPrefs {
-  db: string;
+interface NotesKeuzes {
   list?: string;
-  side?: boolean;
   views?: Record<string, "list" | "board" | "calendar">;
   closed?: string[];
   sorts?: Record<string, string>;
+}
+/** Wat het scherm Notities onthoudt, voor één notitiedatabase (de laatst gebruikte). */
+export interface NotesPrefs extends NotesKeuzes {
+  db: string;
+  side?: boolean;
+  /** Dezelfde keuzes voor Notities zonder to-do's (flag `alleen-notities`), apart, zodat geen van beide de ander stoort. */
+  nieuw?: NotesKeuzes;
 }
 
 const KEYISH = /^[A-Za-z0-9:_-]{1,60}$/;
@@ -84,9 +88,15 @@ export function parseNotesPrefs(value: string | null | undefined, databaseId?: s
   const r = raw as Record<string, unknown>;
   if (typeof r.db !== "string" || !/^[0-9a-f-]{36}$/i.test(r.db)) return null;
   if (databaseId && r.db !== databaseId) return null;
-  const out: NotesPrefs = { db: r.db };
-  if (typeof r.list === "string" && KEYISH.test(r.list)) out.list = r.list;
+  const out: NotesPrefs = { db: r.db, ...keuzes(r) };
   if (typeof r.side === "boolean") out.side = r.side;
+  if (r.nieuw && typeof r.nieuw === "object") out.nieuw = keuzes(r.nieuw as Record<string, unknown>);
+  return out;
+}
+
+function keuzes(r: Record<string, unknown>): NotesKeuzes {
+  const out: NotesKeuzes = {};
+  if (typeof r.list === "string" && KEYISH.test(r.list)) out.list = r.list;
   if (r.views && typeof r.views === "object") {
     const views = Object.entries(r.views as Record<string, unknown>).filter(([k, v]) => KEYISH.test(k) && typeof v === "string" && VIEWS.has(v));
     if (views.length) out.views = Object.fromEntries(views) as NotesPrefs["views"];
@@ -103,6 +113,10 @@ export function parseNotesPrefs(value: string | null | undefined, databaseId?: s
 export function serializeNotesPrefs(prefs: NotesPrefs): string {
   const encode = (p: NotesPrefs) => encodeURIComponent(JSON.stringify(p));
   let value = encode(prefs);
-  if (value.length > MAX_COOKIE) value = encode({ db: prefs.db, list: prefs.list, side: prefs.side, closed: prefs.closed?.slice(0, 10) });
-  return value.length > MAX_COOKIE ? encode({ db: prefs.db, list: prefs.list, side: prefs.side }) : value;
+  const kort = (metGroepen: boolean): NotesPrefs => {
+    const deel = (k: NotesKeuzes) => ({ list: k.list, ...(metGroepen ? { closed: k.closed?.slice(0, 10) } : {}) });
+    return { db: prefs.db, side: prefs.side, ...deel(prefs), ...(prefs.nieuw ? { nieuw: deel(prefs.nieuw) } : {}) };
+  };
+  if (value.length > MAX_COOKIE) value = encode(kort(true));
+  return value.length > MAX_COOKIE ? encode(kort(false)) : value;
 }

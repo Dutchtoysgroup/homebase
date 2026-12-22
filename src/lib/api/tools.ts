@@ -7,6 +7,7 @@ import * as access from "@/lib/access";
 import { AccessError, type CurrentUser } from "@/lib/access";
 import * as admin from "@/lib/admin";
 import * as dbs from "@/lib/databases";
+import { NOTITIE_SJABLONEN } from "@/lib/notities-model";
 import { IMPORT_TYPES, type ImportType } from "@/lib/monday-import-model";
 import { CHECKLIST_ITEM_IDS } from "@/lib/board-checklist-model";
 import { usageEnabled } from "@/lib/usage-model";
@@ -1667,21 +1668,22 @@ export const TOOLS: Tool[] = [
   // --- Notities (TickTick-scherm) ---------------------------------------------------------------
   tool({
     name: "list_notes",
-    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, een label (#naam), je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Toegewezen aan mij, Gedeeld (notities die collega's met je delen, met sharedBy, en je eigen gedeelde notities, met sharedWith), Voltooid. query zoekt in titel en tekst. Items hebben labels (namen); labels geeft de labels met aantallen. Subtaken staan niet los in de lijst maar bij hun hoofdtaak (subtasks, met done en deadline); in Vandaag en Volgende 7 dagen staan ze wel los, met parent. Inhoud lees je met get_page.",
-    input: z.object({ databaseId: uuid.optional(), list: z.string().max(100).optional(), query: z.string().max(200).optional(), limit: z.number().int().min(1).max(500).optional() }),
+    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, een label (#naam), je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Toegewezen aan mij, Gedeeld (notities die collega's met je delen, met sharedBy, en je eigen gedeelde notities, met sharedWith), Voltooid, en van het scherm Notities: Recent (laatst gewijzigde notities, van jou of een collega) en Door mij gedeeld. Bij je eigen Notities komen ook recent, sharedWithMe (per collega, met sharedBy) en sharedByMe mee. kind: alleen notities (note) of alleen to-do's (task). query zoekt in de titel en de hele tekst; fragment is dan de zin waarin het staat. Items hebben labels (namen); labels geeft de labels met aantallen. Subtaken staan niet los in de lijst maar bij hun hoofdtaak (subtasks, met done en deadline); in Vandaag en Volgende 7 dagen staan ze wel los, met parent. Inhoud lees je met get_page.",
+    input: z.object({ databaseId: uuid.optional(), list: z.string().max(100).optional(), query: z.string().max(200).optional(), kind: z.enum(["note", "task"]).optional(), limit: z.number().int().min(1).max(500).optional() }),
     write: false,
     run: async (user, i) => (await import("@/lib/notes")).listNotes(user, i),
   }),
   tool({
     name: "add_note",
-    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud. labels: namen van labels (om op onderwerp te ordenen en te filteren); een nieuw label komt erbij. Alleen in je Notities. parentId (id van een taak in je Notities) maakt een subtaak: die komt in dezelfde lijst als de hoofdtaak; een subtaak kan zelf geen subtaken hebben. Afvinken en bijwerken gaat met update_note, zoals elke taak.",
+    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud. template (notulen, briefing, brainstorm) zet de koppen van dat sjabloon in de notitie, als je geen markdown meegeeft; zonder title krijgt de notitie de naam van het sjabloon (notulen met de datum van vandaag). labels: namen van labels (om op onderwerp te ordenen en te filteren); een nieuw label komt erbij. Alleen in je Notities. parentId (id van een taak in je Notities) maakt een subtaak: die komt in dezelfde lijst als de hoofdtaak; een subtaak kan zelf geen subtaken hebben. Afvinken en bijwerken gaat met update_note, zoals elke taak.",
     input: z.object({
-      title: z.string().min(1).max(300),
+      title: z.string().min(1).max(300).optional().describe("Verplicht, behalve met template: dan is het de naam van het sjabloon (notulen met de datum van vandaag)"),
       list: z.string().max(100).optional(),
       labels: z.array(z.string().min(1).max(40)).max(20).optional(),
       parentId: uuid.optional().describe("Maak een subtaak onder deze taak"),
       deadline: dateArg.optional(),
       markdown: z.string().max(1_000_000).optional(),
+      template: z.enum(NOTITIE_SJABLONEN).optional(),
       pinned: z.boolean().optional(),
       priority: z.enum(["hoog", "middel", "laag", "geen"]).optional(),
       reminder: dateArg.optional().describe("Wanneer herinneren (melding en eventueel mail); alleen een dag = om 9:00"),
@@ -1689,7 +1691,12 @@ export const TOOLS: Tool[] = [
       databaseId: uuid.optional(),
     }),
     write: true,
-    run: async (user, i) => (await import("@/lib/notes")).addNote(user, i),
+    run: async (user, i) => {
+      const { addNote, sjabloonTitel } = await import("@/lib/notes");
+      const title = i.title ?? (i.template && sjabloonTitel(i.template));
+      if (!title) throw new ToolError("Geef een titel mee, of kies een sjabloon (template).", 400);
+      return addNote(user, { ...i, title });
+    },
   }),
   tool({
     name: "update_note",

@@ -252,7 +252,8 @@ describe("notities en taken: server, API en MCP", () => {
     expect(first.notes).toEqual(all.notes.slice(0, 1));
     expect(first.total).toBe(all.total);
     expect(first.lists).toEqual(all.lists);
-    expect((await listNotes(noa, { query: "TRAMPOLINES", limit: 1 })).notes).toEqual(first.notes);
+    expect((await listNotes(noa, { query: "TRAMPOLINES", limit: 1 })).notes)
+      .toEqual([{ ...first.notes[0], fragment: "Sneeuwpop van trampolines" }]);
     expect(all.notes[0].id).toBe(idee.id); // vastgezet eerst
     expect(all.notes.find((n) => n.id === idee.id)).toMatchObject({ type: "note", preview: "Sneeuwpop van trampolines" });
     expect((await listNotes(noa, { list: "Stage" })).notes.map((n) => n.id)).toEqual([reel.id]);

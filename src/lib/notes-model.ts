@@ -99,6 +99,10 @@ export interface NoteItem {
   editable?: boolean;
   /** Je eigen notitie of to-do die je met collega's hebt gedeeld: met wie (namen). */
   sharedWith?: string[];
+  /** Dezelfde mensen als `sharedWith`, met hun id voor de foto (null bij een team). */
+  sharedPeople?: { id: string | null; name: string }[];
+  /** Bij een gedeelde notitie of to-do: van welke collega. */
+  owner?: { id: string; name: string };
   /** Labels (optie-id's van het veld Labels), alleen in je Notities. */
   labels?: string[];
   /** Subtaak: het id van de hoofdtaak (alleen in je Notities). */

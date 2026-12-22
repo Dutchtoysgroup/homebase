@@ -1,3 +1,4 @@
+import type { LabFlag } from "./labs-model";
 import type { TekstKey } from "./teksten";
 
 /**
@@ -38,6 +39,8 @@ export interface Commando {
    * de volgende regel kiezen. De test in tests/commandos.test.ts controleert dat elke kernactie er één heeft.
    */
   tool?: string | null;
+  /** Met deze Labs-functie aan heet het anders (`metLabs`). */
+  lab?: { flag: LabFlag; label: TekstKey };
   /** Kernactie uit M2: moet een toets of een Ctrl+K-regel hebben, en een tool. */
   kern?: boolean;
 }
@@ -46,7 +49,7 @@ export const COMMANDOS: readonly Commando[] = [
   // --- Ga naar ------------------------------------------------------------------------------------------------------
   { id: "ga.mijn-werk", label: "commando.ga.mijnWerk", toetsen: ["g m"], scopes: ["overal"], groep: "ga", href: "/mijn-werk", palet: true, desktop: { accelerator: "CmdOrCtrl+Shift+H" }, tool: null, kern: true, synoniemen: ["taken", "vandaag", "werkplek"] },
   { id: "ga.inbox", label: "commando.ga.inbox", toetsen: ["g i"], scopes: ["overal"], groep: "ga", href: "/inbox", palet: true, desktop: {}, tool: null, synoniemen: ["meldingen", "notificaties"] },
-  { id: "ga.notities", label: "commando.ga.notities", toetsen: ["g n"], scopes: ["overal"], groep: "ga", href: "/notities", palet: true, desktop: { accelerator: "CmdOrCtrl+Shift+T" }, tool: null, synoniemen: ["to-do", "todo", "taken"] },
+  { id: "ga.notities", label: "commando.ga.notities", toetsen: ["g n"], scopes: ["overal"], groep: "ga", href: "/notities", lab: { flag: "alleen-notities", label: "notities2.commando.notities" }, palet: true, desktop: { accelerator: "CmdOrCtrl+Shift+T" }, tool: null, synoniemen: ["to-do", "todo", "taken"] },
   { id: "ga.borden", label: "commando.ga.borden", toetsen: ["g b"], scopes: ["overal"], groep: "ga", href: "/borden", palet: true, desktop: {}, tool: null, synoniemen: ["boards", "projecten"] },
   { id: "ga.focus", label: "commando.ga.focus", scopes: ["overal"], groep: "ga", href: "/focus", palet: true, desktop: { accelerator: "CmdOrCtrl+Shift+F" }, tool: null, synoniemen: ["timer", "pomodoro"] },
 
@@ -86,7 +89,7 @@ export const COMMANDOS: readonly Commando[] = [
   { id: "hulp.toetsen", label: "commando.hulp.toetsen", toetsen: ["?"], scopes: ["overal"], groep: "hulp", palet: true, desktop: { accelerator: "CmdOrCtrl+/" }, tool: null, synoniemen: ["sneltoetsen", "toetsenbord", "help"] },
 
   // 4P: Ctrl+K kent de vaste schermen en acties (NAV-3, NAV-11). Ga-naar heeft geen tool; wat iets doet, wel (besluit 19).
-  { id: "ga.vandaag", label: "commando.ga.vandaag", scopes: ["overal"], groep: "ga", href: "/notities?lijst=today", palet: true, tool: null, synoniemen: ["vandaag", "today", "to-do", "mijn dag"] },
+  { id: "ga.vandaag", label: "commando.ga.vandaag", scopes: ["overal"], groep: "ga", href: "/notities?lijst=today", lab: { flag: "alleen-notities", label: "notities2.commando.vandaag" }, palet: true, tool: null, synoniemen: ["vandaag", "today", "to-do", "mijn dag"] },
   { id: "ga.uren", label: "commando.ga.uren", scopes: ["overal"], groep: "ga", href: "/uren", palet: true, tool: null, synoniemen: ["uren", "tijd", "urenregistratie", "timesheet"] },
   { id: "ga.instellingen", label: "commando.ga.instellingen", scopes: ["overal"], groep: "ga", href: "/instellingen", palet: true, tool: null, synoniemen: ["instellingen", "voorkeuren", "settings", "profiel", "thema", "meldingen", "mail"] },
   { id: "ga.afwezig", label: "commando.ga.afwezig", scopes: ["overal"], groep: "ga", href: "/instellingen#afwezig", palet: true, tool: "set_away", synoniemen: ["status", "afwezig", "vakantie", "ziek", "vrij", "vervanger"] },
@@ -101,6 +104,11 @@ export const COMMANDOS: readonly Commando[] = [
   // Uitloggen heeft geen tool: een API-sleutel of MCP-koppeling log je niet uit, die trek je in bij Instellingen.
   { id: "hulp.uitloggen", label: "commando.hulp.uitloggen", scopes: ["overal"], groep: "hulp", palet: true, tool: null, synoniemen: ["uitloggen", "afmelden", "log out", "logout", "sign out"] },
 ];
+
+/** Dezelfde commando's, met de naam die hoort bij de Labs-functies die voor jou aan staan. */
+export function metLabs(lijst: readonly Commando[], labs: ReadonlySet<LabFlag>): Commando[] {
+  return lijst.map((c) => (c.lab && labs.has(c.lab.flag) ? { ...c, label: c.lab.label } : c));
+}
 
 const byId = new Map(COMMANDOS.map((c) => [c.id, c]));
 
