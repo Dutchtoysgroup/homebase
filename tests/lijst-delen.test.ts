@@ -10,6 +10,9 @@ import { noteListProperty, notesViewOf } from "@/lib/db-model";
 import { applyDocUpdate, openNote } from "@/lib/docs";
 import { duplicatePage } from "@/lib/duplicate";
 import { deelLijst, eigenLijstOpNaam, lijstDeling, lijstenMetMij, stopLijstDelen, voegToeAanLijst } from "@/lib/lijst-delen";
+import { filterItems, type NoteItem } from "@/lib/notes-model";
+import { notitieLijst, notitiesIn, notitieTellers, perCollega } from "@/lib/notities-model";
+import { parseNotesPrefs, serializeNotesPrefs } from "@/lib/ui-prefs";
 import { gedeeldeLijstKey, metLijst, verschilInLezers } from "@/lib/lijst-delen-model";
 import { addNote, listNotes, manageNoteLists, notesDatabaseFor, searchNotes, sharedNotes, updateNote } from "@/lib/notes";
 import { notificationHref, notificationLine, notificationText } from "@/lib/notification-text";
@@ -357,5 +360,28 @@ describe("het teken in de browser", () => {
     expect(verschilInLezers(lijsten, null, "l1")).toEqual({ erbij: ["Lotte", "Team Zomer"], eraf: [] });
     expect(verschilInLezers(lijsten, "l1", null, [{ id: "u1", name: "Lotte" }])).toEqual({ erbij: [], eraf: ["Team Zomer"] });
     expect(verschilInLezers(lijsten, "l1", "l1")).toEqual({ erbij: [], eraf: [] });
+  });
+});
+
+describe("op het scherm Notities", () => {
+  const item = (o: Partial<NoteItem>): NoteItem => ({ id: "x", title: "", kind: "note", source: "shared", listId: "shared", done: false, updatedAt: "2026-01-01", createdAt: "2026-01-01", owner: { id: "a", name: "Anna" }, ...o }) as NoteItem;
+  const key = gedeeldeLijstKey("11111111-1111-1111-1111-111111111111", "o_1");
+  const items = [item({ id: "1", viaLijst: key }), item({ id: "2" }), item({ id: "3", source: "notes", listId: null, owner: undefined })];
+
+  it("toont in een gedeelde lijst alleen wat erin staat, ook op het oude scherm", () => {
+    expect(notitiesIn(items, key).map((i) => i.id)).toEqual(["1"]);
+    expect(filterItems(items, key, "2026-01-01").map((i) => i.id)).toEqual(["1"]);
+    expect(notitieTellers(items, [])[key]).toBe(1);
+    expect(notitieLijst(key)).toBe(key);
+  });
+
+  it("noemt ook een collega van wie de gedeelde lijst nog leeg is", () => {
+    expect(perCollega([], [{ owner: { id: "b", name: "Bas" } }])).toEqual([{ id: "b", name: "Bas", aantal: 0, laatst: "" }]);
+    expect(perCollega(items, [{ owner: { id: "a", name: "Anna" } }]).map((c) => [c.name, c.aantal])).toEqual([["Anna", 2]]);
+  });
+
+  it("onthoudt een gedeelde lijst in de voorkeuren", () => {
+    const db = "22222222-2222-2222-2222-222222222222";
+    expect(parseNotesPrefs(serializeNotesPrefs({ db, nieuw: { list: key } }), db)?.nieuw?.list).toBe(key);
   });
 });

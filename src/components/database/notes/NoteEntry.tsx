@@ -116,6 +116,9 @@ export const NoteEntry = memo(function NoteEntry({
         {itemTitle}
       </span>
     ),
+    i.maker && (
+      <span key="maker" className="tt-meta-chip">{i.zelfToegevoegd ? t("lijstDelen.makerJij") : t("lijstDelen.maker", { naam: i.maker.name.split(/\s+/)[0]! })}</span>
+    ),
     fotos ? null : i.source === "shared" ? (
       <span key="tag" className="tt-meta-chip" title={t("notities.metJeGedeeld")}>
         <Share2 aria-hidden className="tt-meta-icon" />

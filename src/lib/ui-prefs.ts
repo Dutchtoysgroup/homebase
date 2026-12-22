@@ -87,7 +87,7 @@ export interface NotesPrefs extends NotesKeuzes {
   nieuw?: NotesKeuzes;
 }
 
-const KEYISH = /^[A-Za-z0-9:_-]{1,60}$/;
+const KEYISH = /^[A-Za-z0-9:_-]{1,90}$/;
 const VIEWS = new Set(["list", "board", "calendar"]);
 /** Ruim onder de 4 kB die een browser per cookie bewaart. */
 const MAX_COOKIE = 3000;

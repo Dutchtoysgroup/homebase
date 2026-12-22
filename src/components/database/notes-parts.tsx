@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
-import { ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, ListChecks, NotebookText, Plus, Repeat as RepeatIcon, SquareCheckBig, Tag, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, ChevronRight, Flag, FolderPlus, ListChecks, NotebookText, Plus, Repeat as RepeatIcon, Share2, SquareCheckBig, Tag, Trash2 } from "lucide-react";
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
 import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, sameRepeat, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
 import { DateTimeInput } from "@/components/DateInput";
@@ -115,6 +115,8 @@ export function ListMenu({
   onDelete,
   onMove,
   zonderSoort = false,
+  onDelen,
+  gedeeldMet,
 }: {
   option: Option;
   folders: { id: string; name: string }[];
@@ -125,6 +127,10 @@ export function ListMenu({
   onMove?: (dir: -1 | 1) => void;
   /** Alleen notities (Labs): geen keuze tussen notities en taken. */
   zonderSoort?: boolean;
+  /** Labs lijsten-delen: opent het deelvenster van deze lijst. */
+  onDelen?: () => void;
+  /** Met wie de lijst gedeeld is (namen), als dat zo is. */
+  gedeeldMet?: string;
 }) {
   const [name, setName] = useState(option.name);
   const [folderName, setFolderName] = useState<string | null>(null);
@@ -179,9 +185,15 @@ export function ListMenu({
         )}
       </label>
       {onMove && <MoveButtons what="lijst" onMove={onMove} />}
+      {onDelen && (
+        <button type="button" className="btn ghost small" onClick={onDelen}>
+          <Share2 aria-hidden /> {t("lijstDelen.knop")}
+        </button>
+      )}
       <button type="button" className="btn ghost small danger" onClick={onDelete}>
         <Trash2 aria-hidden /> Lijst verwijderen
       </button>
+      {gedeeldMet && <p className="muted pop-note small">{t("lijstDelen.verwijderVraag", { namen: gedeeldMet })}</p>}
     </div>
   );
 }

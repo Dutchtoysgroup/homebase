@@ -3,23 +3,27 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, Columns3, FileText, LayoutTemplate, List as ListIcon, PanelLeft, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
 import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, NOTITIE_SJABLONEN, RECENT, sjabloonNaam, ZONDER_LIJST } from "@/lib/notities-model";
-import { notitieOpties } from "@/lib/notes-model";
+import { isGedeeldeLijst, notitieOpties } from "@/lib/notes-model";
 import { t, type TekstKey } from "@/lib/teksten";
 import { Popover } from "../Popover";
 import { NotesBoard, QuickAdd } from "../notes-parts";
+import { DeelRegel } from "./LijstDelen";
 import { NoteRows, useSelectieInBeeld } from "./NotesList";
 import { NotitiesLijsten } from "./NotitiesSide";
 import { SORT_LABELS, type Sort } from "./shared";
 import type { NotesUi } from "./useNotesController";
 
+/** In de lijst van een collega blijft de titel zoals je hem typt: labels en prioriteit zijn van de eigenaar. */
+export const ALLEEN_TITEL = { datum: false, prioriteit: false, labels: false };
 const SORTERINGEN: Sort[] = ["updated", "created", "title"];
 
 /** Het midden van Notities zonder to-do's: de invoer met sjablonen, zoeken in alles, en de lijst of het bord. */
 export function NotitiesList({ ui }: { ui: NotesUi }) {
-  const { addRef, boardColumns, closed, create, editable, groups, itemBody, list, listRef, listTitle, listView, noteItem, onBoardDrop, openMenu, query, select, selectedId, setSideOpen, sideOpen, toggleClosed, zoek } = ui;
+  const { addRef, boardColumns, closed, create, currentOption, deelNamen, editable, gedeeldeLijst, groups, naDelen, itemBody, list, listRef, listTitle, listView, noteItem, onBoardDrop, openMenu, query, select, selectedId, setSideOpen, sideOpen, toggleClosed, zoek } = ui;
   useSelectieInBeeld(ui);
   const zoekt = Boolean(query.trim());
   const bord = listView === "board" && !zoekt;
+  const magToevoegen = gedeeldeLijst ? gedeeldeLijst.level === "edit" : editable;
   return (
     <section className="tt-middle nt-middle" aria-label={listTitle}>
       <div className="tt-middle-head">
@@ -33,9 +37,10 @@ export function NotitiesList({ ui }: { ui: NotesUi }) {
         </Popover>
         <Weergave ui={ui} />
       </div>
-      {editable && (
+      <DeelRegel eigen={currentOption} namen={currentOption && deelNamen(currentOption.id)} van={gedeeldeLijst} onChange={naDelen} />
+      {magToevoegen && (
         <div className="nt-invoer">
-          <QuickAdd hidden={false} inputRef={addRef} shortcut onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} opties={notitieOpties({ ...ui, alleenNotities: true })} />
+          <QuickAdd hidden={false} inputRef={addRef} shortcut onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} opties={gedeeldeLijst ? ALLEEN_TITEL : notitieOpties({ ...ui, alleenNotities: true })} />
           <NieuwKnop ui={ui} />
         </div>
       )}
@@ -56,7 +61,7 @@ export function NotitiesList({ ui }: { ui: NotesUi }) {
             </div>
           ))}
           {!groups.length && !(zoekt && zoek.status === "bezig") && (
-            <div className="muted tt-empty">{zoekt ? <NietGevonden ui={ui} /> : t(leegTekst(list, editable))}</div>
+            <div className="muted tt-empty">{zoekt ? <NietGevonden ui={ui} /> : t(leegTekst(list, magToevoegen))}</div>
           )}
         </div>
       )}
@@ -80,6 +85,7 @@ function LijstKiezer({ ui, close }: { ui: NotesUi; close: () => void }) {
 
 function leegTekst(list: string, editable: boolean): TekstKey {
   if (list === GEDEELD_MET_MIJ || list.startsWith("person:")) return "notities2.gedeeldLeeg";
+  if (isGedeeldeLijst(list)) return "lijstDelen.leeg";
   if (list === DOOR_MIJ_GEDEELD) return "notities2.doorMijLeeg";
   if (list === "pinned") return "notities2.vastgezetLeeg";
   if (list === ZONDER_LIJST) return "notities2.zonderLijstLeeg";
@@ -92,7 +98,7 @@ function leegTekst(list: string, editable: boolean): TekstKey {
 /** Eén menu voor hoe de lijst eruitziet: Lijst of Bord, en de sortering (Recent is altijd op laatst gewijzigd). */
 function Weergave({ ui }: { ui: NotesUi }) {
   const { list, listView, setListView, setSort, sort } = ui;
-  const keuzes = !list.startsWith("person:");
+  const keuzes = !list.startsWith("person:") && !isGedeeldeLijst(list);
   const sorteert = list !== RECENT && listView === "list";
   const regel = (key: string, label: string, aan: boolean, icon: React.ReactNode, kies: () => void) => (
     <button key={key} type="button" className="menu-item" aria-pressed={aan} onClick={kies}>
@@ -117,8 +123,8 @@ function Weergave({ ui }: { ui: NotesUi }) {
 
 /** Een lege notitie, een vast sjabloon (Notulen, Briefing, Brainstorm) of een eigen sjabloon. */
 function NieuwKnop({ ui }: { ui: NotesUi }) {
-  const { create, createFromTemplate, schema } = ui;
-  const eigen = schema.templates ?? [];
+  const { create, createFromTemplate, gedeeldeLijst, schema } = ui;
+  const eigen = gedeeldeLijst ? [] : (schema.templates ?? []);
   return (
     <Popover label={t("notities2.nieuwKiezen")} trigger={<><Plus aria-hidden /> {t("notities2.nieuw")} <ChevronDown aria-hidden className="nt-pijl" /></>} triggerClassName="btn small nt-nieuw" width={250}>
       {(close) => (
@@ -137,7 +143,7 @@ function NieuwKnop({ ui }: { ui: NotesUi }) {
               <LayoutTemplate aria-hidden /> <span className="menu-label">{s.name}</span>
             </button>
           ))}
-          {!eigen.length && <p className="muted pop-note nt-tip">{t("notities2.sjabloonTip")}</p>}
+          {!eigen.length && !gedeeldeLijst && <p className="muted pop-note nt-tip">{t("notities2.sjabloonTip")}</p>}
         </div>
       )}
     </Popover>

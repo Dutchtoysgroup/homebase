@@ -20,7 +20,8 @@ import { DateInput } from "@/components/DateInput";
 
 /** Rechts: de geopende notitie of taak, met velden, tekst en acties. */
 export function NotesDetail({ ui }: { ui: NotesUi }) {
-  const { nieuw, opScherm, databaseId, api, create, isTaskContext, list, searchRef, subtasks, canHaveSubtasks, addSubtask, detachSubtask, itemById, labelOptions, toggleLabel, addNewLabel, apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
+  const { nieuw, opScherm, databaseId, api, create, isTaskContext, list, searchRef, subtasks, canHaveSubtasks, addSubtask, detachSubtask, itemById, labelOptions, toggleLabel, addNewLabel, apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, magWeg, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
+  const vanLijst = selected?.viaLijst ? shared?.lijsten.find((l) => l.key === selected.viaLijst) : undefined;
   // Alleen notities: een eigen to-do (een subtaak of een to-do uit de tekst) opent in het itempaneel, niet als notitie.
   const openLink = (id: string) => {
     if (nieuw ? opScherm.some((i) => i.id === id) : itemById.has(id)) select(id);
@@ -143,8 +144,8 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                 <SquareCheckBig aria-hidden /> {srcOf(selected)?.title || "To Do"}
               </span>
             ) : selected.source === "shared" ? (
-              <span className="tt-chip-select tt-chip-static" title="Met je gedeeld: de lijst van je collega zie je niet, alleen deze notitie">
-                <Share2 aria-hidden /> {selected.tag?.name ?? "Gedeeld"}
+              <span className="tt-chip-select tt-chip-static" title={vanLijst ? undefined : "Met je gedeeld: de lijst van je collega zie je niet, alleen deze notitie"}>
+                <Share2 aria-hidden /> {vanLijst ? `${vanLijst.name} · ` : ""}{selected.tag?.name ?? "Gedeeld"}
               </span>
             ) : selected.source === "assigned" ? (
               <span className="tt-chip-select tt-chip-static" title="Toegewezen op een bord of in een gedeeld bord">
@@ -233,7 +234,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                       </button>
                     </li>
                   )}
-                  {editableOf(selected) && selected.source !== "assigned" && selected.source !== "shared" && (
+                  {editableOf(selected) && magWeg(selected) && (
                     <li>
                       <button type="button" className="danger" onClick={() => (close(), remove(selected))}>
                         <Trash2 className="inline-icon" aria-hidden /> Naar de prullenbak
@@ -241,6 +242,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                     </li>
                   )}
                   <li className="muted tt-menu-note">
+                    {selected.maker && <>{selected.zelfToegevoegd ? t("lijstDelen.makerJij") : t("lijstDelen.maker", { naam: selected.maker.name })}<br /></>}
                     Gemaakt {noteDate(selected.createdAt, { today, inZin: true })} · bewerkt {noteDate(liveTime[selected.id] ?? selected.updatedAt, { today, inZin: true })}
                   </li>
                 </ul>

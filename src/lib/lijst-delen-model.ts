@@ -1,6 +1,8 @@
 /** Hele notitielijsten delen: de vorm, zonder database, zodat het ook in de browser en in tests draait. */
 import { isGedeeldMetMij, type NoteItem } from "./notes-model";
 
+export { gedeeldeLijstKey, isGedeeldeLijst } from "./notes-model";
+
 /** Nooit volledige toegang: verwijderen en verder delen blijft bij de eigenaar van de lijst. */
 export const LIJST_LEVELS = ["read", "comment", "edit"] as const;
 export type LijstLevel = (typeof LIJST_LEVELS)[number];
@@ -11,11 +13,6 @@ export interface Ontvanger {
   name: string;
   level: LijstLevel;
 }
-
-const GEDEELD = "gedeeld:";
-/** Een lijst van een collega als keuze op het scherm Notities en in de URL (?lijst=). */
-export const gedeeldeLijstKey = (databaseId: string, optionId: string) => `${GEDEELD}${databaseId}:${optionId}`;
-export const isGedeeldeLijst = (key: string) => key.startsWith(GEDEELD);
 
 /**
  * Je eigen notitie met iedereen die meeleest: los gedeeld, en via de lijst waar hij nu in staat. In de browser berekend,

@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Clock, Folder, MoreHorizontal, NotebookText, Pin, Plus, Send, Settings2, Share2 } from "lucide-react";
+import { Fragment } from "react";
 import { WorkspaceLink } from "@/components/Preload";
 import { Rondje } from "@/components/AvatarStapel";
 import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, notitieLijsten, perCollega, persoonLijst, RECENT, ZONDER_LIJST } from "@/lib/notities-model";
@@ -22,9 +23,9 @@ export function NotitiesSide({ ui }: { ui: NotesUi }) {
 
 /** De lijsten zelf: links op een breed scherm, en in de lijstkiezer op de telefoon (NT-13). */
 export function NotitiesLijsten({ ui }: { ui: NotesUi }) {
-  const { addFolder, addList, closed, counts, deleteFolder, editable, folders, labelIcon, labelMenu, labelOptions, list, listIcon, listMenu, listProp, moveFolderTo, newList, options, opScherm, renameFolder, reorderClass, reorderProps, schemaEditable, setList, setNewList, setSound, sideItem, sound, toggleClosed } = ui;
+  const { addFolder, addList, closed, counts, deleteFolder, editable, folders, eigenRij, gedeeldeRij, labelIcon, labelMenu, labelOptions, lijsten: gedeeldeLijsten, list, listProp, moveFolderTo, newList, options, opScherm, renameFolder, reorderClass, reorderProps, schemaEditable, setList, setNewList, setSound, sideItem, sound, toggleClosed } = ui;
   const { los, mappen } = notitieLijsten(options, folders);
-  const collegas = perCollega(opScherm);
+  const collegas = perCollega(opScherm, gedeeldeLijsten);
   const naam = (s: string) => s || t("item.naamloos");
   return (
     <>
@@ -34,7 +35,17 @@ export function NotitiesLijsten({ ui }: { ui: NotesUi }) {
         {sideItem(GEDEELD_MET_MIJ, t("teller.gedeeldMetMij"), <Share2 aria-hidden className="tt-list-icon" />, counts[GEDEELD_MET_MIJ])}
         <li className="nt-collegas">
           {collegas.length ? (
-            <ul>{collegas.map((c) => sideItem(persoonLijst(c.id), c.name, <Rondje persoon={c} />, c.aantal))}</ul>
+            <ul>
+              {collegas.map((c) => {
+                const van = gedeeldeLijsten.filter((l) => l.owner.id === c.id);
+                return (
+                  <Fragment key={c.id}>
+                    {sideItem(persoonLijst(c.id), c.name, <Rondje persoon={c} />, c.aantal)}
+                    {van.length > 0 && <li><ul className="tt-folder-lists">{van.map(gedeeldeRij)}</ul></li>}
+                  </Fragment>
+                );
+              })}
+            </ul>
           ) : (
             <p className="muted tt-hint">{t("notities2.gedeeldUitleg")}</p>
           )}
@@ -42,7 +53,7 @@ export function NotitiesLijsten({ ui }: { ui: NotesUi }) {
       </ul>
       <p className="tt-side-head">{t("notities2.mijnLijsten")}</p>
       <ul>
-        {los.map((o) => sideItem(`list:${o.id}`, naam(o.name), listIcon(o), counts[`list:${o.id}`], listMenu(o)))}
+        {los.map(eigenRij)}
         {mappen.map(({ map: f, lijsten }) => {
           const key = `folder:${f.id}`;
           const open = !closed.includes(key);
@@ -68,7 +79,7 @@ export function NotitiesLijsten({ ui }: { ui: NotesUi }) {
                   </Popover>
                 )}
               </div>
-              {open && <ul className="tt-folder-lists">{lijsten.map((o) => sideItem(`list:${o.id}`, naam(o.name), listIcon(o), counts[`list:${o.id}`], listMenu(o)))}</ul>}
+              {open && <ul className="tt-folder-lists">{lijsten.map(eigenRij)}</ul>}
             </li>
           );
         })}

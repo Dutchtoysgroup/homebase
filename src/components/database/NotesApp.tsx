@@ -50,7 +50,7 @@ export function NotesApp({
   extraPreviews?: Record<string, string>;
   assigned: ListSnapshot<NoteItem>;
   /** Gedeelde notities (met jou gedeeld, en welke van je eigen items gedeeld zijn). */
-  shared: Pick<SharedSource, "items" | "mine" | "people">;
+  shared: Omit<SharedSource, "previews" | "reload">;
   showAssigned: boolean;
   /** Je eigen Notities (dan horen To Do, Kalender en toegewezen taken erbij). */
   personal: boolean;
@@ -115,8 +115,8 @@ export function NotesApp({
   // Gedeelde notities: ook van de server, mee met de toegewezen taken bijgewerkt.
   const [shared, setShared] = useState(sharedInitial);
   const [sharedPreviews, setSharedPreviews] = useState<Record<string, string>>({});
-  const applyShared = useCallback(({ items, mine, people, previews }: Awaited<ReturnType<typeof getSharedNotes>>) => {
-    setShared(prev => keepIfEqual(prev, { items, mine, people }));
+  const applyShared = useCallback(({ previews, ...rest }: Awaited<ReturnType<typeof getSharedNotes>>) => {
+    setShared(prev => keepIfEqual(prev, rest));
     setSharedPreviews(prev => keepIfEqual(prev, previews));
   }, []);
   const reloadShared = useCallback(async () => {
@@ -134,7 +134,7 @@ export function NotesApp({
     return reminders;
   }, [beginAssigned, applyShared, show]);
   const sharedSource = useMemo<SharedSource | undefined>(() =>
-    personal ? { items: shared.items, mine: shared.mine, people: shared.people, previews: { ...extraPreviews, ...sharedPreviews }, reload: reloadShared } : undefined,
+    personal ? { ...shared, previews: { ...extraPreviews, ...sharedPreviews }, reload: reloadShared } : undefined,
     [personal, shared, extraPreviews, sharedPreviews, reloadShared]);
 
   // To-do's bij een item (1.50): direct bijwerken, met Ongedaan maken; bij een fout terug naar hoe het was.

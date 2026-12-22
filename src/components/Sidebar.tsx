@@ -11,6 +11,7 @@ import type { CurrentUser } from "@/lib/access";
 import { getSidebar } from "@/lib/access";
 import { unreadCountCached } from "@/lib/notifications";
 import { gedeeldeNotitieHref } from "@/lib/gedeeld";
+import { lijstenMetMij } from "@/lib/lijst-delen";
 import { can } from "@/lib/permissions";
 import { AvatarFace } from "./Avatar";
 import { NavLink } from "./NavLink";
@@ -56,6 +57,8 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
     cookies(),
   ]);
   const stand = jar.get(ZIJBALK_COOKIE)?.value ?? "";
+  // Een hele lijst van een collega is hier één regel. Per team ingedeeld staan ze alleen in Notities.
+  const lijsten = perTeam ? [] : await lijstenMetMij(user).catch(() => []);
   const favoriteIds = data.favorites.map((f) => f.id);
   // Gedeelde pagina's die geen bord zijn; gedeelde borden staan op Borden.
   const sharedPages = data.sharedWithMe.filter((p) => !p.board && !p.dashboard);
@@ -165,9 +168,14 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         </div>
       )}
 
-      {!perTeam && sharedPages.length > 0 && (
+      {!perTeam && sharedPages.length + lijsten.length > 0 && (
         <section className="side-section">
           <h4>Gedeeld met mij</h4>
+          {lijsten.map((l) => (
+            <NavLink key={l.key} href={`/notities?lijst=${encodeURIComponent(l.key)}`}>
+              <NotebookText className="icon" aria-hidden /> <span title={t("lijstDelen.regel", { lijst: l.name, naam: l.owner.name })}>{l.name}</span>
+            </NavLink>
+          ))}
           {sharedPages.map((p) => (
             // Een gedeelde notitie of to-do opent in Notities & taken (als pagina kan daar via ⋯).
             <NavLink key={p.id} href={p.note ? gedeeldeNotitieHref(p.id) : `/p/${p.id}`}>

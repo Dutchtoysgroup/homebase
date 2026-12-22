@@ -789,6 +789,53 @@ export async function unsharePageAction(pageId: string, userId: string) {
   });
 }
 
+// --- Hele notitielijsten delen (Labs-flag lijsten-delen) -----------------------------------------
+
+const lijstId = z.string().min(1).max(40);
+const lijstKey = z.string().min(1).max(100);
+const ontvanger = z.union([z.object({ userId: z.uuid() }), z.object({ spaceId: z.uuid() })]);
+
+export async function lijstDelingAction(optionId: string) {
+  const user = await requireUser();
+  return commentAction(async () => ({ sharing: await (await import("@/lib/lijst-delen")).lijstDeling(user, lijstId.parse(optionId)) }));
+}
+
+/** Een lijst delen met een collega of team, of het niveau aanpassen; geeft de nieuwe stand terug. */
+export async function deelLijstAction(optionId: string, met: { userId: string } | { spaceId: string }, level: string) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const lib = await import("@/lib/lijst-delen");
+    const lijst = lijstId.parse(optionId);
+    await lib.deelLijst(user, lijst, ontvanger.parse(met), grantLevel.parse(level));
+    return { sharing: await lib.lijstDeling(user, lijst) };
+  });
+}
+
+export async function stopLijstDelenAction(optionId: string, met: { userId: string } | { spaceId: string }) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const lib = await import("@/lib/lijst-delen");
+    const lijst = lijstId.parse(optionId);
+    await lib.stopLijstDelen(user, lijst, ontvanger.parse(met));
+    return { sharing: await lib.lijstDeling(user, lijst) };
+  });
+}
+
+/** Een notitie in de lijst van een collega zetten; met een vast sjabloon komen de koppen er meteen in. */
+export async function voegToeAanLijstAction(key: string, title: string, template?: string) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const { isNotitieSjabloon, notitieUitSjabloon } = await import("@/lib/notities-model");
+    const { sjabloonTitel } = await import("@/lib/notes");
+    const sjabloon = template && isNotitieSjabloon(template) ? template : null;
+    const row = await (await import("@/lib/lijst-delen")).voegToeAanLijst(user, lijstKey.parse(key), {
+      title: z.string().max(300).parse(title) || (sjabloon ? sjabloonTitel(sjabloon) : ""),
+      markdown: sjabloon ? notitieUitSjabloon(sjabloon, "").markdown : undefined,
+    });
+    return { id: row.id };
+  });
+}
+
 // --- Databases (R30–R34) ---------------------------------------------------------------------
 
 const dbTemplate = z.enum(DB_TEMPLATES);

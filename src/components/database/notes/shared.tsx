@@ -7,6 +7,8 @@ import { DONE_PROPERTY_NAME, DUE_PROPERTY_NAME, type ListView, type NoteItem, ty
 import type { DatabaseApi } from "../useDatabase";
 import { formatDay } from "@/lib/datum";
 import type { NotesPrefs } from "@/lib/ui-prefs";
+import type { GedeeldeLijst } from "@/lib/lijst-delen";
+import type { Ontvanger } from "@/lib/lijst-delen-model";
 
 /** Gedeeld door TickTickView en zijn delen: types, vaste waarden, kleine hulpjes en de verstelbare kolommen. */
 
@@ -90,6 +92,10 @@ export interface SharedSource {
   mine: Record<string, string[]>;
   /** Dezelfde mensen als `mine`, met id voor de foto. */
   people?: Record<string, { id: string | null; name: string }[]>;
+  /** Hele lijsten die collega's met jou delen, je eigen gedeelde lijsten (per optie-id, met wie) en wie er in jouw lijst iets toevoegde. */
+  lijsten: GedeeldeLijst[];
+  mijnLijsten: Record<string, Ontvanger[]>;
+  makers: Record<string, { id: string; name: string }>;
   previews?: Record<string, string>;
   reload: () => Promise<void> | void;
 }

@@ -59,7 +59,7 @@ describe("labAan en parseLabs (puur)", () => {
   });
 
   it("kent deze functies, in deze volgorde", () => {
-    expect(LAB_FLAGS).toEqual(["inbox-naar-nul", "alleen-notities", "zijbalk-per-team", "dagstart", "een-regel", "mobiel-duim"]);
+    expect(LAB_FLAGS).toEqual(["inbox-naar-nul", "alleen-notities", "zijbalk-per-team", "dagstart", "een-regel", "mobiel-duim", "lijsten-delen"]);
   });
 
   it("zet aan-staande flags in de feedback, en niets als er geen zijn", () => {

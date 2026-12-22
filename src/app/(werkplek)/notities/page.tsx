@@ -11,7 +11,7 @@ import { notitieLijst, oudeLijstIngang, todoInMijnWerk } from "@/lib/notities-mo
 import { listSnapshot } from "@/lib/list-snapshot";
 import { packBoard } from "@/lib/board-transfer";
 import { nieuwAccount } from "@/lib/nieuw-account";
-import { assignedItems, notesDatabaseFor, sharedNotes, todoItemLinks } from "@/lib/notes";
+import { assignedItems, GEEN_GEDEELD, notesDatabaseFor, sharedNotes, todoItemLinks } from "@/lib/notes";
 import { personalDatabases } from "@/lib/personal";
 import { remindersFor } from "@/lib/reminders";
 import { t } from "@/lib/teksten";
@@ -25,7 +25,7 @@ export async function generateMetadata() {
 }
 
 const UUID = /^[0-9a-f-]{36}$/i;
-const LIST = /^(all|today|week|inbox|pinned|assigned|shared|done|todo|calendar|recent|shared-with-me|shared-by-me|person:[0-9a-f-]{36}|(list|folder|label):[A-Za-z0-9_-]{1,40})$/;
+const LIST = /^(all|today|week|inbox|pinned|assigned|shared|done|todo|calendar|recent|shared-with-me|shared-by-me|person:[0-9a-f-]{36}|gedeeld:[0-9a-f-]{36}:[A-Za-z0-9_-]{1,40}|(list|folder|label):[A-Za-z0-9_-]{1,40})$/;
 
 /**
  * Notities & taken: je ene plek voor notities en taken, in de stijl van TickTick. Standaard je eigen Notities, met
@@ -61,7 +61,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     personal?.calendar ? getDatabase(user, personal.calendar, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
     personal?.showAssigned ? assignedItems(user, personal).catch(() => []) : [],
     // Gedeelde notities (slimme lijst Gedeeld): alleen bij je eigen Notities.
-    gevonden ? sharedNotes(user, gevonden).catch(() => ({ items: [], mine: {} })) : { items: [], mine: {} },
+    gevonden ? sharedNotes(user, gevonden).catch(() => GEEN_GEDEELD) : GEEN_GEDEELD,
     // To-do's bij een item (1.50): alleen bij je eigen Notities.
     personal ? todoItemLinks(user).catch(() => ({})) : {},
     remindersFor(user.id).then((byId) => ({ byId, loadedAt: Date.now() }), () => undefined),

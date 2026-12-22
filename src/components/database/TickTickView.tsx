@@ -34,7 +34,7 @@ export { noteDate } from "./notes/shared";
 export function TickTickView(props: NotesProps) {
   const ui = useNotesController(props);
   if (ui.mode === "widget") return <NotesWidget ui={ui} />;
-  const { nieuw, closeMenu, datesFor, editable, editableOf, layout, listProp, menu, menuItem, mode, moveToList, options, pinProp, remove, rootRef, router, schemaEditable, selected, setDue, setPriority, sideOpen, startFocusOn, today, toggleDone, togglePin, wide } = ui;
+  const { nieuw, magWeg, closeMenu, datesFor, editable, editableOf, layout, listProp, menu, menuItem, mode, moveToList, options, pinProp, remove, rootRef, router, schemaEditable, selected, setDue, setPriority, sideOpen, startFocusOn, today, toggleDone, togglePin, wide } = ui;
   return (
     <div
       ref={rootRef}
@@ -62,7 +62,7 @@ export function TickTickView(props: NotesProps) {
             priority: menuItem.source !== "assigned" && menuItem.source !== "shared",
             pin: menuItem.source === "notes" && editable && Boolean(pinProp || schemaEditable),
             lists: menuItem.source === "notes" && listProp ? (nieuw ? options.filter((o) => listKind(o) === "note") : options) : null,
-            remove: menuItem.source !== "assigned" && menuItem.source !== "shared",
+            remove: magWeg(menuItem),
             focus: menuItem.kind === "task" && !menuItem.done,
           }}
           actions={{

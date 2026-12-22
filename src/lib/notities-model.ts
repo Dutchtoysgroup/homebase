@@ -4,7 +4,7 @@
  * (notes-model.ts); hier staat alleen wat je ervan ziet, hoe het in groepjes staat en waar oude ingangen heen gaan.
  */
 import type { Option } from "./db-model";
-import { isDoorMijGedeeld, listKind, type NoteItem } from "./notes-model";
+import { isDoorMijGedeeld, isGedeeldeLijst, listKind, type NoteItem } from "./notes-model";
 import { t, type TekstKey } from "./teksten";
 
 export const RECENT = "recent";
@@ -16,7 +16,7 @@ export const persoonLijst = (userId: string) => PERSOON + userId;
 
 /** Welke lijsten dit scherm kent (naast list:, folder: en label:). */
 export const isNotitieLijst = (key: string) =>
-  [RECENT, ZONDER_LIJST, "pinned", GEDEELD_MET_MIJ, DOOR_MIJ_GEDEELD].includes(key) || /^(list|folder|label|person):/.test(key);
+  [RECENT, ZONDER_LIJST, "pinned", GEDEELD_MET_MIJ, DOOR_MIJ_GEDEELD].includes(key) || /^(list|folder|label|person|gedeeld):/.test(key);
 
 /** Een lijst uit de URL of van het oude scherm, in de namen van dit scherm. Onbekend: Recent. */
 export function notitieLijst(key: string | null | undefined): string {
@@ -38,6 +38,7 @@ export function notitiesIn(items: NoteItem[], key: string, folderLists: (folderI
   if (key === GEDEELD_MET_MIJ) return items.filter((i) => i.source === "shared");
   if (key === DOOR_MIJ_GEDEELD) return items.filter(isDoorMijGedeeld);
   if (key.startsWith(PERSOON)) return items.filter((i) => i.source === "shared" && i.owner?.id === key.slice(PERSOON.length));
+  if (isGedeeldeLijst(key)) return items.filter((i) => i.viaLijst === key);
   if (key.startsWith("label:")) return items.filter((i) => i.labels?.includes(key.slice(6)));
   if (key.startsWith("list:")) return items.filter((i) => i.source === "notes" && i.listId === key.slice(5));
   if (key.startsWith("folder:")) {
@@ -56,9 +57,12 @@ export interface Collega {
   laatst: string;
 }
 
-/** Gedeeld met mij, per collega; wie het laatst iets deelde of wijzigde, staat bovenaan. */
-export function perCollega(items: NoteItem[]): Collega[] {
-  const out = new Map<string, Collega>();
+/**
+ * Gedeeld met mij, per collega; wie het laatst iets deelde of wijzigde, staat bovenaan. Wie een lijst met je deelt waar
+ * nog niets in staat, hoort er ook bij: anders vind je die lijst niet.
+ */
+export function perCollega(items: NoteItem[], lijsten: { owner: { id: string; name: string } }[] = []): Collega[] {
+  const out = new Map<string, Collega>(lijsten.map(({ owner }) => [owner.id, { ...owner, aantal: 0, laatst: "" }]));
   for (const i of items) {
     if (i.source !== "shared" || !i.owner) continue;
     const c = out.get(i.owner.id) ?? { ...i.owner, aantal: 0, laatst: "" };
@@ -77,6 +81,7 @@ export function notitieTellers(items: NoteItem[], options: Pick<Option, "id" | "
   for (const i of items) {
     if (i.source === "shared") {
       if (!i.done) add(GEDEELD_MET_MIJ);
+      if (!i.done && i.viaLijst) add(i.viaLijst);
       continue;
     }
     if (i.pinned) add("pinned");

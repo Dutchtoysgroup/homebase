@@ -56,6 +56,10 @@ export const CALENDAR_LIST = "calendar";
 export const ASSIGNED_LIST = "assigned";
 /** Notities en to-do's die met jou gedeeld zijn, en die jij zelf hebt gedeeld. */
 export const SHARED_LIST = "shared";
+const GEDEELDE_LIJST = "gedeeld:";
+/** Een hele lijst van een collega (src/lib/lijst-delen.ts) als keuze op het scherm Notities en in de URL (?lijst=). */
+export const gedeeldeLijstKey = (databaseId: string, optionId: string) => `${GEDEELDE_LIJST}${databaseId}:${optionId}`;
+export const isGedeeldeLijst = (key: string) => key.startsWith(GEDEELDE_LIJST);
 
 export type ItemKind = "note" | "task";
 /**
@@ -309,6 +313,7 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
   }
   if (key.startsWith("label:")) return items.filter((i) => open(i) && Boolean(i.labels?.includes(key.slice(6))));
   if (key.startsWith("list:")) return items.filter((i) => i.listId === key.slice(5));
+  if (isGedeeldeLijst(key)) return items.filter((i) => i.viaLijst === key && open(i));
   if (key.startsWith("folder:")) {
     const lists = new Set(folderLists(key.slice(7)));
     return items.filter((i) => i.listId !== null && lists.has(i.listId) && open(i));

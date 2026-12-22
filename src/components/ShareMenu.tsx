@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { Share2, UsersRound } from "lucide-react";
-import { pageSharingAction, shareTeamAction, sharePageAction, unshareTeamAction, unsharePageAction } from "@/app/actions";
+import { deelLijstAction, lijstDelingAction, pageSharingAction, shareTeamAction, sharePageAction, stopLijstDelenAction, unshareTeamAction, unsharePageAction } from "@/app/actions";
 import type { PageSharing } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
+import { LIJST_LEVELS } from "@/lib/lijst-delen-model";
 import { Popover } from "@/components/database/Popover";
 import { AvatarFace } from "@/components/Avatar";
 import { showToast } from "@/components/Toast";
@@ -13,7 +14,34 @@ import { t, type TekstKey } from "@/lib/teksten";
 const GRANT_LEVELS = ["read", "comment", "edit", "full"] as const;
 type GrantLevel = (typeof GRANT_LEVELS)[number];
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
-export const shareCount = (s: Pick<PageSharing, "grants" | "teamGrants">) => s.grants.length + s.teamGrants.length;
+/** Met hoeveel collega's en teams, los en via de lijst waar een notitie in staat (wie allebei is, telt één keer). */
+export const shareCount = (s: Pick<PageSharing, "grants" | "teamGrants" | "viaLijst">) =>
+  s.grants.length + s.teamGrants.length
+  + (s.viaLijst?.people ?? []).filter((p) => (p.id ? !s.grants.some((g) => g.userId === p.id) : !s.teamGrants.some((g) => `Team ${g.name}` === p.name))).length;
+
+type Stand = Awaited<ReturnType<typeof pageSharingAction>>;
+interface DeelDoel {
+  stand: () => Promise<Stand>;
+  persoon: (userId: string, level: GrantLevel) => Promise<Stand>;
+  team: (spaceId: string, level: GrantLevel) => Promise<Stand>;
+  stopPersoon: (userId: string) => Promise<Stand>;
+  stopTeam: (spaceId: string) => Promise<Stand>;
+}
+/** Wat je deelt: een pagina, bord of notitie, of een hele lijst uit je Notities. */
+const vanPagina = (id: string): DeelDoel => ({
+  stand: () => pageSharingAction(id),
+  persoon: (userId: string, level: GrantLevel) => sharePageAction(id, userId, level),
+  team: (spaceId: string, level: GrantLevel) => shareTeamAction(id, spaceId, level),
+  stopPersoon: (userId: string) => unsharePageAction(id, userId),
+  stopTeam: (spaceId: string) => unshareTeamAction(id, spaceId),
+});
+const vanLijst = (id: string): DeelDoel => ({
+  stand: () => lijstDelingAction(id),
+  persoon: (userId, level) => deelLijstAction(id, { userId }, level),
+  team: (spaceId, level) => deelLijstAction(id, { spaceId }, level),
+  stopPersoon: (userId) => stopLijstDelenAction(id, { userId }),
+  stopTeam: (spaceId) => stopLijstDelenAction(id, { spaceId }),
+});
 
 /** Haal de keuzelijst met collega's en teams alleen op als de gebruiker het paneel opent. */
 export function PageSharePanel({ pageId, count }: { pageId: string; count: number }) {
@@ -78,7 +106,9 @@ export function SharePanel({
   intro,
   empty = t("delen.niemand"),
   notitie = false,
+  lijst,
 }: {
+  /** De pagina, of bij `lijst` het id van de lijst. */
   pageId: string;
   onCount?: (n: number) => void;
   onChange?: () => void;
@@ -87,13 +117,17 @@ export function SharePanel({
   /** Tekst als er nog met niemand gedeeld is. */
   empty?: string;
   notitie?: boolean;
+  /** Een hele lijst uit je Notities (src/lib/lijst-delen.ts): de naam. Zonder volledige toegang, en met eigen teksten. */
+  lijst?: string;
 }) {
+  const doel = lijst === undefined ? vanPagina(pageId) : vanLijst(pageId);
+  const levels = lijst === undefined ? GRANT_LEVELS : LIJST_LEVELS;
   const [sharing, setSharing] = useState<PageSharing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
 
-  const apply = (r: Awaited<ReturnType<typeof pageSharingAction>>) => {
+  const apply = (r: Stand) => {
     if (!r.ok) {
       setError(r.error);
       return false;
@@ -106,7 +140,7 @@ export function SharePanel({
 
   useEffect(() => {
     let live = true;
-    void pageSharingAction(pageId).then(
+    void doel.stand().then(
       (r) => live && apply(r),
       () => { if (live) setError(t("delen.ladenFout")); },
     );
@@ -116,13 +150,13 @@ export function SharePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageId, retry]);
 
-  const run = async (action: () => ReturnType<typeof pageSharingAction | typeof sharePageAction>, message: string | ((plek: string) => string), success = true) => {
+  const run = async (action: () => Promise<Stand>, message: string | ((plek: string) => string), success = true) => {
     if (busy) return;
     setBusy(true);
     try {
       const r = await action();
       if (apply(r)) {
-        showToast(typeof message === "string" ? message : message(r.ok && "plek" in r && r.plek ? r.plek : t("teller.gedeeldMetMij")), success ? { success: true } : undefined);
+        showToast(typeof message === "string" ? message : message(r.ok && "plek" in r && typeof r.plek === "string" ? r.plek : t("teller.gedeeldMetMij")), success ? { success: true } : undefined);
         onChange?.();
       }
     } catch {
@@ -137,10 +171,10 @@ export function SharePanel({
     const [kind, id] = value.split(":") as ["team" | "user", string];
     if (kind === "team") {
       const name = sharing.teams.find((x) => x.id === id)?.name ?? "";
-      void run(() => shareTeamAction(pageId, id, "edit"), notitie ? (plek) => t("delen2.teamZiet", { naam: name, plek }) : t("delen.gedeeldTeam", { naam: name }));
+      void run(() => doel.team(id, "edit"), lijst !== undefined ? t("lijstDelen.teamZiet", { naam: name, lijst }) : notitie ? (plek) => t("delen2.teamZiet", { naam: name, plek }) : t("delen.gedeeldTeam", { naam: name }));
     } else {
       const name = sharing.colleagues.find((x) => x.id === id)?.name ?? "";
-      void run(() => sharePageAction(pageId, id, "edit"), notitie ? (plek) => t("delen2.ziet", { naam: name.split(/\s+/)[0]!, plek }) : t("delen.gedeeld", { naam: name }));
+      void run(() => doel.persoon(id, "edit"), lijst !== undefined ? t("lijstDelen.ziet", { naam: name.split(/\s+/)[0]!, lijst }) : notitie ? (plek) => t("delen2.ziet", { naam: name.split(/\s+/)[0]!, plek }) : t("delen.gedeeld", { naam: name }));
     }
   };
 
@@ -153,6 +187,8 @@ export function SharePanel({
   if (!sharing) return <p className="muted pop-note">{t("delen.laden")}</p>;
   const nothing = !sharing.grants.length && !sharing.teamGrants.length;
   const choices = sharing.teams.length + sharing.colleagues.length;
+  const kies = lijst === undefined ? "delen.kies" : "lijstDelen.kies";
+  const gegeven = [...sharing.grants, ...sharing.teamGrants].map((g) => g.level);
   return (
     <div className="pop-form mb-share">
       {intro && <p className="muted pop-note">{intro}</p>}
@@ -160,12 +196,12 @@ export function SharePanel({
       {choices > 0 ? (
         <select
           className="mb-share-pick"
-          aria-label={t("delen.kies")}
+          aria-label={t(kies)}
           value=""
           disabled={busy}
           onChange={(e) => pick(e.target.value)}
         >
-          <option value="">{t("delen.kies")}</option>
+          <option value="">{t(kies)}</option>
           {sharing.teams.length > 0 && (
             <optgroup label={t("delen.teams")}>
               {sharing.teams.map((x) => <option key={x.id} value={`team:${x.id}`}>{x.icon ? `${x.icon} ` : ""}{x.name}</option>)}
@@ -180,8 +216,10 @@ export function SharePanel({
       ) : (
         <p className="muted pop-note">{t("delen.alleCollegas")}</p>
       )}
-      {nothing ? <p className="muted pop-note">{empty}</p> : !notitie && <p className="muted pop-note small">{t("delen.snel")}</p>}
-      {notitie && <p className="muted pop-note small">{t(betekenis([...sharing.grants, ...sharing.teamGrants].map((g) => g.level)))} {t("delen2.toewijzen")}</p>}
+      {sharing.viaLijst && <p className="pop-note share-via"><Share2 className="inline-icon" aria-hidden /> {t("lijstDelen.viaLijst", { lijst: sharing.viaLijst.name, namen: sharing.viaLijst.people.map((p) => p.name).join(", ") })}</p>}
+      {nothing ? !sharing.viaLijst && <p className="muted pop-note">{empty}</p> : !notitie && lijst === undefined && <p className="muted pop-note small">{t("delen.snel")}</p>}
+      {notitie && <p className="muted pop-note small">{t(betekenis(gegeven))} {t("delen2.toewijzen")}</p>}
+      {lijst !== undefined && <p className="muted pop-note small">{t(betekenisLijst(gegeven))}</p>}
       {sharing.teamGrants.map((g) => (
         <ShareRow
           key={g.spaceId}
@@ -189,9 +227,10 @@ export function SharePanel({
           name={g.name}
           sub={t("delen.teamLabel")}
           level={g.level}
+          levels={levels}
           busy={busy}
-          onLevel={(l) => void run(() => shareTeamAction(pageId, g.spaceId, l), t("delen.niveauGewijzigd", { naam: g.name, niveau: LEVEL_LABELS[l] }))}
-          onStop={() => void run(() => unshareTeamAction(pageId, g.spaceId), t("delen.gestopt", { naam: g.name }), false)}
+          onLevel={(l) => void run(() => doel.team(g.spaceId, l), t("delen.niveauGewijzigd", { naam: g.name, niveau: LEVEL_LABELS[l] }))}
+          onStop={() => void run(() => doel.stopTeam(g.spaceId), t("delen.gestopt", { naam: g.name }), false)}
         />
       ))}
       {sharing.grants.map((g) => (
@@ -200,9 +239,10 @@ export function SharePanel({
           avatar={<span className="mb-avatar small" aria-hidden><AvatarFace userId={g.userId}>{initials(g.name)}</AvatarFace></span>}
           name={g.name}
           level={g.level}
+          levels={levels}
           busy={busy}
-          onLevel={(l) => void run(() => sharePageAction(pageId, g.userId, l), t("delen.niveauGewijzigd", { naam: g.name, niveau: LEVEL_LABELS[l] }))}
-          onStop={() => void run(() => unsharePageAction(pageId, g.userId), t("delen.gestopt", { naam: g.name }), false)}
+          onLevel={(l) => void run(() => doel.persoon(g.userId, l), t("delen.niveauGewijzigd", { naam: g.name, niveau: LEVEL_LABELS[l] }))}
+          onStop={() => void run(() => doel.stopPersoon(g.userId), t("delen.gestopt", { naam: g.name }), false)}
         />
       ))}
     </div>
@@ -216,11 +256,18 @@ function betekenis(levels: GrantLevel[]): TekstKey {
   return ({ read: "delen2.lezen", comment: "delen2.reageren", edit: "delen2.schrijven", full: "delen2.volledig" } as const)[eerste];
 }
 
-function ShareRow({ avatar, name, sub, level, busy, onLevel, onStop }: {
+/** Hetzelfde voor een hele lijst: daar mag je bij bewerken ook zelf notities toevoegen. */
+function betekenisLijst(levels: GrantLevel[]): TekstKey {
+  const k = betekenis(levels);
+  return k === "delen2.lezen" ? "lijstDelen.lezen" : k === "delen2.reageren" ? "lijstDelen.reageren" : k === "delen2.schrijven" ? "lijstDelen.schrijven" : k;
+}
+
+function ShareRow({ avatar, name, sub, level, levels, busy, onLevel, onStop }: {
   avatar: React.ReactNode;
   name: string;
   sub?: string;
   level: GrantLevel;
+  levels: readonly GrantLevel[];
   busy: boolean;
   onLevel: (l: GrantLevel) => void;
   onStop: () => void;
@@ -230,7 +277,7 @@ function ShareRow({ avatar, name, sub, level, busy, onLevel, onStop }: {
       {avatar}
       <span className="mb-share-name">{name}{sub && <span className="muted"> · {sub}</span>}</span>
       <select aria-label={t("delen.niveau", { naam: name })} value={level} disabled={busy} onChange={(e) => onLevel(e.target.value as GrantLevel)}>
-        {GRANT_LEVELS.map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
+        {levels.map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
       </select>
       <button type="button" className="btn ghost small" disabled={busy} onClick={onStop}>{t("delen.stop")}</button>
     </div>

@@ -11,21 +11,22 @@ import type { NotesUi } from "./useNotesController";
 
 /** De zijbalk: slimme lijsten, je lijsten en mappen, en slepen naar een lijst. */
 export function NotesSide({ ui }: { ui: NotesUi }) {
-  const { labelOptions, labelMenu, labelIcon, addFolder, addList, assigned, closed, counts, deleteFolder, editable, folders, list, listIcon, listMenu, listProp, looseLists, moveFolderTo, newList, newListRef, options, renameFolder, reorderClass, reorderProps, schemaEditable, setList, setNewList, setSound, sideItem, sound, sources, toggleClosed } = ui;
+  const { labelOptions, labelMenu, labelIcon, addFolder, addList, assigned, closed, counts, deleteFolder, editable, folders, list, listProp, eigenRij, gedeeldeRij, lijsten, looseLists, moveFolderTo, newList, newListRef, options, renameFolder, reorderClass, reorderProps, schemaEditable, setList, setNewList, setSound, sideItem, sound, sources, toggleClosed } = ui;
   return (
     <nav className="tt-side" aria-label={t("notities.lijsten")}>
       <h2 className="tt-side-title">{t("notities.titel")}</h2>
       <ul>
         {/* Gedeeld verschijnt pas als er iets gedeeld is (of als je er net in staat). */}
-        {SMART_LISTS.filter((s) => s.key !== "done" && (s.key !== "assigned" || assigned?.show) && (s.key !== "shared" || counts.shared > 0 || list === "shared")).map((s) => {
+        {SMART_LISTS.filter((s) => s.key !== "done" && (s.key !== "assigned" || assigned?.show) && (s.key !== "shared" || counts.shared > 0 || lijsten.length > 0 || list === "shared")).map((s) => {
           const Icon = SMART_ICONS[s.key];
           return sideItem(s.key, s.label, <Icon aria-hidden className="tt-list-icon" />, counts[s.key]);
         })}
+        {lijsten.map(gedeeldeRij)}
       </ul>
       <p className="tt-side-head">{t("notities.lijsten")}</p>
       <ul>
         {sources.map((x) => sideItem(x.listId, x.title, x.listId === CALENDAR_LIST ? <CalendarDays aria-hidden className="tt-list-icon" /> : <SquareCheckBig aria-hidden className="tt-list-icon" />, counts[x.listId]))}
-        {looseLists.map((o) => sideItem(`list:${o.id}`, o.name || "Naamloos", listIcon(o), counts[`list:${o.id}`], listMenu(o)))}
+        {looseLists.map(eigenRij)}
         {folders.map((f, n) => {
           const open = !closed.includes(`folder:${f.id}`);
           const inFolder = options.filter((o) => o.folder === f.id);
@@ -59,7 +60,7 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
                   </Popover>
                 )}
               </div>
-              {open && <ul className="tt-folder-lists">{inFolder.map((o) => sideItem(`list:${o.id}`, o.name || "Naamloos", listIcon(o), counts[`list:${o.id}`], listMenu(o)))}</ul>}
+              {open && <ul className="tt-folder-lists">{inFolder.map(eigenRij)}</ul>}
             </li>
           );
         })}

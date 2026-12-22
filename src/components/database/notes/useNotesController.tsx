@@ -3,14 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
-import { Columns3, CalendarDays, List as ListIcon, MoreHorizontal, SquareCheckBig } from "lucide-react";
+import { Columns3, CalendarDays, List as ListIcon, MoreHorizontal, Share2, SquareCheckBig } from "lucide-react";
 import { addDays, firstOfType, newId, noteListProperty, notesViewOf, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
-import { isGedeeldMetMij, LABELS_PROPERTY_NAME, noteLabelsProperty, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, notitieOpties, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, SHARED_LIST, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
+import { isGedeeldeLijst, isGedeeldMetMij, LABELS_PROPERTY_NAME, noteLabelsProperty, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, notitieOpties, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, SHARED_LIST, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
 import { parseLine, type Regel } from "@/lib/invoer-model";
 import { dagTekst } from "@/lib/invoer-tekst";
 import { extractText } from "@/lib/yjs-text";
 import type { PageLink } from "@/lib/page-links";
-import { completeNoteTask, myRemindersAction, openNote, setReminderAction, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
+import { completeNoteTask, deleteDatabaseRow, myRemindersAction, openNote, restoreDatabaseRow, setReminderAction, undoCompleteNoteTask, updateAssignedTask, voegToeAanLijstAction } from "@/app/actions";
+import { metLijst, verschilInLezers } from "@/lib/lijst-delen-model";
 import { playSound, soundsEnabled, unlockAudio } from "@/lib/sounds";
 import { setFocusTaskAction, startFocusAction } from "@/app/focus-actions";
 import { isRunning } from "@/lib/focus-model";
@@ -20,7 +21,8 @@ import { showToast } from "@/components/Toast";
 import { rememberUndo, showUndoToast, undoAndTell } from "@/components/UndoLayer";
 import { combineSteps, type UndoStep } from "@/lib/undo-model";
 import { Popover } from "../Popover";
-import { DRAG, LabelIcon, LabelMenu, ListMenu, reminderLabel } from "../notes-parts";
+import { DRAG, LabelIcon, LabelMenu, reminderLabel } from "../notes-parts";
+import { LijstMenu } from "./LijstDelen";
 import { t } from "@/lib/teksten";
 import { isTeLaat, vandaagNl } from "@/lib/te-laat";
 import { NOTES_COOKIE, serializeNotesPrefs, writeUiCookie } from "@/lib/ui-prefs";
@@ -38,10 +40,11 @@ import { useCommando, useToetsScope } from "@/components/Toetsen";
 type OpenedNote = CachedNote & { links?: PageLink[] };
 const isShared = (i: NoteItem | null | undefined) => i?.source === "shared" || Boolean(i?.sharedWith?.length);
 const previewOf = (doc: Y.Doc) => extractText(doc).replace(/\s+/g, " ").trim().slice(0, PREVIEW);
+const namenlijst = new Intl.ListFormat("nl", { type: "conjunction" });
 const titleOrder = new Intl.Collator("nl", { sensitivity: "base" });
 /** Een onthouden lijst; van vóór 1.25 heette Postvak In "none" en hadden lijsten geen voorvoegsel. */
 function knownList(list: string) {
-  const known = /^(list|folder|label):/.test(list) || SMART_LISTS.some((x) => x.key === list) || list === TODO_LIST || list === CALENDAR_LIST;
+  const known = /^(list|folder|label|gedeeld):/.test(list) || SMART_LISTS.some((x) => x.key === list) || list === TODO_LIST || list === CALENDAR_LIST;
   return list === "none" ? "inbox" : known ? list : `list:${list}`;
 }
 const sortsOf = (sorts: Record<string, string> | undefined): Record<string, Sort> =>
@@ -118,11 +121,17 @@ export function useNotesController(props: NotesProps) {
 
   const opslagKey = KEY(databaseId) + (nieuw ? ":alleen-notities" : "");
   // --- Onthouden (per database, in deze browser) -------------------------------------------------------------
+  const beginLijst = useRef(list);
+  const gelezen = useRef<string | null>(null);
   useEffect(() => {
+    // Eén keer per database: anders zet een tweede ronde (React in ontwikkeling) de lijst terug die je net koos.
+    if (gelezen.current === `${databaseId}:${mode}`) return;
+    gelezen.current = `${databaseId}:${mode}`;
     const s = readStored(opslagKey);
     // Met een cookie stond alles al goed; zonder (eerste keer, of in een pagina) nog uit deze browser.
     if (!prefs) {
-      if (s.list && !initialList) setList(nieuw ? notitieLijst(s.list) : knownList(s.list));
+      // Klikte je al op een lijst terwijl het scherm nog laadde, dan gaat die voor.
+      if (s.list && !initialList) setList((nu) => (nu !== beginLijst.current ? nu : nieuw ? notitieLijst(s.list!) : knownList(s.list!)));
       if (s.sorts) setSorts(sortsOf(s.sorts));
       if (s.side === false) setSideOpen(false);
       if (s.views) setViews(s.views);
@@ -215,7 +224,12 @@ export function useNotesController(props: NotesProps) {
         ...sources.flatMap((x) => todoItems(x.schema, x.rows, x.listId, x.databaseId)),
         ...(assigned?.show ? assigned.items : []),
         ...(shared?.items ?? []),
-      ].map((i) => ({ ...i, reminder: reminders[i.id] ?? null, ...(shared?.mine[i.id] ? { sharedWith: shared.mine[i.id], sharedPeople: shared.people?.[i.id] } : {}) })),
+      ].map((i) => metLijst({
+        ...i,
+        reminder: reminders[i.id] ?? null,
+        ...(shared?.mine[i.id] ? { sharedWith: shared.mine[i.id], sharedPeople: shared.people?.[i.id] } : {}),
+        ...(i.source === "notes" && shared?.makers[i.id] ? { maker: shared.makers[i.id] } : {}),
+      }, shared?.mijnLijsten)),
     [schema, view, rows, sources, assigned, shared, reminders],
   );
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
@@ -248,12 +262,37 @@ export function useNotesController(props: NotesProps) {
     // Alleen notities: een onthouden lijst die weg is, of nu een takenlijst.
     if (nieuw && ((list.startsWith("list:") && (!currentOption || listKind(currentOption) === "task")) || (list.startsWith("folder:") && !folders.some((f) => f.id === list.slice(7))))) setList(RECENT);
   }, [nieuw, list, currentOption, folders]);
+  // Hele lijsten van collega's (Labs lijsten-delen): als keuze, met hoeveel er open staat.
+  const lijsten = useMemo(() => {
+    const aantal = new Map<string, number>();
+    for (const i of items) if (i.viaLijst && !i.done) aantal.set(i.viaLijst, (aantal.get(i.viaLijst) ?? 0) + 1);
+    return (shared?.lijsten ?? []).map((l) => ({ ...l, aantal: aantal.get(l.key) ?? 0 }));
+  }, [shared?.lijsten, items]);
+  const gedeeldeLijst = isGedeeldeLijst(list) ? lijsten.find((l) => l.key === list) : undefined;
+  useEffect(() => {
+    // Delen is gestopt (of de lijst is weg) terwijl hij open stond, of een oude link: zeg het, en ga naar wat er wel is.
+    if (!isGedeeldeLijst(list) || gedeeldeLijst) return;
+    setList(!shared ? startLijst : nieuw ? GEDEELD_MET_MIJ : SHARED_LIST);
+    if (shared) showToast(t("lijstDelen.wegOfTaken"));
+  }, [list, gedeeldeLijst, shared, nieuw, startLijst]);
+  // Een notitie van een collega die weg is terwijl je hem open had: niet stil sluiten.
+  const opengehad = useRef<NoteItem | null>(null);
+  const zelfWeg = useRef(new Set<string>());
+  useEffect(() => {
+    const nu = selectedId ? itemById.get(selectedId) : undefined;
+    const was = opengehad.current;
+    if (!nu && was && was.id === selectedId && was.source === "shared" && !zelfWeg.current.has(was.id)) {
+      select(null);
+      showToast(t("lijstDelen.notitieWeg", { titel: was.title || t("item.naamloos"), naam: was.owner?.name ?? "" }));
+    }
+    opengehad.current = nu ?? null;
+  }, [selectedId, itemById, select]);
   const isStatusList = list === TODO_LIST || list === CALENDAR_LIST;
   const isTaskContext = isStatusList || list === ASSIGNED_LIST || list === "today" || list === "week" || (Boolean(currentOption) && listKind(currentOption) === "task");
   const singleList = Boolean(currentOption) || isStatusList || list === ASSIGNED_LIST;
   const gekozen: ListView = currentOption?.view ?? views[list] ?? "list";
   // Alleen notities: Lijst of Bord. Een lijst die op Kalender stond, is hier een lijst; bij één collega heeft een bord geen zin.
-  const listView: ListView = nieuw && (gekozen === "calendar" || list.startsWith("person:")) ? "list" : gekozen;
+  const listView: ListView = isGedeeldeLijst(list) ? "list" : nieuw && (gekozen === "calendar" || list.startsWith("person:")) ? "list" : gekozen;
   const contextKind: ItemKind = isTaskContext ? "task" : "note";
   const behaviour = KIND_BEHAVIOUR[contextKind];
   const sort: Sort = sorts[list] ?? (contextKind === "note" ? legacySort : null) ?? behaviour.sort;
@@ -706,15 +745,34 @@ export function useNotesController(props: NotesProps) {
     }
   };
 
+  const labDelen = useLab("lijsten-delen");
+  /** Met wie je een eigen lijst deelt (namen), of undefined. */
+  const deelNamen = (optionId: string) => {
+    const met = shared?.mijnLijsten[optionId];
+    return met?.length ? namenlijst.format(met.map((p) => p.name)) : undefined;
+  };
+  /** Kan deze lijst gedeeld worden (of is hij het al: dan blijft stoppen mogelijk, ook als de functie uit staat)? */
+  const kanDelen = (o: Option) => Boolean(shared) && schemaEditable && (Boolean(deelNamen(o.id)) || (labDelen && listKind(o) === "note"));
+  const naDelen = () => void shared?.reload();
+  /** Wie er door verplaatsen meer of minder meeleest, als zin. */
+  const lezersZin = (i: NoteItem, naar: string | null) => {
+    const { erbij, eraf } = verschilInLezers(shared?.mijnLijsten, i.listId, naar, shared?.people?.[i.id]);
+    if (erbij.length) return t(erbij.length > 1 ? "lijstDelen.erbijMeer" : "lijstDelen.erbij", { namen: namenlijst.format(erbij) });
+    if (eraf.length) return t(eraf.length > 1 ? "lijstDelen.erafMeer" : "lijstDelen.eraf", { namen: namenlijst.format(eraf) });
+    return null;
+  };
+
   const moveToList = (i: NoteItem, optionId: string | null, feedback = false) => {
     if (i.source !== "notes" || !listProp || i.listId === optionId) return;
     // De subtaken gaan mee naar de nieuwe lijst; samen één stap (ook bij slepen, dan zonder melding).
     const kids = subtasks.get(i.id) ?? [];
+    const lezers = lezersZin(i, optionId);
     const stepId = asStep(t("ongedaan2.notities.terugInLijst", { titel: i.title || t("item.naamloos") }), (undo) => {
       void api.updateRow(i.id, { props: { [listProp.id]: optionId } }, { undo });
       for (const k of kids) void api.updateRow(k.id, { props: { [listProp.id]: optionId } }, { undo });
     });
-    if (!feedback) return;
+    // Leest er door het verplaatsen iemand anders mee, dan zeggen we dat altijd, ook zonder verdere melding.
+    if (!feedback) return void (lezers && showUndoToast(lezers, stepId));
     const target = optionId ? options.find((o) => o.id === optionId) : null;
     // Het type volgt de lijst: van een notitielijst naar een takenlijst wordt het een to-do (en andersom).
     const kindNow = i.done ? "task" : target ? listKind(target) : i.due ? "task" : "note";
@@ -726,7 +784,7 @@ export function useNotesController(props: NotesProps) {
         : kindNow === "task"
           ? target ? t("ongedaan2.notities.nuToDo", { lijst }) : t("ongedaan2.notities.postvakNuToDo")
           : target ? t("ongedaan2.notities.nuNotitie", { lijst }) : t("ongedaan2.notities.postvakNuNotitie");
-    showUndoToast(text, stepId);
+    showUndoToast(lezers ? `${text}. ${lezers}` : text, stepId);
   };
 
   // --- Subtaken (#36) -------------------------------------------------------------------------------------------
@@ -766,9 +824,29 @@ export function useNotesController(props: NotesProps) {
     showUndoToast(t("subtaken.losGemaakt", { titel: i.title || t("item.naamloos") }), stepId);
   };
 
+  /** Naar de prullenbak mag je eigen werk; uit de lijst van een collega alleen wat je er zelf in zette. */
+  const magWeg = (i: NoteItem) => i.source === "notes" || i.source === "todo" || Boolean(i.zelfToegevoegd);
   const remove = (i: NoteItem) => {
+    if (!magWeg(i)) return;
     const idx = ordered.findIndex((r) => r.id === i.id);
     const next = ordered[idx + 1] ?? ordered[idx - 1] ?? null;
+    if (i.source === "shared") {
+      zelfWeg.current.add(i.id);
+      select(next && next.id !== i.id && window.matchMedia("(min-width: 900px)").matches ? next.id : null);
+      void deleteDatabaseRow(i.id).then(async () => {
+        const stepId = rememberUndo({ label: t("lijstDelen.terug", { titel: i.title || t("item.naamloos") }), run: async () => {
+          await restoreDatabaseRow(i.id);
+          zelfWeg.current.delete(i.id);
+          await shared?.reload();
+        } });
+        await shared?.reload();
+        showUndoToast(`"${i.title || t("item.naamloos")}" staat in de prullenbak`, stepId);
+      }, () => {
+        zelfWeg.current.delete(i.id);
+        showToast(t("lijstDelen.wegFout"), { error: true });
+      });
+      return;
+    }
     const a = apiOf(i);
     const { stepId } = a.batch(null, () => void a.removeRow(i.id));
     select(next && next.id !== i.id && window.matchMedia("(min-width: 900px)").matches ? next.id : null);
@@ -776,12 +854,42 @@ export function useNotesController(props: NotesProps) {
   };
 
   const creating = useRef(false);
+  /** Een notitie in de lijst van een collega (Labs lijsten-delen). `focus` als bij create; false als het niet lukte. */
+  const voegToe = async (titel: string, focus: "title" | "stay" | { openBody: () => boolean }, sjabloon?: string) => {
+    if (creating.current || !gedeeldeLijst || gedeeldeLijst.level !== "edit") return false;
+    creating.current = true;
+    try {
+      const r = await voegToeAanLijstAction(gedeeldeLijst.key, titel, sjabloon).catch(() => null);
+      if (!r?.ok) {
+        // De invoerregel meldt een fout zelf, met Opnieuw. Mag het niet meer, dan ververst dit de lijst.
+        void shared?.reload();
+        if (typeof focus !== "object") showToast(r?.error ?? t("lijstDelen.toevoegFout"), { error: true });
+        return false;
+      }
+      await shared?.reload();
+      rememberUndo({ label: t("lijstDelen.toevoegenTerug", { titel: titel || t("item.naamloos") }), run: async () => {
+        zelfWeg.current.add(r.id);
+        await deleteDatabaseRow(r.id);
+        await shared?.reload();
+      } });
+      if (nieuw && query) setQuery("");
+      if (typeof focus !== "object" || focus.openBody()) {
+        focusOnOpen.current = focus === "title" && !sjabloon ? { id: r.id, target: "title" }
+          : { id: r.id, target: "body", mayFocus: typeof focus === "object" ? focus.openBody : undefined };
+        select(r.id);
+      }
+      return true;
+    } finally {
+      creating.current = false;
+    }
+  };
   /**
    * Nieuw item in de lijst die open staat. De titel herkent datums ("morgen", "vrijdag", "op vr", "3-12", "12 dec") en
    * prioriteit ("!hoog", "!!") met dezelfde ontleding als overal (NT-1): een datum maakt het een to-do, ook in Alles en
    * Postvak In. Alleen in een notitielijst blijft de tekst zoals je hem typt, want daar blijft het een notitie.
    */
   const create = async (invoer: string | Regel, focus: "title" | "stay" | { openBody: () => boolean }, explicitDay?: string | null) => {
+    if (isGedeeldeLijst(list)) return voegToe(typeof invoer === "string" ? invoer : invoer.titel, focus);
     if (creating.current) return false;
     const toTodo = isStatusList ? (srcByList(list) ?? null) : null;
     if (toTodo ? !toTodo.editable : !editable) return false;
@@ -856,6 +964,7 @@ export function useNotesController(props: NotesProps) {
    * label dat open staat. De server zet de tekst erin; daarna opent hij met de cursor in de tekst.
    */
   const createFromTemplate = async (template: string) => {
+    if (isGedeeldeLijst(list)) return void (await voegToe("", "title", template));
     if (creating.current || !editable) return;
     creating.current = true;
     try {
@@ -866,7 +975,7 @@ export function useNotesController(props: NotesProps) {
       const r = await noteFromTemplateAction(databaseId, template, props).catch(() => null);
       if (!r?.ok) return void showToast(r?.error ?? t("notities2.sjabloonFout"), { error: true });
       await api.reload(true);
-      rememberUndo({ label: t("ongedaan2.notities.sjabloonWeg"), scope: "notities", needsScope: true, run: async () => void (await api.removeRow(r.id)) });
+      rememberUndo({ label: t("ongedaan2.notities.sjabloonWeg"), scope: `db:${databaseId}`, needsScope: true, run: async () => void (await api.removeRow(r.id)) });
       openNieuw();
       focusOnOpen.current = { id: r.id, target: "body" };
       select(r.id);
@@ -1165,6 +1274,7 @@ export function useNotesController(props: NotesProps) {
 
   // --- Weergave van één item --------------------------------------------------------------------------------
   const listTitle = (() => {
+    if (gedeeldeLijst) return gedeeldeLijst.name || t("item.naamloos");
     if (nieuw) {
       if (currentOption) return currentOption.name || t("item.naamloos");
       if (currentLabel) return `#${currentLabel.name}`;
@@ -1229,7 +1339,7 @@ export function useNotesController(props: NotesProps) {
   const noteItem = useCallback((i: NoteItem, active = false, compact = false, batch?: number) => entry(i, false, active, compact, batch), [entry]);
 
   // --- Zijbalk ----------------------------------------------------------------------------------------------
-  const sideItem = (key: string, label: string, icon: React.ReactNode, count: number | undefined, menu?: React.ReactNode) => (
+  const sideItem = (key: string, label: string, icon: React.ReactNode, count: number | undefined, menu?: React.ReactNode, deel?: string) => (
     <li key={key} className={"tt-list-row" + (key.startsWith("list:") ? reorderClass("list", key.slice(5)) : "")} {...(key.startsWith("list:") ? reorderProps("list", key.slice(5)) : {})}>
       <button
         type="button"
@@ -1240,6 +1350,7 @@ export function useNotesController(props: NotesProps) {
       >
         {icon}
         <span className="tt-list-name">{label}</span>
+        {deel && <span className="deel-teken" role="img" aria-label={t("lijstDelen.teken", { namen: deel })} title={t("lijstDelen.teken", { namen: deel })}><Share2 aria-hidden /></span>}
         <span className="tt-count">{count || ""}</span>
       </button>
       {menu}
@@ -1247,10 +1358,13 @@ export function useNotesController(props: NotesProps) {
   );
   const listMenu = (o: Option) =>
     schemaEditable ? (
-      <Popover label={`Lijst ${o.name} aanpassen`} trigger={<MoreHorizontal aria-hidden />} triggerClassName="tt-list-menu" width={250}>
-        {(close) => <ListMenu zonderSoort={nieuw} option={o} folders={folders} onChange={(patch) => patchList(o, patch)} onNewFolder={addFolder} onDelete={() => (deleteList(o), close())} onMove={(dir) => stepList(o, dir)} />}
+      <Popover label={`Lijst ${o.name} aanpassen`} trigger={<MoreHorizontal aria-hidden />} triggerClassName="tt-list-menu" width={kanDelen(o) ? 380 : 250}>
+        {(close) => <LijstMenu delen={kanDelen(o) ? naDelen : null} gedeeldMet={deelNamen(o.id)} zonderSoort={nieuw} option={o} folders={folders} onChange={(patch) => patchList(o, patch)} onNewFolder={addFolder} onDelete={() => (deleteList(o), close())} onMove={(dir) => stepList(o, dir)} />}
       </Popover>
     ) : undefined;
+  /** Een lijst van een collega als rij in de zijbalk; een eigen lijst krijgt het teken als hij gedeeld is. */
+  const gedeeldeRij = (l: (typeof lijsten)[number]) => sideItem(l.key, l.name || t("item.naamloos"), <span className={`tt-dot c-${l.color}`} aria-hidden />, l.aantal);
+  const eigenRij = (o: Option) => sideItem(`list:${o.id}`, o.name || t("item.naamloos"), listIcon(o), counts[`list:${o.id}`], listMenu(o), deelNamen(o.id));
   const listIcon = (o: Option) =>
     listKind(o) === "task" ? <SquareCheckBig aria-hidden className={`tt-list-icon tt-ink c-${o.color}`} /> : <span className={`tt-dot c-${o.color}`} aria-hidden />;
   const looseLists = options.filter((o) => !o.folder || !folders.some((f) => f.id === o.folder));
@@ -1321,7 +1435,7 @@ export function useNotesController(props: NotesProps) {
   const datesFor = (i: NoteItem) => nieuw ? i.kind === "task" : i.kind === "task" || !(i.source === "notes" && optionOf(i));
   const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : isTeLaat(i.due, today) ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
-  return { nieuw, opScherm, zoek, zoekFilter, setZoekFilter, createFromTemplate, subtasks, canHaveSubtasks, addSubtask, detachSubtask, labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, updatePreview, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
+  return { lijsten, gedeeldeLijst, gedeeldeRij, eigenRij, deelNamen, naDelen, magWeg, nieuw, opScherm, zoek, zoekFilter, setZoekFilter, createFromTemplate, subtasks, canHaveSubtasks, addSubtask, detachSubtask, labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, updatePreview, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
 }
 
 export type NotesUi = ReturnType<typeof useNotesController>;

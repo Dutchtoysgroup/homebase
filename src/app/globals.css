@@ -4273,6 +4273,18 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nt-collegas .mb-avatar { width: 20px; height: 20px; font-size: 9px; flex: none; }
 .nt-collegas .tt-hint { margin: 0 8px 4px 33px; }
 .nt-door-mij { margin-top: 12px !important; }
+/* Hele lijsten delen (Labs-flag lijsten-delen; notes/LijstDelen.tsx): het teken bij een lijst, en wie er meeleest. */
+/* Direct achter de naam, zodat de knop ⋯ er niet overheen valt. */
+.deel-teken { display: inline-flex; flex: none; margin-right: auto; color: var(--muted-foreground); }
+.tt-list-name:has(+ .deel-teken) { flex: 0 1 auto; }
+.deel-teken svg { width: 13px; height: 13px; }
+.deel-regel { display: flex; align-items: center; gap: 6px; margin: 0 14px 4px; font-size: 12.5px; }
+.deel-regel > svg { width: 14px; height: 14px; flex: none; }
+.deel-regel .btn { min-width: 0; margin-left: -8px; color: var(--muted-foreground); font-weight: 400; }
+.deel-regel .btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lijst-delen { display: grid; gap: 6px; }
+.lijst-delen > .btn { justify-self: start; }
+.share-via { color: var(--foreground); }
 .nt-map-toggle { position: absolute; left: -9px; top: 50%; transform: translateY(-50%); border: 0; padding: 0; margin: 0; background: none; cursor: pointer; }
 .nt-foot p { flex: 1; min-width: 0; margin: 0; padding: 4px 0 4px 8px; font-size: 12.5px; white-space: nowrap; }
 .nt-foot a { color: var(--foreground); font-weight: 600; text-underline-offset: 2px; }

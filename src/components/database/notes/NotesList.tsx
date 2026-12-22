@@ -5,6 +5,8 @@ import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState } f
 import { ArrowDownUp, ChevronDown, Maximize2, PanelLeft, Search, SquarePen } from "lucide-react";
 import { ASSIGNED_LIST, notitieOpties, SHARED_LIST, type NoteItem } from "@/lib/notes-model";
 import { NotesBoard, NotesCalendar, QuickAdd } from "../notes-parts";
+import { DeelRegel } from "./LijstDelen";
+import { ALLEEN_TITEL } from "./NotitiesList";
 import { SORT_LABELS, SORT_ORDER } from "./shared";
 import type { NotesUi } from "./useNotesController";
 import { t } from "@/lib/teksten";
@@ -77,13 +79,14 @@ export function useSelectieInBeeld({ selectedId, list, listView, listRef }: Pick
 
 /** Het midden: de lijst, kolommen of kalender van de lijst die open staat, met snel toevoegen. */
 export function NotesList({ ui }: { ui: NotesUi }) {
-  const { currentLabel, addRef, behaviour, boardColumns, calendarItems, closed, create, editable, full, fullHref, groups, isStatusList, isTaskContext, itemBody, itemById, list, listRef, listTitle, listView, mode, move, noteItem, onBoardDrop, onListKey, openMenu, query, searchRef, select, selectedId, setDue, setQuery, setSideOpen, setSort, sideOpen, sort, srcByList, today, toggleClosed, viewSwitch } = ui;
+  const { currentOption, deelNamen, gedeeldeLijst, naDelen, currentLabel, addRef, behaviour, boardColumns, calendarItems, closed, create, editable, full, fullHref, groups, isStatusList, isTaskContext, itemBody, itemById, list, listRef, listTitle, listView, mode, move, noteItem, onBoardDrop, onListKey, openMenu, query, searchRef, select, selectedId, setDue, setQuery, setSideOpen, setSort, sideOpen, sort, srcByList, today, toggleClosed, viewSwitch } = ui;
   // Getypt terwijl de eerste pagina nog laadde? Gebruik die tekst ook voor het filter.
   useLayoutEffect(() => {
     const value = searchRef.current?.value;
     if (value) setQuery(value);
   }, [searchRef, setQuery]);
   useSelectieInBeeld(ui);
+  const magToevoegen = gedeeldeLijst ? gedeeldeLijst.level === "edit" : editable;
   return (
     <section className="tt-middle" aria-label={listTitle} onKeyDown={onListKey}>
       <div className="tt-middle-head">
@@ -91,7 +94,7 @@ export function NotesList({ ui }: { ui: NotesUi }) {
           <PanelLeft aria-hidden />
         </button>
         <h2>{listTitle}</h2>
-        {viewSwitch}
+        {!gedeeldeLijst && viewSwitch}
         {listView === "list" && list !== "today" && list !== "week" && (
           <button
             type="button"
@@ -103,7 +106,7 @@ export function NotesList({ ui }: { ui: NotesUi }) {
             <ArrowDownUp aria-hidden />
           </button>
         )}
-        {editable && list !== "done" && (
+        {magToevoegen && list !== "done" && (
           <button type="button" className="btn ghost small" onClick={() => void create("", "title")} title={full ? t("notities.snelNieuw") : isTaskContext ? t("notities.nieuweTaak") : t("notities.nieuw")} aria-label={isTaskContext ? t("notities.nieuweTaak") : t("notities.nieuw")}>
             <SquarePen aria-hidden />
           </button>
@@ -114,13 +117,14 @@ export function NotesList({ ui }: { ui: NotesUi }) {
           </Link>
         )}
       </div>
+      <DeelRegel eigen={currentOption} namen={currentOption && deelNamen(currentOption.id)} van={gedeeldeLijst} onChange={naDelen} />
       <QuickAdd
-        hidden={!(isStatusList ? srcByList(list)?.editable : editable) || list === "done" || list === ASSIGNED_LIST || list === SHARED_LIST}
+        hidden={!(isStatusList ? srcByList(list)?.editable : magToevoegen) || list === "done" || list === ASSIGNED_LIST || list === SHARED_LIST}
         inputRef={addRef}
         shortcut={full}
         onSubmit={(title, mayOpen) => create(title, behaviour.quickAddOpens ? { openBody: mayOpen } : "stay")}
         placeholder={behaviour.placeholder}
-        opties={notitieOpties(ui)}
+        opties={gedeeldeLijst ? ALLEEN_TITEL : notitieOpties(ui)}
       />
       {listView === "list" && (
         <label className="tt-search">
