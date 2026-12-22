@@ -14,7 +14,11 @@ import { t, type TekstKey } from "./teksten";
  */
 export const LABS = {
   "inbox-naar-nul": { naam: "labs.inboxNaarNul.naam", uitleg: "labs.inboxNaarNul.uitleg" },
-  // Later: "dagstart", "een-regel", "zijbalk-per-team", "mobiel-duim".
+  "alleen-notities": { naam: "labs.alleenNotities.naam", uitleg: "labs.alleenNotities.uitleg" },
+  "zijbalk-per-team": { naam: "labs.zijbalkPerTeam.naam", uitleg: "labs.zijbalkPerTeam.uitleg" },
+  dagstart: { naam: "labs.dagstart.naam", uitleg: "labs.dagstart.uitleg" },
+  "een-regel": { naam: "labs.eenRegel.naam", uitleg: "labs.eenRegel.uitleg" },
+  "mobiel-duim": { naam: "labs.mobielDuim.naam", uitleg: "labs.mobielDuim.uitleg" },
 } as const satisfies Record<string, { naam: TekstKey; uitleg: TekstKey }>;
 
 export type LabFlag = keyof typeof LABS;

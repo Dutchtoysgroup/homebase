@@ -58,8 +58,8 @@ describe("labAan en parseLabs (puur)", () => {
     expect(pasLabAan({ fase: "testers", testers: [A], uit: [B] }, { testers: [C, C], uit: [] })).toEqual({ fase: "testers", testers: [C], uit: [] });
   });
 
-  it("kent nu alleen inbox-naar-nul", () => {
-    expect(LAB_FLAGS).toEqual(["inbox-naar-nul"]);
+  it("kent deze functies, in deze volgorde", () => {
+    expect(LAB_FLAGS).toEqual(["inbox-naar-nul", "alleen-notities", "zijbalk-per-team", "dagstart", "een-regel", "mobiel-duim"]);
   });
 
   it("zet aan-staande flags in de feedback, en niets als er geen zijn", () => {
@@ -192,7 +192,7 @@ describe("API en MCP", () => {
     expect(r.testers.map((x) => x.id).sort()).toEqual([tester.id, collega.id].sort());
     expect(r.aantalAan).toBe(2);
     const overzicht = (await runTool(beheerder, "admin_overview", {})) as { labs: { flag: string }[] };
-    expect(overzicht.labs.map((l) => l.flag)).toEqual(["inbox-naar-nul"]);
+    expect(overzicht.labs.map((l) => l.flag)).toEqual([...LAB_FLAGS]);
   });
 
   it("get_settings toont wat je uitprobeert; update_settings zet het alleen voor jezelf uit", async () => {
