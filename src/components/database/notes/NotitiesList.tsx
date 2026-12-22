@@ -28,11 +28,7 @@ export function NotitiesList({ ui }: { ui: NotesUi }) {
         <h2>{listTitle}</h2>
         {/* Telefoon (NT-13): de naam van de lijst is de knop waarmee je een andere kiest. */}
         <Popover label={`${t("notities2.kiesLijst")}: ${listTitle}`} trigger={<><span>{listTitle}</span> <ChevronDown aria-hidden /></>} triggerClassName="btn ghost nt-lijst-knop" className="nt-kiezer-pop" width={320}>
-          {(close) => (
-            <div className="tt-side nt-kiezer" onClick={(e) => (e.target as HTMLElement).closest(".tt-list, a") && close()}>
-              <NotitiesLijsten ui={ui} />
-            </div>
-          )}
+          {(close) => <LijstKiezer ui={ui} close={close} />}
         </Popover>
         <Weergave ui={ui} />
       </div>
@@ -64,6 +60,20 @@ export function NotitiesList({ ui }: { ui: NotesUi }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** De lijsten in een venster; het sluit als je er een kiest of maakt. */
+function LijstKiezer({ ui, close }: { ui: NotesUi; close: () => void }) {
+  const [begin] = useState(ui.list);
+  useEffect(() => {
+    if (ui.list !== begin) close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- close is elke keer nieuw
+  }, [ui.list]);
+  return (
+    <div className="tt-side nt-kiezer" onClick={(e) => (e.target as HTMLElement).closest(".tt-list, a") && close()}>
+      <NotitiesLijsten ui={ui} />
+    </div>
   );
 }
 

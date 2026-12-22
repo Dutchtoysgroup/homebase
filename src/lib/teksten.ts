@@ -2123,7 +2123,6 @@ const nl = {
   "notities2.sjabloonFout": "De notitie kon niet worden gemaakt. Probeer het opnieuw.",
   "notities2.sjabloonBewaren": "Als sjabloon bewaren",
   "notities2.sjabloonBewaard": "\"{naam}\" staat nu bij je sjablonen, onder Nieuw",
-  "notities2.gemaakt": "\"{titel}\" gemaakt",
   "notities2.zoeken": "Zoek in al je notities",
   "notities2.zoekWissen": "Zoeken wissen",
   "notities2.gevonden1": "1 notitie gevonden",

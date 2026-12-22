@@ -37,10 +37,14 @@ const LIST = /^(all|today|week|inbox|pinned|assigned|shared|done|todo|calendar|r
 export default async function NotesPage({ searchParams }: { searchParams: Promise<{ db?: string; notitie?: string; lijst?: string }> }) {
   const user = await requireUser();
   const params = await searchParams;
-  const requested = params.db && UUID.test(params.db) ? params.db : null;
+  const flag = await alleenNotities(user);
+  let requested = params.db && UUID.test(params.db) ? params.db : null;
+  // Een link met het id van je eigen Notities is gewoon je eigen scherm.
+  if (flag && requested && (await personalDatabases(user))?.notes === requested) requested = null;
   // Oude To Do en Kalender en taken worden eenmalig lijsten in je Notities (V7).
   if (!requested) await migrateOldTaskLists(user);
-  const [gevonden, nieuw] = await Promise.all([requested ? null : personalDatabases(user), requested ? false : alleenNotities(user)]);
+  const gevonden = requested ? null : await personalDatabases(user);
+  const nieuw = flag && !requested;
   // Alleen notities: de oude To Do, Kalender en taken en taken van borden horen dan bij Mijn werk.
   const personal = gevonden && nieuw ? { ...gevonden, todo: null, calendar: null, showAssigned: false } : gevonden;
   let databaseId: string;
