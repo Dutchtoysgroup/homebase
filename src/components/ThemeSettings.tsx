@@ -8,6 +8,7 @@ import { COLOR_SCHEMES, THEMES, type Appearance } from "@/lib/theme";
 import { t } from "@/lib/teksten";
 import { applyAppearance } from "./ThemeSync";
 import { showToast } from "./Toast";
+import { DesktopZoomSetting } from "./DesktopZoom";
 
 const ICONS = { systeem: Monitor, licht: Sun, donker: Moon };
 
@@ -36,7 +37,7 @@ export function ThemeSettings({ initial }: { initial: Appearance }) {
 
   return (
     <div className="theme-settings">
-      <DesktopZoom />
+      <DesktopZoomSetting />
       <CaptureKey />
       <fieldset>
         <legend>{t("uiterlijk.thema")}</legend>
@@ -67,38 +68,6 @@ export function ThemeSettings({ initial }: { initial: Appearance }) {
         </div>
       </fieldset>
     </div>
-  );
-}
-
-/** De menuknoppen en sneltoetsen kunnen de zoom ook wijzigen. */
-function DesktopZoom() {
-  const [percent, setPercent] = useState<number | null>(null);
-  useEffect(() => {
-    const app = desktop();
-    if (!app?.getZoom || !app.setZoom) return;
-    const sync = () => setPercent(app.getZoom!());
-    sync();
-    window.addEventListener("resize", sync);
-    return () => window.removeEventListener("resize", sync);
-  }, []);
-  if (percent === null) return null;
-  const set = (next: number) => {
-    desktop()?.setZoom?.(next);
-    setPercent(next);
-  };
-  return (
-    <fieldset>
-      <legend>{t("uiterlijk.zoom")}</legend>
-      <div className="theme-options">
-        <input type="range" min={70} max={200} step={5} value={percent}
-          aria-label={t("uiterlijk.zoom")} aria-valuetext={percent + "%"}
-          onChange={e => set(Number(e.currentTarget.value))} />
-        <output style={{ alignSelf: "center", minWidth: "5ch" }}>{percent}%</output>
-        <button type="button" className="btn small" disabled={percent === 100} onClick={() => set(100)}>
-          {t("uiterlijk.zoomHerstel")}
-        </button>
-      </div>
-    </fieldset>
   );
 }
 

@@ -6,7 +6,9 @@ export interface HomebaseDesktop {
   version: string;
   platform: string;
   captureKey?(key?: string): Promise<{ ok: boolean; current: string; options: string[] } | null>;
+  /** Zoom in procenten. De app onthoudt hem niet na herstarten: dat doet src/lib/desktop-zoom.ts. */
   getZoom?(): number;
+  /** Vanaf 1.70.1 50–200%, oudere apps 70–200%. */
   setZoom?(percent: number): void;
   getUpdateState(): Promise<UpdateState>;
   checkForUpdates(): Promise<UpdateState>;
