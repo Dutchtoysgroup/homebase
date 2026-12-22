@@ -1,6 +1,7 @@
 # Voorstel: een hele notitielijst delen
 
-Status: **voorstel, niets gebouwd.** Dit raakt het datamodel, de rechten en de API. Daarom ligt het eerst bij jou.
+Status: **goedgekeurd en gebouwd** in 1.73.0, achter Labs. Zie `docs/ux-oplevering/lijsten-delen.md`.
+Hieronder staat het voorstel zoals het was.
 
 ## Wat er nu niet kan
 
