@@ -4,7 +4,8 @@ import { and, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
-import { AccessError, batchPageAccess, getPageAccess, visibleTaskRows, type CurrentUser } from "./access";
+import { AccessError, batchPageAccess, getPageAccess, loadBoardRules, visibleTaskRows, type CurrentUser } from "./access";
+import { resolveBoardPerms } from "./board-model";
 import { MAX_TASK_CHIPS, type TaskChipInfo } from "./task-chip-model";
 import { localParts } from "./automation-model";
 import { isRowOpen } from "./db-compute";
@@ -103,9 +104,10 @@ export async function taskChips(user: CurrentUser, ids: string[]): Promise<TaskC
   if (!unique.length) return [];
   const byId = await visibleTaskRows(user, unique);
   const parentIds = [...new Set([...byId.values()].map((r) => r.parentId))];
-  const [boards, archived] = await Promise.all([
+  const [boards, scopes, archived] = await Promise.all([
     parentIds.length ? db.select({ id: pages.id, title: pages.title, schema: pages.dbSchema })
       .from(pages).where(inArray(pages.id, parentIds)) : [],
+    import("./databases").then((m) => m.databaseScopes(user, parentIds)),
     import("./archive-sql").then(m => m.archivedRowIds([...byId.keys()])),
   ]);
   const parents = new Map<string, { title: string; schema: DbSchema }>();
@@ -113,6 +115,13 @@ export async function taskChips(user: CurrentUser, ids: string[]): Promise<TaskC
     const parsed = dbSchemaSchema.safeParse(p.schema);
     if (parsed.success) parents.set(p.id, { title: p.title, schema: parsed.data });
   }
+  // Een kolom die jij op dit bord niet mag zien, blijft ook in een chip verborgen. Is alleen het item met je gedeeld,
+  // dan gelden de regels van het bord net zo goed.
+  const verborgen = new Map<string, ReadonlySet<string>>();
+  await Promise.all([...parents].map(async ([id, p]) => {
+    const perms = scopes.get(id)?.perms ?? (p.schema.board ? resolveBoardPerms(await loadBoardRules(id), user.id, false) : null);
+    if (perms?.hiddenColumns.size) verborgen.set(id, perms.hiddenColumns);
+  }));
   const out: TaskChipInfo[] = [];
   for (const id of unique) {
     const r = byId.get(id);
@@ -125,16 +134,19 @@ export async function taskChips(user: CurrentUser, ids: string[]): Promise<TaskC
     const sub = subitemProperty(parent.schema, r.parentId);
     const isSub = Boolean(sub && Array.isArray(props[sub.id]) && (props[sub.id] as unknown[]).length);
     const schema = schemaForLevel(parent.schema, isSub);
+    const weg = verborgen.get(r.parentId);
     const statusProp = firstOfType(schema, "status");
-    const option = statusProp?.options?.find((o) => o.id === props[statusProp.id]);
+    const option = statusProp && !weg?.has(statusProp.id) ? statusProp.options?.find((o) => o.id === props[statusProp.id]) : undefined;
     const dueProp = statusDueProperty(schema);
-    const due = dueProp ? (((props[dueProp.id] as DateValue | null) ?? null)?.start ?? null) : null;
+    const due = dueProp && !weg?.has(dueProp.id) ? (((props[dueProp.id] as DateValue | null) ?? null)?.start ?? null) : null;
     out.push({
       id,
       title: r.title || "Naamloos",
       done: archived.has(id) || !isRowOpen(schema, props),
       status: option ? { name: option.name, color: option.color ?? "gray", group: option.group ?? "todo" } : null,
       due,
+      owners: schema.properties.filter((p) => p.type === "person" && !weg?.has(p.id)).slice(0, 1)
+        .flatMap((p) => (Array.isArray(props[p.id]) ? (props[p.id] as unknown[]).filter((x): x is string => typeof x === "string") : [])),
       database: { id: r.parentId, title: parent.title },
       editable: r.editable,
     });

@@ -7,7 +7,7 @@ vi.mock("@/app/actions", () => ({ taskChipsAction: vi.fn() }));
 const fetchChips = vi.mocked(taskChipsAction);
 const stop: (() => void)[] = [];
 const task = (id: string, done = false): TaskChipInfo => ({
-  id, title: id, done, status: null, due: null, database: { id: "bord", title: "Taken" }, editable: true,
+  id, title: id, done, status: null, due: null, owners: [], database: { id: "bord", title: "Taken" }, editable: true,
 });
 
 beforeEach(() => {

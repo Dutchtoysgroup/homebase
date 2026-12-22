@@ -10,6 +10,8 @@ export type TaskChipInfo =
       done: boolean;
       status: { name: string; color: string; group: string } | null;
       due: string | null;
+      /** Wie erbij staan (id's), voor de kaart bij een verwijzing. Leeg als de kolom voor jou verborgen is. */
+      owners: string[];
       database: { id: string; title: string };
       editable: boolean;
     };
