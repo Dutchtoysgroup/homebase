@@ -8,9 +8,10 @@ import { desktop } from "@/lib/desktop-client";
 import { pastedFiles } from "@/lib/comment-format";
 import { captureAction } from "./actions";
 
-export function Capture() {
-  const [target, setTarget] = useState<"note" | "todo" | "item">("note");
-  const [item, setItem] = useState<{ id: string; title: string }>();
+/** `item`: het item dat open stond (BO-10), dan staat "Bij een item" al klaar. `terug`: waar Annuleren heen gaat. */
+export function Capture({ item: start, terug }: { item?: { id: string; title: string }; terug?: string } = {}) {
+  const [target, setTarget] = useState<"note" | "todo" | "item">(start ? "item" : "note");
+  const [item, setItem] = useState<{ id: string; title: string } | undefined>(start);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState("");
@@ -31,7 +32,7 @@ export function Capture() {
   const cancel = () => {
     if (busy || (!saved && (text || file) && !confirm(t("snel.weg")))) return;
     if (desktop() && location.search === "?venster=1") window.close();
-    else location.assign("/mijn-werk");
+    else location.assign(terug ?? "/mijn-werk");
   };
   const save = async () => {
     if (busy || (!text.trim() && !file) || (target === "item" && !item)) return;
