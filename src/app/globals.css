@@ -4068,3 +4068,60 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-row:focus-visible { background: color-mix(in oklch, var(--secondary) 50%, var(--card)); }
 .mw-sub .mw-row:focus-visible { background: none; }
 .mw-row:focus-visible > .rij-acties > *, .mw-row:focus-visible > .mw-day-add { opacity: 1; }
+
+/* Notities zonder to-do's (Labs-flag alleen-notities; src/components/database/notes/Notities*.tsx). Dezelfde klassen als
+   Notities & taken (tt-*); hier alleen wat dit scherm extra heeft. */
+.avatar-stapel { flex: none; margin-left: auto; }
+.tt-pin-mark + .avatar-stapel { margin-left: 0; }
+.avatar-stapel .mb-avatar { width: 20px; height: 20px; font-size: 9px; box-shadow: 0 0 0 1.5px var(--card); }
+.tt-note mark, .tt-card mark { color: var(--foreground); background: var(--warm-soft); border-radius: 3px; font-weight: 600; }
+.nt-collegas > ul { padding-left: 14px !important; }
+.nt-collegas .mb-avatar { width: 20px; height: 20px; font-size: 9px; flex: none; }
+.nt-collegas .tt-hint { margin: 0 8px 4px 33px; }
+.nt-door-mij { margin-top: 12px !important; }
+.nt-map-toggle { position: absolute; left: -9px; top: 50%; transform: translateY(-50%); border: 0; padding: 0; margin: 0; background: none; cursor: pointer; }
+.nt-foot p { flex: 1; min-width: 0; margin: 0; padding: 4px 0 4px 8px; font-size: 12.5px; white-space: nowrap; }
+.nt-foot a { color: var(--foreground); font-weight: 600; text-underline-offset: 2px; }
+.nt-weergave { color: var(--muted-foreground); }
+.nt-invoer { display: flex; align-items: center; gap: 6px; margin: 4px 12px; }
+.nt-invoer .tt-add { flex: 1; min-width: 0; margin: 0; }
+.nt-nieuw { flex: none; min-height: 38px; }
+.nt-nieuw .nt-pijl { width: 13px; height: 13px; opacity: .6; }
+.nt-tip { padding: 6px 8px 2px; margin: 4px 0 0; border-top: 1px solid var(--hairline); }
+.nt-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 12px 0; }
+.nt-filters .tt-chip-select select { max-width: 150px; }
+.nt-aantal { font-size: 12.5px; }
+.nt-zoekfout { margin: 6px 14px 0; font-size: 13px; }
+.nt-middle .tt-group:disabled { cursor: default; color: var(--muted-foreground); opacity: 1; }
+.nt-lijst-knop { display: none; }
+@container notes-list (max-width: 340px) { .nt-weergave-tekst { display: none; } }
+@media (max-width: 899px) {
+  /* Telefoon (NT-13): één knop met de naam van de lijst in plaats van alle lijsten in een strook. */
+  .tt.nt > .tt-side { display: none; }
+  .nt-middle .tt-middle-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .nt-lijst-knop { display: inline-flex; margin-right: auto; min-width: 0; min-height: 44px; font-size: 18px; font-weight: 700; letter-spacing: -0.015em; }
+  .nt-lijst-knop > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nt-weergave, .nt-nieuw { min-height: 44px; }
+  .nt-middle .tt-middle-head { flex-wrap: nowrap; padding: 4px 8px 0; }
+}
+/* De lijstkiezer: dezelfde lijsten als links, in een venster. */
+.nt-kiezer-pop { max-height: min(70dvh, 560px); overflow-y: auto; overscroll-behavior: contain; }
+.tt-side.nt-kiezer { visibility: visible; display: block; padding: 2px; border: 0; background: none; overflow: visible; }
+.nt-kiezer ul { display: block; }
+.nt-kiezer .tt-list { width: 100%; min-height: 44px; white-space: nowrap; }
+.nt-kiezer .tt-side-head { display: block; }
+.nt-kiezer .tt-hint { display: block; }
+.nt-kiezer .tt-folder-lists { display: block !important; }
+.nt-kiezer .tt-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; background: currentColor; margin: 0 3.5px; }
+.nt-kiezer .tt-side-foot { border-top: 1px solid var(--hairline); padding-top: 8px; margin-top: 8px; }
+
+/* Van notitie naar actie (PB-3/PB-4): de knop achter de regel waar je staat, met waar de to-do landt. Hij zweeft, dus de
+   tekst verschuift niet. */
+.editor-wrap { position: relative; }
+.actie-regel { position: absolute; z-index: 5; display: inline-flex; align-items: stretch; height: 26px; border: 1px solid var(--hairline-strong); border-radius: 7px; background: var(--card); box-shadow: 0 1px 3px rgb(0 0 0 / .08); font-size: 12.5px; color: var(--muted-foreground); user-select: none; }
+.actie-regel button { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; color: inherit; font: inherit; padding: 0 7px; cursor: pointer; white-space: nowrap; border-radius: 6px; }
+.actie-regel button:hover, .actie-regel button[aria-expanded="true"] { background: var(--hover); color: var(--foreground); }
+.actie-regel svg { width: 14px; height: 14px; flex: none; }
+.actie-regel .actie-plek { padding: 0 4px; border-left: 1px solid var(--hairline); border-radius: 0 6px 6px 0; }
+.actie-regel kbd { font-size: 10.5px; }
+@media (hover: none) { .actie-regel { height: 34px; } .actie-regel kbd { display: none; } .actie-regel .actie-plek { padding: 0 9px; } }

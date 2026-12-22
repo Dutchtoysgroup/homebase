@@ -4,7 +4,9 @@ import { memo, type RefObject } from "react";
 import { Bell, CornerDownRight, Flag, ListChecks, Pin, Repeat as RepeatIcon, Share2, SquareCheckBig } from "lucide-react";
 import type { Option } from "@/lib/db-model";
 import { PRIORITY_NAMES, repeatLabel, type NoteItem } from "@/lib/notes-model";
+import { gevondenZin, markeer } from "@/lib/notities-model";
 import { t } from "@/lib/teksten";
+import { AvatarStapel } from "@/components/AvatarStapel";
 import { CheckButton, DRAG, DueLabel, reminderLabel } from "../notes-parts";
 import { noteDate } from "./shared";
 
@@ -41,16 +43,25 @@ interface EntryProps {
   labelOptions: Option[];
   currentLabel?: string;
   itemTitle?: string;
+  /** Alleen notities (Labs): foto's van met wie of door wie gedeeld, in plaats van een regel tekst. */
+  fotos?: boolean;
+  /** Wat er gezocht wordt (gemarkeerd in titel en tekst), en de zin die de server vond. */
+  zoek?: string;
+  zin?: string;
 }
+
+const Gemarkeerd = ({ text, zoek }: { text: string; zoek: string }) => <>{markeer(text, zoek).map((s, n) => (s.raak ? <mark key={n}>{s.t}</mark> : s.t))}</>;
 
 /** Dezelfde inhoud in de lijst, de widget en de bordweergave. Bij het wisselen van notitie
  * veranderen alleen de vorige en nieuwe actieve rij. De ref wordt alleen in events gelezen. */
 export const NoteEntry = memo(function NoteEntry({
   item: i, actions, card, compact, batch, href, full, editable, active, justDone, dragging, menuOpen,
-  text, today, timestamp, opt, sourceTitle, kids, parent, labelOptions, currentLabel, itemTitle,
+  text: tekst, today, timestamp, opt, sourceTitle, kids, parent, labelOptions, currentLabel, itemTitle, fotos, zoek, zin,
 }: EntryProps) {
   const brief = compact && !active && !dragging && !justDone && !menuOpen;
   const title = i.title || t("item.naamloos");
+  const text = zoek ? zin || gevondenZin(tekst, zoek) || tekst : tekst;
+  const toon = (x: string) => (zoek ? <Gemarkeerd text={x} zoek={zoek} /> : x);
   // Het datumvak is voor de deadline van een to-do; bij een notitie staat wanneer hij bewerkt (of gemaakt) is vooraan
   // in de regel eronder, zodat de titel de ruimte houdt.
   const due = i.kind === "task" ? <DueLabel due={i.due} today={today} done={i.done} className={card ? undefined : "rij-datum-plek"} /> : null;
@@ -105,7 +116,7 @@ export const NoteEntry = memo(function NoteEntry({
         {itemTitle}
       </span>
     ),
-    i.source === "shared" ? (
+    fotos ? null : i.source === "shared" ? (
       <span key="tag" className="tt-meta-chip" title={t("notities.metJeGedeeld")}>
         <Share2 aria-hidden className="tt-meta-icon" />
         {i.tag?.name}
@@ -118,7 +129,7 @@ export const NoteEntry = memo(function NoteEntry({
         </span>
       )
     ),
-    i.sharedWith?.length ? (
+    i.sharedWith?.length && !fotos ? (
       <span key="with" className="tt-meta-chip" title={t("delen.gedeeld", { naam: i.sharedWith.join(", ") })}>
         <Share2 aria-hidden className="tt-meta-icon" />
         {t("notities.met", { wie: i.sharedWith.length === 1 ? i.sharedWith[0]!.split(/\s+/)[0]! : i.sharedWith.length })}
@@ -132,6 +143,8 @@ export const NoteEntry = memo(function NoteEntry({
     <>
       {i.kind === "note" && i.priority > 0 && <Flag aria-label={t("notities.prioriteit", { waarde: PRIORITY_NAMES[i.priority].toLowerCase() })} className={`tt-flag p-${i.priority}`} />}
       {i.pinned && <Pin aria-label={t("notities.vastgezet")} className="tt-pin-mark" />}
+      {fotos && i.owner && <AvatarStapel mensen={[i.owner]} label={t("notities2.vanCollega", { naam: i.owner.name })} />}
+      {fotos && i.sharedPeople && <AvatarStapel mensen={i.sharedPeople} label={t("notities2.met", { wie: i.sharedPeople.map((p) => p.name).join(", ") })} />}
     </>
   );
   // Kaart in de kolommen: de datum vooraan in de regel eronder. In de lijst (F1): een rij met de datum rechts, op
@@ -140,10 +153,10 @@ export const NoteEntry = memo(function NoteEntry({
     <>
       <span className="tt-note-title">
         {check}
-        <span className={i.kind === "task" && i.done ? "done" : undefined}>{title}</span>
+        <span className={i.kind === "task" && i.done ? "done" : undefined}>{toon(title)}</span>
         {marks}
       </span>
-      {text && <span className="tt-note-preview">{text}</span>}
+      {text && <span className="tt-note-preview">{toon(text)}</span>}
       <span className="tt-note-meta">
         {due ?? stamp}
         {chips}
@@ -154,9 +167,9 @@ export const NoteEntry = memo(function NoteEntry({
       {i.kind === "task" && <span className="tt-check rij-vink" aria-hidden />}
       <span className="rij-hoofd">
         <span className="tt-note-title">
-          <span>{title}</span>
+          <span>{toon(title)}</span>
         </span>
-        {text && <span className="tt-note-preview">{text}</span>}
+        {text && <span className="tt-note-preview">{toon(text)}</span>}
         {(stamp || chips.length > 0) && <span className="tt-note-meta">{[stamp && noteDate(timestamp, { today }), opt?.name, i.tag?.name, sourceTitle, itemTitle, parent?.title].filter(Boolean).join(" · ") || "\u00a0"}</span>}
       </span>
       {due}
@@ -166,10 +179,10 @@ export const NoteEntry = memo(function NoteEntry({
       {check}
       <span className="rij-hoofd">
         <span className="tt-note-title">
-          <span className={i.kind === "task" && i.done ? "done" : undefined}>{title}</span>
+          <span className={i.kind === "task" && i.done ? "done" : undefined}>{toon(title)}</span>
           {marks}
         </span>
-        {text && <span className="tt-note-preview">{text}</span>}
+        {text && <span className="tt-note-preview">{toon(text)}</span>}
         {(stamp || chips.length > 0) && <span className="tt-note-meta">{stamp}{chips}</span>}
       </span>
       {due}

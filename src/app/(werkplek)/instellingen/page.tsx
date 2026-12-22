@@ -8,8 +8,9 @@ import { UPDATE_REMINDERS, UPDATE_REMINDER_TEXT } from "@/lib/update-reminder";
 import { DEADLINE_MAILS, DEADLINE_MAIL_TEXT, DIGESTS, DIGEST_TEXT } from "@/lib/digest-model";
 import { listMutedBoards } from "@/lib/mail-mutes";
 import { clearAwayAction, removeCalendarFeedAction, removePushDeviceAction, resetCalendarFeedAction, saveAwayAction, setBoardMailMutedAction, zelfLabAction } from "@/app/actions";
-import { mijnLabsVoor } from "@/lib/labs";
+import { labVoor, mijnLabsVoor } from "@/lib/labs";
 import { LabsLabel } from "@/components/Labs";
+import { TodoPlek } from "@/components/NotitiesNaam";
 import { getAway } from "@/lib/away";
 import { getNotificationMail, getNotificationPush } from "@/lib/notification-mail";
 import { PUSH_KINDS, isMailKind, pushKindLabel } from "@/lib/notification-mail-model";
@@ -33,7 +34,7 @@ export const metadata = { title: "Instellingen" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [settings, muted, feed, away, colleagues, notifMail, pushDevices, notifPush, labs] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user), listPushDevices(user), getNotificationPush(user), mijnLabsVoor(user)]);
+  const [settings, muted, feed, away, colleagues, notifMail, pushDevices, notifPush, labs, alleenNotities] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user), listPushDevices(user), getNotificationPush(user), mijnLabsVoor(user), labVoor(user, "alleen-notities").catch(() => false)]);
   const hasPhoto = Boolean((await getUserCached(user.id))?.avatarKey);
   return (
     <article className="page page-plain">
@@ -62,17 +63,22 @@ export default async function SettingsPage() {
             </span>
           </span>
         </label>
-        <label className="setting">
-          <input type="checkbox" name="showAssigned" defaultChecked={settings.showAssigned} />
-          <span>
-            <b>{t("toegewezen.titel")}</b>
-            <span className="muted">{t("toegewezen.uitleg")}</span>
-          </span>
-        </label>
+        {/* Alleen notities (Labs): daar staan geen taken van borden. De keuze blijft bewaard voor als de flag weer uit gaat. */}
+        {alleenNotities ? (
+          settings.showAssigned && <input type="hidden" name="showAssigned" value="on" />
+        ) : (
+          <label className="setting">
+            <input type="checkbox" name="showAssigned" defaultChecked={settings.showAssigned} />
+            <span>
+              <b>{t("toegewezen.titel")}</b>
+              <span className="muted">{t("toegewezen.uitleg")}</span>
+            </span>
+          </label>
+        )}
 
         <h2 id="meldingen">Herinneringen en mail</h2>
         <p className="muted settings-note">
-          Een herinnering zet je zelf, met het belletje bij een taak of item (in Notities &amp; taken of in het itempaneel). Hij is alleen
+          Een herinnering zet je zelf, met het belletje bij een taak of item (in <TodoPlek /> of in het itempaneel). Hij is alleen
           voor jou. Daarnaast krijg je meldingen bij deadlines van je taken, ook van taken op borden en in gedeelde databases
           waar je bij staat. Mail gaat naar {user.email}. Deadlinemails over items waar jij eigenaar van bent
           volgen je team; die staan voorlopig uit tot de teamlead ze aanzet. Mails over nieuwe meldingen en de

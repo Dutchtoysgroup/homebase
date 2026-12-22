@@ -69,6 +69,7 @@ import { Popover } from "./Popover";
 import { ColorSelect } from "./ColorSelect";
 import type { People } from "./cells";
 import { useDbExt } from "./context";
+import { TodoPlek } from "@/components/NotitiesNaam";
 
 // ---------------------------------------------------------------------------------------------
 // Typen
@@ -403,7 +404,7 @@ export function PropertyEditor({ property, schema, view, onSave, close }: { prop
               </select>
             </label>
           )}
-          {property.type === "status" && <p className="muted pop-note">Keuzes in de groep &quot;Klaar&quot; tellen als afgerond in Notities &amp; taken.</p>}
+          {property.type === "status" && <p className="muted pop-note">Keuzes in de groep &quot;Klaar&quot; tellen als afgerond in <TodoPlek />.</p>}
         </div>
       )}
       {view && (

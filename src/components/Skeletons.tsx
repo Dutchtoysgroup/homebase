@@ -145,10 +145,10 @@ export function MyWorkSkeleton({ label }: { label: string }) {
  * Notities & taken terwijl het laadt: dezelfde drie kolommen (lijsten, de lijst, de notitie) met hun eigen klassen.
  * Op de telefoon valt de rechterkolom weg en worden de lijsten een strook, net als op het echte scherm.
  */
-export function NotesSkeleton({ label }: { label: string }) {
+export function NotesSkeleton({ label, alleenNotities = false }: { label: string; alleenNotities?: boolean }) {
   return (
     <article className="notes-page delayed" aria-busy="true" aria-label={label}>
-      <div className="tt tt-full">
+      <div className={"tt tt-full" + (alleenNotities ? " nt" : "")}>
         <nav className="tt-side" aria-hidden>
           <Bone w="56%" h={16} style={{ margin: "11px 8px 19px" }} />
           {Array.from({ length: 7 }, (_, i) => <Bone key={i} w={WIDTHS[i % WIDTHS.length]} h={13} style={{ margin: "0 8px 20px", maxWidth: 150 }} />)}

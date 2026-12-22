@@ -6,13 +6,14 @@ import { Archive, BookOpen, CalendarClock, CircleCheckBig, Clock, CornerDownLeft
 import { addDatabaseRow, boardsForNewItem, logout, quickAddMyWork, quickAddNoteAction, quickSearch } from "@/app/actions";
 import { openItem } from "./ItemPanel";
 import { showToast } from "@/components/Toast";
+import { useLabs } from "@/components/Labs";
 import { t } from "@/lib/teksten";
 import { dayLabel, parseQuickAdd } from "@/lib/notes-model";
 import { opslaan } from "./opslaan";
 import { isNetworkError } from "@/lib/sync-queue";
 import { recentBoards, type RecentBoard } from "@/lib/recent-boards";
 import { actiesHier, bevatWoorden, knownHref, matchKnown, mergeHits, paletCommandos, zoekCommandos, type KnownTarget } from "@/lib/palette-local";
-import { commando, toonToets, type Commando } from "@/lib/commandos";
+import { commando, metLabs, toonToets, type Commando } from "@/lib/commandos";
 import { kanNu, opMac, useCommando, voerUit } from "./Toetsen";
 
 interface Item {
@@ -121,6 +122,7 @@ type Board = { id: string; title: string; spaceName: string; favorite: boolean; 
  */
 export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
   const router = useRouter();
+  const labs = useLabs();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<Mode>({ kind: "search" });
@@ -375,7 +377,7 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
       ...(nieuwOpBord && bevatWoorden(nieuwOpBord.label, q) ? [nieuwOpBord] : []),
     ];
     // De rest van het register, zonder wat al bij "Op dit scherm" staat.
-    const rest = paletCommandos().filter((c) => !hierIds.has(c.id));
+    const rest = metLabs(paletCommandos(), labs).filter((c) => !hierIds.has(c.id));
     const recentItems = recent.map((b) => ({ group: "recent" as const, key: `r-${b.id}`, label: b.title || "Naamloos", icon: <Kanban aria-hidden />, href: `/p/${b.id}` }));
 
     if (!q) {
@@ -415,7 +417,7 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
       commandHits: hier.length + commands.length,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- de acties lezen de laatste stand bij het kiezen
-  }, [hits, query, mode, boards, recent, ctx, board]);
+  }, [hits, query, mode, boards, recent, ctx, board, labs]);
 
   // Komen er treffers van de server bij, dan blijft dezelfde regel gekozen en niet hetzelfde regelnummer (NAV-6).
   // Alleen binnen één keer openen: een nieuwe context (ander scherm) begint weer bovenaan.

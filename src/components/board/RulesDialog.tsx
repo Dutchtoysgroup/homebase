@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ShieldCheck, X } from "lucide-react";
 import { getBoardRulesAction, setBoardRuleAction } from "@/app/actions";
 import type { BoardRule } from "@/lib/board-model";
+import { TodoPlek } from "@/components/NotitiesNaam";
 
 export interface RuleTarget {
   targetType: BoardRule["targetType"];
@@ -118,7 +119,7 @@ export function RulesDialog({ boardId, target, onClose, onSaved }: { boardId: st
           </fieldset>
           <p className="muted pop-note">
             Wie volledige toegang tot het bord heeft, ziet en bewerkt altijd alles. Staat iemand er niet tussen? Deel het bord dan eerst met die persoon.
-            {target.targetType === "group" ? " Wie een groep niet ziet, ziet ook de items erin niet, ook niet bij zoeken of in Notities &amp; taken." : " Wie een kolom niet ziet, krijgt de waarden ook niet via zoeken, Notities &amp; taken of de API."}
+            {target.targetType === "group" ? <> Wie een groep niet ziet, ziet ook de items erin niet, ook niet bij zoeken of in <TodoPlek />.</> : <> Wie een kolom niet ziet, krijgt de waarden ook niet via zoeken, <TodoPlek /> of de API.</>}
           </p>
           <div className="row mb-dialog-actions">
             <button type="button" className="btn ghost" onClick={() => ref.current?.close()}>Annuleren</button>

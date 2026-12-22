@@ -22,7 +22,7 @@ const NoteBatch = memo(function NoteBatch({ items, render, selected, batch, comp
 
 /** Laat de titels en voorbeelden staan voor zoeken in de pagina, slepen en het
  * toetsenbord. De knoppen en labels zijn pas nodig in de buurt van het scherm. */
-function NoteRows({ items, render, selected }: RowsProps) {
+export function NoteRows({ items, render, selected }: RowsProps) {
   const list = useRef<HTMLUListElement>(null);
   const [near, setNear] = useState<Set<number> | null>(() => new Set([0]));
   const batches = items.length > BATCH * 3 ? Math.ceil(items.length / BATCH) : 0;
@@ -60,16 +60,9 @@ function NoteRows({ items, render, selected }: RowsProps) {
   );
 }
 
-/** Het midden: de lijst, kolommen of kalender van de lijst die open staat, met snel toevoegen. */
-export function NotesList({ ui }: { ui: NotesUi }) {
-  const { currentLabel, addRef, behaviour, boardColumns, calendarItems, closed, create, editable, full, fullHref, groups, isStatusList, isTaskContext, itemBody, itemById, list, listRef, listTitle, listView, mode, move, noteItem, onBoardDrop, onListKey, openMenu, query, searchRef, select, selectedId, setDue, setQuery, setSideOpen, setSort, sideOpen, sort, srcByList, today, toggleClosed, viewSwitch } = ui;
-  // Getypt terwijl de eerste pagina nog laadde? Gebruik die tekst ook voor het filter.
-  useLayoutEffect(() => {
-    const value = searchRef.current?.value;
-    if (value) setQuery(value);
-  }, [searchRef, setQuery]);
-  // Ook bij een gedeelde link, herladen of doorklikken vanuit een andere notitie
-  // hoort de geopende titel in beeld. Schuif alleen de lijst, nooit de pagina eromheen.
+/** Ook bij een gedeelde link, herladen of doorklikken vanuit een andere notitie hoort de geopende titel in beeld. Schuif
+ * alleen de lijst, nooit de pagina eromheen. */
+export function useSelectieInBeeld({ selectedId, list, listView, listRef }: Pick<NotesUi, "selectedId" | "list" | "listView" | "listRef">) {
   useEffect(() => {
     const box = listRef.current;
     if (!selectedId || !box || !box.clientHeight) return;
@@ -80,6 +73,17 @@ export function NotesList({ ui }: { ui: NotesUi }) {
     if (rect.top < area.top) box.scrollTop += rect.top - area.top;
     else if (rect.bottom > area.bottom) box.scrollTop += rect.bottom - area.bottom;
   }, [selectedId, list, listView, listRef]);
+}
+
+/** Het midden: de lijst, kolommen of kalender van de lijst die open staat, met snel toevoegen. */
+export function NotesList({ ui }: { ui: NotesUi }) {
+  const { currentLabel, addRef, behaviour, boardColumns, calendarItems, closed, create, editable, full, fullHref, groups, isStatusList, isTaskContext, itemBody, itemById, list, listRef, listTitle, listView, mode, move, noteItem, onBoardDrop, onListKey, openMenu, query, searchRef, select, selectedId, setDue, setQuery, setSideOpen, setSort, sideOpen, sort, srcByList, today, toggleClosed, viewSwitch } = ui;
+  // Getypt terwijl de eerste pagina nog laadde? Gebruik die tekst ook voor het filter.
+  useLayoutEffect(() => {
+    const value = searchRef.current?.value;
+    if (value) setQuery(value);
+  }, [searchRef, setQuery]);
+  useSelectieInBeeld(ui);
   return (
     <section className="tt-middle" aria-label={listTitle} onKeyDown={onListKey}>
       <div className="tt-middle-head">

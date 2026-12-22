@@ -51,9 +51,9 @@ export interface Stored {
   views?: Record<string, ListView>;
   closed?: string[];
 }
-export function readStored(databaseId: string): Stored {
+export function readStored(key: string): Stored {
   try {
-    return JSON.parse(localStorage.getItem(KEY(databaseId)) ?? "{}");
+    return JSON.parse(localStorage.getItem(key) ?? "{}");
   } catch {
     return {};
   }
@@ -88,6 +88,8 @@ export interface AssignedSource {
 export interface SharedSource {
   items: NoteItem[];
   mine: Record<string, string[]>;
+  /** Dezelfde mensen als `mine`, met id voor de foto. */
+  people?: Record<string, { id: string | null; name: string }[]>;
   previews?: Record<string, string>;
   reload: () => Promise<void> | void;
 }
@@ -100,6 +102,8 @@ export interface ItemLinksSource {
 
 export interface NotesProps {
   mode: NotesMode;
+  /** Alleen je notities en wat met je gedeeld is, met de indeling van notities-model.ts (Labs-flag alleen-notities). */
+  alleenNotities?: boolean;
   api: DatabaseApi;
   databaseId: string;
   databaseTitle: string;

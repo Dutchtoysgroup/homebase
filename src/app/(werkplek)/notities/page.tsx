@@ -1,9 +1,13 @@
 import { migrateOldTaskLists } from "@/lib/notes-migrate";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { NOTES_COOKIE, parseNotesPrefs } from "@/lib/ui-prefs";
-import { AccessError } from "@/lib/access";
+import { AccessError, getPageAccessCached } from "@/lib/access";
 import { getDatabase, rowPreviews } from "@/lib/databases";
+import { labVoor } from "@/lib/labs";
+import { noteListProperty, notesViewOf } from "@/lib/db-model";
+import { notesItems } from "@/lib/notes-model";
+import { notitieLijst, oudeLijstIngang, todoInMijnWerk } from "@/lib/notities-model";
 import { listSnapshot } from "@/lib/list-snapshot";
 import { packBoard } from "@/lib/board-transfer";
 import { assignedItems, notesDatabaseFor, sharedNotes, todoItemLinks } from "@/lib/notes";
@@ -13,15 +17,22 @@ import { t } from "@/lib/teksten";
 import { requireUser } from "@/lib/session";
 import { NotesApp } from "@/components/database/NotesApp";
 
-export const metadata = { title: t("notities.titel") };
+const alleenNotities = (user: Parameters<typeof labVoor>[0]) => labVoor(user, "alleen-notities").catch(() => false);
+
+export async function generateMetadata() {
+  return { title: t((await alleenNotities(await requireUser())) ? "notities.naam" : "notities.titel") };
+}
 
 const UUID = /^[0-9a-f-]{36}$/i;
-const LIST = /^(all|today|week|inbox|pinned|assigned|shared|done|todo|calendar|(list|folder|label):[A-Za-z0-9_-]{1,40})$/;
+const LIST = /^(all|today|week|inbox|pinned|assigned|shared|done|todo|calendar|recent|shared-with-me|shared-by-me|person:[0-9a-f-]{36}|(list|folder|label):[A-Za-z0-9_-]{1,40})$/;
 
 /**
  * Notities & taken: je ene plek voor notities en taken, in de stijl van TickTick. Standaard je eigen Notities, met
  * (bij oudere werkplekken) je To Do en Kalender en taken als lijsten, en taken van borden en gedeelde databases waar
  * je bij staat (instelling, standaard aan). ?db= opent een andere notitiedatabase, ?notitie= een item, ?lijst= een lijst.
+ *
+ * Met de Labs-flag `alleen-notities` staan hier alleen notities (en wat collega's met je delen); een link naar een to-do
+ * of takenlijst gaat door naar Mijn werk (src/lib/notities-model.ts).
  */
 export default async function NotesPage({ searchParams }: { searchParams: Promise<{ db?: string; notitie?: string; lijst?: string }> }) {
   const user = await requireUser();
@@ -29,7 +40,9 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   const requested = params.db && UUID.test(params.db) ? params.db : null;
   // Oude To Do en Kalender en taken worden eenmalig lijsten in je Notities (V7).
   if (!requested) await migrateOldTaskLists(user);
-  const personal = requested ? null : await personalDatabases(user);
+  const [gevonden, nieuw] = await Promise.all([requested ? null : personalDatabases(user), requested ? false : alleenNotities(user)]);
+  // Alleen notities: de oude To Do, Kalender en taken en taken van borden horen dan bij Mijn werk.
+  const personal = gevonden && nieuw ? { ...gevonden, todo: null, calendar: null, showAssigned: false } : gevonden;
   let databaseId: string;
   try {
     databaseId = requested ? await notesDatabaseFor(user, requested) : (personal?.notes ?? (await notesDatabaseFor(user, null)));
@@ -43,12 +56,22 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     personal?.calendar ? getDatabase(user, personal.calendar, { includePreviews: true, omitSelfRelated: true }).catch(() => null) : null,
     personal?.showAssigned ? assignedItems(user, personal).catch(() => []) : [],
     // Gedeelde notities (slimme lijst Gedeeld): alleen bij je eigen Notities.
-    personal ? sharedNotes(user, personal).catch(() => ({ items: [], mine: {} })) : { items: [], mine: {} },
+    gevonden ? sharedNotes(user, gevonden).catch(() => ({ items: [], mine: {} })) : { items: [], mine: {} },
     // To-do's bij een item (1.50): alleen bij je eigen Notities.
     personal ? todoItemLinks(user).catch(() => ({})) : {},
     remindersFor(user.id).then((byId) => ({ byId, loadedAt: Date.now() }), () => undefined),
     cookies(),
   ]);
+  if (nieuw) {
+    const vraag = params.notitie && UUID.test(params.notitie) ? params.notitie : null;
+    const view = notesViewOf(data.schema);
+    const rij = data.rows.filter((r) => r.id === vraag);
+    const hier = notesItems(data.schema, view, rij)[0]?.kind === "note" || shared.items.some((i) => i.id === vraag);
+    // Links uit mails, meldingen en Focus: een to-do opent in het itempaneel van Mijn werk.
+    if (vraag && !hier && (rij.length || (await getPageAccessCached(user, vraag).then((a) => a.page.kind === "row" && !a.page.deletedAt, () => false)))) redirect(todoInMijnWerk(vraag));
+    const elders = vraag && hier ? null : oudeLijstIngang(params.lijst, noteListProperty(data.schema, view)?.options ?? []);
+    if (elders) redirect(elders);
+  }
   const externalIds = [...assigned, ...shared.items].map((r) => r.id);
   const extraPreviews = {
     ...(todo?.previews ?? {}),
@@ -59,7 +82,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   const selected = params.notitie && UUID.test(params.notitie) && all.some((r) => r.id === params.notitie) ? params.notitie : null;
   return (
     <article className="notes-page">
-      <h1 className="sr-only">{t("notities.titel")}</h1>
+      <h1 className="sr-only">{t(nieuw ? "notities.naam" : "notities.titel")}</h1>
       <NotesApp
         databaseId={databaseId}
         initial={packBoard(data)}
@@ -70,10 +93,11 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
         shared={shared}
         showAssigned={Boolean(personal?.showAssigned)}
         personal={!requested}
+        alleenNotities={nieuw}
         itemLinks={itemLinks}
         initialReminders={reminders}
         initialSelected={selected}
-        initialList={params.lijst && LIST.test(params.lijst) ? params.lijst : null}
+        initialList={params.lijst && LIST.test(params.lijst) ? (nieuw ? notitieLijst(params.lijst) : params.lijst) : null}
         initialPrefs={parseNotesPrefs(jar.get(NOTES_COOKIE)?.value, databaseId)}
       />
     </article>

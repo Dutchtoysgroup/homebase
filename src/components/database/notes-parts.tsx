@@ -108,6 +108,7 @@ export function ListMenu({
   onNewFolder,
   onDelete,
   onMove,
+  zonderSoort = false,
 }: {
   option: Option;
   folders: { id: string; name: string }[];
@@ -116,6 +117,8 @@ export function ListMenu({
   onDelete: () => void;
   /** Een plek omhoog of omlaag in de zijbalk (1.51); slepen kan ook. */
   onMove?: (dir: -1 | 1) => void;
+  /** Alleen notities (Labs): geen keuze tussen notities en taken. */
+  zonderSoort?: boolean;
 }) {
   const [name, setName] = useState(option.name);
   const [folderName, setFolderName] = useState<string | null>(null);
@@ -129,14 +132,14 @@ export function ListMenu({
         onBlur={() => name.trim() && name.trim() !== option.name && onChange({ name: name.trim().slice(0, 100) })}
         onKeyDown={(e) => e.key === "Enter" && name.trim() && onChange({ name: name.trim().slice(0, 100) })}
       />
-      <div className="tt-seg" role="radiogroup" aria-label="Soort lijst">
+      {!zonderSoort && <div className="tt-seg" role="radiogroup" aria-label="Soort lijst">
         <button type="button" role="radio" aria-checked={kind === "note"} className={kind === "note" ? "on" : ""} onClick={() => onChange({ kind: "note" })}>
           <NotebookText aria-hidden /> Notities
         </button>
         <button type="button" role="radio" aria-checked={kind === "task"} className={kind === "task" ? "on" : ""} onClick={() => onChange({ kind: "task" })}>
           <SquareCheckBig aria-hidden /> Taken
         </button>
-      </div>
+      </div>}
       <div className="tt-colors" role="group" aria-label="Kleur">
         {COLORS.map((c) => (
           <button key={c} type="button" className={`tt-color c-${c}` + (option.color === c ? " on" : "")} title={COLOR_LABELS[c]} aria-label={COLOR_LABELS[c]} aria-pressed={option.color === c} onClick={() => onChange({ color: c as Color })} />
