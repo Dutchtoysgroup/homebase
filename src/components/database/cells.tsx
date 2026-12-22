@@ -25,6 +25,7 @@ import {
 } from "@/lib/db-model";
 import { formatId, rowIndex } from "@/lib/db-compute";
 import { Popover } from "./Popover";
+import { useLijstKeuze } from "./useLijstKeuze";
 import { DateInput, TimeInput } from "@/components/DateInput";
 import { useDbExt } from "./context";
 
@@ -390,6 +391,8 @@ function OptionsCell({ property, value, onChange, onCreateOption, people, fit }:
   const options = property.options ?? [];
   const filtered = query ? options.filter((o) => o.name.toLowerCase().includes(query.toLowerCase())) : options;
   const exact = !!query && options.some((o) => o.name.toLowerCase() === query.trim().toLowerCase());
+  // Pijltjes en Enter in de zoeklijst, zoals in RelationPicker (BO-6).
+  const keuze = useLijstKeuze(filtered.length, (i) => `opt-${property.id}-${filtered[i]?.id}`);
 
   const toggle = (id: string, close: () => void) => {
     if (multi) onChange(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
@@ -409,7 +412,7 @@ function OptionsCell({ property, value, onChange, onCreateOption, people, fit }:
           {!selected.length && <span className="cell-empty">{t("veld.leeg")}</span>}
         </>
       }
-      onClose={() => setQuery("")}
+      onClose={() => (setQuery(""), keuze.reset(true))}
     >
       {(close) => (
         <div className="opt-panel">
@@ -420,8 +423,15 @@ function OptionsCell({ property, value, onChange, onCreateOption, people, fit }:
               value={query}
               autoFocus
               aria-label="Zoek of maak een keuze"
-              onChange={(e) => setQuery(e.target.value)}
+              role="combobox"
+              aria-expanded
+              aria-controls={`opt-list-${property.id}`}
+              {...keuze.veld}
+              onChange={(e) => (setQuery(e.target.value), keuze.reset())}
               onKeyDown={(e) => {
+                // Met een pijltje gekozen: Enter kiest die regel.
+                if (keuze.veld["aria-activedescendant"] && keuze.onKeyDown(e, (i) => filtered[i] && toggle(filtered[i]!.id, close))) return;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") return void keuze.onKeyDown(e, () => {});
                 if (e.key !== "Enter") return;
                 e.preventDefault();
                 if (filtered[0] && (exact || !query.trim())) toggle(filtered[0].id, close);
@@ -433,10 +443,10 @@ function OptionsCell({ property, value, onChange, onCreateOption, people, fit }:
               }}
             />
           )}
-          <ul className="opt-list" role="listbox" aria-multiselectable={multi}>
-            {filtered.map((o) => (
+          <ul className="opt-list" role="listbox" id={`opt-list-${property.id}`} aria-multiselectable={multi}>
+            {filtered.map((o, i) => (
               <li key={o.id}>
-                <button type="button" role="option" aria-selected={selected.includes(o.id)} onClick={() => toggle(o.id, close)}>
+                <button type="button" role="option" id={`opt-${property.id}-${o.id}`} aria-selected={selected.includes(o.id)} className={keuze.gemarkeerd(i) ? "active" : undefined} onMouseEnter={() => keuze.hover(i)} onClick={() => toggle(o.id, close)}>
                   <span className="check">{selected.includes(o.id) ? <Check aria-hidden /> : null}</span>
                   <Chip option={o} />
                 </button>
@@ -663,8 +673,28 @@ function DateCell({ property, value, onChange, people, fit }: CellProps) {
         </>
       }
     >
-      {() => (
-        <div className="date-panel">
+      {(close) => (
+        <div
+          className="date-panel"
+          // Met het toetsenbord (BO-6): ↓ in het datumveld opent de kalender, Enter op een dag of in een veld zet de
+          // datum en sluit het venster; de focus gaat terug naar de cel. Met de muis blijft alles zoals het was.
+          onKeyDownCapture={(e) => {
+            const el = e.target as HTMLElement;
+            if (e.key === "Enter" && el.closest("[data-day]")) requestAnimationFrame(close);
+          }}
+          onKeyDown={(e) => {
+            const el = e.target as HTMLElement;
+            if (!(el instanceof HTMLInputElement) || el.type !== "text") return;
+            if (e.key === "Enter") close();
+            else if (e.key === "ArrowDown" && !e.altKey) {
+              const knop = el.parentElement?.querySelector<HTMLButtonElement>(".date-input-btn");
+              if (knop && knop.getAttribute("aria-expanded") !== "true" && !knop.disabled) {
+                e.preventDefault();
+                knop.click();
+              }
+            }
+          }}
+        >
           <div className={"date-fields" + (withTime ? " with-time" : "")}>
             <label className="date-field">
               <span>{withEnd ? t("datum.van") : t("datum.datum")}</span>
