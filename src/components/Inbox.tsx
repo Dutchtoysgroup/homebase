@@ -15,6 +15,9 @@ import { showToast } from "./Toast";
 import { offerUndo, useUndoScope } from "./UndoLayer";
 import { opslaan } from "./opslaan";
 import { Bone } from "./Skeletons";
+import { metToets } from "@/lib/commandos";
+import { opMac, useCommando, useToetsScope } from "./Toetsen";
+import { inVenster, opRegelZelf, useLijstFocus } from "./useLijstFocus";
 
 /**
  * De inbox (4.5): tabbladen Alles, Ik ben genoemd, Toegewezen en Bewaard; alleen ongelezen; per melding openen,
@@ -28,6 +31,10 @@ const TABS: { id: InboxTab; label: TekstKey; empty: TekstKey }[] = [
   { id: "saved", label: "inbox.tabBewaard", empty: "inbox.leegBewaard" },
 ];
 const PAGE = 40;
+
+/** De regels voor de lijsttoetsen (3.2, IB-1). */
+const RIJ = "li[data-melding]";
+const rijId = (el: HTMLElement) => el.dataset.melding;
 
 /** De eerste lijst, al op de server opgehaald (IB-10): dan staat er bij binnenkomst geen skelet. */
 export type InboxStart = { items: NotificationItem[]; counts: Record<InboxTab, number> };
@@ -43,6 +50,7 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
   const [failed, setFailed] = useState(false);
   const usedInitial = useRef(Boolean(initial));
   const [replying, setReplying] = useState<string | null>(null);
+  const lijstRef = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
   // De oudste melding die nu in de lijst staat: verversen haalt tot daar op, zodat "Meer laden" niet verloren gaat.
   const oldest = useRef<string | null>(null);
@@ -128,7 +136,7 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
    * dezelfde knop bij de volgende melding (of de vorige), zodat je kunt doorgaan. Lukt het niet, dan staat hij weer op
    * zijn plek met "Niet opgeslagen · Opnieuw".
    */
-  const setRead = (n: NotificationItem, read: boolean) => {
+  const setRead = (n: NotificationItem, read: boolean, viaToets = false) => {
     const hide = read && unreadOnly && tab !== "saved";
     let at = -1;
     void opslaan({
@@ -139,7 +147,8 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
         at = list.findIndex((x) => x.id === n.id);
         const next = list[at + 1] ?? list[at - 1];
         setItems((cur) => cur?.filter((x) => x.id !== n.id) ?? null);
-        requestAnimationFrame(() => {
+        // Met de toetsen gaat de focus naar de volgende regel zelf (useLijstFocus); met de muis naar dezelfde knop.
+        if (!viaToets) requestAnimationFrame(() => {
           const target = next && document.querySelector<HTMLElement>(`[data-melding="${CSS.escape(next.id)}"] .inbox-read`);
           target?.focus();
         });
@@ -245,10 +254,43 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
     });
   };
 
+  // --- Toetsen (3.2, IB-1): dezelfde lijsttoetsen als in Mijn werk en Notities, uit het commandoregister. ---------
+  // De gewone Inbox kent geen "later" en geen Mijn dag; L en M doen hier dus niets (Inbox naar nul heeft ze wel).
+  useToetsScope("lijst");
+  useToetsScope("inbox");
+  const lijst = useLijstFocus({ root: lijstRef, rij: RIJ, id: rijId });
+  const opFocus = (e?: KeyboardEvent) => {
+    const rij = lijst.rijMetFocus();
+    const melding = rij && !inVenster(e) ? items?.find((x) => x.id === rij.dataset.melding) : undefined;
+    return rij && melding ? { rij, melding } : null;
+  };
+  useCommando("lijst.volgende", (e) => !inVenster(e) && lijst.stap(1));
+  useCommando("lijst.vorige", (e) => !inVenster(e) && lijst.stap(-1));
+  useCommando("lijst.openen", (e) => {
+    const h = opFocus(e);
+    if (!h || !opRegelZelf(e, h.rij) || (!notificationHref(h.melding) && h.melding.read)) return false;
+    open(h.melding);
+  });
+  useCommando("lijst.afhandelen", (e) => {
+    const h = opFocus(e);
+    // Spatie op een knop in de regel is voor die knop; E werkt overal in de regel.
+    if (!h || (e?.key === " " && !opRegelZelf(e, h.rij))) return false;
+    if (e?.repeat) return;
+    // Gelezen, en door naar de volgende. Verdwijnt hij (Alleen ongelezen), dan zet useLijstFocus de focus daar.
+    if (!h.melding.read) setRead(h.melding, true, true);
+    if (h.melding.read || !unreadOnly || tab === "saved") lijst.stap(1);
+  });
+  useCommando("lijst.antwoorden", (e) => {
+    const h = opFocus(e);
+    if (!h || !h.melding.canReply || !h.melding.pageId) return false;
+    setReplying(h.melding.id);
+  });
+  const mac = opMac();
+
   const emptyKey = unreadOnly && tab !== "saved" ? "inbox.leegOngelezen" : TABS.find((x) => x.id === tab)!.empty;
 
   return (
-    <div className="inbox">
+    <div className="inbox" ref={lijstRef}>
       <div className="inbox-bar">
         <div className="tabs inbox-tabs" role="tablist" aria-label={t("inbox.titel")}>
           {TABS.map((x) => (
@@ -314,14 +356,14 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
                 </button>
                 <span className="inbox-actions">
                   {n.canReply && (
-                    <button type="button" className="icon-btn" title={t("inbox.antwoorden")} aria-label={t("inbox.antwoorden")} aria-expanded={replying === n.id} onClick={() => setReplying(replying === n.id ? null : n.id)}>
+                    <button type="button" className="icon-btn" title={metToets(t("inbox.antwoorden"), "lijst.antwoorden", mac)} aria-label={t("inbox.antwoorden")} aria-expanded={replying === n.id} onClick={() => setReplying(replying === n.id ? null : n.id)}>
                       <Reply aria-hidden />
                     </button>
                   )}
                   <button type="button" className={"icon-btn" + (n.saved ? " on" : "")} title={n.saved ? t("inbox.nietBewaren") : t("inbox.bewaren")} aria-label={n.saved ? t("inbox.nietBewaren") : t("inbox.bewaren")} aria-pressed={n.saved} onClick={() => void toggleSaved(n)}>
                     <Star aria-hidden />
                   </button>
-                  <button type="button" className="icon-btn inbox-read" title={n.read ? t("inbox.ongelezen") : t("inbox.gelezen")} aria-label={n.read ? t("inbox.ongelezen") : t("inbox.gelezen")} onClick={() => setRead(n, !n.read)}>
+                  <button type="button" className="icon-btn inbox-read" title={n.read ? t("inbox.ongelezen") : metToets(t("inbox.gelezen"), "lijst.afhandelen", mac)} aria-label={n.read ? t("inbox.ongelezen") : t("inbox.gelezen")} onClick={() => setRead(n, !n.read)}>
                     {n.read ? <Circle aria-hidden /> : <CircleDot aria-hidden />}
                   </button>
                 </span>
@@ -333,6 +375,7 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
                       setReplying(null);
                       if (!n.read) patch(n.id, { read: true });
                     }}
+                    onCancel={() => setReplying(null)}
                   />
                 )}
               </li>
@@ -369,7 +412,7 @@ export function InboxSkeleton({ rows = 5 }: { rows?: number }) {
   );
 }
 
-function ReplyBox({ pageId, commentId, onDone }: { pageId: string; commentId: string; onDone: () => void }) {
+function ReplyBox({ pageId, commentId, onDone, onCancel }: { pageId: string; commentId: string; onDone: () => void; onCancel: () => void }) {
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const send = async () => {
@@ -402,6 +445,11 @@ function ReplyBox({ pageId, commentId, onDone }: { pageId: string; commentId: st
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
             void send();
+          }
+          // Esc sluit een leeg antwoord; de focus gaat terug naar de melding (useLijstFocus).
+          if (e.key === "Escape" && !body.trim()) {
+            e.preventDefault();
+            onCancel();
           }
         }}
       />
