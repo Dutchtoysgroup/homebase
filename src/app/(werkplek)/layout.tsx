@@ -63,7 +63,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
     <a href="#inhoud" className="skip-link">{t("werkplek.naarInhoud")}</a>
     <ThemeSync theme={parseTheme(realUser?.theme)} colorScheme={parseColorScheme(realUser?.colorScheme)} />
     <div className="shell" style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}>
-      <CommandPalette known={sidebar ? knownTargets(sidebar) : []} />
+      <CommandPalette known={sidebar ? knownTargets(sidebar) : []} beheerder={user.isAdmin} />
       <Toaster />
       <UndoLayer />
       <ToetsenLaag />

@@ -60,11 +60,12 @@ const SOORT_VAN: Record<NotificationKind, Soort> = {
   share: "gedeeld",
   space: "ruimte",
   staleBoard: "vraag",
+  teamRequest: "vraag",
 };
 export const soortVan = (kind: NotificationKind): Soort => SOORT_VAN[kind] ?? "update";
 
 /** Vermeldingen, vragen en toewijzingen staan bovenaan (2.2 Slim: ordenen, niet verbergen). */
-const VOOR_JOU = new Set<NotificationKind>(["mention", "assigned", "boardOwner", "staleBoard"]);
+const VOOR_JOU = new Set<NotificationKind>(["mention", "assigned", "boardOwner", "staleBoard", "teamRequest"]);
 
 export interface InboxRegel {
   /** De pagina-id, of "n:<melding-id>" voor een losse melding zonder pagina. */

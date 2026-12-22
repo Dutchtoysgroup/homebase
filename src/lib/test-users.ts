@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, users, type User } from "@/db/schema";
-import { AccessError, ensurePrivateSpace, type CurrentUser } from "./access";
+import { AccessError, ensurePrivateSpace, NIEUW_ACCOUNT, type CurrentUser } from "./access";
 import type { GrantLevel } from "./permissions";
 
 /**
@@ -64,11 +64,15 @@ export async function createTestUser(
       isAdmin: input.isAdmin ?? false,
       // De privacymelding is voor echte mensen; de beheerder heeft hem zelf al gezien.
       privacyAcceptedAt: new Date(),
+      ...NIEUW_ACCOUNT,
     })
     .returning();
+  // Net als bij een echte eerste login: zo zie je met "Bekijk als" wat een nieuwe collega ziet.
+  await (await import("./nieuw-account")).beginNieuwAccount(user.id);
   await ensurePrivateSpace(user);
   await (await import("./databases")).provisionWorkspace(user);
   await (await import("./api/content")).fillPendingTemplates(user).catch((e) => console.error("Sjablonen vullen mislukt", e));
+  await (await import("./onboarding")).ensureOnboarding(user).catch((e) => console.error("Startstappen maken mislukt", e));
   const { setTeamMember } = await import("./admin");
   for (const t of input.teams ?? []) await setTeamMember(actor, t.spaceId, user.id, t.level);
   await log(actor, "testgebruiker.gemaakt", user.id, { isAdmin: user.isAdmin, teams: (input.teams ?? []).length });

@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getDatabase } from "@/lib/databases";
-import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
+import { setSharedSpaceMember } from "@/lib/spaces";
+import { createSharedSpace } from "./team-maken";
 import { runTool } from "@/lib/api/tools";
 
 /** 2.1: meerdere items tegelijk aanpassen, ook via de API. */

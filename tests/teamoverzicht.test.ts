@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, ensurePrivateSpace, sharePageWithTeam, unsharePageWithTeam, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getDatabase } from "@/lib/databases";
-import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
+import { setSharedSpaceMember } from "@/lib/spaces";
+import { createSharedSpace } from "./team-maken";
 import { teamOverview } from "@/lib/team-overview";
 import { runTool } from "@/lib/api/tools";
 import { addDays, dayKey, type DbSchema } from "@/lib/db-model";

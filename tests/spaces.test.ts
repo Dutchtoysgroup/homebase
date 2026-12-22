@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { AccessError, createPage, getPageAccess, getSidebar, listTrash, trashPage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createSharedSpace } from "./team-maken";
 import {
-  createSharedSpace,
   getSharedSpace,
   listTrashedSpaces,
   renameSharedSpace,

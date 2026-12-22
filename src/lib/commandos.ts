@@ -38,6 +38,8 @@ export interface Commando {
    * de volgende regel kiezen. De test in tests/commandos.test.ts controleert dat elke kernactie er één heeft.
    */
   tool?: string | null;
+  /** Alleen voor beheerders: anders staat hij niet in Ctrl+K. */
+  beheer?: boolean;
   /** Kernactie uit M2: moet een toets of een Ctrl+K-regel hebben, en een tool. */
   kern?: boolean;
 }
@@ -97,7 +99,7 @@ export const COMMANDOS: readonly Commando[] = [
   { id: "ga.productcontrole", label: "commando.ga.productcontrole", scopes: ["overal"], groep: "ga", href: "/productcontrole", palet: true, tool: "compare_product_documents", synoniemen: ["product", "productinformatie", "vergelijken", "specificaties", "controle"] },
   { id: "ga.download", label: "commando.ga.download", scopes: ["overal"], groep: "ga", href: "/download", palet: true, tool: null, synoniemen: ["app", "downloaden", "desktop", "mac", "windows"] },
   { id: "maak.bord", label: "commando.maak.bord", scopes: ["overal"], groep: "maak", href: "/borden?nieuw", palet: true, tool: "create_database", synoniemen: ["nieuw bord", "bord maken", "board", "project"] },
-  { id: "maak.team", label: "commando.maak.team", scopes: ["overal"], groep: "maak", href: "/ruimte/nieuw", palet: true, tool: "create_shared_space", synoniemen: ["nieuw team", "team maken", "ruimte"] },
+  { id: "maak.team", label: "commando.maak.team", scopes: ["overal"], groep: "maak", href: "/ruimte/nieuw", palet: true, tool: "create_shared_space", beheer: true, synoniemen: ["nieuw team", "team maken", "ruimte"] },
   // Uitloggen heeft geen tool: een API-sleutel of MCP-koppeling log je niet uit, die trek je in bij Instellingen.
   { id: "hulp.uitloggen", label: "commando.hulp.uitloggen", scopes: ["overal"], groep: "hulp", palet: true, tool: null, synoniemen: ["uitloggen", "afmelden", "log out", "logout", "sign out"] },
 ];

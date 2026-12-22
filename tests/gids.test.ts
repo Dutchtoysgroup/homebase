@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { alsBestaandAccount } from "./bestaand-account";
 import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { setTourDone, tourDone } from "@/lib/settings";
 import { runTool } from "@/lib/api/tools";
@@ -12,8 +13,10 @@ const mk = async (): Promise<CurrentUser> => {
 };
 
 describe("gids en rondleiding", () => {
-  it("de rondleiding: nieuw = nog niet gezien, afronden en opnieuw starten", async () => {
+  it("de rondleiding: een nieuw account krijgt de kaartjes niet vanzelf (besluit 40); een bestaand account houdt zijn stand, en opnieuw starten kan", async () => {
     const u = await mk();
+    expect(await tourDone(u)).toBe(true);
+    await alsBestaandAccount(u.id);
     expect(await tourDone(u)).toBe(false);
     await setTourDone(u, true);
     expect(await tourDone(u)).toBe(true);

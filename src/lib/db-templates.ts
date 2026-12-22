@@ -110,15 +110,11 @@ export function makeDbSchema(template: DbTemplate): DbSchema {
       };
     }
     case "notities": {
-      // Lijsten op het scherm Notities & taken: "Taken" is een takenlijst (vinkje en deadline), de rest notities.
+      // Neutraal begin (besluit 39): een lijst voor to-do's (vinkje en deadline) en een voor notities; zonder lijst staat
+      // iets in Postvak In. Lijsten voor een team komen uit het startpakket van dat team (src/lib/startpakket.ts).
       const cat = prop("Categorie", "select", [
-        { ...opt("Taken", "blue"), kind: "task" },
+        { ...opt("To-do", "blue"), kind: "task" },
         opt("Algemeen", "gray"),
-        opt("Instagram", "pink"),
-        opt("TikTok", "purple"),
-        opt("Fotoshoots", "orange"),
-        opt("School", "blue"),
-        opt("Vergadering", "green"),
       ]);
       return {
         properties: [cat],

@@ -7,7 +7,8 @@ import { createDatabase, createRow, getDatabase } from "@/lib/databases";
 import { runReminders } from "@/lib/digest";
 import { DEFAULT_TEAM_MAIL, mailDue, reminderMail, type MailTask } from "@/lib/digest-model";
 import { setBoardMailMuted, listMutedBoards } from "@/lib/mail-mutes";
-import { createSharedSpace, getSharedSpace, setSharedSpaceMember, setTeamDeadlineMail } from "@/lib/spaces";
+import { getSharedSpace, setSharedSpaceMember, setTeamDeadlineMail } from "@/lib/spaces";
+import { createSharedSpace } from "./team-maken";
 import { runTool } from "@/lib/api/tools";
 
 const TODAY = "2026-11-30";

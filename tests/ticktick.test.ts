@@ -118,6 +118,7 @@ describe("scherm Notities", () => {
     const { runTool } = await import("@/lib/api/tools");
     const liv = cu(await upsertUserFromLogin({ entraOid: null, email: `tt-liv-${stamp}@test.local`, name: "Liv" }));
     const { notes } = await import("@/lib/notes").then(async (m) => ({ notes: await m.notesDatabaseFor(liv) }));
+    await runTool(liv, "manage_note_lists", { action: "create_list", name: "Instagram", type: "note" });
     const data = await getDatabase(liv, notes);
     const cat = data.schema.properties.find((p) => p.name === "Categorie")!;
     const insta = cat.options!.find((o) => o.name === "Instagram")!;

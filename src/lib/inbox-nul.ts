@@ -59,7 +59,7 @@ function volgordeVan(weergave: InboxWeergave): SQL[] {
     return [
       sql`bool_or(coalesce(${N.details} ? 'terugOm', false)) desc`,
       sql`max(case when ${N.details} ? 'terugOm' then ${N.details} ->> 'terugOp' end) desc nulls last`,
-      sql`bool_or(${N.kind} in ('mention', 'assigned', 'boardOwner', 'staleBoard')) desc`,
+      sql`bool_or(${N.kind} in ('mention', 'assigned', 'boardOwner', 'staleBoard', 'teamRequest')) desc`,
       sql`${laatste} desc`,
       sql`${sleutel} asc`,
     ];

@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
 import { createPage, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createDatabase, getDatabase } from "@/lib/databases";
 import { fillTemplate, readContent } from "@/lib/api/content";
 import { setTemplate } from "@/lib/docs";
 
@@ -30,9 +31,22 @@ beforeAll(async () => {
 });
 
 describe("sjabloonpagina's worden op de server gevuld", () => {
-  it("vult de werkplek, tips, logboek en welkomstpagina al bij de eerste login", async () => {
+  it("vult de werkplek, tips, logboek en welkomstpagina van een account van vóór de neutrale start bij het inloggen", async () => {
     const [me] = await db.select({ todo: users.todoPageId, notes: users.notesPageId }).from(users).where(eq(users.id, liv.id));
     const space = await ensurePrivateSpace(liv);
+    // Zo stond het er na een eerste login vóór batch 6: gemaakt, maar nog niet gevuld. Een nieuw account krijgt deze
+    // pagina's niet meer (besluit 40).
+    const base = { spaceId: space.id, createdBy: liv.id, updatedBy: liv.id };
+    const [werkplek] = await db.insert(pages).values({ ...base, title: "Mijn werkplek" }).returning({ id: pages.id });
+    const kind = async (title: string, content: Record<string, unknown>) => (await db.insert(pages).values({ ...base, parentId: werkplek.id, title, content }).returning({ id: pages.id }))[0].id;
+    const projects = (await createDatabase(liv, { parentId: werkplek.id }, { title: "Afgeronde projecten", template: "projecten" })).id;
+    const tips = await kind("Tips en tricks", { template: "tips" });
+    const logbook = await kind("Logboek", { template: "logboek" });
+    await db.insert(pages).values({ ...base, title: "Welkom in je werkplek", content: { template: "welcome" } });
+    const notesView = (await getDatabase(liv, me.notes!)).schema.views.find((v) => v.type === "ticktick")!.id;
+    await db.update(pages).set({ content: { template: "werkplek", refs: { notes: me.notes!, notesView, projects, tips, logbook } } }).where(eq(pages.id, werkplek.id));
+    await upsertUserFromLogin({ entraOid: null, email: liv.email, name: liv.name });
+
     const all = await db
       .select({ id: pages.id, title: pages.title })
       .from(pages)

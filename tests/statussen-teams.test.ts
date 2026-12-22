@@ -3,7 +3,8 @@ import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, getDatabase, myTasks } from "@/lib/databases";
 import { isFinishedGroup, matches, standardStatusOptions, statusGroupOf, type Row } from "@/lib/db-model";
 import { makeDbSchema } from "@/lib/db-templates";
-import { createSharedSpace, getSharedSpace, setSharedSpaceMember, setTeamLead, transferTeamWork } from "@/lib/spaces";
+import { getSharedSpace, setSharedSpaceMember, setTeamLead, transferTeamWork } from "@/lib/spaces";
+import { createSharedSpace } from "./team-maken";
 import { runTool } from "@/lib/api/tools";
 
 const stamp = Date.now();

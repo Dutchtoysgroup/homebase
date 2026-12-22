@@ -34,6 +34,8 @@ import { inputProperty, PropError, readableProps, resolveProps } from "./props";
 import { computeRows } from "@/lib/db-compute";
 import { TIME_ZONE } from "@/lib/automation-model";
 import * as focusModel from "@/lib/focus-model";
+import type { Startpakket } from "@/lib/startpakket-model";
+import { t } from "@/lib/teksten";
 import { LAB_FASES, LAB_FLAGS } from "@/lib/labs-model";
 
 /**
@@ -84,6 +86,22 @@ async function teamId(user: CurrentUser, team: string): Promise<string> {
   if (!hit) throw new ToolError(`Geen team "${team}" waar je lid van bent. Kies uit: ${mine.map((x) => x.name).join(", ") || "(geen)"}.`);
   return hit.id;
 }
+
+/** Een team voor het startpakket: een beheerder mag elk team kiezen, ook waar hij geen lid van is. */
+async function pakketTeam(user: CurrentUser, team: string): Promise<string> {
+  if (!user.isAdmin) return teamId(user, team);
+  const all = await (await import("@/lib/startpakket")).alleStartpakketten(user);
+  const hit = all.find((x) => x.teamId === team) ?? all.find((x) => x.team.trim().toLowerCase() === team.trim().toLowerCase());
+  if (!hit) throw new ToolError(`Er is geen team "${team}".`);
+  return hit.teamId;
+}
+
+const pakketUit = (p: Startpakket) => ({
+  enabled: p.aan,
+  lists: p.lijsten.map((l) => ({ name: l.naam, type: l.soort === "todo" ? "task" : "note" })),
+  welcomePage: p.welkom && { title: p.welkom.titel, markdown: p.welkom.tekst },
+  todos: p.stappen.map((s) => ({ title: s.tekst, day: s.dag })),
+});
 
 async function colleagueIds(refs: string[]): Promise<string[]> {
   if (!refs.length) return [];
@@ -1477,7 +1495,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "get_onboarding",
-    description: "De startchecklist voor nieuwe collega's (titel, uitleg, stappen, aan of uit). Aanpassen kan een beheerder met set_onboarding.",
+    description: "De startchecklist voor nieuwe collega's (titel, uitleg, stappen, aan of uit). Een nieuw account krijgt de stappen als to-do's, verdeeld over de eerste werkweek; 'Dag 2: ...' voor een stap kiest de dag zelf. Aanpassen kan een beheerder met set_onboarding.",
     input: z.object({}),
     write: false,
     run: async () => (await import("@/lib/onboarding")).getOnboarding(),
@@ -2164,12 +2182,93 @@ export const TOOLS: Tool[] = [
   // --- Gedeelde ruimtes ------------------------------------------------------------------------
   tool({
     name: "create_shared_space",
-    description: "Maak een team; jij krijgt volledige toegang en kunt collega's toevoegen.",
+    description: "Maak een team (alleen beheerders); jij krijgt volledige toegang en kunt collega's toevoegen. Geen beheerder en nog geen team? Vraag erom met request_team.",
     input: z.object({ name: z.string().min(1).max(80) }),
     write: true,
     run: async (user, { name }) => {
       const s = await spacesLib.createSharedSpace(user, name);
       return { id: s.id, name: s.name };
+    },
+  }),
+  // --- Bij welk team hoor je? (batch 6) -------------------------------------------------------------
+  tool({
+    name: "get_team_requests",
+    description:
+      "Verzoeken om bij een team te horen. own: heb je zelf nog geen team, dan staan hier de teams waaruit je kunt kiezen (teams) en je eigen laatste verzoek (request, met status open, goedgekeurd, afgewezen of ingetrokken). toAnswer: openstaande verzoeken van collega's waar jij over beslist, als teamlead van dat team of als beheerder.",
+    input: z.object({}),
+    write: false,
+    run: async (user) => {
+      const lib = await import("@/lib/team-verzoek");
+      const [k, open] = await Promise.all([lib.teamKeuze(user), lib.openVerzoeken(user)]);
+      return {
+        own: { withoutTeam: k.zonderTeam, teams: k.teams.map((s) => ({ id: s.id, name: s.name })), request: k.verzoek },
+        toAnswer: open.map((v) => ({ requestId: v.id, name: v.name, teamId: v.teamId, team: v.team, requestedAt: v.gevraagdOp })),
+      };
+    },
+  }),
+  tool({
+    name: "request_team",
+    description: "Vraag voor jezelf om bij een team te horen (alleen als je nog in geen enkel team zit). De teamleads en beheerders krijgen een melding. Een openstaand verzoek aan een ander team vervalt. team = id of naam uit get_team_requests.",
+    input: z.object({ team: z.string().min(1).max(200) }),
+    write: true,
+    run: async (user, { team }) => {
+      const lib = await import("@/lib/team-verzoek");
+      const { teams, zonderTeam } = await lib.teamKeuze(user);
+      const naam = team.trim().toLowerCase();
+      const s = teams.find((x) => x.id === team) ?? teams.find((x) => x.name.trim().toLowerCase() === naam);
+      if (!s) throw new AccessError(zonderTeam ? `Er is geen team ‘${team}’. Kies uit get_team_requests.` : t("teamVerzoek.alInTeam"));
+      return lib.vraagTeam(user, s.id);
+    },
+  }),
+  tool({
+    name: "cancel_team_request",
+    description: "Trek je eigen openstaande verzoek om bij een team te horen in. Was het al behandeld, dan verandert er niets en staat in status hoe het afliep.",
+    input: z.object({}),
+    write: true,
+    run: async (user) => (await import("@/lib/team-verzoek")).trekVerzoekIn(user),
+  }),
+  tool({
+    name: "answer_team_request",
+    description:
+      "Keur een verzoek om bij een team te horen goed of wijs het af (alleen de teamlead van dat team of een beheerder, nooit je eigen verzoek). Goedkeuren maakt de collega lid met bewerkrecht. Al behandeld of ingetrokken: er verandert niets en already is true. anyway: true keurt een eerder afgewezen verzoek alsnog goed.",
+    input: z.object({ requestId: uuid, approve: z.boolean(), anyway: z.boolean().optional() }),
+    write: true,
+    run: async (user, i) => {
+      const r = await (await import("@/lib/team-verzoek")).behandelVerzoek(user, i.requestId, i.approve, { toch: i.anyway });
+      return { status: r.status, already: r.al, message: r.tekst };
+    },
+  }),
+  tool({
+    name: "get_starter_pack",
+    description:
+      "Het startpakket van een team: notitielijsten, welkomstpagina en to-do's met een dag, die een nieuwe collega één keer krijgt als hij bij het team komt. Voor beheerders en teamleads van dat team. saved: false = nog het voorstel bij de naam van het team. team = id of naam.",
+    input: z.object({ team: z.string().min(1).max(200) }),
+    write: false,
+    run: async (user, { team }) => {
+      const p = await (await import("@/lib/startpakket")).startpakketVan(user, await pakketTeam(user, team));
+      return { teamId: p.teamId, team: p.team, saved: p.eigen, canEdit: p.magAanpassen, ...pakketUit(p.pakket) };
+    },
+  }),
+  tool({
+    name: "set_starter_pack",
+    description:
+      "Sla het startpakket van een team op (vervangt het hele pakket). Beheerders altijd; een teamlead van dit team zodra een beheerder de eerste versie maakte. Geldt voor wie daarna als nieuwe collega bij het team komt; bestaande collega's merken niets. day 1 = de dag waarop iemand bij het team komt, werkdagen tellen.",
+    input: z.object({
+      team: z.string().min(1).max(200),
+      enabled: z.boolean().default(true),
+      lists: z.array(z.object({ name: z.string().min(1).max(60), type: z.enum(["note", "task"]).default("note") })).max(20),
+      welcomePage: z.object({ title: z.string().min(1).max(120), markdown: z.string().max(10_000) }).nullable().default(null),
+      todos: z.array(z.object({ title: z.string().min(1).max(200), day: z.number().int().min(1).max(60) })).max(40),
+    }),
+    write: true,
+    run: async (user, i) => {
+      const p = await (await import("@/lib/startpakket")).zetStartpakket(user, await pakketTeam(user, i.team), {
+        aan: i.enabled,
+        lijsten: i.lists.map((l) => ({ naam: l.name, soort: l.type === "task" ? "todo" : "notities" })),
+        welkom: i.welcomePage && { titel: i.welcomePage.title, tekst: i.welcomePage.markdown },
+        stappen: i.todos.map((x) => ({ tekst: x.title, dag: x.day })),
+      });
+      return { teamId: p.teamId, team: p.team, saved: true, ...pakketUit(p.pakket) };
     },
   }),
   tool({

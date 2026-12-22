@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPage, ensurePrivateSpace, sharePage, toggleFavorite, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addSubitem, createDatabase, createRow, getDatabase } from "@/lib/databases";
-import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
+import { setSharedSpaceMember } from "@/lib/spaces";
+import { createSharedSpace } from "./team-maken";
 import { setBoardRule } from "@/lib/boards";
 import { listBoards, listBoardChoices } from "@/lib/board-list";
 import { boardStats } from "@/lib/board-list-model";

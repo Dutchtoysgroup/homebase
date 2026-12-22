@@ -35,6 +35,13 @@ export function emailAliassen(email: string): string[] {
   return [e, ...groep.filter((a) => a !== e)];
 }
 
+/**
+ * De start van een nieuw account (besluit 39 en 40): Notities zonder taken van borden (die staan in Mijn werk; aan te
+ * zetten in Instellingen), en geen rondleiding met kaartjes: de lege Mijn werk is de rondleiding. Bestaande accounts
+ * houden wat ze hadden.
+ */
+export const NIEUW_ACCOUNT = { showAssigned: false, tourDoneAt: sql`now()` };
+
 /** Maakt of werkt een gebruiker bij na het inloggen, en zorgt dat hij een privé-ruimte heeft (R02). */
 export async function upsertUserFromLogin(input: {
   entraOid: string | null;
@@ -85,14 +92,18 @@ export async function upsertUserFromLogin(input: {
   } else {
     [user] = await db
       .insert(users)
-      .values({ entraOid: input.entraOid, marketingId: input.marketingId ?? null, email, name: input.name || email, isAdmin: input.isAdmin ?? false, lastLoginAt: new Date() })
+      .values({
+        entraOid: input.entraOid, marketingId: input.marketingId ?? null, email, name: input.name || email, isAdmin: input.isAdmin ?? false, lastLoginAt: new Date(),
+        ...NIEUW_ACCOUNT,
+      })
       .returning();
+    await (await import("./nieuw-account")).beginNieuwAccount(user.id);
   }
   await ensurePrivateSpace(user);
-  // Stagiair-werkplek (R10): eenmalig inrichten. Dynamisch geïmporteerd om een import-kring te voorkomen.
+  // De eigen Notities: eenmalig klaarzetten. Dynamisch geïmporteerd om een import-kring te voorkomen.
   await (await import("./databases")).provisionWorkspace(user);
-  // Sjabloonpagina's (welkom, werkplek, tips, logboek) meteen op de server vullen, zodat ze niet afhangen van een
-  // browser die de pagina lang genoeg open houdt. Mislukt het, dan gebeurt het bij de eerste keer openen.
+  // Sjabloonpagina's die nog leeg zijn (de werkplek van vóór de neutrale start) op de server vullen, zodat ze niet
+  // afhangen van een browser die de pagina lang genoeg open houdt. Mislukt het, dan bij de eerste keer openen.
   await (await import("./api/content")).fillPendingTemplates(user).catch((e) => console.error("Sjablonen vullen mislukt", e));
   if (input.onboarding) {
     await (await import("./onboarding"))
@@ -105,13 +116,8 @@ export async function upsertUserFromLogin(input: {
 export async function ensurePrivateSpace(user: Pick<User, "id" | "name">): Promise<Space> {
   const found = await db.query.spaces.findFirst({ where: and(eq(spaces.kind, "private"), eq(spaces.ownerId, user.id)) });
   if (found) return found;
+  // Geen welkomstpagina meer (besluit 40): Mijn werk is de ene plek waar je begint.
   const [space] = await db.insert(spaces).values({ kind: "private", name: "Privé", ownerId: user.id }).returning();
-  await db.insert(pages).values({
-    spaceId: space.id,
-    title: "Welkom in je werkplek",
-    createdBy: user.id,
-    content: { template: "welcome" },
-  });
   return space;
 }
 

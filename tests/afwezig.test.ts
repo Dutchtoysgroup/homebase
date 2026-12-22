@@ -5,7 +5,8 @@ import { setBoardRule } from "@/lib/boards";
 import { runReminders } from "@/lib/digest";
 import { getAway, setAway } from "@/lib/away";
 import { awayLabel } from "@/lib/away-model";
-import { createSharedSpace, setSharedSpaceMember, setTeamDeadlineMail } from "@/lib/spaces";
+import { setSharedSpaceMember, setTeamDeadlineMail } from "@/lib/spaces";
+import { createSharedSpace } from "./team-maken";
 import { runTool } from "@/lib/api/tools";
 
 /** R39: afwezig tot, met een vervanger die de deadlinemails ook krijgt. */

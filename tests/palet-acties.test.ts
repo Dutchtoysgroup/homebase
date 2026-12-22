@@ -27,7 +27,10 @@ describe("Ctrl+K met acties uit het register (F4, batch 4P)", () => {
 
   it("zet alle commando's met palet in Ctrl+K, maar geen lijstbeweging of Ctrl+K zelf", () => {
     const palet = ids(paletCommandos());
-    for (const c of COMMANDOS.filter((x) => x.palet)) expect(palet).toContain(c.id);
+    for (const c of COMMANDOS.filter((x) => x.palet && !x.beheer)) expect(palet).toContain(c.id);
+    // Een team maken is voor beheerders (besluit 21): alleen zij zien het in Ctrl+K.
+    expect(palet).not.toContain("maak.team");
+    expect(ids(paletCommandos(COMMANDOS, true))).toContain("maak.team");
     expect(palet).not.toContain("lijst.volgende");
     expect(palet).not.toContain("hulp.palet");
   });

@@ -6,6 +6,7 @@ import { AccessError } from "@/lib/access";
 import { getDatabase, rowPreviews } from "@/lib/databases";
 import { listSnapshot } from "@/lib/list-snapshot";
 import { packBoard } from "@/lib/board-transfer";
+import { nieuwAccount } from "@/lib/nieuw-account";
 import { assignedItems, notesDatabaseFor, sharedNotes, todoItemLinks } from "@/lib/notes";
 import { personalDatabases } from "@/lib/personal";
 import { remindersFor } from "@/lib/reminders";
@@ -49,6 +50,9 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     remindersFor(user.id).then((byId) => ({ byId, loadedAt: Date.now() }), () => undefined),
     cookies(),
   ]);
+  const prefs = parseNotesPrefs(jar.get(NOTES_COOKIE)?.value, databaseId);
+  // Een nieuw account begint in Postvak In (besluit 40); daarna onthoudt het scherm de lijst die je koos.
+  const lijst = params.lijst && LIST.test(params.lijst) ? params.lijst : personal && !prefs && !params.notitie && (await nieuwAccount(user.id)) ? "inbox" : null;
   const externalIds = [...assigned, ...shared.items].map((r) => r.id);
   const extraPreviews = {
     ...(todo?.previews ?? {}),
@@ -75,8 +79,8 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
         itemLinks={itemLinks}
         initialReminders={reminders}
         initialSelected={selected}
-        initialList={params.lijst && LIST.test(params.lijst) ? params.lijst : null}
-        initialPrefs={parseNotesPrefs(jar.get(NOTES_COOKIE)?.value, databaseId)}
+        initialList={lijst}
+        initialPrefs={prefs}
       />
     </article>
   );

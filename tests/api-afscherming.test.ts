@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { createSharedSpace } from "./team-maken";
 import { createPage, getPageAccess, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { runTool } from "@/lib/api/tools";
 import { setBoardApiBlocked, setSpaceApiBlocked } from "@/lib/api-access";
@@ -42,7 +43,8 @@ describe("R32: niet beschikbaar via API en MCP", () => {
   });
 
   it("een afgeschermde ruimte verdwijnt uit het overzicht en alles erin is dicht", async () => {
-    const space = await run<{ id: string }>("create_shared_space", { name: `Inkoop ${stamp}` });
+    await expect(run("create_shared_space", { name: `Inkoop ${stamp}` })).rejects.toThrow(/Alleen een beheerder/);
+    const space = await createSharedSpace(liv, `Inkoop ${stamp}`);
     const page = await createPage(liv, { spaceId: space.id, title: `Prijzen ${stamp}` });
     expect(JSON.stringify(await run("get_overview"))).toContain(space.id);
 

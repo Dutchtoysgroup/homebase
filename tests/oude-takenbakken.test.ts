@@ -63,9 +63,9 @@ describe("planMigration (puur)", () => {
 
   it("geeft een lijst een andere naam als die al bestaat", () => {
     const target = makeDbSchema("notities");
-    const first = planMigration(target, makeDbSchema("todo"), "Taken");
+    const first = planMigration(target, makeDbSchema("todo"), "To-do");
     const list = noteListProperty(first.schema, notesViewOf(first.schema))!;
-    expect(list.options!.find((o) => o.id === first.listOptionId)!.name).toBe("Taken (oud)");
+    expect(list.options!.find((o) => o.id === first.listOptionId)!.name).toBe("To-do (oud)");
   });
 });
 
