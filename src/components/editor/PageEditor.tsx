@@ -34,6 +34,9 @@ import type { UndoStep } from "@/lib/undo-model";
 import { FRAGMENT, emptyDocSeed, seedEmptyDoc, seedNewLines } from "@/lib/yjs-text";
 import { createSaveQueue, type SaveState } from "@/lib/save-queue";
 import { t } from "@/lib/teksten";
+import { actieregels, heeftActie, leesRegel, MAX_REGEL, type EditorRegel } from "@/lib/actieregel";
+import { showToast } from "@/components/Toast";
+import { ActieBijRegel, ActieInOpmaakbalk, type MaakActie } from "./ActieKnop";
 import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
@@ -364,23 +367,19 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   }, [doc, pageId]);
 
   // --- Actiepunten (4.4): een regel met een vinkje wordt een to-do of een item ---------------
-  type AnyBlock = { id: string; type: string; props: Record<string, unknown>; content?: unknown; children: AnyBlock[] };
+  type AnyBlock = EditorRegel;
   /**
    * PB-9 (F3): een actiepunt maken is één stap op de stapel. Terugdraaien haalt de to-do of het item weg (naar de
    * prullenbak) en zet de regel terug zoals hij was, als daar nog het chipje van dit actiepunt staat.
    */
   const convertBlock = useCallback(
-    async (block: AnyBlock, undo?: UndoTarget): Promise<string | null> => {
-      const parts = Array.isArray(block.content) ? (block.content as { type: string; text?: string; props?: Record<string, string> }[]) : [];
-      if (parts.some((c) => c.type === "mention" && c.props?.kind === "task")) return null;
-      const line = { text: "", people: [] as string[], pages: [] as string[] };
-      for (const c of parts) {
-        if (c.type === "text") line.text += c.text ?? "";
-        else if (c.type === "link") line.text += ((c as unknown as { content?: { text?: string }[] }).content ?? []).map((x) => x.text ?? "").join("");
-        else if (c.type === "mention" && c.props?.kind === "person") line.people.push(c.props.targetId);
-        else if (c.type === "mention" && c.props?.kind === "page") line.pages.push(c.props.targetId);
-      }
-      if (!line.text.trim()) return "Typ eerst wat er moet gebeuren.";
+    async (block: AnyBlock, undo?: UndoTarget, bord?: string): Promise<string | null> => {
+      if (heeftActie(block)) return null;
+      const line = leesRegel(block);
+      if (!line.text.trim()) return t("actie2.leeg");
+      if (line.text.trim().length > MAX_REGEL) return t("actie2.teLang");
+      // Zelf gekozen waar hij komt: dat gaat voor een bord dat in de regel genoemd is.
+      if (bord) line.pages = [bord];
       const r = await makeActionItem(pageId, line).catch(() => ({ ok: false as const, error: "Het actiepunt kon niet gemaakt worden. Probeer het opnieuw." }));
       if (!r.ok) return r.error;
       const before = { type: block.type, props: block.props, content: block.content };
@@ -413,16 +412,27 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     [editor, pageId],
   );
 
-  const convertCurrentLine = useCallback(async () => {
-    const block = editor.getTextCursorPosition().block as unknown as AnyBlock;
-    if (block.type !== "checkListItem" && block.type !== "paragraph" && block.type !== "bulletListItem" && block.type !== "numberedListItem") {
-      alertOnce("Een actiepunt maak je van een regel met tekst, het liefst met een vinkje ervoor.");
+  /**
+   * Ctrl+Enter, de knop bij de regel, de opmaakbalk en het menu achter /: deze regel (of alle geselecteerde regels
+   * samen, als één stap) wordt een to-do voor jou, of een item op het bord dat je koos of in de regel noemde.
+   */
+  const convertLines = useCallback<MaakActie>(async (blockId, bord) => {
+    const cursor = (blockId ? editor.getBlock(blockId) : editor.getTextCursorPosition().block) as unknown as AnyBlock | undefined;
+    if (!cursor) return;
+    const regels = actieregels(blockId ? undefined : (editor.getSelection()?.blocks as unknown as AnyBlock[] | undefined), cursor);
+    if (!regels.length) {
+      if (!heeftActie(cursor)) showToast(t("actie2.leeg"));
       return;
     }
     const parts: UndoStep[] = [];
-    const error = await convertBlock(block, parts);
-    if (error) alertOnce(error);
-    else if (parts[0]) showUndoToast(t("ongedaan2.editor.gemaakt1"), rememberUndo(parts[0]));
+    if (regels.length === 1) {
+      const error = await convertBlock(regels[0]!, parts, bord);
+      if (error) showToast(error, { error: true });
+      else if (parts[0]) showUndoToast(t("ongedaan2.editor.gemaakt1"), rememberUndo(parts[0]));
+      return;
+    }
+    await convertMany(regels, bord);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- convertMany staat hieronder en hangt van hetzelfde af
   }, [editor, convertBlock]);
   const convertAllOpen = useCallback(async () => {
     const open: AnyBlock[] = [];
@@ -434,34 +444,39 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     };
     walk(editor.document as unknown as AnyBlock[]);
     if (!open.length) return alertOnce("Er staan geen open vinkjes in deze tekst.");
+    await convertMany(open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, convertBlock]);
+  const convertMany = useCallback(async (open: AnyBlock[], bord?: string) => {
     const errors: string[] = [];
     let made = 0;
     // Alles samen één stap (F3).
     const { stepId, bucket } = undoBatch(t("ongedaan2.editor.actiepuntenWeg", { n: open.length }), () => undefined, { keepOpen: true, scope: `pagina:${pageId}` });
     for (const b of open) {
-      const error = await convertBlock(b, bucket);
+      const error = await convertBlock(b, bucket, bord);
       if (error) errors.push(error);
       else made++;
     }
     if (errors.length) alertOnce(`${made} actiepunt${made === 1 ? "" : "en"} gemaakt. Niet gelukt bij ${errors.length}: ${[...new Set(errors)].join(" ")}`);
     if (made) showUndoToast(made === 1 ? t("ongedaan2.editor.gemaakt1") : t("ongedaan2.editor.gemaakt", { n: made }), stepId);
     if (!made && stepId) undoStack().drop(stepId);
-  }, [editor, convertBlock, pageId]);
-  // Ctrl+Enter (Cmd+Enter) op een regel met een vinkje: maak er een taak van.
+  }, [convertBlock, pageId]);
+  // Ctrl+Enter (Cmd+Enter) op elke regel met tekst: maak er een to-do van. In code en tabellen blijft het de gewone toets.
   const wrapRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || !editable) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-      if (editor.getTextCursorPosition().block.type !== "checkListItem") return;
+      const block = editor.getTextCursorPosition().block as unknown as AnyBlock;
+      if (block.type === "codeBlock" || !Array.isArray(block.content)) return;
       e.preventDefault();
       e.stopPropagation();
-      void convertCurrentLine();
+      void convertLines(null);
     };
     el.addEventListener("keydown", onKey, true);
     return () => el.removeEventListener("keydown", onKey, true);
-  }, [editor, editable, convertCurrentLine]);
+  }, [editor, editable, convertLines]);
 
   // --- Menu's -------------------------------------------------------------------------------
   const slashItems = useCallback(
@@ -570,12 +585,12 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
           onItemClick: () => insertAfterCursor([{ type: "work", props: { kind } }]),
         })),
         {
-          title: "Taak maken van deze regel",
-          subtext: "Wordt een to-do, of een item als er een bord in staat (# of @). Sneltoets: Ctrl+Enter",
+          title: t("actie2.maak"),
+          subtext: t("actie2.menuUitleg"),
           group: "Actiepunten",
           icon: menuIcon(CircleCheckBig),
           aliases: ["taak", "actiepunt", "actie", "todo", "to-do", "item", "maak taak"],
-          onItemClick: () => void convertCurrentLine(),
+          onItemClick: () => void convertLines(null),
         },
         {
           title: "Actiepunten uit deze tekst",
@@ -607,7 +622,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         query,
       );
     },
-    [editor, pageId, convertCurrentLine, convertAllOpen],
+    [editor, pageId, convertLines, convertAllOpen],
   );
 
   const mentionItems = useCallback(
@@ -725,6 +740,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
           formattingToolbar={() => (
             <FormattingToolbar>
               {...getFormattingToolbarItems()}
+              {editable && <ActieInOpmaakbalk key="hb-actie" maak={convertLines} />}
               <CommentOnSelectionButton key="hb-comment" pageId={pageId} />
             </FormattingToolbar>
           )}
@@ -732,6 +748,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
         <SuggestionMenuController triggerCharacter="@" getItems={mentionItems} />
         <SuggestionMenuController triggerCharacter="#" getItems={boardItems} />
+        {editable && <ActieBijRegel wrap={wrapRef} maak={convertLines} />}
       </BlockNoteView>
     </div>
   );
