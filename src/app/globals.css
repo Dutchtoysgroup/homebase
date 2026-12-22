@@ -4100,3 +4100,18 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hb-capture-chips, .palette-chips { position: absolute; inset: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--muted-foreground); }
 .palette-help { position: relative; }
 .palette-chips { inset: 0; padding: 0 10px; }
+/* "+ item toevoegen" op een bord (besluit 30): de chips staan achter je tekst, over het veld heen; de rij blijft even hoog. */
+.mb-add-wrap { position: relative; }
+.mb-add-chips { position: absolute; inset: 0 0 auto; height: 34px; display: flex; align-items: center; padding-left: 10px; pointer-events: none; }
+.mb-add-spiegel { visibility: hidden; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: pre; font-size: 14px; }
+.mb-add-rij { position: sticky; right: 8px; flex: none; display: flex; gap: 4px; margin-left: 10px; border-radius: 6px; background: var(--card); pointer-events: auto; }
+.mb-plak { background: var(--secondary); }
+.mb-plak .mb-similar-head { color: var(--foreground); }
+.mb-plak-namen { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-plak-knoppen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* Op de telefoon is naast je tekst geen plek: dan staan de chips onder het veld, zodat je blijft zien wat je typt. */
+@media (max-width: 760px) {
+  .mb-add-chips { position: sticky; left: 0; width: max-content; max-width: 100%; height: auto; padding: 4px 8px 6px; }
+  .mb-add-spiegel { display: none; }
+  .mb-add-rij { position: static; margin-left: 0; flex-wrap: wrap; }
+}

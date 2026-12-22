@@ -170,7 +170,7 @@ export function SubitemRows({
                       placeholder={t("item.subitemNieuw")}
                       label={t("item.subitemToevoegenAan", { naam: parent.title || t("item.naamloos") })}
                       autoFocus={rows.length === 0}
-                      onAdd={onAdd}
+                      onAdd={(items) => onAdd(items[0]!.titel)}
                       similar={rows}
                     />
                   </td>

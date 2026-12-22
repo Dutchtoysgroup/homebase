@@ -1,6 +1,7 @@
-import { columnFits, defaultsFromView, type Context, type DbSchema, type Property, type Props, type View } from "./db-model";
+import { columnFits, defaultsFromView, type Context, type DbSchema, type Property, type Props, type Row, type View } from "./db-model";
 import { zoekPersonen, type Opties, type Persoon, type Regel } from "./invoer-model";
 import { statusDueProperty } from "./notes-model";
+import { stableKey } from "./optimistisch";
 
 /**
  * Een getypte regel op een bord (besluit 30): "Banner checken morgen @Nikki" vult de deadline- en de persoonskolom.
@@ -12,7 +13,9 @@ import { statusDueProperty } from "./notes-model";
 export function invoerKolommen(schema: DbSchema, alleenLezen: ReadonlySet<string> = new Set()): { dag?: Property; persoon?: Property } {
   const mag = (p: Property) => columnFits(p, false) && !alleenLezen.has(p.id);
   const dag = statusDueProperty({ ...schema, properties: schema.properties.filter((p) => columnFits(p, false)) });
-  return { dag: dag && mag(dag) ? dag : undefined, persoon: schema.properties.find((p) => p.type === "person" && mag(p)) };
+  // De eerste persoonskolom. Is die op slot, dan niet stilletjes de volgende (bijvoorbeeld de controleur).
+  const persoon = schema.properties.find((p) => p.type === "person" && columnFits(p, false));
+  return { dag: dag && mag(dag) ? dag : undefined, persoon: persoon && mag(persoon) ? persoon : undefined };
 }
 
 export const bordOpties = (kolommen: { dag?: Property; persoon?: Property }, personen: Persoon[]): Opties => ({
@@ -42,8 +45,33 @@ export function standaardUitFilter(view: View, schema: DbSchema, ctx: Context, f
     const kolom = schema.properties.find((p) => p.id === id);
     if (ro.has(id) || !kolom || !columnFits(kolom, false)) delete props[id];
   }
-  const wie = filter.persoon ?? (view.mine ? ctx.me : null);
+  // Staan beide aan, dan horen beide erbij: alleen zo past het item in wat je ziet.
+  const wie = [...new Set([view.mine ? ctx.me : null, filter.persoon].filter((x): x is string => Boolean(x)))];
   const { persoon } = invoerKolommen(schema, ro);
-  if (wie && persoon && !props[persoon.id]) props[persoon.id] = [wie];
+  if (wie.length && persoon && !props[persoon.id]) props[persoon.id] = wie;
   return props;
 }
+
+/**
+ * De regels op het scherm met wat je net toevoegde (besluit 29): een item dat niet in je filter past, blijft staan tot
+ * je wegklikt. `boven`: bovenaan zijn groep, ook als de weergave sorteert. `buiten`: welke er buiten je filter vallen.
+ */
+export function metVast(passend: Row[], alle: Row[], vast: { key: string; boven: boolean }[]): { visible: Row[]; buiten: ReadonlySet<string> } {
+  if (!vast.length) return { visible: passend, buiten: NIETS };
+  const zichtbaar = new Set(passend.map((r) => stableKey(r.id)));
+  const rijen = new Map(alle.map((r) => [stableKey(r.id), r]));
+  // De laatste "+ Nieuw item" bovenaan.
+  const boven = vast.filter((v) => v.boven && rijen.has(v.key)).reverse();
+  const eerst = new Set(boven.map((v) => v.key));
+  const buiten = new Set(vast.filter((v) => rijen.has(v.key) && !zichtbaar.has(v.key)).map((v) => v.key));
+  if (!boven.length && !buiten.size) return { visible: passend, buiten };
+  return {
+    visible: [
+      ...boven.map((v) => rijen.get(v.key)!),
+      ...passend.filter((r) => !eerst.has(stableKey(r.id))),
+      ...vast.filter((v) => !v.boven && buiten.has(v.key)).map((v) => rijen.get(v.key)!),
+    ],
+    buiten,
+  };
+}
+const NIETS: ReadonlySet<string> = new Set();

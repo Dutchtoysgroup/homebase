@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChevronDown, History, Layers, Lock, Plus, Zap } from "lucide-react";
-import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, sortedSubitems, type Option, type Row, type Sort, type View } from "@/lib/db-model";
+import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, sortedSubitems, type Option, type Property, type Props, type Row, type Sort, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
 import type { BoardTableData } from "@/lib/databases";
 import type { InitialBoard } from "@/lib/board-transfer";
@@ -13,7 +13,14 @@ import { TemplateMenu } from "@/components/database/TemplateMenu";
 import { handleUndoKey, undoStep, useDatabase } from "@/components/database/useDatabase";
 import type { RuleTarget } from "./RulesDialog";
 import { showToast } from "@/components/Toast";
-import { restoreDatabaseRow } from "@/app/actions";
+import { boardPeopleAction, restoreDatabaseRow } from "@/app/actions";
+import { openItem } from "@/components/ItemPanel";
+import { showUndoToast } from "@/components/UndoLayer";
+import { invoerKolommen, metVast, standaardUitFilter } from "@/lib/bord-invoer";
+import type { Persoon } from "@/lib/invoer-model";
+import { stableKey } from "@/lib/optimistisch";
+import { listNames, missingRequired } from "@/lib/required-fields";
+import { zetTeBenoemen, type Toevoegen, type VastItem } from "./nieuw-item";
 import { t } from "@/lib/teksten";
 import { PlacementContext, PlacementDialog, removePlacement, usePlacements } from "./Placements";
 import { PrivateContext, PrivateMenu, usePrivateColumns } from "./PrivateColumns";
@@ -27,7 +34,7 @@ import { Popover } from "@/components/database/Popover";
 import { ToolbarSlotProvider } from "@/components/database/toolbar-slot";
 import { filterPageRows, pageFilterActive, type PageFilter } from "@/lib/page-filter";
 import { useCommando, useToetsScope } from "@/components/Toetsen";
-import { isTextField } from "@/lib/undo-stack";
+import { isTextField, type UndoStep } from "@/lib/undo-stack";
 import { naarSneltoetsen } from "@/lib/raster-toetsen";
 import { KIES_ITEM } from "./grid";
 
@@ -56,6 +63,7 @@ const COLLAPSED_KEY = (id: string) => `homebase:bord:dicht:${id}`;
 const WIDTHS_KEY = (id: string) => `homebase:bord:breedtes:${id}`;
 const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
 const NO_SORTS: Sort[] = [];
+const NIETS_VAST: VastItem[] = [];
 
 /** `pageFilter`: de gedeelde filters uit de kopregel van de pagina waar dit bord als blok op staat (4.8 punt 4). */
 export function BoardView({ databaseId, initial, initialTable, me, pageFilter, header, materials }: { databaseId: string; initial: InitialBoard; initialTable?: BoardTableData; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps; materials?: React.ReactNode }) {
@@ -65,6 +73,8 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
   const api = useDatabase(databaseId, initial, { lazyArchive: true, undoAll: true });
   const { data, error } = api;
   const [query, setQuery] = useState("");
+  /** Telt op om het zoekveld leeg te maken ("Toon" na toevoegen buiten je filter). */
+  const [zoekveld, setZoekveld] = useState(0);
   /** Hier zet een weergave (tijdlijn, kalender) zijn eigen knoppen neer, rechts in de werkbalk. */
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [collapsed, setCollapsed] = useState(EMPTY_COLLAPSED);
@@ -290,7 +300,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
 
   const q = query.trim().toLowerCase();
   const pageActive = Boolean(pageFilter && pageFilterActive(pageFilter));
-  const visible = useMemo(() => {
+  const passend = useMemo(() => {
     if (!computed || !schema || !view) return [];
     const hasPerson = (r: Row, id: string) => personCols.some((c) => ((r.props[c.id] as string[] | null) ?? []).includes(id));
     const isMine = (r: Row) => hasPerson(r, me);
@@ -306,6 +316,10 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     const ordered = applyView(filtered, { ...view, groupBy: null }, schema, ctx);
     return view.type === "table" ? sortRows(ordered) : ordered;
   }, [computed, schema, view, personCols, me, pageActive, pageFilter, databaseId, isSubitem, q, subitems, person, ctx, sortRows]);
+
+  // Wat je net toevoegde, blijft staan tot je ergens anders klikt, ook als het niet in je filter past (besluit 29).
+  const [vast, setVast] = useState<VastItem[]>(NIETS_VAST);
+  const { visible, buiten } = useMemo(() => metVast(passend, computed?.rows ?? EMPTY_ROWS, vast), [passend, computed, vast]);
 
   // Kalender op een datumkolom van subitems (bv. publicatiedatum): de subitems van de zichtbare items.
   const calendarRows = useMemo(() => {
@@ -432,6 +446,104 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     [subitems, api],
   );
 
+  // --- Toevoegen (batch 5, besluit 28, 29 en 30) ---------------------------------------------------------------
+  const kolommen = useMemo(() => (schema ? invoerKolommen(schema, roCols) : {}), [schema, roCols]);
+  const [personen, setPersonen] = useState<Persoon[] | null>(null);
+  const personenVraag = useRef<Promise<Persoon[]> | null>(null);
+  /** Wie bij dit bord kan, voor @naam: pas opgehaald als je een @ typt. */
+  const haalPersonen = useCallback(() => {
+    personenVraag.current ??= boardPeopleAction(databaseId).then(
+      (lijst) => (setPersonen(lijst), lijst),
+      () => ((personenVraag.current = null), []),
+    );
+    return personenVraag.current;
+  }, [databaseId]);
+
+  /**
+   * Items toevoegen, als één stap. De standaard komt uit wat je ziet (filters van de weergave, "Mijn items", Persoon);
+   * de groep en wat je zelf typte gaan voor. `boven`: bovenaan de groep met de naam in bewerkstand ("+ Nieuw item").
+   */
+  const voegToe = (groep: { prop: Property; id: string }, items: { titel: string; props?: Props }[], boven = false) => {
+    if (!schema || !view || !data) return;
+    const standaard = standaardUitFilter(view, schema, ctx, { persoon: person, alleenLezen: roCols });
+    const toevoeging: VastItem["toevoeging"] = { stap: null, aantal: items.length, gemeld: false };
+    const eerste = boven ? data.rows.find((r) => r.props[groep.prop.id] === groep.id && !isSubitem.has(r.id))?.id : undefined;
+    let uit: { stepId: string | null; bucket: UndoStep[] } | null = null;
+    uit = api.batch(items.length > 1 ? t("bordInvoer.regelsTerug", { n: items.length }) : t("ongedaanBord.toegevoegd"), () => {
+      for (const i of items) {
+        void api.addRow({ title: i.titel, props: { ...standaard, ...i.props, [groep.prop.id]: groep.id } }, {
+          onTemp: (temp) => {
+            const key = stableKey(temp);
+            setVast((cur) => [...cur, { key, sinds: Date.now(), boven, toevoeging }]);
+            if (!boven) return;
+            zetTeBenoemen(key, () => uit?.bucket);
+            if (eerste) void api.moveRow(temp, eerste, { undo: false });
+          },
+        }).then((row) => {
+          const missing = row && items.length === 1 && !boven ? missingRequired(schema, row) : [];
+          if (row && missing.length)
+            showToast(t("verplicht.nogInvullen", { velden: listNames(missing.map((c) => c.name)) }), {
+              action: { label: t("verplicht.invullen"), run: () => openItem(row.id) },
+            });
+        });
+      }
+    }, { keepOpen: boven });
+    toevoeging.stap = uit.stepId;
+  };
+  const voegRef = useRef(voegToe);
+  voegRef.current = voegToe;
+  const toevoegen: Toevoegen = useMemo(
+    () => ({ voeg: (groep, items) => voegRef.current(groep, items), kolommen, personen, haalPersonen }),
+    [kolommen, personen, haalPersonen],
+  );
+
+  /** "Toon": je filter, zoekwoord en persoon weg (alleen voor jou), en het item gekozen. */
+  const toonAlles = (key: string) => {
+    const id = api.data?.rows.find((r) => stableKey(r.id) === key)?.id;
+    if (!view || !savedView || !id) return;
+    // Filters die de pagina eromheen zet, kun je hier niet weghalen: dan het item zelf.
+    if (pageActive) return openItem(id);
+    setZoekveld((n) => n + 1);
+    setQuery("");
+    setPerson(null);
+    // Mijn items staat in de weergave zelf: daarvoor naar de Hoofdtabel.
+    const naar = view.mine ? tabs.find((x) => !x.mine && x.type === "table") : tab;
+    if (naar && naar.key !== tab?.key) chooseTab(naar.key);
+    const sleutel = naar?.view?.id ?? naar?.key ?? savedView.id;
+    if ((naar?.view?.filters.length || drafts[sleutel]?.filters?.length)) saveDrafts({ ...drafts, [sleutel]: { ...drafts[sleutel], filters: [] } });
+    setVast(NIETS_VAST);
+    requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(KIES_ITEM, { detail: { rowId: id } })));
+  };
+  const toonRef = useRef(toonAlles);
+  toonRef.current = toonAlles;
+  // Eén melding per toevoeging, en alleen als er iets te zeggen is: buiten je filter, of meer regels tegelijk.
+  useEffect(() => {
+    const nieuw = vast.filter((v) => !v.toevoeging.gemeld);
+    for (const toevoeging of new Set(nieuw.map((v) => v.toevoeging))) {
+      const items = nieuw.filter((v) => v.toevoeging === toevoeging);
+      if (items.length < toevoeging.aantal) continue;
+      toevoeging.gemeld = true;
+      const weg = items.find((v) => buiten.has(v.key));
+      const meer = toevoeging.aantal > 1;
+      if (weg) showUndoToast(meer ? t("bordInvoer.regelsBuitenFilter", { n: toevoeging.aantal }) : t("bordInvoer.buitenFilter"), toevoeging.stap, { actions: [{ label: t("bordInvoer.toon"), run: () => toonRef.current(weg.key) }] });
+      else if (meer) showUndoToast(t("bordInvoer.regelsGemaakt", { n: toevoeging.aantal }), toevoeging.stap);
+    }
+  }, [vast, buiten]);
+  // Klik je ergens anders, dan gelden je filter en sortering weer.
+  const heeftVast = vast.length > 0;
+  useEffect(() => {
+    if (!heeftVast) return;
+    const klik = (e: MouseEvent) => {
+      const el = e.target as Element | null;
+      if (!el?.isConnected || el.closest(".mb-add-wrap, .mb-new, .toast, .popover, .item-panel, [role=dialog]")) return;
+      const key = stableKey(el.closest<HTMLElement>("tr[data-item]")?.dataset.item ?? "");
+      const nu = Date.now();
+      setVast((cur) => (cur.some((v) => v.key === key) ? cur : cur.filter((v) => nu - v.sinds < 600)));
+    };
+    document.addEventListener("click", klik);
+    return () => document.removeEventListener("click", klik);
+  }, [heeftVast]);
+
   const widths = useMemo(() => ({ ...(schema?.board?.widths ?? {}), ...ownWidths }), [schema?.board?.widths, ownWidths]);
   const chosen = useMemo(() => (selected.size ? visible.filter((r) => selected.has(r.id)) : []), [visible, selected]);
   const shared = useMemo(
@@ -457,6 +569,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
             onAddSubitem,
             onMoveSubitem,
             onDelete,
+            toevoegen,
             widths,
             onResize: resizeColumn,
             sorts,
@@ -464,7 +577,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
             similar,
           }
         : null,
-    [selected, onSelect, api, schema, data, visibleColumns, subColumns, subProp, roCols, lockedCols, access.manage, access.buttons, subitems, expanded, onExpand, onAddSubitem, onMoveSubitem, onDelete, widths, resizeColumn, sorts, onSort, similar],
+    [selected, onSelect, api, schema, data, visibleColumns, subColumns, subProp, roCols, lockedCols, access.manage, access.buttons, subitems, expanded, onExpand, onAddSubitem, onMoveSubitem, onDelete, toevoegen, widths, resizeColumn, sorts, onSort, similar],
   );
 
   /**
@@ -499,14 +612,27 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
 
   const itemName = itemNameOf(schema);
   const addLabel = itemName.custom ? t("itemnaam.knop", { naam: itemName.cap }) : t("bordkop.nieuwItem");
-  /** "+ Nieuw item": een item in de eerste groep die je mag aanpassen. */
-  const nieuwItem = () =>
-    firstEditableGroup ? api.addRow({ title: itemName.custom ? itemName.cap : t("bordkop.nieuwItem"), props: { [groupProp.id]: firstEditableGroup.id } }) : null;
+  /**
+   * "+ Nieuw item" en N (besluit 28): een rij bovenaan de eerste groep die je mag aanpassen, met de naam in bewerkstand.
+   * Filter je op een groep, dan die. In een andere weergave dan de tabel is er geen rij om in te typen: daar opent het
+   * nieuwe item in het paneel.
+   */
+  const nieuwItem = () => {
+    const gefilterd = standaardUitFilter(view, schema, ctx)[groupProp.id];
+    const groep = liveGroups.find((g) => g.id === gefilterd && !roGroups.has(g.id)) ?? firstEditableGroup;
+    if (!groep) return;
+    const titel = itemName.custom ? itemName.cap : t("bordkop.nieuwItem");
+    if (view.type !== "table") {
+      void api.addRow({ title: titel, props: { ...standaardUitFilter(view, schema, ctx, { persoon: person, alleenLezen: roCols }), [groupProp.id]: groep.id } }, { onTemp: openItem });
+      return;
+    }
+    if (!regroupBy && collapsed.has(groep.id)) toggleCollapsed(groep.id);
+    voegToe({ prop: groupProp, id: groep.id }, [{ titel }], true);
+  };
   nieuwMetToets.current = () => {
     // Niet vanuit het zijpaneel of een venster: daar hoort de toets bij wat daar open staat.
     if (!data.canEdit || !firstEditableGroup || document.activeElement?.closest(".item-panel, [role=dialog]")) return false;
-    // Met het toetsenbord: daarna staat de celfocus op de naam van het nieuwe item, klaar om te typen.
-    void nieuwItem()?.then((row) => row && window.dispatchEvent(new CustomEvent(KIES_ITEM, { detail: { rowId: row.id } })));
+    nieuwItem();
     return true;
   };
 
@@ -570,7 +696,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
         <div className="mb-werkbalk" role="toolbar" aria-label={t("werkbalk.naam")}>
           {data.canEdit && firstEditableGroup && (
             <span className="mb-new">
-              <button type="button" className="btn primary small mb-new-main" aria-label={addLabel} onClick={() => void nieuwItem()}>
+              <button type="button" className="btn primary small mb-new-main" aria-label={addLabel} onClick={nieuwItem}>
                 <Plus aria-hidden /> <span className="lbl">{addLabel}</span>
               </button>
               <Popover label={t("bordkop.nieuwMeer")} triggerClassName="btn primary small mb-new-more" width={280} trigger={<ChevronDown aria-hidden />}>
@@ -590,7 +716,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
               </Popover>
             </span>
           )}
-          <BoardSearch onQuery={setQuery} />
+          <BoardSearch key={zoekveld} onQuery={setQuery} />
           <BoardTools boardId={databaseId} schema={schema} editable={data.canEdit} locked={access.readOnlyColumns}
             groups={liveGroups.filter(g => !roGroups.has(g.id))} reload={() => void api.reload(true)} />
           {view.type === "table" && <PrivateMenu />}

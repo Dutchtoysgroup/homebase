@@ -986,7 +986,7 @@ export function defaultsFromView(view: View, schema: DbSchema, ctx: Context): Pr
     if ((f.op === "today" || f.op === "onOrBeforeToday" || f.op === "next7" || f.op === "thisWeek") && prop.type === "date")
       props[prop.id] = { start: ctx.today };
     if (f.op === "isMe") props[prop.id] = [ctx.me];
-    if (f.op === "contains" && prop.type === "multiSelect" && typeof f.value === "string") props[prop.id] = [f.value];
+    if (f.op === "contains" && (prop.type === "multiSelect" || prop.type === "person") && typeof f.value === "string" && f.value) props[prop.id] = [f.value];
   }
   return props;
 }
