@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Property, PropValue, Row } from "@/lib/db-model";
 import { copyText, inRange, isPastable, normRange, parseCellText, parseTsv, toTsv, type GridRange } from "@/lib/grid-model";
 import { undoStep, type DatabaseApi } from "@/components/database/useDatabase";
 import type { People } from "@/components/database/cells";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
+import { rasterToets, typbaarType } from "@/lib/raster-toetsen";
 
 /**
  * De hoofdtabel van een bord als spreadsheet (R20), per groep:
@@ -18,10 +19,45 @@ import { t } from "@/lib/teksten";
  * - wat in één keer meer cellen verandert, krijgt een melding met Ongedaan maken, en is één stap voor Ctrl+Z
  *   (plakken met nieuwe items erbij ook).
  *
+ * Met het toetsenbord (batch 4R, BO-6, BO-11; de afspraken staan in src/lib/raster-toetsen.ts):
+ * - het raster is één tabstop (roving tabindex): knoppen en vinkjes in de cellen zijn geen eigen tabstops meer;
+ * - Enter op de naam (of Shift+Enter op elke cel) opent het item in het zijpaneel; Enter op een andere cel en F2
+ *   bewerken; Spatie vinkt de rij aan (de bulkbalk); typen op een gekozen tekstcel begint met bewerken;
+ * - Esc laat de cel los: dan zijn letters weer voor de sneltoetsen (T, N, G…);
+ * - een celvenster krijgt de focus en geeft hem terug aan de cel (Popover, `data-focus-thuis`);
+ * - een zichtbare celfocus alleen met het toetsenbord (besluit 31, `:focus-visible` in globals.css).
+ *
  * Kolom 0 is de naam van het item; kolom 1 en verder zijn `columns`.
  */
 
 type Pos = { r: number; c: number };
+
+/** Knoppen, links en vinkjes in de cellen van een item: geen eigen tabstop, het raster is er één (BO-11). */
+const IN_CEL = ":is(a[href], button, input, select, textarea, [tabindex]):not([tabindex='-1'])";
+const GEEN_TABSTOP = `tr[data-row] > td[data-c] ${IN_CEL}, tr[data-row] > td.mb-edge ${IN_CEL}`;
+
+/** Seintje: kies de naamcel van dit item (na N, een nieuw item met het toetsenbord). */
+export const KIES_ITEM = "homebase:bord-kies-item";
+
+/**
+ * Typen om te bewerken: het veld dat na de klik verschijnt, krijgt het getypte teken (zoals in Excel). Het veld is
+ * van React, dus de waarde gaat via de echte setter en een input-event, zodat het component hem ook ziet.
+ */
+function typIn(td: HTMLElement, teken: string, pogingen = 6) {
+  const veld = td.querySelector<HTMLInputElement>("input.cell-input");
+  if (!veld) {
+    if (pogingen > 0) requestAnimationFrame(() => typIn(td, teken, pogingen - 1));
+    return;
+  }
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(veld, teken);
+  veld.dispatchEvent(new Event("input", { bubbles: true }));
+  veld.focus();
+  try {
+    veld.setSelectionRange(teken.length, teken.length);
+  } catch {
+    /* sommige veldsoorten kennen geen cursor */
+  }
+}
 
 /** Zit `el` in een element dat past bij `selector`, binnen de cel? (Een bord in een pagina zit zelf in de editor.) */
 function within(el: HTMLElement, td: HTMLElement, selector: string) {
@@ -39,10 +75,15 @@ export function useGrid(opts: {
   readOnly: Set<string>;
   /** Nieuwe items bij plakken onder de laatste regel: met deze waarden (de groep). */
   newRowProps?: Record<string, PropValue>;
+  /** Spatie op een cel: de rij aan- of uitvinken (de bestaande selectie met de bulkbalk). */
+  onToggleRow?: (row: Row) => void;
 }) {
-  const { api, rows, columns, people, editable, readOnly, newRowProps } = opts;
+  const { api, rows, columns, people, editable, readOnly, newRowProps, onToggleRow } = opts;
   const [active, setActive] = useState<Pos | null>(null);
   const [anchor, setAnchor] = useState<Pos | null>(null);
+  /** De ene tabstop van het raster: de laatst gekozen cel, of de eerste (roving tabindex). */
+  const [stop, setStop] = useState<Pos>({ r: 0, c: 0 });
+  const stopNu = active ?? (stop.r < rows.length && stop.c <= columns.length ? stop : { r: 0, c: 0 });
   const tableRef = useRef<HTMLTableElement | null>(null);
   const range: GridRange | null = active ? normRange(anchor ?? active, active) : null;
   const maxC = columns.length;
@@ -66,6 +107,7 @@ export function useGrid(opts: {
       if (extend) setAnchor((a) => a ?? active ?? next);
       else setAnchor(null);
       setActive(next);
+      setStop(next);
       focusCell(next);
     },
     [rows.length, maxC, active, focusCell],
@@ -230,43 +272,113 @@ export function useGrid(opts: {
     return td;
   };
 
+  /** Kun je in kolom `c` beginnen met typen (naam, tekst, getal…)? */
+  const typbaar = (c: number) => editable && (c === 0 || Boolean(prop(c) && typbaarType(prop(c)!.type) && canWrite(c)));
+
   const onKeyDown = (e: KeyboardEvent) => {
     const td = onCell(e.target);
     if (!td) {
-      // Esc in een tekstveld in de tabel: terug naar de cel.
-      if (e.key === "Escape" && active && tableRef.current?.contains(e.target as Node)) requestAnimationFrame(() => cellEl(active)?.focus());
+      const el = e.target as HTMLElement;
+      const inCel = tableRef.current?.contains(el) && el.closest?.("td[data-c]");
+      if (!inCel) return;
+      if (e.key === "Escape" && active) {
+        // Esc in een tekstveld in de tabel: terug naar de cel.
+        requestAnimationFrame(() => cellEl(active)?.focus());
+      } else if (e.key === "Enter" && active) {
+        // Enter legt het veld vast; daarna staat de focus weer op de cel (en niet nergens).
+        const cel = active;
+        requestAnimationFrame(() => {
+          const nu = document.activeElement;
+          if (!nu || nu === document.body || !tableRef.current?.contains(nu)) cellEl(cel)?.focus({ preventScroll: true });
+        });
+      } else if (e.key === "Tab" && !e.altKey && !e.ctrlKey && !e.metaKey && el.matches?.("input, textarea, select")) {
+        // Tab in een veld: vastleggen (het veld verliest de focus) en naar de volgende cel, zoals in Excel.
+        const here = { r: Number((inCel as HTMLElement).dataset.r), c: Number((inCel as HTMLElement).dataset.c) };
+        const next = here.c + (e.shiftKey ? -1 : 1);
+        if (next < 0 || next > maxC) return;
+        e.preventDefault();
+        e.stopPropagation();
+        select({ r: here.r, c: next });
+      }
       return;
     }
+    // Er staat een celvenster open (met de muis geopend, de focus nog op de cel): het raster blijft staan (BO-6).
+    if (td.querySelector('[aria-expanded="true"]')) return;
     const here = { r: Number(td.dataset.r), c: Number(td.dataset.c) };
     const cur = active ?? here;
-    const mod = e.metaKey || e.ctrlKey;
-    const move: Record<string, Pos> = { ArrowUp: { r: -1, c: 0 }, ArrowDown: { r: 1, c: 0 }, ArrowLeft: { r: 0, c: -1 }, ArrowRight: { r: 0, c: 1 } };
-    // Wat we hier afhandelen, hoort niet ook bij de editor eromheen (een bord in een pagina).
+    const multi = Boolean(range && (range.r2 > range.r1 || range.c2 > range.c1));
+    const actie = rasterToets(e, {
+      pos: cur,
+      opCel: e.target === td,
+      gekozen: active !== null,
+      bereik: multi,
+      typbaar: typbaar(cur.c),
+      bewerkbaar: editable,
+      maxR: rows.length - 1,
+      maxC,
+    });
+    if (!actie) return;
+    // Wat we hier afhandelen, hoort niet ook bij de editor eromheen (een bord in een pagina), en ook niet bij de
+    // sneltoetsen van de werkplek. Esc gaat wel door: dan sluit ook het zijpaneel, zoals altijd.
     const handled = () => {
       e.preventDefault();
       e.stopPropagation();
     };
-    if (move[e.key]) {
-      handled();
-      select({ r: cur.r + move[e.key].r, c: cur.c + move[e.key].c }, e.shiftKey);
-    } else if (e.key === "Tab") {
-      if ((!e.shiftKey && cur.c >= maxC) || (e.shiftKey && cur.c <= 0)) return;
-      handled();
-      select({ r: cur.r, c: cur.c + (e.shiftKey ? -1 : 1) });
-    } else if (e.key === "Enter" && e.target === td) {
-      handled();
-      // Bewerken: zoals op de cel klikken. Bij de naam: de potloodknop.
-      const target = td.querySelector<HTMLElement>(cur.c === 0 ? ".rename" : "button, input, a, [tabindex='0']");
-      if (target instanceof HTMLInputElement) target.focus();
-      else target?.click();
-    } else if ((e.key === "Delete" || e.key === "Backspace") && editable) {
-      handled();
-      clearRange();
-    } else if (mod && e.key.toLowerCase() === "d" && editable) {
-      handled();
-      fillDown();
-    } else if (e.key === "Escape") {
-      setAnchor(null);
+    const cell = cellEl(cur) ?? td;
+    switch (actie.soort) {
+      case "naar":
+        handled();
+        select(actie.pos, actie.uitbreiden);
+        break;
+      case "bewerk": {
+        handled();
+        if (!active) setActive(cur);
+        // Bewerken: zoals op de cel klikken. Bij de naam: de potloodknop.
+        const target = cell.querySelector<HTMLElement>(cur.c === 0 ? ".rename" : "button, input, a");
+        if (target instanceof HTMLInputElement) target.focus();
+        else target?.click();
+        break;
+      }
+      case "open": {
+        handled();
+        // Zoals op de naam klikken: het item in het zijpaneel. De focus blijft op de cel.
+        const naam = cell.closest("tr")?.querySelector<HTMLElement>('td[data-c="0"] a.row-link');
+        naam?.click();
+        break;
+      }
+      case "rij": {
+        handled();
+        const row = rows[cur.r];
+        if (row) onToggleRow?.(row);
+        break;
+      }
+      case "typ": {
+        handled();
+        const knop = cell.querySelector<HTMLElement>(cur.c === 0 ? ".rename" : ".cell-button");
+        if (!knop) break;
+        knop.click();
+        typIn(cell, actie.teken);
+        break;
+      }
+      case "slik":
+        handled();
+        break;
+      case "los":
+        // De cel loslaten; de focus blijft staan, zodat je weet waar je bent.
+        setActive(null);
+        setAnchor(null);
+        break;
+      case "bereikWeg":
+        setAnchor(null);
+        break;
+      case "leeg":
+        handled();
+        clearRange();
+        break;
+      case "doortrekken":
+        handled();
+        fillDown();
+        break;
     }
   };
 
@@ -283,6 +395,7 @@ export function useGrid(opts: {
     }
     setAnchor(null);
     setActive(p);
+    setStop(p);
     // Op een lege plek in de cel: de cel krijgt de focus (anders pakt de editor eromheen hem).
     if (!within(e.target as HTMLElement, td, "button, input, a, textarea, select, [contenteditable='true'], [draggable='true']")) {
       e.preventDefault();
@@ -297,15 +410,37 @@ export function useGrid(opts: {
     return {
       "data-r": r,
       "data-c": c,
-      tabIndex: current ? 0 : -1,
+      // Eén tabstop voor het hele raster (BO-11).
+      tabIndex: stopNu.r === r && stopNu.c === c ? 0 : -1,
+      // Een celvenster geeft de focus na een toets terug aan deze cel (Popover).
+      "data-focus-thuis": "",
       "aria-selected": selected || undefined,
       className: base + (current ? " is-active" : "") + (multi ? " is-in-range" : ""),
     };
   };
 
   // Toetsen, kopiëren en plakken rechtstreeks op de tabel: zo komt de editor eromheen er niet tussen.
-  const handlers = useRef({ onKeyDown, onMouseDown, copy, paste, onCell });
-  handlers.current = { onKeyDown, onMouseDown, copy, paste, onCell };
+  /** Kies de naamcel van een item (na N), zodra het er staat. */
+  const wachtOp = useRef<string | null>(null);
+  const kiesItem = () => {
+    const id = wachtOp.current;
+    if (!id) return;
+    const r = rows.findIndex((x) => x.id === id);
+    if (r < 0) return;
+    wachtOp.current = null;
+    select({ r, c: 0 });
+  };
+  const handlers = useRef({ onKeyDown, onMouseDown, copy, paste, onCell, kiesItem });
+  handlers.current = { onKeyDown, onMouseDown, copy, paste, onCell, kiesItem };
+  useEffect(() => {
+    const op = (e: Event) => {
+      wachtOp.current = (e as CustomEvent<{ rowId: string }>).detail?.rowId ?? null;
+      handlers.current.kiesItem();
+    };
+    window.addEventListener(KIES_ITEM, op);
+    return () => window.removeEventListener(KIES_ITEM, op);
+  }, []);
+  useEffect(() => handlers.current.kiesItem(), [rows]);
   // React koppelt de luisteraars bij het plaatsen van de tabel en ruimt ze op bij inklappen.
   const setTable = useCallback((table: HTMLTableElement | null) => {
     tableRef.current = table;
@@ -326,7 +461,15 @@ export function useGrid(opts: {
     table.addEventListener("mousedown", down);
     table.addEventListener("copy", onCopy);
     table.addEventListener("paste", onPaste);
+    // Knoppen in de cellen uit de tabvolgorde, ook als ze er later bij komen (BO-11). Klikken blijft gewoon werken.
+    const geenTabstop = () => {
+      for (const el of table.querySelectorAll<HTMLElement>(GEEN_TABSTOP)) el.tabIndex = -1;
+    };
+    geenTabstop();
+    const kijker = new MutationObserver(geenTabstop);
+    kijker.observe(table, { childList: true, subtree: true });
     return () => {
+      kijker.disconnect();
       tableRef.current = null;
       table.removeEventListener("keydown", key);
       table.removeEventListener("mousedown", down);
@@ -337,6 +480,16 @@ export function useGrid(opts: {
 
   const tableProps = {
     ref: setTable,
+    onFocus: (e: React.FocusEvent) => {
+      // Met Tab in het raster gekomen (of na een celvenster terug): die cel is de gekozen cel.
+      const td = e.target as HTMLElement;
+      if (!td.matches?.("td[data-c]") || td.closest("table") !== tableRef.current) return;
+      const p = { r: Number(td.dataset.r), c: Number(td.dataset.c) };
+      setStop(p);
+      if (active?.r === p.r && active.c === p.c) return;
+      setAnchor(null);
+      setActive(p);
+    },
     onBlur: (e: React.FocusEvent) => {
       // Weg uit de tabel (en niet naar een uitklapvenster van een cel): selectie weg.
       const to = e.relatedTarget as Node | null;
@@ -349,7 +502,7 @@ export function useGrid(opts: {
 
   /** Wat er van de actieve cel en de selectie op regel `r` valt (zodat een regel weet of hij opnieuw moet). */
   const rowKey = (r: number) => {
-    const a = active && active.r === r ? `a${active.c}` : "";
+    const a = (active && active.r === r ? `a${active.c}` : "") + (stopNu.r === r ? `t${stopNu.c}` : "");
     const multi = range && (range.r2 > range.r1 || range.c2 > range.c1);
     const inR = range && r >= range.r1 && r <= range.r2 ? `s${range.c1}-${range.c2}${multi ? "m" : ""}` : "";
     return a + inR;
