@@ -21,7 +21,7 @@ import { t, type TekstKey } from "@/lib/teksten";
  * - `?` opent het overzicht van wat hier kan; het event "homebase:toetsen" ook (desktopmenu, Ctrl+K).
  */
 
-type Uitvoering = { run: (e?: KeyboardEvent) => void | boolean; enabled: () => boolean };
+type Uitvoering = { run: (e?: KeyboardEvent) => void | boolean; enabled: () => boolean; kan: () => boolean };
 
 const uitvoeringen = new Map<string, Uitvoering[]>();
 const actieveScopes = new Map<CommandoScope, number>([["overal", 1]]);
@@ -61,16 +61,19 @@ export function useToetsScope(scope: CommandoScope, aan = true) {
 /**
  * De uitvoering van een commando uit het register voor dit scherm. `run` krijgt de toetsaanslag; geeft hij `false`
  * terug, dan telt de toets als niet afgehandeld (de browser doet dan het gewone). Met `enabled` kun je hem tijdelijk
- * uitzetten zonder af te melden.
+ * uitzetten zonder af te melden. `kan`: is er nu iets om het op te doen (bijvoorbeeld een regel met de focus)? Alleen
+ * voor Ctrl+K, zodat daar geen actie staat die niets doet; de toets zelf beslist in `run`.
  */
-export function useCommando(id: string, run: (e?: KeyboardEvent) => void | boolean, opts: { enabled?: boolean } = {}) {
+export function useCommando(id: string, run: (e?: KeyboardEvent) => void | boolean, opts: { enabled?: boolean; kan?: () => boolean } = {}) {
   const ref = useRef(run);
   ref.current = run;
   const aan = useRef(opts.enabled ?? true);
   aan.current = opts.enabled ?? true;
+  const kan = useRef(opts.kan);
+  kan.current = opts.kan;
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" && !commando(id)) console.warn(`Onbekend commando: ${id}`);
-    const u: Uitvoering = { run: (e) => ref.current(e), enabled: () => aan.current };
+    const u: Uitvoering = { run: (e) => ref.current(e), enabled: () => aan.current, kan: () => kan.current?.() ?? true };
     const lijst = uitvoeringen.get(id) ?? [];
     uitvoeringen.set(id, [...lijst, u]);
     gewijzigd();
@@ -101,9 +104,15 @@ export function voerUit(id: string, navigeer?: (href: string) => void): boolean 
   return false;
 }
 
-/** Heeft dit scherm nu een eigen uitvoering voor het commando? (Voor Ctrl+K: alleen tonen wat hier kan.) */
+/** Heeft dit scherm nu een eigen uitvoering voor het commando? (Voor het ?-overzicht: alleen toetsen die hier werken.) */
 export function heeftUitvoering(id: string): boolean {
   return (uitvoeringen.get(id) ?? []).some((u) => u.enabled());
+}
+
+/** Doet het commando nu ook echt iets? (Voor Ctrl+K: afvinken alleen als er een regel gekozen is.) */
+export function kanNu(id: string): boolean {
+  const eigen = [...(uitvoeringen.get(id) ?? [])].reverse().find((u) => u.enabled());
+  return Boolean(eigen?.kan());
 }
 
 function abonneer(l: () => void) {
@@ -219,7 +228,7 @@ function ToetsenOverzicht({ onSluit }: { onSluit: () => void }) {
             <X aria-hidden />
           </button>
         </header>
-        {voorOverzicht(scopes).map(({ groep, commandos }) => (
+        {voorOverzicht(scopes, heeftUitvoering).map(({ groep, commandos }) => (
           <section key={groep}>
             <h3>{t(GROEP_KOP[groep])}</h3>
             <dl>

@@ -2031,7 +2031,7 @@ const nl = {
   "commando.lijst.mijnDag": "Op of van Mijn dag",
   "commando.lijst.antwoorden": "Antwoorden",
   "commando.lijst.nieuw": "Nieuw in deze lijst",
-  "commando.lijst.zoeken": "Zoeken in deze lijst",
+  "commando.lijst.zoeken": "Zoeken of filteren in deze lijst",
   "commando.bewerk.ongedaan": "Je laatste stap terug",
   "commando.hulp.palet": "Zoeken en doen",
   "commando.hulp.toetsen": "Sneltoetsen",

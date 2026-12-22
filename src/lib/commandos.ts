@@ -154,9 +154,9 @@ export function metToets(label: string, id: string, mac: boolean): string {
 }
 
 /** Commando's voor het ?-overzicht: wat in deze scopes werkt, in de volgorde van het register, per groep. */
-export function voorOverzicht(scopes: ReadonlySet<CommandoScope>): { groep: CommandoGroep; commandos: Commando[] }[] {
+export function voorOverzicht(scopes: ReadonlySet<CommandoScope>, heeft: (id: string) => boolean = () => true): { groep: CommandoGroep; commandos: Commando[] }[] {
   const groepen: CommandoGroep[] = ["lijst", "maak", "ga", "bewerk", "hulp"];
   return groepen
-    .map((groep) => ({ groep, commandos: COMMANDOS.filter((c) => c.groep === groep && c.toetsen?.length && c.scopes.some((s) => scopes.has(s))) }))
+    .map((groep) => ({ groep, commandos: COMMANDOS.filter((c) => c.groep === groep && c.toetsen?.length && c.scopes.some((s) => scopes.has(s)) && (groep !== "lijst" || heeft(c.id))) }))
     .filter((g) => g.commandos.length);
 }

@@ -78,5 +78,10 @@ describe("commandoregister (F4)", () => {
     expect(mw).toContain("lijst.deadline");
     expect(mw).not.toContain("lijst.antwoorden");
     expect(commando("ga.borden")?.href).toBe("/borden");
+    // De gewone Inbox kent geen "later": dan staat L ook niet in het overzicht. Ga naar blijft altijd.
+    const inbox = voorOverzicht(scopes("lijst", "inbox"), (id) => id === "lijst.antwoorden").flatMap((g) => g.commandos.map((c) => c.id));
+    expect(inbox).toContain("lijst.antwoorden");
+    expect(inbox).not.toContain("lijst.later");
+    expect(inbox).toContain("ga.inbox");
   });
 });

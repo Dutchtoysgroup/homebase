@@ -13,7 +13,7 @@ import { isNetworkError } from "@/lib/sync-queue";
 import { recentBoards, type RecentBoard } from "@/lib/recent-boards";
 import { actiesHier, bevatWoorden, knownHref, matchKnown, mergeHits, paletCommandos, zoekCommandos, type KnownTarget } from "@/lib/palette-local";
 import { commando, toonToets, type Commando } from "@/lib/commandos";
-import { heeftUitvoering, opMac, useCommando, voerUit } from "./Toetsen";
+import { kanNu, opMac, useCommando, voerUit } from "./Toetsen";
 
 interface Item {
   key: string;
@@ -135,16 +135,27 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
   const weergave = useToetsWeergave();
   const mac = weergave === "mac";
   const inputRef = useRef<HTMLInputElement>(null);
+  // Vastgelegd vóór het palet de focus neemt: waar je stond, en wat je daar kon.
+  const van = useRef<{ focus: HTMLElement | null; hier: Commando[] }>({ focus: null, hier: [] });
   const seq = useRef(0);
 
   useEffect(() => {
+    const onthoud = () => {
+      const a = document.activeElement as HTMLElement | null;
+      if (a?.closest(".palette")) return;
+      van.current = { focus: a && a !== document.body ? a : null, hier: actiesHier(kanNu) };
+    };
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        onthoud();
         setOpen((o) => !o);
       }
     };
-    const onOpen = () => setOpen(true);
+    const onOpen = () => {
+      onthoud();
+      setOpen(true);
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("homebase:search", onOpen);
     return () => {
@@ -165,7 +176,7 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
       setRecent(recentBoards().filter((b) => b.id !== here).slice(0, 5));
       // Alleen wat dit scherm echt kan. Snel vastleggen heeft altijd een uitvoering (hierboven); als actie van dit
       // scherm telt hij alleen met een open item.
-      setCtx({ boardId: here, itemId, hier: actiesHier(heeftUitvoering).filter((c) => c.id !== "maak.vastleggen" || itemId) });
+      setCtx({ boardId: here, itemId, hier: van.current.hier.filter((c) => c.id !== "maak.vastleggen" || itemId) });
       setQuery("");
       setServer({ q: "", hits: [] });
       setActive(0);
@@ -234,6 +245,15 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
   useLayoutEffect(() => {
     if (open) inputRef.current?.focus();
   }, [mode, open]);
+
+  // Palet dicht: de focus terug naar waar je stond (de regel in de lijst, de cel op het bord), zodat Esc je niet je plek
+  // kost en een actie uit Ctrl+K op dezelfde regel werkt.
+  useLayoutEffect(() => {
+    if (open) return;
+    const terug = van.current.focus;
+    van.current.focus = null;
+    if (terug?.isConnected && (!document.activeElement || document.activeElement === document.body)) terug.focus({ preventScroll: true });
+  }, [open]);
 
   /** Een open bord of Mijn werk haalt het nieuwe item of de nieuwe to-do op (zie ROWS_CHANGED in useDatabase.ts). */
   const announceRowsChanged = () => window.dispatchEvent(new Event("homebase:rows-changed"));

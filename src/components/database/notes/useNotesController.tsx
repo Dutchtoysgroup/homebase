@@ -943,17 +943,21 @@ export function useNotesController(props: NotesProps) {
   useCommando("lijst.zoeken", (e) => vrij(e) && void searchRef.current?.focus(), { enabled: full });
   useCommando("lijst.volgende", (e) => vrij(e) && void move(1), { enabled: full });
   useCommando("lijst.vorige", (e) => vrij(e) && void move(-1), { enabled: full });
+  const taakMetFocus = (doel: EventTarget | null) => {
+    const el = doel as HTMLElement | null;
+    const id = el?.getAttribute?.("data-note");
+    const i = id ? itemById.get(id) : undefined;
+    return i?.kind === "task" && listRef.current?.contains(el) ? i : undefined;
+  };
   useCommando(
     "lijst.afhandelen",
     (e) => {
       // Alleen op een taakregel met de focus, zoals Spatie altijd deed; op een knop doet Spatie het gewone.
-      const el = (e?.target ?? document.activeElement) as HTMLElement | null;
-      const id = el?.getAttribute?.("data-note");
-      const i = id ? itemById.get(id) : undefined;
-      if (!i || i.kind !== "task" || !listRef.current?.contains(el)) return false;
+      const i = taakMetFocus(e?.target ?? document.activeElement);
+      if (!i) return false;
       if (editableOf(i) && !e?.repeat) void toggleDone(i);
     },
-    { enabled: full },
+    { enabled: full, kan: () => Boolean(taakMetFocus(document.activeElement)) },
   );
 
   // Esc terug naar de lijst en Enter de editor in blijven hier: die horen bij het volle scherm zelf.

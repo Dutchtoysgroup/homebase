@@ -791,13 +791,14 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     return rij && taak ? { rij, taak } : null;
   };
   const magNiet = () => showToast(tx("lijstToetsen.magNiet"), { error: true });
+  const opRegel = { kan: () => Boolean(opFocus()) };
   useCommando("lijst.volgende", (e) => !inVenster(e) && lijst.stap(1));
   useCommando("lijst.vorige", (e) => !inVenster(e) && lijst.stap(-1));
   useCommando("lijst.openen", (e) => {
     const h = opFocus(e);
     if (!h || !opRegelZelf(e, h.rij)) return false;
     openItem(h.taak.id);
-  });
+  }, opRegel);
   useCommando("lijst.afhandelen", (e) => {
     const h = opFocus(e);
     // Spatie op een knop in de regel is voor die knop; E werkt overal in de regel.
@@ -805,7 +806,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     if (e?.repeat) return;
     if (!h.taak.canEdit) return magNiet();
     void tryComplete(h.taak);
-  });
+  }, opRegel);
   useCommando("lijst.later", (e) => {
     const h = opFocus(e);
     if (!h) return false;
@@ -815,7 +816,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     // Dezelfde actie als "Naar morgen" in het menu; staat hij al na vandaag, dan is er geen later.
     if (!t.day || t.day <= today) void reschedule(t, addDays(today, 1));
     else showToast(tx("lijstToetsen.laterKanNiet"));
-  });
+  }, opRegel);
   useCommando("lijst.deadline", (e) => {
     const h = opFocus(e);
     if (!h) return false;
@@ -825,14 +826,14 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     knop.click();
     // De bestaande datumkiezer, met de focus op de eerste keuze; Esc brengt je terug naar de regel.
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".popover .deadline-picker .menu-item:not(:disabled), .popover .deadline-picker input")?.focus());
-  });
+  }, opRegel);
   useCommando("lijst.mijnDag", (e) => {
     const h = opFocus(e);
     if (!h) return false;
     if (e?.repeat) return;
     if (planIds.includes(h.taak.id)) unplan(h.taak);
     else planIt(h.taak);
-  });
+  }, opRegel);
   useCommando("maak.vastleggen", () => {
     const naarVeld = () => lijstRef.current?.querySelector<HTMLInputElement>(".mw-add input")?.focus();
     if (viewRef.current === "open") return naarVeld();

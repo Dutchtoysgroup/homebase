@@ -270,7 +270,7 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
     const h = opFocus(e);
     if (!h || !opRegelZelf(e, h.rij) || (!notificationHref(h.melding) && h.melding.read)) return false;
     open(h.melding);
-  });
+  }, { kan: () => Boolean(opFocus()) });
   useCommando("lijst.afhandelen", (e) => {
     const h = opFocus(e);
     // Spatie op een knop in de regel is voor die knop; E werkt overal in de regel.
@@ -279,12 +279,12 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
     // Gelezen, en door naar de volgende. Verdwijnt hij (Alleen ongelezen), dan zet useLijstFocus de focus daar.
     if (!h.melding.read) setRead(h.melding, true, true);
     if (h.melding.read || !unreadOnly || tab === "saved") lijst.stap(1);
-  });
+  }, { kan: () => Boolean(opFocus()) });
   useCommando("lijst.antwoorden", (e) => {
     const h = opFocus(e);
     if (!h || !h.melding.canReply || !h.melding.pageId) return false;
     setReplying(h.melding.id);
-  });
+  }, { kan: () => Boolean(opFocus()?.melding.canReply) });
   const mac = opMac();
 
   const emptyKey = unreadOnly && tab !== "saved" ? "inbox.leegOngelezen" : TABS.find((x) => x.id === tab)!.empty;
