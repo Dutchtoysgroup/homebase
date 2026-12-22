@@ -4172,7 +4172,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hb-capture-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .hb-capture img { max-width: 180px; max-height: 90px; border-radius: 6px; }
 .hb-capture input { max-width: 100%; }
-.hb-capture-hint { font-size: 12.5px; margin: -6px 0 0; }
+.hb-capture-hint { position: relative; font-size: 12.5px; margin: -6px 0 0; }
 
 /* Een geplaatst item van een ander bord is een gewone regel (besluit 27); alleen het label "van <bord>" is extra. */
 .mb-placed .mb-edge svg { color: var(--muted-foreground); }
@@ -4206,3 +4206,35 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-row:focus-visible { background: color-mix(in oklch, var(--secondary) 50%, var(--card)); }
 .mw-sub .mw-row:focus-visible { background: none; }
 .mw-row:focus-visible > .rij-acties > *, .mw-row:focus-visible > .mw-day-add { opacity: 1; }
+
+/* Batch 5 (docs/ux-visie.md 3.1, F5): de invoerregel met chips. De chips zweven onder de regel, zodat niets verspringt. */
+.mw-add, .mw-subadd, .tt-add, .tt-sub-add { position: relative; }
+.invoer-chip { gap: 4px; flex: none; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 500; line-height: 1; }
+.invoer-chip svg { width: 12px; height: 12px; flex: none; }
+.invoer-chip svg:last-child { opacity: .55; }
+.invoer-chip:hover svg:last-child, .invoer-chip:focus-visible svg:last-child { opacity: 1; }
+.invoer-onder {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+  width: max-content; max-width: 100%; padding: 5px 8px 5px 6px; border: 1px solid var(--hairline); border-radius: 9px;
+  background: var(--card); box-shadow: var(--shadow-md); font-size: 12.5px; color: var(--muted-foreground);
+}
+.invoer-wordt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-add .mw-add-chip.is-uit, .mw-vak-add .mw-add-chip.is-uit { opacity: .4; cursor: default; }
+.invoer-chip svg { margin: 0; color: inherit; }
+/* "+ To-do toevoegen" onderaan een vak van Mijn werk (MW-12): rustig, en even hoog als het open is. */
+.mw-vak-add {
+  position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; margin-top: 2px; padding: 0 13px; border: 0; border-radius: 9px;
+  background: none; font: inherit; font-size: 13.5px; color: var(--muted-foreground); text-align: left; cursor: pointer;
+}
+.mw-vak-add:hover { color: var(--foreground); background: color-mix(in oklch, var(--secondary) 45%, transparent); }
+.mw-vak-add.is-open { cursor: default; background: none; box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+.mw-vak-add > svg { width: 15px; height: 15px; flex: none; }
+.mw-vak-add input:not([type]) { flex: 1; min-width: 0; height: 32px; padding: 0; border: 0; background: transparent; box-shadow: none !important; font-size: 14px; color: var(--foreground); text-overflow: ellipsis; }
+.mw-vak-add .mw-add-chip { gap: 4px; flex: none; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 500; }
+.mw-vak-add .mw-add-chip svg { width: 12px; height: 12px; }
+@media (pointer: coarse) { .mw-vak-add { height: 40px; } }
+.hb-capture-hint p { margin: 0; }
+.hb-capture-hint .is-weg, .palette-help > .is-weg { visibility: hidden; }
+.hb-capture-chips, .palette-chips { position: absolute; inset: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--muted-foreground); }
+.palette-help { position: relative; }
+.palette-chips { inset: 0; padding: 0 10px; }

@@ -154,6 +154,22 @@ export function myWorkSections(tasks: Task[], today: string, planIds?: string[])
 }
 
 /**
+ * Wat een to-do krijgt die je in een vak toevoegt (MW-12): Mijn dag, of de dag van het vak. Een periode ("24 – 29 dec")
+ * geeft de vrijdag erin, of anders de eerste dag; je ziet die dag als chip en haalt hem zo weg. Te laat en Later hebben
+ * geen dag om mee te geven (null: geen invoerregel).
+ */
+export function sectionPlace(section: Pick<MyWorkSection, "key" | "range">, today: string): { vandaag: string; dag?: string; mijnDag?: boolean } | null {
+  const { key, range } = section;
+  if (key === "plan") return { vandaag: today, mijnDag: true };
+  if (key === "today") return { vandaag: today, dag: today };
+  if (key === "tomorrow") return { vandaag: today, dag: addDays(today, 1) };
+  if (key === "none") return { vandaag: today };
+  if (!range) return null;
+  const vrijdag = addDays(range.start, (5 - new Date(`${range.start}T12:00:00Z`).getUTCDay() + 7) % 7);
+  return { vandaag: today, dag: vrijdag <= range.end ? vrijdag : range.start };
+}
+
+/**
  * De strook bovenaan: hoeveel is er te laat, hoeveel moet vandaag en hoeveel nog deze week. Eén telregel met de vakken
  * (MW-15): de strook telt wat je in het vak ziet, dus ook de to-do's onder een item in dat vak, en niet wat je op Mijn
  * dag hebt gezet (dat staat in zijn eigen vak). Zo zeggen "8 te laat" en "Te laat 8" hetzelfde.

@@ -11,7 +11,9 @@ import { isRowOpen } from "./db-compute";
 import { dbSchemaSchema } from "./db-validation";
 import { firstOfType, schemaForLevel, subitemProperty, type DateValue, type DbSchema, type Props } from "./db-model";
 import { can } from "./permissions";
-import { parseQuickAdd, statusDueProperty } from "./notes-model";
+import { parseLine } from "./invoer-model";
+import { opdrachtVan } from "./invoer-tekst";
+import { statusDueProperty } from "./notes-model";
 import { FRAGMENT, toBase64 } from "./yjs-text";
 
 /**
@@ -50,8 +52,10 @@ async function writableDatabase(user: CurrentUser, pageId: string) {
 /** Eén actiepunt maken. `sourcePageId` is de notitie waar de regel in staat (je moet die kunnen zien). */
 export async function createActionItem(user: CurrentUser, sourcePageId: string | null, line: ActionLine): Promise<ActionResult> {
   if (sourcePageId) await getPageAccess(user, sourcePageId);
-  const parsed = parseQuickAdd(line.text.replace(/\s+/g, " ").trim(), localParts(new Date()).day);
-  const title = parsed.title.trim();
+  const nu = localParts(new Date());
+  // Een losse tijd in notulen ("14:00 pauze") is geen afspraak; naast een dag telt hij wel mee.
+  const regel = parseLine(line.text.replace(/\s+/g, " ").trim(), { vandaag: nu.day, nu: nu.time }, { tijd: "metDag", herhaling: !line.pages?.length });
+  const title = regel.titel.trim();
   if (!title) throw new AccessError("Typ eerst wat er moet gebeuren.");
   const people = [...new Set(line.people ?? [])];
 
@@ -66,12 +70,8 @@ export async function createActionItem(user: CurrentUser, sourcePageId: string |
       throw new AccessError("Kies er ook een bord bij (typ # en de naam van het bord): een to-do is alleen voor jezelf.");
     }
     const notes = await import("./notes");
-    const row = await notes.quickAddTask(user, title, parsed.day);
-    if (parsed.priority) {
-      const { PRIORITY_NAMES } = await import("./notes-model");
-      const priority = PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag";
-      await notes.updateNote(user, { id: row.id, priority }).catch(() => {});
-    }
+    const { prioriteit, herhaling } = opdrachtVan(regel);
+    const row = await notes.quickAddTask(user, title, regel.deadline, undefined, prioriteit ?? undefined, herhaling);
     const list = alias(pages, "list");
     const [parent] = await db.select({ id: pages.parentId, title: list.title }).from(pages)
       .leftJoin(list, eq(list.id, pages.parentId)).where(eq(pages.id, row.id));
@@ -87,7 +87,7 @@ export async function createActionItem(user: CurrentUser, sourcePageId: string |
     props[person.id] = active.map((u) => u.id);
   }
   const due = statusDueProperty(schema);
-  if (parsed.day && due) props[due.id] = { start: parsed.day } satisfies DateValue;
+  if (regel.deadline && due) props[due.id] = { start: regel.deadline } satisfies DateValue;
   const { createRow } = await import("./databases");
   const row = await createRow(user, board.id, { title, props });
   return { id: row.id, title, kind: "item", databaseId: board.id, databaseTitle: board.title };

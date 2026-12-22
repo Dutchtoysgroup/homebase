@@ -7,7 +7,9 @@ import { ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, ChevronRight, Fl
 import { addDays, COLORS, COLOR_LABELS, type Color, type Option } from "@/lib/db-model";
 import { dayLabel, dueDay, dueState, formatRepeat, PRIORITIES, reminderAt, reminderPresets, repeatLabel, repeatPresets, sameRepeat, type ItemKind, type NoteItem, type Priority, type Repeat, type RepeatFreq } from "@/lib/notes-model";
 import { DateTimeInput } from "@/components/DateInput";
-import { formatDay } from "@/lib/datum";
+import { formatDay, vandaag } from "@/lib/datum";
+import type { Opties, Regel } from "@/lib/invoer-model";
+import { Invoerregel, type Terug } from "@/components/Invoerregel";
 
 /** Rond afvinkrondje zoals in TickTick. */
 export function CheckButton({ done, disabled, onToggle, label, priority = 0, pop = false, className }: { done: boolean; disabled?: boolean; onToggle: () => void; label: string; priority?: Priority; pop?: boolean; className?: string }) {
@@ -51,13 +53,15 @@ export function DueLabel({ due, today, done, className }: { due: string | null; 
 }
 
 /** De snelle invoer heeft geen invloed op de lijst tot je op Enter drukt. Bij een lijstwissel
- * blijft het veld gemonteerd, zodat een half getypte titel niet verdwijnt. */
-export function QuickAdd({ onSubmit, placeholder, inputRef, hidden, shortcut }: {
-  onSubmit: (title: string, mayOpen: () => boolean) => Promise<boolean>;
+ * blijft het veld gemonteerd, zodat een half getypte titel niet verdwijnt. Wat herkend is staat als chips onder het
+ * veld (F5); `opties` zegt wat deze lijst leest. */
+export function QuickAdd({ onSubmit, placeholder, inputRef, hidden, shortcut, opties }: {
+  onSubmit: (regel: Regel, mayOpen: () => boolean) => Promise<boolean>;
   placeholder: string;
   inputRef?: React.Ref<HTMLInputElement>;
   hidden?: boolean;
   shortcut?: boolean;
+  opties?: Opties;
 }) {
   // Bij snel invoeren staat de volgende titel al klaar voordat de server de vorige heeft
   // bevestigd. Verwerk ze op volgorde en gebruik de gekozen lijst op het moment van Enter.
@@ -65,33 +69,35 @@ export function QuickAdd({ onSubmit, placeholder, inputRef, hidden, shortcut }: 
   // Zodra iemand verder typt, mag de vorige notitie de cursor niet meer overnemen.
   // De invoer kan alweer leeg zijn na een tweede Enter, dus kijk niet alleen naar de waarde.
   const revision = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+  const bewaar = (regel: Regel, terug: Terug, send: typeof onSubmit) => {
+    const input = box.current?.querySelector("input");
+    const submitted = ++revision.current;
+    const mayOpen = () => Boolean(input?.isConnected) && revision.current === submitted
+      && (document.activeElement === input || document.activeElement === document.body);
+    queue.current = queue.current.then(async () => {
+      if (await send(regel, mayOpen).catch(() => false)) return;
+      terug.herstel();
+      // Typte je al door, dan blijft dat staan; de tekst die niet lukte, bewaar je met Opnieuw.
+      showToast(t("notities.opslaanFout", { titel: terug.tekst }), {
+        error: true,
+        actions: [{ label: t("invoer.opnieuw"), run: () => { terug.haalWeg(); bewaar(regel, terug, send); } }],
+      });
+    });
+  };
   return (
-    <div className="tt-add" hidden={hidden}>
+    <div className="tt-add" hidden={hidden} ref={box} onInput={() => { revision.current++; }}>
       <Plus aria-hidden className="tt-add-icon" />
-      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
-        ref={inputRef}
+      <Invoerregel
+        plek={{ vandaag: vandaag() }}
+        opties={opties}
+        inputRef={inputRef}
         className="tt-input"
         disabled={hidden}
         placeholder={placeholder}
         enterKeyHint="done"
-        onInput={() => { revision.current++; }}
         onPointerDown={() => { revision.current++; }}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.nativeEvent.isComposing || hidden) return;
-          e.preventDefault();
-          const input = e.currentTarget;
-          const title = input.value.trim();
-          if (!title) return;
-          const submitted = ++revision.current;
-          const mayOpen = () => input.isConnected && revision.current === submitted
-            && (document.activeElement === input || document.activeElement === document.body);
-          input.value = "";
-          queue.current = queue.current.then(async () => {
-            if (await onSubmit(title, mayOpen).catch(() => false)) return;
-            if (!input.value) input.value = title;
-            showToast(t("notities.opslaanFout", { titel: title }), { error: true });
-          });
-        }}
+        onSubmit={(regel, terug) => !hidden && bewaar(regel, terug, onSubmit)}
         aria-keyshortcuts={shortcut ? "T" : undefined}
         aria-label={t("notities.invoer", { actie: placeholder })}
       />
@@ -701,25 +707,17 @@ export function SubtaskList({
   canAdd: boolean;
   editable: (i: NoteItem) => boolean;
   today: string;
-  onAdd: (title: string) => Promise<void> | void;
+  onAdd: (regel: Regel, terug: Terug) => Promise<void> | void;
   onToggle: (i: NoteItem) => void;
   onOpen: (i: NoteItem) => void;
 }) {
-  const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
-  const busy = useRef(false);
+  // Snel achter elkaar typen: op volgorde bewaren, zonder een Enter te missen.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   if (!items.length && !canAdd) return null;
   const done = items.filter((i) => i.done).length;
-  const add = async () => {
-    const title = draft.trim();
-    if (!title || busy.current) return;
-    busy.current = true;
-    setDraft("");
-    try {
-      await onAdd(title);
-    } finally {
-      busy.current = false;
-    }
+  const add = (regel: Regel, terug: Terug) => {
+    queue.current = queue.current.then(() => onAdd(regel, terug)).catch(() => void terug.herstel());
   };
   if (!items.length && !open)
     return (
@@ -749,18 +747,15 @@ export function SubtaskList({
       {canAdd && (
         <label className="tt-sub-add">
           <Plus aria-hidden />
-          <input autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+          <Invoerregel
+            plek={{ vandaag: today }}
             autoFocus={open && !items.length}
-            value={draft}
             placeholder={t("subtaken.toevoegen")}
             aria-label={t("subtaken.toevoegenUitleg")}
             title={t("subtaken.toevoegenUitleg")}
-            onChange={(e) => setDraft(e.target.value)}
+            onSubmit={add}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void add();
-              } else if (e.key === "Escape" && !draft) (e.target as HTMLInputElement).blur();
+              if (e.key === "Escape" && !e.currentTarget.value) e.currentTarget.blur();
             }}
           />
         </label>

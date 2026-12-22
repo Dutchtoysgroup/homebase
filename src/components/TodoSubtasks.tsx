@@ -2,14 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { addSubtaskAction, completeNoteTask, getSubtasks, setTaskDone, undoCompleteNoteTask } from "@/app/actions";
+import { addSubtaskAction, completeNoteTask, deleteDatabaseRow, getSubtasks, setTaskDone, undoCompleteNoteTask } from "@/app/actions";
 import { SubtaskList } from "@/components/database/notes-parts";
 import { announceRowsChanged, ROWS_CHANGED } from "@/components/database/useDatabase";
 import { showToast } from "@/components/Toast";
 import { dayKey } from "@/lib/db-model";
 import type { NoteItem } from "@/lib/notes-model";
 import type { SubtaskBlock } from "@/lib/notes";
+import type { Regel } from "@/lib/invoer-model";
+import { opdrachtVan, waarTekst } from "@/lib/invoer-tekst";
 import { t } from "@/lib/teksten";
+import { offerUndo } from "./UndoLayer";
+import type { Terug } from "./Invoerregel";
 import { openItem } from "./ItemPanel";
 
 /**
@@ -59,10 +63,26 @@ export function TodoSubtasks({ parentId, initial, inPanel = false }: { parentId:
     announceRowsChanged();
   };
 
-  const add = async (title: string) => {
-    const r = await addSubtaskAction(parentId, title).catch(() => null);
-    if (!r?.ok) showToast(r?.error ?? t("subtaken.toevoegenMislukt"), { error: true });
+  /** Lukt het niet, dan komt de tekst terug in het veld; typte je al door, dan bewaart Opnieuw deze alsnog. */
+  const add = async (regel: Regel, terug: Terug) => {
+    const r = await addSubtaskAction(parentId, opdrachtVan(regel)).catch(() => null);
+    if (!r?.ok) {
+      terug.herstel();
+      showToast(r?.error ?? t("subtaken.toevoegenMislukt"), { error: true, actions: [{ label: t("invoer.opnieuw"), run: () => { terug.haalWeg(); void add(regel, terug); } }] });
+      return;
+    }
+    const id = r.id;
     announceRowsChanged();
+    // Dezelfde terugkoppeling als elke invoer (F5): waar hij staat, Openen en Ongedaan maken.
+    const waar = regel.deadline ? waarTekst({ deadline: regel.deadline }, dayKey(new Date())) : t("bordInvoer.toegevoegd");
+    offerUndo(waar, {
+      label: t("invoer.weggehaald", { titel: regel.titel }),
+      run: async () => {
+        await deleteDatabaseRow(id);
+        announceRowsChanged();
+        return { restored: 1, skipped: 0 };
+      },
+    }, { actions: [{ label: t("invoer.openen"), run: () => (inPanel ? openItem(id) : router.push(`/p/${id}`)) }] });
   };
 
   return (

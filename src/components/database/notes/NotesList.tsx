@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownUp, ChevronDown, Maximize2, PanelLeft, Search, SquarePen } from "lucide-react";
-import { ASSIGNED_LIST, SHARED_LIST, type NoteItem } from "@/lib/notes-model";
+import { ASSIGNED_LIST, notitieOpties, SHARED_LIST, type NoteItem } from "@/lib/notes-model";
 import { NotesBoard, NotesCalendar, QuickAdd } from "../notes-parts";
 import { SORT_LABELS, SORT_ORDER } from "./shared";
 import type { NotesUi } from "./useNotesController";
@@ -116,6 +116,7 @@ export function NotesList({ ui }: { ui: NotesUi }) {
         shortcut={full}
         onSubmit={(title, mayOpen) => create(title, behaviour.quickAddOpens ? { openBody: mayOpen } : "stay")}
         placeholder={behaviour.placeholder}
+        opties={notitieOpties(ui)}
       />
       {listView === "list" && (
         <label className="tt-search">

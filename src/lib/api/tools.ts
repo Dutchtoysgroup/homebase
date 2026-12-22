@@ -196,6 +196,33 @@ async function newItemHints(user: CurrentUser, databaseId: string, row: { id: st
   return { ...(missing.length ? { missing } : {}), ...(similar.length ? { similar } : {}) };
 }
 
+/** De titel van een nieuw item lezen zoals "+ item toevoegen" op het bord: een dag en @naam (bouwsteen F5). */
+async function leesItem(user: CurrentUser, databaseId: string, titel: string) {
+  const [{ parseLine }, { bordOpties, invoerKolommen, waardenUit }, { localParts }] = await Promise.all([
+    import("@/lib/invoer-model"), import("@/lib/bord-invoer"), import("@/lib/automation-model"),
+  ]);
+  const { schema } = await dbs.getDatabaseInfo(user, databaseId);
+  const kolommen = invoerKolommen(schema, await dbs.readOnlyColumns(user, databaseId));
+  const personen = titel.includes("@") && kolommen.persoon ? await access.boardPeople(user, databaseId) : [];
+  const nu = localParts(new Date());
+  const regel = parseLine(titel, { vandaag: nu.day, nu: nu.time }, bordOpties(kolommen, personen));
+  return {
+    title: regel.titel,
+    props: waardenUit(regel, kolommen),
+    recognized: { day: regel.dag, ...(regel.tijd ? { time: regel.tijd } : {}), people: regel.stukken.flatMap((s) => (s.soort === "persoon" ? [{ id: s.id!, name: s.naam! }] : [])) },
+  };
+}
+
+/** De titel van een to-do of notitie lezen zoals de invoer op het scherm. `datum` false: een notitie, dan geen datums. */
+async function leesTitel(titel: string, opties: { datum?: boolean; labels?: boolean } = {}) {
+  const [{ parseLine }, { herkendVan, opdrachtVan }, { localParts }] = await Promise.all([
+    import("@/lib/invoer-model"), import("@/lib/invoer-tekst"), import("@/lib/automation-model"),
+  ]);
+  const nu = localParts(new Date());
+  const regel = parseLine(titel, { vandaag: nu.day, nu: nu.time }, opties);
+  return { ...opdrachtVan(regel), labels: regel.labels, recognized: { ...herkendVan(regel), ...(regel.labels.length ? { labels: regel.labels } : {}) } };
+}
+
 const automationSpec = z.object({
   boardId: uuid,
   automationId: uuid.optional(),
@@ -994,12 +1021,19 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_row",
-    description: "Voeg een item toe aan een bord. In het antwoord staan ook `missing` (verplichte kolommen van het bord die nog leeg zijn: vul ze aan met update_row of vraag erom) en `similar` (bestaande items met een bijna gelijke naam: kijk of het geen dubbel is). `values` mag op kolomnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD, relaties als item-id of titel, bestanden als https-link (werkbestanden staan in Box; hier komt de link). Formules, samentellingen, ID en gemaakt/bewerkt rekent Homebase zelf uit. Tekstkolommen mogen tot 100.000 tekens; is een waarde langer, dan krijg je een fout en wordt er niets opgeslagen.",
-    input: z.object({ databaseId: uuid, title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() }),
+    description: "Voeg een item toe aan een bord. In het antwoord staan ook `missing` (verplichte kolommen van het bord die nog leeg zijn: vul ze aan met update_row of vraag erom) en `similar` (bestaande items met een bijna gelijke naam: kijk of het geen dubbel is). `values` mag op kolomnaam of -id; opties op naam, personen op e-mail of naam, datums als JJJJ-MM-DD, relaties als item-id of titel, bestanden als https-link (werkbestanden staan in Box; hier komt de link). Formules, samentellingen, ID en gemaakt/bewerkt rekent Homebase zelf uit. Tekstkolommen mogen tot 100.000 tekens; is een waarde langer, dan krijg je een fout en wordt er niets opgeslagen. parse: true leest de titel zoals \"+ item toevoegen\" op het bord: een dag (\"morgen\", \"vrijdag 14:00\", \"over 2 weken\") gaat naar de deadlinekolom en @naam (iemand die bij het bord kan) naar de persoonskolom; `values` gaat voor. Dan staat in recognized wat er herkend is (day, time, people). Zonder parse blijft de titel precies zoals je hem geeft.",
+    input: z.object({
+      databaseId: uuid,
+      title: z.string().max(300).optional(),
+      values: z.record(z.string(), z.unknown()).optional(),
+      parse: z.boolean().optional().describe("Lees een dag en @naam uit de titel (standaard false)"),
+    }),
     write: true,
     run: async (user, i) => {
-      const row = await dbs.createRow(user, i.databaseId, { title: i.title, props: await rowProps(i.databaseId, user, i.values) });
-      return { ...row, ...(await newItemHints(user, i.databaseId, row)) };
+      const values = await rowProps(i.databaseId, user, i.values);
+      const gelezen = i.parse && i.title?.trim() ? await leesItem(user, i.databaseId, i.title) : null;
+      const row = await dbs.createRow(user, i.databaseId, { title: gelezen?.title ?? i.title, props: gelezen ? { ...gelezen.props, ...values } : values });
+      return { ...row, ...(gelezen ? { recognized: gelezen.recognized } : {}), ...(await newItemHints(user, i.databaseId, row)) };
     },
   }),
   tool({
@@ -1281,7 +1315,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "quick_capture",
     description:
-      "Bewaar tekst, een link of een screenshot als privénotitie (note), to-do (todo) of zichtbare update op een item (item met itemId). imageBase64 is een PNG, JPEG of WebP zonder voorvoegsel. Net als in de app leest de eerste regel datums en prioriteit (\"morgen\", \"vrijdag\", \"12 dec\", \"3-1\", \"!hoog\", \"!!\"): met een datum wordt het een to-do op die dag, ook als je note kiest; bij todo telt ook de prioriteit. parse: false bewaart de tekst precies zoals hij is. Het antwoord geeft kind (note of todo) en recognized (day en priority, of null).",
+      "Bewaar tekst, een link of een screenshot als privénotitie (note), to-do (todo) of zichtbare update op een item (item met itemId). imageBase64 is een PNG, JPEG of WebP zonder voorvoegsel. Net als in de app leest de eerste regel datums (\"morgen\", \"vrijdag\", \"12 dec\", \"3-1\", \"eind van de week\", \"over 2 weken\"), een tijd (\"morgen 14:00\", \"om 14 uur\"), herhaling (\"elke maandag\") en prioriteit (\"!hoog\", \"!!\"): met een datum wordt het een to-do op die dag, ook als je note kiest; bij todo telt ook de prioriteit, en een tijd zonder dag is vandaag (of morgen als hij al voorbij is). parse: false bewaart de tekst precies zoals hij is; literal: [\"morgen\"] laat alleen die stukken tekst. Het antwoord geeft kind (note of todo) en recognized (day en priority, of null; time en repeat alleen als ze herkend zijn).",
     input: captureInput,
     write: true,
     run: (user, input) => capture(user, input),
@@ -1289,25 +1323,32 @@ export const TOOLS: Tool[] = [
   tool({
     name: "add_task",
     description:
-      "Zet snel een taak erbij, eventueel op een dag: in je To Do als je die nog hebt, anders in de eerste takenlijst van je Notities. Met itemId hoort de to-do bij dat item op een bord (alleen jij ziet hem; op het bord verandert niets). myDay: true zet een to-do zonder day ook op Mijn dag, zoals de invoer op Mijn werk doet. De titel wordt niet ontleed; wil je \"morgen !hoog\" laten herkennen, gebruik quick_capture. Meer mogelijkheden (lijst, prioriteit, herinnering, herhalen): add_note.",
+      "Zet snel een taak erbij, eventueel op een dag: in je To Do als je die nog hebt, anders in de eerste takenlijst van je Notities. Met itemId hoort de to-do bij dat item op een bord (alleen jij ziet hem; op het bord verandert niets). myDay: true zet een to-do zonder day ook op Mijn dag, zoals de invoer op Mijn werk doet. De titel wordt niet ontleed, tenzij je parse: true geeft: dan leest hij \"morgen 14:00\", \"over 2 weken\", \"elke maandag\" en \"!hoog\" uit de titel (day gaat voor) en zegt recognized wat er herkend is (day, priority, en time en repeat als ze er zijn). Meer mogelijkheden (lijst, prioriteit, herinnering, herhalen): add_note.",
     input: z.object({
       title: z.string().min(1).max(300),
       day: day.optional(),
       itemId: uuid.optional().describe("Item op een bord waar deze to-do bij hoort"),
       myDay: z.boolean().optional().describe("Zonder day: zet de to-do ook op Mijn dag (vandaag)"),
+      parse: z.boolean().optional().describe("Lees datum, tijd, herhaling en prioriteit uit de titel (standaard false)"),
     }),
     write: true,
     run: async (user, i) => {
+      const notes = await import("@/lib/notes");
+      const gelezen = i.parse ? await leesTitel(i.title.trim()) : null;
+      const title = gelezen?.titel ?? i.title.trim();
+      const when = i.day ?? gelezen?.deadline ?? null;
+      const extra = { priority: gelezen?.prioriteit ?? undefined, repeat: gelezen?.herhaling };
+      const recognized = gelezen ? { recognized: gelezen.recognized } : {};
       if (i.itemId) {
-        const r = await (await import("@/lib/notes")).addTodoForItem(user, i.itemId, i.title.trim(), i.day ?? null);
-        return { ok: true, id: r.id, item: r.item };
+        const r = await notes.addTodoForItem(user, i.itemId, title, when, extra);
+        return { ok: true, id: r.id, item: r.item, ...recognized };
       }
-      const r = await dbs.quickAddTodo(user, i.title.trim(), i.day ?? null);
-      if (i.myDay && !i.day) {
+      const r = await notes.quickAddTask(user, title, when, undefined, extra.priority, extra.repeat);
+      if (i.myDay && !when) {
         const plan = await (await import("@/lib/day-plan")).addToDayPlan(user, r.id);
-        return { ok: true, id: r.id, myDay: plan.ids.includes(r.id) };
+        return { ok: true, id: r.id, myDay: plan.ids.includes(r.id), ...recognized };
       }
-      return { ok: true, id: r.id };
+      return { ok: true, id: r.id, ...recognized };
     },
   }),
   tool({
@@ -1681,7 +1722,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_note",
-    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud. labels: namen van labels (om op onderwerp te ordenen en te filteren); een nieuw label komt erbij. Alleen in je Notities. parentId (id van een taak in je Notities) maakt een subtaak: die komt in dezelfde lijst als de hoofdtaak; een subtaak kan zelf geen subtaken hebben. Afvinken en bijwerken gaat met update_note, zoals elke taak.",
+    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud. labels: namen van labels (om op onderwerp te ordenen en te filteren); een nieuw label komt erbij. Alleen in je Notities. parentId (id van een taak in je Notities) maakt een subtaak: die komt in dezelfde lijst als de hoofdtaak; een subtaak kan zelf geen subtaken hebben. Afvinken en bijwerken gaat met update_note, zoals elke taak. parse: true leest de titel zoals de invoer op het scherm: datum, tijd, herhaling, prioriteit en #labels (in een notitielijst alleen prioriteit en labels, want daar blijft het een notitie); wat je zelf meegeeft gaat voor, en recognized zegt wat er herkend is. Zonder parse blijft de titel precies zoals je hem geeft.",
     input: z.object({
       title: z.string().min(1).max(300),
       list: z.string().max(100).optional(),
@@ -1694,9 +1735,23 @@ export const TOOLS: Tool[] = [
       reminder: dateArg.optional().describe("Wanneer herinneren (melding en eventueel mail); alleen een dag = om 9:00"),
       repeat: z.string().max(120).nullable().optional().describe("Herhaling als regel: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, met INTERVAL=n, BYDAY=MO,TU,WE,TH,FR,SA,SU (wekelijks) en ;FROM=DONE om vanaf het afvinken te rekenen. null = niet meer herhalen."),
       databaseId: uuid.optional(),
+      parse: z.boolean().optional().describe("Lees datum, tijd, herhaling, prioriteit en #labels uit de titel (standaard false)"),
     }),
     write: true,
-    run: async (user, i) => (await import("@/lib/notes")).addNote(user, i),
+    run: async (user, { parse, ...i }) => {
+      const notes = await import("@/lib/notes");
+      if (!parse) return notes.addNote(user, i);
+      const { recognized, ...g } = await leesTitel(i.title.trim(), await notes.noteReading(user, i));
+      const row = await notes.addNote(user, {
+        ...i,
+        title: g.titel,
+        deadline: i.deadline ?? g.deadline ?? undefined,
+        priority: i.priority ?? g.prioriteit ?? undefined,
+        repeat: i.repeat === undefined ? (g.herhaling ?? undefined) : i.repeat,
+        ...(g.labels.length || i.labels ? { labels: [...new Set([...(i.labels ?? []), ...g.labels])] } : {}),
+      });
+      return { ...row, recognized };
+    },
   }),
   tool({
     name: "update_note",

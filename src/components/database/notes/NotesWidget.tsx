@@ -1,7 +1,7 @@
 "use client";
 
 import { Maximize2, NotebookText } from "lucide-react";
-import { dueDay, filterItems } from "@/lib/notes-model";
+import { dueDay, filterItems, notitieOpties } from "@/lib/notes-model";
 import { t } from "@/lib/teksten";
 import { QuickAdd } from "../notes-parts";
 import { WIDGET_ROWS } from "./shared";
@@ -28,7 +28,7 @@ export function NotesWidget({ ui }: { ui: NotesUi }) {
           Alles openen <Maximize2 aria-hidden />
         </a>
       </div>
-      {editable && <QuickAdd onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} />}
+      {editable && <QuickAdd onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} opties={notitieOpties(ui)} />}
       <ul className="tt-widget-list">{shown.map((item) => noteItem(item))}</ul>
       {!items.length && <p className="muted tt-empty">Nog niets.</p>}
     </div>

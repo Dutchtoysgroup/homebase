@@ -1,12 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { ItemPicker } from "@/components/ItemPicker";
 import { t } from "@/lib/teksten";
 import { desktop } from "@/lib/desktop-client";
 import { pastedFiles } from "@/lib/comment-format";
-import { captureAction } from "./actions";
+import { Chips, ChipsGelezen, useInvoer } from "@/components/Invoerregel";
+import { captureOpties } from "@/lib/capture-model";
+import { vandaag } from "@/lib/datum";
+import { wordtTekst } from "@/lib/invoer-tekst";
+import { captureAction, undoCaptureAction } from "./actions";
 
 /** Het losse vastlegvenster van de desktop-app (`?venster=1`); dat sluit zichzelf na Annuleren of Bewaren. */
 const inVenster = () => new URLSearchParams(location.search).get("venster") === "1";
@@ -19,7 +23,16 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState("");
   const [message, setMessage] = useState("");
-  const [saved, setSaved] = useState("");
+  const [saved, setSaved] = useState<{ url: string; id: string; soort: "note" | "todo" | "update" } | null>(null);
+  // De eerste regel leest mee (F5): een dag maakt er een to-do van, ook als je Notitie koos. Een update blijft tekst.
+  const dag = vandaag();
+  const veld = useRef<HTMLTextAreaElement>(null);
+  const invoer = useInvoer({ vandaag: dag }, captureOpties(target === "todo" ? "todo" : "note"));
+  const eerste = text.split("\n")[0]!;
+  const { typ } = invoer;
+  const type = (value: string) => { setText(value); typ(value.split("\n")[0]!); };
+  // Een notitie zonder dag blijft zoals je hem typt, dus dan ook geen chips.
+  const chips = target !== "item" && invoer.regel.stukken.length > 0 && (target === "todo" || invoer.regel.dag !== null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!file) { setPreview(""); return; }
@@ -44,15 +57,26 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
     form.set("target", target);
     if (target === "item" && item) form.set("itemId", item.id);
     if (file) form.set("file", file);
+    if (invoer.weg.length) form.set("letterlijk", JSON.stringify(invoer.weg.map((w) => w.tekst)));
     setBusy(true);
     try {
       const result = await captureAction(form);
       if (!result.ok) { setMessage(result.error); return; }
-      setMessage(result.warning || result.saved || t("snel.klaar"));
-      setSaved(result.url);
+      setMessage(result.warning || result.saved);
+      setSaved({ url: result.url, id: result.id, soort: result.soort });
       if (!result.warning && desktop() && inVenster()) window.close();
     } catch { setMessage(t("snel.fout")); }
     finally { setBusy(false); }
+  };
+  /** Net bewaard en toch niet: weer weg, en je tekst staat er nog om aan te passen. */
+  const undo = async () => {
+    if (!saved || busy) return;
+    setBusy(true);
+    const r = await undoCaptureAction(saved.id, saved.soort).catch(() => null);
+    setBusy(false);
+    if (!r?.ok) return setMessage(r?.error ?? t("vastgelegd.nietTerug"));
+    setSaved(null);
+    setMessage(t("vastgelegd.teruggehaald"));
   };
   return <main className="hb-capture" onPaste={e => {
     const f = pastedFiles(e.clipboardData)[0];
@@ -67,7 +91,8 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
     {saved ? <>
       <p role="status">{message}</p>
       <div className="hb-capture-line">
-        <Link href={saved} className="btn primary">{t("snel.open")}</Link>
+        <Link href={saved.url} className="btn primary">{t("snel.open")}</Link>
+        <button className="btn" disabled={busy} onClick={() => void undo()}>{t("ongedaan")}</button>
         <button className="btn ghost" onClick={cancel}>{t("snel.sluit")}</button>
       </div>
     </> : <fieldset disabled={busy} className="pop-form">
@@ -75,9 +100,21 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
         {(["note", "todo", "item"] as const).map(k => <button key={k} type="button" className={target === k ? "btn primary small" : "btn small"} aria-pressed={target === k}
           onClick={() => { setTarget(k); setMessage(""); }}>{t(`snel.${k}`)}</button>)}
       </div>
-      <textarea className="pop-input" rows={5} autoFocus maxLength={5000} value={text} onChange={e => setText(e.target.value)}
+      <textarea ref={veld} className="pop-input" rows={5} autoFocus maxLength={5000} value={text} onChange={e => type(e.target.value)}
+        onKeyDown={e => {
+          // Alleen in de eerste regel staan herkenningen.
+          if (chips && e.currentTarget.selectionEnd <= eerste.length) invoer.backspace(e, eerste);
+        }}
         placeholder={t("snel.plak")} aria-label={t("snel.plak")} aria-describedby="hb-capture-uitleg" />
-      <p id="hb-capture-uitleg" className="muted hb-capture-hint">{t("invoer.vastleggenUitleg")}</p>
+      {/* De chips liggen over de uitleg heen: niets verspringt. */}
+      <div className="hb-capture-hint">
+        <p id="hb-capture-uitleg" className={"muted" + (chips ? " is-weg" : "")}>{t("invoer.vastleggenUitleg")}</p>
+        {chips && <span className="hb-capture-chips">
+          <Chips invoer={invoer} vandaag={dag} naKlik={() => veld.current?.focus()} />
+          <span className="invoer-wordt">{wordtTekst(invoer.regel, dag)}</span>
+        </span>}
+        <ChipsGelezen invoer={invoer} vandaag={dag} />
+      </div>
       <div className="hb-capture-line">
         {file ? <>
           {preview && <img alt={t("snel.screenshot")} src={preview} />}

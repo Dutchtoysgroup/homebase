@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CornerDownRight, Flag, GripVertical, Info, Link2, List, ListChecks, MessageCircleQuestion, MoonStar, MoreHorizontal, Pencil, Plus, Repeat as RepeatIcon, RotateCcw, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { useUnreadCount } from "@/lib/unread-client";
@@ -30,9 +30,12 @@ import { useListSnapshot } from "@/components/useListSnapshot";
 import type { ListSnapshot } from "@/lib/list-snapshot";
 import type { Task } from "@/lib/databases";
 import type { TaskList } from "@/lib/takenlijsten";
-import { formatRepeat, parseQuickAdd, parseRepeat, PRIORITY_NAMES, repeatLabel, type Priority } from "@/lib/notes-model";
+import { formatRepeat, parseRepeat, PRIORITY_NAMES, repeatLabel, type Priority } from "@/lib/notes-model";
+import type { Plek, Regel } from "@/lib/invoer-model";
+import { opdrachtVan, waarTekst } from "@/lib/invoer-tekst";
+import { ChipsOnder, Invoerregel, PlekChip, useInvoerveld, type Terug } from "@/components/Invoerregel";
 import { dagInfo, dayClass, formatDay } from "@/lib/datum";
-import { bucketOf, myWorkCounts, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
+import { bucketOf, myWorkCounts, sectionPlace, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
 import { addDays } from "@/lib/db-model";
 import { carryOver, nudgeInPlan, placeInPlan, planIdsFor, removeFromPlan, type DayPlan } from "@/lib/day-plan-model";
 import { DAY_START_COOKIE, MY_WORK_OPEN_COOKIE, serializeMyWorkOpen, writeUiCookie, type MyWorkOpen } from "@/lib/ui-prefs";
@@ -68,77 +71,65 @@ const TEMP = "nieuw-";
 const RIJ = "li[data-row]:not([aria-busy])";
 const rijId = (el: HTMLElement) => el.dataset.row;
 
-/** Wat het invoerveld meegeeft: de tekst, of hij op Mijn dag mag, en hoe de tekst terug moet als opslaan mislukt. */
-type TodoInput = { myDay: boolean; restore: (value: string) => void };
-
 /**
  * Typen werkt lokaal, ook als er honderden items opengeklapt zijn. Het veld is nooit alleen-lezen en wordt na Enter
- * meteen leeg: wat je doortypt, gaat niet verloren (MW-2). Zonder datumwoord staat er een grijze chip "Mijn dag"
- * (besluit 42); Backspace aan het begin van het veld of een klik haalt hem weg, alleen voor deze to-do.
+ * meteen leeg: wat je doortypt, gaat niet verloren (MW-2). Vooraan staat een grijze chip "Mijn dag" (besluit 42);
+ * Backspace aan het begin van het veld of een klik haalt hem weg, alleen voor deze to-do. Wat je typt en herkend wordt,
+ * staat als chips onder de regel (F5, `Invoerregel.tsx`).
  */
-function QuickTodo({ add, today }: { add: (value: string, input: TodoInput) => void; today: string }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [hasText, setHasText] = useState(false);
-  const [dated, setDated] = useState(false);
-  const [myDay, setMyDay] = useState(true);
-  const sync = (value: string) => {
-    setHasText(Boolean(value.trim()));
-    setDated(Boolean(value.trim() && parseQuickAdd(value.trim(), today).day));
-  };
-  useLayoutEffect(() => {
-    if (inputRef.current?.value.trim()) sync(inputRef.current.value);
-    // Alleen bij het laden: tekst die er al stond (terug na een herlaadbeurt van React).
-  }, []);
-  const chip = myDay && !dated;
-  const dropChip = () => {
-    setMyDay(false);
-    inputRef.current?.focus();
-  };
+function QuickTodo({ add, today }: { add: (regel: Regel, terug: Terug) => void; today: string }) {
+  const id = useId();
+  const plek: Plek = { vandaag: today, mijnDag: true };
+  const { invoer, veld, verstuur, focus } = useInvoerveld({ plek, onSubmit: add });
   return (
-    <form className="mw-add" onSubmit={(e) => {
-      e.preventDefault();
-      const input = inputRef.current;
-      const value = input?.value.trim();
-      if (!input || !value) return;
-      input.value = "";
-      sync("");
-      const wanted = myDay;
-      setMyDay(true);
-      add(value, {
-        myDay: wanted,
-        restore: (v) => {
-          // Alleen terugzetten als je intussen niets nieuws typte.
-          if (input.value.trim()) return;
-          input.value = v;
-          sync(v);
-          setMyDay(wanted);
-        },
-      });
-    }}>
+    <form className="mw-add" onSubmit={(e) => { e.preventDefault(); verstuur(); }}>
       <Plus aria-hidden />
-      {chip && (
-        <button type="button" className="chip c-gray mw-add-chip" title={tx("invoer.chipUitleg")} aria-label={`${tx("invoer.chipMijnDag")}: ${tx("invoer.chipTerug")}`} onClick={dropChip}>
-          <Sun aria-hidden /> {tx("invoer.chipMijnDag")} <X aria-hidden />
-        </button>
-      )}
-      <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-        ref={inputRef}
-        onChange={(e) => sync(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          const el = e.currentTarget;
-          if (e.key === "Backspace" && chip && el.selectionStart === 0 && el.selectionEnd === 0) {
-            e.preventDefault();
-            setMyDay(false);
-          }
-        }}
+      <PlekChip invoer={invoer} plek={plek} naKlik={focus} />
+      <input
+        {...veld}
         placeholder={tx("mijnWerk.voorbeeld")}
         aria-label={tx("mijnWerk.nieuw")}
-        aria-description={chip ? tx("invoer.chipUitleg") : undefined}
+        aria-describedby={invoer.regel.stukken.length ? id : undefined}
+        aria-description={invoer.regel.mijnDag ? tx("invoer.chipUitleg") : undefined}
       />
-      <button type="submit" className="icon-btn" disabled={!hasText} aria-label={tx("mijnWerk.toevoegen")} title={tx("mijnWerk.toevoegen")}>
+      <button type="submit" className="icon-btn" disabled={!invoer.heeftTekst} aria-label={tx("mijnWerk.toevoegen")} title={tx("mijnWerk.toevoegen")}>
         <ArrowRight aria-hidden />
       </button>
+      <ChipsOnder invoer={invoer} vandaag={today} id={id} naKlik={focus} />
     </form>
+  );
+}
+
+/**
+ * Toevoegen binnen een vak (MW-12): een rustige regel onderaan, die de dag van dat vak meegeeft. Na Enter blijf je in
+ * het veld voor de volgende; Escape of leeg wegklikken zet de regel terug. Even hoog voor en na de klik.
+ */
+function VakToevoegen({ add, plek, vak }: { add: (regel: Regel, terug: Terug) => void; plek: Plek; vak: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const { invoer, veld, focus, wis } = useInvoerveld({ plek, onSubmit: add });
+  const naam = tx("vakToevoegen.voor", { vak });
+  if (!open)
+    return (
+      <button type="button" className="mw-vak-add" aria-label={naam} title={naam} onClick={() => setOpen(true)}>
+        <Plus aria-hidden /> {tx("vakToevoegen.knop")}
+      </button>
+    );
+  return (
+    <div className="mw-vak-add is-open" onBlur={(e) => {
+      // Tekst die er nog staat, blijft staan; alleen een leeg veld klapt weer dicht.
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.querySelector("input")?.value.trim()) setOpen(false);
+    }}>
+      <Plus aria-hidden />
+      <PlekChip invoer={invoer} plek={plek} naKlik={focus} />
+      <input {...veld} autoFocus aria-label={naam} aria-describedby={invoer.regel.stukken.length ? id : undefined}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return veld.onKeyDown(e);
+          wis();
+          setOpen(false);
+        }} />
+      <ChipsOnder invoer={invoer} vandaag={plek.vandaag} id={id} naKlik={focus} />
+    </div>
   );
 }
 
@@ -198,7 +189,6 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   // Naam aanpassen in de rij, en een to-do toevoegen onder een item (1.50).
   const [editing, setEditing] = useState<string | null>(null);
   const [addingUnder, setAddingUnder] = useState<string | null>(null);
-  const [subText, setSubText] = useState("");
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
   const lijstRef = useRef<HTMLDivElement>(null);
 
@@ -718,34 +708,33 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
    * op; de server volgt. Zonder datumwoord (en met de chip) komt hij op Mijn dag. Mislukt het, dan verdwijnt de rij
    * weer, komt de tekst terug in het veld en staat er "Niet opgeslagen · Opnieuw".
    */
-  const addTodo = async (value: string, { myDay, restore }: TodoInput, under?: { id: string; title: string }) => {
-    const parsed = parseQuickAdd(value, today);
-    if (!parsed.title.trim()) return;
+  const addTodo = async (regel: Regel, terug: Terug, under?: { id: string; title: string }) => {
     const temp = `${TEMP}${++tempSeq.current}`;
-    const toPlan = !parsed.day && !under && myDay;
+    const toPlan = regel.mijnDag && !under;
     setTasks((cur) => [...cur, {
-      id: temp, title: parsed.title, databaseId: "", databaseTitle: "", day: parsed.day, time: null, statusName: null, statusColor: null,
-      listName: list?.name ?? null, listColor: list?.color ?? null, ...(list ? { listId: list.id } : {}), ...(parsed.priority ? { priority: parsed.priority } : {}), own: true, source: "notes", canEdit: false, kind: "todo", statusGroup: null, groupName: null,
+      id: temp, title: regel.titel, databaseId: "", databaseTitle: "", day: regel.dag, time: regel.tijd, statusName: null, statusColor: null,
+      listName: list?.name ?? null, listColor: list?.color ?? null, ...(list ? { listId: list.id } : {}), ...(regel.prioriteit ? { priority: regel.prioriteit } : {}), own: true, source: "notes", canEdit: false, kind: "todo", statusGroup: null, groupName: null,
       parentId: null, parentTitle: null, forItemId: under?.id ?? null, forItemTitle: under?.title ?? null,
     }]);
     if (toPlan) setPlan((p) => ({ day: today, ids: placeInPlan(planIdsFor(p, today), temp) }));
     // Het vak waar hij landt: Mijn dag, de dag, of (onder een item zonder datum) het vak van dat item.
-    const item = under && !parsed.day ? tasks.find((x) => x.id === under.id) : undefined;
-    const key: MyWorkKey = toPlan ? "plan" : under && !parsed.day ? (item ? (planIds.includes(item.id) ? "plan" : bucketOf(item.day, today)) : "none") : bucketOf(parsed.day, today);
+    const item = under && !regel.dag ? tasks.find((x) => x.id === under.id) : undefined;
+    const key: MyWorkKey = toPlan ? "plan" : under && !regel.dag ? (item ? (planIds.includes(item.id) ? "plan" : bucketOf(item.day, today)) : "none") : bucketOf(regel.dag, today);
     setOpen((o) => ({ ...o, [key]: true }));
     if (filter === "item") setFilter("all");
     setFresh(temp);
     adding.current++;
     const request = beginTasks();
-    const result = await quickAddMyWork(value, under?.id, !hasPending(), { myDay: toPlan ? today : null, list: list?.id }).catch(() => null);
+    const result = await quickAddMyWork(opdrachtVan(regel), under?.id, !hasPending(), { myDay: toPlan ? today : null, list: list?.id }).catch(() => null);
     adding.current--;
     if (!result?.ok) {
       setTasks((cur) => cur.filter((x) => x.id !== temp));
       if (toPlan) setPlan((p) => p && { ...p, ids: p.ids.filter((x) => x !== temp) });
-      restore(value);
+      // De tekst terug in het veld, met de chips die je had. Typte je al door, dan blijft dat staan en bewaart Opnieuw deze.
+      terug.herstel();
       showToast(result?.error ? `${tx("invoer.nietOpgeslagen")}: ${result.error}` : tx("invoer.nietOpgeslagen"), {
         error: true,
-        actions: [{ label: tx("invoer.opnieuw"), run: () => void addTodo(value, { myDay, restore }, under) }],
+        actions: [{ label: tx("invoer.opnieuw"), run: () => { terug.haalWeg(); void addTodo(regel, terug, under); } }],
       });
       return;
     }
@@ -760,9 +749,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     }
     // Kon hij niet in de gekozen lijst (een oudere To Do), laat dan alles zien: hij mag niet onzichtbaar landen.
     if (list && !result.listed) pickList(null);
-    const where = result.planned ? tx("invoer.opMijnDag")
-      : result.day ? tx("invoer.opDag", { dag: formatDay(result.day, { today, inZin: true }) })
-        : under ? tx("invoer.bijItem", { item: under.title || "Naamloos" }) : tx("invoer.zonderDatum");
+    const where = waarTekst({ deadline: result.deadline, mijnDag: result.planned, item: under ? under.title : null }, today);
     // Ongedaan maken van een nieuwe to-do (knop en Ctrl+Z): echt weg, ook van Mijn dag.
     offerUndo(where, {
       label: tx("invoer.weggehaald", { titel: result.title || "Naamloos" }),
@@ -791,7 +778,6 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       next.delete(itemId);
       return next;
     });
-    setSubText("");
     setAddingUnder(itemId);
   };
 
@@ -814,35 +800,17 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
         {isAdding && (
           <li className="rij mw-row mw-subadd is-nested">
             <Plus aria-hidden />
-            <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+            <Invoerregel
               autoFocus
               key={itemId}
-              defaultValue={subText}
               data-sub-add={itemId}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
-                const input = e.currentTarget;
-                const value = input.value.trim();
-                if (e.key === "Enter" && value) {
-                  // Meteen leeg, zodat je de volgende kunt typen; de server volgt.
-                  input.value = "";
-                  setSubText("");
-                  void addTodo(value, {
-                    myDay: false,
-                    restore: (v) => {
-                      const el = document.querySelector<HTMLInputElement>(`input[data-sub-add="${CSS.escape(itemId)}"]`);
-                      if (el && el.value.trim()) return;
-                      if (el) el.value = v;
-                      setSubText(v);
-                      setAddingUnder(itemId);
-                    },
-                  }, { id: itemId, title: itemTitle });
-                }
-                if (e.key === "Escape") setAddingUnder(null);
-              }}
+              plek={{ vandaag: today }}
+              // Meteen leeg, zodat je de volgende kunt typen; de server volgt.
+              onSubmit={(regel, terug) => void addTodo(regel, terug, { id: itemId, title: itemTitle })}
+              onKeyDown={(e) => e.key === "Escape" && setAddingUnder(null)}
               onBlur={(e) => {
-                if (!e.currentTarget.value.trim()) setAddingUnder(null);
-                else setSubText(e.currentTarget.value);
+                const li = e.currentTarget.closest("li");
+                if (!e.currentTarget.value.trim() && !li?.contains(e.relatedTarget)) setAddingUnder(null);
               }}
               placeholder={tx("mijnWerk.todoBijItem", { item: itemTitle || "Naamloos" })}
               aria-label={tx("mijnWerk.todoBijItem", { item: itemTitle || "Naamloos" })}
@@ -1241,6 +1209,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
         // De twee periodes schuiven elke dag mee en lopen daardoor vaak over een zondag heen.
         const label = s.range ? workRangeLabel(s.range) : s.key === "plan" ? tx("mijnDag.titel") : s.label;
         const isPlan = s.key === "plan";
+        const plek = filter === "item" ? null : sectionPlace(s, today);
         // Naar Mijn dag slepen (achteraan), of eruit door het in een ander vak los te laten.
         const dropProps = {
           onDragOver: (e: React.DragEvent) => {
@@ -1301,6 +1270,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
                 ))}
               </ul>
             )}
+            {isOpen && plek && <VakToevoegen add={(regel, terug) => void addTodo(regel, terug)} plek={plek} vak={label} />}
           </section>
         );
       })}
