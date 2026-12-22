@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CornerDownRight, Flag, GripVertical, Info, Link2, List, ListChecks, MoreHorizontal, Pencil, Plus, Repeat as RepeatIcon, RotateCcw, Sun, SunDim, Unlink, X } from "lucide-react";
+import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CornerDownRight, Flag, GripVertical, Info, Link2, List, ListChecks, MessageCircleQuestion, MoonStar, MoreHorizontal, Pencil, Plus, Repeat as RepeatIcon, RotateCcw, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { useUnreadCount } from "@/lib/unread-client";
-import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, deleteTaskListAction, quickAddMyWork, renameMyWork, restoreTaskListAction, saveTaskListAction, setReminderAction, setTodoItem, updateMyWork, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
+import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, deleteTaskListAction, moveMyWork, remindMyWork, quickAddMyWork, renameMyWork, restoreTaskListAction, saveTaskListAction, setReminderAction, setTodoItem, updateMyWork, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
 import { ReturnSummary } from "./ReturnSummary";
 import { DayLandscape } from "./DayLandscape";
 import { ListChoice, ListFilterMenu } from "./TaskLists";
+import { DayStartCard, LateMenu, ParkMenu, WalkThrough } from "./DayStart";
+import type { DayStart } from "@/lib/day-proposal";
+import { backSince, dayProposal, isParked, PLANNED_DAY } from "@/lib/day-proposal-model";
 import { useNearViewport } from "@/components/useNearViewport";
 import { ItemLink, openItem } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
@@ -30,7 +33,7 @@ import { dagInfo, dayClass, formatDay } from "@/lib/datum";
 import { bucketOf, myWorkCounts, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
 import { addDays } from "@/lib/db-model";
 import { carryOver, nudgeInPlan, placeInPlan, planIdsFor, removeFromPlan, type DayPlan } from "@/lib/day-plan-model";
-import { MY_WORK_OPEN_COOKIE, serializeMyWorkOpen, writeUiCookie, type MyWorkOpen } from "@/lib/ui-prefs";
+import { DAY_START_COOKIE, MY_WORK_OPEN_COOKIE, serializeMyWorkOpen, writeUiCookie, type MyWorkOpen } from "@/lib/ui-prefs";
 import { metToets } from "@/lib/commandos";
 import { opMac, useCommando, useToetsScope } from "@/components/Toetsen";
 import { inVenster, opRegelZelf, useLijstFocus } from "@/components/useLijstFocus";
@@ -150,7 +153,7 @@ function WorkRow({ defer, children, ...props }: Omit<React.ComponentPropsWithout
   );
 }
 
-export function MyWork({ departure, initial, initialFinished, initialPlan = null, initialLists = [], initialOpen, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; initialLists?: TaskList[]; initialOpen?: MyWorkOpen; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
+export function MyWork({ departure, initial, initialFinished, initialPlan = null, initialLists = [], dayStart = null, dayStartState = "open", initialOpen, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; initialLists?: TaskList[]; dayStart?: DayStart | null; dayStartState?: "open" | "klein" | "weg"; initialOpen?: MyWorkOpen; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
   const { items: tasks, edit: setTasks, begin: beginTasks } = useListSnapshot(initial);
   const { items: finished, begin: beginFinished } = useListSnapshot(initialFinished);
   const [finishedError, setFinishedError] = useState(false);
@@ -252,7 +255,28 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   const inFilter = useCallback((t: Task) => (listId ? t.listId === listId : filter === "all" || t.kind === filter), [listId, filter]);
   const shown = useMemo(() => tasks.filter(inFilter), [tasks, inFilter]);
   const planIds = useMemo(() => planIdsFor(plan, today), [plan, today]);
-  const sections = useMemo(() => myWorkSections(shown, today, planIds), [shown, today, planIds]);
+  // Dagstart (Labs): het voorstel wordt één keer gemaakt, bij het openen, zodat de kaart nooit verspringt. Is je dag
+  // al gevuld (ook op een ander apparaat), dan is er geen voorstel; één losse to-do op Mijn dag telt nog niet als plan.
+  const lab = dayStart !== null;
+  const [proposal] = useState(() => dayStart && planIdsFor(initialPlan, today).length < PLANNED_DAY
+    ? dayProposal(tasks, { today, plan: initialPlan, questions: new Map(Object.entries(dayStart.questions)) }) : null);
+  const [start, setStart] = useState(dayStartState);
+  const [walk, setWalk] = useState<string[] | null>(null);
+  const startEnter = useRef<(() => void) | null>(null);
+  const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  const keepStart = (value: "open" | "klein" | "weg") => {
+    setStart(value);
+    writeUiCookie(DAY_START_COOKIE, value === "klein" ? "klein" : value === "weg" ? today : null);
+  };
+  const showCard = view === "open" && !walk && start !== "weg" && Boolean(proposal && proposal.items.length + proposal.late.length > 0);
+  // Geparkeerd: eigen to-do's zonder datum die je op een latere dag terug wilt zien. Zonder Labs verandert er niets.
+  const parked = useMemo(() => (lab ? shown.filter((t) => isParked(t, today) && !planIds.includes(t.id)) : []), [lab, shown, today, planIds]);
+  const active = useMemo(() => {
+    const weg = new Set(parked.map((t) => t.id));
+    return weg.size ? shown.filter((t) => !weg.has(t.id)) : shown;
+  }, [shown, parked]);
+  const [parkedOpen, setParkedOpen] = useState(false);
+  const sections = useMemo(() => myWorkSections(active, today, planIds), [active, today, planIds]);
   const firstRows = useMemo(() => {
     const visible = sections.filter(s => open[s.key] ?? !s.collapsed);
     return new Set(visible.flatMap(s => s.items.slice(0, 16)).slice(0, 16).map(t => t.id));
@@ -508,6 +532,67 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     change(t, { day: null, time: null }, () => updateMyWork(t.id, { deadline: null }),
       () => updateMyWork(t.id, { deadline: t.time ? `${t.day}T${t.time}` : t.day, ...(!t.listId && t.source === "notes" ? { list: "postvak in" } : {}) }),
       tx("mijnWerk.datumWeg", { titel: titelVan(t) }));
+
+  /** Later voor mij: een herinnering, alleen voor jou. Stond er al een, dan vervangt deze hem; dat staat er dan bij. */
+  const remindLater = (t: Task, day: string) => {
+    const at = `${day}T09:00`;
+    const text = tx("dagstart.laterGezet", { titel: titelVan(t), dag: formatDay(day, { today, inZin: true }) });
+    return change(t, { reminder: at }, () => setReminderAction(t.id, at), () => setReminderAction(t.id, t.reminder ?? null),
+      t.reminder ? `${text} ${tx("dagstart.vervangt", { wanneer: reminderLabel(t.reminder, today).toLowerCase() })}` : text);
+  };
+  /** Parkeren: geen datum meer, en op die dag terug. Alleen bij je eigen to-do's, en nooit vanzelf. */
+  const park = (t: Task, day: string) => {
+    const at = `${day}T09:00`;
+    const both = async (deadline: string | null, reminder: string | null, list?: string) => {
+      const r = t.day ? await updateMyWork(t.id, { deadline, ...(list ? { list } : {}) }) : { ok: true as const };
+      return r.ok ? setReminderAction(t.id, reminder) : r;
+    };
+    if (planIds.includes(t.id)) savePlan(removeFromPlan(planIds, t.id));
+    return change(t, { day: null, time: null, reminder: at }, () => both(null, at),
+      () => both(t.time ? `${t.day}T${t.time}` : t.day, t.reminder ?? null, !t.listId && t.source === "notes" ? "postvak in" : undefined),
+      tx("dagstart.geparkeerd", { titel: titelVan(t), dag: formatDay(day, { today, inZin: true }) }));
+  };
+  /** Alles wat te laat is naar vandaag (MW-11), als één stap terug te draaien. */
+  const moveLate = async (list: Task[]) => {
+    const ids = new Set(list.map((t) => t.id));
+    const vorige = new Map(list.map((t) => [t.id, t.day!]));
+    setTasks((cur) => cur.map((x) => (ids.has(x.id) ? { ...x, day: today } : x)));
+    const r = await moveMyWork(list.map((t) => ({ id: t.id, day: today }))).catch(() => null);
+    const n = r?.moved.length ?? 0;
+    if (!n) showToast(tx("verzetten.nietGelukt"), { error: true });
+    else {
+      const niet = list.length - n;
+      offerUndo((n === 1 ? tx("teLaat.verzetEen") : tx("teLaat.verzet", { n })) + (niet ? ` ${tx("teLaat.nietAlles", { n: niet })}` : ""), {
+        label: tx("ongedaan.teLaat"),
+        scope: "mijn-werk",
+        run: async () => {
+          const terug = r!.moved.filter((id) => (tasksRef.current.find((x) => x.id === id)?.day ?? today) === today);
+          const b = await moveMyWork(terug.map((id) => ({ id, day: vorige.get(id)! })));
+          announceRowsChanged();
+          return { restored: b.moved.length, skipped: n - b.moved.length };
+        },
+      });
+    }
+    announceRowsChanged();
+  };
+  const remindLate = async (list: Task[]) => {
+    const day = addDays(today, 1);
+    const at = `${day}T09:00`;
+    const vorige = new Map(list.map((t) => [t.id, t.reminder ?? null]));
+    setTasks((cur) => cur.map((x) => (vorige.has(x.id) ? { ...x, reminder: at } : x)));
+    const r = await remindMyWork(list.map((t) => ({ id: t.id, at }))).catch(() => null);
+    if (!r?.set.length) showToast(tx("mijnWerk.aanpassenMislukt"), { error: true });
+    else offerUndo(tx("teLaat.herinnerd", { dag: formatDay(day, { today, inZin: true }) }), {
+      label: tx("ongedaan.herinneringen"),
+      scope: "mijn-werk",
+      run: async () => {
+        const terug = r.set.filter((id) => (tasksRef.current.find((x) => x.id === id)?.reminder ?? at) === at);
+        const b = await remindMyWork(terug.map((id) => ({ id, at: vorige.get(id) ?? null })));
+        return { restored: b.set.length, skipped: r.set.length - b.set.length, reload: true };
+      },
+    });
+    reload();
+  };
 
   // --- Takenlijsten: nieuw, naam, kleur en verwijderen, met Ongedaan maken. ---
   const saveList = async (input: { id?: string; name?: string; color?: TaskList["color"] }): Promise<TaskList | null> => {
@@ -765,6 +850,19 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     </button>
   );
 
+  /** De vraag bij afvinken, in de rij of (tijdens Doorlopen) op de kaart. */
+  const finishPanel = (t: Task) => confirming?.id === t.id ? (
+    <FinishPanel
+      title={t.title || "Naamloos"}
+      message={confirming.message}
+      choices={confirming.choices}
+      onDone={(o) => void complete(t, o ?? undefined)}
+      onClose={(o) => void complete(t, { ...o, closed: true })}
+      onArchive={() => void archive(t)}
+      onCancel={() => setConfirming(null)}
+    />
+  ) : null;
+
   const row = (t: Task, isNested = false, under: Task[] = [], subtasks = 0, inPlan = false, defer = false) => {
     // Nog onderweg naar de server: de rij staat er, maar menu, datum en slepen komen pas als hij is opgeslagen.
     const temp = t.id.startsWith(TEMP);
@@ -846,7 +944,9 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
               {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
               {!!t.priority && <span className="mw-sign" title={tx("mijnWerk.prioriteitIs", { prioriteit: PRIORITY_NAMES[t.priority].toLowerCase() })}><Flag className={`tt-flag p-${t.priority}`} aria-label={tx("mijnWerk.prioriteitIs", { prioriteit: PRIORITY_NAMES[t.priority].toLowerCase() })} /></span>}
               {t.repeat && <span className="mw-sign" title={tx("notities.herhaalt")}><RepeatIcon aria-hidden /> {repeatLabel(parseRepeat(t.repeat)!, t.day)}</span>}
-              {t.reminder && <span className="mw-sign" title={tx("item.herinneringOp", { wanneer: reminderLabel(t.reminder, today) })}><Bell aria-label={tx("notities.herinnering")} /> {reminderLabel(t.reminder, today)}</span>}
+              {dayStart?.questions[t.id] && <span className="mw-sign" title={tx("dagstart.wachtUitleg", { naam: dayStart.questions[t.id]!.author })}><MessageCircleQuestion aria-hidden /> {tx("dagstart.wacht")}</span>}
+              {lab && backSince(t, today) ? <span className="mw-sign"><MoonStar aria-hidden /> {tx("dagstart.terug", { dag: formatDay(backSince(t, today)!, { today, inZin: true }) })}</span>
+              : t.reminder && <span className="mw-sign" title={tx("item.herinneringOp", { wanneer: reminderLabel(t.reminder, today) })}><Bell aria-label={tx("notities.herinnering")} /> {reminderLabel(t.reminder, today)}</span>}
               {t.kind === "item" && foldButton(t.id, under.length)}
               {subtasks > 0 && (
                 // Het itempaneel toont de subtaken (#51): daar vink je ze af en zet je er een bij.
@@ -902,19 +1002,10 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             onReminder={(at) => void setReminder(t, at)}
             onList={(l) => void setTodoList(t, l)}
             onNewList={(name) => void newListFor(t, name)}
+            onPark={lab && t.kind === "todo" && !t.repeat && !t.parentId ? (day) => void park(t, day) : undefined}
           />
         </>}</div>
-        {confirming?.id === t.id && (
-          <FinishPanel
-            title={t.title || "Naamloos"}
-            message={confirming.message}
-            choices={confirming.choices}
-            onDone={(o) => void complete(t, o ?? undefined)}
-            onClose={(o) => void complete(t, { ...o, closed: true })}
-            onArchive={() => void archive(t)}
-            onCancel={() => setConfirming(null)}
-          />
-        )}
+        {!walk && finishPanel(t)}
         {t.kind === "item" && nested(t.id, t.title, under)}
       </>; }}
     </WorkRow>
@@ -938,6 +1029,8 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   useCommando("lijst.vorige", (e) => !inVenster(e) && lijst.stap(-1));
   useCommando("lijst.openen", (e) => {
     const h = opFocus(e);
+    // Dagstart: Enter zonder focus op iets neemt het voorstel over.
+    if (!h && e && startEnter.current && (!document.activeElement || document.activeElement === document.body)) return startEnter.current();
     if (!h || !opRegelZelf(e, h.rij)) return false;
     openItem(h.taak.id);
   }, opRegel);
@@ -1047,6 +1140,43 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       {(departure || returnOpen) && (
         <ReturnSummary key={departure ?? "manual"} departure={departure} today={today} tasks={tasks} planned={planIds} onPlan={planIt} open={returnOpen} onOpenChange={setReturnOpen} />
       )}
+      {showCard && (
+        <DayStartCard
+          proposal={proposal!}
+          tasks={byId}
+          today={today}
+          small={start === "klein"}
+          enter={startEnter}
+          onTake={(ids) => {
+            keepStart("weg");
+            const before = planIds;
+            const after = [...before, ...ids.filter((id) => !before.includes(id))];
+            savePlan(after);
+            // Ongedaan maken zet ook de kaart terug.
+            const s = planStep(tx("ongedaan.dagstart"), before, after, null);
+            offerUndo(tx("dagstart.staatKlaar"), { ...s, run: async () => { const x = await s.run(); if (x.restored) keepStart("open"); return x; } });
+          }}
+          onWalk={() => setWalk(proposal!.late)}
+          onAway={() => keepStart("weg")}
+          onSmall={(small) => keepStart(small ? "klein" : "open")}
+        />
+      )}
+      {walk && view === "open" && (
+        <WalkThrough
+          queue={walk}
+          tasks={byId}
+          today={today}
+          planned={new Set(planIds)}
+          postponed={new Set(dayStart?.postponed ?? [])}
+          finishPanel={finishPanel}
+          onFinish={(t) => void tryComplete(t)}
+          onPlan={(t) => planIt(t)}
+          onLater={(t) => void (t.kind === "todo" ? reschedule(t, addDays(today, 1)) : remindLater(t, addDays(today, 1)))}
+          onDeadline={(t, day) => void reschedule(t, day)}
+          onPark={(t, day) => void park(t, day)}
+          onClose={() => { setConfirming(null); setWalk(null); }}
+        />
+      )}
       {/* Eén tabrij (besluit 38): links te doen of afgerond, rechts welke soort. Niets om te kiezen: geen rij met nullen (NC-10). */}
       {(hasWork || finished.length > 0 || view !== "open") && (
       <div className="mw-tabs">
@@ -1120,9 +1250,13 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
               <button type="button" aria-expanded={isOpen} onClick={() => toggleSection(s.key, isOpen)}>
                 {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {isPlan && <Sun aria-hidden className="mw-plan-icon" />} {label} <span className="muted">{s.count}</span>
               </button>
+              {s.key === "overdue" && isOpen && <LateMenu tasks={s.items} today={today} onMove={(l) => void moveLate(l)} onRemind={(l) => void remindLate(l)} />}
+              {s.key === "overdue" && isOpen && lab && !walk && s.items.length > 1 && (
+                <button type="button" className="mw-late-btn" onClick={() => { setWalk(s.items.map((t) => t.id)); }}>{tx("dagstart.doorlopenKort")}</button>
+              )}
             </h2>
             {isPlan && isOpen && s.count > 0 && <p className="muted mw-plan-hint">{tx("mijnDag.uitleg")}</p>}
-            {isOpen && isPlan && carry.length > 0 && (
+            {isOpen && isPlan && !showCard && carry.length > 0 && (
               <p className="mw-carry">
                 <SunDim aria-hidden /> {carry.length === 1 ? tx("mijnDag.eerderEen") : tx("mijnDag.eerder", { n: carry.length })}
                 <button type="button" className="btn small" onClick={() => changePlan([...planIds, ...carry.filter((id) => !planIds.includes(id))], { label: tx("ongedaan.mijnDagOvergenomen"), id: null, toast: carry.length === 1 ? tx("ongedaan.overgenomenEen") : tx("ongedaan.overgenomen", { n: carry.length }) })}>{tx("mijnDag.overnemen")}</button>
@@ -1153,6 +1287,16 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
           </section>
         );
       })}
+      {view === "open" && parked.length > 0 && (
+        <section className="mw-section mw-parked">
+          <h2>
+            <button type="button" aria-expanded={parkedOpen} onClick={() => setParkedOpen(!parkedOpen)}>
+              {parkedOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {tx("dagstart.geparkeerdKop")} <span className="muted">{parked.length}</span>
+            </button>
+          </h2>
+          {parkedOpen && <ul className="mw-list">{[...parked].sort((a, b) => a.reminder!.localeCompare(b.reminder!)).map((t) => row(t))}</ul>}
+        </section>
+      )}
       </div>
       {side}
       </div>
@@ -1196,10 +1340,10 @@ function WaitingItems({ task }: { task: Task }) {
   );
 }
 
-type MenuPart = "item" | "priority" | "list" | "repeat" | "reminder";
-const PART_TITLES = { item: "bijItem.zetten", priority: "mijnWerk.prioriteit", list: "takenlijst.titel", repeat: "mijnWerk.herhalen", reminder: "notities.herinnering" } as const;
+type MenuPart = "park" | "item" | "priority" | "list" | "repeat" | "reminder";
+const PART_TITLES = { park: "dagstart.parkeren", item: "bijItem.zetten", priority: "mijnWerk.prioriteit", list: "takenlijst.titel", repeat: "mijnWerk.herhalen", reminder: "notities.herinnering" } as const;
 
-function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink, today, lists, onPriority, onRepeat, onReminder, onList, onNewList }: { task: Task; plan: PlanMenu; onPostpone?: () => void; onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void;
+function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink, today, lists, onPriority, onRepeat, onReminder, onList, onNewList, onPark }: { task: Task; plan: PlanMenu; onPostpone?: () => void; onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void;
   today: string;
   lists: TaskList[];
   onPriority: (p: Priority) => void;
@@ -1207,6 +1351,8 @@ function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink
   onReminder: (at: string | null) => void;
   onList: (l: TaskList) => void;
   onNewList: (name: string) => void;
+  /** Dagstart (Labs): parkeren tot een dag. */
+  onPark?: (day: string) => void;
 }) {
   const [part, setPart] = useState<MenuPart | null>(null);
   const picking = part === "item";
@@ -1236,6 +1382,7 @@ function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink
         ) : part ? (
           <div className="mw-menu-part">
             <button type="button" className="menu-back" onClick={() => setPart(null)}><ChevronLeft aria-hidden /> {tx(PART_TITLES[part])}</button>
+            {part === "park" && onPark && <ParkMenu today={today} onPick={(day) => (close(), onPark(day))} />}
             {part === "priority" && <PriorityMenu value={task.priority ?? 0} onChange={(p) => (close(), onPriority(p))} />}
             {part === "list" && <ListChoice lists={lists} current={task.listId} onPick={(l) => (close(), onList(l))} onCreate={(name) => (close(), onNewList(name))} />}
             {part === "repeat" && <RepeatMenu value={parseRepeat(task.repeat)} due={task.day} today={today} onChange={(r) => (close(), onRepeat(r && formatRepeat(r)))} />}
@@ -1292,6 +1439,11 @@ function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink
             <button type="button" className="menu-item" onClick={() => setPart("reminder")}>
               <Bell aria-hidden /> {tx("notities.herinnering")} {task.reminder && <span className="muted">{reminderLabel(task.reminder, today)}</span>}
             </button>
+            {own && onPark && (
+              <button type="button" className="menu-item" onClick={() => setPart("park")}>
+                <MoonStar aria-hidden /> {tx("dagstart.parkeren")}
+              </button>
+            )}
             {task.kind === "item" && task.canEdit && (
               <button type="button" className="menu-item" onClick={() => (close(), onFinish())}>
                 <CircleCheck aria-hidden /> {tx("afvinken.menu")}

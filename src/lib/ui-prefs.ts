@@ -52,6 +52,15 @@ export function serializeMyWorkOpen(open: MyWorkOpen): string {
   return MY_WORK_ORDER.filter((k) => typeof open[k] === "boolean").map((k) => `${k}.${open[k] ? 1 : 0}`).join("~");
 }
 
+// --- Dagstart: de kaart "Voorstel voor vandaag" (docs/ux-visie.md 4.2) ----------------------------------------------
+
+export const DAY_START_COOKIE = "hb-dagstart";
+
+/** "klein" = ingeklapt tot je hem weer opent; een dag = die dag niet meer (of al overgenomen). */
+export function dayStartState(value: string | null | undefined, today: string): "open" | "klein" | "weg" {
+  return value === "klein" ? "klein" : value === today ? "weg" : "open";
+}
+
 // --- Notities & taken: gekozen lijst, zijbalk, weergave en ingeklapte groepen (NT-16) --------------------------------
 
 export const NOTES_COOKIE = "hb-notities";

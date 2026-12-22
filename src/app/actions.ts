@@ -219,6 +219,43 @@ export async function updateMyWork(pageId: string, patch: z.infer<typeof myWorkP
   }
 }
 
+/** Mijn werk: alles wat te laat is in één keer verzetten. Eén bulkactie in het log; wat niet mag, blijft staan. */
+export async function moveMyWork(changes: { id: string; day: string }[]) {
+  const user = await requireUser();
+  const list = z.array(z.object({ id, day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })).max(200).parse(changes);
+  const { withActivityBatch } = await import("@/lib/activity-batch");
+  const moved: string[] = [];
+  await withActivityBatch(async () => {
+    for (const c of list) {
+      try {
+        await dbs.rescheduleTask(user, c.id, c.day);
+        moved.push(c.id);
+      } catch (e) {
+        if (!(e instanceof access.AccessError)) throw e;
+      }
+    }
+  });
+  revalidatePath("/mijn-werk");
+  return { moved };
+}
+
+/** Jouw herinnering op meer taken tegelijk zetten of weghalen (null). Alleen voor jou; op het bord verandert niets. */
+export async function remindMyWork(changes: { id: string; at: string | null }[]) {
+  const user = await requireUser();
+  const list = z.array(z.object({ id, at: z.string().max(20).nullable() })).max(200).parse(changes);
+  const { setReminder } = await import("@/lib/reminders");
+  const set: string[] = [];
+  for (const c of list) {
+    try {
+      await setReminder(user, c.id, c.at);
+      set.push(c.id);
+    } catch (e) {
+      if (!(e instanceof access.AccessError)) throw e;
+    }
+  }
+  return { set };
+}
+
 const taskListColor = z.enum(COLORS);
 
 /** Mijn werk: een takenlijst maken (zonder id), hernoemen of een andere kleur geven. */

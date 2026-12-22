@@ -1346,6 +1346,13 @@ export const TOOLS: Tool[] = [
     run: async (user) => (await import("@/lib/day-plan")).dayPlanView(user),
   }),
   tool({
+    name: "get_day_proposal",
+    description: "Dagstart (Homebase Labs): een voorstel voor wat de gebruiker vandaag doet, met bij elk punt de reden: question (een collega wacht op antwoord), today (deadline vandaag), reminder (de gebruiker noemde deze dag), carried (stond op een eerdere Mijn dag), doing (al mee bezig) of late (te laat). items = hoogstens vijf, rest = wat er vandaag ook kan, late = hoeveel er te laat is. Alleen lezen. Overnemen doe je met set_day_plan: neem dan ook de ids mee die er al op staan (get_day_plan).",
+    input: z.object({}),
+    write: false,
+    run: async (user) => (await import("@/lib/day-proposal")).dayProposalView(user),
+  }),
+  tool({
     name: "set_day_plan",
     description: "Zet de lijst Mijn dag voor vandaag: ids = items en to-do's uit my_tasks, in de gewenste volgorde (maximaal 50; wat niet in Mijn werk staat valt eraf). De volledige lijst vervangt de oude; een lege lijst maakt hem leeg. De deadlines veranderen niet (verzetten doe je met reschedule_task).",
     input: z.object({ ids: z.array(uuid).max(50) }),

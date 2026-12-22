@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { listSnapshot } from "@/lib/list-snapshot";
-import { MY_WORK_OPEN_COOKIE, parseMyWorkOpen } from "@/lib/ui-prefs";
+import { DAY_START_COOKIE, dayStartState, MY_WORK_OPEN_COOKIE, parseMyWorkOpen } from "@/lib/ui-prefs";
+import { dayStart } from "@/lib/day-proposal";
+import { labVoor } from "@/lib/labs";
 import { myWorkOverview } from "@/lib/databases";
 import { taskLists } from "@/lib/takenlijsten";
 import { pendingReturn } from "@/lib/return-summary";
@@ -35,6 +37,8 @@ export default async function MyWorkPage() {
     cookies(),
     taskLists(user),
   ]);
+  // Dagstart (Labs): lukt dit niet, dan staat Mijn werk er gewoon zonder voorstel.
+  const start = (await labVoor(user, "dagstart").catch(() => false)) ? await dayStart(user, tasks).catch(() => null) : null;
   const firstTeam = sidebar.teamSpaces[0];
   const teamHref = firstTeam ? `/ruimte/${firstTeam.space.id}` : "/borden";
   return (
@@ -44,6 +48,8 @@ export default async function MyWorkPage() {
       initialFinished={listSnapshot(finished ?? [])}
       initialPlan={plan}
       initialLists={lists}
+      dayStart={start}
+      dayStartState={dayStartState(jar.get(DAY_START_COOKIE)?.value, local.day)}
       today={local.day}
       hour={Number(local.time.slice(0, 2))}
       unread={unread}

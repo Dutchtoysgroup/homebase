@@ -2892,6 +2892,49 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .mw-sign svg { width: 12px; height: 12px; flex: none; }
 .mw-row .mw-meta > .mw-sign { flex: 0 1 auto; }
 .mw-row .tt-check:is(.p-1, .p-2, .p-3) { opacity: 1; }
+/* Dagstart (Labs): de kaart met het voorstel en Doorlopen, in de vorm van de andere kaarten op Mijn werk. */
+.mw-start { margin-bottom: 20px; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); box-shadow: var(--shadow-xs); outline: none; }
+.mw-start > header { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.mw-start > header h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 630; }
+.mw-start > header h2 svg, .mw-start-small svg + svg { width: 17px; height: 17px; color: var(--c-yellow-fg); }
+.mw-start > header .icon-btn { margin-left: auto; }
+.mw-start-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.mw-start-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 6px 0; font-size: 14px; }
+.mw-start-list li + li { border-top: 1px solid var(--hairline); }
+.mw-start-list .mw-title { min-width: 0; }
+.mw-start-list .muted { flex: none; font-size: 13px; }
+.mw-start-list .is-klaar .mw-title { color: var(--muted-foreground); text-decoration: line-through; }
+.mw-start-list .is-klaar svg { width: 14px; height: 14px; vertical-align: -2px; }
+.mw-start-more { border: 0; background: none; padding: 6px 0 0; font: inherit; font-size: 13px; color: var(--muted-foreground); cursor: pointer; }
+.mw-start-more:hover { color: var(--foreground); text-decoration: underline; }
+.mw-start-knoppen { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.mw-start-small { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 550; color: var(--muted-foreground); cursor: pointer; }
+.mw-start-small:hover { color: var(--foreground); }
+.mw-start-small svg:first-child { width: 15px; height: 15px; }
+.mw-walk-balk { display: block; width: 100%; height: 4px; margin: 8px 0 14px; border: 0; border-radius: 2px; overflow: hidden; background: var(--secondary); appearance: none; }
+.mw-walk-balk::-webkit-progress-bar { background: var(--secondary); }
+.mw-walk-balk::-webkit-progress-value { background: var(--primary); transition: width var(--response-fast) var(--ease-spring); }
+.mw-walk-balk::-moz-progress-bar { background: var(--primary); }
+/* Vaste hoogte, zodat de knoppen op hun plek blijven als je van taak naar taak gaat. */
+.mw-walk-taak { min-height: 52px; display: grid; align-content: start; gap: 4px; }
+.mw-walk-taak .mw-title { font-size: 16px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.mw-walk-laat { color: var(--c-red-fg); font-weight: 600; }
+.mw-walk-vraag { margin: 4px 0 0; padding: 7px 10px; border-radius: 8px; background: var(--c-yellow-bg); font-size: 13.5px; }
+.mw-walk .mw-finish { margin-left: 0; }
+.mw-walk-uitleg { margin: 10px 0 0; font-size: 12.5px; }
+.mw-walk-klaar p { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+.mw-walk-klaar svg { width: 16px; height: 16px; color: var(--primary); }
+@container work (max-width: 570px) {
+  .mw-start-list li { flex-direction: column; gap: 1px; }
+  .mw-start-list .mw-title { max-width: 100%; }
+}
+/* Te laat: alles tegelijk, naast de kop van het vak. */
+.mw-section h2:has(.mw-late-btn) { display: flex; align-items: center; gap: 12px; }
+.mw-section h2 .mw-late-btn { display: inline-flex; align-items: center; gap: 4px; flex: none; width: auto; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--muted-foreground); cursor: pointer; }
+.mw-section h2 .mw-late-btn::after { content: none; }
+.mw-section h2 .mw-late-btn:hover { color: var(--foreground); }
+.mw-section h2 .mw-late-btn svg { width: 14px; height: 14px; }
+.menu-item > span > small { display: block; font-size: 12.5px; line-height: 1.35; }
 /* De keuze Lijst in de tabrij, en het venster erachter. */
 .mw-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; background: currentColor; }
 .mw-filters button.mw-list-btn { min-width: 0; }
