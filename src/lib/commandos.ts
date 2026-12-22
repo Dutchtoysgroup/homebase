@@ -63,6 +63,13 @@ export const COMMANDOS: readonly Commando[] = [
   { id: "lijst.nieuw", label: "commando.lijst.nieuw", toetsen: ["n"], scopes: ["notities", "bord"], groep: "lijst", tool: "add_row", kern: true },
   { id: "lijst.zoeken", label: "commando.lijst.zoeken", toetsen: ["/"], scopes: ["lijst"], groep: "lijst", tool: "search_pages" },
 
+  // --- Bord als raster (batch 4R, BO-6, BO-11). Het raster handelt deze toetsen zelf af (src/components/board/grid.ts);
+  // hier staan ze voor het ?-overzicht. Enter staat er niet bij: die hoort in 3.2 bij "openen" in een lijst.
+  { id: "bord.openen", label: "commando.bord.openen", toetsen: ["shift+enter"], scopes: ["bord"], groep: "lijst", tool: "get_page" }, // 4R
+  { id: "bord.bewerken", label: "commando.bord.bewerken", toetsen: ["f2"], scopes: ["bord"], groep: "lijst", tool: "update_row" }, // 4R
+  { id: "bord.rij", label: "commando.bord.rij", toetsen: [" "], scopes: ["bord"], groep: "lijst", tool: null }, // 4R
+  { id: "bord.loslaten", label: "commando.bord.loslaten", toetsen: ["escape"], scopes: ["bord"], groep: "lijst", tool: null }, // 4R
+
   // --- Bewerken -----------------------------------------------------------------------------------------------------
   { id: "bewerk.ongedaan", label: "commando.bewerk.ongedaan", toetsen: ["mod+z"], scopes: ["overal"], groep: "bewerk", tool: "revert_activity", kern: true },
 
