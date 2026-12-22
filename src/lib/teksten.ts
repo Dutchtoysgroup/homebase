@@ -949,7 +949,7 @@ const nl = {
   "mailSoort.change.meer": "wijzigingen",
   "mailSoort.reminder": "Herinneringen en deadlines",
   "meldingKanaal.titel": "Meldingen per soort",
-  "meldingKanaal.uitleg": "In de inbox van Homebase komt altijd alles. Kies per soort of je ook een pushmelding (telefoon, browser en de desktop-app) of een mail krijgt. Mails komen gebundeld: pas als je de melding 10 minuten niet zag, hoogstens één per kwartier.",
+  "meldingKanaal.uitleg": "In de inbox van Homebase komt altijd alles. Kies per soort of je ook een pushmelding (telefoon, browser en de desktop-app) of een mail krijgt. Mail staat standaard uit. Zet je het aan, dan komen mails gebundeld: pas als je de melding 10 minuten niet zag, hoogstens één per kwartier.",
   "meldingKanaal.soort": "Soort",
   "meldingKanaal.push": "Push en desktop",
   "meldingKanaal.mail": "E-mail",
