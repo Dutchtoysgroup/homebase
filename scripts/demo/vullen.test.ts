@@ -1,7 +1,7 @@
 import { it } from "vitest";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { comments, notifications, pages, users } from "@/db/schema";
+import { appSettings, comments, notifications, pages, users } from "@/db/schema";
 import { upsertUserFromLogin, ensurePrivateSpace, createPage, setPageIcon, sharePage, type CurrentUser } from "@/lib/access";
 import { createTeamSpace, setTeamMember } from "@/lib/admin";
 import { setTeamLead } from "@/lib/spaces";
@@ -122,6 +122,11 @@ async function bord(
   return { id, ids, owner, schema };
 }
 
+const LIJSTEN = [
+  ["Taken", "task", "blue"], ["Instagram", "note", "pink"], ["TikTok", "note", "purple"],
+  ["Fotoshoots", "note", "orange"], ["School", "note", "blue"], ["Vergadering", "note", "yellow"],
+] as const;
+
 it("demodata vullen", async () => {
   // --- Collega's ---------------------------------------------------------------------------------
   const mensen: [Key, string, string, boolean][] = [
@@ -139,6 +144,9 @@ it("demodata vullen", async () => {
       .where(eq(users.id, u.id))
       .returning();
     P[key] = cu(x);
+    // Deze collega's werken er al langer: geen eerste stappen of startpakket, wel de lijsten van toen (Algemeen heeft iedereen).
+    await db.delete(appSettings).where(eq(appSettings.key, `nieuw:${u.id}`));
+    for (const [lijst, type, color] of LIJSTEN) await manageNoteLists(P[key], { action: "create_list", name: lijst, type, color });
   }
   // De nieuwe collega: precies zoals een eerste login, zonder privacymelding of rondleiding afgerond.
   P.nieuw = cu(await upsertUserFromLogin({ entraOid: null, email: "nieuwe@exittoys.test", name: "Nieuwe Collega", onboarding: true }));
