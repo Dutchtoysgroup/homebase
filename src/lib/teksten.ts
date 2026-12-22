@@ -2041,6 +2041,12 @@ const nl = {
   "commando.overzicht.sluiten": "Sluiten",
   "commando.overzicht.of": "of",
   "commando.overzicht.muis": "Letters werken niet in een tekstveld. Alles kan ook met de muis.",
+
+  // Batch 4Q (docs/ux-visie.md 3.2): de lijsttoetsen in Mijn werk, de Inbox en Notities
+  "lijstToetsen.magNiet": "Je mag dit item niet aanpassen",
+  "lijstToetsen.afvinken": "Afvinken",
+  "lijstToetsen.afvinkenItem": "Afvinken: de status gaat naar klaar",
+  "lijstToetsen.laterKanNiet": "Deze staat al na vandaag. Kies een andere dag met D.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

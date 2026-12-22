@@ -4047,3 +4047,10 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .product-check .product-hit small { color: var(--muted-foreground); }
 .product-check .tool-pair p { margin: 6px 0; }
 .product-check .tool-pair a { text-decoration: underline; font-size: 13px; }
+
+/* Batch 4Q (docs/ux-visie.md 3.2): de actieve regel in Mijn werk en de Inbox, met de bestaande focusring (zoals in
+   Inbox naar nul) en in Mijn werk de bestaande hoverkleur, zodat ook de knoppen van die regel zichtbaar worden. */
+.mw-row:focus-visible, .inbox-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--ring) 70%, transparent); }
+.mw-row:focus-visible { background: color-mix(in oklch, var(--secondary) 50%, var(--card)); }
+.mw-sub .mw-row:focus-visible { background: none; }
+.mw-row:focus-visible > .rij-acties > *, .mw-row:focus-visible > .mw-day-add { opacity: 1; }

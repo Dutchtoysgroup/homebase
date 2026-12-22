@@ -27,6 +27,9 @@ import { bucketOf, myWorkCounts, myWorkSections, workRangeLabel, type MyWorkKey 
 import { addDays } from "@/lib/db-model";
 import { carryOver, nudgeInPlan, placeInPlan, planIdsFor, removeFromPlan, type DayPlan } from "@/lib/day-plan-model";
 import { MY_WORK_OPEN_COOKIE, serializeMyWorkOpen, writeUiCookie, type MyWorkOpen } from "@/lib/ui-prefs";
+import { metToets } from "@/lib/commandos";
+import { opMac, useCommando, useToetsScope } from "@/components/Toetsen";
+import { inVenster, opRegelZelf, useLijstFocus } from "@/components/useLijstFocus";
 
 /** Slepen naar en binnen Mijn dag (1.60). */
 const PLAN_DRAG = "application/x-homebase-mijn-dag";
@@ -51,6 +54,10 @@ function greeting(hour: number) {
 
 /** Een to-do die nog onderweg is naar de server (MW-1, MW-2): hij staat er al, maar kan nog niets. */
 const TEMP = "nieuw-";
+
+/** De regels voor de lijsttoetsen (3.2): elke taak met een eigen rij, behalve wat nog onderweg is. */
+const RIJ = "li[data-row]:not([aria-busy])";
+const rijId = (el: HTMLElement) => el.dataset.row;
 
 /** Wat het invoerveld meegeeft: de tekst, of hij op Mijn dag mag, en hoe de tekst terug moet als opslaan mislukt. */
 type TodoInput = { myDay: boolean; restore: (value: string) => void };
@@ -168,6 +175,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   const [addingUnder, setAddingUnder] = useState<string | null>(null);
   const [subText, setSubText] = useState("");
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
+  const lijstRef = useRef<HTMLDivElement>(null);
 
   /** Afgerond werk (#55) opnieuw ophalen: bij een wijziging, en elke minuut alleen als je ernaar kijkt. */
   const reloadFinished = useCallback(() => {
@@ -669,7 +677,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
           className={"tt-check rij-vink" + (t.kind === "item" ? " square" : "")}
           aria-label={`${t.title || "Naamloos"} afvinken`}
           disabled={!t.canEdit}
-          title={temp ? tx("invoer.bezig") : t.canEdit ? (t.kind === "item" ? "Afvinken: de status gaat naar klaar" : "Afvinken") : "Je mag dit item niet aanpassen"}
+          title={temp ? tx("invoer.bezig") : t.canEdit ? metToets(tx(t.kind === "item" ? "lijstToetsen.afvinkenItem" : "lijstToetsen.afvinken"), "lijst.afhandelen", mac) : tx("lijstToetsen.magNiet")}
           onClick={() => void tryComplete(t)}
         >
           {ready && <Check aria-hidden />}
@@ -733,7 +741,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
         <div className="rij-acties">{ready && <>
           {t.kind === "item" && addButton(t.id, t.title)}
           {!inPlan && (
-            <button type="button" className="icon-btn mw-plan-btn" title={tx("mijnDag.zetten")} aria-label={`${tx("mijnDag.zetten")}: ${t.title || "Naamloos"}`} onClick={() => planIt(t)}>
+            <button type="button" className="icon-btn mw-plan-btn" title={metToets(tx("mijnDag.zetten"), "lijst.mijnDag", mac)} aria-label={`${tx("mijnDag.zetten")}: ${t.title || "Naamloos"}`} onClick={() => planIt(t)}>
               <Sun aria-hidden />
             </button>
           )}
@@ -770,6 +778,87 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     </WorkRow>
     );
   };
+
+  // --- Toetsen (3.2, MW-10): dezelfde lijsttoetsen als in Notities en de Inbox, uit het commandoregister. ---------
+  // Alles loopt via de functies hierboven, dus met dezelfde vraag bij items (R38) en met Ongedaan maken.
+  useToetsScope("lijst");
+  useToetsScope("mijn-werk");
+  const lijst = useLijstFocus({ root: lijstRef, rij: RIJ, id: rijId });
+  /** De taak in de regel met de focus. Actietoetsen werken alleen daar, nooit op een regel die je niet ziet. */
+  const opFocus = (e?: KeyboardEvent) => {
+    const rij = lijst.rijMetFocus();
+    const taak = rij && !inVenster(e) ? tasks.find((x) => x.id === rij.dataset.row) : undefined;
+    return rij && taak ? { rij, taak } : null;
+  };
+  const magNiet = () => showToast(tx("lijstToetsen.magNiet"), { error: true });
+  useCommando("lijst.volgende", (e) => !inVenster(e) && lijst.stap(1));
+  useCommando("lijst.vorige", (e) => !inVenster(e) && lijst.stap(-1));
+  useCommando("lijst.openen", (e) => {
+    const h = opFocus(e);
+    if (!h || !opRegelZelf(e, h.rij)) return false;
+    openItem(h.taak.id);
+  });
+  useCommando("lijst.afhandelen", (e) => {
+    const h = opFocus(e);
+    // Spatie op een knop in de regel is voor die knop; E werkt overal in de regel.
+    if (!h || (e?.key === " " && !opRegelZelf(e, h.rij))) return false;
+    if (e?.repeat) return;
+    if (!h.taak.canEdit) return magNiet();
+    void tryComplete(h.taak);
+  });
+  useCommando("lijst.later", (e) => {
+    const h = opFocus(e);
+    if (!h) return false;
+    if (e?.repeat) return;
+    const t = h.taak;
+    if (!t.canEdit) return magNiet();
+    // Dezelfde actie als "Naar morgen" in het menu; staat hij al na vandaag, dan is er geen later.
+    if (!t.day || t.day <= today) void reschedule(t, addDays(today, 1));
+    else showToast(tx("lijstToetsen.laterKanNiet"));
+  });
+  useCommando("lijst.deadline", (e) => {
+    const h = opFocus(e);
+    if (!h) return false;
+    const knop = h.rij.querySelector<HTMLElement>(":scope > .mw-day-btn, :scope > .mw-day-add");
+    if (!knop) return void (h.taak.canEdit || magNiet());
+    knop.focus();
+    knop.click();
+    // De bestaande datumkiezer, met de focus op de eerste keuze; Esc brengt je terug naar de regel.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".popover .deadline-picker .menu-item:not(:disabled), .popover .deadline-picker input")?.focus());
+  });
+  useCommando("lijst.mijnDag", (e) => {
+    const h = opFocus(e);
+    if (!h) return false;
+    if (e?.repeat) return;
+    if (planIds.includes(h.taak.id)) unplan(h.taak);
+    else planIt(h.taak);
+  });
+  useCommando("maak.vastleggen", () => {
+    const naarVeld = () => lijstRef.current?.querySelector<HTMLInputElement>(".mw-add input")?.focus();
+    if (viewRef.current === "open") return naarVeld();
+    showView("open");
+    requestAnimationFrame(naarVeld);
+  });
+  // Mijn werk heeft geen zoekveld; / brengt je naar het bestaande filter (Alles, Items, To-do's).
+  useCommando("lijst.zoeken", () => {
+    const knop = lijstRef.current?.querySelector<HTMLElement>(".mw-kinds button[aria-pressed='true']");
+    if (!knop) return false;
+    knop.focus();
+  });
+  // De skip-link "Naar de inhoud" brengt je hier meteen op de eerste taak (M2: Tab, Enter).
+  const naarLijst = lijst.naarLijst;
+  useEffect(() => {
+    const opKlik = (e: MouseEvent) => {
+      if (!(e.target as Element | null)?.closest?.(".skip-link")) return;
+      window.setTimeout(() => {
+        const a = document.activeElement;
+        if (!a || a === document.body || a.id === "inhoud") naarLijst();
+      }, 0);
+    };
+    document.addEventListener("click", opKlik);
+    return () => document.removeEventListener("click", opKlik);
+  }, [naarLijst]);
+  const mac = opMac();
 
   const now = new Date(`${today}T12:00:00`);
   // Een lege start (NC-10, MW-14): geen strook met nullen, geen tabrij zonder keuze en geen terugblik zonder werk.
@@ -811,7 +900,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       </header>
 
       <div className="mw-layout">
-      <div className="mw-main-col">
+      <div className="mw-main-col" ref={lijstRef}>
       {(departure || returnOpen) && (
         <ReturnSummary key={departure ?? "manual"} departure={departure} today={today} tasks={tasks} planned={planIds} onPlan={planIt} open={returnOpen} onOpenChange={setReturnOpen} />
       )}
