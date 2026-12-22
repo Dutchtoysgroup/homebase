@@ -80,6 +80,6 @@ installatie op een echt beginscherm.
 - **Een notitie kent geen "later".** Links vegen doet daar niets; rechts zet vast.
 - **Goedkeuren van een teamverzoek** heeft geen Ongedaan maken; de beheerder haalt iemand uit het team in Beheer.
 - **De desktop-app** zegt in zijn menu nog "Notities & taken" zolang die schakelaar niet voor iedereen aan staat.
-- **Nog niet gedaan:** de kaart "Even afhandelen", de regel "Zonder datum" om door te lopen, het uitgebreide `@`- en
-  `[[`-menu, de hoverkaart, "Hier genoemd" en het bordblok als venster.
+- **Nog niet gedaan:** de kaart "Even afhandelen" en het bordblok als venster. De regel "Zonder datum", het `@`- en
+  `[[`-menu, de hoverkaart en "Hier genoemd" kwamen in 1.74.0 (`batch-8.md`).
 - **Een hele lijst delen** is een voorstel zonder code: `docs/ux-voorstel-lijsten-delen.md`.
