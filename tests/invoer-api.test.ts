@@ -126,7 +126,8 @@ describe("een nieuw item op een bord krijgt mee wat je ziet (besluit 29, 30)", (
   it("Mijn items en het Persoon-filter vullen de eigenaar; een filter op status de status", () => {
     expect(standaardUitFilter(view({}), schema, ctx)).toEqual({});
     expect(standaardUitFilter(view({ mine: true }), schema, ctx)).toEqual({ wie: ["ik"] });
-    expect(standaardUitFilter(view({ mine: true }), schema, ctx, { persoon: "nikki" })).toEqual({ wie: ["nikki"] });
+    // Staan ze allebei aan, dan past het item alleen met allebei in wat je ziet.
+    expect(standaardUitFilter(view({ mine: true }), schema, ctx, { persoon: "nikki" })).toEqual({ wie: ["ik", "nikki"] });
     expect(standaardUitFilter(view({ filters: [{ property: "status", op: "is", value: "s1" }] }), schema, ctx, { persoon: "nikki" })).toEqual({ status: "s1", wie: ["nikki"] });
   });
   it("een kolom op slot blijft leeg", () => {

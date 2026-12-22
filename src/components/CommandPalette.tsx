@@ -563,7 +563,7 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
                   <span className="grow">{item.label}</span>
                   {item.status && <span className={`chip c-${item.status.color} palette-status`}>{item.status.label}</span>}
                   {item.type && <span className="palette-type">{item.type}</span>}
-                  {item.hint && <span className="muted hint">{item.hint}</span>}
+                  {item.hint && <span className={"muted hint" + (item.key === "a-todo" ? " is-dag" : "")}>{item.hint}</span>}
                   {item.keys && weergave && <Toets toets={item.keys} mac={mac} />}
                   {i === active && <CornerDownLeft className="enter" aria-hidden />}
                 </button>
