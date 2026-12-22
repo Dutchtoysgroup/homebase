@@ -25,6 +25,7 @@ import { NOTES_COOKIE, serializeNotesPrefs, writeUiCookie } from "@/lib/ui-prefs
 
 import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored, TASK_FIELDS, VIEW_LABELS, Wanted, bytesToB64, isTyping, readStored, useColumnWidths } from "./shared";
 import { NoteEntry, type EntryActions } from "./NoteEntry";
+import { useCommando, useToetsScope } from "@/components/Toetsen";
 
 type OpenedNote = CachedNote & { links?: PageLink[] };
 const isShared = (i: NoteItem | null | undefined) => i?.source === "shared" || Boolean(i?.sharedWith?.length);
@@ -931,7 +932,31 @@ export function useNotesController(props: NotesProps) {
     if (!window.matchMedia("(min-width: 900px)").matches || listView !== "list") select(null);
   }, [selectedId, select, listView]);
 
-  // Op het volle scherm overal: N nieuw, T snel toevoegen, / zoeken, ↑/↓ wisselen, spatie afvinken, Esc terug.
+  // Op het volle scherm overal: N nieuw, T snel toevoegen, / zoeken, j/k en ↑/↓ wisselen, Spatie (of E) afvinken.
+  // Die lopen via het commandoregister (3.2, FU-3), zodat ? ze toont en ze gelijk zijn aan Mijn werk en de Inbox.
+  // `isTyping` houdt de oude grens aan (ook keuzelijsten en open dialogen), bovenop die van de toetsenlaag.
+  useToetsScope("lijst", full);
+  useToetsScope("notities", full);
+  const vrij = (e?: KeyboardEvent) => !e || !isTyping(e.target);
+  useCommando("lijst.nieuw", (e) => vrij(e) && void create("", "title"), { enabled: full });
+  useCommando("maak.vastleggen", (e) => vrij(e) && void addRef.current?.focus(), { enabled: full });
+  useCommando("lijst.zoeken", (e) => vrij(e) && void searchRef.current?.focus(), { enabled: full });
+  useCommando("lijst.volgende", (e) => vrij(e) && void move(1), { enabled: full });
+  useCommando("lijst.vorige", (e) => vrij(e) && void move(-1), { enabled: full });
+  useCommando(
+    "lijst.afhandelen",
+    (e) => {
+      // Alleen op een taakregel met de focus, zoals Spatie altijd deed; op een knop doet Spatie het gewone.
+      const el = (e?.target ?? document.activeElement) as HTMLElement | null;
+      const id = el?.getAttribute?.("data-note");
+      const i = id ? itemById.get(id) : undefined;
+      if (!i || i.kind !== "task" || !listRef.current?.contains(el)) return false;
+      if (editableOf(i) && !e?.repeat) void toggleDone(i);
+    },
+    { enabled: full },
+  );
+
+  // Esc terug naar de lijst en Enter de editor in blijven hier: die horen bij het volle scherm zelf.
   useEffect(() => {
     if (!full) return;
     const onKey = (e: KeyboardEvent) => {
@@ -943,22 +968,7 @@ export function useNotesController(props: NotesProps) {
         return;
       }
       if (isTyping(e.target)) return;
-      if (e.key === "n" || e.key === "N") {
-        e.preventDefault();
-        void create("", "title");
-      } else if (e.key === "t" || e.key === "T") {
-        e.preventDefault();
-        addRef.current?.focus();
-      } else if (e.key === "/") {
-        e.preventDefault();
-        searchRef.current?.focus();
-      } else if (e.key === "ArrowDown" || e.key === "j") {
-        e.preventDefault();
-        move(1);
-      } else if (e.key === "ArrowUp" || e.key === "k") {
-        e.preventDefault();
-        move(-1);
-      } else if (e.key === "Enter" && selectedId && document.activeElement?.getAttribute("data-note") === selectedId) {
+      if (e.key === "Enter" && selectedId && document.activeElement?.getAttribute("data-note") === selectedId) {
         e.preventDefault();
         if (focusEditor.current) focusEditor.current();
         else focusOnOpen.current = { id: selectedId, target: "body", mayFocus: () => document.activeElement === e.target };

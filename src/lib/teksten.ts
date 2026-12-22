@@ -2063,6 +2063,12 @@ const nl = {
   "palet.nieuwItemOp": "Nieuw item op {bord}",
   "palet.vastleggenBijItem": "Snel vastleggen bij dit item",
   "palet.soort.team": "Team",
+
+  // Batch 4Q (docs/ux-visie.md 3.2): de lijsttoetsen in Mijn werk, de Inbox en Notities
+  "lijstToetsen.magNiet": "Je mag dit item niet aanpassen",
+  "lijstToetsen.afvinken": "Afvinken",
+  "lijstToetsen.afvinkenItem": "Afvinken: de status gaat naar klaar",
+  "lijstToetsen.laterKanNiet": "Deze staat al na vandaag. Kies een andere dag met D.",
 } as const;
 
 export type TekstKey = keyof typeof nl;

@@ -215,7 +215,8 @@ export const NoteEntry = memo(function NoteEntry({
           if (e.key === "Enter" && (!full || !active)) {
             e.preventDefault();
             actions.current.select(i.id);
-          } else if (e.key === " " && i.kind === "task") {
+            // Op het volle scherm loopt Spatie (en E) via het commandoregister (useNotesController, lijst.afhandelen).
+          } else if (e.key === " " && i.kind === "task" && !full) {
             e.preventDefault();
             if (editable && !e.repeat) actions.current.toggleDone(i);
           } else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) actions.current.openMenu(i.id, e);
