@@ -158,8 +158,7 @@ Techniek uit de review (0.2 en 0.6.7), wat er onder moet (5) en de bronnen in de
   gaat pas per mail als hij na 10 minuten nog ongelezen is; hoogstens één mail per persoon per kwartier, met de
   meldingen gegroepeerd per item of pagina, en onderaan per soort die erin staat een afmeldlink (`/mail/uit/<soort>`,
   met een bevestigknop). Per soort aan of uit in Instellingen, en via `update_settings` (`notificationMail`).
-  Standaard aan: @-vermeldingen, updates en antwoorden, toegewezen worden, delen, gedeelde ruimtes en automatiseringen;
-  wijzigingen op gevolgde pagina's staan uit (het standaardpakket uit het plan). Meldingen ouder dan een dag en
+  Sinds versie 1.70.2 staan alle soorten standaard uit; wie mail wil, zet een soort zelf aan. Meldingen ouder dan een dag en
   pagina's waar je niet meer bij kunt, gaan niet mee. Bij het uitrollen beginnen we bij nul: bestaande meldingen gaan
   niet alsnog per mail. Uit te zetten met `NOTIFICATION_MAIL=off`.
 

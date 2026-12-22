@@ -7,13 +7,10 @@ import type { NotificationItem, NotificationKind } from "./notifications";
  * Meldingen per mail (R12): welke soorten, de standaard en de mail zelf. Pure functies, zodat ze te testen zijn.
  * Het versturen staat in src/lib/notification-mail.ts.
  *
- * Standaard (zoals Monday het bij ons had, zie het plan): @-vermeldingen, updates en antwoorden, toegewezen worden,
- * delen en automatiseringen. Wijzigingen op pagina's die je alleen volgt: uit.
+ * Standaard staat alles uit: je krijgt alleen mail over de soorten die je zelf aanzet in Instellingen.
  */
 export const MAIL_KINDS = ["mention", "comment", "assigned", "share", "space", "automation", "change"] as const satisfies readonly NotificationKind[];
 export type MailKind = (typeof MAIL_KINDS)[number];
-
-const DEFAULT_ON: Record<MailKind, boolean> = { mention: true, comment: true, assigned: true, share: true, space: true, automation: true, change: false };
 
 /** De naam van een soort ("Iemand noemt je met @") en het meervoud voor afmelden ("@-vermeldingen"). */
 export const mailKindLabel = (k: MailKind) => t(`mailSoort.${k}` as TekstKey);
@@ -44,7 +41,7 @@ export const wantsPush = (prefs: NotificationPush, kind: string) => !isPushKind(
 /** Wat in de database staat (of niets) naar een volledige instelling. */
 export function parseNotificationMail(v: unknown): NotificationMail {
   const raw = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-  return Object.fromEntries(MAIL_KINDS.map((k) => [k, typeof raw[k] === "boolean" ? raw[k] : DEFAULT_ON[k]])) as NotificationMail;
+  return Object.fromEntries(MAIL_KINDS.map((k) => [k, raw[k] === true])) as NotificationMail;
 }
 
 /** Wachttijd: zie je een melding binnen deze tijd in de app, dan komt er geen mail. */

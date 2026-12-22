@@ -93,7 +93,7 @@ export const users = app.table(
     /** Mijn dag (1.60): jouw eigen lijst voor één dag, in jouw volgorde ({ day, ids }, src/lib/day-plan-model.ts). */
     dayPlan: jsonb("day_plan"),
     onboardingPageId: uuid("onboarding_page_id"),
-    /** Meldingen per mail (R12): per soort aan of uit. Leeg of een ontbrekende soort = de standaard. */
+    /** Meldingen per mail (R12): per soort aan of uit. Leeg of een ontbrekende soort = uit. */
     notificationMail: jsonb("notification_mail"),
     /** Pushmeldingen en systeemmeldingen van de desktop-app per soort (4.5). Leeg = alles aan. */
     notificationPush: jsonb("notification_push"),

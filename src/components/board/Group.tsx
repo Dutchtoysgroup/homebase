@@ -16,7 +16,7 @@ import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
 import { opslaan } from "@/components/opslaan";
 import { stableKey, withRealId } from "@/lib/optimistisch";
-import { DRAG, countedRow, dueState, groupCounts, sortDir, todayNl, type CountedRow } from "./board-model";
+import { DRAG, SUB_DRAG, countedRow, dueState, groupCounts, sortDir, todayNl, type CountedRow } from "./board-model";
 import { itemNameOf } from "@/lib/board-model";
 import { statusDueProperty } from "@/lib/notes-model";
 import { AddColumn, ColumnHeader, SortToggle } from "./columns";
@@ -58,6 +58,8 @@ interface Shared {
   expanded: Set<string>;
   onExpand: (rowId: string) => void;
   onAddSubitem: (parent: Row, title: string) => Promise<void>;
+  /** Subitem naar een (ander) hoofditem slepen, ook in een andere groep (#62). */
+  onMoveSubitem: (subId: string, parent: Row, beforeId?: string | null) => void;
   onDelete: (row: Row) => void;
   /** Alle items van het bord, voor de waarschuwing bij mogelijke dubbelen (1.60). */
   similar?: SimilarItem[];
@@ -157,6 +159,7 @@ export const Group = memo(function Group({
   expanded,
   onExpand,
   onAddSubitem,
+  onMoveSubitem,
   onDelete,
   similar,
   widths,
@@ -308,6 +311,7 @@ export const Group = memo(function Group({
     setOver,
     setDragging,
     drop,
+    onMoveSubitem,
   };
   const colsKey = columns.map((c) => c.id).join(",");
   const roKey = [...roCols].sort().join(",");
@@ -513,6 +517,7 @@ export const Group = memo(function Group({
                     today={today}
                     selected={selected.has(row.id)}
                     over={over === row.id}
+                    into={over === INTO + row.id}
                     expanded={expanded.has(row.id)}
                     subCount={subitems.get(row.id)?.length ?? 0}
                     gridKey={grid.rowKey(r)}
@@ -534,6 +539,7 @@ export const Group = memo(function Group({
                       editable={editable}
                       colSpan={colSpan}
                       onAdd={(title) => onAddSubitem(row, title)}
+                      onMove={acceptsDrop ? (id, before) => onMoveSubitem(id, row, before) : undefined}
                       onDelete={onDelete}
                     />
                   )}
@@ -695,6 +701,9 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onArchive,
 // Eén regel
 // ---------------------------------------------------------------------------------------------
 
+/** Voorvoegsel in `over` als er een subitem boven een item hangt (erin loslaten), in plaats van een item (ervoor). */
+const INTO = "in:";
+
 interface RowHandlers {
   api: DatabaseApi;
   cellProps: ReturnType<typeof useGrid>["cellProps"];
@@ -711,6 +720,7 @@ interface RowHandlers {
   setOver: React.Dispatch<React.SetStateAction<string | null>>;
   setDragging: (id: string | null) => void;
   drop: (e: React.DragEvent, beforeId: string | null) => void;
+  onMoveSubitem: (subId: string, parent: Row, beforeId?: string | null) => void;
 }
 
 interface ItemRowProps {
@@ -730,6 +740,8 @@ interface ItemRowProps {
   today: string;
   selected: boolean;
   over: boolean;
+  /** Er hangt een gesleept subitem boven deze regel: loslaten maakt het een subitem van dit item. */
+  into: boolean;
   expanded: boolean;
   subCount: number;
   /** De actieve cel en selectie in het raster, voor zover ze deze regel raken. */
@@ -741,7 +753,7 @@ interface ItemRowProps {
 const sameRow = (a: Row, b: Row) => a === b || (a.title === b.title && a.updatedAt === b.updatedAt && JSON.stringify(a.props) === JSON.stringify(b.props));
 
 const ItemRow = memo(
-  function ItemRow({ row, r, rowNumber, h, columns, schema, people, editable, dueId, statusId, today, selected, over, expanded, subCount }: ItemRowProps) {
+  function ItemRow({ row, r, rowNumber, h, columns, schema, people, editable, dueId, statusId, today, selected, over, into, expanded, subCount }: ItemRowProps) {
     const { api, cellProps, roCols, groupProp, allGroups } = h.current;
     const statusCol = statusId ? columns.find((c) => c.id === statusId) : undefined;
     const due = dueId ? dueClass(row.props[dueId], statusGroupOf(statusCol, row.props[statusId ?? ""] ?? null), today) : "";
@@ -750,16 +762,26 @@ const ItemRow = memo(
       <tr
         data-row={r}
         aria-rowindex={rowNumber}
-        className={[over ? "mb-drop-before" : "", selected ? "is-selected" : ""].filter(Boolean).join(" ") || undefined}
+        className={[over ? "mb-drop-before" : "", into ? "mb-drop-into" : "", selected ? "is-selected" : ""].filter(Boolean).join(" ") || undefined}
         onDragOver={(e) => {
-          if (!h.current.acceptsDrop || !e.dataTransfer.types.includes(DRAG)) return;
+          const types = e.dataTransfer.types;
+          const sub = types.includes(SUB_DRAG);
+          if (!h.current.acceptsDrop || !(sub || types.includes(DRAG))) return;
           e.preventDefault();
           e.stopPropagation();
-          h.current.setOver(row.id);
+          e.dataTransfer.dropEffect = "move";
+          h.current.setOver(sub ? INTO + row.id : row.id);
         }}
-        onDragLeave={() => h.current.setOver((o) => (o === row.id ? null : o))}
+        onDragLeave={() => h.current.setOver((o) => (o === row.id || o === INTO + row.id ? null : o))}
         onDrop={(e) => {
           e.stopPropagation();
+          const sub = e.dataTransfer.getData(SUB_DRAG);
+          if (sub) {
+            e.preventDefault();
+            h.current.setOver(null);
+            if (h.current.acceptsDrop) h.current.onMoveSubitem(sub, row);
+            return;
+          }
           h.current.drop(e, row.id);
         }}
       >
@@ -850,6 +872,7 @@ const ItemRow = memo(
     a.today === b.today &&
     a.selected === b.selected &&
     a.over === b.over &&
+    a.into === b.into &&
     a.expanded === b.expanded &&
     a.subCount === b.subCount &&
     a.gridKey === b.gridKey &&

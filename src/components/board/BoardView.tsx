@@ -389,6 +389,33 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     },
     [schema, groupProp, subProp, databaseId, api],
   );
+  /**
+   * Subitem naar een ander hoofditem slepen (#62), ook als dat in een andere groep staat. Het subitem krijgt de groep
+   * van zijn nieuwe hoofditem. `beforeId`: vóór welk subitem (null = achteraan); niet gegeven = op het hoofditem
+   * zelf losgelaten, dan alleen achteraan zetten als het hoofditem verandert.
+   */
+  const onMoveSubitem = useCallback(
+    (subId: string, parent: Row, beforeId?: string | null) => {
+      if (!subProp || !groupProp || subId === parent.id) return;
+      const sub = api.data?.rows.find((r) => r.id === subId);
+      if (!sub) return;
+      const fromParent = ((sub.props[subProp.id] as string[] | null) ?? [])[0] ?? null;
+      const fromGroup = (sub.props[groupProp.id] as string | null) ?? null;
+      const toGroup = (parent.props[groupProp.id] as string | null) ?? null;
+      const changed = fromParent !== parent.id;
+      // Ander hoofditem, andere groep en andere plek: samen één stap (Ctrl+Z of de knop in de melding).
+      const { stepId } = api.batch(t("ongedaanBord.verplaatst"), () => {
+        if (changed || fromGroup !== toGroup) void api.updateRow(subId, { props: { [subProp.id]: [parent.id], [groupProp.id]: toGroup } });
+        if (beforeId !== undefined ? beforeId !== subId : changed) void api.moveRow(subId, beforeId ?? null);
+      });
+      if (!changed) return;
+      setExpanded((cur) => (cur.has(parent.id) ? cur : new Set(cur).add(parent.id)));
+      showToast(t("subitem.verplaatst", { item: sub.title || t("item.naamloos"), naar: parent.title || t("item.naamloos") }), {
+        action: { label: t("ongedaan"), run: () => undoStep(api, stepId) },
+      });
+    },
+    [subProp, groupProp, api],
+  );
   /** Een item weg = zijn subitems ook weg, zoals in Monday. Samen één stap: terug komt alles terug (BO-3). */
   const onDelete = useCallback(
     (row: Row) => {
@@ -424,6 +451,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
             expanded,
             onExpand,
             onAddSubitem,
+            onMoveSubitem,
             onDelete,
             widths,
             onResize: resizeColumn,
@@ -432,7 +460,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
             similar,
           }
         : null,
-    [selected, onSelect, api, schema, data, visibleColumns, subColumns, subProp, roCols, lockedCols, access.manage, access.buttons, subitems, expanded, onExpand, onAddSubitem, onDelete, widths, resizeColumn, sorts, onSort, similar],
+    [selected, onSelect, api, schema, data, visibleColumns, subColumns, subProp, roCols, lockedCols, access.manage, access.buttons, subitems, expanded, onExpand, onAddSubitem, onMoveSubitem, onDelete, widths, resizeColumn, sorts, onSort, similar],
   );
 
   if (!data || !computed || !schema?.board || !groupProp || !tab || !savedView || !view || !shared) {

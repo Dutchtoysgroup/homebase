@@ -6,7 +6,7 @@ import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } 
 import { addSubitem, createDatabase, createRow, getDatabase, updateRow } from "@/lib/databases";
 import { addComment, listComments } from "@/lib/comments";
 import { markReadForComments } from "@/lib/notifications";
-import { runNotificationMails } from "@/lib/notification-mail";
+import { runNotificationMails, setNotificationMail } from "@/lib/notification-mail";
 import { runTool } from "@/lib/api/tools";
 
 /**
@@ -123,6 +123,8 @@ describe("gelezen volgt wat je doet", () => {
     // Alles van dit bord oud genoeg voor een mail; eerdere mails tellen niet mee.
     await db.update(notifications).set({ createdAt: new Date(Date.now() - 12 * 60_000), mailedAt: null })
       .where(and(inArray(notifications.userId, [bob.id, cas.id]), inArray(notifications.pageId, [x, y, sub])));
+    // Mail staat standaard uit; Bob en Cas zetten hem aan.
+    for (const u of [bob, cas]) await setNotificationMail(u, { mention: true, comment: true, assigned: true });
     const sent: { to: string; text: string }[] = [];
     await runNotificationMails(new Date(), { send: async (to, m) => void sent.push({ to, text: m.text }) });
     const toBob = sent.filter((m) => m.to === bob.email);
