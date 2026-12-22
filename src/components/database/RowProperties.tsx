@@ -13,6 +13,9 @@ import { t } from "@/lib/teksten";
 import { TYPE_ICONS } from "./property-icons";
 import { isEmptyValue, requiredColumns } from "@/lib/required-fields";
 import { DeadlinePicker } from "@/components/DeadlinePicker";
+import { formatRepeat, noteRepeatProperty, parseRepeat, repeatLabel } from "@/lib/notes-model";
+import { Popover } from "./Popover";
+import { RepeatMenu } from "./notes-parts";
 
 const SHOW_ALL_KEY = "homebase:item-alle-velden";
 const showAllListeners = new Set<() => void>();
@@ -115,6 +118,8 @@ export function RowProperties({
   const hiddenIds = new Set(hidden.map((p) => p.id));
   const shownProps = showAll ? fits : fits.filter((p) => !hiddenIds.has(p.id));
   const dueStart = dueId ? ((props[dueId] as { start?: string } | null)?.start ?? null) : null;
+  // Herhalen bij een to-do is een regel (RRULE) in een tekstveld: laat gewone taal zien, met het menu om te kiezen.
+  const repeatId = schema.board ? undefined : noteRepeatProperty(schema)?.id;
   const dueEditable = Boolean(dueId && editable && !readOnly.includes(dueId));
   return (
     <DbExtProvider value={{ databaseId, related, time, errors: {}, colorOf: () => null, schemaEditable: false, reload: () => router.refresh() }}>
@@ -123,6 +128,10 @@ export function RowProperties({
           const value = props[p.id];
           const Icon = TYPE_ICONS[p.type];
           const isDue = p.id === dueId;
+          const canEdit = editable && !readOnly.includes(p.id);
+          const touch = () => setTouched((cur) => (cur.has(p.id) ? cur : new Set(cur).add(p.id)));
+          const repeat = p.id === repeatId && (!value || parseRepeat(value)) ? { rule: parseRepeat(value) } : null;
+          const repeatText = repeat?.rule ? repeatLabel(repeat.rule, dueStart) : null;
           return (
             <div key={p.id} className={"row-prop" + (isDue ? " is-due" : "") + (required.has(p.id) && isEmpty(p.id, p.type) ? " is-required-missing" : "")}>
               <dt>
@@ -132,18 +141,39 @@ export function RowProperties({
                 {required.has(p.id) && <span className="mb-required-mark" title={t("verplicht.markering")} aria-label={t("verplicht.markering")}>*</span>}
               </dt>
               <dd>
+                {repeat ? (
+                  canEdit ? (
+                    <Popover label={t("mijnWerk.herhalen")} triggerClassName="row-prop-repeat" trigger={repeatText ?? <span className="muted">{t("item.herhaaltNiet")}</span>} width={290}>
+                      {(close) => (
+                        <RepeatMenu
+                          value={repeat.rule}
+                          due={dueStart}
+                          today={todayKey()}
+                          onChange={(next) => {
+                            close();
+                            touch();
+                            change(p.id, next && formatRepeat(next));
+                            // Zonder datum begint het herhalen vandaag, zoals in Mijn werk.
+                            if (next && dueId && !dueStart) change(dueId, { start: todayKey() });
+                          }}
+                        />
+                      )}
+                    </Popover>
+                  ) : repeatText
+                ) : (
                 <Cell
                   rowId={rowId}
                   property={p}
                   value={value ?? null}
                   people={people}
-                  editable={editable && !readOnly.includes(p.id)}
+                  editable={canEdit}
                   onChange={(v) => {
-                    setTouched((cur) => (cur.has(p.id) ? cur : new Set(cur).add(p.id)));
+                    touch();
                     change(p.id, v);
                   }}
                   onCreateOption={canCreateOptions ? (name) => createOption(p.id, name) : undefined}
                 />
+                )}
                 {isDue && dueEditable && (
                   <DeadlinePicker
                     label={t("verzetten.titel")}

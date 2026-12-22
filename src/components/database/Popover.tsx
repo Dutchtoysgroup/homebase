@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { lijstStap } from "@/lib/raster-toetsen";
 
 /** De regels van een keuzelijst in een venster: hier lopen ↑ en ↓ doorheen (BO-6). */
-const REGELS = '[role="option"], .menu-item, .mb-label-pick > button';
+const REGELS = '[role="option"], [role="menuitemradio"], .menu-item, .mb-label-pick > button';
 const FOCUSBAAR = 'input:not([type="hidden"]):not(:disabled), button:not(:disabled), a[href], select, textarea, [tabindex]:not([tabindex="-1"])';
 
 function zichtbaar(el: HTMLElement) {
@@ -74,7 +74,7 @@ export function Popover({
   const focusErin = () => {
     const p = panel.current;
     if (!p || p.contains(document.activeElement)) return;
-    const gekozen = [...p.querySelectorAll<HTMLElement>('[aria-selected="true"][role="option"], [aria-pressed="true"]')].find(zichtbaar);
+    const gekozen = [...p.querySelectorAll<HTMLElement>('[aria-selected="true"][role="option"], [aria-pressed="true"], [role="menuitemradio"][aria-checked="true"]')].find(zichtbaar);
     const eerste = [...p.querySelectorAll<HTMLElement>(FOCUSBAAR)].find(zichtbaar);
     (gekozen ?? eerste)?.focus({ preventScroll: true });
   };
@@ -96,6 +96,11 @@ export function Popover({
     if (open && viaToetsen.current) focusErin();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  useEffect(() => {
+    // Een keuze die in hetzelfde venster een volgende stap opent (Prioriteit in een rijmenu): de gekozen regel is dan
+    // weg en de focus zou op de pagina vallen.
+    if (open && viaToetsen.current && document.activeElement === document.body) focusErin();
+  });
 
   useLayoutEffect(() => {
     if (!open || !btn.current) return;
@@ -104,13 +109,19 @@ export function Popover({
       const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
       const below = r.bottom + 4;
       const h = panel.current?.offsetHeight ?? 0;
-      const top = below + h > window.innerHeight - 8 && r.top - h - 4 > 8 ? r.top - h - 4 : below;
-      setPos({ top, left });
+      const past = below + h <= window.innerHeight - 8;
+      // Onder de knop, anders erboven; past het nergens, dan zo hoog als nodig om het hele venster te zien.
+      const top = past ? below : r.top - h - 4 > 8 ? r.top - h - 4 : Math.max(8, window.innerHeight - h - 8);
+      setPos((cur) => (cur?.top === top && cur.left === left ? cur : { top, left }));
     };
     place();
+    // Groeit het venster (een volgende stap in een menu), dan schuift het mee en valt het niet buiten het scherm.
+    const maat = new ResizeObserver(place);
+    if (panel.current) maat.observe(panel.current);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => {
+      maat.disconnect();
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };

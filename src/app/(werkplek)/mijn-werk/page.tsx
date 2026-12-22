@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { listSnapshot } from "@/lib/list-snapshot";
 import { MY_WORK_OPEN_COOKIE, parseMyWorkOpen } from "@/lib/ui-prefs";
 import { myWorkOverview } from "@/lib/databases";
+import { taskLists } from "@/lib/takenlijsten";
 import { pendingReturn } from "@/lib/return-summary";
 import { getDayPlan } from "@/lib/day-plan";
 import { localParts } from "@/lib/automation-model";
@@ -23,7 +24,7 @@ export default async function MyWorkPage() {
   const now = new Date();
   const local = localParts(now);
   const navigation = getSidebar(user);
-  const [{ tasks, finished }, plan, unread, sidebar, recent, updates, departure, jar] = await Promise.all([
+  const [{ tasks, finished }, plan, unread, sidebar, recent, updates, departure, jar, lists] = await Promise.all([
     myWorkOverview(user),
     getDayPlan(user),
     unreadCountCached(user),
@@ -32,6 +33,7 @@ export default async function MyWorkPage() {
     myRecentUpdates(user, 6).catch(() => []),
     pendingReturn(user),
     cookies(),
+    taskLists(user),
   ]);
   const firstTeam = sidebar.teamSpaces[0];
   const teamHref = firstTeam ? `/ruimte/${firstTeam.space.id}` : "/borden";
@@ -41,6 +43,7 @@ export default async function MyWorkPage() {
       departure={departure}
       initialFinished={listSnapshot(finished ?? [])}
       initialPlan={plan}
+      initialLists={lists}
       today={local.day}
       hour={Number(local.time.slice(0, 2))}
       unread={unread}

@@ -10,6 +10,7 @@ import { packBoard, packRelated, packRows } from "@/lib/board-transfer";
 import { MAX_TASK_CHIPS } from "@/lib/task-chip-model";
 import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
 import { changedList, listSnapshot } from "@/lib/list-snapshot";
+import { COLORS } from "@/lib/db-model";
 import { personalDatabases, type PersonalDatabases } from "@/lib/personal";
 import { users } from "@/db/schema";
 import { signIn, signOut } from "@/auth";
@@ -188,6 +189,80 @@ export async function rescheduleMyWork(rowId: string, day: string) {
   }
 }
 
+const myWorkPatch = z
+  .object({
+    priority: z.number().int().min(0).max(3),
+    repeat: z.string().max(200).nullable(),
+    list: z.string().min(1).max(60),
+    deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/).nullable(),
+  })
+  .partial()
+  .strict();
+
+/**
+ * Mijn werk: prioriteit, herhalen, lijst (optie-id) of deadline van een to-do of item aanpassen. Een to-do zonder lijst
+ * die zijn datum kwijtraakt, gaat naar je eerste takenlijst; anders zou hij een notitie worden en uit Mijn werk vallen.
+ */
+export async function updateMyWork(pageId: string, patch: z.infer<typeof myWorkPatch>) {
+  const user = await requireUser();
+  const rowId = id.parse(pageId);
+  const { priority, ...rest } = myWorkPatch.parse(patch);
+  const notes = await import("@/lib/notes");
+  try {
+    const list = rest.deadline === null && rest.list === undefined ? await notes.listForUndatedTodo(user, rowId) : undefined;
+    await notes.updateNote(user, { id: rowId, ...rest, ...(list ? { list } : {}), ...(priority === undefined ? {} : { priority: (["geen", "laag", "middel", "hoog"] as const)[priority] }) });
+    revalidatePath("/mijn-werk");
+    return { ok: true as const };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
+const taskListColor = z.enum(COLORS);
+
+/** Mijn werk: een takenlijst maken (zonder id), hernoemen of een andere kleur geven. */
+export async function saveTaskListAction(input: { id?: string; name?: string; color?: string }) {
+  const user = await requireUser();
+  const parsed = z.object({ id: z.string().max(60).optional(), name: z.string().max(200).optional(), color: taskListColor.optional() }).strict().parse(input);
+  try {
+    return { ok: true as const, ...(await (await import("@/lib/takenlijsten")).saveTaskList(user, parsed)) };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
+/** Mijn werk: een takenlijst verwijderen; de to-do's verhuizen naar je eerste andere takenlijst. */
+export async function deleteTaskListAction(listId: string) {
+  const user = await requireUser();
+  try {
+    return { ok: true as const, ...(await (await import("@/lib/takenlijsten")).deleteTaskList(user, z.string().min(1).max(60).parse(listId))) };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
+/** Het verwijderen van een takenlijst ongedaan maken. */
+export async function restoreTaskListAction(undo: import("@/lib/takenlijsten").DeletedTaskList) {
+  const user = await requireUser();
+  const parsed = z
+    .object({
+      option: z.object({ id: z.string().min(1).max(60), name: z.string().min(1).max(100), color: taskListColor, folder: z.string().max(60).optional(), view: z.enum(["list", "board", "calendar"]).optional() }),
+      index: z.number().int().min(0).max(1000),
+      to: z.string().min(1).max(60),
+      rows: z.array(id).max(10_000),
+    })
+    .parse(undo);
+  try {
+    return { ok: true as const, ...(await (await import("@/lib/takenlijsten")).restoreTaskList(user, parsed)) };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
 /** Mijn dag (1.60): je eigen lijst voor vandaag opslaan (ids in jouw volgorde). */
 export async function setDayPlanAction(ids: string[], day: string) {
   const user = await requireUser();
@@ -200,7 +275,7 @@ export async function setDayPlanAction(ids: string[], day: string) {
  * op een bord (1.50); alleen jij ziet hem. Met `myDay` (de dag van de browser) komt een to-do zonder datum op Mijn dag
  * (besluit 10 en 42), zodat hij nooit in het dichte vak Zonder datum verdwijnt. Het antwoord zegt wat er herkend is.
  */
-export async function quickAddMyWork(text: string, itemId?: string, refresh = false, options: { myDay?: string | null } = {}) {
+export async function quickAddMyWork(text: string, itemId?: string, refresh = false, options: { myDay?: string | null; list?: string } = {}) {
   const user = await requireUser();
   const { parseQuickAdd, recognizedOf } = await import("@/lib/notes-model");
   const { localParts } = await import("@/lib/automation-model");
@@ -219,6 +294,10 @@ export async function quickAddMyWork(text: string, itemId?: string, refresh = fa
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
   }
+  // Mijn werk staat op één lijst: de nieuwe to-do hoort daarin. Lukt dat niet, dan staat hij wel gewoon opgeslagen.
+  const listed = options.list
+    ? await notes.updateNote(user, { id: row.id, list: z.string().max(60).parse(options.list) }).then(() => true, () => false)
+    : false;
   let planned = false;
   if (!day && !itemId && options.myDay) {
     const plan = await (await import("@/lib/day-plan")).addToDayPlan(user, row.id, z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(options.myDay)).catch(() => null);
@@ -227,7 +306,7 @@ export async function quickAddMyWork(text: string, itemId?: string, refresh = fa
   // Mijn werk krijgt de bijgewerkte lijst meteen. Het commandopalet heeft alleen het id nodig.
   // Een mislukte verversing mag de al opgeslagen to-do niet als mislukt laten zien.
   const tasks = refresh === true ? await dbs.myTasks(user, { withImpact: true }).catch(() => null) : null;
-  return { ok: true as const, id: row.id, title: parsed.title, day, today, priority, planned, tasks: tasks && listSnapshot(tasks) };
+  return { ok: true as const, id: row.id, title: parsed.title, day, today, priority, planned, listed, tasks: tasks && listSnapshot(tasks) };
 }
 
 /** Ongedaan maken van een nieuwe to-do uit Mijn werk: echt weg (naar de prullenbak) en van Mijn dag af. */

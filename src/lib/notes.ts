@@ -741,6 +741,19 @@ export async function itemsForTodo(user: CurrentUser, query: string): Promise<{ 
   });
 }
 
+/**
+ * Haal je de datum weg bij een to-do zonder lijst, dan is hij geen to-do meer (noteIsTask) en verdwijnt hij uit Mijn
+ * werk. Geeft daarom de lijst waar hij dan in moet: je eerste takenlijst. Null als dat niet speelt.
+ */
+export async function listForUndatedTodo(user: CurrentUser, id: string): Promise<string | null> {
+  const { dbId, data } = await noteForChange(user, id);
+  if (!data || (await roleOf(user, dbId, data)) !== "notes") return null;
+  const listProp = noteListProperty(data.schema, notesViewOf(data.schema));
+  const value = listProp && data.rows.find((r) => r.id === id)?.props[listProp.id];
+  if (!listProp || listProp.options?.some((o) => o.id === value)) return null;
+  return defaultTaskList(data.schema)?.id ?? null;
+}
+
 /** Notitie of taak bijwerken: afvinken, deadline, lijst, vastzetten, titel, prioriteit, herinnering, herhaling. */
 export async function updateNote(
   user: CurrentUser,
@@ -813,7 +826,8 @@ export async function updateNote(
     const listProp = noteListProperty(schema, notesViewOf(schema));
     if (!listProp) throw new AccessError("Dit bord heeft geen lijsten.");
     const name = input.list?.trim().toLowerCase();
-    const opt = name && name !== "postvak in" ? listProp.options?.find((o) => o.name.toLowerCase() === name) : undefined;
+    // Op id (Mijn werk, ook bij twee lijsten met dezelfde naam) of op naam (API en MCP).
+    const opt = name && name !== "postvak in" ? listProp.options?.find((o) => o.id === input.list) ?? listProp.options?.find((o) => o.name.toLowerCase() === name) : undefined;
     if (name && name !== "postvak in" && !opt) throw new AccessError(`Lijst "${input.list}" bestaat niet.`);
     props[listProp.id] = opt?.id ?? null;
   }
@@ -975,6 +989,8 @@ export async function manageNoteLists(
     color?: Color;
     folder?: string | null;
     view?: "list" | "board" | "calendar";
+    /** delete_list bij een takenlijst: de lijst (op naam) waar de to-do's naartoe verhuizen, zoals in Mijn werk. */
+    moveTo?: string;
     databaseId?: string;
   },
 ) {
@@ -1034,6 +1050,11 @@ export async function manageNoteLists(
     }
     case "delete_list": {
       const o = findOpt();
+      if (input.moveTo !== undefined) {
+        const to = options.find((x) => x.name.toLowerCase() === input.moveTo!.trim().toLowerCase());
+        if (!to) throw new AccessError(`Lijst "${input.moveTo}" bestaat niet.`);
+        await (await import("./takenlijsten")).moveListRows(databaseId, listProp.id, o.id, to.id, user.id);
+      }
       next = { ...listProp, options: options.filter((x) => x.id !== o.id) };
       break;
     }

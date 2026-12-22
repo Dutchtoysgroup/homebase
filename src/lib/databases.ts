@@ -1457,6 +1457,14 @@ export interface Task {
   statusColor: string | null;
   listName: string | null;
   listColor: string | null;
+  /**
+   * Alleen als het erop staat (scheelt gegevens bij honderden regels): de lijst van een eigen to-do (optie-id), de
+   * prioriteit (1 laag, 2 middel, 3 hoog), hoe hij herhaalt (RRULE) en jouw eigen herinnering (JJJJ-MM-DDTuu:mm).
+   */
+  listId?: string;
+  priority?: import("./notes-model").Priority;
+  repeat?: string;
+  reminder?: string;
   own: boolean;
   /** own = je To Do of Kalender en taken; notes = een taak in je Notities; assigned = toegewezen op een bord of elders. */
   source: "own" | "notes" | "assigned";
@@ -1527,7 +1535,7 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
       ${order}`;
   };
   const { personalDatabases } = await import("./personal");
-  const { noteDoneProperty, noteDueProperty, noteIsTask, statusDueProperty, listKind, PRIORITY_PROPERTY_NAME } = await import("./notes-model");
+  const { noteDoneProperty, noteDueProperty, noteIsTask, statusDueProperty, listKind, notePriorityProperty, noteRepeatProperty, parseRepeat, priorityOf, PRIORITY_PROPERTY_NAME } = await import("./notes-model");
   const { noteListProperty, notesViewOf } = await import("./db-model");
   const p = opts.personal ?? await personalDatabases(user);
   const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
@@ -1634,6 +1642,8 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
       groupProp,
       archived: new Set((groupProp?.options ?? []).filter((o) => o.archive).map((o) => o.id)),
       notes: id === p.notes ? noteFields(red, perms) : null,
+      // Prioriteit en herhalen stel je zelf in op je eigen to-do's; op een bord horen ze bij het bord.
+      extra: personalIds.includes(id) ? { priority: notePriorityProperty(red), repeat: noteRepeatProperty(red) } : null,
     };
   };
   const noteFields = (red: DbSchema, perms: BoardPerms) => {
@@ -1697,7 +1707,7 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
     if (!canSeeRow(r.db_schema, perms, r.props)) continue;
     // Een subitem kijkt naar de subitemkolommen (eigen status, eigenaar en deadline), een item naar de itemkolommen.
     const board = fields.get(r.db_id)!;
-    const { sub, groupProp, notes } = board;
+    const { sub, groupProp, notes, extra } = board;
     const { status, box, people, read, date: due, list: selection } = isSubitemRow(r.db_schema, r.props) ? board.child : board.item;
     const props = read(redactProps(r.props ?? {}, perms));
     const source: Task["source"] = r.db_id === p.notes ? "notes" : ownIds.includes(r.db_id) ? "own" : "assigned";
@@ -1735,6 +1745,8 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
     const statusOpt = status?.options?.find((o) => o.id === props[status.id]);
     const listOpt = list?.options?.find((o) => o.id === props[list!.id]);
     const parentId = sub && Array.isArray(props[sub.id]) ? ((props[sub.id] as string[])[0] ?? null) : null;
+    const priority = extra ? priorityOf(extra.priority, extra.priority && props[extra.priority.id]) : 0;
+    const repeat = extra?.repeat ? props[extra.repeat.id] : null;
     tasks.push({
       id: r.id,
       ...(r.created_at ? { createdAt: new Date(r.created_at).toISOString(), updatedAt: new Date(r.updated_at).toISOString() } : {}),
@@ -1747,6 +1759,9 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
       statusColor: statusOpt?.color ?? null,
       listName: listOpt?.name ?? null,
       listColor: listOpt?.color ?? null,
+      ...(extra && listOpt ? { listId: listOpt.id } : {}),
+      ...(priority ? { priority } : {}),
+      ...(typeof repeat === "string" && parseRepeat(repeat) ? { repeat } : {}),
       own: source !== "assigned",
       source,
       canEdit: can.edit(level) && !(perms.readOnlyGroups.size > 0 && r.db_schema?.board && perms.readOnlyGroups.has(groupOf(r.db_schema, r.props))),
@@ -1787,6 +1802,11 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
     }
   }
   const open = since ? tasks.filter(t => !doneField.has(t.id)) : tasks;
+  // Jouw herinneringen erbij (R8); collega's zien ze niet.
+  if (open.length && !opts.reminderWindow) {
+    const reminders = await (await import("./reminders")).remindersFor(user.id, open.map((t) => t.id));
+    for (const t of open) if (reminders[t.id]) t.reminder = reminders[t.id];
+  }
   const done = since ? tasks.filter(t => doneField.has(t.id)) : [];
   const moments = since ? finishedMoments(done, doneField, since) : Promise.resolve([]);
   // Het overzicht blijft beschikbaar bij een fout in de geschiedenis. De losse API meldt de fout wel.

@@ -1,18 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, GripVertical, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, RotateCcw, Sun, SunDim, Unlink, X } from "lucide-react";
+import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CornerDownRight, Flag, GripVertical, Info, Link2, List, ListChecks, MoreHorizontal, Pencil, Plus, Repeat as RepeatIcon, RotateCcw, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { useUnreadCount } from "@/lib/unread-client";
-import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, quickAddMyWork, renameMyWork, setTodoItem, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
+import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, deleteTaskListAction, quickAddMyWork, renameMyWork, restoreTaskListAction, saveTaskListAction, setReminderAction, setTodoItem, updateMyWork, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
 import { ReturnSummary } from "./ReturnSummary";
 import { DayLandscape } from "./DayLandscape";
+import { ListChoice, ListFilterMenu } from "./TaskLists";
 import { useNearViewport } from "@/components/useNearViewport";
 import { ItemLink, openItem } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
 import { DeadlinePicker } from "@/components/DeadlinePicker";
 import { Popover } from "@/components/database/Popover";
+import { PriorityMenu, reminderLabel, ReminderMenu, RepeatMenu } from "@/components/database/notes-parts";
 import { showToast } from "@/components/Toast";
 import { offerUndo, rememberUndo, useUndoScope } from "@/components/UndoLayer";
 import { opslaan } from "@/components/opslaan";
@@ -21,7 +24,8 @@ import { attempt, hasPending, isNetworkError, setOffline, setOnlineAgain } from 
 import { useListSnapshot } from "@/components/useListSnapshot";
 import type { ListSnapshot } from "@/lib/list-snapshot";
 import type { Task } from "@/lib/databases";
-import { parseQuickAdd } from "@/lib/notes-model";
+import type { TaskList } from "@/lib/takenlijsten";
+import { formatRepeat, parseQuickAdd, parseRepeat, PRIORITY_NAMES, repeatLabel, type Priority } from "@/lib/notes-model";
 import { dagInfo, dayClass, formatDay } from "@/lib/datum";
 import { bucketOf, myWorkCounts, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
 import { addDays } from "@/lib/db-model";
@@ -146,7 +150,7 @@ function WorkRow({ defer, children, ...props }: Omit<React.ComponentPropsWithout
   );
 }
 
-export function MyWork({ departure, initial, initialFinished, initialPlan = null, initialOpen, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; initialOpen?: MyWorkOpen; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
+export function MyWork({ departure, initial, initialFinished, initialPlan = null, initialLists = [], initialOpen, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; initialLists?: TaskList[]; initialOpen?: MyWorkOpen; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
   const { items: tasks, edit: setTasks, begin: beginTasks } = useListSnapshot(initial);
   const { items: finished, begin: beginFinished } = useListSnapshot(initialFinished);
   const [finishedError, setFinishedError] = useState(false);
@@ -155,7 +159,23 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   const [plan, setPlan] = useState<DayPlan | null>(initialPlan);
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropBefore, setDropBefore] = useState<string | null | undefined>(undefined);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [kind, setKind] = useState<Filter>("all");
+  // Je takenlijsten. De gekozen lijst staat in het adres (?lijst=…), zodat herladen en een link hetzelfde laten zien.
+  const [lists, setLists] = useState(initialLists);
+  const gevraagd = useSearchParams().get("lijst");
+  const list = lists.find((l) => l.id === gevraagd) ?? null;
+  const pickList = (id: string | null) => {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("lijst", id);
+    else url.searchParams.delete("lijst");
+    window.history.replaceState(null, "", url);
+  };
+  // Een lijst is een verfijning van To-do's: Alles, Items of To-do's kiezen zet hem weer uit.
+  const filter: Filter = list ? "todo" : kind;
+  const setFilter = (f: Filter) => {
+    setKind(f);
+    if (list) pickList(null);
+  };
   // Open of dicht per vak: wat je zelf klapte, staat in een cookie, zodat de server het al goed tekent (MW-16, besluit 12).
   const [open, setOpen] = useState<MyWorkOpen>(() => initialOpen ?? {});
   const chosenOpen = useRef<MyWorkOpen>(initialOpen ?? {});
@@ -228,7 +248,9 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     };
   }, [reload]);
 
-  const shown = useMemo(() => (filter === "all" ? tasks : tasks.filter((t) => t.kind === filter)), [tasks, filter]);
+  const listId = list?.id;
+  const inFilter = useCallback((t: Task) => (listId ? t.listId === listId : filter === "all" || t.kind === filter), [listId, filter]);
+  const shown = useMemo(() => tasks.filter(inFilter), [tasks, inFilter]);
   const planIds = useMemo(() => planIdsFor(plan, today), [plan, today]);
   const sections = useMemo(() => myWorkSections(shown, today, planIds), [shown, today, planIds]);
   const firstRows = useMemo(() => {
@@ -312,13 +334,20 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   const doneToday = useMemo(() => finished.filter((t) => t.finishedDay === today), [finished, today]);
   /** De lijst bij de gekozen weergave en het filter (Alles, Items, To-do's). */
   const finishedShown = useMemo(() => {
-    const list = view === "today" ? doneToday : finished;
-    return filter === "all" ? list : list.filter((t) => t.kind === filter);
-  }, [view, doneToday, finished, filter]);
+    return (view === "today" ? doneToday : finished).filter(inFilter);
+  }, [view, doneToday, finished, inFilter]);
   const finishedList = view === "today" ? doneToday : finished;
   const filterCounts = view === "open"
     ? { all: counts.items + counts.todos, item: counts.items, todo: counts.todos }
     : { all: finishedList.length, item: finishedList.filter((t) => t.kind === "item").length, todo: finishedList.filter((t) => t.kind === "todo").length };
+
+  /** Per lijst hoeveel er staat; telt wat je na het kiezen ziet (een subtaak zonder datum zit onder zijn hoofdtaak). */
+  const listCounts = useMemo(() => {
+    const n = new Map<string, number>();
+    if (view === "open") for (const l of lists) n.set(l.id, myWorkCounts(tasks.filter((t) => t.listId === l.id), today).todos);
+    else for (const t of finishedList) if (t.listId) n.set(t.listId, (n.get(t.listId) ?? 0) + 1);
+    return n;
+  }, [view, lists, tasks, today, finishedList]);
 
   // R38: bij een item eerst vragen als afvinken ook anderen raakt, er subitems open staan of het bord meer statussen
   // voor klaar heeft (zoals Live en Volledig afgerond). In hetzelfde blok: annuleren (Geannuleerd) of archiveren.
@@ -401,8 +430,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
 
   /**
    * De deadline verzetten (1.60), in het echte deadlineveld; met Ongedaan maken (knop en Ctrl+Z) terug naar de vorige
-   * dag, als hij nog staat waar jij hem zette. Had de taak nog geen deadline, dan kan hij niet terug naar "geen datum":
-   * daar is (nog) geen serveractie voor; de melding heeft dan geen knop.
+   * dag (of terug naar geen datum), als hij nog staat waar jij hem zette.
    */
   const reschedule = async (t: Task, day: string) => {
     const before = t.day;
@@ -412,22 +440,123 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     if (!r?.ok) showToast(r?.error ?? tx("verzetten.nietGelukt"), { error: true });
     else {
       const text = tx("verzetten.gezet", { titel, dag: formatDay(day, { today, inZin: true }) });
-      if (before) {
-        offerUndo(text, {
-          label: tx("ongedaan.datum", { titel }),
-          scope: "mijn-werk",
-          run: async () => {
-            const now = tasksRef.current.find((x) => x.id === t.id);
-            if (now && now.day !== day) return { restored: 0, skipped: 1 };
-            setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, day: before } : x)));
-            const back = await rescheduleMyWork(t.id, before);
-            if (!back.ok) throw new Error(back.error);
-            return { restored: 1, skipped: 0, reload: true };
-          },
-        });
-      } else showToast(text);
+      offerUndo(text, {
+        label: tx("ongedaan.datum", { titel }),
+        scope: "mijn-werk",
+        run: async () => {
+          const now = tasksRef.current.find((x) => x.id === t.id);
+          if (now && now.day !== day) return { restored: 0, skipped: 1 };
+          setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, day: before } : x)));
+          const back = before ? await rescheduleMyWork(t.id, before) : await updateMyWork(t.id, { deadline: null });
+          if (!back.ok) throw new Error(back.error);
+          return { restored: 1, skipped: 0, reload: true };
+        },
+      });
     }
     reload();
+  };
+
+  /**
+   * Prioriteit, herhalen, lijst, herinnering of geen datum: meteen op het scherm, daarna op de server, met Ongedaan
+   * maken (knop en Ctrl+Z). Terugdraaien alleen als de waarde nog is wat jij erin zette.
+   */
+  const change = async (t: Task, patch: Partial<Task>, send: () => Promise<{ ok: boolean; error?: string } | null>, back: () => Promise<{ ok: boolean; error?: string }>, text: string) => {
+    const keys = Object.keys(patch) as (keyof Task)[];
+    const before = Object.fromEntries(keys.map((k) => [k, t[k]])) as Partial<Task>;
+    const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
+    if (keys.every((k) => same(before[k], patch[k]))) return;
+    const zet = (p: Partial<Task>) => setTasks((cur) => cur.map((x) => (x.id === t.id ? { ...x, ...p } : x)));
+    zet(patch);
+    const r = await send().catch(() => null);
+    if (!r?.ok) showToast(r?.error ?? tx("mijnWerk.aanpassenMislukt"), { error: true });
+    else {
+      offerUndo(text, {
+        label: tx("ongedaan.aangepast", { titel: t.title || "Naamloos" }),
+        scope: "mijn-werk",
+        run: async () => {
+          const now = tasksRef.current.find((x) => x.id === t.id);
+          if (now && keys.some((k) => !same(now[k], patch[k]))) return { restored: 0, skipped: 1 };
+          zet(before);
+          const b = await back();
+          if (!b.ok) throw new Error(b.error);
+          announceRowsChanged();
+          return { restored: 1, skipped: 0 };
+        },
+      });
+    }
+    // Ook een open itempaneel leest de nieuwe waarde; Mijn werk laadt zelf opnieuw.
+    announceRowsChanged();
+  };
+  const titelVan = (t: Task) => t.title || "Naamloos";
+  const setPriority = (t: Task, p: Priority) =>
+    change(t, { priority: p || undefined }, () => updateMyWork(t.id, { priority: p }), () => updateMyWork(t.id, { priority: t.priority ?? 0 }),
+      p ? tx("mijnWerk.prioriteitGezet", { titel: titelVan(t), prioriteit: PRIORITY_NAMES[p].toLowerCase() }) : tx("mijnWerk.prioriteitWeg", { titel: titelVan(t) }));
+  const setRepeat = (t: Task, rule: string | null) => {
+    // Herhalen heeft een datum nodig; zonder datum begint het vandaag (net als op de server).
+    const start = rule && !t.day ? { day: today } : {};
+    return change(t, { repeat: rule ?? undefined, ...start }, () => updateMyWork(t.id, { repeat: rule }),
+      () => updateMyWork(t.id, { repeat: t.repeat ?? null, ...(rule && !t.day ? { deadline: null } : {}) }),
+      rule ? tx("mijnWerk.herhaaltNu", { titel: titelVan(t), hoe: repeatLabel(parseRepeat(rule)!, t.day ?? today).toLowerCase() }) : tx("mijnWerk.herhaaltNiet", { titel: titelVan(t) }));
+  };
+  const setReminder = (t: Task, at: string | null) =>
+    change(t, { reminder: at ?? undefined }, () => setReminderAction(t.id, at), () => setReminderAction(t.id, t.reminder ?? null),
+      at ? tx("item.herinneringBevestigd", { wanneer: reminderLabel(at, today).toLowerCase() }) : tx("mijnWerk.herinneringWeg", { titel: titelVan(t) }));
+  const setTodoList = (t: Task, l: TaskList) =>
+    change(t, { listId: l.id, listName: l.name, listColor: l.color }, () => updateMyWork(t.id, { list: l.id }), () => updateMyWork(t.id, { list: t.listId ?? "postvak in" }),
+      tx("mijnWerk.inLijst", { titel: titelVan(t), lijst: l.name }));
+  const clearDay = (t: Task) =>
+    change(t, { day: null, time: null }, () => updateMyWork(t.id, { deadline: null }),
+      () => updateMyWork(t.id, { deadline: t.time ? `${t.day}T${t.time}` : t.day, ...(!t.listId && t.source === "notes" ? { list: "postvak in" } : {}) }),
+      tx("mijnWerk.datumWeg", { titel: titelVan(t) }));
+
+  // --- Takenlijsten: nieuw, naam, kleur en verwijderen, met Ongedaan maken. ---
+  const saveList = async (input: { id?: string; name?: string; color?: TaskList["color"] }): Promise<TaskList | null> => {
+    const before = lists.find((l) => l.id === input.id);
+    if (before) setLists((cur) => cur.map((l) => (l.id === input.id ? { ...l, ...(input.name ? { name: input.name } : {}), ...(input.color ? { color: input.color } : {}) } : l)));
+    const r = await saveTaskListAction(input).catch(() => null);
+    if (!r?.ok) {
+      if (before) setLists((cur) => cur.map((l) => (l.id === before.id ? before : l)));
+      showToast(r?.error ?? tx("takenlijst.mislukt"), { error: true });
+      return null;
+    }
+    setLists(r.lists);
+    if (before) {
+      announceRowsChanged();
+      rememberUndo({
+        label: tx("ongedaan.lijst", { naam: before.name }),
+        scope: "mijn-werk",
+        run: async () => {
+          const back = await saveTaskListAction({ id: before.id, ...(input.name ? { name: before.name } : {}), ...(input.color ? { color: before.color } : {}) });
+          if (!back.ok) throw new Error(back.error);
+          setLists(back.lists);
+          return { restored: 1, skipped: 0, reload: true };
+        },
+      });
+    }
+    return r.lists.find((l) => l.id === r.id) ?? null;
+  };
+  const deleteList = async (l: TaskList) => {
+    const r = await deleteTaskListAction(l.id).catch(() => null);
+    if (!r?.ok) return showToast(r?.error ?? tx("takenlijst.mislukt"), { error: true });
+    setLists(r.lists);
+    if (gevraagd === l.id) pickList(null);
+    announceRowsChanged();
+    const n = r.undo.rows.length;
+    offerUndo(n ? tx("takenlijst.verwijderdMet", { naam: l.name, lijst: r.to.name }) : tx("takenlijst.verwijderd", { naam: l.name }), {
+      label: tx("ongedaan.lijstWeg", { naam: l.name }),
+      scope: "mijn-werk",
+      run: async () => {
+        const back = await restoreTaskListAction(r.undo);
+        if (!back.ok) throw new Error(back.error);
+        setLists(back.lists);
+        return { restored: 1, skipped: 0, reload: true };
+      },
+    });
+  };
+  /** Een nieuwe lijst vanuit het menu van een to-do: maken en hem er meteen in zetten. */
+  const newListFor = async (t: Task, name: string) => {
+    const l = lists.find((x) => x.name.toLowerCase() === name.toLowerCase()) ?? (await saveList({ name }));
+    if (l) await setTodoList(t, l);
   };
 
   const rename = async (t: Task, value: string) => {
@@ -494,7 +623,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     const toPlan = !parsed.day && !under && myDay;
     setTasks((cur) => [...cur, {
       id: temp, title: parsed.title, databaseId: "", databaseTitle: "", day: parsed.day, time: null, statusName: null, statusColor: null,
-      listName: null, listColor: null, own: true, source: "notes", canEdit: false, kind: "todo", statusGroup: null, groupName: null,
+      listName: list?.name ?? null, listColor: list?.color ?? null, ...(list ? { listId: list.id } : {}), ...(parsed.priority ? { priority: parsed.priority } : {}), own: true, source: "notes", canEdit: false, kind: "todo", statusGroup: null, groupName: null,
       parentId: null, parentTitle: null, forItemId: under?.id ?? null, forItemTitle: under?.title ?? null,
     }]);
     if (toPlan) setPlan((p) => ({ day: today, ids: placeInPlan(planIdsFor(p, today), temp) }));
@@ -506,7 +635,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     setFresh(temp);
     adding.current++;
     const request = beginTasks();
-    const result = await quickAddMyWork(value, under?.id, !hasPending(), { myDay: toPlan ? today : null }).catch(() => null);
+    const result = await quickAddMyWork(value, under?.id, !hasPending(), { myDay: toPlan ? today : null, list: list?.id }).catch(() => null);
     adding.current--;
     if (!result?.ok) {
       setTasks((cur) => cur.filter((x) => x.id !== temp));
@@ -527,6 +656,8 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       setTasks((cur) => cur.map((x) => (x.id === temp ? { ...x, id, canEdit: true } : x)));
       if (adding.current === 0) reload(false);
     }
+    // Kon hij niet in de gekozen lijst (een oudere To Do), laat dan alles zien: hij mag niet onzichtbaar landen.
+    if (list && !result.listed) pickList(null);
     const where = result.planned ? tx("invoer.opMijnDag")
       : result.day ? tx("invoer.opDag", { dag: formatDay(result.day, { today, inZin: true }) })
         : under ? tx("invoer.bijItem", { item: under.title || "Naamloos" }) : tx("invoer.zonderDatum");
@@ -674,7 +805,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
         )}
         <button
           type="button"
-          className={"tt-check rij-vink" + (t.kind === "item" ? " square" : "")}
+          className={"tt-check rij-vink" + (t.kind === "item" ? " square" : "") + (t.priority ? ` p-${t.priority}` : "")}
           aria-label={`${t.title || "Naamloos"} afvinken`}
           disabled={!t.canEdit}
           title={temp ? tx("invoer.bezig") : t.canEdit ? metToets(tx(t.kind === "item" ? "lijstToetsen.afvinkenItem" : "lijstToetsen.afvinken"), "lijst.afhandelen", mac) : tx("lijstToetsen.magNiet")}
@@ -713,6 +844,9 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
               )}
               {t.kind === "item" && <span className="muted">{t.databaseTitle}{t.groupName ? ` · ${t.groupName}` : ""}</span>}
               {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
+              {!!t.priority && <span className="mw-sign" title={tx("mijnWerk.prioriteitIs", { prioriteit: PRIORITY_NAMES[t.priority].toLowerCase() })}><Flag className={`tt-flag p-${t.priority}`} aria-label={tx("mijnWerk.prioriteitIs", { prioriteit: PRIORITY_NAMES[t.priority].toLowerCase() })} /></span>}
+              {t.repeat && <span className="mw-sign" title={tx("notities.herhaalt")}><RepeatIcon aria-hidden /> {repeatLabel(parseRepeat(t.repeat)!, t.day)}</span>}
+              {t.reminder && <span className="mw-sign" title={tx("item.herinneringOp", { wanneer: reminderLabel(t.reminder, today) })}><Bell aria-label={tx("notities.herinnering")} /> {reminderLabel(t.reminder, today)}</span>}
               {t.kind === "item" && foldButton(t.id, under.length)}
               {subtasks > 0 && (
                 // Het itempaneel toont de subtaken (#51): daar vink je ze af en zet je er een bij.
@@ -734,6 +868,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             today={today}
             note={t.kind === "item" ? tx("verzetten.teamUitleg") : undefined}
             onPick={(day) => void reschedule(t, day)}
+            onClear={t.kind === "todo" && t.day && !t.repeat ? () => void clearDay(t) : undefined}
           />
         ) : (
           day && <span className={`${dayClass(day)} mw-day`}>{day.text}</span>
@@ -760,6 +895,13 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             onRename={() => setEditing(t.id)}
             onAddTodo={() => startAdding(t.id)}
             onLink={(item) => void link(t, item)}
+            today={today}
+            lists={lists}
+            onPriority={(p) => void setPriority(t, p)}
+            onRepeat={(rule) => void setRepeat(t, rule)}
+            onReminder={(at) => void setReminder(t, at)}
+            onList={(l) => void setTodoList(t, l)}
+            onNewList={(name) => void newListFor(t, name)}
           />
         </>}</div>
         {confirming?.id === t.id && (
@@ -924,6 +1066,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
               {label} <span>{n}</span>
             </button>
           ))}
+          {lists.length > 0 && <ListFilterMenu lists={lists} counts={listCounts} current={list} onPick={pickList} onSave={(i) => void saveList(i)} onDelete={(l) => void deleteList(l)} />}
         </div>
       )}
       </div>
@@ -939,7 +1082,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       {view === "open" && sections.length === 0 && (
         <div className="empty-state">
           <ListChecks aria-hidden />
-          {filter === "item" ? tx("mijnWerk.leegFilterItems") : filter === "todo" ? tx("mijnWerk.leegFilterTodos") : tx("mijnWerk.leeg")}
+          {list ? tx("takenlijst.leeg", { naam: list.name }) : filter === "item" ? tx("mijnWerk.leegFilterItems") : filter === "todo" ? tx("mijnWerk.leegFilterTodos") : tx("mijnWerk.leeg")}
           {filter !== "todo" && (
             <Link href={teamHref} className="btn small">{tx("mijnWerk.leegKnop")}</Link>
           )}
@@ -1053,14 +1196,28 @@ function WaitingItems({ task }: { task: Task }) {
   );
 }
 
-function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink }: { task: Task; plan: PlanMenu; onPostpone?: () => void; onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void }) {
-  const [picking, setPicking] = useState(false);
+type MenuPart = "item" | "priority" | "list" | "repeat" | "reminder";
+const PART_TITLES = { item: "bijItem.zetten", priority: "mijnWerk.prioriteit", list: "takenlijst.titel", repeat: "mijnWerk.herhalen", reminder: "notities.herinnering" } as const;
+
+function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink, today, lists, onPriority, onRepeat, onReminder, onList, onNewList }: { task: Task; plan: PlanMenu; onPostpone?: () => void; onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void;
+  today: string;
+  lists: TaskList[];
+  onPriority: (p: Priority) => void;
+  onRepeat: (rule: string | null) => void;
+  onReminder: (at: string | null) => void;
+  onList: (l: TaskList) => void;
+  onNewList: (name: string) => void;
+}) {
+  const [part, setPart] = useState<MenuPart | null>(null);
+  const picking = part === "item";
+  const setPicking = (on: boolean) => setPart(on ? "item" : null);
+  const own = task.kind === "todo" && task.canEdit;
   return (
     <Popover
       label={tx("mijnWerk.menu", { titel: task.title || "Naamloos" })}
       triggerClassName="icon-btn mw-menu"
       trigger={<MoreHorizontal aria-hidden />}
-      width={picking ? 320 : 250}
+      width={picking ? 320 : part === "repeat" || part === "reminder" ? 290 : 250}
       onClose={() => setPicking(false)}
     >
       {(close) =>
@@ -1076,8 +1233,16 @@ function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink
               onLink(null);
             }}
           />
+        ) : part ? (
+          <div className="mw-menu-part">
+            <button type="button" className="menu-back" onClick={() => setPart(null)}><ChevronLeft aria-hidden /> {tx(PART_TITLES[part])}</button>
+            {part === "priority" && <PriorityMenu value={task.priority ?? 0} onChange={(p) => (close(), onPriority(p))} />}
+            {part === "list" && <ListChoice lists={lists} current={task.listId} onPick={(l) => (close(), onList(l))} onCreate={(name) => (close(), onNewList(name))} />}
+            {part === "repeat" && <RepeatMenu value={parseRepeat(task.repeat)} due={task.day} today={today} onChange={(r) => (close(), onRepeat(r && formatRepeat(r)))} />}
+            {part === "reminder" && <ReminderMenu value={task.reminder ?? null} due={task.day} today={today} onChange={(at) => (close(), onReminder(at))} />}
+          </div>
         ) : (
-          <div className="menu">
+          <div className="menu mw-row-menu">
             {plan.planned ? (
               <>
                 {!plan.first && (
@@ -1109,6 +1274,24 @@ function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink
                 <Pencil aria-hidden /> {tx("mijnWerk.naamAanpassen")}
               </button>
             )}
+            {own && (
+              <button type="button" className="menu-item" onClick={() => setPart("priority")}>
+                <Flag aria-hidden className={task.priority ? `tt-flag p-${task.priority}` : undefined} /> {tx("mijnWerk.prioriteit")} {!!task.priority && <span className="muted">{PRIORITY_NAMES[task.priority]}</span>}
+              </button>
+            )}
+            {own && task.source === "notes" && lists.length > 0 && (
+              <button type="button" className="menu-item" onClick={() => setPart("list")}>
+                <List aria-hidden /> {tx("takenlijst.titel")} {task.listName && <span className="muted">{task.listName}</span>}
+              </button>
+            )}
+            {own && (
+              <button type="button" className="menu-item" onClick={() => setPart("repeat")}>
+                <RepeatIcon aria-hidden /> {tx("mijnWerk.herhalen")} {task.repeat && <span className="muted">{repeatLabel(parseRepeat(task.repeat)!, task.day)}</span>}
+              </button>
+            )}
+            <button type="button" className="menu-item" onClick={() => setPart("reminder")}>
+              <Bell aria-hidden /> {tx("notities.herinnering")} {task.reminder && <span className="muted">{reminderLabel(task.reminder, today)}</span>}
+            </button>
             {task.kind === "item" && task.canEdit && (
               <button type="button" className="menu-item" onClick={() => (close(), onFinish())}>
                 <CircleCheck aria-hidden /> {tx("afvinken.menu")}
