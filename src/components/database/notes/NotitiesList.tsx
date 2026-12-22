@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, Columns3, FileText, LayoutTemplate, List as ListIcon, PanelLeft, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
 import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, NOTITIE_SJABLONEN, RECENT, sjabloonNaam, ZONDER_LIJST } from "@/lib/notities-model";
+import { notitieOpties } from "@/lib/notes-model";
 import { t, type TekstKey } from "@/lib/teksten";
 import { Popover } from "../Popover";
 import { NotesBoard, QuickAdd } from "../notes-parts";
@@ -34,7 +35,7 @@ export function NotitiesList({ ui }: { ui: NotesUi }) {
       </div>
       {editable && (
         <div className="nt-invoer">
-          <QuickAdd hidden={false} inputRef={addRef} shortcut onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} />
+          <QuickAdd hidden={false} inputRef={addRef} shortcut onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} opties={notitieOpties({ ...ui, alleenNotities: true })} />
           <NieuwKnop ui={ui} />
         </div>
       )}
