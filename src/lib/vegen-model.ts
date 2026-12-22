@@ -4,6 +4,9 @@
  */
 export type Richting = "rechts" | "links";
 
+/** Wat een richting doet: rechts handelt af en links is later, of andersom voor wie dat in Instellingen koos. */
+export const betekenis = (richting: Richting, omgedraaid: boolean): Richting => (omgedraaid ? (richting === "rechts" ? "links" : "rechts") : richting);
+
 /** Zo ver van de schermrand begint een veeg pas: daarbinnen is het gebaar van de telefoon zelf (terug). */
 export const RAND = 24;
 /** Vanaf hier is het een veeg en geen tik of scroll. */

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLangDrukken } from "@/components/useVegen";
 import dynamic from "next/dynamic";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChevronDown, History, Layers, Lock, Plus, Zap } from "lucide-react";
@@ -636,13 +637,17 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     return true;
   };
 
+  // Op een telefoon opent lang drukken het menu van een item (besluit 32).
+  const bordRef = useRef<HTMLDivElement>(null);
+  useLangDrukken(bordRef, ".mb-title", ".mb-item-menu");
+
   return (
     <DbExtProvider value={ext}>
       <PrivateContext.Provider value={personal}>
       <PlacementContext.Provider value={!regroupBy && !pageActive && !person && !view.mine && !view.filters.length
         ? { edit: placement.edit, remove: (link) => void removePlacement(link, placement.reload, api, placement.change), links: placement.links.filter(l => !q || l.title.toLowerCase().includes(q)) } : null}>
       <ToolbarSlotProvider value={slot}>
-      <div className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => {
+      <div ref={bordRef} className={selected.size ? "mb has-selection" : "mb"} onKeyDown={(e) => {
         // Ctrl+Z met de focus in het bord: de laatste stap van dit bord terug (BO-2).
         if (handleUndoKey(e, api)) return;
         // Laat op een zelfstandig bord de sneltoets voor zoeken de werkplek bereiken.

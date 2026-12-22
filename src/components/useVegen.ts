@@ -1,10 +1,70 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
-import { gebaar, langeVeeg, magBeginnen, OPEN, uitkomst, type Richting } from "@/lib/vegen-model";
+import { veegOmgedraaid } from "@/lib/ui-prefs";
+import { betekenis, gebaar, langeVeeg, magBeginnen, OPEN, uitkomst, type Richting } from "@/lib/vegen-model";
 
 export type Veegactie = { label: string; run: () => void };
 const LANG_DRUKKEN = 500;
+
+/** Het menu van een regel: een knop in de regel, of met "contextmenu" hetzelfde menu als de rechtermuisknop. */
+function openMenu(rij: HTMLElement, menu: string, x: number, y: number) {
+  if (menu === "contextmenu") (rij.querySelector("[data-note]") ?? rij).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+  else rij.querySelector<HTMLElement>(menu)?.click();
+}
+
+/**
+ * Alleen lang drukken, voor bordtabellen (besluit 32): daar blijft vegen van de tabel zelf. Het menu van de regel gaat
+ * open, zodat de knop ⋯ op een smal scherm de naam niet hoeft in te korten.
+ */
+export function useLangDrukken(lijst: RefObject<HTMLElement | null>, rij: string, menu: string) {
+  useEffect(() => {
+    const el = lijst.current;
+    if (!el || !window.matchMedia("(pointer: coarse)").matches) return;
+    let druk: ReturnType<typeof setTimeout> | undefined;
+    let x0 = 0, y0 = 0, open = false;
+    const stop = () => clearTimeout(druk);
+    const start = (e: TouchEvent) => {
+      stop();
+      open = false;
+      const doel = e.target as HTMLElement;
+      const r = doel.closest<HTMLElement>(rij);
+      if (!r || e.touches.length !== 1 || doel.closest("input, textarea, select")) return;
+      [x0, y0] = [e.touches[0]!.clientX, e.touches[0]!.clientY];
+      druk = setTimeout(() => {
+        if (!r.isConnected || !r.querySelector(menu)) return;
+        open = true;
+        navigator.vibrate?.(10);
+        openMenu(r, menu, x0, y0);
+      }, LANG_DRUKKEN);
+    };
+    const beweeg = (e: TouchEvent) => {
+      const p = e.touches[0]!;
+      if (Math.hypot(p.clientX - x0, p.clientY - y0) > 10) stop();
+    };
+    // De tik die de browser na het loslaten nabootst, zou het menu meteen weer sluiten.
+    const los = (e: TouchEvent) => {
+      stop();
+      if (open && e.cancelable) e.preventDefault();
+    };
+    const context = (e: Event) => {
+      if ((e.target as HTMLElement).closest(rij)) e.preventDefault();
+    };
+    el.addEventListener("touchstart", start, { passive: true });
+    el.addEventListener("touchmove", beweeg, { passive: true });
+    el.addEventListener("touchend", los);
+    el.addEventListener("touchcancel", stop);
+    el.addEventListener("contextmenu", context);
+    return () => {
+      stop();
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", beweeg);
+      el.removeEventListener("touchend", los);
+      el.removeEventListener("touchcancel", stop);
+      el.removeEventListener("contextmenu", context);
+    };
+  }, [lijst, rij, menu]);
+}
 
 /**
  * Eén veegtaal voor alle lijsten (Labs, `mobiel-duim`): rechts afhandelen, links later. Zet hem op de lijst; de regels
@@ -34,6 +94,8 @@ export function useVegen(lijst: RefObject<HTMLElement | null>, opts: {
     let naDruk = false;
     let open: { rij: HTMLElement; richting: Richting } | null = null;
 
+    let om = false;
+    const actieVan = (r: HTMLElement, richting: Richting) => nu.current.actie(r, betekenis(richting, om));
     const zet = (r: HTMLElement, d: number) => r.style.setProperty("--veeg", `${d}px`);
     const sluit = (r: HTMLElement) => {
       r.dataset.veegLos = "";
@@ -41,6 +103,7 @@ export function useVegen(lijst: RefObject<HTMLElement | null>, opts: {
       window.setTimeout(() => {
         if (open?.rij === r || (rij === r && bezig)) return;
         delete r.dataset.veeg;
+        delete r.dataset.veegSoort;
         delete r.dataset.veegLos;
         delete r.dataset.veegVer;
         delete r.dataset.veegLabel;
@@ -67,6 +130,7 @@ export function useVegen(lijst: RefObject<HTMLElement | null>, opts: {
       const p = e.touches[0]!;
       if (!magBeginnen(p.clientX, window.innerWidth)) return;
       rij = r;
+      om = veegOmgedraaid();
       [x0, y0, dx, bezig] = [p.clientX, p.clientY, 0, false];
       clearTimeout(druk);
       const { menu } = nu.current;
@@ -75,7 +139,7 @@ export function useVegen(lijst: RefObject<HTMLElement | null>, opts: {
         rij = null;
         naDruk = true;
         navigator.vibrate?.(10);
-        r.querySelector<HTMLElement>(menu)?.click();
+        openMenu(r, menu, x0, y0);
       }, LANG_DRUKKEN);
     };
     const beweeg = (e: TouchEvent) => {
@@ -93,8 +157,9 @@ export function useVegen(lijst: RefObject<HTMLElement | null>, opts: {
       e.preventDefault();
       dx = ex + (open ? (open.richting === "rechts" ? OPEN : -OPEN) : 0);
       const richting: Richting = dx > 0 ? "rechts" : "links";
-      const actie = nu.current.actie(rij, richting);
+      const actie = actieVan(rij, richting);
       rij.dataset.veeg = richting;
+      rij.dataset.veegSoort = betekenis(richting, om) === "rechts" ? "af" : "later";
       rij.dataset.veegLabel = actie?.label ?? "";
       rij.toggleAttribute("data-veeg-ver", Boolean(actie) && Math.abs(dx) >= langeVeeg(rij.offsetWidth));
       // Kan het hier niet, dan geeft de regel een klein beetje mee.
@@ -110,7 +175,7 @@ export function useVegen(lijst: RefObject<HTMLElement | null>, opts: {
       bezig = false;
       slikKlik = true;
       const richting: Richting = dx > 0 ? "rechts" : "links";
-      const actie = e.type === "touchcancel" ? null : nu.current.actie(r, richting);
+      const actie = e.type === "touchcancel" ? null : actieVan(r, richting);
       const wat = actie ? uitkomst(dx, r.offsetWidth) : "niets";
       open = wat === "tonen" ? { rij: r, richting } : null;
       if (open) {
@@ -136,13 +201,16 @@ export function useVegen(lijst: RefObject<HTMLElement | null>, opts: {
       const { rij: r, richting } = open;
       const kader = el.getBoundingClientRect();
       const opActie = richting === "rechts" ? e.clientX < kader.left + OPEN : e.clientX > kader.right - OPEN;
-      const actie = nu.current.actie(r, richting);
+      const actie = actieVan(r, richting);
       sluitOpen();
       if (opActie) actie?.run();
     };
     // Lang drukken op een link opent anders het menu van de browser.
     const context = (e: Event) => {
-      if (nu.current.menu && (e.target as HTMLElement).closest(nu.current.rij)) e.preventDefault();
+      if (!nu.current.menu || !(e.target as HTMLElement).closest(nu.current.rij)) return;
+      e.preventDefault();
+      // Android meldt lang drukken ook zelf; dan staat het menu er al.
+      if (e.isTrusted) e.stopPropagation();
     };
     const scroll = () => sluitOpen();
     const touch = window.matchMedia("(pointer: coarse)").matches;

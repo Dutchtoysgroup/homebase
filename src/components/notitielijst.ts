@@ -7,6 +7,9 @@ import { useSyncExternalStore } from "react";
  * echt bent, en wisselt een klik erop meteen van lijst als Notities al open staat.
  */
 
+/** Terug naar de lijst waar Notities mee begint. */
+export const BEGIN_LIJST = "begin";
+
 let lijst: string | null = null;
 let kies: ((key: string) => void) | null = null;
 const luisteraars = new Set<() => void>();

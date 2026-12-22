@@ -13,7 +13,9 @@ import { finishTourAction } from "@/app/actions";
 
 // Op een telefoon staat de zijbalk achter de menuknop: dan wijzen we die aan.
 const MENU = ".mobile-bar .menu-btn";
+const ONDERBALK = ".onderbalk button";
 const TARGETS: Record<string, string[]> = {
+  menu: [ONDERBALK, MENU],
   "mijn-werk": ['.sidebar a[href="/mijn-werk"]', MENU],
   borden: ['.sidebar a[href="/borden"]', MENU],
   zoeken: [".sidebar .search-link", MENU],
@@ -36,27 +38,40 @@ function findTarget(doel: string): DOMRect | null {
 const CARD_W = 320;
 const GAP = 12;
 
+/** Op een telefoon zit de zijbalk achter het menu: één stap wijst dat aan, in plaats van zes keer dezelfde knop (MOB-17). */
+const TELEFOON = ["", "mijn-werk", "menu", "meldingen"];
+const stappen = () => {
+  if (typeof window === "undefined" || !window.matchMedia("(max-width: 760px)").matches) return [...RONDLEIDING];
+  return TELEFOON.map((doel) => doel === "menu"
+    ? { doel, titel: t("tour.telefoon.menu"), tekst: t("tour.telefoon.menuTekst") }
+    : doel === "mijn-werk" ? { doel: "", titel: "Mijn werk", tekst: t("tour.telefoon.mijnWerk") } : RONDLEIDING.find((s) => s.doel === doel)!);
+};
+
 export function Tour({ start }: { start: boolean }) {
   const [step, setStep] = useState<number | null>(null);
+  const [lijst, setLijst] = useState<{ doel: string; titel: string; tekst: string }[]>([...RONDLEIDING]);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const primary = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!start) return;
-    const id = window.setTimeout(() => setStep(0), 900);
+    const id = window.setTimeout(() => {
+      setLijst(stappen());
+      setStep(0);
+    }, 900);
     return () => window.clearTimeout(id);
   }, [start]);
 
   const measure = useCallback(() => {
     if (step === null) return;
-    const doel = RONDLEIDING[step]?.doel ?? "";
+    const doel = lijst[step]?.doel ?? "";
     if (doel) {
       // Zorg dat het doel in beeld is (een lange zijbalk scrolt).
       const el = (TARGETS[doel] ?? []).map((s) => document.querySelector<HTMLElement>(s)).find((e) => e && e.offsetParent !== null);
       el?.scrollIntoView({ block: "nearest" });
     }
     setRect(doel ? findTarget(doel) : null);
-  }, [step]);
+  }, [step, lijst]);
 
   useLayoutEffect(() => {
     measure();
@@ -82,16 +97,16 @@ export function Tour({ start }: { start: boolean }) {
     if (step === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") finish();
-      else if (e.key === "ArrowRight") setStep((s) => (s === null ? s : Math.min(s + 1, RONDLEIDING.length - 1)));
+      else if (e.key === "ArrowRight") setStep((s) => (s === null ? s : Math.min(s + 1, lijst.length - 1)));
       else if (e.key === "ArrowLeft") setStep((s) => (s === null ? s : Math.max(s - 1, 0)));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, finish]);
+  }, [step, finish, lijst]);
 
   if (step === null) return null;
-  const s = RONDLEIDING[step]!;
-  const last = step === RONDLEIDING.length - 1;
+  const s = lijst[step]!;
+  const last = step === lijst.length - 1;
 
   // Kaartje rechts van het doel als dat past, anders eronder; zonder doel in het midden.
   let style: React.CSSProperties;
@@ -117,7 +132,7 @@ export function Tour({ start }: { start: boolean }) {
         <button type="button" className="icon-btn tour-close" aria-label={t("tour.overslaan")} onClick={finish}>
           <X aria-hidden />
         </button>
-        <p className="tour-count">{t("tour.stap", { n: step + 1, totaal: RONDLEIDING.length })}</p>
+        <p className="tour-count">{t("tour.stap", { n: step + 1, totaal: lijst.length })}</p>
         <h2 id="tour-title">{s.titel}</h2>
         <p id="tour-text">{s.tekst}</p>
         <div className="tour-actions">

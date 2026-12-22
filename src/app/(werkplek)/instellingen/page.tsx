@@ -7,7 +7,9 @@ import { SettingsHeader } from "@/components/SettingsHeader";
 import { UPDATE_REMINDERS, UPDATE_REMINDER_TEXT } from "@/lib/update-reminder";
 import { DEADLINE_MAILS, DEADLINE_MAIL_TEXT, DIGESTS, DIGEST_TEXT } from "@/lib/digest-model";
 import { listMutedBoards } from "@/lib/mail-mutes";
-import { clearAwayAction, removeCalendarFeedAction, removePushDeviceAction, resetCalendarFeedAction, saveAwayAction, setBoardMailMutedAction, zelfLabAction } from "@/app/actions";
+import { clearAwayAction, removeCalendarFeedAction, removePushDeviceAction, resetCalendarFeedAction, saveAwayAction, setBoardMailMutedAction, veegRichtingAction, zelfLabAction } from "@/app/actions";
+import { cookies } from "next/headers";
+import { VEEG_COOKIE } from "@/lib/ui-prefs";
 import { labVoor, mijnLabsVoor } from "@/lib/labs";
 import { LabsLabel } from "@/components/Labs";
 import { TodoPlek } from "@/components/NotitiesNaam";
@@ -35,6 +37,7 @@ export const metadata = { title: "Instellingen" };
 export default async function SettingsPage() {
   const user = await requireUser();
   const [settings, muted, feed, away, colleagues, notifMail, pushDevices, notifPush, labs, alleenNotities] = await Promise.all([getSettings(user), listMutedBoards(user), getCalendarFeed(user), getAway(user), listColleagues(), getNotificationMail(user), listPushDevices(user), getNotificationPush(user), mijnLabsVoor(user), labVoor(user, "alleen-notities").catch(() => false)]);
+  const veegOm = (await cookies()).get(VEEG_COOKIE)?.value === "om";
   const hasPhoto = Boolean((await getUserCached(user.id))?.avatarKey);
   return (
     <article className="page page-plain">
@@ -198,6 +201,18 @@ export default async function SettingsPage() {
                 </form>
               </li>
             ))}
+            {labs.some((l) => l.flag === "mobiel-duim" && l.aan) && (
+              <li>
+                <span style={{ display: "grid", gap: 2 }}>
+                  <b>{t("vegen.richting")}</b>
+                  <span className="muted" style={{ fontSize: 13.5 }}>{t("vegen.richtingUitleg", { nu: t(veegOm ? "vegen.om" : "vegen.gewoon") })}</span>
+                </span>
+                <form action={veegRichtingAction}>
+                  <input type="hidden" name="om" value={String(!veegOm)} />
+                  <SubmitButton className="btn ghost small">{t(veegOm ? "vegen.terugzetten" : "vegen.omdraaien")}</SubmitButton>
+                </form>
+              </li>
+            )}
           </ul>
         </section>
       )}

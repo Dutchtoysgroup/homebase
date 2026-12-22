@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gebaar, langeVeeg, magBeginnen, OPEN, uitkomst } from "@/lib/vegen-model";
+import { betekenis, gebaar, langeVeeg, magBeginnen, OPEN, uitkomst } from "@/lib/vegen-model";
 
 describe("vegen in lijsten", () => {
   it("laat de schermrand vrij voor het teruggebaar van de telefoon", () => {
@@ -18,5 +18,10 @@ describe("vegen in lijsten", () => {
     expect([20, 60, 140, 200, -200].map((dx) => uitkomst(dx, 358))).toEqual(["niets", "tonen", "tonen", "uitvoeren", "uitvoeren"]);
     // Op een smalle regel blijft er verschil tussen tonen en uitvoeren.
     expect(langeVeeg(200)).toBeGreaterThan(OPEN);
+  });
+
+  it("draait de betekenis om voor wie dat koos, en anders niet", () => {
+    expect([betekenis("rechts", false), betekenis("links", false)]).toEqual(["rechts", "links"]);
+    expect([betekenis("rechts", true), betekenis("links", true)]).toEqual(["links", "rechts"]);
   });
 });

@@ -52,6 +52,14 @@ export function serializeMyWorkOpen(open: MyWorkOpen): string {
   return MY_WORK_ORDER.filter((k) => typeof open[k] === "boolean").map((k) => `${k}.${open[k] ? 1 : 0}`).join("~");
 }
 
+// --- Vegen op de telefoon: de richting (besluit 46) ----------------------------------------------------------------
+
+/** "om" = links handelt af en rechts is later. Per apparaat, want het gaat om je duim. */
+export const VEEG_COOKIE = "hb-veeg";
+
+/** Voor het vegen zelf: leest de keuze op het moment dat je je vinger neerzet. */
+export const veegOmgedraaid = () => typeof document !== "undefined" && /(?:^|; )hb-veeg=om(?:;|$)/.test(document.cookie);
+
 // --- Dagstart: de kaart "Voorstel voor vandaag" (docs/ux-visie.md 4.2) ----------------------------------------------
 
 export const DAY_START_COOKIE = "hb-dagstart";

@@ -1409,6 +1409,16 @@ export async function zelfLabAction(form: FormData) {
   revalidatePath("/", "layout");
 }
 
+/** De veegrichting op dit apparaat (besluit 46): alleen een weergavekeuze, dus een cookie. */
+export async function veegRichtingAction(form: FormData) {
+  await requireUser();
+  const [{ cookies }, { VEEG_COOKIE }] = await Promise.all([import("next/headers"), import("@/lib/ui-prefs")]);
+  const jar = await cookies();
+  if (str(form, "om") === "true") jar.set(VEEG_COOKIE, "om", { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: false });
+  else jar.delete(VEEG_COOKIE);
+  revalidatePath("/instellingen");
+}
+
 export async function giveOnboardingAction() {
   const user = await requireUser();
   const n = await (await import("@/lib/onboarding")).giveOnboardingToEveryone(user);

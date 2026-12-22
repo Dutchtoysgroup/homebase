@@ -12,7 +12,7 @@ import { NewPageButton } from "./NewPageButton";
 import { PageTree, type TreeItem } from "./PageTree";
 import { TeamNaam } from "./TeamNaam";
 import { WorkspaceLink } from "./Preload";
-import { kiesNotitielijst, useNotitielijst } from "./notitielijst";
+import { BEGIN_LIJST, kiesNotitielijst, useNotitielijst } from "./notitielijst";
 import { useOpenDicht, useZijbalkStand, wijzigZijbalk } from "./zijbalk-stand";
 
 /**
@@ -54,6 +54,7 @@ export function TeamNav({ teams, prive, favoriteIds, stand: begin }: { teams: Te
 
   return (
     <>
+      <p className="side-labs">{t("zijbalk.kop")} <LabsLabel /></p>
       {aantal >= SEARCH_FROM && (
         <label className="board-nav-search team-nav-search">
           <Search aria-hidden />
@@ -90,7 +91,6 @@ export function TeamNav({ teams, prive, favoriteIds, stand: begin }: { teams: Te
                 </button>
               )}
               {eigen ? <span className="side-section-name">{s.name}</span> : <TeamNaam id={s.id} name={s.name} icon={s.icon} />}
-              {eigen && <LabsLabel />}
               <span className="side-section-tools">
                 {!eigen && (
                   <WorkspaceLink href={`/ruimte/${s.id}`} className="add-btn" aria-label={t("zijbalk.teamLeden", { team: s.name })} title={t("zijbalk.teamLedenKort")}><Users aria-hidden /></WorkspaceLink>
@@ -132,7 +132,11 @@ export function NotitiesRegel({ children }: { children: React.ReactNode }) {
   const lijst = useNotitielijst();
   const hier = pathname === "/notities" || pathname.startsWith("/notities/");
   return (
-    <WorkspaceLink href="/notities" className="side-link" aria-current={hier && lijst !== "shared" ? "page" : undefined}>
+    <WorkspaceLink href="/notities" className="side-link" aria-current={hier && lijst !== "shared" ? "page" : undefined}
+      onClick={(e) => {
+        if (lijst === "shared" && !e.ctrlKey && !e.metaKey && !e.shiftKey && kiesNotitielijst(BEGIN_LIJST)) e.preventDefault();
+      }}
+    >
       {children}
     </WorkspaceLink>
   );

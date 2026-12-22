@@ -222,6 +222,7 @@ html[data-resizing], html[data-resizing] * { cursor: col-resize !important; user
   margin: 0 0 3px; padding: 0 4px 0 10px; height: 26px; font-size: 12px; font-weight: 600; letter-spacing: 0.01em;
   color: var(--muted-foreground); display: flex; align-items: center; justify-content: space-between;
 }
+.side-labs { display: flex; align-items: center; gap: 8px; margin: 14px 0 -8px; padding: 0 8px; font-size: 12px; color: var(--muted-foreground); }
 .side-section-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 a.side-section-name { color: inherit; text-decoration: none; }
 a.side-section-name:hover { color: var(--foreground); text-decoration: underline; }
@@ -2955,6 +2956,9 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 }
 /* Vegen (Labs, mobiel-duim; src/components/useVegen.ts): de regel schuift, de actie komt eronder tevoorschijn. */
 [data-vegen] :is(.mw-list, .inul-rij-binnen) { overflow-x: clip; }
+.tt-notes[data-vegen] li { position: relative; touch-action: pan-y pinch-zoom; -webkit-touch-callout: none; }
+.tt-notes[data-vegen] { overflow-x: clip; }
+.tt-notes[data-vegen] .tt-note { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 [data-vegen] :is(.mw-row, .inul-rij) { touch-action: pan-y pinch-zoom; -webkit-touch-callout: none; }
 [data-vegen] :is(.mw-row, .inul-rij) a { -webkit-touch-callout: none; }
 [data-veeg] { transform: translateX(var(--veeg, 0)); }
@@ -2964,10 +2968,21 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
   font-size: 13.5px; font-weight: 620; white-space: nowrap; background: var(--c-green-bg); color: var(--c-green-fg);
 }
 [data-veeg="rechts"]::after { right: 100%; justify-content: flex-end; }
-[data-veeg="links"]::after { left: 100%; background: var(--c-yellow-bg); color: var(--c-yellow-fg); }
-[data-veeg="rechts"][data-veeg-ver]::after { background: var(--primary); color: var(--primary-foreground); }
-[data-veeg="links"][data-veeg-ver]::after { background: var(--c-yellow-fg); color: var(--c-yellow-bg); }
+[data-veeg="links"]::after { left: 100%; }
+[data-veeg-soort="later"]::after { background: var(--c-yellow-bg); color: var(--c-yellow-fg); }
+[data-veeg-soort="af"][data-veeg-ver]::after { background: var(--primary); color: var(--primary-foreground); }
+[data-veeg-soort="later"][data-veeg-ver]::after { background: var(--c-yellow-fg); color: var(--c-yellow-bg); }
 @media (prefers-reduced-motion: reduce) { [data-veeg][data-veeg-los] { transition: none; } }
+/* Bord op een telefoon (besluit 32): de naam krijgt de plek van het potlood en ⋯. Het menu komt met lang drukken, of
+   zodra de regel is aangevinkt of de cursor in de naam staat. Met een muis verandert er niets. */
+@media (hover: none) and (pointer: coarse) and (max-width: 760px) {
+  .mb-group .mb-title .rename { display: none; }
+  .mb-group .mb-title-wrap { padding-right: 0; }
+  .mb-group .mb-title .mb-item-menu { opacity: 0; pointer-events: none; }
+  .mb-group tr.is-selected .mb-title-wrap, .mb-group .mb-title:focus-within .mb-title-wrap { padding-right: 28px; }
+  .mb-group tr.is-selected .mb-item-menu, .mb-group .mb-title:focus-within .mb-item-menu { opacity: 1; pointer-events: auto; }
+  .mb-group .mb-title .row-link { -webkit-touch-callout: none; }
+}
 /* Dagstart (Labs): de kaart met het voorstel en Doorlopen, in de vorm van de andere kaarten op Mijn werk. */
 .mw-start { margin-bottom: 20px; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); box-shadow: var(--shadow-xs); outline: none; }
 .mw-start > header { display: flex; align-items: center; gap: 8px; min-height: 28px; }
@@ -3590,7 +3605,7 @@ svg.inul-later-wanneer { width: 15px; height: 15px; }
   .inul-tab-filter::before { display: none; }
   .inul-gereedschap { margin-left: auto; }
   .inul-hulp-knop { display: none; }
-  .inul-tabs .tab { height: 34px; padding: 0 8px; }
+  .inul-tabs .tab { height: 40px; padding: 0 8px; }
   .inul-later-keuze { min-height: 44px; }
   .inul-labs { margin-top: -8px; }
   /* Ruimte voor twee regels, zodat "komt terug · in Mijn werk" de nul-staat niet laat groeien als hij binnenkomt. */

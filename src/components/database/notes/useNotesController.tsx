@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as Y from "yjs";
 import { Columns3, CalendarDays, List as ListIcon, MoreHorizontal, SquareCheckBig } from "lucide-react";
 import { addDays, firstOfType, newId, noteListProperty, notesViewOf, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
-import { isGedeeldMetMij, LABELS_PROPERTY_NAME, noteLabelsProperty, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, notitieOpties, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
+import { isGedeeldMetMij, LABELS_PROPERTY_NAME, noteLabelsProperty, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, notitieOpties, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, SHARED_LIST, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
 import { parseLine, type Regel } from "@/lib/invoer-model";
 import { dagTekst } from "@/lib/invoer-tekst";
 import { extractText } from "@/lib/yjs-text";
@@ -28,7 +28,9 @@ import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, notitieKolommen, notitieLijst, notit
 import { noteFromTemplateAction } from "@/app/actions";
 import { useNotitieZoeken } from "./useNotitieZoeken";
 
-import { meldNotitielijst } from "../../notitielijst";
+import { useLab } from "../../Labs";
+import { useVegen } from "../../useVegen";
+import { BEGIN_LIJST, meldNotitielijst } from "../../notitielijst";
 import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored, TASK_FIELDS, VIEW_LABELS, Wanted, bytesToB64, isTyping, readStored, useColumnWidths } from "./shared";
 import { NoteEntry, type EntryActions } from "./NoteEntry";
 import { useCommando, useToetsScope } from "@/components/Toetsen";
@@ -171,11 +173,12 @@ export function useNotesController(props: NotesProps) {
   const eigen = full && Boolean(shared);
   useEffect(() => {
     if (!eigen) return;
-    return meldNotitielijst(list, (key) => {
-      setList(key);
+    // De zijbalk kent één naam voor "Gedeeld met mij"; in Notities zonder taken heet die lijst intern anders.
+    return meldNotitielijst(list === GEDEELD_MET_MIJ ? SHARED_LIST : list, (key) => {
+      setList(key === BEGIN_LIJST ? startLijst : nieuw ? notitieLijst(key) : key);
       select(null);
     });
-  }, [eigen, list, select]);
+  }, [eigen, list, select, nieuw, startLijst]);
 
   // --- Persoonlijke herinneringen (R8): niet in de rijen, maar per persoon op de server ------------------------
   const [reminders, setReminders] = useState<Record<string, string>>(props.initialReminders?.byId ?? {});
@@ -502,7 +505,8 @@ export function useNotesController(props: NotesProps) {
   };
 
   // --- Acties op items --------------------------------------------------------------------------------------
-  const setDue = async (i: NoteItem, day: string | null) => {
+  /** Deadline zetten; één stap op de stapel. Geeft het id van de stap (voor een melding), of null op een bord of gedeeld. */
+  const setDue = async (i: NoteItem, day: string | null): Promise<string | null> => {
     if (remote(i)) {
       try {
         await updateAssignedTask(i.id, { deadline: day });
@@ -510,18 +514,17 @@ export function useNotesController(props: NotesProps) {
       } catch {
         showToast(i.source === "shared" ? "Verzetten is niet gelukt. Heeft deze notitie een deadline?" : "Verzetten is niet gelukt. Mag je deze taak bewerken?", { error: true });
       }
-      return;
+      return null;
     }
     const label = t("ongedaan.datum", { titel: i.title || t("item.naamloos") });
     const src = srcOf(i);
     if (src) {
       const date = statusDue(src.schema);
-      if (date) asStep(label, (undo) => void src.api.updateRow(i.id, { props: { [date.id]: day ? { start: day } : null } }, { undo }));
-      return;
+      return date ? asStep(label, (undo) => void src.api.updateRow(i.id, { props: { [date.id]: day ? { start: day } : null } }, { undo })) : null;
     }
     const s = await ensureFields(TASK_FIELDS);
     const due = s && noteDueProperty(s);
-    if (due) asStep(label, (undo) => void api.updateRow(i.id, { props: { [due.id]: day ? { start: day } : null } }, { undo }));
+    return due ? asStep(label, (undo) => void api.updateRow(i.id, { props: { [due.id]: day ? { start: day } : null } }, { undo })) : null;
   };
 
   /** Even laten staan (doorgestreept) na afvinken; weg na anderhalve seconde of bij ongedaan maken. */
@@ -1073,6 +1076,28 @@ export function useNotesController(props: NotesProps) {
     const r = await runFocus(startFocusAction({ pageId: i.id }));
     if (r) router.push("/focus");
   };
+
+  // --- Vegen op een telefoon (Labs, `mobiel-duim`; besluit 46) ---------------------------------------------------
+  // Dezelfde taal als Mijn werk en de Inbox: een to-do is met rechts klaar en gaat met links naar morgen. Een notitie
+  // heeft geen "klaar" of "later"; daar zet rechts hem vast, en links doet niets. Lang drukken is de rechtermuisknop.
+  useVegen(listRef, {
+    aan: useLab("mobiel-duim") && (listView === "list" || (nieuw && Boolean(query.trim()))),
+    rij: "li",
+    menu: "contextmenu",
+    actie: (rij, richting) => {
+      const i = itemById.get(rij.querySelector<HTMLElement>("[data-note]")?.dataset.note ?? "");
+      if (!i || !editableOf(i)) return null;
+      if (i.kind === "task") {
+        if (richting === "rechts") return { label: t(i.done ? "vegen.open" : "vegen.klaar"), run: () => void toggleDone(i) };
+        const morgen = addDays(today, 1);
+        return !i.done && !remote(i) && (!i.due || (dueDay(i.due) ?? "") <= today)
+          ? { label: t("vegen.morgen"), run: () => void setDue(i, morgen).then((stepId) => showUndoToast(t("vegen.naarMorgen", { titel: i.title || t("item.naamloos") }), stepId)) }
+          : null;
+      }
+      if (richting === "links" || i.source !== "notes") return null;
+      return { label: t(i.pinned ? "vegen.los" : "vegen.vast"), run: () => void togglePin(i).then((stepId) => showUndoToast(t(i.pinned ? "ongedaan2.notities.losgemaakt" : "ongedaan2.notities.vastgezet"), stepId)) };
+    },
+  });
 
   // --- Rechtermuisknop en slepen naar de zijbalk ---------------------------------------------------------------
   const openMenu = (id: string, e: React.MouseEvent | React.KeyboardEvent) => {
