@@ -93,10 +93,10 @@ contextBridge.exposeInMainWorld("homebaseDesktop", {
       if (editHandler === cb) editHandler = null;
     };
   },
-  // Vanaf de versie na 1.70.0 (batch 4): het Ga-menu en "Sneltoetsen…" uit het register van de web-app. De app
+  // Vanaf 1.71.0 (batch 4): het Ga-menu en "Sneltoetsen…" uit het register van de web-app. De app
   // controleert de lijst zelf (src/ga-menu.ts).
   setCommands: (list: unknown) => ipcRenderer.send("homebase:commands", Array.isArray(list) ? list : null),
-  // Vanaf de versie na 1.70.0: een menu-item uitvoeren. De functie zegt of het lukte (true); anders de terugval.
+  // Vanaf 1.71.0: een menu-item uitvoeren. De functie zegt of het lukte (true); anders de terugval.
   onCommand: (cb: (id: string) => unknown) => {
     commandHandler = cb;
     return () => {
