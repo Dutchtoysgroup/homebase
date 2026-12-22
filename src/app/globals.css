@@ -4078,3 +4078,36 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-row:focus-visible { background: color-mix(in oklch, var(--secondary) 50%, var(--card)); }
 .mw-sub .mw-row:focus-visible { background: none; }
 .mw-row:focus-visible > .rij-acties > *, .mw-row:focus-visible > .mw-day-add { opacity: 1; }
+
+/* --- Batch 6: team kiezen, verzoeken, eerste stappen en startpakket ----------------------------------------------- */
+.team-kiezer { display: grid; justify-items: start; gap: 6px; font-size: 13px; line-height: 1.5; }
+.team-kiezer p, p.team-kiezer { margin: 0; }
+.team-kiezer .row { gap: 6px; flex-wrap: nowrap; max-width: 100%; }
+.team-kiezer select { flex: 0 1 200px; min-width: 0; }
+.team-kiezer .btn { flex: none; }
+.verzoek-knoppen { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.notif-list .verzoek-knoppen { padding: 0 8px 8px 34px; }
+.inbox-item > .verzoek-knoppen { flex-basis: 100%; padding: 0 8px 8px 34px; }
+.inul-verzoek { padding: 6px 8px 10px 86px; }
+.inul-verzoek:empty { display: none; }
+.team-verzoeken ul { list-style: none; margin: 0; padding: 0; }
+.team-verzoeken li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; border-bottom: 1px solid var(--hairline); font-size: 14px; }
+.team-verzoeken li .grow { flex: 1 1 220px; }
+.onboarding-form label .muted { font-weight: 400; line-height: 1.5; }
+.onboarding-form p.muted { margin: 0; font-size: 13px; }
+.rondleiding { border: 1px dashed var(--hairline-strong); border-radius: 14px; padding: 12px 16px; margin-bottom: 18px; }
+.rondleiding .widget-head { padding-left: 0; padding-right: 0; }
+.rondleiding ol { list-style: none; margin: 0; padding: 0; }
+.rondleiding li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: start; gap: 2px 12px; padding: 10px 0; }
+.rondleiding li + li { border-top: 1px solid var(--hairline); }
+.rondleiding li > svg { width: 18px; height: 18px; margin-top: 1px; color: var(--primary); }
+.rondleiding li strong { font-weight: 500; font-size: 14px; }
+.rondleiding li .muted { font-size: 13px; line-height: 1.5; }
+.rondleiding li.klaar strong { color: var(--muted-foreground); }
+.rondleiding li .team-kiezer { margin-top: 6px; color: var(--foreground); }
+.rondleiding > p { margin: 4px 0 2px; font-size: 13px; }
+@media (max-width: 760px) {
+  .inul-verzoek { padding-left: 50px; }
+  /* De knop zegt genoeg; zo staat je eerste to-do ook op een telefoon in beeld. */
+  .rondleiding li:last-child .muted { display: none; }
+}

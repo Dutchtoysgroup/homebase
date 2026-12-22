@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { ArrowRightLeft, ChevronRight, Crown, MailCheck, Settings2, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, Crown, ListChecks, MailCheck, Settings2, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
 import { renameSharedSpace, setSharedSpaceMember, setTeamLeadAction, trashSharedSpace } from "@/app/actions";
 import { AccessError, listColleagues } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
@@ -9,6 +9,10 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SpaceIconPicker } from "@/components/SpaceIconPicker";
 import { WorkHandover } from "@/components/WorkHandover";
+import { StartpakketForm } from "@/components/StartpakketForm";
+import { TeamVerzoekKnoppen } from "@/components/TeamVerzoekKnoppen";
+import { startpakketVan } from "@/lib/startpakket";
+import { openVerzoeken } from "@/lib/team-verzoek";
 import { DeadlineMail } from "./DeadlineMail";
 import { ApiAccess } from "./ApiAccess";
 import { t } from "@/lib/teksten";
@@ -41,9 +45,12 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
   const { space, canManage, members } = data;
   const leads = members.filter((m) => m.role === "lead");
   const memberIds = new Set(members.map((m) => m.id));
-  const [candidates, overview] = await Promise.all([
+  const beslist = data.isLead || user.isAdmin;
+  const [candidates, overview, verzoeken, startpakket] = await Promise.all([
     canManage ? listColleagues().then((all) => all.filter((c) => !memberIds.has(c.id))) : Promise.resolve([]),
     teamOverview(user, space.id),
+    beslist ? openVerzoeken(user, space.id) : Promise.resolve([]),
+    beslist ? startpakketVan(user, space.id).catch(() => null) : Promise.resolve(null),
   ]);
 
   return (
@@ -68,6 +75,23 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
           {leads.length > 0 && <> · Teamlead: {leads.map((l) => l.name).join(", ")}</>}. Leden zien alle pagina&apos;s en borden in dit team.
         </p>
       </header>
+
+      {verzoeken.length > 0 && (
+        <section className="section team-verzoeken">
+          <h2><UserPlus aria-hidden /> {t("teamVerzoek.titel")}</h2>
+          <ul>
+            {verzoeken.map((v) => (
+              <li key={v.id}>
+                <span className="grow">
+                  {t("teamVerzoek.melding", { naam: v.name, team: space.name })}
+                  <span className="muted">, {t("teamVerzoek.sinds", { datum: new Date(v.gevraagdOp).toLocaleDateString("nl-NL", { day: "numeric", month: "long", timeZone: "Europe/Amsterdam" }) })}</span>
+                </span>
+                <TeamVerzoekKnoppen verzoekId={v.id} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* V3: eerst hoe het werk ervoor staat, daaronder het beheer. */}
       <TeamOverviewView data={overview} now={new Date()} />
@@ -154,6 +178,14 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
             <div className="empty-state">Iedereen die al eens heeft ingelogd, zit al in dit team.</div>
           )}
           <p className="muted" style={{ fontSize: 13 }}>Een collega verschijnt hier na de eerste keer inloggen in Homebase.</p>
+        </section>
+      )}
+
+      {startpakket && (
+        <section className="section" id="startpakket">
+          <h2><ListChecks aria-hidden /> {t("startpakket.titel")}</h2>
+          <p className="muted">{t("startpakket.uitleg")}</p>
+          <StartpakketForm info={startpakket} />
         </section>
       )}
 

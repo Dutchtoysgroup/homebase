@@ -9,6 +9,7 @@ import { getNotifications, markNotificationsRead } from "@/app/actions";
 import type { NotificationItem } from "@/lib/notifications";
 import { notificationHref as href } from "@/lib/notification-text";
 import { ago, describe } from "./NotificationText";
+import { VerzoekBijMelding } from "./TeamVerzoekKnoppen";
 import { desktop } from "@/lib/desktop-client";
 import { announceNotificationsRead } from "@/lib/notification-events";
 import { setUnread, useUnreadCount } from "@/lib/unread-client";
@@ -105,6 +106,7 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
                         </span>
                         {!n.read && <span className="notif-dot" aria-label="Ongelezen" />}
                       </button>
+                      <VerzoekBijMelding n={n} onKlaar={() => setItems((list) => list?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null)} />
                     </li>
                   );
                 })}

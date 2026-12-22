@@ -135,7 +135,8 @@ export async function maakStappen(user: CurrentUser, stappen: Stap[]) {
   const cal = { workdays: true, closures: new Set(sluiting.map((d) => d.date)) };
   const vandaag = localParts(new Date()).day;
   const ids: string[] = [];
-  for (const s of stappen) {
+  // Van achter naar voren: Mijn werk zet binnen een dag het nieuwste bovenaan, zo staat stap 1 op de eerste plek.
+  for (const s of [...stappen].reverse()) {
     if (bekend.has(s.tekst.trim().toLowerCase())) continue;
     bekend.add(s.tekst.trim().toLowerCase());
     ids.push((await quickAddTask(user, s.tekst, datumVan(vandaag, s.dag, cal))).id);

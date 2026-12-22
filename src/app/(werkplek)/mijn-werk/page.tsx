@@ -9,6 +9,8 @@ import { unreadCountCached } from "@/lib/notifications";
 import { getSidebar, recentPages } from "@/lib/access";
 import { myRecentUpdates } from "@/lib/work";
 import { requireUser } from "@/lib/session";
+import { rondleidingVoor } from "@/lib/nieuw-account";
+import { teamKeuze } from "@/lib/team-verzoek";
 import { MyWork } from "./MyWork";
 import { MyWorkSide } from "./Side";
 
@@ -23,7 +25,7 @@ export default async function MyWorkPage() {
   const now = new Date();
   const local = localParts(now);
   const navigation = getSidebar(user);
-  const [{ tasks, finished }, plan, unread, sidebar, recent, updates, departure, jar] = await Promise.all([
+  const [{ tasks, finished }, plan, unread, sidebar, recent, updates, departure, jar, rondleiding] = await Promise.all([
     myWorkOverview(user),
     getDayPlan(user),
     unreadCountCached(user),
@@ -32,7 +34,11 @@ export default async function MyWorkPage() {
     myRecentUpdates(user, 6).catch(() => []),
     pendingReturn(user),
     cookies(),
+    rondleidingVoor(user).catch(() => null),
   ]);
+  // Nog geen team: kiezen kan op één plek, in de rondleiding of anders in de zijkolom bij Teams.
+  const keuze = sidebar.teamSpaces.length ? null : await teamKeuze(user).catch(() => null);
+  const inRondleiding = Boolean(rondleiding && !rondleiding.klaar.includes("bord"));
   const firstTeam = sidebar.teamSpaces[0];
   const teamHref = firstTeam ? `/ruimte/${firstTeam.space.id}` : "/borden";
   return (
@@ -46,8 +52,10 @@ export default async function MyWorkPage() {
       unread={unread}
       firstName={user.name.split(" ")[0]}
       teamHref={teamHref}
+      rondleiding={rondleiding}
+      teamKeuze={inRondleiding ? keuze : null}
       initialOpen={parseMyWorkOpen(jar.get(MY_WORK_OPEN_COOKIE)?.value)}
-      side={<MyWorkSide sidebar={sidebar} recent={recent} updates={updates} now={now} />}
+      side={<MyWorkSide sidebar={sidebar} recent={recent} updates={updates} now={now} keuze={inRondleiding ? null : keuze} beheerder={user.isAdmin} />}
     />
   );
 }

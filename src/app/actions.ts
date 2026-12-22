@@ -50,7 +50,9 @@ export async function logout() {
 export async function acceptPrivacy() {
   const user = await requireUser({ allowWithoutPrivacy: true });
   await db.update(users).set({ privacyAcceptedAt: new Date() }).where(eq(users.id, user.id));
-  redirect("/");
+  // De browser onthoudt dat elk scherm nog naar deze pagina doorstuurde; zonder dit bleef "Begrepen" soms hier staan.
+  revalidatePath("/", "layout");
+  redirect("/mijn-werk");
 }
 
 // --- Pagina's -------------------------------------------------------------------------------

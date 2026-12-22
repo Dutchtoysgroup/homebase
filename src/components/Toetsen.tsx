@@ -147,7 +147,8 @@ export function ToetsenLaag() {
       const toets = toetsVan(e, mac);
       if (!toets) return;
       // Letters, cijfers en tekens zonder Ctrl/Cmd: nooit in een tekstveld of als er een venster met eigen toetsen open is.
-      if (!toets.startsWith("mod+") && isTextField(e.target)) return;
+      // Ook niet in een keuzelijst: daar zoeken letters (en de pijltjes) een keuze op.
+      if (!toets.startsWith("mod+") && (isTextField(e.target) || (e.target as HTMLElement | null)?.closest?.("select"))) return;
       // Ctrl+Z en Ctrl+K hebben al hun eigen luisteraar (UndoLayer, CommandPalette); die laten we met rust.
       if (toets === "mod+z" || toets === "mod+k") return;
       const nu = Date.now();

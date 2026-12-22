@@ -1,5 +1,8 @@
 "use client";
 
+import { Rondleiding } from "@/components/Rondleiding";
+import type { TeamKeuze } from "@/components/TeamKiezer";
+import type { Rondleiding as RondleidingData } from "@/lib/nieuw-account";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronRight, CircleCheck, CornerDownRight, GripVertical, Info, Link2, ListChecks, MoreHorizontal, Pencil, Plus, RotateCcw, Sun, SunDim, Unlink, X } from "lucide-react";
@@ -146,7 +149,7 @@ function WorkRow({ defer, children, ...props }: Omit<React.ComponentPropsWithout
   );
 }
 
-export function MyWork({ departure, initial, initialFinished, initialPlan = null, initialOpen, today, hour = 12, unread, firstName, teamHref = "/borden", side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; initialOpen?: MyWorkOpen; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; side?: ReactNode }) {
+export function MyWork({ departure, initial, initialFinished, initialPlan = null, initialOpen, today, hour = 12, unread, firstName, teamHref = "/borden", rondleiding = null, teamKeuze = null, side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; initialOpen?: MyWorkOpen; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; rondleiding?: RondleidingData | null; teamKeuze?: TeamKeuze | null; side?: ReactNode }) {
   const { items: tasks, edit: setTasks, begin: beginTasks } = useListSnapshot(initial);
   const { items: finished, begin: beginFinished } = useListSnapshot(initialFinished);
   const [finishedError, setFinishedError] = useState(false);
@@ -936,7 +939,10 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
 
       {view !== "open" && <FinishedWork tasks={finishedShown} today={today} byDay={view === "recent"} error={finishedError} onRetry={reloadFinished} empty={view === "today" ? tx("mijnWerk.leegVandaagKlaar") : tx("mijnWerk.leegRecentKlaar")} />}
 
-      {view === "open" && sections.length === 0 && (
+      {/* Een nieuw account ziet hier de rondleiding (batch 6); ieder ander de gewone lege staat. */}
+      {view === "open" && (
+      <Rondleiding data={rondleiding} keuze={teamKeuze} eigenTodo={Boolean(rondleiding) && [...tasks, ...finished].some((x) => x.kind === "todo" && !rondleiding!.gemaakt.includes(x.id))}>
+      {sections.length === 0 && (
         <div className="empty-state">
           <ListChecks aria-hidden />
           {filter === "item" ? tx("mijnWerk.leegFilterItems") : filter === "todo" ? tx("mijnWerk.leegFilterTodos") : tx("mijnWerk.leeg")}
@@ -944,6 +950,8 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             <Link href={teamHref} className="btn small">{tx("mijnWerk.leegKnop")}</Link>
           )}
         </div>
+      )}
+      </Rondleiding>
       )}
 
       {view === "open" && sections.map((s) => {
