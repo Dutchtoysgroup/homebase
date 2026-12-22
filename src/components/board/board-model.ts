@@ -23,6 +23,8 @@ export function deferredTables(groups: string[], rows: Map<string, Row[]>, colla
 }
 
 export const DRAG = "application/x-homebase-item";
+/** Een subitem slepen (#62): naar een ander hoofditem, ook in een andere groep, of tussen de subitems. */
+export const SUB_DRAG = "application/x-homebase-subitem";
 
 /** Hoe er nu op deze kolom gesorteerd wordt (alleen de eerste sortering telt, zoals het pijltje in de kop laat zien). */
 export function sortDir(sorts: Sort[], property: string): Sort["dir"] | null {

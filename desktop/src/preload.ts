@@ -31,10 +31,11 @@ contextBridge.exposeInMainWorld("homebaseDesktop", {
   version: ua?.[1] ?? "",
   platform: process.platform,
   captureKey: (key?: string) => ipcRenderer.invoke("homebase:capture-key", key),
-  // Dezelfde Chromium-zoom als Weergave > Inzoomen. Per site, zonder het inlogvenster mee te schalen.
+  // Dezelfde Chromium-zoom als Weergave > Inzoomen. Per site, zonder het inlogvenster mee te schalen. Vanaf 1.70.1
+  // tot 50% (#63). De web-app onthoudt de gekozen zoom zelf (src/lib/desktop-zoom.ts): de app vergeet hem bij herstarten.
   getZoom: () => Math.round(webFrame.getZoomFactor() * 100),
   setZoom: (percent: number) => {
-    if (Number.isFinite(percent)) webFrame.setZoomFactor(Math.min(200, Math.max(70, Math.round(percent))) / 100);
+    if (Number.isFinite(percent)) webFrame.setZoomFactor(Math.min(200, Math.max(50, Math.round(percent))) / 100);
   },
   getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke("homebase:update-state"),
   checkForUpdates: (): Promise<UpdateState> => ipcRenderer.invoke("homebase:check-updates"),

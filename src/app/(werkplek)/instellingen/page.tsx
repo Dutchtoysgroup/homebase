@@ -75,8 +75,8 @@ export default async function SettingsPage() {
           Een herinnering zet je zelf, met het belletje bij een taak of item (in Notities &amp; taken of in het itempaneel). Hij is alleen
           voor jou. Daarnaast krijg je meldingen bij deadlines van je taken, ook van taken op borden en in gedeelde databases
           waar je bij staat. Mail gaat naar {user.email}. Deadlinemails over items waar jij eigenaar van bent
-          volgen je team; die staan voorlopig uit tot de teamlead ze aanzet. Meldingen die je niet binnen 10 minuten in
-          Homebase ziet, krijg je gebundeld per mail; welke, kies je hieronder. De overzichtsmail staat standaard uit.
+          volgen je team; die staan voorlopig uit tot de teamlead ze aanzet. Mails over nieuwe meldingen en de
+          overzichtsmail staan standaard uit; hieronder zet je ze aan.
         </p>
         <label className="setting">
           <input type="checkbox" name="deadlineReminders" defaultChecked={settings.deadlineReminders} />

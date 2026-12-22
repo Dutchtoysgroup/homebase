@@ -289,7 +289,7 @@ export const TOOLS: Tool[] = [
       notificationMail: z
         .object(Object.fromEntries(["mention", "comment", "assigned", "share", "space", "automation", "change"].map((k) => [k, z.boolean().optional()])) as Record<"mention" | "comment" | "assigned" | "share" | "space" | "automation" | "change", z.ZodOptional<z.ZodBoolean>>)
         .optional()
-        .describe("Meldingen per mail (gebundeld: pas als je ze 10 minuten niet in Homebase zag, hoogstens één mail per kwartier), per soort aan of uit: mention (@), comment (updates en antwoorden), assigned, share, space, automation (standaard aan) en change (wijzigingen op gevolgde pagina's, standaard uit)"),
+        .describe("Meldingen per mail (gebundeld: pas als je ze 10 minuten niet in Homebase zag, hoogstens één mail per kwartier), per soort aan of uit: mention (@), comment (updates en antwoorden), assigned, share, space, automation en change (wijzigingen op gevolgde pagina's). Standaard staat alles uit"),
       labs: z
         .partialRecord(labFlag, z.boolean())
         .optional()

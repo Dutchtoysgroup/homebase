@@ -43,7 +43,7 @@ describe("persoonlijke instellingen", () => {
 
   it("werkt ook via de API", async () => {
     await runTool(liv, "update_settings", { narrowPages: false, updateReminder: "elke" });
-    expect(await runTool(liv, "get_settings", {})).toEqual({ narrowPages: false, updateReminder: "elke", deadlineReminders: true, reminderEmail: false, deadlineMail: "team", digest: "uit", showAssigned: true, theme: "systeem", colorScheme: "groen", notificationMail: { mention: true, comment: true, assigned: true, share: true, space: true, automation: true, change: false }, notificationPush: { mention: true, comment: true, assigned: true, share: true, space: true, automation: true, change: true, reminder: true }, labs: [] });
+    expect(await runTool(liv, "get_settings", {})).toEqual({ narrowPages: false, updateReminder: "elke", deadlineReminders: true, reminderEmail: false, deadlineMail: "team", digest: "uit", showAssigned: true, theme: "systeem", colorScheme: "groen", notificationMail: { mention: false, comment: false, assigned: false, share: false, space: false, automation: false, change: false }, notificationPush: { mention: true, comment: true, assigned: true, share: true, space: true, automation: true, change: true, reminder: true }, labs: [] });
     await expect(runTool(liv, "update_settings", { updateReminder: "wekelijks" })).rejects.toThrow();
   });
 });
