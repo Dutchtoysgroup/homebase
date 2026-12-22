@@ -386,7 +386,8 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
   };
 
   const addRow = useCallback(
-    async (input: { title?: string; props?: Props }, opts: { undo?: UndoTarget } = {}) => {
+    /** `onTemp`: de rij staat er (met zijn tijdelijke id); ook opnieuw na "Opnieuw". Voor een plek of bewerkstand. */
+    async (input: { title?: string; props?: Props }, opts: { undo?: UndoTarget; onTemp?: (temp: string) => void } = {}) => {
       // De stap komt er meteen op (de volgorde klopt dan ook als je intussen iets anders doet); het item zelf pas als
       // de server het heeft gemaakt. Mislukt dat, dan is de stap leeg en slaat Ctrl+Z hem over.
       const batchId = batchFor(opts.undo);
@@ -411,7 +412,10 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         create: true,
         // Zonder verbinding blijft het nieuwe item staan en gaat het mee met de wachtrij (R49).
         queue: { key: `row:new:${newId()}`, label: t("opslaan.toevoegen", { titel: input.title || t("item.naamloos") }) },
-        apply: (temp) => setData((d) => d && withRows(d, [...d.rows, draftRow(temp, d, input)])),
+        apply: (temp) => {
+          setData((d) => d && withRows(d, [...d.rows, draftRow(temp, d, input)]));
+          opts.onTemp?.(temp);
+        },
         send: async () => {
           inFlight.current++;
           try {

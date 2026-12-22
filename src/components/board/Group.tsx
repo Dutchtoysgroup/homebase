@@ -6,8 +6,8 @@ import { Archive, ArrowUp, ArrowDown, Check, ChevronDown, ChevronRight, GripVert
 import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
 import { CommentCount } from "@/components/database/CommentCount";
-import { ItemLink, openItem } from "@/components/ItemPanel";
-import { listNames, missingRequired } from "@/lib/required-fields";
+import { ItemLink } from "@/components/ItemPanel";
+import { missingRequired } from "@/lib/required-fields";
 import { Popover } from "@/components/database/Popover";
 import { undoStep, type DatabaseApi } from "@/components/database/useDatabase";
 import { type RuleTarget } from "./RulesDialog";
@@ -24,8 +24,11 @@ import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, DueSummary, Summary } from "./cells";
 import { placedCounted, usePlacedRows } from "./Placements";
 import { PrivateCells, PrivateCols, PrivateHeaders, PRIVATE_WIDTH, usePrivateCount } from "./PrivateColumns";
-import { useGrid } from "./grid";
+import { KIES_ITEM, useGrid } from "./grid";
 import { AddItemInput, type SimilarItem } from "./AddItemInput";
+import { benoemd, isTeBenoemen, type Toevoegen } from "./nieuw-item";
+import { waardenUit } from "@/lib/bord-invoer";
+import type { UndoTarget } from "@/lib/undo-stack";
 import { useNearViewport } from "@/components/useNearViewport";
 import { tableHeight, useTableWindow } from "./useTableWindow";
 
@@ -61,6 +64,8 @@ interface Shared {
   /** Subitem naar een (ander) hoofditem slepen, ook in een andere groep (#62). */
   onMoveSubitem: (subId: string, parent: Row, beforeId?: string | null) => void;
   onDelete: (row: Row) => void;
+  /** Items toevoegen, met de standaard uit je filter (batch 5). */
+  toevoegen: Toevoegen;
   /** Alle items van het bord, voor de waarschuwing bij mogelijke dubbelen (1.60). */
   similar?: SimilarItem[];
   /** Kolombreedtes (R20): per veld-id, "title" voor de naam. */
@@ -161,6 +166,7 @@ export const Group = memo(function Group({
   onAddSubitem,
   onMoveSubitem,
   onDelete,
+  toevoegen,
   similar,
   widths,
   onResize,
@@ -558,16 +564,10 @@ export const Group = memo(function Group({
                     <AddItemInput
                       placeholder={t("itemnaam.toevoegen", { naam: itemNameOf(schema).name })}
                       label={t("itemnaam.toevoegenAan", { naam: itemNameOf(schema).cap, groep: group.name })}
-                      onAdd={(title) =>
-                        void api.addRow({ title, props: { [groupProp.id]: group.id } }).then((row) => {
-                          const missing = row ? missingRequired(schema, row) : [];
-                          if (row && missing.length)
-                            showToast(t("verplicht.nogInvullen", { velden: listNames(missing.map((c) => c.name)) }), {
-                              action: { label: t("verplicht.invullen"), run: () => openItem(row.id) },
-                            });
-                        })
-                      }
+                      onAdd={(items) => toevoegen.voeg({ prop: groupProp, id: group.id }, items.map((i) => ({ titel: i.titel, props: i.regel && waardenUit(i.regel, toevoegen.kolommen) })))}
                       similar={similar}
+                      leest={toevoegen}
+                      plakken
                     />
                   </td>
                 </tr>
@@ -635,22 +635,34 @@ function ItemNameHeader({ api, schema, editable }: { api: DatabaseApi; schema: D
   );
 }
 
-export function ItemTitle({ row, editable, onRename }: { row: Row; editable: boolean; onRename: (t: string) => void }) {
-  const [editing, setEditing] = useState(false);
+export function ItemTitle({ row, editable, onRename }: { row: Row; editable: boolean; onRename: (t: string, undo?: UndoTarget) => void }) {
+  // Net gemaakt met "+ Nieuw item" (besluit 28): meteen in bewerkstand, met de naam geselecteerd om overheen te typen.
+  const key = stableKey(row.id);
+  const [nieuw, setNieuw] = useState(() => editable && isTeBenoemen(key));
+  const [editing, setEditing] = useState(nieuw);
   if (editing) {
     return (
       <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
         className="cell-input"
         autoFocus
         defaultValue={row.title}
-        aria-label="Naam van het item"
+        aria-label={nieuw ? t("bordInvoer.naam") : "Naam van het item"}
+        onFocus={nieuw ? (e) => e.currentTarget.select() : undefined}
         onBlur={(e) => {
           setEditing(false);
-          if (e.target.value !== row.title) onRename(e.target.value);
+          setNieuw(false);
+          const stap = nieuw ? benoemd(key) : undefined;
+          // Een nieuw item houdt zijn naam als je het veld leeg laat: nooit een naamloze rij.
+          if (e.target.value !== row.title && (!nieuw || e.target.value.trim())) onRename(e.target.value, stap);
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          if (e.key === "Escape") setEditing(false);
+          if (e.key === "Escape" && nieuw) e.currentTarget.value = row.title;
+          if (e.key === "Enter" || (e.key === "Escape" && nieuw)) {
+            const id = row.id;
+            e.currentTarget.blur();
+            // Verder met het toetsenbord: de celfocus op de naam van het nieuwe item.
+            if (nieuw) window.dispatchEvent(new CustomEvent(KIES_ITEM, { detail: { rowId: id } }));
+          } else if (e.key === "Escape") setEditing(false);
         }}
       />
     );
@@ -765,6 +777,7 @@ const ItemRow = memo(
     return (
       <tr
         data-row={r}
+        data-item={row.id}
         aria-rowindex={rowNumber}
         className={[over ? "mb-drop-before" : "", into ? "mb-drop-into" : "", selected ? "is-selected" : ""].filter(Boolean).join(" ") || undefined}
         onDragOver={(e) => {
@@ -818,7 +831,7 @@ const ItemRow = memo(
         <td {...cellProps(r, 0, "mb-title")}>
           <div className="mb-title-wrap">
             <SubitemToggle count={subCount} open={expanded} canAdd={editable} onClick={() => h.current.onExpand(row.id)} />
-            <ItemTitle row={row} editable={editable} onRename={(title) => void h.current.api.updateRow(row.id, { title })} />
+            <ItemTitle row={row} editable={editable} onRename={(title, undo) => void h.current.api.updateRow(row.id, { title }, { undo })} />
           </div>
           <ItemMenu
             row={row}
