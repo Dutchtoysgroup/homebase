@@ -1,27 +1,25 @@
 import { requireUser } from "@/lib/session";
 import { getPageAccess } from "@/lib/access";
 import { t } from "@/lib/teksten";
+import { eenParam, veiligTerug } from "@/lib/veilig-terug";
 import { Capture } from "./Capture";
 
 export const metadata = { title: t("snel.titel") };
 
-const UUID = /^[0-9a-f-]{36}$/i;
-
-/** Alleen een pad binnen Homebase als weg terug, nooit een ander domein ("//…" of "/\\…"). */
-function veiligTerug(terug: string | undefined): string | undefined {
-  return terug && /^\/(?![/\\])/.test(terug) && !terug.startsWith("/vastleggen") ? terug : undefined;
-}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Snel vastleggen. Vanaf een open item (Ctrl+K of T) komt dat item mee als context en gaat Annuleren terug naar waar je
- * was (BO-10): `?item=<id>&terug=/p/…?item=…`. Het item alleen als je het mag zien en het een item is.
+ * was (BO-10): `?item=<id>&terug=/p/…?item=…`. Het item alleen als je het mag zien en het een item is. Het losse
+ * venster van de desktop-app opent `?venster=1` en sluit zichzelf.
  */
-export default async function CapturePage({ searchParams }: { searchParams: Promise<{ item?: string; terug?: string }> }) {
+export default async function CapturePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
   const params = await searchParams;
+  const itemId = eenParam(params.item);
   let item: { id: string; title: string } | undefined;
-  if (params.item && UUID.test(params.item)) {
-    const access = await getPageAccess(user, params.item).catch(() => null);
+  if (itemId && UUID.test(itemId)) {
+    const access = await getPageAccess(user, itemId).catch(() => null);
     const page = access?.page;
     if (page && page.kind === "row" && !page.deletedAt && !access.ancestors.some((a) => a.deletedAt)) item = { id: page.id, title: page.title || "Naamloos" };
   }

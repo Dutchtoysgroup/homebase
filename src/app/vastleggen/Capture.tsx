@@ -8,6 +8,9 @@ import { desktop } from "@/lib/desktop-client";
 import { pastedFiles } from "@/lib/comment-format";
 import { captureAction } from "./actions";
 
+/** Het losse vastlegvenster van de desktop-app (`?venster=1`); dat sluit zichzelf na Annuleren of Bewaren. */
+const inVenster = () => new URLSearchParams(location.search).get("venster") === "1";
+
 /** `item`: het item dat open stond (BO-10), dan staat "Bij een item" al klaar. `terug`: waar Annuleren heen gaat. */
 export function Capture({ item: start, terug }: { item?: { id: string; title: string }; terug?: string } = {}) {
   const [target, setTarget] = useState<"note" | "todo" | "item">(start ? "item" : "note");
@@ -31,7 +34,7 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
   };
   const cancel = () => {
     if (busy || (!saved && (text || file) && !confirm(t("snel.weg")))) return;
-    if (desktop() && location.search === "?venster=1") window.close();
+    if (desktop() && inVenster()) window.close();
     else location.assign(terug ?? "/mijn-werk");
   };
   const save = async () => {
@@ -47,7 +50,7 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
       if (!result.ok) { setMessage(result.error); return; }
       setMessage(result.warning || result.saved || t("snel.klaar"));
       setSaved(result.url);
-      if (!result.warning && desktop() && location.search === "?venster=1") window.close();
+      if (!result.warning && desktop() && inVenster()) window.close();
     } catch { setMessage(t("snel.fout")); }
     finally { setBusy(false); }
   };
