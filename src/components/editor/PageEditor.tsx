@@ -713,6 +713,15 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     [editor],
   );
 
+  // Eén vaste component: anders wordt de balk bij elke keer opslaan opnieuw gemaakt, en valt een open menu erin dicht.
+  const Opmaakbalk = useCallback(() => (
+    <FormattingToolbar>
+      {...getFormattingToolbarItems()}
+      {editable && <ActieInOpmaakbalk key="hb-actie" maak={convertLines} />}
+      <CommentOnSelectionButton key="hb-comment" pageId={pageId} />
+    </FormattingToolbar>
+  ), [editable, convertLines, pageId]);
+
   const someoneEditing = others.filter((o) => o.editing);
   const presence = t(someoneEditing.length === 1 ? "editor.bewerktMee" : "editor.bewerkenMee", {
     namen: someoneEditing.map((o) => o.name).join(", "),
@@ -736,15 +745,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       </div>
       {!compact && live.live > 0 && <PageFilterBar boardIds={live.ids} canAddBoard={editable && live.calendars > 0} onAddBoard={addBoardToCalendars} />}
       <BlockNoteView theme={dark ? "dark" : "light"} editor={editor} editable={editable} slashMenu={false} formattingToolbar={false} sideMenu={!compact} className="editor">
-        <FormattingToolbarController
-          formattingToolbar={() => (
-            <FormattingToolbar>
-              {...getFormattingToolbarItems()}
-              {editable && <ActieInOpmaakbalk key="hb-actie" maak={convertLines} />}
-              <CommentOnSelectionButton key="hb-comment" pageId={pageId} />
-            </FormattingToolbar>
-          )}
-        />
+        <FormattingToolbarController formattingToolbar={Opmaakbalk} />
         <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
         <SuggestionMenuController triggerCharacter="@" getItems={mentionItems} />
         <SuggestionMenuController triggerCharacter="#" getItems={boardItems} />
