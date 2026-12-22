@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
@@ -37,12 +37,23 @@ beforeAll(async () => {
 });
 
 describe("meldingen per mail", () => {
-  it("standaard: alles aan behalve wijzigingen", () => {
-    expect(parseNotificationMail(null)).toEqual({ mention: true, comment: true, assigned: true, share: true, space: true, automation: true, change: false });
-    expect(parseNotificationMail({ mention: false, onzin: true }).mention).toBe(false);
+  it("standaard: alles uit, alleen aan wat je zelf aanzet", () => {
+    expect(parseNotificationMail(null)).toEqual({ mention: false, comment: false, assigned: false, share: false, space: false, automation: false, change: false });
+    expect(parseNotificationMail({ mention: true, onzin: true })).toMatchObject({ mention: true, comment: false });
+  });
+
+  it("zonder eigen keuze komt er geen mail, en de melding blijft ongelezen in de inbox", async () => {
+    const send = vi.fn(async () => {});
+    const id = await melding("mention", pageA, 12);
+    await runNotificationMails(new Date(), { send });
+    expect(send.mock.calls.filter((c) => (c as unknown[])[0] === ann.email)).toHaveLength(0);
+    const [row] = await db.select().from(notifications).where(eq(notifications.id, id));
+    expect(row.readAt).toBeNull();
+    expect(row.mailedAt).not.toBeNull(); // behandeld: later aanzetten geeft geen oude mails
   });
 
   it("pas na 10 minuten ongelezen, gebundeld per pagina, en hoogstens één mail per kwartier", async () => {
+    await setNotificationMail(ann, { mention: true, comment: true });
     const sent: Sent[] = [];
     const send = async (to: string, m: Omit<Sent, "to">) => void sent.push({ to, ...m });
     const nieuw = await melding("mention", pageA, 2); // te vers

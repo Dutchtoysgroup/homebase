@@ -1310,6 +1310,10 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 .theme-settings fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
 .theme-settings legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 .theme-options { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Zoom in de desktop-app (#63): vaste standen en een exact percentage. */
+.zoom-options { align-items: center; }
+.zoom-exact { display: inline-flex; align-items: center; gap: 4px; }
+.zoom-exact input { width: 5.5em; }
 .theme-option { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 12px; border: 1px solid var(--hairline-strong); border-radius: 10px; background: var(--card); font-size: 14px; cursor: pointer; }
 .theme-option:hover { background: var(--secondary); }
 .theme-option:has(input:checked) { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--accent); color: var(--accent-foreground); font-weight: 600; }
@@ -1417,6 +1421,8 @@ body:has(.bulk-bar) .toast-region { bottom: 84px; }
 .bulk-cell { min-height: 34px; border: 1px solid var(--border); border-radius: 8px; display: flex; align-items: center; padding: 0 4px; }
 .bulk-cell > * { flex: 1; }
 .mb-drop-before td { box-shadow: inset 0 2px 0 var(--g); }
+/* Een subitem boven een item (#62): loslaten maakt het een subitem van dat item. */
+.mb-table tr.mb-drop-into td { background: color-mix(in oklch, var(--g, var(--primary)) 14%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--g, var(--primary)) 55%, transparent); }
 
 .mb-title { padding: 0 6px 0 10px !important; }
 .mb-title { display: table-cell; }
@@ -1812,6 +1818,10 @@ a.menu-item { text-decoration: none; }
 .mb-level { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 8px; }
 .mb-sub-delete { opacity: 0; margin-left: auto; }
 .mb-sub-row:hover .mb-sub-delete, .mb-sub-delete:focus-visible { opacity: 1; }
+/* Sleepgreep per subitem: alleen bij de regel waar je boven staat, niet bij alle subitems tegelijk. */
+.mb-table .mb-sub-wrap:hover .mb-sub-grip { opacity: 0; }
+.mb-table .mb-sub-row:hover .mb-sub-grip { opacity: .7; }
+.mb-sub-grip { flex: none; margin-left: -6px; margin-right: 2px; }
 .mb-title-wrap { padding-right: 28px; display: flex; align-items: center; min-width: 0; }
 .mb-title-wrap > .mb-title-inner, .mb-title-wrap > input { flex: 1; min-width: 0; }
 
