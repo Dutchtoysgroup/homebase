@@ -1337,18 +1337,11 @@ const nl = {
   "inboxNul.nul.vandaagGeen": "Niets meer voor vandaag in Mijn werk",
   "inboxNul.hulp.titel": "Sneltoetsen in de Inbox",
   "inboxNul.hulp.muis": "Alles kan ook met de muis: de knoppen bij een regel en het menu ⋯.",
-  "inboxNul.toets.volgende": "Volgende regel",
-  "inboxNul.toets.vorige": "Vorige regel",
   "inboxNul.toets.afhandelen": "Afhandelen (alle meldingen van het item)",
   "inboxNul.toets.later": "Later, met een moment",
   "inboxNul.toets.antwoorden": "Antwoorden in de regel",
   "inboxNul.toets.openen": "Openen in het zijpaneel (Esc brengt je terug)",
-  "inboxNul.toets.uitklappen": "Uitklappen: de losse meldingen",
-  "inboxNul.toets.inklappen": "Inklappen",
-  "inboxNul.toets.eerste": "Eerste regel",
-  "inboxNul.toets.laatste": "Laatste regel",
   "inboxNul.toets.zoeken": "Zoeken in afgehandeld",
-  "inboxNul.toets.ongedaan": "Laatste stap terug",
   "inboxNul.toets.hulp": "Dit overzicht",
   "inboxNul.toets.versturen": "Antwoord versturen en afhandelen",
   "sluiting.titel": "Sluitingsdagen",
@@ -2069,6 +2062,14 @@ const nl = {
   "lijstToetsen.afvinken": "Afvinken",
   "lijstToetsen.afvinkenItem": "Afvinken: de status gaat naar klaar",
   "lijstToetsen.laterKanNiet": "Deze staat al na vandaag. Kies een andere dag met D.",
+
+  // Batch 4S (docs/ux-visie.md 3.3, besluit 48): het Ga-menu en "Sneltoetsen…" in de desktop-app uit het register, en
+  // de toetsen van Inbox naar nul op het register (src/components/inbox/toetsen.ts)
+  "commando.inbox.uitklappen": "Uitklappen: de losse meldingen",
+  "commando.inbox.inklappen": "Inklappen",
+  "commando.inbox.eerste": "Eerste regel",
+  "commando.inbox.laatste": "Laatste regel",
+  "desktopMenu.sneltoetsen": "Sneltoetsen…",
 } as const;
 
 export type TekstKey = keyof typeof nl;

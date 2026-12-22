@@ -10,6 +10,7 @@ import { KeepDesktopZoom } from "@/components/DesktopZoom";
 import { Toaster } from "@/components/Toast";
 import { UndoLayer } from "@/components/UndoLayer";
 import { ToetsenLaag } from "@/components/Toetsen";
+import { DesktopCommandos } from "@/components/DesktopCommandos";
 import { ConnectionBar } from "@/components/ConnectionBar";
 import { FocusEngine } from "@/components/focus/FocusEngine";
 import { idleFocus } from "@/lib/focus";
@@ -66,6 +67,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
       <Toaster />
       <UndoLayer />
       <ToetsenLaag />
+      <DesktopCommandos />
       <ConnectionBar />
       <Suspense fallback={null}><InitialFocus /></Suspense>
       <Sidebar user={user} />

@@ -14,6 +14,7 @@ import { feedState, markRead, newPage, refresh as refreshMeldingen, setBadge, st
 import { createTray, hasTray, updateTray } from "./tray";
 import { initFocus, setFocus } from "./focus";
 import { startBrowserLogin } from "./browser-login";
+import { gaMenu, helpMenu, parseCommands, type DesktopCommand, type FixedEntry } from "./ga-menu";
 
 const HOME = (process.env.HOMEBASE_URL ?? "https://homebase.dashboard-exit.com").replace(/\/+$/, "");
 const HOME_HOST = new URL(HOME).host;
@@ -561,31 +562,83 @@ function nativeEdit(contents: Electron.WebContents, command: "undo" | "redo") {
 
 ipcMain.on("homebase:edit-native", (e, command: unknown) => nativeEdit(e.sender, command === "redo" ? "redo" : "undo"));
 
+// --- Ga-menu en Sneltoetsen… uit het register (batch 4, besluit 48) ---------------------------------
+
+/**
+ * De commando's die de web-app voor het menu meegaf (`homebaseDesktop.setCommands`, src/components/DesktopCommandos.tsx).
+ * Null: een web-app zonder die functie, of nog niets geladen; dan het menu van vroeger. De lijst blijft staan als het
+ * venster even iets anders toont (inlogpagina, offline-scherm); een klik valt daar terug op het pad.
+ */
+let commands: DesktopCommand[] | null = null;
+
+ipcMain.on("homebase:commands", (e, list: unknown) => {
+  // Alleen vanuit Homebase zelf.
+  if (!isHomebase(e.senderFrame?.url ?? "")) return;
+  const next = parseCommands(list);
+  if (!next || JSON.stringify(next) === JSON.stringify(commands)) return;
+  commands = next;
+  buildMenu();
+});
+
+function isHomebase(url: string) {
+  try {
+    return new URL(url).host === HOME_HOST;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Een menu-item uit het register: de web-app voert het uit (voerUit, binnen de pagina navigeren of het ?-overzicht
+ * openen). Ga-items gaan naar het hoofdvenster; iets zonder pad (Sneltoetsen…) naar het Homebase-venster dat focus
+ * heeft. Laadt het venster nog, of staat er geen Homebase in, dan meteen de terugval.
+ */
+function runCommand(c: DesktopCommand) {
+  const focused = BrowserWindow.getFocusedWindow();
+  const target = !c.href && focused && focused !== captureWindow && isHomebase(focused.webContents.getURL()) ? focused : win;
+  if (!target || target.isDestroyed() || target.webContents.isLoading() || !isHomebase(target.webContents.getURL())) return commandFallback(c.id, target);
+  if (target === win) focusWindow();
+  target.webContents.send("homebase:command", c.id);
+}
+
+/** De oude weg: het pad in het hoofdvenster laden (zoals het Ga-menu altijd deed). Sneltoetsen…: het event proberen. */
+function commandFallback(id: string, target: BrowserWindow | null = win) {
+  const c = commands?.find((x) => x.id === id);
+  if (c?.href) return openInApp(c.href);
+  if (id === "hulp.toetsen" && target && !target.isDestroyed() && isHomebase(target.webContents.getURL())) {
+    void target.webContents.executeJavaScript("window.dispatchEvent(new Event('homebase:toetsen'))").catch(() => {});
+  }
+}
+
+ipcMain.on("homebase:command-fallback", (e, id: unknown) => {
+  if (typeof id === "string") commandFallback(id, BrowserWindow.fromWebContents(e.sender));
+});
+
 function buildMenu() {
   const mac = process.platform === "darwin";
   const checkItem: MenuItemConstructorOptions = { label: "Controleren op updates…", click: () => void checkForUpdatesInteractive() };
+  // Het Ga-menu van vroeger. Komt er een lijst uit het register, dan vervangen die regels de onderdelen met hetzelfde
+  // pad (`covers`; "/" stuurt door naar Mijn werk); Snel vastleggen, Nieuwe pagina, Terug en Vooruit blijven.
+  const fixedGa: FixedEntry[] = [
+    { label: "Werkplek", accelerator: "CmdOrCtrl+Shift+H", click: () => openInApp("/"), covers: ["/", "/mijn-werk"] },
+    { label: "Mijn werk", click: () => openInApp("/mijn-werk"), covers: ["/mijn-werk"] },
+    { label: labels["desktop.vastleggen"], click: showCapture },
+    { label: "Notities & taken", accelerator: "CmdOrCtrl+Shift+T", click: () => openInApp("/notities"), covers: ["/notities"] },
+    { label: "Focus", accelerator: "CmdOrCtrl+Shift+F", click: () => openInApp("/focus"), covers: ["/focus"] },
+    { label: "Nieuwe pagina", accelerator: "CmdOrCtrl+Alt+N", click: () => void openNewPage() },
+    "separator",
+    { label: "Terug", accelerator: "CmdOrCtrl+[", click: () => win?.webContents.navigationHistory.goBack() },
+    { label: "Vooruit", accelerator: "CmdOrCtrl+]", click: () => win?.webContents.navigationHistory.goForward() },
+  ];
   const template: MenuItemConstructorOptions[] = [
     ...(mac
       ? [{ label: "Homebase", submenu: [{ role: "about" as const, label: "Over Homebase" }, checkItem, { type: "separator" as const }, { role: "hide" as const, label: "Verberg Homebase" }, { role: "hideOthers" as const, label: "Verberg andere" }, { role: "unhide" as const, label: "Toon alles" }, { type: "separator" as const }, { role: "quit" as const, label: "Stop Homebase" }] }]
       : []),
     { label: "Bewerk", submenu: [editItem("undo"), editItem("redo"), { type: "separator" }, { role: "cut", label: "Knip" }, { role: "copy", label: "Kopieer" }, { role: "paste", label: "Plak" }, { role: "pasteAndMatchStyle", label: "Plak zonder opmaak" }, { role: "selectAll", label: "Alles selecteren" }] },
-    {
-      label: "Ga",
-      submenu: [
-        { label: "Werkplek", accelerator: "CmdOrCtrl+Shift+H", click: () => openInApp("/") },
-        { label: "Mijn werk", click: () => openInApp("/mijn-werk") },
-        { label: labels["desktop.vastleggen"], click: showCapture },
-        { label: "Notities & taken", accelerator: "CmdOrCtrl+Shift+T", click: () => openInApp("/notities") },
-        { label: "Focus", accelerator: "CmdOrCtrl+Shift+F", click: () => openInApp("/focus") },
-        { label: "Nieuwe pagina", accelerator: "CmdOrCtrl+Alt+N", click: () => void openNewPage() },
-        { type: "separator" },
-        { label: "Terug", accelerator: "CmdOrCtrl+[", click: () => win?.webContents.navigationHistory.goBack() },
-        { label: "Vooruit", accelerator: "CmdOrCtrl+]", click: () => win?.webContents.navigationHistory.goForward() },
-      ],
-    },
+    { label: "Ga", submenu: gaMenu(fixedGa, commands, runCommand, mac) },
     { label: "Weergave", submenu: [{ role: "reload", label: "Herladen" }, { role: "forceReload", label: "Helemaal herladen", accelerator: "CmdOrCtrl+Alt+R" }, { type: "separator" }, { role: "resetZoom", label: "Ware grootte" }, { role: "zoomIn", label: "Inzoomen" }, { role: "zoomOut", label: "Uitzoomen" }, { type: "separator" }, { role: "togglefullscreen", label: "Volledig scherm" }, ...(app.isPackaged ? [] : [{ role: "toggleDevTools" as const }])] },
     { label: "Venster", submenu: [{ role: "minimize", label: "Minimaliseer" }, { role: "zoom", label: "Zoom" }, ...(mac ? [{ type: "separator" as const }, { role: "front" as const, label: "Alles naar voren" }] : [{ role: "close" as const, label: "Sluiten" }])] },
-    { label: "Help", submenu: [...(mac ? [] : [checkItem, { type: "separator" as const }]), { label: `Homebase ${app.getVersion()}`, enabled: false }, { label: "Homebase in de browser openen", click: () => openExternal(win?.webContents.getURL() ?? HOME) }] },
+    { label: "Help", submenu: [...helpMenu(commands, runCommand, mac), ...(mac ? [] : [checkItem, { type: "separator" as const }]), { label: `Homebase ${app.getVersion()}`, enabled: false }, { label: "Homebase in de browser openen", click: () => openExternal(win?.webContents.getURL() ?? HOME) }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
