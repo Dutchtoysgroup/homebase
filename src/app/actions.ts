@@ -378,6 +378,32 @@ export async function undoQuickAddMyWork(rowId: string, myDay?: string) {
   return { ok: true as const };
 }
 
+/** Eén regel (Labs): de borden waar je iets op mag zetten en je collega's, voor # en @. */
+export async function regelBronAction() {
+  const user = await requireUser();
+  await (await import("@/lib/labs")).vereisLab(user, "een-regel");
+  return (await import("@/lib/een-regel")).regelBron(user);
+}
+
+/** Eén regel: van deze borden (die jij ziet) die waar een collega ook bij kan. */
+export async function bordenMetAction(persoon: string, borden: string[]): Promise<string[]> {
+  const user = await requireUser();
+  await (await import("@/lib/labs")).vereisLab(user, "een-regel");
+  return (await import("@/lib/een-regel")).bordenMet(user, id.parse(persoon), z.array(z.uuid()).max(500).parse(borden));
+}
+
+/** Eén regel: het item maken. De server controleert het bord, de kolommen en of iedereen erbij kan opnieuw. */
+export async function maakRegelItemAction(input: { boardId: string; title: string; deadline: string | null; people: string[] }) {
+  const user = await requireUser();
+  try {
+    await (await import("@/lib/labs")).vereisLab(user, "een-regel");
+    return { ok: true as const, ...(await (await import("@/lib/een-regel")).maakRegelItem(user, input)) };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
 /** Mijn werk: de naam van een to-do of item aanpassen, direct in de lijst. */
 export async function renameMyWork(pageId: string, title: string) {
   const user = await requireUser();

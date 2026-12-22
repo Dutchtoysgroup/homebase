@@ -13,12 +13,15 @@ export async function captureAction(form: FormData) {
     const letterlijk = form.get("letterlijk");
     const input = captureInput.parse({
       text: form.get("text"), target: form.get("target"), itemId: form.get("itemId") ?? undefined,
+      boardId: form.get("boardId") ?? undefined,
+      assignees: form.getAll("assignees").length ? form.getAll("assignees") : undefined,
       // Wat je in de regel weer gewone tekst maakte (F5), leest de server ook niet.
       literal: typeof letterlijk === "string" ? JSON.parse(letterlijk) : undefined,
     });
     const result = await capture(user, input, file && typeof file !== "string" ? file : undefined);
     const soort = "kind" in result ? result.kind : ("update" as const);
     let saved = t(soort === "update" ? "vastgelegd.update" : "vastgelegd.notitie");
+    if (soort === "item" && "boardTitle" in result) saved = t("eenRegel.gemaakt", { bord: result.boardTitle });
     if (soort === "todo" && "recognized" in result) {
       const { localParts } = await import("@/lib/automation-model");
       const { waarTekst } = await import("@/lib/invoer-tekst");
@@ -36,7 +39,7 @@ export async function captureAction(form: FormData) {
 }
 
 /** Net vastgelegd en toch niet (F5): de notitie, to-do of update weer weg. Je mag alleen weghalen wat je mag verwijderen. */
-export async function undoCaptureAction(id: string, soort: "note" | "todo" | "update") {
+export async function undoCaptureAction(id: string, soort: "note" | "todo" | "update" | "item") {
   const user = await requireUser();
   const wat = z.uuid().parse(id);
   try {

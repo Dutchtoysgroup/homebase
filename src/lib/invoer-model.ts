@@ -73,6 +73,8 @@ export interface Opties {
   zoekers?: Zoeker[];
   /** Stukken die weer tekst zijn. */
   weg?: Weg[];
+  /** Een regel met alleen een bord of persoon houdt zijn chips, ook zonder titel (Eén regel); het veld bewaart dan nog niet. */
+  zonderTitel?: boolean;
 }
 
 /** Wat een regel wordt. */
@@ -404,7 +406,7 @@ export function parseLine(tekst: string, plek: Plek, opties: Opties = {}): Regel
   // Zonder titel is er niets om te bewaren: dan blijft het tekst. Eerst de datum en tijd, dan de rest.
   let titel = zonder(tekst, stukken);
   for (const soorten of [["dag", "tijd", "herhaling"], ["prioriteit"], ["label", "persoon", "bord"]] as Soort[][]) {
-    if (titel) break;
+    if (titel || (opties.zonderTitel && soorten[0] === "label")) break;
     stukken = stukken.filter((s) => !soorten.includes(s.soort));
     titel = zonder(tekst, stukken);
   }

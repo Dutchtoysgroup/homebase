@@ -38,7 +38,7 @@ export type ActionLine = {
 export type ActionResult = { id: string; title: string; kind: "todo" | "item"; databaseId: string; databaseTitle: string };
 
 /** Een database waar je rijen in mag zetten, of null. */
-async function writableDatabase(user: CurrentUser, pageId: string) {
+export async function writableDatabase(user: CurrentUser, pageId: string) {
   try {
     const access = await getPageAccess(user, pageId);
     if (access.page.kind !== "database" || access.page.deletedAt || !can.edit(access.level)) return null;

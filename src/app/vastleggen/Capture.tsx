@@ -23,7 +23,7 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState("");
   const [message, setMessage] = useState("");
-  const [saved, setSaved] = useState<{ url: string; id: string; soort: "note" | "todo" | "update" } | null>(null);
+  const [saved, setSaved] = useState<{ url: string; id: string; soort: "note" | "todo" | "update" | "item" } | null>(null);
   // De eerste regel leest mee (F5): een dag maakt er een to-do van, ook als je Notitie koos. Een update blijft tekst.
   const dag = vandaag();
   const veld = useRef<HTMLTextAreaElement>(null);
