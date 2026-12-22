@@ -8,12 +8,20 @@ import { Menu, X } from "lucide-react";
 import { HomebaseMark } from "./Logo";
 import { NotificationBell } from "./NotificationBell";
 
+/** De onderbalk (Labs) opent en sluit hetzelfde menu. */
+export const MENU_EVENT = "homebase:menu";
+
 /** Op een smal scherm staat de zijbalk achter een menuknop; hij klapt weer dicht zodra je naar een andere pagina gaat. */
 export function MobileNav({ initialUnread }: { initialUnread: number }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
   useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    const klap = () => setOpen((o) => !o);
+    window.addEventListener(MENU_EVENT, klap);
+    return () => window.removeEventListener(MENU_EVENT, klap);
+  }, []);
   useEffect(() => {
     document.body.toggleAttribute("data-nav-open", open);
     return () => document.body.removeAttribute("data-nav-open");

@@ -10,6 +10,8 @@ import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask,
 import { ReturnSummary } from "./ReturnSummary";
 import { DayLandscape } from "./DayLandscape";
 import { ListChoice, ListFilterMenu } from "./TaskLists";
+import { useLab } from "@/components/Labs";
+import { useVegen } from "@/components/useVegen";
 import { DayStartCard, LateMenu, ParkMenu, WalkThrough } from "./DayStart";
 import type { DayStart } from "@/lib/day-proposal";
 import { backSince, dayProposal, isParked, PLANNED_DAY } from "@/lib/day-proposal-model";
@@ -536,6 +538,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   /** Later voor mij: een herinnering, alleen voor jou. Stond er al een, dan vervangt deze hem; dat staat er dan bij. */
   const remindLater = (t: Task, day: string) => {
     const at = `${day}T09:00`;
+    if (t.reminder === at) return showToast(tx("dagstart.laterStaatAl", { dag: formatDay(day, { today, inZin: true }) }));
     const text = tx("dagstart.laterGezet", { titel: titelVan(t), dag: formatDay(day, { today, inZin: true }) });
     return change(t, { reminder: at }, () => setReminderAction(t.id, at), () => setReminderAction(t.id, t.reminder ?? null),
       t.reminder ? `${text} ${tx("dagstart.vervangt", { wanneer: reminderLabel(t.reminder, today).toLowerCase() })}` : text);
@@ -593,6 +596,20 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     });
     reload();
   };
+
+  // Vegen op een telefoon (Labs): rechts klaar, links later. Bij een item op een bord is later alleen voor jou.
+  useVegen(lijstRef, {
+    aan: useLab("mobiel-duim"),
+    rij: "li.mw-row",
+    menu: ":scope > .rij-acties .mw-menu",
+    actie: (rij, richting) => {
+      const taak = tasksRef.current.find((x) => x.id === rij.dataset.row);
+      if (!taak || view !== "open" || taak.id.startsWith(TEMP)) return null;
+      if (richting === "rechts") return taak.canEdit ? { label: tx("vegen.klaar"), run: () => void tryComplete(taak) } : null;
+      if (taak.kind === "item") return { label: tx("vegen.herinner"), run: () => void remindLater(taak, addDays(today, 1)) };
+      return taak.canEdit && (!taak.day || taak.day <= today) ? { label: tx("vegen.morgen"), run: () => void reschedule(taak, addDays(today, 1)) } : null;
+    },
+  });
 
   // --- Takenlijsten: nieuw, naam, kleur en verwijderen, met Ongedaan maken. ---
   const saveList = async (input: { id?: string; name?: string; color?: TaskList["color"] }): Promise<TaskList | null> => {
@@ -944,7 +961,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
               {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
               {!!t.priority && <span className="mw-sign" title={tx("mijnWerk.prioriteitIs", { prioriteit: PRIORITY_NAMES[t.priority].toLowerCase() })}><Flag className={`tt-flag p-${t.priority}`} aria-label={tx("mijnWerk.prioriteitIs", { prioriteit: PRIORITY_NAMES[t.priority].toLowerCase() })} /></span>}
               {t.repeat && <span className="mw-sign" title={tx("notities.herhaalt")}><RepeatIcon aria-hidden /> {repeatLabel(parseRepeat(t.repeat)!, t.day)}</span>}
-              {dayStart?.questions[t.id] && <span className="mw-sign" title={tx("dagstart.wachtUitleg", { naam: dayStart.questions[t.id]!.author })}><MessageCircleQuestion aria-hidden /> {tx("dagstart.wacht")}</span>}
+              {dayStart?.questions[t.id] && <span className="mw-sign mw-wacht" title={tx("dagstart.wachtUitleg", { naam: dayStart.questions[t.id]!.author })}><MessageCircleQuestion aria-hidden /> {tx("dagstart.wacht")}</span>}
               {lab && backSince(t, today) ? <span className="mw-sign"><MoonStar aria-hidden /> {tx("dagstart.terug", { dag: formatDay(backSince(t, today)!, { today, inZin: true }) })}</span>
               : t.reminder && <span className="mw-sign" title={tx("item.herinneringOp", { wanneer: reminderLabel(t.reminder, today) })}><Bell aria-label={tx("notities.herinnering")} /> {reminderLabel(t.reminder, today)}</span>}
               {t.kind === "item" && foldButton(t.id, under.length)}
@@ -1265,7 +1282,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             )}
             {isOpen && (
               <ul className="mw-list">
-                {isPlan && s.count === 0 && <li className={"mw-plan-empty" + (dragging ? " is-drop" : "")}>{tx("mijnDag.leeg")}</li>}
+                {isPlan && s.count === 0 && <li className={"mw-plan-empty" + (dragging ? " is-drop" : "")}><span className="alleen-muis">{tx("mijnDag.leeg")}</span><span className="alleen-touch">{tx("mijnDag.leegMobiel")}</span></li>}
                 {s.items.map((t) => row(t, false, s.under[t.id] ?? [], s.subtasks[t.id], isPlan, !isPlan && !firstRows.has(t.id)))}
                 {isPlan && s.count > 0 && dragging && <li className={"mw-plan-end" + (dropBefore === null ? " mw-drop-before" : "")} aria-hidden />}
                 {s.heads.map((h) => (

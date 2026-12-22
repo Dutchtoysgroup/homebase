@@ -2087,6 +2087,19 @@ const nl = {
   "commando.bord.rij": "Rij selecteren",
   "commando.bord.loslaten": "Cel loslaten, daarna werken T en N",
 
+  // Mobiel (batch 7): de onderbalk en vegen (Labs)
+  "onderbalk.naam": "Snel naar",
+  "onderbalk.mijnWerk": "Mijn werk",
+  "onderbalk.inbox": "Inbox",
+  "onderbalk.vastleggen": "Vastleggen",
+  "onderbalk.notities": "Notities",
+  "onderbalk.menu": "Menu",
+  "vegen.klaar": "Klaar",
+  "vegen.morgen": "Morgen",
+  "vegen.later": "Later",
+  "vegen.herinner": "Later voor mij",
+  "mijnDag.leegMobiel": "Nog niets gepland. Kies bij een taak ⋯ en dan Op Mijn dag zetten.",
+
   // Dagstart (Labs, docs/ux-visie.md 4.2) en alles wat te laat is in één keer (MW-11, voor iedereen)
   "dagstart.titel": "Voorstel voor vandaag",
   "dagstart.overnemen": "Overnemen",
@@ -2121,6 +2134,7 @@ const nl = {
   "dagstart.knopOverslaan": "Overslaan",
   "dagstart.laterUitleg": "Alleen voor jou. Op het bord verandert niets.",
   "dagstart.laterGezet": "Je krijgt {dag} een herinnering bij \"{titel}\". Op het bord verandert niets.",
+  "dagstart.laterStaatAl": "Je krijgt {dag} al een herinnering.",
   "dagstart.vervangt": "Die van {wanneer} vervalt.",
   "dagstart.uitlegTodo": "Dit is je eigen to-do. Alleen jij merkt wat je hier doet.",
   "dagstart.uitlegItem": "Klaar en Deadline veranderen het bord voor het hele team. Mijn dag en Later zijn alleen voor jou.",

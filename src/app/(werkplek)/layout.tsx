@@ -1,3 +1,4 @@
+import type { Viewport } from "next";
 import { cookies } from "next/headers";
 import { Suspense, type CSSProperties } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -29,11 +30,20 @@ import { parseColorScheme, parseTheme } from "@/lib/theme";
 import { Tour } from "@/components/Tour";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
 import { labsVoor } from "@/lib/labs";
+import { Onderbalk } from "@/components/Onderbalk";
+import { unreadCountCached } from "@/lib/notifications";
+import type { LabFlag } from "@/lib/labs-model";
 import { LabsProvider } from "@/components/Labs";
 
 async function InitialFocus() {
   const user = await requireUser();
   return <FocusEngine initial={await idleFocus(user).catch(() => null)} />;
+}
+
+/** Met de onderbalk loopt de pagina door tot de onderrand; de balk houdt zelf ruimte voor de streep van de iPhone. */
+export async function generateViewport(): Promise<Viewport> {
+  const labs = await labsVoor(await requireUser()).catch(() => null);
+  return labs?.has("mobiel-duim") ? { viewportFit: "cover" } : {};
 }
 
 export default async function WerkplekLayout({ children }: { children: React.ReactNode }) {
@@ -48,7 +58,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
   const [fullUser, avatars, labs, sidebar] = await Promise.all([
     getUserCached(user.id),
     avatarVersions().catch(() => ({})),
-    labsVoor(user).catch(() => new Set<never>()),
+    labsVoor(user).catch(() => new Set<LabFlag>()),
     getSidebar(user).catch(() => null),
   ]);
   const updateReminder = parseUpdateReminder(fullUser?.updateReminder);
@@ -83,6 +93,7 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
         <KeepDesktopZoom />
         {children}
       </main>
+      {labs.has("mobiel-duim") && <Onderbalk initialUnread={await unreadCountCached(user).catch(() => 0)} />}
       {!seenTour && <Tour start />}
       <Suspense fallback={null}>
         <ItemPanelHost />

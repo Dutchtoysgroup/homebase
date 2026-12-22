@@ -15,6 +15,8 @@ import { showToast } from "@/components/Toast";
 import { offerUndo } from "@/components/UndoLayer";
 import { Bone } from "@/components/Skeletons";
 import { t, type TekstKey } from "@/lib/teksten";
+import { useLab } from "@/components/Labs";
+import { useVegen } from "@/components/useVegen";
 import { InboxRij, isTerugzetten, regelTitel, type RijActies } from "./InboxRij";
 import { LaterKiezer } from "./LaterKiezer";
 import { ToetsenHulp } from "./ToetsenHulp";
@@ -591,6 +593,21 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
       return concepten.current.get(r.key) ?? "";
     },
   };
+
+  // Vegen op een telefoon (Labs, mobiel-duim): rechts afhandelen, links later. Lang drukken opent het menu ⋯.
+  useVegen(lijstRef, {
+    aan: useLab("mobiel-duim"),
+    rij: ".inul-rij",
+    menu: ".inul-meer",
+    actie: (rij, richting) => {
+      const r = zichtbaar.find((x) => x.key === rij.dataset.key);
+      if (!r) return null;
+      if (richting === "links") return weergave === "done" ? null : { label: t("inboxNul.later"), run: () => acties.later(r, rij.querySelector<HTMLElement>(".inul-meer")) };
+      return isTerugzetten(r, weergave)
+        ? { label: t("inboxNul.terugNaarTeDoen"), run: () => terugNaarTeDoen(r) }
+        : { label: t("inboxNul.afhandelen"), run: () => acties.afhandelen(r) };
+    },
+  });
 
   // --- Toetsen: één handler, buiten tekstvelden ---------------------------------------------------
 

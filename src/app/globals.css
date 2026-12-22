@@ -2892,6 +2892,72 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .mw-sign svg { width: 12px; height: 12px; flex: none; }
 .mw-row .mw-meta > .mw-sign { flex: 0 1 auto; }
 .mw-row .tt-check:is(.p-1, .p-2, .p-3) { opacity: 1; }
+/* Mobiel (batch 7). Tekst per apparaat: slepen en aanwijzen bestaan niet op een touchscherm (MOB-7). */
+.alleen-touch { display: none; }
+@media (pointer: coarse) { .alleen-muis { display: none; } .alleen-touch { display: inline; } .search-link kbd { display: none; } }
+/* Tikdoelen (MOB-1, MOB-2): het raakvlak groeit naar 44px, het uiterlijk niet. Met :where() wint een eigen position
+   altijd. Bordtabellen doen niet mee: daar zou het raakvlak over de buurcel vallen. */
+@media (pointer: coarse) {
+  :where(.btn, .bell, .mobile-bar .brand, .mw-stat, .mw-start-more, .mw-start-small, .mw-late-btn, .mw-start .icon-btn, .toast-link, .toast-icon-btn, .focus-task-btn) { position: relative; }
+  :is(.btn, .bell, .mobile-bar .brand, button.mw-stat, .mw-start-more, .mw-start-small, .mw-late-btn, .mw-start .icon-btn, .toast-link, .toast-icon-btn, .focus-task-btn):not(.mb-table *, .db-table *)::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%);
+  }
+  .mw-section h2 button.mw-late-btn[aria-expanded]::after { background: none; margin: 0; flex: none; }
+  .mw-start-knoppen { row-gap: 18px; }
+}
+/* Vandaag eerst (MOB-4, MW-13): onder elkaar staan Mijn dag en Vandaag bovenaan, dan de updates, dan de rest. */
+@container work (max-width: 880px) {
+  .mw-layout:has(.mw-section) { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .mw-layout:has(.mw-section) > .mw-main-col, .mw-layout:has(.mw-section) > .mw-side { display: contents; }
+  .mw-layout > .mw-main-col > .mw-section { order: 3; }
+  .mw-layout > .mw-main-col > :is(.mw-plan, .mw-today) { order: 1; }
+  .mw-layout > .mw-side > .widget { order: 4; padding: 18px; background: var(--card); border: 1px solid var(--hairline); border-radius: 14px; margin-top: 16px; }
+  .mw-layout > .mw-side > .widget:first-child { order: 2; margin: 0 0 26px; }
+}
+/* De melding op één regel boven de onderrand (MOB-14): de tekst kort zich in, de knop blijft staan. */
+@media (max-width: 760px) {
+  .toast-region { width: calc(100vw - 24px); max-width: 480px; bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .toast { max-width: none; min-height: 44px; }
+  .toast > span { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+}
+/* De onderbalk (Labs, mobiel-duim; besluit 36), alleen op een smal scherm. */
+.onderbalk { display: none; }
+@media (max-width: 760px) {
+  .onderbalk {
+    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; inset: auto 0 0; z-index: 45; padding-bottom: env(safe-area-inset-bottom);
+    background: var(--card); border-top: 1px solid var(--hairline);
+  }
+  .onderbalk > :is(a, button) {
+    display: grid; justify-items: center; align-content: center; gap: 3px; height: 56px; padding: 0; border: 0; background: none; color: var(--muted-foreground);
+    font: inherit; font-size: 11px; font-weight: 550; line-height: 13px; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .onderbalk svg { width: 21px; height: 21px; }
+  .onderbalk > :is([aria-current="page"], [aria-expanded="true"]) { color: var(--accent-foreground); }
+  .onderbalk > :is(a, button):focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; border-radius: 10px; }
+  .onderbalk-icoon { position: relative; display: grid; }
+  .onderbalk-icoon .bell-count { top: -6px; right: auto; left: 12px; box-shadow: 0 0 0 2px var(--card); }
+  .onderbalk-plus > span { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--primary); color: var(--primary-foreground); }
+  .shell:has(> .onderbalk) { padding-bottom: calc(57px + env(safe-area-inset-bottom)); }
+  .shell:has(> .onderbalk) .sidebar { bottom: calc(57px + env(safe-area-inset-bottom)); }
+  .shell:has(> .onderbalk) :is(.toast-region, .bulk-bar) { bottom: calc(69px + env(safe-area-inset-bottom)); }
+  /* Menu staat in de balk; één knop is genoeg. */
+  .shell:has(> .onderbalk) .mobile-bar .menu-btn { display: none; }
+}
+/* Vegen (Labs, mobiel-duim; src/components/useVegen.ts): de regel schuift, de actie komt eronder tevoorschijn. */
+[data-vegen] :is(.mw-list, .inul-rij-binnen) { overflow-x: clip; }
+[data-vegen] :is(.mw-row, .inul-rij) { touch-action: pan-y pinch-zoom; -webkit-touch-callout: none; }
+[data-vegen] :is(.mw-row, .inul-rij) a { -webkit-touch-callout: none; }
+[data-veeg] { transform: translateX(var(--veeg, 0)); }
+[data-veeg][data-veeg-los] { transition: transform 200ms var(--ease-spring); }
+[data-veeg]::after {
+  content: attr(data-veeg-label); position: absolute; top: 0; bottom: 0; width: 100%; display: flex; align-items: center; padding: 0 16px; box-sizing: border-box;
+  font-size: 13.5px; font-weight: 620; white-space: nowrap; background: var(--c-green-bg); color: var(--c-green-fg);
+}
+[data-veeg="rechts"]::after { right: 100%; justify-content: flex-end; }
+[data-veeg="links"]::after { left: 100%; background: var(--c-yellow-bg); color: var(--c-yellow-fg); }
+[data-veeg="rechts"][data-veeg-ver]::after { background: var(--primary); color: var(--primary-foreground); }
+[data-veeg="links"][data-veeg-ver]::after { background: var(--c-yellow-fg); color: var(--c-yellow-bg); }
+@media (prefers-reduced-motion: reduce) { [data-veeg][data-veeg-los] { transition: none; } }
 /* Dagstart (Labs): de kaart met het voorstel en Doorlopen, in de vorm van de andere kaarten op Mijn werk. */
 .mw-start { margin-bottom: 20px; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); box-shadow: var(--shadow-xs); outline: none; }
 .mw-start > header { display: flex; align-items: center; gap: 8px; min-height: 28px; }
@@ -2928,6 +2994,7 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
   .mw-start-list li { flex-direction: column; gap: 1px; }
   .mw-start-list .mw-title { max-width: 100%; }
 }
+.mw-row .mw-meta > .mw-wacht { flex: none; }
 /* Te laat: alles tegelijk, naast de kop van het vak. */
 .mw-section h2:has(.mw-late-btn) { display: flex; align-items: center; gap: 12px; }
 .mw-section h2 .mw-late-btn { display: inline-flex; align-items: center; gap: 4px; flex: none; width: auto; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--muted-foreground); cursor: pointer; }
