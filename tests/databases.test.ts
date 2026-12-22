@@ -29,31 +29,24 @@ beforeAll(async () => {
 
 const privateSpace = async (u: CurrentUser) => (await getSidebar(u)).privateSpace!;
 
-describe("stagiair-werkplek (R10)", () => {
-  it("richt bij de eerste login een werkplek in: Notities (met een takenlijst), projecten, tips en logboek", async () => {
-    const titles = (await privateSpace(liv)).pages.map((p) => p.title);
-    expect(titles).toEqual(expect.arrayContaining(["Mijn werkplek", "Notities", "Afgeronde projecten", "Tips en tricks", "Logboek"]));
-    // Sinds 1.28 geen losse To Do en Kalender en taken meer: die zitten in Notities & taken.
-    expect(titles).not.toContain("To Do");
-    expect(titles).not.toContain("Kalender en taken");
-    const [me] = await db.select({ todo: users.todoPageId, notes: users.notesPageId }).from(users).where(eq(users.id, liv.id));
+describe("neutraal begin van een nieuw account (besluit 39 en 40)", () => {
+  it("zet bij de eerste login alleen Notities klaar, met To-do en Algemeen", async () => {
+    expect((await privateSpace(liv)).pages.map((p) => p.title)).toEqual(["Notities"]);
+    const [me] = await db.select({ todo: users.todoPageId, notes: users.notesPageId, toegewezen: users.showAssigned }).from(users).where(eq(users.id, liv.id));
     expect(me.todo).toBeNull();
     expect(me.notes).toBeTruthy();
+    // Items van borden staan in Mijn werk en niet ook nog in Alles.
+    expect(me.toegewezen).toBe(false);
     const notes = await getDatabase(liv, me.notes!);
     const lists = notes.schema.properties.find((p) => p.name === "Categorie")!.options!;
-    expect(lists[0]).toMatchObject({ name: "Taken", kind: "task" });
+    expect(lists.map((l) => [l.name, l.kind ?? "note"])).toEqual([["To-do", "task"], ["Algemeen", "note"]]);
     expect(notes.schema.views.some((v) => v.type === "ticktick")).toBe(true);
   });
 
   it("doet dat maar één keer", async () => {
     await upsertUserFromLogin({ entraOid: `db-liv-${stamp}`, email: `db-liv-${stamp}@test.local`, name: "Liv" });
     const titles = (await privateSpace(liv)).pages.map((p) => p.title);
-    expect(titles.filter((t) => t === "Mijn werkplek")).toHaveLength(1);
-  });
-
-  it("zet de werkplek bovenaan, zodat je daar na het inloggen begint", async () => {
-    const roots = (await privateSpace(liv)).pages.filter((p) => !p.parentId);
-    expect(roots[0].title).toBe("Mijn werkplek");
+    expect(titles.filter((t) => t === "Notities")).toHaveLength(1);
   });
 });
 

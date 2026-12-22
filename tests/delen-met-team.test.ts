@@ -16,7 +16,8 @@ import {
   upsertUserFromLogin,
   type CurrentUser,
 } from "@/lib/access";
-import { createSharedSpace, setSharedSpaceMember, trashSharedSpace } from "@/lib/spaces";
+import { setSharedSpaceMember, trashSharedSpace } from "@/lib/spaces";
+import { createSharedSpace } from "./team-maken";
 import { createDatabase } from "@/lib/databases";
 import { runTool } from "@/lib/api/tools";
 import { addNote, listNotes } from "@/lib/notes";

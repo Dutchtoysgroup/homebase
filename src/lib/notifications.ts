@@ -10,7 +10,7 @@ import { can } from "./permissions";
  * Meldingen voor het belletje bovenin. Een melding maken mag de actie zelf nooit laten mislukken: fouten worden
  * gelogd en verder genegeerd. Je krijgt nooit een melding van je eigen actie.
  */
-export type NotificationKind = "mention" | "share" | "space" | "assigned" | "automation" | "comment" | "reminder" | "change" | "boardOwner" | "staleBoard";
+export type NotificationKind = "mention" | "share" | "space" | "assigned" | "automation" | "comment" | "reminder" | "change" | "boardOwner" | "staleBoard" | "teamRequest";
 
 const MUTABLE = new Set<NotificationKind>(["mention", "comment", "change", "assigned", "automation"]);
 

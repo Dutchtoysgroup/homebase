@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addComment, editComment, listComments } from "@/lib/comments";
-import { createSharedSpace, setSharedSpaceMember } from "@/lib/spaces";
+import { setSharedSpaceMember } from "@/lib/spaces";
+import { createSharedSpace } from "./team-maken";
 import { saveUpload } from "@/lib/files";
 import { listNotifications } from "@/lib/notifications";
 import { runTool } from "@/lib/api/tools";

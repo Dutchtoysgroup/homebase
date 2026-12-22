@@ -53,7 +53,9 @@ export async function logout() {
 export async function acceptPrivacy() {
   const user = await requireUser({ allowWithoutPrivacy: true });
   await db.update(users).set({ privacyAcceptedAt: new Date() }).where(eq(users.id, user.id));
-  redirect("/");
+  // De browser onthoudt dat elk scherm nog naar deze pagina doorstuurde; zonder dit bleef "Begrepen" soms hier staan.
+  revalidatePath("/", "layout");
+  redirect("/mijn-werk");
 }
 
 // --- Pagina's -------------------------------------------------------------------------------
@@ -1337,6 +1339,55 @@ export async function saveOnboardingAction(form: FormData) {
     items: str(form, "items").split("\n").map((l) => l.trim()).filter(Boolean),
   });
   revalidatePath("/instellingen/beheer");
+}
+
+// --- Nieuwe collega: team kiezen, startpakket en rondleiding (batch 6) --------------------------
+
+/** "Bij welk team hoor je?": altijd voor jezelf (wie je bent, komt uit de sessie). */
+export async function vraagTeamAction(teamId: string) {
+  const user = await requireUser();
+  const r = await commentAction(async () => ({ verzoek: await (await import("@/lib/team-verzoek")).vraagTeam(user, id.parse(teamId)) }));
+  revalidatePath("/mijn-werk");
+  return r;
+}
+
+export async function trekVerzoekInAction() {
+  const user = await requireUser();
+  const r = await commentAction(async () => (await import("@/lib/team-verzoek")).trekVerzoekIn(user));
+  revalidatePath("/mijn-werk");
+  return r;
+}
+
+export async function behandelVerzoekAction(verzoekId: string, akkoord: boolean, toch = false) {
+  const user = await requireUser();
+  const r = await commentAction(async () => (await import("@/lib/team-verzoek")).behandelVerzoek(user, id.parse(verzoekId), z.boolean().parse(akkoord), { toch: z.boolean().parse(toch) }));
+  if (r.ok && !r.al) revalidatePath("/", "layout");
+  return r;
+}
+
+export async function saveStartpakketAction(_prev: { message?: string; error?: string } | null, form: FormData) {
+  const user = await requireUser();
+  const { pakketUitTekst } = await import("@/lib/startpakket-model");
+  const r = await commentAction(async () =>
+    (await import("@/lib/startpakket")).zetStartpakket(user, id.parse(str(form, "teamId")), pakketUitTekst({
+      aan: form.get("aan") === "on", lijsten: str(form, "lijsten"), stappen: str(form, "stappen"), welkomTitel: str(form, "welkomTitel"), welkomTekst: str(form, "welkomTekst"),
+    })),
+  );
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/", "layout");
+  return { message: (await import("@/lib/teksten")).t("startpakket.opgeslagen", { team: r.team }) };
+}
+
+export async function rondleidingStapAction(stap: string) {
+  const user = await requireUser();
+  const { rondleidingStap, RONDLEIDING_STAPPEN } = await import("@/lib/nieuw-account");
+  await rondleidingStap(user, z.enum(RONDLEIDING_STAPPEN).parse(stap));
+}
+
+export async function rondleidingWegAction(weg: boolean) {
+  const user = await requireUser();
+  await (await import("@/lib/nieuw-account")).rondleidingWeg(user, z.boolean().parse(weg));
+  revalidatePath("/mijn-werk");
 }
 
 /** Homebase Labs, beheer: fase en testers van één functie. De beheerderscontrole zit in zetLab. */

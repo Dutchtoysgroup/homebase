@@ -28,6 +28,7 @@ import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, notitieKolommen, notitieLijst, notit
 import { noteFromTemplateAction } from "@/app/actions";
 import { useNotitieZoeken } from "./useNotitieZoeken";
 
+import { meldNotitielijst } from "../../notitielijst";
 import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored, TASK_FIELDS, VIEW_LABELS, Wanted, bytesToB64, isTyping, readStored, useColumnWidths } from "./shared";
 import { NoteEntry, type EntryActions } from "./NoteEntry";
 import { useCommando, useToetsScope } from "@/components/Toetsen";
@@ -165,6 +166,16 @@ export function useNotesController(props: NotesProps) {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [full]);
+
+  // De zijbalk weet welke lijst open staat, en kan meteen wisselen naar Gedeeld (besluit 34).
+  const eigen = full && Boolean(shared);
+  useEffect(() => {
+    if (!eigen) return;
+    return meldNotitielijst(list, (key) => {
+      setList(key);
+      select(null);
+    });
+  }, [eigen, list, select]);
 
   // --- Persoonlijke herinneringen (R8): niet in de rijen, maar per persoon op de server ------------------------
   const [reminders, setReminders] = useState<Record<string, string>>(props.initialReminders?.byId ?? {});

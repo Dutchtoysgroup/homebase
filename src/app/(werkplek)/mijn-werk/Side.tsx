@@ -2,6 +2,7 @@ import { WorkspaceLink } from "@/components/Preload";
 import { ItemLink } from "@/components/ItemPanel";
 import { ArrowRight, Clock, FileText, Kanban, MessageSquare, Plus, Star, Table2, UsersRound } from "lucide-react";
 import { t } from "@/lib/teksten";
+import { TeamKiezer, type TeamKeuze } from "@/components/TeamKiezer";
 import type { getSidebar, recentPages } from "@/lib/access";
 import type { myRecentUpdates } from "@/lib/work";
 
@@ -25,7 +26,7 @@ export function ago(date: Date, now: Date) {
  * De rechterkolom van Mijn werk (V4, sinds 1.53 het enige startscherm): updates op jouw werk, waar je mee bezig was,
  * je favorieten en je teams. Focus en Uren staan hier bewust niet: die blijven op hun eigen scherm.
  */
-export function MyWorkSide({ sidebar, recent, updates, now }: { sidebar: Sidebar; recent: Recent; updates: Updates; now: Date }) {
+export function MyWorkSide({ sidebar, recent, updates, now, keuze, beheerder }: { sidebar: Sidebar; recent: Recent; updates: Updates; now: Date; keuze: TeamKeuze | null; beheerder: boolean }) {
   return (
     <aside className="mw-side" aria-label={t("mijnWerk.zijkolom")}>
       <section className="widget">
@@ -96,7 +97,7 @@ export function MyWorkSide({ sidebar, recent, updates, now }: { sidebar: Sidebar
       <section className="widget">
         <header className="widget-head">
           <h2><UsersRound aria-hidden /> {t("overzicht.ruimtes")}</h2>
-          <WorkspaceLink href="/ruimte/nieuw" className="btn ghost small"><Plus aria-hidden /> {t("overzicht.nieuw")}</WorkspaceLink>
+          {beheerder && <WorkspaceLink href="/ruimte/nieuw" className="btn ghost small"><Plus aria-hidden /> {t("overzicht.nieuw")}</WorkspaceLink>}
         </header>
         {sidebar.teamSpaces.length ? (
           <ul className="widget-list">
@@ -110,9 +111,7 @@ export function MyWorkSide({ sidebar, recent, updates, now }: { sidebar: Sidebar
             ))}
           </ul>
         ) : (
-          <p className="widget-empty">
-            {t("overzicht.geenRuimtes")} <WorkspaceLink href="/ruimte/nieuw" className="btn small">{t("overzicht.geenRuimtesKnop")}</WorkspaceLink>
-          </p>
+          <div className="widget-empty">{keuze ? <TeamKiezer keuze={keuze} /> : t("teamVerzoek.hiernaast")}</div>
         )}
       </section>
     </aside>

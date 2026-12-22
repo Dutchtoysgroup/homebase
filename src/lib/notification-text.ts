@@ -15,6 +15,8 @@ export function notificationHref(n: Pick<NotificationItem, "kind" | "pageId" | "
   // Een item: het bord (of de database), met het item in het paneel (4.5).
   if (n.pageId && n.itemOf) return `/p/${n.itemOf}?item=${n.pageId}`;
   if (n.pageId) return typeof n.details?.commentId === "string" ? `/p/${n.pageId}#reactie-${n.details.commentId}` : `/p/${n.pageId}`;
+  // Een verzoek voor een team: de teampagina als je daar bij kunt (teamlead). Een beheerder beslist in de Inbox.
+  if (n.kind === "teamRequest") return n.details?.lid === true && n.spaceId ? `/ruimte/${n.spaceId}` : n.details?.antwoord ? "/mijn-werk" : "/inbox";
   if (n.kind === "space" && n.spaceId) return `/ruimte/${n.spaceId}`;
   return null;
 }
@@ -62,6 +64,21 @@ export function reminderSentence(n: Pick<NotificationItem, "details">): { voor: 
   return { voor, na, extra: reminderExtra(n.details) };
 }
 
+/** "Sanne wil bij Marketing horen", of voor wie het vroeg: "Nikki heeft je verzoek voor Marketing afgewezen". */
+export function teamVerzoekZin(n: Pick<NotificationItem, "actorName" | "spaceName" | "details">): string {
+  return t(n.details?.antwoord ? "teamVerzoek.meldingAfgewezen" : "teamVerzoek.melding", { naam: n.actorName ?? "Iemand", team: n.spaceName ?? "een team" });
+}
+
+/** Hoe het verzoek afliep, of null zolang er nog iemand over moet beslissen. */
+export function teamVerzoekUitslag(n: Pick<NotificationItem, "details">): string | null {
+  const door = typeof n.details?.doorNaam === "string" ? n.details.doorNaam : "";
+  if (n.details?.antwoord) return t("teamVerzoek.vraagTeamlead");
+  if (n.details?.status === "ingetrokken") return t("teamVerzoek.uitslagIngetrokken");
+  if (n.details?.status === "goedgekeurd") return t("teamVerzoek.isGoedgekeurd", { door });
+  if (n.details?.status === "afgewezen") return t("teamVerzoek.isAfgewezen", { door });
+  return null;
+}
+
 export function notificationText(n: NotificationItem): { title: string; body: string } {
   const who = n.actorName ?? "Iemand";
   const page = n.pageTitle ?? "een pagina waar je niet (meer) bij kunt";
@@ -95,6 +112,8 @@ export function notificationText(n: NotificationItem): { title: string; body: st
       return { title: `${who} maakte je eigenaar van een bord`, body: page };
     case "staleBoard":
       return { title: "Bord archiveren?", body: `${page} is ${String(n.details?.days ?? 90)} dagen niet bijgewerkt` };
+    case "teamRequest":
+      return { title: teamVerzoekZin(n), body: teamVerzoekUitslag(n) ?? t("teamVerzoek.beslis") };
     default:
       return { title: "Nieuwe melding", body: page };
   }
@@ -127,6 +146,8 @@ export function notificationLine(n: NotificationItem): string {
       return `${who} maakte je eigenaar van ${page}`;
     case "staleBoard":
       return `Archiveren? ${page} ligt stil`;
+    case "teamRequest":
+      return teamVerzoekZin(n);
     default:
       return "Nieuwe melding";
   }

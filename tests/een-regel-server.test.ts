@@ -91,7 +91,7 @@ describe("Snel vastleggen en de API", () => {
     expect(r).toMatchObject({ kind: "item", recognized: { day: morgen, priority: null } });
     const row = await rij(r.id);
     expect(row.title).toBe("Banner nakijken !hoog");
-    expect(JSON.stringify(row.content)).toContain("Let op de prijs");
+    expect(JSON.stringify(await runTool(ann, "get_page", { pageId: r.id }))).toContain("Let op de prijs");
     expect((row.props as Props)[kolom.persoon]).toEqual([nikki.id]);
   });
 

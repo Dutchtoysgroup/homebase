@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { GIDS_HOE, MONDAY_WOORDEN, RONDLEIDING } from "@/lib/teksten";
 import { DEFAULT_ONBOARDING } from "@/lib/onboarding";
+import { standaardPakket } from "@/lib/startpakket-model";
 import { templateBlocks, type TemplateName } from "@/components/editor/templates";
 
 /**
@@ -34,6 +35,7 @@ const BRONNEN: [string, string][] = [
   ["desktop/src/teksten.ts", bron("desktop/src/teksten.ts")],
   ["de gids", JSON.stringify([MONDAY_WOORDEN, GIDS_HOE, RONDLEIDING])],
   ["de startchecklist", JSON.stringify(DEFAULT_ONBOARDING)],
+  ["de startpakketten", JSON.stringify(["Marketing", "Stagiairs"].map(standaardPakket))],
   ...TEMPLATES.map((n): [string, string] => [`sjabloon ${n}`, JSON.stringify(templateBlocks(n, { notes: "n", tips: "t", projects: "p", logbook: "l" }))]),
 ];
 
@@ -51,5 +53,29 @@ describe("teksten verwijzen alleen naar schermen die bestaan (F9)", () => {
   it("vangt een verouderde verwijzing ook echt", () => {
     expect(VERBODEN.some(({ patroon }) => patroon.test("In de zijbalk, onder Overzicht"))).toBe(true);
     expect(VERBODEN.some(({ patroon }) => patroon.test("In Monday heette dit My Work."))).toBe(false);
+  });
+
+  it("elke vaste link in de app en in de teksten gaat naar een scherm dat er is (NC-12)", () => {
+    const wortel = path.resolve(import.meta.dirname, "..", "src");
+    const bestanden = readdirSync(wortel, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
+    // Schermen staan in src/app, met of zonder de map (werkplek), en soms onder een deel dat per keer verschilt ([id]).
+    const map = (dir: string, delen: string[]): boolean => {
+      if (!delen.length) return ["page.tsx", "route.ts", "route.tsx"].some((f) => existsSync(path.join(dir, f))) || groepen(dir).some((g) => map(g, []));
+      const [eerste, ...rest] = delen;
+      const vast = path.join(dir, eerste);
+      return (existsSync(vast) && map(vast, rest)) || groepen(dir).some((g) => map(g, delen)) || onder(dir, /^\[/).some((g) => map(g, rest));
+    };
+    const onder = (dir: string, patroon: RegExp) => readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && patroon.test(d.name)).map((d) => path.join(dir, d.name));
+    const groepen = (dir: string) => onder(dir, /^\(/);
+    const bestaat = (href: string) => map(path.join(wortel, "app"), href.split("/").filter(Boolean));
+
+    const links = new Map<string, string>();
+    for (const f of bestanden) {
+      const tekst = readFileSync(path.join(wortel, f), "utf8");
+      for (const m of tekst.matchAll(/href(?:=|: )"(\/[a-z][a-z0-9/-]*)(?:[?#][^"]*)?"/g)) links.set(m[1], f);
+    }
+    expect(links.size).toBeGreaterThan(10);
+    expect([...links].filter(([href]) => !bestaat(href)).map(([href, f]) => `${href} in ${f}`)).toEqual([]);
+    expect(bestaat("/overzicht-van-vroeger")).toBe(false);
   });
 });

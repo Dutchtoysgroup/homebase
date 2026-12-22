@@ -95,8 +95,8 @@ export function actiesHier(heeft: (id: string) => boolean, lijst: readonly Comma
 }
 
 /** De commando's die altijd in Ctrl+K staan (`palet: true`), per groep in de volgorde van het register. */
-export function paletCommandos(lijst: readonly Commando[] = COMMANDOS): Commando[] {
-  return lijst.filter((c) => c.palet && !NIET_IN_PALET.has(c.id));
+export function paletCommandos(lijst: readonly Commando[] = COMMANDOS, beheerder = false): Commando[] {
+  return lijst.filter((c) => c.palet && (!c.beheer || beheerder) && !NIET_IN_PALET.has(c.id));
 }
 
 /**

@@ -152,3 +152,50 @@ export function boardNavFromSidebar(data: {
     shared: data.sharedWithMe,
   });
 }
+
+/**
+ * De boom van één team in de zijbalk per team (besluit 33): eerst de borden in hun mappen, dan de pagina's. Volgorde en
+ * mappen blijven die van de paginaboom. Een pagina met borden erop is de map: die staat er dus één keer, met de borden
+ * bovenaan en zijn subpagina's eronder. Gearchiveerde borden staan er niet in (die staan op Borden), en wat onder een
+ * bord hangt, schuift op naar de pagina erboven.
+ */
+export function teamBoom<T extends NavPage>(pages: T[]): (T & { map?: boolean })[] {
+  const byId = new Map(pages.map((p) => [p.id, p]));
+  const ouder = (p: NavPage): string | null => {
+    const seen = new Set<string>();
+    let parent = p.parentId ? byId.get(p.parentId) : undefined;
+    while (parent && notFolder(parent) && !seen.has(parent.id)) {
+      seen.add(parent.id);
+      parent = parent.parentId ? byId.get(parent.parentId) : undefined;
+    }
+    return parent && !notFolder(parent) ? parent.id : null;
+  };
+  const mappen = new Set<string>();
+  for (const p of pages) {
+    if (!isLeaf(p)) continue;
+    for (let m = ouder(p); m && !mappen.has(m); m = ouder(byId.get(m)!)) mappen.add(m);
+  }
+  const over = pages.filter((p) => isLeaf(p) || !notFolder(p)).map((p) => ({ ...p, parentId: ouder(p), ...(mappen.has(p.id) ? { map: true } : {}) }));
+  const eerst = (p: { id: string }) => isLeaf(byId.get(p.id)!) || mappen.has(p.id);
+  return [...over.filter(eerst), ...over.filter((p) => !eerst(p))];
+}
+
+/** Alleen de borden die bij de zoekterm passen, met de mappen erboven; past een map, dan alles wat erin zit. */
+export function zoekInTeamBoom<T extends NavPage & { map?: boolean }>(boom: T[], query: string): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return boom;
+  const byId = new Map(boom.map((p) => [p.id, p]));
+  const boven = (p: T) => {
+    const uit: T[] = [];
+    for (let m = p.parentId ? byId.get(p.parentId) : undefined; m && !uit.includes(m); m = m.parentId ? byId.get(m.parentId) : undefined) uit.push(m);
+    return uit;
+  };
+  const past = (p: T) => (p.title || "").toLowerCase().includes(q);
+  const houd = new Set<string>();
+  for (const p of boom) {
+    if (!isLeaf(p) || !(past(p) || boven(p).some(past))) continue;
+    houd.add(p.id);
+    for (const m of boven(p)) houd.add(m.id);
+  }
+  return boom.filter((p) => houd.has(p.id));
+}

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { AlertCircle, CheckCheck, Circle, CircleDot, Inbox as InboxIcon, Reply, RotateCcw, Star } from "lucide-react";
 import { addCommentAction, getInboxAction, markNotificationsRead, markNotificationsUnreadAction, setNotificationSavedAction } from "@/app/actions";
 import type { InboxTab, NotificationItem } from "@/lib/notifications";
+import { VerzoekBijMelding } from "./TeamVerzoekKnoppen";
 import { notificationHref } from "@/lib/notification-text";
 import { announceNotificationsRead, onNotificationsRead } from "@/lib/notification-events";
 import { unreadChanged } from "@/lib/unread-client";
@@ -367,6 +368,7 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
                     {n.read ? <Circle aria-hidden /> : <CircleDot aria-hidden />}
                   </button>
                 </span>
+                <VerzoekBijMelding n={n} />
                 {replying === n.id && n.pageId && (
                   <ReplyBox
                     pageId={n.pageId}

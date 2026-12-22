@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { feedback, userActivityDays } from "@/db/schema";
 import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow } from "@/lib/databases";
-import { createSharedSpace } from "@/lib/spaces";
+import { createSharedSpace } from "./team-maken";
 import { forgetRecorded, recordActive, usageStatistics } from "@/lib/usage";
 import { dayInNl, fillWeeks, lastWeeks, usageEnabled } from "@/lib/usage-model";
 import { runTool } from "@/lib/api/tools";

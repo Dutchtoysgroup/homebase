@@ -4,6 +4,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlarmClock, Bookmark, BookmarkX, Check, ChevronRight, Clock, Inbox as InboxIcon, MoreHorizontal, PanelRight, Reply, RotateCcw, Undo2, UserCheck } from "lucide-react";
 import { AvatarFace } from "@/components/Avatar";
+import { VerzoekBijMelding } from "@/components/TeamVerzoekKnoppen";
 import { describe } from "@/components/NotificationText";
 import { notificationLine } from "@/lib/notification-text";
 import { geleden, kortMoment, samenvatting, terugReden, wieTekst, type InboxMelding, type InboxRegel, type InboxWeergave } from "@/lib/inbox-nul-model";
@@ -113,6 +114,8 @@ function InboxRijBasis({
   const kanOpenen = Boolean(r.pageId || r.meldingen[0]?.spaceId);
   const label = [reden, titel, sam, wie, r.bord, weergave === "later" ? momentLang : moment, r.ongelezen ? "" : t("inboxNul.gelezen")].filter(Boolean).join(". ");
 
+  // Een verzoek voor een team: Goedkeuren en Afwijzen staan er altijd bij, ook zonder openklappen.
+  const verzoek = r.meldingen.find((n) => n.kind === "teamRequest");
   const afhandelLabel = terugzetten ? t("inboxNul.terugNaarTeDoen") : t("inboxNul.afhandelen");
 
   return (
@@ -188,6 +191,7 @@ function InboxRijBasis({
             <RijMenu r={r} weergave={weergave} tab={tab} acties={acties} uitgeklapt={uitgeklapt} kanAntwoorden={kanAntwoorden} kanOpenen={kanOpenen} terugzetten={terugzetten} laterAnker={later} />
           </span>
         </div>
+        {verzoek && <div className="inul-verzoek" role="presentation"><VerzoekBijMelding n={verzoek} tab={tab} /></div>}
         {uitgeklapt && <Uitgeklapt r={r} antwoorden={antwoorden} acties={acties} />}
       </div>
     </div>

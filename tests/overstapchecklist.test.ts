@@ -4,7 +4,7 @@ import { createDatabase, getDatabase, saveSchema } from "@/lib/databases";
 import { saveAutomation } from "@/lib/automations";
 import { closeBoardChecklist, getBoardChecklist, setChecklistItem, startBoardChecklist } from "@/lib/board-checklist";
 import { checklistItems, notesFromImport, toggleDone } from "@/lib/board-checklist-model";
-import { createSharedSpace } from "@/lib/spaces";
+import { createSharedSpace } from "./team-maken";
 import { runTool } from "@/lib/api/tools";
 import { newId } from "@/lib/db-model";
 

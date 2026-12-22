@@ -10,6 +10,7 @@ import { notesItems } from "@/lib/notes-model";
 import { notitieLijst, oudeLijstIngang, todoInMijnWerk } from "@/lib/notities-model";
 import { listSnapshot } from "@/lib/list-snapshot";
 import { packBoard } from "@/lib/board-transfer";
+import { nieuwAccount } from "@/lib/nieuw-account";
 import { assignedItems, notesDatabaseFor, sharedNotes, todoItemLinks } from "@/lib/notes";
 import { personalDatabases } from "@/lib/personal";
 import { remindersFor } from "@/lib/reminders";
@@ -76,6 +77,10 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     const elders = vraag && hier ? null : oudeLijstIngang(params.lijst, noteListProperty(data.schema, view)?.options ?? []);
     if (elders) redirect(elders);
   }
+  const prefs = parseNotesPrefs(jar.get(NOTES_COOKIE)?.value, databaseId);
+  // Een nieuw account begint in Postvak In (besluit 40); daarna onthoudt het scherm de lijst die je koos.
+  const lijst = params.lijst && LIST.test(params.lijst) ? (nieuw ? notitieLijst(params.lijst) : params.lijst)
+    : !nieuw && personal && !prefs && !params.notitie && (await nieuwAccount(user.id)) ? "inbox" : null;
   const externalIds = [...assigned, ...shared.items].map((r) => r.id);
   const extraPreviews = {
     ...(todo?.previews ?? {}),
@@ -88,6 +93,8 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     <article className="notes-page">
       <h1 className="sr-only">{t(nieuw ? "notities.naam" : "notities.titel")}</h1>
       <NotesApp
+        // Een link naar een lijst (?lijst=) terwijl Notities al open staat, opent die lijst ook echt.
+        key={`${databaseId}:${params.lijst ?? ""}`}
         databaseId={databaseId}
         initial={packBoard(data)}
         todo={todo && packBoard(todo)}
@@ -101,8 +108,8 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
         itemLinks={itemLinks}
         initialReminders={reminders}
         initialSelected={selected}
-        initialList={params.lijst && LIST.test(params.lijst) ? (nieuw ? notitieLijst(params.lijst) : params.lijst) : null}
-        initialPrefs={parseNotesPrefs(jar.get(NOTES_COOKIE)?.value, databaseId)}
+        initialList={lijst}
+        initialPrefs={prefs}
       />
     </article>
   );

@@ -21,6 +21,9 @@ import { getOnboarding } from "@/lib/onboarding";
 import { closureDays } from "@/lib/schedule";
 import { ClosureDays } from "@/components/ClosureDays";
 import { t } from "@/lib/teksten";
+import { StartpakketForm } from "@/components/StartpakketForm";
+import { alleStartpakketten } from "@/lib/startpakket";
+import { isLeeg } from "@/lib/startpakket-model";
 import { GiveOnboarding } from "@/components/GiveOnboarding";
 import { WorkHandover } from "@/components/WorkHandover";
 import { Activity, ArrowRight, ArrowRightLeft, CalendarOff, Eye, FlaskConical, ListChecks, ScrollText, Trash2, UserCheck, Users, UsersRound } from "lucide-react";
@@ -51,6 +54,10 @@ const ACTIONS: Record<string, string> = {
   "bord.teruggezet": "Zette een bord terug uit het archief",
   "bord.overstap": "Werkte de overstapchecklist van een bord bij",
   "notion.import": "Importeerde uit Notion",
+  "teamverzoek.gevraagd": "Vroeg om bij een team te horen",
+  "teamverzoek.goedgekeurd": "Keurde een verzoek voor een team goed",
+  "teamverzoek.afgewezen": "Wees een verzoek voor een team af",
+  "startpakket.aangepast": "Paste het startpakket van een team aan",
   "startchecklist.aangepast": "Paste de startchecklist aan",
   "startchecklist.uitgedeeld": "Gaf de startchecklist aan iedereen",
   "testgebruiker.gemaakt": "Maakte een testgebruiker",
@@ -75,13 +82,14 @@ export default async function AdminPage() {
       </article>
     );
   }
-  const [{ people, teams, recentLog }, onboarding, closures, usage, testUsers, labs] = await Promise.all([
+  const [{ people, teams, recentLog }, onboarding, closures, usage, testUsers, labs, pakketten] = await Promise.all([
     adminOverview(user),
     getOnboarding(),
     closureDays(),
     usageEnabled() ? usageStatistics(user) : null,
     listTestUsers(user),
     labsOverzicht(user),
+    alleStartpakketten(user),
   ]);
   const names = new Map(people.map((p) => [p.id, p.name]));
   const stats = [
@@ -318,30 +326,43 @@ export default async function AdminPage() {
       <section className="section">
       <h2><ListChecks aria-hidden /> Startchecklist voor nieuwe collega&apos;s</h2>
       <p className="muted">
-        Wie voor het eerst inlogt, krijgt in zijn privé-ruimte een pagina met deze stappen om af te vinken. Aanpassen geldt voor nieuwe
-        collega&apos;s; wie de lijst al heeft, houdt zijn eigen versie.
+        {t("startstappen.uitleg")}
       </p>
       <form action={saveOnboardingAction} className="onboarding-form">
         <label className="row-check">
           <input type="checkbox" name="enabled" defaultChecked={onboarding.enabled} /> Nieuwe collega&apos;s krijgen de checklist
         </label>
         <label>
-          Titel
+          Stappen (één per regel)
+          <textarea name="items" rows={Math.min(14, onboarding.items.length + 2)} defaultValue={onboarding.items.join("\n")} />
+        </label>
+        <p className="muted">{t("startstappen.paginaHulp")}</p>
+        <label>
+          {t("startstappen.paginaTitel")}
           <input name="title" defaultValue={onboarding.title} maxLength={120} required />
         </label>
         <label>
-          Uitleg bovenaan
+          {t("startstappen.paginaUitleg")}
           <input name="intro" defaultValue={onboarding.intro} maxLength={500} />
-        </label>
-        <label>
-          Stappen (één per regel)
-          <textarea name="items" rows={Math.min(14, onboarding.items.length + 2)} defaultValue={onboarding.items.join("\n")} />
         </label>
         <div className="row">
           <SubmitButton className="btn primary">Opslaan</SubmitButton>
           <GiveOnboarding />
         </div>
       </form>
+      </section>
+
+      <section className="section" id="startpakket">
+      <h2><UsersRound aria-hidden /> {t("startpakket.titel")}</h2>
+      <p className="muted">{t("startpakket.beheerUitleg")}</p>
+      {pakketten.map((p) => (
+        <details className="panel" key={p.teamId}>
+          <summary>
+            <b>{p.team}</b> <span className="muted">{!p.pakket.aan ? t("startpakket.uit") : isLeeg(p.pakket) ? t("startpakket.leeg") : t("startpakket.aantal", { lijsten: p.pakket.lijsten.length, stappen: p.pakket.stappen.length })}</span>
+          </summary>
+          <div><StartpakketForm info={p} /></div>
+        </details>
+      ))}
       </section>
 
       <section className="section">

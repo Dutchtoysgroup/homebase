@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { HomebaseMark } from "./Logo";
 import { NotificationBell } from "./NotificationBell";
+import { actiefInBeeld } from "./ActiefInBeeld";
 
 /** De onderbalk (Labs) opent en sluit hetzelfde menu. */
 export const MENU_EVENT = "homebase:menu";
@@ -24,7 +25,18 @@ export function MobileNav({ initialUnread }: { initialUnread: number }) {
   }, []);
   useEffect(() => {
     document.body.toggleAttribute("data-nav-open", open);
-    return () => document.body.removeAttribute("data-nav-open");
+    if (!open) return;
+    actiefInBeeld();
+    // Een link naar het scherm waar je al bent (zoals een andere lijst in Notities) sluit het menu ook.
+    const klik = (e: MouseEvent) => {
+      const a = (e.target as Element).closest?.<HTMLAnchorElement>(".sidebar a[href]");
+      if (a && a.pathname === window.location.pathname) setOpen(false);
+    };
+    document.addEventListener("click", klik);
+    return () => {
+      document.removeEventListener("click", klik);
+      document.body.removeAttribute("data-nav-open");
+    };
   }, [open]);
 
   return (

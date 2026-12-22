@@ -124,7 +124,7 @@ type Board = { id: string; title: string; spaceName: string; favorite: boolean; 
  * tekst en toont wat elk resultaat is (pagina, bord, item, to-do, notitie) met de status. Maakt ook een to-do, een
  * notitie of een item op een bord (plan 4.10). Met pijltjes en Enter te bedienen; Backspace in een leeg veld gaat terug.
  */
-export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
+export function CommandPalette({ known = [], beheerder = false }: { known?: KnownTarget[]; beheerder?: boolean }) {
   const router = useRouter();
   const labs = useLabs();
   const [open, setOpen] = useState(false);
@@ -415,7 +415,7 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
       ...(nieuwOpBord && bevatWoorden(nieuwOpBord.label, q) ? [nieuwOpBord] : []),
     ];
     // De rest van het register, zonder wat al bij "Op dit scherm" staat.
-    const rest = metLabs(paletCommandos(), labs).filter((c) => !hierIds.has(c.id));
+    const rest = metLabs(paletCommandos(undefined, beheerder), labs).filter((c) => !hierIds.has(c.id));
     const recentItems = recent.map((b) => ({ group: "recent" as const, key: `r-${b.id}`, label: b.title || "Naamloos", icon: <Kanban aria-hidden />, href: `/p/${b.id}` }));
 
     if (!q) {
@@ -456,7 +456,7 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
       commandHits: hier.length + commands.length,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- de acties lezen de laatste stand bij het kiezen
-  }, [hits, query, mode, boards, recent, ctx, board, invoer.weg, labs]);
+  }, [hits, query, mode, boards, recent, ctx, board, invoer.weg, labs, beheerder]);
 
   // Komen er treffers van de server bij, dan blijft dezelfde regel gekozen en niet hetzelfde regelnummer (NAV-6).
   // Alleen binnen één keer openen: een nieuwe context (ander scherm) begint weer bovenaan.

@@ -1,6 +1,6 @@
 import { Archive, AlarmClock, AtSign, Crown, MessageSquare, Pencil, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
 import type { NotificationItem } from "@/lib/notifications";
-import { excerpt, reminderSentence, SHARE_LEVELS as LEVELS } from "@/lib/notification-text";
+import { excerpt, reminderSentence, SHARE_LEVELS as LEVELS, teamVerzoekUitslag, teamVerzoekZin } from "@/lib/notification-text";
 
 /** Een melding als zin met opmaak en icoon, voor het belletje en de inbox (de desktop-apps: notification-text.ts). */
 
@@ -37,6 +37,10 @@ export function describe(n: NotificationItem) {
       return { icon: Share2, text: <>{who} deelde {page} met je{n.details?.level ? ` (${LEVELS[String(n.details.level)] ?? n.details.level})` : ""}</> };
     case "space":
       return { icon: UsersRound, text: <>{who} voegde je toe aan de ruimte <b>{n.spaceName ?? "zonder naam"}</b></> };
+    case "teamRequest": {
+      const uitslag = teamVerzoekUitslag(n);
+      return { icon: UsersRound, text: <>{teamVerzoekZin(n)}{uitslag ? <span className="muted">. {uitslag}</span> : null}</> };
+    }
     case "assigned":
       return { icon: UserPlus, text: <>{who} zette je bij {page}</> };
     case "automation":

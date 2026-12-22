@@ -1887,44 +1887,25 @@ export async function rescheduleTask(user: CurrentUser, rowId: string, day: stri
 export { addDays };
 
 // ---------------------------------------------------------------------------------------------
-// Stagiair-werkplek (R10)
+// Een nieuw account
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Richt de privé-ruimte in zoals de huidige stagiair-werkplek in Notion: een startpagina met To Do, kalender en taken,
- * notities, tips en afgeronde projecten. Gebeurt één keer per gebruiker (bij de eerste login).
- * De sjabloonpagina's krijgen hun blokken direct daarna op de server (fillPendingTemplates in src/lib/api/content.ts).
+ * Zet in de privé-ruimte van een nieuw account één ding klaar: Notities, met de lijsten To-do en Algemeen (besluit 39).
+ * Verder niets: je begint in Mijn werk, en lijsten of een welkomstpagina van je team komen uit het startpakket
+ * (src/lib/startpakket.ts). Gebeurt één keer; wie al Notities of een To Do heeft, houdt zijn werkplek zoals hij is.
  */
 export async function provisionWorkspace(user: { id: string }) {
-  // Al ingericht: vóór 1.28 met een To Do, daarna met Notities (die ook taken bevatten).
   const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { todoPageId: true, notesPageId: true } });
   if (me?.todoPageId || me?.notesPageId) return;
   const space = await db.query.spaces.findFirst({ where: and(eq(spaces.kind, "private"), eq(spaces.ownerId, user.id)) });
   if (!space) return;
-
   await db.transaction(async (tx) => {
-    const base = { spaceId: space.id, createdBy: user.id, updatedBy: user.id };
-    const [home] = await tx
+    const [notes] = await tx
       .insert(pages)
-      .values({ ...base, title: "Mijn werkplek", icon: "🏠", position: -1, fullWidth: true })
+      .values({ spaceId: space.id, createdBy: user.id, updatedBy: user.id, title: "Notities", kind: "database", dbSchema: makeDbSchema("notities"), position: 0 })
       .returning({ id: pages.id });
-    const child = async (title: string, values: Partial<typeof pages.$inferInsert>, position: number) =>
-      (await tx.insert(pages).values({ ...base, parentId: home.id, title, position, ...values }).returning({ id: pages.id }))[0].id;
-
-    // Sinds 1.28 één plek voor notities en taken (scherm Notities & taken), in plaats van een losse To Do en
-    // Kalender en taken. De takenlijst "Taken" zit in de Notities.
-    const notesSchema = makeDbSchema("notities");
-    const notes = await child("Notities", { kind: "database", dbSchema: notesSchema }, 1);
-    const projects = await child("Afgeronde projecten", { kind: "database", dbSchema: makeDbSchema("projecten") }, 2);
-    const tips = await child("Tips en tricks", { content: { template: "tips" } }, 3);
-    const logbook = await child("Logboek", { content: { template: "logboek" } }, 4);
-    const notesView = notesSchema.views.find((v) => v.type === "ticktick")?.id ?? "";
-
-    await tx
-      .update(pages)
-      .set({ content: { template: "werkplek", refs: { notes, notesView, projects, tips, logbook } } })
-      .where(eq(pages.id, home.id));
-    await tx.update(users).set({ notesPageId: notes }).where(eq(users.id, user.id));
+    await tx.update(users).set({ notesPageId: notes.id }).where(eq(users.id, user.id));
   });
 }
 

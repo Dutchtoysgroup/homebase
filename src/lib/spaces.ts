@@ -6,10 +6,11 @@ import { auditLog, pages, rowAssignees, spaceMembers, spaces, users } from "@/db
 import { AccessError, getSpaceAccess, type CurrentUser } from "./access";
 import { can, type GrantLevel } from "./permissions";
 import { DEADLINE_MAIL_DAYS } from "./digest-model";
+import { t } from "./teksten";
 
 /**
- * Gedeelde ruimtes (teamruimtes) die iedereen zelf kan maken.
- * Wie een ruimte maakt krijgt volledige toegang en kan collega's toevoegen, hun rechten wijzigen en ze weer
+ * Gedeelde ruimtes: de teams. Alleen een beheerder maakt een team (besluit 21); wie nog geen team heeft, vraagt erom
+ * (src/lib/team-verzoek.ts). Wie een ruimte maakt krijgt volledige toegang en kan collega's toevoegen, hun rechten wijzigen en ze weer
  * verwijderen. Er blijft altijd minstens één lid met volledige toegang, zodat een ruimte nooit onbeheerd raakt.
  * Leden met volledige toegang kunnen de ruimte hernoemen, een icoon geven en naar de prullenbak verplaatsen (met al
  * zijn pagina's); terugzetten kan 30 dagen lang. Beheerders krijgen hier niets extra's: een ruimte waar je niet voor
@@ -26,8 +27,10 @@ function cleanName(name: string) {
   return clean;
 }
 
+/** Een nieuw team. De controle staat hier, zodat het scherm, de serveractie, de API en de MCP dezelfde hebben. */
 export async function createSharedSpace(actor: CurrentUser, name: string) {
   if (!actor.active) throw new AccessError();
+  if (!actor.isAdmin) throw new AccessError(t("teamMaken.alleenBeheer"));
   const clean = cleanName(name);
   const space = await db.transaction(async (tx) => {
     const [s] = await tx.insert(spaces).values({ kind: "team", name: clean }).returning();
@@ -168,8 +171,7 @@ export async function setSharedSpaceMember(actor: CurrentUser, spaceId: string, 
   });
   await log(actor, "teamruimte.lid", { spaceId, subjectUserId: userId, details: { level } });
   if (level !== null && !wasMember) {
-    const { notify } = await import("./notifications");
-    await notify({ userIds: [userId], actor, kind: "space", spaceId, details: { level } });
+    await (await import("./team-verzoek")).naLidWorden(actor, spaceId, userId, level);
   }
 }
 

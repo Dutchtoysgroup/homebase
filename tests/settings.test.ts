@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { alsBestaandAccount } from "./bestaand-account";
 import { upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { getSettings, setSettings } from "@/lib/settings";
 import { runTool } from "@/lib/api/tools";
@@ -10,6 +11,7 @@ let liv: CurrentUser;
 beforeAll(async () => {
   const u = await upsertUserFromLogin({ entraOid: `set-${stamp}`, email: `set-${stamp}@test.local`, name: "Liv" });
   liv = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+  await alsBestaandAccount(u.id);
 });
 
 describe("persoonlijke instellingen", () => {

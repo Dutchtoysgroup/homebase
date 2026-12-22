@@ -41,9 +41,9 @@ async function privateSpaceId(user: CurrentUser) {
 }
 
 describe("privé-ruimte en delen", () => {
-  it("maakt bij de eerste login een privé-ruimte met een welkomstpagina", async () => {
+  it("maakt bij de eerste login een privé-ruimte zonder losse welkomstpagina (besluit 40)", async () => {
     const sidebar = await getSidebar(liv);
-    expect(sidebar.privateSpace?.pages.map((p) => p.title)).toContain("Welkom in je werkplek");
+    expect(sidebar.privateSpace?.pages.map((p) => p.title)).toEqual(["Notities"]);
   });
 
   it("laat een collega niet in andermans privé-pagina, tot die gedeeld wordt (ook subpagina's)", async () => {
@@ -156,7 +156,7 @@ describe("teamruimtes, verplaatsen (R52) en overdragen (R81)", () => {
     // De beheerder die de ruimte maakt, is er zelf lid van (volledige toegang); Liv kan lezen.
     expect(overview.teams.find((t) => t.id === team.id)?.members.map((m) => m.id).sort()).toEqual([beheerder.id, liv.id].sort());
     // Een ruimte waar de beheerder niet in zit, staat niet in het overzicht en is niet te beheren.
-    const { createSharedSpace } = await import("@/lib/spaces");
+    const { createSharedSpace } = await import("./team-maken");
     const dicht = await createSharedSpace(liv, `Dicht ${stamp}`);
     expect((await adminOverview(beheerder)).teams.map((t) => t.id)).not.toContain(dicht.id);
     await expect(setTeamMember(beheerder, dicht.id, beheerder.id, "full")).rejects.toBeInstanceOf(AccessError);

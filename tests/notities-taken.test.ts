@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { alsBestaandAccount } from "./bestaand-account";
 import { AccessError, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createRow, getDatabase } from "@/lib/databases";
 import { dbSchemaSchema } from "@/lib/db-validation";
@@ -418,6 +419,7 @@ describe("notities en taken: server, API en MCP", () => {
     const { createRow, updateRow, myTasks } = await import("@/lib/databases");
     const { setSettings } = await import("@/lib/settings");
     const u = await upsertUserFromLogin({ entraOid: null, email: `nt-een-${stamp}@test.local`, name: "Een" });
+    await alsBestaandAccount(u.id);
     const me: CurrentUser = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
     const today = localParts(new Date()).day;
 
@@ -497,16 +499,16 @@ describe("notities en taken: server, API en MCP", () => {
     const today = localParts(new Date()).day;
     expect(await todoDatabaseFor(me)).toBeNull();
     await runTool(me, "add_task", { title: "Weekplanning maken", day: today });
-    const notes = await listNotes(me, { list: "Taken" });
+    const notes = await listNotes(me, { list: "To-do" });
     const task = notes.notes.find((n) => n.title === "Weekplanning maken")!;
-    expect(task).toMatchObject({ type: "task", list: "Taken", deadline: today, done: false });
+    expect(task).toMatchObject({ type: "task", list: "To-do", deadline: today, done: false });
     const mine = (await runTool(me, "my_tasks", {})) as { id: string; source: string; day: string | null }[];
     expect(mine.find((t) => t.id === task.id)).toMatchObject({ source: "notes", day: today });
     // Een gewone notitie is geen taak.
     const idee = await addNote(me, { title: "Idee", list: "Algemeen" });
     expect(mine.some((t) => t.id === idee.id)).toBe(false);
     await runTool(me, "reschedule_task", { rowId: task.id, day: "2027-01-04" });
-    expect((await listNotes(me, { list: "Taken" })).notes.find((n) => n.id === task.id)?.deadline).toBe("2027-01-04");
+    expect((await listNotes(me, { list: "To-do" })).notes.find((n) => n.id === task.id)?.deadline).toBe("2027-01-04");
     await runTool(me, "complete_task", { rowId: task.id });
     expect((await runTool(me, "my_tasks", {}) as { id: string }[]).some((t) => t.id === task.id)).toBe(false);
     expect((await listNotes(me, { list: "Voltooid" })).notes.map((n) => n.id)).toContain(task.id);
