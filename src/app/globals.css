@@ -4312,3 +4312,5 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mb-add-spiegel { display: none; }
   .mb-add-rij { position: static; margin-left: 0; flex-wrap: wrap; }
 }
+/* Ctrl+K op de telefoon: de ruimtenaam valt weg, maar de dag van je to-do niet; die staat niet meer in de titel. */
+@media (max-width: 600px) { .palette-item .hint.is-dag { display: inline; } }
