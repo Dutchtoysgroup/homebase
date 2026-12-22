@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import Link from "next/link";
 import { ItemPicker } from "@/components/ItemPicker";
 import { t } from "@/lib/teksten";
@@ -10,13 +10,15 @@ import { Chips, ChipsGelezen, useInvoer } from "@/components/Invoerregel";
 import { captureOpties } from "@/lib/capture-model";
 import { vandaag } from "@/lib/datum";
 import { wordtTekst } from "@/lib/invoer-tekst";
+import { EenRegelBalk, EenRegelLijst, useEenRegel, useRegelBron } from "@/components/EenRegel";
+import { bordVan, isEenRegel, zonderPlek } from "@/lib/een-regel-model";
 import { captureAction, undoCaptureAction } from "./actions";
 
 /** Het losse vastlegvenster van de desktop-app (`?venster=1`); dat sluit zichzelf na Annuleren of Bewaren. */
 const inVenster = () => new URLSearchParams(location.search).get("venster") === "1";
 
 /** `item`: het item dat open stond (BO-10), dan staat "Bij een item" al klaar. `terug`: waar Annuleren heen gaat. */
-export function Capture({ item: start, terug }: { item?: { id: string; title: string }; terug?: string } = {}) {
+export function Capture({ item: start, terug, eenRegel = false }: { item?: { id: string; title: string }; terug?: string; /** Labs-flag een-regel: # voor een bord en @ voor een collega. */ eenRegel?: boolean } = {}) {
   const [target, setTarget] = useState<"note" | "todo" | "item">(start ? "item" : "note");
   const [item, setItem] = useState<{ id: string; title: string } | undefined>(start);
   const [text, setText] = useState("");
@@ -27,10 +29,31 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
   // De eerste regel leest mee (F5): een dag maakt er een to-do van, ook als je Notitie koos. Een update blijft tekst.
   const dag = vandaag();
   const veld = useRef<HTMLTextAreaElement>(null);
-  const invoer = useInvoer({ vandaag: dag }, captureOpties(target === "todo" ? "todo" : "note"));
+  const stand = useRegelBron(eenRegel);
+  const { laad } = stand;
+  useEffect(laad, [laad]);
+  const invoer = useInvoer({ vandaag: dag }, stand.opties(captureOpties(target === "todo" ? "todo" : "note")));
   const eerste = text.split("\n")[0]!;
   const { typ } = invoer;
   const type = (value: string) => { setText(value); typ(value.split("\n")[0]!); };
+  // Een keuze uit de lijst bij # of @ komt in de eerste regel; de cursor staat daarna erachter.
+  const naar = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (naar.current === null) return;
+    veld.current?.focus();
+    veld.current?.setSelectionRange(naar.current, naar.current);
+    naar.current = null;
+  }, [text]);
+  const er = useEenRegel({
+    stand, invoer, vandaag: dag, el: () => veld.current,
+    zetTekst: (regel, cursor) => {
+      naar.current = cursor;
+      type(regel + text.slice(eerste.length));
+    },
+  });
+  const regelAan = eenRegel && target !== "item";
+  const plek = regelAan && isEenRegel(er.regel);
+  const bord = plek ? bordVan(er.regel, er.bron) : null;
   // Een notitie zonder dag blijft zoals je hem typt, dus dan ook geen chips.
   const chips = target !== "item" && invoer.regel.stukken.length > 0 && (target === "todo" || invoer.regel.dag !== null);
   const [busy, setBusy] = useState(false);
@@ -51,9 +74,13 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
     else location.assign(terug ?? "/mijn-werk");
   };
   const save = async () => {
-    if (busy || (!text.trim() && !file) || (target === "item" && !item)) return;
+    if (busy || (!text.trim() && !file) || (target === "item" && !item) || (plek && !er.mag())) return;
     const form = new FormData();
-    form.set("text", text);
+    form.set("text", plek ? zonderPlek(eerste, er.regel.stukken) + text.slice(eerste.length) : text);
+    if (bord) {
+      form.set("boardId", bord.id);
+      for (const id of er.regel.personen) form.append("assignees", id);
+    }
     form.set("target", target);
     if (target === "item" && item) form.set("itemId", item.id);
     if (file) form.set("file", file);
@@ -82,6 +109,7 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
     const f = pastedFiles(e.clipboardData)[0];
     if (f && !busy && !saved) { e.preventDefault(); choose(f); }
   }} onKeyDown={e => {
+    if (e.defaultPrevented) return;
     if (e.key === "Escape") cancel();
     // Enter bewaart, Shift+Enter is een nieuwe regel (NT-2). Ctrl/Cmd+Enter bewaart overal, ook buiten het tekstvak.
     const inText = e.target instanceof HTMLTextAreaElement;
@@ -97,23 +125,29 @@ export function Capture({ item: start, terug }: { item?: { id: string; title: st
       </div>
     </> : <fieldset disabled={busy} className="pop-form">
       <div className="hb-capture-line">
-        {(["note", "todo", "item"] as const).map(k => <button key={k} type="button" className={target === k ? "btn primary small" : "btn small"} aria-pressed={target === k}
+        {(["note", "todo", "item"] as const).map(k => <button key={k} type="button" className={target === k && !plek ? "btn primary small" : "btn small"} aria-pressed={target === k && !plek}
           onClick={() => { setTarget(k); setMessage(""); }}>{t(`snel.${k}`)}</button>)}
       </div>
       <textarea ref={veld} className="pop-input" rows={5} autoFocus maxLength={5000} value={text} onChange={e => type(e.target.value)}
+        {...(regelAan ? er.volg : {})}
         onKeyDown={e => {
+          if (regelAan && er.onToets(e)) return;
           // Alleen in de eerste regel staan herkenningen.
-          if (chips && e.currentTarget.selectionEnd <= eerste.length) invoer.backspace(e, eerste);
+          if ((chips || plek) && e.currentTarget.selectionEnd <= eerste.length) invoer.backspace(e, eerste);
         }}
         placeholder={t("snel.plak")} aria-label={t("snel.plak")} aria-describedby="hb-capture-uitleg" />
       {/* De chips liggen over de uitleg heen: niets verspringt. */}
       <div className="hb-capture-hint">
-        <p id="hb-capture-uitleg" className={"muted" + (chips ? " is-weg" : "")}>{t("invoer.vastleggenUitleg")}</p>
-        {chips && <span className="hb-capture-chips">
+        <p id="hb-capture-uitleg" className={"muted" + (chips && !(regelAan && er.wat) ? " is-weg" : "")} hidden={regelAan && Boolean(er.wat)}>{t(regelAan ? "eenRegel.vastleggenUitleg" : "invoer.vastleggenUitleg")}</p>
+        {regelAan && <>
+          <EenRegelLijst er={er} />
+          <EenRegelBalk er={er} invoer={invoer} vandaag={dag} naKlik={() => veld.current?.focus()} zwevend={false} zin={plek || chips || target === "todo" ? undefined : t("eenRegel.notitie")} />
+        </>}
+        {chips && !(regelAan && er.wat) && <span className="hb-capture-chips">
           <Chips invoer={invoer} vandaag={dag} naKlik={() => veld.current?.focus()} />
           <span className="invoer-wordt">{wordtTekst(invoer.regel, dag)}</span>
         </span>}
-        <ChipsGelezen invoer={invoer} vandaag={dag} />
+        {!regelAan && <ChipsGelezen invoer={invoer} vandaag={dag} />}
       </div>
       <div className="hb-capture-line">
         {file ? <>

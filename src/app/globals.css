@@ -4356,3 +4356,22 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* De knop zegt genoeg; zo staat je eerste to-do ook op een telefoon in beeld. */
   .rondleiding li:last-child .muted { display: none; }
 }
+
+/* Eén regel, juiste plek (Labs-flag een-regel; src/components/EenRegel.tsx): de keuzelijst bij # en @ en de zin met waar het komt. */
+.er-lijst {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 31; width: min(420px, 100%); padding: 4px; border: 1px solid var(--hairline); border-radius: 12px;
+  background: var(--card); box-shadow: var(--shadow-lg);
+}
+.er-lijst ul { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
+.er-lijst .hint { display: block; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.palette-group.is-zin { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--foreground); }
+.hb-capture-hint .er-lijst { top: 0; }
+.er-balk { gap: 6px 8px; }
+.er-balk:not(.invoer-onder) { display: flex; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--muted-foreground); }
+.er-zin { min-width: 0; color: var(--foreground); }
+.er-zin.is-fout { padding: 3px 8px; border-radius: 7px; background: var(--warm-soft); }
+.er-knoppen { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.er-knop { gap: 4px; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 500; line-height: 1; }
+.er-knop svg { width: 12px; height: 12px; margin: 0; }
+.er-knop:hover { color: var(--foreground); }
+@media (pointer: coarse) { .er-knop { min-height: 32px; } .er-lijst .palette-item { min-height: 44px; } }

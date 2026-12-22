@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/session";
 import { getPageAccess } from "@/lib/access";
+import { labVoor } from "@/lib/labs";
 import { t } from "@/lib/teksten";
 import { eenParam, veiligTerug } from "@/lib/veilig-terug";
 import { Capture } from "./Capture";
@@ -23,5 +24,5 @@ export default async function CapturePage({ searchParams }: { searchParams: Prom
     const page = access?.page;
     if (page && page.kind === "row" && !page.deletedAt && !access.ancestors.some((a) => a.deletedAt)) item = { id: page.id, title: page.title || "Naamloos" };
   }
-  return <Capture item={item} terug={veiligTerug(params.terug)} />;
+  return <Capture item={item} terug={veiligTerug(params.terug)} eenRegel={await labVoor(user, "een-regel").catch(() => false)} />;
 }

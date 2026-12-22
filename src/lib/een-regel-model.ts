@@ -174,17 +174,19 @@ function past(naam: string, zoek: string): number {
 
 /**
  * De keuzes bij een token. Borden: eerst wat het best past, dan wat je kort geleden opende, je favorieten en het laatst
- * bijgewerkte. `met`: borden waar de genoemde collega bij kan; de rest staat onderaan en zegt waarom.
+ * bijgewerkte. `met`: borden waar de genoemde collega bij kan; `erbij`: collega's die bij het gekozen bord kunnen. De
+ * rest staat onderaan en zegt waarom.
  */
-export function keuzes(token: Token, bron: RegelBron, opties: { recent?: string[]; met?: { ids: ReadonlySet<string>; naam: string } | null; max?: number } = {}): Keuze[] {
-  const { recent = [], met, max = 8 } = opties;
+export function keuzes(token: Token, bron: RegelBron, opties: { recent?: string[]; met?: { ids: ReadonlySet<string>; naam: string } | null; erbij?: ReadonlySet<string> | null; max?: number } = {}): Keuze[] {
+  const { recent = [], met, erbij, max = 8 } = opties;
+  const kan = (id: string) => !erbij || id === bron.ik || erbij.has(id);
   if (token.soort === "persoon")
     return bron.personen
       .map((p) => ({ p, r: past(p.name, token.zoek) }))
       .filter((x) => x.r >= 0)
-      .sort((a, b) => a.r - b.r || Number(b.p.id === bron.ik) - Number(a.p.id === bron.ik) || a.p.name.localeCompare(b.p.name, "nl"))
+      .sort((a, b) => Number(kan(b.p.id)) - Number(kan(a.p.id)) || a.r - b.r || Number(b.p.id === bron.ik) - Number(a.p.id === bron.ik) || a.p.name.localeCompare(b.p.name, "nl"))
       .slice(0, max)
-      .map(({ p }) => ({ soort: "persoon", id: p.id, naam: p.name, hint: p.id === bron.ik ? t("eenRegel.ditBenJij") : p.awayUntil ? t("eenRegel.afwezig") : undefined }));
+      .map(({ p }) => ({ soort: "persoon", id: p.id, naam: p.name, hint: !kan(p.id) ? t("eenRegel.kanNietBijBord") : p.id === bron.ik ? t("eenRegel.ditBenJij") : p.awayUntil ? t("eenRegel.afwezig") : undefined }));
   const plek = (id: string) => (recent.includes(id) ? recent.indexOf(id) : recent.length);
   const buiten = (id: string) => (met && !met.ids.has(id) ? 1 : 0);
   return bron.borden

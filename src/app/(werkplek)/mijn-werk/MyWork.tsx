@@ -9,12 +9,14 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { AlertCircle, Archive, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CornerDownRight, Flag, GripVertical, Info, Link2, List, ListChecks, MessageCircleQuestion, MoonStar, MoreHorizontal, Pencil, Plus, Repeat as RepeatIcon, RotateCcw, Sun, SunDim, Unlink, X } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { useUnreadCount } from "@/lib/unread-client";
-import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, deleteTaskListAction, moveMyWork, remindMyWork, quickAddMyWork, renameMyWork, restoreTaskListAction, saveTaskListAction, setReminderAction, setTodoItem, updateMyWork, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
+import { archiveRowAction, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, deleteTaskListAction, moveMyWork, remindMyWork, quickAddMyWork, maakRegelItemAction, renameMyWork, restoreTaskListAction, saveTaskListAction, setReminderAction, setTodoItem, updateMyWork, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
 import { ReturnSummary } from "./ReturnSummary";
 import { DayLandscape } from "./DayLandscape";
 import { ListChoice, ListFilterMenu } from "./TaskLists";
 import { useLab } from "@/components/Labs";
 import { useVegen } from "@/components/useVegen";
+import { EenRegelBalk, EenRegelLijst, itemOpdracht, useEenRegel, useRegelBron, type EenRegelStand } from "@/components/EenRegel";
+import { bordVan, type RegelBord } from "@/lib/een-regel-model";
 import { DayStartCard, LateMenu, ParkMenu, WalkThrough } from "./DayStart";
 import type { DayStart } from "@/lib/day-proposal";
 import { backSince, dayProposal, isParked, PLANNED_DAY } from "@/lib/day-proposal-model";
@@ -34,7 +36,7 @@ import type { ListSnapshot } from "@/lib/list-snapshot";
 import type { Task } from "@/lib/databases";
 import type { TaskList } from "@/lib/takenlijsten";
 import { formatRepeat, parseRepeat, PRIORITY_NAMES, repeatLabel, type Priority } from "@/lib/notes-model";
-import type { Plek, Regel } from "@/lib/invoer-model";
+import { plakRegels, type Plek, type Regel } from "@/lib/invoer-model";
 import { opdrachtVan, waarTekst } from "@/lib/invoer-tekst";
 import { ChipsOnder, Invoerregel, PlekChip, useInvoerveld, type Terug } from "@/components/Invoerregel";
 import { dagInfo, dayClass, formatDay } from "@/lib/datum";
@@ -104,6 +106,78 @@ function QuickTodo({ add, today }: { add: (regel: Regel, terug: Terug) => void; 
 }
 
 /**
+ * De invoerregel met Eén regel (Labs-flag een-regel): dezelfde regel, waarin je met # een bord en met @ een collega kiest.
+ * Vijf regels plakken wordt een vraag in plaats van één lange to-do.
+ */
+function QuickEenRegel({ add, addItem, addMany, today }: { add: (regel: Regel, terug: Terug) => void; addItem: (regel: Regel, bord: RegelBord, terug: Terug) => void; addMany: (regels: string[]) => void; today: string }) {
+  const plek: Plek = { vandaag: today, mijnDag: true };
+  const stand = useRegelBron(true);
+  const [plak, setPlak] = useState<string[] | null>(null);
+  const er = useRef<EenRegelStand | null>(null);
+  const v = useInvoerveld({
+    plek,
+    opties: stand.opties(),
+    mag: () => er.current?.mag() ?? true,
+    onToets: (e) => {
+      if (er.current?.onToets(e)) return true;
+      if (e.key === "Escape" && plak) {
+        setPlak(null);
+        return true;
+      }
+      return false;
+    },
+    onSubmit: (regel, terug) => {
+      const bord = bordVan(regel, stand.bron);
+      if (bord) addItem(regel, bord, terug);
+      else add(regel, terug);
+    },
+  });
+  const { invoer, veld, focus } = v;
+  const regel = useEenRegel({ stand, invoer, vandaag: today, el: v.el, zetTekst: v.zetTekst });
+  er.current = regel;
+  const opBord = Boolean(regel.bord);
+  return (
+    <form className="mw-add" onSubmit={(e) => { e.preventDefault(); v.verstuur(); }}>
+      <Plus aria-hidden />
+      <PlekChip invoer={invoer} plek={plek} naKlik={focus} uit={opBord} />
+      <input
+        {...veld}
+        {...regel.aria}
+        placeholder={tx("eenRegel.voorbeeld")}
+        aria-label={tx("mijnWerk.nieuw")}
+        onFocus={stand.laad}
+        {...regel.volg}
+        onPaste={(e) => {
+          const p = plakRegels(e.clipboardData.getData("text"));
+          if (!p) return;
+          e.preventDefault();
+          setPlak(p.regels.slice(0, 50));
+        }}
+      />
+      <button type="submit" className="icon-btn" disabled={!invoer.heeftTekst} aria-label={tx("mijnWerk.toevoegen")} title={tx("mijnWerk.toevoegen")}>
+        <ArrowRight aria-hidden />
+      </button>
+      {plak ? (
+        <div className="invoer-onder" role="status">
+          <span>{tx("eenRegel.plakVraag", { n: plak.length })}</span>
+          <button type="button" className="btn small primary" autoFocus onClick={() => { setPlak(null); addMany(plak); focus(); }}>{tx("eenRegel.plakMaak", { n: plak.length })}</button>
+          <button type="button" className="btn small" onClick={() => {
+            const tekst = [invoer.tekst.trim(), ...plak].filter(Boolean).join(" ");
+            setPlak(null);
+            v.zetTekst(tekst, tekst.length);
+          }}>{tx("eenRegel.plakEen")}</button>
+        </div>
+      ) : (
+        <>
+          <EenRegelLijst er={regel} />
+          <EenRegelBalk er={regel} invoer={invoer} vandaag={today} naKlik={focus} />
+        </>
+      )}
+    </form>
+  );
+}
+
+/**
  * Toevoegen binnen een vak (MW-12): een rustige regel onderaan, die de dag van dat vak meegeeft. Na Enter blijf je in
  * het veld voor de volgende; Escape of leeg wegklikken zet de regel terug. Even hoog voor en na de klik.
  */
@@ -150,6 +224,7 @@ function WorkRow({ defer, children, ...props }: Omit<React.ComponentPropsWithout
 }
 
 export function MyWork({ departure, initial, initialFinished, initialPlan = null, initialLists = [], dayStart = null, dayStartState = "open", initialOpen, today, hour = 12, unread, firstName, teamHref = "/borden", rondleiding = null, teamKeuze = null, side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; initialLists?: TaskList[]; dayStart?: DayStart | null; dayStartState?: "open" | "klein" | "weg"; initialOpen?: MyWorkOpen; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; rondleiding?: RondleidingData | null; teamKeuze?: TeamKeuze | null; side?: ReactNode }) {
+  const eenRegel = useLab("een-regel");
   const { items: tasks, edit: setTasks, begin: beginTasks } = useListSnapshot(initial);
   const { items: finished, begin: beginFinished } = useListSnapshot(initialFinished);
   const [finishedError, setFinishedError] = useState(false);
@@ -711,6 +786,60 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
    * op; de server volgt. Zonder datumwoord (en met de chip) komt hij op Mijn dag. Mislukt het, dan verdwijnt de rij
    * weer, komt de tekst terug in het veld en staat er "Niet opgeslagen · Opnieuw".
    */
+  /** Eén regel (Labs): een item op een bord. In Mijn werk zie je het alleen als jij erbij staat; de melding brengt je er altijd heen. */
+  const addItem = async (regel: Regel, bord: RegelBord, terug: Terug) => {
+    const r = await maakRegelItemAction(itemOpdracht(regel, bord)).catch(() => null);
+    if (!r?.ok) {
+      terug.herstel();
+      showToast(r?.error ? `${tx("invoer.nietOpgeslagen")}: ${r.error}` : tx("invoer.nietOpgeslagen"), {
+        error: true,
+        actions: [{ label: tx("invoer.opnieuw"), run: () => { terug.haalWeg(); void addItem(regel, bord, terug); } }],
+      });
+      return;
+    }
+    setFresh(r.id);
+    reload(false);
+    offerUndo(tx("eenRegel.gemaakt", { bord: r.boardTitle }), {
+      label: tx("eenRegel.weggehaald", { titel: r.title }),
+      scope: "mijn-werk",
+      run: async () => {
+        setTasks((cur) => cur.filter((x) => x.id !== r.id));
+        const weg = await undoQuickAddMyWork(r.id);
+        if (!weg.ok) throw new Error(weg.error);
+        reload(false);
+        return { restored: 1, skipped: 0 };
+      },
+    }, { actions: [{ label: tx("invoer.openen"), run: () => openItem(r.id) }] });
+  };
+
+  /** Een geplakte lijst: elke regel een to-do op Mijn dag, letterlijk, en samen één stap om terug te draaien. */
+  const addMany = async (regels: string[]) => {
+    const ids: string[] = [];
+    let gepland = false;
+    for (const titel of regels) {
+      const r = await quickAddMyWork({ titel, deadline: null, prioriteit: null, herhaling: null }, undefined, false, { myDay: today, list: list?.id }).catch(() => null);
+      if (!r?.ok) break;
+      ids.push(r.id);
+      gepland ||= r.planned;
+      if (r.planned) setPlan((p) => ({ day: today, ids: placeInPlan(planIdsFor(p, today), r.id) }));
+    }
+    reload(false);
+    if (!ids.length) return void showToast(tx("invoer.nietOpgeslagen"), { error: true, actions: [{ label: tx("invoer.opnieuw"), run: () => void addMany(regels) }] });
+    const rest = regels.slice(ids.length);
+    offerUndo(rest.length ? tx("eenRegel.plakDeels", { n: ids.length, totaal: regels.length }) : tx("eenRegel.plakGemaakt", { n: ids.length }), {
+      label: tx("eenRegel.plakTerug", { n: ids.length }),
+      scope: "mijn-werk",
+      run: async () => {
+        setTasks((cur) => cur.filter((x) => !ids.includes(x.id)));
+        if (gepland) setPlan((p) => p && { ...p, ids: p.ids.filter((x) => !ids.includes(x)) });
+        const weg = await Promise.all(ids.map((x) => undoQuickAddMyWork(x, today).catch(() => ({ ok: false as const }))));
+        reload(false);
+        const terug = weg.filter((x) => x.ok).length;
+        return { restored: terug, skipped: ids.length - terug };
+      },
+    }, rest.length ? { actions: [{ label: tx("eenRegel.plakRest"), run: () => void addMany(rest) }] } : {});
+  };
+
   const addTodo = async (regel: Regel, terug: Terug, under?: { id: string; title: string }) => {
     const temp = `${TEMP}${++tempSeq.current}`;
     const toPlan = regel.mijnDag && !under;
@@ -1191,7 +1320,9 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       )}
       {view === "open" && (
       <div className="mw-bar">
-        <QuickTodo add={(value, input) => void addTodo(value, input)} today={today} />
+        {eenRegel
+          ? <QuickEenRegel add={(value, input) => void addTodo(value, input)} addItem={(r, b, input) => void addItem(r, b, input)} addMany={(regels) => void addMany(regels)} today={today} />
+          : <QuickTodo add={(value, input) => void addTodo(value, input)} today={today} />}
       </div>
       )}
 

@@ -26,6 +26,8 @@ const LEEG: Stand = { tekst: "", weg: [], plekWeg: false };
 
 export interface Invoer {
   regel: Regel;
+  /** De tekst zoals hij in het veld staat. */
+  tekst: string;
   /** Er staat iets anders dan spaties. */
   heeftTekst: boolean;
   /** Je haalde de standaard van de plek weg ("Mijn dag"). */
@@ -43,7 +45,10 @@ export interface Invoer {
   weg: Weg[];
 }
 
-export function useInvoer(plek: Plek, opties: Opties = {}): Invoer {
+/** Wat de regel leest; een functie als dat van de tekst zelf afhangt (Eén regel: een bord leest andere dingen). */
+export type LeesOpties = Opties | ((tekst: string, weg: Weg[]) => Opties);
+
+export function useInvoer(plek: Plek, opties: LeesOpties = {}): Invoer {
   const [stand, setStand] = useState(LEEG);
   const nu = useRef(LEEG);
   const zet = useCallback((s: Stand) => {
@@ -51,9 +56,10 @@ export function useInvoer(plek: Plek, opties: Opties = {}): Invoer {
     setStand(s);
   }, []);
   const lees = (s: Stand) =>
-    parseLine(s.tekst.trimEnd(), { nu: amsterdam(Date.now()).time, ...plek, ...(s.plekWeg ? { dag: null, mijnDag: false } : {}) }, { ...opties, weg: s.weg });
+    parseLine(s.tekst.trimEnd(), { nu: amsterdam(Date.now()).time, ...plek, ...(s.plekWeg ? { dag: null, mijnDag: false } : {}) }, { ...(typeof opties === "function" ? opties(s.tekst.trimEnd(), s.weg) : opties), weg: s.weg });
   return {
     regel: lees(stand),
+    tekst: stand.tekst,
     heeftTekst: Boolean(stand.tekst.trim()),
     plekWeg: stand.plekWeg,
     weg: stand.weg,
@@ -96,11 +102,15 @@ export interface Terug {
   tekst: string;
 }
 
-export function useInvoerveld({ plek, opties, onSubmit, inputRef }: {
+export function useInvoerveld({ plek, opties, onSubmit, inputRef, mag, onToets }: {
   plek: Plek;
-  opties?: Opties;
+  opties?: LeesOpties;
   onSubmit: (regel: Regel, terug: Terug) => void;
   inputRef?: React.Ref<HTMLInputElement>;
+  /** Mag Enter bewaren? Zo niet, dan blijft de tekst staan (Eén regel: er mist nog een bord). */
+  mag?: () => boolean;
+  /** Toetsen vóór die van het veld zelf, zoals de pijltjes in een keuzelijst. Geeft true als hij is afgehandeld. */
+  onToets?: (e: React.KeyboardEvent<HTMLInputElement>) => boolean;
 }) {
   const invoer = useInvoer(plek, opties);
   const eigen = useRef<HTMLInputElement | null>(null);
@@ -117,7 +127,7 @@ export function useInvoerveld({ plek, opties, onSubmit, inputRef }: {
   }, []);
   const verstuur = () => {
     const el = eigen.current;
-    if (!el || !el.value.trim()) return false;
+    if (!el || !el.value.trim() || (mag && !mag())) return false;
     const { regel, stand } = invoer.neem(el.value);
     el.value = "";
     onSubmit(regel, {
@@ -147,6 +157,17 @@ export function useInvoerveld({ plek, opties, onSubmit, inputRef }: {
       invoer.zet(LEEG);
     },
     focus: () => eigen.current?.focus(),
+    /** Het veld zelf, voor de plek van de cursor. */
+    el: () => eigen.current,
+    /** Tekst in het veld zetten met de cursor op een plek (een keuze uit de lijst bij # en @). */
+    zetTekst: (tekst: string, cursor: number) => {
+      const veld = eigen.current;
+      if (!veld) return;
+      veld.value = tekst;
+      veld.focus();
+      veld.setSelectionRange(cursor, cursor);
+      invoer.typ(tekst);
+    },
     veld: {
       ref,
       autoComplete: "off",
@@ -156,7 +177,7 @@ export function useInvoerveld({ plek, opties, onSubmit, inputRef }: {
       "data-form-type": "other",
       onInput: (e: React.FormEvent<HTMLInputElement>) => invoer.typ(e.currentTarget.value),
       onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
-        if (invoer.backspace(e)) return;
+        if (onToets?.(e) || invoer.backspace(e)) return;
         if (e.key === "Enter" && !e.nativeEvent.isComposing) {
           e.preventDefault();
           verstuur();
@@ -216,9 +237,9 @@ export function ChipsOnder({ invoer, vandaag, id, naKlik }: { invoer: Invoer; va
  * De standaard van de plek als grijze chip voor in de regel: "Mijn dag" of de dag van het vak. Typ je zelf een dag, dan
  * telt hij niet en staat hij er licht bij; zo blijft je tekst op zijn plek.
  */
-export function PlekChip({ invoer, plek, naKlik }: { invoer: Invoer; plek: Plek; naKlik?: () => void }) {
+export function PlekChip({ invoer, plek, naKlik, uit: elders }: { invoer: Invoer; plek: Plek; naKlik?: () => void; uit?: boolean }) {
   if (invoer.plekWeg || (!plek.mijnDag && !plek.dag)) return null;
-  const uit = invoer.regel.stukken.some((s) => s.soort === "dag" || s.soort === "herhaling") || (Boolean(plek.mijnDag) && invoer.regel.tijd !== null);
+  const uit = elders || invoer.regel.stukken.some((s) => s.soort === "dag" || s.soort === "herhaling") || (Boolean(plek.mijnDag) && invoer.regel.tijd !== null);
   const naam = plek.dag ? dagTekst(plek.dag, plek.vandaag) : t("invoer.chipMijnDag");
   return (
     <button type="button" className={"chip c-gray mw-add-chip" + (uit ? " is-uit" : "")} disabled={uit}

@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { Archive, BookOpen, CalendarClock, CircleCheckBig, Clock, CornerDownLeft, Download, FileText, Hourglass, Keyboard, LogOut, TreePalm, Reply, Search, SlidersHorizontal, Sun, Timer, Trash2, Undo2, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
-import { addDatabaseRow, boardsForNewItem, deleteDatabaseRow, logout, quickAddMyWork, quickAddNoteAction, quickSearch, undoQuickAddMyWork } from "@/app/actions";
+import { Archive, BookOpen, CalendarClock, CircleCheckBig, Clock, CornerDownLeft, Download, FileText, Hourglass, Keyboard, LogOut, TreePalm, Reply, Search, SlidersHorizontal, Sun, Timer, Trash2, Undo2, UserRound, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
+import { addDatabaseRow, boardsForNewItem, deleteDatabaseRow, logout, maakRegelItemAction, quickAddMyWork, quickAddNoteAction, quickSearch, undoQuickAddMyWork } from "@/app/actions";
 import { closeItem, openItem } from "./ItemPanel";
 import { showToast } from "@/components/Toast";
 import { useLabs } from "@/components/Labs";
@@ -13,6 +13,8 @@ import { opdrachtVan, waarTekst, wordtTekst } from "@/lib/invoer-tekst";
 import { amsterdam } from "@/lib/datum";
 import { Chips, ChipsGelezen, useInvoer } from "./Invoerregel";
 import { offerUndo } from "./UndoLayer";
+import { itemOpdracht, useEenRegel, useRegelBron } from "./EenRegel";
+import { isEenRegel, type RegelBord } from "@/lib/een-regel-model";
 import { opslaan } from "./opslaan";
 import { isNetworkError } from "@/lib/sync-queue";
 import { recentBoards, type RecentBoard } from "@/lib/recent-boards";
@@ -33,7 +35,7 @@ interface Item {
   /** De sneltoets uit het register, rechts als <kbd> (F4: je leert de toets waar je de actie vindt). */
   keys?: string;
   /** Kopje in de lijst. */
-  group?: "results" | "goto" | "make" | "boards" | "recent" | "hier" | "hulp";
+  group?: "results" | "goto" | "make" | "boards" | "recent" | "hier" | "hulp" | "regelBord" | "regelPersoon" | "regelWelk" | "regelFout" | "regelZin";
 }
 
 type HitType = "page" | "board" | "database" | "item" | "subitem" | "todo" | "note" | "team";
@@ -143,7 +145,23 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
   const inputRef = useRef<HTMLInputElement>(null);
   // "To-do maken" leest dezelfde gewone taal als Mijn werk (F5), met chips in de stand "Nieuwe to-do".
   const { day: vandaag, time: nuTijd } = amsterdam(Date.now());
-  const invoer = useInvoer({ vandaag, mijnDag: true });
+  // Eén regel (Labs): # voor een bord en @ voor een collega, in de zoekstand en bij "Nieuwe to-do".
+  const eenRegel = labs.has("een-regel");
+  const stand = useRegelBron(eenRegel);
+  const invoer = useInvoer({ vandaag, mijnDag: true }, stand.opties());
+  const er = useEenRegel({
+    stand, invoer, vandaag,
+    el: () => inputRef.current,
+    zetTekst: (tekst, cursor) => {
+      setQuery(tekst);
+      invoer.typ(tekst);
+      setActive(0);
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        inputRef.current?.setSelectionRange(cursor, cursor);
+      });
+    },
+  });
   const leesTodo = (text: string) => parseLine(text, { vandaag, nu: nuTijd, mijnDag: true } satisfies Plek);
   // Vastgelegd vóór het palet de focus neemt: waar je stond, en wat je daar kon.
   const van = useRef<{ focus: HTMLElement | null; hier: Commando[] }>({ focus: null, hier: [] });
@@ -191,6 +209,8 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
       setServer({ q: "", hits: [] });
       setActive(0);
       setMode({ kind: "search" });
+      invoer.zet({ tekst: "", weg: [], plekWeg: false });
+      stand.laad();
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
@@ -328,6 +348,24 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
     });
   };
 
+  /** Eén regel (Labs): het item staat op het bord; de melding brengt je er met Openen heen. */
+  const addRegelItem = (regel: Regel, bord: RegelBord) => {
+    setOpen(false);
+    const tekst = t("eenRegel.gemaakt", { bord: bord.title });
+    void opslaan({
+      create: true,
+      apply: (temp) => showToast(tekst, { action: { label: t("invoer.openen"), run: () => openItem(temp) } }),
+      send: () => maakRegelItemAction(itemOpdracht(regel, bord)),
+      failure: (r) => !r.ok && r.error,
+      idOf: (r) => (r.ok ? r.id : ""),
+      commit: (r) => {
+        announceRowsChanged();
+        if (r.ok) terugkoppeling(tekst, r.title, r.id, () => undoQuickAddMyWork(r.id), true);
+      },
+      revert: () => {},
+    });
+  };
+
   const addItem = (board: { id: string; title: string }, text: string) => {
     if (!text.trim()) return;
     setOpen(false);
@@ -384,6 +422,23 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
     const q = query.trim();
     const ql = q.toLowerCase();
     const only = (list: Item[]) => ({ items: list, statusAt: -1, commandHits: 0 });
+    if (eenRegel && (mode.kind === "todo" || mode.kind === "search")) {
+      if (er.open && !er.klaar)
+        return only(er.lijst.map((k) => ({
+          key: `k-${k.id}`, group: k.soort === "bord" ? "regelBord" as const : "regelPersoon" as const, label: k.naam, hint: k.hint,
+          icon: k.soort === "bord" ? <Kanban aria-hidden /> : <UserRound aria-hidden />, run: () => er.kies(k),
+        })));
+      if (er.wat && isEenRegel(er.regel)) {
+        const { wat, bord, regel } = er;
+        if (wat.mist === "bord") return only([
+          ...er.voorstel.map((k) => ({ key: `k-${k.id}`, group: "regelWelk" as const, label: k.naam, hint: k.hint, icon: <Kanban aria-hidden />, run: () => er.zetBord(k) })),
+          { key: "k-ander", group: "regelWelk" as const, label: t("eenRegel.anderBord"), icon: <Kanban aria-hidden />, run: () => er.zetTeken("#") },
+        ]);
+        if (wat.mist === "titel") return only([]);
+        if (wat.mist) return only([{ key: "k-ander", group: "regelFout" as const, label: t("eenRegel.anderBord"), icon: <Kanban aria-hidden />, run: () => er.zetTeken("#") }]);
+        return only([{ key: "a-regel", group: "regelZin" as const, label: bord ? t("eenRegel.maakItem", { titel: regel.titel }) : t("palet.todoMaken", { titel: regel.titel }), icon: bord ? <SquareCheck aria-hidden /> : <CircleCheckBig aria-hidden />, run: () => (bord ? addRegelItem(regel, bord) : addTodo(regel)) }]);
+      }
+    }
     if (mode.kind === "todo") return only(q ? [{ key: "a-todo", label: t("palet.todoMaken", { titel: invoer.regel.titel }), hint: todoHint(invoer.regel), icon: <CircleCheckBig aria-hidden />, run: () => addTodo(invoer.regel) }] : []);
     if (mode.kind === "note") return only(q ? [{ key: "a-note", label: t("palet.notitieMaken", { titel: q }), icon: <StickyNote aria-hidden />, run: () => void addNote(q) }] : []);
     if (mode.kind === "item") return only(q ? [{ key: "a-item", label: t("palet.itemMaken", { titel: q, bord: mode.board.title }), icon: <SquareCheck aria-hidden />, run: () => void addItem(mode.board, q) }] : []);
@@ -450,13 +505,17 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
       { key: "a-item", label: t("palet.itemOpMet", { titel: q }), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: q }) },
     ].map((a) => ({ ...a, group: "make" as const }));
     const found = hits.map((h) => ({ ...h, group: "results" as const }));
+    // Eén regel (Labs): past er niets bij wat je typte en is het een hele zin of staat er een dag in, dan maakt Enter er
+    // een to-do van in plaats van een zoekopdracht.
+    if (eenRegel && !hier.length && !found.length && !commands.length && (todo.stukken.length > 0 || q.split(/\s+/).length >= 3))
+      return { items: [...make, ...(all ? [all] : [])], statusAt: -1, commandHits: 1 };
     return {
       items: [...hier, ...found, ...commands, ...(all ? [all] : []), ...make],
       statusAt: hier.length,
       commandHits: hier.length + commands.length,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- de acties lezen de laatste stand bij het kiezen
-  }, [hits, query, mode, boards, recent, ctx, board, invoer.weg, labs, beheerder]);
+  }, [hits, query, mode, boards, recent, ctx, board, invoer.weg, labs, beheerder, er.open, er.klaar, er.wat?.zin, er.lijst.map((k) => k.id + (k.hint ?? "")).join(), er.voorstel.length]);
 
   // Komen er treffers van de server bij, dan blijft dezelfde regel gekozen en niet hetzelfde regelnummer (NAV-6).
   // Alleen binnen één keer openen: een nieuwe context (ander scherm) begint weer bovenaan.
@@ -499,7 +558,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
   const modeLabel =
     mode.kind === "todo" ? t("palet.nieuweTodo") : mode.kind === "note" ? t("palet.nieuweNotitie") : mode.kind === "pickBoard" ? t("palet.nieuwItem") : mode.kind === "item" ? mode.board.title : null;
   const heading = (g: Item["group"]) =>
-    g === "recent" ? t("palet.recenteBorden") : g === "hier" ? t("palet.hier") : g === "results" ? t("palet.resultaten") : g === "make" ? t("palet.maken") : g === "boards" ? t("palet.kiesBord") : g === "goto" ? t("palet.gaNaar") : g === "hulp" ? t("commando.groep.hulp") : null;
+    g === "regelBord" ? t("eenRegel.borden") : g === "regelPersoon" ? t("eenRegel.collegas") : g === "regelWelk" || g === "regelFout" || g === "regelZin" ? er.wat?.zin : g === "recent" ? t("palet.recenteBorden") : g === "hier" ? t("palet.hier") : g === "results" ? t("palet.resultaten") : g === "make" ? t("palet.maken") : g === "boards" ? t("palet.kiesBord") : g === "goto" ? t("palet.gaNaar") : g === "hulp" ? t("commando.groep.hulp") : null;
   // Op de plek van de resultaten: eerst "Zoeken…" (geen valse lege staat), pas na het zoeken "Niets gevonden." (NAV-6),
   // en dat niet als er wel een scherm of actie bij past (NAV-3).
   const status =
@@ -527,6 +586,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
               invoer.typ(e.target.value);
               setActive(0);
             }}
+            {...(eenRegel ? er.volg : {})}
             placeholder={placeholder}
             aria-label={placeholder}
             role="combobox"
@@ -535,7 +595,8 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
             aria-activedescendant={items[active] ? `pal-${items[active].key}` : undefined}
             onKeyDown={(e) => {
               if (e.key === "Escape") setOpen(false);
-              else if (mode.kind === "todo" && query && e.currentTarget.selectionStart !== 0 && invoer.backspace(e)) return;
+              else if (e.key === "Tab" && er.open && !e.shiftKey && (mode.kind === "todo" || mode.kind === "search")) { e.preventDefault(); go(items[active]); }
+              else if ((mode.kind === "todo" || (mode.kind === "search" && isEenRegel(invoer.regel))) && query && e.currentTarget.selectionStart !== 0 && invoer.backspace(e)) return;
               else if (e.key === "Backspace" && !query && mode.kind !== "search") { e.preventDefault(); enter({ kind: "search" }); }
               else if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, items.length - 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
@@ -550,7 +611,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
             <Fragment key={item.key}>
               {i === statusAt && status}
               <li role="presentation">
-                {item.group && item.group !== items[i - 1]?.group && <div className="palette-group">{heading(item.group)}</div>}
+                {item.group && item.group !== items[i - 1]?.group && <div className={"palette-group" + (item.group === "regelWelk" || item.group === "regelFout" || item.group === "regelZin" ? " is-zin" : "")}>{heading(item.group)}</div>}
                 <button
                   type="button"
                   id={`pal-${item.key}`}
@@ -574,6 +635,12 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
           ))}
           {statusAt >= items.length && status}
           {mode.kind === "pickBoard" && boards && items.length === 0 && <li className="palette-empty" role="presentation">{t("palet.geenBorden")}</li>}
+          {eenRegel && mode.kind === "search" && isEenRegel(er.regel) && !(er.open && !er.klaar) && <li className="palette-empty palette-help" role="presentation">
+            <span className="is-weg">{t("palet.todoUitleg")}</span>
+            <span className="palette-chips"><Chips invoer={invoer} vandaag={vandaag} naKlik={() => inputRef.current?.focus()} /></span>
+            <ChipsGelezen invoer={invoer} vandaag={vandaag} />
+          </li>}
+          {er.wat?.mist === "titel" && mode.kind !== "note" && isEenRegel(er.regel) && !er.open && <li className="palette-empty" role="presentation">{er.wat.zin}</li>}
           {mode.kind === "todo" && <li className="palette-empty palette-help" role="presentation">
             {/* De chips staan op de plek van de uitleg, zodat de lijst niet verspringt. */}
             <span className={invoer.regel.stukken.length ? "is-weg" : undefined}>{t("palet.todoUitleg")}</span>
