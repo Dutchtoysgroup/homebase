@@ -78,7 +78,7 @@ export function leesDag(value: DagWaarde): { day: string; time: string | null } 
 const lijst = (key: "datum.dagenKort" | "datum.maandenKort") => t(key).split(",");
 
 /** "25 dec", met het jaar erbij als `jaar` waar is. */
-function kort(day: string, jaar: boolean): string {
+export function kort(day: string, jaar: boolean): string {
   const maand = lijst("datum.maandenKort")[Number(day.slice(5, 7)) - 1];
   return `${Number(day.slice(8, 10))} ${maand}${jaar ? ` ${day.slice(0, 4)}` : ""}`;
 }

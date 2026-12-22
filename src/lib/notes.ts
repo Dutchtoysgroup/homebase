@@ -1,7 +1,7 @@
 import "server-only";
 import { t } from "./teksten";
 import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminders";
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
 import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser, type PageAccess } from "./access";
@@ -11,6 +11,9 @@ import { isBoard } from "./board-model";
 import { personalDatabases, type PersonalDatabases } from "./personal";
 import { eigenarenVanLijsten, gedeeldMetMij, vanCollega } from "./gedeeld";
 import { writeContent } from "./api/content";
+import { kort } from "./datum";
+import { toPrefixQuery } from "./search";
+import { DOOR_MIJ_GEDEELD, gevondenZin, isNotitieSjabloon, notitieUitSjabloon, notitiesIn, perCollega, RECENT, staatInNotities, zoekWoorden, type NotitieSjabloon } from "./notities-model";
 import { localParts } from "./automation-model";
 import { dbSchemaSchema } from "./db-validation";
 import { firstOfType, isNotesDatabase, isSubitemRow, schemaForLevel, newId, noteListProperty, notePinProperty, notesViewOf, PIN_PROPERTY_NAME, type Color, type DbSchema, type Property, type Props, type View } from "./db-model";
@@ -46,6 +49,7 @@ import {
   moveListOption,
   type ListMove,
   type NoteItem,
+  type ItemKind,
   type SmartKey,
   LABELS_PROPERTY_NAME,
   PARENT_PROPERTY_NAME,
@@ -119,10 +123,11 @@ async function roleOf(user: CurrentUser, dbId: string, known?: NoteDatabase): Pr
 /** Te herkennen als notitiedatabase: aan de weergave of de naam. */
 const looksLikeNotes = (schema: DbSchema, title: string) => schema.views.some((v) => v.type === "ticktick") || isNotesDatabase(title);
 
-const SMART_NAMES: Record<string, SmartKey> = {
+const SMART_NAMES: Record<string, SmartKey | typeof RECENT | typeof DOOR_MIJ_GEDEELD> = {
   alles: "all", vandaag: "today", "volgende 7 dagen": "week", week: "week", "postvak in": "inbox", "zonder lijst": "inbox", vastgezet: "pinned", voltooid: "done",
-  "toegewezen aan mij": "assigned", toegewezen: "assigned", gedeeld: "shared", "gedeeld met mij": "shared",
+  "toegewezen aan mij": "assigned", toegewezen: "assigned", gedeeld: "shared", "gedeeld met mij": "shared", recent: RECENT, "door mij gedeeld": DOOR_MIJ_GEDEELD,
 };
+const kortItem = (i: NoteItem) => ({ id: i.id, title: i.title || t("item.naamloos"), type: i.kind, done: i.kind === "task" ? i.done : undefined, sharedWith: i.sharedWith, updatedAt: i.updatedAt });
 
 /** Toegewezen taken (borden en gedeelde databases) als items, als je die wilt zien. */
 export async function assignedItems(user: CurrentUser, personal?: PersonalDatabases): Promise<NoteItem[]> {
@@ -156,7 +161,7 @@ export function assignedItem(t: Task): NoteItem {
  * Kalender en taken met jou delen; je kunt niet bij hun lijst, alleen bij dat ene item. Dezelfde betekenis van
  * "gedeeld met mij" als de zijbalk (src/lib/gedeeld.ts). `mine`: welke van je eigen items je hebt gedeeld, en met wie.
  */
-export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabases): Promise<{ items: NoteItem[]; mine: Record<string, string[]> }> {
+export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabases): Promise<{ items: NoteItem[]; mine: Record<string, string[]>; people: SharedPeople }> {
   const [shared, own] = await Promise.all([gedeeldMetMij(user), personal ?? personalDatabases(user)]);
   const level = new Map(shared.filter((p) => p.kind === "row" && p.note).map((p) => [p.id, p.level]));
   const granted = level.size
@@ -174,7 +179,7 @@ export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabase
       : Promise.resolve([]),
     ownIds.length
       ? db
-          .select({ pageId: pageGrants.pageId, name: users.name })
+          .select({ pageId: pageGrants.pageId, id: users.id, name: users.name })
           .from(pageGrants)
           .innerJoin(pages, eq(pages.id, pageGrants.pageId))
           .innerJoin(users, eq(users.id, pageGrants.userId))
@@ -202,12 +207,50 @@ export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabase
     const row = { id: r.id, title: r.title, props: (r.props as Props | null) ?? {}, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() };
     const [item] = owner.lijst === "notes" ? notesItems(schema, notesViewOf(schema), [row]) : todoItems(schema, [row]);
     if (!item) continue;
-    items.push({ ...item, source: "shared", listId: SHARED_LIST, dbId: r.parentId, pinned: false, tag: { name: vanCollega(owner.name), color: "gray" }, editable: can.edit(level.get(r.id)!) });
+    items.push({ ...item, source: "shared", listId: SHARED_LIST, dbId: r.parentId, pinned: false, tag: { name: vanCollega(owner.name), color: "gray" }, owner: { id: owner.id, name: owner.name }, editable: can.edit(level.get(r.id)!) });
   }
   const mine: Record<string, string[]> = {};
-  for (const r of mineTeams) (mine[r.pageId] ??= []).push(`Team ${r.name}`);
-  for (const r of mineRows) (mine[r.pageId] ??= []).push(r.name);
-  return { items, mine };
+  const people: SharedPeople = {};
+  for (const r of mineTeams) {
+    (mine[r.pageId] ??= []).push(`Team ${r.name}`);
+    (people[r.pageId] ??= []).push({ id: null, name: `Team ${r.name}` });
+  }
+  for (const r of mineRows) {
+    (mine[r.pageId] ??= []).push(r.name);
+    (people[r.pageId] ??= []).push({ id: r.id, name: r.name });
+  }
+  return { items, mine, people };
+}
+/** Per eigen notitie: met wie hij gedeeld is, met id voor de foto (een team heeft er geen). */
+export type SharedPeople = Record<string, { id: string | null; name: string }[]>;
+
+/**
+ * Zoeken in de titel en de hele tekst van deze notities (NT, terugvinden), met de zin waarin het staat. Geef alleen
+ * id's mee die de gebruiker al mag zien; hier zit geen rechtencontrole. Alle woorden moeten voorkomen, als begin of
+ * midden van een woord, of met dezelfde stam (`search_vector`, zoals `searchPages`).
+ */
+async function zoekInNotities(ids: string[], query: string, limit = 200): Promise<Record<string, string>> {
+  const woorden = zoekWoorden(query);
+  const tsq = toPrefixQuery(query);
+  if (!ids.length || !woorden.length || !tsq) return {};
+  const tekst = sql`(${pages.title} || ' ' || ${pages.searchText})`;
+  const like = (w: string) => sql`${tekst} ILIKE ${`%${w}%`}`;
+  const rows = await db
+    .select({ id: pages.id, text: pages.searchText })
+    .from(pages)
+    .where(and(sql`${pages.id} = ANY(${sql.param(ids)}::uuid[])`, isNull(pages.deletedAt), or(sql`${pages.searchVector} @@ to_tsquery('dutch', ${tsq})`, and(...woorden.map(like)))))
+    .orderBy(desc(pages.updatedAt))
+    .limit(limit);
+  return Object.fromEntries(rows.map((r) => [r.id, gevondenZin(r.text, query)]));
+}
+
+/** Het zoekveld van Notities: je eigen notities en wat met je gedeeld is. Per gevonden notitie de zin (leeg = in de titel). */
+export async function searchNotes(user: CurrentUser, query: string): Promise<Record<string, string>> {
+  const q = query.trim().slice(0, 200);
+  if (!zoekWoorden(q).length) return {};
+  const [{ notes }, shared] = await Promise.all([personalDatabases(user), gedeeldMetMij(user)]);
+  const own = notes ? await db.select({ id: pages.id }).from(pages).where(and(eq(pages.parentId, notes), eq(pages.kind, "row"), isNull(pages.deletedAt), isNull(pages.archivedAt))) : [];
+  return zoekInNotities([...own.map((r) => r.id), ...shared.filter((p) => p.kind === "row" && p.note).map((p) => p.id)], q);
 }
 
 /** De rij én de leesrechten op de lijst. Bij een los gedeeld item blijven
@@ -266,7 +309,7 @@ async function updateSharedItem(
  * Notities en taken voor de API en MCP, net als op het scherm: je notities plus (standaard) je To Do, Kalender en
  * taken, en de taken die je op borden zijn toegewezen (als dat aan staat).
  */
-export async function listNotes(user: CurrentUser, opts: { databaseId?: string; list?: string; query?: string; limit?: number } = {}) {
+export async function listNotes(user: CurrentUser, opts: { databaseId?: string; list?: string; query?: string; limit?: number; kind?: ItemKind } = {}) {
   if (!opts.databaseId) await (await import("./notes-migrate")).migrateOldTaskLists(user);
   const personal = opts.databaseId ? null : await personalDatabases(user);
   const databaseId = personal?.notes ?? await notesDatabaseFor(user, opts.databaseId, { create: false });
@@ -274,7 +317,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
   const [sources, assigned, shared] = await Promise.all([
     getDatabaseRows(user, ids),
     personal?.showAssigned ? assignedItems(user, personal) : [],
-    personal ? sharedNotes(user, personal) : { items: [], mine: {} as Record<string, string[]> },
+    personal ? sharedNotes(user, personal) : { items: [], mine: {} as Record<string, string[]>, people: {} as SharedPeople },
   ]);
   const data = sources[databaseId];
   if (!data) throw new AccessError(t("notities.geenBord"));
@@ -318,19 +361,24 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     else if (folder) key = `folder:${folder.id}`;
     else
       throw new AccessError(
-        `Lijst "${opts.list}" bestaat niet. Kies uit: ${["Vandaag", "Volgende 7 dagen", "Postvak In", "Vastgezet", ...(personal?.showAssigned ? ["Toegewezen aan mij"] : []), "Gedeeld", "Voltooid", ...extraLists.map((l) => l.name), ...options.map((o) => o.name), ...folders.map((f) => f.name)].join(", ")}.`,
+        `Lijst "${opts.list}" bestaat niet. Kies uit: ${["Recent", "Vandaag", "Volgende 7 dagen", "Postvak In", "Vastgezet", ...(personal?.showAssigned ? ["Toegewezen aan mij"] : []), "Gedeeld", "Door mij gedeeld", "Voltooid", ...extraLists.map((l) => l.name), ...options.map((o) => o.name), ...folders.map((f) => f.name)].join(", ")}.`,
       );
   }
-  const listed = filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id));
-  const q = opts.query?.trim().toLowerCase();
-  // Bij zoeken hoort ook de tekst van alle kandidaten bij het filter. Zonder
-  // zoekterm volstaan de voorbeelden van de daadwerkelijk teruggegeven regels.
-  const text = q ? await rowPreviews(listed.map(i => i.id)) : undefined;
-  const found = q && text ? listed.filter(i => i.title.toLowerCase().includes(q) || (text[i.id] ?? "").toLowerCase().includes(q)) : listed;
-  found.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt.localeCompare(a.updatedAt));
+  // Recent en Door mij gedeeld zijn van het scherm Notities (notities-model.ts); de rest is de bestaande indeling.
+  const inScherm = items.filter(staatInNotities);
+  const listed = (key === RECENT || key === DOOR_MIJ_GEDEELD
+    ? notitiesIn(key === RECENT ? inScherm : items, key)
+    : filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id))
+  ).filter((i) => !opts.kind || i.kind === opts.kind);
+  const q = opts.query?.trim();
+  // Zoeken gaat door de hele tekst, met de gevonden zin erbij (fragment). Leestekens alleen: dan op de titel.
+  const hits = q ? await zoekInNotities(listed.map((i) => i.id), q, 1000) : undefined;
+  const found = q && hits ? listed.filter((i) => i.id in hits || i.title.toLowerCase().includes(q.toLowerCase())) : listed;
+  if (key === RECENT) found.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  else found.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt.localeCompare(a.updatedAt));
   const result = found.slice(0, opts.limit ?? 100);
   const resultIds = result.map(i => i.id);
-  const [mine, previews] = await Promise.all([remindersFor(user.id, resultIds), text ?? rowPreviews(resultIds)]);
+  const [mine, previews] = await Promise.all([remindersFor(user.id, resultIds), rowPreviews(resultIds)]);
   const counts = noteCounts(items, today, options);
   const subtasks = subtasksByParent(items);
   const titleOf = new Map(items.map((i) => [i.id, i.title || "Naamloos"]));
@@ -354,6 +402,14 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
       })),
     ],
     labels: labelOptions.map((o) => ({ name: o.name, color: o.color, count: counts[`label:${o.id}`] ?? 0 })),
+    // Dezelfde indeling als het scherm Notities: recent, per collega wat die deelde, en wat jij deelde.
+    ...(personal
+      ? {
+          recent: notitiesIn(inScherm, RECENT).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10).map(kortItem),
+          sharedWithMe: perCollega(shared.items).map((c) => ({ sharedBy: c.name, count: c.aantal, items: shared.items.filter((i) => i.owner?.id === c.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(kortItem) })),
+          sharedByMe: notitiesIn(items, DOOR_MIJ_GEDEELD).map(kortItem),
+        }
+      : {}),
     total: found.length,
     notes: result.map((i) => ({
       id: i.id,
@@ -376,6 +432,8 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
       subtasks: subtasks.get(i.id)?.map((c) => ({ id: c.id, title: c.title || "Naamloos", done: c.done, deadline: c.due })),
       updatedAt: i.updatedAt,
       preview: previews[i.id] ?? "",
+      // Alleen bij query: de zin waarin het staat; zonder fragment staat het in de titel.
+      fragment: hits?.[i.id] || undefined,
     })),
   };
 }
@@ -489,6 +547,8 @@ type NewNote = {
   labels?: string[];
   /** Een subtaak maken onder deze taak (#36). */
   parentId?: string;
+  /** De koppen van een sjabloon als inhoud (notities-model.ts); `markdown` gaat voor. */
+  template?: NotitieSjabloon;
 };
 
 /** Notitie of taak maken, zoals snel toevoegen op het scherm (lijst op naam, je To Do of Kalender). */
@@ -505,6 +565,21 @@ export async function noteReading(user: CurrentUser, input: { list?: string; dat
   const personal = wanted && !opt && wanted !== "postvak in" && !input.databaseId ? await personalDatabases(user) : null;
   const own = personal ? await Promise.all([personal.todo, personal.calendar].filter((x): x is string => Boolean(x)).map((d) => getDatabaseInfo(user, d))) : [];
   return { datum: !opt || listKind(opt) === "task", labels: !own.some((d) => d.title.toLowerCase() === wanted) };
+}
+
+/** De titel die bij een sjabloon hoort: notulen met de datum van vandaag. */
+export const sjabloonTitel = (template: NotitieSjabloon) => notitieUitSjabloon(template, kort(localToday(), true)).title;
+
+/**
+ * Een nieuwe notitie met de koppen van een sjabloon (Notulen, Briefing, Brainstorm) of van een eigen sjabloon, zoals de
+ * knop naast het invoerveld. `props`: de lijst en het label die open staan.
+ */
+export async function noteFromTemplate(user: CurrentUser, databaseId: string, template: string, props: Record<string, unknown>): Promise<{ id: string; title: string }> {
+  if (!isNotitieSjabloon(template)) return (await import("./row-templates")).createFromTemplate(user, databaseId, template, props);
+  const { title, markdown } = notitieUitSjabloon(template, kort(localToday(), true));
+  const row = await createRow(user, databaseId, { title, props });
+  await writeContent(user, row.id, { markdown, mode: "replace" });
+  return row;
 }
 
 /** 'Snel iets erbij' kiest je oude To Do of anders de eerste takenlijst in Notities. `day` mag een tijd hebben (JJJJ-MM-DDTUU:MM). */
@@ -557,7 +632,8 @@ async function createNote(user: CurrentUser, input: NewNote, defaultTask: boolea
     if (labels) Object.assign(props, labelProps(schema, labels));
     row = await createRow(user, databaseId, { title: input.title, props });
   }
-  if (input.markdown) await writeContent(user, row.id, { markdown: input.markdown, mode: "replace" });
+  const markdown = input.markdown ?? (input.template ? notitieUitSjabloon(input.template, "").markdown : undefined);
+  if (markdown) await writeContent(user, row.id, { markdown, mode: "replace" });
   if (input.reminder) await setReminder(user, row.id, input.reminder);
   return { id: row.id, url: `/notities?notitie=${row.id}` };
 }

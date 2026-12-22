@@ -1,11 +1,15 @@
 "use client";
 
 import { showToast } from "@/components/Toast";
+import { t } from "@/lib/teksten";
 import { NoteMenu } from "./notes-menu";
 import { ColumnHandle, type NotesProps } from "./notes/shared";
 import { useNotesController } from "./notes/useNotesController";
 import { NotesSide } from "./notes/NotesSide";
 import { NotesList } from "./notes/NotesList";
+import { NotitiesSide } from "./notes/NotitiesSide";
+import { NotitiesList } from "./notes/NotitiesList";
+import { listKind } from "@/lib/notes-model";
 import { NotesDetail } from "./notes/NotesDetail";
 import { NotesWidget } from "./notes/NotesWidget";
 
@@ -30,19 +34,19 @@ export { noteDate } from "./notes/shared";
 export function TickTickView(props: NotesProps) {
   const ui = useNotesController(props);
   if (ui.mode === "widget") return <NotesWidget ui={ui} />;
-  const { closeMenu, datesFor, editable, editableOf, layout, listProp, menu, menuItem, mode, moveToList, options, pinProp, remove, rootRef, router, schemaEditable, selected, setDue, setPriority, sideOpen, startFocusOn, today, toggleDone, togglePin, wide } = ui;
+  const { nieuw, closeMenu, datesFor, editable, editableOf, layout, listProp, menu, menuItem, mode, moveToList, options, pinProp, remove, rootRef, router, schemaEditable, selected, setDue, setPriority, sideOpen, startFocusOn, today, toggleDone, togglePin, wide } = ui;
   return (
     <div
       ref={rootRef}
-      className={`tt tt-${mode}` + (selected ? " tt-has-note" : "") + (sideOpen ? "" : " tt-side-closed") + (wide ? " tt-wide" : "")}
+      className={`tt tt-${mode}` + (nieuw ? " nt" : "") + (selected ? " tt-has-note" : "") + (sideOpen ? "" : " tt-side-closed") + (wide ? " tt-wide" : "")}
       style={layout.desktop ? { gridTemplateColumns: layout.columns({ sideOpen, wide, detailOpen: Boolean(selected) }) } : undefined}
     >
       {layout.desktop && sideOpen && <ColumnHandle label="Breedte van de lijsten" which="side" layout={layout} left={layout.widths.side} />}
       {layout.desktop && !wide && <ColumnHandle label="Breedte van het overzicht" which="list" layout={layout} left={(sideOpen ? layout.widths.side : 0) + layout.widths.list} />}
       {layout.desktop && wide && selected && <ColumnHandle label="Breedte van de notitie" which="detail" layout={layout} right={layout.widths.detail} />}
-      <NotesSide ui={ui} />
+      {nieuw ? <NotitiesSide ui={ui} /> : <NotesSide ui={ui} />}
 
-      <NotesList ui={ui} />
+      {nieuw ? <NotitiesList ui={ui} /> : <NotesList ui={ui} />}
 
       <NotesDetail ui={ui} />
       {menu && menuItem && (
@@ -51,12 +55,13 @@ export function TickTickView(props: NotesProps) {
           item={menuItem}
           anchor={{ x: menu.x, y: menu.y }}
           today={today}
+          zonderLijst={nieuw ? t("notities2.zonderLijst") : undefined}
           caps={{
             edit: editableOf(menuItem),
             dates: datesFor(menuItem),
             priority: menuItem.source !== "assigned" && menuItem.source !== "shared",
             pin: menuItem.source === "notes" && editable && Boolean(pinProp || schemaEditable),
-            lists: menuItem.source === "notes" && listProp ? options : null,
+            lists: menuItem.source === "notes" && listProp ? (nieuw ? options.filter((o) => listKind(o) === "note") : options) : null,
             remove: menuItem.source !== "assigned" && menuItem.source !== "shared",
             focus: menuItem.kind === "task" && !menuItem.done,
           }}

@@ -100,6 +100,10 @@ export interface NoteItem {
   editable?: boolean;
   /** Je eigen notitie of to-do die je met collega's hebt gedeeld: met wie (namen). */
   sharedWith?: string[];
+  /** Dezelfde mensen als `sharedWith`, met hun id voor de foto (null bij een team). */
+  sharedPeople?: { id: string | null; name: string }[];
+  /** Bij een gedeelde notitie of to-do: van welke collega. */
+  owner?: { id: string; name: string };
   /** Labels (optie-id's van het veld Labels), alleen in je Notities. */
   labels?: string[];
   /** Subtaak: het id van de hoofdtaak (alleen in je Notities). */
@@ -361,8 +365,8 @@ export { parseQuickAdd, parseQuickLabels, parseQuickRepeat } from "./invoer-mode
  * Wat snel toevoegen in Notities leest, per lijst: in een notitielijst geen datums (daar blijft het een notitie), #label
  * alleen in je eigen Notities, en een tijd zonder dag alleen waar je to-do's typt.
  */
-export function notitieOpties({ currentOption, isStatusList, isTaskContext }: { currentOption?: Option; isStatusList: boolean; isTaskContext: boolean }): Opties {
-  return { datum: !(currentOption && listKind(currentOption) === "note"), tijd: isTaskContext ? true : "metDag", labels: !isStatusList };
+export function notitieOpties({ currentOption, isStatusList, isTaskContext, alleenNotities }: { currentOption?: Option; isStatusList: boolean; isTaskContext: boolean; alleenNotities?: boolean }): Opties {
+  return { datum: !alleenNotities && !(currentOption && listKind(currentOption) === "note"), tijd: isTaskContext ? true : "metDag", labels: !isStatusList };
 }
 
 /**

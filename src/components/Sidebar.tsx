@@ -14,6 +14,7 @@ import { gedeeldeNotitieHref } from "@/lib/gedeeld";
 import { can } from "@/lib/permissions";
 import { AvatarFace } from "./Avatar";
 import { NavLink } from "./NavLink";
+import { NotitiesNaam } from "./NotitiesNaam";
 import { FocusNav } from "./focus/FocusNav";
 import { PageTree } from "./PageTree";
 import { BoardNav } from "./BoardNav";
@@ -65,7 +66,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         </NavLink>
         <BoardNav groups={boardGroups} />
         <NavLink href="/notities">
-          <NotebookText className="icon" aria-hidden /> Notities &amp; taken
+          <NotebookText className="icon" aria-hidden /> <NotitiesNaam />
         </NavLink>
         <NavLink href="/inbox">
           <Inbox className="icon" aria-hidden /> {t("inbox.titel")}

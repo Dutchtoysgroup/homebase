@@ -36,6 +36,7 @@ export function NotesApp({
   shared: sharedInitial,
   showAssigned: showInitial,
   personal,
+  alleenNotities = false,
   itemLinks: itemLinksInitial = {},
   initialReminders,
   initialSelected,
@@ -49,10 +50,12 @@ export function NotesApp({
   extraPreviews?: Record<string, string>;
   assigned: ListSnapshot<NoteItem>;
   /** Gedeelde notities (met jou gedeeld, en welke van je eigen items gedeeld zijn). */
-  shared: { items: NoteItem[]; mine: Record<string, string[]> };
+  shared: Pick<SharedSource, "items" | "mine" | "people">;
   showAssigned: boolean;
   /** Je eigen Notities (dan horen To Do, Kalender en toegewezen taken erbij). */
   personal: boolean;
+  /** Labs-flag alleen-notities: alleen je notities en wat met je gedeeld is; je to-do's staan in Mijn werk. */
+  alleenNotities?: boolean;
   /** To-do's bij een item (1.50): per eigen to-do het item waar hij bij hoort. */
   itemLinks?: Record<string, { id: string; title: string }>;
   initialReminders?: NotesProps["initialReminders"];
@@ -112,8 +115,8 @@ export function NotesApp({
   // Gedeelde notities: ook van de server, mee met de toegewezen taken bijgewerkt.
   const [shared, setShared] = useState(sharedInitial);
   const [sharedPreviews, setSharedPreviews] = useState<Record<string, string>>({});
-  const applyShared = useCallback(({ items, mine, previews }: Awaited<ReturnType<typeof getSharedNotes>>) => {
-    setShared(prev => keepIfEqual(prev, { items, mine }));
+  const applyShared = useCallback(({ items, mine, people, previews }: Awaited<ReturnType<typeof getSharedNotes>>) => {
+    setShared(prev => keepIfEqual(prev, { items, mine, people }));
     setSharedPreviews(prev => keepIfEqual(prev, previews));
   }, []);
   const reloadShared = useCallback(async () => {
@@ -131,7 +134,7 @@ export function NotesApp({
     return reminders;
   }, [beginAssigned, applyShared, show]);
   const sharedSource = useMemo<SharedSource | undefined>(() =>
-    personal ? { items: shared.items, mine: shared.mine, previews: { ...extraPreviews, ...sharedPreviews }, reload: reloadShared } : undefined,
+    personal ? { items: shared.items, mine: shared.mine, people: shared.people, previews: { ...extraPreviews, ...sharedPreviews }, reload: reloadShared } : undefined,
     [personal, shared, extraPreviews, sharedPreviews, reloadShared]);
 
   // To-do's bij een item (1.50): direct bijwerken, met Ongedaan maken; bij een fout terug naar hoe het was.
@@ -180,6 +183,7 @@ export function NotesApp({
       )}
       <TickTickView
         mode="full"
+        alleenNotities={alleenNotities}
         api={api}
         databaseId={databaseId}
         databaseTitle={data.title}
@@ -204,9 +208,9 @@ export function NotesApp({
           <Database aria-hidden /> {t("notities.openDatabase", { naam: data.title || t("notities.naam") })}
         </WorkspaceLink>
         <ul aria-label={t("notities.sneltoetsen")}>
-          {data.canEdit && <li title={t("notities.snelUitleg")}><kbd>T</kbd> {t("notities.snel")}</li>}
+          {data.canEdit && <li title={alleenNotities ? undefined : t("notities.snelUitleg")}><kbd>T</kbd> {t("notities.snel")}</li>}
           <li><kbd>↑↓</kbd> {t("notities.wisselen")}</li>
-          <li><kbd>{t("notities.spatie")}</kbd> {t("notities.afvinken")}</li>
+          {!alleenNotities && <li><kbd>{t("notities.spatie")}</kbd> {t("notities.afvinken")}</li>}
           <li><kbd>Esc</kbd> {t("notities.terug")}</li>
         </ul>
       </footer>

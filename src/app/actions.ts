@@ -24,6 +24,7 @@ import * as sharedSpaces from "@/lib/spaces";
 import { DB_TEMPLATES } from "@/lib/db-templates";
 import { PAGE_TEMPLATES } from "@/lib/page-templates";
 import { mentionTargets, searchPages } from "@/lib/search";
+import { t } from "@/lib/teksten";
 
 const id = z.uuid();
 const grantLevel = z.enum(["read", "comment", "edit", "full"]);
@@ -560,6 +561,21 @@ async function sharedWithPreviews(user: access.CurrentUser, personal?: PersonalD
   return { ...shared, previews: await rowPreviews(shared.items.map((i) => i.id)) };
 }
 
+/** Notities: zoeken in de hele tekst; per gevonden notitie de zin waarin het staat. */
+export async function searchNotesAction(query: string) {
+  const user = await requireUser();
+  return (await import("@/lib/notes")).searchNotes(user, z.string().max(200).parse(query));
+}
+
+/** Notities: een nieuwe notitie uit een vast of eigen sjabloon, in de lijst (en met het label) die open staat. */
+export async function noteFromTemplateAction(databaseId: string, template: string, props: unknown) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const row = await (await import("@/lib/notes")).noteFromTemplate(user, id.parse(databaseId), z.string().min(1).max(40).parse(template), z.record(z.string().max(40), z.unknown()).parse(props));
+    return { id: row.id };
+  });
+}
+
 /** Notities & taken: de toegewezen taken opnieuw ophalen (borden en gedeelde databases). */
 export async function getAssignedTasks(previous?: string) {
   const user = await requireUser();
@@ -703,8 +719,15 @@ export async function sharePageAction(pageId: string, userId: string, level: str
     const page = id.parse(pageId);
     await access.sharePage(user, page, id.parse(userId), grantLevel.parse(level));
     revalidatePath(`/p/${page}`);
-    return { sharing: await access.pageSharing(user, page) };
+    return { sharing: await access.pageSharing(user, page), plek: await gedeeldePlek(user, userId) };
   });
+}
+
+/** Waar je collega een gedeelde notitie nu vindt: dat hangt af van het scherm Notities dat die collega heeft. */
+async function gedeeldePlek(user: access.CurrentUser, userId: string) {
+  const nieuw = await (await import("@/lib/labs")).labVoor({ id: userId }, "alleen-notities").catch(() => false);
+  const { voornaam } = await import("@/lib/gedeeld");
+  return nieuw ? t("delen2.plekNieuw", { jij: voornaam(user.name) }) : t("delen2.plekOud");
 }
 
 /** Delen met een team (V2): alle leden, ook wie er later bij komt. */

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
-import { commando, toetsVan, toonToets, voorOverzicht, zoekToets, type CommandoScope } from "@/lib/commandos";
+import { commando, metLabs, toetsVan, toonToets, voorOverzicht, zoekToets, type CommandoScope } from "@/lib/commandos";
+import { useLabs } from "./Labs";
 import { isTextField } from "@/lib/undo-stack";
 import { t, type TekstKey } from "@/lib/teksten";
 
@@ -200,6 +201,7 @@ const GROEP_KOP: Record<string, TekstKey> = {
 /** Het overzicht onder ?: wat hier kan, per groep. Esc of ? sluit. In de stijl van het Inbox-overzicht. */
 function ToetsenOverzicht({ onSluit }: { onSluit: () => void }) {
   const scopes = useActieveScopes();
+  const labs = useLabs();
   const sluit = useRef<HTMLButtonElement>(null);
   const mac = opMac();
   useEffect(() => {
@@ -232,7 +234,7 @@ function ToetsenOverzicht({ onSluit }: { onSluit: () => void }) {
           <section key={groep}>
             <h3>{t(GROEP_KOP[groep])}</h3>
             <dl>
-              {commandos.map((c) => (
+              {metLabs(commandos, labs).map((c) => (
                 <div key={c.id}>
                   <dt>
                     {c.toetsen!.map((k, i) => (

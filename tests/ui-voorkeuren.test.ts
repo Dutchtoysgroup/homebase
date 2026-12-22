@@ -37,4 +37,12 @@ describe("UI-voorkeuren in een cookie", () => {
     expect(value.length).toBeLessThan(3100);
     expect(parseNotesPrefs(value, db)).toMatchObject({ db, list: "today", side: true });
   });
+
+  it("Notities zonder to-do's bewaart zijn keuzes apart, ook als de cookie te vol raakt", () => {
+    const prefs = { db, list: "today", side: true, nieuw: { list: "person:abc", views: { inbox: "board" as const }, sorts: { inbox: "title" } } };
+    expect(parseNotesPrefs(serializeNotesPrefs(prefs), db)).toEqual(prefs);
+    const views = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`list:lijst${i}`, "board" as const]));
+    const vol = parseNotesPrefs(serializeNotesPrefs({ db, list: "today", side: false, views, nieuw: { list: "pinned", views } }), db);
+    expect(vol).toMatchObject({ list: "today", side: false, nieuw: { list: "pinned" } });
+  });
 });

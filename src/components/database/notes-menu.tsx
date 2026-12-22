@@ -64,6 +64,7 @@ export function NoteMenu({
   caps,
   actions,
   onClose,
+  zonderLijst = "Postvak In",
 }: {
   item: NoteItem;
   anchor: { x: number; y: number };
@@ -71,6 +72,8 @@ export function NoteMenu({
   caps: NoteMenuCaps;
   actions: NoteMenuActions;
   onClose: (refocus: boolean) => void;
+  /** Hoe "geen lijst" heet. */
+  zonderLijst?: string;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -263,7 +266,7 @@ export function NoteMenu({
                   ) : (
                     <NotebookText aria-hidden className={`tt-ink c-${o.color}`} />
                   )}
-                  <span className="menu-label">{o ? o.name || "Naamloos" : "Postvak In"}</span>
+                  <span className="menu-label">{o ? o.name || "Naamloos" : zonderLijst}</span>
                   {current && <Check aria-hidden className="tt-menu-check" />}
                 </button>
               );

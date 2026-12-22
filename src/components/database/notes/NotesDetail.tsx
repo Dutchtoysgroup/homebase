@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Tag, Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, CornerDownRight, ExternalLink, Link2, MoreHorizontal, Search, SquarePen, Pin, Share2, Users, SquareCheckBig, Trash2, X } from "lucide-react";
-import { dayLabel, dueDay, PRIORITY_NAMES, repeatLabel } from "@/lib/notes-model";
-import { updateAssignedTask } from "@/app/actions";
+import { LayoutTemplate, Tag, Bell, Repeat as RepeatIcon, Flag, CalendarDays, ChevronLeft, CornerDownRight, ExternalLink, Link2, MoreHorizontal, Search, SquarePen, Pin, Share2, Users, SquareCheckBig, Trash2, X } from "lucide-react";
+import { dayLabel, dueDay, listKind, PRIORITY_NAMES, repeatLabel } from "@/lib/notes-model";
+import { deleteTemplateAction, saveRowAsTemplateAction, updateAssignedTask } from "@/app/actions";
+import { openItem } from "@/components/ItemPanel";
 import { EditorLoader } from "@/components/editor/EditorLoader";
 import { EditorSkeleton } from "@/components/Skeletons";
 import { showToast } from "@/components/Toast";
@@ -19,7 +20,23 @@ import { DateInput } from "@/components/DateInput";
 
 /** Rechts: de geopende notitie of taak, met velden, tekst en acties. */
 export function NotesDetail({ ui }: { ui: NotesUi }) {
-  const { create, isTaskContext, list, searchRef, subtasks, canHaveSubtasks, addSubtask, detachSubtask, itemById, labelOptions, toggleLabel, addNewLabel, apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
+  const { nieuw, opScherm, databaseId, api, create, isTaskContext, list, searchRef, subtasks, canHaveSubtasks, addSubtask, detachSubtask, itemById, labelOptions, toggleLabel, addNewLabel, apiOf, assigned, shared, itemLinks, canLinkItem, router, datesFor, dueClass, editable, editableOf, focusEditor, focusOnOpen, full, listProp, listTitle, liveTime, moveToList, note, noteError, onDocChange, optionOf, options, pinProp, remove, schemaEditable, select, selected, selectedTitle, setDue, setPriority, setReminder, setRepeat, srcOf, today, toggleDone, togglePin, who, wide } = ui;
+  // Alleen notities: een eigen to-do (een subtaak of een to-do uit de tekst) opent in het itempaneel, niet als notitie.
+  const openLink = (id: string) => {
+    if (nieuw ? opScherm.some((i) => i.id === id) : itemById.has(id)) select(id);
+    else if (nieuw && itemById.has(id)) openItem(id);
+    else router.push(`/p/${id}`);
+  };
+  const bewaarAlsSjabloon = async (id: string, titel: string) => {
+    const r = await saveRowAsTemplateAction(id, titel || t("item.naamloos")).catch(() => null);
+    if (!r?.ok) return void showToast(r?.error ?? t("notities2.sjabloonFout"), { error: true });
+    await api.reload(true);
+    const { id: templateId, name } = r.template;
+    showToast(t("notities2.sjabloonBewaard", { naam: name }), {
+      success: true,
+      action: { label: t("ongedaan"), icon: "undo", run: () => void deleteTemplateAction(databaseId, templateId).then(() => api.reload(true)) },
+    });
+  };
   return (
     <section className="tt-detail" aria-label={selected?.kind === "task" ? "Taak" : "Notitie"}>
       {!selected ? (
@@ -38,7 +55,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
             </g>
             <path d="M16 20h8m-4-4v8m85 31h9m-4.5-4.5v9" stroke="currentColor" />
           </svg>
-          <h2>{t("notities.kiezen")}</h2>
+          <h2>{t(nieuw ? "notities2.kies" : "notities.kiezen")}</h2>
           <p className="muted">{editable ? t("notities.uitleg") : t("notities.lezen")}</p>
           <div className="tt-empty-actions">
             {editable && list !== "done" && (
@@ -115,8 +132,8 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
             {selected.source === "notes" && listProp ? (
               <span className={"tt-chip-select" + (optionOf(selected) ? ` c-${optionOf(selected)!.color}` : "")}>
                 <select aria-label="Lijst" value={selected.listId ?? ""} disabled={!editable} onChange={(e) => moveToList(selected, e.target.value || null)}>
-                  <option value="">Postvak In</option>
-                  {options.map((o) => (
+                  <option value="">{nieuw ? t("notities2.zonderLijst") : "Postvak In"}</option>
+                  {options.filter((o) => !nieuw || listKind(o) === "note" || o.id === selected.listId).map((o) => (
                     <option key={o.id} value={o.id}>{o.name || "Naamloos"}</option>
                   ))}
                 </select>
@@ -187,7 +204,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
             <span className="tt-detail-spacer" />
             {/* Delen met collega's: alleen je eigen notities en to-do's; wie mag delen, bepaalt de server. */}
             {editableOf(selected) && (selected.source === "notes" || selected.source === "todo") && (
-              <ShareMenu key={`share-${selected.id}`} pageId={selected.id} initialCount={selected.sharedWith?.length ?? 0} onChange={() => void shared?.reload()} />
+              <ShareMenu notitie key={`share-${selected.id}`} pageId={selected.id} initialCount={selected.sharedWith?.length ?? 0} onChange={() => void shared?.reload()} />
             )}
             {selected.source === "notes" && editable && (pinProp || schemaEditable) && (
               <button
@@ -209,6 +226,13 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                       <ExternalLink className="inline-icon" aria-hidden /> Openen als pagina
                     </Link>
                   </li>
+                  {nieuw && selected.source === "notes" && schemaEditable && (
+                    <li>
+                      <button type="button" onClick={() => (close(), void bewaarAlsSjabloon(selected.id, selected.title))}>
+                        <LayoutTemplate className="inline-icon" aria-hidden /> {t("notities2.sjabloonBewaren")}
+                      </button>
+                    </li>
+                  )}
                   {editableOf(selected) && selected.source !== "assigned" && selected.source !== "shared" && (
                     <li>
                       <button type="button" className="danger" onClick={() => (close(), remove(selected))}>
@@ -279,7 +303,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                   initial={note?.id === selected.id ? note.links : undefined}
                   editable={editableOf(selected)}
                   refreshKey={liveTime[selected.id]}
-                  onOpen={(id) => (itemById.has(id) ? select(id) : router.push(`/p/${id}`))}
+                  onOpen={openLink}
                 />
               ) : null;
               if (parent)
@@ -304,12 +328,12 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                 <SubtaskList
                   key={`s-${selected.id}`}
                   items={subtasks.get(selected.id) ?? []}
-                  canAdd={canHaveSubtasks(selected)}
+                  canAdd={canHaveSubtasks(selected) && (!nieuw || subtasks.has(selected.id))}
                   editable={editableOf}
                   today={today}
                   onAdd={(title) => addSubtask(selected, title)}
                   onToggle={(i) => void toggleDone(i)}
-                  onOpen={(i) => select(i.id)}
+                  onOpen={(i) => openLink(i.id)}
                 />
                 {linksBlock}
                 </div>
