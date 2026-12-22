@@ -3,7 +3,8 @@
 import { z } from "zod";
 import { AccessError } from "@/lib/access";
 import { requireUser } from "@/lib/session";
-import { vereisLab } from "@/lib/labs";
+import { vereisAfhandelen, vereisLab } from "@/lib/labs";
+import type { Stapel } from "@/lib/afhandelen";
 import { INBOX_WEERGAVEN, LAB } from "@/lib/inbox-nul-model";
 import type { InboxPagina, InboxTellers, MeldingStand } from "@/lib/inbox-nul";
 import type { InboxRegel } from "@/lib/inbox-nul-model";
@@ -31,7 +32,23 @@ async function tester() {
   return user;
 }
 
+/** Afhandelen, later en ongedaan maken: ook voor "Even afhandelen" op de telefoon (Labs, `mobiel-duim`). */
+async function testerOfDuim() {
+  const user = await requireUser();
+  await vereisAfhandelen(user);
+  return user;
+}
+
 const lib = () => import("@/lib/inbox-nul");
+
+/** De stapel van "Even afhandelen" opnieuw: terug van een item, na een tijdje weg, of voor de rest van de Inbox. */
+export async function afhandelStapelAction(): Promise<InboxResultaat<Stapel>> {
+  return veilig(async () => {
+    const user = await requireUser();
+    await vereisLab(user, "mobiel-duim");
+    return (await import("@/lib/afhandelen")).haalStapel(user);
+  });
+}
 
 /** Eén bladzijde regels van een weergave (Te doen, Later, Afgehandeld, Vermeldingen, Toegewezen, Bewaard). */
 export async function haalInboxAction(weergave: string, vanaf = 0, zoek = ""): Promise<InboxResultaat<InboxPagina>> {
@@ -47,7 +64,7 @@ type Gewijzigd = { standen: MeldingStand[]; tellers: InboxTellers };
 
 export async function handelAfAction(doel: { pageId?: string | null; ids?: string[]; alles?: boolean }): Promise<InboxResultaat<Gewijzigd>> {
   return veilig(async () => {
-    const user = await tester();
+    const user = await testerOfDuim();
     const l = await lib();
     const standen = await l.handelAf(user, l.doelSchema.parse(doel));
     return { standen, tellers: await l.inboxTellers(user) };
@@ -67,7 +84,7 @@ export async function terugNaarTeDoenAction(doel: { pageId?: string | null; ids?
 /** Later: tot een moment, en standaard "of eerder als er iets gebeurt". */
 export async function zetOpLaterAction(doel: { pageId?: string | null; ids?: string[] }, later: { tot: string; ofEerder: boolean }): Promise<InboxResultaat<Gewijzigd>> {
   return veilig(async () => {
-    const user = await tester();
+    const user = await testerOfDuim();
     const l = await lib();
     const w = z.object({ tot: z.iso.datetime({ offset: true }), ofEerder: z.boolean() }).parse(later);
     const standen = await l.zetOpLater(user, l.doelSchema.parse(doel), w);
@@ -78,7 +95,7 @@ export async function zetOpLaterAction(doel: { pageId?: string | null; ids?: str
 /** Ongedaan maken: de meldingen terug zoals ze stonden. */
 export async function herstelAction(standen: MeldingStand[]): Promise<InboxResultaat<{ n: number; tellers: InboxTellers }>> {
   return veilig(async () => {
-    const user = await tester();
+    const user = await testerOfDuim();
     const l = await lib();
     const n = await l.herstel(user, standen);
     return { n, tellers: await l.inboxTellers(user) };

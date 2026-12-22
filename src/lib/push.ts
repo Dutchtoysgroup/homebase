@@ -6,7 +6,8 @@ import { db } from "@/db";
 import { appSettings, pushSubscriptions, users } from "@/db/schema";
 import { AccessError, type CurrentUser } from "./access";
 import { listNotifications } from "./notifications";
-import { deviceLabel, pushPayload, pushSubscriptionSchema, type PushPayload } from "./push-model";
+import { labVoor } from "./labs";
+import { deviceLabel, isTelefoon, kaartUrl, pushPayload, pushSubscriptionSchema, type PushPayload } from "./push-model";
 
 /**
  * Pushmeldingen op telefoon en computer (R23). Elke melding in Homebase (het belletje) gaat ook als pushmelding naar
@@ -115,9 +116,12 @@ export async function pushNotifications(notes: { id: string; userId: string }[],
     // Per soort uit te zetten (4.5); in de inbox staat de melding wel.
     const prefs = parseNotificationPush(person.prefs);
     const items = (await listNotifications(person, ids.length, { ids })).filter((n) => wantsPush(prefs, n.kind));
+    if (!items.length) continue;
     const payloads: PushPayload[] = items.map(pushPayload);
+    // Labs (mobiel-duim, MOB-13): op een telefoon opent een tik precies de kaart van deze melding.
+    const kaart = (await labVoor(person, "mobiel-duim").catch(() => false)) ? items.map((n, i) => ({ ...payloads[i]!, url: kaartUrl(n) })) : null;
     for (const sub of subs.filter((s) => s.userId === person.id)) {
-      for (const p of payloads) {
+      for (const p of kaart && isTelefoon(sub.device) ? kaart : payloads) {
         try {
           await send({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(p));
           result.sent++;

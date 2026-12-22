@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { requireUser } from "@/lib/session";
 import { Inbox } from "@/components/Inbox";
 import { InboxNul } from "@/components/inbox/InboxNul";
+import { AfhandelenKnop } from "@/components/EvenAfhandelen";
 import { LabsLabel } from "@/components/Labs";
 import { labVoor } from "@/lib/labs";
 import { LAB, type InboxWeergave } from "@/lib/inbox-nul-model";
@@ -31,6 +32,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             {t("inbox.titel")} <LabsLabel />
           </h1>
           <p className="muted">{t("inboxNul.intro")}</p>
+          {weergave === "todo" && <AfhandelenKnop n={initial.regels.length} />}
         </header>
         <InboxNul initial={initial} labsRegel={!jar.get("hb-labs-inbox-gezien")} vandaag={vandaag} />
       </article>
@@ -46,6 +48,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       <header className="page-head">
         <h1>{t("inbox.titel")}</h1>
         <p className="muted">{t("inbox.intro")}</p>
+        <AfhandelenKnop n={initial?.counts.all ?? 0} />
       </header>
       <Inbox initialTab={initialTab} initial={initial} />
     </article>

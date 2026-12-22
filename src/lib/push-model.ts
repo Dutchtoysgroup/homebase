@@ -53,3 +53,8 @@ export function pushPayload(n: NotificationItem): PushPayload {
   const href = notificationHref(n);
   return { title, body: body.length > 180 ? `${body.slice(0, 177)}…` : body, url: href ?? "/", tag: n.id };
 }
+
+/** Een telefoon (geen tablet of computer): daar opent een pushmelding de kaart van "Even afhandelen" (Labs). */
+export const isTelefoon = (device: string) => /iPhone|Android/.test(device);
+
+export const kaartUrl = (n: Pick<NotificationItem, "id">) => `/afhandelen?kaart=${n.id}`;

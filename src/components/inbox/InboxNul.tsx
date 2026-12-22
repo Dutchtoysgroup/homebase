@@ -4,13 +4,12 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCheck, FlaskConical, Keyboard, Search } from "lucide-react";
+import { openRegel } from "@/components/inbox/open-regel";
 import { addCommentAction, setNotificationSavedAction } from "@/app/actions";
 import { haalInboxAction, handelAfAction, herstelAction, pakOpAction, terugNaarTeDoenAction, vandaagInMijnWerkAction, vernieuwRegelAction, zetOpLaterAction, zetPersonenTerugAction, type InboxResultaat } from "@/app/inbox-actions";
 import type { InboxPagina, InboxTellers, MeldingStand } from "@/lib/inbox-nul";
 import { kortMoment, stap as stapIn, verdwijntNaAfhandelen, voegToe, volgendeNa, type InboxRegel, type InboxWeergave } from "@/lib/inbox-nul-model";
-import { notificationHref } from "@/lib/notification-text";
 import { announceNotificationsRead } from "@/lib/notification-events";
-import { openItem } from "@/components/ItemPanel";
 import { showToast } from "@/components/Toast";
 import { offerUndo } from "@/components/UndoLayer";
 import { Bone } from "@/components/Skeletons";
@@ -485,13 +484,9 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
   };
 
   const openen = (regel: InboxRegel) => {
-    const n = regel.meldingen[0];
-    if (!n) return;
+    if (!regel.meldingen.length) return;
     setActief(regel.key);
-    const paneelKan = regel.pageId && (regel.itemOf || (n.kind === "reminder" && typeof n.details?.database === "string" && n.details?.note !== true));
-    if (paneelKan) return openItem(regel.pageId!, Boolean(regel.soorten.update || regel.soorten.vermelding));
-    const href = notificationHref(n);
-    if (href) router.push(href);
+    openRegel(regel, (href) => router.push(href));
   };
 
   const antwoorden = (regel: InboxRegel) => {

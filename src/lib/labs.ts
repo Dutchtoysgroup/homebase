@@ -61,6 +61,11 @@ export async function vereisLab(user: Pick<CurrentUser, "id">, flag: LabFlag): P
   if (!(await labVoor(user, flag))) throw new AccessError(t("labs.nogInLabs"));
 }
 
+/** Afhandelen en op later zetten per item: met de nieuwe Inbox, of met "Even afhandelen" op de telefoon. */
+export async function vereisAfhandelen(user: Pick<CurrentUser, "id">): Promise<void> {
+  if (!(await labVoor(user, "mobiel-duim"))) await vereisLab(user, "inbox-naar-nul");
+}
+
 /** Het blok in Instellingen: wat staat voor jou aan, of heb je zelf uitgezet. */
 export async function mijnLabsVoor(user: Pick<CurrentUser, "id">): Promise<MijnLab[]> {
   return mijnLabs(user.id, await labsInstellingen());

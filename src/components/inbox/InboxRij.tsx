@@ -42,7 +42,7 @@ const initialen = (naam: string) => {
 };
 
 /** De zin van één melding; een zelf gezette herinnering heet geen deadline (IB-12). */
-function regelTekst(n: InboxMelding) {
+export function regelTekst(n: InboxMelding) {
   if (n.kind === "reminder" && n.details?.when === "set") return { icon: AlarmClock, text: <>{t("inboxNul.herinnering")} <b>{n.pageTitle ?? ""}</b></> };
   return describe(n) ?? { icon: InboxIcon, text: <>{notificationLine(n)}</> };
 }

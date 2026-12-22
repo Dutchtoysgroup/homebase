@@ -2096,7 +2096,7 @@ export const TOOLS: Tool[] = [
     run: async (user, { id, pageId, read, saved, later }) => {
       if (!id && !pageId) throw new AccessError("Geef id (één melding) of pageId (alle meldingen van een item).");
       if (pageId || later !== undefined) {
-        await (await import("@/lib/labs")).vereisLab(user, "inbox-naar-nul");
+        await (await import("@/lib/labs")).vereisAfhandelen(user);
         if (saved !== undefined && !id) throw new AccessError("Bewaren gaat per melding: geef id.");
         const lib = await import("@/lib/inbox-nul");
         const doel = pageId ? { pageId } : { ids: [id!] };
@@ -2127,7 +2127,7 @@ export const TOOLS: Tool[] = [
     write: true,
     run: async (user, { ids, pageId, later }) => {
       if (pageId || later) {
-        await (await import("@/lib/labs")).vereisLab(user, "inbox-naar-nul");
+        await (await import("@/lib/labs")).vereisAfhandelen(user);
         const lib = await import("@/lib/inbox-nul");
         if (!pageId && !ids?.length) throw new AccessError("Later gaat over een item (pageId) of bepaalde meldingen (ids).");
         const doel = pageId ? { pageId } : { ids };
