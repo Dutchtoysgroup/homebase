@@ -7,7 +7,9 @@ import { saveUpload } from "./files";
 import { addNote, quickAddTask } from "./notes";
 import { can } from "./permissions";
 import { localParts } from "./automation-model";
-import { parseQuickAdd, recognizedOf } from "./notes-model";
+import { parseLine } from "./invoer-model";
+import { herkendVan } from "./invoer-tekst";
+import { captureOpties } from "./capture-model";
 import { t } from "./teksten";
 
 export const captureInput = z.object({
@@ -15,12 +17,15 @@ export const captureInput = z.object({
   text: z.string().trim().max(5000).default(""),
   itemId: z.uuid().optional(),
   imageBase64: z.string().max(14_000_000).optional(),
-  /** Datums en prioriteit in de eerste regel herkennen ("morgen", "12 dec", "!hoog"). Standaard aan; false zet het uit. */
+  /** Datums, tijden, herhaling en prioriteit in de eerste regel herkennen ("morgen 14:00", "12 dec", "!hoog"). Standaard aan. */
   parse: z.boolean().default(true),
+  /** Stukken van de eerste regel die gewoon tekst zijn, zoals "morgen" in "Het nummer Morgen". */
+  literal: z.array(z.string().max(300)).max(40).optional()
+    .describe("Stukken van de eerste regel die gewoon tekst blijven, precies zoals ze er staan (bv. [\"morgen\"])"),
 });
 
 export async function capture(user: CurrentUser, input: z.input<typeof captureInput>, upload?: File) {
-  const { target, text, itemId, imageBase64, parse } = captureInput.parse(input);
+  const { target, text, itemId, imageBase64, parse, literal } = captureInput.parse(input);
   const bytes = upload ? new Uint8Array(await upload.arrayBuffer()) : imageBase64 ? Buffer.from(imageBase64, "base64") : undefined;
   const type = bytes && imageTypeOf(bytes);
   if (bytes && (!type || bytes.length > 10 * 1024 * 1024)) throw new AccessError(t("snel.beeldFout"));
@@ -37,16 +42,17 @@ export async function capture(user: CurrentUser, input: z.input<typeof captureIn
   const firstLine = text.split("\n")[0]!.trim();
   // Dezelfde ontleding als overal (besluit 4 en 16): "Box bellen morgen !hoog" wordt een to-do voor morgen met hoge
   // prioriteit, ook als je Notitie had gekozen. Een notitie zonder datum blijft zoals je hem typte.
-  const parsed = parse && firstLine ? parseQuickAdd(firstLine, localParts(new Date()).day) : null;
-  const recognized = parsed && (parsed.day || target === "todo") ? recognizedOf(parsed) : { day: null, priority: null };
-  const kind = target === "todo" || recognized.day ? "todo" : "note";
-  const title = (recognized.day || recognized.priority ? parsed!.title : firstLine).slice(0, 120) || t("snel.screenshot");
+  const nu = localParts(new Date());
+  const parsed = parse && firstLine ? parseLine(firstLine, { vandaag: nu.day, nu: nu.time }, captureOpties(target, literal)) : null;
+  const recognized = parsed && (parsed.dag || target === "todo") ? herkendVan(parsed) : { day: null, priority: null };
+  const kind: "note" | "todo" = target === "todo" || recognized.day ? "todo" : "note";
+  const title = (recognized.day || recognized.priority ? parsed!.titel : firstLine).slice(0, 120) || t("snel.screenshot");
   // De rest van de tekst (en een link) komt in de notitie; alleen een titel die we inkortten of ontleedden niet dubbel.
   const rest = text.split("\n").slice(1).join("\n").trim();
   const markdown = rest ? text : firstLine.length > 120 || /^https?:\/\//i.test(firstLine) ? text : undefined;
   const row = kind === "note"
     ? await addNote(user, { title, markdown })
-    : await quickAddTask(user, title, recognized.day, markdown, recognized.priority ?? undefined);
+    : await quickAddTask(user, title, parsed?.deadline ?? null, markdown, recognized.priority ?? undefined, "repeat" in recognized ? recognized.repeat : null);
   if (file) {
     try {
       const photo = await saveUpload(user, row.id, file);

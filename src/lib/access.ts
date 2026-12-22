@@ -1037,6 +1037,13 @@ export async function moveTargets(user: CurrentUser, pageId: string): Promise<{ 
   return out;
 }
 
+/** Iedereen die bij deze pagina (of dit bord) kan, jijzelf erbij, op naam. Alleen als je er zelf bij kunt. */
+export async function boardPeople(user: CurrentUser, pageId: string): Promise<{ id: string; name: string }[]> {
+  await getPageAccess(user, pageId);
+  const rows = await db.execute<{ id: string; name: string }>(sql`SELECT id, name FROM users WHERE ${inPageAudience(pageId)} ORDER BY name LIMIT 1000`);
+  return [...rows].map(({ id, name }) => ({ id, name }));
+}
+
 /**
  * Wie een pagina kan lezen: de eigenaar van de privé-ruimte of de leden van de gedeelde ruimte, plus iedereen met wie
  * de pagina (of een bovenliggende pagina) gedeeld is. Alleen actieve accounts. Voor @-vermelden en meldingen.

@@ -5,7 +5,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as Y from "yjs";
 import { Columns3, CalendarDays, List as ListIcon, MoreHorizontal, SquareCheckBig } from "lucide-react";
 import { addDays, firstOfType, newId, noteListProperty, notesViewOf, notePinProperty, PIN_PROPERTY_NAME, type DbSchema, type Option, type Property, type Props, type Row } from "@/lib/db-model";
-import { isGedeeldMetMij, LABELS_PROPERTY_NAME, noteLabelsProperty, parseQuickLabels, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, parseQuickAdd, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, parseQuickRepeat, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
+import { isGedeeldMetMij, LABELS_PROPERTY_NAME, noteLabelsProperty, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, notitieOpties, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
+import { parseLine, type Regel } from "@/lib/invoer-model";
+import { dagTekst } from "@/lib/invoer-tekst";
 import { extractText } from "@/lib/yjs-text";
 import type { PageLink } from "@/lib/page-links";
 import { completeNoteTask, myRemindersAction, openNote, setReminderAction, undoCompleteNoteTask, updateAssignedTask } from "@/app/actions";
@@ -690,10 +692,10 @@ export function useNotesController(props: NotesProps) {
   // --- Subtaken (#36) -------------------------------------------------------------------------------------------
   /** Kan dit item subtaken krijgen? Alleen je eigen notities en to-do's, en niet als het zelf een subtaak is. */
   const canHaveSubtasks = (i: NoteItem) => i.source === "notes" && editableOf(i) && !(i.parentId && itemById.has(i.parentId));
-  const addSubtask = async (parent: NoteItem, rawTitle: string) => {
+  const addSubtask = async (parent: NoteItem, invoer: string | Regel) => {
     if (!canHaveSubtasks(parent)) return;
-    const parsed = parseQuickAdd(rawTitle.trim(), today, { dates: true });
-    if (!parsed.title) return;
+    const regel = typeof invoer === "string" ? parseLine(invoer.trim(), { vandaag: today }) : invoer;
+    if (!regel.titel) return;
     const s = await ensureFields([{ name: PARENT_PROPERTY_NAME, type: "relation", relation: { databaseId }, subitems: true }, ...TASK_FIELDS]);
     const pp = s && noteParentProperty(s);
     if (!s || !pp) return;
@@ -701,15 +703,20 @@ export function useNotesController(props: NotesProps) {
     const lp = noteListProperty(s, notesViewOf(s));
     if (lp && parent.listId) p[lp.id] = parent.listId;
     const due = noteDueProperty(s);
-    if (parsed.day && due) p[due.id] = { start: parsed.day };
-    const row = await api.addRow({ title: parsed.title, props: p });
-    if (row && parsed.priority) {
+    if (regel.deadline && due) p[due.id] = { start: regel.deadline };
+    const row = await api.addRow({ title: regel.titel, props: p });
+    if (row && regel.prioriteit) {
       const ps = await ensureFields([priorityField()]);
       const prop = ps && notePriorityProperty(ps);
-      if (prop) await api.updateRow(row.id, { props: { [prop.id]: priorityValue(prop, parsed.priority) } });
+      if (prop) await api.updateRow(row.id, { props: { [prop.id]: priorityValue(prop, regel.prioriteit) } });
+    }
+    if (row && regel.herhaling) {
+      const rs = await ensureFields([REPEAT_FIELD]);
+      const prop = rs && noteRepeatProperty(rs);
+      if (prop) await api.updateRow(row.id, { props: { [prop.id]: formatRepeat(regel.herhaling) } });
     }
     if (row) cache.current.set(row.id, { state: null, editable: true });
-    if (parsed.day) showToast(`Deadline: ${dayLabel(parsed.day, today).toLowerCase()}`);
+    if (regel.deadline) showToast(`Deadline: ${dagTekst(regel.deadline, today)}`);
   };
   /** Een subtaak weer een gewone taak maken. */
   const detachSubtask = async (i: NoteItem) => {
@@ -734,7 +741,7 @@ export function useNotesController(props: NotesProps) {
    * prioriteit ("!hoog", "!!") met dezelfde ontleding als overal (NT-1): een datum maakt het een to-do, ook in Alles en
    * Postvak In. Alleen in een notitielijst blijft de tekst zoals je hem typt, want daar blijft het een notitie.
    */
-  const create = async (rawTitle: string, focus: "title" | "stay" | { openBody: () => boolean }, explicitDay?: string | null) => {
+  const create = async (invoer: string | Regel, focus: "title" | "stay" | { openBody: () => boolean }, explicitDay?: string | null) => {
     if (creating.current) return false;
     const toTodo = isStatusList ? (srcByList(list) ?? null) : null;
     if (toTodo ? !toTodo.editable : !editable) return false;
@@ -742,18 +749,13 @@ export function useNotesController(props: NotesProps) {
     try {
       // Labels (#label) eerst, alleen in je Notities; dan herhaling ("elke maandag", "elke werkdag", …), dan datum en
       // prioriteit uit wat overblijft.
-      const tagged = !toTodo && rawTitle ? parseQuickLabels(rawTitle) : { title: rawTitle, labels: [] as string[] };
-      const readsDates = !(currentOption && listKind(currentOption) === "note");
-      const repeated = readsDates && tagged.title ? parseQuickRepeat(tagged.title, today) : null;
-      const parsed: { title: string; day: string | null; priority?: Priority } = tagged.title
-        ? parseQuickAdd(repeated ? repeated.title : tagged.title, today, { dates: readsDates && !repeated })
-        : { title: tagged.title, day: null };
-      if (repeated) parsed.day = repeated.day;
-      const day = explicitDay ?? parsed.day ?? (list === "today" || list === "week" ? today : null);
+      // De invoerregel stuurt wat zijn chips lieten zien (F5); een kale titel lezen we hier op dezelfde manier.
+      const regel = typeof invoer === "string" ? parseLine(invoer, { vandaag: today }, notitieOpties({ currentOption, isStatusList, isTaskContext })) : invoer;
+      const day = explicitDay ?? regel.deadline ?? (list === "today" || list === "week" ? today : null);
       let row: Row | undefined;
       if (toTodo) {
         const date = statusDue(toTodo.schema);
-        row = await toTodo.api.addRow({ title: parsed.title, props: date && day ? { [date.id]: { start: day } } : {} });
+        row = await toTodo.api.addRow({ title: regel.titel, props: date && day ? { [date.id]: { start: day } } : {} });
       } else {
         const p: Props = {};
         let s: DbSchema | null = schema;
@@ -768,26 +770,26 @@ export function useNotesController(props: NotesProps) {
           if (pin) p[pin.id] = true;
         }
         // In een label (of met #label): het item krijgt die labels.
-        const labelIds = [...(currentLabel ? [currentLabel.id] : []), ...(await labelsByName(tagged.labels))];
+        const labelIds = [...(currentLabel ? [currentLabel.id] : []), ...(await labelsByName(regel.labels))];
         if (labelIds.length) {
           const ls = await ensureFields([LABEL_FIELD]);
           const lp = ls && noteLabelsProperty(ls);
           if (lp) p[lp.id] = [...new Set(labelIds)];
         }
-        row = await api.addRow({ title: parsed.title, props: p });
+        row = await api.addRow({ title: regel.titel, props: p });
       }
       if (!row) return false;
-      if (parsed.priority) {
+      if (regel.prioriteit) {
         const target = toTodo ? toTodo.listId : "notes";
         const ps = await ensureFields([priorityField()], target);
         const prop = ps && notePriorityProperty(ps);
-        if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: priorityValue(prop, parsed.priority) } });
+        if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: priorityValue(prop, regel.prioriteit) } });
       }
-      if (repeated) {
+      if (regel.herhaling) {
         const target = toTodo ? toTodo.listId : "notes";
         const rs = await ensureFields([REPEAT_FIELD], target);
         const prop = rs && noteRepeatProperty(rs);
-        if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: formatRepeat(repeated.rule) } });
+        if (prop) await (toTodo ? toTodo.api : api).updateRow(row.id, { props: { [prop.id]: formatRepeat(regel.herhaling) } });
       }
       cache.current.set(row.id, { state: null, editable: true });
       // "stay": een taak snel erbij zetten en in het invoerveld blijven voor de volgende (zoals in TickTick).
@@ -800,8 +802,8 @@ export function useNotesController(props: NotesProps) {
         if (mode === "widget") router.push(fullHref(row.id));
         else select(row.id);
       }
-      if (repeated) showToast(`${repeatLabel(repeated.rule, repeated.day)}, eerste keer ${dayLabel(repeated.day, today).toLowerCase()}`);
-      else if (parsed.day) showToast(`Deadline: ${dayLabel(parsed.day, today).toLowerCase()}`);
+      if (regel.herhaling && regel.deadline) showToast(`${repeatLabel(regel.herhaling, regel.deadline)}, eerste keer ${dagTekst(regel.deadline, today)}`);
+      else if (regel.deadline) showToast(`Deadline: ${dagTekst(regel.deadline, today)}`);
       return true;
     } finally {
       creating.current = false;

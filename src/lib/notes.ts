@@ -496,9 +496,20 @@ export function addNote(user: CurrentUser, input: NewNote) {
   return createNote(user, input, false);
 }
 
-/** 'Snel iets erbij' kiest je oude To Do of anders de eerste takenlijst in Notities. */
-export function quickAddTask(user: CurrentUser, title: string, day: string | null, markdown?: string, priority?: PriorityName) {
-  return createNote(user, { title, deadline: day, markdown, priority }, true);
+/** Wat snel toevoegen in deze lijst leest: in een notitielijst geen datums, en #labels alleen in je Notities. */
+export async function noteReading(user: CurrentUser, input: { list?: string; databaseId?: string; parentId?: string }): Promise<{ datum: boolean; labels: boolean }> {
+  if (input.parentId) return { datum: true, labels: true };
+  const wanted = input.list?.trim().toLowerCase();
+  const data = await getDatabaseInfo(user, await notesDatabaseFor(user, input.databaseId));
+  const opt = wanted ? noteListProperty(data.schema, notesViewOf(data.schema))?.options?.find((o) => o.name.toLowerCase() === wanted) : undefined;
+  const personal = wanted && !opt && wanted !== "postvak in" && !input.databaseId ? await personalDatabases(user) : null;
+  const own = personal ? await Promise.all([personal.todo, personal.calendar].filter((x): x is string => Boolean(x)).map((d) => getDatabaseInfo(user, d))) : [];
+  return { datum: !opt || listKind(opt) === "task", labels: !own.some((d) => d.title.toLowerCase() === wanted) };
+}
+
+/** 'Snel iets erbij' kiest je oude To Do of anders de eerste takenlijst in Notities. `day` mag een tijd hebben (JJJJ-MM-DDTUU:MM). */
+export function quickAddTask(user: CurrentUser, title: string, day: string | null, markdown?: string, priority?: PriorityName, repeat?: string | null) {
+  return createNote(user, { title, deadline: day, markdown, priority, ...(repeat ? { repeat } : {}) }, true);
 }
 
 async function createNote(user: CurrentUser, input: NewNote, defaultTask: boolean) {
@@ -678,9 +689,9 @@ export async function setTodoItem(user: CurrentUser, todoId: string, itemId: str
 }
 
 /** Een nieuwe to-do bij een item, in je To Do of de eerste takenlijst van je Notities. Eerst het item controleren. */
-export async function addTodoForItem(user: CurrentUser, itemId: string, title: string, day: string | null) {
+export async function addTodoForItem(user: CurrentUser, itemId: string, title: string, day: string | null, extra: { priority?: PriorityName; repeat?: string | null } = {}) {
   const item = await itemForTodo(user, itemId);
-  const row = await quickAddTask(user, title, day);
+  const row = await quickAddTask(user, title, day, undefined, extra.priority, extra.repeat);
   await db.update(pages).set({ forItemId: item.id }).where(eq(pages.id, row.id));
   return { ...row, item };
 }

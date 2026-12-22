@@ -510,6 +510,11 @@ export async function getDatabaseInfo(user: CurrentUser, databaseId: string) {
   return (await loadDatabaseInfo(user, databaseId)).info;
 }
 
+/** Welke kolommen je op dit bord ziet maar niet mag invullen (kolomrechten). */
+export async function readOnlyColumns(user: CurrentUser, databaseId: string): Promise<ReadonlySet<string>> {
+  return (await loadDatabaseInfo(user, databaseId)).perms.readOnlyColumns;
+}
+
 /** Excel vergelijken en fotoaanvragen gebruiken alleen zichtbare hoofditems
  * in actieve groepen. Een lege selectie betekent geen rijen. */
 export async function getActiveBoardItems(user: CurrentUser, databaseId: string, ids?: string[]) {

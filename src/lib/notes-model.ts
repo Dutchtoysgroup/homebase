@@ -8,6 +8,7 @@
  * Daarnaast (als dat aan staat) de items op borden en in gedeelde databases waar je bij een persoonsveld staat
  * ("Toegewezen aan mij"); die komen uit myTasks in src/lib/databases.ts.
  */
+import type { Opties } from "./invoer-model";
 import {
   addDays,
   dayOf,
@@ -356,9 +357,12 @@ export function subtasksByParent(items: NoteItem[]): Map<string, NoteItem[]> {
 // De ontleding van een getypte regel staat in invoer-model.ts (parseLine); hier alleen de oude namen.
 export { parseQuickAdd, parseQuickLabels, parseQuickRepeat } from "./invoer-model";
 
-/** Wat de ontleding herkende, voor de API en meldingen: de dag en de prioriteit op naam ("hoog", "middel", "laag"). */
-export function recognizedOf(parsed: { day: string | null; priority?: Priority }): { day: string | null; priority: "hoog" | "middel" | "laag" | null } {
-  return { day: parsed.day, priority: parsed.priority ? (PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag") : null };
+/**
+ * Wat snel toevoegen in Notities leest, per lijst: in een notitielijst geen datums (daar blijft het een notitie), #label
+ * alleen in je eigen Notities, en een tijd zonder dag alleen waar je to-do's typt.
+ */
+export function notitieOpties({ currentOption, isStatusList, isTaskContext }: { currentOption?: Option; isStatusList: boolean; isTaskContext: boolean }): Opties {
+  return { datum: !(currentOption && listKind(currentOption) === "note"), tijd: isTaskContext ? true : "metDag", labels: !isStatusList };
 }
 
 /**

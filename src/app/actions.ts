@@ -10,6 +10,7 @@ import { packBoard, packRelated, packRows } from "@/lib/board-transfer";
 import { MAX_TASK_CHIPS } from "@/lib/task-chip-model";
 import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
 import { changedList, listSnapshot } from "@/lib/list-snapshot";
+import type { Opdracht } from "@/lib/invoer-tekst";
 import { personalDatabases, type PersonalDatabases } from "@/lib/personal";
 import { users } from "@/db/schema";
 import { signIn, signOut } from "@/auth";
@@ -125,23 +126,41 @@ export async function getSubtasks(rowId: string) {
 }
 
 /** Een subtaak erbij, met dezelfde tekst als in Notities & taken: "Dozen halen morgen !!". */
-export async function addSubtaskAction(parentId: string, text: string) {
+export async function addSubtaskAction(parentId: string, invoer: string | Opdracht) {
   const user = await requireUser();
-  const { parseQuickAdd, PRIORITY_NAMES } = await import("@/lib/notes-model");
-  const { localParts } = await import("@/lib/automation-model");
-  const parsed = parseQuickAdd(z.string().trim().min(1).max(300).parse(text), localParts(new Date()).day, { dates: true });
-  if (!parsed.title.trim()) return { ok: false as const, error: "Typ eerst wat je wilt doen." };
+  const regel = await ontleed(typeof invoer === "string" ? invoer.trim() : invoer);
+  if (!regel.titel.trim()) return { ok: false as const, error: "Typ eerst wat je wilt doen." };
   try {
     const row = await (await import("@/lib/notes")).addSubtask(user, id.parse(parentId), {
-      title: parsed.title,
-      deadline: parsed.day,
-      ...(parsed.priority ? { priority: PRIORITY_NAMES[parsed.priority].toLowerCase() as "hoog" | "middel" | "laag" } : {}),
+      title: regel.titel,
+      deadline: regel.deadline,
+      ...(regel.prioriteit ? { priority: regel.prioriteit } : {}),
+      ...(regel.herhaling ? { repeat: regel.herhaling } : {}),
     });
     return { ok: true as const, id: row.id };
   } catch (e) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
   }
+}
+
+/**
+ * Snelle invoer (bouwsteen F5): tekst ontleedt de server zelf; de invoerregel stuurt wat zijn chips lieten zien, zodat
+ * een stukje dat je weer tekst maakte ook tekst blijft.
+ */
+const opdrachtInput = z.object({
+  titel: z.string().trim().min(1).max(300),
+  deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/).nullable(),
+  prioriteit: z.enum(["hoog", "middel", "laag"]).nullable(),
+  herhaling: z.string().max(120).nullable(),
+});
+async function ontleed(invoer: string | Opdracht): Promise<Opdracht> {
+  if (typeof invoer !== "string") return opdrachtInput.parse(invoer);
+  const { parseLine } = await import("@/lib/invoer-model");
+  const { opdrachtVan } = await import("@/lib/invoer-tekst");
+  const { localParts } = await import("@/lib/automation-model");
+  const nu = localParts(new Date());
+  return opdrachtVan(parseLine(z.string().min(1).max(300).parse(invoer), { vandaag: nu.day, nu: nu.time }));
 }
 
 /** Itempaneel: een subitem toevoegen (zet de subitems de eerste keer aan). */
@@ -200,21 +219,19 @@ export async function setDayPlanAction(ids: string[], day: string) {
  * op een bord (1.50); alleen jij ziet hem. Met `myDay` (de dag van de browser) komt een to-do zonder datum op Mijn dag
  * (besluit 10 en 42), zodat hij nooit in het dichte vak Zonder datum verdwijnt. Het antwoord zegt wat er herkend is.
  */
-export async function quickAddMyWork(text: string, itemId?: string, refresh = false, options: { myDay?: string | null } = {}) {
+export async function quickAddMyWork(invoer: string | Opdracht, itemId?: string, refresh = false, options: { myDay?: string | null } = {}) {
   const user = await requireUser();
-  const { parseQuickAdd, recognizedOf } = await import("@/lib/notes-model");
   const { localParts } = await import("@/lib/automation-model");
   const today = localParts(new Date()).day;
-  const parsed = parseQuickAdd(z.string().min(1).max(300).parse(text), today);
-  if (!parsed.title.trim()) return { ok: false as const, error: "Typ eerst wat je wilt doen." };
-  const { day, priority } = recognizedOf(parsed);
+  const { titel, deadline, prioriteit: priority, herhaling } = await ontleed(invoer);
+  if (!titel.trim()) return { ok: false as const, error: "Typ eerst wat je wilt doen." };
+  const day = deadline?.slice(0, 10) ?? null;
   const notes = await import("@/lib/notes");
   let row: { id: string };
   try {
-    if (itemId) {
-      row = await notes.addTodoForItem(user, id.parse(itemId), parsed.title, day);
-      if (priority) await notes.updateNote(user, { id: row.id, priority }).catch(() => {});
-    } else row = await notes.quickAddTask(user, parsed.title, day, undefined, priority ?? undefined);
+    row = itemId
+      ? await notes.addTodoForItem(user, id.parse(itemId), titel, deadline, { priority: priority ?? undefined, repeat: herhaling })
+      : await notes.quickAddTask(user, titel, deadline, undefined, priority ?? undefined, herhaling);
   } catch (e) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
     throw e;
@@ -227,7 +244,7 @@ export async function quickAddMyWork(text: string, itemId?: string, refresh = fa
   // Mijn werk krijgt de bijgewerkte lijst meteen. Het commandopalet heeft alleen het id nodig.
   // Een mislukte verversing mag de al opgeslagen to-do niet als mislukt laten zien.
   const tasks = refresh === true ? await dbs.myTasks(user, { withImpact: true }).catch(() => null) : null;
-  return { ok: true as const, id: row.id, title: parsed.title, day, today, priority, planned, tasks: tasks && listSnapshot(tasks) };
+  return { ok: true as const, id: row.id, title: titel, day, deadline, today, priority, planned, tasks: tasks && listSnapshot(tasks) };
 }
 
 /** Ongedaan maken van een nieuwe to-do uit Mijn werk: echt weg (naar de prullenbak) en van Mijn dag af. */
@@ -1411,6 +1428,13 @@ export async function quickSearch(query: string) {
 export async function quickAddNoteAction(title: string) {
   const user = await requireUser();
   return (await import("@/lib/notes")).addNote(user, { title: z.string().trim().min(1).max(300).parse(title) });
+}
+
+/** Wie bij dit bord kan, voor `@naam` in "+ item toevoegen" (bouwsteen F5). Pas opgehaald als je een @ typt. */
+export async function boardPeopleAction(boardId: string): Promise<{ id: string; name: string }[]> {
+  const user = await requireUser();
+  const { boardPeople } = await import("@/lib/access");
+  return boardPeople(user, id.parse(boardId));
 }
 
 /** Ctrl+K: je borden (niet gearchiveerd), voor "Nieuw item op…". Zonder bewerkrecht weigert het toevoegen zelf. */
