@@ -10,6 +10,7 @@ import { deadlineDag } from "@/lib/te-laat";
 import { dueSummary, type CountedRow } from "./board-model";
 import { useDbExt } from "@/components/database/context";
 import { Popover } from "@/components/database/Popover";
+import { useLijstKeuze } from "@/components/database/useLijstKeuze";
 import { AvatarFace } from "@/components/Avatar";
 import { initials } from "./BoardView";
 
@@ -86,17 +87,22 @@ function Avatars({ ids, people }: { ids: string[]; people: People }) {
 function PeopleCell({ column, value, people, editable, onChange }: { column: Property; value: PropValue; people: People; editable: boolean; onChange: (v: PropValue) => void }) {
   const selected = (value as string[] | null) ?? [];
   const [q, setQ] = useState("");
-  if (!editable) return <div className="mb-people"><Avatars ids={selected} people={people} /></div>;
   const list = q ? people.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())) : people;
+  // Pijltjes en Enter in de zoeklijst, zoals in RelationPicker (BO-6).
+  const keuze = useLijstKeuze(list.length, (i) => `pp-${column.id}-${list[i]?.id}`);
+  if (!editable) return <div className="mb-people"><Avatars ids={selected} people={people} /></div>;
+  const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
   return (
-    <Popover label={t("veld.kiezen", { naam: column.name })} triggerClassName="mb-people" trigger={<Avatars ids={selected} people={people} />} width={280} onClose={() => setQ("")}>
+    <Popover label={t("veld.kiezen", { naam: column.name })} triggerClassName="mb-people" trigger={<Avatars ids={selected} people={people} />} width={280} onClose={() => (setQ(""), keuze.reset(true))}>
       {() => (
         <>
-          <div className="pop-search"><Search aria-hidden /><input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" placeholder={t("veld.zoekCollega")} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
-          <ul className="opt-list" role="listbox" aria-multiselectable>
-            {list.map((p) => (
+          <div className="pop-search"><Search aria-hidden /><input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" placeholder={t("veld.zoekCollega")} value={q}
+            onChange={(e) => (setQ(e.target.value), keuze.reset())} autoFocus role="combobox" aria-expanded aria-controls={`pp-list-${column.id}`} {...keuze.veld}
+            onKeyDown={(e) => keuze.onKeyDown(e, (i) => list[i] && toggle(list[i]!.id), Boolean(q.trim()))} /></div>
+          <ul className="opt-list" role="listbox" id={`pp-list-${column.id}`} aria-multiselectable>
+            {list.map((p, i) => (
               <li key={p.id}>
-                <button type="button" role="option" aria-selected={selected.includes(p.id)} onClick={() => onChange(selected.includes(p.id) ? selected.filter((s) => s !== p.id) : [...selected, p.id])}>
+                <button type="button" role="option" id={`pp-${column.id}-${p.id}`} aria-selected={selected.includes(p.id)} className={keuze.gemarkeerd(i) ? "active" : undefined} onMouseEnter={() => keuze.hover(i)} onClick={() => toggle(p.id)}>
                   <span className="check">{selected.includes(p.id) ? <Check aria-hidden /> : null}</span>
                   <span className="mb-avatar small" aria-hidden><AvatarFace userId={p.id}>{initials(p.name)}</AvatarFace></span> {p.name}
                   {p.awayUntil && <span className="person-away">{awayLabel(p.awayUntil)}</span>}

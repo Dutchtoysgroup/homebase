@@ -2070,6 +2070,12 @@ const nl = {
   "commando.inbox.eerste": "Eerste regel",
   "commando.inbox.laatste": "Laatste regel",
   "desktopMenu.sneltoetsen": "Sneltoetsen…",
+
+  // Batch 4R (docs/ux-visie.md 2.3 en 3.2, BO-6, BO-11): het bord met het toetsenbord
+  "commando.bord.openen": "Item openen in het zijpaneel (ook Enter op de naam)",
+  "commando.bord.bewerken": "Cel bewerken (ook Enter, of begin gewoon te typen)",
+  "commando.bord.rij": "Rij selecteren",
+  "commando.bord.loslaten": "Cel loslaten, daarna werken T en N",
 } as const;
 
 export type TekstKey = keyof typeof nl;

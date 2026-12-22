@@ -223,7 +223,11 @@ export const Group = memo(function Group({
   const dueId = statusDueProperty(schema)?.id;
   const statusCol = columns.find((c) => c.type === "status");
   const today = todayNl();
-  const grid = useGrid({ api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined });
+  const grid = useGrid({
+    api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined,
+    // Spatie op een cel vinkt de rij aan, net als het vinkje ervoor (BO-11).
+    onToggleRow: editable ? (row) => onSelect([row.id], !selected.has(row.id)) : undefined,
+  });
   const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active?.r, placed.positions);
   const canAdd = Boolean(editable && group.id);
   // Geplaatste items van een ander bord tellen mee in de kop en de voet (besluit 27).

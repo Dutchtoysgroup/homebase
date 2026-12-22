@@ -25,6 +25,8 @@ export interface Commando {
   toetsen?: string[];
   scopes: CommandoScope[];
   groep: CommandoGroep;
+  /** Het scherm handelt de toets zelf af (het raster van het bord), zonder useCommando: dan toch in het ?-overzicht. */
+  zelf?: boolean;
   /** Een ga-naar-actie: waar hij heen gaat. */
   href?: string;
   /** In Ctrl+K te vinden. */
@@ -68,6 +70,13 @@ export const COMMANDOS: readonly Commando[] = [
   { id: "inbox.inklappen", label: "commando.inbox.inklappen", toetsen: ["arrowleft"], scopes: ["inbox"], groep: "lijst", tool: null }, // 4S
   { id: "inbox.eerste", label: "commando.inbox.eerste", toetsen: ["home"], scopes: ["inbox"], groep: "lijst", tool: null }, // 4S
   { id: "inbox.laatste", label: "commando.inbox.laatste", toetsen: ["end"], scopes: ["inbox"], groep: "lijst", tool: null }, // 4S
+
+  // --- Bord als raster (batch 4R, BO-6, BO-11). Het raster handelt deze toetsen zelf af (src/components/board/grid.ts);
+  // hier staan ze voor het ?-overzicht. Enter staat er niet bij: die hoort in 3.2 bij "openen" in een lijst.
+  { id: "bord.openen", label: "commando.bord.openen", toetsen: ["shift+enter"], scopes: ["bord"], groep: "lijst", zelf: true, tool: "get_page" }, // 4R
+  { id: "bord.bewerken", label: "commando.bord.bewerken", toetsen: ["f2"], scopes: ["bord"], groep: "lijst", zelf: true, tool: "update_row" }, // 4R
+  { id: "bord.rij", label: "commando.bord.rij", toetsen: [" "], scopes: ["bord"], groep: "lijst", zelf: true, tool: null }, // 4R
+  { id: "bord.loslaten", label: "commando.bord.loslaten", toetsen: ["escape"], scopes: ["bord"], groep: "lijst", zelf: true, tool: null }, // 4R
 
   // --- Bewerken -----------------------------------------------------------------------------------------------------
   { id: "bewerk.ongedaan", label: "commando.bewerk.ongedaan", toetsen: ["mod+z"], scopes: ["overal"], groep: "bewerk", tool: "revert_activity", kern: true },
@@ -163,6 +172,6 @@ export function metToets(label: string, id: string, mac: boolean): string {
 export function voorOverzicht(scopes: ReadonlySet<CommandoScope>, heeft: (id: string) => boolean = () => true): { groep: CommandoGroep; commandos: Commando[] }[] {
   const groepen: CommandoGroep[] = ["lijst", "maak", "ga", "bewerk", "hulp"];
   return groepen
-    .map((groep) => ({ groep, commandos: COMMANDOS.filter((c) => c.groep === groep && c.toetsen?.length && c.scopes.some((s) => scopes.has(s)) && (groep !== "lijst" || heeft(c.id))) }))
+    .map((groep) => ({ groep, commandos: COMMANDOS.filter((c) => c.groep === groep && c.toetsen?.length && c.scopes.some((s) => scopes.has(s)) && (groep !== "lijst" || c.zelf || heeft(c.id))) }))
     .filter((g) => g.commandos.length);
 }

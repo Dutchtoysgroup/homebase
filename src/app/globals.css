@@ -802,6 +802,8 @@ tr:hover .title-cell .rename, .title-cell .rename:focus-visible { opacity: 1; }
 .opt-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
 .opt-list button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 6px 8px; border-radius: 7px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
 .opt-list button:hover, .opt-list button:focus-visible { background: var(--secondary); }
+/* Batch 4R: de regel die je met de pijltjes in een zoeklijst kiest (alleen na een pijltje, BO-6). */
+.opt-list button.active { background: var(--secondary); }
 .opt-list .check { width: 14px; color: var(--primary); font-weight: 700; display: inline-grid; place-items: center; }
 .opt-list .check svg { width: 14px; height: 14px; }
 .rel-picker { display: grid; gap: 4px; }
@@ -1397,6 +1399,8 @@ body.is-resizing { cursor: col-resize; user-select: none; }
 .mb-table td[data-c].is-in-range::after, .mb-table td[data-c].is-active::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .mb-table td[data-c].is-in-range::after { background: color-mix(in oklch, var(--primary) 16%, transparent); }
 .mb-table td[data-c].is-active::after { box-shadow: inset 0 0 0 2px var(--primary); }
+/* Besluit 31: een zichtbare celfocus (de bestaande focusring), alleen met het toetsenbord; met de muis niets. */
+.mb-table td[data-c]:focus-visible { outline: 2px solid color-mix(in oklch, var(--ring) 60%, transparent); outline-offset: -2px; border-radius: 0; }
 .mb-table thead th { vertical-align: middle !important; }
 
 /* De gekleurde rand links, zoals bij Monday. */

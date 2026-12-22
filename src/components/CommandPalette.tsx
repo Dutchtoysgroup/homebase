@@ -370,9 +370,10 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
       : null;
     // Eerst wat het scherm zelf kan (met een open item: Snel vastleggen bij dit item), dan een item op dit bord. Heeft
     // het bord zelf "Nieuw in deze lijst" (N), dan is dat de betere weg: het item komt meteen op zijn plek.
+    // "Nieuw item op <bord>" zegt meer dan "Nieuw in deze lijst" en vraagt meteen de naam; niet allebei.
     const hier = [
-      ...(q ? zoekCommandos(ctx.hier, q) : ctx.hier).map((c) => commandoItem(c, "hier")),
-      ...(nieuwOpBord && !hierIds.has("lijst.nieuw") && bevatWoorden(nieuwOpBord.label, q) ? [nieuwOpBord] : []),
+      ...(q ? zoekCommandos(ctx.hier, q) : ctx.hier).filter((c) => !nieuwOpBord || c.id !== "lijst.nieuw").map((c) => commandoItem(c, "hier")),
+      ...(nieuwOpBord && bevatWoorden(nieuwOpBord.label, q) ? [nieuwOpBord] : []),
     ];
     // De rest van het register, zonder wat al bij "Op dit scherm" staat.
     const rest = paletCommandos().filter((c) => !hierIds.has(c.id));

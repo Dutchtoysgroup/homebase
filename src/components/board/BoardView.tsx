@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChevronDown, History, Layers, Lock, Plus, Zap } from "lucide-react";
 import { applyView, COLORS, columnFits, newId, startSubitems, subitemProperty, sortedSubitems, type Option, type Row, type Sort, type View } from "@/lib/db-model";
 import { computeRows } from "@/lib/db-compute";
@@ -26,6 +26,10 @@ import { BoardHeader, type BoardHeaderProps } from "./BoardHeader";
 import { Popover } from "@/components/database/Popover";
 import { ToolbarSlotProvider } from "@/components/database/toolbar-slot";
 import { filterPageRows, pageFilterActive, type PageFilter } from "@/lib/page-filter";
+import { useCommando, useToetsScope } from "@/components/Toetsen";
+import { isTextField } from "@/lib/undo-stack";
+import { naarSneltoetsen } from "@/lib/raster-toetsen";
+import { KIES_ITEM } from "./grid";
 
 const RulesDialog = dynamic(() => import("./RulesDialog").then((m) => m.RulesDialog), { ssr: false });
 const AutomationsDialog = dynamic(() => import("./AutomationsDialog").then((m) => m.AutomationsDialog), { ssr: false });
@@ -463,6 +467,15 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     [selected, onSelect, api, schema, data, visibleColumns, subColumns, subProp, roCols, lockedCols, access.manage, access.buttons, subitems, expanded, onExpand, onAddSubitem, onMoveSubitem, onDelete, widths, resizeColumn, sorts, onSort, similar],
   );
 
+  /**
+   * Sneltoetsen (batch 4R, docs/ux-visie.md 3.2). Alleen op een zelfstandig bord (met titelregel): een bord als blok
+   * op een pagina laat de toetsen aan de pagina. N maakt een nieuw item, zoals "+ Nieuw item"; op een gekozen cel
+   * gaat typen om te bewerken voor, dus daar werkt N na Esc of via Ctrl+K.
+   */
+  useToetsScope("bord", Boolean(header));
+  const nieuwMetToets = useRef<() => boolean>(() => false);
+  useCommando("lijst.nieuw", () => nieuwMetToets.current(), { enabled: Boolean(header && data?.canEdit) });
+
   if (!data || !computed || !schema?.board || !groupProp || !tab || !savedView || !view || !shared) {
     return <div className="mb">{error ? <p className="db-error">{error}</p> : <TableSkeleton rows={5} />}</div>;
   }
@@ -486,6 +499,16 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
 
   const itemName = itemNameOf(schema);
   const addLabel = itemName.custom ? t("itemnaam.knop", { naam: itemName.cap }) : t("bordkop.nieuwItem");
+  /** "+ Nieuw item": een item in de eerste groep die je mag aanpassen. */
+  const nieuwItem = () =>
+    firstEditableGroup ? api.addRow({ title: itemName.custom ? itemName.cap : t("bordkop.nieuwItem"), props: { [groupProp.id]: firstEditableGroup.id } }) : null;
+  nieuwMetToets.current = () => {
+    // Niet vanuit het zijpaneel of een venster: daar hoort de toets bij wat daar open staat.
+    if (!data.canEdit || !firstEditableGroup || document.activeElement?.closest(".item-panel, [role=dialog]")) return false;
+    // Met het toetsenbord: daarna staat de celfocus op de naam van het nieuwe item, klaar om te typen.
+    void nieuwItem()?.then((row) => row && window.dispatchEvent(new CustomEvent(KIES_ITEM, { detail: { rowId: row.id } })));
+    return true;
+  };
 
   return (
     <DbExtProvider value={ext}>
@@ -498,6 +521,10 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
         if (handleUndoKey(e, api)) return;
         // Laat op een zelfstandig bord de sneltoets voor zoeken de werkplek bereiken.
         if (header && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") return;
+        // En ook ?, de G-reeksen, T en N, zolang je niets bewerkt (batch 4R). Wat het raster zelf afhandelt (typen om
+        // te bewerken op een gekozen cel) komt hier niet langs.
+        const el = e.target as HTMLElement;
+        if (header && naarSneltoetsen(e, { tekstveld: isTextField(el), vensterOpen: Boolean(el.closest?.('[aria-haspopup][aria-expanded="true"], [role=dialog]')) })) return;
         e.stopPropagation();
       }}>
         {header && <BoardHeader {...header} onActivity={() => setActivity(true)} onAutomations={() => setAutomations(true)} onArchive={() => setArchiveOpen(true)} archivedCount={Object.values(access.archived ?? {}).reduce((n, x) => n + x, 0)} />}
@@ -543,7 +570,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
         <div className="mb-werkbalk" role="toolbar" aria-label={t("werkbalk.naam")}>
           {data.canEdit && firstEditableGroup && (
             <span className="mb-new">
-              <button type="button" className="btn primary small mb-new-main" aria-label={addLabel} onClick={() => void api.addRow({ title: itemName.custom ? itemName.cap : t("bordkop.nieuwItem"), props: { [groupProp.id]: firstEditableGroup.id } })}>
+              <button type="button" className="btn primary small mb-new-main" aria-label={addLabel} onClick={() => void nieuwItem()}>
                 <Plus aria-hidden /> <span className="lbl">{addLabel}</span>
               </button>
               <Popover label={t("bordkop.nieuwMeer")} triggerClassName="btn primary small mb-new-more" width={280} trigger={<ChevronDown aria-hidden />}>

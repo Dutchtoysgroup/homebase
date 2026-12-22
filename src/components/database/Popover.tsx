@@ -2,10 +2,24 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { lijstStap } from "@/lib/raster-toetsen";
+
+/** De regels van een keuzelijst in een venster: hier lopen ↑ en ↓ doorheen (BO-6). */
+const REGELS = '[role="option"], .menu-item, .mb-label-pick > button';
+const FOCUSBAAR = 'input:not([type="hidden"]):not(:disabled), button:not(:disabled), a[href], select, textarea, [tabindex]:not([tabindex="-1"])';
+
+function zichtbaar(el: HTMLElement) {
+  return !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0;
+}
 
 /**
  * Klein uitklapvenster, buiten de tabel of editor geplaatst (portal), zodat het niet wordt afgeknipt
  * en de editor er niet mee in de war raakt. Sluit met Escape of door ernaast te klikken.
+ *
+ * Met het toetsenbord (BO-6, één afspraak voor alle celvensters): open je hem met Enter of Spatie, dan staat de focus
+ * erin (op de gekozen regel, of het eerste veld). ↑ en ↓ lopen door de regels, Enter kiest, Esc sluit. Sluit hij na
+ * een toets, dan gaat de focus terug naar de knop, of naar de cel eromheen als die `data-focus-thuis` heeft (het
+ * bord). Met de muis verandert er niets.
  */
 export function Popover({
   trigger,
@@ -32,11 +46,56 @@ export function Popover({
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  /** Werd het venster met het toetsenbord geopend of het laatst bediend? Dan gaat de focus erin en weer terug. */
+  const viaToetsen = useRef(false);
 
-  const close = () => {
+  /** Waar de focus heen gaat na sluiten: de cel van het bord, anders de knop zelf. */
+  const thuis = () => btn.current?.closest<HTMLElement>("[data-focus-thuis]") ?? btn.current;
+  const terug = () => {
+    const el = thuis();
+    // Na het tekenen: de cel kan net opnieuw getekend zijn (de nieuwe waarde). Alleen als de focus nergens staat of nog
+    // op de knop: opende de keuze een veld of dialoog (Hernoemen in een menu), dan blijft de focus daar.
+    requestAnimationFrame(() => {
+      const nu = document.activeElement;
+      if (nu && nu !== document.body && nu !== btn.current) return;
+      if (el?.isConnected) el.focus({ preventScroll: true });
+    });
+  };
+
+  const close = (focusTerug = false) => {
     setOpen(false);
     onClose?.();
+    if (focusTerug) terug();
   };
+  /** Sluiten vanuit het venster (een keuze): na een toets gaat de focus terug naar de cel. */
+  const sluitVanuitVenster = () => close(viaToetsen.current);
+
+  /** De focus in het venster: op wat gekozen is, anders op het eerste veld of de eerste regel. */
+  const focusErin = () => {
+    const p = panel.current;
+    if (!p || p.contains(document.activeElement)) return;
+    const gekozen = [...p.querySelectorAll<HTMLElement>('[aria-selected="true"][role="option"], [aria-pressed="true"]')].find(zichtbaar);
+    const eerste = [...p.querySelectorAll<HTMLElement>(FOCUSBAAR)].find(zichtbaar);
+    (gekozen ?? eerste)?.focus({ preventScroll: true });
+  };
+
+  /** ↑ en ↓ (en Home, End) tussen de regels van het venster, als de focus op een regel staat. */
+  const pijlInVenster = (e: React.KeyboardEvent) => {
+    const p = panel.current;
+    const el = e.target as HTMLElement;
+    if (!p || !el.matches?.(REGELS)) return;
+    const regels = [...p.querySelectorAll<HTMLElement>(REGELS)].filter(zichtbaar);
+    const volgende = lijstStap(regels.indexOf(el), regels.length, e.key);
+    if (volgende === null) return;
+    e.preventDefault();
+    regels[volgende]?.focus();
+  };
+
+  useEffect(() => {
+    // Met het toetsenbord geopend: de focus in het venster (een veld met autoFocus heeft hem dan al).
+    if (open && viaToetsen.current) focusErin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useLayoutEffect(() => {
     if (!open || !btn.current) return;
@@ -69,8 +128,13 @@ export function Popover({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !(e.target as Element | null)?.closest?.("[data-nested-pop]")) {
         e.stopPropagation();
-        close();
-        btn.current?.focus();
+        close(true);
+      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target === btn.current) {
+        // Met de muis geopend en de focus nog op de knop: het pijltje gaat het venster in.
+        e.preventDefault();
+        e.stopPropagation();
+        viaToetsen.current = true;
+        focusErin();
       }
     };
     document.addEventListener("mousedown", onDown);
@@ -92,7 +156,12 @@ export function Popover({
         aria-expanded={open}
         aria-label={label}
         disabled={disabled}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={(e) => {
+          if (open) return close();
+          // detail 0: geopend met Enter of Spatie (of door het raster), niet met een muisklik.
+          viaToetsen.current = e.detail === 0;
+          setOpen(true);
+        }}
       >
         {trigger}
       </button>
@@ -104,9 +173,21 @@ export function Popover({
             aria-label={label}
             className={"popover " + className}
             style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width }}
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDownCapture={(e) => {
+              viaToetsen.current = true;
+              // Enter ingedrukt houden opent het venster en mag niet meteen ook de eerste regel kiezen.
+              if (e.key === "Enter" && e.repeat && !(e.target instanceof HTMLTextAreaElement)) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
+            onPointerDownCapture={() => (viaToetsen.current = false)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              pijlInVenster(e);
+            }}
           >
-            {typeof children === "function" ? children(close) : children}
+            {typeof children === "function" ? children(sluitVanuitVenster) : children}
           </div>,
           document.body,
         )}
