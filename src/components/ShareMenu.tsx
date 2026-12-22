@@ -8,7 +8,7 @@ import { LEVEL_LABELS } from "@/lib/permissions";
 import { Popover } from "@/components/database/Popover";
 import { AvatarFace } from "@/components/Avatar";
 import { showToast } from "@/components/Toast";
-import { t } from "@/lib/teksten";
+import { t, type TekstKey } from "@/lib/teksten";
 
 const GRANT_LEVELS = ["read", "comment", "edit", "full"] as const;
 type GrantLevel = (typeof GRANT_LEVELS)[number];
@@ -37,6 +37,7 @@ export function ShareMenu({
   initialCount = 0,
   onChange,
   className = "btn ghost small tt-reminder-btn",
+  notitie = false,
 }: {
   pageId: string;
   /** Met hoeveel collega's en teams al gedeeld (zolang het menu nog niet open is geweest). */
@@ -44,6 +45,8 @@ export function ShareMenu({
   /** Na delen of stoppen, bijvoorbeeld om de lijst Gedeeld bij te werken. */
   onChange?: () => void;
   className?: string;
+  /** Een notitie of to-do: vertel waar je collega hem ziet, en wat delen betekent. */
+  notitie?: boolean;
 }) {
   const [count, setCount] = useState<number>(initialCount);
   useEffect(() => setCount(initialCount), [initialCount]);
@@ -58,7 +61,7 @@ export function ShareMenu({
         </>
       }
     >
-      <SharePanel key={pageId} pageId={pageId} onCount={setCount} onChange={onChange} intro={t("delen.uitleg")} />
+      <SharePanel key={pageId} pageId={pageId} onCount={setCount} onChange={onChange} intro={t("delen.uitleg")} notitie={notitie} />
     </Popover>
   );
 }
@@ -74,6 +77,7 @@ export function SharePanel({
   onChange,
   intro,
   empty = t("delen.niemand"),
+  notitie = false,
 }: {
   pageId: string;
   onCount?: (n: number) => void;
@@ -82,6 +86,7 @@ export function SharePanel({
   intro?: string;
   /** Tekst als er nog met niemand gedeeld is. */
   empty?: string;
+  notitie?: boolean;
 }) {
   const [sharing, setSharing] = useState<PageSharing | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,12 +116,13 @@ export function SharePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageId, retry]);
 
-  const run = async (action: () => ReturnType<typeof pageSharingAction>, message: string, success = true) => {
+  const run = async (action: () => ReturnType<typeof pageSharingAction | typeof sharePageAction>, message: string | ((plek: string) => string), success = true) => {
     if (busy) return;
     setBusy(true);
     try {
-      if (apply(await action())) {
-        showToast(message, success ? { success: true } : undefined);
+      const r = await action();
+      if (apply(r)) {
+        showToast(typeof message === "string" ? message : message(r.ok && "plek" in r && r.plek ? r.plek : t("teller.gedeeldMetMij")), success ? { success: true } : undefined);
         onChange?.();
       }
     } catch {
@@ -131,10 +137,10 @@ export function SharePanel({
     const [kind, id] = value.split(":") as ["team" | "user", string];
     if (kind === "team") {
       const name = sharing.teams.find((x) => x.id === id)?.name ?? "";
-      void run(() => shareTeamAction(pageId, id, "edit"), t("delen.gedeeldTeam", { naam: name }));
+      void run(() => shareTeamAction(pageId, id, "edit"), notitie ? (plek) => t("delen2.teamZiet", { naam: name, plek }) : t("delen.gedeeldTeam", { naam: name }));
     } else {
       const name = sharing.colleagues.find((x) => x.id === id)?.name ?? "";
-      void run(() => sharePageAction(pageId, id, "edit"), t("delen.gedeeld", { naam: name }));
+      void run(() => sharePageAction(pageId, id, "edit"), notitie ? (plek) => t("delen2.ziet", { naam: name.split(/\s+/)[0]!, plek }) : t("delen.gedeeld", { naam: name }));
     }
   };
 
@@ -174,7 +180,8 @@ export function SharePanel({
       ) : (
         <p className="muted pop-note">{t("delen.alleCollegas")}</p>
       )}
-      {nothing ? <p className="muted pop-note">{empty}</p> : <p className="muted pop-note small">{t("delen.snel")}</p>}
+      {nothing ? <p className="muted pop-note">{empty}</p> : !notitie && <p className="muted pop-note small">{t("delen.snel")}</p>}
+      {notitie && <p className="muted pop-note small">{t(betekenis([...sharing.grants, ...sharing.teamGrants].map((g) => g.level)))} {t("delen2.toewijzen")}</p>}
       {sharing.teamGrants.map((g) => (
         <ShareRow
           key={g.spaceId}
@@ -200,6 +207,13 @@ export function SharePanel({
       ))}
     </div>
   );
+}
+
+/** Wat delen hier betekent: het niveau dat iedereen heeft. Nog met niemand gedeeld: het niveau dat je collega krijgt. */
+function betekenis(levels: GrantLevel[]): TekstKey {
+  const [eerste = "edit", ...rest] = levels;
+  if (rest.some((l) => l !== eerste)) return "delen2.verschilt";
+  return ({ read: "delen2.lezen", comment: "delen2.reageren", edit: "delen2.schrijven", full: "delen2.volledig" } as const)[eerste];
 }
 
 function ShareRow({ avatar, name, sub, level, busy, onLevel, onStop }: {
