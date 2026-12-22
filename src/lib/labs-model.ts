@@ -19,6 +19,7 @@ export const LABS = {
   dagstart: { naam: "labs.dagstart.naam", uitleg: "labs.dagstart.uitleg" },
   "een-regel": { naam: "labs.eenRegel.naam", uitleg: "labs.eenRegel.uitleg" },
   "mobiel-duim": { naam: "labs.mobielDuim.naam", uitleg: "labs.mobielDuim.uitleg" },
+  "lijsten-delen": { naam: "labs.lijstenDelen.naam", uitleg: "labs.lijstenDelen.uitleg" },
 } as const satisfies Record<string, { naam: TekstKey; uitleg: TekstKey }>;
 
 export type LabFlag = keyof typeof LABS;

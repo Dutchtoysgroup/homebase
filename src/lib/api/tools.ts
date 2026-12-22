@@ -7,7 +7,8 @@ import * as access from "@/lib/access";
 import { AccessError, type CurrentUser } from "@/lib/access";
 import * as admin from "@/lib/admin";
 import * as dbs from "@/lib/databases";
-import { NOTITIE_SJABLONEN } from "@/lib/notities-model";
+import { NOTITIE_SJABLONEN, notitieUitSjabloon } from "@/lib/notities-model";
+import { LIJST_LEVELS } from "@/lib/lijst-delen-model";
 import { IMPORT_TYPES, type ImportType } from "@/lib/monday-import-model";
 import { CHECKLIST_ITEM_IDS } from "@/lib/board-checklist-model";
 import { usageEnabled } from "@/lib/usage-model";
@@ -79,6 +80,12 @@ async function labsView(user: CurrentUser) {
 }
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+/** Een collega of een team, precies één van de twee. */
+async function lijstOntvanger(user: CurrentUser, i: { person?: string; team?: string }) {
+  if (Boolean(i.person) === Boolean(i.team)) throw new ToolError("Geef een collega (person) of een team (team), niet allebei.");
+  return i.team ? { spaceId: await teamId(user, i.team) } : { userId: await colleagueId(i.person!) };
+}
 
 /** Een team (gedeelde ruimte) waar je zelf lid van bent, op id of naam. */
 async function teamId(user: CurrentUser, team: string): Promise<string> {
@@ -1734,17 +1741,50 @@ export const TOOLS: Tool[] = [
   // --- Notities (TickTick-scherm) ---------------------------------------------------------------
   tool({
     name: "list_notes",
-    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, een label (#naam), je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Toegewezen aan mij, Gedeeld (notities die collega's met je delen, met sharedBy, en je eigen gedeelde notities, met sharedWith), Voltooid, en van het scherm Notities: Recent (laatst gewijzigde notities, van jou of een collega) en Door mij gedeeld. Bij je eigen Notities komen ook recent, sharedWithMe (per collega, met sharedBy) en sharedByMe mee. kind: alleen notities (note) of alleen to-do's (task). query zoekt in de titel en de hele tekst; fragment is dan de zin waarin het staat. Items hebben labels (namen); labels geeft de labels met aantallen. Subtaken staan niet los in de lijst maar bij hun hoofdtaak (subtasks, met done en deadline); in Vandaag en Volgende 7 dagen staan ze wel los, met parent. Inhoud lees je met get_page.",
+    description: "Je notities en persoonlijke taken zoals op het scherm Notities & taken: mappen, lijsten (type note of task, kleur, map, aantal) en items (vastgezet eerst, dan deadline) met een stukje tekst. Standaard je eigen Notities plus je To Do; geef databaseId voor een andere notitiedatabase. list = naam van een lijst of map, een label (#naam), je To Do, of een slimme lijst: Vandaag, Volgende 7 dagen, Postvak In, Vastgezet, Toegewezen aan mij, Gedeeld (notities die collega's met je delen, met sharedBy, en je eigen gedeelde notities, met sharedWith; viaList = de gedeelde lijst waar hij in staat, createdBy = de maker als dat iemand anders is), Voltooid, en van het scherm Notities: Recent (laatst gewijzigde notities, van jou of een collega) en Door mij gedeeld. Bij je eigen Notities komen ook recent, sharedWithMe (per collega, met sharedBy), sharedByMe en sharedLists (hele lijsten die een collega met je deelt, met ref, level en canAdd) mee. list = een ref uit sharedLists geeft de notities uit die lijst; bij je eigen lijsten zegt sharedWith met wie je de lijst deelt. kind: alleen notities (note) of alleen to-do's (task). query zoekt in de titel en de hele tekst; fragment is dan de zin waarin het staat. Items hebben labels (namen); labels geeft de labels met aantallen. Subtaken staan niet los in de lijst maar bij hun hoofdtaak (subtasks, met done en deadline); in Vandaag en Volgende 7 dagen staan ze wel los, met parent. Inhoud lees je met get_page.",
     input: z.object({ databaseId: uuid.optional(), list: z.string().max(100).optional(), query: z.string().max(200).optional(), kind: z.enum(["note", "task"]).optional(), limit: z.number().int().min(1).max(500).optional() }),
     write: false,
     run: async (user, i) => (await import("@/lib/notes")).listNotes(user, i),
   }),
   tool({
+    name: "share_note_list",
+    description: "Deel een hele notitielijst uit je eigen Notities met een collega (person) of een team waar je lid van bent (team), of wijzig het niveau. Alles in de lijst is dan gedeeld, ook wat er later bij komt; een notitie die je uit de lijst haalt, is niet meer via de lijst gedeeld. read = lezen, comment = reageren, edit = bewerken en zelf notities toevoegen. Volledige toegang kan niet: verwijderen en verder delen blijft bij jou. Takenlijsten kun je niet delen. Van je andere lijsten, labels en mappen ziet je collega niets. Nieuw delen kan alleen als de Labs-functie Lijsten delen voor je aanstaat.",
+    input: z.object({ list: z.string().min(1).max(100).describe("Naam (of id) van je lijst"), person: person.optional(), team: z.string().min(1).optional(), level: z.enum(LIJST_LEVELS) }),
+    write: true,
+    run: async (user, i) => {
+      const { deelLijst, eigenLijstOpNaam } = await import("@/lib/lijst-delen");
+      const lijst = await eigenLijstOpNaam(user, i.list);
+      return { ok: true, list: lijst.name, new: (await deelLijst(user, lijst.id, await lijstOntvanger(user, i), i.level)).nieuw };
+    },
+  }),
+  tool({
+    name: "unshare_note_list",
+    description: "Stop met het delen van een notitielijst met een collega (person) of een team (team). Notities die je ook los deelde, blijven gedeeld.",
+    input: z.object({ list: z.string().min(1).max(100).describe("Naam (of id) van je lijst"), person: person.optional(), team: z.string().min(1).optional() }),
+    write: true,
+    run: async (user, i) => {
+      const { eigenLijstOpNaam, stopLijstDelen } = await import("@/lib/lijst-delen");
+      await stopLijstDelen(user, (await eigenLijstOpNaam(user, i.list)).id, await lijstOntvanger(user, i));
+      return { ok: true };
+    },
+  }),
+  tool({
+    name: "get_note_list_sharing",
+    description: "Met wie een notitielijst uit je eigen Notities gedeeld is: collega's (grants) en teams (teamGrants) met hun niveau, plus de collega's (colleagues) en teams (teams) waarmee je nog kunt delen. Lijsten die een collega met jou deelt, staan bij list_notes onder sharedLists.",
+    input: z.object({ list: z.string().min(1).max(100).describe("Naam (of id) van je lijst") }),
+    write: false,
+    run: async (user, i) => {
+      const { eigenLijstOpNaam, lijstDeling } = await import("@/lib/lijst-delen");
+      return lijstDeling(user, (await eigenLijstOpNaam(user, i.list)).id);
+    },
+  }),
+  tool({
     name: "add_note",
-    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud. template (notulen, briefing, brainstorm) zet de koppen van dat sjabloon in de notitie, als je geen markdown meegeeft; zonder title krijgt de notitie de naam van het sjabloon (notulen met de datum van vandaag). labels: namen van labels (om op onderwerp te ordenen en te filteren); een nieuw label komt erbij. Alleen in je Notities. parentId (id van een taak in je Notities) maakt een subtaak: die komt in dezelfde lijst als de hoofdtaak; een subtaak kan zelf geen subtaken hebben. Afvinken en bijwerken gaat met update_note, zoals elke taak. parse: true leest de titel zoals de invoer op het scherm: datum, tijd, herhaling, prioriteit en #labels (in een notitielijst alleen prioriteit en labels, want daar blijft het een notitie); wat je zelf meegeeft gaat voor, en recognized zegt wat er herkend is. Zonder parse blijft de titel precies zoals je hem geeft.",
+    description: "Maak een notitie of taak, zoals snel toevoegen op het scherm Notities & taken. list = naam van een lijst (in een takenlijst wordt het een taak), je To Do, of leeg/Postvak In. Met deadline (YYYY-MM-DD of YYYY-MM-DDTHH:MM) wordt het een taak. priority: hoog, middel, laag. reminder: moment voor een melding (YYYY-MM-DDTHH:MM), alleen voor jou. repeat maakt er een herhalende taak van (zonder deadline begint hij vandaag). markdown vult de inhoud. template (notulen, briefing, brainstorm) zet de koppen van dat sjabloon in de notitie, als je geen markdown meegeeft; zonder title krijgt de notitie de naam van het sjabloon (notulen met de datum van vandaag). labels: namen van labels (om op onderwerp te ordenen en te filteren); een nieuw label komt erbij. Alleen in je Notities. parentId (id van een taak in je Notities) maakt een subtaak: die komt in dezelfde lijst als de hoofdtaak; een subtaak kan zelf geen subtaken hebben. sharedList (ref uit sharedLists van list_notes) zet de notitie in de lijst van een collega die je mag bewerken: hij staat dan in de Notities van je collega, met jouw naam als maker. Daarbij kun je alleen title, markdown en template meegeven. Afvinken en bijwerken gaat met update_note, zoals elke taak. parse: true leest de titel zoals de invoer op het scherm: datum, tijd, herhaling, prioriteit en #labels (in een notitielijst alleen prioriteit en labels, want daar blijft het een notitie); wat je zelf meegeeft gaat voor, en recognized zegt wat er herkend is. Zonder parse blijft de titel precies zoals je hem geeft.",
     input: z.object({
       title: z.string().min(1).max(300).optional().describe("Verplicht, behalve met template: dan is het de naam van het sjabloon (notulen met de datum van vandaag)"),
       list: z.string().max(100).optional(),
+      sharedList: z.string().max(100).optional().describe("Lijst van een collega: ref uit sharedLists van list_notes"),
       labels: z.array(z.string().min(1).max(40)).max(20).optional(),
       parentId: uuid.optional().describe("Maak een subtaak onder deze taak"),
       deadline: dateArg.optional(),
@@ -1758,10 +1798,16 @@ export const TOOLS: Tool[] = [
       parse: z.boolean().optional().describe("Lees datum, tijd, herhaling, prioriteit en #labels uit de titel (standaard false)"),
     }),
     write: true,
-    run: async (user, { parse, ...i }) => {
+    run: async (user, { parse, sharedList, ...i }) => {
       const notes = await import("@/lib/notes");
       const title = i.title ?? (i.template && notes.sjabloonTitel(i.template));
       if (!title) throw new ToolError("Geef een titel mee, of kies een sjabloon (template).", 400);
+      if (sharedList) {
+        const { title: _t, markdown, template, ...rest } = i;
+        const teveel = Object.entries(rest).flatMap(([k, v]) => (v === undefined ? [] : [k]));
+        if (teveel.length) throw new ToolError(`In de lijst van een collega kun je alleen title, markdown en template meegeven, niet: ${teveel.join(", ")}.`, 400);
+        return (await import("@/lib/lijst-delen")).voegToeAanLijst(user, sharedList, { title, markdown: markdown ?? (template && notitieUitSjabloon(template, "").markdown) });
+      }
       if (!parse) return notes.addNote(user, { ...i, title });
       const { recognized, ...g } = await leesTitel(title.trim(), await notes.noteReading(user, i));
       const row = await notes.addNote(user, {

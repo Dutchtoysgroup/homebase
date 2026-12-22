@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { and, asc, desc, eq, inArray, isNull, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { boardRules, effectivePageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
+import { boardRules, directPageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
 import { groupOf, isBoard, NO_LIMITS, resolveBoardPerms, type BoardPerms, type BoardRule } from "./board-model";
 import { API_BLOCKED_MESSAGE, viaApi } from "./api-scope";
@@ -554,12 +554,13 @@ export const getSidebar = cache(async (user: CurrentUser) => sidebarFor(user.id)
 const sidebarFor = cache(async (userId: string) => {
   const [{ own, teams }, shared, favs, allPages] = await Promise.all([
     sidebarSpaces(userId),
-    // Pagina's die met mij gedeeld zijn in ruimtes waar ik zelf geen toegang toe heb.
+    // Pagina's die met mij gedeeld zijn in ruimtes waar ik zelf geen toegang toe heb. Notities uit een gedeelde
+    // lijst horen hier niet bij: een lijst is één regel (src/lib/lijst-delen.ts).
     db
-      .select({ ...treeColumns, level: effectivePageGrants.level, spaceId: pages.spaceId, note: sql<boolean>`${pages.kind} = 'row' AND ${personalListSql}` })
-      .from(effectivePageGrants)
-      .innerJoin(pages, eq(pages.id, effectivePageGrants.pageId))
-      .where(and(eq(effectivePageGrants.userId, userId), isNull(pages.deletedAt)))
+      .select({ ...treeColumns, level: directPageGrants.level, spaceId: pages.spaceId, note: sql<boolean>`${pages.kind} = 'row' AND ${personalListSql}` })
+      .from(directPageGrants)
+      .innerJoin(pages, eq(pages.id, directPageGrants.pageId))
+      .where(and(eq(directPageGrants.userId, userId), isNull(pages.deletedAt)))
       .orderBy(asc(pages.title)),
     db
       .select(treeColumns)
@@ -881,7 +882,14 @@ export async function myTeams(user: Pick<CurrentUser, "id">) {
  */
 export async function pageSharing(user: CurrentUser, pageId: string) {
   const access = await requirePageLevel(user, pageId, can.manage);
-  const [grants, colleagues, teamGrants, teams] = await Promise.all([listGrants(pageId), listColleagues(), listTeamGrants(pageId), myTeams(user)]);
+  const [grants, colleagues, teamGrants, teams, viaLijst] = await Promise.all([
+    listGrants(pageId),
+    listColleagues(),
+    listTeamGrants(pageId),
+    myTeams(user),
+    // Een notitie in een gedeelde lijst: laat ook zien wie hem via die lijst ziet.
+    access.page.kind === "row" && access.space.kind === "private" ? import("./lijst-delen").then((m) => m.delingViaLijst(user, access.page)) : null,
+  ]);
   const granted = new Set(grants.map((g) => g.userId));
   const sharedTeams = new Set(teamGrants.map((g) => g.spaceId));
   return {
@@ -889,6 +897,7 @@ export async function pageSharing(user: CurrentUser, pageId: string) {
     colleagues: colleagues.filter((c) => c.id !== user.id && !granted.has(c.id)).map((c) => ({ id: c.id, name: c.name })),
     teamGrants: teamGrants.map((g) => ({ spaceId: g.spaceId, name: g.name, icon: g.icon, level: g.level })),
     teams: teams.filter((t) => !sharedTeams.has(t.id) && t.id !== access.space.id).map((t) => ({ id: t.id, name: t.name, icon: t.icon })),
+    ...(viaLijst ? { viaLijst } : {}),
   };
 }
 export type PageSharing = Awaited<ReturnType<typeof pageSharing>>;

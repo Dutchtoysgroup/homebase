@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
 import type { PersonalDatabases } from "./personal";
-import { AccessError, batchDatabaseAccess, getPageAccess, loadBoardRules, requirePageLevel, restoreTree, trashTree, type CurrentUser, type PageAccess, type PageMeta, getPageAccessCached } from "./access";
+import { AccessError, batchDatabaseAccess, batchPageAccess, getPageAccess, loadBoardRules, requirePageLevel, restoreTree, trashTree, type CurrentUser, type PageAccess, type PageMeta, getPageAccessCached } from "./access";
 import {
   BoardPermissionError,
   NO_LIMITS,
@@ -50,6 +50,7 @@ import {
   completedPatch,
 } from "./db-model";
 import { dbSchemaSchema } from "./db-validation";
+import { voorGedeeldeNotitie } from "./notes-model";
 import { compactTitle, MIN_TITLE_CHARS, similarTitles } from "./similar-titles";
 import { makeDbSchema, type DbTemplate } from "./db-templates";
 import type { RelatedDb } from "./db-compute";
@@ -1082,8 +1083,11 @@ export async function createRow(
   user: CurrentUser,
   databaseId: string,
   input: { title?: string; props?: Record<string, unknown> },
-  /** Alleen voor src/lib/forms.ts: het formulier heeft al bepaald dat deze persoon mag inzenden. */
-  viaForm?: { spaceId: string },
+  /**
+   * Alleen voor src/lib/forms.ts en src/lib/lijst-delen.ts: die hebben al bepaald dat deze persoon hier iets mag
+   * toevoegen (via een formulier, of met `lijst` in een notitielijst die met hem gedeeld is).
+   */
+  viaForm?: { spaceId: string; lijst?: true },
   /**
    * `quiet`: een rij voor de geschiedenis (het afgevinkte exemplaar van een herhalende taak). Geen melding
    * "toegewezen" aan wie erin staat en geen automatiseringen ("item gemaakt"): er is niets nieuws gebeurd.
@@ -1140,7 +1144,7 @@ export async function createRow(
         return insert(tx, last.position);
       });
   if (!opts.quiet) {
-    await (await import("./activity")).recordEvent(user, databaseId, row.id, "created", viaForm ? "formulier" : null);
+    await (await import("./activity")).recordEvent(user, databaseId, row.id, "created", viaForm && !viaForm.lijst ? "formulier" : null);
     await notifyAssigned(user, row.id, databaseId, addedPeople(schema, {}, props), schema);
   }
   if (schema.board && !opts.quiet) {
@@ -1184,6 +1188,9 @@ export async function updateRow(
     const perms = known?.perms ?? await itemPerms(user, boardId, schema, level);
     asAccessError(() => checkItemChange(schema, perms, patchProps, groupOf(schema, access.page.props as Props | null)));
   }
+  // Een gedeelde notitie: de lijst (en dus wie meeleest) bepaalt alleen de eigenaar.
+  if (!access.viaSpace && !(await (await import("./lijst-delen")).magLijstWijzigen(user, access.page.parentId!, schema, (access.page.props as Props | null) ?? {}, patchProps)))
+    throw new AccessError(t("lijstDelen.alleenEigenaarVerplaatst"));
   await checkRelations(user, schema, patchProps);
   const hasPeople = schema.properties.some((p) => p.type === "person" && p.id in patchProps);
   // De stand van vóór de wijziging: al opgehaald in requireRow (scheelt een extra SELECT).
@@ -1218,6 +1225,8 @@ export async function updateRow(
 /** Rij naar de prullenbak. Voor rijen volstaan bewerkrechten op de database, zoals in Notion. */
 export async function deleteRow(user: CurrentUser, rowId: string) {
   const access = await requireRow(user, rowId);
+  // Uit de lijst van een collega haal je alleen weg wat je er zelf in zette.
+  if (!access.viaSpace && !(await (await import("./lijst-delen")).magNotitieWeg(user, access.page))) throw new AccessError(t("lijstDelen.alleenEigenWeg"));
   const schema = await rowSchema(access);
   const prior = schema.board ? { title: access.page.title, props: (access.page.props as Props | null) ?? {} } : null;
   // Met alles wat onder de rij hangt (subpagina's, inline databases), net als bij een gewone pagina.
@@ -1244,9 +1253,15 @@ export async function deletedRows(user: CurrentUser, databaseId: string) {
 export async function restoreRow(user: CurrentUser, rowId: string) {
   const row = await db.query.pages.findFirst({ where: eq(pages.id, rowId), columns: { parentId: true, kind: true, deletedAt: true, props: true } });
   if (row?.kind !== "row" || !row.parentId) throw new AccessError("Dit is geen item in een bord.");
-  const dbAccess = await requirePageLevel(user, row.parentId, can.edit);
-  const schema = parseSchema(dbAccess.page);
-  if (schema.board) {
+  const dbAccess = await requirePageLevel(user, row.parentId, can.edit).catch(async (e) => {
+    // Je eigen toevoeging aan de lijst van een collega: wat je zelf weghaalde, mag je ook terugzetten.
+    if (!(e instanceof AccessError)) throw e;
+    const { page, level } = await getPageAccess(user, rowId);
+    if (!can.edit(level) || page.createdBy !== user.id || page.deletedBy !== user.id) throw e;
+    return null;
+  });
+  const schema = dbAccess ? parseSchema(dbAccess.page) : null;
+  if (dbAccess && schema?.board) {
     const perms = await itemPerms(user, row.parentId, schema, dbAccess.level);
     const group = groupOf(schema, row.props as Props | null);
     if (group && perms.readOnlyGroups.has(group)) throw new AccessError("Je mag items in deze groep niet terugzetten.");
@@ -1299,8 +1314,10 @@ async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: strin
     ),
   ]);
   const perms = known?.perms ?? await itemPerms(user, dbId, full, dbLevel);
-  const schema = redactSchema(full, perms);
   const rawProps = (access.page.props as Props | null) ?? {};
+  // Een los item uit de lijst van een collega: niets over diens andere lijsten, labels en mappen.
+  const ander = dbLevel === "none" && !full.board && access.space.kind === "private" ? voorGedeeldeNotitie(full, rawProps) : null;
+  const schema = ander?.schema ?? redactSchema(full, perms);
   const redactedProps = withOneDeadline(schema, redactProps(rawProps, perms));
   const isSub = isSubitemRow(schema, redactedProps);
 
@@ -1320,12 +1337,14 @@ async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: strin
     if (!selfRelations.length) return null;
     const parentTitle = parentMeta?.title ?? (await db.select({ title: pages.title }).from(pages).where(eq(pages.id, dbId)))[0]?.title ?? "";
     let selfRows: Row[];
-    if (onlySubitemSelf) {
+    if (onlySubitemSelf || ander) {
       const linkedIds = [...new Set(selfRelations.flatMap((p) => (Array.isArray(redactedProps[p.id]) ? (redactedProps[p.id] as string[]) : [])))];
       const found = linkedIds.length
         ? await db.select(rowColumns).from(pages).where(and(inArray(pages.id, linkedIds), eq(pages.parentId, dbId), eq(pages.kind, "row"), isNull(pages.deletedAt)))
         : [];
-      selfRows = redactRows(found.map(toRow), full, perms);
+      // Uit de lijst van een collega alleen de gekoppelde items die je zelf ook mag zien, niet hun titels.
+      const levels = ander && found.length ? await batchPageAccess(user, found.map((f) => f.id)) : null;
+      selfRows = redactRows(found.filter((f) => !levels || levels.has(f.id)).map(toRow), full, perms);
     } else {
       selfRows = redactRows((await rowsOf(dbId)).map(toRow), full, perms);
     }
@@ -1346,11 +1365,11 @@ async function loadRowContext(user: CurrentUser, access: PageAccess, dbId: strin
     related,
     time,
     /** Bord: kolommen die je ziet maar niet mag aanpassen. */
-    readOnly: [...perms.readOnlyColumns],
+    readOnly: [...perms.readOnlyColumns, ...(ander?.vast ?? [])],
     /** Nieuwe keuzes maken vanuit een cel: niet in een vergrendelde database, behalve met volledige toegang. */
     canCreateOptions: can.edit(dbLevel) && (!full.locked || can.manage(dbLevel)),
   };
-  return { ctx, fullSchema: full, perms };
+  return { ctx, fullSchema: full, perms, vanCollega: Boolean(ander) };
 }
 
 /**
@@ -1391,7 +1410,7 @@ export async function itemPanel(user: CurrentUser, rowId: string, tab?: "updates
 async function panelFields(user: CurrentUser, access: PageAccess, dbId: string) {
   const rowId = access.page.id;
   const parentMeta = access.ancestors.at(-1)?.id === dbId ? access.ancestors.at(-1)! : null;
-  const [{ ctx, fullSchema, perms }, reminder, boardTitle] = await Promise.all([
+  const [{ ctx, fullSchema, perms, vanCollega }, reminder, boardTitle] = await Promise.all([
     loadRowContext(user, access, dbId),
     import("./reminders").then((m) => m.reminderOf(user.id, rowId)),
     parentMeta
@@ -1412,7 +1431,7 @@ async function panelFields(user: CurrentUser, access: PageAccess, dbId: string) 
       const cachedParent = ctx.related[dbId]?.rows.find((r) => r.id === parentId);
       if (cachedParent) {
         parent = { id: cachedParent.id, title: cachedParent.title };
-      } else {
+      } else if (!vanCollega) {
         const [pRow] = await db
           .select({ id: pages.id, title: pages.title, props: pages.props })
           .from(pages)

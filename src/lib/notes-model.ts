@@ -15,12 +15,14 @@ import {
   firstOfType,
   noteListProperty,
   notePinProperty,
+  notesViewOf,
   statusGroupOf,
   isFinishedGroup,
   type DateValue,
   type DbSchema,
   type Option,
   type Property,
+  type Props,
   type Row,
   type View,
 } from "./db-model";
@@ -104,6 +106,12 @@ export interface NoteItem {
   sharedPeople?: { id: string | null; name: string }[];
   /** Bij een gedeelde notitie of to-do: van welke collega. */
   owner?: { id: string; name: string };
+  /** Bij een notitie van een collega die je via een gedeelde lijst ziet: welke lijst (gedeeldeLijstKey). */
+  viaLijst?: string;
+  /** Wie de notitie maakte, als dat een ander is dan van wie de lijst is. */
+  maker?: { id: string; name: string };
+  /** Mag je hem weghalen? Alleen bij een gedeelde notitie die je zelf toevoegde. */
+  zelfToegevoegd?: boolean;
   /** Labels (optie-id's van het veld Labels), alleen in je Notities. */
   labels?: string[];
   /** Subtaak: het id van de hoofdtaak (alleen in je Notities). */
@@ -662,4 +670,29 @@ export function stepListOption(options: Option[], id: string, dir: -1 | 1, folde
   const rest = options.filter((o) => o.id !== id);
   const at = rest.findIndex((o) => o.id === neighbour.id) + (dir < 0 ? 0 : 1);
   return [...rest.slice(0, at), moving, ...rest.slice(at)];
+}
+
+/**
+ * Het schema bij een gedeelde notitie van een collega (docs/ux-voorstel-lijsten-delen.md): van het veld Lijst en de
+ * labels blijft alleen over wat er op deze notitie staat. Andere lijsten, labels, mappen, weergaven en sjablonen zijn
+ * van de eigenaar en gaan niet mee. `vast` zijn de velden die je hier dus ook niet kunt aanpassen.
+ */
+export function voorGedeeldeNotitie(schema: DbSchema, props: Props): { schema: DbSchema; vast: string[] } {
+  const velden = [noteListProperty(schema, notesViewOf(schema)), noteLabelsProperty(schema)].filter((p): p is Property => Boolean(p));
+  const vast = new Set(velden.map((p) => p.id));
+  const opDeNotitie = (p: Property) => {
+    const v = props[p.id];
+    const ids = Array.isArray(v) ? v : [v];
+    return (p.options ?? []).filter((o) => ids.some((x) => x === o.id)).map(({ folder: _map, ...o }) => o);
+  };
+  return {
+    schema: {
+      ...schema,
+      properties: schema.properties.map((p) => (vast.has(p.id) ? { ...p, folders: undefined, options: opDeNotitie(p) } : p)),
+      views: [{ ...notesViewOf(schema), filters: [], sorts: [], colorRules: undefined }],
+      viewTrash: undefined,
+      templates: undefined,
+    },
+    vast: [...vast],
+  };
 }

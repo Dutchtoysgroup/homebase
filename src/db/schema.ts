@@ -8,6 +8,7 @@ import {
   doublePrecision,
   jsonb,
   primaryKey,
+  check,
   index,
   uniqueIndex,
   integer,
@@ -427,7 +428,61 @@ export const pageTeamGrants = app.table(
   (t) => [primaryKey({ columns: [t.pageId, t.spaceId] }), index("page_team_grants_space_idx").on(t.spaceId)],
 );
 
-/** Delen per persoon en per team samen: per pagina en persoon het hoogste niveau. Alleen lezen (migratie 0055). */
+/**
+ * Een hele notitielijst delen (docs/ux-voorstel-lijsten-delen.md): "deze lijst van dit bord is gedeeld met deze collega
+ * of dit team". Wie wat mag, volgt uit de lijst waar de notitie nu in staat; bij de notities zelf staat niets. Nooit
+ * volledige toegang: verwijderen en verder delen blijft bij de eigenaar. Lezen gaat via `effective_page_grants`, die
+ * ook kijkt of de lijst nog bestaat en een notitielijst is. Schrijven doet alleen src/lib/lijst-delen.ts.
+ */
+export const listShares = app.table(
+  "list_grants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    databaseId: uuid("database_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    /** Het keuzeveld met de lijsten, en de keuze (de lijst) zelf: id's uit `db_schema`. */
+    propertyId: text("property_id").notNull(),
+    optionId: text("option_id").notNull(),
+    /** Precies één van de twee. */
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    spaceId: uuid("space_id").references(() => spaces.id, { onDelete: "cascade" }),
+    level: accessLevel("level").notNull(),
+    grantedBy: uuid("granted_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("list_grants_user_uq").on(t.databaseId, t.propertyId, t.optionId, t.userId).where(sql`user_id IS NOT NULL`),
+    uniqueIndex("list_grants_space_uq").on(t.databaseId, t.propertyId, t.optionId, t.spaceId).where(sql`space_id IS NOT NULL`),
+    index("list_grants_user_idx").on(t.userId),
+    index("list_grants_space_idx").on(t.spaceId),
+    check("list_grants_een_ontvanger", sql`(user_id IS NULL) <> (space_id IS NULL)`),
+    check("list_grants_niveau", sql`level IN ('read', 'comment', 'edit')`),
+  ],
+);
+
+/** Alleen wat per pagina gedeeld is, per persoon en per team samen. Zonder hele lijsten (migratie 0067). */
+export const directPageGrants = app
+  .view("direct_page_grants", {
+    pageId: uuid("page_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    level: accessLevel("level").notNull(),
+  })
+  .existing();
+
+/** Welke notities iemand via een gedeelde lijst ziet, en via welke lijst. Alleen lezen (migratie 0067). */
+export const listPageGrants = app
+  .view("list_page_grants", {
+    pageId: uuid("page_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    level: accessLevel("level").notNull(),
+    databaseId: uuid("database_id").notNull(),
+    optionId: text("option_id").notNull(),
+  })
+  .existing();
+
+/**
+ * Alles wat via delen mag, samen: per pagina en persoon het hoogste niveau van delen per persoon, per team en per lijst.
+ * Alleen lezen (migraties 0055 en 0067).
+ */
 export const effectivePageGrants = app
   .view("effective_page_grants", {
     pageId: uuid("page_id").notNull(),

@@ -1,7 +1,7 @@
 import "server-only";
 import { t } from "./teksten";
 import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminders";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
 import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser, type PageAccess } from "./access";
@@ -10,6 +10,8 @@ import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { personalDatabases, type PersonalDatabases } from "./personal";
 import { eigenarenVanLijsten, gedeeldMetMij, vanCollega } from "./gedeeld";
+import { lijstenMetMij, mijnGedeeldeLijsten, notitiesViaLijsten, samenGedeeld, type GedeeldeLijst } from "./lijst-delen";
+import { isGedeeldeLijst, metLijst, type Ontvanger } from "./lijst-delen-model";
 import { writeContent } from "./api/content";
 import { kort } from "./datum";
 import { toPrefixQuery } from "./search";
@@ -161,18 +163,18 @@ export function assignedItem(t: Task): NoteItem {
  * Kalender en taken met jou delen; je kunt niet bij hun lijst, alleen bij dat ene item. Dezelfde betekenis van
  * "gedeeld met mij" als de zijbalk (src/lib/gedeeld.ts). `mine`: welke van je eigen items je hebt gedeeld, en met wie.
  */
-export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabases): Promise<{ items: NoteItem[]; mine: Record<string, string[]>; people: SharedPeople }> {
-  const [shared, own] = await Promise.all([gedeeldMetMij(user), personal ?? personalDatabases(user)]);
-  const level = new Map(shared.filter((p) => p.kind === "row" && p.note).map((p) => [p.id, p.level]));
+export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabases): Promise<SharedNotes> {
+  const [shared, viaLijst, lijsten, own] = await Promise.all([gedeeldMetMij(user), notitiesViaLijsten(user), lijstenMetMij(user), personal ?? personalDatabases(user)]);
+  const level = samenGedeeld(shared.filter((p) => p.kind === "row" && p.note), viaLijst);
   const granted = level.size
     ? await db
-        .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt })
+        .select({ id: pages.id, parentId: pages.parentId, title: pages.title, props: pages.props, createdAt: pages.createdAt, updatedAt: pages.updatedAt, createdBy: pages.createdBy })
         .from(pages)
-        .where(and(inArray(pages.id, [...level.keys()]), eq(pages.kind, "row"), isNull(pages.deletedAt)))
+        .where(and(sql`${pages.id} = ANY(${sql.param([...level.keys()])}::uuid[])`, eq(pages.kind, "row"), isNull(pages.deletedAt)))
     : [];
   const parentIds = [...new Set(granted.flatMap((r) => (r.parentId ? [r.parentId] : [])))];
   const ownIds = [own.notes, own.todo, own.calendar].filter((x): x is string => Boolean(x));
-  const [owners, parents, mineRows, mineTeams] = await Promise.all([
+  const [owners, parents, mineRows, mineTeams, mijnLijsten, vanAnderen] = await Promise.all([
     eigenarenVanLijsten(parentIds),
     parentIds.length
       ? db.select({ id: pages.id, dbSchema: pages.dbSchema }).from(pages).where(and(inArray(pages.id, parentIds), eq(pages.kind, "database"), isNull(pages.deletedAt)))
@@ -196,8 +198,18 @@ export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabase
           .where(and(inArray(pages.parentId, ownIds), eq(pages.kind, "row"), isNull(pages.deletedAt), isNull(spaces.deletedAt)))
           .orderBy(asc(spaces.name))
       : Promise.resolve([]),
+    mijnGedeeldeLijsten(own.notes),
+    // Wat een collega in je eigen lijst zette: met de naam van de maker erbij.
+    own.notes
+      ? db
+          .select({ pageId: pages.id, id: users.id, name: users.name })
+          .from(pages)
+          .innerJoin(users, eq(users.id, pages.createdBy))
+          .where(and(eq(pages.parentId, own.notes), eq(pages.kind, "row"), isNull(pages.deletedAt), ne(pages.createdBy, user.id)))
+      : Promise.resolve([]),
   ]);
   const schemaByParent = new Map(parents.map((p) => [p.id, dbSchemaSchema.parse(p.dbSchema)]));
+  const makerNaam = new Map((await makersVan(granted.map((r) => r.createdBy))).map((u) => [u.id, u.name]));
   const items: NoteItem[] = [];
   for (const r of granted) {
     if (!r.parentId) continue;
@@ -207,7 +219,14 @@ export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabase
     const row = { id: r.id, title: r.title, props: (r.props as Props | null) ?? {}, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() };
     const [item] = owner.lijst === "notes" ? notesItems(schema, notesViewOf(schema), [row]) : todoItems(schema, [row]);
     if (!item) continue;
-    items.push({ ...item, source: "shared", listId: SHARED_LIST, dbId: r.parentId, pinned: false, tag: { name: vanCollega(owner.name), color: "gray" }, owner: { id: owner.id, name: owner.name }, editable: can.edit(level.get(r.id)!) });
+    const deling = level.get(r.id)!;
+    items.push({
+      ...item, source: "shared", listId: SHARED_LIST, dbId: r.parentId, pinned: false, tag: { name: vanCollega(owner.name), color: "gray" },
+      owner: { id: owner.id, name: owner.name }, editable: can.edit(deling.level),
+      ...(deling.key ? { viaLijst: deling.key } : {}),
+      ...(deling.key && r.createdBy !== owner.id ? { maker: { id: r.createdBy, name: makerNaam.get(r.createdBy) ?? "" } } : {}),
+      ...(deling.key && r.createdBy === user.id && can.edit(deling.level) ? { zelfToegevoegd: true } : {}),
+    });
   }
   const mine: Record<string, string[]> = {};
   const people: SharedPeople = {};
@@ -219,8 +238,25 @@ export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabase
     (mine[r.pageId] ??= []).push(r.name);
     (people[r.pageId] ??= []).push({ id: r.id, name: r.name });
   }
-  return { items, mine, people };
+  return { items, mine, people, lijsten, mijnLijsten, makers: Object.fromEntries(vanAnderen.map((r) => [r.pageId, { id: r.id, name: r.name }])) };
 }
+
+export interface SharedNotes {
+  items: NoteItem[];
+  /** Per eigen notitie de namen van wie hem los gedeeld kreeg. Via een lijst staat apart, in `mijnLijsten`. */
+  mine: Record<string, string[]>;
+  people: SharedPeople;
+  /** Hele lijsten die collega's met jou delen. */
+  lijsten: GedeeldeLijst[];
+  /** Je eigen lijsten die je deelt (optie-id), en met wie. */
+  mijnLijsten: Record<string, Ontvanger[]>;
+  /** Eigen notities die een collega in je lijst zette: wie dat was. */
+  makers: Record<string, { id: string; name: string }>;
+}
+export const GEEN_GEDEELD: SharedNotes = { items: [], mine: {}, people: {}, lijsten: [], mijnLijsten: {}, makers: {} };
+
+const makersVan = async (ids: string[]) =>
+  ids.length ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [...new Set(ids)])) : [];
 /** Per eigen notitie: met wie hij gedeeld is, met id voor de foto (een team heeft er geen). */
 export type SharedPeople = Record<string, { id: string | null; name: string }[]>;
 
@@ -248,9 +284,9 @@ async function zoekInNotities(ids: string[], query: string, limit = 200): Promis
 export async function searchNotes(user: CurrentUser, query: string): Promise<Record<string, string>> {
   const q = query.trim().slice(0, 200);
   if (!zoekWoorden(q).length) return {};
-  const [{ notes }, shared] = await Promise.all([personalDatabases(user), gedeeldMetMij(user)]);
+  const [{ notes }, shared, viaLijst] = await Promise.all([personalDatabases(user), gedeeldMetMij(user), notitiesViaLijsten(user)]);
   const own = notes ? await db.select({ id: pages.id }).from(pages).where(and(eq(pages.parentId, notes), eq(pages.kind, "row"), isNull(pages.deletedAt), isNull(pages.archivedAt))) : [];
-  return zoekInNotities([...own.map((r) => r.id), ...shared.filter((p) => p.kind === "row" && p.note).map((p) => p.id)], q);
+  return zoekInNotities([...new Set([...own.map((r) => r.id), ...shared.filter((p) => p.kind === "row" && p.note).map((p) => p.id), ...viaLijst.keys()])], q);
 }
 
 /** De rij én de leesrechten op de lijst. Bij een los gedeeld item blijven
@@ -317,7 +353,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
   const [sources, assigned, shared] = await Promise.all([
     getDatabaseRows(user, ids),
     personal?.showAssigned ? assignedItems(user, personal) : [],
-    personal ? sharedNotes(user, personal) : { items: [], mine: {} as Record<string, string[]>, people: {} as SharedPeople },
+    personal ? sharedNotes(user, personal) : GEEN_GEDEELD,
   ]);
   const data = sources[databaseId];
   if (!data) throw new AccessError(t("notities.geenBord"));
@@ -333,7 +369,8 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     ...(calendar ? todoItems(calendar.schema, calendar.rows, CALENDAR_LIST, calendar.id) : []),
     ...assigned,
     ...shared.items,
-  ].map(i => shared.mine[i.id] ? { ...i, sharedWith: shared.mine[i.id] } : i);
+  ].map((i) => ({ ...(shared.mine[i.id] ? { ...i, sharedWith: shared.mine[i.id], sharedPeople: shared.people[i.id] } : i), ...(i.source === "notes" && shared.makers[i.id] ? { maker: shared.makers[i.id] } : {}) }))
+    .map((i) => metLijst(i, shared.mijnLijsten));
   const today = localToday();
   const extraLists = [
     ...(todo ? [{ key: TODO_LIST, name: todo.title || "To Do" }] : []),
@@ -349,6 +386,10 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     const label = labelOptions.find((o) => o.name.toLowerCase() === wanted.slice(1));
     if (!label) throw new AccessError(`Label "${opts.list}" bestaat niet. Labels: ${labelOptions.map((o) => `#${o.name}`).join(", ") || "nog geen"}.`);
     key = `label:${label.id}`;
+  } else if (wanted?.startsWith("gedeeld:")) {
+    // Een lijst van een collega (ref uit sharedLists).
+    if (!shared.lijsten.some((l) => l.key === opts.list!.trim())) throw new AccessError(t("lijstDelen.wegOfTaken"));
+    key = opts.list!.trim();
   } else if (wanted) {
     const opt = options.find((o) => o.name.toLowerCase() === wanted);
     const folder = folders.find((f) => f.name.toLowerCase() === wanted);
@@ -366,7 +407,7 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
   }
   // Recent en Door mij gedeeld zijn van het scherm Notities (notities-model.ts); de rest is de bestaande indeling.
   const inScherm = items.filter(staatInNotities);
-  const listed = (key === RECENT || key === DOOR_MIJ_GEDEELD
+  const listed = (isGedeeldeLijst(key) ? items.filter((i) => i.viaLijst === key) : key === RECENT || key === DOOR_MIJ_GEDEELD
     ? notitiesIn(key === RECENT ? inScherm : items, key)
     : filterItems(items, key, today, (fid) => options.filter((o) => o.folder === fid).map((o) => o.id))
   ).filter((i) => !opts.kind || i.kind === opts.kind);
@@ -399,6 +440,8 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
         color: o.color,
         folder: folders.find((f) => f.id === o.folder)?.name ?? null,
         count: counts[`list:${o.id}`] ?? 0,
+        // Een gedeelde lijst: met wie, en wat die mogen.
+        ...(shared.mijnLijsten[o.id] ? { sharedWith: shared.mijnLijsten[o.id].map((p) => ({ name: p.name, level: p.level })) } : {}),
       })),
     ],
     labels: labelOptions.map((o) => ({ name: o.name, color: o.color, count: counts[`label:${o.id}`] ?? 0 })),
@@ -408,6 +451,8 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
           recent: notitiesIn(inScherm, RECENT).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10).map(kortItem),
           sharedWithMe: perCollega(shared.items).map((c) => ({ sharedBy: c.name, count: c.aantal, items: shared.items.filter((i) => i.owner?.id === c.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(kortItem) })),
           sharedByMe: notitiesIn(items, DOOR_MIJ_GEDEELD).map(kortItem),
+          // Hele lijsten van collega's: ref is wat add_note bij sharedList verwacht.
+          sharedLists: shared.lijsten.map((l) => ({ ref: l.key, name: l.name, owner: l.owner.name, level: l.level, count: l.aantal, canAdd: can.edit(l.level) })),
         }
       : {}),
     total: found.length,
@@ -420,6 +465,8 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
       // Gedeeld: van wie (een notitie van een collega) of met wie (je eigen notitie).
       sharedBy: i.source === "shared" ? i.tag?.name.replace(/^Van /, "") : undefined,
       sharedWith: i.sharedWith,
+      viaList: i.viaLijst ? shared.lijsten.find((l) => l.key === i.viaLijst)?.name : undefined,
+      createdBy: i.maker?.name,
       deadline: i.due,
       done: i.kind === "task" ? i.done : undefined,
       priority: PRIORITY_NAMES[i.priority].toLowerCase(),

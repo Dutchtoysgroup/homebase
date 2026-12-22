@@ -1,6 +1,7 @@
 import { Archive, AlarmClock, AtSign, Crown, MessageSquare, Pencil, Share2, UserPlus, UsersRound, Zap } from "lucide-react";
 import type { NotificationItem } from "@/lib/notifications";
-import { excerpt, reminderSentence, SHARE_LEVELS as LEVELS, teamVerzoekUitslag, teamVerzoekZin } from "@/lib/notification-text";
+import { excerpt, gedeeldeLijstVan, reminderSentence, SHARE_LEVELS as LEVELS, teamVerzoekUitslag, teamVerzoekZin } from "@/lib/notification-text";
+import { t } from "@/lib/teksten";
 
 /** Een melding als zin met opmaak en icoon, voor het belletje en de inbox (de desktop-apps: notification-text.ts). */
 
@@ -33,8 +34,14 @@ export function describe(n: NotificationItem) {
     }
     case "comment":
       return { icon: MessageSquare, text: <>{who} {n.details?.reply ? "antwoordde in" : "schreef een update bij"} {page}{quote(n)}</> };
-    case "share":
+    case "share": {
+      const lijst = gedeeldeLijstVan(n);
+      if (lijst) {
+        const [voor, na = ""] = t("lijstDelen.melding").split("{wie}")[1]!.split("{lijst}");
+        return { icon: Share2, text: <>{who}{voor}<b>{lijst.naam}</b>{na}{n.details?.level ? ` (${LEVELS[String(n.details.level)] ?? n.details.level})` : ""}</> };
+      }
       return { icon: Share2, text: <>{who} deelde {page} met je{n.details?.level ? ` (${LEVELS[String(n.details.level)] ?? n.details.level})` : ""}</> };
+    }
     case "space":
       return { icon: UsersRound, text: <>{who} voegde je toe aan de ruimte <b>{n.spaceName ?? "zonder naam"}</b></> };
     case "teamRequest": {

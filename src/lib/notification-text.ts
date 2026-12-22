@@ -7,6 +7,10 @@ import { t } from "./teksten";
  */
 export const SHARE_LEVELS: Record<string, string> = { read: "lezen", comment: "reageren", edit: "bewerken", full: "volledige toegang" };
 
+/** Een hele notitielijst die met je gedeeld is (geen pagina, dus zonder pageId): de naam en waar hij opent. */
+export const gedeeldeLijstVan = (n: Pick<NotificationItem, "details">) =>
+  typeof n.details?.lijst === "string" && typeof n.details.lijstKey === "string" ? { naam: n.details.lijst || t("item.naamloos"), href: `/notities?lijst=${encodeURIComponent(n.details.lijstKey)}` } : null;
+
 export function notificationHref(n: Pick<NotificationItem, "kind" | "pageId" | "spaceId"> & { details?: NotificationItem["details"]; itemOf?: string | null }): string | null {
   // Herinnering op een notitie of taak: openen op het scherm Notities & taken.
   if (n.pageId && n.details?.note === true) return `/notities?notitie=${n.pageId}`;
@@ -17,6 +21,7 @@ export function notificationHref(n: Pick<NotificationItem, "kind" | "pageId" | "
   if (n.pageId) return typeof n.details?.commentId === "string" ? `/p/${n.pageId}#reactie-${n.details.commentId}` : `/p/${n.pageId}`;
   // Een verzoek voor een team: de teampagina als je daar bij kunt (teamlead). Een beheerder beslist in de Inbox.
   if (n.kind === "teamRequest") return n.details?.lid === true && n.spaceId ? `/ruimte/${n.spaceId}` : n.details?.antwoord ? "/mijn-werk" : "/inbox";
+  if (n.kind === "share" && !n.pageId) return gedeeldeLijstVan({ details: n.details ?? null })?.href ?? null;
   if (n.kind === "space" && n.spaceId) return `/ruimte/${n.spaceId}`;
   return null;
 }
@@ -100,6 +105,8 @@ export function notificationText(n: NotificationItem): { title: string; body: st
       return { title: n.details?.reply ? `${who} antwoordde in ${page}` : `${who} schreef een update bij ${page}`, body: excerpt(n) ?? page };
     case "share": {
       const level = n.details?.level ? SHARE_LEVELS[String(n.details.level)] ?? String(n.details.level) : null;
+      const lijst = gedeeldeLijstVan(n);
+      if (lijst) return { title: t("lijstDelen.melding", { wie: who, lijst: lijst.naam }), body: level ? `${lijst.naam} (${level})` : lijst.naam };
       return { title: `${who} deelde een pagina met je`, body: level ? `${page} (${level})` : page };
     }
     case "space":
@@ -134,8 +141,10 @@ export function notificationLine(n: NotificationItem): string {
     }
     case "comment":
       return n.details?.reply ? `${who} antwoordde in ${page}` : `${who} schreef een update bij ${page}`;
-    case "share":
-      return `${who} deelde ${page} met je`;
+    case "share": {
+      const lijst = gedeeldeLijstVan(n);
+      return lijst ? t("lijstDelen.melding", { wie: who, lijst: lijst.naam }) : `${who} deelde ${page} met je`;
+    }
     case "space":
       return `${who} voegde je toe aan ${n.spaceName ?? "een ruimte"}`;
     case "assigned":
