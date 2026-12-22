@@ -69,6 +69,22 @@ export const COMMANDOS: readonly Commando[] = [
   // --- Hulp ---------------------------------------------------------------------------------------------------------
   { id: "hulp.palet", label: "commando.hulp.palet", toetsen: ["mod+k"], scopes: ["overal"], groep: "hulp", tool: "search_pages" },
   { id: "hulp.toetsen", label: "commando.hulp.toetsen", toetsen: ["?"], scopes: ["overal"], groep: "hulp", palet: true, desktop: { accelerator: "CmdOrCtrl+/" }, tool: null, synoniemen: ["sneltoetsen", "toetsenbord", "help"] },
+
+  // 4P: Ctrl+K kent de vaste schermen en acties (NAV-3, NAV-11). Ga-naar heeft geen tool; wat iets doet, wel (besluit 19).
+  { id: "ga.vandaag", label: "commando.ga.vandaag", scopes: ["overal"], groep: "ga", href: "/notities?lijst=today", palet: true, tool: null, synoniemen: ["vandaag", "today", "to-do", "mijn dag"] },
+  { id: "ga.uren", label: "commando.ga.uren", scopes: ["overal"], groep: "ga", href: "/uren", palet: true, tool: null, synoniemen: ["uren", "tijd", "urenregistratie", "timesheet"] },
+  { id: "ga.instellingen", label: "commando.ga.instellingen", scopes: ["overal"], groep: "ga", href: "/instellingen", palet: true, tool: null, synoniemen: ["instellingen", "voorkeuren", "settings", "profiel", "thema", "meldingen", "mail"] },
+  { id: "ga.afwezig", label: "commando.ga.afwezig", scopes: ["overal"], groep: "ga", href: "/instellingen#afwezig", palet: true, tool: "set_away", synoniemen: ["status", "afwezig", "vakantie", "ziek", "vrij", "vervanger"] },
+  { id: "ga.archief", label: "commando.ga.archief", scopes: ["overal"], groep: "ga", href: "/archief", palet: true, tool: null, synoniemen: ["archief", "gearchiveerd", "archive"] },
+  { id: "ga.prullenbak", label: "commando.ga.prullenbak", scopes: ["overal"], groep: "ga", href: "/prullenbak", palet: true, tool: null, synoniemen: ["prullenbak", "verwijderd", "weggegooid", "trash", "terugzetten"] },
+  { id: "ga.gids", label: "commando.ga.gids", scopes: ["overal"], groep: "ga", href: "/gids", palet: true, tool: null, synoniemen: ["gids", "uitleg", "handleiding", "hulp", "beginnen"] },
+  { id: "ga.automatiseringen", label: "commando.ga.automatiseringen", scopes: ["overal"], groep: "ga", href: "/automatiseringen", palet: true, tool: null, synoniemen: ["automatiseringen", "automatisering", "recepten", "regels", "automations"] },
+  { id: "ga.productcontrole", label: "commando.ga.productcontrole", scopes: ["overal"], groep: "ga", href: "/productcontrole", palet: true, tool: "compare_product_documents", synoniemen: ["product", "productinformatie", "vergelijken", "specificaties", "controle"] },
+  { id: "ga.download", label: "commando.ga.download", scopes: ["overal"], groep: "ga", href: "/download", palet: true, tool: null, synoniemen: ["app", "downloaden", "desktop", "mac", "windows"] },
+  { id: "maak.bord", label: "commando.maak.bord", scopes: ["overal"], groep: "maak", href: "/borden?nieuw", palet: true, tool: "create_database", synoniemen: ["nieuw bord", "bord maken", "board", "project"] },
+  { id: "maak.team", label: "commando.maak.team", scopes: ["overal"], groep: "maak", href: "/ruimte/nieuw", palet: true, tool: "create_shared_space", synoniemen: ["nieuw team", "team maken", "ruimte"] },
+  // Uitloggen heeft geen tool: een API-sleutel of MCP-koppeling log je niet uit, die trek je in bij Instellingen.
+  { id: "hulp.uitloggen", label: "commando.hulp.uitloggen", scopes: ["overal"], groep: "hulp", palet: true, tool: null, synoniemen: ["uitloggen", "afmelden", "log out", "logout", "sign out"] },
 ];
 
 const byId = new Map(COMMANDOS.map((c) => [c.id, c]));

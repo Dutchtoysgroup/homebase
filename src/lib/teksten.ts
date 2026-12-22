@@ -2041,6 +2041,25 @@ const nl = {
   "commando.overzicht.sluiten": "Sluiten",
   "commando.overzicht.of": "of",
   "commando.overzicht.muis": "Letters werken niet in een tekstveld. Alles kan ook met de muis.",
+
+  // Batch 4P (docs/ux-visie.md 3.1 F4; NAV-3, NAV-4, NAV-5, NAV-10, NAV-11, BO-10): Ctrl+K met context en acties
+  "commando.ga.vandaag": "Vandaag in Notities & taken",
+  "commando.ga.uren": "Naar Uren",
+  "commando.ga.instellingen": "Naar Instellingen",
+  "commando.ga.afwezig": "Afwezig melden",
+  "commando.ga.archief": "Naar het Archief",
+  "commando.ga.prullenbak": "Naar de Prullenbak",
+  "commando.ga.gids": "Naar de Gids",
+  "commando.ga.automatiseringen": "Recepten voor automatiseringen",
+  "commando.ga.productcontrole": "Productinformatie vergelijken",
+  "commando.ga.download": "App downloaden",
+  "commando.maak.bord": "Nieuw bord",
+  "commando.maak.team": "Nieuw team",
+  "commando.hulp.uitloggen": "Uitloggen",
+  "palet.hier": "Op dit scherm",
+  "palet.nieuwItemOp": "Nieuw item op {bord}",
+  "palet.vastleggenBijItem": "Snel vastleggen bij dit item",
+  "palet.soort.team": "Team",
 } as const;
 
 export type TekstKey = keyof typeof nl;
