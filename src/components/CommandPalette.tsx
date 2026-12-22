@@ -1,9 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CircleCheckBig, CornerDownLeft, FileText, Search, Trash2, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
-import { addDatabaseRow, boardsForNewItem, quickAddMyWork, quickAddNoteAction, quickSearch } from "@/app/actions";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { Archive, BookOpen, CalendarClock, CircleCheckBig, Clock, CornerDownLeft, Download, FileText, Hourglass, Keyboard, LogOut, TreePalm, Reply, Search, SlidersHorizontal, Sun, Timer, Trash2, Undo2, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
+import { addDatabaseRow, boardsForNewItem, logout, quickAddMyWork, quickAddNoteAction, quickSearch } from "@/app/actions";
 import { openItem } from "./ItemPanel";
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
@@ -11,7 +11,9 @@ import { dayLabel, parseQuickAdd } from "@/lib/notes-model";
 import { opslaan } from "./opslaan";
 import { isNetworkError } from "@/lib/sync-queue";
 import { recentBoards, type RecentBoard } from "@/lib/recent-boards";
-import { matchKnown, mergeHits, type KnownTarget } from "@/lib/palette-local";
+import { actiesHier, bevatWoorden, knownHref, matchKnown, mergeHits, paletCommandos, zoekCommandos, type KnownTarget } from "@/lib/palette-local";
+import { commando, toonToets, type Commando } from "@/lib/commandos";
+import { heeftUitvoering, opMac, useCommando, voerUit } from "./Toetsen";
 
 interface Item {
   key: string;
@@ -23,12 +25,15 @@ interface Item {
   status?: { label: string; color: string } | null;
   href?: string;
   run?: () => void;
+  /** De sneltoets uit het register, rechts als <kbd> (F4: je leert de toets waar je de actie vindt). */
+  keys?: string;
   /** Kopje in de lijst. */
-  group?: "results" | "goto" | "make" | "boards" | "recent";
+  group?: "results" | "goto" | "make" | "boards" | "recent" | "hier" | "hulp";
 }
 
-type HitType = "page" | "board" | "database" | "item" | "subitem" | "todo" | "note";
+type HitType = "page" | "board" | "database" | "item" | "subitem" | "todo" | "note" | "team";
 const HIT_ICONS: Record<HitType, React.ReactNode> = {
+  team: <UsersRound aria-hidden />,
   page: <FileText aria-hidden />,
   board: <Kanban aria-hidden />,
   database: <Table2 aria-hidden />,
@@ -38,19 +43,72 @@ const HIT_ICONS: Record<HitType, React.ReactNode> = {
   note: <StickyNote aria-hidden />,
 };
 
-const COMMANDS: Item[] = [
-  { key: "c-product", label: t("product.titel"), icon: <FileText aria-hidden />, href: "/productcontrole" },
-  { key: "c-vastleggen", label: t("snel.titel"), icon: <StickyNote aria-hidden />, href: "/vastleggen" },
-  { key: "c-mijn-werk", label: "Mijn werk", icon: <ListChecks aria-hidden />, href: "/mijn-werk" },
-  { key: "c-inbox", label: "Inbox", icon: <Inbox aria-hidden />, href: "/inbox" },
-  { key: "c-borden", label: "Borden", icon: <Kanban aria-hidden />, href: "/borden" },
-  { key: "c-nieuw-bord", label: "Nieuw bord", icon: <Plus aria-hidden />, href: "/borden?nieuw" },
-  { key: "c-recepten", label: "Recepten voor automatiseringen", icon: <Zap aria-hidden />, href: "/automatiseringen" },
-  { key: "c-notities", label: "Notities & taken", icon: <NotebookText aria-hidden />, href: "/notities" },
-  { key: "c-vandaag", label: "Vandaag (Notities & taken)", icon: <CircleCheckBig aria-hidden />, href: "/notities?lijst=today" },
-  { key: "c-ruimte", label: "Nieuw team", icon: <UsersRound aria-hidden />, href: "/ruimte/nieuw" },
-  { key: "c-prullenbak", label: "Prullenbak", icon: <Trash2 aria-hidden />, href: "/prullenbak" },
-];
+/** Iconen bij de acties uit het register (src/lib/commandos.ts); dezelfde als in de zijbalk waar die er een heeft. */
+const COMMANDO_ICONS: Record<string, React.ReactNode> = {
+  "ga.mijn-werk": <ListChecks aria-hidden />,
+  "ga.inbox": <Inbox aria-hidden />,
+  "ga.notities": <NotebookText aria-hidden />,
+  "ga.borden": <Kanban aria-hidden />,
+  "ga.focus": <Hourglass aria-hidden />,
+  "ga.vandaag": <CircleCheckBig aria-hidden />,
+  "ga.uren": <Timer aria-hidden />,
+  "ga.instellingen": <SlidersHorizontal aria-hidden />,
+  "ga.afwezig": <TreePalm aria-hidden />,
+  "ga.archief": <Archive aria-hidden />,
+  "ga.prullenbak": <Trash2 aria-hidden />,
+  "ga.gids": <BookOpen aria-hidden />,
+  "ga.automatiseringen": <Zap aria-hidden />,
+  "ga.productcontrole": <FileText aria-hidden />,
+  "ga.download": <Download aria-hidden />,
+  "maak.vastleggen": <StickyNote aria-hidden />,
+  "maak.bord": <Plus aria-hidden />,
+  "maak.team": <UsersRound aria-hidden />,
+  "lijst.afhandelen": <CircleCheckBig aria-hidden />,
+  "lijst.later": <Clock aria-hidden />,
+  "lijst.deadline": <CalendarClock aria-hidden />,
+  "lijst.mijnDag": <Sun aria-hidden />,
+  "lijst.antwoorden": <Reply aria-hidden />,
+  "lijst.nieuw": <Plus aria-hidden />,
+  "lijst.zoeken": <Search aria-hidden />,
+  "bewerk.ongedaan": <Undo2 aria-hidden />,
+  "hulp.toetsen": <Keyboard aria-hidden />,
+  "hulp.uitloggen": <LogOut aria-hidden />,
+};
+
+/** Waar Snel vastleggen heen gaat: met het open item als context en de weg terug (BO-10). */
+function vastleggenHref(): string {
+  const params = new URLSearchParams();
+  const item = new URLSearchParams(window.location.search).get("item");
+  if (item) params.set("item", item);
+  params.set("terug", window.location.pathname + window.location.search);
+  return `/vastleggen?${params}`;
+}
+
+const hoverNone = () => window.matchMedia("(hover: none)");
+function abonneerHover(l: () => void) {
+  const m = hoverNone();
+  m.addEventListener("change", l);
+  return () => m.removeEventListener("change", l);
+}
+
+/**
+ * Hoe we toetsen tonen (NAV-10): "mac" (⌘), "pc" (Ctrl) of null op een touchscherm zonder toetsenbord. Op de server
+ * en bij de eerste weergave null, zodat de HTML van server en browser gelijk is.
+ */
+function useToetsWeergave(): "mac" | "pc" | null {
+  return useSyncExternalStore(abonneerHover, () => (hoverNone().matches ? null : opMac() ? "mac" : "pc"), () => null);
+}
+
+function Toets({ toets, mac }: { toets: string; mac: boolean }) {
+  return (
+    <span className="palette-keys" aria-hidden>
+      {toonToets(toets, mac).map((d, i) => (
+        <span key={i}>{i > 0 && " "}<kbd>{d}</kbd></span>
+      ))}
+    </span>
+  );
+}
+
 
 /** Waar het palet mee bezig is: zoeken, of een van de maak-acties (4.10). */
 type Mode = { kind: "search" } | { kind: "todo" } | { kind: "note" } | { kind: "pickBoard"; title: string } | { kind: "item"; board: { id: string; title: string } };
@@ -71,7 +129,11 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
   const [boards, setBoards] = useState<Board[] | null>(null);
   const [recent, setRecent] = useState<RecentBoard[]>([]);
   const [active, setActive] = useState(0);
+  // Waar je was toen Ctrl+K openging (NAV-4, BO-10): het bord, het open item en de acties van dit scherm.
+  const [ctx, setCtx] = useState<{ boardId?: string; itemId?: string; hier: Commando[] }>({ hier: [] });
   const [pending, startTransition] = useTransition();
+  const weergave = useToetsWeergave();
+  const mac = weergave === "mac";
   const inputRef = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
 
@@ -91,11 +153,19 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
     };
   }, []);
 
+  // T, het desktopmenu en Ctrl+K: Snel vastleggen neemt het open item en de weg terug mee (BO-10). Een scherm met een
+  // eigen invoerregel (Notities) meldt zich later aan en gaat dus voor.
+  useCommando("maak.vastleggen", () => router.push(vastleggenHref()));
+
   useEffect(() => {
     if (open) {
       // Recente borden, behalve het bord dat je nu open hebt.
       const here = /^\/p\/([0-9a-f-]{36})/.exec(window.location.pathname)?.[1];
+      const itemId = new URLSearchParams(window.location.search).get("item") ?? undefined;
       setRecent(recentBoards().filter((b) => b.id !== here).slice(0, 5));
+      // Alleen wat dit scherm echt kan. Snel vastleggen heeft altijd een uitvoering (hierboven); als actie van dit
+      // scherm telt hij alleen met een open item.
+      setCtx({ boardId: here, itemId, hier: actiesHier(heeftUitvoering).filter((c) => c.id !== "maak.vastleggen" || itemId) });
       setQuery("");
       setServer({ q: "", hits: [] });
       setActive(0);
@@ -144,7 +214,7 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
       hint: k.space,
       type: t(`palet.soort.${k.type}`),
       icon: HIT_ICONS[k.type],
-      href: `/p/${k.id}`,
+      href: knownHref(k),
     }));
     return mergeHits(local, server.q === searchQ ? server.hits : []);
   }, [known, searchQ, server]);
@@ -230,46 +300,100 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
     });
   };
 
-  const items = useMemo((): Item[] => {
+  /** Een actie uit het register: dicht, en dan uitvoeren zoals de toets het zou doen. */
+  const runCommando = (id: string) => {
+    setOpen(false);
+    if (id === "hulp.uitloggen") return void logout();
+    // Eerst het palet weg, zodat een actie van het scherm de focus en de gekozen regel van dat scherm terugvindt.
+    requestAnimationFrame(() => voerUit(id, (href) => router.push(href)));
+  };
+
+  const commandoItem = (c: Commando, group: Item["group"]): Item => ({
+    key: `c-${c.id}`,
+    label: c.id === "maak.vastleggen" && ctx.itemId ? t("palet.vastleggenBijItem") : t(c.label),
+    icon: COMMANDO_ICONS[c.id] ?? <Zap aria-hidden />,
+    keys: c.toetsen?.[0],
+    group,
+    run: () => runCommando(c.id),
+  });
+
+  // Het bord waar je op staat, als de zijbalk het kent (NAV-4): "Nieuw item op Contentkalender" bovenaan.
+  const board = known.find((k) => k.id === ctx.boardId && k.type === "board");
+
+  const { items, statusAt, commandHits } = useMemo((): { items: Item[]; statusAt: number; commandHits: number } => {
     const q = query.trim();
     const ql = q.toLowerCase();
-    if (mode.kind === "todo") return q ? [{ key: "a-todo", label: t("palet.todoMaken", { titel: q }), icon: <CircleCheckBig aria-hidden />, run: () => void addTodo(q) }] : [];
-    if (mode.kind === "note") return q ? [{ key: "a-note", label: t("palet.notitieMaken", { titel: q }), icon: <StickyNote aria-hidden />, run: () => void addNote(q) }] : [];
-    if (mode.kind === "item") return q ? [{ key: "a-item", label: t("palet.itemMaken", { titel: q, bord: mode.board.title }), icon: <SquareCheck aria-hidden />, run: () => void addItem(mode.board, q) }] : [];
+    const only = (list: Item[]) => ({ items: list, statusAt: -1, commandHits: 0 });
+    if (mode.kind === "todo") return only(q ? [{ key: "a-todo", label: t("palet.todoMaken", { titel: q }), icon: <CircleCheckBig aria-hidden />, run: () => void addTodo(q) }] : []);
+    if (mode.kind === "note") return only(q ? [{ key: "a-note", label: t("palet.notitieMaken", { titel: q }), icon: <StickyNote aria-hidden />, run: () => void addNote(q) }] : []);
+    if (mode.kind === "item") return only(q ? [{ key: "a-item", label: t("palet.itemMaken", { titel: q, bord: mode.board.title }), icon: <SquareCheck aria-hidden />, run: () => void addItem(mode.board, q) }] : []);
     if (mode.kind === "pickBoard") {
+      // Het bord waar je op staat eerst (BO-10), dan favorieten, dan wat het laatst bijgewerkt is.
       const list = (boards ?? [])
         .filter((b) => !ql || b.title.toLowerCase().includes(ql) || b.spaceName.toLowerCase().includes(ql))
-        .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt.localeCompare(a.updatedAt))
+        .sort((a, b) => Number(b.id === ctx.boardId) - Number(a.id === ctx.boardId) || Number(b.favorite) - Number(a.favorite) || b.updatedAt.localeCompare(a.updatedAt))
         .slice(0, 30);
-      return list.map((b) => ({
+      return only(list.map((b) => ({
         group: "boards" as const,
         key: `b-${b.id}`,
         label: b.title,
         hint: b.spaceName,
         icon: <Kanban aria-hidden />,
         run: () => (mode.title ? void addItem(b, mode.title) : enter({ kind: "item", board: b })),
-      }));
+      })));
     }
-    const actions: Item[] = q
-      ? [
-          { key: "a-todo", label: t("palet.todoMaken", { titel: q }), icon: <CircleCheckBig aria-hidden />, run: () => void addTodo(q) },
-          { key: "a-note", label: t("palet.notitieMaken", { titel: q }), icon: <StickyNote aria-hidden />, run: () => void addNote(q) },
-          { key: "a-item", label: t("palet.itemOpMet", { titel: q }), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: q }) },
-        ]
-      : [
-          { key: "a-todo", label: t("palet.nieuweTodo"), icon: <CircleCheckBig aria-hidden />, run: () => enter({ kind: "todo" }) },
-          { key: "a-note", label: t("palet.nieuweNotitie"), icon: <StickyNote aria-hidden />, run: () => enter({ kind: "note" }) },
-          { key: "a-item", label: t("palet.nieuwItem"), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: "" }) },
-        ];
-    const commands = q ? COMMANDS.filter((c) => c.label.toLowerCase().includes(ql)) : COMMANDS;
-    const all: Item | null = q.length >= 2 ? { key: "c-alles", label: t("palet.alleResultaten", { q }), icon: <Search aria-hidden />, href: `/zoeken?q=${encodeURIComponent(q)}` } : null;
-    const make = actions.map((a) => ({ ...a, group: "make" as const }));
-    const goto = [...commands, ...(all ? [all] : [])].map((c) => ({ ...c, group: "goto" as const }));
-    const found = hits.map((h) => ({ ...h, group: "results" as const }));
+
+    // Op dit scherm (NAV-4): het bord waar je staat en wat het scherm zelf kan.
+    const hierIds = new Set(ctx.hier.map((c) => c.id));
+    const nieuwOpBord: Item | null = board
+      ? { key: "h-item", group: "hier", label: t("palet.nieuwItemOp", { bord: board.title }), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "item", board: { id: board.id, title: board.title } }) }
+      : null;
+    const hier = [
+      ...(nieuwOpBord && bevatWoorden(nieuwOpBord.label, q) ? [nieuwOpBord] : []),
+      ...(q ? zoekCommandos(ctx.hier, q) : ctx.hier).map((c) => commandoItem(c, "hier")),
+    ];
+    // De rest van het register, zonder wat al bij "Op dit scherm" staat.
+    const rest = paletCommandos().filter((c) => !hierIds.has(c.id));
     const recentItems = recent.map((b) => ({ group: "recent" as const, key: `r-${b.id}`, label: b.title || "Naamloos", icon: <Kanban aria-hidden />, href: `/p/${b.id}` }));
-    return q ? [...found, ...goto, ...make] : [...recentItems, ...make, ...goto];
+
+    if (!q) {
+      // NAV-11: bovenaan recente borden, de acties van dit scherm en Ga naar; maken en hulp daaronder.
+      const make: Item[] = [
+        { key: "a-todo", group: "make", label: t("palet.nieuweTodo"), icon: <CircleCheckBig aria-hidden />, run: () => enter({ kind: "todo" }) },
+        { key: "a-note", group: "make", label: t("palet.nieuweNotitie"), icon: <StickyNote aria-hidden />, run: () => enter({ kind: "note" }) },
+        { key: "a-item", group: "make", label: t("palet.nieuwItem"), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: "" }) },
+      ];
+      return {
+        items: [
+          ...recentItems,
+          ...hier,
+          ...rest.filter((c) => c.groep === "ga").map((c) => commandoItem(c, "goto")),
+          ...make,
+          ...rest.filter((c) => c.groep === "maak").map((c) => commandoItem(c, "make")),
+          ...rest.filter((c) => c.groep !== "ga" && c.groep !== "maak").map((c) => commandoItem(c, "hulp")),
+        ],
+        statusAt: -1,
+        commandHits: 0,
+      };
+    }
+
+    // Met een zoekvraag: dit scherm, dan de treffers (een bekend bord meteen, NAV-5), dan de acties, dan zoeken en maken.
+    const commands = zoekCommandos(rest, q).map((c) => commandoItem(c, "goto"));
+    const all: Item | null = q.length >= 2 ? { key: "c-alles", group: "goto", label: t("palet.alleResultaten", { q }), icon: <Search aria-hidden />, href: `/zoeken?q=${encodeURIComponent(q)}` } : null;
+    const make: Item[] = [
+      ...(board ? [{ key: "a-item-hier", label: t("palet.itemMaken", { titel: q, bord: board.title }), icon: <SquareCheck aria-hidden />, run: () => void addItem({ id: board.id, title: board.title }, q) }] : []),
+      { key: "a-todo", label: t("palet.todoMaken", { titel: q }), icon: <CircleCheckBig aria-hidden />, run: () => void addTodo(q) },
+      { key: "a-note", label: t("palet.notitieMaken", { titel: q }), icon: <StickyNote aria-hidden />, run: () => void addNote(q) },
+      { key: "a-item", label: t("palet.itemOpMet", { titel: q }), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: q }) },
+    ].map((a) => ({ ...a, group: "make" as const }));
+    const found = hits.map((h) => ({ ...h, group: "results" as const }));
+    return {
+      items: [...hier, ...found, ...commands, ...(all ? [all] : []), ...make],
+      statusAt: hier.length,
+      commandHits: hier.length + commands.length,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- de acties lezen de laatste stand bij het kiezen
-  }, [hits, query, mode, boards, recent]);
+  }, [hits, query, mode, boards, recent, ctx, board]);
 
   // Komen er treffers van de server bij, dan blijft dezelfde regel gekozen en niet hetzelfde regelnummer (NAV-6).
   const anchor = useRef<{ items: Item[]; q: string; key?: string }>({ items: [], q: "" });
@@ -311,7 +435,13 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
   const modeLabel =
     mode.kind === "todo" ? t("palet.nieuweTodo") : mode.kind === "note" ? t("palet.nieuweNotitie") : mode.kind === "pickBoard" ? t("palet.nieuwItem") : mode.kind === "item" ? mode.board.title : null;
   const heading = (g: Item["group"]) =>
-    g === "recent" ? t("palet.recenteBorden") : g === "results" ? t("palet.resultaten") : g === "make" ? t("palet.maken") : g === "boards" ? t("palet.kiesBord") : g === "goto" ? (query.trim() ? t("palet.gaNaar") : t("palet.snelNaar")) : null;
+    g === "recent" ? t("palet.recenteBorden") : g === "hier" ? t("palet.hier") : g === "results" ? t("palet.resultaten") : g === "make" ? t("palet.maken") : g === "boards" ? t("palet.kiesBord") : g === "goto" ? t("palet.gaNaar") : g === "hulp" ? t("commando.groep.hulp") : null;
+  // Op de plek van de resultaten: eerst "Zoeken…" (geen valse lege staat), pas na het zoeken "Niets gevonden." (NAV-6),
+  // en dat niet als er wel een scherm of actie bij past (NAV-3).
+  const status =
+    searchQ.length >= 2 && hits.length === 0 && (searching || commandHits === 0) ? (
+      <li key="status" className="palette-empty" role="presentation" aria-live="polite">{searching ? t("palet.bezig") : t("palet.geenResultaten")}</li>
+    ) : null;
   return (
     <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
       <div className="palette" role="dialog" aria-modal="true" aria-label={t("palet.titel")}>
@@ -350,32 +480,33 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
           <kbd>Esc</kbd>
         </div>
         <ul className="palette-list" id="palette-list" role="listbox">
-          {/* Op de plek van de resultaten: eerst "Zoeken…" (geen valse lege staat), pas na het zoeken "Niets gevonden." (NAV-6). */}
-          {searchQ.length >= 2 && hits.length === 0 && (
-            <li className="palette-empty" role="presentation" aria-live="polite">{searching ? t("palet.bezig") : t("palet.geenResultaten")}</li>
-          )}
           {items.map((item, i) => (
-            <li key={item.key} role="presentation">
-              {item.group && item.group !== items[i - 1]?.group && <div className="palette-group">{heading(item.group)}</div>}
-              <button
-                type="button"
-                id={`pal-${item.key}`}
-                role="option"
-                aria-selected={i === active}
-                className="palette-item"
-                onMouseMove={() => setActive(i)}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => go(item)}
-              >
-                {item.icon}
-                <span className="grow">{item.label}</span>
-                {item.status && <span className={`chip c-${item.status.color} palette-status`}>{item.status.label}</span>}
-                {item.type && <span className="palette-type">{item.type}</span>}
-                {item.hint && <span className="muted hint">{item.hint}</span>}
-                {i === active && <CornerDownLeft className="enter" aria-hidden />}
-              </button>
-            </li>
+            <Fragment key={item.key}>
+              {i === statusAt && status}
+              <li role="presentation">
+                {item.group && item.group !== items[i - 1]?.group && <div className="palette-group">{heading(item.group)}</div>}
+                <button
+                  type="button"
+                  id={`pal-${item.key}`}
+                  role="option"
+                  aria-selected={i === active}
+                  className="palette-item"
+                  onMouseMove={() => setActive(i)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => go(item)}
+                >
+                  {item.icon}
+                  <span className="grow">{item.label}</span>
+                  {item.status && <span className={`chip c-${item.status.color} palette-status`}>{item.status.label}</span>}
+                  {item.type && <span className="palette-type">{item.type}</span>}
+                  {item.hint && <span className="muted hint">{item.hint}</span>}
+                  {item.keys && weergave && <Toets toets={item.keys} mac={mac} />}
+                  {i === active && <CornerDownLeft className="enter" aria-hidden />}
+                </button>
+              </li>
+            </Fragment>
           ))}
+          {statusAt >= items.length && status}
           {mode.kind === "pickBoard" && boards && items.length === 0 && <li className="palette-empty" role="presentation">{t("palet.geenBorden")}</li>}
           {mode.kind === "todo" && <li className="palette-empty palette-help" role="presentation">{t("palet.todoUitleg")}</li>}
           {mode.kind !== "search" && mode.kind !== "pickBoard" && <li className="palette-empty palette-help" role="presentation">{t("palet.terugUitleg")}</li>}
@@ -385,11 +516,22 @@ export function CommandPalette({ known = [] }: { known?: KnownTarget[] }) {
   );
 }
 
-/** Knop in de zijbalk die het snelzoeken opent. */
+/**
+ * Knop in de zijbalk die het snelzoeken opent. De toets komt uit het register: ⌘K op een Mac, Ctrl K elders en geen
+ * toets op een touchscherm zonder toetsenbord (NAV-10).
+ */
 export function SearchButton() {
+  const weergave = useToetsWeergave();
+  const toets = commando("hulp.palet")?.toetsen?.[0] ?? "mod+k";
+  const mac = weergave === "mac";
   return (
-    <button type="button" className="side-link search-link" onClick={() => window.dispatchEvent(new Event("homebase:search"))}>
-      <Search className="icon" aria-hidden /> {t("palet.zoeken")} <kbd>Ctrl K</kbd>
+    <button
+      type="button"
+      className="side-link search-link"
+      aria-keyshortcuts={weergave ? (mac ? "Meta+K" : "Control+K") : undefined}
+      onClick={() => window.dispatchEvent(new Event("homebase:search"))}
+    >
+      <Search className="icon" aria-hidden /> {t("palet.zoeken")} {weergave && <kbd>{toonToets(toets, mac).join(mac ? "" : " ")}</kbd>}
     </button>
   );
 }
