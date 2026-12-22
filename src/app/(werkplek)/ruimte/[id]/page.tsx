@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { ArrowRightLeft, Crown, MailCheck, Settings2, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, Crown, MailCheck, Settings2, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
 import { renameSharedSpace, setSharedSpaceMember, setTeamLeadAction, trashSharedSpace } from "@/app/actions";
 import { AccessError, listColleagues } from "@/lib/access";
 import { LEVEL_LABELS } from "@/lib/permissions";
@@ -47,6 +47,16 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
   ]);
 
   return (
+    <>
+    <header className="topbar">
+      <nav className="crumbs" aria-label={t("teampagina.kruimelpad")}>
+        <span className="root">{t("teampagina.teams")}</span>
+        <span>
+          <ChevronRight className="sep" aria-hidden />
+          <span className="here" aria-current="page">{space.name}</span>
+        </span>
+      </nav>
+    </header>
     <article className="page page-plain">
       <header className="page-head">
         <div className="row" style={{ flexWrap: "nowrap", gap: 10 }}>
@@ -191,5 +201,6 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
         </section>
       )}
     </article>
+    </>
   );
 }

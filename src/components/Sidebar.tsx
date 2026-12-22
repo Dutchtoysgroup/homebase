@@ -1,5 +1,5 @@
 import { WorkspaceLink } from "@/components/Preload";
-import { Archive, BookOpen, Download, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Timer, NotebookText, Inbox } from "lucide-react";
+import { Archive, BookOpen, Download, Kanban, ListChecks, LogOut, Plus, SlidersHorizontal, Star, Trash2, Users, UsersRound, Timer, NotebookText, Inbox } from "lucide-react";
 import { logout } from "@/app/actions";
 import { LiveTitle } from "@/lib/live-titles";
 import { MobileNav } from "./MobileNav";
@@ -17,7 +17,13 @@ import { NavLink } from "./NavLink";
 import { FocusNav } from "./focus/FocusNav";
 import { PageTree } from "./PageTree";
 import { BoardNav } from "./BoardNav";
-import { boardNavFromSidebar } from "@/lib/board-nav-model";
+import { boardNavFromSidebar, teamBoom } from "@/lib/board-nav-model";
+import { cookies } from "next/headers";
+import { labVoor } from "@/lib/labs";
+import { ZIJBALK_COOKIE } from "@/lib/zijbalk-stand";
+import { ActiefInBeeld } from "./ActiefInBeeld";
+import { GedeeldRegel, NotitiesRegel, TeamNav, type TeamSectie } from "./TeamNav";
+import { TeamNaam } from "./TeamNaam";
 import { SearchButton } from "./CommandPalette";
 import { HomebaseMark } from "./Logo";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -42,11 +48,24 @@ function withoutBoards<T extends { id: string; parentId: string | null; board?: 
 }
 
 export async function Sidebar({ user }: { user: CurrentUser }) {
-  const [data, unread] = await Promise.all([getSidebar(user), unreadCountCached(user)]);
+  const [data, unread, perTeam, jar] = await Promise.all([
+    getSidebar(user),
+    unreadCountCached(user),
+    labVoor(user, "zijbalk-per-team").catch(() => false),
+    cookies(),
+  ]);
+  const stand = jar.get(ZIJBALK_COOKIE)?.value ?? "";
   const favoriteIds = data.favorites.map((f) => f.id);
   // Gedeelde pagina's die geen bord zijn; gedeelde borden staan op Borden.
   const sharedPages = data.sharedWithMe.filter((p) => !p.board && !p.dashboard);
-  const boardGroups = boardNavFromSidebar(data);
+  const sectie = (s: (typeof data.teamSpaces)[number], name = s.space.name): TeamSectie => ({
+    id: s.space.id,
+    name,
+    icon: s.space.icon,
+    canEdit: can.edit(s.level),
+    canManage: can.manage(s.level),
+    items: teamBoom(s.pages),
+  });
   const sidebar = (
     <nav className="sidebar" aria-label="Werkplek">
       <div className="brand-row">
@@ -63,10 +82,25 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         <NavLink href="/mijn-werk">
           <ListChecks className="icon" aria-hidden /> Mijn werk
         </NavLink>
-        <BoardNav groups={boardGroups} />
-        <NavLink href="/notities">
-          <NotebookText className="icon" aria-hidden /> Notities &amp; taken
-        </NavLink>
+        {perTeam ? (
+          <NavLink href="/borden">
+            <Kanban className="icon" aria-hidden /> <span>{t("borden.titel")}</span>
+          </NavLink>
+        ) : (
+          <BoardNav groups={boardNavFromSidebar(data)} stand={stand} />
+        )}
+        {perTeam ? (
+          <>
+            <NotitiesRegel>
+              <NotebookText className="icon" aria-hidden /> Notities &amp; taken
+            </NotitiesRegel>
+            <GedeeldRegel items={data.sharedWithMe.filter((p) => !p.note && !p.archived)} stand={stand} />
+          </>
+        ) : (
+          <NavLink href="/notities">
+            <NotebookText className="icon" aria-hidden /> Notities &amp; taken
+          </NavLink>
+        )}
         <NavLink href="/inbox">
           <Inbox className="icon" aria-hidden /> {t("inbox.titel")}
           <InboxCount initial={unread} />
@@ -88,21 +122,30 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         </section>
       )}
 
-      {data.privateSpace && (
+      {perTeam && (
+        <TeamNav
+          teams={data.teamSpaces.map((s) => sectie(s))}
+          prive={data.privateSpace && { ...sectie(data.privateSpace, "Privé"), icon: null }}
+          favoriteIds={favoriteIds}
+          stand={stand}
+        />
+      )}
+
+      {!perTeam && data.privateSpace && (
         <section className="side-section">
           <h4>
             Privé
             <NewPageButton spaceId={data.privateSpace.space.id} className="add-btn" aria-label="Nieuwe privé-pagina" title="Nieuwe pagina"><Plus aria-hidden /></NewPageButton>
           </h4>
-          <PageTree items={withoutBoards(data.privateSpace.pages)} spaceId={data.privateSpace.space.id} canAdd favoriteIds={favoriteIds} />
+          <PageTree items={withoutBoards(data.privateSpace.pages)} spaceId={data.privateSpace.space.id} canAdd favoriteIds={favoriteIds} stand={stand} />
         </section>
       )}
 
-      {data.teamSpaces.map(({ space, level, pages }) => (
+      {!perTeam && data.teamSpaces.map(({ space, level, pages }) => (
         <section className="side-section" key={space.id}>
           <h4>
             {/* V3: de naam opent het teamoverzicht. */}
-            <WorkspaceLink href={`/ruimte/${space.id}`} className="side-section-name" title={t("teamOverzicht.titel")}>{space.icon && <span className="side-section-icon" aria-hidden>{space.icon}</span>}{space.name}</WorkspaceLink>
+            <TeamNaam id={space.id} name={space.name} icon={space.icon} />
             <span className="side-section-tools">
               <WorkspaceLink href={`/ruimte/${space.id}`} className="add-btn" aria-label={`Teamoverzicht en leden van ${space.name}`} title="Teamoverzicht en leden"><Users aria-hidden /></WorkspaceLink>
               {can.edit(level) && (
@@ -110,15 +153,18 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
               )}
             </span>
           </h4>
-          <PageTree items={withoutBoards(pages)} spaceId={space.id} canAdd={can.edit(level)} canManage={can.manage(level)} favoriteIds={favoriteIds} />
+          <PageTree items={withoutBoards(pages)} spaceId={space.id} canAdd={can.edit(level)} canManage={can.manage(level)} favoriteIds={favoriteIds} stand={stand} />
         </section>
       ))}
 
-      <div className="side-group">
-        <NavLink href="/ruimte/nieuw" className="muted-link"><UsersRound className="icon" aria-hidden /> <span>Nieuw team</span></NavLink>
-      </div>
+      {/* Teams maken doet een beheerder (besluit 21). */}
+      {user.isAdmin && (
+        <div className="side-group">
+          <NavLink href="/ruimte/nieuw" className="muted-link"><UsersRound className="icon" aria-hidden /> <span>{t("zijbalk.nieuwTeam")}</span></NavLink>
+        </div>
+      )}
 
-      {sharedPages.length > 0 && (
+      {!perTeam && sharedPages.length > 0 && (
         <section className="side-section">
           <h4>Gedeeld met mij</h4>
           {sharedPages.map((p) => (
@@ -145,6 +191,7 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
           </form>
         </div>
       </div>
+      <ActiefInBeeld />
     </nav>
   );
   return (

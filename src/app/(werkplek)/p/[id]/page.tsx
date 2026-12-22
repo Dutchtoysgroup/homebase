@@ -114,6 +114,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   const dbData = database?.data;
   const docState = docMeta?.doc ?? null;
   const fav = !page.deletedAt && sidebar.favorites.some((f) => f.id === page.id);
+  const inTeam = space.kind === "team" && sidebar.teamSpaces.some((s) => s.space.id === space.id);
   const isBoard = Boolean(dbData?.schema.board);
   // Knoppen voor subpagina, sjabloon, bord en database alleen op een lege pagina: staat er al iets, dan heeft de
   // pagina een doel (subpagina's kunnen dan nog via de zijbalk of / in de tekst).
@@ -132,7 +133,8 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
     <>
       <header className="topbar">
         <nav className="crumbs" aria-label="Kruimelpad">
-          <span className="root">{spaceLabel}</span>
+          {/* Alleen een link als je in dit team zit; een los gedeelde pagina laat alleen de naam zien (NAV-12). */}
+          {inTeam ? <WorkspaceLink href={`/ruimte/${space.id}`}>{spaceLabel}</WorkspaceLink> : <span className="root">{spaceLabel}</span>}
           {visibleAncestors.map((a) => (
             <span key={a.id}>
               <ChevronRight className="sep" aria-hidden />

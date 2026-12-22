@@ -225,6 +225,16 @@ html[data-resizing], html[data-resizing] * { cursor: col-resize !important; user
 .side-section-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 a.side-section-name { color: inherit; text-decoration: none; }
 a.side-section-name:hover { color: var(--foreground); text-decoration: underline; }
+/* Op de teampagina zelf: de kop is gemarkeerd zoals een gewone regel (NAV-12). */
+.side-section h4:has(> a.side-section-name[aria-current="page"]) { background: var(--accent); color: var(--accent-foreground); border-radius: 8px; }
+/* Zijbalk per team (TeamNav): dezelfde regels, met het pijltje van de boom vóór de teamnaam. */
+.side-section.kan-dicht h4 { padding-left: 4px; }
+.side-section.kan-dicht h4 .twisty { margin-right: 1px; }
+.team-nav h4 { justify-content: flex-start; }
+.team-nav h4 .side-section-tools { margin-left: auto; }
+.team-nav h4 .side-section-tools .add-btn:only-child { opacity: 1; }
+.team-nav h4 .tag { margin-left: 6px; font-size: 10.5px; height: 18px; flex: none; }
+.team-nav-search { margin: 0; flex: none; }
 .side-section-tools { display: inline-flex; align-items: center; gap: 0; flex: none; }
 .side-section-tools form { margin: 0; }
 .side-section h4 .side-section-tools .add-btn:first-child { opacity: 0; }

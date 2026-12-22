@@ -61,6 +61,8 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
     <article className="notes-page">
       <h1 className="sr-only">{t("notities.titel")}</h1>
       <NotesApp
+        // Een link naar een lijst (?lijst=) terwijl Notities al open staat, opent die lijst ook echt.
+        key={`${databaseId}:${params.lijst ?? ""}`}
         databaseId={databaseId}
         initial={packBoard(data)}
         todo={todo && packBoard(todo)}

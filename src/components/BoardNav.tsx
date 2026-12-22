@@ -2,61 +2,27 @@
 
 import { WorkspaceLink } from "@/components/Preload";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { ChevronRight, Folder, Kanban, LayoutDashboard, Search } from "lucide-react";
 import { countBoards, filterBoardTree, foldersAbove, type BoardNavGroup, type BoardNode } from "@/lib/board-nav-model";
 import { useLiveTitles } from "@/lib/live-titles";
 import { t } from "@/lib/teksten";
+import { useOpenDicht, useZijbalkStand, wijzigZijbalk } from "./zijbalk-stand";
 
 /**
  * Borden in de zijbalk (zoals de werkruimtes in Monday): klik op Borden voor het overzicht, of klap de lijst open en
- * spring direct naar een ander bord. Per ruimte, met pagina's als mappen. Wat je dichtklapt, onthoudt de browser.
+ * spring direct naar een ander bord. Per ruimte, met pagina's als mappen. Wat je dichtklapt, staat in een
+ * cookie, zodat de server het al goed tekent (NAV-9).
  * Het bord dat open staat is gemarkeerd, en de mappen erboven gaan open als je ernaartoe gaat.
  */
 
-const KEY = "homebase:bordenlijst";
-const DEFAULT = JSON.stringify({ open: true, closed: [] as string[] });
-const listeners = new Set<() => void>();
-const read = () => {
-  try {
-    return localStorage.getItem(KEY) ?? DEFAULT;
-  } catch {
-    return DEFAULT;
-  }
-};
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  const onStorage = (e: StorageEvent) => e.key === KEY && l();
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(l);
-    window.removeEventListener("storage", onStorage);
-  };
-};
-function write(state: { open: boolean; closed: string[] }) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(state));
-  } catch {
-    /* privévenster zonder opslag: dan alleen voor nu */
-  }
-  for (const l of listeners) l();
-}
-
 /** Vanaf zoveel borden staat er een zoekveld boven de lijst. */
-const SEARCH_FROM = 12;
+export const SEARCH_FROM = 12;
 
-export function BoardNav({ groups }: { groups: BoardNavGroup[] }) {
+export function BoardNav({ groups, stand: begin }: { groups: BoardNavGroup[]; /** De cookie, zoals de server hem las. */ stand: string }) {
   const pathname = usePathname();
   const title = useLiveTitles();
-  const raw = useSyncExternalStore(subscribe, read, () => DEFAULT);
-  const state = useMemo(() => {
-    try {
-      const s = JSON.parse(raw) as { open?: boolean; closed?: string[] };
-      return { open: s.open !== false, closed: new Set(s.closed ?? []) };
-    } catch {
-      return { open: true, closed: new Set<string>() };
-    }
-  }, [raw]);
+  const stand = useZijbalkStand(begin);
   const [query, setQuery] = useState("");
 
   const activeId = /^\/p\/([0-9a-f-]{36})/.exec(pathname)?.[1] ?? null;
@@ -74,19 +40,10 @@ export function BoardNav({ groups }: { groups: BoardNavGroup[] }) {
     }
     return ids;
   }, [groups, activeId]);
-  // Eén keer bij het openen van een bord; daarna kun je de map gewoon weer dichtklappen.
-  useEffect(() => {
-    if ([...forced].some((id) => state.closed.has(id))) write({ open: state.open, closed: [...state.closed].filter((id) => !forced.has(id)) });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- alleen als je naar een ander bord gaat
-  }, [forced]);
+  const { isOpen: staatOpen, zet } = useOpenDicht(stand, forced, activeId, () => true);
   const filtering = query.trim().length > 0;
-  const isOpen = (id: string) => filtering || !state.closed.has(id);
-  const toggle = (id: string) => {
-    const closed = new Set(state.closed);
-    if (isOpen(id)) closed.add(id);
-    else closed.delete(id);
-    write({ open: state.open, closed: [...closed] });
-  };
+  const isOpen = (id: string) => filtering || staatOpen(id, "map");
+  const toggle = (id: string) => zet(id, "map", !isOpen(id));
   const onBoards = pathname === "/borden" || pathname.startsWith("/borden/");
 
   const renderNodes = (nodes: BoardNode[]) => (
@@ -134,17 +91,17 @@ export function BoardNav({ groups }: { groups: BoardNavGroup[] }) {
           <button
             type="button"
             className="board-nav-toggle"
-            aria-expanded={state.open}
+            aria-expanded={stand.borden}
             aria-controls="board-nav-list"
-            aria-label={state.open ? t("bordenlijst.verbergen") : t("bordenlijst.tonen")}
-            title={state.open ? t("bordenlijst.verbergen") : t("bordenlijst.tonen")}
-            onClick={() => write({ open: !state.open, closed: [...state.closed] })}
+            aria-label={stand.borden ? t("bordenlijst.verbergen") : t("bordenlijst.tonen")}
+            title={stand.borden ? t("bordenlijst.verbergen") : t("bordenlijst.tonen")}
+            onClick={() => wijzigZijbalk((s) => ({ ...s, borden: !s.borden }))}
           >
             <ChevronRight aria-hidden />
           </button>
         )}
       </div>
-      {state.open && total > 0 && (
+      {stand.borden && total > 0 && (
         <div className="board-nav-list" id="board-nav-list" aria-label={t("bordenlijst.label")} role="region">
           {total >= SEARCH_FROM && (
             <label className="board-nav-search">

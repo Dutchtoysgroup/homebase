@@ -2086,6 +2086,22 @@ const nl = {
   "commando.bord.bewerken": "Cel bewerken (ook Enter, of begin gewoon te typen)",
   "commando.bord.rij": "Rij selecteren",
   "commando.bord.loslaten": "Cel loslaten, daarna werken T en N",
+
+  // Batch 6 (docs/ux-visie.md 2.6, 2.8; F10): team als container, startpakket en nieuwe collega
+  "paginaboom.leeg": "Nog geen pagina's",
+  "zijbalk.teamLeeg": "Nog geen borden of pagina's",
+  "zijbalk.teamOpen": "{team} openklappen",
+  "zijbalk.teamDicht": "{team} dichtklappen",
+  "zijbalk.teamLeden": "Teamoverzicht en leden van {team}",
+  "zijbalk.teamLedenKort": "Teamoverzicht en leden",
+  "zijbalk.nieuwPrive": "Nieuwe privé-pagina",
+  "zijbalk.nieuwIn": "Nieuwe pagina in {team}",
+  "zijbalk.nieuwKort": "Nieuwe pagina",
+  "zijbalk.nieuwTeam": "Nieuw team",
+  "teampagina.kruimelpad": "Kruimelpad",
+  "teampagina.teams": "Teams",
+  "zijbalk.gedeeldTonen": "Gedeelde borden en pagina's tonen",
+  "zijbalk.gedeeldVerbergen": "Gedeelde borden en pagina's verbergen",
 } as const;
 
 export type TekstKey = keyof typeof nl;

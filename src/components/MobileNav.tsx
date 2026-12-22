@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { HomebaseMark } from "./Logo";
 import { NotificationBell } from "./NotificationBell";
+import { actiefInBeeld } from "./ActiefInBeeld";
 
 /** Op een smal scherm staat de zijbalk achter een menuknop; hij klapt weer dicht zodra je naar een andere pagina gaat. */
 export function MobileNav({ initialUnread }: { initialUnread: number }) {
@@ -16,7 +17,18 @@ export function MobileNav({ initialUnread }: { initialUnread: number }) {
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     document.body.toggleAttribute("data-nav-open", open);
-    return () => document.body.removeAttribute("data-nav-open");
+    if (!open) return;
+    actiefInBeeld();
+    // Een link naar het scherm waar je al bent (zoals een andere lijst in Notities) sluit het menu ook.
+    const klik = (e: MouseEvent) => {
+      const a = (e.target as Element).closest?.<HTMLAnchorElement>(".sidebar a[href]");
+      if (a && a.pathname === window.location.pathname) setOpen(false);
+    };
+    document.addEventListener("click", klik);
+    return () => {
+      document.removeEventListener("click", klik);
+      document.body.removeAttribute("data-nav-open");
+    };
   }, [open]);
 
   return (

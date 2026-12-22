@@ -3,7 +3,7 @@
 import { WorkspaceLink } from "@/components/Preload";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ChevronRight, FileText, Kanban, MoreHorizontal, Plus, Table2 } from "lucide-react";
+import { ChevronRight, FileText, Folder, Kanban, LayoutDashboard, MoreHorizontal, Plus, Table2 } from "lucide-react";
 import { duplicatePageAction, renamePageAction, trashPageAction } from "@/app/actions";
 import { offerUndo } from "@/components/UndoLayer";
 import { trashPageWithUndo } from "@/components/PageUndo";
@@ -13,6 +13,7 @@ import { publishTitle, useLiveTitles } from "@/lib/live-titles";
 import { NewPageButton, usePendingPages } from "@/components/NewPageButton";
 import { PageMenu, pageShortcut, type MenuPage, type PageActions } from "./PageMenu";
 import { showToast } from "./Toast";
+import { useOpenDicht, useZijbalkStand } from "./zijbalk-stand";
 
 export interface TreeItem {
   id: string;
@@ -22,22 +23,16 @@ export interface TreeItem {
   kind?: string;
   /** Database die een bord is. */
   board?: boolean;
-}
-
-const STORAGE_KEY = "homebase:open";
-
-function readOpen(): Set<string> {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]"));
-  } catch {
-    return new Set();
-  }
+  /** Pagina die borden verbindt. */
+  dashboard?: boolean;
+  /** Pagina met borden erop, in de zijbalk per team: een map, open tenzij je hem dichtklapte. */
+  map?: boolean;
 }
 
 type OpenMenu = { page: MenuPage; anchor: { x: number; y: number }; returnFocus: HTMLElement | null };
 
 /**
- * Paginaboom in de zijbalk, met open- en dichtklappen dat onthouden wordt in deze browser. Per rij bij aanwijzen (en
+ * Paginaboom in de zijbalk, met open- en dichtklappen dat onthouden wordt in een cookie (NAV-9). Per rij bij aanwijzen (en
  * bij focus) een + voor een subpagina en ••• voor het paginamenu; een rechtermuisklik opent hetzelfde menu.
  *
  * `canEdit` en `canManage` zijn de rechten in deze ruimte; het menu vraagt de precieze rechten per pagina op.
@@ -48,6 +43,9 @@ export function PageTree({
   canAdd,
   canManage = canAdd,
   favoriteIds = [],
+  stand: begin,
+  leeg = t("paginaboom.leeg"),
+  allesOpen = false,
 }: {
   items: TreeItem[];
   /** De ruimte van deze boom: een nieuwe pagina zonder ouder (de + in de kop) komt hier bovenaan de boom. */
@@ -55,11 +53,17 @@ export function PageTree({
   canAdd: boolean;
   canManage?: boolean;
   favoriteIds?: string[];
+  /** De cookie met wat open staat, zoals de server hem las. */
+  stand: string;
+  /** Wat er staat als er niets in de boom zit. */
+  leeg?: string;
+  /** Tijdens het zoeken: alles wat overblijft is zichtbaar. */
+  allesOpen?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const activeId = pathname.startsWith("/p/") ? pathname.slice(3) : null;
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const stand = useZijbalkStand(begin);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -85,42 +89,28 @@ export function PageTree({
     return map;
   }, [items]);
 
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  // De ouders van de open pagina staan open.
+  const boven = useMemo(() => {
+    const ids = new Set<string>();
+    for (let cur = activeId ? byId.get(activeId) : undefined; cur?.parentId && !ids.has(cur.parentId); cur = byId.get(cur.parentId)) ids.add(cur.parentId);
+    return ids;
+  }, [activeId, byId]);
+  const { isOpen: staatOpen, zet } = useOpenDicht(stand, boven, activeId, (id) => Boolean(byId.get(id)?.map));
+  const soort = (id: string) => (byId.get(id)?.map ? "map" as const : "pagina" as const);
+  const isOpenRij = (id: string) => allesOpen || staatOpen(id, soort(id));
+
   useEffect(() => {
-    for (const p of pending) if (p.parentId && !open.has(p.parentId)) setOpenState(p.parentId, true);
+    for (const p of pending) if (p.parentId && !isOpenRij(p.parentId)) setOpenState(p.parentId, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- alleen als er een nieuwe pagina bij komt
   }, [pending]);
 
-  useEffect(() => {
-    const stored = readOpen();
-    // Klap de ouders van de actieve pagina open.
-    if (activeId) {
-      const byId = new Map(items.map((i) => [i.id, i]));
-      let cur = byId.get(activeId);
-      while (cur?.parentId) {
-        stored.add(cur.parentId);
-        cur = byId.get(cur.parentId);
-      }
-    }
-    setOpen(stored);
-  }, [activeId, items]);
-
   function setOpenState(id: string, next: boolean | null) {
-    setOpen((prev) => {
-      const s = new Set(prev);
-      if (next ?? !s.has(id)) s.add(id);
-      else s.delete(id);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify([...s]));
-      } catch {
-        /* opslag niet beschikbaar */
-      }
-      return s;
-    });
+    zet(id, soort(id), next ?? !isOpenRij(id));
   }
 
   /** Staat de open pagina in (of onder) deze pagina? Dan moeten we weg als hij naar de prullenbak gaat. */
   function containsActive(pageId: string) {
-    const byId = new Map(items.map((i) => [i.id, i]));
     for (let cur = activeId ? byId.get(activeId) : undefined; cur; cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
       if (cur.id === pageId) return true;
     }
@@ -172,7 +162,7 @@ export function PageTree({
       <ul className="tree">
         {list.map((item) => {
           const kids = children.get(item.id)?.length ?? 0;
-          const isOpen = open.has(item.id);
+          const isOpen = isOpenRij(item.id);
           const name = title(item.id, item.title) || "Naamloos";
           const page: MenuPage = { id: item.id, title: item.title, kind: item.kind, parentId: item.parentId };
           const menuOpen = menu?.page.id === item.id;
@@ -207,9 +197,13 @@ export function PageTree({
                     onDone={() => setRenaming(null)}
                   />
                 ) : (
-                  <WorkspaceLink editor={item.kind !== "database"} href={`/p/${item.id}`} className="side-link" aria-current={item.id === activeId ? "page" : undefined}>
+                  <WorkspaceLink board={item.board && !item.dashboard} editor={item.kind !== "database"} href={`/p/${item.id}`} className="side-link" aria-current={item.id === activeId ? "page" : undefined}>
                     {item.icon ? (
                       <span className="page-emoji" aria-hidden>{item.icon}</span>
+                    ) : item.dashboard ? (
+                      <LayoutDashboard className="icon" aria-hidden />
+                    ) : item.map ? (
+                      <Folder className="icon" aria-hidden />
                     ) : item.board ? (
                       <Kanban className="icon" aria-hidden />
                     ) : item.kind === "database" ? (
@@ -271,7 +265,7 @@ export function PageTree({
   const menuItem = menu && items.find((i) => i.id === menu.page.id);
   return (
     <>
-      {render(null) ?? <p className="muted" style={{ margin: "2px 10px", fontSize: 13 }}>Nog geen pagina&apos;s</p>}
+      {render(null) ?? <p className="muted" style={{ margin: "2px 10px", fontSize: 13 }}>{leeg}</p>}
       {menu && menuItem && (
         <PageMenu
           key={menu.page.id + menu.anchor.x + menu.anchor.y}
