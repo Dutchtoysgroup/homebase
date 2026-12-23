@@ -4,8 +4,9 @@ import Link from "next/link";
 import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownUp, ChevronDown, Maximize2, PanelLeft, Search, SquarePen } from "lucide-react";
 import { ASSIGNED_LIST, notitieOpties, SHARED_LIST, type NoteItem } from "@/lib/notes-model";
-import { NotesBoard, NotesCalendar, QuickAdd } from "../notes-parts";
+import { NotesBoard, NotesCalendar } from "../notes-parts";
 import { DeelRegel } from "./LijstDelen";
+import { NotitieInvoer } from "./NotitieRegel";
 import { ALLEEN_TITEL } from "./NotitiesList";
 import { SORT_LABELS, SORT_ORDER } from "./shared";
 import type { NotesUi } from "./useNotesController";
@@ -118,7 +119,8 @@ export function NotesList({ ui }: { ui: NotesUi }) {
         )}
       </div>
       <DeelRegel eigen={currentOption} namen={currentOption && deelNamen(currentOption.id)} van={gedeeldeLijst} onChange={naDelen} />
-      <QuickAdd
+      <NotitieInvoer
+        labels={gedeeldeLijst || !full ? null : ui.labelOptions}
         hidden={!(isStatusList ? srcByList(list)?.editable : magToevoegen) || list === "done" || list === ASSIGNED_LIST || list === SHARED_LIST}
         inputRef={addRef}
         shortcut={full}

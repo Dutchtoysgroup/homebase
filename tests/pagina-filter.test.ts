@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { filterPageRows, liveBoardIds, pageFilterActive, periodPreset, presetOf, rowMatchesPageFilter, EMPTY_PAGE_FILTER } from "@/lib/page-filter";
+import * as Y from "yjs";
+import { bordblokkenInDoc, FRAGMENT } from "@/lib/yjs-text";
+import { bordblokken, filterPageRows, liveBoardIds, pageFilterActive, periodPreset, presetOf, rowMatchesPageFilter, EMPTY_PAGE_FILTER } from "@/lib/page-filter";
 import type { DbSchema, Row } from "@/lib/db-model";
 
 const schema: DbSchema = {
@@ -70,5 +72,24 @@ describe("kopregel van de pagina: gedeelde filters (4.8 punt 4)", () => {
       { type: "calendar", props: { sources: "kapot" }, children: [] },
     ];
     expect(liveBoardIds(blocks)).toEqual({ ids: ["x", "y", "z"], calendars: 2, live: 4 });
+  });
+
+  it("telt een notitieblok niet mee, en kent de borden die zelf op de pagina staan", () => {
+    const blocks = [
+      { type: "database", props: { databaseId: "notities", viewId: "v1" }, children: [] },
+      { type: "chart", props: { databaseId: "grafiek" }, children: [] },
+      { type: "columnList", props: {}, children: [{ type: "database", props: { databaseId: "bord", viewId: "" } }] },
+    ];
+    expect(liveBoardIds(blocks.slice(0, 1))).toEqual({ ids: [], calendars: 0, live: 0 });
+    expect(liveBoardIds(blocks).ids).toEqual(["grafiek", "bord"]);
+    expect(bordblokken(blocks)).toEqual(["notities", "bord"]);
+    const doc = new Y.Doc();
+    const blok = new Y.XmlElement("database");
+    blok.setAttribute("databaseId", "11111111-1111-4111-8111-111111111111");
+    const grafiek = new Y.XmlElement("chart");
+    grafiek.setAttribute("databaseId", "22222222-2222-4222-8222-222222222222");
+    doc.getXmlFragment(FRAGMENT).insert(0, [grafiek, blok]);
+    expect(bordblokkenInDoc(Y.encodeStateAsUpdate(doc))).toEqual(["11111111-1111-4111-8111-111111111111"]);
+    expect(bordblokkenInDoc(null)).toEqual([]);
   });
 });

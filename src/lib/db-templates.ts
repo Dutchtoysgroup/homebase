@@ -11,7 +11,7 @@ export const DB_TEMPLATE_LABELS: Record<DbTemplate, string> = {
   leeg: "Leeg bord",
   bord: "Bord met groepen",
   taken: "Kalender en taken",
-  todo: "To Do",
+  todo: "To-do",
   contentkalender: "Contentkalender",
   notities: "Notities",
   projecten: "Afgeronde projecten",

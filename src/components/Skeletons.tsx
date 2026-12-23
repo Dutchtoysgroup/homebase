@@ -44,6 +44,43 @@ export function EditorSkeleton() {
   );
 }
 
+/** Borden terwijl het laadt: de kop, de balk en twee ruimtes met rijen, in hun eigen klassen. */
+export function BoardsSkeleton({ titel, label }: { titel: string; label: string }) {
+  return (
+    <article className="page page-plain boards-home delayed" aria-busy="true" aria-label={label}>
+      <header className="page-head boards-head">
+        <h1>{titel}</h1>
+        <Bone w={120} h={36} style={{ margin: 0, borderRadius: 8 }} />
+        <p><Bone w={210} h={13} style={{ margin: "4px 0" }} /></p>
+      </header>
+      <div className="boards-bar">
+        <Bone h={38} style={{ margin: 0, borderRadius: 8 }} />
+        <Bone w={150} h={38} style={{ margin: 0, borderRadius: 8 }} />
+      </div>
+      {[4, 3].map((rijen, s) => (
+        <section className="section" key={s}>
+          <div className="boards-heading"><h2><Bone w={150} h={16} style={{ margin: "2px 0" }} /></h2></div>
+          <ul className="boards-list">
+            {Array.from({ length: rijen }, (_, i) => (
+              <li className="boards-row" key={i}>
+                <div className="boards-link">
+                  <span className="boards-name">
+                    <span className="boards-icon" />
+                    <span className="boards-description" style={{ flex: 1 }}>
+                      <Bone w={WIDTHS[(s + i) % WIDTHS.length]} h={13} style={{ margin: "3px 0", maxWidth: 220 }} />
+                      <Bone w={130} h={11} style={{ margin: "3px 0" }} />
+                    </span>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </article>
+  );
+}
+
 /** Tabel of database: koprij en een paar rijen. */
 export function TableSkeleton({ rows = 5, cols = 4 }: { rows?: number; cols?: number }) {
   return (

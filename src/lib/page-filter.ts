@@ -111,6 +111,20 @@ export function chartBoards(raw: unknown): string[] {
   }
 }
 
+/** De borden die zelf als blok op de pagina staan (niet de borden waar een grafiek of kalender over telt). */
+export function bordblokken(blocks: unknown[]): string[] {
+  const ids = new Set<string>();
+  const walk = (list: unknown[]) => {
+    for (const raw of list) {
+      const b = raw as { type?: string; props?: Record<string, unknown>; children?: unknown[] };
+      if (b.type === "database" && typeof b.props?.databaseId === "string" && b.props.databaseId) ids.add(b.props.databaseId);
+      if (Array.isArray(b.children)) walk(b.children);
+    }
+  };
+  walk(blocks);
+  return [...ids];
+}
+
 /** De borden en databases die de live blokken van een pagina gebruiken, in volgorde van de pagina. */
 export function liveBoardIds(blocks: unknown[]): { ids: string[]; calendars: number; live: number } {
   const ids: string[] = [];
@@ -120,7 +134,9 @@ export function liveBoardIds(blocks: unknown[]): { ids: string[]; calendars: num
   const walk = (list: unknown[]) => {
     for (const raw of list) {
       const b = raw as { type?: string; props?: Record<string, unknown>; children?: unknown[] };
-      if (b.type === "database" || b.type === "chart") {
+      if (b.type === "database" && b.props?.viewId) {
+        // Alleen "Mijn notities" kiest een eigen weergave: dat is geen bord, dus daar hoort de filterbalk niet bij.
+      } else if (b.type === "database" || b.type === "chart") {
         live++;
         add(b.props?.databaseId);
         if (b.type === "chart") chartBoards(b.props?.boards).forEach(add);

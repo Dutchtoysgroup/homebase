@@ -2,7 +2,10 @@
 
 import { showToast } from "@/components/Toast";
 import { t } from "@/lib/teksten";
+import { showUndoToast } from "@/components/UndoLayer";
+import { formatDay } from "@/lib/datum";
 import { NoteMenu } from "./notes-menu";
+import { opMijnDag } from "./notes/mijn-dag";
 import { ColumnHandle, type NotesProps } from "./notes/shared";
 import { useNotesController } from "./notes/useNotesController";
 import { NotesSide } from "./notes/NotesSide";
@@ -68,6 +71,8 @@ export function TickTickView(props: NotesProps) {
           actions={{
             toggleDone: () => void toggleDone(menuItem),
             setDue: (day) => void setDue(menuItem, day),
+            verzet: (day) => void setDue(menuItem, day).then((stap) => stap && showUndoToast(t("verzetten.gezet", { titel: menuItem.title || t("item.naamloos"), dag: formatDay(day, { today }) }), stap)),
+            mijnDag: () => void opMijnDag(menuItem, today),
             setPriority: (p) => void setPriority(menuItem, p),
             togglePin: () => void togglePin(menuItem),
             moveTo: (id) => moveToList(menuItem, id, true),

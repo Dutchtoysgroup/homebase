@@ -5,6 +5,7 @@ import { t } from "@/lib/teksten";
 import { Archive, Search, SearchX } from "lucide-react";
 import { formatDay, vandaag } from "@/lib/datum";
 import { RijDatum } from "@/components/Rij";
+import { LijstToetsen } from "@/components/LijstToetsen";
 
 export const metadata = { title: t("zoeken.titel") };
 
@@ -18,6 +19,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   return (
     <article className="page page-plain">
       <header className="page-head"><h1>{t("zoeken.titel")}</h1></header>
+      <LijstToetsen zoek="#search-q">
       <form action="/zoeken" role="search" className="row" style={{ flexWrap: "nowrap" }}>
         <div className="search-box">
         <Search aria-hidden />
@@ -54,13 +56,13 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         {hits.map((h) => (
           <li key={h.id}>
             {/* Eén rij (F1): titel met soort, ruimte en fragment; status en datum (laatst bewerkt) in vaste vakken. */}
-            <Link href={info[h.id]?.href.startsWith("?") ? `/zoeken?q=${encodeURIComponent(q)}&${info[h.id].href.slice(1)}` : (info[h.id]?.href ?? `/p/${h.id}`)} scroll={false} className="hit rij">
+            <Link href={info[h.id]?.href.startsWith("?") ? `/zoeken?q=${encodeURIComponent(q)}&${info[h.id].href.slice(1)}` : (info[h.id]?.href ?? `/p/${h.id}`)} scroll={false} data-rij={h.id} className="hit rij">
               <span className="rij-hoofd">
                 <span className="hit-title">
                   {h.title || "Naamloos"}
                   {info[h.id] && <span className="palette-type">{t(`palet.soort.${info[h.id].type}`)}</span>}
                 </span>
-                <span className="muted hit-meta">{h.spaceName}</span>
+                <span className="muted hit-meta">{h.boardTitle ? `${h.boardTitle} · ${h.spaceName}` : h.spaceName}</span>
                 {/* snippet is in src/lib/search.ts ge-escaped; alleen <b> komt erdoor */}
                 {h.snippet && <span className="hit-snippet" dangerouslySetInnerHTML={{ __html: h.snippet }} />}
               </span>
@@ -70,6 +72,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           </li>
         ))}
       </ol>
+      </LijstToetsen>
     </article>
   );
 }

@@ -381,6 +381,24 @@ export async function undoQuickAddMyWork(rowId: string, myDay?: string) {
   return { ok: true as const };
 }
 
+/** Eén to-do of item op Mijn dag zetten (of eraf), zonder de rest van je lijst mee te sturen. */
+export async function mijnDagAction(rowId: string, aan: boolean, day: string) {
+  const user = await requireUser();
+  const pageId = id.parse(rowId);
+  const dag = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(day);
+  const plan = await import("@/lib/day-plan");
+  try {
+    if (!aan) return { ok: true as const, al: false, ids: (await plan.removeFromDayPlan(user, pageId, dag)).ids };
+    if (!(await dbs.myTasks(user)).some((x) => x.id === pageId)) return { ok: false as const, error: t("mijnDag.nietVanJou") };
+    const nu = await plan.getDayPlan(user);
+    const al = nu?.day === dag && nu.ids.includes(pageId);
+    return { ok: true as const, al, ids: (await plan.addToDayPlan(user, pageId, dag)).ids };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
 /** Eén regel (Labs): de borden waar je iets op mag zetten en je collega's, voor # en @. */
 export async function regelBronAction() {
   const user = await requireUser();
@@ -544,6 +562,14 @@ export async function taskChipsAction(ids: string[]) {
 export async function findBoardTargets(query: string) {
   const user = await requireUser();
   return (await import("@/lib/action-items")).boardTargets(user, z.string().max(100).parse(query));
+}
+
+/** Het chipje bij een regel (besluit 43): het bord dat we voorstellen, of met `genoemd` het bord dat in de regel staat. */
+export async function actieDoelAction(sourcePageId: string, opts: { genoemd?: string[]; opPagina?: string[]; laatste?: string | null }) {
+  const user = await requireUser();
+  const o = z.object({ genoemd: z.array(id).max(20).optional(), opPagina: z.array(id).max(50).optional(), laatste: id.nullish() }).parse(opts);
+  const m = await import("@/lib/action-items");
+  return o.genoemd ? m.bordDoel(user, o.genoemd, true) : m.voorgesteldBord(user, id.parse(sourcePageId), o.opPagina ?? [], o.laatste ?? null);
 }
 
 /** Het vinkje in een chip: afvinken (een herhalende taak schuift door) of weer openzetten. */
@@ -785,15 +811,14 @@ export async function sharePageAction(pageId: string, userId: string, level: str
     const page = id.parse(pageId);
     await access.sharePage(user, page, id.parse(userId), grantLevel.parse(level));
     revalidatePath(`/p/${page}`);
-    return { sharing: await access.pageSharing(user, page), plek: await gedeeldePlek(user, userId) };
+    return { sharing: await access.pageSharing(user, page), plek: await gedeeldePlek(user, id.parse(userId), page) };
   });
 }
 
-/** Waar je collega een gedeelde notitie nu vindt: dat hangt af van het scherm Notities dat die collega heeft. */
-async function gedeeldePlek(user: access.CurrentUser, userId: string) {
-  const nieuw = await (await import("@/lib/labs")).labVoor({ id: userId }, "alleen-notities").catch(() => false);
-  const { voornaam } = await import("@/lib/gedeeld");
-  return nieuw ? t("delen2.plekNieuw", { jij: voornaam(user.name) }) : t("delen2.plekOud");
+/** Waar je collega het gedeelde nu vindt (src/lib/gedeeld.ts). Nooit een reden om het delen zelf te laten mislukken. */
+async function gedeeldePlek(user: access.CurrentUser, userId: string, pageId?: string) {
+  const { plekVoorCollega } = await import("@/lib/gedeeld");
+  return plekVoorCollega(user, userId, pageId).catch(() => t("teller.gedeeldMetMij"));
 }
 
 /** Delen met een team (V2): alle leden, ook wie er later bij komt. */
@@ -844,8 +869,9 @@ export async function deelLijstAction(optionId: string, met: { userId: string } 
   return commentAction(async () => {
     const lib = await import("@/lib/lijst-delen");
     const lijst = lijstId.parse(optionId);
-    await lib.deelLijst(user, lijst, ontvanger.parse(met), grantLevel.parse(level));
-    return { sharing: await lib.lijstDeling(user, lijst) };
+    const wie = ontvanger.parse(met);
+    await lib.deelLijst(user, lijst, wie, grantLevel.parse(level));
+    return { sharing: await lib.lijstDeling(user, lijst), ...("userId" in wie ? { plek: await gedeeldePlek(user, wie.userId) } : {}) };
   });
 }
 
@@ -1734,7 +1760,7 @@ export async function quickSearch(query: string) {
   const user = await requireUser();
   const hits = await searchPages(user, z.string().max(200).parse(query), 8, { snippets: false });
   const info = await (await import("@/lib/search")).describeHits(user, hits);
-  return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.spaceName, type: info[h.id]?.type ?? "page", status: info[h.id]?.status ?? null, href: info[h.id]?.href ?? `/p/${h.id}` }));
+  return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.boardTitle ?? h.spaceName, type: info[h.id]?.type ?? "page", status: info[h.id]?.status ?? null, href: info[h.id]?.href ?? `/p/${h.id}` }));
 }
 
 const notitiePlek = z.object({ lijst: z.string().max(60), label: z.string().max(60), vastgezet: z.boolean() }).partial();

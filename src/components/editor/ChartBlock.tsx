@@ -24,6 +24,8 @@ import {
   type StatusChange,
   type TrendMeasure,
 } from "@/lib/chart-model";
+import { useLab } from "@/components/Labs";
+import { useBijnaInBeeld } from "./BordVenster";
 import { loadBlockDatabase, type BlockSource } from "./board-sources";
 import { dayKey } from "@/lib/db-model";
 import type { ChartProps } from "./schema";
@@ -288,8 +290,11 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
   const [targets, setTargets] = useState<Targets | null>(null);
   const [setup, setSetup] = useState(!props.databaseId);
 
+  // Labs (bord-venster): de borden pas ophalen als het blok bijna in beeld is, net als bij een bord en een kalender.
+  const { ref: inBeeld, zichtbaar } = useBijnaInBeeld(useLab("bord-venster"));
   useEffect(() => {
     if (!idsKey) return setData([]);
+    if (!zichtbaar) return;
     let stale = false;
     const list = idsKey.split(",");
     const load = async () => {
@@ -304,11 +309,11 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
       stale = true;
       clearInterval(timer);
     };
-  }, [idsKey]);
+  }, [idsKey, zichtbaar]);
 
   // Het verloop heeft de statuswijzigingen uit het activiteitenlog nodig.
   useEffect(() => {
-    if (kind !== "trend" || !idsKey) return;
+    if (kind !== "trend" || !idsKey || !zichtbaar) return;
     let stale = false;
     const since = new Date(`${trendWeeks(weeks, dayKey(new Date()))[0]}T00:00:00`);
     since.setDate(since.getDate() - 1);
@@ -323,7 +328,7 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
       stale = true;
       clearInterval(timer);
     };
-  }, [kind, idsKey, weeks]);
+  }, [kind, idsKey, weeks, zichtbaar]);
 
   useEffect(() => {
     if (setup && editable && !targets) getRelationTargets().then(setTargets, () => setTargets([]));
@@ -367,7 +372,7 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
   const title = props.title || first?.title || t("grafiek.titel");
 
   return (
-    <div className="chart-block" contentEditable={false} onKeyDown={(e) => e.stopPropagation()}>
+    <div ref={inBeeld} className="chart-block" contentEditable={false} onKeyDown={(e) => e.stopPropagation()}>
       <header className="chart-head">
         <ChartColumn aria-hidden />
         {first && !multi ? <Link href={`/p/${props.databaseId}`} className="chart-title">{title}</Link> : <span className="chart-title">{title}</span>}

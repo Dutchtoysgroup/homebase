@@ -43,22 +43,9 @@ const vanLijst = (id: string): DeelDoel => ({
   stopTeam: (spaceId) => stopLijstDelenAction(id, { spaceId }),
 });
 
-/** Haal de keuzelijst met collega's en teams alleen op als de gebruiker het paneel opent. */
-export function PageSharePanel({ pageId, count }: { pageId: string; count: number }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="panel" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary><Share2 aria-hidden /> {t("delen.knop")} {count > 0 && <span className="tag neutral">{count}</span>}</summary>
-      <div>
-        {open && <SharePanel pageId={pageId} empty={t("delen.uitlegPagina")} />}
-      </div>
-    </details>
-  );
-}
-
 /**
  * Knop Delen voor een pagina buiten de pagina zelf, zoals een notitie op Notities & taken. Haalt bij openen de stand
- * op en werkt met dezelfde rechten als het deelpaneel onder een pagina (alleen wie mag delen, ziet de inhoud).
+ * op en werkt met dezelfde rechten als Delen in het menu van een pagina (alleen wie mag delen, ziet de inhoud).
  */
 export function ShareMenu({
   pageId,
@@ -172,10 +159,10 @@ export function SharePanel({
     const [kind, id] = value.split(":") as ["team" | "user", string];
     if (kind === "team") {
       const name = sharing.teams.find((x) => x.id === id)?.name ?? "";
-      void run(() => doel.team(id, "edit"), lijst !== undefined ? t("lijstDelen.teamZiet", { naam: name, lijst }) : notitie ? (plek) => t("delen2.teamZiet", { naam: name, plek }) : t("delen.gedeeldTeam", { naam: name }));
+      void run(() => doel.team(id, "edit"), lijst !== undefined ? t("lijstDelen.teamZiet", { naam: name, lijst }) : (plek) => `${t("delen2.teamZiet", { naam: name, plek })}${notitie ? "" : `. ${t("delen2.ookLater")}`}`);
     } else {
       const name = sharing.colleagues.find((x) => x.id === id)?.name ?? "";
-      void run(() => doel.persoon(id, "edit"), lijst !== undefined ? t("lijstDelen.ziet", { naam: name.split(/\s+/)[0]!, lijst }) : notitie ? (plek) => t("delen2.ziet", { naam: name.split(/\s+/)[0]!, plek }) : t("delen.gedeeld", { naam: name }));
+      void run(() => doel.persoon(id, "edit"), (plek) => (lijst !== undefined ? t("lijstDelen.ziet", { naam: name.split(/\s+/)[0]!, lijst, plek }) : t("delen2.ziet", { naam: name.split(/\s+/)[0]!, plek })));
     }
   };
 

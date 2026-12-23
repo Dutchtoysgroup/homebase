@@ -178,7 +178,7 @@ export async function startMondayImport(actor: CurrentUser, input: MondayImportI
     const stats = { items: 0, subitems: 0, bestanden: 0, links: 0, updates: 0 };
     let databaseId: string | null = null;
     try {
-      log(`Import van "${title}" gestart: ${board.items.length} items in ${board.groups.length} groepen.`);
+      log(`Import van "${title}" gestart: ${board.items.length} ${board.items.length === 1 ? "item" : "items"} in ${board.groups.length} ${board.groups.length === 1 ? "groep" : "groepen"}.`);
       const people = await listColleagues();
       const plan = buildImport(board, columns, subColumns, people);
       const page = await createDatabase(actor, input.parentId ? { parentId: input.parentId } : { spaceId: space.id }, { title });

@@ -523,7 +523,7 @@ export function InboxNul({ initial, begin, vandaag: vandaagStart }: { initial: I
     announceNotificationsRead(r.standen.length || 1);
     const zichtbaarVoor = weergave;
     // Het aantal komt van de server: ook wat nog niet geladen was. Wat op later staat, blijft daar.
-    offerUndo(r.regels === 1 ? t("inboxNul.allesAfgehandeld1") : t("inboxNul.allesAfgehandeld", { n: r.regels }), {
+    offerUndo(t("inboxNul.allesAfgehandeld", { n: r.regels }), {
       label: t("inboxNul.teruggezet"),
       scope: "inbox-nul",
       run: async () => {

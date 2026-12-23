@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, Columns3, FileText, LayoutTemplate, List as ListIcon, PanelLeft, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
-import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, NOTITIE_SJABLONEN, RECENT, sjabloonNaam, ZONDER_LIJST } from "@/lib/notities-model";
+import { Check, ChevronDown, Columns3, FileText, Kanban, LayoutDashboard, LayoutTemplate, List as ListIcon, PanelLeft, Plus, Search, SlidersHorizontal, SquarePen, Table2, X } from "lucide-react";
+import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, NOTITIE_SJABLONEN, RECENT, RECENT_ALLES, RECENT_MAX, sjabloonNaam, ZONDER_LIJST } from "@/lib/notities-model";
+import { WorkspaceLink } from "@/components/Preload";
+import { formatDay } from "@/lib/datum";
 import { isGedeeldeLijst, notitieOpties } from "@/lib/notes-model";
 import { t, type TekstKey } from "@/lib/teksten";
 import { LabsLabel, LabsRegel } from "@/components/Labs";
 import { Popover } from "../Popover";
-import { NotesBoard, QuickAdd } from "../notes-parts";
+import { NotesBoard } from "../notes-parts";
 import { DeelRegel } from "./LijstDelen";
+import { NotitieInvoer } from "./NotitieRegel";
 import { NoteRows, useSelectieInBeeld } from "./NotesList";
 import { NotitiesLijsten } from "./NotitiesSide";
 import { SORT_LABELS, type Sort } from "./shared";
@@ -20,10 +23,12 @@ const SORTERINGEN: Sort[] = ["updated", "created", "title"];
 
 /** Het midden van Notities zonder to-do's: de invoer met sjablonen, zoeken in alles, en de lijst of het bord. */
 export function NotitiesList({ ui }: { ui: NotesUi }) {
-  const { addRef, boardColumns, closed, create, currentOption, deelNamen, editable, gedeeldeLijst, groups, naDelen, itemBody, list, listRef, listTitle, listView, noteItem, onBoardDrop, openMenu, query, select, selectedId, setSideOpen, sideOpen, toggleClosed, zoek } = ui;
+  const { addRef, boardColumns, closed, create, currentOption, deelNamen, editable, gedeeldeLijst, groups, naDelen, itemBody, list, listRef, listTitle, listView, noteItem, onBoardDrop, openMenu, paginas, query, recent, select, selectedId, setSideOpen, sideOpen, toggleClosed, visibleItems, zoek } = ui;
   useSelectieInBeeld(ui);
   const zoekt = Boolean(query.trim());
   const bord = listView === "board" && !zoekt;
+  // Gedeeld met mij: ook de pagina's en borden, van iedereen of van één collega. Zoeken gaat hier over notities.
+  const gedeeld = zoekt ? [] : list === GEDEELD_MET_MIJ ? paginas : list.startsWith("person:") ? paginas.filter((p) => p.owner.id === list.slice(7)) : [];
   const magToevoegen = gedeeldeLijst ? gedeeldeLijst.level === "edit" : editable;
   return (
     <section className="tt-middle nt-middle" aria-label={listTitle}>
@@ -43,16 +48,18 @@ export function NotitiesList({ ui }: { ui: NotesUi }) {
       <DeelRegel eigen={currentOption} namen={currentOption && deelNamen(currentOption.id)} van={gedeeldeLijst} onChange={naDelen} />
       {magToevoegen && (
         <div className="nt-invoer">
-          <QuickAdd hidden={false} inputRef={addRef} shortcut onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} opties={gedeeldeLijst ? ALLEEN_TITEL : notitieOpties({ ...ui, alleenNotities: true })} />
+          <NotitieInvoer labels={gedeeldeLijst ? null : ui.labelOptions} hidden={false} inputRef={addRef} shortcut onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} opties={gedeeldeLijst ? ALLEEN_TITEL : notitieOpties({ ...ui, alleenNotities: true })} />
           <NieuwKnop ui={ui} />
         </div>
       )}
       <ZoekVeld ui={ui} />
+      {bord && gedeeld.length > 0 && <div className="nt-paginas bij-bord"><Paginas ui={ui} paginas={gedeeld} /></div>}
       {bord ? (
         <NotesBoard columns={boardColumns} selectedId={selectedId} onSelect={(id) => select(id)} renderCard={itemBody} onDrop={editable ? onBoardDrop : undefined} onContextMenu={openMenu} />
       ) : (
         <div className="tt-notes" ref={listRef}>
-          {groups.map((g) => (
+          {recent && recent.length > 0 && <Recent ui={ui} rijen={recent} />}
+          {!recent && groups.map((g) => (
             <div key={g.key}>
               {g.label && (
                 <button type="button" className="tt-group" onClick={() => g.collapsible && toggleClosed(g.key)} aria-expanded={g.collapsible ? !closed.includes(g.key) : undefined} disabled={!g.collapsible}>
@@ -63,12 +70,79 @@ export function NotitiesList({ ui }: { ui: NotesUi }) {
               {!(g.collapsible && closed.includes(g.key)) && <NoteRows items={g.items} render={noteItem} selected={selectedId} />}
             </div>
           ))}
-          {!groups.length && !(zoekt && zoek.status === "bezig") && (
+          {list === RECENT && !zoekt && !recent && closed.includes(RECENT_ALLES) && visibleItems.length > RECENT_MAX && (
+            <button type="button" className="btn ghost small nt-alles" onClick={() => toggleClosed(RECENT_ALLES)}>{t("notities2.minderTonen")}</button>
+          )}
+          {gedeeld.length > 0 && <Paginas ui={ui} paginas={gedeeld} />}
+          {!groups.length && !gedeeld.length && !(zoekt && zoek.status === "bezig") && (
             <div className="muted tt-empty">{zoekt ? <NietGevonden ui={ui} /> : t(leegTekst(list, magToevoegen))}</div>
           )}
         </div>
       )}
     </section>
+  );
+}
+
+/** Recent, kort: de laatste notities en de lijsten waar je in werkte, door elkaar op tijd. */
+function Recent({ ui, rijen }: { ui: NotesUi; rijen: NonNullable<NotesUi["recent"]> }) {
+  const { counts, lijsten, noteItem, options, selectedId, setList, toggleClosed, visibleItems } = ui;
+  const notities = rijen.filter((r) => r.soort === "notitie").length;
+  return (
+    <>
+      <ul>
+        {rijen.map((r) => {
+          if (r.soort === "notitie") return noteItem(r.item, r.item.id === selectedId);
+          const eigen = options.find((o) => `list:${o.id}` === r.key);
+          const van = lijsten.find((l) => l.key === r.key);
+          const lijst = eigen ?? van;
+          if (!lijst) return null;
+          return (
+            <li key={r.key}>
+              <button type="button" className="tt-note nt-lijst-rij" onClick={() => setList(r.key)}>
+                <span className={`tt-dot c-${lijst.color}`} aria-hidden />
+                <span className="tt-note-title"><span>{lijst.name || t("item.naamloos")}</span></span>
+                <span className="tt-note-meta">{t("notities2.lijstTeller", { n: van ? van.aantal : (counts[r.key] ?? 0) })}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {visibleItems.length > notities && (
+        <button type="button" className="btn ghost small nt-alles" onClick={() => toggleClosed(RECENT_ALLES)}>{t("notities2.allesTonen", { n: visibleItems.length })}</button>
+      )}
+    </>
+  );
+}
+
+const PAGINA_ICOON = { pagina: FileText, dashboard: LayoutDashboard, bord: Kanban, tabel: Table2, item: FileText } as const;
+
+/** De pagina's en borden die collega's met je delen; ze openen gewoon als pagina. */
+function Paginas({ ui, paginas }: { ui: NotesUi; paginas: NotesUi["paginas"] }) {
+  const { closed, list, today, toggleClosed } = ui;
+  const open = !closed.includes("paginas");
+  return (
+    <div>
+      <button type="button" className="tt-group" aria-expanded={open} onClick={() => toggleClosed("paginas")}>
+        <ChevronDown aria-hidden className={"tt-chevron" + (open ? "" : " closed")} />
+        {t("notities2.paginasKop")} <span className="tt-count">{paginas.length}</span>
+      </button>
+      {open && (
+        <ul>
+          {paginas.map((p) => {
+            const Icoon = PAGINA_ICOON[p.soort];
+            return (
+              <li key={p.id}>
+                <WorkspaceLink board={p.soort === "bord"} editor={p.soort === "pagina"} href={`/p/${p.id}`} className="tt-note nt-lijst-rij">
+                  {p.icon ? <span className="page-emoji" aria-hidden>{p.icon}</span> : <Icoon aria-hidden />}
+                  <span className="tt-note-title"><span>{p.title || t("item.naamloos")}</span></span>
+                  <span className="tt-note-meta">{[t(`notities2.soort.${p.soort}`), list === GEDEELD_MET_MIJ && p.owner.name.split(/\s+/)[0], formatDay(p.updatedAt, { today, tijd: false })].filter(Boolean).join(" · ")}</span>
+                </WorkspaceLink>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 

@@ -5,7 +5,7 @@ import { createTeamSpace, setTeamMember } from "@/lib/admin";
 import { taskChips } from "@/lib/action-items";
 import { writeContent } from "@/lib/api/content";
 import { runTool } from "@/lib/api/tools";
-import { getBacklinks, metZinnen } from "@/lib/backlinks";
+import { getBacklinks, metZinnen, verwijzingenTekst } from "@/lib/backlinks";
 import { setBoardRule } from "@/lib/boards";
 import { createDatabase, createRow, getDatabase } from "@/lib/databases";
 import { notesDatabaseFor } from "@/lib/notes";
@@ -43,9 +43,24 @@ describe("het menu", () => {
     expect(m.nieuw).toBeNull();
   });
 
+  it("toont daaronder de rest van deze ruimte, zonder iets dubbel te noemen", async () => {
+    const [team, los] = await Promise.all([createTeamSpace({ ...ik, isAdmin: true }, `Ruimte ${stamp}`), createPage(ik, { spaceId: ruimte, title: `Los ${stamp}` })]);
+    await setTeamMember({ ...ik, isAdmin: true }, team.id, ik.id, "full");
+    const hier = await Promise.all(Array.from({ length: 9 }, (_, i) => createPage(ik, { spaceId: team.id, title: `Team ${i} ${stamp}` })));
+    const m = await verwijsMenu(ik, "", hier[0]!.id);
+    expect(m.recent).toHaveLength(6);
+    expect(m.ruimte.map((r) => r.id)).not.toContain(los.id);
+    expect(m.ruimte.every((r) => r.spaceName === `Ruimte ${stamp}`)).toBe(true);
+    const alles = [...m.recent, ...m.ruimte].map((r) => r.id);
+    expect(new Set(alles).size).toBe(alles.length);
+    expect(hier.slice(1).every((p) => alles.includes(p.id))).toBe(true);
+    // Met een zoekwoord zijn beide kopjes leeg.
+    expect(await verwijsMenu(ik, "Team", hier[0]!.id)).toMatchObject({ recent: [], ruimte: [] });
+  });
+
   it("toont een collega alleen wat die mag openen, en biedt daar geen nieuwe pagina aan", async () => {
     const leeg = await verwijsMenu(collega, "", campagne);
-    expect(leeg.recent.map((r) => r.id)).not.toContain(prive);
+    expect([...leeg.recent, ...leeg.ruimte].map((r) => r.id)).not.toContain(prive);
     const zoek = await verwijsMenu(collega, `Geheim ${stamp}`, campagne);
     expect(zoek.pages).toEqual([]);
     expect(zoek.nieuw).toBeNull();
@@ -103,6 +118,18 @@ describe("hier genoemd", () => {
     expect(links[0]!.zin).toBe("Bespreek Doel met de baas");
     expect(await runTool(ik, "get_backlinks", { pageId: doel })).toMatchObject({ links: [{ id: prive, zin: expect.stringContaining("Doel") }] });
     expect(await getBacklinks(collega, doel)).toEqual([]);
+  });
+
+  it("telt eerlijk door boven de dertig, en alleen wat je mag openen", async () => {
+    const doel = (await createPage(ik, { spaceId: ruimte, title: "Veel genoemd" })).id;
+    await sharePage(ik, doel, collega.id, "read");
+    const bronnen = await Promise.all(Array.from({ length: 32 }, (_, i) => createPage(ik, { spaceId: ruimte, title: `Bron ${i}` })));
+    for (const b of bronnen) await linkPages(ik, b.id, doel);
+    const item = await createRow(ik, bord, { title: "Noemt het ook" });
+    await linkPages(ik, item.id, doel);
+    await sharePage(ik, bronnen[0]!.id, collega.id, "read");
+    expect(verwijzingenTekst(await getBacklinks(ik, doel, Infinity))).toBe("Genoemd in 32 pagina's en 1 item");
+    expect(verwijzingenTekst(await getBacklinks(collega, doel, Infinity))).toBe("Genoemd in 1 pagina");
   });
 
   it("leest boven de drie verwijzingen geen teksten", async () => {

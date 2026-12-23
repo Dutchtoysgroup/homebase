@@ -5,6 +5,8 @@ import { ItemLink } from "@/components/ItemPanel";
 import { useEffect, useMemo, useState } from "react";
 import { BatteryMedium, CalendarClock, ListTodo, MessageSquare, Settings2, Users, X } from "lucide-react";
 import { getRelationTargets, recentBoardUpdatesAction } from "@/app/actions";
+import { useLab } from "@/components/Labs";
+import { useBijnaInBeeld } from "./BordVenster";
 import { loadBlockDatabase, type BlockSource } from "./board-sources";
 import { t } from "@/lib/teksten";
 import { isTeLaat, vandaagNl } from "@/lib/te-laat";
@@ -38,8 +40,8 @@ const parseList = (raw: string): string[] => {
 };
 
 const dateLabel = (day: string, today: string) => {
-  const d = new Date(`${day}T12:00:00`);
-  const label = d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" });
+  const d = new Date(`${day}T12:00:00Z`);
+  const label = d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/Amsterdam" });
   return day === today ? t("werkblok.vandaag") : label;
 };
 
@@ -49,7 +51,7 @@ const ago = (iso: string) => {
   if (min < 60) return t("werkblok.minutenGeleden", { n: min });
   const h = Math.round(min / 60);
   if (h < 24) return t("werkblok.urenGeleden", { n: h });
-  return new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+  return new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" });
 };
 
 function Settings({ props, update, targets, people }: { props: WorkProps; update: (p: Partial<WorkProps>) => void; targets: Targets | null; people: Record<string, string> }) {
@@ -183,8 +185,11 @@ export function WorkBlockView({ props, update, editable }: { props: WorkProps; u
   const [setup, setSetup] = useState(ids.length === 0);
   const [today, setToday] = useState(() => vandaagNl());
 
+  // Labs (bord-venster): de borden pas ophalen als het blok bijna in beeld is, net als bij een bord en een kalender.
+  const { ref: inBeeld, zichtbaar } = useBijnaInBeeld(useLab("bord-venster"));
   useEffect(() => {
     if (!idsKey) return setData([]);
+    if (!zichtbaar) return;
     let stale = false;
     const list = idsKey.split(",");
     const load = async () => {
@@ -203,7 +208,7 @@ export function WorkBlockView({ props, update, editable }: { props: WorkProps; u
       stale = true;
       clearInterval(timer);
     };
-  }, [idsKey, kind, limit]);
+  }, [idsKey, kind, limit, zichtbaar]);
 
   useEffect(() => {
     if (setup && editable && !targets) getRelationTargets().then(setTargets, () => setTargets([]));
@@ -232,7 +237,7 @@ export function WorkBlockView({ props, update, editable }: { props: WorkProps; u
   const whoNames = who.map((id) => (id === me ? t("werkblok.ik") : (people[id] ?? "…"))).join(", ");
 
   return (
-    <div className="chart-block work-block" contentEditable={false} onKeyDown={(e) => e.stopPropagation()}>
+    <div ref={inBeeld} className="chart-block work-block" contentEditable={false} onKeyDown={(e) => e.stopPropagation()}>
       <header className="chart-head">
         <Icon aria-hidden />
         <span className="chart-title">{title}</span>

@@ -5,12 +5,11 @@ import { loadInBrowser } from "./loadInBrowser";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as Y from "yjs";
-import { ySyncPluginKey } from "y-prosemirror";
+import { ySyncPluginKey, yUndoPluginKey } from "y-prosemirror";
 import { Awareness } from "y-protocols/awareness";
 import { combineByGroup } from "@blocknote/core";
 import { filterSuggestionItems } from "@blocknote/core/extensions";
 import { withCollaboration } from "@blocknote/core/yjs";
-import { nl as coreNl } from "@blocknote/core/locales";
 import { BlockNoteView } from "@blocknote/mantine";
 import {
   FormattingToolbar,
@@ -24,20 +23,20 @@ import {
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
 import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, FilePlus2, FileText, SquareCheckBig, Table2, UserRound, UsersRound, type LucideIcon } from "lucide-react";
-import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
+import { getMultiColumnSlashMenuItems, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { useIsDark } from "@/components/ThemeSync";
 import { deleteDatabaseRow, findBoardTargets, findMentionTargets, maakVerwezenPaginaAction, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, trashPageAction, verwijsMenuAction } from "@/app/actions";
-import { rememberUndo, showUndoToast, undoBatch } from "@/components/UndoLayer";
+import { rememberUndo, showUndoToast, undoAndTell, undoBatch } from "@/components/UndoLayer";
 import { must } from "@/lib/undo-steps";
-import { undoStack, type UndoTarget } from "@/lib/undo-stack";
+import { isUndoKey, undoStack, type UndoTarget } from "@/lib/undo-stack";
 import type { UndoStep } from "@/lib/undo-model";
 import { FRAGMENT, emptyDocSeed, seedEmptyDoc, seedNewLines } from "@/lib/yjs-text";
 import { createSaveQueue, type SaveState } from "@/lib/save-queue";
 import { t } from "@/lib/teksten";
-import { alleenTouch } from "@/lib/apparaat";
-import { actieregels, heeftActie, leesRegel, MAX_REGEL, type EditorRegel } from "@/lib/actieregel";
+import { actieregels, heeftActie, kanTodoWorden, leesRegel, MAX_REGEL, type EditorRegel } from "@/lib/actieregel";
 import { showToast } from "@/components/Toast";
-import { ActieBijRegel, ActieInOpmaakbalk, type MaakActie } from "./ActieKnop";
+import type { VerwijsDoel } from "@/lib/verwijzen-model";
+import { ActieBijRegel, ActieInOpmaakbalk, actieToets, type GekozenPlek, type MaakActie } from "./ActieKnop";
 import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
 import { beforeNewVersionReload, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 import { DB_TEMPLATE_LABELS, type DbTemplate } from "@/lib/db-templates";
@@ -45,13 +44,17 @@ import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
 import { PageFilterBar } from "./PageFilterBar";
 
 import { pageFilterStore } from "./page-filter-store";
-import { liveBoardIds } from "@/lib/page-filter";
+import { bordblokken, liveBoardIds } from "@/lib/page-filter";
 import { parseSources } from "@/lib/calendar-block";
 import { TaskChip } from "./TaskChip";
 import { VerwijzingKaart } from "./VerwijzingKaart";
 import { LabsRegel, useLab } from "@/components/Labs";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay } from "./templates";
+import { dictionary } from "./woordenboek";
+import { eigenStap, stappenTerug } from "./eigen-stap";
+import { bewaarLaatsteBord } from "./laatste-bord";
+import { createPage } from "@/components/NewPageButton";
 import { onEditorFocusRequest } from "@/lib/editor-focus";
 
 // Eén import voor de live blokken. Ook op een trage verbinding starten hun
@@ -108,8 +111,6 @@ renderers.chart = (props) => <ChartBlockView {...props} />;
 renderers.calendar = (props) => <CalendarBlockView {...props} />;
 renderers.work = (props) => <WorkBlockView {...props} />;
 
-const dictionary = { ...coreNl, multi_column: multiColumnLocales.nl };
-
 // --- Hulpfuncties -------------------------------------------------------------------------
 
 const toB64 = (bytes: Uint8Array) => {
@@ -147,6 +148,7 @@ export interface PageEditorProps {
 
 export default function PageEditor({ pageId, initialState, initialUpdatedAt, editable, userName, userId, compact, onDocChange, onReady }: PageEditorProps) {
   const dark = useIsDark();
+  const router = useRouter();
   editorUser.id = userId;
   // `seeded`: het document was leeg en kreeg de vaste beginstand (zie emptyDocSeed); die gaat mee met de eerste
   // keer opslaan, zodat de server hem ook heeft. Elke browser maakt precies dezelfde beginstand, dus twee mensen die
@@ -169,8 +171,9 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       const res = await fetch("/api/files", { method: "POST", body: form });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        alertOnce(body.error ?? "Uploaden is niet gelukt.");
-        throw new Error(body.error ?? "Upload mislukt");
+        const reden = body.error ?? t("editor.uploadFout");
+        showToast(reden, { error: true });
+        throw new Error(reden);
       }
       return body.url as string;
     },
@@ -244,6 +247,11 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   // De wachtrij (src/lib/save-queue.ts) hoort bij dit document en blijft na sluiten doorwerken tot alles verstuurd is.
   const [saveState, setSaveState] = useState<SaveState>("opgeslagen");
   const lastLocalEdit = useRef(0);
+  /**
+   * Wat je als laatste met de editor maakte (een to-do of een bord), zolang je daarna niets veranderde. Ctrl+Z haalt dan
+   * ook echt de to-do of het bord weg (PB-9), via dezelfde stap als de knop in de melding.
+   */
+  const netGemaakt = useRef<{ stap: string; inTekst: number } | null>(null);
 
   const queue = useMemo(() => {
     // Het document was leeg en kreeg de vaste beginstand (zie emptyDocSeed): die gaat mee met de eerste keer opslaan.
@@ -295,6 +303,8 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     const onUpdate = (update: Uint8Array, origin: unknown) => {
       if (origin === REMOTE) return;
       lastLocalEdit.current = Date.now();
+      // Na een eigen wijziging is Ctrl+Z weer gewoon voor de tekst.
+      netGemaakt.current = null;
       queue.q.push(update);
     };
     doc.on("update", onUpdate);
@@ -371,12 +381,15 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     };
   }, [doc, pageId]);
 
+  const undoVanTekst = useCallback(() => yUndoPluginKey.getState(editor.prosemirrorState)?.undoManager, [editor]);
+
   // --- Actiepunten (4.4): een regel met een vinkje wordt een to-do of een item ---------------
   type AnyBlock = EditorRegel;
   /**
    * PB-9 (F3): een actiepunt maken is één stap op de stapel. Terugdraaien haalt de to-do of het item weg (naar de
    * prullenbak) en zet de regel terug zoals hij was, als daar nog het chipje van dit actiepunt staat.
    */
+  const stappenRef = useRef(0);
   const convertBlock = useCallback(
     async (block: AnyBlock, undo?: UndoTarget, bord?: string): Promise<string | null> => {
       if (heeftActie(block)) return null;
@@ -387,12 +400,15 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       if (bord) line.pages = [bord];
       const r = await makeActionItem(pageId, line).catch(() => ({ ok: false as const, error: "Het actiepunt kon niet gemaakt worden. Probeer het opnieuw." }));
       if (!r.ok) return r.error;
+      if (r.kind === "item") bewaarLaatsteBord(r.databaseId);
       const before = { type: block.type, props: block.props, content: block.content };
-      editor.updateBlock(block.id, {
-        type: "paragraph",
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        content: [{ type: "mention", props: { kind: "task", targetId: r.id, label: r.title } }, " "] as any,
-      });
+      stappenRef.current += eigenStap(undoVanTekst(), () =>
+        editor.updateBlock(block.id, {
+          type: "paragraph",
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          content: [{ type: "mention", props: { kind: "task", targetId: r.id, label: r.title } }, " "] as any,
+        }),
+      );
       rememberUndo(
         {
           label: t("ongedaan2.editor.actiepuntWeg", { titel: r.title || t("item.naamloos") }),
@@ -414,7 +430,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       );
       return null;
     },
-    [editor, pageId],
+    [editor, pageId, undoVanTekst],
   );
 
   /**
@@ -431,9 +447,14 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     }
     const parts: UndoStep[] = [];
     if (regels.length === 1) {
+      stappenRef.current = 0;
       const error = await convertBlock(regels[0]!, parts, bord);
       if (error) showToast(error, { error: true });
-      else if (parts[0]) showUndoToast(t("ongedaan2.editor.gemaakt1"), rememberUndo(parts[0]));
+      else if (parts[0]) {
+        const stap = rememberUndo(parts[0]);
+        if (stap) netGemaakt.current = { stap, inTekst: stappenRef.current };
+        showUndoToast(t("ongedaan2.editor.gemaakt1"), stap);
+      }
       return;
     }
     await convertMany(regels, bord);
@@ -448,13 +469,14 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       }
     };
     walk(editor.document as unknown as AnyBlock[]);
-    if (!open.length) return alertOnce("Er staan geen open vinkjes in deze tekst.");
+    if (!open.length) return showToast(t("actie2.geenVinkjes"));
     await convertMany(open);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, convertBlock]);
   const convertMany = useCallback(async (open: AnyBlock[], bord?: string) => {
     const errors: string[] = [];
     let made = 0;
+    stappenRef.current = 0;
     // Alles samen één stap (F3).
     const { stepId, bucket } = undoBatch(t("ongedaan2.editor.actiepuntenWeg", { n: open.length }), () => undefined, { keepOpen: true, scope: `pagina:${pageId}` });
     for (const b of open) {
@@ -462,26 +484,41 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       if (error) errors.push(error);
       else made++;
     }
-    if (errors.length) alertOnce(`${made} actiepunt${made === 1 ? "" : "en"} gemaakt. Niet gelukt bij ${errors.length}: ${[...new Set(errors)].join(" ")}`);
-    if (made) showUndoToast(made === 1 ? t("ongedaan2.editor.gemaakt1") : t("ongedaan2.editor.gemaakt", { n: made }), stepId);
+    if (made && stepId) netGemaakt.current = { stap: stepId, inTekst: stappenRef.current };
+    const gemaakt = made === 1 ? t("ongedaan2.editor.gemaakt1") : t("ongedaan2.editor.gemaakt", { n: made });
+    // Ging het bij een paar regels mis, dan staat dat in dezelfde melding, naast Ongedaan maken voor de rest.
+    const mis = errors.length ? t("actie2.nietGelukt", { n: errors.length, reden: [...new Set(errors)].join(" ") }) : "";
+    if (made) showUndoToast(mis ? `${gemaakt}. ${mis}` : gemaakt, stepId);
+    else if (mis) showToast(mis, { error: true });
     if (!made && stepId) undoStack().drop(stepId);
   }, [convertBlock, pageId]);
   // Ctrl+Enter (Cmd+Enter) op elke regel met tekst: maak er een to-do van. In code en tabellen blijft het de gewone toets.
+  // En Ctrl+Z meteen nadat je iets maakte: de regel terug zoals hij was, én de to-do of het bord weg.
+  const gekozenPlek = useRef<GekozenPlek>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || !editable) return;
     const onKey = (e: KeyboardEvent) => {
+      const net = netGemaakt.current;
+      if (net && isUndoKey(e) && (e.target as Element).closest?.(".bn-editor") && undoStack().list().some((x) => x.id === net.stap)) {
+        e.preventDefault();
+        e.stopPropagation();
+        stappenTerug(undoVanTekst(), net.inTekst);
+        netGemaakt.current = null;
+        void undoAndTell(net.stap);
+        return;
+      }
       if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       const block = editor.getTextCursorPosition().block as unknown as AnyBlock;
       if (block.type === "codeBlock" || !Array.isArray(block.content)) return;
       e.preventDefault();
       e.stopPropagation();
-      void convertLines(null);
+      void convertLines(null, gekozenPlek.current?.blockId === block.id ? gekozenPlek.current.bord : undefined);
     };
     el.addEventListener("keydown", onKey, true);
     return () => el.removeEventListener("keydown", onKey, true);
-  }, [editor, editable, convertLines]);
+  }, [editor, editable, convertLines, undoVanTekst]);
 
   // --- Menu's -------------------------------------------------------------------------------
   const slashItems = useCallback(
@@ -493,65 +530,101 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       };
       /**
        * PB-9 (F3): een nieuw bord midden op de pagina is ook een subpagina. Ongedaan maken haalt het blok weg en zet het
-       * bord in de prullenbak (daar nog 30 dagen terug te zetten). Ctrl+Z in de tekst haalt alleen het blok weg.
+       * bord in de prullenbak (daar nog 30 dagen terug te zetten). Ctrl+Z meteen erna doet hetzelfde.
        */
       const insertBoard = (databaseId: string) => {
-        const [block] = insertAfterCursor([{ type: "database", props: { databaseId } }]);
-        showUndoToast(
-          t("ongedaan2.editor.bordGemaakt"),
-          rememberUndo({
-            label: t("ongedaan2.editor.bordWeg"),
-            scope: `pagina:${pageId}`,
-            run: async () => {
-              try {
-                if (block && editor.getBlock(block.id)) editor.removeBlocks([block.id]);
-              } catch {
-                /* de editor is al dicht */
-              }
-              await must(trashPageAction(databaseId));
-              return { restored: 1, skipped: 0 };
-            },
-          }),
-        );
+        let block: { id: string } | undefined;
+        const inTekst = eigenStap(undoVanTekst(), () => ([block] = insertAfterCursor([{ type: "database", props: { databaseId } }])));
+        const stap = rememberUndo({
+          label: t("ongedaan2.editor.bordWeg"),
+          scope: `pagina:${pageId}`,
+          run: async () => {
+            await must(trashPageAction(databaseId));
+            try {
+              if (block && editor.getBlock(block.id)) editor.removeBlocks([block.id]);
+            } catch {
+              /* de editor is al dicht */
+            }
+            return { restored: 1, skipped: 0 };
+          },
+        });
+        if (stap) netGemaakt.current = { stap, inTekst };
+        showUndoToast(t("ongedaan2.editor.bordGemaakt"), stap);
+      };
+      const maakBord = async (template: DbTemplate) => {
+        try {
+          insertBoard(await newInlineDatabase(pageId, template));
+        } catch {
+          showToast(t("slash.bordFout"), { error: true });
+        }
       };
       const dbItem = (template: DbTemplate, aliases: string[]): DefaultReactSuggestionItem => ({
         // Elke titel is uniek: het menu gebruikt hem als sleutel, en twee keer "Bord" liet spookregels staan (PB-5).
-        title: template === "leeg" ? t("slash.leegBord.titel") : template === "bord" ? DB_TEMPLATE_LABELS.bord : `Bord: ${DB_TEMPLATE_LABELS[template]}`,
-        subtext: template === "leeg" ? t("slash.leegBord.uitleg") : "Tabel, bord of kalender, midden op de pagina",
-        group: "Borden",
+        title: template === "leeg" ? t("slash.leegBord.titel") : t("slash.sjabloon", { naam: DB_TEMPLATE_LABELS[template] }),
+        subtext: template === "leeg" ? t("slash.leegBord.uitleg") : t("slash.sjabloon.uitleg"),
+        group: t("slash.groep.borden"),
         icon: menuIcon(DB_TEMPLATE_ICONS[template]),
         aliases: ["database", "tabel", "kalender", ...aliases],
-        onItemClick: async () => {
-          try {
-            insertBoard(await newInlineDatabase(pageId, template));
-          } catch {
-            alertOnce("Het bord kon niet gemaakt worden. Heb je bewerkrechten op deze pagina?");
-          }
-        },
+        onItemClick: () => maakBord(template),
       });
-      const boardItem: DefaultReactSuggestionItem = {
-        title: t("slash.bord.titel"),
-        subtext: t("slash.bord.uitleg"),
-        group: "Borden",
-        icon: menuIcon(DB_TEMPLATE_ICONS.bord),
-        aliases: ["bord", "board", "monday", "project", "projecten", "planning"],
-        onItemClick: async () => {
-          try {
-            insertBoard(await newInlineDatabase(pageId, "bord"));
-          } catch {
-            alertOnce("Het bord kon niet gemaakt worden. Heb je bewerkrechten op deze pagina?");
-          }
+      const werkblok = (kind: "person" | "workload" | "battery" | "deadlines" | "updates", title: string, group: string): DefaultReactSuggestionItem => ({
+        title,
+        subtext: t(`werkblok.menu.${kind}`),
+        group,
+        icon: menuIcon({ person: ListTodo, workload: Users, battery: BatteryMedium, deadlines: CalendarClock, updates: MessageSquare }[kind]),
+        aliases: ["dashboard", "widget", "werkblok", ...t(`werkblok.zoek.${kind}`).split(" ")],
+        onItemClick: () => insertAfterCursor([{ type: "work", props: { kind } }]),
+      });
+      // Eerst wat Homebase bijzonder maakt (PB-6), daarna de gewone tekstblokken, daarna de rest.
+      const eerst: DefaultReactSuggestionItem[] = [
+        {
+          title: t("slash.bord.titel"),
+          subtext: t("slash.bord.uitleg"),
+          group: t("slash.groep.eerst"),
+          icon: menuIcon(DB_TEMPLATE_ICONS.bord),
+          aliases: ["bord", "board", "monday", "project", "projecten", "planning"],
+          onItemClick: () => maakBord("bord"),
         },
-      };
-      const exitItems: DefaultReactSuggestionItem[] = [
-        boardItem,
+        {
+          title: t("slash.kalender"),
+          subtext: t("slash.kalender.uitleg"),
+          group: t("slash.groep.eerst"),
+          icon: menuIcon(CalendarDays),
+          aliases: ["agenda", "calendar", "dashboard", "widget", "planning", "deadlines"],
+          onItemClick: () => insertAfterCursor([{ type: "calendar", props: {} }]),
+        },
+        werkblok("deadlines", t("slash.deadlines"), t("slash.groep.eerst")),
+        {
+          title: t("slash.todo"),
+          subtext: t("slash.todo.uitleg"),
+          badge: actieToets(),
+          group: t("slash.groep.eerst"),
+          icon: menuIcon(CircleCheckBig),
+          aliases: ["todo", "taak", "actiepunt", "actie", "item", "maak taak"],
+          onItemClick: () => {
+            const block = editor.getTextCursorPosition().block as unknown as AnyBlock;
+            // Op een lege regel eerst een vinkje om achter te typen; daar staat het chipje dan vanzelf.
+            if (Array.isArray(block.content) && !kanTodoWorden(block) && !heeftActie(block)) editor.updateBlock(block.id, { type: "checkListItem" });
+            else void convertLines(null);
+          },
+        },
+        {
+          title: t("slash.subpagina"),
+          subtext: t("slash.subpagina.uitleg"),
+          group: t("slash.groep.eerst"),
+          icon: menuIcon(FilePlus2),
+          aliases: ["pagina", "nieuwe pagina", "page", "subpage"],
+          onItemClick: () => createPage({ parentId: pageId }, (href) => router.push(href)),
+        },
+      ];
+      const rest: DefaultReactSuggestionItem[] = [
         dbItem("taken", ["taken", "planning", "agenda"]),
         dbItem("todo", ["todo", "to do", "taken"]),
         dbItem("contentkalender", ["content", "social", "posts"]),
         {
-          title: "Mijn notities",
-          subtext: "Je notities als blok: vastgezet en recent, snel iets toevoegen",
-          group: "Borden",
+          title: t("slash.notities"),
+          subtext: t("slash.notities.uitleg"),
+          group: t("slash.groep.borden"),
           icon: menuIcon(NotebookPen),
           aliases: ["notities", "notes", "ticktick", "mijn notities"],
           onItemClick: async () => {
@@ -559,75 +632,52 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
               const { databaseId, viewId } = await newNotesBlock();
               insertAfterCursor([{ type: "database", props: { databaseId, viewId } }]);
             } catch {
-              alertOnce("Je notities konden niet ingevoegd worden. Probeer het opnieuw.");
+              showToast(t("slash.notitiesFout"), { error: true });
             }
           },
         },
         dbItem("notities", ["notities"]),
         dbItem("leeg", ["leeg"]),
         {
-          title: "Grafiek",
-          subtext: "Telt items van een of meer borden per status, keuze, persoon of bord, of het verloop per week (voor een dashboard)",
-          group: "Borden",
+          title: t("slash.grafiek"),
+          subtext: t("slash.grafiek.uitleg"),
+          group: t("slash.groep.borden"),
           icon: menuIcon(ChartColumn),
           aliases: ["grafiek", "dashboard", "diagram", "chart", "taart", "staaf", "widget"],
           onItemClick: () => insertAfterCursor([{ type: "chart", props: {} }]),
         },
+        ...(["person", "workload", "battery", "updates"] as const).map((kind) => werkblok(kind, t(`werkblok.soort.${kind}`), t("slash.groep.borden"))),
         {
-          title: "Kalender over borden",
-          subtext: "De items van een of meer borden in één kalender, op hun deadline (voor een dashboard)",
-          group: "Borden",
-          icon: menuIcon(CalendarDays),
-          aliases: ["kalender", "agenda", "calendar", "dashboard", "widget", "planning", "deadlines"],
-          onItemClick: () => insertAfterCursor([{ type: "calendar", props: {} }]),
-        },
-        ...(["person", "workload", "battery", "deadlines", "updates"] as const).map((kind) => ({
-          title: t(`werkblok.soort.${kind}`),
-          subtext: t(`werkblok.menu.${kind}`),
-          group: "Borden",
-          icon: menuIcon({ person: ListTodo, workload: Users, battery: BatteryMedium, deadlines: CalendarClock, updates: MessageSquare }[kind]),
-          aliases: ["dashboard", "widget", "werkblok", ...t(`werkblok.zoek.${kind}`).split(" ")],
-          onItemClick: () => insertAfterCursor([{ type: "work", props: { kind } }]),
-        })),
-        {
-          title: t("actie2.maak"),
-          subtext: t(alleenTouch() ? "actie2.menuUitlegTouch" : "actie2.menuUitleg"),
-          group: "Actiepunten",
-          icon: menuIcon(CircleCheckBig),
-          aliases: ["taak", "actiepunt", "actie", "todo", "to-do", "item", "maak taak"],
-          onItemClick: () => void convertLines(null),
-        },
-        {
-          title: "Actiepunten uit deze tekst",
-          subtext: "Alle open vinkjes in één keer omzetten naar taken en items",
-          group: "Actiepunten",
+          title: t("slash.actiepunten"),
+          subtext: t("slash.actiepunten.uitleg"),
+          group: t("slash.groep.tekst"),
           icon: menuIcon(ListChecks),
           aliases: ["actiepunten", "taken", "omzetten", "notulen", "acties"],
           onItemClick: () => void convertAllOpen(),
         },
         {
-          title: "Logboekdag",
-          subtext: "Kopje met de datum van vandaag en een lijstje",
-          group: "EXIT",
+          title: t("slash.logboekdag"),
+          subtext: t("slash.logboekdag.uitleg"),
+          group: t("slash.groep.tekst"),
           icon: menuIcon(NotebookPen),
           aliases: ["logboek", "dag", "vandaag", "datum"],
           onItemClick: () => insertAfterCursor(logbookDay()),
         },
         {
-          title: "Datum van vandaag",
-          group: "EXIT",
+          title: t("slash.vandaag"),
+          group: t("slash.groep.tekst"),
           icon: menuIcon(CalendarDays),
           aliases: ["datum", "vandaag", "today"],
           onItemClick: () =>
-            editor.insertInlineContent(new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) + " "),
+            editor.insertInlineContent(new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Amsterdam" }) + " "),
         },
       ];
       return filterSuggestionItems(
-        combineByGroup(getDefaultReactSlashMenuItems(editor), getMultiColumnSlashMenuItems(editor), exitItems),
+        combineByGroup(eerst, getDefaultReactSlashMenuItems(editor), getMultiColumnSlashMenuItems(editor), rest),
         query,
       );
     },
-    [editor, pageId, convertLines, convertAllOpen],
+    [editor, pageId, router, convertLines, convertAllOpen, undoVanTekst],
   );
 
   const mentionItems = useCallback(
@@ -641,14 +691,14 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         // Een rij (taak of item) wordt een live chip met vinkje en status; de rest een gewone verwijzing.
         ...pages.map((p) => ({
           title: p.title,
-          subtext: p.kind === "row" ? `taak of item · ${p.spaceName}` : p.spaceName,
-          group: "Pagina's, taken en items",
+          subtext: p.kind === "row" ? t("verwijzen.itemOp", { plek: p.boardTitle ?? p.spaceName }) : p.spaceName,
+          group: t("verwijzen.paginas"),
           onItemClick: insert(p.kind === "row" ? "task" : "page", p.id, p.title),
         })),
         ...people.map((p) => ({
           title: p.name,
-          subtext: action ? "wordt eigenaar van het actiepunt" : "krijgt een melding",
-          group: action ? "Collega's" : "Collega's die deze pagina kunnen openen",
+          subtext: t(action ? "verwijzen.wordtEigenaar" : "verwijzen.krijgtMelding"),
+          group: t(action ? "verwijzen.collegas" : "verwijzen.collegasHier"),
           onItemClick: insert("person", p.id, p.name),
         })),
       ];
@@ -664,14 +714,14 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       const menu = await verwijsMenuAction(query.slice(0, 100), pageId, action);
       const voegIn = (kind: "page" | "person" | "task" | "team", targetId: string, label: string) =>
         editor.insertInlineContent([{ type: "mention", props: { kind, targetId, label } }, " "]);
-      const doel = (group: string) => (p: { id: string; title: string; spaceName: string; kind: string }): DefaultReactSuggestionItem => ({
+      const doel = (group: string) => (p: VerwijsDoel): DefaultReactSuggestionItem => ({
         title: p.title,
-        subtext: p.kind === "row" ? t("verwijzen.itemOp", { plek: p.spaceName }) : p.spaceName,
+        subtext: p.kind === "row" ? t("verwijzen.itemOp", { plek: p.boardTitle ?? p.spaceName }) : p.spaceName,
         group,
         icon: menuIcon(p.kind === "row" ? SquareCheckBig : p.kind === "database" ? Table2 : FileText),
         onItemClick: () => voegIn(p.kind === "row" ? "task" : "page", p.id, p.title),
       });
-      const paginas = [...menu.recent.map(doel(t("verwijzen.recent"))), ...menu.pages.map(doel(t("verwijzen.paginas")))];
+      const paginas = [...menu.recent.map(doel(t("verwijzen.recent"))), ...menu.ruimte.map(doel(t("verwijzen.dezeRuimte"))), ...menu.pages.map(doel(t("verwijzen.paginas")))];
       const mensen = menu.people.map((p) => ({
         title: p.name,
         subtext: t(action ? "verwijzen.wordtEigenaar" : "verwijzen.krijgtMelding"),
@@ -736,8 +786,8 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       const boards = await findBoardTargets(query);
       return boards.map((b) => ({
         title: b.title,
-        subtext: b.isBoard ? "bord" : "database",
-        group: "Borden",
+        subtext: t(b.isBoard ? "slash.isBord" : "slash.isTabel"),
+        group: t("slash.groep.borden"),
         icon: menuIcon(b.isBoard ? Kanban : Table2),
         onItemClick: () => editor.insertInlineContent([{ type: "mention", props: { kind: "page", targetId: b.id, label: b.title } }, " "]),
       }));
@@ -755,6 +805,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       clearTimeout(timer);
       timer = setTimeout(() => {
         const next = liveBoardIds(editor.document as unknown[]);
+        pageFilterStore.zetBordblokken(pageId, bordblokken(editor.document as unknown[]));
         setLive((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
       }, 250);
     };
@@ -830,19 +881,11 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         <SuggestionMenuController triggerCharacter="@" getItems={slim ? slimItems : mentionItems} />
         {slim && <SuggestionMenuController triggerCharacter="[[" getItems={slimItems} />}
         <SuggestionMenuController triggerCharacter="#" getItems={boardItems} />
-        {editable && <ActieBijRegel wrap={wrapRef} maak={convertLines} />}
+        {editable && <ActieBijRegel pageId={pageId} wrap={wrapRef} maak={convertLines} gekozen={gekozenPlek} />}
       </BlockNoteView>
       {slim && <VerwijzingKaart wrap={wrapRef} naastCursor={naastCursor} />}
     </div>
   );
-}
-
-let lastAlert = 0;
-function alertOnce(message: string) {
-  // Eenvoudige melding zonder extra bibliotheek; max. één per 3 seconden.
-  if (Date.now() - lastAlert < 3000) return;
-  lastAlert = Date.now();
-  window.alert(message);
 }
 
 /** Knop in de opmaakbalk: reageren op de geselecteerde tekst (zoals in Notion en Google Docs). */

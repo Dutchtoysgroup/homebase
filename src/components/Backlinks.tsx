@@ -1,11 +1,14 @@
 import { CornerUpLeft, FileText, Table2 } from "lucide-react";
 import type { CurrentUser } from "@/lib/access";
-import { getBacklinks, metZinnen, type Backlink } from "@/lib/backlinks";
+import { getBacklinks, metZinnen, verwijzingenTekst, type Backlink } from "@/lib/backlinks";
 import { labVoor } from "@/lib/labs";
 import { t } from "@/lib/teksten";
 import { OPEN_VERWIJZINGEN } from "@/lib/verwijzen-model";
 import { LabsLabel } from "./Labs";
 import { WorkspaceLink } from "./Preload";
+
+/** Zoveel staan er in de lijst als je hem openklapt; de rest achter "Nog 12 tonen". */
+const EERST = 30;
 
 /**
  * Onderaan een pagina: welke pagina's hiernaar verwijzen. Alleen zichtbaar als er iets is. Met Slim verwijzen (Labs)
@@ -13,7 +16,7 @@ import { WorkspaceLink } from "./Preload";
  */
 export async function Backlinks({ user, pageId }: { user: CurrentUser; pageId: string }) {
   const slim = await labVoor(user, "slim-verwijzen").catch(() => false);
-  const links = await getBacklinks(user, pageId, slim ? 200 : 30).catch(() => []);
+  const links = await getBacklinks(user, pageId, Infinity).catch(() => []);
   if (!links.length) return null;
   if (slim && links.length <= OPEN_VERWIJZINGEN) {
     const metZin = await metZinnen(links, pageId).catch(() => links);
@@ -27,10 +30,16 @@ export async function Backlinks({ user, pageId }: { user: CurrentUser; pageId: s
   return (
     <details className="backlinks">
       <summary className="muted">
-        <CornerUpLeft aria-hidden /> {t(slim ? "verwijzingen.plekken" : links.length === 1 ? "verwijzingen.een" : "verwijzingen.aantal", { n: links.length })}
+        <CornerUpLeft aria-hidden /> {verwijzingenTekst(links)}
         {slim && <LabsLabel flag="slim-verwijzen" />}
       </summary>
-      <Lijst links={links} />
+      <Lijst links={links.slice(0, EERST)} />
+      {links.length > EERST && (
+        <details className="backlinks-meer">
+          <summary className="muted">{t("verwijzingen.meer", { n: links.length - EERST })}</summary>
+          <Lijst links={links.slice(EERST)} />
+        </details>
+      )}
     </details>
   );
 }

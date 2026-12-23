@@ -21,8 +21,8 @@ const BREED = 300;
 
 /**
  * De kaart bij een verwijzing (Labs): status, eigenaar en deadline van een item, of waar een pagina staat en wie hem het
- * laatst bijwerkte. Met de muis, met Tab, of met Ctrl/Cmd als de cursor naast de verwijzing staat. De tekst krijgt nooit
- * de focus kwijt; tikken op een telefoon opent gewoon.
+ * laatst bijwerkte. Met de muis, met Tab, of met Ctrl/Cmd als de cursor naast de verwijzing staat; dan gaat pijl omlaag of
+ * Tab de kaart in en Esc terug. Uit zichzelf pakt de kaart nooit de focus; tikken op een telefoon opent gewoon.
  */
 export function VerwijzingKaart({ wrap, naastCursor }: { wrap: RefObject<HTMLDivElement | null>; naastCursor: () => string | null }) {
   const [open, setOpen] = useState<{ id: string; label: string; top: number; left: number; onder: boolean } | null>(null);
@@ -39,6 +39,9 @@ export function VerwijzingKaart({ wrap, naastCursor }: { wrap: RefObject<HTMLDiv
     if (!el) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let getypt = 0;
+    /** Is de kaart met het toetsenbord geopend? En waar stond de focus voordat je de kaart in ging? */
+    let metToetsen = false;
+    let terug: HTMLElement | null = null;
     const chipVan = (x: EventTarget | null) => (x instanceof Element ? x.closest<HTMLElement>("[data-verwijzing]") : null);
     const toon = (chip: HTMLElement, na: number) => {
       clearTimeout(timer);
@@ -66,22 +69,53 @@ export function VerwijzingKaart({ wrap, naastCursor }: { wrap: RefObject<HTMLDiv
       if (!chip || !el.contains(chip)) return dicht(DICHT_NA);
       if (Date.now() - getypt < TYPT && !e.ctrlKey && !e.metaKey) return;
       toon(chip, OPEN_NA);
+      metToetsen = false;
     };
     const focus = (e: FocusEvent) => {
       const chip = chipVan(e.target);
-      if (chip && el.contains(chip) && (e.target as Element).matches(":focus-visible")) toon(chip, 0);
+      if (chip && el.contains(chip) && (e.target as Element).matches(":focus-visible")) {
+        toon(chip, 0);
+        metToetsen = true;
+      }
     };
     const toets = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && panel.current) {
-        // Alleen de kaart dicht, niet ook het venster eromheen.
+      const kaartEl = panel.current;
+      const inKaart = Boolean(kaartEl?.contains(e.target as Node));
+      if (e.key === "Escape" && kaartEl) {
+        // Alleen de kaart dicht, niet ook het venster eromheen. Stond je in de kaart, dan terug naar waar je was: de
+        // editor onthoudt zelf waar de cursor stond.
         e.stopPropagation();
+        if (inKaart) terug?.focus({ preventScroll: true });
         return dicht();
       }
-      if (panel.current?.contains(e.target as Node)) return;
+      if (inKaart) {
+        // Voorbij het laatste (of eerste) onderdeel: terug naar de tekst, en niet naar het eind van de pagina.
+        if (e.key === "Tab") {
+          e.preventDefault();
+          terug?.focus({ preventScroll: true });
+          dicht();
+        }
+        return;
+      }
+      // Met het toetsenbord geopend: pijl omlaag of Tab gaat de kaart in (PB-17). Met de muis geopend verandert er niets aan
+      // die toetsen, want dan staat de cursor ergens anders in de tekst.
+      if (kaartEl && metToetsen && (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) && !e.altKey) {
+        const doel = kaartEl.querySelector<HTMLElement>("a, button");
+        if (doel) {
+          e.preventDefault();
+          e.stopPropagation();
+          clearTimeout(timer);
+          terug = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          return doel.focus({ preventScroll: true });
+        }
+      }
       if (e.key === "Control" || e.key === "Meta") {
         const id = !e.repeat && el.contains(e.target as Node) ? naast.current() : null;
         const chip = id && el.querySelector<HTMLElement>(`[data-verwijzing="${CSS.escape(id)}"]`);
-        if (chip) toon(chip, OPEN_NA);
+        if (chip) {
+          toon(chip, OPEN_NA);
+          metToetsen = true;
+        }
         return;
       }
       // Een combinatie (Ctrl+B, Ctrl+Enter) of verder typen: de kaart is dan niet bedoeld.

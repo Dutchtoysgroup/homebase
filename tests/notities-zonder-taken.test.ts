@@ -7,7 +7,7 @@ import { addNote, listNotes, manageNoteLists, noteFromTemplate, notesDatabaseFor
 import type { NoteItem } from "@/lib/notes-model";
 import {
   gevondenZin, komtVoor, markeer, notitieKolommen, notitieLijst, notitieLijsten, notitieTellers, notitieUitSjabloon, notitiesIn,
-  oudeLijstIngang, perCollega, staatInNotities, zoekResultaten,
+  oudeLijstIngang, perCollega, recentSamen, staatInNotities, zoekResultaten,
 } from "@/lib/notities-model";
 
 // Labs-flag alleen-notities: het scherm Notities zonder to-do's (docs/ux-visie.md 2.5, NT-1 t/m NT-16).
@@ -66,6 +66,23 @@ describe("de indeling", () => {
     expect(notitieKolommen([items[1]!], "list:idee", opties, labels).map((k) => [k.key, k.items.length])).toEqual([["label:l1", 1], ["geen-label", 0]]);
     expect(notitieKolommen(items.slice(0, 4), "recent", opties, labels).map((k) => [k.key, k.items.length]))
       .toEqual([["list:idee", 1], ["list:school", 1], ["inbox", 1], ["shared-with-me", 1]]);
+  });
+});
+
+describe("Recent, kort", () => {
+  const rijen = (items: NoteItem[], max?: number) => recentSamen(items, max).map((r) => (r.soort === "lijst" ? r.key : r.item.id));
+  it("notities en lijsten samen, vijf in totaal, elke lijst één keer", () => {
+    const items = [n("a", { listId: "idee" }), n("b", { listId: "idee" }), n("c"), n("d", { source: "shared", viaLijst: "gedeeld:db:x" }), n("e"), n("f")];
+    expect(rijen(items)).toEqual(["a", "list:idee", "b", "c", "d"]);
+    expect(rijen(items, 6)).toEqual(["a", "list:idee", "b", "c", "d", "gedeeld:db:x"]);
+  });
+  it("weinig notities: alles, met hun lijsten; een losse gedeelde notitie geeft geen lijst", () => {
+    expect(rijen([n("a", { listId: "school" }), n("b", { source: "shared", listId: "shared" })])).toEqual(["a", "list:school", "b"]);
+    expect(rijen([])).toEqual([]);
+  });
+  it("wie alleen een pagina deelt, staat ook bij Gedeeld met mij", () => {
+    expect(perCollega([n("a", { source: "shared", owner: nikki, updatedAt: "2026-12-01" })], [], [{ owner: sven, updatedAt: "2026-12-05" }, { owner: nikki, updatedAt: "2026-12-02" }]).map((c) => [c.name, c.aantal]))
+      .toEqual([["Sven", 1], ["Nikki", 2]]);
   });
 });
 

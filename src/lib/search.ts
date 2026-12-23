@@ -10,6 +10,8 @@ export interface SearchHit {
   title: string;
   spaceName: string;
   spaceKind: "private" | "team";
+  /** Bij een item: het bord waar het op staat (NAV-14), als je dat bord zelf ook kunt openen. Anders null. */
+  boardTitle: string | null;
   /** page, database of row (een rij is een taak of item). */
   kind: string;
   /** Stukje tekst rond de treffer, met <b>…</b> om de gevonden woorden. Alleen tags <b> en </b>; de rest is ge-escaped. */
@@ -117,16 +119,34 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30, 
     return owner && owner.id !== user.id ? vanCollega(owner.name) : null;
   };
 
+  const borden = await bordNamen(user, visible.flatMap((r) => (r.kind === "row" && r.parent_id && !owners.has(r.parent_id) ? [r.parent_id] : [])));
+
   return visible.map((r) => ({
     id: r.id,
     title: r.title,
     spaceName: sharedBy(r) ?? (r.space_kind === "private" ? "Privé" : r.space_name),
     spaceKind: r.space_kind,
+    boardTitle: (r.kind === "row" && r.parent_id && borden.get(r.parent_id)) || null,
     kind: r.kind,
     // Eerst escapen, dan pas onze eigen markeringen omzetten naar <b>.
     snippet: escapeHtml(r.snippet ?? "").replaceAll("[[[", "<b>").replaceAll("]]]", "</b>"),
     updatedAt: new Date(r.updated_at),
   }));
+}
+
+/**
+ * De namen van de borden waar gevonden items op staan. Met een item dat los met je gedeeld is, krijg je de naam van het bord
+ * niet te zien: net als in het kruimelpad op die pagina. Je eigen notities en to-do's staan op geen bord.
+ */
+async function bordNamen(user: CurrentUser, ids: string[]): Promise<Map<string, string>> {
+  const uniek = [...new Set(ids)];
+  if (!uniek.length) return new Map();
+  const { batchPageAccess } = await import("./access");
+  const [rijen, mag] = await Promise.all([
+    db.execute<{ id: string; title: string }>(sql`SELECT id, title FROM pages WHERE id IN (${sql.join(uniek.map((x) => sql`${x}::uuid`), sql`, `)}) AND (db_schema -> 'board') IS NOT NULL AND deleted_at IS NULL`),
+    batchPageAccess(user, uniek),
+  ]);
+  return new Map(rijen.filter((r) => mag.has(r.id)).map((r) => [r.id, r.title || "Naamloos bord"]));
 }
 
 /** Bij een vermelding mogen alleen andere lezers en eigen teams met ten minste één andere lezer in de lijst. */
@@ -169,7 +189,7 @@ export async function mentionTargets(user: CurrentUser, input: string, pageId?: 
     mentionPeople(user, like, pageId, opts.anyone),
   ]);
   return {
-    pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName, kind: p.kind })),
+    pages: pagesFound.map((p) => ({ id: p.id, title: p.title || "Naamloos", spaceName: p.spaceName, boardTitle: p.boardTitle, kind: p.kind })),
     ...targets,
   };
 }

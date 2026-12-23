@@ -1,3 +1,4 @@
+import { t } from "@/lib/teksten";
 import type { ReactNode } from "react";
 import { SettingsTabs } from "./SettingsTabs";
 
@@ -5,7 +6,7 @@ import { SettingsTabs } from "./SettingsTabs";
 export function SettingsHeader({ isAdmin, children }: { isAdmin: boolean; children?: ReactNode }) {
   return (
     <header className="page-head">
-      <h1>Instellingen</h1>
+      <h1>{t("instellingen.titel")}</h1>
       <SettingsTabs isAdmin={isAdmin} />
       {children && <p className="muted">{children}</p>}
     </header>

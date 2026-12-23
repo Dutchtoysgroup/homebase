@@ -12,7 +12,7 @@ export function ago(iso: string) {
   if (s < 3600) return t("melding.geleden.min", { n: Math.floor(s / 60) });
   if (s < 86_400) return t("melding.geleden.uur", { n: Math.floor(s / 3600) });
   if (s < 172_800) return t("melding.geleden.gisteren");
-  return new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+  return new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" });
 }
 
 function quote(n: NotificationItem) {

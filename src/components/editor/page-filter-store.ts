@@ -16,10 +16,12 @@ interface State {
   people: Record<string, string>;
   /** Borden van de blokken (id → titel). */
   boards: Record<string, string>;
+  /** Borden die nu zelf als blok in de tekst staan; null zolang de editor er nog niet is. Voor de subpagina's eronder. */
+  bordblokken: string[] | null;
 }
 
 const KEY = (pageId: string) => `homebase:paginafilter:${pageId}`;
-let state: State = { pageId: "", filter: EMPTY_PAGE_FILTER, people: {}, boards: {} };
+let state: State = { pageId: "", filter: EMPTY_PAGE_FILTER, people: {}, boards: {}, bordblokken: null };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -55,17 +57,22 @@ export const pageFilterStore = {
     } catch {
       /* geen opslag of kapotte waarde */
     }
-    state = { pageId, filter, people: {}, boards: {} };
+    state = { pageId, filter, people: {}, boards: {}, bordblokken: null };
     emit();
   },
   close(pageId: string) {
     if (state.pageId !== pageId) return;
-    state = { pageId: "", filter: EMPTY_PAGE_FILTER, people: {}, boards: {} };
+    state = { pageId: "", filter: EMPTY_PAGE_FILTER, people: {}, boards: {}, bordblokken: null };
     emit();
   },
   set(patch: Partial<PageFilter>) {
     state = { ...state, filter: { ...state.filter, ...patch } };
     save();
+    emit();
+  },
+  zetBordblokken(pageId: string, ids: string[]) {
+    if (state.pageId !== pageId || state.bordblokken?.join() === ids.join()) return;
+    state = { ...state, bordblokken: ids };
     emit();
   },
   /** Een blok meldt een bord met zijn personen. Alleen bij iets nieuws een nieuwe stand (anders tekenen we eindeloos). */
@@ -92,4 +99,10 @@ export function usePageFilter(): PageFilter {
 
 export function usePageFilterState(): State {
   return useSyncExternalStore(pageFilterStore.subscribe, getState, getState);
+}
+
+const geenBlokken = () => null;
+/** De borden die nu als blok in de tekst van deze pagina staan, of null als de editor er (nog) niet is. */
+export function useBordblokken(pageId: string): string[] | null {
+  return useSyncExternalStore(pageFilterStore.subscribe, () => (state.pageId === pageId ? state.bordblokken : null), geenBlokken);
 }

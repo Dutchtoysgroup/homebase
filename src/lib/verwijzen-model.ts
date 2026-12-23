@@ -4,12 +4,16 @@ export interface VerwijsDoel {
   id: string;
   title: string;
   spaceName: string;
+  /** Bij een item: het bord waar het op staat, als je dat mag zien. */
+  boardTitle?: string | null;
   kind: string;
 }
 
 export interface VerwijsMenu {
   /** Alleen als je nog niets typte: wat het laatst veranderde. */
   recent: VerwijsDoel[];
+  /** Alleen als je nog niets typte: de andere pagina's en borden uit de ruimte van deze pagina. */
+  ruimte: VerwijsDoel[];
   pages: VerwijsDoel[];
   people: { id: string; name: string }[];
   /** Jouw teams met iemand die deze pagina kan openen. Bij een actiepunt leeg: een to-do hoort bij iemand. */

@@ -7,6 +7,7 @@ import { DONE_PROPERTY_NAME, DUE_PROPERTY_NAME, type ListView, type NoteItem, ty
 import type { DatabaseApi } from "../useDatabase";
 import { formatDay } from "@/lib/datum";
 import type { NotesPrefs } from "@/lib/ui-prefs";
+import type { GedeeldePagina } from "@/lib/gedeeld";
 import type { GedeeldeLijst } from "@/lib/lijst-delen";
 import type { Ontvanger } from "@/lib/lijst-delen-model";
 
@@ -94,6 +95,8 @@ export interface SharedSource {
   people?: Record<string, { id: string | null; name: string }[]>;
   /** Hele lijsten die collega's met jou delen, je eigen gedeelde lijsten (per optie-id, met wie) en wie er in jouw lijst iets toevoegde. */
   lijsten: GedeeldeLijst[];
+  /** Pagina's en borden die collega's met jou delen. */
+  paginas: GedeeldePagina[];
   mijnLijsten: Record<string, Ontvanger[]>;
   makers: Record<string, { id: string; name: string }>;
   previews?: Record<string, string>;

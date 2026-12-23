@@ -741,7 +741,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
               </Popover>
             </span>
           )}
-          <BoardSearch key={zoekveld} onQuery={setQuery} />
+          <BoardSearch key={zoekveld} onQuery={setQuery} toets={Boolean(header)} />
           <BoardTools boardId={databaseId} schema={schema} editable={data.canEdit} locked={access.readOnlyColumns}
             groups={liveGroups.filter(g => !roGroups.has(g.id))} reload={() => void api.reload(true)} />
           {view.type === "table" && <PrivateMenu />}

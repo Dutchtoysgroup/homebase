@@ -548,7 +548,6 @@ pre { max-width: 100%; overflow-x: auto; }
 .page-add { margin-top: 18px; gap: 6px; }
 .page-add form { margin: 0; }
 .page-add select { height: 30px; font-size: 13px; }
-.page-actions { margin-top: 32px; display: grid; gap: 10px; }
 details.panel { border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); box-shadow: var(--shadow-xs); overflow: hidden; }
 details.panel > summary {
   cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 14px; list-style: none;
@@ -562,7 +561,6 @@ details.panel > summary svg { width: 16px; height: 16px; color: var(--muted-fore
 details.panel > div { padding: 4px 16px 16px; display: grid; gap: 10px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .row form { margin: 0; }
-.danger-zone { display: flex; justify-content: flex-end; }
 
 /* Kerncijfers (beheer), zoals de KPI-tegels in het dashboard */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
@@ -1105,7 +1103,8 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
     display: none; position: fixed; inset: 52px 0 0 0; z-index: 40; height: auto; border-right: 0;
     padding: 12px 14px 20px; font-size: 15px; box-shadow: var(--shadow-lg);
   }
-  .sidebar > .brand { display: none; }
+  /* Logo en belletje staan al in de balk erboven, die in beeld blijft als het menu open is (NAV-16). */
+  .sidebar > .brand-row { display: none; }
   body[data-nav-open] { overflow: hidden; }
   body[data-nav-open] .sidebar { display: flex; animation: pop-in var(--response-fast) var(--ease-spring); }
   .side-link, .tree-row { min-height: 40px; }
@@ -1134,6 +1133,11 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 }
 
 /* Skeletons per scherm (src/components/Skeletons.tsx) */
+/* Wat onder de tekst staat, komt in beeld als de editor er is: dan verspringt er niets (PB-1). Het blijft leesbaar voor een
+   schermlezer, wordt zichtbaar zodra de focus erin komt, en verschijnt hoe dan ook na een paar seconden. */
+.editor-plek:not([data-klaar]) ~ .na-editor:not(:focus-within) { opacity: 0; pointer-events: none; animation: na-editor-toch 0s linear 6s forwards; }
+@keyframes na-editor-toch { to { opacity: 1; pointer-events: auto; } }
+@media (scripting: none) { .editor-plek ~ .na-editor.na-editor { opacity: 1; pointer-events: auto; animation: none; } }
 .editor-skeleton { padding: 4px 0 24px; animation: fade-in .2s ease-out .15s both; }
 .table-skeleton { border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; background: var(--card); }
 .ts-row { display: flex; gap: 16px; align-items: center; padding: 11px 14px; border-top: 1px solid var(--hairline); }
@@ -2410,6 +2414,8 @@ a.chart-title:hover { text-decoration: underline; }
 .tt-menu-icon svg { width: 16px; height: 16px; }
 .tt-menu-icon:hover, .tt-menu-icon:focus-visible { background: var(--secondary); color: var(--foreground); outline: none; }
 .tt-menu-icon.on { background: var(--accent); color: var(--accent-foreground); }
+@media (pointer: coarse) { .tt-menu .tt-menu-icon { width: 44px; height: 44px; } }
+.tt-menu .snelrij { margin: 0 0 4px; }
 .tt-menu-lists { max-height: 320px; overflow-y: auto; }
 .tt-menu-check { width: 15px; height: 15px; margin-left: auto; color: var(--primary); }
 .tt-menu-back { color: var(--muted-foreground); font-size: 13px; }
@@ -4356,6 +4362,12 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-row:focus-visible { background: color-mix(in oklch, var(--secondary) 50%, var(--card)); }
 .mw-sub .mw-row:focus-visible { background: none; }
 .mw-row:focus-visible > .rij-acties > *, .mw-row:focus-visible > .mw-day-add { opacity: 1; }
+/* Dezelfde toetsen en dezelfde ring in Zoeken, Archief en de Prullenbak (LijstToetsen.tsx). */
+.lijst-toetsen { display: contents; }
+.lijst-toetsen [data-rij]:focus-visible { outline: 2px solid color-mix(in oklch, var(--ring) 70%, transparent); outline-offset: -2px; }
+.lijst-toetsen tr[data-rij]:focus-visible td { background: color-mix(in oklch, var(--secondary) 55%, transparent); }
+.trash-title { color: inherit; text-decoration: none; }
+.trash-title:hover { text-decoration: underline; }
 
 /* Batch 5 (docs/ux-visie.md 3.1, F5): de invoerregel met chips. De chips zweven onder de regel, zodat niets verspringt. */
 .mw-add, .mw-subadd, .tt-add, .tt-sub-add { position: relative; }
@@ -4397,7 +4409,18 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nt-collegas > ul { padding-left: 14px !important; }
 .nt-collegas .mb-avatar { width: 20px; height: 20px; font-size: 9px; flex: none; }
 .nt-collegas .tt-hint { margin: 0 8px 4px 33px; }
-.nt-door-mij { margin-top: 12px !important; }
+.nt-door-mij { display: flex !important; align-items: center; gap: 6px; width: calc(100% - 16px); min-height: 28px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
+.nt-door-mij:hover { color: var(--foreground); }
+.nt-door-mij .tt-count { margin-left: auto; }
+.nt-kiezer .nt-door-mij { min-height: 44px; }
+/* Recent begint kort: notities en lijsten samen, met Alles tonen eronder. En de pagina's en borden bij Gedeeld met mij. */
+.nt-lijst-rij { display: flex; align-items: center; gap: 8px; }
+.nt-lijst-rij .tt-note-title { flex: 1; }
+.nt-lijst-rij .page-emoji, .nt-lijst-rij > svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.nt-lijst-rij > .tt-note-meta { flex: none; }
+.nt-alles { margin: 6px 4px 0; }
+@media (pointer: coarse) { .nt-alles { min-height: 44px; } }
+.nt-paginas.bij-bord { flex: none; max-height: 34%; overflow-y: auto; padding: 0 6px; }
 /* Hele lijsten delen (Labs-flag lijsten-delen; notes/LijstDelen.tsx): het teken bij een lijst, en wie er meeleest. */
 /* Direct achter de naam, zodat de knop ⋯ er niet overheen valt. */
 .deel-teken { display: inline-flex; flex: none; margin-right: auto; color: var(--muted-foreground); }
@@ -4460,7 +4483,10 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .actie-regel button:hover, .actie-regel button[aria-expanded="true"] { background: var(--hover); color: var(--foreground); }
 .actie-regel svg { width: 14px; height: 14px; flex: none; }
 .actie-regel .actie-plek { padding: 0 4px; border-left: 1px solid var(--hairline); border-radius: 0 6px 6px 0; }
+.actie-regel .actie-doel { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
 .actie-regel kbd { font-size: 10.5px; line-height: 1; padding: 3px 5px; box-shadow: none; }
+/* De sneltoetsen in het menu achter / (CTRL ALT 1): op een telefoon heb je er niets aan. */
+@media (hover: none) { .bn-suggestion-menu .bn-mt-suggestion-menu-item-section[data-position="right"] { display: none; } }
 @media (hover: none) { .actie-regel { height: 34px; } .actie-regel kbd { display: none; } .actie-regel .actie-plek { padding: 0 9px; } }
 /* "+ item toevoegen" op een bord (besluit 30): de chips staan achter je tekst, over het veld heen; de rij blijft even hoog. */
 .mb-add-wrap { position: relative; }
@@ -4522,6 +4548,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .er-lijst .hint { display: block; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .palette-group.is-zin { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--foreground); }
 .hb-capture-hint .er-lijst { top: 0; }
+.nr-toetsen { margin: 2px 6px 4px; }
 .er-balk { gap: 6px 8px; }
 .er-balk:not(.invoer-onder) { display: flex; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--muted-foreground); }
 .er-zin { min-width: 0; color: var(--foreground); }

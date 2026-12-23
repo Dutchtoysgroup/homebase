@@ -1,3 +1,4 @@
+import { t } from "@/lib/teksten";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { requireUser } from "@/lib/session";
@@ -22,11 +23,8 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
   return (
     <article className="page page-plain hours">
       <header className="page-head">
-        <h1>Uren</h1>
-        <p className="muted">
-          Je eigen tijd, uit de tijdregistratie op items. Alleen jij ziet dit overzicht. Start een timer in een kolom Tijdregistratie, of vul tijd achteraf in op
-          de pagina van een item.
-        </p>
+        <h1>{t("uren.titel")}</h1>
+        <p className="muted">{t("uren.uitleg")}</p>
       </header>
 
       {running && (

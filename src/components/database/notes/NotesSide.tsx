@@ -95,7 +95,7 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
                       <small>Om te schrijven</small>
                     </button>
                     <button type="button" onClick={() => setNewList({ kind: "task", name: newList.name })}>
-                      <SquareCheckBig aria-hidden /> Taken
+                      <SquareCheckBig aria-hidden /> {t("notities.todoLijst")}
                       <small>Om af te vinken</small>
                     </button>
                   </div>
@@ -106,8 +106,8 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
                     type="button"
                     className="tt-kind-badge"
                     onClick={() => setNewList({ kind: null, name: newList.name })}
-                    title={newList.kind === "task" ? "Takenlijst (klik om te wisselen)" : "Notitielijst (klik om te wisselen)"}
-                    aria-label={newList.kind === "task" ? "Takenlijst, ander type kiezen" : "Notitielijst, ander type kiezen"}
+                    title={newList.kind === "task" ? t("notities.soortTodo") : t("notities.soortNotitie")}
+                    aria-label={newList.kind === "task" ? t("notities.andereSoortTodo") : t("notities.andereSoortNotitie")}
                   >
                     {newList.kind === "task" ? <SquareCheckBig aria-hidden /> : <NotebookText aria-hidden />}
                   </button>
@@ -115,8 +115,8 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
                     className="tt-input"
                     autoFocus
                     value={newList.name}
-                    placeholder={newList.kind === "task" ? "Naam van de takenlijst…" : "Naam van de notitielijst…"}
-                    aria-label={newList.kind === "task" ? "Naam van de nieuwe takenlijst" : "Naam van de nieuwe notitielijst"}
+                    placeholder={newList.kind === "task" ? t("notities.naamTodolijst") : t("notities.naamNotitielijst")}
+                    aria-label={newList.kind === "task" ? t("notities.naamTodolijst") : t("notities.naamNotitielijst")}
                     onChange={(e) => setNewList({ kind: newList.kind, name: e.target.value })}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && newList.kind) {
@@ -149,7 +149,7 @@ export function NotesSide({ ui }: { ui: NotesUi }) {
                 />
                 <span>
                   <b>Geluid bij afvinken</b>
-                  <span className="muted">Een korte pling als je een taak afvinkt. Geldt in deze browser.</span>
+                  <span className="muted">{t("notities.geluidUitleg")}</span>
                 </span>
               </label>
               {assigned && (

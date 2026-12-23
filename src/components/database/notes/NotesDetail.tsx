@@ -39,7 +39,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
     });
   };
   return (
-    <section className="tt-detail" aria-label={selected?.kind === "task" ? "Taak" : "Notitie"}>
+    <section className="tt-detail" aria-label={selected?.kind === "task" ? t("notities.todo") : t("notities.notitie")}>
       {!selected ? (
         <div className="tt-empty-detail">
           <svg className="tt-paper" viewBox="0 0 124 96" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -141,7 +141,7 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
               </span>
             ) : selected.source === "todo" ? (
               <span className="tt-chip-select tt-chip-static">
-                <SquareCheckBig aria-hidden /> {srcOf(selected)?.title || "To Do"}
+                <SquareCheckBig aria-hidden /> {srcOf(selected)?.title || t("notities.todoLijst")}
               </span>
             ) : selected.source === "shared" ? (
               <span className="tt-chip-select tt-chip-static" title={vanLijst ? undefined : "Met je gedeeld: de lijst van je collega zie je niet, alleen deze notitie"}>

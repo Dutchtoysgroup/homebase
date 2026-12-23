@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { t } from "@/lib/teksten";
 import Link from "next/link";
 import { Check, ListTodo, Pause, Play, Plus, Search, Settings2, SkipForward, Square, Timer as TimerIcon, Trash2, X } from "lucide-react";
 import {
@@ -147,8 +148,8 @@ export function FocusApp({ initial, initialRecords }: { initial: FocusSnapshot; 
   return (
     <article className="page page-plain page-wide focus-page">
       <header className="page-head">
-        <h1>Focus</h1>
-        <p className="muted">Werk in blokken van 25 of 50 minuten met een korte pauze ertussen. Alleen jij ziet dit.</p>
+        <h1>{t("focus.titel")}</h1>
+        <p className="muted">{t("focus.uitleg")}</p>
       </header>
 
       <div className="focus-grid">

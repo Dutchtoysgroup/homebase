@@ -209,6 +209,26 @@ export function liveBoardIds(doc: Y.Doc): string[] {
   return uniqueBoards(found);
 }
 
+/** De borden die zelf als blok in een opgeslagen document staan (zoals `bordblokken` in page-filter.ts in de browser). */
+export function bordblokkenInDoc(state: Uint8Array | null | undefined): string[] {
+  if (!state?.length || !Buffer.from(state.buffer, state.byteOffset, state.byteLength).includes("databaseId")) return [];
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, state);
+    const found: string[] = [];
+    const walk = (node: Y.XmlElement | Y.XmlFragment): void => {
+      if (node instanceof Y.XmlElement && node.nodeName === "database") found.push(String(node.getAttribute("databaseId") ?? ""));
+      for (const child of node.toArray()) if (child instanceof Y.XmlElement) walk(child);
+    };
+    walk(doc.getXmlFragment(FRAGMENT));
+    return uniqueBoards(found);
+  } catch {
+    return [];
+  } finally {
+    doc.destroy();
+  }
+}
+
 /** De borden die de blokken in een opgeslagen document tonen (kalender, werkblok, grafiek, bord). */
 export function boardsInDoc(state: Uint8Array | null | undefined): string[] {
   if (!state?.length) return [];

@@ -525,7 +525,7 @@ export interface SidebarSpace {
 }
 
 /** Hoort deze pagina als item bij iemands eigen Notities, To Do of Kalender en taken? */
-const personalListSql = sql<boolean>`exists (select 1 from ${users} u where ${pages.parentId} in (u.notes_page_id, u.todo_page_id, u.calendar_page_id))`;
+export const personalListSql = sql<boolean>`exists (select 1 from ${users} u where ${pages.parentId} in (u.notes_page_id, u.todo_page_id, u.calendar_page_id))`;
 
 /** Is deze pagina een bord? (database met `board` in het schema) */
 const isBoardSql = sql<boolean>`(${pages.dbSchema} -> 'board') IS NOT NULL`;

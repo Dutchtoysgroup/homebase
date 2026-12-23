@@ -9,6 +9,8 @@ import { TYPE_ICONS } from "@/components/database/property-icons";
 import { Popover } from "@/components/database/Popover";
 import { t } from "@/lib/teksten";
 import { showToast } from "@/components/Toast";
+import { useCommando } from "@/components/Toetsen";
+import { inVenster } from "@/components/useLijstFocus";
 import { BOARD_VIEW_LABELS, regroupOptions, type BoardTab } from "./board-model";
 import { AvatarFace } from "@/components/Avatar";
 import { initials } from "./BoardView";
@@ -21,9 +23,18 @@ import { initials } from "./BoardView";
 
 /** Een echt invoerveld vanaf de eerste HTML. Ook op een trage verbinding kun je meteen
  * typen. Zodra de code geladen is nemen we de eventuele zoektekst van de browser over. */
-export function BoardSearch({ onQuery }: { onQuery: (query: string) => void }) {
+export function BoardSearch({ onQuery, toets = false }: { onQuery: (query: string) => void; /** Op een zelfstandig bord zet / de cursor hier; BoardView zet daarvoor de scope "lijst" aan. */ toets?: boolean }) {
   const field = useRef<HTMLInputElement>(null);
   const [hasText, setHasText] = useState(false);
+  useCommando(
+    "lijst.zoeken",
+    (e) => {
+      if (!field.current || inVenster(e)) return false;
+      field.current.focus();
+      field.current.select();
+    },
+    { enabled: toets },
+  );
   useLayoutEffect(() => {
     const value = field.current?.value;
     if (value) {

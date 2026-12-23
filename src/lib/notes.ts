@@ -9,7 +9,7 @@ import { createDatabase, createRow, deleteRow, getDatabaseRows, getDatabaseInfo,
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
 import { personalDatabases, type PersonalDatabases } from "./personal";
-import { eigenarenVanLijsten, gedeeldMetMij, vanCollega } from "./gedeeld";
+import { eigenarenVanLijsten, gedeeldMetMij, paginasMetMij, vanCollega, type GedeeldePagina } from "./gedeeld";
 import { lijstenMetMij, mijnGedeeldeLijsten, notitiesViaLijsten, samenGedeeld, type GedeeldeLijst } from "./lijst-delen";
 import { isGedeeldeLijst, metLijst, type Ontvanger } from "./lijst-delen-model";
 import { writeContent } from "./api/content";
@@ -129,6 +129,7 @@ const SMART_NAMES: Record<string, SmartKey | typeof RECENT | typeof DOOR_MIJ_GED
   alles: "all", vandaag: "today", "volgende 7 dagen": "week", week: "week", "postvak in": "inbox", "zonder lijst": "inbox", vastgezet: "pinned", voltooid: "done",
   "toegewezen aan mij": "assigned", toegewezen: "assigned", gedeeld: "shared", "gedeeld met mij": "shared", recent: RECENT, "door mij gedeeld": DOOR_MIJ_GEDEELD,
 };
+const PAGINA_SOORT = { pagina: "page", dashboard: "dashboard", bord: "board", tabel: "database", item: "item" } as const;
 const kortItem = (i: NoteItem) => ({ id: i.id, title: i.title || t("item.naamloos"), type: i.kind, done: i.kind === "task" ? i.done : undefined, sharedWith: i.sharedWith, updatedAt: i.updatedAt });
 
 /** Toegewezen taken (borden en gedeelde databases) als items, als je die wilt zien. */
@@ -164,7 +165,7 @@ export function assignedItem(t: Task): NoteItem {
  * "gedeeld met mij" als de zijbalk (src/lib/gedeeld.ts). `mine`: welke van je eigen items je hebt gedeeld, en met wie.
  */
 export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabases): Promise<SharedNotes> {
-  const [shared, viaLijst, lijsten, own] = await Promise.all([gedeeldMetMij(user), notitiesViaLijsten(user), lijstenMetMij(user), personal ?? personalDatabases(user)]);
+  const [shared, viaLijst, lijsten, own, paginas] = await Promise.all([gedeeldMetMij(user), notitiesViaLijsten(user), lijstenMetMij(user), personal ?? personalDatabases(user), paginasMetMij(user)]);
   const level = samenGedeeld(shared.filter((p) => p.kind === "row" && p.note), viaLijst);
   const granted = level.size
     ? await db
@@ -238,7 +239,7 @@ export async function sharedNotes(user: CurrentUser, personal?: PersonalDatabase
     (mine[r.pageId] ??= []).push(r.name);
     (people[r.pageId] ??= []).push({ id: r.id, name: r.name });
   }
-  return { items, mine, people, lijsten, mijnLijsten, makers: Object.fromEntries(vanAnderen.map((r) => [r.pageId, { id: r.id, name: r.name }])) };
+  return { items, mine, people, lijsten, paginas, mijnLijsten, makers: Object.fromEntries(vanAnderen.map((r) => [r.pageId, { id: r.id, name: r.name }])) };
 }
 
 export interface SharedNotes {
@@ -248,12 +249,14 @@ export interface SharedNotes {
   people: SharedPeople;
   /** Hele lijsten die collega's met jou delen. */
   lijsten: GedeeldeLijst[];
+  /** Pagina's en borden die collega's met jou delen (NT-4). */
+  paginas: GedeeldePagina[];
   /** Je eigen lijsten die je deelt (optie-id), en met wie. */
   mijnLijsten: Record<string, Ontvanger[]>;
   /** Eigen notities die een collega in je lijst zette: wie dat was. */
   makers: Record<string, { id: string; name: string }>;
 }
-export const GEEN_GEDEELD: SharedNotes = { items: [], mine: {}, people: {}, lijsten: [], mijnLijsten: {}, makers: {} };
+export const GEEN_GEDEELD: SharedNotes = { items: [], mine: {}, people: {}, lijsten: [], paginas: [], mijnLijsten: {}, makers: {} };
 
 const makersVan = async (ids: string[]) =>
   ids.length ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [...new Set(ids)])) : [];
@@ -449,7 +452,11 @@ export async function listNotes(user: CurrentUser, opts: { databaseId?: string; 
     ...(personal
       ? {
           recent: notitiesIn(inScherm, RECENT).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10).map(kortItem),
-          sharedWithMe: perCollega(shared.items).map((c) => ({ sharedBy: c.name, count: c.aantal, items: shared.items.filter((i) => i.owner?.id === c.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(kortItem) })),
+          sharedWithMe: perCollega(shared.items, [], shared.paginas).map((c) => ({
+            sharedBy: c.name, count: c.aantal,
+            items: shared.items.filter((i) => i.owner?.id === c.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(kortItem),
+            pages: shared.paginas.filter((p) => p.owner.id === c.id).map((p) => ({ id: p.id, title: p.title || t("item.naamloos"), type: PAGINA_SOORT[p.soort], updatedAt: p.updatedAt })),
+          })),
           sharedByMe: notitiesIn(items, DOOR_MIJ_GEDEELD).map(kortItem),
           // Hele lijsten van collega's: ref is wat add_note bij sharedList verwacht.
           sharedLists: shared.lijsten.map((l) => ({ ref: l.key, name: l.name, owner: l.owner.name, level: l.level, count: l.aantal, canAdd: can.edit(l.level) })),

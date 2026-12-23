@@ -8,8 +8,9 @@ import { AccessError, breadcrumbPages, childPages, getPageAccessCached, getSideb
 import { can, LEVEL_LABELS } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { newDatabase, newPageFromTemplate } from "@/app/actions";
-import { RestorePageButton, TrashPageButton } from "@/components/PageUndo";
-import { PageSharePanel } from "@/components/ShareMenu";
+import { RestorePageButton } from "@/components/PageUndo";
+import { Subpaginas } from "@/components/Subpaginas";
+import { PaginaMenu } from "@/components/PaginaMenu";
 import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { packBoard, packRelated } from "@/lib/board-transfer";
@@ -21,12 +22,11 @@ import { PAGE_TEMPLATES, PAGE_TEMPLATE_LABELS } from "@/lib/page-templates";
 import { fillTemplate, pendingTemplate } from "@/lib/api/content";
 import { TitleEditor } from "@/components/TitleEditor";
 import { IconPicker } from "@/components/IconPicker";
-import { EditorLoader } from "@/components/editor/EditorLoader";
+import { PaginaEditor } from "@/components/editor/PaginaEditor";
 import { FavoriteButton } from "@/components/PageToggles";
 import { LiveTitle } from "@/lib/live-titles";
-import { MovePanel } from "@/components/MovePanel";
 import { loadDocWithMeta } from "@/lib/docs";
-import { ChevronRight, Eye, FilePlus2, FileText, Kanban, LayoutTemplate, Table2, Trash2 } from "lucide-react";
+import { ChevronRight, Eye, FilePlus2, Kanban, LayoutTemplate, Trash2 } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { NewPageButton } from "@/components/NewPageButton";
 import { BoardMaterials, Comments } from "@/components/Comments";
@@ -160,6 +160,15 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         {!isDatabase && <VersionHistory key={`h-${page.id}`} pageId={page.id} />}
         <ExportMenu key={`e-${page.id}`} pageId={page.id} hasChildren={children.length > 0} isDatabase={isDatabase} />
         {!page.deletedAt && !isBoard && <FavoriteButton key={`f-${page.id}`} pageId={page.id} initial={!!fav} />}
+        {/* Een bord heeft dit menu in zijn eigen titelregel. */}
+        {!page.deletedAt && !isBoard && (
+          <PaginaMenu
+            key={`m-${page.id}`}
+            page={{ id: page.id, title: page.title, kind: page.kind, parentId: page.parentId }}
+            rechten={{ canEdit: editable, canManage: manageable, isFavorite: !!fav }}
+            gedeeld={share?.count ?? 0}
+          />
+        )}
       </header>
 
       <article className={"page" + widthClass + (isBoard ? " page-board" : "")}>
@@ -218,7 +227,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         ) : dbData ? (
           <DatabaseView key={page.id} databaseId={page.id} initial={packBoard(dbData)} me={user.id} />
         ) : (
-          <EditorLoader
+          <PaginaEditor
             key={page.id}
             pageId={page.id}
             initialState={docState}
@@ -229,59 +238,43 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           />
         )}
 
-        <Suspense fallback={null}><Backlinks key={page.id} user={user} pageId={page.id} /></Suspense>
-        {!isDatabase && <Comments key={`c-${page.id}`} pageId={page.id} variant={isRow ? "item" : "page"} />}
-        {!page.deletedAt && <PageOpened pageId={page.id} />}
-        {!page.deletedAt && rowCtx?.schema.board && <OpenItemPlek id={page.id} naam={page.title || t("item.naamloos")} />}
+        {/* Onder de tekst: in beeld zodra de editor staat, zodat er niets verspringt (PB-1, globals.css). */}
+        <div className="na-editor">
+          <Suspense fallback={null}><Backlinks key={page.id} user={user} pageId={page.id} /></Suspense>
+          {!isDatabase && <Comments key={`c-${page.id}`} pageId={page.id} variant={isRow ? "item" : "page"} />}
+          {!page.deletedAt && <PageOpened pageId={page.id} />}
+          {!page.deletedAt && rowCtx?.schema.board && <OpenItemPlek id={page.id} naam={page.title || t("item.naamloos")} />}
 
-        {children.length > 0 && !isDatabase && (
-          <section className="subpages" aria-label="Subpagina's">
-            {children.map((c) => (
-              <WorkspaceLink key={c.id} board={c.board} editor={c.kind !== "database"} href={`/p/${c.id}`}>
-                {c.board ? <Kanban className="icon" aria-hidden /> : c.kind === "database" ? <Table2 className="icon" aria-hidden /> : <FileText className="icon" aria-hidden />}
-                {c.title || t("item.naamloos")}
-              </WorkspaceLink>
-            ))}
-          </section>
-        )}
+          {children.length > 0 && !isDatabase && <Subpaginas key={`sp-${page.id}`} pageId={page.id} paginas={children} inTekst={docMeta?.borden ?? []} />}
 
-        {editable && isEmptyPage && (
-          <div className="row page-add">
-            <NewPageButton parentId={page.id} className="btn ghost small"><FilePlus2 aria-hidden /> Subpagina</NewPageButton>
-            <form action={newPageFromTemplate} className="row">
-              <input type="hidden" name="parentId" value={page.id} />
-              <select name="template" aria-label="Sjabloon" id="page-template">
-                {PAGE_TEMPLATES.map((t) => <option key={t} value={t}>{PAGE_TEMPLATE_LABELS[t]}</option>)}
-              </select>
-              <SubmitButton className="btn ghost small"><LayoutTemplate aria-hidden /> Uit sjabloon</SubmitButton>
-            </form>
-            {/* V6: één knop voor een bord; een tabel met eigen kolommen is het sjabloon "Leeg bord". */}
-            <form action={newDatabase} className="row">
-              <input type="hidden" name="parentId" value={page.id} />
-              <select name="template" aria-label="Soort bord" id="db-template" defaultValue="bord">
-                {DB_TEMPLATES.map((t) => <option key={t} value={t}>{DB_TEMPLATE_LABELS[t]}</option>)}
-              </select>
-              <SubmitButton className="btn ghost small"><Kanban aria-hidden /> Bord</SubmitButton>
-            </form>
-          </div>
-        )}
+          {editable && isEmptyPage && (
+            <div className="row page-add">
+              <NewPageButton parentId={page.id} className="btn ghost small"><FilePlus2 aria-hidden /> Subpagina</NewPageButton>
+              <form action={newPageFromTemplate} className="row">
+                <input type="hidden" name="parentId" value={page.id} />
+                <select name="template" aria-label="Sjabloon" id="page-template">
+                  {PAGE_TEMPLATES.map((t) => <option key={t} value={t}>{PAGE_TEMPLATE_LABELS[t]}</option>)}
+                </select>
+                <SubmitButton className="btn ghost small"><LayoutTemplate aria-hidden /> Uit sjabloon</SubmitButton>
+              </form>
+              {/* V6: één knop voor een bord; een tabel met eigen kolommen is het sjabloon "Leeg bord". */}
+              <form action={newDatabase} className="row">
+                <input type="hidden" name="parentId" value={page.id} />
+                <select name="template" aria-label="Soort bord" id="db-template" defaultValue="bord">
+                  {DB_TEMPLATES.map((t) => <option key={t} value={t}>{DB_TEMPLATE_LABELS[t]}</option>)}
+                </select>
+                <SubmitButton className="btn ghost small"><Kanban aria-hidden /> Bord</SubmitButton>
+              </form>
+            </div>
+          )}
 
-        {isRow && editable && rowCtx && (
-          <div className="row page-add">
-            <SaveAsTemplate rowId={page.id} title={page.title} />
-            {rowCtx.schema.properties.some((p) => p.type === "timeTracking") && <LogTime rowId={page.id} />}
-          </div>
-        )}
-
-        {manageable && !page.deletedAt && !isBoard && (
-          <div className="page-actions">
-            <PageSharePanel key={page.id} pageId={page.id} count={share?.count ?? 0} />
-
-            {!isRow && <MovePanel pageId={page.id} title={page.title} />}
-
-            <TrashPageButton pageId={page.id} title={page.title} formClassName="danger-zone" className="btn danger small"><Trash2 aria-hidden /> {t("ongedaan2.pagina.naarPrullenbak")}</TrashPageButton>
-          </div>
-        )}
+          {isRow && editable && rowCtx && (
+            <div className="row page-add">
+              <SaveAsTemplate rowId={page.id} title={page.title} />
+              {rowCtx.schema.properties.some((p) => p.type === "timeTracking") && <LogTime rowId={page.id} />}
+            </div>
+          )}
+        </div>
       </article>
     </>
   );
