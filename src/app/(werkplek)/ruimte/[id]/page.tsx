@@ -15,6 +15,7 @@ import { startpakketVan } from "@/lib/startpakket";
 import { openVerzoeken } from "@/lib/team-verzoek";
 import { DeadlineMail } from "./DeadlineMail";
 import { ApiAccess } from "./ApiAccess";
+import { WorkspaceLink } from "@/components/Preload";
 import { t } from "@/lib/teksten";
 import { daysBeforeLabel } from "@/lib/digest-model";
 import { teamOverview } from "@/lib/team-overview";
@@ -57,7 +58,8 @@ export default async function SpacePage({ params }: { params: Promise<{ id: stri
     <>
     <header className="topbar">
       <nav className="crumbs" aria-label={t("teampagina.kruimelpad")}>
-        <span className="root">{t("teampagina.teams")}</span>
+        {/* Borden is het overzicht van al je teams, met de borden per team. */}
+        <WorkspaceLink href="/borden">{t("teampagina.teams")}</WorkspaceLink>
         <span>
           <ChevronRight className="sep" aria-hidden />
           <span className="here" aria-current="page">{space.name}</span>

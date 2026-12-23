@@ -1096,7 +1096,8 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
     display: none; position: fixed; inset: 52px 0 0 0; z-index: 40; height: auto; border-right: 0;
     padding: 12px 14px 20px; font-size: 15px; box-shadow: var(--shadow-lg);
   }
-  .sidebar > .brand { display: none; }
+  /* Logo en belletje staan al in de balk erboven, die in beeld blijft als het menu open is (NAV-16). */
+  .sidebar > .brand-row { display: none; }
   body[data-nav-open] { overflow: hidden; }
   body[data-nav-open] .sidebar { display: flex; animation: pop-in var(--response-fast) var(--ease-spring); }
   .side-link, .tree-row { min-height: 40px; }
