@@ -126,6 +126,12 @@ function dagEnMaand(vandaag: string, d: number, mo: number, year?: number): stri
   return d <= laatsteVanMaand(y, mo) ? day : null;
 }
 
+/** Met een jaar erbij kan de dag al geweest zijn ("factuur 3 maart 2025"): dat is een naam, geen deadline. */
+function metJaar(vandaag: string, d: number, mo: number, jaar?: string): string | null {
+  const x = dagEnMaand(vandaag, d, mo, jaar ? Number(jaar) : undefined);
+  return x && x >= vandaag ? x : null;
+}
+
 function plusMaanden(day: string, n: number): string {
   const [y, m, d] = day.split("-").map(Number) as [number, number, number];
   const total = y * 12 + m - 1 + n;
@@ -149,24 +155,33 @@ interface Om {
   na: string;
   /** Alleen bij een tijd: staat er direct voor of na een herkende dag of herhaling? */
   naastDag: boolean;
+  /** De dag staat er direct voor: "morgen 9.30". */
+  naDag: boolean;
 }
 /** Groep 1 is altijd het begin van de regel of een spatie. */
 type Regels<T> = [RegExp, (m: RegExpMatchArray, om: Om) => T | null][];
 
-const EIND = "(?=\\s|$)";
+/** Een komma, punt of uitroepteken achter een datum hoort erbij ("morgen, dan bellen"); een vraagteken blijft een vraag. */
+const EIND = "[,;.!]?(?=\\s|$)";
 const re = (bron: string) => new RegExp(`(^|\\s)${bron}${EIND}`, "gi");
 /** "op vrijdag", "voor vrijdag", "uiterlijk vrijdag": het voorzetsel hoort bij de datum en blijft niet in de titel hangen. */
-const VOOR = "(?:(?:uiterlijk\\s+op|uiterlijk|op|voor|vóór|tegen|vanaf)\\s+)?";
+const VOOR = "(?:(?:uiterlijk\\s+op|uiterlijk|op|voor|vóór|tegen|vanaf|rond)\\s+)?";
 
 /** "maandag t/m woensdag" of "tot vrijdag" is een periode, geen dag: die blijft tekst. */
 const isPeriode = (om: Om) => /^(t\/m|tm|tot|en met|[-–])(\s|$)/.test(om.na) || /(^|\s)(t\/m|tm|tot|en met)$/.test(om.voor);
 /** "Notulen van vrijdag" gaat over een dag die er al was, of zegt van wie iets is. */
-const isVan = (om: Om) => /(^|\s)(van|vorige|afgelopen|elke|iedere)$/.test(om.voor);
-const dag = (fn: (m: RegExpMatchArray, om: Om) => string | null) => (m: RegExpMatchArray, om: Om) => (isPeriode(om) || isVan(om) ? null : fn(m, om));
+const isVan = (om: Om) => /(^|\s)(van|naar|vorige|afgelopen|elke|iedere|eerste|tweede|derde|vierde|laatste|goede|witte)$/.test(om.voor);
+/** "maandag, dinsdag en woensdag" en "vrijdag of maandag": meer dagen, dus geen enkele is de deadline. */
+const LOSSE_DAG = `(?:vandaag|morgen|overmorgen|${DAGEN}|${DAGEN_KORT})`;
+const NOG_EEN_DAG = new RegExp(`^(?:(?:en|of|\\/|,)\\s*)?${LOSSE_DAG}(?:[\\s,.]|$)`);
+const AL_EEN_DAG = new RegExp(`(?:^|\\s)${LOSSE_DAG}(?:\\s*,|\\s+(?:en|of))$`);
+const isRij = (m: RegExpMatchArray, om: Om) => (/^(en|of)\s/.test(om.na) || /,$/.test(m[0]) ? NOG_EEN_DAG.test(om.na) : false) || AL_EEN_DAG.test(om.voor);
+const dag = (fn: (m: RegExpMatchArray, om: Om) => string | null) => (m: RegExpMatchArray, om: Om) => (isPeriode(om) || isVan(om) || isRij(m, om) ? null : fn(m, om));
 
 /** "1-1 met Sven", "3-2 gewonnen", "2-3 opties", "24/7", "3/4 van de dozen": cijfers die op een datum lijken. */
 function lijktDatum(d: number, mo: number, streep: boolean, om: Om): boolean {
-  if (/^\d/.test(om.na)) return false;
+  // "24-12 10:00" is een dag met een tijd; een ander getal erachter hoort bij iets anders.
+  if (/^\d/.test(om.na) && !/^\d{1,2}([:.]\d{2}|\s?(u|uur))(\s|$)/.test(om.na)) return false;
   if (streep) {
     if (/^(gewonnen|verloren|gelijk|gelijkspel|winst|verlies|voor|achter|voorsprong|achterstand)(\s|$)/.test(om.na)) return false;
     if (/(^|\s)(stand|score|uitslag)( is| van)?$/.test(om.voor)) return false;
@@ -180,9 +195,9 @@ function lijktDatum(d: number, mo: number, streep: boolean, om: Om): boolean {
 }
 
 const DAG_REGELS: Regels<string> = [
-  [re(`(?:aan\\s+het\\s+)?einde?\\s+(?:van\\s+)?(?:de|deze|vd)\\s+week`), (_m, om) => eindVanDeWeek(om.vandaag)],
+  [re(`(?:aan\\s+het\\s+)?einde?\\s+(?:van\\s+)?(?:(?:de|deze|vd)\\s+)?week`), (_m, om) => eindVanDeWeek(om.vandaag)],
   [re(`(?:aan\\s+het\\s+)?einde?\\s+(?:van\\s+)?volgende\\s+week`), (_m, om) => addDays(volgendeMaandag(om.vandaag), 4)],
-  [re(`(?:aan\\s+het\\s+)?einde?\\s+(?:van\\s+)?(?:de|deze|vd)\\s+maand`), (_m, om) => {
+  [re(`(?:aan\\s+het\\s+)?einde?\\s+(?:van\\s+)?(?:(?:de|deze|vd)\\s+)?maand`), (_m, om) => {
     const [y, m] = om.vandaag.split("-").map(Number) as [number, number];
     return `${y}-${pad(m)}-${pad(laatsteVanMaand(y, m))}`;
   }],
@@ -196,20 +211,25 @@ const DAG_REGELS: Regels<string> = [
   }],
   [re(`${VOOR}volgende\\s+week\\s+(${DAGEN})`), dag((m, om) => addDays(volgendeMaandag(om.vandaag), (WEEKDAG[m[2]!.toLowerCase()]! + 6) % 7))],
   [re(`${VOOR}(${DAGEN})\\s+volgende\\s+week`), dag((m, om) => addDays(volgendeMaandag(om.vandaag), (WEEKDAG[m[2]!.toLowerCase()]! + 6) % 7))],
+  // "vanmiddag" en "morgenochtend": het dagdeel zegt de dag, een tijd erachter het uur.
+  [re(`van(?:ochtend|morgen|middag|avond)`), dag((_m, om) => om.vandaag)],
+  [re(`${VOOR}overmorgen(?:ochtend|middag|avond)`), dag((_m, om) => addDays(om.vandaag, 2))],
+  [re(`${VOOR}morgen(?:ochtend|middag|avond|vroeg)`), dag((_m, om) => addDays(om.vandaag, 1))],
   [re(`${VOOR}vandaag`), dag((_m, om) => (/^de dag(\s|$)/.test(om.na) ? null : om.vandaag))],
   [re(`${VOOR}overmorgen`), dag((_m, om) => addDays(om.vandaag, 2))],
   [re(`${VOOR}morgen`), dag((_m, om) => (/(^|\s)goede$/.test(om.voor) ? null : addDays(om.vandaag, 1)))],
   [re(`(?:begin\\s+(?:van\\s+)?)?${VOOR}volgende\\s+week`), dag((_m, om) => volgendeMaandag(om.vandaag))],
   // Een weekdag voluit; kort ("vr") alleen na "op", want "do", "ma" en "za" zijn ook gewone woorden ("to do", "bel ma").
-  [re(`(?:${VOOR}(?:(?:aanstaande|aankomende|komende|deze)\\s+)?(${DAGEN})|op\\s+(${DAGEN_KORT}))`), dag((m, om) => {
+  [re(`(?:${VOOR}(?:(?:aanstaande|aankomende|komende|deze)\\s+)?(${DAGEN})(?:ochtend|morgen|middag|avond)?(?:\\s+(?:aanstaande|a\\.s\\.))?|op\\s+(${DAGEN_KORT}))`), dag((m, om) => {
     const woord = (m[2] ?? m[3])!.toLowerCase();
     if (woord === "zo" && /^(een|snel|veel|goed|min|kort|lang|hoog|laag)(\s|$)/.test(om.na)) return null;
     return addDays(om.vandaag, ((WEEKDAG[woord]! - weekdagVan(om.vandaag) + 7) % 7) || 7);
   })],
   [re(`${VOOR}(\\d{1,2})\\s+(${Object.keys(MAAND).sort((a, b) => b.length - a.length).join("|")})\\.?(?:\\s+(20\\d{2}))?`), dag((m, om) =>
-    dagEnMaand(om.vandaag, Number(m[2]), MAAND[m[3]!.toLowerCase()]!, m[4] ? Number(m[4]) : undefined))],
-  [re(`${VOOR}(\\d{1,2})([-/])(\\d{1,2})`), dag((m, om) => {
+    metJaar(om.vandaag, Number(m[2]), MAAND[m[3]!.toLowerCase()]!, m[4]))],
+  [re(`${VOOR}(\\d{1,2})([-/])(\\d{1,2})(?:\\3(20\\d{2}))?`), dag((m, om) => {
     const d = Number(m[2]), mo = Number(m[4]);
+    if (m[5]) return metJaar(om.vandaag, d, mo, m[5]);
     return lijktDatum(d, mo, m[3] === "-", om) ? dagEnMaand(om.vandaag, d, mo) : null;
   })],
 ];
@@ -236,6 +256,12 @@ const HERHAAL_REGELS: Regels<Herhaald> = [
     return { regel: { freq: "weekly", interval: 1, days: [d] }, dag: eersteDag(om.vandaag, d) };
   }],
   [re("(?:elke week|wekelijks)"), (_m, om) => ({ regel: { freq: "weekly", interval: 1 }, dag: om.vandaag })],
+  [re("elke maand op de (\\d{1,2})(?:e|ste|de)?"), (m, om) => {
+    const d = Number(m[2]);
+    if (d < 1 || d > 28) return null;
+    const deze = `${om.vandaag.slice(0, 8)}${pad(d)}`;
+    return { regel: { freq: "monthly", interval: 1 }, dag: deze >= om.vandaag ? deze : plusMaanden(deze, 1) };
+  }],
   [re("(?:elke maand|maandelijks)"), (_m, om) => ({ regel: { freq: "monthly", interval: 1 }, dag: om.vandaag })],
   [re("(?:elk jaar|jaarlijks)"), (_m, om) => ({ regel: { freq: "yearly", interval: 1 }, dag: om.vandaag })],
 ];
@@ -261,6 +287,8 @@ const TIJD_REGELS: Regels<string> = [
   }],
   [re(`(?:(om|rond|vanaf)\\s+(\\d{1,2})\\.(\\d{2})(?:\\s*(?:uur|u))?|(\\d{1,2})\\.(\\d{2})\\s*(?:uur|u))${DAGDEEL}`), (m, om) =>
     geenTijdstip(om) ? null : klok(Number(m[3] ?? m[5]), Number(m[4] ?? m[6]), m[7])],
+  // "morgen 9.30": achter een dag, en alleen op vijf minuten, want 12.95 is een prijs.
+  [re(`(\\d{1,2})\\.(\\d[05])`), (m, om) => (geenTijdstip(om) || !om.naDag ? null : klok(Number(m[2]), Number(m[3])))],
   [re(`(?:om|rond|vanaf|tegen|voor|vóór)\\s+(\\d{1,2})\\s*(?:uur|u)${DAGDEEL}`), (m, om) => (geenTijdstip(om) ? null : klok(Number(m[2]), 0, m[3], true))],
   [re(`om\\s+half\\s+(${GETAL})${DAGDEEL}`), (m, om) => {
     const n = getal(m[2]!);
@@ -376,6 +404,7 @@ export function parseLine(tekst: string, plek: Plek, opties: Opties = {}): Regel
           vandaag: plek.vandaag,
           voor: tekst.slice(0, begin).trim().toLowerCase(),
           na: tekst.slice(eind).trim().toLowerCase(),
+          naDag: wanneer.some((s) => s.eind <= begin && !tekst.slice(s.eind, begin).trim()),
           naastDag: wanneer.some((s) => (s.eind <= begin ? !tekst.slice(s.eind, begin).trim() : !tekst.slice(eind, s.begin).trim())),
         });
         if (x === null) continue;
