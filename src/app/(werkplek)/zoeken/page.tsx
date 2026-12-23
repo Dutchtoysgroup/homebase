@@ -60,7 +60,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                   {h.title || "Naamloos"}
                   {info[h.id] && <span className="palette-type">{t(`palet.soort.${info[h.id].type}`)}</span>}
                 </span>
-                <span className="muted hit-meta">{h.spaceName}</span>
+                <span className="muted hit-meta">{h.boardTitle ? `${h.boardTitle} · ${h.spaceName}` : h.spaceName}</span>
                 {/* snippet is in src/lib/search.ts ge-escaped; alleen <b> komt erdoor */}
                 {h.snippet && <span className="hit-snippet" dangerouslySetInnerHTML={{ __html: h.snippet }} />}
               </span>

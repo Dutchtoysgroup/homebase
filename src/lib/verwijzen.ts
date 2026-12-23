@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
 import { AccessError, batchPageAccess, breadcrumbPages, createPage, getPageAccess, getSidebar, getSpaceAccess, recentPages, type CurrentUser } from "./access";
@@ -15,6 +15,19 @@ import { bestaatAl, type VerwijsMenu, type VerwijzingKaart } from "./verwijzen-m
  * een verwijzing. Alles loopt via de gewone rechtencontrole; wat je niet mag openen, bestaat hier niet.
  */
 
+/** Hoeveel er zonder zoekwoord in elk kopje van het menu staat. */
+const PER_KOP = 6;
+
+/** Wat er verder in de ruimte van deze pagina staat, laatst bijgewerkt eerst. De rechten controleert `verwijsMenu`. */
+async function uitDezeRuimte(user: CurrentUser, pageId: string) {
+  const { space } = await getPageAccess(user, pageId);
+  const rows = await db.select({ id: pages.id, title: pages.title, kind: pages.kind }).from(pages)
+    .where(and(eq(pages.spaceId, space.id), ne(pages.kind, "row"), isNull(pages.deletedAt), isNull(pages.archivedAt)))
+    .orderBy(desc(pages.updatedAt)).limit(40);
+  const spaceName = space.kind === "team" ? space.name : t("verwijzen.prive");
+  return rows.map((r) => ({ ...r, spaceName }));
+}
+
 /** Waar een nieuwe pagina komt: in de ruimte van deze pagina, als je daar mag schrijven. Anders niet aanbieden. */
 async function nieuwePlek(user: CurrentUser, pageId: string) {
   const { space, viaSpace } = await getPageAccess(user, pageId);
@@ -25,17 +38,21 @@ async function nieuwePlek(user: CurrentUser, pageId: string) {
 
 export async function verwijsMenu(user: CurrentUser, query: string, pageId: string, opts: { anyone?: boolean } = {}): Promise<VerwijsMenu> {
   const q = query.trim();
-  const [{ pages: gevonden, people, teams }, recent, plek] = await Promise.all([
+  const [{ pages: gevonden, people, teams }, recent, ruimte, plek] = await Promise.all([
     mentionTargets(user, q, pageId, opts),
     q ? [] : getSidebar(user).then((s) => recentPages(s, 12)),
+    q ? [] : uitDezeRuimte(user, pageId),
     q ? nieuwePlek(user, pageId) : null,
   ]);
   // Je eigen Notities en To Do zijn lijsten van jou alleen: daar verwijs je niet naar, wel naar wat erin staat.
-  const eigen = new Set<string | null>(recent.length ? Object.values(await personalDatabases(user)) : []);
-  const mag = recent.length ? await batchPageAccess(user, recent.map((r) => r.id)) : new Map();
+  const eigen = new Set<string | null>(!q ? Object.values(await personalDatabases(user)) : []);
+  const mag = !q ? await batchPageAccess(user, [...recent, ...ruimte].map((r) => r.id)) : new Map();
+  const kan = (r: { id: string; title: string }) => r.id !== pageId && !eigen.has(r.id) && mag.has(r.id) && Boolean(r.title.trim());
+  const laatst = recent.filter(kan).slice(0, PER_KOP);
   const andere = gevonden.filter((p) => p.id !== pageId);
   return {
-    recent: recent.filter((r) => r.id !== pageId && !eigen.has(r.id) && mag.has(r.id) && r.title.trim()).slice(0, 6).map((r) => ({ id: r.id, title: r.title, spaceName: r.spaceName, kind: r.kind })),
+    recent: laatst.map((r) => ({ id: r.id, title: r.title, spaceName: r.spaceName, kind: r.kind })),
+    ruimte: ruimte.filter((r) => kan(r) && !laatst.some((l) => l.id === r.id)).slice(0, PER_KOP),
     pages: andere,
     people,
     teams,

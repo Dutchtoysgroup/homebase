@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { createPage, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createPage, ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { addSubitem, createDatabase, createRow, getDatabase, updateRow } from "@/lib/databases";
 import { addNote, quickAddTask } from "@/lib/notes";
 import { describeHits, searchPages } from "@/lib/search";
@@ -41,5 +41,21 @@ describe("soort en status van zoekresultaten", () => {
     expect(info[sub.id]).toMatchObject({ type: "subitem" });
     expect(info[(todo as { id: string }).id]?.type).toBe("todo");
     expect(info[note.id]).toMatchObject({ type: "note", status: null });
+
+    // Bij een item staat het bord erbij (NAV-14); een notitie, to-do of pagina staat op geen bord.
+    const bordVan = Object.fromEntries(hits.map((h) => [h.id, h.boardTitle]));
+    expect(bordVan).toMatchObject({ [item.id]: `Bord ${word}`, [sub.id]: `Bord ${word}`, [page.id]: null, [board]: null, [note.id]: null });
+  });
+
+  it("noemt het bord niet bij een item dat los met je gedeeld is", async () => {
+    const word = `okapi${stamp}`;
+    const b = await upsertUserFromLogin({ entraOid: null, email: `zs-bob-${stamp}@test.local`, name: "Bob" });
+    const bob: CurrentUser = { id: b.id, isAdmin: false, active: true, name: b.name, email: b.email };
+    const board = (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Geheim project", template: "bord" })).id;
+    const item = await createRow(ann, board, { title: `Item ${word}` });
+    await sharePage(ann, item.id, bob.id, "read");
+    expect(await searchPages(bob, word)).toMatchObject([{ id: item.id, boardTitle: null }]);
+    await sharePage(ann, board, bob.id, "read");
+    expect(await searchPages(bob, word)).toMatchObject([{ id: item.id, boardTitle: "Geheim project" }]);
   });
 });

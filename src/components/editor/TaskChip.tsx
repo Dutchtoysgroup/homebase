@@ -6,6 +6,8 @@ import { Check } from "lucide-react";
 import { setTaskDone } from "@/app/actions";
 import { getTaskChip, publishTaskChip, requestTaskChip, subscribeTaskChip } from "./task-chips";
 import { Chip, formatDay } from "@/components/database/cells";
+import { showToast } from "@/components/Toast";
+import { t } from "@/lib/teksten";
 import type { Option } from "@/lib/db-model";
 
 /**
@@ -45,8 +47,8 @@ export function TaskChip({ targetId, label }: { targetId: string; label: string 
     if (!info || info.missing || !info.editable || busy) return;
     setBusy(true);
     publishTaskChip({ ...info, done: !done });
-    const r = await setTaskDone(targetId, !done).catch(() => ({ ok: false as const, error: "Het lukte niet. Probeer het opnieuw." }));
-    if (!r.ok) window.alert(r.error);
+    const r = await setTaskDone(targetId, !done).catch(() => ({ ok: false as const, error: t("actie2.afvinkenFout") }));
+    if (!r.ok) showToast(r.error, { error: true });
     requestTaskChip(targetId);
     setBusy(false);
   };

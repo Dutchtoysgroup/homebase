@@ -4380,7 +4380,10 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .actie-regel button:hover, .actie-regel button[aria-expanded="true"] { background: var(--hover); color: var(--foreground); }
 .actie-regel svg { width: 14px; height: 14px; flex: none; }
 .actie-regel .actie-plek { padding: 0 4px; border-left: 1px solid var(--hairline); border-radius: 0 6px 6px 0; }
+.actie-regel .actie-doel { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
 .actie-regel kbd { font-size: 10.5px; line-height: 1; padding: 3px 5px; box-shadow: none; }
+/* De sneltoetsen in het menu achter / (CTRL ALT 1): op een telefoon heb je er niets aan. */
+@media (hover: none) { .bn-suggestion-menu .bn-mt-suggestion-menu-item-section[data-position="right"] { display: none; } }
 @media (hover: none) { .actie-regel { height: 34px; } .actie-regel kbd { display: none; } .actie-regel .actie-plek { padding: 0 9px; } }
 /* "+ item toevoegen" op een bord (besluit 30): de chips staan achter je tekst, over het veld heen; de rij blijft even hoog. */
 .mb-add-wrap { position: relative; }

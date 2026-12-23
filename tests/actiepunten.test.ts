@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createPage, ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
 import { createDatabase, createRow, deleteRow, getDatabase } from "@/lib/databases";
 import { setBoardRule } from "@/lib/boards";
-import { boardTargets, convertActionItems, createActionItem, taskChips } from "@/lib/action-items";
+import { boardTargets, bordDoel, voorgesteldBord, convertActionItems, createActionItem, taskChips } from "@/lib/action-items";
 import { readContent, writeContent } from "@/lib/api/content";
 import { runTool } from "@/lib/api/tools";
 import { completeNote } from "@/lib/notes";
@@ -131,5 +131,37 @@ describe("alle open vinkjes in één keer", () => {
     await writeContent(ik, page, { mode: "replace", markdown: "- [ ] Mail sturen\n- [x] Klaar" });
     const r = (await runTool(ik, "convert_action_items", { pageId: page })) as { created: { title: string }[] };
     expect(r.created.map((c) => c.title)).toEqual(["Mail sturen"]);
+  });
+});
+
+describe("het bord dat we bij een regel voorstellen (besluit 43)", () => {
+  it("eerst het bord op de pagina, dan het laatst gebruikte uit dezelfde ruimte, met de groep waar het item landt", async () => {
+    const ander = (await createDatabase(ik, { spaceId }, { title: "Ander bord", template: "bord" })).id;
+    const op = await voorgesteldBord(ik, notitie, [bord], ander);
+    expect(op).toMatchObject({ id: bord, title: `Campagnes ${stamp}` });
+    expect((await voorgesteldBord(ik, notitie, [], ander))?.id).toBe(ander);
+    expect((await voorgesteldBord(ik, notitie, [], null))?.id).toBeTruthy();
+    // De groep in het chipje is de groep waar het item echt komt.
+    const r = await createActionItem(ik, notitie, { text: "Folder nakijken", pages: [bord] });
+    const { schema, rows } = await getDatabase(ik, bord);
+    const groep = schema.properties.find((p) => p.id === schema.board!.groupProperty)!;
+    expect(groep.options!.find((o) => o.id === rows.find((x) => x.id === r.id)!.props[groep.id])!.name).toBe(op!.groep);
+    // Op de pagina van een item: het bord waar het op staat.
+    expect((await voorgesteldBord(ik, r.id, [], ander))?.id).toBe(bord);
+  });
+
+  it("nooit een bord waar je niets op mag zetten, of een bord uit een andere ruimte", async () => {
+    const eigen = (await ensurePrivateSpace(collega)).id;
+    const vanCollega = (await createPage(collega, { spaceId: eigen, title: "Van collega" })).id;
+    expect(await voorgesteldBord(collega, vanCollega, [], bord)).toBeNull();
+    const dicht = (await createDatabase(ik, { spaceId }, { title: "Dicht", template: "bord" })).id;
+    expect(await bordDoel(collega, [dicht])).toBeNull();
+    await sharePage(ik, dicht, collega.id, "read");
+    expect(await bordDoel(collega, [dicht])).toBeNull();
+    // Een tabel zonder groepen stellen we niet voor, maar noemen mag.
+    const tabel = (await createDatabase(ik, { spaceId }, { title: "Tabel", template: "notities" })).id;
+    expect(await bordDoel(ik, [tabel])).toBeNull();
+    expect(await bordDoel(ik, [tabel], true)).toEqual({ id: tabel, title: "Tabel", groep: null });
+    await expect(voorgesteldBord(collega, notitie, [], null)).rejects.toThrow();
   });
 });

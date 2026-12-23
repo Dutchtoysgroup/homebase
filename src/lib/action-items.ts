@@ -168,6 +168,55 @@ export async function boardTargets(user: CurrentUser, query: string): Promise<{ 
     .map(c => ({ id: c.id, title: c.title || "Naamloos", isBoard: Boolean(c.isBoard) }));
 }
 
+/** Waar een item uit een regel landt: het bord en de groep, voor het chipje bij de regel (besluit 43). */
+export interface ActieDoel {
+  id: string;
+  title: string;
+  groep: string | null;
+}
+
+/**
+ * Van deze borden het eerste waar jij een item op mag zetten, met de groep waar createRow het dan in zet. `ookTabel`: ook een
+ * tabel zonder groepen telt, want die mag je met # in de regel noemen.
+ */
+export async function bordDoel(user: CurrentUser, ids: string[], ookTabel = false): Promise<ActieDoel | null> {
+  if (!ids.length) return null;
+  const [rows, levels] = await Promise.all([
+    db.select({ id: pages.id, title: pages.title, schema: pages.dbSchema }).from(pages)
+      .where(and(inArray(pages.id, ids), eq(pages.kind, "database"), isNull(pages.deletedAt), isNull(pages.archivedAt))),
+    batchPageAccess(user, ids),
+  ]);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const id of ids) {
+    const r = byId.get(id);
+    const level = levels.get(id);
+    const parsed = dbSchemaSchema.safeParse(r?.schema);
+    if (!r || !level || !can.edit(level) || !parsed.success || !(parsed.data.board || ookTabel)) continue;
+    if (!parsed.data.board) return { id, title: r.title || "Naamloos", groep: null };
+    const perms = resolveBoardPerms(await loadBoardRules(id), user.id, can.manage(level));
+    const groepen = parsed.data.properties.find((p) => p.id === parsed.data.board!.groupProperty)?.options ?? [];
+    const groep = groepen.find((o) => !perms.readOnlyGroups.has(o.id));
+    if (groepen.length && !groep) continue; // elke groep is voor jou op slot
+    return { id, title: r.title || "Naamloos", groep: groep?.name ?? null };
+  }
+  return null;
+}
+
+/**
+ * Het bord dat we voorstellen bij een regel op deze pagina (besluit 43): het bord dat op de pagina staat (of waar dit item
+ * zelf op staat), anders het bord uit dezelfde ruimte dat je het laatst gebruikte.
+ */
+export async function voorgesteldBord(user: CurrentUser, pageId: string, opPagina: string[], laatste: string | null = null): Promise<ActieDoel | null> {
+  const { page, space } = await getPageAccess(user, pageId);
+  const hier = await bordDoel(user, [...new Set([...opPagina, ...(page.kind === "row" && page.parentId ? [page.parentId] : [])])]);
+  if (hier) return hier;
+  const inRuimte = await db.select({ id: pages.id }).from(pages)
+    .where(and(eq(pages.spaceId, space.id), eq(pages.kind, "database"), isNull(pages.deletedAt), isNull(pages.archivedAt), sql`(${pages.dbSchema} -> 'board') IS NOT NULL`))
+    .orderBy(sql`${pages.updatedAt} DESC`).limit(20);
+  const ids = inRuimte.map((r) => r.id);
+  return bordDoel(user, laatste && ids.includes(laatste) ? [laatste, ...ids.filter((x) => x !== laatste)] : ids);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Alles in één keer (ook voor de API en de MCP): open vinkjes in de tekst van een pagina omzetten
 // ---------------------------------------------------------------------------------------------

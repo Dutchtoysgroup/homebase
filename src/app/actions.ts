@@ -534,6 +534,14 @@ export async function findBoardTargets(query: string) {
   return (await import("@/lib/action-items")).boardTargets(user, z.string().max(100).parse(query));
 }
 
+/** Het chipje bij een regel (besluit 43): het bord dat we voorstellen, of met `genoemd` het bord dat in de regel staat. */
+export async function actieDoelAction(sourcePageId: string, opts: { genoemd?: string[]; opPagina?: string[]; laatste?: string | null }) {
+  const user = await requireUser();
+  const o = z.object({ genoemd: z.array(id).max(20).optional(), opPagina: z.array(id).max(50).optional(), laatste: id.nullish() }).parse(opts);
+  const m = await import("@/lib/action-items");
+  return o.genoemd ? m.bordDoel(user, o.genoemd, true) : m.voorgesteldBord(user, id.parse(sourcePageId), o.opPagina ?? [], o.laatste ?? null);
+}
+
 /** Het vinkje in een chip: afvinken (een herhalende taak schuift door) of weer openzetten. */
 export async function setTaskDone(pageId: string, done: boolean) {
   const user = await requireUser();
@@ -1720,7 +1728,7 @@ export async function quickSearch(query: string) {
   const user = await requireUser();
   const hits = await searchPages(user, z.string().max(200).parse(query), 8, { snippets: false });
   const info = await (await import("@/lib/search")).describeHits(user, hits);
-  return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.spaceName, type: info[h.id]?.type ?? "page", status: info[h.id]?.status ?? null, href: info[h.id]?.href ?? `/p/${h.id}` }));
+  return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.boardTitle ?? h.spaceName, type: info[h.id]?.type ?? "page", status: info[h.id]?.status ?? null, href: info[h.id]?.href ?? `/p/${h.id}` }));
 }
 
 /** Ctrl+K: een notitie maken met alleen een titel (in Postvak In). */
