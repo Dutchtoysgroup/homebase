@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { getItemPanel } from "@/app/actions";
 import { t } from "@/lib/teksten";
 import { announceNotificationsRead } from "@/lib/notification-events";
+import { openInAdres, sluitInAdres } from "@/lib/item-stap";
 import { isTempId } from "@/lib/optimistisch";
 import { prepareEditor } from "./Preload";
 import { Bone, SkeletonLines } from "./Skeletons";
@@ -33,15 +34,11 @@ export function openItem(id: string, updates = false) {
   url.searchParams.set("item", id);
   if (updates) url.searchParams.set("tab", "updates");
   else url.searchParams.delete("tab");
-  if (url.href !== window.location.href) window.history.pushState(null, "", url);
+  if (url.href !== window.location.href) openInAdres(url);
 }
 
-export function closeItem() {
-  const url = new URL(window.location.href);
-  url.searchParams.delete("item");
-  url.searchParams.delete("tab");
-  window.history.replaceState(null, "", url);
-}
+/** Sluiten is een stap terug als het paneel die zelf zette (MOB-16); zie item-stap.ts. */
+export const closeItem = () => sluitInAdres();
 
 // Een gewone link voor openen in een nieuw tabblad, kopiëren en zonder JS. Geen Next-prefetch van de
 // hele pagina per zichtbare rij. Bij aanwijzen laden we alleen de code van het paneel alvast.
