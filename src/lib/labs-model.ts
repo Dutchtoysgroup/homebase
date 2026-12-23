@@ -22,6 +22,7 @@ export const LABS = {
   "slim-verwijzen": { naam: "labs.slimVerwijzen.naam", uitleg: "labs.slimVerwijzen.uitleg" },
   "bord-venster": { naam: "labs.bordVenster.naam", uitleg: "labs.bordVenster.uitleg" },
   "lijsten-delen": { naam: "labs.lijstenDelen.naam", uitleg: "labs.lijstenDelen.uitleg" },
+  sjablonen: { naam: "labs.sjablonen.naam", uitleg: "labs.sjablonen.uitleg" },
 } as const satisfies Record<string, { naam: TekstKey; uitleg: TekstKey }>;
 
 export type LabFlag = keyof typeof LABS;

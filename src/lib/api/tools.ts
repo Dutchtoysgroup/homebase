@@ -11,6 +11,7 @@ import { NOTITIE_SJABLONEN, notitieUitSjabloon } from "@/lib/notities-model";
 import { LIJST_LEVELS } from "@/lib/lijst-delen-model";
 import { IMPORT_TYPES, type ImportType } from "@/lib/monday-import-model";
 import { CHECKLIST_ITEM_IDS } from "@/lib/board-checklist-model";
+import { labVoor } from "@/lib/labs";
 import { usageEnabled } from "@/lib/usage-model";
 import * as docs from "@/lib/docs";
 import { FeedbackError, feedbackInput, sendFeedback } from "@/lib/feedback";
@@ -18,6 +19,7 @@ import * as spacesLib from "@/lib/spaces";
 import { can } from "@/lib/permissions";
 import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
+import { SJABLOON_IDS, categorieNaam, isSjabloon, sjabloon, sjabloonBlokken, sjabloonTitel, zoekSjablonen } from "@/lib/paginasjablonen";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
 import { capture, captureInput } from "@/lib/capture";
 import * as product from "@/lib/product-check";
@@ -446,24 +448,40 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "create_page",
-    description: "Maak een pagina, met optioneel inhoud in Markdown of uit een sjabloon (notulen, logboek, contentplanning, idee; dat vult zich bij de eerste keer openen in de browser).",
+    description: "Maak een pagina, met optioneel inhoud in Markdown of uit een sjabloon (template; welke er zijn, met hun kopjes: list_page_templates).",
     input: z.object({
       ...target,
       title: z.string().max(300).optional(),
       icon: z.string().max(16).optional().describe("Emoji"),
       markdown: z.string().max(1_000_000).optional(),
-      template: z.enum(PAGE_TEMPLATES).optional(),
+      template: z.enum([...new Set([...PAGE_TEMPLATES, ...SJABLOON_IDS])] as [string, ...string[]]).optional(),
     }),
     write: true,
     run: async (user, i) => {
       if (i.markdown && i.template) throw new AccessError("Kies markdown óf een sjabloon.");
-      const title = i.title ?? (i.template ? PAGE_TEMPLATE_TITLES[i.template]() : undefined);
+      // De vijf oude sjablonen blijven zoals ze zijn; wie Labs › sjablonen heeft, krijgt daarvan de nieuwe versie.
+      const oud = PAGE_TEMPLATES.find((x) => x === i.template);
+      const nieuw = isSjabloon(i.template) && (!oud || (await labVoor(user, "sjablonen"))) ? i.template : null;
+      const title = i.title ?? (nieuw ? sjabloonTitel(nieuw).trim() : oud ? PAGE_TEMPLATE_TITLES[oud]() : undefined);
       const page = await access.createPage(user, { ...(await where(user, i)), title });
-      if (i.icon) await access.setPageIcon(user, page.id, i.icon);
-      if (i.template) await docs.setTemplate(user, page.id, i.template);
+      const icon = i.icon ?? (nieuw ? sjabloon(nieuw).icoon : undefined);
+      if (icon) await access.setPageIcon(user, page.id, icon);
+      if (nieuw) await writeContent(user, page.id, { blocks: sjabloonBlokken(nieuw), mode: "replace" });
+      else if (oud) await docs.setTemplate(user, page.id, oud);
       if (i.markdown) await writeContent(user, page.id, { markdown: i.markdown, mode: "replace" });
       return { id: page.id, title: page.title || "Naamloos", url: `/p/${page.id}` };
     },
+  }),
+  tool({
+    name: "list_page_templates",
+    description: "De paginasjablonen per team (finance, klantenservice, marketing, automatisering, …): waarvoor je ze gebruikt, hoe, en welke kopjes erop staan. Zoeken met query. Aanmaken met create_page en template. Sjablonen met borden: list_hub_templates.",
+    input: z.object({ query: z.string().max(200).optional() }),
+    write: false,
+    run: async (_user, { query }) =>
+      zoekSjablonen(query ?? "").map((id) => {
+        const s = sjabloon(id);
+        return { id, name: s.naam, icon: s.icoon, category: categorieNaam(s.categorie), description: s.kort, guide: s.uitleg, headings: s.secties.map((x) => x.kop) };
+      }),
   }),
   tool({
     name: "update_page",

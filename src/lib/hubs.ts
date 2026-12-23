@@ -61,6 +61,17 @@ async function makeBoard(user: CurrentUser, target: { spaceId?: string; parentId
   return { id: page.id, title, formViewId: form?.id ?? null, formTitle: form?.form?.title ?? null, automations, skipped };
 }
 
+/**
+ * De borden van een hubsjabloon onder een pagina die er al is, met de blokken voor die pagina. De blokken zet de aanroeper
+ * erin: de browser zelf als de pagina daar open staat (dan is het één stap terug), anders `writeContent`.
+ */
+export async function hubOnPage(user: CurrentUser, pageId: string, template: HubTemplateId) {
+  const def = HUB_DEFS[template];
+  const boards = [];
+  for (const b of def.boards) boards.push(await makeBoard(user, { parentId: pageId }, b, b.title));
+  return { boards, blocks: hubPageBlocks(def, boards) };
+}
+
 export async function createHub(user: CurrentUser, input: CreateHubInput): Promise<CreateHubResult> {
   const def = HUB_DEFS[input.template];
   if (!def) throw new AccessError("Dit sjabloon bestaat niet.");
@@ -74,10 +85,9 @@ export async function createHub(user: CurrentUser, input: CreateHubInput): Promi
 
   const page = await createPage(user, { ...target, title: title || def.name });
   await setPageIcon(user, page.id, def.icon);
-  const boards = [];
-  for (const b of def.boards) boards.push(await makeBoard(user, { parentId: page.id }, b, b.title));
+  const { boards, blocks } = await hubOnPage(user, page.id, input.template);
   const { writeContent } = await import("./api/content");
-  await writeContent(user, page.id, { blocks: hubPageBlocks(def, boards), mode: "replace" });
+  await writeContent(user, page.id, { blocks, mode: "replace" });
   return {
     id: page.id,
     title: page.title,
