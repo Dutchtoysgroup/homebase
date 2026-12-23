@@ -6,6 +6,7 @@ import { appSettings, auditLog, pages, pageVersions, users } from "@/db/schema";
 import { AccessError, ensurePrivateSpace, type CurrentUser } from "./access";
 import { nieuwAccount, wijzigNieuw } from "./nieuw-account";
 import { leesRegel, verdeelStappen } from "./startpakket-model";
+import { t } from "./teksten";
 
 /**
  * Startchecklist voor nieuwe collega's. Een nieuw account krijgt de stappen als to-do's met een datum in de eerste
@@ -16,16 +17,16 @@ import { leesRegel, verdeelStappen } from "./startpakket-model";
 
 export const DEFAULT_ONBOARDING = {
   enabled: true,
-  title: "Je eerste weken bij EXIT",
-  intro: "Vink af wat je gedaan hebt. Vragen? Stel ze aan je begeleider of in het team.",
+  title: t("startchecklist.titel"),
+  intro: t("startchecklist.intro"),
   items: [
-    "Kennismaken met je begeleider en je buddy",
-    "Inloggen in Box, Canva en Adobe",
-    "Het personeelshandboek lezen",
-    "Je werkplek in Homebase verkennen: Mijn werk, Borden en Notities",
-    "Je eerste weekplanning maken in Mijn werk",
-    "Een rondleiding door het magazijn en de showroom",
-    "Na een week: terugblik met je begeleider",
+    t("startchecklist.kennismaken"),
+    t("startchecklist.inloggen"),
+    t("startchecklist.handboek"),
+    t("startchecklist.werkplek"),
+    t("startchecklist.weekplanning"),
+    t("startchecklist.magazijn"),
+    t("startchecklist.terugblik"),
   ],
 };
 
