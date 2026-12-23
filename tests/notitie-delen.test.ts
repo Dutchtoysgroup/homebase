@@ -125,6 +125,27 @@ describe("notitie delen", () => {
     expect((await sharedNotes(liv)).paginas.map((p) => p.title)).toEqual(["Planning"]);
   });
 
+  it("de melding na delen noemt de plek waar je collega het vindt (besluit 33)", async () => {
+    const { createPage } = await import("@/lib/access");
+    const { createSharedSpace, setSharedSpaceMember } = await import("@/lib/spaces");
+    const { plekVoorCollega } = await import("@/lib/gedeeld");
+    const { zetLab } = await import("@/lib/labs");
+    const eigen = await createPage(ann, { spaceId: (await getSidebar(ann)).privateSpace!.space.id, title: "Voor Liv" });
+    expect(await plekVoorCollega(ann, liv.id, noteId)).toBe("Gedeeld in Notities & taken");
+    expect(await plekVoorCollega(ann, liv.id, eigen.id)).toBe("Gedeeld met mij");
+    // In een team waar Liv in zit, vindt ze hem gewoon bij dat team.
+    const baas = { ...ann, isAdmin: true };
+    const team = await createSharedSpace(baas, "Campagneteam");
+    const vanTeam = await createPage(ann, { spaceId: team.id, title: "Van het team" });
+    expect(await plekVoorCollega(ann, liv.id, vanTeam.id)).toBe("Gedeeld met mij");
+    await setSharedSpaceMember(ann, team.id, liv.id, "edit");
+    expect(await plekVoorCollega(ann, liv.id, vanTeam.id)).toBe("Campagneteam");
+    // Met de nieuwe Notities staat alles onder de naam van wie het deelde, ook een lijst.
+    await zetLab(baas, "alleen-notities", { fase: "testers", testers: [liv.id] });
+    for (const p of [noteId, eigen.id, undefined]) expect(await plekVoorCollega(ann, liv.id, p)).toBe("Gedeeld met mij › Ann");
+    await zetLab(baas, "alleen-notities", { fase: "uit", testers: [] });
+  });
+
   it("stoppen met delen", async () => {
     await runTool(ann, "unshare_page", { pageId: noteId, person: liv.id });
     await expect(getPageAccess(liv, noteId)).rejects.toThrow();

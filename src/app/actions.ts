@@ -799,15 +799,14 @@ export async function sharePageAction(pageId: string, userId: string, level: str
     const page = id.parse(pageId);
     await access.sharePage(user, page, id.parse(userId), grantLevel.parse(level));
     revalidatePath(`/p/${page}`);
-    return { sharing: await access.pageSharing(user, page), plek: await gedeeldePlek(user, userId) };
+    return { sharing: await access.pageSharing(user, page), plek: await gedeeldePlek(user, id.parse(userId), page) };
   });
 }
 
-/** Waar je collega een gedeelde notitie nu vindt: dat hangt af van het scherm Notities dat die collega heeft. */
-async function gedeeldePlek(user: access.CurrentUser, userId: string) {
-  const nieuw = await (await import("@/lib/labs")).labVoor({ id: userId }, "alleen-notities").catch(() => false);
-  const { voornaam } = await import("@/lib/gedeeld");
-  return nieuw ? t("delen2.plekNieuw", { jij: voornaam(user.name) }) : t("delen2.plekOud");
+/** Waar je collega het gedeelde nu vindt (src/lib/gedeeld.ts). Nooit een reden om het delen zelf te laten mislukken. */
+async function gedeeldePlek(user: access.CurrentUser, userId: string, pageId?: string) {
+  const { plekVoorCollega } = await import("@/lib/gedeeld");
+  return plekVoorCollega(user, userId, pageId).catch(() => t("teller.gedeeldMetMij"));
 }
 
 /** Delen met een team (V2): alle leden, ook wie er later bij komt. */
@@ -858,8 +857,9 @@ export async function deelLijstAction(optionId: string, met: { userId: string } 
   return commentAction(async () => {
     const lib = await import("@/lib/lijst-delen");
     const lijst = lijstId.parse(optionId);
-    await lib.deelLijst(user, lijst, ontvanger.parse(met), grantLevel.parse(level));
-    return { sharing: await lib.lijstDeling(user, lijst) };
+    const wie = ontvanger.parse(met);
+    await lib.deelLijst(user, lijst, wie, grantLevel.parse(level));
+    return { sharing: await lib.lijstDeling(user, lijst), ...("userId" in wie ? { plek: await gedeeldePlek(user, wie.userId) } : {}) };
   });
 }
 

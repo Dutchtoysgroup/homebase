@@ -1,8 +1,8 @@
 import "server-only";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pageGrants, pages, pageTeamGrants, spaceMembers, users } from "@/db/schema";
-import { getSidebar, type CurrentUser } from "./access";
+import { pageGrants, pages, pageTeamGrants, spaceMembers, spaces, users } from "@/db/schema";
+import { getSidebar, personalListSql, type CurrentUser } from "./access";
 import { t } from "./teksten";
 
 /**
@@ -85,6 +85,28 @@ export async function eigenarenVanLijsten(dbIds: string[]): Promise<Map<string, 
 
 /** Voornaam, voor "Van Nikki". */
 export const voornaam = (name: string) => name.trim().split(/\s+/)[0] || name;
+
+/**
+ * Waar een collega vindt wat jij net deelde, voor "Nikki ziet dit nu onder …" (besluit 33). Is die collega lid van het
+ * team waar de pagina in staat, dan staat hij daar; anders onder Gedeeld met mij, met de nieuwe Notities onder jouw
+ * naam. Zonder `pageId` gaat het om een hele lijst.
+ */
+export async function plekVoorCollega(user: CurrentUser, userId: string, pageId?: string): Promise<string> {
+  const { labVoor } = await import("./labs");
+  const [nieuw, [pagina]] = await Promise.all([
+    labVoor({ id: userId }, "alleen-notities").catch(() => false),
+    pageId
+      ? db.select({ note: sql<boolean>`${pages.kind} = 'row' AND ${personalListSql}`, team: spaces.name, lid: spaceMembers.userId })
+          .from(pages)
+          .innerJoin(spaces, eq(spaces.id, pages.spaceId))
+          .leftJoin(spaceMembers, and(eq(spaceMembers.spaceId, pages.spaceId), eq(spaceMembers.userId, userId)))
+          .where(eq(pages.id, pageId))
+      : Promise.resolve([]),
+  ]);
+  if (pagina?.lid) return pagina.team;
+  if (nieuw) return t("delen2.plekNieuw", { jij: voornaam(user.name) });
+  return pagina?.note ? t("delen2.plekOud") : t("teller.gedeeldMetMij");
+}
 
 /** Hoe een gedeelde notitie of to-do overal heet: "Van Nikki". */
 export const vanCollega = (name: string) => t("teller.gedeeldVan", { naam: voornaam(name) });

@@ -158,10 +158,10 @@ export function SharePanel({
     const [kind, id] = value.split(":") as ["team" | "user", string];
     if (kind === "team") {
       const name = sharing.teams.find((x) => x.id === id)?.name ?? "";
-      void run(() => doel.team(id, "edit"), lijst !== undefined ? t("lijstDelen.teamZiet", { naam: name, lijst }) : notitie ? (plek) => t("delen2.teamZiet", { naam: name, plek }) : t("delen.gedeeldTeam", { naam: name }));
+      void run(() => doel.team(id, "edit"), lijst !== undefined ? t("lijstDelen.teamZiet", { naam: name, lijst }) : (plek) => `${t("delen2.teamZiet", { naam: name, plek })}${notitie ? "" : `. ${t("delen2.ookLater")}`}`);
     } else {
       const name = sharing.colleagues.find((x) => x.id === id)?.name ?? "";
-      void run(() => doel.persoon(id, "edit"), lijst !== undefined ? t("lijstDelen.ziet", { naam: name.split(/\s+/)[0]!, lijst }) : notitie ? (plek) => t("delen2.ziet", { naam: name.split(/\s+/)[0]!, plek }) : t("delen.gedeeld", { naam: name }));
+      void run(() => doel.persoon(id, "edit"), (plek) => (lijst !== undefined ? t("lijstDelen.ziet", { naam: name.split(/\s+/)[0]!, lijst, plek }) : t("delen2.ziet", { naam: name.split(/\s+/)[0]!, plek })));
     }
   };
 
