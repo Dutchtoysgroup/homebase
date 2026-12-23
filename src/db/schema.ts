@@ -682,6 +682,31 @@ export const favorites = app.table(
   (t) => [primaryKey({ columns: [t.userId, t.pageId] })],
 );
 
+/** Teams die iemand bovenaan de zijbalk vastzet. Alleen voor diegene zelf, op elk apparaat gelijk. */
+export const spacePins = app.table(
+  "space_pins",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    spaceId: uuid("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.spaceId] })],
+);
+
+/**
+ * Wanneer iemand een bord of pagina het laatst opende: één regel per paar, geen geschiedenis. Alleen voor de eigen
+ * zijbalk (welke regels van een groot team blijven staan). Nergens zichtbaar voor een ander, ook niet voor een beheerder.
+ */
+export const pageVisits = app.table(
+  "page_visits",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    pageId: uuid("page_id").notNull().references(() => pages.id, { onDelete: "cascade" }),
+    visitedAt: timestamp("visited_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.pageId] })],
+);
+
 /**
  * Inzagelog (R93): elke keer dat een beheerder iets bekijkt wat hij alleen via de beheerdersrol mag zien,
  * en elke beheeractie (zoals overdragen). Wordt nooit door de app verwijderd.

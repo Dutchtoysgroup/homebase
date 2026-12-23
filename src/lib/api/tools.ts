@@ -370,12 +370,13 @@ export const TOOLS: Tool[] = [
     input: z.object({}),
     write: false,
     run: async (user) => {
-      const sb = await access.getSidebar(user);
+      const [sb, vast] = await Promise.all([access.getSidebar(user), import("@/lib/zijbalk-gebruik").then((z) => z.vasteTeams(user.id))]);
       const space = (s: access.SidebarSpace) => ({
         id: s.space.id,
         name: s.space.name,
         kind: s.space.kind === "private" ? "privé" : "gedeeld",
         level: s.level,
+        pinned: vast.includes(s.space.id),
         pages: s.pages.map(pageSummary),
       });
       return {
@@ -695,6 +696,16 @@ export const TOOLS: Tool[] = [
       const now = await db.query.favorites.findFirst({ where: and(eq(favorites.userId, user.id), eq(favorites.pageId, pageId)) });
       if (Boolean(now) !== favorite) await access.toggleFavorite(user, pageId);
       return { ok: true, favorite };
+    },
+  }),
+  tool({
+    name: "pin_team",
+    description: "Zet een team bovenaan je eigen zijbalk (true) of haal hem daar weg (false). team is de naam of het id van een team waar je lid van bent. Alleen jij ziet dit; get_overview geeft per team pinned terug.",
+    input: z.object({ team: z.string().min(1), pinned: z.boolean() }),
+    write: true,
+    run: async (user, { team, pinned }) => {
+      await (await import("@/lib/zijbalk-gebruik")).zetTeamVast(user, await teamId(user, team), pinned);
+      return { ok: true, pinned };
     },
   }),
   tool({
