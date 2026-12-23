@@ -1,4 +1,5 @@
 import type { PropValue } from "./db-model";
+import type { LaterChange } from "./undo-conflict";
 
 /**
  * Ongedaan maken, de pure kant (BO-2, BO-3, BO-4; docs/ux-visie.md 3.1, F3): stappen erop zetten, er één afhalen,
@@ -11,10 +12,22 @@ import type { PropValue } from "./db-model";
  * stap van die melding.
  */
 
+/** Een veld dat bleef staan omdat het intussen weer gewijzigd was. `left`: wat jij erin had gezet. */
+export interface UndoConflict {
+  rowId: string;
+  /** Kolom-id, of "title" voor de naam. */
+  property: string;
+  left: PropValue;
+  /** Wie het wijzigde, als dat al bekend is (anders vraagt de laag het aan de server). */
+  who?: LaterChange;
+}
+
 /** Wat terugdraaien opleverde. `skipped`: waarden die intussen weer gewijzigd waren en dus bleven staan. */
 export interface UndoOutcome {
   restored: number;
   skipped: number;
+  /** Welke velden bleven staan, voor "Kim wijzigde dit om 14:10; niet teruggezet · Bekijk". */
+  conflicts?: UndoConflict[];
   /** Daarna het bord opnieuw laden (bij een samengestelde stap één keer, aan het eind). */
   reload?: boolean;
 }
@@ -87,7 +100,7 @@ export function takeStep(stack: readonly UndoStep[], id?: string): { step: UndoS
   const rest = [...stack];
   while (rest.length) {
     const step = rest.pop()!;
-    if (!step.isEmpty?.()) return { step, rest };
+    if (!stepIsEmpty(step)) return { step, rest };
   }
   return { step: null, rest };
 }
@@ -108,8 +121,42 @@ export function takeNext(
   return gone ? { step: null, rest, expired: step } : { step, rest, expired: null };
 }
 
+/** Zit er niets (meer) in deze stap: een toevoeging die niet lukte, of celwijzigingen die niet werden opgeslagen? */
+export const stepIsEmpty = (step: UndoStep): boolean => Boolean(step.isEmpty?.() || (step.cells && !step.cells.length));
+
 /** Heeft de stap (of een stap erin) het scherm van zijn scope nodig? */
-export const needsScope = (step: UndoStep): boolean => Boolean(step.needsScope || step.parts?.some((p) => !p.isEmpty?.() && needsScope(p)));
+export const needsScope = (step: UndoStep): boolean => Boolean(step.needsScope || step.parts?.some((p) => !stepIsEmpty(p) && needsScope(p)));
+
+/**
+ * Een wijziging werd niet opgeslagen en sprong terug naar `back`: haal hem uit de stappen, zodat Ctrl+Z niet iets
+ * probeert terug te draaien wat er nooit was. Was hij samengevoegd met een eerdere wijziging die wel lukte (snel achter
+ * elkaar hetzelfde veld), dan blijft die staan. Past de stappen zelf aan (`cells`), ook binnen een samengestelde stap.
+ */
+export function forgetChange(steps: readonly UndoStep[], rowId: string, property: string, failed: PropValue, back: PropValue) {
+  for (const step of steps) {
+    if (step.parts) forgetChange(step.parts, rowId, property, failed, back);
+    if (!step.cells) continue;
+    for (const c of step.cells) {
+      if (c.rowId !== rowId) continue;
+      if (property === "title") {
+        if (c.after.title === undefined || !sameValue(c.after.title, failed)) continue;
+        if (sameValue(c.before.title, back)) {
+          delete c.after.title;
+          delete c.before.title;
+        } else c.after.title = String(back ?? "");
+      } else if (property in c.after.props && sameValue(c.after.props[property], failed)) {
+        if (sameValue(c.before.props[property], back)) {
+          delete c.after.props[property];
+          delete c.before.props[property];
+        } else c.after.props[property] = back;
+      }
+    }
+    for (let i = step.cells.length - 1; i >= 0; i--) {
+      const { after } = step.cells[i]!;
+      if (after.title === undefined && !Object.keys(after.props).length) step.cells.splice(i, 1);
+    }
+  }
+}
 
 /**
  * Meer stappen als één (een item met subitems, plakken, bulk). `steps` mag nog groeien nadat de stap op de stapel
@@ -122,11 +169,11 @@ export function combineSteps(id: string, label: string, steps: UndoStep[]): Undo
     label,
     scope: steps.find((s) => s.scope !== undefined)?.scope,
     parts: steps,
-    isEmpty: () => steps.every((s) => s.isEmpty?.() ?? false),
+    isEmpty: () => steps.every(stepIsEmpty),
     run: async (_self, live) => {
       const total: UndoOutcome = { restored: 0, skipped: 0 };
       for (const s of [...steps].reverse()) {
-        if (s.isEmpty?.()) continue;
+        if (stepIsEmpty(s)) continue;
         const out = await s.run(s, live);
         if (!out) {
           total.restored++;
@@ -134,6 +181,7 @@ export function combineSteps(id: string, label: string, steps: UndoStep[]): Undo
         }
         total.restored += out.restored;
         total.skipped += out.skipped;
+        if (out.conflicts?.length) (total.conflicts ??= []).push(...out.conflicts);
         if (out.reload) total.reload = true;
       }
       return total;
@@ -206,23 +254,31 @@ export function diffCells(rowId: string, current: { title: string; props: Record
 export function revertPatch(
   current: { title: string; props: Record<string, PropValue> } | undefined,
   change: CellChange,
-): { patch: CellValues | null; restored: number; skipped: number } {
+): { patch: CellValues | null; restored: number; skipped: number; conflicts: UndoConflict[] } {
   const fields = (change.after.title !== undefined ? 1 : 0) + Object.keys(change.after.props).length;
-  if (!current) return { patch: null, restored: 0, skipped: fields };
+  if (!current) return { patch: null, restored: 0, skipped: fields, conflicts: [] };
   const patch: CellValues = { props: {} };
+  const conflicts: UndoConflict[] = [];
   let restored = 0;
+  /** Stond al terug (bijvoorbeeld bij Opnieuw nadat een deel wel lukte): niets te doen, en ook geen conflict. */
+  let already = 0;
   if (change.after.title !== undefined) {
     if (sameValue(current.title, change.after.title)) {
       patch.title = change.before.title ?? "";
       restored++;
-    }
+    } else if (sameValue(current.title, change.before.title)) already++;
+    else conflicts.push({ rowId: change.rowId, property: "title", left: change.after.title });
   }
   for (const [k, v] of Object.entries(change.after.props)) {
-    if (!sameValue(current.props[k] ?? null, v)) continue;
+    if (!sameValue(current.props[k] ?? null, v)) {
+      if (sameValue(current.props[k] ?? null, change.before.props[k] ?? null)) already++;
+      else conflicts.push({ rowId: change.rowId, property: k, left: v });
+      continue;
+    }
     patch.props[k] = change.before.props[k] ?? null;
     restored++;
   }
-  return { patch: restored ? patch : null, restored, skipped: fields - restored };
+  return { patch: restored ? patch : null, restored: restored + already, skipped: conflicts.length, conflicts };
 }
 
 /** Waar een verplaatst item terug moet: voor het item dat er eerst na kwam (null: achteraan). */

@@ -1,12 +1,13 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
-import { commentLikes, comments, files, pages, spaceMembers, spaces, updateReads, users } from "@/db/schema";
+import { commentLikes, comments, decisions, files, pages, spaceMembers, spaces, updateReads, users } from "@/db/schema";
 import { AccessError, getPageAccess, getPageAccessCached, pageAudience, type CurrentUser, type PageAccess } from "./access";
 import { can } from "./permissions";
 import { decisionsForPage, type Decision } from "./decisions";
+import { maakBon, uitBon } from "./herstel";
 import { t } from "./teksten";
 import { markReadOnPage, notify } from "./notifications";
 import { describeFileValue, isFileLink, parseFileRef, type DbSchema } from "./db-model";
@@ -426,8 +427,40 @@ export async function deleteComment(user: CurrentUser, commentId: string) {
   const access = await getPageAccess(user, c.pageId);
   const own = c.authorId === user.id && can.comment(access.level);
   if (!own && !can.manage(access.level)) throw new AccessError("Je kunt alleen je eigen updates verwijderen.");
-  // Antwoorden gaan mee (cascade).
-  await db.delete(comments).where(eq(comments.id, commentId));
+  // Antwoorden gaan mee. Wat er stond, gaat op de herstelbon (Ongedaan maken).
+  return db.transaction(async (tx) => {
+    const ids = (await tx.select({ id: comments.id }).from(comments).where(or(eq(comments.id, commentId), eq(comments.parentId, commentId))).for("update")).map((x) => x.id);
+    const likes = await tx.select().from(commentLikes).where(inArray(commentLikes.commentId, ids));
+    const besluiten = await tx.select({ id: decisions.id, commentId: decisions.commentId }).from(decisions).where(inArray(decisions.commentId, ids));
+    const rijen = await tx.delete(comments).where(inArray(comments.id, ids)).returning();
+    return { bon: maakBon(user, "update", { rijen, likes, besluiten } satisfies WegUpdate) };
+  });
+}
+
+interface WegUpdate {
+  rijen: (typeof comments.$inferSelect)[];
+  likes: (typeof commentLikes.$inferSelect)[];
+  besluiten: { id: string; commentId: string | null }[];
+}
+
+/** Een net verwijderde update met zijn antwoorden terug (Ongedaan maken): zelfde schrijver, tijd en duimpjes, geen nieuwe meldingen. */
+export async function restoreComment(user: CurrentUser, wat: unknown) {
+  const weg = wat as WegUpdate;
+  // De eerste update vóór de antwoorden: die wijzen ernaar.
+  const rijen = weg.rijen.map((r) => uitBon(comments, r)).sort((a, b) => Number(Boolean(a.parentId)) - Number(Boolean(b.parentId)));
+  const eerste = rijen[0];
+  if (!eerste) return;
+  const access = await getPageAccess(user, eerste.pageId);
+  if (!(eerste.authorId === user.id && can.comment(access.level)) && !can.manage(access.level)) throw new AccessError();
+  await db.transaction(async (tx) => {
+    if (eerste.parentId) {
+      const [gesprek] = await tx.select({ id: comments.id }).from(comments).where(eq(comments.id, eerste.parentId)).for("key share");
+      if (!gesprek) throw new AccessError(t("herstel.gesprekWeg"));
+    }
+    await tx.insert(comments).values(rijen).onConflictDoNothing();
+    if (weg.likes.length) await tx.insert(commentLikes).values(weg.likes.map((l) => uitBon(commentLikes, l))).onConflictDoNothing();
+    for (const b of weg.besluiten) await tx.update(decisions).set({ commentId: b.commentId }).where(and(eq(decisions.id, b.id), isNull(decisions.commentId)));
+  });
 }
 
 export async function setResolved(user: CurrentUser, commentId: string, resolved: boolean) {

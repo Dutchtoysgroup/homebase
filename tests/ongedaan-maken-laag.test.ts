@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isRedoKey, isTextField, isUndoKey, UndoStack, type NewUndoStep } from "@/lib/undo-stack";
 import { revertPatch, takeNext, type CellChange, type UndoStep } from "@/lib/undo-model";
 import { t } from "@/lib/teksten";
+import { conflictTekst } from "@/lib/undo-conflict";
 
 /** F3 (docs/ux-visie.md 3.1): één ongedaan-maken-laag voor de hele app, één stapel per tabblad. */
 
@@ -105,7 +106,7 @@ describe("de ongedaan-maken-laag", () => {
       cells: [change],
       run: async (s) => {
         const r = revertPatch(nu, s.cells![0]!);
-        return { restored: r.restored, skipped: r.skipped };
+        return { restored: r.restored, skipped: r.skipped, conflicts: r.conflicts };
       },
     });
     stack.registerScope("db:1", {});
@@ -113,9 +114,19 @@ describe("de ongedaan-maken-laag", () => {
     const deels = await stack.undo();
     expect(deels.status).toBe("partial");
     expect(deels.text).toBe(t("ongedaanBord.deels", { stap: "Wijziging teruggedraaid" }));
+    // Welk veld bleef staan: daarmee vraagt de melding wie het wijzigde ("Kim wijzigde dit om 14:10 · Bekijk").
+    expect(deels).toMatchObject({ label: "Wijziging teruggedraaid", conflict: { rowId: "r1", property: "s", left: "review" } });
     stack.push({ label: "Status teruggezet", scope: "db:1", run: async () => ({ restored: 0, skipped: 1 }) });
     const niets = await stack.undo();
     expect(niets).toMatchObject({ status: "conflict", text: t("ongedaanBord.conflict") });
+  });
+
+  it("de conflicttekst: wie en wanneer, in Amsterdam", () => {
+    const today = "2026-12-24";
+    expect(conflictTekst({ by: "Kim", at: "2026-12-24T13:10:00Z", mine: false }, today)).toBe("Kim wijzigde dit om 14:10; niet teruggezet");
+    expect(conflictTekst({ by: "Kim", at: "2026-12-23T13:10:00Z", mine: false }, today)).toBe("Kim wijzigde dit gisteren om 14:10; niet teruggezet");
+    expect(conflictTekst({ by: "Kim", at: "2026-12-18T23:30:00Z", mine: false }, today)).toBe("Kim wijzigde dit op za 19 dec om 00:30; niet teruggezet");
+    expect(conflictTekst({ by: "Ann", at: "2026-12-24T13:10:00Z", mine: true }, today)).toBe("Je wijzigde dit zelf om 14:10; niet teruggezet");
   });
 
   it("mislukt terugdraaien: de stap komt terug, het scherm hoort het, en Opnieuw probeert het nog eens", async () => {

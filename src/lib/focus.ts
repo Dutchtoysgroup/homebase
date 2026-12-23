@@ -24,6 +24,8 @@ import {
   type FocusSettings,
   type FocusTimer,
 } from "./focus-model";
+import { maakBon, uitBon } from "./herstel";
+import { t } from "./teksten";
 
 /**
  * Focus (pomodoro) op de server. De timer staat bij de gebruiker in de database, zodat hij doorloopt als je de pagina
@@ -313,9 +315,24 @@ export async function listFocusRecords(user: CurrentUser, opts: { before?: strin
 }
 
 export async function deleteFocusRecord(user: CurrentUser, id: string) {
-  const r = await db.delete(focusSessions).where(and(eq(focusSessions.id, id), eq(focusSessions.userId, user.id))).returning({ id: focusSessions.id });
+  const r = await db.delete(focusSessions).where(and(eq(focusSessions.id, id), eq(focusSessions.userId, user.id))).returning();
   if (!r.length) throw new AccessError("Dit focusrecord bestaat niet (meer).");
-  return { ok: true };
+  return { ok: true, bon: maakBon(user, "focus", r[0]) };
+}
+
+/** Een net weggehaald focusrecord terug (Ongedaan maken), tenzij er intussen een ander record op die tijd staat. */
+export async function restoreFocusRecord(user: CurrentUser, wat: unknown) {
+  const record = uitBon(focusSessions, wat);
+  if (record.userId !== user.id) throw new AccessError();
+  await db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for("update");
+    const [clash] = await tx.select({ id: focusSessions.id }).from(focusSessions)
+      .where(and(eq(focusSessions.userId, user.id), lt(focusSessions.startedAt, record.endedAt), gt(focusSessions.endedAt, record.startedAt))).limit(1);
+    if (clash && clash.id !== record.id) throw new AccessError(t("herstel.focusBezet"));
+    // De taak kan intussen weg zijn; het record zelf blijft dan gewoon tellen.
+    const taak = record.pageId ? await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, record.pageId)) : [];
+    await tx.insert(focusSessions).values({ ...record, pageId: taak[0]?.id ?? null }).onConflictDoNothing();
+  });
 }
 
 const hhmm = (d: Date) => localParts(d).time;

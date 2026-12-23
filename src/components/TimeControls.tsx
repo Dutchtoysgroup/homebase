@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Clock, Square, Trash2 } from "lucide-react";
-import { deleteTimeEntryAction, logTimeAction, stopTimerAction } from "@/app/actions";
+import { deleteTimeEntryAction, herstelAction, logTimeAction, stopTimerAction } from "@/app/actions";
+import { vandaag } from "@/lib/datum";
 import { t } from "@/lib/teksten";
-import { timeEntryStep } from "@/lib/undo-steps";
+import { herstelStep, timeEntryStep } from "@/lib/undo-steps";
 import { showToast } from "./Toast";
 import { offerUndo } from "./UndoLayer";
 import { DateInput } from "@/components/DateInput";
@@ -30,7 +31,7 @@ export function StopRunning() {
 
 /**
  * Tijd weghalen in het urenoverzicht. Besluit 47: geen vraag vooraf, maar een melding met Ongedaan maken (dezelfde
- * minuten op dezelfde dag, met dezelfde notitie). Een timer die nog loopt, kan niet terug: daar blijft de vraag.
+ * minuten op dezelfde dag, met dezelfde notitie). Een timer die nog liep, loopt daarna weer vanaf hetzelfde begin.
  */
 export function DeleteTimeEntry({ entry }: { entry: { id: string; pageId: string; endedAt: string | null; seconds: number; day: string; note: string | null } }) {
   const router = useRouter();
@@ -40,12 +41,15 @@ export function DeleteTimeEntry({ entry }: { entry: { id: string; pageId: string
       className="icon-btn"
       aria-label={t("ongedaan2.tijd.weghalen")}
       onClick={async () => {
-        const step = timeEntryStep(entry, { log: logTimeAction, after: () => router.refresh() });
-        if (!step && !confirm(t("ongedaan2.tijd.lopendVraag"))) return;
+        const after = () => {
+          if (!entry.endedAt) window.dispatchEvent(new Event("homebase:timer"));
+          router.refresh();
+        };
         const r = await deleteTimeEntryAction(entry.id);
         if (!r.ok) return showToast(r.error, { error: true });
-        if (step) offerUndo(t("ongedaan2.tijd.weg"), step);
-        router.refresh();
+        const step = timeEntryStep(entry, { log: logTimeAction, after }) ?? herstelStep(r.bon, t("ongedaan2.tijd.timerTerug"), "uren", { herstel: herstelAction, after });
+        if (step) offerUndo(t(entry.endedAt ? "ongedaan2.tijd.weg" : "ongedaan2.tijd.timerWeg"), step);
+        after();
       }}
     >
       <Trash2 aria-hidden />
@@ -57,7 +61,7 @@ export function DeleteTimeEntry({ entry }: { entry: { id: string; pageId: string
 export function LogTime({ rowId }: { rowId: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const today = new Date().toLocaleDateString("sv-SE");
+  const today = vandaag();
   if (!open)
     return (
       <button type="button" className="btn ghost small" onClick={() => setOpen(true)}>

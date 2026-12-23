@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { laterChangeAction } from "@/app/actions";
+import { openItem } from "@/components/ItemPanel";
 import { showToast } from "@/components/Toast";
 import { desktop } from "@/lib/desktop-client";
 import { t } from "@/lib/teksten";
+import { conflictTekst } from "@/lib/undo-conflict";
+import type { UndoConflict } from "@/lib/undo-model";
 import { isRedoKey, isTextField, isUndoKey, undoStack, type NewUndoStep, type UndoResult, type UndoScopeHandlers, type UndoTarget } from "@/lib/undo-stack";
 
 /**
@@ -41,10 +45,28 @@ export async function undoAndTell(id?: string | null, opts: { quiet?: boolean } 
   if (r.status === "error") {
     const stepId = r.stepId;
     showToast(r.text, { error: true, action: stepId ? { label: t("ongedaan.opnieuw"), run: () => void undoAndTell(stepId) } : undefined });
+  } else if (r.conflict) {
+    await tellConflict(r, r.conflict);
   } else if (!(opts.quiet && r.status === "done")) {
     showToast(r.text);
   }
   return r;
+}
+
+/** Zo lang wachten we op wie het was; daarna de tekst zonder naam. */
+const WIE_MS = 1500;
+
+/** "Kim wijzigde dit om 14:10; niet teruggezet · Bekijk". Weten we dat niet (op tijd), dan de tekst zonder naam. */
+async function tellConflict(r: UndoResult, conflict: UndoConflict) {
+  const who = conflict.who ?? await Promise.race([
+    laterChangeAction(conflict.rowId, conflict.property, conflict.left).catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), WIE_MS)),
+  ]);
+  if (!who) return showToast(r.text);
+  const zin = conflictTekst(who);
+  showToast(r.status === "partial" ? t("ongedaanBord.deelsWie", { stap: r.label ?? "", zin }) : zin, {
+    action: { label: t("ongedaanBord.bekijk"), run: () => openItem(conflict.rowId) },
+  });
 }
 
 /**

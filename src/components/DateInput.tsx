@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from "react-dom";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { isoToNl, monthGrid, NL_MONTHS, NL_WEEKDAYS, parseNlDate, parseNlTime, shiftDay, withinRange } from "@/lib/date-input-model";
+import { vandaag } from "@/lib/datum";
 import { t } from "@/lib/teksten";
 
 /**
@@ -161,8 +162,6 @@ export function DateInput({
   );
 }
 
-const todayIso = () => new Date().toLocaleDateString("sv-SE");
-
 /** Maandkalender (maandag eerst) onder het veld. Pijltjes lopen door de dagen, PageUp/PageDown door de maanden. */
 function Calendar({
   anchor,
@@ -179,7 +178,7 @@ function Calendar({
   onPick: (iso: string) => void;
   onClose: () => void;
 }) {
-  const today = todayIso();
+  const today = vandaag();
   const [focus, setFocus] = useState(value || (withinRange(today, min, max) ? today : (min || max || today).slice(0, 10)));
   const [y, m] = [Number(focus.slice(0, 4)), Number(focus.slice(5, 7))];
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);

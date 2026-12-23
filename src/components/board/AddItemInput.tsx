@@ -28,7 +28,7 @@ const MAX_REGELS = 100;
  * Met `leest` (besluit 30) wordt een getypte dag of `@naam` een chip achter je tekst, die de kolom vult; zonder zo'n
  * woord ziet de regel eruit als altijd. Met `plakken` vraagt het plakken van een lijst of elke regel een item wordt.
  */
-export function AddItemInput({ label, placeholder, autoFocus, onAdd, similar, leest, plakken }: {
+export function AddItemInput({ label, placeholder, autoFocus, onAdd, similar, leest, plakken, subitems }: {
   label: string;
   placeholder: string;
   autoFocus?: boolean;
@@ -37,6 +37,8 @@ export function AddItemInput({ label, placeholder, autoFocus, onAdd, similar, le
   leest?: Pick<Toevoegen, "kolommen" | "personen" | "haalPersonen">;
   /** Vraag bij het plakken van een lijst of elke regel een item wordt. Zonder: plakken maakt één regel. */
   plakken?: boolean;
+  /** Dit veld maakt subitems: dan zegt de vraag na het plakken dat ook. */
+  subitems?: boolean;
 }) {
   const [text, setText] = useState("");
   const [plak, setPlak] = useState<ReturnType<typeof plakRegels>>(null);
@@ -132,7 +134,7 @@ export function AddItemInput({ label, placeholder, autoFocus, onAdd, similar, le
       )}
       {leest && <ChipsGelezen invoer={invoer} vandaag={dag} />}
       {plak && (
-        <span ref={inBeeld} className="mb-similar mb-plak" id={`${boxId}-plak`} role="group" aria-label={t("bordInvoer.regels", { n: regels.length })}
+        <span ref={inBeeld} className="mb-similar mb-plak" id={`${boxId}-plak`} role="group" aria-label={t(subitems ? "bordInvoer.subRegels" : "bordInvoer.regels", { n: regels.length })}
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;
             e.stopPropagation();
@@ -140,12 +142,12 @@ export function AddItemInput({ label, placeholder, autoFocus, onAdd, similar, le
             veld.current?.focus();
           }}
           onBlur={(e) => !e.currentTarget.parentElement?.contains(e.relatedTarget) && setPlak(null)}>
-          <span className="mb-similar-head"><ListPlus aria-hidden /> {t("bordInvoer.regels", { n: regels.length })}</span>
+          <span className="mb-similar-head"><ListPlus aria-hidden /> {t(subitems ? "bordInvoer.subRegels" : "bordInvoer.regels", { n: regels.length })}</span>
           <span className="mb-plak-namen muted">{regels.slice(0, 3).join(" · ")}{regels.length > 3 ? " …" : ""}</span>
           {plak.kolommen && <span className="muted mb-similar-tip">{t("bordInvoer.regelsKolommen")}</span>}
           {plak.regels.length > MAX_REGELS && <span className="muted mb-similar-tip">{t("bordInvoer.regelsMeer", { n: MAX_REGELS })}</span>}
           <span className="mb-plak-knoppen">
-            <button type="button" className="btn primary small" onMouseDown={(e) => e.preventDefault()} onClick={maakRegels}>{t("bordInvoer.regelsMaken", { n: regels.length })}</button>
+            <button type="button" className="btn primary small" onMouseDown={(e) => e.preventDefault()} onClick={maakRegels}>{t(subitems ? "bordInvoer.subRegelsMaken" : "bordInvoer.regelsMaken", { n: regels.length })}</button>
             <button type="button" className="btn small" onMouseDown={(e) => e.preventDefault()} onClick={alsEenRegel}>{t("bordInvoer.regelsEen")}</button>
             <button type="button" className="btn ghost small" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPlak(null); veld.current?.focus(); }}>{t("updates.annuleren")}</button>
           </span>

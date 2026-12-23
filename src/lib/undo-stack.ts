@@ -1,5 +1,6 @@
+import type { PropValue } from "./db-model";
 import { t } from "./teksten";
-import { APP_UNDO_LIMIT, combineSteps, pushStep, takeNext, type UndoOutcome, type UndoStep } from "./undo-model";
+import { APP_UNDO_LIMIT, combineSteps, forgetChange, pushStep, takeNext, type UndoConflict, type UndoOutcome, type UndoStep } from "./undo-model";
 
 /**
  * Eén ongedaan-maken-laag voor de hele app (docs/ux-visie.md 3.1, bouwsteen F3; FU-2, MW-9, IB-11, BO-7).
@@ -83,6 +84,10 @@ export interface UndoResult {
   text: string;
   /** Het id van de stap (bij `error`: om het nog eens te proberen). */
   stepId: string | null;
+  /** Bij `partial` en `conflict`: het eerste veld dat bleef staan, om te laten zien wie het wijzigde. */
+  conflict?: UndoConflict;
+  /** De beschrijving van de stap zelf, zonder wat er niet lukte. */
+  label?: string;
 }
 
 let seq = 0;
@@ -160,6 +165,12 @@ export class UndoStack {
     if (this.steps.length !== before) this.changed();
   }
 
+  /** Een celwijziging werd niet opgeslagen en sprong terug naar `back`: niets om terug te draaien (`forgetChange`). */
+  forget(rowId: string, property: string, failed: PropValue, back: PropValue) {
+    forgetChange(this.steps, rowId, property, failed, back);
+    this.changed();
+  }
+
   /** Alles weg (tests, uitloggen). */
   clear() {
     this.steps = [];
@@ -205,9 +216,10 @@ export class UndoStack {
       const out: UndoOutcome | void = await step.run(step, live);
       if (out?.reload) await Promise.all(this.handlersOf(step.scope).map((h) => h.reload?.()));
       if (out?.skipped) {
+        const conflict = out.conflicts?.[0];
         return out.restored
-          ? { status: "partial", text: t("ongedaanBord.deels", { stap: step.label }), stepId: step.id }
-          : { status: "conflict", text: t("ongedaanBord.conflict"), stepId: step.id };
+          ? { status: "partial", text: t("ongedaanBord.deels", { stap: step.label }), stepId: step.id, label: step.label, conflict }
+          : { status: "conflict", text: t("ongedaanBord.conflict"), stepId: step.id, label: step.label, conflict };
       }
       return { status: "done", text: step.label, stepId: step.id };
     } catch {

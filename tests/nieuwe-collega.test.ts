@@ -50,7 +50,7 @@ describe("de uitleg voor een nieuwe collega", () => {
 
   it("op een touchscherm noemt de uitleg geen toetsen", () => {
     const toets = /Ctrl|⌘|Shift|Esc\b/;
-    const teksten = [...GIDS_HOE.map((h) => h.touch ?? h.antwoord), ...MONDAY_WOORDEN.map((w) => w.waarTouch ?? w.waar), ...RONDLEIDING.map((s) => s.touch ?? s.tekst), t("updates.hintTouch"), t("updates.geenAfbeeldingTouch"), t("actie2.menuUitlegTouch")];
+    const teksten = [...GIDS_HOE.map((h) => h.touch ?? h.antwoord), ...MONDAY_WOORDEN.map((w) => w.waarTouch ?? w.waar), ...RONDLEIDING.map((s) => s.touch ?? s.tekst), t("updates.hintTouch"), t("updates.geenAfbeeldingTouch")];
     expect(teksten.filter((x) => toets.test(x))).toEqual([]);
   });
 

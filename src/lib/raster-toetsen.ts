@@ -20,7 +20,7 @@ export interface CelStaat {
   gekozen: boolean;
   /** Is er een selectie van meer dan één cel? */
   bereik: boolean;
-  /** Kun je in deze cel beginnen met typen (naam, tekst, getal, link…) en mag je hem aanpassen? */
+  /** Kun je in deze cel beginnen met typen (naam, tekst, getal, of zoeken in het celvenster) en mag je hem aanpassen? */
   typbaar: boolean;
   /** Mag je op dit bord iets aanpassen (leegmaken, doortrekken, de rij aanvinken)? */
   bewerkbaar: boolean;
@@ -38,7 +38,7 @@ export type RasterActie =
   | { soort: "open" }
   /** De rij aan- of uitvinken (de bestaande selectie met de bulkbalk). */
   | { soort: "rij" }
-  /** Typen om te bewerken: het veld gaat open met dit teken erin. */
+  /** Typen om te bewerken: het veld (of het zoek- of datumveld van het celvenster) gaat open met dit teken erin. */
   | { soort: "typ"; teken: string }
   /** Een letter op een gekozen cel waar je niet in kunt typen: niets doen, maar ook geen sneltoets (3.2). */
   | { soort: "slik" }
@@ -100,10 +100,17 @@ export function rasterToets(k: Toets, s: CelStaat): RasterActie | null {
   return s.typbaar ? { soort: "typ", teken: k.key } : { soort: "slik" };
 }
 
-/** Veldsoorten waarin je kunt beginnen met typen (de rest heeft een celvenster of is een vinkje). */
+/** Veldsoorten waarin je in de cel zelf kunt beginnen met typen. */
 const TYPBAAR = new Set(["text", "url", "number", "phone", "email", "place"]);
 export function typbaarType(type: string): boolean {
   return TYPBAAR.has(type);
+}
+/** Bij meer keuzes dan dit staat het zoekveld van een keuzevenster er meteen; anders zodra je begint te typen. */
+export const VEEL_KEUZES = 7;
+/** Veldsoorten met een celvenster met een zoek- of datumveld: typen opent het venster met die letter er al in. */
+const VENSTER = new Set(["status", "select", "multiSelect", "person", "date", "relation"]);
+export function vensterType(type: string): boolean {
+  return VENSTER.has(type);
 }
 
 /**

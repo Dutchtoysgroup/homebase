@@ -70,6 +70,7 @@ import { ColorSelect } from "./ColorSelect";
 import type { People } from "./cells";
 import { useDbExt } from "./context";
 import { TodoPlek } from "@/components/NotitiesNaam";
+import { showUndoToast, undoBatch } from "@/components/UndoLayer";
 
 // ---------------------------------------------------------------------------------------------
 // Typen
@@ -351,12 +352,21 @@ export function removeProperty(schema: DbSchema, id: string): DbSchema {
 export function PropertyEditor({ property, schema, view, onSave, close }: { property: Property; schema: DbSchema; view?: View; onSave: (s: DbSchema) => void; close?: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { databaseId } = useDbExt();
-  // R41: bij de eerste klik op Verwijderen ophalen wat er van dit veld afhangt.
+  // R41: eerst ophalen wat er van dit veld afhangt. Niets: meteen weg, met Ongedaan maken. Anders staat er wat er stopt
+  // (automatiseringen gaan uit, en die zet ongedaan maken niet weer aan), en klik je op "Toch verwijderen".
   const [uses, setUses] = useState<PropertyUse[] | null>(null);
-  const askDelete = () => {
+  const [onbekend, setOnbekend] = useState(false);
+  const verwijder = () => {
+    const { stepId } = undoBatch(t("kolom.staatErWeer", { naam: property.name }), () => onSave(removeProperty(schema, property.id)));
+    if (stepId) showUndoToast(t("kolom.verwijderd", { naam: property.name }), stepId);
+    close?.();
+  };
+  const askDelete = async () => {
     setConfirmDelete(true);
-    if (databaseId) propertyUsageAction(databaseId, property.id).then(setUses, () => setUses([]));
-    else setUses([]);
+    const gebruik = databaseId ? await propertyUsageAction(databaseId, property.id).catch(() => null) : [];
+    if (gebruik?.length === 0) return verwijder();
+    setOnbekend(!gebruik);
+    setUses(gebruik ?? []);
   };
   const blocked = uses?.some((u) => u.kind === "board") ?? false;
   const update = (patch: Partial<Property>) => onSave({ ...schema, properties: schema.properties.map((p) => (p.id === property.id ? { ...p, ...patch } : p)) });
@@ -435,21 +445,20 @@ export function PropertyEditor({ property, schema, view, onSave, close }: { prop
               </p>
             </>
           ) : (
-            <p className="muted pop-note">Nergens anders gebruikt.</p>
+            <p className="muted pop-note">{t(onbekend ? "kolom.gebruikOnbekend" : "kolom.nergens")}</p>
           )}
         </div>
       )}
       <button
         type="button"
         className="btn danger"
-        disabled={confirmDelete && (uses === null || blocked)}
+        disabled={blocked}
         onClick={() => {
-          if (!confirmDelete) return askDelete();
-          onSave(removeProperty(schema, property.id));
-          close?.();
+          if (!confirmDelete) return void askDelete();
+          if (uses) verwijder();
         }}
       >
-        <Trash2 aria-hidden /> {confirmDelete ? "Zeker weten? Klik nog eens" : "Kolom verwijderen"}
+        <Trash2 aria-hidden /> {t(uses ? "kolom.tochVerwijderen" : "kolom.verwijderen")}
       </button>
     </div>
   );
@@ -680,14 +689,13 @@ export function ViewSettings({
 }) {
   const [panel, setPanel] = useState<Panel>("main");
   const [fieldId, setFieldId] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [copied, setCopied] = useState(false);
   const [deleted, setDeleted] = useState<{ id: string; title: string; deletedAt: Date | null }[] | null>(null);
   const setView = (patch: Partial<View>) => onSave({ ...schema, views: schema.views.map((v) => (v.id === view.id ? { ...v, ...patch } : v)) });
   const groupable = groupableProperties(schema);
   const dates = schema.properties.filter((p) => ["date", "createdTime", "lastEditedTime", "completedTime"].includes(p.type));
   const visible = view.visible ?? schema.properties.map((p) => p.id);
-  const reset = () => { setPanel("main"); setConfirmDelete(false); setCopied(false); };
+  const reset = () => { setPanel("main"); setCopied(false); };
   const ro = !schemaEditable;
 
   return (
@@ -908,7 +916,7 @@ export function ViewSettings({
                 <div key={v.id} className="vis-row">
                   <span className="grow">
                     {v.name || "Naamloos"}
-                    <span className="muted"> · {new Date(v.deletedAt).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" })}</span>
+                    <span className="muted"> · {new Date(v.deletedAt).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "short", timeStyle: "short" })}</span>
                   </span>
                   <button
                     type="button"
@@ -993,9 +1001,8 @@ export function ViewSettings({
               <MenuItem
                 icon={Trash2}
                 danger
-                label={confirmDelete ? `"${view.name}" verwijderen? Klik nog eens` : "Weergave verwijderen"}
+                label="Weergave verwijderen"
                 onClick={() => {
-                  if (!confirmDelete) return setConfirmDelete(true);
                   onDeleteView(view);
                   close();
                 }}

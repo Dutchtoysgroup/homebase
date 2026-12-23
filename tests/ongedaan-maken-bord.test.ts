@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   combineSteps,
   diffCells,
+  forgetChange,
   MERGE_MS,
   mergeCells,
   previousNeighbour,
@@ -123,13 +124,17 @@ describe("ongedaan maken op het bord", () => {
   it("conflictregel: zet alleen terug wat nog is wat jij achterliet", () => {
     const change = { rowId: "r1", before: { title: "Oud", props: { s: "o1", p: ["u1"] } }, after: { title: "Nieuw", props: { s: "o2", p: ["u2"] } } };
     // Niemand kwam eraan: alles terug.
-    expect(revertPatch(row("Nieuw", { s: "o2", p: ["u2"] }), change)).toEqual({ patch: { title: "Oud", props: { s: "o1", p: ["u1"] } }, restored: 3, skipped: 0 });
+    expect(revertPatch(row("Nieuw", { s: "o2", p: ["u2"] }), change)).toMatchObject({ patch: { title: "Oud", props: { s: "o1", p: ["u1"] } }, restored: 3, skipped: 0, conflicts: [] });
     // Een collega zette de status intussen op Klaar: die blijft staan, de rest gaat terug.
-    expect(revertPatch(row("Nieuw", { s: "o3", p: ["u2"] }), change)).toEqual({ patch: { title: "Oud", props: { p: ["u1"] } }, restored: 2, skipped: 1 });
+    expect(revertPatch(row("Nieuw", { s: "o3", p: ["u2"] }), change)).toMatchObject({
+      patch: { title: "Oud", props: { p: ["u1"] } }, restored: 2, skipped: 1, conflicts: [{ rowId: "r1", property: "s", left: "o2" }],
+    });
     // Alles intussen anders: niets overschrijven.
-    expect(revertPatch(row("Anders", { s: "o3", p: [] }), change)).toEqual({ patch: null, restored: 0, skipped: 3 });
+    expect(revertPatch(row("Anders", { s: "o3", p: [] }), change)).toMatchObject({ patch: null, restored: 0, skipped: 3 });
+    // Stond het al terug (Opnieuw nadat een deel wel lukte): niets te doen, en geen conflict.
+    expect(revertPatch(row("Oud", { s: "o1", p: ["u2"] }), change)).toMatchObject({ patch: { props: { p: ["u1"] } }, restored: 3, skipped: 0 });
     // Het item is weg: niets terug.
-    expect(revertPatch(undefined, change)).toEqual({ patch: null, restored: 0, skipped: 3 });
+    expect(revertPatch(undefined, change)).toMatchObject({ patch: null, restored: 0, skipped: 3 });
   });
 
   it("een lege oude waarde gaat terug als leeg", () => {
@@ -149,6 +154,28 @@ describe("ongedaan maken op het bord", () => {
       { rowId: "r1", before: { props: { s: "o1", d: null } }, after: { props: { s: "o3", d: { start: "2026-12-24" } } } },
       { rowId: "r2", before: { title: "a", props: {} }, after: { title: "b", props: {} } },
     ]);
+  });
+
+  it("niet opgeslagen: de wijziging verdwijnt uit de stappen, ook binnen een bulkactie en na samenvoegen", () => {
+    const cell = (id: string, rowId: string, before: string, after: string) => step(id, { cells: [{ rowId, before: { props: { s: before } }, after: { props: { s: after } } }] });
+    // Gewoon mislukt: de stap is leeg en Ctrl+Z pakt de stap eronder.
+    const stack = [step("eerder"), cell("mislukt", "r1", "o1", "o2")];
+    forgetChange(stack, "r1", "s", "o2", "o1");
+    expect(takeStep(stack).step?.id).toBe("eerder");
+    // Eerst gelukt (o1 naar o2), daarna mislukt (naar o3), samen één stap: de eerste blijft over.
+    const merged = pushStep([cell("a", "r1", "o1", "o2")].map((s) => ({ ...s, mergeKey: "m", at: 0 })), { ...cell("b", "r1", "o2", "o3"), mergeKey: "m" }, 100);
+    forgetChange(merged, "r1", "s", "o3", "o2");
+    expect(merged[0]!.cells).toEqual([{ rowId: "r1", before: { props: { s: "o1" } }, after: { props: { s: "o2" } } }]);
+    // In een bulkactie: alleen het mislukte item valt weg; mislukt alles, dan is de bulkactie leeg.
+    const bulk = combineSteps("bulk", "bulk", [cell("x", "r1", "o1", "o2"), cell("y", "r2", "o1", "o2")]);
+    forgetChange([bulk], "r1", "s", "o2", "o1");
+    expect(bulk.isEmpty!()).toBe(false);
+    forgetChange([bulk], "r2", "s", "o2", "o1");
+    expect(bulk.isEmpty!()).toBe(true);
+    // Een naam.
+    const naam = [step("naam", { cells: [{ rowId: "r1", before: { title: "Oud", props: {} }, after: { title: "Nieuw", props: {} } }] })];
+    forgetChange(naam, "r1", "title", "Nieuw", "Oud");
+    expect(takeStep(naam).step).toBeNull();
   });
 
   it("weet waar een verplaatst item terug moet", () => {

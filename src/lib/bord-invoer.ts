@@ -9,12 +9,12 @@ import { stableKey } from "./optimistisch";
  * kolommen daarvoor. Is er geen kolom die je mag invullen, dan blijft het woord ook tekst.
  */
 
-/** De kolommen die een getypte dag en persoon invullen: van de items (niet de subitems) en niet op slot voor jou. */
-export function invoerKolommen(schema: DbSchema, alleenLezen: ReadonlySet<string> = new Set()): { dag?: Property; persoon?: Property } {
-  const mag = (p: Property) => columnFits(p, false) && !alleenLezen.has(p.id);
-  const dag = statusDueProperty({ ...schema, properties: schema.properties.filter((p) => columnFits(p, false)) });
+/** De kolommen die een getypte dag en persoon invullen: van de items (of met `subitem` de subitems) en niet op slot voor jou. */
+export function invoerKolommen(schema: DbSchema, alleenLezen: ReadonlySet<string> = new Set(), subitem = false): { dag?: Property; persoon?: Property } {
+  const mag = (p: Property) => columnFits(p, subitem) && !alleenLezen.has(p.id);
+  const dag = statusDueProperty({ ...schema, properties: schema.properties.filter((p) => columnFits(p, subitem)) });
   // De eerste persoonskolom. Is die op slot, dan niet stilletjes de volgende (bijvoorbeeld de controleur).
-  const persoon = schema.properties.find((p) => p.type === "person" && columnFits(p, false));
+  const persoon = schema.properties.find((p) => p.type === "person" && columnFits(p, subitem));
   return { dag: dag && mag(dag) ? dag : undefined, persoon: persoon && mag(persoon) ? persoon : undefined };
 }
 

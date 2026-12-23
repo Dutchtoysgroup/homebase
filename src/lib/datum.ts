@@ -61,6 +61,16 @@ export function plusDagen(day: string, n: number): string {
   return new Date(Date.UTC(y!, m! - 1, d! + n)).toISOString().slice(0, 10);
 }
 
+/** De snelkeuzes van een datumvenster: vandaag, morgen en volgende week (de eerstvolgende maandag na vandaag). */
+export function snelDagen(today: string = vandaag()): { key: "vandaag" | "morgen" | "volgendeWeek"; day: string }[] {
+  const weekdag = new Date(`${today}T12:00:00Z`).getUTCDay();
+  return [
+    { key: "vandaag", day: today },
+    { key: "morgen", day: plusDagen(today, 1) },
+    { key: "volgendeWeek", day: plusDagen(today, ((8 - weekdag) % 7) || 7) },
+  ];
+}
+
 /** Dag en tijd uit wat je meegeeft, of null als het geen datum is. */
 export function leesDag(value: DagWaarde): { day: string; time: string | null } | null {
   if (value === null || value === undefined || value === "") return null;

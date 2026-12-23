@@ -1,5 +1,6 @@
 "use client";
 
+import { amsterdam, vandaag } from "@/lib/datum";
 import { t } from "@/lib/teksten";
 import {
   Fragment,
@@ -53,9 +54,12 @@ import {
 import type { Decision } from "@/lib/decisions";
 import type { CommentItem, CommentList, CommentThread } from "@/lib/comments";
 import { AvatarFace } from "./Avatar";
+import { Popover } from "./database/Popover";
 import { showToast } from "./Toast";
 import { alleenTouch } from "@/lib/apparaat";
 import { PerApparaat } from "./PerApparaat";
+import { VraagVelden } from "./VraagVelden";
+import { haalWeg } from "./weghalen";
 import { COMMENT_ON_TEXT, COMMENTS_CHANGED, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
 import { announceNotificationsRead } from "@/lib/notification-events";
 import { Bone } from "./Skeletons";
@@ -83,9 +87,10 @@ function when(iso: string) {
   const s = (Date.now() - d.getTime()) / 1000;
   if (s < 60) return "zojuist";
   if (s < 3600) return `${Math.floor(s / 60)} min geleden`;
-  if (s < 86_400 && new Date().getDate() === d.getDate())
-    return `vandaag ${d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+  const { day, time } = amsterdam(d);
+  if (day === vandaag()) return `vandaag ${time}`;
   return d.toLocaleString("nl-NL", {
+    timeZone: "Europe/Amsterdam",
     day: "numeric",
     month: "short",
     hour: "2-digit",
@@ -186,6 +191,25 @@ interface Person {
   team?: { members: number };
 }
 
+/** Een knop die in een venstertje om een link vraagt. */
+function LinkKnop({ label, vraag, icoon, disabled, onLink }: { label: string; vraag: string; icoon: ReactNode; disabled?: boolean; onLink: (url: string) => string | null }) {
+  return (
+    <Popover label={label} triggerClassName="icon-btn" width={300} disabled={disabled} trigger={<span className="icon-tip" title={label}>{icoon}</span>}>
+      {(close) => (
+        <VraagVelden
+          velden={[{ naam: "url", label: vraag, soort: "url", voorbeeld: "https://" }]}
+          knop={t("updates.linkKnop")}
+          onKlaar={({ url }) => {
+            const fout = onLink(url!);
+            if (!fout) close();
+            return fout;
+          }}
+        />
+      )}
+    </Popover>
+  );
+}
+
 /** Tekstvak met @-suggesties. Houdt bij wie er genoemd is; bij versturen tellen alleen namen die nog in de tekst staan. */
 function Composer({
   pageId,
@@ -194,6 +218,7 @@ function Composer({
   initialPeople = [],
   initialAttachments = [],
   autoFocus,
+  bewerken = false,
   submitLabel,
   onSubmit,
   onCancel,
@@ -206,6 +231,8 @@ function Composer({
   initialPeople?: Person[];
   initialAttachments?: string[];
   autoFocus?: boolean;
+  /** Een bestaande update aanpassen: de tekst blijft staan tot hij bewaard is. */
+  bewerken?: boolean;
   submitLabel: string;
   onSubmit: (body: string, mentions: string[], teams: string[], attachments: string[]) => Promise<boolean>;
   onCancel?: () => void;
@@ -223,6 +250,7 @@ function Composer({
   const [options, setOptions] = useState<Person[]>([]);
   const [active, setActive] = useState(0);
   const [busy, start] = useTransition();
+  const verstuurd = useRef<Promise<unknown>>(Promise.resolve());
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!focusKey || !ref.current) return;
@@ -286,20 +314,19 @@ function Composer({
       grow(el);
     });
   };
-  const addLink = () => {
-    const url = window.prompt(t("updates.linkVraag"), "https://")?.trim();
-    if (!url || url === "https://") return;
-    if (!/^https?:\/\/\S+$/i.test(url)) return showToast(t("bestanden.linkFout"), { error: true });
+  /** Geven een tekst terug als de link niet klopt; dan blijft het venstertje open. */
+  const addLink = (url: string) => {
+    if (!/^https?:\/\/\S+$/i.test(url)) return t("bestanden.linkFout");
     format((v, a, b) => insertLink(v, a, b, url));
+    return null;
   };
-  const addLinkAttachment = () => {
-    const url = window.prompt(t("bestanden.linkPlaats"), "https://")?.trim();
-    if (!url || url === "https://") return;
-    if (!isFileLink(url)) return showToast(t("bestanden.linkFout"), { error: true });
-    setAttachments((cur) => (cur.includes(url) ? cur : [...cur, url]));
+  const addLinkAttachment = (url: string) => {
+    if (!isFileLink(url)) return t("bestanden.linkFout");
+    setAttachments((cur) => (cur.includes(url) ? cur : [...cur, url].slice(0, 10)));
+    return null;
   };
   const upload = async (list: FileList | File[] | null) => {
-    if (!list?.length || busy || uploading) return;
+    if (!list?.length || uploading) return;
     if (list.length + attachments.length > 10) return showToast(t("updates.teVeel"), { error: true });
     setUploading(true);
     const added: string[] = [];
@@ -338,17 +365,30 @@ function Composer({
 
   const submit = () => {
     const body = text.trim();
-    if ((!body && !attachments.length) || busy || uploading) return;
+    if ((!body && !attachments.length) || uploading || (bewerken && busy)) return;
     const named = people.filter((p) => body.includes(`@${p.name}`));
     const mentions = named.filter((p) => !p.team).map((p) => p.id);
     const teams = named.filter((p) => p.team).map((p) => p.id);
+    // Het veld is meteen weer leeg voor de volgende update. Mislukt het, dan staat je tekst er weer, vóór wat je
+    // intussen typte. Bij aanpassen blijft de tekst staan tot hij bewaard is.
+    if (!bewerken) {
+      setText("");
+      setPeople([]);
+      setAttachments([]);
+      if (ref.current) ref.current.style.height = "";
+    }
     start(async () => {
-      if (await onSubmit(body, mentions, teams, attachments)) {
-        setText("");
-        setPeople([]);
-        setAttachments([]);
-        if (ref.current) ref.current.style.height = "";
-      }
+      // Na elkaar: twee updates kort achter elkaar houden hun volgorde.
+      const poging = verstuurd.current.then(() => onSubmit(body, mentions, teams, attachments)).catch(() => {
+        showToast(t("opslaan.nietOpgeslagen"), { error: true });
+        return false;
+      });
+      verstuurd.current = poging;
+      if ((await poging) || bewerken) return;
+      setText((nu) => (nu.trim() ? `${body}\n${nu}` : body));
+      setPeople((nu) => [...people, ...nu.filter((p) => !people.some((x) => x.id === p.id))]);
+      setAttachments((nu) => [...new Set([...attachments, ...nu])].slice(0, 10));
+      requestAnimationFrame(() => ref.current && grow(ref.current));
     });
   };
 
@@ -370,7 +410,6 @@ function Composer({
             detect(e.target.value, e.target.selectionStart);
             grow(e.target);
           }}
-          readOnly={busy}
           onPasteCapture={(e) => {
             e.stopPropagation();
             const pasted = pastedFiles(e.clipboardData);
@@ -454,17 +493,13 @@ function Composer({
           <button type="button" className="icon-btn" title={t("updates.lijst")} aria-label={t("updates.lijst")} onMouseDown={(e) => e.preventDefault()} onClick={() => format(toggleList)}>
             <List aria-hidden />
           </button>
-          <button type="button" className="icon-btn" title={t("updates.link")} aria-label={t("updates.link")} onMouseDown={(e) => e.preventDefault()} onClick={addLink}>
-            <Link2 aria-hidden />
-          </button>
+          <LinkKnop label={t("updates.link")} vraag={t("updates.linkVraag")} icoon={<Link2 aria-hidden />} onLink={addLink} />
           <button type="button" className="icon-btn" title={t("updates.bijlage")} aria-label={t("updates.bijlage")} disabled={uploading || attachments.length >= 10} onClick={() => fileInput.current?.click()}>
             {uploading ? "…" : <Paperclip aria-hidden />}
           </button>
-          <button type="button" className="icon-btn" title={t("bestanden.linkToevoegen")} aria-label={t("bestanden.linkToevoegen")} disabled={attachments.length >= 10} onClick={addLinkAttachment}>
-            <FolderOpen aria-hidden />
-          </button>
+          <LinkKnop label={t("bestanden.linkToevoegen")} vraag={t("bestanden.linkPlaats")} icoon={<FolderOpen aria-hidden />} disabled={attachments.length >= 10} onLink={addLinkAttachment} />
           <button type="button" className="icon-btn" title={t("updates.plak")} aria-label={t("updates.plak")}
-            disabled={busy || uploading || attachments.length >= 10} onClick={() => void pasteImage()}>
+            disabled={uploading || attachments.length >= 10} onClick={() => void pasteImage()}>
             <ClipboardPaste aria-hidden />
           </button>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
@@ -480,7 +515,7 @@ function Composer({
         <button
           type="button"
           className="btn primary small"
-          disabled={(!text.trim() && !attachments.length) || busy || uploading}
+          disabled={(!text.trim() && !attachments.length) || uploading}
           onClick={submit}
         >
           <Send aria-hidden /> {busy ? t("updates.bezig") : submitLabel}
@@ -490,7 +525,7 @@ function Composer({
   );
 }
 
-const DecisionContext = createContext<Pick<CommentList, "decisions" | "canPin"> | null>(null);
+const DecisionContext = createContext<(Pick<CommentList, "decisions" | "canPin"> & { verberg: (id: string, weg: boolean) => void }) | null>(null);
 
 function DecisionLog({ decisions, names }: { decisions: Decision[]; names: string[] }) {
   if (!decisions.length) return null;
@@ -588,6 +623,7 @@ function Comment({
   root?: { thread: CommentThread; canComment: boolean; canPin: boolean; onReply: () => void };
 }) {
   const [editing, setEditing] = useState(false);
+  const ctx = useContext(DecisionContext);
   const [, start] = useTransition();
 
   const act = (run: () => Promise<{ ok: boolean; error?: string }>) =>
@@ -612,7 +648,7 @@ function Comment({
           <time
             className="muted"
             dateTime={c.createdAt}
-            title={new Date(c.createdAt).toLocaleString("nl-NL")}
+            title={new Date(c.createdAt).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam" })}
           >
             {when(c.createdAt)}
           </time>
@@ -664,11 +700,19 @@ function Comment({
                 title="Verwijderen"
                 aria-label={t("updates.verwijderen")}
                 onClick={() => {
-                  const msg =
-                    root && root.thread.replies.length
-                      ? "Dit gesprek met alle antwoorden verwijderen?"
-                      : t("updates.verwijderenVraag");
-                  if (confirm(msg)) act(() => deleteCommentAction(c.id));
+                  const n = root?.thread.replies.length ?? 0;
+                  void haalWeg({
+                    apply: () => ctx?.verberg(c.id, true),
+                    revert: () => ctx?.verberg(c.id, false),
+                    haal: () => deleteCommentAction(c.id),
+                    weg: n > 1 ? t("ongedaan2.update.gesprekWeg", { n }) : t(n ? "ongedaan2.update.gesprekWegEen" : "ongedaan2.update.weg"),
+                    terug: t("ongedaan2.update.terug"),
+                    scope: `row:${pageId}`,
+                    after: () => {
+                      ctx?.verberg(c.id, false);
+                      onChanged();
+                    },
+                  }).then((ok) => ok && onChanged());
                 }}
               >
                 <Trash2 />
@@ -696,6 +740,7 @@ function Comment({
             )}
             initialAttachments={c.attachments}
             autoFocus
+            bewerken
             submitLabel="Bewaren"
             onCancel={() => setEditing(false)}
             onSubmit={async (body, mentions, _teams, attachments) => {
@@ -869,6 +914,14 @@ export function Comments({
 }) {
   const [data, setData] = useState(initial);
   const [showResolved, setShowResolved] = useState(false);
+  // Net verwijderd: meteen uit beeld, ook als de lijst van de server hem nog heeft.
+  const [weg, setWeg] = useState<ReadonlySet<string>>(new Set());
+  const verberg = useCallback((id: string, uit: boolean) => setWeg((cur) => {
+    const next = new Set(cur);
+    if (uit) next.add(id);
+    else next.delete(id);
+    return next;
+  }), []);
   const scrolled = useRef(false);
 
   const load = useCallback((list?: CommentList | null) => {
@@ -945,10 +998,11 @@ export function Comments({
     );
   }
 
-  const open = data.threads.filter((t) => !t.resolvedAt);
-  const resolved = data.threads.filter((t) => t.resolvedAt);
+  const zicht = weg.size ? data.threads.filter((t) => !weg.has(t.id)).map((t) => ({ ...t, replies: t.replies.filter((r) => !weg.has(r.id)) })) : data.threads;
+  const open = zicht.filter((t) => !t.resolvedAt);
+  const resolved = zicht.filter((t) => t.resolvedAt);
   return (
-    <DecisionContext.Provider value={data}>
+    <DecisionContext.Provider value={{ decisions: data.decisions, canPin: data.canPin, verberg }}>
     <section className="comments" id="reacties" aria-label={label}>
       <h2 className="comments-title">
         <MessageSquare aria-hidden /> {label}

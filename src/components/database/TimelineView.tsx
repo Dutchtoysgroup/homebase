@@ -390,7 +390,7 @@ export function TimelineView({
                   <span>
                     <b>{t("tijdlijn.basislijn")}</b>
                     <span className="muted">
-                      {baseline ? t("tijdlijn.basislijnVan", { datum: new Date(baseline.takenAt).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" }), naam: baseline.takenBy }) : t("tijdlijn.basislijnUitleg")}
+                      {baseline ? t("tijdlijn.basislijnVan", { datum: new Date(baseline.takenAt).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", day: "numeric", month: "short", year: "numeric" }), naam: baseline.takenBy }) : t("tijdlijn.basislijnUitleg")}
                     </span>
                   </span>
                 </label>

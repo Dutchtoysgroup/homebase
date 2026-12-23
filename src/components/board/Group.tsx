@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, memo, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
+import { Fragment, memo, useContext, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { Archive, ArrowUp, ArrowDown, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
-import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
+import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Props, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
 import { CommentCount } from "@/components/database/CommentCount";
 import { ItemLink } from "@/components/ItemPanel";
@@ -22,12 +22,15 @@ import { statusDueProperty } from "@/lib/notes-model";
 import { AddColumn, ColumnHeader, SortToggle } from "./columns";
 import { SubitemRows, SubitemToggle } from "./Subitems";
 import { BoardCell, DueSummary, Summary } from "./cells";
-import { placedCounted, usePlacedRows } from "./Placements";
-import { PrivateCells, PrivateCols, PrivateHeaders, PRIVATE_WIDTH, usePrivateCount } from "./PrivateColumns";
+import { placedCells, placedCounted, usePlacedRows } from "./Placements";
+import { PrivateCells, PrivateCols, PrivateContext, PrivateHeaders, PRIVATE_WIDTH, usePrivateCount } from "./PrivateColumns";
 import { KIES_ITEM, useGrid } from "./grid";
 import { AddItemInput, type SimilarItem } from "./AddItemInput";
 import { benoemd, isTeBenoemen, type Toevoegen } from "./nieuw-item";
+import { NieuweNaam } from "./NieuweNaam";
 import { waardenUit } from "@/lib/bord-invoer";
+import type { Regel } from "@/lib/invoer-model";
+import { rasterLijnen } from "@/lib/raster-lijnen";
 import type { UndoTarget } from "@/lib/undo-stack";
 import { useNearViewport } from "@/components/useNearViewport";
 import { tableHeight, useTableWindow } from "./useTableWindow";
@@ -48,6 +51,8 @@ interface Shared {
   columns: Property[];
   /** De kolommen van de subitems. */
   subColumns: Property[];
+  /** De relatie van een subitem naar zijn hoofditem, als het bord subitems heeft. */
+  subProp: Property | null;
   /** Heeft dit bord subitems? Dan kies je per kolom of hij bij items, subitems of allebei hoort. */
   hasSubitems: boolean;
   people: People;
@@ -60,7 +65,7 @@ interface Shared {
   subitems: Map<string, Row[]>;
   expanded: Set<string>;
   onExpand: (rowId: string) => void;
-  onAddSubitem: (parent: Row, title: string) => Promise<void>;
+  onAddSubitem: (parent: Row, items: { titel: string; regel?: Regel }[]) => void;
   /** Subitem naar een (ander) hoofditem slepen, ook in een andere groep (#62). */
   onMoveSubitem: (subId: string, parent: Row, beforeId?: string | null) => void;
   onDelete: (row: Row) => void;
@@ -153,6 +158,7 @@ export const Group = memo(function Group({
   schema,
   columns,
   subColumns,
+  subProp,
   hasSubitems,
   people,
   roCols,
@@ -215,7 +221,6 @@ export const Group = memo(function Group({
   const groupType = "application/x-homebase-group";
   const [over, setOver] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const placed = usePlacedRows(group.id, rows.length);
   const privateCount = usePrivateCount();
   const colSpan = columns.length + 3 + privateCount;
@@ -229,21 +234,34 @@ export const Group = memo(function Group({
   const dueId = statusDueProperty(schema)?.id;
   const statusCol = columns.find((c) => c.type === "status");
   const today = todayNl();
+  const dueShown = columns.some((c) => c.id === dueId) ? dueId : undefined;
+  const personal = useContext(PrivateContext);
+  const statusId = statusCol?.id;
+  const { lijnen, vanItem, vanGeplaatst } = useMemo(() => rasterLijnen({
+    rows, columns, subColumns, prive: personal?.grid, open: expanded, subitems,
+    geplaatst: new Map([...placed.slots].map(([i, links]) => [i, links.map((l) => placedCells(l, columns, statusId, dueShown))])),
+  }), [rows, columns, subColumns, personal?.grid, expanded, subitems, placed.slots, statusId, dueShown]);
+  const leestSub = useMemo(() => ({ ...toevoegen, kolommen: toevoegen.subKolommen }), [toevoegen]);
+  const bordGroep = schema.board?.groupProperty;
   const grid = useGrid({
-    api, rows, columns, people, editable, readOnly: roCols, newRowProps: group.id ? { [groupProp.id]: group.id } : undefined,
+    api, lijnen, people, editable, readOnly: roCols, prive: personal?.cells ?? null,
+    // Plakken onder de laatste regel: nieuwe items in deze groep, of nieuwe subitems onder hetzelfde item.
+    nieuweRegel: ({ ouder }) => {
+      if (ouder && subProp) return { [subProp.id]: [ouder.id], ...(bordGroep ? { [bordGroep]: ouder.props[bordGroep] ?? null } : {}) };
+      return group.id ? toevoegen.standaard({ prop: groupProp, id: group.id }) : {};
+    },
     // Spatie op een cel vinkt de rij aan, net als het vinkje ervoor (BO-11).
     onToggleRow: editable ? (row) => onSelect([row.id], !selected.has(row.id)) : undefined,
   });
-  const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active?.r, placed.positions);
+  const { container, shown, bottom, tall, setDragging, rowNumbers, rowCount } = useTableWindow(rows, open && !pending, expanded, grid.active ? lijnen[grid.active.r]?.item : undefined, placed.positions);
   const canAdd = Boolean(editable && group.id);
   // Geplaatste items van een ander bord tellen mee in de kop en de voet (besluit 27).
   const placedCounts = useMemo(() => placed.links.map(placedCounted), [placed.links]);
-  const dueShown = columns.some((c) => c.id === dueId) ? dueId : undefined;
   const dueRows = useMemo(
     () => (dueShown ? [...rows.map((r) => countedRow(r, statusCol, dueShown)), ...placedCounts] : NONE),
     [rows, statusCol, dueShown, placedCounts],
   );
-  const placedCtx = { columns, statusId: statusCol?.id, dueId: dueShown, people, today, privateCount, editable };
+  const placedCtx = { columns, statusId: statusCol?.id, dueId: dueShown, people, today, privateCount, editable, cellProps: grid.cellProps, lijn: (id: string) => vanGeplaatst.get(id) ?? -1 };
   const summary = open && (!pending || !tall) && rows.length > 0 && columns.some((c) =>
     ["status", "select", "number"].includes(c.type) || (c.type === "date" && rows.some((r) => r.props[c.id])) || (c.id === dueShown && placedCounts.some((p) => p.due)),
   );
@@ -306,6 +324,7 @@ export const Group = memo(function Group({
   // hebben (acties, de raster-eigenschappen), halen ze via deze ref op: die is bij elke keer tekenen bijgewerkt.
   const h = useRef<RowHandlers>(null!);
   h.current = {
+    toevoegen,
     api,
     cellProps: grid.cellProps,
     roCols,
@@ -382,7 +401,7 @@ export const Group = memo(function Group({
         {group.archive && <span className="tag neutral" title="Archiefgroep: de items worden pas geladen als je de groep openklapt."><Archive aria-hidden /> Archief</span>}
         <span className="muted mb-group-count">{count === 1 ? t("bordkop.eenItem") : t("bordkop.aantalItems", { n: count })}</span>
         {(schemaEditable || manage) && onSaveGroup && (
-          <Popover label={`Menu van ${group.name}`} triggerClassName="icon-btn" trigger={<MoreHorizontal aria-hidden />} width={240} onClose={() => setConfirmDelete(false)}>
+          <Popover label={`Menu van ${group.name}`} triggerClassName="icon-btn" trigger={<MoreHorizontal aria-hidden />} width={240}>
             {(close) => (
               <div className="menu">
                 {onReorder && position >= 0 && ([-1, 1] as const).map(step => {
@@ -436,12 +455,11 @@ export const Group = memo(function Group({
                     type="button"
                     className="menu-item danger"
                     onClick={() => {
-                      if (!confirmDelete && count) return setConfirmDelete(true);
                       close();
                       onDeleteGroup();
                     }}
                   >
-                    <Trash2 aria-hidden /> {confirmDelete ? `Ook ${count} ${count === 1 ? "item" : "items"} verwijderen?` : "Groep verwijderen"}
+                    <Trash2 aria-hidden /> Groep verwijderen
                   </button>
                 )}
               </div>
@@ -514,6 +532,7 @@ export const Group = memo(function Group({
                   <ItemRow
                     row={row}
                     r={r}
+                    lijn={vanItem[r]!}
                     rowNumber={rowNumbers?.[r]}
                     h={h}
                     columns={columns}
@@ -530,7 +549,7 @@ export const Group = memo(function Group({
                     into={over === INTO + row.id}
                     expanded={expanded.has(row.id)}
                     subCount={subitems.get(row.id)?.length ?? 0}
-                    gridKey={grid.rowKey(r)}
+                    gridKey={grid.rowKey(vanItem[r]!)}
                     menuKey={menuKey}
                   />
                   {expanded.has(row.id) && (
@@ -538,6 +557,8 @@ export const Group = memo(function Group({
                       parent={row}
                       rowNumber={rowNumbers && rowNumbers[r]! + 1}
                       rows={subitems.get(row.id) ?? []}
+                      cellProps={grid.cellProps}
+                      vanaf={vanItem[r]! + 1}
                       api={api}
                       schema={schema}
                       columns={subColumns}
@@ -548,7 +569,8 @@ export const Group = memo(function Group({
                       onRules={onRules}
                       editable={editable}
                       colSpan={colSpan}
-                      onAdd={(title) => onAddSubitem(row, title)}
+                      onAdd={(items) => onAddSubitem(row, items)}
+                      leest={leestSub}
                       onMove={acceptsDrop ? (id, before) => onMoveSubitem(id, row, before) : undefined}
                       onDelete={onDelete}
                     />
@@ -635,11 +657,34 @@ function ItemNameHeader({ api, schema, editable }: { api: DatabaseApi; schema: D
   );
 }
 
-export function ItemTitle({ row, editable, onRename }: { row: Row; editable: boolean; onRename: (t: string, undo?: UndoTarget) => void }) {
+export function ItemTitle({ row, editable, onRename, leest }: {
+  row: Row;
+  editable: boolean;
+  onRename: (t: string, undo?: UndoTarget, props?: Props) => void;
+  /** Wat de eerste naam van een nieuw item mag invullen (een dag, @naam). */
+  leest?: Toevoegen;
+}) {
   // Net gemaakt met "+ Nieuw item" (besluit 28): meteen in bewerkstand, met de naam geselecteerd om overheen te typen.
   const key = stableKey(row.id);
   const [nieuw, setNieuw] = useState(() => editable && isTeBenoemen(key));
   const [editing, setEditing] = useState(nieuw);
+  if (editing && nieuw && leest) {
+    return (
+      <NieuweNaam
+        naam={row.title}
+        leest={leest}
+        onKlaar={(uit) => {
+          setEditing(false);
+          setNieuw(false);
+          // Naam, dag en persoon horen bij dezelfde stap als het maken.
+          const stap = benoemd(key);
+          if (uit) void Promise.resolve(uit).then(({ titel, props }) => onRename(titel, stap, props));
+        }}
+        // Verder met het toetsenbord: de celfocus op de naam van het nieuwe item.
+        onToets={() => window.dispatchEvent(new CustomEvent(KIES_ITEM, { detail: { rowId: row.id } }))}
+      />
+    );
+  }
   if (editing) {
     return (
       <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
@@ -721,6 +766,7 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onArchive,
 const INTO = "in:";
 
 interface RowHandlers {
+  toevoegen: Toevoegen;
   api: DatabaseApi;
   cellProps: ReturnType<typeof useGrid>["cellProps"];
   roCols: Set<string>;
@@ -742,6 +788,8 @@ interface RowHandlers {
 interface ItemRowProps {
   row: Row;
   r: number;
+  /** De regel in het raster: ook subitems en geplaatste items tellen daarin mee. */
+  lijn: number;
   rowNumber?: number;
   h: MutableRefObject<RowHandlers>;
   columns: Property[];
@@ -769,7 +817,7 @@ interface ItemRowProps {
 const sameRow = (a: Row, b: Row) => a === b || (a.title === b.title && a.updatedAt === b.updatedAt && JSON.stringify(a.props) === JSON.stringify(b.props));
 
 const ItemRow = memo(
-  function ItemRow({ row, r, rowNumber, h, columns, schema, people, editable, dueId, statusId, today, selected, over, into, expanded, subCount }: ItemRowProps) {
+  function ItemRow({ row, r, lijn, rowNumber, h, columns, schema, people, editable, dueId, statusId, today, selected, over, into, expanded, subCount }: ItemRowProps) {
     const { api, cellProps, roCols, groupProp, allGroups } = h.current;
     const statusCol = statusId ? columns.find((c) => c.id === statusId) : undefined;
     const due = dueId ? dueClass(row.props[dueId], statusGroupOf(statusCol, row.props[statusId ?? ""] ?? null), today) : "";
@@ -828,10 +876,10 @@ const ItemRow = memo(
             </span>
           )}
         </td>
-        <td {...cellProps(r, 0, "mb-title")}>
+        <td {...cellProps(lijn, 0, "mb-title")}>
           <div className="mb-title-wrap">
             <SubitemToggle count={subCount} open={expanded} canAdd={editable} onClick={() => h.current.onExpand(row.id)} />
-            <ItemTitle row={row} editable={editable} onRename={(title, undo) => void h.current.api.updateRow(row.id, { title }, { undo })} />
+            <ItemTitle row={row} editable={editable} leest={h.current.toevoegen} onRename={(title, undo, props) => void h.current.api.updateRow(row.id, { title, ...(props && Object.keys(props).length ? { props } : {}) }, { undo })} />
           </div>
           <ItemMenu
             row={row}
@@ -857,7 +905,7 @@ const ItemRow = memo(
         {columns.map((c, i) => (
           <td
             key={c.id}
-            {...cellProps(r, i + 1, `mb-cell mb-t-${c.type}` + (c.id === dueId && due ? ` ${due}` : "") + (missing.has(c.id) ? " is-required-missing" : ""))}
+            {...cellProps(lijn, i + 1, `mb-cell mb-t-${c.type}` + (c.id === dueId && due ? ` ${due}` : "") + (missing.has(c.id) ? " is-required-missing" : ""))}
             title={missing.has(c.id) ? t("verplicht.leeg", { veld: c.name }) : undefined}
           >
             <BoardCell
@@ -871,13 +919,14 @@ const ItemRow = memo(
             />
           </td>
         ))}
-        <PrivateCells rowId={row.id} />
+        <PrivateCells rowId={row.id} cel={(n, cls) => cellProps(lijn, columns.length + 1 + n, cls)} />
         <td />
       </tr>
     );
   },
   (a, b) =>
     a.r === b.r &&
+    a.lijn === b.lijn &&
     a.rowNumber === b.rowNumber &&
     a.colsKey === b.colsKey &&
     a.schema === b.schema &&

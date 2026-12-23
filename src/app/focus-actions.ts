@@ -95,7 +95,7 @@ export async function focusRecordsAction(before?: string) {
 
 export async function deleteFocusRecordAction(recordId: string) {
   const user = await requireUser();
-  return safe(async () => (await focus.deleteFocusRecord(user, id.parse(recordId)), { focus: await focus.getFocus(user) }));
+  return safe(async () => ({ bon: (await focus.deleteFocusRecord(user, id.parse(recordId))).bon, focus: await focus.getFocus(user) }));
 }
 
 /** Open taken om aan te focussen (uit Notities & taken), op deadline. */

@@ -17,7 +17,7 @@ function openMenu(rij: HTMLElement, menu: string, x: number, y: number) {
  * Alleen lang drukken, voor bordtabellen (besluit 32): daar blijft vegen van de tabel zelf. Het menu van de regel gaat
  * open, zodat de knop ⋯ op een smal scherm de naam niet hoeft in te korten.
  */
-export function useLangDrukken(lijst: RefObject<HTMLElement | null>, rij: string, menu: string) {
+export function useLangDrukken(lijst: RefObject<HTMLElement | null>, rij: string, menu: string, /** Staat de lijst er al (na het laden)? */ klaar = true) {
   useEffect(() => {
     const el = lijst.current;
     if (!el || !window.matchMedia("(pointer: coarse)").matches) return;
@@ -63,7 +63,7 @@ export function useLangDrukken(lijst: RefObject<HTMLElement | null>, rij: string
       el.removeEventListener("touchcancel", stop);
       el.removeEventListener("contextmenu", context);
     };
-  }, [lijst, rij, menu]);
+  }, [lijst, rij, menu, klaar]);
 }
 
 /**

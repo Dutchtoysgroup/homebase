@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Kanban, LayoutList, MoreHorizontal, Rows3, Search, Trash2 } from "lucide-react";
 import { archiveOverviewAction, archiveRowAction, boardArchiveAction, deleteDatabaseRow, restoreArchivedRowAction, restoreDatabaseRow, setBoardArchivedAction, setGroupArchivedAction } from "@/app/actions";
@@ -8,6 +8,7 @@ import { AvatarFace } from "@/components/Avatar";
 import { Popover } from "@/components/database/Popover";
 import { WorkspaceLink } from "@/components/Preload";
 import { showToast } from "@/components/Toast";
+import { opslaan } from "@/components/opslaan";
 import { offerUndo } from "@/components/UndoLayer";
 import type { ArchiveBoardInfo, ArchiveEntry, ArchiveKind } from "@/lib/archive-list";
 import { archiveMonth } from "@/lib/archive-model";
@@ -70,7 +71,13 @@ export function ArchiveList({
   const [month, setMonth] = useState<string | null>(null); // null = alle maanden, "" = datum onbekend
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState<string | null>(null);
+  // Terugzetten na elkaar: groepen en borden veranderen het schema, gelijktijdig zou dat botsen.
+  const rij = useRef<Promise<unknown>>(Promise.resolve());
+  const naElkaar = <T,>(doe: () => Promise<T>): Promise<T> => {
+    const p = rij.current.then(doe, doe);
+    rij.current = p.catch(() => undefined);
+    return p;
+  };
   const needle = q.trim().toLocaleLowerCase("nl");
   const boardInfo = useMemo(() => new Map(boards.map((b) => [b.id, b])), [boards]);
 
@@ -139,6 +146,18 @@ export function ArchiveList({
     setSelected((cur) => new Set([...cur].filter((k) => !gone.has(k))));
   };
 
+  /** Mislukt: de regels (en de items van een groep) weer op hun plek. */
+  const zetInBeeld = (voor: ArchiveEntry[], keys: string[]) => {
+    const terug = new Set(keys);
+    const plek = new Map(voor.map((e, i) => [keyOf(e), i]));
+    const waar = (e: ArchiveEntry) => plek.get(keyOf(e)) ?? voor.length;
+    setEntries((cur) => {
+      const er = new Set(cur.map(keyOf));
+      const weer = voor.filter((e) => !er.has(keyOf(e)) && (terug.has(keyOf(e)) || (e.kind === "item" && e.inGroup && terug.has(keyOf({ kind: "group", boardId: e.boardId, id: e.inGroup.id })))));
+      return [...cur, ...weer].sort((a, b) => waar(a) - waar(b));
+    });
+  };
+
   /** Eén regel terugzetten; geeft een foutmelding terug als het niet lukt. */
   const restoreOne = async (e: ArchiveEntry, toGroup?: string | null): Promise<string | null> => {
     if (e.kind === "item") {
@@ -169,11 +188,14 @@ export function ArchiveList({
     });
 
   const restore = async (e: ArchiveEntry, toGroup?: { id: string; name: string } | null) => {
-    setBusy(keyOf(e));
-    const error = await restoreOne(e, toGroup?.id);
-    setBusy(null);
-    if (error) return showToast(error, { error: true });
-    drop([keyOf(e)]);
+    const voor = entries;
+    const out = await opslaan({
+      apply: () => drop([keyOf(e)]),
+      send: () => naElkaar(() => restoreOne(e, toGroup?.id)),
+      failure: (error) => error,
+      revert: () => zetInBeeld(voor, [keyOf(e)]),
+    });
+    if (!out.ok) return;
     const href = e.kind === "item" ? `/p/${e.id}` : `/p/${e.boardId}`;
     // "Openen" (naar het bord of item) en "Ongedaan maken" in dezelfde melding.
     const open = [{ label: e.kind === "board" ? t("archief.openen") : e.boardTitle, run: () => void router.push(href) }];
@@ -189,17 +211,16 @@ export function ArchiveList({
 
   const restoreSelected = async () => {
     const list = entries.filter((e) => selected.has(keyOf(e)) && e.canRestore);
-    setBusy("bulk");
+    const voor = entries;
+    drop(list.map(keyOf));
     const done: string[] = [];
     let error: string | null = null;
-    // Na elkaar: groepen en borden veranderen het schema, gelijktijdig zou dat botsen.
     for (const e of list) {
-      const err = await restoreOne(e);
+      const err = await naElkaar(() => restoreOne(e)).catch(() => t("archief.mislukt"));
       if (err) error ??= err;
       else done.push(keyOf(e));
     }
-    setBusy(null);
-    drop(done);
+    if (done.length < list.length) zetInBeeld(voor, list.map(keyOf).filter((k) => !done.includes(k)));
     const back = list.filter((e) => done.includes(keyOf(e)));
     // Eén stap voor de hele selectie. Lukte een deel niet, dan staat dat in dezelfde melding.
     const text = t("archief.meerTeruggezet", { n: back.length });
@@ -210,19 +231,13 @@ export function ArchiveList({
 
   /** Besluit 47: geen vraag vooraf, wel Ongedaan maken (het item komt terug, nog steeds in het archief). */
   const trash = async (e: ArchiveEntry) => {
-    setBusy(keyOf(e));
-    try {
-      await deleteDatabaseRow(e.id);
-      drop([keyOf(e)]);
-      offerUndo(t("archief.inPrullenbak", { item: e.title || t("item.naamloos") }), archiveTrashStep(e, { restoreRow: (rowId) => restoreDatabaseRow(rowId), after: refetch }), {
-        actions: [{ label: t("ongedaan2.prullenbak"), run: () => void router.push("/prullenbak") }],
-      });
-      onChanged?.();
-    } catch {
-      showToast(t("archief.mislukt"), { error: true });
-    } finally {
-      setBusy(null);
-    }
+    const voor = entries;
+    const out = await opslaan({ apply: () => drop([keyOf(e)]), send: () => naElkaar(() => deleteDatabaseRow(e.id)), revert: () => zetInBeeld(voor, [keyOf(e)]) });
+    if (!out.ok) return;
+    offerUndo(t("archief.inPrullenbak", { item: e.title || t("item.naamloos") }), archiveTrashStep(e, { restoreRow: (rowId) => restoreDatabaseRow(rowId), after: refetch }), {
+      actions: [{ label: t("ongedaan2.prullenbak"), run: () => void router.push("/prullenbak") }],
+    });
+    onChanged?.();
   };
 
   const toggle = (set: Set<string>, k: string) => {
@@ -340,7 +355,6 @@ export function ArchiveList({
               <button
                 type="button"
                 className="btn small ghost"
-                disabled={busy !== null}
                 onClick={() => void restore(e)}
                 title={e.kind === "item" ? (e.from ? t("archief.terugNaar", { groep: e.from.name }) : undefined) : e.kind === "group" ? t("archief.groepTerugzetten") : t("archief.bordTerugzetten")}
               >
@@ -361,7 +375,6 @@ export function ArchiveList({
                           key={g.id}
                           type="button"
                           className="menu-item"
-                          disabled={busy !== null}
                           onClick={() => {
                             close();
                             void restore(e, g);
@@ -376,7 +389,6 @@ export function ArchiveList({
                     <button
                       type="button"
                       className="menu-item danger"
-                      disabled={busy !== null}
                       onClick={() => {
                         close();
                         void trash(e);
@@ -461,7 +473,7 @@ export function ArchiveList({
       {selected.size > 0 && (
         <div className="archive-bulk" role="region" aria-label={t("archief.geselecteerd", { n: selected.size })}>
           <span>{t("archief.geselecteerd", { n: selected.size })}</span>
-          <button type="button" className="btn small" disabled={busy !== null} onClick={() => void restoreSelected()}>
+          <button type="button" className="btn small" onClick={() => void restoreSelected()}>
             <ArchiveRestore aria-hidden /> {t("archief.selectieTerugzetten")}
           </button>
           <button type="button" className="btn small ghost" onClick={() => setSelected(new Set())}>

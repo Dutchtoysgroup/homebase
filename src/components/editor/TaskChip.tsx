@@ -1,14 +1,23 @@
 "use client";
 
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Check } from "lucide-react";
 import { setTaskDone } from "@/app/actions";
 import { getTaskChip, publishTaskChip, requestTaskChip, subscribeTaskChip } from "./task-chips";
 import { Chip, formatDay } from "@/components/database/cells";
-import { showToast } from "@/components/Toast";
-import { t } from "@/lib/teksten";
+import { opslaan } from "@/components/opslaan";
 import type { Option } from "@/lib/db-model";
+
+/** Snel aan en weer uit: de tweede klik gaat pas naar de server als de eerste klaar is, zodat de laatste wint. */
+const bezig = new Map<string, Promise<unknown>>();
+function naElkaar<T>(id: string, doe: () => Promise<T>): Promise<T> {
+  const p = (bezig.get(id) ?? Promise.resolve()).then(doe, doe);
+  const klaar = () => bezig.get(id) === p && bezig.delete(id);
+  bezig.set(id, p);
+  p.then(klaar, klaar);
+  return p;
+}
 
 /**
  * Live chip van een actiepunt in een notitie (4.4): vinkje, titel, status en deadline, altijd zoals het nu is.
@@ -26,7 +35,6 @@ export function TaskChip({ targetId, label }: { targetId: string; label: string 
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const [busy, setBusy] = useState(false);
 
   if (info?.missing) {
     return (
@@ -43,14 +51,20 @@ export function TaskChip({ targetId, label }: { targetId: string; label: string 
     next.set("item", targetId);
     router.push(`${pathname}?${next.toString()}`, { scroll: false });
   };
-  const toggle = async () => {
-    if (!info || info.missing || !info.editable || busy) return;
-    setBusy(true);
-    publishTaskChip({ ...info, done: !done });
-    const r = await setTaskDone(targetId, !done).catch(() => ({ ok: false as const, error: t("actie2.afvinkenFout") }));
-    if (!r.ok) showToast(r.error, { error: true });
-    requestTaskChip(targetId);
-    setBusy(false);
+  const toggle = () => {
+    if (!info || info.missing || !info.editable) return;
+    void opslaan({
+      key: `task:${targetId}:done`,
+      apply: () => publishTaskChip({ ...info, done: !done }),
+      send: () => naElkaar(targetId, () => setTaskDone(targetId, !done)),
+      failure: (r) => !r.ok && r.error,
+      // Status en deadline kunnen meeveranderd zijn: de chip haalt zichzelf op.
+      commit: () => requestTaskChip(targetId),
+      revert: () => {
+        publishTaskChip({ ...info, done });
+        requestTaskChip(targetId);
+      },
+    });
   };
 
   return (
@@ -61,7 +75,7 @@ export function TaskChip({ targetId, label }: { targetId: string; label: string 
         role="checkbox"
         aria-checked={done}
         aria-label={done ? `${title}: weer openzetten` : `${title}: afvinken`}
-        disabled={!info || info.missing || !info.editable || busy}
+        disabled={!info || info.missing || !info.editable}
         onMouseDown={(e) => e.preventDefault()}
         onClick={toggle}
       >

@@ -1275,7 +1275,7 @@ export const TOOLS: Tool[] = [
     description: "Verwijder een automatisering (met zijn logboek). Mag de maker, of wie volledige toegang tot het bord heeft.",
     input: z.object({ automationId: uuid }),
     write: true,
-    run: async (user, i) => (await (await import("@/lib/automations")).deleteAutomation(user, i.automationId), { ok: true }),
+    run: async (user, i) => ({ ok: true, undo: (await (await import("@/lib/automations")).deleteAutomation(user, i.automationId)).bon }),
   }),
   tool({
     name: "get_board_automation_log",
@@ -1545,7 +1545,11 @@ export const TOOLS: Tool[] = [
     description: "Verwijder een sjabloon uit een bord.",
     input: z.object({ databaseId: uuid, templateId: z.string().min(1).max(40) }),
     write: true,
-    run: async (user, i) => ((await (await import("@/lib/row-templates")).deleteTemplate(user, i.databaseId, i.templateId)), { ok: true }),
+    run: async (user, i) => {
+      const { bon } = await (await import("@/lib/row-templates")).deleteTemplate(user, i.databaseId, i.templateId);
+      // Een sjabloon met een lange tekst geeft een lange bon: die niet in het antwoord zetten.
+      return { ok: true, undo: bon && bon.length <= 20_000 ? bon : null };
+    },
   }),
 
   tool({
@@ -1726,7 +1730,7 @@ export const TOOLS: Tool[] = [
     description: "Haal een focusrecord weg (bijvoorbeeld per ongeluk laten lopen). Telt daarna niet meer mee.",
     input: z.object({ id: uuid }),
     write: true,
-    run: async (user, { id }) => (await import("@/lib/focus")).deleteFocusRecord(user, id),
+    run: async (user, { id }) => ({ ok: true, undo: (await (await import("@/lib/focus")).deleteFocusRecord(user, id)).bon }),
   }),
 
   // --- Formulieren ------------------------------------------------------------------------------
@@ -2017,9 +2021,15 @@ export const TOOLS: Tool[] = [
     write: true,
     run: async (user, { commentId }) => {
       const { deleteComment } = await import("@/lib/comments");
-      await deleteComment(user, commentId);
-      return { ok: true };
+      return { ok: true, undo: (await deleteComment(user, commentId)).bon };
     },
+  }),
+  tool({
+    name: "undo_delete",
+    description: "Zet terug wat je net verwijderde met delete_comment, delete_board_automation, delete_row_template of delete_focus_record. Geef de waarde undo uit dat antwoord; die werkt een dag, alleen voor jou.",
+    input: z.object({ undo: z.string().min(1).max(14_000_000) }),
+    write: true,
+    run: async (user, { undo }) => ({ ok: true, restored: (await (await import("@/lib/herstel")).zetTerug(user, undo)).soort }),
   }),
   tool({
     name: "resolve_comment",
@@ -2278,14 +2288,15 @@ export const TOOLS: Tool[] = [
   tool({
     name: "revert_activity",
     description:
-      "Zet wijzigingen uit het activiteitenlog terug. Geef óf id (één wijziging uit get_activity, alleen als canRevert: de kolom krijgt weer de waarde van daarvoor; antwoord { rowId }) óf batchId (een hele bulkactie in één keer, de batchId uit get_activity, update_rows of add_rows; alleen als canRevertBatch). Bij batchId geldt per item en kolom dezelfde rechtencontrole als bij zelf aanpassen, en de conflictregel: een veld gaat alleen terug als het nog is wat de bulkactie achterliet. Verwijderde items komen terug uit de prullenbak (zoals restore_row), items die de bulkactie maakte gaan weer naar de prullenbak, gearchiveerde items staan weer op het bord. Antwoord bij batchId: restored en skipped (aantallen), reverted en notReverted (per regel rowId, rowTitle, field, kind, sentence en bij notReverted reason: gewijzigd (met changedBy en changedAt), geenRecht, weg, kanNiet of alTerug) en revertBatchId (het terugdraaien zelf, ook weer in één keer terug te draaien).",
-    input: z.object({ id: uuid.optional(), batchId: uuid.optional() }),
+      "Zet wijzigingen uit het activiteitenlog terug. Geef precies één van: id (één wijziging uit get_activity, alleen als canRevert: de kolom krijgt weer de waarde van daarvoor; antwoord { rowId, reverted, sentence, revertBatchId }, en bij reverted false reason: gewijzigd (met changedBy en changedAt) of alTerug), ids (een paar losse wijzigingen samen, tot 200) of batchId (een hele bulkactie in één keer, de batchId uit get_activity, update_rows of add_rows; alleen als canRevertBatch). Altijd geldt per item en kolom dezelfde rechtencontrole als bij zelf aanpassen, en de conflictregel: een veld gaat alleen terug als het nog is wat die wijziging achterliet; wat een collega daarna wijzigde, blijft staan. Verwijderde items komen terug uit de prullenbak (zoals restore_row), items die de bulkactie maakte gaan weer naar de prullenbak, gearchiveerde items staan weer op het bord. Antwoord bij ids en batchId: restored en skipped (aantallen), reverted en notReverted (per regel rowId, rowTitle, field, kind, sentence en bij notReverted reason: gewijzigd (met changedBy en changedAt), geenRecht, weg, kanNiet of alTerug) en revertBatchId (het terugdraaien zelf, ook weer in één keer terug te draaien).",
+    input: z.object({ id: uuid.optional(), ids: z.array(uuid).min(1).max(200).optional(), batchId: uuid.optional() }),
     write: true,
     run: async (user, i) => {
       const lib = await import("@/lib/activity");
-      if (i.id && i.batchId) throw new AccessError("Geef óf id óf batchId, niet allebei.");
+      if ([i.id, i.ids, i.batchId].filter(Boolean).length > 1) throw new AccessError("Geef id, ids of batchId, niet allebei.");
       if (i.batchId) return lib.revertActivityBatch(user, i.batchId);
-      if (!i.id) throw new AccessError("Geef id (één wijziging) of batchId (een hele bulkactie).");
+      if (i.ids) return lib.revertActivities(user, i.ids);
+      if (!i.id) throw new AccessError("Geef id (één wijziging), ids (een paar losse) of batchId (een hele bulkactie).");
       return lib.revertActivity(user, i.id);
     },
   }),

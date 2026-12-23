@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Link2, ListTree, MoreHorizontal, Pencil, X } from "lucide-react";
 import { listPlacementsAction, placeItemAction, unplaceItemAction } from "@/app/placements";
 import { ItemLink } from "@/components/ItemPanel";
 import { ItemPicker } from "@/components/ItemPicker";
 import { liveConnected, watchPlacements } from "@/components/database/live-client";
-import type { Option, Property } from "@/lib/db-model";
+import type { Option, Property, Row } from "@/lib/db-model";
+import type { GeplaatsteRegel } from "@/lib/raster-lijnen";
 import type { People } from "@/components/database/cells";
 import { Popover } from "@/components/database/Popover";
 import { ROWS_CHANGED, undoStep, type DatabaseApi } from "@/components/database/useDatabase";
@@ -118,6 +119,10 @@ export interface PlacedRowContext {
   people: People;
   today: string;
   privateCount: number;
+  /** De eigenschappen van een rastercel: de regel loopt mee met de pijltjes (BO-11). */
+  cellProps: (r: number, c: number, className: string) => React.TdHTMLAttributes<HTMLTableCellElement>;
+  /** Op welke regel van het raster dit item staat. */
+  lijn: (rowId: string) => number;
   /** Bewerkbaar bord: de andere regels hebben dan vooraan een knop voor subitems; hier houdt een lege plek de naam op één lijn. */
   editable: boolean;
 }
@@ -127,17 +132,35 @@ export const placedCounted = (link: Placement): CountedRow => ({ group: link.sta
 
 export function usePlacedRows(groupId: string, count: number) {
   const data = useContext(PlacementContext);
-  const slots = new Map<number, Placement[]>();
-  const links: Placement[] = [];
-  for (const link of data?.links ?? []) {
-    if (link.groupId !== groupId) continue;
-    const index = Math.min(count, link.position);
-    slots.set(index, [...(slots.get(index) ?? []), link]);
-    links.push(link);
-  }
+  const all = data?.links;
+  const { slots, links } = useMemo(() => {
+    const slots = new Map<number, Placement[]>();
+    const links: Placement[] = [];
+    for (const link of all ?? []) {
+      if (link.groupId !== groupId) continue;
+      const index = Math.min(count, link.position);
+      slots.set(index, [...(slots.get(index) ?? []), link]);
+      links.push(link);
+    }
+    return { slots, links };
+  }, [all, groupId, count]);
   const render = (index: number, ctx: PlacedRowContext) => slots.get(index)?.map(link =>
     <PlacedRow key={link.rowId} link={link} ctx={ctx} onEdit={data?.edit} onRemove={data?.remove} />);
-  return { total: links.length, links, render, positions: [...slots.keys()].join(",") };
+  return { total: links.length, links, slots, render, positions: [...slots.keys()].join(",") };
+}
+
+/** De kolommen en waarden van een geplaatst item: de eigenaar, de status (met zijn eigen kleur) en de deadline. */
+export function placedCells(link: Placement, columns: Property[], statusId?: string, dueId?: string): GeplaatsteRegel {
+  const owner = columns.find((c) => c.type === "person");
+  const status: Option | null = link.status ? { id: `placed-${link.rowId}`, name: link.status, color: (link.statusColor ?? "gray") as Option["color"] } : null;
+  const props: Row["props"] = {};
+  if (statusId && status) props[statusId] = status.id;
+  if (dueId) props[dueId] = link.dueValue;
+  if (owner) props[owner.id] = link.owners;
+  return {
+    row: { id: link.rowId, title: link.title, props },
+    kolommen: columns.map((c) => (c.id === statusId ? { ...c, options: status ? [status] : [] } : c)),
+  };
 }
 
 /**
@@ -146,23 +169,19 @@ export function usePlacedRows(groupId: string, count: number) {
  * item zelf. In de naamkolom een klein label "van <bord>".
  */
 function PlacedRow({ link, ctx, onEdit, onRemove }: { link: Placement; ctx: PlacedRowContext; onEdit?: (link: Placement) => void; onRemove?: (link: Placement) => void }) {
-  const { columns, statusId, dueId, people, today, privateCount, editable } = ctx;
-  const owner = columns.find((c) => c.type === "person");
+  const { columns, statusId, dueId, people, today, privateCount, editable, cellProps } = ctx;
+  const { row, kolommen } = placedCells(link, columns, statusId, dueId);
+  const r = ctx.lijn(link.rowId);
   const name = link.title || t("item.naamloos");
   const due = dueState(link.dueValue, link.statusGroup ?? null, today);
   const cell = (c: Property) => {
-    if (c.id === statusId) {
-      const option: Option | null = link.status ? { id: `placed-${link.rowId}`, name: link.status, color: (link.statusColor ?? "gray") as Option["color"] } : null;
-      return <BoardCell column={{ ...c, options: option ? [option] : [] }} value={option?.id ?? null} people={people} editable={false} onChange={noop} onCreateOption={none} />;
-    }
-    if (c.id === dueId) return <BoardCell column={c} value={link.dueValue} people={people} editable={false} onChange={noop} onCreateOption={none} />;
-    if (c.id === owner?.id) return <BoardCell column={c} value={link.owners} people={people} editable={false} onChange={noop} onCreateOption={none} />;
-    return null;
+    if (!(c.id in row.props) && c.id !== statusId) return null;
+    return <BoardCell column={c} value={row.props[c.id] ?? null} people={people} editable={false} onChange={noop} onCreateOption={none} />;
   };
   return (
     <tr className="mb-placed">
       <td className="mb-edge"><Link2 size={14} aria-hidden /></td>
-      <td className="mb-title">
+      <td {...cellProps(r, 0, "mb-title")}>
         <div className="mb-title-wrap">
           {editable && <span className="mb-sub-toggle mb-sub-space" aria-hidden><ChevronRight /><ListTree /></span>}
           <span className="mb-title-inner" title={t("bordRij.vanUitleg", { bord: link.sourceTitle ?? "" })}>
@@ -190,8 +209,8 @@ function PlacedRow({ link, ctx, onEdit, onRemove }: { link: Placement; ctx: Plac
           )}
         </Popover>
       </td>
-      {columns.map((c) => (
-        <td key={c.id} className={`mb-cell mb-t-${c.type}` + (c.id === dueId && due ? ` mb-due-${due}` : "")}>{cell(c)}</td>
+      {kolommen.map((c, i) => (
+        <td key={c.id} {...cellProps(r, i + 1, `mb-cell mb-t-${c.type}` + (c.id === dueId && due ? ` mb-due-${due}` : ""))}>{cell(c)}</td>
       ))}
       {privateCount > 0 && <td colSpan={privateCount} />}
       <td />
@@ -202,8 +221,10 @@ function PlacedRow({ link, ctx, onEdit, onRemove }: { link: Placement; ctx: Plac
 const noop = () => {};
 const none = () => null;
 
-export function PlacementDialog({ boardId, groups, current, onClose, reload, api, change }: {
-  boardId: string; groups: Option[]; current: Placement | "new"; onClose: () => void; reload: () => void;
+export function PlacementDialog({ boardId, groups, itemsIn, current, onClose, reload, api, change }: {
+  boardId: string;
+  /** De eigen items van een groep, zoals ze op het bord staan: daar kies je de plek tussen. */
+  itemsIn: (groupId: string) => { id: string; title: string }[]; groups: Option[]; current: Placement | "new"; onClose: () => void; reload: () => void;
   api?: Pick<DatabaseApi, "remember" | "undo">;
   change?: ChangeLinks;
 }) {
@@ -212,6 +233,7 @@ export function PlacementDialog({ boardId, groups, current, onClose, reload, api
   const [item, setItem] = useState<{ id: string; title: string; board?: string } | null>(link ? { id: link.rowId, title: link.title } : null);
   const [groupId, group] = useState(link?.groupId ?? groups[0]?.id ?? "");
   const [position, setPosition] = useState(link?.position ?? 0);
+  const items = itemsIn(groupId);
   useEffect(() => { ref.current?.showModal(); }, []);
   /**
    * Meteen klaar (F6, BO-8): de dialoog gaat dicht en het item staat direct op zijn plek; de server volgt. Lukt het
@@ -244,12 +266,14 @@ export function PlacementDialog({ boardId, groups, current, onClose, reload, api
         <strong>{item.title}</strong>
         {!link && <button className="btn ghost small" type="button"
           onClick={() => setItem(null)}>{t("snel.wijzig")}</button>}
-        <label>{t("plaats.groep")}<select className="pop-input" value={groupId} onChange={e => group(e.target.value)}>
+        <label>{t("plaats.groep")}<select className="pop-input" value={groupId} onChange={e => { group(e.target.value); setPosition(e.target.value === link?.groupId ? link.position : 0); }}>
           {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
         </select></label>
-        <label>{t("plaats.positie")}<input className="pop-input" type="number" min={0} step={1} value={position}
-          onChange={e => setPosition(Number(e.target.value))} /></label>
-        <button type="button" className="btn primary" disabled={!groupId || position < 0 || position > 1000000 || !Number.isInteger(position)} onClick={() => save(false)}>{t("plaats.bewaar")}</button>
+        <label>{t("plaats.positie")}<select className="pop-input" value={Math.min(position, items.length)} onChange={e => setPosition(Number(e.target.value))}>
+          <option value={0}>{t("plaats.bovenaan")}</option>
+          {items.map((r, i) => <option key={r.id} value={i + 1}>{t("plaats.onder", { item: r.title || t("item.naamloos") })}</option>)}
+        </select></label>
+        <button type="button" className="btn primary" disabled={!groupId} onClick={() => save(false)}>{t("plaats.bewaar")}</button>
         {link && <button type="button" className="btn ghost" onClick={() => save(true)}>{t("plaats.weg")}</button>}
       </>}
     </div>

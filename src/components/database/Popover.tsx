@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { lijstStap } from "@/lib/raster-toetsen";
 import { useCommando } from "@/components/Toetsen";
@@ -48,6 +48,7 @@ export function Popover({
 }) {
   const [open, setOpen] = useState(openInitially);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const id = useId();
   const btn = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   /** Werd het venster met het toetsenbord geopend of het laatst bediend? Dan gaat de focus erin en weer terug. */
@@ -179,6 +180,7 @@ export function Popover({
         className={triggerClassName}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls={open ? id : undefined}
         aria-label={label}
         disabled={disabled}
         onClick={(e) => {
@@ -203,6 +205,7 @@ export function Popover({
         createPortal(
           <div
             ref={panel}
+            id={id}
             role="dialog"
             tabIndex={-1}
             aria-label={label}

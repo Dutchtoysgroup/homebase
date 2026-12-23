@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, BellRing, ChevronDown, ChevronLeft, Copy, Crown, History, ListChecks, MoreHorizontal, ShieldOff, Trash2, UserPlus, UsersRound } from "lucide-react";
 import { duplicatePageAction, trashPageAction, boardOwnerCandidatesAction, startBoardChecklistAction, keepBoardAction, setBoardApiBlockedAction, setBoardArchivedAction, setBoardFollowAction, setBoardOwnerAction } from "@/app/actions";
@@ -16,6 +16,7 @@ import { TitleEditor } from "@/components/TitleEditor";
 import { FavoriteButton } from "@/components/PageToggles";
 import { MovePanel } from "@/components/MovePanel";
 import { TrashPageButton } from "@/components/PageUndo";
+import { opslaan } from "@/components/opslaan";
 import { offerUndo } from "@/components/UndoLayer";
 import { pageDuplicateStep } from "@/lib/undo-steps";
 import { t } from "@/lib/teksten";
@@ -26,7 +27,7 @@ import { rememberBoard } from "@/lib/recent-boards";
 
 /**
  * De titelregel van een bord, zoals in Monday: de naam met een pijltje (wie de eigenaar is), een ster voor favoriet,
- * en rechts Activiteit, wie er toegang heeft met Delen, en ⋯ voor wat je zelden nodig hebt (dupliceren, meldingen,
+ * en rechts Geschiedenis van dit bord, wie er toegang heeft met Delen, en ⋯ voor wat je zelden nodig hebt (dupliceren, meldingen,
  * verplaatsen, archiveren, API, prullenbak). Een gearchiveerd of stil bord krijgt er een balk boven (R40).
  */
 
@@ -64,18 +65,26 @@ export function BoardHeader({
   const [follow, setFollow] = useState(initialFollow);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const rij = useRef<Promise<unknown>>(Promise.resolve()) as React.RefObject<Promise<Awaited<ReturnType<typeof keepBoardAction>>>>;
   useEffect(() => setInfo(owner), [owner]);
   // Voor "Recente borden" in Ctrl+K.
   useEffect(() => rememberBoard(boardId, title), [boardId, title]);
 
-  const run = async (p: Promise<{ ok: true; info: BoardOwnerInfo } | { ok: false; error: string }>) => {
-    setBusy(true);
+  /** Meteen zichtbaar (`alvast`); de server maakt het af. Mislukt het, dan staat het er weer zoals het was. */
+  const run = (alvast: Partial<BoardOwnerInfo>, actie: () => Promise<{ ok: true; info: BoardOwnerInfo } | { ok: false; error: string }>) => {
+    const voor = info;
     setError(null);
-    const r = await p.finally(() => setBusy(false));
-    if (r.ok) setInfo(r.info);
-    else setError(r.error);
-    return r.ok;
+    void opslaan({
+      key: `bord:${boardId}:${Object.keys(alvast)[0]}`,
+      apply: () => setInfo((cur) => cur && { ...cur, ...alvast }),
+      // Na elkaar, zodat een ouder antwoord een nieuwere keuze niet overschrijft.
+      send: () => (rij.current = rij.current.then(actie, actie)),
+      failure: (r) => !r.ok && r.error,
+      commit: (r) => r.ok && setInfo((cur) => cur && { ...cur, ...Object.fromEntries(Object.keys(alvast).map((k) => [k, r.info[k as keyof BoardOwnerInfo]])) }),
+      revert: () => setInfo((cur) => cur && voor && { ...cur, ...Object.fromEntries(Object.keys(alvast).map((k) => [k, voor[k as keyof BoardOwnerInfo]])) }),
+    });
   };
+  const archiveer = (aan: boolean) => run({ archivedAt: aan ? new Date().toISOString() : null, archivedByName: null, stale: false }, () => setBoardArchivedAction(boardId, aan));
   const days = info ? Math.floor((Date.now() - new Date(info.lastActivity).getTime()) / 86_400_000) : 0;
 
   return (
@@ -85,7 +94,7 @@ export function BoardHeader({
           <Archive aria-hidden />
           <span>{t("bord.isGearchiveerd", { door: info.archivedByName ? ` door ${info.archivedByName}` : "" })}</span>
           {info.canManage && (
-            <button type="button" className="btn" style={{ marginLeft: "auto" }} disabled={busy} onClick={() => run(setBoardArchivedAction(boardId, false))}>
+            <button type="button" className="btn" style={{ marginLeft: "auto" }} onClick={() => archiveer(false)}>
               <ArchiveRestore aria-hidden /> {t("bord.terugzetten")}
             </button>
           )}
@@ -96,8 +105,8 @@ export function BoardHeader({
           <Archive aria-hidden />
           <span>{t("bord.stil", { dagen: days })}</span>
           <span className="board-owner-actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => run(setBoardArchivedAction(boardId, true))}>{t("bord.archiveren")}</button>
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => run(keepBoardAction(boardId))}>{t("bord.nogInGebruik")}</button>
+            <button type="button" className="btn" onClick={() => archiveer(true)}>{t("bord.archiveren")}</button>
+            <button type="button" className="btn ghost" onClick={() => run({ stale: false }, () => keepBoardAction(boardId))}>{t("bord.nogInGebruik")}</button>
           </span>
         </div>
       )}
@@ -107,7 +116,7 @@ export function BoardHeader({
           <TitleEditor pageId={boardId} initial={title} editable={editable} className="mb-title" autoSize />
           {info && (
             <Popover label={t("bordkop.info")} triggerClassName="icon-btn mb-head-chevron" width={320} onClose={() => setError(null)} trigger={<ChevronDown aria-hidden />}>
-              {() => <InfoPanel boardId={boardId} info={info} busy={busy} pick={(ownerId) => void run(setBoardOwnerAction(boardId, ownerId))} />}
+              {() => <InfoPanel boardId={boardId} info={info} pick={(ownerId, ownerName) => run({ ownerId, ownerName, isOwner: false }, () => setBoardOwnerAction(boardId, ownerId))} />}
             </Popover>
           )}
           <FavoriteButton pageId={boardId} initial={favorite} compact />
@@ -123,8 +132,8 @@ export function BoardHeader({
         </div>
 
         <div className="mb-head-actions">
-          <button type="button" className="btn ghost small" onClick={onActivity} title={t("activiteit.titel")}>
-            <History aria-hidden /> <span className="lbl">{t("activiteit.titel")}</span>
+          <button type="button" className="btn ghost small" onClick={onActivity} title={t("activiteit.bordTitel")}>
+            <History aria-hidden /> <span className="lbl">{t("activiteit.bordTitel")}</span>
           </button>
           {onArchive && (
             <button type="button" className="btn ghost small" onClick={onArchive} title={t("archief.knopUitleg")}>
@@ -172,12 +181,13 @@ export function BoardHeader({
                     }
                   });
                 }}
-                archive={() => void run(setBoardArchivedAction(boardId, true)).then((ok) => ok && close())}
-                setApi={(blocked) => void run(setBoardApiBlockedAction(boardId, blocked))}
+                archive={() => (close(), archiveer(true))}
+                setApi={(blocked) => run({ apiBlocked: blocked }, () => setBoardApiBlockedAction(boardId, blocked))}
                 canTrash={Boolean(sharing)}
                 title={title}
                 checklistOpen={Boolean(checklist && !checklist.closed)}
                 startChecklist={() => {
+                  if (busy) return;
                   setBusy(true);
                   void startBoardChecklistAction(boardId)
                     .then((r) => {
@@ -199,7 +209,7 @@ export function BoardHeader({
 }
 
 /** Het pijltje naast de naam: wie de eigenaar is, en (met volledige toegang) een ander kiezen. */
-function InfoPanel({ boardId, info, busy, pick }: { boardId: string; info: BoardOwnerInfo; busy: boolean; pick: (id: string) => void }) {
+function InfoPanel({ boardId, info, pick }: { boardId: string; info: BoardOwnerInfo; pick: (id: string, name: string) => void }) {
   const [people, setPeople] = useState<{ id: string; name: string }[] | null>(null);
   useEffect(() => {
     if (info.canManage) void boardOwnerCandidatesAction(boardId).then((r) => r.ok && setPeople(r.people));
@@ -212,7 +222,7 @@ function InfoPanel({ boardId, info, busy, pick }: { boardId: string; info: Board
       {info.canManage && (
         <label>
           <span>{t("bord.eigenaarWijzigen")}</span>
-          <select value={info.ownerId} disabled={!people || busy} onChange={(e) => pick(e.target.value)}>
+          <select value={info.ownerId} disabled={!people} onChange={(e) => pick(e.target.value, people?.find((p) => p.id === e.target.value)?.name ?? "")}>
             {(!people || !people.some((p) => p.id === info.ownerId)) && <option value={info.ownerId}>{info.ownerName}</option>}
             {people?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
@@ -279,18 +289,18 @@ function MoreMenu({
       )}
       {canTrash && <MovePanel pageId={boardId} title={title} />}
       {info?.canManage && !info.archivedAt && (
-        <button type="button" className="menu-item" disabled={busy} onClick={archive} title={t("bord.archiverenUitleg")}>
+        <button type="button" className="menu-item" onClick={archive} title={t("bord.archiverenUitleg")}>
           <Archive aria-hidden /> {t("bord.archiveren")}
         </button>
       )}
       {info?.canManage && !info.archivedAt && !checklistOpen && (
-        <button type="button" className="menu-item" disabled={busy} onClick={startChecklist} title={t("overstap.startenUitleg")}>
+        <button type="button" className={"menu-item" + (busy ? " is-pending" : "")} aria-busy={busy || undefined} onClick={startChecklist} title={t("overstap.startenUitleg")}>
           <ListChecks aria-hidden /> {t("overstap.starten")}
         </button>
       )}
       {info?.canManage && (
         <label className="menu-item mb-more-check" title={info.apiBlockedInherited && !info.apiBlocked ? t("api.afgeschermdRuimte") : t("api.afschermenUitleg")}>
-          <input type="checkbox" checked={info.apiBlocked} disabled={busy} onChange={(e) => setApi(e.target.checked)} />
+          <input type="checkbox" checked={info.apiBlocked} onChange={(e) => setApi(e.target.checked)} />
           <span>{t("api.afschermen")}</span>
         </label>
       )}
@@ -312,6 +322,7 @@ function DuplicatePanel({ boardId, canManage, close }: { boardId: string; canMan
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const go = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     const r = await duplicatePageAction(boardId, { rows, automations, permissions }).catch(() => ({ ok: false as const, error: t("dupliceren.mislukt") }));
@@ -333,27 +344,27 @@ function DuplicatePanel({ boardId, canManage, close }: { boardId: string; canMan
     <div className="board-owner-panel duplicate-panel">
       <p className="muted small">{t("dupliceren.uitleg")}</p>
       <label className="setting">
-        <input type="checkbox" checked={rows} disabled={busy} onChange={(e) => setRows(e.target.checked)} />
+        <input type="checkbox" checked={rows} onChange={(e) => setRows(e.target.checked)} />
         <span>
           <b>{t("dupliceren.items")}</b>
           <span className="muted small">{t("dupliceren.itemsUitleg")}</span>
         </span>
       </label>
       <label className="setting">
-        <input type="checkbox" checked={automations} disabled={busy} onChange={(e) => setAutomations(e.target.checked)} />
+        <input type="checkbox" checked={automations} onChange={(e) => setAutomations(e.target.checked)} />
         <span>
           <b>{t("dupliceren.automatiseringen")}</b>
           <span className="muted small">{t("dupliceren.automatiseringenUitleg")}</span>
         </span>
       </label>
       <label className="setting">
-        <input type="checkbox" checked={permissions} disabled={busy || !canManage} onChange={(e) => setPermissions(e.target.checked)} />
+        <input type="checkbox" checked={permissions} disabled={!canManage} onChange={(e) => setPermissions(e.target.checked)} />
         <span>
           <b>{t("dupliceren.rechten")}</b>
           <span className="muted small">{canManage ? t("dupliceren.rechtenUitleg") : t("dupliceren.rechtenNiet")}</span>
         </span>
       </label>
-      <button type="button" className="btn primary" disabled={busy} onClick={() => void go()}>
+      <button type="button" className={"btn primary" + (busy ? " is-pending" : "")} aria-busy={busy || undefined} onClick={() => void go()}>
         <Copy aria-hidden /> {busy ? t("dupliceren.bezig") : t("dupliceren.knop")}
       </button>
       {error && <p className="error" role="alert">{error}</p>}
