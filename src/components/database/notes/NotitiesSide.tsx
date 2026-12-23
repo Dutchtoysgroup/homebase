@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, Clock, Folder, MoreHorizontal, NotebookText,
 import { Fragment } from "react";
 import { WorkspaceLink } from "@/components/Preload";
 import { Rondje } from "@/components/AvatarStapel";
-import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, notitieLijsten, perCollega, persoonLijst, RECENT, ZONDER_LIJST } from "@/lib/notities-model";
+import { DOOR_MIJ_GEDEELD, DOOR_MIJ_OPEN, GEDEELD_MET_MIJ, notitieLijsten, perCollega, persoonLijst, RECENT, ZONDER_LIJST } from "@/lib/notities-model";
 import { playSound, setSoundsEnabled } from "@/lib/sounds";
 import { t } from "@/lib/teksten";
 import { Popover } from "../Popover";
@@ -23,9 +23,12 @@ export function NotitiesSide({ ui }: { ui: NotesUi }) {
 
 /** De lijsten zelf: links op een breed scherm, en in de lijstkiezer op de telefoon (NT-13). */
 export function NotitiesLijsten({ ui }: { ui: NotesUi }) {
-  const { addFolder, addList, closed, counts, deleteFolder, editable, folders, eigenRij, gedeeldeRij, labelIcon, labelMenu, labelOptions, lijsten: gedeeldeLijsten, list, listProp, moveFolderTo, newList, options, opScherm, renameFolder, reorderClass, reorderProps, schemaEditable, setList, setNewList, setSound, sideItem, sound, toggleClosed } = ui;
+  const { addFolder, addList, closed, counts, deelNamen, deleteFolder, editable, folders, eigenRij, gedeeldeRij, labelIcon, labelMenu, labelOptions, lijsten: gedeeldeLijsten, list, listProp, moveFolderTo, newList, options, opScherm, paginas, renameFolder, reorderClass, reorderProps, schemaEditable, setList, setNewList, setSound, sideItem, sound, toggleClosed } = ui;
   const { los, mappen } = notitieLijsten(options, folders);
-  const collegas = perCollega(opScherm, gedeeldeLijsten);
+  const collegas = perCollega(opScherm, gedeeldeLijsten, paginas);
+  // Ingeklapt tot je hem opent; staat de lijst zelf open, dan zie je hem altijd.
+  const doorMijOpen = closed.includes(DOOR_MIJ_OPEN) || list === DOOR_MIJ_GEDEELD;
+  const mijnGedeelde = options.filter((o) => deelNamen(o.id));
   const naam = (s: string) => s || t("item.naamloos");
   return (
     <>
@@ -121,7 +124,17 @@ export function NotitiesLijsten({ ui }: { ui: NotesUi }) {
           <ul>{labelOptions.map((l) => sideItem(`label:${l.id}`, naam(l.name), labelIcon(l), counts[`label:${l.id}`], labelMenu(l)))}</ul>
         </>
       )}
-      <ul className="nt-door-mij">{sideItem(DOOR_MIJ_GEDEELD, t("teller.doorMijGedeeld"), <Send aria-hidden className="tt-list-icon" />, counts[DOOR_MIJ_GEDEELD])}</ul>
+      <button type="button" className="tt-side-head nt-door-mij" aria-expanded={doorMijOpen} onClick={() => toggleClosed(DOOR_MIJ_OPEN)}>
+        <ChevronDown aria-hidden className={"tt-chevron" + (doorMijOpen ? "" : " closed")} />
+        {t("teller.doorMijGedeeld")}
+        <span className="tt-count">{(counts[DOOR_MIJ_GEDEELD] ?? 0) + mijnGedeelde.length || ""}</span>
+      </button>
+      {doorMijOpen && (
+        <ul>
+          {sideItem(DOOR_MIJ_GEDEELD, t("notities2.doorMijNotities"), <Send aria-hidden className="tt-list-icon" />, counts[DOOR_MIJ_GEDEELD])}
+          {mijnGedeelde.map((o) => sideItem(`list:${o.id}`, naam(o.name), <Share2 aria-hidden className="tt-list-icon" />, counts[`list:${o.id}`]))}
+        </ul>
+      )}
       <div className="tt-side-foot nt-foot">
         <p className="muted">
           {t("notities2.todos")} <WorkspaceLink href="/mijn-werk">{t("notities2.mijnWerk")}</WorkspaceLink>

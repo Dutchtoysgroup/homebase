@@ -49,19 +49,47 @@ export function notitiesIn(items: NoteItem[], key: string, folderLists: (folderI
   return items.filter((i) => i.kind === "note");
 }
 
+/** Een regel in Recent: een notitie, of de lijst waar je het laatst in werkte. */
+export type RecentRij = { soort: "notitie"; item: NoteItem } | { soort: "lijst"; key: string; item: NoteItem };
+
+/** Zoveel regels toont Recent, tot je Alles tonen kiest. */
+export const RECENT_MAX = 5;
+/** Staat in de onthouden groepjes als je in Recent alles wilt zien. */
+export const RECENT_ALLES = "recent-alles";
+/** Idem: de kop Door mij gedeeld staat open. */
+export const DOOR_MIJ_OPEN = "door-mij-open";
+
+/**
+ * Recent: de laatste notities en lijsten samen, het nieuwste bovenaan. `items` staat al op volgorde. Een lijst is zo
+ * recent als de laatste notitie die erin staat, en komt direct daaronder; een lijst staat er één keer.
+ */
+export function recentSamen(items: NoteItem[], max = RECENT_MAX): RecentRij[] {
+  const uit: RecentRij[] = [];
+  const gezien = new Set<string>();
+  for (const item of items) {
+    if (uit.length >= max) break;
+    uit.push({ soort: "notitie", item });
+    const key = item.viaLijst ?? (item.source === "notes" && item.listId ? `list:${item.listId}` : null);
+    if (!key || gezien.has(key) || uit.length >= max) continue;
+    gezien.add(key);
+    uit.push({ soort: "lijst", key, item });
+  }
+  return uit;
+}
+
 export interface Collega {
   id: string;
   name: string;
-  /** Hoeveel er open staat (een afgevinkte to-do telt niet mee). */
+  /** Hoeveel er open staat (een afgevinkte to-do telt niet mee), met de pagina's en borden erbij. */
   aantal: number;
   laatst: string;
 }
 
 /**
  * Gedeeld met mij, per collega; wie het laatst iets deelde of wijzigde, staat bovenaan. Wie een lijst met je deelt waar
- * nog niets in staat, hoort er ook bij: anders vind je die lijst niet.
+ * nog niets in staat, hoort er ook bij: anders vind je die lijst niet. Zo ook wie alleen een pagina of bord deelde.
  */
-export function perCollega(items: NoteItem[], lijsten: { owner: { id: string; name: string } }[] = []): Collega[] {
+export function perCollega(items: NoteItem[], lijsten: { owner: { id: string; name: string } }[] = [], paginas: { owner: { id: string; name: string }; updatedAt: string }[] = []): Collega[] {
   const out = new Map<string, Collega>(lijsten.map(({ owner }) => [owner.id, { ...owner, aantal: 0, laatst: "" }]));
   for (const i of items) {
     if (i.source !== "shared" || !i.owner) continue;
@@ -69,6 +97,12 @@ export function perCollega(items: NoteItem[], lijsten: { owner: { id: string; na
     if (!i.done) c.aantal++;
     if (i.updatedAt > c.laatst) c.laatst = i.updatedAt;
     out.set(i.owner.id, c);
+  }
+  for (const p of paginas) {
+    const c = out.get(p.owner.id) ?? { ...p.owner, aantal: 0, laatst: "" };
+    c.aantal++;
+    if (p.updatedAt > c.laatst) c.laatst = p.updatedAt;
+    out.set(p.owner.id, c);
   }
   return [...out.values()].sort((a, b) => b.laatst.localeCompare(a.laatst) || a.name.localeCompare(b.name));
 }

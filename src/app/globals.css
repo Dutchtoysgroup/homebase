@@ -4333,7 +4333,18 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nt-collegas > ul { padding-left: 14px !important; }
 .nt-collegas .mb-avatar { width: 20px; height: 20px; font-size: 9px; flex: none; }
 .nt-collegas .tt-hint { margin: 0 8px 4px 33px; }
-.nt-door-mij { margin-top: 12px !important; }
+.nt-door-mij { display: flex !important; align-items: center; gap: 6px; width: calc(100% - 16px); min-height: 28px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
+.nt-door-mij:hover { color: var(--foreground); }
+.nt-door-mij .tt-count { margin-left: auto; }
+.nt-kiezer .nt-door-mij { min-height: 44px; }
+/* Recent begint kort: notities en lijsten samen, met Alles tonen eronder. En de pagina's en borden bij Gedeeld met mij. */
+.nt-lijst-rij { display: flex; align-items: center; gap: 8px; }
+.nt-lijst-rij .tt-note-title { flex: 1; }
+.nt-lijst-rij .page-emoji, .nt-lijst-rij > svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.nt-lijst-rij > .tt-note-meta { flex: none; }
+.nt-alles { margin: 6px 4px 0; }
+@media (pointer: coarse) { .nt-alles { min-height: 44px; } }
+.nt-paginas.bij-bord { flex: none; max-height: 34%; overflow-y: auto; padding: 0 6px; }
 /* Hele lijsten delen (Labs-flag lijsten-delen; notes/LijstDelen.tsx): het teken bij een lijst, en wie er meeleest. */
 /* Direct achter de naam, zodat de knop ⋯ er niet overheen valt. */
 .deel-teken { display: inline-flex; flex: none; margin-right: auto; color: var(--muted-foreground); }

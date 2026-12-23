@@ -26,7 +26,7 @@ import { LijstMenu } from "./LijstDelen";
 import { t } from "@/lib/teksten";
 import { isTeLaat, vandaagNl } from "@/lib/te-laat";
 import { NOTES_COOKIE, serializeNotesPrefs, writeUiCookie } from "@/lib/ui-prefs";
-import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, notitieKolommen, notitieLijst, notitieTellers, notitiesIn, RECENT, staatInNotities, ZONDER_LIJST, zoekResultaten, type ZoekFilter } from "@/lib/notities-model";
+import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, notitieKolommen, notitieLijst, notitieTellers, notitiesIn, RECENT, RECENT_ALLES, recentSamen, staatInNotities, ZONDER_LIJST, zoekResultaten, type ZoekFilter } from "@/lib/notities-model";
 import { noteFromTemplateAction } from "@/app/actions";
 import { useNotitieZoeken } from "./useNotitieZoeken";
 
@@ -298,7 +298,12 @@ export function useNotesController(props: NotesProps) {
   const sort: Sort = sorts[list] ?? (contextKind === "note" ? legacySort : null) ?? behaviour.sort;
   const setSort = (s: Sort) => setSorts((x) => ({ ...x, [list]: s }));
 
-  const counts = useMemo(() => (nieuw ? notitieTellers(opScherm, options) : noteCounts(items, today, options)), [nieuw, opScherm, items, today, options]);
+  const paginas = shared?.paginas;
+  const counts = useMemo(() => {
+    if (!nieuw) return noteCounts(items, today, options);
+    const n = notitieTellers(opScherm, options);
+    return paginas?.length ? { ...n, [GEDEELD_MET_MIJ]: (n[GEDEELD_MET_MIJ] ?? 0) + paginas.length } : n;
+  }, [nieuw, opScherm, paginas, items, today, options]);
   // Alleen notities: zoeken gaat door alles wat hier staat, ook door de hele tekst op de server.
   const zoek = useNotitieZoeken(query, nieuw);
   const [zoekFilter, setZoekFilter] = useState<ZoekFilter>({ label: null, collega: null });
@@ -339,6 +344,10 @@ export function useNotesController(props: NotesProps) {
     );
   }, [nieuw, opScherm, zoek.hits, zoekFilter, list, today, folderLists, query, sort, textOf, justDone, itemById]);
 
+  // Alleen notities: Recent begint kort, met de laatste notities en lijsten samen. "Alles tonen" geeft alle notities.
+  const kort = nieuw && list === RECENT && listView === "list" && !query.trim() && !closed.includes(RECENT_ALLES);
+  const recent = useMemo(() => (kort ? recentSamen(visibleItems) : null), [kort, visibleItems]);
+
   /** Groepen in de lijstweergave: vastgezet, per dag (Vandaag/7 dagen), open, voltooid. */
   const groups = useMemo(() => {
     const out: { key: string; label: string; items: NoteItem[]; collapsible?: boolean }[] = [];
@@ -358,7 +367,10 @@ export function useNotesController(props: NotesProps) {
       return out;
     }
     // Alleen notities: Recent en zoeken zijn één rij, het nieuwste of beste bovenaan.
-    if (nieuw && (list === RECENT || query.trim())) return visibleItems.length ? [{ key: "rest", label: "", items: visibleItems }] : [];
+    if (nieuw && (list === RECENT || query.trim())) {
+      const rij = recent ? recent.flatMap((r) => (r.soort === "notitie" ? [r.item] : [])) : visibleItems;
+      return rij.length ? [{ key: "rest", label: "", items: rij }] : [];
+    }
     const pinned: NoteItem[] = [];
     const done: NoteItem[] = [];
     const rest: NoteItem[] = [];
@@ -372,7 +384,7 @@ export function useNotesController(props: NotesProps) {
     if (rest.length) out.push({ key: "rest", label: pinned.length ? (isTaskContext ? t("notities.todoLijst") : t("notities.naam")) : "", items: rest });
     if (done.length) out.push({ key: "done-group", label: "Voltooid", items: done, collapsible: true });
     return out;
-  }, [nieuw, query, visibleItems, list, today, singleList, isTaskContext, justDone]);
+  }, [nieuw, query, recent, visibleItems, list, today, singleList, isTaskContext, justDone]);
   const ordered = useMemo(
     () => (listView === "list" ? groups.flatMap((g) => (g.collapsible && closed.includes(g.key) ? [] : g.items)) : visibleItems),
     [groups, closed, listView, visibleItems],
@@ -1291,7 +1303,7 @@ export function useNotesController(props: NotesProps) {
       if (currentOption) return currentOption.name || t("item.naamloos");
       if (currentLabel) return `#${currentLabel.name}`;
       if (list.startsWith("folder:")) return folders.find((f) => f.id === list.slice(7))?.name ?? t("notities2.recent");
-      if (list.startsWith("person:")) return shared?.items.find((i) => i.owner?.id === list.slice(7))?.owner?.name ?? t("teller.gedeeldMetMij");
+      if (list.startsWith("person:")) return [...(shared?.items ?? []), ...lijsten, ...(paginas ?? [])].find((i) => i.owner?.id === list.slice(7))?.owner?.name ?? t("teller.gedeeldMetMij");
       return t(list === "pinned" ? "notities2.vastgezet" : list === ZONDER_LIJST ? "notities2.zonderLijst" : list === GEDEELD_MET_MIJ ? "teller.gedeeldMetMij" : list === DOOR_MIJ_GEDEELD ? "teller.doorMijGedeeld" : "notities2.recent");
     }
     const smart = SMART_LISTS.find((s) => s.key === list);
@@ -1447,7 +1459,7 @@ export function useNotesController(props: NotesProps) {
   const datesFor = (i: NoteItem) => nieuw ? i.kind === "task" : i.kind === "task" || !(i.source === "notes" && optionOf(i));
   const dueClass = (i: NoteItem) => (!i.due ? " empty" : i.done ? "" : isTeLaat(i.due, today) ? " overdue" : dueDay(i.due) === today ? " today" : "");
 
-  return { lijsten, gedeeldeLijst, gedeeldeRij, eigenRij, deelNamen, naDelen, magWeg, nieuw, opScherm, zoek, zoekFilter, setZoekFilter, createFromTemplate, subtasks, canHaveSubtasks, addSubtask, detachSubtask, labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, updatePreview, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
+  return { paginas: paginas ?? [], recent, lijsten, gedeeldeLijst, gedeeldeRij, eigenRij, deelNamen, naDelen, magWeg, nieuw, opScherm, zoek, zoekFilter, setZoekFilter, createFromTemplate, subtasks, canHaveSubtasks, addSubtask, detachSubtask, labelOptions, labelProp, currentLabel, toggleLabel, addNewLabel, labelMenu, labelIcon, mode, api, databaseId, databaseTitle, schema, view, rows, editable, schemaEditable, previews, initialSelected, initialList, sources, assigned, shared, itemLinks, canLinkItem, srcOf, srcByList, full, router, today, listProp, pinProp, options, folders, fullHref, list, setList, sorts, setSorts, legacySort, setLegacySort, views, setViews, closed, setClosed, selectedId, setSelectedId, sideOpen, setSideOpen, query, setQuery, newList, setNewList, newListRef, menu, setMenu, justDone, setJustDone, dropOver, setDropOver, dragId, setDragId, sound, setSound, note, setNote, noteError, setNoteError, liveText, setLiveText, liveTime, setLiveTime, listRef, rootRef, layout, searchRef, addRef, focusEditor, focusOnOpen, toggleClosed, select, items, itemById, apiOf, editableOf, textOf, optionOf, folderLists, currentOption, isStatusList, isTaskContext, singleList, listView, contextKind, behaviour, sort, setSort, counts, frozen, visibleItems, groups, ordered, selected, cache, inflight, who, load, prefetch, changeTimer, onDocChange, updatePreview, ensureFields, priorityField, REPEAT_FIELD, reminders, loadReminders, setRepeat, setDue, linger, celebrate, toggleDone, togglePin, setPriority, setReminder, moveToList, remove, creating, create, saveListProp, patchList, addList, deleteList, addFolder, renameFolder, deleteFolder, setListView, move, backToList, onListKey, focusNow, startFocusOn, openMenu, closeMenu, menuItem, dropAction, dropProps, listTitle, showListChip, itemBody, noteItem, sideItem, listMenu, listIcon, looseLists, reorderProps, reorderClass, moveList, moveFolderTo, viewSwitch, byDue, boardColumns, onBoardDrop, calendarItems, wide, selectedTitle, datesFor, dueClass };
 }
 
 export type NotesUi = ReturnType<typeof useNotesController>;

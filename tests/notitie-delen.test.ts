@@ -102,6 +102,29 @@ describe("notitie delen", () => {
     await expect(updateNote(liv, { id: noteId, title: "Anders" })).rejects.toThrow();
   });
 
+  it("gedeelde pagina's en borden staan bij wie ze deelde, met dezelfde rechten als de zijbalk (NT-4)", async () => {
+    const { createPage } = await import("@/lib/access");
+    const { createDatabase } = await import("@/lib/databases");
+    const spaceId = (await getSidebar(ann)).privateSpace!.space.id;
+    const pagina = await createPage(ann, { spaceId, title: "Draaiboek" });
+    const bord = await createDatabase(ann, { spaceId }, { title: "Planning", template: "bord" });
+    const geheim = await createPage(ann, { spaceId, title: "Alleen van Ann" });
+    for (const p of [pagina, bord]) await runTool(ann, "share_page", { pageId: p.id, person: liv.id, level: "read" });
+    const { paginas, items } = await sharedNotes(liv);
+    expect(paginas.map((p) => [p.title, p.soort, p.owner.name]).sort()).toEqual([["Draaiboek", "pagina", "Ann"], ["Planning", "bord", "Ann"]]);
+    expect(paginas.some((p) => p.id === geheim.id)).toBe(false);
+    // Een notitie staat bij de notities, niet nog eens bij de pagina's.
+    expect(items.map((i) => i.id)).toContain(noteId);
+    expect(paginas.map((p) => p.id)).not.toContain(noteId);
+    // Ook via de API, onder dezelfde collega.
+    const viaApi = (await listNotes(liv)) as unknown as { sharedWithMe: { sharedBy: string; pages: { title: string; type: string }[] }[] };
+    expect(viaApi.sharedWithMe.find((c) => c.sharedBy === "Ann")?.pages.map((p) => p.type).sort()).toEqual(["board", "page"]);
+    // Ann ziet hier niets van zichzelf, en na stoppen is het bij Liv weg.
+    expect((await sharedNotes(ann)).paginas).toEqual([]);
+    await runTool(ann, "unshare_page", { pageId: pagina.id, person: liv.id });
+    expect((await sharedNotes(liv)).paginas.map((p) => p.title)).toEqual(["Planning"]);
+  });
+
   it("stoppen met delen", async () => {
     await runTool(ann, "unshare_page", { pageId: noteId, person: liv.id });
     await expect(getPageAccess(liv, noteId)).rejects.toThrow();
