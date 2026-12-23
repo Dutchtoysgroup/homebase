@@ -52,17 +52,10 @@ export function DueLabel({ due, today, done, className }: { due: string | null; 
   );
 }
 
-/** De snelle invoer heeft geen invloed op de lijst tot je op Enter drukt. Bij een lijstwissel
- * blijft het veld gemonteerd, zodat een half getypte titel niet verdwijnt. Wat herkend is staat als chips onder het
- * veld (F5); `opties` zegt wat deze lijst leest. */
-export function QuickAdd({ onSubmit, placeholder, inputRef, hidden, shortcut, opties }: {
-  onSubmit: (regel: Regel, mayOpen: () => boolean) => Promise<boolean>;
-  placeholder: string;
-  inputRef?: React.Ref<HTMLInputElement>;
-  hidden?: boolean;
-  shortcut?: boolean;
-  opties?: Opties;
-}) {
+type Bewaar = (regel: Regel, mayOpen: () => boolean) => Promise<boolean>;
+
+/** De wachtrij van snel toevoegen: op volgorde bewaren, en bij een fout je tekst terug met Opnieuw. */
+export function useSnelBewaren(onSubmit: Bewaar) {
   // Bij snel invoeren staat de volgende titel al klaar voordat de server de vorige heeft
   // bevestigd. Verwerk ze op volgorde en gebruik de gekozen lijst op het moment van Enter.
   const queue = useRef(Promise.resolve());
@@ -70,7 +63,7 @@ export function QuickAdd({ onSubmit, placeholder, inputRef, hidden, shortcut, op
   // De invoer kan alweer leeg zijn na een tweede Enter, dus kijk niet alleen naar de waarde.
   const revision = useRef(0);
   const box = useRef<HTMLDivElement>(null);
-  const bewaar = (regel: Regel, terug: Terug, send: typeof onSubmit) => {
+  const bewaar = (regel: Regel, terug: Terug, send: Bewaar = onSubmit) => {
     const input = box.current?.querySelector("input");
     const submitted = ++revision.current;
     const mayOpen = () => Boolean(input?.isConnected) && revision.current === submitted
@@ -85,8 +78,23 @@ export function QuickAdd({ onSubmit, placeholder, inputRef, hidden, shortcut, op
       });
     });
   };
+  return { box, bewaar, typte: () => { revision.current++; } };
+}
+
+/** De snelle invoer heeft geen invloed op de lijst tot je op Enter drukt. Bij een lijstwissel
+ * blijft het veld gemonteerd, zodat een half getypte titel niet verdwijnt. Wat herkend is staat als chips onder het
+ * veld (F5); `opties` zegt wat deze lijst leest. */
+export function QuickAdd({ onSubmit, placeholder, inputRef, hidden, shortcut, opties }: {
+  onSubmit: Bewaar;
+  placeholder: string;
+  inputRef?: React.Ref<HTMLInputElement>;
+  hidden?: boolean;
+  shortcut?: boolean;
+  opties?: Opties;
+}) {
+  const { box, bewaar, typte } = useSnelBewaren(onSubmit);
   return (
-    <div className="tt-add" hidden={hidden} ref={box} onInput={() => { revision.current++; }}>
+    <div className="tt-add" hidden={hidden} ref={box} onInput={typte}>
       <Plus aria-hidden className="tt-add-icon" />
       <Invoerregel
         plek={{ vandaag: vandaag() }}
@@ -96,8 +104,8 @@ export function QuickAdd({ onSubmit, placeholder, inputRef, hidden, shortcut, op
         disabled={hidden}
         placeholder={placeholder}
         enterKeyHint="done"
-        onPointerDown={() => { revision.current++; }}
-        onSubmit={(regel, terug) => !hidden && bewaar(regel, terug, onSubmit)}
+        onPointerDown={typte}
+        onSubmit={(regel, terug) => !hidden && bewaar(regel, terug)}
         aria-keyshortcuts={shortcut ? "T" : undefined}
         onKeyDown={(e) => {
           if (e.key !== "Escape") return;

@@ -8,8 +8,9 @@ import { formatDay } from "@/lib/datum";
 import { isGedeeldeLijst, notitieOpties } from "@/lib/notes-model";
 import { t, type TekstKey } from "@/lib/teksten";
 import { Popover } from "../Popover";
-import { NotesBoard, QuickAdd } from "../notes-parts";
+import { NotesBoard } from "../notes-parts";
 import { DeelRegel } from "./LijstDelen";
+import { NotitieInvoer } from "./NotitieRegel";
 import { NoteRows, useSelectieInBeeld } from "./NotesList";
 import { NotitiesLijsten } from "./NotitiesSide";
 import { SORT_LABELS, type Sort } from "./shared";
@@ -44,7 +45,7 @@ export function NotitiesList({ ui }: { ui: NotesUi }) {
       <DeelRegel eigen={currentOption} namen={currentOption && deelNamen(currentOption.id)} van={gedeeldeLijst} onChange={naDelen} />
       {magToevoegen && (
         <div className="nt-invoer">
-          <QuickAdd hidden={false} inputRef={addRef} shortcut onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} opties={gedeeldeLijst ? ALLEEN_TITEL : notitieOpties({ ...ui, alleenNotities: true })} />
+          <NotitieInvoer labels={gedeeldeLijst ? null : ui.labelOptions} hidden={false} inputRef={addRef} shortcut onSubmit={(title, mayOpen) => create(title, { openBody: mayOpen })} placeholder={t("notities.toevoegen")} opties={gedeeldeLijst ? ALLEEN_TITEL : notitieOpties({ ...ui, alleenNotities: true })} />
           <NieuwKnop ui={ui} />
         </div>
       )}
