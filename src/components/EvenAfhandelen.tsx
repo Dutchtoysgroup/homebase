@@ -244,7 +244,7 @@ export function EvenAfhandelen({ initial, today }: { initial: Stapel; today: str
   const vraagLater = (k: Kaart) => {
     setVraag(null);
     // Bij werk gaat het om dagen; "later vandaag" heeft dan geen betekenis.
-    setLater(laterKeuzes().filter((x) => !k.taak || x.key !== "vandaag"));
+    setLater(laterKeuzes(new Date(), k.taak ? (k.taak.kind === "item" ? k.taak.day : null) : k.regel?.deadline).filter((x) => !k.taak || x.key !== "vandaag"));
   };
   /** Achter de keuze: bij nieuws het tijdstip, bij werk de datum. Achter Morgen niet nog eens "morgen". */
   const wanneer = (k: Kaart, x: LaterKeuze) => {

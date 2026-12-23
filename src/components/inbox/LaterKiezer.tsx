@@ -10,8 +10,8 @@ import { t } from "@/lib/teksten";
  * De kiezer voor later (L of H, of de knop Later): snelle keuzes met een cijfer, of een eigen moment, met standaard
  * aangevinkt "of eerder als er iets gebeurt". Esc sluit; de Inbox zet de focus daarna terug op de regel.
  */
-export function LaterKiezer({ anker, titel, onKies, onSluit }: { anker: HTMLElement | null; titel: string; onKies: (tot: string, ofEerder: boolean) => void; onSluit: () => void }) {
-  const keuzes = useMemo(() => laterKeuzes(new Date()), []);
+export function LaterKiezer({ anker, titel, deadline = null, onKies, onSluit }: { anker: HTMLElement | null; titel: string; deadline?: string | null; onKies: (tot: string, ofEerder: boolean) => void; onSluit: () => void }) {
+  const keuzes = useMemo(() => laterKeuzes(new Date(), deadline), [deadline]);
   const [ofEerder, setOfEerder] = useState(true);
   const [eigen, setEigen] = useState(false);
   const [moment, setMoment] = useState(() => `${plusDagen(lokaal(new Date()).dag, 1)}T09:00`);

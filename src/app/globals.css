@@ -3540,6 +3540,8 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .inul-rij.ongelezen .inul-titel { font-weight: 600; }
 .inul-rij:not(.ongelezen) .inul-titel { color: var(--muted-foreground); }
 .inul-sub { font-size: 12.5px; line-height: 17px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inul-vraag { color: var(--foreground); font-weight: 550; }
+.inul-deadline.is-late { color: var(--c-red-fg); }
 .inul-sub-bord, .inul-sub-tijd { display: none; }
 .inul-terug { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; padding: 0 6px; height: 17px; border-radius: 99px; background: var(--warm-soft); color: color-mix(in oklch, var(--warm) 70%, var(--foreground)); font-size: 11.5px; font-weight: 600; line-height: 17px; vertical-align: top; }
 .inul-terug svg { width: 11px; height: 11px; }

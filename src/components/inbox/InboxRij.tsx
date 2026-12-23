@@ -6,8 +6,9 @@ import { AlarmClock, Bookmark, BookmarkX, Check, ChevronRight, Clock, Inbox as I
 import { AvatarFace } from "@/components/Avatar";
 import { VerzoekBijMelding } from "@/components/TeamVerzoekKnoppen";
 import { describe } from "@/components/NotificationText";
+import { dagInfo } from "@/lib/datum";
 import { notificationLine } from "@/lib/notification-text";
-import { geleden, kortMoment, samenvatting, terugReden, wieTekst, type InboxMelding, type InboxRegel, type InboxWeergave } from "@/lib/inbox-nul-model";
+import { deadlineTekst, geleden, herinneringTekst, kortMoment, samenvatting, terugReden, wieTekst, type InboxMelding, type InboxRegel, type InboxWeergave } from "@/lib/inbox-nul-model";
 import { t } from "@/lib/teksten";
 import { metToets } from "./toetsen";
 
@@ -41,9 +42,10 @@ const initialen = (naam: string) => {
   return ((d[0]?.[0] ?? "") + (d.length > 1 ? d[d.length - 1][0] : "")).toUpperCase() || "?";
 };
 
-/** De zin van één melding; een zelf gezette herinnering heet geen deadline (IB-12). */
+/** De zin van één melding; een zelf gezette herinnering heet geen deadline (IB-12), en zegt wat je zelf koos. */
 export function regelTekst(n: InboxMelding) {
-  if (n.kind === "reminder" && n.details?.when === "set") return { icon: AlarmClock, text: <>{t("inboxNul.herinnering")} <b>{n.pageTitle ?? ""}</b></> };
+  const zei = n.kind === "reminder" ? herinneringTekst(n.details) : null;
+  if (zei) return { icon: AlarmClock, text: <>{zei}</> };
   return describe(n) ?? { icon: InboxIcon, text: <>{notificationLine(n)}</> };
 }
 
@@ -104,7 +106,9 @@ function InboxRijBasis({
   const later = useRef<HTMLButtonElement>(null);
   const tab = actief ? 0 : -1;
   const titel = regelTitel(r);
-  const sam = samenvatting(r.soorten);
+  // Alleen een herinnering die je zelf zette: dan meteen wat je zei, in plaats van "1 herinnering".
+  const sam = (r.meldingen.length === 1 && r.meldingen[0].kind === "reminder" && herinneringTekst(r.meldingen[0].details)) || samenvatting(r.soorten);
+  const deadline = r.deadline ? dagInfo(r.deadline) : null;
   const wie = wieTekst(r.wie);
   const reden = weergave === "todo" && r.terug ? terugReden(r.terug) : null;
   const moment = weergave === "later" && r.later ? kortMoment(r.later.tot) : geleden(r.laatste);
@@ -112,7 +116,7 @@ function InboxRijBasis({
   const terugzetten = isTerugzetten(r, weergave);
   const kanAntwoorden = Boolean(r.pageId && (r.antwoordOp || r.magReageren));
   const kanOpenen = Boolean(r.pageId || r.meldingen[0]?.spaceId);
-  const label = [reden, titel, sam, wie, r.bord, weergave === "later" ? momentLang : moment, r.ongelezen ? "" : t("inboxNul.gelezen")].filter(Boolean).join(". ");
+  const label = [reden, titel, sam, r.vraag ? t("inboxNul.vraagAanJou") : "", wie, r.deadline ? deadlineTekst(r.deadline) : "", r.bord, weergave === "later" ? momentLang : moment, r.ongelezen ? "" : t("inboxNul.gelezen")].filter(Boolean).join(". ");
 
   // Een verzoek voor een team: Goedkeuren en Afwijzen staan er altijd bij, ook zonder openklappen.
   const verzoek = r.meldingen.find((n) => n.kind === "teamRequest");
@@ -162,7 +166,9 @@ function InboxRijBasis({
                 </span>
               )}
               <span className="inul-sam">{sam}</span>
+              {r.vraag && <span className="inul-vraag"> · {t("inboxNul.vraagAanJou")}</span>}
               {wie && <span className="inul-sub-wie"> · {wie}</span>}
+              {r.deadline && <span className={"inul-deadline" + (deadline?.late ? " is-late" : "")}> · {deadlineTekst(r.deadline)}</span>}
               {r.bord && <span className="inul-sub-bord"> · {r.bord}</span>}
               <span className="inul-sub-tijd"> · {moment}</span>
             </span>

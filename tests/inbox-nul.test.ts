@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, getDatabase } from "@/lib/databases";
+import { createDatabase, createRow, getDatabase, updateRow } from "@/lib/databases";
+import { addComment } from "@/lib/comments";
 import { pages } from "@/db/schema";
 import { listNotifications, notify, unreadCount, unreadPerTab } from "@/lib/notifications";
 import { runNotificationMails } from "@/lib/notification-mail";
@@ -170,6 +171,30 @@ describe("later", () => {
     expect((await meldingen(ann, budget)).length).toBe(0);
     expect(await zetOpLater(ann, { pageId: budget }, { tot: over(2 * UUR).toISOString(), ofEerder: true })).toEqual([]);
     expect((await meldingen(bob, budget)).every((n) => n.readAt && !d(n).later)).toBe(true);
+  });
+});
+
+describe("ordenen en context", () => {
+  it("een open vraag van een collega staat bovenaan met de deadline erbij; na je antwoord niet meer", async () => {
+    const vraag = (await createRow(ann, board, { title: "Tekst folder" })).id;
+    const schema = (await getDatabase(ann, board)).schema;
+    const { statusDueProperty } = await import("@/lib/notes-model");
+    await updateRow(ann, vraag, { props: { [statusDueProperty(schema)!.id]: { start: "2030-01-10" } } });
+    const c = await addComment(ann, vraag, { body: "Kun jij dit nakijken?" });
+    await notify({ userIds: [bob.id], actor: ann, kind: "comment", pageId: vraag, details: { commentId: c.id, excerpt: "Kun jij dit nakijken?" } });
+    // Daarna komt er nieuws op een ander item: nieuwer, maar geen vraag.
+    await meld([bob], losse);
+    const p = await haalInbox(bob, { weergave: "todo" });
+    const gewoon = p.regels.filter((r) => !r.terug);
+    expect(gewoon[0]).toMatchObject({ pageId: vraag, vraag: true, voorJou: true, deadline: "2030-01-10" });
+    expect(gewoon.find((r) => r.pageId === losse)).toMatchObject({ vraag: false, voorJou: false, deadline: null });
+    // De database en het model sorteren hetzelfde: per één opgehaald is de volgorde gelijk.
+    const los = await Promise.all(p.regels.map((_, i) => haalInbox(bob, { weergave: "todo", vanaf: i, aantal: 1 })));
+    expect(los.map((x) => x.regels[0].key)).toEqual(p.regels.map((r) => r.key));
+    await addComment(bob, vraag, { body: "Ja, doe ik." });
+    await meld([bob], vraag);
+    expect((await haalInbox(bob, { weergave: "todo" })).regels.find((r) => r.pageId === vraag)).toMatchObject({ vraag: false });
+    await handelAf(bob, { pageId: vraag });
   });
 });
 

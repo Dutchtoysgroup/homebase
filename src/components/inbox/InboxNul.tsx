@@ -856,6 +856,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
         <LaterKiezer
           anker={later.anker}
           titel={regelTitel(later.regel)}
+          deadline={later.regel.deadline}
           onKies={(tot, ofEerder) => kiesLater(later.regel, tot, ofEerder)}
           onSluit={() => {
             const k = later.regel.key;

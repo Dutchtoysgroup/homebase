@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { notifications, pages } from "@/db/schema";
+import { comments, notifications, pages } from "@/db/schema";
 import { AccessError, batchPageAccess, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { inboxRegelSleutel, listNotifications } from "./notifications";
@@ -36,6 +36,18 @@ const heeftLater = sql`coalesce(${N.details} ? 'later', false)`;
 /** details zonder later en zonder de reden van terugkomen. */
 const schoon = sql`(coalesce(${N.details}, '{}'::jsonb) - 'later' - 'terugOm' - 'terugOp' - 'terugTot' - 'terugWie' - 'terugSoort')`;
 
+/**
+ * Een open vraag aan jou (IB-5): dezelfde regel als "Wacht op jou" in Dagstart (openQuestions in day-proposal.ts). Een
+ * update van een collega met een vraagteken, in een gesprek dat nog open is, die niet aan iemand anders gericht is en
+ * waarna jij nog niets schreef.
+ */
+const vraagAanJou = (userId: string) => sql<boolean>`(${N.kind} = 'comment' and exists (
+  select 1 from ${comments} c left join ${comments} w on w.id = c.parent_id
+  where c.id = case when ${N.details} ->> 'commentId' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then (${N.details} ->> 'commentId')::uuid end
+    and c.author_id <> ${userId} and c.resolved_at is null and w.resolved_at is null and c.automation is null and c.body like '%?%'
+    and (jsonb_array_length(c.mentions) = 0 or c.mentions ? ${userId})
+    and not exists (select 1 from ${comments} mijn where mijn.page_id = c.page_id and mijn.author_id = ${userId} and mijn.created_at > c.created_at)))`;
+
 function filterVan(weergave: InboxWeergave): SQL {
   switch (weergave) {
     case "todo":
@@ -53,13 +65,13 @@ function filterVan(weergave: InboxWeergave): SQL {
   }
 }
 
-function volgordeVan(weergave: InboxWeergave): SQL[] {
+function volgordeVan(weergave: InboxWeergave, userId: string): SQL[] {
   const laatste = sql`max(${N.createdAt})`;
   if (weergave === "todo") {
     return [
       sql`bool_or(coalesce(${N.details} ? 'terugOm', false)) desc`,
       sql`max(case when ${N.details} ? 'terugOm' then ${N.details} ->> 'terugOp' end) desc nulls last`,
-      sql`bool_or(${N.kind} in ('mention', 'assigned', 'boardOwner', 'staleBoard', 'teamRequest')) desc`,
+      sql`bool_or(${N.kind} in ('mention', 'assigned', 'boardOwner', 'staleBoard', 'teamRequest') or ${vraagAanJou(userId)}) desc`,
       sql`${laatste} desc`,
       sql`${sleutel} asc`,
     ];
@@ -118,7 +130,7 @@ export async function haalInbox(user: CurrentUser, opts: { weergave: InboxWeerga
     ? basis.innerJoin(pages, eq(pages.id, N.pageId)).where(and(...where, sql`${pages.title} ilike ${"%" + escapeLike(zoek) + "%"}`))
     : basis.where(and(...where)))
     .groupBy(sleutel)
-    .orderBy(...volgordeVan(opts.weergave))
+    .orderBy(...volgordeVan(opts.weergave, user.id))
     .limit(aantal + 1)
     .offset(Math.max(0, opts.vanaf ?? 0));
   const meer = groepen.length > aantal;
@@ -135,26 +147,28 @@ export async function regelsVoor(user: CurrentUser, keys: string[], filter: SQL 
   const losse = keys.filter((k) => k.startsWith("n:")).map((k) => k.slice(2));
   const rn = sql<number>`row_number() over (partition by ${sleutel} order by ${N.createdAt} desc)`.as("rn");
   const binnen = db
-    .select({ id: N.id, pageId: N.pageId, actorId: N.actorId, rn })
+    .select({ id: N.id, pageId: N.pageId, actorId: N.actorId, vraag: vraagAanJou(user.id).as("vraag"), rn })
     .from(N)
     .where(and(eq(N.userId, user.id), filter, or(paginaIds.length ? inArray(N.pageId, paginaIds) : undefined, losse.length ? inArray(N.id, losse) : undefined)))
     .as("binnen");
-  const rijen = await db.select({ id: binnen.id, pageId: binnen.pageId, actorId: binnen.actorId }).from(binnen).where(lte(binnen.rn, MELDINGEN_PER_REGEL));
+  const rijen = await db.select({ id: binnen.id, pageId: binnen.pageId, actorId: binnen.actorId, vraag: binnen.vraag }).from(binnen).where(lte(binnen.rn, MELDINGEN_PER_REGEL));
   const items: InboxMelding[] = [];
-  const actor = new Map(rijen.map((r) => [r.id, r.actorId]));
+  const erbij = new Map(rijen.map((r) => [r.id, { actorId: r.actorId, vraag: r.vraag }]));
   for (let i = 0; i < rijen.length; i += 100) {
     const deel = await listNotifications(user, 100, { ids: rijen.slice(i, i + 100).map((r) => r.id) });
-    items.push(...deel.map((n) => ({ ...n, actorId: actor.get(n.id) ?? null })));
+    items.push(...deel.map((n) => ({ ...n, actorId: erbij.get(n.id)?.actorId ?? null, vraag: erbij.get(n.id)?.vraag ?? false })));
   }
   const echtePagina = new Map(rijen.map((r) => [r.id, r.pageId]));
 
-  // Borden (titel en personenkolom) en jouw rechten op de pagina's.
+  // Borden (titel en personenkolom), jouw rechten op de pagina's, en de deadline van items die nog open zijn.
   const zichtbaar = [...new Set(items.map((n) => n.pageId).filter((p): p is string => Boolean(p)))];
   const bordIds = [...new Set(items.map((n) => n.itemOf).filter((p): p is string => Boolean(p)))];
-  const [niveaus, borden] = await Promise.all([
+  const [niveaus, borden, chips] = await Promise.all([
     zichtbaar.length ? batchPageAccess(user, zichtbaar) : new Map(),
     bordIds.length ? db.select({ id: pages.id, title: pages.title, dbSchema: pages.dbSchema }).from(pages).where(inArray(pages.id, bordIds)) : [],
+    zichtbaar.length ? import("./action-items").then((m) => m.taskChips(user, zichtbaar)) : [],
   ]);
+  const deadlines = new Map(chips.flatMap((c) => (!c.missing && c.due && !c.done ? [[c.id, c.due] as const] : [])));
   const rechten = new Map(zichtbaar.map((p) => {
     const level = niveaus.get(p);
     return [p, { reageren: Boolean(level && can.comment(level)), bewerken: Boolean(level && can.edit(level)) }] as const;
@@ -165,7 +179,7 @@ export async function regelsVoor(user: CurrentUser, keys: string[], filter: SQL 
       return [b.id, { titel: b.title || t("item.naamloos"), persoonKolom: props.find((p) => p.type === "person")?.name ?? null }] as const;
     }),
   );
-  return groepeer(items, user.id, { borden: bordMap, rechten }, echtePagina);
+  return groepeer(items, user.id, { borden: bordMap, rechten, deadlines }, echtePagina);
 }
 
 /** Eén regel opnieuw, zoals hij nu in deze weergave staat (of null als hij er niet meer in hoort). */
