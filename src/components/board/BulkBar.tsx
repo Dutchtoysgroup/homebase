@@ -44,7 +44,6 @@ export function BulkBar({
   subitems: Map<string, Row[]>;
   onClear: () => void;
 }) {
-  const [saving, setSaving] = useState(false);
   const [column, setColumn] = useState<string>("");
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClear();
@@ -177,22 +176,21 @@ export function BulkBar({
       )}
       {n >= 2 && n <= 50 && <Popover label={t("foto.bundel")} triggerClassName="btn ghost small"
         trigger={<><Camera aria-hidden /> {t("foto.bundel")}</>} width={310}>
-        {close => <form className="pop-form" onSubmit={async e => {
+        {close => <form className="pop-form" onSubmit={e => {
           e.preventDefault();
-          if (saving) return;
-          setSaving(true);
-          try {
-            const title = String(new FormData(e.currentTarget).get("title"));
-            await createShotAction({ boardId, title, rowIds: rows.map(r => r.id) });
-            close();
-            onClear();
-            showToast(t("foto.toegevoegd"));
-          } catch { showToast(t("foto.fout"), { error: true }); }
-          finally { setSaving(false); }
+          const title = String(new FormData(e.currentTarget).get("title"));
+          const rowIds = rows.map(r => r.id);
+          // Meteen klaar; mislukt het, dan bewaart Opnieuw dezelfde bundel met dezelfde naam.
+          void opslaan({
+            apply: () => (close(), onClear()),
+            send: async () => createShotAction({ boardId, title, rowIds: (await Promise.all(rowIds.map(id => withRealId(id, async echt => echt)))).filter(id => id !== undefined) }),
+            commit: () => showToast(t("foto.toegevoegd")),
+            revert: () => {},
+          });
         }}>
           <label>{t("foto.naam")}<input className="pop-input" autoFocus required maxLength={160} name="title" /></label>
           <p className="muted pop-note">{t("foto.bewaar")}</p>
-          <button className="btn primary" disabled={saving}>{t("foto.samen", { aantal: n })}</button>
+          <button className="btn primary" >{t("foto.samen", { aantal: n })}</button>
         </form>}
       </Popover>}
       <button type="button" className="btn ghost small" onClick={() => void archive()}>

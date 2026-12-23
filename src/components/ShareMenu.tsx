@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Share2, UsersRound } from "lucide-react";
 import { deelLijstAction, lijstDelingAction, pageSharingAction, shareTeamAction, sharePageAction, stopLijstDelenAction, unshareTeamAction, unsharePageAction } from "@/app/actions";
 import type { PageSharing } from "@/lib/access";
@@ -8,6 +8,7 @@ import { LEVEL_LABELS } from "@/lib/permissions";
 import { LIJST_LEVELS } from "@/lib/lijst-delen-model";
 import { Popover } from "@/components/database/Popover";
 import { AvatarFace } from "@/components/Avatar";
+import { opslaan } from "@/components/opslaan";
 import { showToast } from "@/components/Toast";
 import { t, type TekstKey } from "@/lib/teksten";
 
@@ -124,7 +125,9 @@ export function SharePanel({
   const levels = lijst === undefined ? GRANT_LEVELS : LIJST_LEVELS;
   const [sharing, setSharing] = useState<PageSharing | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  /** Aanvragen na elkaar, en hoeveel er nog lopen: alleen het laatste antwoord bepaalt wat er staat. */
+  const rij = useRef<Promise<unknown>>(Promise.resolve());
+  const open = useRef(0);
   const [retry, setRetry] = useState(0);
 
   const apply = (r: Stand) => {
@@ -150,31 +153,41 @@ export function SharePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageId, retry]);
 
-  const run = async (action: () => Promise<Stand>, message: string | ((plek: string) => string), success = true) => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const r = await action();
-      if (apply(r)) {
+  /** `alvast`: hoe de lijst er meteen uitziet. De server maakt hem af; mislukt het, dan halen we de echte stand op. */
+  const run = (alvast: (s: PageSharing) => PageSharing, action: () => Promise<Stand>, message: string | ((plek: string) => string), success = true) => {
+    void opslaan({
+      apply: () => {
+        open.current++;
+        setError(null);
+        setSharing((s) => s && alvast(s));
+      },
+      send: () => {
+        const p = rij.current.then(action, action);
+        rij.current = p.catch(() => undefined);
+        return p.finally(() => open.current--);
+      },
+      failure: (r) => !r.ok && r.error,
+      commit: (r) => {
+        if (!open.current) apply(r);
         showToast(typeof message === "string" ? message : message(r.ok && "plek" in r && typeof r.plek === "string" ? r.plek : t("teller.gedeeldMetMij")), success ? { success: true } : undefined);
         onChange?.();
-      }
-    } catch {
-      setError(t("delen.bewarenFout"));
-    } finally {
-      setBusy(false);
-    }
+      },
+      revert: () => void doel.stand().then((r) => !open.current && apply(r), () => setError(t("delen.bewarenFout"))),
+    });
   };
+  const zonderTeam = (s: PageSharing, id: string) => ({ ...s, teamGrants: s.teamGrants.filter((g) => g.spaceId !== id) });
+  const zonderPersoon = (s: PageSharing, id: string) => ({ ...s, grants: s.grants.filter((g) => g.userId !== id) });
 
   const pick = (value: string) => {
     if (!sharing || !value) return;
     const [kind, id] = value.split(":") as ["team" | "user", string];
     if (kind === "team") {
-      const name = sharing.teams.find((x) => x.id === id)?.name ?? "";
-      void run(() => doel.team(id, "edit"), lijst !== undefined ? t("lijstDelen.teamZiet", { naam: name, lijst }) : notitie ? (plek) => t("delen2.teamZiet", { naam: name, plek }) : t("delen.gedeeldTeam", { naam: name }));
+      const team = sharing.teams.find((x) => x.id === id);
+      const name = team?.name ?? "";
+      run((s) => ({ ...s, teams: s.teams.filter((x) => x.id !== id), teamGrants: [...zonderTeam(s, id).teamGrants, { spaceId: id, name, icon: team?.icon ?? null, level: "edit" }] }), () => doel.team(id, "edit"), lijst !== undefined ? t("lijstDelen.teamZiet", { naam: name, lijst }) : notitie ? (plek) => t("delen2.teamZiet", { naam: name, plek }) : t("delen.gedeeldTeam", { naam: name }));
     } else {
       const name = sharing.colleagues.find((x) => x.id === id)?.name ?? "";
-      void run(() => doel.persoon(id, "edit"), lijst !== undefined ? t("lijstDelen.ziet", { naam: name.split(/\s+/)[0]!, lijst }) : notitie ? (plek) => t("delen2.ziet", { naam: name.split(/\s+/)[0]!, plek }) : t("delen.gedeeld", { naam: name }));
+      run((s) => ({ ...s, colleagues: s.colleagues.filter((x) => x.id !== id), grants: [...zonderPersoon(s, id).grants, { userId: id, name, level: "edit" }] }), () => doel.persoon(id, "edit"), lijst !== undefined ? t("lijstDelen.ziet", { naam: name.split(/\s+/)[0]!, lijst }) : notitie ? (plek) => t("delen2.ziet", { naam: name.split(/\s+/)[0]!, plek }) : t("delen.gedeeld", { naam: name }));
     }
   };
 
@@ -198,7 +211,6 @@ export function SharePanel({
           className="mb-share-pick"
           aria-label={t(kies)}
           value=""
-          disabled={busy}
           onChange={(e) => pick(e.target.value)}
         >
           <option value="">{t(kies)}</option>
@@ -228,9 +240,8 @@ export function SharePanel({
           sub={t("delen.teamLabel")}
           level={g.level}
           levels={levels}
-          busy={busy}
-          onLevel={(l) => void run(() => doel.team(g.spaceId, l), t("delen.niveauGewijzigd", { naam: g.name, niveau: LEVEL_LABELS[l] }))}
-          onStop={() => void run(() => doel.stopTeam(g.spaceId), t("delen.gestopt", { naam: g.name }), false)}
+          onLevel={(l) => run((s) => ({ ...s, teamGrants: s.teamGrants.map((x) => (x.spaceId === g.spaceId ? { ...x, level: l } : x)) }), () => doel.team(g.spaceId, l), t("delen.niveauGewijzigd", { naam: g.name, niveau: LEVEL_LABELS[l] }))}
+          onStop={() => run((s) => zonderTeam(s, g.spaceId), () => doel.stopTeam(g.spaceId), t("delen.gestopt", { naam: g.name }), false)}
         />
       ))}
       {sharing.grants.map((g) => (
@@ -240,9 +251,8 @@ export function SharePanel({
           name={g.name}
           level={g.level}
           levels={levels}
-          busy={busy}
-          onLevel={(l) => void run(() => doel.persoon(g.userId, l), t("delen.niveauGewijzigd", { naam: g.name, niveau: LEVEL_LABELS[l] }))}
-          onStop={() => void run(() => doel.stopPersoon(g.userId), t("delen.gestopt", { naam: g.name }), false)}
+          onLevel={(l) => run((s) => ({ ...s, grants: s.grants.map((x) => (x.userId === g.userId ? { ...x, level: l } : x)) }), () => doel.persoon(g.userId, l), t("delen.niveauGewijzigd", { naam: g.name, niveau: LEVEL_LABELS[l] }))}
+          onStop={() => run((s) => zonderPersoon(s, g.userId), () => doel.stopPersoon(g.userId), t("delen.gestopt", { naam: g.name }), false)}
         />
       ))}
     </div>
@@ -262,13 +272,12 @@ function betekenisLijst(levels: GrantLevel[]): TekstKey {
   return k === "delen2.lezen" ? "lijstDelen.lezen" : k === "delen2.reageren" ? "lijstDelen.reageren" : k === "delen2.schrijven" ? "lijstDelen.schrijven" : k;
 }
 
-function ShareRow({ avatar, name, sub, level, levels, busy, onLevel, onStop }: {
+function ShareRow({ avatar, name, sub, level, levels, onLevel, onStop }: {
   avatar: React.ReactNode;
   name: string;
   sub?: string;
   level: GrantLevel;
   levels: readonly GrantLevel[];
-  busy: boolean;
   onLevel: (l: GrantLevel) => void;
   onStop: () => void;
 }) {
@@ -276,10 +285,10 @@ function ShareRow({ avatar, name, sub, level, levels, busy, onLevel, onStop }: {
     <div className="mb-share-row">
       {avatar}
       <span className="mb-share-name">{name}{sub && <span className="muted"> · {sub}</span>}</span>
-      <select aria-label={t("delen.niveau", { naam: name })} value={level} disabled={busy} onChange={(e) => onLevel(e.target.value as GrantLevel)}>
+      <select aria-label={t("delen.niveau", { naam: name })} value={level} onChange={(e) => onLevel(e.target.value as GrantLevel)}>
         {levels.map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
       </select>
-      <button type="button" className="btn ghost small" disabled={busy} onClick={onStop}>{t("delen.stop")}</button>
+      <button type="button" className="btn ghost small" onClick={onStop}>{t("delen.stop")}</button>
     </div>
   );
 }
