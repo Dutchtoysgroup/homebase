@@ -12,6 +12,7 @@ import { kortMoment, stap as stapIn, verdwijntNaAfhandelen, voegToe, volgendeNa,
 import { announceNotificationsRead } from "@/lib/notification-events";
 import { showToast } from "@/components/Toast";
 import { offerUndo } from "@/components/UndoLayer";
+import { announceRowsChanged } from "@/components/database/useDatabase";
 import { Bone } from "@/components/Skeletons";
 import { t, type TekstKey } from "@/lib/teksten";
 import { useLab } from "@/components/Labs";
@@ -347,6 +348,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     if (s.soort === "pakOp") {
       const r = await zetPersonenTerugAction(s.regel.pageId!, s.propId, s.voor);
       if (!r.ok) throw new Error(r.error);
+      announceRowsChanged();
       return;
     }
     if (s.weergave === weergave) {
@@ -545,12 +547,19 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     bied(t("inboxNul.verstuurd"), { soort: "standen", standen: af.standen, regel, index, weergave, verdween: verdwijnt });
   };
 
-  const pakOp = async (regel: InboxRegel) => {
-    if (!regel.pageId) return;
+  const pakOp = async (regel: InboxRegel): Promise<boolean> => {
+    if (!regel.pageId) return false;
     const r = await pakOpAction(regel.pageId).catch(() => ({ ok: false as const, error: t("inboxNul.nietOpgeslagen") }));
-    if (!r.ok) return showToast(r.error, { error: true });
-    if (r.al) return showToast(t("inboxNul.pakOp.al", { kolom: r.kolom }));
-    bied(t("inboxNul.pakOp.gedaan", { kolom: r.kolom }), { soort: "pakOp", regel, propId: r.propId, voor: r.voor });
+    if (!r.ok) {
+      showToast(r.error, { error: true });
+      return false;
+    }
+    if (r.al) showToast(t("inboxNul.pakOp.al", { kolom: r.kolom }));
+    else {
+      announceRowsChanged();
+      bied(t("inboxNul.pakOp.gedaan", { kolom: r.kolom }), { soort: "pakOp", regel, propId: r.propId, voor: r.voor });
+    }
+    return true;
   };
 
   const bewaren = async (regel: InboxRegel) => {
@@ -584,11 +593,12 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     antwoorden,
     openen,
     klap,
-    pakOp: (r) => void pakOp(r),
+    pakOp,
     bewaren: (r) => void bewaren(r),
     terugNaarTeDoen,
     nuTerug,
     actief: (r) => setActief(r.key),
+    naarRij: (r) => ga(r.key),
     verstuur: (r, tekst) => void verstuur(r, tekst),
     annuleer,
     concept: (r, tekst) => {

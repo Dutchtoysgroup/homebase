@@ -1300,6 +1300,7 @@ const nl = {
   "inboxNul.bewaard": "Bewaard",
   "inboxNul.nietMeerBewaard": "Niet meer bewaard",
   "inboxNul.sluiten": "Sluiten",
+  "inboxNul.stand.niemand": "Nog niemand",
   "inboxNul.pakOp.knop": "Ik pak het op",
   "inboxNul.pakOp.gedaan": "Jij staat nu bij {kolom}",
   "inboxNul.pakOp.al": "Je staat al bij {kolom}.",

@@ -2,8 +2,12 @@
 
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlarmClock, Bookmark, BookmarkX, Check, ChevronRight, Clock, Inbox as InboxIcon, MoreHorizontal, PanelRight, Reply, RotateCcw, Undo2, UserCheck } from "lucide-react";
+import { AlarmClock, Bookmark, BookmarkX, Check, ChevronRight, Clock, Inbox as InboxIcon, MessageSquare, MoreHorizontal, PanelRight, Reply, RotateCcw, Undo2, UserCheck } from "lucide-react";
+import { regelStandAction } from "@/app/inbox-actions";
+import type { RegelStand } from "@/lib/inbox-nul";
 import { AvatarFace } from "@/components/Avatar";
+import { ROWS_CHANGED } from "@/components/database/useDatabase";
+import { Bone } from "@/components/Skeletons";
 import { VerzoekBijMelding } from "@/components/TeamVerzoekKnoppen";
 import { describe } from "@/components/NotificationText";
 import { dagInfo } from "@/lib/datum";
@@ -25,11 +29,14 @@ export interface RijActies {
   antwoorden: (r: InboxRegel) => void;
   openen: (r: InboxRegel) => void;
   klap: (r: InboxRegel, open?: boolean) => void;
-  pakOp: (r: InboxRegel) => void;
+  /** Geeft terug of het lukte. */
+  pakOp: (r: InboxRegel) => Promise<boolean>;
   bewaren: (r: InboxRegel) => void;
   terugNaarTeDoen: (r: InboxRegel) => void;
   nuTerug: (r: InboxRegel) => void;
   actief: (r: InboxRegel) => void;
+  /** Zet de focus (terug) op de regel zelf. */
+  naarRij: (r: InboxRegel) => void;
   verstuur: (r: InboxRegel, tekst: string) => void;
   annuleer: (r: InboxRegel) => void;
   concept: (r: InboxRegel, tekst?: string) => string;
@@ -206,14 +213,41 @@ function InboxRijBasis({
 
 export const InboxRij = memo(InboxRijBasis);
 
-/** De losse gebeurtenissen, en bij R het antwoordveld. */
+/**
+ * De losse gebeurtenissen; bij R de stand van het item, de laatste twee updates en het antwoordveld. Tot die geladen
+ * zijn (of als dat niet lukt) staan de meldingen er, met dezelfde maat, zodat het antwoordveld op zijn plek blijft.
+ */
 function Uitgeklapt({ r, antwoorden, acties }: { r: InboxRegel; antwoorden: boolean; acties: RijActies }) {
   const lijst = antwoorden ? r.meldingen.filter((n) => n.kind === "comment" || n.kind === "mention").slice(0, 2).reverse() : r.meldingen.slice(0, MAX_GEBEURTENISSEN);
   const rest = antwoorden ? 0 : r.meldingen.length - lijst.length;
+  const stand = useStand(antwoorden ? r.pageId : null);
+  const pak = async () => {
+    if (await acties.pakOp(r)) document.getElementById(`inul-antwoord-${r.key}`)?.focus();
+  };
   return (
     <div className="inul-uit" role="presentation">
+      {(r.itemOf || r.persoonKolom) && (antwoorden || r.persoonKolom) && (
+        <p className="inul-stand">
+          {antwoorden && r.itemOf && !stand && <Bone w={180} h={14} style={{ margin: 0 }} />}
+          {stand?.status && <span className={`chip c-${stand.status.kleur}`}>{stand.status.naam}</span>}
+          {stand && r.itemOf && <span>{stand.eigenaren.length ? stand.eigenaren.join(", ") : t("inboxNul.stand.niemand")}</span>}
+          {stand?.deadline && <span className={!stand.klaar && dagInfo(stand.deadline)?.late ? "is-late" : ""}>{deadlineTekst(stand.deadline)}</span>}
+          {r.persoonKolom && !stand?.ikErbij && (
+            <button type="button" className="btn small" onClick={() => void pak()}>
+              <UserCheck aria-hidden /> {t("inboxNul.pakOp.knop")}
+            </button>
+          )}
+        </p>
+      )}
       <ul className="inul-gebeurtenissen">
-        {lijst.map((n) => {
+        {stand?.updates.map((u) => (
+          <li key={u.id}>
+            <MessageSquare aria-hidden className="inul-geb-icoon" />
+            <span className="inul-geb-tekst inul-update"><b>{u.wie}</b> {u.tekst}</span>
+            <time dateTime={u.op}>{geleden(u.op)}</time>
+          </li>
+        ))}
+        {!stand && lijst.map((n) => {
           const d = regelTekst(n);
           const Icon = d.icon;
           return (
@@ -235,6 +269,23 @@ function Uitgeklapt({ r, antwoorden, acties }: { r: InboxRegel; antwoorden: bool
       {antwoorden && <Antwoordveld r={r} acties={acties} />}
     </div>
   );
+}
+
+/** Haalt de stand van het item op zodra het antwoordveld opengaat, en opnieuw als er iets aan een item verandert. */
+function useStand(pageId: string | null): RegelStand | null {
+  const [stand, setStand] = useState<RegelStand | null>(null);
+  useEffect(() => {
+    if (!pageId) return;
+    let weg = false;
+    const laad = () => void regelStandAction(pageId).then((r) => { if (!weg && r.ok) setStand(r.stand); }, () => {});
+    laad();
+    window.addEventListener(ROWS_CHANGED, laad);
+    return () => {
+      weg = true;
+      window.removeEventListener(ROWS_CHANGED, laad);
+    };
+  }, [pageId]);
+  return pageId ? stand : null;
 }
 
 function Antwoordveld({ r, acties }: { r: InboxRegel; acties: RijActies }) {
@@ -338,12 +389,14 @@ function RijMenu({
     return () => document.removeEventListener("mousedown", buiten);
   }, [open]);
 
-  const doe = (fn: () => void) => () => {
+  // `blijft`: de regel blijft staan en er gaat niets open; dan gaat de focus terug naar de regel (IB-2).
+  const doe = (fn: () => void, blijft?: boolean) => () => {
     setOpen(false);
+    if (blijft) acties.naarRij(r);
     fn();
   };
 
-  const items: { key: string; icon: React.ElementType; label: string; toets?: string; run: () => void; disabled?: boolean }[] = [
+  const items: { key: string; icon: React.ElementType; label: string; toets?: string; run: () => void; disabled?: boolean; blijft?: boolean }[] = [
     terugzetten
       ? { key: "af", icon: RotateCcw, label: t("inboxNul.terugNaarTeDoen"), toets: "E", run: () => acties.terugNaarTeDoen(r) }
       : { key: "af", icon: Check, label: t("inboxNul.afhandelen"), toets: "E", run: () => acties.afhandelen(r) },
@@ -352,8 +405,8 @@ function RijMenu({
     { key: "antw", icon: Reply, label: t("inboxNul.antwoorden"), toets: "R", run: () => acties.antwoorden(r), disabled: !kanAntwoorden },
     { key: "open", icon: PanelRight, label: t("inboxNul.openen"), toets: "Enter", run: () => acties.openen(r), disabled: !kanOpenen },
     { key: "klap", icon: ChevronRight, label: uitgeklapt ? t("inboxNul.inklappen") : t("inboxNul.uitklappen"), toets: uitgeklapt ? "←" : "→", run: () => acties.klap(r) },
-    ...(r.persoonKolom ? [{ key: "pak", icon: UserCheck, label: t("inboxNul.pakOp.knop"), run: () => acties.pakOp(r) }] : []),
-    { key: "bewaar", icon: r.bewaard ? BookmarkX : Bookmark, label: r.bewaard ? t("inbox.nietBewaren") : t("inbox.bewaren"), run: () => acties.bewaren(r) },
+    ...(r.persoonKolom ? [{ key: "pak", icon: UserCheck, label: t("inboxNul.pakOp.knop"), run: () => void acties.pakOp(r), blijft: true }] : []),
+    { key: "bewaar", icon: r.bewaard ? BookmarkX : Bookmark, label: r.bewaard ? t("inbox.nietBewaren") : t("inbox.bewaren"), run: () => acties.bewaren(r), blijft: true },
   ];
 
   return (
@@ -402,7 +455,7 @@ function RijMenu({
               {items.map((it) => {
                 const Icon = it.icon;
                 return (
-                  <button key={it.key} type="button" role="menuitem" className="menu-item" disabled={it.disabled} onClick={doe(it.run)}>
+                  <button key={it.key} type="button" role="menuitem" className="menu-item" disabled={it.disabled} onClick={doe(it.run, it.blijft)}>
                     <Icon aria-hidden /> <span className="inul-menu-label">{it.label}</span>
                     {it.toets && <kbd>{it.toets}</kbd>}
                   </button>

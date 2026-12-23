@@ -9,7 +9,7 @@ import { pages } from "@/db/schema";
 import { listNotifications, notify, unreadCount, unreadPerTab } from "@/lib/notifications";
 import { runNotificationMails } from "@/lib/notification-mail";
 import { zetLab } from "@/lib/labs";
-import { haalInbox, handelAf, herstel, pakOp, zetOpLater, zetPersonenTerug, zetTerugVanLater } from "@/lib/inbox-nul";
+import { haalInbox, handelAf, herstel, pakOp, regelStand, zetOpLater, zetPersonenTerug, zetTerugVanLater } from "@/lib/inbox-nul";
 import { runTool } from "@/lib/api/tools";
 
 /** Inbox naar nul (Labs): afhandelen, later en terugkomen, "Ik pak het op", de API en de flag. */
@@ -205,6 +205,21 @@ describe("de bel", () => {
     const open = vanNikki.filter((n) => !n.readAt);
     expect(new Set(open.map((n) => n.pageId)).size).toBeLessThan(open.length);
     expect(await unreadCount(nikki)).toBe(open.length);
+  });
+});
+
+describe("antwoorden in de regel", () => {
+  it("geeft de laatste twee updates zelf, status, wie erbij staat en de deadline; niet zonder toegang", async () => {
+    const item = (await createRow(ann, board, { title: "Banner" })).id;
+    for (const body of ["Eerste", "**Tweede**", "Derde"]) await addComment(ann, item, { body });
+    await updateRow(ann, item, { props: { [eigenaar]: [ann.id] } });
+    const s = await regelStand(bob, item);
+    expect(s.updates.map((u) => [u.wie, u.tekst])).toEqual([[ann.name, "Tweede"], [ann.name, "Derde"]]);
+    expect(s).toMatchObject({ eigenaren: [ann.name], ikErbij: false, deadline: null, klaar: false });
+    await pakOp(bob, item);
+    expect((await regelStand(bob, item)).ikErbij).toBe(true);
+    const prive = (await createRow(ann, (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Privé", template: "bord" })).id, { title: "Geheim" })).id;
+    await expect(regelStand(bob, prive)).rejects.toThrow();
   });
 });
 

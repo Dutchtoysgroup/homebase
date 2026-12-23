@@ -3570,6 +3570,10 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .inul-gebeurtenissen time { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .inul-geb-icoon { width: 14px; height: 14px; translate: 0 2px; opacity: .7; }
 .inul-geb-tekst { overflow-wrap: anywhere; }
+.inul-update { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.inul-update b { font-weight: 600; color: var(--foreground); }
+.inul-stand { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 30px; margin: 0 0 4px; font-size: 13px; color: var(--muted-foreground); }
+.inul-stand .is-late { color: var(--c-red-fg); }
 .inul-geb-meer { grid-template-columns: 1fr !important; padding-left: 24px !important; }
 .inul-geb-meer .link-btn { color: var(--accent-foreground); font-size: 13px; }
 .inul-antwoord { display: grid; gap: 6px; margin-top: 8px; }

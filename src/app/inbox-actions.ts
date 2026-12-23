@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/session";
 import { vereisAfhandelen, vereisLab } from "@/lib/labs";
 import type { Stapel } from "@/lib/afhandelen";
 import { INBOX_WEERGAVEN, LAB } from "@/lib/inbox-nul-model";
-import type { InboxPagina, InboxTellers, MeldingStand } from "@/lib/inbox-nul";
+import type { InboxPagina, InboxTellers, MeldingStand, RegelStand } from "@/lib/inbox-nul";
 import type { InboxRegel } from "@/lib/inbox-nul-model";
 
 /**
@@ -111,6 +111,14 @@ export async function vernieuwRegelAction(weergave: string, key: string): Promis
     const k = z.union([z.uuid(), z.string().regex(/^n:[0-9a-f-]{36}$/i)]).parse(key);
     const [regel, tellers] = await Promise.all([l.regelVoor(user, z.enum(INBOX_WEERGAVEN).parse(weergave), k), l.inboxTellers(user)]);
     return { regel, tellers };
+  });
+}
+
+/** Antwoorden in de regel: de laatste twee updates, en van een item de status, wie erbij staat en de deadline. */
+export async function regelStandAction(pageId: string): Promise<InboxResultaat<{ stand: RegelStand }>> {
+  return veilig(async () => {
+    const user = await tester();
+    return { stand: await (await lib()).regelStand(user, z.uuid().parse(pageId)) };
   });
 }
 

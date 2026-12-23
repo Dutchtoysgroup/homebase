@@ -2,8 +2,10 @@ import "server-only";
 import { and, desc, eq, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { comments, notifications, pages } from "@/db/schema";
+import { comments, notifications, pages, users } from "@/db/schema";
 import { AccessError, batchPageAccess, getPageAccess, type CurrentUser } from "./access";
+import { commentExcerpt } from "./comment-format";
+import { describeFileValue } from "./db-model";
 import { can } from "./permissions";
 import { inboxRegelSleutel, listNotifications } from "./notifications";
 import { t } from "./teksten";
@@ -383,6 +385,47 @@ export async function zetTerugVanLater(nu = new Date(), userId?: string): Promis
     )
     .returning({ id: N.id });
   return rows.length;
+}
+
+// --- Antwoorden in de regel ------------------------------------------------------------------------
+
+export interface RegelStand {
+  status: { naam: string; kleur: string } | null;
+  eigenaren: string[];
+  /** Sta jij er al bij? Dan geen "Ik pak het op". */
+  ikErbij: boolean;
+  deadline: string | null;
+  klaar: boolean;
+  /** De laatste twee updates bij het item, oudste eerst. */
+  updates: { id: string; wie: string; tekst: string; op: string }[];
+}
+
+/**
+ * Wat je nodig hebt om te antwoorden zonder het item te openen (4.1): de laatste twee updates zelf (niet je meldingen
+ * erover), en van een item de status, wie erbij staat en de deadline. Kolommen die jij niet mag zien, blijven leeg.
+ */
+export async function regelStand(user: CurrentUser, pageId: string): Promise<RegelStand> {
+  const { page } = await getPageAccess(user, pageId);
+  const [chips, updates] = await Promise.all([
+    page.kind === "row" ? import("./action-items").then((m) => m.taskChips(user, [pageId])) : [],
+    db
+      .select({ id: comments.id, wie: users.name, automatisch: comments.automation, body: comments.body, bijlagen: comments.attachments, op: comments.createdAt })
+      .from(comments)
+      .innerJoin(users, eq(users.id, comments.authorId))
+      .where(eq(comments.pageId, pageId))
+      .orderBy(desc(comments.createdAt), desc(comments.id))
+      .limit(2),
+  ]);
+  const chip = chips[0] && !chips[0].missing ? chips[0] : null;
+  const namen = chip?.owners.length ? await db.select({ name: users.name }).from(users).where(inArray(users.id, chip.owners)).orderBy(users.name) : [];
+  return {
+    status: chip?.status ? { naam: chip.status.name, kleur: chip.status.color } : null,
+    eigenaren: namen.map((n) => n.name),
+    ikErbij: Boolean(chip?.owners.includes(user.id)),
+    deadline: chip?.due ?? null,
+    klaar: Boolean(chip?.done),
+    updates: updates.reverse().map((u) => ({ id: u.id, wie: u.automatisch ?? u.wie, tekst: commentExcerpt(u.body, u.bijlagen.map((b) => describeFileValue(b).name), 280), op: u.op.toISOString() })),
+  };
 }
 
 // --- Ik pak het op (besluit 24) ------------------------------------------------------------------
