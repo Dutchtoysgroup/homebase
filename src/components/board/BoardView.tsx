@@ -632,7 +632,10 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
   useToetsScope("lijst", Boolean(header));
   useCommando("lijst.volgende", (e) => {
     if (e?.key.toLowerCase() !== "j" || document.activeElement?.closest("table, .item-panel, [role=dialog]")) return false;
-    const cel = bordRef.current?.querySelector<HTMLElement>('td[data-r][tabindex="0"]');
+    const bord = bordRef.current;
+    const thuis = bord?.querySelector<HTMLElement>('td[data-r][tabindex="0"]');
+    // Begint de groep met een geplaatst item van een ander bord, dan het eerste eigen item: daar kun je iets mee.
+    const cel = thuis?.closest(".mb-placed") ? bord?.querySelector<HTMLElement>("tr[data-item] td[data-r]") ?? thuis : thuis;
     cel?.focus();
     return Boolean(cel);
   }, { enabled: Boolean(header) });

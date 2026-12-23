@@ -1180,10 +1180,10 @@ export function useNotesController(props: NotesProps) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   });
-  // Notities opent met de cursor in de invoer, zodat je meteen kunt typen. Niet op een telefoon (dan springt het
+  // Notities (Labs) opent met de cursor in de invoer, zodat je meteen kunt typen; wie T gewend is, houdt T. Niet op een telefoon (dan springt het
   // toetsenbord op), en niet als er al een notitie open is of je zelf al ergens in staat. Escape gaat er weer uit.
   useEffect(() => {
-    if (!full || selectedId || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    if (!nieuw || !full || selectedId || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     const nu = document.activeElement;
     if (nu && nu !== document.body && (isTyping(nu) || nu.closest("[role='dialog']"))) return;
     addRef.current?.focus({ preventScroll: true });

@@ -455,8 +455,8 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
     const b = bordBron.get(id);
     return parseLine(text, { vandaag, nu: nuTijd }, b ? bordLeest(b.bord, b.personen) : { datum: false, herhaling: false, prioriteit: false });
   };
-  // Wie je kunt toewijzen, pas als je dat gaat doen.
-  const zoektPersoon = Boolean(open && doel?.personen && ((mode.kind === "actie" && mode.soort === "persoon") || (mode.kind === "search" && leesActie(query, ["persoon"]))));
+  // Wie je kunt toewijzen: meteen bij het openen met een item erbij, zodat "toewijzen nik" + Enter niet op de server wacht.
+  const zoektPersoon = Boolean(open && doel?.personen);
   useEffect(() => {
     if (zoektPersoon) doel!.personen!.haal().then(setPersonen, () => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- één keer per keer openen
@@ -561,7 +561,10 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
     // Het open item of wat je aanvinkte: "status klaar" in één keer, of eerst de actie en dan de keuze.
     const actie = doel && q ? leesActie(q, kanSoorten(doel)) : null;
     const gericht = doel && actie ? actieKeuzes(doel, actie.soort, actie.rest, vandaag, personen).slice(0, 6).map((k) => actieItem(k, actie.soort, "doel")) : [];
-    const opDoel = gericht.length ? gericht : doel ? actieRegels(q ? (q.length > 1 ? passendeSoorten(doel, q) : []) : kanSoorten(doel)) : [];
+    // Zijn de collega's er nog niet, dan staat de actie er al wel: anders pakt Enter de regel eronder.
+    const wachtOpNaam = doel?.personen && actie?.soort === "persoon" && !personen.length
+      ? actieRegels(["persoon"]).map((x) => ({ ...x, run: () => enter({ kind: "actie", soort: "persoon" }, actie.rest) })) : null;
+    const opDoel = gericht.length ? gericht : wachtOpNaam ? wachtOpNaam : doel ? actieRegels(q ? (q.length > 1 ? passendeSoorten(doel, q) : []) : kanSoorten(doel)) : [];
     // De rest van het register, zonder wat al bij "Op dit scherm" staat.
     const rest = metLabs(paletCommandos(undefined, beheerder), labs).filter((c) => !hierIds.has(c.id));
     const recentItems = recent.map((b) => ({ group: "recent" as const, key: `r-${b.id}`, label: b.title || "Naamloos", icon: <Kanban aria-hidden />, href: `/p/${b.id}` }));
@@ -611,7 +614,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
         },
       }));
     const commands = [
-      ...(q.length > 2 ? standen.filter((x) => bevatWoorden(`${x.label} ${x.zoek}`, q)).map((x) => ({ ...x, group: "goto" as const })) : []),
+      ...(q.length > 2 ? standen.filter((x) => bevatWoorden(`${x.label} ${x.zoek}`, q)).map((x) => ({ ...x, key: `s-${x.key}`, group: "goto" as const })) : []),
       ...zoekCommandos(rest, q).map((c) => commandoItem(c, "goto")),
     ];
     const all: Item | null = q.length >= 2 ? { key: "c-alles", group: "goto", label: t("palet.alleResultaten", { q }), icon: <Search aria-hidden />, href: `/zoeken?q=${encodeURIComponent(q)}` } : null;

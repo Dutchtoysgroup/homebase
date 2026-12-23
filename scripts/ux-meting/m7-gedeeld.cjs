@@ -25,7 +25,7 @@ meet("M7 gedeelde notitie in hooguit twee klikken", async (browser, regel) => {
     let klikken = 0;
     const doel = () => p.locator("a:visible, button:visible, [role=button]:visible, [role=option]:visible, li:visible").filter({ hasText: naam });
     const inBeeld = async () => { for (const l of await doel().all()) { const b = await l.boundingBox(); if (b && b.y >= 0 && b.y + b.height <= 900) return l; } return null; };
-    if (!(await inBeeld())) { await p.locator(".sidebar a").filter({ hasText: "Gedeeld met mij" }).first().click(); klikken++; await p.waitForTimeout(1200); }
+    if (!(await inBeeld())) { await p.locator(".sidebar a").filter({ hasText: "Gedeeld met mij" }).first().click(); klikken++; for (let i = 0; i < 20 && !(await inBeeld()); i++) await p.waitForTimeout(250); }
     const l = await inBeeld();
     if (l) { await l.click(); klikken++; await p.waitForTimeout(1500); }
     const open = await p.evaluate((n) => [...document.querySelectorAll(".tt-detail, .page, .er-detail, main")].some((e) => (e.textContent || "").includes(n) || [...e.querySelectorAll("input,textarea")].some((i) => i.value.includes(n))), naam);

@@ -60,7 +60,10 @@ meet("M2 zonder muis", async (browser, regel) => {
     }),
     stroom("notitie delen", "nikki@exittoys.test", async ({ p, druk, typ, palet }) => {
       await naar(p, "/notities", ".nt-side"); await p.waitForTimeout(1500);
-      await druk("t"); await typ(`m2 notitie ${stempel}`); await druk("Enter"); await p.waitForSelector(".tt-detail"); await p.waitForTimeout(1500);
+      
+      // In Notities zonder taken (Labs) staat de cursor al klaar.
+      if (!await p.evaluate(() => document.activeElement?.tagName === "INPUT")) await druk("t");
+      await typ(`m2 notitie ${stempel}`); await druk("Enter"); await p.waitForSelector(".tt-detail"); await p.waitForTimeout(1500);
       await palet("delen met"); await druk("Enter"); await p.waitForSelector(".mb-share-pick"); await p.waitForTimeout(500);
       if (!await p.evaluate(() => document.activeElement?.classList.contains("mb-share-pick"))) return `focus staat op ${await p.evaluate(() => document.activeElement?.className)}`;
       await typ("Sanne"); await druk("Enter");
