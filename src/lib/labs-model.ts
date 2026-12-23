@@ -43,7 +43,11 @@ const ids = z
   .default([])
   .transform((a) => [...new Set(a)]);
 
-export const labInstelling = z.object({ fase: z.enum(LAB_FASES), testers: ids, uit: ids });
+/** Functies die een nieuw account meteen krijgt (wie nog niets gewend is, heeft niets aan de oude indeling; besluit 33). */
+export const LABS_BIJ_NIEUW: readonly LabFlag[] = ["zijbalk-per-team"];
+
+/** `nieuw`: krijgt een nieuw account hem meteen? Telt alleen bij LABS_BIJ_NIEUW en staat daar aan tot een beheerder hem uitzet. */
+export const labInstelling = z.object({ fase: z.enum(LAB_FASES), testers: ids, uit: ids, nieuw: z.boolean().optional() });
 export type LabInstelling = z.infer<typeof labInstelling>;
 
 /** De gelezen instellingen: alleen bekende flags. Een bekende flag zonder instelling staat uit. */
@@ -63,29 +67,37 @@ export function parseLabs(raw: unknown): LabsInstellingen {
   return out;
 }
 
-/** Staat `flag` aan voor deze gebruiker? Onbekende flags en flags zonder instelling staan uit. */
-export function labAan(flag: string, gebruikerId: string, instellingen: LabsInstellingen): boolean {
-  if (!isLabFlag(flag)) return false;
-  const s = instellingen[flag];
-  if (!s || s.uit.includes(gebruikerId)) return false;
-  if (s.fase === "iedereen") return true;
-  if (s.fase === "testers") return s.testers.includes(gebruikerId);
-  return false;
+/** Krijgt een nieuw account deze functie meteen? */
+export const labBijNieuw = (flag: LabFlag, instellingen: LabsInstellingen): boolean =>
+  LABS_BIJ_NIEUW.includes(flag) && instellingen[flag]?.nieuw !== false;
+
+/**
+ * Staat `flag` aan voor deze gebruiker? Onbekende flags en flags zonder instelling staan uit. `nieuw`: dit is een nieuw
+ * account (er is een regel `nieuw:<id>`, zie nieuw-account.ts); dat telt alleen voor LABS_BIJ_NIEUW.
+ */
+export function labAan(flag: string, gebruikerId: string, instellingen: LabsInstellingen, nieuw = false): boolean {
+  if (!isLabFlag(flag) || instellingen[flag]?.uit.includes(gebruikerId)) return false;
+  return labVoorJou(flag, gebruikerId, instellingen, nieuw);
 }
 
 /** Alle flags die voor deze gebruiker aan staan, in de vaste volgorde van LABS. */
-export function labsAan(gebruikerId: string, instellingen: LabsInstellingen): LabFlag[] {
-  return LAB_FLAGS.filter((f) => labAan(f, gebruikerId, instellingen));
+export function labsAan(gebruikerId: string, instellingen: LabsInstellingen, nieuw = false): LabFlag[] {
+  return LAB_FLAGS.filter((f) => labAan(f, gebruikerId, instellingen, nieuw));
 }
 
 /**
  * Zou de flag aan staan als deze gebruiker hem niet zelf had uitgezet? Dat bepaalt of "Weer aanzetten" mag: je kunt
  * jezelf nooit in iets zetten waar je niet voor gekozen bent.
  */
-export function labVoorJou(flag: LabFlag, gebruikerId: string, instellingen: LabsInstellingen): boolean {
+export function labVoorJou(flag: LabFlag, gebruikerId: string, instellingen: LabsInstellingen, nieuw = false): boolean {
+  if (nieuw && labBijNieuw(flag, instellingen)) return true;
+  return instellingen[flag]?.fase === "iedereen" || isLabTester(flag, gebruikerId, instellingen);
+}
+
+/** Ben je tester van deze functie? Alleen dan staat het label Labs erbij: heeft iedereen hem, dan is het geen test meer. */
+export function isLabTester(flag: LabFlag, gebruikerId: string, instellingen: LabsInstellingen): boolean {
   const s = instellingen[flag];
-  if (!s) return false;
-  return s.fase === "iedereen" || (s.fase === "testers" && s.testers.includes(gebruikerId));
+  return s?.fase === "testers" && s.testers.includes(gebruikerId);
 }
 
 export interface MijnLab {
@@ -99,12 +111,12 @@ export interface MijnLab {
 }
 
 /** Wat een gebruiker in Instellingen ziet: alles wat voor hem aan staat of wat hij zelf heeft uitgezet. */
-export function mijnLabs(gebruikerId: string, instellingen: LabsInstellingen): MijnLab[] {
-  return LAB_FLAGS.filter((f) => labVoorJou(f, gebruikerId, instellingen)).map((f) => ({
+export function mijnLabs(gebruikerId: string, instellingen: LabsInstellingen, nieuw = false): MijnLab[] {
+  return LAB_FLAGS.filter((f) => labVoorJou(f, gebruikerId, instellingen, nieuw)).map((f) => ({
     flag: f,
     naam: labNaam(f),
     uitleg: labUitleg(f),
-    aan: labAan(f, gebruikerId, instellingen),
+    aan: labAan(f, gebruikerId, instellingen, nieuw),
     zelfUitgezet: Boolean(instellingen[f]?.uit.includes(gebruikerId)),
   }));
 }
@@ -114,15 +126,31 @@ export const labWijziging = z.object({
   fase: z.enum(LAB_FASES).optional(),
   testers: z.array(z.uuid()).max(500).optional(),
   uit: z.array(z.uuid()).max(500).optional(),
+  nieuw: z.boolean().optional(),
 });
 export type LabWijziging = z.infer<typeof labWijziging>;
 
 /** De nieuwe instelling van één flag na een wijziging door een beheerder. */
 export function pasLabAan(huidig: LabInstelling | undefined, w: LabWijziging): LabInstelling {
-  const basis = huidig ?? { fase: "uit" as const, testers: [], uit: [] };
+  const basis: LabInstelling = huidig ?? { fase: "uit", testers: [], uit: [] };
+  const nieuw = w.nieuw ?? basis.nieuw;
   return {
+    ...(nieuw === undefined ? {} : { nieuw }),
     fase: w.fase ?? basis.fase,
     testers: w.testers ? [...new Set(w.testers)] : basis.testers,
     uit: w.uit ? [...new Set(w.uit)] : basis.uit,
   };
 }
+
+// --- "Je doet mee aan Labs: …" (hoofdstuk 5): per functie één keer, onthouden op dit apparaat ----------------------
+
+export const LABS_GEZIEN_COOKIE = "hb-labs-gezien";
+/** De voorganger, alleen voor de Inbox: wie de regel daar al zag, krijgt hem niet nog eens. */
+export const LABS_INBOX_GEZIEN_COOKIE = "hb-labs-inbox-gezien";
+
+export function leesLabsGezien(waarde: string | undefined, inboxGezien = false): LabFlag[] {
+  const uit = new Set((waarde ?? "").split(".").filter(isLabFlag));
+  if (inboxGezien) uit.add("inbox-naar-nul");
+  return [...uit];
+}
+export const schrijfLabsGezien = (gezien: Iterable<LabFlag>) => [...new Set(gezien)].join(".");

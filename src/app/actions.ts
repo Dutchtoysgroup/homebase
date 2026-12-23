@@ -1470,6 +1470,7 @@ export async function saveLabAction(form: FormData) {
   await zetLab(user, str(form, "flag"), {
     fase: z.enum(["uit", "testers", "iedereen"]).parse(str(form, "fase")),
     testers: form.getAll("testers").map((v) => id.parse(String(v))),
+    ...(form.has("nieuwVeld") ? { nieuw: form.has("nieuw") } : {}),
   });
   revalidatePath("/", "layout");
 }

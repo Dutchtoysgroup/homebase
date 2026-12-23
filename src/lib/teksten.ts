@@ -1247,8 +1247,6 @@ const nl = {
   "inbox.leegBewaard": "Nog niets bewaard. Met de ster bij een melding bewaar je hem hier.",
   // Inbox naar nul (Labs, docs/ux-visie.md 4.1). "Afgehandeld" is altijd "Melding afgehandeld", nooit "Klaar".
   "inboxNul.intro": "Eén regel per item. Handel af, zet op later of antwoord meteen, tot je Inbox leeg is.",
-  "inboxNul.labsRegel": "Je doet mee aan Labs: Inbox naar nul. Uitzetten kan in Instellingen.",
-  "inboxNul.labsInstellingen": "Naar Instellingen",
   "inboxNul.tab.todo": "Te doen",
   "inboxNul.tab.later": "Later",
   "inboxNul.tab.done": "Afgehandeld",
@@ -1582,6 +1580,8 @@ const nl = {
   // Homebase Labs: nieuwe functies eerst bij een paar testers (docs/ux-visie.md, hoofdstuk 5)
   "labs.label": "Labs",
   "labs.labelUitleg": "Dit zit nog in Homebase Labs: alleen testers zien het.",
+  "labs.regel": "Je doet mee aan Labs: {naam}. Uitzetten kan in Instellingen.",
+  "labs.regelLink": "Naar Instellingen",
   "labs.nogInLabs": "Dit zit nog in Homebase Labs. Het staat voor jou nog niet aan.",
   "labs.onbekend": "Homebase Labs kent geen functie \"{flag}\".",
   "labs.alleenBeheerders": "Alleen beheerders zetten functies in Homebase Labs aan of uit.",
@@ -1601,6 +1601,8 @@ const nl = {
     "Nieuwe functies eerst bij een paar testers. Alleen testers zien ze; iedereen kan een functie voor zichzelf weer uitzetten. Uitzetten werkt meteen en raakt niets wat al gemaakt is. Elke wijziging staat in het beheerlog.",
   "labs.beheer.opslaan": "Opslaan",
   "labs.beheer.log": "Wijzigde Homebase Labs",
+  "labs.beheer.logZelf": "Zette een Labs-functie voor zichzelf uit of weer aan",
+  "labs.beheer.nieuw": "Nieuwe accounts krijgen dit meteen",
   "labs.mijn.titel": "Homebase Labs: wat je nu uitprobeert",
   "labs.mijn.uitleg": "Je doet mee aan een test van nieuwe functies. Bevalt iets niet, zet het dan voor jezelf uit. Je feedback via Feedback geven noemt vanzelf wat je uitprobeert.",
   "labs.mijn.uitzetten": "Voor mij uitzetten",

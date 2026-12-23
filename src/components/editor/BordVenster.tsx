@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
+import { LabsLabel, LabsRegel } from "@/components/Labs";
 import { bewaarVenster, isTeHoog, leesVenster } from "@/lib/bord-venster";
 import { t } from "@/lib/teksten";
 
@@ -48,8 +49,10 @@ export function BordVenster({ id, aantal, children }: { id: string; aantal: numb
             {klein ? <ChevronsUpDown aria-hidden /> : <ChevronsDownUp aria-hidden />} {klein ? t("bordVenster.alles", { n: aantal }) : t("bordVenster.kleiner")}
           </button>
           <Link href={`/p/${id}`} className="btn ghost small"><ArrowUpRight aria-hidden /> {t("bordVenster.openen")}</Link>
+          <LabsLabel flag="bord-venster" />
         </div>
       )}
+      {hoog && <LabsRegel flag="bord-venster" />}
     </div>
   );
 }

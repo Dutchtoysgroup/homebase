@@ -48,7 +48,7 @@ import { liveBoardIds } from "@/lib/page-filter";
 import { parseSources } from "@/lib/calendar-block";
 import { TaskChip } from "./TaskChip";
 import { VerwijzingKaart } from "./VerwijzingKaart";
-import { useLab } from "@/components/Labs";
+import { LabsRegel, useLab } from "@/components/Labs";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay } from "./templates";
 import { onEditorFocusRequest } from "@/lib/editor-focus";
@@ -821,6 +821,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
           </span>
         )}
       </div>
+      {slim && editable && !compact && <LabsRegel flag="slim-verwijzen" />}
       {!compact && live.live > 0 && <PageFilterBar boardIds={live.ids} canAddBoard={editable && live.calendars > 0} onAddBoard={addBoardToCalendars} />}
       <BlockNoteView theme={dark ? "dark" : "light"} editor={editor} editable={editable} slashMenu={false} formattingToolbar={false} sideMenu={!compact} className="editor">
         <FormattingToolbarController formattingToolbar={Opmaakbalk} />

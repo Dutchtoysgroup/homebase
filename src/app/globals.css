@@ -223,6 +223,7 @@ html[data-resizing], html[data-resizing] * { cursor: col-resize !important; user
   color: var(--muted-foreground); display: flex; align-items: center; justify-content: space-between;
 }
 .side-labs { display: flex; align-items: center; gap: 8px; margin: 14px 0 -8px; padding: 0 8px; font-size: 12px; color: var(--muted-foreground); }
+.side-labs + .labs-regel { margin: 12px 0 -4px; padding: 0 8px; font-size: 12px; }
 .side-section-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 a.side-section-name { color: inherit; text-decoration: none; }
 a.side-section-name:hover { color: var(--foreground); text-decoration: underline; }
@@ -467,6 +468,10 @@ pre { max-width: 100%; overflow-x: auto; }
   border-radius: 999px; background: var(--accent); color: var(--accent-foreground); white-space: nowrap;
 }
 .tag svg { width: 13px; height: 13px; }
+/* "Je doet mee aan Labs: …": één keer per functie, op de plek waar die zit (components/Labs.tsx). */
+.labs-regel { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 8px; font-size: 13px; line-height: 1.4; color: var(--muted-foreground); }
+.labs-regel > svg { width: 14px; height: 14px; margin-top: 2px; flex: none; color: var(--accent-foreground); }
+.labs-regel a { color: inherit; text-underline-offset: 2px; }
 .tag.neutral { background: var(--secondary); color: var(--muted-foreground); }
 
 /* --------------------------------------------------------------- Editor (BlockNote) */
@@ -3491,9 +3496,7 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .inul-pagina { max-width: 1032px; }
 .inul { container: inul / inline-size; --inul-h: 56px; --inul-kol: 28px 32px minmax(0, 1fr) 150px 76px 164px; }
 .inul-tab-breuk { display: none; }
-.inul-labs { display: flex; align-items: center; gap: 8px; margin: -12px 0 14px; font-size: 13px; color: var(--muted-foreground); }
-.inul-labs svg { width: 14px; height: 14px; flex: none; color: var(--accent-foreground); }
-.inul-labs a { color: inherit; text-underline-offset: 2px; }
+.labs-regel.inul-labs { margin: -12px 0 14px; }
 .inul-balk { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 10px; min-height: 32px; }
 .inul-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .inul-tabs .tab { flex: none; }
@@ -3651,7 +3654,7 @@ svg.inul-later-wanneer { width: 15px; height: 15px; }
   .inul-hulp-knop { display: none; }
   .inul-tabs .tab { height: 40px; padding: 0 8px; }
   .inul-later-keuze { min-height: 44px; }
-  .inul-labs { margin-top: -8px; }
+  .labs-regel.inul-labs { margin-top: -8px; }
   /* Ruimte voor twee regels, zodat "komt terug · in Mijn werk" de nul-staat niet laat groeien als hij binnenkomt. */
   .inul-nul-regels { min-height: 44px; }
 }
@@ -4323,12 +4326,15 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .deel-teken { display: inline-flex; flex: none; margin-right: auto; color: var(--muted-foreground); }
 .tt-list-name:has(+ .deel-teken) { flex: 0 1 auto; }
 .deel-teken svg { width: 13px; height: 13px; }
+.labs-regel.nt-labs { margin: 0 14px 6px; }
 .deel-regel { display: flex; align-items: center; gap: 6px; margin: 0 14px 4px; font-size: 12.5px; }
 .deel-regel > svg { width: 14px; height: 14px; flex: none; }
 .deel-regel .btn { min-width: 0; margin-left: -8px; color: var(--muted-foreground); font-weight: 400; }
 .deel-regel .btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lijst-delen { display: grid; gap: 6px; }
-.lijst-delen > .btn { justify-self: start; }
+.lijst-delen-kop { display: flex; align-items: center; gap: 8px; }
+.lijst-delen-kop .btn { min-width: 0; }
+.lijst-delen-kop .btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .share-via { color: var(--foreground); }
 .nt-map-toggle { position: absolute; left: -9px; top: 50%; transform: translateY(-50%); border: 0; padding: 0; margin: 0; background: none; cursor: pointer; }
 .nt-foot p { flex: 1; min-width: 0; margin: 0; padding: 4px 0 4px 8px; font-size: 12.5px; white-space: nowrap; }

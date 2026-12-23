@@ -1,4 +1,3 @@
-import { cookies } from "next/headers";
 import { requireUser } from "@/lib/session";
 import { Inbox } from "@/components/Inbox";
 import { InboxNul } from "@/components/inbox/InboxNul";
@@ -23,18 +22,18 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   if (await labVoor(user, LAB).catch(() => false)) {
     const { haalInbox, vandaagInMijnWerk } = await import("@/lib/inbox-nul");
     const weergave = WEERGAVE[tab ?? ""] ?? "todo";
-    const [initial, jar] = await Promise.all([haalInbox(user, { weergave }), cookies()]);
+    const initial = await haalInbox(user, { weergave });
     const vandaag = weergave === "todo" && !initial.regels.length ? await vandaagInMijnWerk(user).catch(() => null) : null;
     return (
       <article className="page page-plain inbox-page inul-pagina">
         <header className="page-head inul-kop">
           <h1>
-            {t("inbox.titel")} <LabsLabel />
+            {t("inbox.titel")} <LabsLabel flag={LAB} />
           </h1>
           <p className="muted">{t("inboxNul.intro")}</p>
           {weergave === "todo" && <AfhandelenKnop n={initial.regels.length} />}
         </header>
-        <InboxNul initial={initial} labsRegel={!jar.get("hb-labs-inbox-gezien")} vandaag={vandaag} />
+        <InboxNul initial={initial} vandaag={vandaag} />
       </article>
     );
   }

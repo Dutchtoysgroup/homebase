@@ -5,6 +5,7 @@ import { Check, ChevronDown, Columns3, FileText, LayoutTemplate, List as ListIco
 import { DOOR_MIJ_GEDEELD, GEDEELD_MET_MIJ, NOTITIE_SJABLONEN, RECENT, sjabloonNaam, ZONDER_LIJST } from "@/lib/notities-model";
 import { isGedeeldeLijst, notitieOpties } from "@/lib/notes-model";
 import { t, type TekstKey } from "@/lib/teksten";
+import { LabsLabel, LabsRegel } from "@/components/Labs";
 import { Popover } from "../Popover";
 import { NotesBoard, QuickAdd } from "../notes-parts";
 import { DeelRegel } from "./LijstDelen";
@@ -35,8 +36,10 @@ export function NotitiesList({ ui }: { ui: NotesUi }) {
         <Popover label={`${t("notities2.kiesLijst")}: ${listTitle}`} trigger={<><span>{listTitle}</span> <ChevronDown aria-hidden /></>} triggerClassName="btn ghost nt-lijst-knop" className="nt-kiezer-pop" width={320}>
           {(close) => <LijstKiezer ui={ui} close={close} />}
         </Popover>
+        <LabsLabel flag="alleen-notities" />
         <Weergave ui={ui} />
       </div>
+      <LabsRegel flag="alleen-notities" className="nt-labs" />
       <DeelRegel eigen={currentOption} namen={currentOption && deelNamen(currentOption.id)} van={gedeeldeLijst} onChange={naDelen} />
       {magToevoegen && (
         <div className="nt-invoer">

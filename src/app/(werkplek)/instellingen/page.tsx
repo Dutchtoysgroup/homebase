@@ -189,7 +189,7 @@ export default async function SettingsPage() {
               <li key={lab.flag}>
                 <span style={{ display: "grid", gap: 2 }}>
                   <span>
-                    <b>{lab.naam}</b> <LabsLabel />{" "}
+                    <b>{lab.naam}</b> <LabsLabel flag={lab.flag} />{" "}
                     {!lab.aan && <span className="tag neutral">{t("labs.mijn.uitgezet")}</span>}
                   </span>
                   <span className="muted" style={{ fontSize: 13.5 }}>{lab.uitleg}</span>

@@ -4,6 +4,7 @@ import { getBacklinks, metZinnen, type Backlink } from "@/lib/backlinks";
 import { labVoor } from "@/lib/labs";
 import { t } from "@/lib/teksten";
 import { OPEN_VERWIJZINGEN } from "@/lib/verwijzen-model";
+import { LabsLabel } from "./Labs";
 import { WorkspaceLink } from "./Preload";
 
 /**
@@ -18,7 +19,7 @@ export async function Backlinks({ user, pageId }: { user: CurrentUser; pageId: s
     const metZin = await metZinnen(links, pageId).catch(() => links);
     return (
       <section className="backlinks" aria-labelledby="hier-genoemd">
-        <h2 id="hier-genoemd" className="muted backlinks-kop"><CornerUpLeft aria-hidden /> {t("verwijzingen.kop")}</h2>
+        <h2 id="hier-genoemd" className="muted backlinks-kop"><CornerUpLeft aria-hidden /> {t("verwijzingen.kop")} <LabsLabel flag="slim-verwijzen" /></h2>
         <Lijst links={metZin} />
       </section>
     );
@@ -27,6 +28,7 @@ export async function Backlinks({ user, pageId }: { user: CurrentUser; pageId: s
     <details className="backlinks">
       <summary className="muted">
         <CornerUpLeft aria-hidden /> {t(slim ? "verwijzingen.plekken" : links.length === 1 ? "verwijzingen.een" : "verwijzingen.aantal", { n: links.length })}
+        {slim && <LabsLabel flag="slim-verwijzen" />}
       </summary>
       <Lijst links={links} />
     </details>
