@@ -1648,7 +1648,7 @@ function RowMenu({ task, plan, onLater, begin, onDicht, onFinish, onRename, onAd
       label={tx("mijnWerk.menu", { titel: task.title || "Naamloos" })}
       triggerClassName="icon-btn mw-menu"
       trigger={<MoreHorizontal aria-hidden />}
-      width={picking ? 320 : part === "repeat" || part === "reminder" ? 290 : 250}
+      width={picking ? 320 : part === "repeat" || part === "reminder" || part === "park" ? 290 : 250}
       onClose={() => { setPicking(false); onDicht(); }}
     >
       {(close) =>

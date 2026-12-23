@@ -3571,9 +3571,9 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .inul-rij:hover .inul-hover, .inul-rij.actief .inul-hover, .inul-rij:focus-within .inul-hover { opacity: 1; }
 @media (hover: none) { .inul-hover { opacity: 1; } }
 /* De snelle rij bovenaan een menu: Mijn dag, Morgen, Volgende week (src/components/SnelRij.tsx). */
-.snelrij { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 0 0 6px; margin-bottom: 4px; border-bottom: 1px solid var(--hairline); }
+.snelrij { display: grid; grid-template-columns: 1fr 1fr 1.35fr; gap: 4px; padding: 0 0 6px; margin-bottom: 4px; border-bottom: 1px solid var(--hairline); }
 .snelrij-knop { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; min-height: 40px; padding: 4px 2px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 12px; line-height: 1.2; text-align: center; cursor: pointer; }
-.snelrij-knop span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snelrij-knop span { max-width: 100%; overflow-wrap: break-word; }
 .snelrij-knop svg { width: 16px; height: 16px; opacity: .75; }
 .snelrij-knop:hover, .snelrij-knop:focus-visible { background: var(--secondary); outline: none; }
 .snelrij-knop.is-aan { color: var(--accent-foreground); }
