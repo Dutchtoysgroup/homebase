@@ -2121,7 +2121,7 @@ const nl = {
   "commando.lijst.vorige": "Vorige regel",
   "commando.lijst.openen": "Openen",
   "commando.lijst.afhandelen": "Afvinken of afhandelen",
-  "commando.lijst.later": "Later",
+  "commando.lijst.later": "Later voor mij, of parkeren",
   "commando.lijst.deadline": "Deadline kiezen",
   "commando.lijst.mijnDag": "Op of van Mijn dag",
   "commando.lijst.antwoorden": "Antwoorden",

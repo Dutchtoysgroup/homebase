@@ -130,7 +130,9 @@ function QuickEenRegel({ add, addItem, addMany, today }: { add: (regel: Regel, t
       return false;
     },
     onSubmit: (regel, terug) => {
-      const bord = bordVan(regel, stand.bron);
+      // Het bord uit de regel, met de groep die je in de balk koos.
+      const uitRegel = bordVan(regel, stand.bron), gekozen = er.current?.bord;
+      const bord = uitRegel && gekozen?.id === uitRegel.id ? gekozen : uitRegel;
       if (bord) addItem(regel, bord, terug);
       else add(regel, terug);
     },

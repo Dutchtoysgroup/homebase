@@ -12,7 +12,7 @@ const teams = sql("select id, name from spaces where kind='team' and deleted_at 
 
 meet("M6 nieuwe collega", async (browser, regel) => {
   const stempel = Date.now().toString(36);
-  for (const team of [...teams, null]) {
+  for (const team of process.env.ALLEEN === "zonder" ? [null] : [...teams, null]) {
     const naam = `Proef ${team ? team[1] : "zonder team"} ${stempel}`;
     await api("admin_create_test_user", { name: naam, teams: team ? [{ spaceId: team[0], level: "edit" }] : [] });
     const mail = `m6-${stempel}-${team ? teams.indexOf(team) : "x"}@exittoys.test`;
@@ -31,6 +31,7 @@ meet("M6 nieuwe collega", async (browser, regel) => {
     if (process.env.BEELD) await p.screenshot({ path: `${process.env.BEELD}/m6-${team ? teams.indexOf(team) : "x"}.png` });
     const vraag = await p.getByText("Bij welk team hoor je?").first().isVisible().catch(() => false);
     await weg(/overslaan|later|sluiten/i);
+    if (process.env.BEELD) await p.screenshot({ path: `${process.env.BEELD}/m6-${team ? teams.indexOf(team) : "x"}-na.png` });
     const zijbalk = await p.locator(".sidebar").innerText();
     const veld = p.locator(".mw-add input").first();
     await veld.click(); klikken++;
