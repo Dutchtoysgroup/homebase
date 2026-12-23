@@ -220,7 +220,6 @@ export const Group = memo(function Group({
   const groupType = "application/x-homebase-group";
   const [over, setOver] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const placed = usePlacedRows(group.id, rows.length);
   const privateCount = usePrivateCount();
   const colSpan = columns.length + 3 + privateCount;
@@ -400,7 +399,7 @@ export const Group = memo(function Group({
         {group.archive && <span className="tag neutral" title="Archiefgroep: de items worden pas geladen als je de groep openklapt."><Archive aria-hidden /> Archief</span>}
         <span className="muted mb-group-count">{count === 1 ? t("bordkop.eenItem") : t("bordkop.aantalItems", { n: count })}</span>
         {(schemaEditable || manage) && onSaveGroup && (
-          <Popover label={`Menu van ${group.name}`} triggerClassName="icon-btn" trigger={<MoreHorizontal aria-hidden />} width={240} onClose={() => setConfirmDelete(false)}>
+          <Popover label={`Menu van ${group.name}`} triggerClassName="icon-btn" trigger={<MoreHorizontal aria-hidden />} width={240}>
             {(close) => (
               <div className="menu">
                 {onReorder && position >= 0 && ([-1, 1] as const).map(step => {
@@ -454,12 +453,11 @@ export const Group = memo(function Group({
                     type="button"
                     className="menu-item danger"
                     onClick={() => {
-                      if (!confirmDelete && count) return setConfirmDelete(true);
                       close();
                       onDeleteGroup();
                     }}
                   >
-                    <Trash2 aria-hidden /> {confirmDelete ? `Ook ${count} ${count === 1 ? "item" : "items"} verwijderen?` : "Groep verwijderen"}
+                    <Trash2 aria-hidden /> Groep verwijderen
                   </button>
                 )}
               </div>

@@ -42,6 +42,7 @@ import { addDays, dayOf, dependencyProperty, isComputed, isSubitemRow, matches, 
 import { noteDoneProperty } from "./notes-model";
 import { isRowOpen } from "./db-compute";
 import { can } from "./permissions";
+import { maakBon, uitBon } from "./herstel";
 
 /**
  * Automatiseringen uitvoeren (zie src/lib/automation-model.ts voor wat er kan).
@@ -939,7 +940,29 @@ export async function setAutomationEnabled(user: CurrentUser, automationId: stri
 
 export async function deleteAutomation(user: CurrentUser, automationId: string) {
   const r = await changeable(user, automationId);
+  // Voor Ongedaan maken: de regel zelf, wat het logboek toont, en welke tijdtriggers al afgingen (anders gaan die na het
+  // terugzetten nog een keer af).
+  const [runs, afgegaan] = await Promise.all([
+    db.select().from(automationRuns).where(eq(automationRuns.automationId, r.id)).orderBy(desc(automationRuns.at)).limit(50),
+    db.select().from(automationFired).where(eq(automationFired.automationId, r.id)).orderBy(desc(automationFired.at)).limit(5000),
+  ]);
   await db.delete(boardAutomations).where(eq(boardAutomations.id, r.id));
+  return { bon: maakBon(user, "automatisering", { regel: r, runs, afgegaan }) };
+}
+
+/** Een net verwijderde automatisering terug (Ongedaan maken): dezelfde maker, stand, teller en logboek. */
+export async function restoreAutomation(user: CurrentUser, wat: unknown) {
+  const { regel: ruw, runs, afgegaan } = wat as { regel: unknown; runs: unknown[]; afgegaan: unknown[] };
+  const regel = uitBon(boardAutomations, ruw);
+  const access = await getPageAccess(user, regel.pageId);
+  if (!can.edit(access.level) || (regel.createdBy !== user.id && !can.manage(access.level))) throw new AccessError();
+  const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(boardAutomations).where(eq(boardAutomations.pageId, regel.pageId));
+  if ((count?.n ?? 0) >= 100) throw new AccessError("Een bord heeft maximaal 100 automatiseringen.");
+  await db.transaction(async (tx) => {
+    await tx.insert(boardAutomations).values(regel).onConflictDoNothing();
+    if (runs.length) await tx.insert(automationRuns).values(runs.map((x) => uitBon(automationRuns, x))).onConflictDoNothing();
+    if (afgegaan.length) await tx.insert(automationFired).values(afgegaan.map((x) => uitBon(automationFired, x))).onConflictDoNothing();
+  });
 }
 
 /** Logboek van een automatisering: wat hij deed, bij welk item. Alleen items die jij mag zien. */

@@ -2,6 +2,7 @@ import "server-only";
 import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { cleanProps, createRow, getDatabaseInfo, getDatabaseSelection, saveSchema, SchemaConflictError } from "./databases";
 import { isComputed, newId, type DbSchema } from "./db-model";
+import { maakBon } from "./herstel";
 
 /**
  * Sjablonen voor nieuwe rijen (zoals de templates van een Notion-database): een rij met zijn velden en de tekst op
@@ -114,7 +115,27 @@ export async function updateTemplate(
 }
 
 export async function deleteTemplate(user: CurrentUser, databaseId: string, templateId: string) {
-  await changeTemplates(user, databaseId, (fresh) => (fresh.templates ?? []).filter((t) => t.id !== templateId));
+  let weg: { template: Template; index: number } | null = null;
+  await changeTemplates(user, databaseId, (fresh) => {
+    const index = (fresh.templates ?? []).findIndex((t) => t.id === templateId);
+    weg = index < 0 ? null : { template: fresh.templates![index]!, index };
+    return (fresh.templates ?? []).filter((t) => t.id !== templateId);
+  });
+  return { bon: weg ? maakBon(user, "sjabloon", { databaseId, ...(weg as { template: Template; index: number }) }) : null };
+}
+
+/** Een net verwijderd sjabloon terug op zijn plek (Ongedaan maken). Kwam er een ander standaardsjabloon, dan blijft dat het. */
+export async function restoreTemplate(user: CurrentUser, wat: unknown) {
+  const { databaseId, template, index } = wat as { databaseId: string; template: Template; index: number };
+  await changeTemplates(user, databaseId, (fresh) => {
+    const all = fresh.templates ?? [];
+    if (all.some((x) => x.id === template.id)) return all;
+    if (nameTaken(all, template.name)) throw new AccessError(`Er is al een sjabloon "${template.name}".`);
+    if (all.length >= 20) throw new AccessError("Een bord kan hoogstens 20 sjablonen hebben.");
+    const { default: standaard, ...rest } = template;
+    const terug: Template = standaard && !all.some((x) => x.default) ? { ...rest, default: true } : rest;
+    return [...all.slice(0, index), terug, ...all.slice(index)];
+  });
 }
 
 /**

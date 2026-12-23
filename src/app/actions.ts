@@ -1184,7 +1184,7 @@ export async function setAutomationEnabledAction(automationId: string, enabled: 
 
 export async function deleteAutomationAction(automationId: string) {
   const user = await requireUser();
-  return boardAction(async () => ((await (await automations()).deleteAutomation(user, id.parse(automationId))), {}));
+  return boardAction(async () => (await automations()).deleteAutomation(user, id.parse(automationId)));
 }
 
 export async function automationLogAction(automationId: string) {
@@ -1307,7 +1307,13 @@ export async function editCommentAction(commentId: string, input: unknown) {
 
 export async function deleteCommentAction(commentId: string) {
   const user = await requireUser();
-  return commentAction(async () => ((await (await commentsLib()).deleteComment(user, id.parse(commentId))), {}));
+  return commentAction(async () => (await commentsLib()).deleteComment(user, id.parse(commentId)));
+}
+
+/** Ongedaan maken na verwijderen: terugzetten wat er op de herstelbon staat (src/lib/herstel.ts). */
+export async function herstelAction(bon: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await import("@/lib/herstel")).zetTerug(user, z.string().min(1).max(14_000_000).parse(bon)));
 }
 
 export async function resolveCommentAction(commentId: string, resolved: boolean) {
@@ -1354,7 +1360,7 @@ export async function updateTemplateAction(databaseId: string, templateId: strin
 
 export async function deleteTemplateAction(databaseId: string, templateId: string) {
   const user = await requireUser();
-  return commentAction(async () => ((await (await rowTemplates()).deleteTemplate(user, id.parse(databaseId), z.string().min(1).max(40).parse(templateId))), {}));
+  return commentAction(async () => (await rowTemplates()).deleteTemplate(user, id.parse(databaseId), z.string().min(1).max(40).parse(templateId)));
 }
 
 export async function createFromTemplateAction(databaseId: string, templateId: string, extra: unknown) {
@@ -1408,7 +1414,7 @@ export async function logTimeAction(rowId: string, minutes: number, day: string,
 
 export async function deleteTimeEntryAction(entryId: string) {
   const user = await requireUser();
-  const r = await commentAction(async () => ((await (await timeLib()).deleteEntry(user, id.parse(entryId))), {}));
+  const r = await commentAction(async () => (await timeLib()).deleteEntry(user, id.parse(entryId)));
   revalidatePath("/uren");
   return r;
 }

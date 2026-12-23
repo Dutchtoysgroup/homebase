@@ -1275,7 +1275,7 @@ export const TOOLS: Tool[] = [
     description: "Verwijder een automatisering (met zijn logboek). Mag de maker, of wie volledige toegang tot het bord heeft.",
     input: z.object({ automationId: uuid }),
     write: true,
-    run: async (user, i) => (await (await import("@/lib/automations")).deleteAutomation(user, i.automationId), { ok: true }),
+    run: async (user, i) => ({ ok: true, undo: (await (await import("@/lib/automations")).deleteAutomation(user, i.automationId)).bon }),
   }),
   tool({
     name: "get_board_automation_log",
@@ -1545,7 +1545,11 @@ export const TOOLS: Tool[] = [
     description: "Verwijder een sjabloon uit een bord.",
     input: z.object({ databaseId: uuid, templateId: z.string().min(1).max(40) }),
     write: true,
-    run: async (user, i) => ((await (await import("@/lib/row-templates")).deleteTemplate(user, i.databaseId, i.templateId)), { ok: true }),
+    run: async (user, i) => {
+      const { bon } = await (await import("@/lib/row-templates")).deleteTemplate(user, i.databaseId, i.templateId);
+      // Een sjabloon met een lange tekst geeft een lange bon: die niet in het antwoord zetten.
+      return { ok: true, undo: bon && bon.length <= 20_000 ? bon : null };
+    },
   }),
 
   tool({
@@ -1726,7 +1730,7 @@ export const TOOLS: Tool[] = [
     description: "Haal een focusrecord weg (bijvoorbeeld per ongeluk laten lopen). Telt daarna niet meer mee.",
     input: z.object({ id: uuid }),
     write: true,
-    run: async (user, { id }) => (await import("@/lib/focus")).deleteFocusRecord(user, id),
+    run: async (user, { id }) => ({ ok: true, undo: (await (await import("@/lib/focus")).deleteFocusRecord(user, id)).bon }),
   }),
 
   // --- Formulieren ------------------------------------------------------------------------------
@@ -2017,9 +2021,15 @@ export const TOOLS: Tool[] = [
     write: true,
     run: async (user, { commentId }) => {
       const { deleteComment } = await import("@/lib/comments");
-      await deleteComment(user, commentId);
-      return { ok: true };
+      return { ok: true, undo: (await deleteComment(user, commentId)).bon };
     },
+  }),
+  tool({
+    name: "undo_delete",
+    description: "Zet terug wat je net verwijderde met delete_comment, delete_board_automation, delete_row_template of delete_focus_record. Geef de waarde undo uit dat antwoord; die werkt een dag, alleen voor jou.",
+    input: z.object({ undo: z.string().min(1).max(14_000_000) }),
+    write: true,
+    run: async (user, { undo }) => ({ ok: true, restored: (await (await import("@/lib/herstel")).zetTerug(user, undo)).soort }),
   }),
   tool({
     name: "resolve_comment",

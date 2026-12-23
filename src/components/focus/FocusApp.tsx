@@ -8,6 +8,7 @@ import {
   deleteFocusRecordAction,
   focusRecordsAction,
   focusTasksAction,
+  getFocusAction,
   pauseFocusAction,
   resumeFocusAction,
   saveFocusSettingsAction,
@@ -34,9 +35,12 @@ import {
 } from "@/lib/focus-model";
 import { dayKey } from "@/lib/db-model";
 import { dayLabel } from "@/lib/notes-model";
+import { t } from "@/lib/teksten";
 import { playSound, setAmbient, unlockAudio } from "@/lib/sounds";
 import { showToast } from "@/components/Toast";
 import { Popover } from "@/components/database/Popover";
+import { haalWeg } from "@/components/weghalen";
+import { amsterdam, vandaag } from "@/lib/datum";
 import { runFocus, setFocusSnapshot, useFocusState, useTick } from "./focus-store";
 import { desktop } from "@/lib/desktop-client";
 import { FocusCharts } from "./FocusCharts";
@@ -371,13 +375,14 @@ function Records({
   defaultMinutes: number;
 }) {
   const [adding, setAdding] = useState(false);
-  const today = dayKey(new Date());
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const today = vandaag();
+  const nu = useRef(records);
+  nu.current = records;
   const [loading, setLoading] = useState(false);
   const days = useMemo(() => {
     const out: { day: string; items: FocusRecord[]; seconds: number }[] = [];
     for (const r of records.records) {
-      const d = dayKey(new Date(r.startedAt));
+      const d = amsterdam(new Date(r.startedAt)).day;
       let g = out.find((x) => x.day === d);
       if (!g) out.push((g = { day: d, items: [], seconds: 0 }));
       g.items.push(r);
@@ -385,12 +390,23 @@ function Records({
     }
     return out;
   }, [records]);
-  const time = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
-  const remove = async (id: string) => {
-    if (confirm !== id) return setConfirm(id);
-    setConfirm(null);
-    const r = await runFocus(deleteFocusRecordAction(id));
-    if (r) setRecords({ ...records, records: records.records.filter((x) => x.id !== id) });
+  const time = (iso: string) => amsterdam(new Date(iso)).time;
+  const remove = (record: FocusRecord) => {
+    const zet = (lijst: FocusRecord[]) => setRecords({ ...nu.current, records: lijst });
+    void haalWeg({
+      apply: () => zet(nu.current.records.filter((x) => x.id !== record.id)),
+      revert: () => zet([...nu.current.records.filter((x) => x.id !== record.id), record].sort((a, b) => b.startedAt.localeCompare(a.startedAt))),
+      haal: async () => {
+        const r = await deleteFocusRecordAction(record.id);
+        if (r.ok) setFocusSnapshot(r.focus);
+        return r;
+      },
+      weg: t("ongedaan2.focus.weg"),
+      terug: t("ongedaan2.focus.terug"),
+      scope: "focus",
+      // De cijfers komen mee met de stand; veranderen die, dan haalt de pagina ook de records op.
+      after: () => runFocus(getFocusAction()),
+    });
   };
   return (
     <section className="focus-card" aria-labelledby="focus-records">
@@ -431,11 +447,10 @@ function Records({
                 </span>
                 <button
                   type="button"
-                  className={"tt-menu-icon focus-record-del" + (confirm === r.id ? " confirm" : "")}
-                  aria-label={confirm === r.id ? "Klik nog een keer om te verwijderen" : "Verwijderen"}
-                  title={confirm === r.id ? "Nog een keer klikken om te verwijderen" : "Verwijderen"}
-                  onClick={() => void remove(r.id)}
-                  onBlur={() => setConfirm((c) => (c === r.id ? null : c))}
+                  className="tt-menu-icon focus-record-del"
+                  aria-label="Verwijderen"
+                  title="Verwijderen"
+                  onClick={() => remove(r)}
                 >
                   <Trash2 aria-hidden />
                 </button>

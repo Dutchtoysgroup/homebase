@@ -2502,8 +2502,7 @@ a.chart-title:hover { text-decoration: underline; }
 .focus-pomos { display: inline-flex; gap: 3px; }
 .focus-pomos i { width: 8px; height: 8px; border-radius: 50%; background: var(--c-red-fg); }
 .focus-record-del { width: 26px; height: 26px; opacity: 0; }
-.focus-record:hover .focus-record-del, .focus-record-del:focus-visible, .focus-record-del.confirm { opacity: 1; }
-.focus-record-del.confirm { color: var(--destructive); background: var(--destructive-soft); }
+.focus-record:hover .focus-record-del, .focus-record-del:focus-visible { opacity: 1; }
 .focus-settings { width: 100%; display: grid; gap: 12px; }
 .focus-settings h2 { margin: 0; }
 .focus-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }

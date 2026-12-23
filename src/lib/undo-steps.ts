@@ -161,6 +161,25 @@ export function shotCancelStep(
   };
 }
 
+// --- Zonder prullenbak ------------------------------------------------------------------------------------------
+
+/**
+ * Ongedaan maken na verwijderen van iets zonder prullenbak (update, automatisering, sjabloon, focusrecord, lopende
+ * timer): de server zet terug wat er op de herstelbon staat. Zonder bon is er geen stap.
+ */
+export function herstelStep(bon: string | null | undefined, label: string, scope: string, deps: Deps & { herstel: (bon: string) => Promise<ActionResult> }): NewUndoStep | null {
+  if (!bon) return null;
+  return {
+    label,
+    scope,
+    run: async () => {
+      await must(deps.herstel(bon));
+      await deps.after?.();
+      return one;
+    },
+  };
+}
+
 // --- Archief -----------------------------------------------------------------------------------------------------
 
 export type ArchivedThing = { kind: "item" | "group" | "board"; id: string; boardId: string; title: string };

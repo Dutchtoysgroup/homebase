@@ -6,6 +6,8 @@ import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { addDays } from "./db-model";
 import { localParts } from "./automation-model";
+import { maakBon, uitBon } from "./herstel";
+import { t } from "./teksten";
 
 /**
  * Een dag en tijd in Nederlandse tijd als moment, los van de tijdzone van de server (op Azure UTC). Zo begint de week
@@ -109,8 +111,22 @@ export async function logTime(user: CurrentUser, pageId: string, input: { minute
 }
 
 export async function deleteEntry(user: CurrentUser, entryId: string) {
-  const r = await db.delete(timeEntries).where(and(eq(timeEntries.id, entryId), eq(timeEntries.userId, user.id))).returning({ id: timeEntries.id });
+  const r = await db.delete(timeEntries).where(and(eq(timeEntries.id, entryId), eq(timeEntries.userId, user.id))).returning();
   if (!r.length) throw new AccessError("Je kunt alleen je eigen tijd weghalen.");
+  // Afgeronde tijd gaat terug via logTime (undo-steps.ts); een timer die nog liep, via een herstelbon.
+  return { bon: r[0]!.endedAt ? null : maakBon(user, "timer", r[0]) };
+}
+
+/** Een weggehaalde timer die nog liep, weer laten lopen vanaf hetzelfde begin (Ongedaan maken). */
+export async function restoreRunningTimer(user: CurrentUser, wat: unknown) {
+  const entry = uitBon(timeEntries, wat);
+  if (entry.userId !== user.id) throw new AccessError();
+  await requireRowEdit(user, entry.pageId);
+  await db.transaction(async (tx) => {
+    const [loopt] = await tx.select({ id: timeEntries.id }).from(timeEntries).where(and(eq(timeEntries.userId, user.id), isNull(timeEntries.endedAt))).limit(1);
+    if (loopt && loopt.id !== entry.id) throw new AccessError(t("herstel.timerLoopt"));
+    await tx.insert(timeEntries).values(entry).onConflictDoNothing();
+  });
 }
 
 export interface WeekEntry {

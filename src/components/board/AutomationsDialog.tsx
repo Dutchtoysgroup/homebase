@@ -42,6 +42,7 @@ import {
 import { COLOR_LABELS, dependencyProperty, isComputed, schemaForLevel, type DbSchema, type FilterOp, type Property } from "@/lib/db-model";
 import type { People } from "@/components/database/cells";
 import { DateInput, TimeInput } from "@/components/DateInput";
+import { haalWeg } from "@/components/weghalen";
 
 type Listed = Automation & { canChange: boolean };
 type Run = { id: string; status: string; message: string; at: string; rowId: string | null; rowTitle: string | null };
@@ -162,7 +163,7 @@ export function AutomationsDialog({
                   <p>{describeAutomation(a, schema, names)}</p>
                   <p className="muted au-meta">
                     Door {a.createdByName ?? "onbekend"} · {a.runCount} {a.runCount === 1 ? "keer" : "keer"} uitgevoerd
-                    {a.lastRunAt ? ` · laatst ${new Date(a.lastRunAt).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" })}` : ""}
+                    {a.lastRunAt ? ` · laatst ${new Date(a.lastRunAt).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "short", timeStyle: "short" })}` : ""}
                   </p>
                   {a.lastError && <p className="au-error">Laatste fout: {a.lastError}</p>}
                 </div>
@@ -191,7 +192,18 @@ export function AutomationsDialog({
                   )}
                   {a.canChange && (
                     <button type="button" className="icon-btn" title="Verwijderen" aria-label="Verwijderen" onClick={() => {
-                      if (confirm("Deze automatisering verwijderen? Het logboek gaat mee.")) void act(() => deleteAutomationAction(a.id), "Verwijderd.");
+                      const at = list.automations.indexOf(a);
+                      setError(null);
+                      setNotice(null);
+                      void haalWeg({
+                        apply: () => setList((l) => l && { ...l, automations: l.automations.filter((x) => x.id !== a.id) }),
+                        revert: () => setList((l) => l && { ...l, automations: l.automations.toSpliced(at, 0, a) }),
+                        haal: () => deleteAutomationAction(a.id),
+                        weg: t("ongedaan2.automatisering.weg"),
+                        terug: t("ongedaan2.automatisering.terug"),
+                        scope: `db:${boardId}`,
+                        after: () => (ref.current?.isConnected ? load() : undefined),
+                      }).then((ok) => ok && onChanged());
                     }}>
                       <Trash2 aria-hidden />
                     </button>
@@ -242,7 +254,7 @@ function LogView({ automation, runs }: { automation: Listed; runs: Run[] | null 
               <div>
                 <p>{r.message}</p>
                 <p className="muted au-meta">
-                  {new Date(r.at).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}
+                  {new Date(r.at).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "medium", timeStyle: "short" })}
                   {r.rowId && <> · <a href={`/p/${r.rowId}`}>{r.rowTitle || "Naamloos"}</a></>}
                 </p>
               </div>
