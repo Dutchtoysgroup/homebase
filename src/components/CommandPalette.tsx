@@ -560,13 +560,15 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
     const rest = metLabs(paletCommandos(undefined, beheerder), labs).filter((c) => !hierIds.has(c.id));
     const recentItems = recent.map((b) => ({ group: "recent" as const, key: `r-${b.id}`, label: b.title || "Naamloos", icon: <Kanban aria-hidden />, href: `/p/${b.id}` }));
 
+    // De maakstanden, met de woorden die mensen uit Monday en andere apps meenemen (NAV-3).
+    const standen: (Item & { zoek: string })[] = [
+        { key: "a-todo", group: "make", label: t("palet.nieuweTodo"), icon: <CircleCheckBig aria-hidden />, run: () => enter({ kind: "todo" }), zoek: "todo to do taak task" },
+        { key: "a-note", group: "make", label: t("palet.nieuweNotitie"), icon: <StickyNote aria-hidden />, run: () => enter({ kind: "note" }), zoek: "note aantekening" },
+        { key: "a-item", group: "make", label: t("palet.nieuwItem"), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: "" }), zoek: "pulse new item toevoegen" },
+    ];
     if (!q) {
-      // NAV-11: bovenaan recente borden, de acties van dit scherm en Ga naar; maken en hulp daaronder.
-      const make: Item[] = [
-        { key: "a-todo", group: "make", label: t("palet.nieuweTodo"), icon: <CircleCheckBig aria-hidden />, run: () => enter({ kind: "todo" }) },
-        { key: "a-note", group: "make", label: t("palet.nieuweNotitie"), icon: <StickyNote aria-hidden />, run: () => enter({ kind: "note" }) },
-        { key: "a-item", group: "make", label: t("palet.nieuwItem"), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: "" }) },
-      ];
+      const make = standen;
+      // NAV-11: de acties van dit scherm, recente borden en Ga naar; maken en hulp daaronder.
       return {
         items: [
           // Eerst de context (NAV-4), dan recente borden.
@@ -601,7 +603,10 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
           setActive(0);
         },
       }));
-    const commands = zoekCommandos(rest, q).map((c) => commandoItem(c, "goto"));
+    const commands = [
+      ...(q.length > 2 ? standen.filter((x) => bevatWoorden(`${x.label} ${x.zoek}`, q)).map((x) => ({ ...x, group: "goto" as const })) : []),
+      ...zoekCommandos(rest, q).map((c) => commandoItem(c, "goto")),
+    ];
     const all: Item | null = q.length >= 2 ? { key: "c-alles", group: "goto", label: t("palet.alleResultaten", { q }), icon: <Search aria-hidden />, href: `/zoeken?q=${encodeURIComponent(q)}` } : null;
     const make: Item[] = [
       ...(board ? [{ key: "a-item-hier", label: t("palet.itemMaken", { titel: hierItem!.titel || q, bord: board.title }), icon: <SquareCheck aria-hidden />, hint: todoHint(hierItem!), run: () => addItem(hierItem!, board, true) }] : []),

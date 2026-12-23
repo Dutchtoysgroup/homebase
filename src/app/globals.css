@@ -1205,7 +1205,7 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 
 /* Korte melding onderin (Toast.tsx) */
 /* Boven Ctrl+K: daar blijft het veld open na het maken, met Openen en Ongedaan maken in de melding. */
-.toast-region { position: fixed; z-index: 1300; left: 50%; bottom: 24px; translate: -50% 0; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
+.toast-region { position: fixed; z-index: 2100; left: 50%; bottom: 24px; translate: -50% 0; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
 .toast {
   pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 10px;
   background: var(--foreground); color: var(--background); font-size: 14px; box-shadow: var(--popover-shadow);
