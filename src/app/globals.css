@@ -1207,7 +1207,7 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 .move-list[aria-busy="true"] { opacity: .6; pointer-events: none; }
 
 /* Korte melding onderin (Toast.tsx) */
-.toast-region { position: fixed; z-index: 1100; left: 50%; bottom: 24px; translate: -50% 0; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
+.toast-region { position: fixed; z-index: 1100; left: 50%; bottom: max(24px, var(--toetsenbord, 0px) + 12px); translate: -50% 0; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
 .toast {
   pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 10px;
   background: var(--foreground); color: var(--background); font-size: 14px; box-shadow: var(--popover-shadow);
@@ -1440,7 +1440,7 @@ body.is-resizing { cursor: col-resize; user-select: none; }
 .bulk-count b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; margin-right: 4px; border-radius: 11px; background: var(--primary); color: var(--primary-foreground); font-size: 12.5px; }
 .bulk-bar .btn svg { width: 15px; height: 15px; }
 .bulk-close { margin-left: 4px; }
-body:has(.bulk-bar) .toast-region { bottom: 84px; }
+body:has(.bulk-bar) .toast-region { bottom: max(84px, var(--toetsenbord, 0px) + 12px); }
 .bulk-edit { display: grid; gap: 10px; padding: 4px; }
 .bulk-edit label { display: grid; gap: 4px; font-size: 13px; }
 .bulk-value { display: grid; gap: 6px; }
@@ -2920,10 +2920,23 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 /* Tikdoelen (MOB-1, MOB-2): het raakvlak groeit naar 44px, het uiterlijk niet. Met :where() wint een eigen position
    altijd. Bordtabellen doen niet mee: daar zou het raakvlak over de buurcel vallen. */
 @media (pointer: coarse) {
-  :where(.btn, .bell, .mobile-bar .brand, .mw-stat, .mw-start-more, .mw-start-small, .mw-late-btn, .mw-start .icon-btn, .toast-link, .toast-icon-btn, .focus-task-btn) { position: relative; }
-  :is(.btn, .bell, .mobile-bar .brand, button.mw-stat, .mw-start-more, .mw-start-small, .mw-late-btn, .mw-start .icon-btn, .toast-link, .toast-icon-btn, .focus-task-btn):not(.mb-table *, .db-table *)::after {
+  :where(.btn, .bell, .mobile-bar .brand, .mw-stat, .mw-start-more, .mw-start-small, .mw-late-btn, .toast-link, .toast-icon-btn, .focus-task-btn) { position: relative; }
+  :is(.btn, .bell, .mobile-bar .brand, button.mw-stat, .mw-start-more, .mw-start-small, .mw-late-btn, .toast-link, .toast-icon-btn, .focus-task-btn):not(.mb-table *, .db-table *)::after {
     content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%);
   }
+  /* Losse icoonknoppen (sluiten, toevoegen, updates, Inbox): 44px. Staan er knoppen naast, dan loopt het raakvlak tot
+     halverwege de tussenruimte (--raak-gat), zodat het nooit over de buurknop valt. Niet op borden, in tabellen en in lijsten met
+     korte regels onder elkaar: daar zou het over de regel erboven of eronder vallen. */
+  :where(.icon-btn) { position: relative; --raak: max(100%, 44px); }
+  :where(:is(.icon-btn, .btn) + .icon-btn, .icon-btn:has(+ :is(.icon-btn, .btn))) { --raak: calc(100% + var(--raak-gat, 2px)); }
+  .icon-btn:not(:is(.mb, .db-table, .archive-table, .popover:not(.cal-pop), .row-props, .calendar, .activity-list, .comment-attachment, .form-question-row, .rij) *)::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: var(--raak); height: 44px; transform: translate(-50%, -50%);
+  }
+  .comment-tools { --raak-gat: 18px; gap: 18px; }
+  .comment-format { --raak-gat: 8px; gap: 8px; }
+  .comment-composer-actions { row-gap: 16px; }
+  /* De X van het paneel: tot aan de rand van het scherm, waar je duim hem verwacht. */
+  .item-panel-head > .icon-btn:last-child::after { left: -3px; width: max(44px, 100% + 15px); transform: translateY(-50%); }
   .mw-section h2 button.mw-late-btn[aria-expanded]::after { background: none; margin: 0; flex: none; }
   .mw-start-knoppen { row-gap: 18px; }
 }
@@ -2938,9 +2951,10 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 }
 /* De melding op één regel boven de onderrand (MOB-14): de tekst kort zich in, de knop blijft staan. */
 @media (max-width: 760px) {
-  .toast-region { width: calc(100vw - 24px); max-width: 480px; bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .toast-region { width: calc(100vw - 24px); max-width: 480px; bottom: max(14px + env(safe-area-inset-bottom), var(--toetsenbord, 0px) + 12px); }
   .toast { max-width: none; min-height: 44px; }
   .toast > span { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .toast-kort > span { display: block; white-space: nowrap; text-overflow: ellipsis; }
 }
 /* De onderbalk (Labs, mobiel-duim; besluit 36), alleen op een smal scherm. */
 .onderbalk { display: none; }
@@ -2961,7 +2975,8 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
   .onderbalk-plus > span { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--primary); color: var(--primary-foreground); }
   .shell:has(> .onderbalk) { padding-bottom: calc(57px + env(safe-area-inset-bottom)); }
   .shell:has(> .onderbalk) .sidebar { bottom: calc(57px + env(safe-area-inset-bottom)); }
-  .shell:has(> .onderbalk) :is(.toast-region, .bulk-bar) { bottom: calc(69px + env(safe-area-inset-bottom)); }
+  .shell:has(> .onderbalk) .bulk-bar { bottom: calc(69px + env(safe-area-inset-bottom)); }
+  .shell:has(> .onderbalk) .toast-region { bottom: max(69px + env(safe-area-inset-bottom), var(--toetsenbord, 0px) + 12px); }
   /* Menu staat in de balk; één knop is genoeg. */
   .shell:has(> .onderbalk) .mobile-bar .menu-btn { display: none; }
 }
@@ -3001,7 +3016,7 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
   .afh-onder .mw-finish { padding: 4px 0; border: 0; background: none; }
   .afh-onder .mw-finish :is(.btn, .mw-choice) { min-height: 44px; }
   /* De melding met Ongedaan maken komt boven de knoppen, niet eroverheen. */
-  .shell:has(> .onderbalk):has(.afh-onder) .toast-region { bottom: calc(69px + var(--afh-onder, 73px) + env(safe-area-inset-bottom)); }
+  .shell:has(> .onderbalk):has(.afh-onder) .toast-region { bottom: max(69px + var(--afh-onder, 73px) + env(safe-area-inset-bottom), var(--toetsenbord, 0px) + 12px); }
 }
 /* Vegen (Labs, mobiel-duim; src/components/useVegen.ts): de regel schuift, de actie komt eronder tevoorschijn. */
 [data-vegen] :is(.mw-list, .inul-rij-binnen) { overflow-x: clip; }
@@ -3476,6 +3491,7 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .inbox-item.unread .inbox-text { font-weight: 500; }
 .inbox-item.unread .inbox-text .muted { font-weight: 400; }
 .inbox-actions { display: flex; gap: 2px; padding-top: 6px; flex: none; }
+@media (pointer: coarse) { .inbox-actions { --raak-gat: 18px; gap: 18px; } }
 .inbox-actions .icon-btn.on { color: var(--primary); }
 .inbox-actions .icon-btn.on svg { fill: currentColor; }
 .inbox-item.unread .inbox-actions svg { color: var(--primary); }
