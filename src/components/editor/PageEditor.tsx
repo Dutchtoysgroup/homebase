@@ -22,11 +22,11 @@ import {
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
-import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, FilePlus2, FileText, SquareCheckBig, Table2, UserRound, UsersRound, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, LayoutTemplate, Megaphone, NotebookPen, NotebookText, FilePlus2, FileText, SquareCheckBig, Table2, UserRound, UsersRound, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { useIsDark } from "@/components/ThemeSync";
-import { deleteDatabaseRow, findBoardTargets, findMentionTargets, maakVerwezenPaginaAction, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, trashPageAction, verwijsMenuAction } from "@/app/actions";
-import { rememberUndo, showUndoToast, undoAndTell, undoBatch } from "@/components/UndoLayer";
+import { deleteDatabaseRow, findBoardTargets, hubOpPaginaAction, revertFieldsAction, savePageIcon, saveTitle, findMentionTargets, maakVerwezenPaginaAction, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, trashPageAction, verwijsMenuAction } from "@/app/actions";
+import { rememberUndo, showUndoToast, undoAndTell, undoBatch, useUndoScope } from "@/components/UndoLayer";
 import { must } from "@/lib/undo-steps";
 import { isUndoKey, undoStack, type UndoTarget } from "@/lib/undo-stack";
 import type { UndoStep } from "@/lib/undo-model";
@@ -57,6 +57,11 @@ import { eigenStap, stappenTerug } from "./eigen-stap";
 import { bewaarLaatsteBord } from "./laatste-bord";
 import { createPage } from "@/components/NewPageButton";
 import { onEditorFocusRequest } from "@/lib/editor-focus";
+import { useLiveTitles } from "@/lib/live-titles";
+import { toonKop } from "@/lib/pagina-kop";
+import { sjabloon, sjabloonBlokken, sjabloonTitel, teamVan } from "@/lib/paginasjablonen";
+import { HUB_DEFS } from "@/lib/hub-templates";
+import { SjabloonGalerij, SjabloonVoorstel, type LegePagina, type SjabloonKeuze } from "./Sjablonen";
 
 // Eén import voor de live blokken. Ook op een trage verbinding starten hun
 // effecten in dezelfde render en kan board-sources de borden samen ophalen.
@@ -143,11 +148,13 @@ export interface PageEditorProps {
   compact?: boolean;
   /** Na elke wijziging (eigen of van anderen); `local` = door jezelf getypt. Voor de live notitielijst. */
   onDocChange?: (doc: Y.Doc, local: boolean) => void;
+  /** Alleen op een lege pagina: wat er nodig is om sjablonen voor te stellen (Labs: sjablonen). */
+  legePagina?: LegePagina;
   /** De editor is klaar om te focussen en het voorbeeld in de lijst bij te werken. */
   onReady?: (focus: () => void, doc: Y.Doc) => void;
 }
 
-export default function PageEditor({ pageId, initialState, initialUpdatedAt, editable, userName, userId, compact, onDocChange, onReady }: PageEditorProps) {
+export default function PageEditor({ pageId, initialState, initialUpdatedAt, editable, userName, userId, compact, onDocChange, onReady, legePagina: nuLeeg }: PageEditorProps) {
   const dark = useIsDark();
   const router = useRouter();
   editorUser.id = userId;
@@ -525,6 +532,101 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     return () => el.removeEventListener("keydown", onKey, true);
   }, [editor, editable, convertLines, undoVanTekst]);
 
+  // --- Sjablonen (Labs) ----------------------------------------------------------------------
+  // De server ververst halverwege (titel, icoon) en noemt de pagina dan al gevuld. Haal je het sjabloon weer weg, dan
+  // moeten de voorstellen terugkomen; of ze te zien zijn, regelt globals.css met wat er nu op de pagina staat.
+  const [legePagina, setLegePagina] = useState(nuLeeg);
+  if (nuLeeg && !legePagina) setLegePagina(nuLeeg);
+  const metSjablonen = useLab("sjablonen") && editable && !compact;
+  const [galerij, setGalerij] = useState(false);
+  const [sjabloonBezig, setSjabloonBezig] = useState(false);
+  const titelNu = useLiveTitles()(pageId, legePagina?.titel ?? "");
+  useUndoScope(`pagina:${pageId}`, {});
+  // Ctrl+K, Nieuwe pagina uit een sjabloon: de pagina opent meteen met de galerij.
+  useEffect(() => {
+    if (!metSjablonen || window.location.hash !== "#sjablonen") return;
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    setGalerij(true);
+  }, [metSjablonen]);
+
+  /**
+   * Een sjabloon op deze pagina, als één stap. Een lege pagina krijgt ook de titel en het icoon, als die er nog niet
+   * zijn; staat er al iets, dan komt het sjabloon na de cursor. Terugdraaien haalt alleen weg wat je niet hebt aangepast.
+   */
+  const gebruikSjabloon = async (keuze: SjabloonKeuze) => {
+    if (sjabloonBezig) return;
+    const naam = keuze.soort === "pagina" ? sjabloon(keuze.id).naam : HUB_DEFS[keuze.id].name;
+    const icoon = keuze.soort === "pagina" ? sjabloon(keuze.id).icoon : HUB_DEFS[keuze.id].icon;
+    const titel = keuze.soort === "pagina" ? sjabloonTitel(keuze.id) : naam;
+    let blokken: unknown[];
+    let borden: string[] = [];
+    if (keuze.soort === "pagina") blokken = sjabloonBlokken(keuze.id);
+    else {
+      setSjabloonBezig(true);
+      const r = await hubOpPaginaAction(pageId, keuze.id).catch(() => null);
+      setSjabloonBezig(false);
+      if (!r?.ok) return showToast(r?.error ?? t("sjablonen.fout"), { error: true });
+      ({ blokken, borden } = r);
+    }
+    setGalerij(false);
+
+    const isLeeg = (b: AnyBlock) => Array.isArray(b.content) && !b.content.length && !b.children?.length;
+    const alles = editor.document as unknown as AnyBlock[];
+    const paginaLeeg = alles.every(isLeeg);
+    const bij = editor.getTextCursorPosition().block;
+    let gezet: { id: string }[] = [];
+    const inTekst = eigenStap(undoVanTekst(), () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const nieuw = blokken as any;
+      if (paginaLeeg) gezet = editor.replaceBlocks(editor.document, nieuw).insertedBlocks;
+      else if (isLeeg(bij as unknown as AnyBlock)) gezet = editor.replaceBlocks([bij], nieuw).insertedBlocks;
+      else gezet = editor.insertBlocks(nieuw, bij, "after");
+    });
+    const zoals = new Map(gezet.map((b) => [b.id, JSON.stringify(editor.getBlock(b.id))]));
+
+    const metTitel = paginaLeeg && legePagina && !titelNu.trim() ? titel : null;
+    const metIcoon = Boolean(paginaLeeg && legePagina && !legePagina.icoon && !document.querySelector(".page-icon"));
+    const verderTypen = metTitel?.endsWith(" ") ?? false;
+    if (metTitel) {
+      toonKop({ pageId, titel: metTitel, cursor: verderTypen });
+      saveTitle(pageId, metTitel.trim()).catch(() => showToast(t("sjablonen.fout"), { error: true }));
+    }
+    if (metIcoon) {
+      toonKop({ pageId, icoon });
+      savePageIcon(pageId, icoon).catch(() => toonKop({ pageId, icoon: null }));
+    }
+    if (!verderTypen) {
+      const invullen = (editor.document as unknown as AnyBlock[]).find((b) => zoals.has(b.id) && isLeeg(b));
+      if (invullen) editor.setTextCursorPosition(invullen.id, "start");
+      editor.focus();
+    }
+
+    const stap = rememberUndo({
+      label: t("sjablonen.weg", { naam }),
+      scope: `pagina:${pageId}`,
+      needsScope: true,
+      run: async () => {
+        for (const id of borden) await must(trashPageAction(id));
+        const weg = [...zoals].filter(([id, was]) => { const b = editor.getBlock(id); return b && JSON.stringify(b) === was; }).map(([id]) => id);
+        const over = [...zoals.keys()].filter((id) => editor.getBlock(id)).length - weg.length;
+        if (weg.length) editor.removeBlocks(weg);
+        let anders = over;
+        if (metTitel) {
+          const r = await revertFieldsAction({ rowId: pageId, before: { title: "", props: {} }, after: { title: metTitel.trim(), props: {} } });
+          if (r.patch?.title !== undefined) toonKop({ pageId, titel: r.patch.title });
+          else anders++;
+        }
+        if (metIcoon && document.querySelector(".page-icon")?.textContent === icoon) {
+          toonKop({ pageId, icoon: null });
+          await savePageIcon(pageId, null);
+        }
+        return { restored: 1, skipped: anders };
+      },
+    });
+    if (stap) netGemaakt.current = { stap, inTekst };
+    showUndoToast(t("sjablonen.gevuld", { naam }), stap);
+  };
+
   // --- Menu's -------------------------------------------------------------------------------
   const slashItems = useCallback(
     async (query: string) => {
@@ -621,6 +723,16 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
           aliases: ["pagina", "nieuwe pagina", "page", "subpage"],
           onItemClick: () => createPage({ parentId: pageId }, (href) => router.push(href)),
         },
+        ...(metSjablonen
+          ? [{
+              title: t("slash.sjabloonGalerij"),
+              subtext: t("slash.sjabloonGalerij.uitleg"),
+              group: t("slash.groep.eerst"),
+              icon: menuIcon(LayoutTemplate),
+              aliases: ["sjabloon", "sjablonen", "template", "notulen", "briefing", "werkinstructie", "vergadering", "plan"],
+              onItemClick: () => setGalerij(true),
+            }]
+          : []),
       ];
       const rest: DefaultReactSuggestionItem[] = [
         dbItem("taken", ["taken", "planning", "agenda"]),
@@ -682,7 +794,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         query,
       );
     },
-    [editor, pageId, router, convertLines, convertAllOpen, undoVanTekst],
+    [editor, pageId, router, convertLines, convertAllOpen, undoVanTekst, metSjablonen],
   );
 
   const mentionItems = useCallback(
@@ -888,6 +1000,8 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         <SuggestionMenuController triggerCharacter="#" getItems={boardItems} />
         {editable && <ActieBijRegel pageId={pageId} wrap={wrapRef} maak={convertLines} gekozen={gekozenPlek} />}
       </BlockNoteView>
+      {metSjablonen && legePagina && <SjabloonVoorstel pageId={pageId} pagina={legePagina} kies={(k) => void gebruikSjabloon(k)} alles={() => setGalerij(true)} />}
+      {galerij && <SjabloonGalerij team={teamVan(legePagina?.plek ?? [])} bezig={sjabloonBezig} kies={(k) => void gebruikSjabloon(k)} sluit={() => setGalerij(false)} />}
       {slim && <VerwijzingKaart wrap={wrapRef} naastCursor={naastCursor} />}
     </div>
   );

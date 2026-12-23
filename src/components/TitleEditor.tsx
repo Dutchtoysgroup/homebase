@@ -6,6 +6,7 @@ import { opslaan } from "@/components/opslaan";
 import { rememberUndo, useUndoScope } from "@/components/UndoLayer";
 import { publishTitle, useDocumentTitle } from "@/lib/live-titles";
 import { focusEditorStart } from "@/lib/editor-focus";
+import { onKop } from "@/lib/pagina-kop";
 import { t } from "@/lib/teksten";
 import type { CellChange } from "@/lib/undo-model";
 import { undoStack } from "@/lib/undo-stack";
@@ -56,6 +57,20 @@ export function TitleEditor({ pageId, initial, editable, className = "title-inpu
     },
   };
   useUndoScope(`titel:${pageId}`, { live });
+
+  // Een sjabloon vulde de titel in (al opgeslagen, zonder de spatie waar je achter verder typt).
+  const veld = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => onKop(pageId, (kop) => {
+    if (kop.titel === undefined) return;
+    saved.current = confirmed.current = kop.titel.trim();
+    show(kop.titel);
+    if (kop.cursor) requestAnimationFrame(() => {
+      const el = veld.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [pageId]);
 
   /** Eén stap per keer bewerken: de titel van vóór het typen, en wat er het laatst is opgeslagen. */
   const remember = (before: string, after: string) => {
@@ -148,7 +163,7 @@ export function TitleEditor({ pageId, initial, editable, className = "title-inpu
       ) : (
         // Een tekstvak, zodat een lange titel over meerdere regels loopt; de kopie in data-value bepaalt de hoogte.
         <div className={className + " title-wrap"} data-value={value || "Naamloos"}>
-          <textarea {...field} rows={1} />
+          <textarea {...field} ref={veld} rows={1} />
         </div>
       )}
     </div>

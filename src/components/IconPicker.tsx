@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { SmilePlus } from "lucide-react";
 import { savePageIcon } from "@/app/actions";
+import { onKop } from "@/lib/pagina-kop";
 import { Popover } from "./database/Popover";
 
 export const EMOJI = [
@@ -18,6 +19,7 @@ export function IconPicker({ pageId, initial, editable }: { pageId: string; init
   const [icon, setIcon] = useState(initial);
   const [, startTransition] = useTransition();
   const [error, setError] = useState(false);
+  useEffect(() => onKop(pageId, (kop) => void (kop.icoon !== undefined && setIcon(kop.icoon))), [pageId]);
 
   function pick(next: string | null) {
     const before = icon;

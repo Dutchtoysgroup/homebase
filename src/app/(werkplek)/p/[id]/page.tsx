@@ -20,6 +20,7 @@ import { subtasksForPage } from "@/lib/notes";
 import { isBoard as isBoardSchema } from "@/lib/board-model";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_LABELS } from "@/lib/page-templates";
+import { labVoor } from "@/lib/labs";
 import { fillTemplate, pendingTemplate } from "@/lib/api/content";
 import { TitleEditor } from "@/components/TitleEditor";
 import { IconPicker } from "@/components/IconPicker";
@@ -121,6 +122,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   // Knoppen voor subpagina, sjabloon, bord en database alleen op een lege pagina: staat er al iets, dan heeft de
   // pagina een doel (subpagina's kunnen dan nog via de zijbalk of / in de tekst).
   const isEmptyPage = !isDatabase && !isRow && !docMeta?.hasText && children.length === 0;
+  const metSjablonen = isEmptyPage && (await labVoor(user, "sjablonen").catch(() => false));
   // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
   // pagina's die zelf op volle breedte staan.
   const widthClass = !me?.narrowPages || page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "";
@@ -237,6 +239,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             editable={editable}
             userName={user.name}
             userId={user.id}
+            legePagina={isEmptyPage && editable && metSjablonen ? { titel: page.title, icoon: page.icon, plek: [...visibleAncestors.filter((a) => a.visible).map((a) => a.title).reverse(), ...(space.kind === "team" ? [space.name] : [])] } : undefined}
           />
         )}
 
@@ -252,13 +255,15 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
           {editable && isEmptyPage && (
             <div className="row page-add">
               <NewPageButton parentId={page.id} className="btn ghost small"><FilePlus2 aria-hidden /> Subpagina</NewPageButton>
-              <form action={newPageFromTemplate} className="row">
-                <input type="hidden" name="parentId" value={page.id} />
-                <select name="template" aria-label="Sjabloon" id="page-template">
-                  {PAGE_TEMPLATES.map((t) => <option key={t} value={t}>{PAGE_TEMPLATE_LABELS[t]}</option>)}
-                </select>
-                <SubmitButton className="btn ghost small"><LayoutTemplate aria-hidden /> Uit sjabloon</SubmitButton>
-              </form>
+              {!metSjablonen && (
+                <form action={newPageFromTemplate} className="row">
+                  <input type="hidden" name="parentId" value={page.id} />
+                  <select name="template" aria-label="Sjabloon" id="page-template">
+                    {PAGE_TEMPLATES.map((t) => <option key={t} value={t}>{PAGE_TEMPLATE_LABELS[t]}</option>)}
+                  </select>
+                  <SubmitButton className="btn ghost small"><LayoutTemplate aria-hidden /> Uit sjabloon</SubmitButton>
+                </form>
+              )}
               {/* V6: één knop voor een bord; een tabel met eigen kolommen is het sjabloon "Leeg bord". */}
               <form action={newDatabase} className="row">
                 <input type="hidden" name="parentId" value={page.id} />

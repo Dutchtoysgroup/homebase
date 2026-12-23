@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { Archive, ArrowRightLeft, BookOpen, CalendarClock, CircleCheckBig, Clock, CornerDownLeft, Download, FileText, Hourglass, Keyboard, LogOut, TreePalm, Reply, Search, SlidersHorizontal, Sun, Timer, Trash2, Undo2, UserRound, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
+import { Archive, ArrowRightLeft, BookOpen, CalendarClock, CircleCheckBig, Clock, CornerDownLeft, Download, FileText, Hourglass, Keyboard, LayoutTemplate, LogOut, TreePalm, Reply, Search, SlidersHorizontal, Sun, Timer, Trash2, Undo2, UserRound, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
 import { boardsForNewItem, bordInvoerAction, createPageAction, deleteDatabaseRow, logout, maakRegelItemAction, quickAddMyWork, quickAddNoteAction, quickSearch, undoQuickAddMyWork } from "@/app/actions";
 import { closeItem, openItem } from "./ItemPanel";
 import { showToast } from "@/components/Toast";
@@ -428,6 +428,12 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
     createPageAction({}).then((p) => router.push(`/p/${p.id}`), () => showToast(t("palet.paginaFout"), { error: true }));
   };
 
+  /** Hetzelfde, en dan meteen de galerij met sjablonen open (Labs: sjablonen; de editor leest het anker). */
+  const paginaUitSjabloon = () => {
+    setOpen(false);
+    createPageAction({}).then((p) => router.push(`/p/${p.id}#sjablonen`), () => showToast(t("palet.paginaFout"), { error: true }));
+  };
+
   /** Een actie uit het register: dicht, en dan uitvoeren zoals de toets het zou doen. */
   const runCommando = (id: string) => {
     setOpen(false);
@@ -574,6 +580,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
         { key: "a-todo", group: "make", label: t("palet.nieuweTodo"), icon: <CircleCheckBig aria-hidden />, run: () => enter({ kind: "todo" }), zoek: "todo to do taak task" },
         { key: "a-note", group: "make", label: t("palet.nieuweNotitie"), icon: <StickyNote aria-hidden />, run: () => enter({ kind: "note" }), zoek: "note aantekening" },
       { key: "a-page", group: "make", label: t("palet.nieuwePagina"), icon: <FileText aria-hidden />, run: nieuwePagina, zoek: "nieuwe page document" },
+        ...(labs.has("sjablonen") ? [{ key: "a-sjabloon", group: "make" as const, label: t("palet.paginaSjabloon"), icon: <LayoutTemplate aria-hidden />, run: paginaUitSjabloon, zoek: "sjablonen template notulen briefing werkinstructie" }] : []),
         { key: "a-item", group: "make", label: t("palet.nieuwItem"), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: "" }), zoek: "pulse new item toevoegen" },
     ];
     if (!q) {

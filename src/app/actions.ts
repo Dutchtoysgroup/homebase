@@ -1598,6 +1598,17 @@ export async function newPageFromTemplate(form: FormData) {
   redirect(`/p/${page.id}`);
 }
 
+/** Een sjabloon met borden op de pagina die open staat: de borden eronder, en de blokken voor de editor (Labs: sjablonen). */
+export async function hubOpPaginaAction(pageId: string, template: string) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const { HUB_TEMPLATES } = await import("@/lib/hub-templates");
+    const r = await (await import("@/lib/hubs")).hubOnPage(user, id.parse(pageId), z.enum(HUB_TEMPLATES).parse(template));
+    revalidatePath("/", "layout");
+    return { borden: r.boards.map((b) => b.id), blokken: r.blocks as unknown[] };
+  });
+}
+
 // --- Beheer ---------------------------------------------------------------------------------
 
 export async function adminSetActive(form: FormData) {

@@ -4611,3 +4611,46 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .backlinks-kop svg { width: 14px; height: 14px; }
 .backlinks a > .backlink-tekst { display: grid; min-width: 0; }
 .backlinks a .backlink-zin { font-size: 13px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* Sjablonen (Labs, src/components/editor/Sjablonen.tsx). In lijn met de tekst van de pagina, zoals .labs-regel hierboven. */
+.sjab-voorstel { margin: 14px 0 0; padding-left: 54px; }
+.sjab-voorstel > p { margin: 0 0 8px; font-size: 13px; }
+.sjab-rij { display: flex; flex-wrap: wrap; gap: 6px; }
+.sjab-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); }
+.sjab-kies { min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-right: 1px solid var(--hairline); }
+.sjab-kies .boards-search { margin: 0 12px; }
+.sjab-kies .boards-search input { width: 100%; padding-left: 36px; }
+.sjab-filters { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 10px; }
+.sjab-filters .btn.active { background: var(--accent); border-color: transparent; box-shadow: none; }
+.sjab-lijst { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0 8px 10px; display: grid; align-content: start; gap: 2px; }
+.sjab-lijst .history-item { grid-template-columns: 26px minmax(0, 1fr); column-gap: 8px; }
+.sjab-lijst .history-item > .muted { grid-column: 2; line-height: 1.35; }
+.sjab-lijst .sjab-icoon { grid-row: 1 / span 2; font-size: 18px; line-height: 1.2; }
+.sjab-voorbeeld { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.sjab-blad { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 24px 24px; font-size: 14px; line-height: 1.5; }
+.sjab-blad h3 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+.sjab-blad h4 { margin: 16px 0 4px; font-size: 14.5px; font-weight: 600; }
+.sjab-blad p { margin: 0 0 4px; }
+.sjab-blad .sjab-label { margin-top: 14px; font-size: 12.5px; font-weight: 500; color: var(--muted-foreground); }
+.sjab-blad ul, .sjab-blad ol { margin: 0; padding-left: 20px; }
+.sjab-blad .sjab-vink { list-style: "☐  "; }
+.sjab-blad table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.sjab-blad th, .sjab-blad td { padding: 5px 8px; border: 1px solid var(--hairline); text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.sjab-blad th { background: var(--secondary); font-weight: 600; }
+.sjab-voorbeeld > footer { display: flex; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid var(--hairline); }
+.sjab-terug { display: none; }
+/* Telefoon: eerst de lijst over het hele scherm, na een tik het voorbeeld, met een pijl terug. */
+@media (max-width: 760px) {
+  .sjab-voorstel { padding-left: 20px; }
+  .sjab-voorstel .btn { height: 36px; }
+  .history-dialog.sjab-dialog { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+  .sjab-body { grid-template-columns: minmax(0, 1fr); }
+  .sjab-kies { border-right: 0; }
+  .sjab-filters { flex: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .sjab-filters .btn { flex: none; height: 34px; }
+  .sjab-dialog:not([data-open]) .sjab-voorbeeld, .sjab-dialog[data-open] .sjab-kies { display: none; }
+  .sjab-dialog[data-open] .sjab-terug { display: inline-grid; }
+  .sjab-dialog[data-open] .history-head > svg { display: none; }
+  .sjab-voorbeeld > footer { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .sjab-voorbeeld > footer .btn { flex: 1; height: 44px; }
+}
