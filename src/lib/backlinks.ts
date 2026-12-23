@@ -64,8 +64,8 @@ export function verwijzingenTekst(links: Pick<Backlink, "kind">[]): string {
   const items = links.filter((l) => l.kind === "row").length;
   const paginas = links.length - items;
   const delen = [
-    ...(paginas ? [t(paginas === 1 ? "verwijzingen.paginasEen" : "verwijzingen.paginas", { n: paginas })] : []),
-    ...(items ? [t(items === 1 ? "verwijzingen.itemsEen" : "verwijzingen.items", { n: items })] : []),
+    ...(paginas ? [t("verwijzingen.paginas", { n: paginas })] : []),
+    ...(items ? [t("verwijzingen.items", { n: items })] : []),
   ];
   return t("verwijzingen.genoemd", { wat: delen.length === 2 ? t("verwijzingen.en", { a: delen[0]!, b: delen[1]! }) : (delen[0] ?? "") });
 }

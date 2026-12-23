@@ -3,6 +3,7 @@
  * ons databasemodel. Alles wat de buitenwereld raakt (bestanden, gebruikers, pagina-ids) komt binnen via `ConvertContext`.
  */
 import { newId, type Color, type DbSchema, type Option, type Property, type Props, type StatusGroup, type View } from "../db-model";
+import { t } from "../teksten";
 import type { Json } from "./client";
 
 export interface ConvertContext {
@@ -384,7 +385,7 @@ export function mapRowProps(page: Json, mapping: DbMapping, ctx: Pick<ConvertCon
         props[f.property.id] = formulaText(v.formula);
         break;
       case "rollup":
-        props[f.property.id] = v.rollup?.type === "array" ? `${(v.rollup.array ?? []).length} items` : formulaText(v.rollup);
+        props[f.property.id] = v.rollup?.type === "array" ? t("archief.items", { n: (v.rollup.array ?? []).length }) : formulaText(v.rollup);
         break;
       case "unique_id":
         props[f.property.id] = v.unique_id ? `${v.unique_id.prefix ? v.unique_id.prefix + "-" : ""}${v.unique_id.number}` : "";

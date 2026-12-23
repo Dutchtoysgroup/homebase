@@ -11,7 +11,7 @@ export function ago(iso: string) {
   if (s < 3600) return `${Math.floor(s / 60)} min geleden`;
   if (s < 86_400) return `${Math.floor(s / 3600)} uur geleden`;
   if (s < 172_800) return "gisteren";
-  return new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+  return new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" });
 }
 
 function quote(n: NotificationItem) {

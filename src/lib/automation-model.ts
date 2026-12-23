@@ -467,6 +467,8 @@ export function describeAction(a: Action, schema: DbSchema, people: Record<strin
   return text.includes("het item") ? text.replace(/het item/g, "het hoofditem") : text.replace(/^(\S+) /, "$1 bij het hoofditem ");
 }
 
+const vanafVandaag = (n: number) => (n === 0 ? "vandaag" : `vandaag ${n > 0 ? "+" : "−"} ${Math.abs(n)} ${Math.abs(n) === 1 ? "dag" : "dagen"}`);
+
 function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, string> = {}, sub = false): string {
   switch (a.type) {
     case "setValue": {
@@ -476,7 +478,7 @@ function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, s
     case "clear":
       return `maak ${colName(schema, a.column)} leeg`;
     case "setDate":
-      return `zet ${colName(schema, a.column)} op ${a.days === 0 ? "vandaag" : a.days > 0 ? `vandaag + ${a.days} dagen` : `vandaag − ${-a.days} dagen`}`;
+      return `zet ${colName(schema, a.column)} op ${vanafVandaag(a.days)}`;
     case "shiftDate":
       return `schuif ${colName(schema, a.column)} ${Math.abs(a.days)} ${Math.abs(a.days) === 1 ? "dag" : "dagen"} ${a.days >= 0 ? "op" : "terug"}`;
     case "increment":
@@ -508,7 +510,7 @@ function describeOwnAction(a: Action, schema: DbSchema, people: Record<string, s
     case "complete":
       return "zet het item op klaar";
     case "todo":
-      return `maak een to-do "${a.title || "{item}"}" voor ${describeRecipients(a.to, schema, people, sub)}${a.dateColumn ? ` op ${colName(schema, a.dateColumn)}` : typeof a.days === "number" ? ` op ${a.days === 0 ? "vandaag" : a.days > 0 ? `vandaag + ${a.days} dagen` : `vandaag − ${-a.days} dagen`}` : ""}`;
+      return `maak een to-do "${a.title || "{item}"}" voor ${describeRecipients(a.to, schema, people, sub)}${a.dateColumn ? ` op ${colName(schema, a.dateColumn)}` : typeof a.days === "number" ? ` op ${vanafVandaag(a.days)}` : ""}`;
     case "meeting":
       return `nodig ${describeRecipients(a.to, schema, people, sub)} uit in Outlook op ${colName(schema, a.dateColumn)}`;
     case "webhook": {
