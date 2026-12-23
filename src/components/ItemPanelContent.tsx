@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Bell, ChevronRight, CornerLeftUp, ExternalLink, FileText, History, ListTree, Maximize2, MessageSquare, Minimize2, NotebookText, X } from "lucide-react";
 import { ActivityList } from "@/components/ActivityList";
+import { metVervangt } from "@/lib/herinnering-tekst";
 import { t } from "@/lib/teksten";
 import { addSubitemAction, getItemPanel, openNote, setReminderAction } from "@/app/actions";
 import { prepareEditor, WorkspaceLink } from "./Preload";
@@ -184,7 +185,7 @@ function ItemReminder({ data, onChange }: { data: ItemPanelData; onChange: (v: s
     onChange(value);
     try {
       await setReminderAction(data.id, value);
-      if (value) showToast(t("item.herinneringBevestigd", { wanneer: reminderLabel(value, today).toLowerCase() }));
+      if (value) showToast(metVervangt(t("item.herinneringBevestigd", { wanneer: reminderLabel(value, today).toLowerCase() }), [before], value, today));
     } catch {
       onChange(before);
       showToast(t("item.herinneringFout"), { error: true });
