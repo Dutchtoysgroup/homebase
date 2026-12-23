@@ -236,17 +236,25 @@ async function standen(tx: Pick<typeof db, "select">, where: SQL): Promise<Meldi
 }
 
 /**
- * Afhandelen: de meldingen op gelezen ("Melding afgehandeld"). Ook wat op later stond, is daarna gewoon afgehandeld.
- * Geeft de stand van vóór de wijziging terug, voor Ongedaan maken.
+ * Afhandelen: de meldingen op gelezen ("Melding afgehandeld"). Ook wat van dit item op later stond, is daarna gewoon
+ * afgehandeld. "Alles afhandelen" gaat alleen over Te doen (ongelezen): wat je op later zette, blijft op later staan en
+ * komt gewoon terug. Geeft de stand van vóór de wijziging terug, voor Ongedaan maken.
  */
 export async function handelAf(user: Pick<CurrentUser, "id">, doel: Doel, nu = new Date()): Promise<MeldingStand[]> {
   return db.transaction(async (tx) => {
-    const where = and(binnenDoel(user, doel), or(isNull(N.readAt), heeftLater, sql`${N.details} ? 'terugOm'`))!;
+    const where = and(binnenDoel(user, doel), doel.alles ? isNull(N.readAt) : or(isNull(N.readAt), heeftLater, sql`${N.details} ? 'terugOm'`))!;
     const voor = await standen(tx, where);
     if (!voor.length) return [];
     await tx.update(N).set({ readAt: sql`coalesce(${N.readAt}, ${nu.toISOString()}::timestamptz)`, details: sql`nullif(${schoon}, '{}'::jsonb)` }).where(inArray(N.id, voor.map((s) => s.id)));
     return voor;
   });
+}
+
+/** Hoeveel regels (items) deze meldingen samen zijn, voor "12 items afgehandeld". */
+export async function aantalRegels(user: Pick<CurrentUser, "id">, ids: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  const [r] = await db.select({ n: sql<number>`count(distinct ${sleutel})::int` }).from(N).where(and(eq(N.userId, user.id), inArray(N.id, ids)));
+  return r?.n ?? 0;
 }
 
 /** Weer naar Te doen: de gelezen meldingen (niet die op later) weer ongelezen. */

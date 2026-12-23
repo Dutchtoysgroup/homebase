@@ -1266,6 +1266,7 @@ const nl = {
   "inboxNul.afgehandeld": "Melding afgehandeld",
   "inboxNul.allesAfhandelen": "Alles afhandelen",
   "inboxNul.allesAfgehandeld": "{n} items afgehandeld",
+  "inboxNul.allesAfgehandeld1": "1 item afgehandeld",
   "inboxNul.terugNaarTeDoen": "Terug naar Te doen",
   "inboxNul.terugInTeDoen": "Terug in Te doen",
   "inboxNul.later": "Later",

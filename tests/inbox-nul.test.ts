@@ -138,6 +138,25 @@ describe("later", () => {
     expect((await meldingen(bob, zomer)).every((n) => !n.readAt)).toBe(true);
   });
 
+  it("Alles afhandelen laat Later met rust, telt items (niet meldingen) en is terug te draaien", async () => {
+    current = bob;
+    const acties = await import("@/app/inbox-actions");
+    const tot = over(5 * UUR).toISOString();
+    const eerst = await zetOpLater(bob, { pageId: budget }, { tot, ofEerder: true });
+    const { todo: teDoen, later } = (await haalInbox(bob, { weergave: "todo" })).tellers;
+    expect(later).toBeGreaterThan(0);
+    expect(teDoen).toBeGreaterThan(1);
+    const r = await acties.handelAfAction({ alles: true });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.regels).toBe(teDoen);
+    expect(r.standen.length).toBeGreaterThan(teDoen);
+    expect(r.tellers).toMatchObject({ todo: 0, later });
+    expect((await meldingen(bob, budget)).some((n) => (d(n).later as { tot?: string } | undefined)?.tot === tot)).toBe(true);
+    // En hij komt gewoon terug.
+    expect(await acties.herstelAction(r.standen)).toMatchObject({ ok: true, tellers: { todo: teDoen, later } });
+    await herstel(bob, eerst);
+  });
+
   it("later vanuit Afgehandeld: de nieuwste melding van het item gaat op later; ongedaan maken zet hem terug", async () => {
     expect((await meldingen(bob, budget)).every((n) => n.readAt && !d(n).later)).toBe(true);
     const voor = await zetOpLater(bob, { pageId: budget }, { tot: over(2 * UUR).toISOString(), ofEerder: true });

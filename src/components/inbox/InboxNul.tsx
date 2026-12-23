@@ -452,6 +452,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
   const allesAfhandelen = async () => {
     if (!regels?.length) return;
     const voor = regels;
+    const voorMeer = meer;
     setWeg(new Set(voor.map((r) => r.key)));
     ga(null);
     const r = await handelAfAction({ alles: true }).catch(() => ({ ok: false as const, error: t("inboxNul.nietOpgeslagen") }));
@@ -462,24 +463,30 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     }
     window.setTimeout(() => {
       setRegels([]);
+      setMeer(false);
       setWeg(new Set());
     }, minderBeweging() ? 0 : VERDWIJN_MS);
     setTellers(r.tellers);
     announceNotificationsRead(r.standen.length || 1);
     const zichtbaarVoor = weergave;
-    offerUndo(t("inboxNul.allesAfgehandeld", { n: voor.length }), {
+    // Het aantal komt van de server: ook wat nog niet geladen was. Wat op later staat, blijft daar.
+    offerUndo(r.regels === 1 ? t("inboxNul.allesAfgehandeld1") : t("inboxNul.allesAfgehandeld", { n: r.regels }), {
       label: t("inboxNul.teruggezet"),
       scope: "inbox-nul",
       run: async () => {
         if (weergaveRef.current === zichtbaarVoor) {
           setRegels(voor);
+          setMeer(voorMeer);
           ga(voor[0]?.key ?? null);
         }
-        const h = await herstelAction(r.standen);
-        if (!h.ok) throw new Error(h.error);
-        setTellers(h.tellers);
+        // In stukken: de server neemt er hooguit duizend per keer aan.
+        for (let i = 0; i < r.standen.length; i += 1000) {
+          const h = await herstelAction(r.standen.slice(i, i + 1000));
+          if (!h.ok) throw new Error(h.error);
+          setTellers(h.tellers);
+        }
         announceNotificationsRead(1);
-        return { restored: voor.length, skipped: 0 };
+        return { restored: r.regels, skipped: 0 };
       },
     });
   };

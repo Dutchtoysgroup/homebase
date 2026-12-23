@@ -59,15 +59,16 @@ export async function haalInboxAction(weergave: string, vanaf = 0, zoek = ""): P
   });
 }
 
-/** Afhandelen: alle meldingen van dit item (of deze id's, of alles) op gelezen. */
 type Gewijzigd = { standen: MeldingStand[]; tellers: InboxTellers };
 
-export async function handelAfAction(doel: { pageId?: string | null; ids?: string[]; alles?: boolean }): Promise<InboxResultaat<Gewijzigd>> {
+/** Afhandelen: alle meldingen van dit item (of deze id's, of alles in Te doen) op gelezen. `regels`: hoeveel items dat waren. */
+export async function handelAfAction(doel: { pageId?: string | null; ids?: string[]; alles?: boolean }): Promise<InboxResultaat<Gewijzigd & { regels: number }>> {
   return veilig(async () => {
     const user = await testerOfDuim();
     const l = await lib();
     const standen = await l.handelAf(user, l.doelSchema.parse(doel));
-    return { standen, tellers: await l.inboxTellers(user) };
+    const [tellers, regels] = await Promise.all([l.inboxTellers(user), doel.alles ? l.aantalRegels(user, standen.map((s) => s.id)) : 1]);
+    return { standen, tellers, regels };
   });
 }
 
