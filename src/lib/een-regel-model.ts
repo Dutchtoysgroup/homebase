@@ -17,6 +17,12 @@ export interface RegelBord {
   spaceName: string;
   /** De groep waar een nieuw item in komt. */
   groep: string | null;
+  /** Het id van die groep, als je er zelf een koos. Zonder: de eerste die je mag aanpassen. */
+  groepId?: string | null;
+  /** De groepen waar jij items in mag zetten, in de volgorde van het bord. */
+  groepen?: { id: string; name: string }[];
+  /** Jij mag dit bord met een collega delen. */
+  delen?: boolean;
   /** Er is een datumkolom die jij mag invullen. Anders blijft "morgen" tekst. */
   dag: boolean;
   /** Er is een persoonskolom die jij mag invullen. */
@@ -72,22 +78,32 @@ export function zoekBorden(borden: { id: string; title: string }[], voorkeur?: s
 }
 
 /** Wat de regel leest hangt af van het bord dat erin staat: op een bord alleen wat daar een kolom voor heeft. */
-export function eenRegelOpties(bron: RegelBron | null, voorkeur?: string | null, zonder: Opties = {}): (tekst: string, weg: Weg[]) => Opties {
+export function eenRegelOpties(bron: RegelBron | null, voorkeur?: string | null, zonder: Opties = {}, plek?: RegelBord | null): (tekst: string, weg: Weg[]) => Opties {
   if (!bron) return () => zonder;
   const zoekers = [zoekBorden(bron.borden, voorkeur), zoekPersonen(bron.personen)];
   return (tekst, weg) => {
-    if (!/(^|\s)[#@]\S/.test(tekst)) return zonder;
-    const bord = bordVan(parseLine(tekst, { vandaag: "2000-01-01" }, { datum: false, prioriteit: false, zoekers, weg, zonderTitel: true }), bron);
+    if (!plek && !/(^|\s)[#@]\S/.test(tekst)) return zonder;
+    const bord = bordVan(parseLine(tekst, { vandaag: "2000-01-01" }, { datum: false, prioriteit: false, zoekers, weg, zonderTitel: true }), bron) ?? plek;
     return { ...zonder, ...(bord ? bordOpties({ dag: bord.dag ? KOLOM : undefined }, []) : {}), zoekers, zonderTitel: true };
   };
 }
 // Alleen "is er zo'n kolom" telt hier.
 const KOLOM = { id: "dag", name: "", type: "date" } as NonNullable<Parameters<typeof bordOpties>[0]["dag"]>;
 
+/** Wat een regel op dit ene bord leest: een dag als er een datumkolom is, en @naam van wie erbij kan. */
+export const bordLeest = (bord: Pick<RegelBord, "dag" | "persoon">, personen: Persoon[]): Opties =>
+  bordOpties({ dag: bord.dag ? KOLOM : undefined, persoon: bord.persoon ? KOLOM : undefined }, personen);
+
 export const bordVan = (regel: Regel, bron: RegelBron | null): RegelBord | null => {
   const id = regel.stukken.find((s) => s.soort === "bord")?.id;
   return (id && bron?.borden.find((b) => b.id === id)) || null;
 };
+
+/** Hetzelfde bord met de groep die je koos; past die er niet (meer) bij, dan de eigen eerste groep. */
+export function metGroep(bord: RegelBord, groepId?: string | null): RegelBord {
+  const g = groepId ? bord.groepen?.find((x) => x.id === groepId) : undefined;
+  return g ? { ...bord, groep: g.name, groepId: g.id } : bord;
+}
 
 /** Is dit een regel voor een bord, of voor iemand anders? Zonder een van beide blijft het gewoon een to-do. */
 export const isEenRegel = (regel: Regel) => regel.stukken.some((s) => s.soort === "bord" || s.soort === "persoon");
@@ -105,8 +121,9 @@ export interface Bestemming {
 }
 
 /** De zin vóór Enter (nooit een verrassing achteraf), of wat er nog mist. */
-export function bestemming(regel: Regel, bron: RegelBron, vandaag: string, toegang?: Toegang): Bestemming {
-  const bord = bordVan(regel, bron);
+/** `gekozen`: het bord met de groep die je koos, of het bord waar je op staat. Zonder: wat er met `#` in de regel staat. */
+export function bestemming(regel: Regel, bron: RegelBron, vandaag: string, toegang?: Toegang, gekozen?: RegelBord | null): Bestemming {
+  const bord = gekozen ?? bordVan(regel, bron);
   const wie = regel.personen.map((id) => ({ id, naam: bron.personen.find((p) => p.id === id)?.name ?? "" }));
   const ander = wie.filter((p) => p.id !== bron.ik);
   const mis = (mist: Bestemming["mist"], zin: string, geenToegang: string[] = []): Bestemming => ({ zin, mist, geenToegang });

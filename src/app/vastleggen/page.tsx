@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/session";
 import { getPageAccess } from "@/lib/access";
+import { bordInvoer } from "@/lib/een-regel";
 import { labVoor } from "@/lib/labs";
 import { t } from "@/lib/teksten";
 import { eenParam, veiligTerug } from "@/lib/veilig-terug";
@@ -24,5 +25,9 @@ export default async function CapturePage({ searchParams }: { searchParams: Prom
     const page = access?.page;
     if (page && page.kind === "row" && !page.deletedAt && !access.ancestors.some((a) => a.deletedAt)) item = { id: page.id, title: page.title || "Naamloos" };
   }
-  return <Capture item={item} terug={veiligTerug(params.terug)} eenRegel={await labVoor(user, "een-regel").catch(() => false)} />;
+  const eenRegel = await labVoor(user, "een-regel").catch(() => false);
+  // Kom je van een bord, dan is dat de plek (docs/ux-visie.md 4.3), als je er items op mag zetten.
+  const bordId = eenParam(params.bord);
+  const bord = eenRegel && !item && bordId && UUID.test(bordId) ? await bordInvoer(user, bordId).then((x) => x.bord, () => null) : null;
+  return <Capture item={item} bord={bord} terug={veiligTerug(params.terug)} eenRegel={eenRegel} />;
 }

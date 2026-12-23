@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseLine } from "@/lib/invoer-model";
-import { bestemming, eenRegelOpties, isEenRegel, keuzes, metKeuze, metTeken, tokenBij, zonderPlek, type RegelBord, type RegelBron } from "@/lib/een-regel-model";
+import { bestemming, eenRegelOpties, isEenRegel, keuzes, metGroep, metKeuze, metTeken, tokenBij, zonderPlek, type RegelBord, type RegelBron } from "@/lib/een-regel-model";
 
 const V = "2026-12-22"; // dinsdag
 const bord = (id: string, title: string, meer: Partial<RegelBord> = {}): RegelBord => ({ id, title, spaceName: "Marketing", groep: "Deze week", dag: true, persoon: true, favorite: false, updatedAt: "2026-12-01", ...meer });
@@ -20,6 +20,20 @@ const kort = (tekst: string, weg?: string[], voorkeur?: string) => {
   const r = lees(tekst, weg, voorkeur);
   return { titel: r.titel, bord: r.stukken.find((s) => s.soort === "bord")?.id ?? null, wie: r.personen, dag: r.deadline };
 };
+
+describe("de plek van het scherm", () => {
+  const groepen = [{ id: "g1", name: "Deze week" }, { id: "g2", name: "Later" }];
+  const plek = { ...bron.borden[0]!, groepen };
+  it("zonder # telt het bord waar je op staat, met zijn kolommen", () => {
+    const r = parseLine("Banner checken morgen @Nikki", { vandaag: V }, eenRegelOpties(bron, null, {}, plek)("Banner checken morgen @Nikki", []));
+    expect([r.titel, r.deadline, r.personen]).toEqual(["Banner checken", "2026-12-23", ["n"]]);
+    expect(bestemming(r, bron, V, undefined, plek)).toMatchObject({ mist: null, zin: expect.stringContaining("Item op Campagneplanning › Deze week") });
+  });
+  it("de gekozen groep staat in de zin; een groep van een ander bord telt niet", () => {
+    expect(metGroep(plek, "g2")).toMatchObject({ groep: "Later", groepId: "g2" });
+    expect(metGroep(plek, "weg").groepId).toBeUndefined();
+  });
+});
 
 describe("bord en collega in één regel", () => {
   const gevallen: [string, string, string | null, string[], string | null][] = [

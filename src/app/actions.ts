@@ -394,11 +394,22 @@ export async function bordenMetAction(persoon: string, borden: string[]): Promis
   return (await import("@/lib/een-regel")).bordenMet(user, id.parse(persoon), z.array(z.uuid()).max(500).parse(borden));
 }
 
-/** Eén regel: het item maken. De server controleert het bord, de kolommen en of iedereen erbij kan opnieuw. */
-export async function maakRegelItemAction(input: { boardId: string; title: string; deadline: string | null; people: string[] }) {
+/** Ctrl+K op een bord: wat een regel daar kan invullen (datum, @naam) en de groepen. */
+export async function bordInvoerAction(boardId: string) {
+  const user = await requireUser();
+  return (await import("@/lib/een-regel")).bordInvoer(user, id.parse(boardId)).catch((e) => {
+    if (e instanceof access.AccessError) return null;
+    throw e;
+  });
+}
+
+/**
+ * Een item maken uit één regel (Mijn werk, Snel vastleggen en Ctrl+K). De server controleert het bord, de kolommen en of
+ * iedereen erbij kan opnieuw. Niet achter Labs: het is hetzelfde als een item op een bord zetten.
+ */
+export async function maakRegelItemAction(input: { boardId: string; title: string; deadline: string | null; people: string[]; groupId?: string | null }) {
   const user = await requireUser();
   try {
-    await (await import("@/lib/labs")).vereisLab(user, "een-regel");
     return { ok: true as const, ...(await (await import("@/lib/een-regel")).maakRegelItem(user, input)) };
   } catch (e) {
     if (e instanceof access.AccessError) return { ok: false as const, error: e.message };

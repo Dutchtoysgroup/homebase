@@ -18,8 +18,9 @@ import { t } from "./teksten";
  * het item maken. Er wordt hier nooit iets gedeeld of een bord gemaakt; wie er niet bij kan, krijgt het item niet.
  */
 
-const eersteGroep = (schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) =>
-  schema.properties.find((p) => p.id === schema.board?.groupProperty)?.options?.find((o) => !perms.readOnlyGroups.has(o.id))?.name ?? null;
+/** De groepen waar jij items in mag zetten; archiefgroepen tellen niet mee. */
+const mijnGroepen = (schema: DbSchema, perms: ReturnType<typeof resolveBoardPerms>) =>
+  (schema.properties.find((p) => p.id === schema.board?.groupProperty)?.options ?? []).filter((o) => !o.archive && !perms.readOnlyGroups.has(o.id)).map(({ id, name }) => ({ id, name }));
 
 /** De borden waar jij items op mag zetten, met wat een regel daar kan invullen, en je collega's. */
 export async function regelBron(user: CurrentUser): Promise<RegelBron> {
@@ -42,12 +43,23 @@ export async function regelBron(user: CurrentUser): Promise<RegelBron> {
     const schema = dbSchemaSchema.safeParse(schemaVan.get(b.id));
     if (!schema.success) return [];
     const perms = resolveBoardPerms(regelsVan.get(b.id) ?? [], user.id, can.manage(levels.get(b.id)!));
-    const groep = eersteGroep(schema.data, perms);
-    if (!groep) return []; // elke groep is voor jou op slot
+    const groepen = mijnGroepen(schema.data, perms);
+    if (!groepen.length) return []; // elke groep is voor jou op slot
     const kolommen = invoerKolommen(schema.data, perms.readOnlyColumns);
-    return [{ id: b.id, title: b.title, spaceName: b.spaceName, groep, dag: Boolean(kolommen.dag), persoon: Boolean(kolommen.persoon), favorite: b.favorite, updatedAt: b.updatedAt }];
+    return [{ id: b.id, title: b.title, spaceName: b.spaceName, groep: groepen[0]!.name, groepen, delen: can.manage(levels.get(b.id)!), dag: Boolean(kolommen.dag), persoon: Boolean(kolommen.persoon), favorite: b.favorite, updatedAt: b.updatedAt }];
   });
   return { ik: user.id, borden, personen: personen.map(({ id, name, awayUntil }) => ({ id, name, awayUntil })) };
+}
+
+/** Eén bord, voor het palet: wat een regel daar kan invullen, de groepen en wie erbij kan (voor @naam). */
+export async function bordInvoer(user: CurrentUser, boardId: string): Promise<{ bord: RegelBord; personen: RegelBron["personen"] }> {
+  const { title, kolommen, groepen, delen } = await schrijfBord(user, boardId);
+  if (!groepen.length) throw new AccessError(t("eenRegel.geenRecht"));
+  const personen = kolommen.persoon ? await boardPeople(user, boardId) : [];
+  return {
+    bord: { id: boardId, title, spaceName: "", groep: groepen[0]!.name, groepen, delen, dag: Boolean(kolommen.dag), persoon: Boolean(kolommen.persoon), favorite: false, updatedAt: "" },
+    personen: personen.map(({ id, name }) => ({ id, name })),
+  };
 }
 
 /** Van deze borden: die waar deze collega ook bij kan. Alleen borden die jij zelf ziet. */
@@ -65,6 +77,8 @@ export const regelItemInput = z.object({
   title: z.string().trim().min(1).max(300),
   deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/).nullable().default(null),
   people: z.array(z.uuid()).max(20).default([]),
+  /** De groep op het bord; zonder: de eerste waar je items in mag zetten. */
+  groupId: z.string().max(100).nullable().optional(),
 });
 
 /** Het bord, als jij er items op mag zetten, met de kolommen die een getypte dag en persoon invullen. */
@@ -73,20 +87,23 @@ async function schrijfBord(user: CurrentUser, boardId: string) {
   const parsed = dbSchemaSchema.safeParse(page.dbSchema);
   if (page.kind !== "database" || page.deletedAt || !parsed.success || !can.edit(level)) throw new AccessError(t("eenRegel.geenRecht"));
   const perms = resolveBoardPerms(await loadBoardRules(boardId), user.id, can.manage(level));
-  return { title: page.title, kolommen: invoerKolommen(parsed.data, perms.readOnlyColumns) };
+  return { title: page.title, kolommen: invoerKolommen(parsed.data, perms.readOnlyColumns), groepProp: parsed.data.board?.groupProperty, groepen: mijnGroepen(parsed.data, perms), delen: can.manage(level) };
 }
 export const regelKolommen = async (user: CurrentUser, boardId: string) => (await schrijfBord(user, boardId)).kolommen;
 
 /** Een item op een bord, met datum en collega's. Mist er iets of kan iemand er niet bij, dan komt er niets en zegt de fout waarom. */
 export async function maakRegelItem(user: CurrentUser, input: z.input<typeof regelItemInput>): Promise<{ id: string; title: string; boardTitle: string; url: string }> {
-  const { boardId, title, deadline, people } = regelItemInput.parse(input);
+  const { boardId, title, deadline, people, groupId } = regelItemInput.parse(input);
   const wie = [...new Set(people)];
   const [page, bereik] = await Promise.all([schrijfBord(user, boardId), wie.length ? boardPeople(user, boardId) : []]);
   const { kolommen } = page;
   if (wie.length && !kolommen.persoon) throw new AccessError(t("eenRegel.geenKolom", { bord: page.title }));
   if (deadline && !kolommen.dag) throw new AccessError(t("eenRegel.geenDatum", { bord: page.title }));
   if (wie.some((id) => !bereik.some((p) => p.id === id))) throw new AccessError(t("eenRegel.nietIedereen", { bord: page.title }));
+  if (groupId && !page.groepen.some((g) => g.id === groupId)) throw new AccessError(t("eenRegel.geenGroep", { bord: page.title }));
   const { createRow } = await import("./databases");
-  const row = await createRow(user, boardId, { title, props: waardenUit({ deadline, personen: wie } as Parameters<typeof waardenUit>[0], kolommen) });
+  const props = waardenUit({ deadline, personen: wie } as Parameters<typeof waardenUit>[0], kolommen);
+  if (groupId && page.groepProp) props[page.groepProp] = groupId;
+  const row = await createRow(user, boardId, { title, props });
   return { id: row.id, title, boardTitle: page.title, url: `/p/${boardId}?item=${row.id}` };
 }

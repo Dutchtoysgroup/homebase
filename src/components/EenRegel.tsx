@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { AtSign, Hash, Kanban, UserRound } from "lucide-react";
-import { boardPeopleAction, bordenMetAction, regelBronAction } from "@/app/actions";
-import { bestemming, bordVan, eenRegelOpties, isEenRegel, keuzes, metKeuze, metTeken, tokenBij, type Bestemming, type Keuze, type RegelBord, type RegelBron, type Toegang } from "@/lib/een-regel-model";
+import { AtSign, ChevronDown, Hash, Kanban, ShieldCheck, UserRound, X } from "lucide-react";
+import { boardPeopleAction, bordenMetAction, regelBronAction, sharePageAction, unsharePageAction } from "@/app/actions";
+import { bestemming, bordVan, eenRegelOpties, isEenRegel, keuzes, metGroep, metKeuze, metTeken, tokenBij, type Bestemming, type Keuze, type RegelBord, type RegelBron, type Toegang } from "@/lib/een-regel-model";
 import type { Opties } from "@/lib/invoer-model";
 import { recentBoards } from "@/lib/recent-boards";
 import { t } from "@/lib/teksten";
 import { Chips, ChipsGelezen, type Invoer, type LeesOpties } from "./Invoerregel";
+import { Popover } from "./database/Popover";
 import { showToast } from "./Toast";
+import { offerUndo } from "./UndoLayer";
 
 /**
  * Eén regel, juiste plek (vlaggenschip 3, docs/ux-visie.md 4.3; Labs-flag een-regel): in Mijn werk, Ctrl+K en Snel
@@ -34,7 +36,8 @@ export interface RegelBronStand {
   bron: RegelBron | null;
   /** Ophalen zodra iemand het veld gebruikt; niet eerder. */
   laad: () => void;
-  opties: (basis?: Opties) => LeesOpties;
+  /** `plek`: het bord waar je op staat; dan telt een regel zonder # daarvoor. */
+  opties: (basis?: Opties, plek?: RegelBord | null) => LeesOpties;
   kies: (id: string) => void;
 }
 
@@ -48,17 +51,19 @@ export function useRegelBron(aan: boolean): RegelBronStand {
     haalBron().then(setBron, () => { if (!bewaard) showToast(t("eenRegel.bronFout"), { error: true }); });
   }, [aan]);
   const b = aan ? bron : null;
-  return { aan, bron: b, laad, kies, opties: (basis = {}) => (b ? eenRegelOpties(b, voorkeur, basis) : basis) };
+  return { aan, bron: b, laad, kies, opties: (basis = {}, plek) => (b ? eenRegelOpties(b, voorkeur, basis, plek) : basis) };
 }
 
 type Veld = HTMLInputElement | HTMLTextAreaElement;
 
-export function useEenRegel({ stand, invoer, vandaag, el, zetTekst }: {
+export function useEenRegel({ stand, invoer, vandaag, el, zetTekst, plek }: {
   stand: RegelBronStand;
   invoer: Invoer;
   vandaag: string;
   el: () => Veld | null;
   zetTekst: (tekst: string, cursor: number) => void;
+  /** Het bord waar je op staat: de standaard zolang er geen # in de regel staat. */
+  plek?: RegelBord | null;
 }) {
   const { bron } = stand;
   const id = useId();
@@ -71,7 +76,9 @@ export function useEenRegel({ stand, invoer, vandaag, el, zetTekst }: {
   const bezig = useRef(new Set<string>());
 
   const { regel, tekst } = invoer;
-  const bord = bordVan(regel, bron);
+  const [groep, setGroep] = useState<{ bord: string; id: string } | null>(null);
+  const kaal = bordVan(regel, bron) ?? plek ?? null;
+  const bord = kaal && metGroep(kaal, groep?.bord === kaal.id ? groep.id : null);
   const ander = regel.personen.filter((p) => p !== bron?.ik);
   const wie = ander[0] ?? null;
 
@@ -80,7 +87,7 @@ export function useEenRegel({ stand, invoer, vandaag, el, zetTekst }: {
     if (!bord || toegang.has(bord.id) || bezig.current.has(bord.id)) return;
     bezig.current.add(bord.id);
     boardPeopleAction(bord.id).then((p) => setToegang((m) => new Map(m).set(bord.id, new Set(p.map((x) => x.id)))), () => {}).finally(() => bezig.current.delete(bord.id));
-  }, [bord, toegang]);
+  }, [bord?.id, toegang]); // eslint-disable-line react-hooks/exhaustive-deps -- alleen het bord telt, niet de gekozen groep
   useEffect(() => {
     if (!bron || !wie || borden.has(wie) || bezig.current.has(wie)) return;
     bezig.current.add(wie);
@@ -92,7 +99,7 @@ export function useEenRegel({ stand, invoer, vandaag, el, zetTekst }: {
   const lijst = bron && token && token.begin !== dicht ? keuzes(token, bron, { recent: recentBoards().map((b) => b.id), met, erbij: bord ? toegang.get(bord.id) : null }) : [];
   const open = lijst.length > 0;
   const keuze = lijst[Math.min(actief, lijst.length - 1)];
-  const wat: Bestemming | null = bron && invoer.heeftTekst ? bestemming(regel, bron, vandaag, toegang) : null;
+  const wat: Bestemming | null = bron && invoer.heeftTekst ? bestemming(regel, bron, vandaag, toegang, bord) : null;
 
   const volg = () => {
     const veld = el();
@@ -119,8 +126,35 @@ export function useEenRegel({ stand, invoer, vandaag, el, zetTekst }: {
     zet(metTeken(oud ? tekst.slice(0, oud.begin) + tekst.slice(oud.eind) : tekst, teken));
   };
 
+  /** Een collega die er niet bij kan, toegang geven tot het bord. Alleen na een klik, en terug te draaien. */
+  const geefToegang = async () => {
+    if (!wat?.geenToegang.length || !bord) return;
+    const ids = wat.geenToegang;
+    const uit = await Promise.all(ids.map((p) => sharePageAction(bord.id, p, "edit").catch(() => null)));
+    const gelukt = ids.filter((_, i) => uit[i]?.ok);
+    if (!gelukt.length) return void showToast(t("eenRegel.toegangFout"), { error: true });
+    const zet = (erbij: boolean) => setToegang((m) => {
+      const nu = new Set(m.get(bord.id));
+      for (const p of gelukt) if (erbij) nu.add(p); else nu.delete(p);
+      return new Map(m).set(bord.id, nu);
+    });
+    zet(true);
+    const naam = gelukt.map((p) => bron?.personen.find((x) => x.id === p)?.name ?? "").join(", ");
+    offerUndo(t("eenRegel.toegangGegeven", { naam, bord: bord.title }), {
+      label: t("eenRegel.toegangTerug", { naam, bord: bord.title }),
+      run: async () => {
+        await Promise.all(gelukt.map((p) => unsharePageAction(bord.id, p)));
+        zet(false);
+        return { restored: 1, skipped: 0 };
+      },
+    });
+  };
+
   return {
     id, bron, bord, regel, open,
+    /** De groep kiezen op het bord van deze regel. */
+    kiesGroep: (groepId: string) => bord && setGroep({ bord: bord.id, id: groepId }),
+    geefToegang,
     /** Staat de cursor in een stuk dat al een chip is ("@Nikki")? Dan bewaart Enter gewoon. */
     klaar: Boolean(token && alKlaar(regel, token.begin)),
  lijst, keuze, kies, setActief, zetTeken, token, wat,
@@ -197,9 +231,13 @@ export function EenRegelBalk({ er, invoer, vandaag, naKlik, zwevend = true, zin 
   const fout = wat.mist === "toegang" || wat.mist === "kolom";
   return (
     <div className={zwevend ? "invoer-onder er-balk" : "er-balk"} onMouseDown={(e) => e.preventDefault()}>
-      {!zin && <Chips invoer={invoer} vandaag={vandaag} naKlik={naKlik} />}
+      {!zin && <Chips invoer={invoer} vandaag={vandaag} naKlik={naKlik} fout={wat.geenToegang} />}
       <span id={`${er.id}-zin`} className={"er-zin" + (fout ? " is-fout" : "")} role={fout || wat.mist === "bord" ? "status" : undefined}>{zin ?? wat.zin}</span>
       <span className="er-knoppen">
+        {wat.mist === "toegang" && bord?.delen && (
+          <button type="button" className="chip c-orange er-knop" onClick={() => void er.geefToegang()}><ShieldCheck aria-hidden /> {t("eenRegel.geefToegang")}</button>
+        )}
+        {bord && !fout && <GroepKeuze bord={bord} kies={(g) => { er.kiesGroep(g); naKlik(); }} />}
         {er.voorstel.map((k) => (
           <button key={k.id} type="button" className="chip c-gray er-knop" onClick={() => er.zetBord(k)}><Kanban aria-hidden /> {k.naam}</button>
         ))}
@@ -211,5 +249,35 @@ export function EenRegelBalk({ er, invoer, vandaag, naKlik, zwevend = true, zin 
   );
 }
 
+/** De groep waar het item in komt, als knop met de groepen van dat bord. Eén groep: niets te kiezen. */
+export function GroepKeuze({ bord, kies }: { bord: RegelBord; kies: (groepId: string) => void }) {
+  if ((bord.groepen?.length ?? 0) < 2) return null;
+  return (
+    <Popover label={t("eenRegel.kiesGroep")} triggerClassName="chip c-gray er-knop" width={220} trigger={<>{t("eenRegel.groep", { groep: bord.groep ?? "" })} <ChevronDown aria-hidden /></>}>
+      {(close) => (
+        <div className="menu">
+          {bord.groepen!.map((g) => (
+            <button key={g.id} type="button" className="menu-item" aria-current={g.name === bord.groep || undefined} onClick={() => (close(), kies(g.id))}>{g.name}</button>
+          ))}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+/**
+ * De plek van het scherm als grijze chip ("Campagneplanning › Deze week"): zo staat vooraf waar het komt. Het kruisje
+ * haalt hem weg; dan geldt weer wat je typt.
+ */
+export function BordPlek({ bord, weg }: { bord: RegelBord; weg: () => void }) {
+  const naam = [bord.title, bord.groep].filter(Boolean).join(" › ");
+  return (
+    <span className="chip c-gray er-plek">
+      <Kanban aria-hidden /> <span className="er-plek-naam">{naam}</span>
+      <button type="button" aria-label={t("eenRegel.plekWeg", { bord: naam })} title={t("eenRegel.plekWeg", { bord: naam })} onClick={weg}><X aria-hidden /></button>
+    </span>
+  );
+}
+
 /** Wat er naar de server gaat voor een item. */
-export const itemOpdracht = (regel: Invoer["regel"], bord: RegelBord) => ({ boardId: bord.id, title: regel.titel, deadline: regel.deadline, people: regel.personen });
+export const itemOpdracht = (regel: Invoer["regel"], bord: RegelBord) => ({ boardId: bord.id, title: regel.titel, deadline: regel.deadline, people: regel.personen, groupId: bord.groepId ?? null });

@@ -26,6 +26,7 @@ import { t } from "@/lib/teksten";
 import { PlacementContext, PlacementDialog, removePlacement, usePlacements } from "./Placements";
 import { PrivateContext, PrivateMenu, usePrivateColumns } from "./PrivateColumns";
 import { Group } from "./Group";
+import { useBordPalet } from "./useBordPalet";
 import { itemNameOf, moveGroup } from "@/lib/board-model";
 import { boardTabs, deferredTables, draftDiffers, newBoardView, nextHeaderSort, pickTab, regroupOptions, todayNl, withDraft, type ViewDraft } from "./board-model";
 import { BoardTools } from "./BoardTools";
@@ -65,6 +66,7 @@ const WIDTHS_KEY = (id: string) => `homebase:bord:breedtes:${id}`;
 const DRAFTS_KEY = (id: string) => `homebase:bord:werkbalk:${id}`;
 const NO_SORTS: Sort[] = [];
 const NIETS_VAST: VastItem[] = [];
+const NIEMAND: Persoon[] = [];
 
 /** `pageFilter`: de gedeelde filters uit de kopregel van de pagina waar dit bord als blok op staat (4.8 punt 4). */
 export function BoardView({ databaseId, initial, initialTable, me, pageFilter, header, materials }: { databaseId: string; initial: InitialBoard; initialTable?: BoardTableData; me: string; pageFilter?: PageFilter; header?: BoardHeaderProps; materials?: React.ReactNode }) {
@@ -589,6 +591,12 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
   useToetsScope("bord", Boolean(header));
   const nieuwMetToets = useRef<() => boolean>(() => false);
   useCommando("lijst.nieuw", () => nieuwMetToets.current(), { enabled: Boolean(header && data?.canEdit) });
+
+  // Ctrl+K kent dit bord: nieuw item in een groep, en status, deadline, toewijzen en groep voor de gekozen items (BO-10).
+  useBordPalet({
+    aan: Boolean(header), databaseId, naam: data?.title ?? "", api, schema, roCols, roGroups, groupProp, groepen: liveGroups, gekozen: chosen, isSubitem, haalPersonen,
+    personen: data?.people ?? NIEMAND, toonPersoon: setPerson, wis: clearSelection,
+  });
 
   if (!data || !computed || !schema?.board || !groupProp || !tab || !savedView || !view || !shared) {
     return <div className="mb">{error ? <p className="db-error">{error}</p> : <TableSkeleton rows={5} />}</div>;

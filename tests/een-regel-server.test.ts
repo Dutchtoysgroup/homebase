@@ -44,6 +44,7 @@ describe("welke borden en collega's je kunt noemen", () => {
     expect(await van(ann)).toEqual([bord, prive].sort());
     expect(await van(nikki)).toEqual([bord]);
     expect(await van(bob)).toEqual([]);
+    expect((await regelBron(ann)).borden.find((b) => b.id === bord)?.groepen?.map((g) => g.id)).toEqual(groepen.map((g) => g.id));
     expect((await regelBron(ann)).borden.find((b) => b.id === bord)).toMatchObject({ groep: groepen[0]!.name, dag: true, persoon: true });
   });
 

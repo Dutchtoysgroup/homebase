@@ -14,6 +14,7 @@ export async function captureAction(form: FormData) {
     const input = captureInput.parse({
       text: form.get("text"), target: form.get("target"), itemId: form.get("itemId") ?? undefined,
       boardId: form.get("boardId") ?? undefined,
+      groupId: form.get("groupId") ?? undefined,
       assignees: form.getAll("assignees").length ? form.getAll("assignees") : undefined,
       // Wat je in de regel weer gewone tekst maakte (F5), leest de server ook niet.
       literal: typeof letterlijk === "string" ? JSON.parse(letterlijk) : undefined,

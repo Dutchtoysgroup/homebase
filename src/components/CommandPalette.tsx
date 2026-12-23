@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { Archive, BookOpen, CalendarClock, CircleCheckBig, Clock, CornerDownLeft, Download, FileText, Hourglass, Keyboard, LogOut, TreePalm, Reply, Search, SlidersHorizontal, Sun, Timer, Trash2, Undo2, UserRound, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
-import { addDatabaseRow, boardsForNewItem, deleteDatabaseRow, logout, maakRegelItemAction, quickAddMyWork, quickAddNoteAction, quickSearch, undoQuickAddMyWork } from "@/app/actions";
+import { Archive, ArrowRightLeft, BookOpen, CalendarClock, CircleCheckBig, Clock, CornerDownLeft, Download, FileText, Hourglass, Keyboard, LogOut, TreePalm, Reply, Search, SlidersHorizontal, Sun, Timer, Trash2, Undo2, UserRound, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
+import { boardsForNewItem, bordInvoerAction, deleteDatabaseRow, logout, maakRegelItemAction, quickAddMyWork, quickAddNoteAction, quickSearch, undoQuickAddMyWork } from "@/app/actions";
 import { closeItem, openItem } from "./ItemPanel";
 import { showToast } from "@/components/Toast";
 import { useLabs } from "@/components/Labs";
@@ -14,7 +14,11 @@ import { amsterdam } from "@/lib/datum";
 import { Chips, ChipsGelezen, useInvoer } from "./Invoerregel";
 import { offerUndo } from "./UndoLayer";
 import { itemOpdracht, useEenRegel, useRegelBron } from "./EenRegel";
-import { isEenRegel, type RegelBord } from "@/lib/een-regel-model";
+import { bordLeest, isEenRegel, metGroep, type RegelBord } from "@/lib/een-regel-model";
+import { plakRegels, type Persoon } from "@/lib/invoer-model";
+import { actieKeuzes, actieLabel, kanSoorten, leesActie, nieuwInGroep, passendeSoorten, schermActies, type ActieKeuze, type ActieSoort, type SchermActies } from "@/lib/scherm-acties";
+import { maakGeplakt, MAX_PLAK } from "./plak-regels";
+import { moetConceptMelden, wisConcept } from "@/lib/concept";
 import { opslaan } from "./opslaan";
 import { isNetworkError } from "@/lib/sync-queue";
 import { recentBoards, type RecentBoard } from "@/lib/recent-boards";
@@ -35,7 +39,7 @@ interface Item {
   /** De sneltoets uit het register, rechts als <kbd> (F4: je leert de toets waar je de actie vindt). */
   keys?: string;
   /** Kopje in de lijst. */
-  group?: "results" | "goto" | "make" | "boards" | "recent" | "hier" | "hulp" | "regelBord" | "regelPersoon" | "regelWelk" | "regelFout" | "regelZin";
+  group?: "doel" | "groepen" | "results" | "goto" | "make" | "boards" | "recent" | "hier" | "hulp" | "regelBord" | "regelPersoon" | "regelWelk" | "regelFout" | "regelZin";
 }
 
 type HitType = "page" | "board" | "database" | "item" | "subitem" | "todo" | "note" | "team";
@@ -81,12 +85,21 @@ const COMMANDO_ICONS: Record<string, React.ReactNode> = {
   "hulp.toetsen": <Keyboard aria-hidden />,
   "hulp.uitloggen": <LogOut aria-hidden />,
 };
+const ACTIE_ICONS: Record<ActieSoort, React.ReactNode> = {
+  status: <CircleCheckBig aria-hidden />,
+  deadline: <CalendarClock aria-hidden />,
+  persoon: <UserRound aria-hidden />,
+  groep: <ArrowRightLeft aria-hidden />,
+  archief: <Archive aria-hidden />,
+};
 
-/** Waar Snel vastleggen heen gaat: met het open item als context en de weg terug (BO-10). */
+/** Waar Snel vastleggen heen gaat: met het open item of het bord als context en de weg terug (BO-10). */
 function vastleggenHref(): string {
   const params = new URLSearchParams();
   const item = new URLSearchParams(window.location.search).get("item");
   if (item) params.set("item", item);
+  const bord = schermActies(document.activeElement as HTMLElement | null).bord;
+  if (!item && bord?.groepen.length) params.set("bord", bord.id);
   params.set("terug", window.location.pathname + window.location.search);
   return `/vastleggen?${params}`;
 }
@@ -118,7 +131,14 @@ function Toets({ toets, mac }: { toets: string; mac: boolean }) {
 
 
 /** Waar het palet mee bezig is: zoeken, of een van de maak-acties (4.10). */
-type Mode = { kind: "search" } | { kind: "todo" } | { kind: "note" } | { kind: "pickBoard"; title: string } | { kind: "item"; board: { id: string; title: string } };
+type Mode = { kind: "search" } | { kind: "todo" } | { kind: "note" } | { kind: "pickBoard"; title: string; /** Na de keuze verder met de naam, in plaats van meteen maken. */ kies?: boolean }
+  /** `groep`: de gekozen groep; zonder: de eerste waar je iets in mag zetten. */
+  | { kind: "item"; board: { id: string; title: string }; groep?: { id: string; name: string } }
+  | { kind: "pickGroep"; board: { id: string; title: string }; title: string }
+  /** Een actie op het open item of de gekozen items, met het argument nog te kiezen. */
+  | { kind: "actie"; soort: ActieSoort }
+  /** Een geplakte lijst. */
+  | { kind: "plak"; regels: string[]; board?: { id: string; title: string } };
 type Board = { id: string; title: string; spaceName: string; favorite: boolean; updatedAt: string };
 
 /**
@@ -138,7 +158,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
   const [recent, setRecent] = useState<RecentBoard[]>([]);
   const [active, setActive] = useState(0);
   // Waar je was toen Ctrl+K openging (NAV-4, BO-10): het bord, het open item en de acties van dit scherm.
-  const [ctx, setCtx] = useState<{ boardId?: string; itemId?: string; hier: Commando[] }>({ hier: [] });
+  const [ctx, setCtx] = useState<{ boardId?: string; itemId?: string; hier: Commando[]; acties: SchermActies }>({ hier: [], acties: { doel: null } });
   const [pending, startTransition] = useTransition();
   const weergave = useToetsWeergave();
   const mac = weergave === "mac";
@@ -148,7 +168,15 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
   // Eén regel (Labs): # voor een bord en @ voor een collega, in de zoekstand en bij "Nieuwe to-do".
   const eenRegel = labs.has("een-regel");
   const stand = useRegelBron(eenRegel);
-  const invoer = useInvoer({ vandaag, mijnDag: true }, stand.opties());
+  // Op een bord leest een regel de deadline en @naam in de kolommen van dat bord (besluit 30), voor iedereen.
+  const [bordBron, setBordBron] = useState<ReadonlyMap<string, { bord: RegelBord; personen: Persoon[] } | null>>(() => new Map());
+  const laadBord = (id: string) => {
+    if (!bordBron.has(id)) bordInvoerAction(id).then((x) => setBordBron((m) => new Map(m).set(id, x)), () => {});
+  };
+  const [personen, setPersonen] = useState<Persoon[]>([]);
+  const itemBron = mode.kind === "item" ? bordBron.get(mode.board.id) : null;
+  const itemOpties = itemBron ? bordLeest(itemBron.bord, itemBron.personen) : { datum: false, herhaling: false, prioriteit: false };
+  const invoer = useInvoer({ vandaag, mijnDag: true }, mode.kind === "item" ? itemOpties : stand.opties());
   const er = useEenRegel({
     stand, invoer, vandaag,
     el: () => inputRef.current,
@@ -164,14 +192,14 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
   });
   const leesTodo = (text: string) => parseLine(text, { vandaag, nu: nuTijd, mijnDag: true } satisfies Plek);
   // Vastgelegd vóór het palet de focus neemt: waar je stond, en wat je daar kon.
-  const van = useRef<{ focus: HTMLElement | null; hier: Commando[] }>({ focus: null, hier: [] });
+  const van = useRef<{ focus: HTMLElement | null; hier: Commando[]; acties: SchermActies }>({ focus: null, hier: [], acties: { doel: null } });
   const seq = useRef(0);
 
   useEffect(() => {
     const onthoud = () => {
       const a = document.activeElement as HTMLElement | null;
       if (a?.closest(".palette")) return;
-      van.current = { focus: a && a !== document.body ? a : null, hier: actiesHier(kanNu) };
+      van.current = { focus: a && a !== document.body ? a : null, hier: actiesHier(kanNu), acties: schermActies(a) };
     };
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -196,6 +224,16 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
   // eigen invoerregel (Notities) meldt zich later aan en gaat dus voor.
   useCommando("maak.vastleggen", () => router.push(vastleggenHref()));
 
+  // Terug uit Snel vastleggen met tekst die je nog niet bewaarde (NT-11): dat zeggen, met de weg terug en weggooien.
+  useEffect(() => {
+    if (!moetConceptMelden()) return;
+    showToast(t("concept.bewaard"), { actions: [
+      { label: t("concept.verder"), run: () => router.push(vastleggenHref()) },
+      { label: t("concept.weg"), run: () => { wisConcept(); showToast(t("concept.weggegooid")); } },
+    ] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- één keer na het laden
+  }, []);
+
   useEffect(() => {
     if (open) {
       // Recente borden, behalve het bord dat je nu open hebt.
@@ -204,7 +242,9 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
       setRecent(recentBoards().filter((b) => b.id !== here).slice(0, 5));
       // Alleen wat dit scherm echt kan. Snel vastleggen heeft altijd een uitvoering (hierboven); als actie van dit
       // scherm telt hij alleen met een open item.
-      setCtx({ boardId: here, itemId, hier: van.current.hier.filter((c) => c.id !== "maak.vastleggen" || itemId) });
+      setCtx({ boardId: here, itemId, hier: van.current.hier.filter((c) => c.id !== "maak.vastleggen" || itemId), acties: van.current.acties });
+      setPersonen([]);
+      if (van.current.acties.bord) laadBord(van.current.acties.bord.id);
       setQuery("");
       setServer({ q: "", hits: [] });
       setActive(0);
@@ -295,7 +335,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
    */
   const addTodo = (regel: Regel) => {
     if (!regel.titel) return;
-    setOpen(false);
+    verder();
     const waar = waarTekst(regel, vandaag);
     void opslaan({
       create: true,
@@ -348,45 +388,35 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
     });
   };
 
-  /** Eén regel (Labs): het item staat op het bord; de melding brengt je er met Openen heen. */
-  const addRegelItem = (regel: Regel, bord: RegelBord) => {
-    setOpen(false);
-    const tekst = t("eenRegel.gemaakt", { bord: bord.title });
-    void opslaan({
-      create: true,
-      apply: (temp) => showToast(tekst, { action: { label: t("invoer.openen"), run: () => openItem(temp) } }),
-      send: () => maakRegelItemAction(itemOpdracht(regel, bord)),
-      failure: (r) => !r.ok && r.error,
-      idOf: (r) => (r.ok ? r.id : ""),
-      commit: (r) => {
-        announceRowsChanged();
-        if (r.ok) terugkoppeling(tekst, r.title, r.id, () => undoQuickAddMyWork(r.id), true);
-      },
-      revert: () => {},
-    });
+  /** Na het maken: het palet dicht, of (Eén regel, in een maakstand) leeg en open voor de volgende. */
+  const verder = () => {
+    if (!eenRegel || (mode.kind !== "todo" && mode.kind !== "item")) return setOpen(false);
+    setQuery("");
+    invoer.zet({ tekst: "", weg: [], plekWeg: false });
+    setActive(0);
   };
 
-  const addItem = (board: { id: string; title: string }, text: string) => {
-    if (!text.trim()) return;
-    setOpen(false);
+  /**
+   * Een item op een bord, met de deadline en @naam die je typte. Uit de zoekstand of zonder Labs opent het paneel van het
+   * nieuwe item meteen; blijft het palet open voor de volgende, dan brengt de melding je er met Openen heen.
+   */
+  const addItem = (regel: Regel, bord: { id: string; title: string; groep?: string | null; groepId?: string | null }, paneel: boolean) => {
+    if (!regel.titel) return;
+    verder();
+    const tekst = t("eenRegel.gemaakt", { bord: [bord.title, bord.groepId ? bord.groep : null].filter(Boolean).join(" › ") });
     void opslaan({
       create: true,
-      // Het paneel van het nieuwe item staat meteen open; het laadt zodra het echte id er is.
       apply: (temp) => {
-        showToast(t("palet.itemGemaakt", { bord: board.title }));
-        openItem(temp);
+        showToast(tekst, paneel ? {} : { action: { label: t("invoer.openen"), run: () => openItem(temp) } });
+        if (paneel) openItem(temp);
       },
-      send: () =>
-        addDatabaseRow(board.id, { title: text.trim() }).then(
-          (row) => ({ ok: true as const, id: row.id }),
-          (e) => (isNetworkError(e) ? Promise.reject(e) : { ok: false as const, error: t("palet.itemMislukt", { bord: board.title }) }),
-        ),
+      send: () => maakRegelItemAction({ boardId: bord.id, title: regel.titel, deadline: regel.deadline, people: regel.personen, groupId: bord.groepId ?? null }),
       failure: (r) => !r.ok && r.error,
       idOf: (r) => (r.ok ? r.id : ""),
       // Staat dat bord open, dan komt het item er ook in.
       commit: (r) => {
         announceRowsChanged();
-        if (r.ok) terugkoppeling(t("palet.itemGemaakt", { bord: board.title }), text.trim(), r.id, () => deleteDatabaseRow(r.id), false);
+        if (r.ok) terugkoppeling(tekst, r.title, r.id, () => undoQuickAddMyWork(r.id), !paneel);
       },
       revert: () => {},
     });
@@ -409,8 +439,38 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
     run: () => runCommando(c.id),
   });
 
-  // Het bord waar je op staat, als de zijbalk het kent (NAV-4): "Nieuw item op Contentkalender" bovenaan.
-  const board = known.find((k) => k.id === ctx.boardId && k.type === "board");
+  // Het bord waar je op staat (NAV-4): "Nieuw item op Contentkalender" bovenaan. Het bord zelf weet het beste wat je er mag.
+  const hierBord = ctx.acties.bord;
+  const bekend = known.find((k) => k.id === ctx.boardId && k.type === "board");
+  const board = useMemo(() => (hierBord ? (hierBord.groepen.length ? { id: hierBord.id, title: hierBord.naam || bekend?.title || "" } : undefined) : bekend), [hierBord, bekend]);
+  const doel = ctx.acties.doel;
+  /** Een zin voor het bord van dit scherm: met de deadline en @naam die daar passen. */
+  const leesItem = (text: string, id: string) => {
+    const b = bordBron.get(id);
+    return parseLine(text, { vandaag, nu: nuTijd }, b ? bordLeest(b.bord, b.personen) : { datum: false, herhaling: false, prioriteit: false });
+  };
+  // Wie je kunt toewijzen, pas als je dat gaat doen.
+  const zoektPersoon = Boolean(open && doel?.personen && ((mode.kind === "actie" && mode.soort === "persoon") || (mode.kind === "search" && leesActie(query, ["persoon"]))));
+  useEffect(() => {
+    if (zoektPersoon) doel!.personen!.haal().then(setPersonen, () => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- één keer per keer openen
+  }, [zoektPersoon]);
+  const modeBord = mode.kind === "item" || mode.kind === "pickGroep" ? mode.board.id : null;
+  useEffect(() => {
+    if (open && modeBord) laadBord(modeBord);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- laadBord haalt elk bord één keer op
+  }, [open, modeBord]);
+
+  /** Een keuze bij een actie: palet dicht, en dan op het scherm uitvoeren. */
+  const actieItem = (k: ActieKeuze, soort: ActieSoort, group: Item["group"]): Item => ({
+    key: `x-${k.key}`, group, label: k.label, icon: ACTIE_ICONS[soort],
+    status: k.chip ? { label: k.chip, color: k.kleur } : null,
+    run: () => { setOpen(false); k.doe(); },
+  });
+  const actieRegels = (soorten: ActieSoort[]): Item[] => (doel ? soorten.map((soort) => ({
+    key: `x-${soort}`, group: "doel" as const, label: t(`palet.actie.${soort}`) + (soort === "archief" ? "" : "…"), icon: ACTIE_ICONS[soort],
+    run: soort === "archief" ? () => { setOpen(false); doel.archiveer?.(); } : () => enter({ kind: "actie", soort }),
+  })) : []);
 
   /** Wat er naast de naam herkend is, rechts in de regel "To-do maken". */
   const todoHint = (r: Regel) => {
@@ -436,12 +496,29 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
         ]);
         if (wat.mist === "titel") return only([]);
         if (wat.mist) return only([{ key: "k-ander", group: "regelFout" as const, label: t("eenRegel.anderBord"), icon: <Kanban aria-hidden />, run: () => er.zetTeken("#") }]);
-        return only([{ key: "a-regel", group: "regelZin" as const, label: bord ? t("eenRegel.maakItem", { titel: regel.titel }) : t("palet.todoMaken", { titel: regel.titel }), icon: bord ? <SquareCheck aria-hidden /> : <CircleCheckBig aria-hidden />, run: () => (bord ? addRegelItem(regel, bord) : addTodo(regel)) }]);
+        return only([{ key: "a-regel", group: "regelZin" as const, label: bord ? t("eenRegel.maakItem", { titel: regel.titel }) : t("palet.todoMaken", { titel: regel.titel }), icon: bord ? <SquareCheck aria-hidden /> : <CircleCheckBig aria-hidden />, run: () => (bord ? addItem(regel, bord, false) : addTodo(regel)) }]);
       }
     }
     if (mode.kind === "todo") return only(q ? [{ key: "a-todo", label: t("palet.todoMaken", { titel: invoer.regel.titel }), hint: todoHint(invoer.regel), icon: <CircleCheckBig aria-hidden />, run: () => addTodo(invoer.regel) }] : []);
     if (mode.kind === "note") return only(q ? [{ key: "a-note", label: t("palet.notitieMaken", { titel: q }), icon: <StickyNote aria-hidden />, run: () => void addNote(q) }] : []);
-    if (mode.kind === "item") return only(q ? [{ key: "a-item", label: t("palet.itemMaken", { titel: q, bord: mode.board.title }), icon: <SquareCheck aria-hidden />, run: () => void addItem(mode.board, q) }] : []);
+    if (mode.kind === "item") return only(invoer.regel.titel ? [{ key: "a-item", label: t("palet.itemMaken", { titel: invoer.regel.titel, bord: mode.board.title }), hint: todoHint(invoer.regel), icon: <SquareCheck aria-hidden />, run: () => addItem(invoer.regel, { ...mode.board, groep: mode.groep?.name, groepId: mode.groep?.id }, !eenRegel) }] : []);
+    if (mode.kind === "actie") return only(doel ? actieKeuzes(doel, mode.soort, query, vandaag, personen).map((k) => ({ ...actieItem(k, mode.soort, undefined), label: k.chip, status: null })) : []);
+    if (mode.kind === "pickGroep") {
+      const groepen = bordBron.get(mode.board.id)?.bord.groepen ?? [];
+      return only([
+        ...groepen.filter((g) => bevatWoorden(g.name, q)).map((g) => ({ key: `g-${g.id}`, group: "groepen" as const, label: g.name, icon: <Kanban aria-hidden />, run: () => enter({ kind: "item", board: mode.board, groep: g }, mode.title) })),
+        { key: "g-ander", group: "groepen" as const, label: `${t("eenRegel.anderBord")}…`, icon: <Kanban aria-hidden />, run: () => enter({ kind: "pickBoard", title: mode.title, kies: true }) },
+      ]);
+    }
+    if (mode.kind === "plak") {
+      const n = mode.regels.length;
+      const naar = mode.board;
+      return only([
+        ...(naar ? [{ key: "p-items", label: t("palet.plakItems", { n, bord: naar.title }), icon: <SquareCheck aria-hidden />, run: () => { setOpen(false); void maakGeplakt(mode.regels, vandaag, { ...naar, spaceName: "", groep: null, dag: false, persoon: false, favorite: false, updatedAt: "" }); } }] : []),
+        { key: "p-todos", label: t("palet.plakTodos", { n }), icon: <CircleCheckBig aria-hidden />, run: () => { setOpen(false); void maakGeplakt(mode.regels, vandaag); } },
+        { key: "p-een", label: t("eenRegel.plakEen"), icon: <Search aria-hidden />, run: () => enter({ kind: "search" }, mode.regels.join(" ").slice(0, 300)) },
+      ]);
+    }
     if (mode.kind === "pickBoard") {
       // Het bord waar je op staat eerst (BO-10), dan favorieten, dan wat het laatst bijgewerkt is.
       const list = (boards ?? [])
@@ -454,7 +531,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
         label: b.title,
         hint: b.spaceName,
         icon: <Kanban aria-hidden />,
-        run: () => (mode.title ? void addItem(b, mode.title) : enter({ kind: "item", board: b })),
+        run: () => (mode.title && !mode.kies ? addItem(leesItem(mode.title, b.id), b, true) : enter({ kind: "item", board: b }, mode.title)),
       })));
     }
 
@@ -469,6 +546,16 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
       ...(q ? zoekCommandos(ctx.hier, q) : ctx.hier).filter((c) => !nieuwOpBord || c.id !== "lijst.nieuw").map((c) => commandoItem(c, "hier")),
       ...(nieuwOpBord && bevatWoorden(nieuwOpBord.label, q) ? [nieuwOpBord] : []),
     ];
+    // "Nieuw item in Deze week" (BO-10): zonder zoekvraag één regel die de groep vraagt, met "nieuw …" de groepen zelf.
+    const inGroep = board && hierBord && hierBord.groepen.length > 1
+      ? q
+        ? nieuwInGroep(q, hierBord.groepen).map((g): Item => ({ key: `n-${g.id}`, group: "hier", label: t("palet.nieuwInGroep", { groep: g.naam }), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "item", board, groep: { id: g.id, name: g.naam } }) }))
+        : [{ key: "n-groep", group: "hier" as const, label: t("palet.nieuwInGroep", { groep: "…" }).replace(" …", "…"), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickGroep", board, title: "" }) }]
+      : [];
+    // Het open item of wat je aanvinkte: "status klaar" in één keer, of eerst de actie en dan de keuze.
+    const actie = doel && q ? leesActie(q, kanSoorten(doel)) : null;
+    const gericht = doel && actie ? actieKeuzes(doel, actie.soort, actie.rest, vandaag, personen).slice(0, 6).map((k) => actieItem(k, actie.soort, "doel")) : [];
+    const opDoel = gericht.length ? gericht : doel ? actieRegels(q ? (q.length > 1 ? passendeSoorten(doel, q) : []) : kanSoorten(doel)) : [];
     // De rest van het register, zonder wat al bij "Op dit scherm" staat.
     const rest = metLabs(paletCommandos(undefined, beheerder), labs).filter((c) => !hierIds.has(c.id));
     const recentItems = recent.map((b) => ({ group: "recent" as const, key: `r-${b.id}`, label: b.title || "Naamloos", icon: <Kanban aria-hidden />, href: `/p/${b.id}` }));
@@ -482,8 +569,11 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
       ];
       return {
         items: [
-          ...recentItems,
+          // Eerst de context (NAV-4), dan recente borden.
+          ...opDoel,
           ...hier,
+          ...inGroep,
+          ...recentItems,
           ...rest.filter((c) => c.groep === "ga").map((c) => commandoItem(c, "goto")),
           ...make,
           ...rest.filter((c) => c.groep === "maak").map((c) => commandoItem(c, "make")),
@@ -496,26 +586,43 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
 
     // Met een zoekvraag: dit scherm, dan de treffers (een bekend bord meteen, NAV-5), dan de acties, dan zoeken en maken.
     const todo = leesTodo(q);
+    const hierItem = board ? leesItem(q, board.id) : null;
+    // Collega's (NAV-3): hun items op dit bord, of met Eén regel een item voor hen.
+    const mensen = q.length < 2 ? [] : (hierBord?.personen ?? (eenRegel ? er.bron?.personen : null) ?? [])
+      .filter((p) => bevatWoorden(p.name, q)).slice(0, 3)
+      .map((p): Item => ({
+        key: `m-${p.id}`, group: "results", label: p.name, type: t("palet.soort.persoon"), icon: <UserRound aria-hidden />,
+        hint: hierBord?.toonPersoon ? t("palet.persoonHint") : t("eenRegel.voorCollega"),
+        run: () => {
+          if (hierBord?.toonPersoon) { setOpen(false); return hierBord.toonPersoon(p.id); }
+          const tekst = `@${p.name} `;
+          setQuery(tekst);
+          invoer.typ(tekst);
+          setActive(0);
+        },
+      }));
     const commands = zoekCommandos(rest, q).map((c) => commandoItem(c, "goto"));
     const all: Item | null = q.length >= 2 ? { key: "c-alles", group: "goto", label: t("palet.alleResultaten", { q }), icon: <Search aria-hidden />, href: `/zoeken?q=${encodeURIComponent(q)}` } : null;
     const make: Item[] = [
-      ...(board ? [{ key: "a-item-hier", label: t("palet.itemMaken", { titel: q, bord: board.title }), icon: <SquareCheck aria-hidden />, run: () => void addItem({ id: board.id, title: board.title }, q) }] : []),
+      ...(board ? [{ key: "a-item-hier", label: t("palet.itemMaken", { titel: hierItem!.titel || q, bord: board.title }), icon: <SquareCheck aria-hidden />, hint: todoHint(hierItem!), run: () => addItem(hierItem!, board, true) }] : []),
       { key: "a-todo", label: t("palet.todoMaken", { titel: todo.titel }), hint: todoHint(todo), icon: <CircleCheckBig aria-hidden />, run: () => addTodo(todo) },
       { key: "a-note", label: t("palet.notitieMaken", { titel: q }), icon: <StickyNote aria-hidden />, run: () => void addNote(q) },
       { key: "a-item", label: t("palet.itemOpMet", { titel: q }), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: q }) },
     ].map((a) => ({ ...a, group: "make" as const }));
-    const found = hits.map((h) => ({ ...h, group: "results" as const }));
+    const isNaam = q.length > 2 && mensen.some((m) => m.label.toLowerCase().startsWith(ql));
+    const treffers = hits.map((h) => ({ ...h, group: "results" as const }));
+    const found = isNaam ? [...mensen, ...treffers] : [...treffers, ...mensen];
     // Eén regel (Labs): past er niets bij wat je typte en is het een hele zin of staat er een dag in, dan maakt Enter er
     // een to-do van in plaats van een zoekopdracht.
-    if (eenRegel && !hier.length && !found.length && !commands.length && (todo.stukken.length > 0 || q.split(/\s+/).length >= 3))
+    if (eenRegel && !opDoel.length && !inGroep.length && !hier.length && !found.length && !commands.length && (todo.stukken.length > 0 || q.split(/\s+/).length >= 3))
       return { items: [...make, ...(all ? [all] : [])], statusAt: -1, commandHits: 1 };
     return {
-      items: [...hier, ...found, ...commands, ...(all ? [all] : []), ...make],
-      statusAt: hier.length,
-      commandHits: hier.length + commands.length,
+      items: [...opDoel, ...hier, ...inGroep, ...found, ...commands, ...(all ? [all] : []), ...make],
+      statusAt: opDoel.length + hier.length + inGroep.length,
+      commandHits: opDoel.length + hier.length + inGroep.length + mensen.length + commands.length,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- de acties lezen de laatste stand bij het kiezen
-  }, [hits, query, mode, boards, recent, ctx, board, invoer.weg, labs, beheerder, er.open, er.klaar, er.wat?.zin, er.lijst.map((k) => k.id + (k.hint ?? "")).join(), er.voorstel.length]);
+  }, [hits, query, mode, boards, recent, ctx, board, invoer.weg, bordBron, personen, labs, beheerder, er.open, er.klaar, er.wat?.zin, er.lijst.map((k) => k.id + (k.hint ?? "")).join(), er.voorstel.length]);
 
   // Komen er treffers van de server bij, dan blijft dezelfde regel gekozen en niet hetzelfde regelnummer (NAV-6).
   // Alleen binnen één keer openen: een nieuwe context (ander scherm) begint weer bovenaan.
@@ -554,11 +661,15 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
           ? t("palet.bordPlaceholder")
           : mode.kind === "item"
             ? t("palet.itemPlaceholder", { bord: mode.board.title })
-            : t("palet.placeholder");
+            : mode.kind === "actie"
+              ? t("palet.actie.zoek")
+              : mode.kind === "pickGroep"
+                ? t("palet.kiesGroep", { bord: mode.board.title })
+                : t("palet.placeholder");
   const modeLabel =
-    mode.kind === "todo" ? t("palet.nieuweTodo") : mode.kind === "note" ? t("palet.nieuweNotitie") : mode.kind === "pickBoard" ? t("palet.nieuwItem") : mode.kind === "item" ? mode.board.title : null;
+    mode.kind === "todo" ? t("palet.nieuweTodo") : mode.kind === "note" ? t("palet.nieuweNotitie") : mode.kind === "pickBoard" ? t("palet.nieuwItem") : mode.kind === "item" ? [mode.board.title, mode.groep?.name ?? itemBron?.bord.groep].filter(Boolean).join(" › ") : mode.kind === "actie" ? (doel ? actieLabel(doel, mode.soort).replace(/…$/, "") : null) : mode.kind === "pickGroep" ? mode.board.title : mode.kind === "plak" ? t("palet.maken") : null;
   const heading = (g: Item["group"]) =>
-    g === "regelBord" ? t("eenRegel.borden") : g === "regelPersoon" ? t("eenRegel.collegas") : g === "regelWelk" || g === "regelFout" || g === "regelZin" ? er.wat?.zin : g === "recent" ? t("palet.recenteBorden") : g === "hier" ? t("palet.hier") : g === "results" ? t("palet.resultaten") : g === "make" ? t("palet.maken") : g === "boards" ? t("palet.kiesBord") : g === "goto" ? t("palet.gaNaar") : g === "hulp" ? t("commando.groep.hulp") : null;
+    g === "doel" ? (doel?.titel ?? t("palet.actie.gekozen", { n: doel?.n ?? 0 })) : g === "groepen" ? t("eenRegel.kiesGroep") : g === "regelBord" ? t("eenRegel.borden") : g === "regelPersoon" ? t("eenRegel.collegas") : g === "regelWelk" || g === "regelFout" || g === "regelZin" ? er.wat?.zin : g === "recent" ? t("palet.recenteBorden") : g === "hier" ? t("palet.hier") : g === "results" ? t("palet.resultaten") : g === "make" ? t("palet.maken") : g === "boards" ? t("palet.kiesBord") : g === "goto" ? t("palet.gaNaar") : g === "hulp" ? t("commando.groep.hulp") : null;
   // Op de plek van de resultaten: eerst "Zoeken…" (geen valse lege staat), pas na het zoeken "Niets gevonden." (NAV-6),
   // en dat niet als er wel een scherm of actie bij past (NAV-3).
   const status =
@@ -572,7 +683,9 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
           <Search aria-hidden />
           {modeLabel && (
             <span className="palette-mode">
-              {modeLabel}
+              {mode.kind === "item"
+                ? <button type="button" className="palette-mode-plek" title={t("palet.kiesPlek")} onClick={() => enter({ kind: "pickGroep", board: mode.board, title: query })}>{modeLabel}</button>
+                : modeLabel}
               <button type="button" aria-label={t("palet.terug")} onClick={() => enter({ kind: "search" })}>
                 <X aria-hidden />
               </button>
@@ -582,11 +695,20 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
             ref={inputRef}
             value={query}
             onChange={(e) => {
+              // Typ je verder na het plakken, dan zoek je weer gewoon.
+              if (mode.kind === "plak") setMode({ kind: "search" });
               setQuery(e.target.value);
               invoer.typ(e.target.value);
               setActive(0);
             }}
             {...(eenRegel ? er.volg : {})}
+            onPaste={(e) => {
+              const p = mode.kind === "search" || mode.kind === "todo" || mode.kind === "item" ? plakRegels(e.clipboardData.getData("text/plain")) : null;
+              if (!p) return;
+              e.preventDefault();
+              const naar = mode.kind === "item" ? mode.board : mode.kind === "search" ? board : undefined;
+              enter({ kind: "plak", regels: p.regels.slice(0, MAX_PLAK), board: naar && { id: naar.id, title: naar.title } });
+            }}
             placeholder={placeholder}
             aria-label={placeholder}
             role="combobox"
@@ -596,7 +718,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
             onKeyDown={(e) => {
               if (e.key === "Escape") setOpen(false);
               else if (e.key === "Tab" && er.open && !e.shiftKey && (mode.kind === "todo" || mode.kind === "search")) { e.preventDefault(); go(items[active]); }
-              else if ((mode.kind === "todo" || (mode.kind === "search" && isEenRegel(invoer.regel))) && query && e.currentTarget.selectionStart !== 0 && invoer.backspace(e)) return;
+              else if ((mode.kind === "todo" || mode.kind === "item" || (mode.kind === "search" && isEenRegel(invoer.regel))) && query && e.currentTarget.selectionStart !== 0 && invoer.backspace(e)) return;
               else if (e.key === "Backspace" && !query && mode.kind !== "search") { e.preventDefault(); enter({ kind: "search" }); }
               else if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, items.length - 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
@@ -634,6 +756,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
             </Fragment>
           ))}
           {statusAt >= items.length && status}
+          {mode.kind === "actie" && items.length === 0 && <li className="palette-empty" role="presentation">{t("palet.actie.geenKeuze")}</li>}
           {mode.kind === "pickBoard" && boards && items.length === 0 && <li className="palette-empty" role="presentation">{t("palet.geenBorden")}</li>}
           {eenRegel && mode.kind === "search" && isEenRegel(er.regel) && !(er.open && !er.klaar) && <li className="palette-empty palette-help" role="presentation">
             <span className="is-weg">{t("palet.todoUitleg")}</span>
@@ -647,7 +770,12 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
             {invoer.regel.stukken.length > 0 && <span className="palette-chips"><Chips invoer={invoer} vandaag={vandaag} naKlik={() => inputRef.current?.focus()} /></span>}
             <ChipsGelezen invoer={invoer} vandaag={vandaag} />
           </li>}
-          {mode.kind !== "search" && mode.kind !== "pickBoard" && <li className="palette-empty palette-help" role="presentation">{t("palet.terugUitleg")}</li>}
+          {mode.kind === "item" && invoer.regel.stukken.length > 0 && <li className="palette-empty palette-help" role="presentation">
+            <span className="is-weg">{t("palet.todoUitleg")}</span>
+            <span className="palette-chips"><Chips invoer={invoer} vandaag={vandaag} naKlik={() => inputRef.current?.focus()} /></span>
+            <ChipsGelezen invoer={invoer} vandaag={vandaag} />
+          </li>}
+          {mode.kind !== "search" && mode.kind !== "pickBoard" && mode.kind !== "pickGroep" && mode.kind !== "plak" && <li className="palette-empty palette-help" role="presentation">{t(mode.kind === "actie" ? "palet.actie.uitleg" : "palet.terugUitleg")}</li>}
         </ul>
       </div>
     </div>

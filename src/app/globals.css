@@ -1070,6 +1070,8 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 .palette-status { flex: none; font-size: 11.5px; }
 .palette-mode { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 2px 4px 2px 9px; border-radius: 999px; background: var(--accent); color: var(--accent-foreground); font-size: 12.5px; font-weight: 500; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .palette-mode button { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.palette-mode .palette-mode-plek { display: block; width: auto; height: auto; padding: 0; border-radius: 4px; font: inherit; overflow: hidden; text-overflow: ellipsis; }
+.palette-mode .palette-mode-plek:hover { background: none; text-decoration: underline; text-underline-offset: 2px; }
 .palette-mode button:hover { background: color-mix(in oklch, var(--accent-foreground) 12%, transparent); }
 .palette-mode svg { width: 12px; height: 12px; }
 .palette-help { font-size: 12.5px; }
@@ -1202,7 +1204,8 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 .move-list[aria-busy="true"] { opacity: .6; pointer-events: none; }
 
 /* Korte melding onderin (Toast.tsx) */
-.toast-region { position: fixed; z-index: 1100; left: 50%; bottom: 24px; translate: -50% 0; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
+/* Boven Ctrl+K: daar blijft het veld open na het maken, met Openen en Ongedaan maken in de melding. */
+.toast-region { position: fixed; z-index: 1300; left: 50%; bottom: 24px; translate: -50% 0; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
 .toast {
   pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 10px;
   background: var(--foreground); color: var(--background); font-size: 14px; box-shadow: var(--popover-shadow);
@@ -4446,6 +4449,16 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .er-knop { gap: 4px; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 500; line-height: 1; }
 .er-knop svg { width: 12px; height: 12px; margin: 0; }
 .er-knop:hover { color: var(--foreground); }
+.er-knop.c-orange:hover { color: inherit; }
+/* De plek van het scherm: een grijze chip met een kruisje. */
+.er-plek { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding-right: 3px; font-size: 12.5px; }
+.er-plek svg { width: 12px; height: 12px; margin: 0; flex: none; }
+.er-plek-naam { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.er-plek button { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.er-plek button:hover { background: color-mix(in oklch, currentColor 14%, transparent); }
+.hb-capture-bestand:focus-within { outline: 2px solid var(--ring); outline-offset: 1px; }
+.hb-capture-concept { margin: 0; font-size: 13px; }
+.hb-capture-concept .link-btn { text-decoration: underline; text-underline-offset: 2px; }
 @media (pointer: coarse) { .er-knop { min-height: 32px; } .er-lijst .palette-item { min-height: 44px; } }
 
 /* Slim verwijzen (Labs): de kaart bij een verwijzing en "Hier genoemd" */

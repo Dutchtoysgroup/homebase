@@ -190,14 +190,14 @@ export function useInvoerveld({ plek, opties, onSubmit, inputRef, mag, onToets }
 const ICOON: Record<Soort, typeof Clock> = { dag: CalendarClock, tijd: Clock, herhaling: Repeat, prioriteit: Flag, label: Tag, persoon: UserRound, bord: Kanban };
 
 /** De chips zelf; elk een knop die er weer tekst van maakt. */
-export function Chips({ invoer, vandaag, naKlik }: { invoer: Invoer; vandaag: string; naKlik?: () => void }) {
+export function Chips({ invoer, vandaag, naKlik, fout }: { invoer: Invoer; vandaag: string; naKlik?: () => void; /** Personen die er niet bij kunnen: hun chip is oranje. */ fout?: string[] }) {
   return (
     <>
       {invoer.regel.stukken.map((s) => {
         const Icoon = ICOON[s.soort];
         const tekst = chipTekst(s, vandaag);
         return (
-          <button key={`${s.soort}-${s.begin}`} type="button" className="chip c-blue invoer-chip" title={t("chips.weerTekst")} aria-label={t("chips.weerTekstVan", { wat: tekst })}
+          <button key={`${s.soort}-${s.begin}`} type="button" className={`chip ${s.soort === "persoon" && s.id && fout?.includes(s.id) ? "c-orange" : "c-blue"} invoer-chip`} title={t("chips.weerTekst")} aria-label={t("chips.weerTekstVan", { wat: tekst })}
             // De cursor blijft in het veld; op een bord zou het verlaten van het veld het item al toevoegen.
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {

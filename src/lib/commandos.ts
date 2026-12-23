@@ -49,7 +49,7 @@ export interface Commando {
 
 export const COMMANDOS: readonly Commando[] = [
   // --- Ga naar ------------------------------------------------------------------------------------------------------
-  { id: "ga.mijn-werk", label: "commando.ga.mijnWerk", toetsen: ["g m"], scopes: ["overal"], groep: "ga", href: "/mijn-werk", palet: true, desktop: { accelerator: "CmdOrCtrl+Shift+H" }, tool: null, kern: true, synoniemen: ["taken", "vandaag", "werkplek"] },
+  { id: "ga.mijn-werk", label: "commando.ga.mijnWerk", toetsen: ["g m"], scopes: ["overal"], groep: "ga", href: "/mijn-werk", palet: true, desktop: { accelerator: "CmdOrCtrl+Shift+H" }, tool: null, kern: true, synoniemen: ["taken", "vandaag", "werkplek", "my work"] },
   { id: "ga.inbox", label: "commando.ga.inbox", toetsen: ["g i"], scopes: ["overal"], groep: "ga", href: "/inbox", palet: true, desktop: {}, tool: null, synoniemen: ["meldingen", "notificaties"] },
   { id: "ga.notities", label: "commando.ga.notities", toetsen: ["g n"], scopes: ["overal"], groep: "ga", href: "/notities", lab: { flag: "alleen-notities", label: "notities2.commando.notities" }, palet: true, desktop: { accelerator: "CmdOrCtrl+Shift+T" }, tool: null, synoniemen: ["to-do", "todo", "taken"] },
   { id: "ga.borden", label: "commando.ga.borden", toetsen: ["g b"], scopes: ["overal"], groep: "ga", href: "/borden", palet: true, desktop: {}, tool: null, synoniemen: ["boards", "projecten"] },
