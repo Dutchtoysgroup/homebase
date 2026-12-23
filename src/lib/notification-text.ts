@@ -110,7 +110,7 @@ export function notificationText(n: NotificationItem): { title: string; body: st
       return { title: `${who} deelde een pagina met je`, body: level ? `${page} (${level})` : page };
     }
     case "space":
-      return { title: `${who} voegde je toe aan een ruimte`, body: n.spaceName ?? "Ruimte zonder naam" };
+      return { title: `${who} voegde je toe aan een team`, body: n.spaceName ?? "Team zonder naam" };
     case "assigned":
       return { title: `${who} zette je ergens bij`, body: page };
     case "automation":
@@ -146,7 +146,7 @@ export function notificationLine(n: NotificationItem): string {
       return lijst ? t("lijstDelen.melding", { wie: who, lijst: lijst.naam }) : `${who} deelde ${page} met je`;
     }
     case "space":
-      return `${who} voegde je toe aan ${n.spaceName ?? "een ruimte"}`;
+      return `${who} voegde je toe aan ${n.spaceName ?? "een team"}`;
     case "assigned":
       return `${who} zette je bij ${page}`;
     case "automation":

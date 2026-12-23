@@ -23,7 +23,7 @@ async function log(actor: CurrentUser, action: string, extra: Partial<typeof aud
 
 function cleanName(name: string) {
   const clean = name.trim().slice(0, 80);
-  if (!clean) throw new AccessError("Geef de ruimte een naam.");
+  if (!clean) throw new AccessError("Geef het team een naam.");
   return clean;
 }
 
@@ -45,7 +45,7 @@ export async function createSharedSpace(actor: CurrentUser, name: string) {
 export async function getSharedSpace(actor: CurrentUser, spaceId: string) {
   const access = await getSpaceAccess(actor, spaceId);
   if (access.space.kind !== "team") throw new AccessError("Dit is geen team.");
-  if (!can.read(access.level)) throw new AccessError("Je bent geen lid van deze ruimte.");
+  if (!can.read(access.level)) throw new AccessError("Je bent geen lid van dit team.");
   const members = await db
     .select({ id: users.id, name: users.name, email: users.email, level: spaceMembers.level, role: spaceMembers.role })
     .from(spaceMembers)
@@ -59,7 +59,7 @@ export async function getSharedSpace(actor: CurrentUser, spaceId: string) {
 async function requireManager(actor: CurrentUser, spaceId: string) {
   const access = await getSpaceAccess(actor, spaceId);
   if (access.space.kind !== "team") throw new AccessError("Dit is geen team.");
-  if (!can.manage(access.level)) throw new AccessError("Alleen leden met volledige toegang mogen de ruimte beheren.");
+  if (!can.manage(access.level)) throw new AccessError("Alleen leden met volledige toegang mogen het team beheren.");
   return access;
 }
 
@@ -106,7 +106,7 @@ export async function trashSharedSpace(actor: CurrentUser, spaceId: string) {
 export async function restoreSharedSpace(actor: CurrentUser, spaceId: string) {
   const space = await db.query.spaces.findFirst({ where: eq(spaces.id, spaceId) });
   if (space?.kind !== "team") throw new AccessError("Dit is geen team.");
-  if (!(await mayManageTeamSpace(actor, spaceId))) throw new AccessError("Alleen leden met volledige toegang mogen de ruimte terugzetten.");
+  if (!(await mayManageTeamSpace(actor, spaceId))) throw new AccessError("Alleen leden met volledige toegang mogen het team terugzetten.");
   const at = space.deletedAt;
   if (!at) return;
   await db.transaction(async (tx) => {
