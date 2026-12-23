@@ -112,7 +112,8 @@ export function Tour({ start }: { start: boolean }) {
   useEffect(() => {
     if (step === null) return;
     bewaarStap(step);
-    primary.current?.focus({ preventScroll: true });
+    // Staat de cursor al ergens in een veld (Mijn werk van een nieuwe collega), dan blijft hij daar.
+    if (!isTextField(document.activeElement)) primary.current?.focus({ preventScroll: true });
   }, [step]);
 
   const finish = useCallback(() => {
