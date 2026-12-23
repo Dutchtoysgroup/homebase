@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Fragment, memo, useContext, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { Archive, ArrowUp, ArrowDown, Check, ChevronDown, ChevronRight, GripVertical, Lock, MoreHorizontal, Pencil, ShieldCheck, Trash2, Zap } from "lucide-react";
-import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Row, type Sort } from "@/lib/db-model";
+import { COLORS, COLOR_LABELS, statusGroupOf, type DbSchema, type Option, type Property, type Props, type Row, type Sort } from "@/lib/db-model";
 import { type People } from "@/components/database/cells";
 import { CommentCount } from "@/components/database/CommentCount";
 import { ItemLink } from "@/components/ItemPanel";
@@ -27,6 +27,7 @@ import { PrivateCells, PrivateCols, PrivateContext, PrivateHeaders, PRIVATE_WIDT
 import { KIES_ITEM, useGrid } from "./grid";
 import { AddItemInput, type SimilarItem } from "./AddItemInput";
 import { benoemd, isTeBenoemen, type Toevoegen } from "./nieuw-item";
+import { NieuweNaam } from "./NieuweNaam";
 import { waardenUit } from "@/lib/bord-invoer";
 import type { Regel } from "@/lib/invoer-model";
 import { rasterLijnen } from "@/lib/raster-lijnen";
@@ -323,6 +324,7 @@ export const Group = memo(function Group({
   // hebben (acties, de raster-eigenschappen), halen ze via deze ref op: die is bij elke keer tekenen bijgewerkt.
   const h = useRef<RowHandlers>(null!);
   h.current = {
+    toevoegen,
     api,
     cellProps: grid.cellProps,
     roCols,
@@ -655,11 +657,34 @@ function ItemNameHeader({ api, schema, editable }: { api: DatabaseApi; schema: D
   );
 }
 
-export function ItemTitle({ row, editable, onRename }: { row: Row; editable: boolean; onRename: (t: string, undo?: UndoTarget) => void }) {
+export function ItemTitle({ row, editable, onRename, leest }: {
+  row: Row;
+  editable: boolean;
+  onRename: (t: string, undo?: UndoTarget, props?: Props) => void;
+  /** Wat de eerste naam van een nieuw item mag invullen (een dag, @naam). */
+  leest?: Toevoegen;
+}) {
   // Net gemaakt met "+ Nieuw item" (besluit 28): meteen in bewerkstand, met de naam geselecteerd om overheen te typen.
   const key = stableKey(row.id);
   const [nieuw, setNieuw] = useState(() => editable && isTeBenoemen(key));
   const [editing, setEditing] = useState(nieuw);
+  if (editing && nieuw && leest) {
+    return (
+      <NieuweNaam
+        naam={row.title}
+        leest={leest}
+        onKlaar={(uit) => {
+          setEditing(false);
+          setNieuw(false);
+          // Naam, dag en persoon horen bij dezelfde stap als het maken.
+          const stap = benoemd(key);
+          if (uit) void Promise.resolve(uit).then(({ titel, props }) => onRename(titel, stap, props));
+        }}
+        // Verder met het toetsenbord: de celfocus op de naam van het nieuwe item.
+        onToets={() => window.dispatchEvent(new CustomEvent(KIES_ITEM, { detail: { rowId: row.id } }))}
+      />
+    );
+  }
   if (editing) {
     return (
       <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
@@ -741,6 +766,7 @@ function ItemMenu({ row, groups, editable, buttons, onButton, onMove, onArchive,
 const INTO = "in:";
 
 interface RowHandlers {
+  toevoegen: Toevoegen;
   api: DatabaseApi;
   cellProps: ReturnType<typeof useGrid>["cellProps"];
   roCols: Set<string>;
@@ -853,7 +879,7 @@ const ItemRow = memo(
         <td {...cellProps(lijn, 0, "mb-title")}>
           <div className="mb-title-wrap">
             <SubitemToggle count={subCount} open={expanded} canAdd={editable} onClick={() => h.current.onExpand(row.id)} />
-            <ItemTitle row={row} editable={editable} onRename={(title, undo) => void h.current.api.updateRow(row.id, { title }, { undo })} />
+            <ItemTitle row={row} editable={editable} leest={h.current.toevoegen} onRename={(title, undo, props) => void h.current.api.updateRow(row.id, { title, ...(props && Object.keys(props).length ? { props } : {}) }, { undo })} />
           </div>
           <ItemMenu
             row={row}

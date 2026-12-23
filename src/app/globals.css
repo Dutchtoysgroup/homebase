@@ -1847,7 +1847,7 @@ a.menu-item { text-decoration: none; }
 .mb-table .mb-sub-row:hover .mb-sub-grip { opacity: .7; }
 .mb-sub-grip { flex: none; margin-left: -6px; margin-right: 2px; }
 .mb-title-wrap { padding-right: 28px; display: flex; align-items: center; min-width: 0; }
-.mb-title-wrap > .mb-title-inner, .mb-title-wrap > input { flex: 1; min-width: 0; }
+.mb-title-wrap > .mb-title-inner, .mb-title-wrap > .mb-add-wrap, .mb-title-wrap > input { flex: 1; min-width: 0; }
 
 /* Knoppen onder een lege pagina: weg zodra er tekst in de editor staat (de server laat ze dan ook weg). */
 .page:has(.bn-editor):not(:has([data-is-only-empty-block])) .page-add { display: none; }
