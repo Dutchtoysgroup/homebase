@@ -470,6 +470,7 @@ function RijMenu({
             }}
           >
             <SnelRij
+              rol="menuitem"
               mijnDag={{ uit: !kanMijnDag, titel: metToets(t("inboxNul.mijnDag"), "mijnDag"), run: doe(() => acties.mijnDag(r), true) }}
               morgen={doe(() => acties.snelLater(r, "morgen"))}
               volgendeWeek={doe(() => acties.snelLater(r, "volgendeWeek"))}
