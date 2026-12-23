@@ -1815,10 +1815,11 @@ export async function getUnreadNotificationCount() {
   return unreadCount(user);
 }
 
-export async function markNotificationsRead(ids?: string[]) {
+/** Geeft terug welke meldingen hierdoor gelezen werden (voor Ongedaan maken van Alles gelezen). */
+export async function markNotificationsRead(ids?: string[]): Promise<string[]> {
   const user = await requireUser();
   const { markRead } = await import("@/lib/notifications");
-  await markRead(user, ids ? z.array(id).max(100).parse(ids) : undefined);
+  return markRead(user, ids ? z.array(id).max(100).parse(ids) : undefined);
 }
 
 /** De inbox (4.5): een tabblad, eventueel alleen ongelezen, en verder bladeren met before. */
