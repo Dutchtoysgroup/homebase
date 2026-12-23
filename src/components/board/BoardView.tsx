@@ -588,7 +588,17 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
    * op een pagina laat de toetsen aan de pagina. N maakt een nieuw item, zoals "+ Nieuw item"; op een gekozen cel
    * gaat typen om te bewerken voor, dus daar werkt N na Esc of via Ctrl+K.
    */
+  const bordRef = useRef<HTMLDivElement>(null);
   useToetsScope("bord", Boolean(header));
+  // J brengt je zonder muis in het raster, op de cel waar je het laatst was (M2). Daarna zijn het de pijltjes; staat de
+  // focus al in een cel of een venster, dan is J gewoon een letter.
+  useToetsScope("lijst", Boolean(header));
+  useCommando("lijst.volgende", (e) => {
+    if (e?.key.toLowerCase() !== "j" || document.activeElement?.closest("table, .item-panel, [role=dialog]")) return false;
+    const cel = bordRef.current?.querySelector<HTMLElement>('td[data-r][tabindex="0"]');
+    cel?.focus();
+    return Boolean(cel);
+  }, { enabled: Boolean(header) });
   const nieuwMetToets = useRef<() => boolean>(() => false);
   useCommando("lijst.nieuw", () => nieuwMetToets.current(), { enabled: Boolean(header && data?.canEdit) });
 
@@ -646,7 +656,6 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
   };
 
   // Op een telefoon opent lang drukken het menu van een item (besluit 32).
-  const bordRef = useRef<HTMLDivElement>(null);
   useLangDrukken(bordRef, ".mb-title", ".mb-item-menu");
 
   return (

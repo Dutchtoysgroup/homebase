@@ -80,7 +80,17 @@ export function Popover({
     if (!p || p.contains(document.activeElement)) return;
     const gekozen = [...p.querySelectorAll<HTMLElement>('[aria-selected="true"][role="option"], [aria-pressed="true"], [role="menuitemradio"][aria-checked="true"]')].find(zichtbaar);
     const eerste = [...p.querySelectorAll<HTMLElement>(FOCUSBAAR)].find(zichtbaar);
-    (gekozen ?? eerste)?.focus({ preventScroll: true });
+    if (gekozen ?? eerste) return (gekozen ?? eerste)!.focus({ preventScroll: true });
+    // De inhoud wordt nog opgehaald (Delen): de focus alvast in het venster, en op het eerste veld zodra dat er is.
+    p.focus({ preventScroll: true });
+    const kijk = new MutationObserver(() => {
+      if (!p.isConnected || document.activeElement !== p) return kijk.disconnect();
+      const el = [...p.querySelectorAll<HTMLElement>(FOCUSBAAR)].find(zichtbaar);
+      if (!el) return;
+      kijk.disconnect();
+      el.focus({ preventScroll: true });
+    });
+    kijk.observe(p, { childList: true, subtree: true });
   };
 
   /** ↑ en ↓ (en Home, End) tussen de regels van het venster, als de focus op een regel staat. */
@@ -194,6 +204,7 @@ export function Popover({
           <div
             ref={panel}
             role="dialog"
+            tabIndex={-1}
             aria-label={label}
             className={"popover " + className}
             style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width }}

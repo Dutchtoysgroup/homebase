@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { Archive, ArrowRightLeft, BookOpen, CalendarClock, CircleCheckBig, Clock, CornerDownLeft, Download, FileText, Hourglass, Keyboard, LogOut, TreePalm, Reply, Search, SlidersHorizontal, Sun, Timer, Trash2, Undo2, UserRound, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
-import { boardsForNewItem, bordInvoerAction, deleteDatabaseRow, logout, maakRegelItemAction, quickAddMyWork, quickAddNoteAction, quickSearch, undoQuickAddMyWork } from "@/app/actions";
+import { boardsForNewItem, bordInvoerAction, createPageAction, deleteDatabaseRow, logout, maakRegelItemAction, quickAddMyWork, quickAddNoteAction, quickSearch, undoQuickAddMyWork } from "@/app/actions";
 import { closeItem, openItem } from "./ItemPanel";
 import { showToast } from "@/components/Toast";
 import { useLabs } from "@/components/Labs";
@@ -422,6 +422,12 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
     });
   };
 
+  /** Een lege privépagina, met de cursor in de titel. Verplaatsen of delen doe je daar, via het menu van de pagina. */
+  const nieuwePagina = () => {
+    setOpen(false);
+    createPageAction({}).then((p) => router.push(`/p/${p.id}`), () => showToast(t("palet.paginaFout"), { error: true }));
+  };
+
   /** Een actie uit het register: dicht, en dan uitvoeren zoals de toets het zou doen. */
   const runCommando = (id: string) => {
     setOpen(false);
@@ -564,6 +570,7 @@ export function CommandPalette({ known = [], beheerder = false }: { known?: Know
     const standen: (Item & { zoek: string })[] = [
         { key: "a-todo", group: "make", label: t("palet.nieuweTodo"), icon: <CircleCheckBig aria-hidden />, run: () => enter({ kind: "todo" }), zoek: "todo to do taak task" },
         { key: "a-note", group: "make", label: t("palet.nieuweNotitie"), icon: <StickyNote aria-hidden />, run: () => enter({ kind: "note" }), zoek: "note aantekening" },
+      { key: "a-page", group: "make", label: t("palet.nieuwePagina"), icon: <FileText aria-hidden />, run: nieuwePagina, zoek: "nieuwe page document" },
         { key: "a-item", group: "make", label: t("palet.nieuwItem"), icon: <SquareCheck aria-hidden />, run: () => enter({ kind: "pickBoard", title: "" }), zoek: "pulse new item toevoegen" },
     ];
     if (!q) {

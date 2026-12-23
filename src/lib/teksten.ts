@@ -564,6 +564,8 @@ const nl = {
   "palet.soort.todo": "To-do",
   "palet.soort.note": "Notitie",
   "palet.nieuweTodo": "Nieuwe to-do",
+  "palet.nieuwePagina": "Nieuwe privépagina",
+  "palet.paginaFout": "De pagina is niet gemaakt. Probeer het nog een keer.",
   "palet.nieuweNotitie": "Nieuwe notitie",
   "palet.nieuwItem": "Nieuw item op…",
   "palet.todoMaken": "To-do maken: {titel}",

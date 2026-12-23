@@ -64,7 +64,8 @@ export async function acceptPrivacy() {
 export async function createPageAction(target: { spaceId?: string | null; parentId?: string | null }) {
   const user = await requireUser();
   const parentId = target.parentId ? id.parse(target.parentId) : null;
-  const spaceId = target.spaceId ? id.parse(target.spaceId) : undefined;
+  // Zonder plek (Ctrl+K, Nieuwe pagina): in je eigen privé-ruimte.
+  const spaceId = target.spaceId ? id.parse(target.spaceId) : parentId ? undefined : (await access.ensurePrivateSpace(user)).id;
   const page = await access.createPage(user, { parentId, spaceId });
   revalidatePath("/", "layout");
   return { id: page.id };
