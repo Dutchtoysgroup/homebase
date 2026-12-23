@@ -5,8 +5,8 @@ import { AccessError } from "@/lib/access";
 import { requireUser } from "@/lib/session";
 import { vereisAfhandelen, vereisLab } from "@/lib/labs";
 import type { Stapel } from "@/lib/afhandelen";
-import { INBOX_WEERGAVEN, LAB } from "@/lib/inbox-nul-model";
-import type { InboxPagina, InboxTellers, MeldingStand } from "@/lib/inbox-nul";
+import { INBOX_WEERGAVEN, LAB, voegToe } from "@/lib/inbox-nul-model";
+import type { InboxPagina, InboxTellers, MeldingStand, RegelStand } from "@/lib/inbox-nul";
 import type { InboxRegel } from "@/lib/inbox-nul-model";
 
 /**
@@ -50,24 +50,36 @@ export async function afhandelStapelAction(): Promise<InboxResultaat<Stapel>> {
   });
 }
 
-/** Eén bladzijde regels van een weergave (Te doen, Later, Afgehandeld, Vermeldingen, Toegewezen, Bewaard). */
-export async function haalInboxAction(weergave: string, vanaf = 0, zoek = ""): Promise<InboxResultaat<InboxPagina>> {
+/**
+ * Eén bladzijde regels van een weergave (Te doen, Later, Afgehandeld, Vermeldingen, Toegewezen, Bewaard). Met `aantal`
+ * zoveel regels als er al stonden (stil verversen na "Meer laden"), in stukken van honderd.
+ */
+export async function haalInboxAction(weergave: string, vanaf = 0, zoek = "", aantal?: number): Promise<InboxResultaat<InboxPagina>> {
   return veilig(async () => {
     const user = await tester();
-    const w = z.enum(INBOX_WEERGAVEN).parse(weergave);
-    return (await lib()).haalInbox(user, { weergave: w, vanaf: z.number().int().min(0).max(10_000).parse(vanaf), zoek: z.string().max(200).parse(zoek) });
+    const l = await lib();
+    const basis = { weergave: z.enum(INBOX_WEERGAVEN).parse(weergave), zoek: z.string().max(200).parse(zoek) };
+    const begin = z.number().int().min(0).max(10_000).parse(vanaf);
+    const samen = z.number().int().min(1).max(1000).optional().parse(aantal);
+    let p = await l.haalInbox(user, { ...basis, vanaf: begin, aantal: samen });
+    for (let gehad = 100; samen && p.meer && gehad < samen; gehad += 100) {
+      const erbij = await l.haalInbox(user, { ...basis, vanaf: begin + gehad, aantal: samen - gehad });
+      p = { ...erbij, regels: voegToe(p.regels, erbij.regels) };
+    }
+    return p;
   });
 }
 
-/** Afhandelen: alle meldingen van dit item (of deze id's, of alles) op gelezen. */
 type Gewijzigd = { standen: MeldingStand[]; tellers: InboxTellers };
 
-export async function handelAfAction(doel: { pageId?: string | null; ids?: string[]; alles?: boolean }): Promise<InboxResultaat<Gewijzigd>> {
+/** Afhandelen: alle meldingen van dit item (of deze id's, of alles in Te doen) op gelezen. `regels`: hoeveel items dat waren. */
+export async function handelAfAction(doel: { pageId?: string | null; ids?: string[]; alles?: boolean }): Promise<InboxResultaat<Gewijzigd & { regels: number }>> {
   return veilig(async () => {
     const user = await testerOfDuim();
     const l = await lib();
     const standen = await l.handelAf(user, l.doelSchema.parse(doel));
-    return { standen, tellers: await l.inboxTellers(user) };
+    const [tellers, regels] = await Promise.all([l.inboxTellers(user), doel.alles ? l.aantalRegels(user, standen.map((s) => s.id)) : 1]);
+    return { standen, tellers, regels };
   });
 }
 
@@ -113,6 +125,14 @@ export async function vernieuwRegelAction(weergave: string, key: string): Promis
   });
 }
 
+/** Antwoorden in de regel: de laatste twee updates, en van een item de status, wie erbij staat en de deadline. */
+export async function regelStandAction(pageId: string): Promise<InboxResultaat<{ stand: RegelStand }>> {
+  return veilig(async () => {
+    const user = await tester();
+    return { stand: await (await lib()).regelStand(user, z.uuid().parse(pageId)) };
+  });
+}
+
 /** "Ik pak het op" (besluit 24): jij in de personenkolom van het item. */
 export async function pakOpAction(pageId: string): Promise<InboxResultaat<{ kolom: string; propId: string; voor: string[]; al: boolean }>> {
   return veilig(async () => {
@@ -126,6 +146,14 @@ export async function zetPersonenTerugAction(pageId: string, propId: string, waa
     const user = await tester();
     await (await lib()).zetPersonenTerug(user, z.uuid().parse(pageId), z.string().min(1).max(100).parse(propId), z.array(z.uuid()).max(100).parse(waarde));
     return {};
+  });
+}
+
+/** M of "Mijn dag" in het menu: op je lijst voor vandaag, of eraf. Zonder `op` wisselt het. */
+export async function mijnDagAction(pageId: string, op?: boolean): Promise<InboxResultaat<{ op: boolean }>> {
+  return veilig(async () => {
+    const user = await tester();
+    return { op: await (await lib()).wisselMijnDag(user, z.uuid().parse(pageId), z.boolean().optional().parse(op)) };
   });
 }
 

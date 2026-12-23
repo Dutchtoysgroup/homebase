@@ -1,14 +1,16 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { getDayPlan } from "@/lib/day-plan";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { createDatabase, createRow, getDatabase } from "@/lib/databases";
+import { createDatabase, createRow, getDatabase, updateRow } from "@/lib/databases";
+import { addComment } from "@/lib/comments";
 import { pages } from "@/db/schema";
 import { listNotifications, notify, unreadCount, unreadPerTab } from "@/lib/notifications";
 import { runNotificationMails } from "@/lib/notification-mail";
 import { zetLab } from "@/lib/labs";
-import { haalInbox, handelAf, herstel, pakOp, zetOpLater, zetPersonenTerug, zetTerugVanLater } from "@/lib/inbox-nul";
+import { haalInbox, handelAf, herstel, pakOp, regelStand, vandaagInMijnWerk, wisselMijnDag, zetOpLater, zetPersonenTerug, zetTerugVanLater } from "@/lib/inbox-nul";
 import { runTool } from "@/lib/api/tools";
 
 /** Inbox naar nul (Labs): afhandelen, later en terugkomen, "Ik pak het op", de API en de flag. */
@@ -138,6 +140,25 @@ describe("later", () => {
     expect((await meldingen(bob, zomer)).every((n) => !n.readAt)).toBe(true);
   });
 
+  it("Alles afhandelen laat Later met rust, telt items (niet meldingen) en is terug te draaien", async () => {
+    current = bob;
+    const acties = await import("@/app/inbox-actions");
+    const tot = over(5 * UUR).toISOString();
+    const eerst = await zetOpLater(bob, { pageId: budget }, { tot, ofEerder: true });
+    const { todo: teDoen, later } = (await haalInbox(bob, { weergave: "todo" })).tellers;
+    expect(later).toBeGreaterThan(0);
+    expect(teDoen).toBeGreaterThan(1);
+    const r = await acties.handelAfAction({ alles: true });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.regels).toBe(teDoen);
+    expect(r.standen.length).toBeGreaterThan(teDoen);
+    expect(r.tellers).toMatchObject({ todo: 0, later });
+    expect((await meldingen(bob, budget)).some((n) => (d(n).later as { tot?: string } | undefined)?.tot === tot)).toBe(true);
+    // En hij komt gewoon terug.
+    expect(await acties.herstelAction(r.standen)).toMatchObject({ ok: true, tellers: { todo: teDoen, later } });
+    await herstel(bob, eerst);
+  });
+
   it("later vanuit Afgehandeld: de nieuwste melding van het item gaat op later; ongedaan maken zet hem terug", async () => {
     expect((await meldingen(bob, budget)).every((n) => n.readAt && !d(n).later)).toBe(true);
     const voor = await zetOpLater(bob, { pageId: budget }, { tot: over(2 * UUR).toISOString(), ofEerder: true });
@@ -154,6 +175,67 @@ describe("later", () => {
   });
 });
 
+describe("ordenen en context", () => {
+  it("een open vraag van een collega staat bovenaan met de deadline erbij; na je antwoord niet meer", async () => {
+    const vraag = (await createRow(ann, board, { title: "Tekst folder" })).id;
+    const schema = (await getDatabase(ann, board)).schema;
+    const { statusDueProperty } = await import("@/lib/notes-model");
+    await updateRow(ann, vraag, { props: { [statusDueProperty(schema)!.id]: { start: "2030-01-10" } } });
+    const c = await addComment(ann, vraag, { body: "Kun jij dit nakijken?" });
+    await notify({ userIds: [bob.id], actor: ann, kind: "comment", pageId: vraag, details: { commentId: c.id, excerpt: "Kun jij dit nakijken?" } });
+    // Daarna komt er nieuws op een ander item: nieuwer, maar geen vraag.
+    await meld([bob], losse);
+    const p = await haalInbox(bob, { weergave: "todo" });
+    const gewoon = p.regels.filter((r) => !r.terug);
+    expect(gewoon[0]).toMatchObject({ pageId: vraag, vraag: true, voorJou: true, deadline: "2030-01-10" });
+    expect(gewoon.find((r) => r.pageId === losse)).toMatchObject({ vraag: false, voorJou: false, deadline: null });
+    // De database en het model sorteren hetzelfde: per één opgehaald is de volgorde gelijk.
+    const los = await Promise.all(p.regels.map((_, i) => haalInbox(bob, { weergave: "todo", vanaf: i, aantal: 1 })));
+    expect(los.map((x) => x.regels[0].key)).toEqual(p.regels.map((r) => r.key));
+    await addComment(bob, vraag, { body: "Ja, doe ik." });
+    await meld([bob], vraag);
+    expect((await haalInbox(bob, { weergave: "todo" })).regels.find((r) => r.pageId === vraag)).toMatchObject({ vraag: false });
+    await handelAf(bob, { pageId: vraag });
+  });
+});
+
+describe("Mijn dag, archiveren en verversen vanuit de Inbox", () => {
+  it("M: alleen wat in Mijn werk staat kan op Mijn dag; nog een keer haalt het eraf; de nul-staat telt mee", async () => {
+    const item = (await createRow(ann, board, { title: "Zonder datum" })).id;
+    await expect(wisselMijnDag(bob, item)).rejects.toThrow("Ik pak het op");
+    await pakOp(bob, item);
+    const eerst = await vandaagInMijnWerk(bob);
+    expect(await wisselMijnDag(bob, item)).toBe(true);
+    expect((await getDayPlan(bob))?.ids).toContain(item);
+    expect(await vandaagInMijnWerk(bob)).toBe(eerst + 1);
+    expect(await wisselMijnDag(bob, item)).toBe(false);
+    expect(await vandaagInMijnWerk(bob)).toBe(eerst);
+  });
+
+  it("Archiveren? bij een stil bord: alleen met dezelfde rechten als op het bord, en terug te draaien", async () => {
+    const { setBoardArchivedAction } = await import("@/app/actions");
+    current = bob;
+    expect(await setBoardArchivedAction(board, true)).toMatchObject({ ok: false });
+    current = ann;
+    expect(await setBoardArchivedAction(board, true)).toMatchObject({ ok: true });
+    expect(await setBoardArchivedAction(board, false)).toMatchObject({ ok: true });
+  });
+
+  it("stil verversen haalt evenveel regels op als er stonden, ook meer dan honderd", async () => {
+    current = bob;
+    const nu = Date.now();
+    await db.insert(notifications).values(Array.from({ length: 130 }, (_, i) => ({ userId: bob.id, actorId: ann.id, kind: "space", readAt: new Date(), createdAt: new Date(nu - i * 1000) })));
+    const { haalInboxAction } = await import("@/app/inbox-actions");
+    const r = await haalInboxAction("done", 0, "", 120);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.regels).toHaveLength(120);
+    expect(new Set(r.regels.map((x) => x.key)).size).toBe(120);
+    expect(r.meer).toBe(true);
+    expect(await haalInboxAction("done")).toMatchObject({ ok: true, regels: { length: 40 } });
+    await db.delete(notifications).where(and(eq(notifications.userId, bob.id), eq(notifications.kind, "space")));
+  });
+});
+
 describe("de bel", () => {
   it("telt met de flag items (gelijk aan Te doen), zonder de flag meldingen", async () => {
     expect(await unreadCount(bob)).toBe((await haalInbox(bob, { weergave: "todo" })).tellers.todo);
@@ -161,6 +243,21 @@ describe("de bel", () => {
     const open = vanNikki.filter((n) => !n.readAt);
     expect(new Set(open.map((n) => n.pageId)).size).toBeLessThan(open.length);
     expect(await unreadCount(nikki)).toBe(open.length);
+  });
+});
+
+describe("antwoorden in de regel", () => {
+  it("geeft de laatste twee updates zelf, status, wie erbij staat en de deadline; niet zonder toegang", async () => {
+    const item = (await createRow(ann, board, { title: "Banner" })).id;
+    for (const body of ["Eerste", "**Tweede**", "Derde"]) await addComment(ann, item, { body });
+    await updateRow(ann, item, { props: { [eigenaar]: [ann.id] } });
+    const s = await regelStand(bob, item);
+    expect(s.updates.map((u) => [u.wie, u.tekst])).toEqual([[ann.name, "Tweede"], [ann.name, "Derde"]]);
+    expect(s).toMatchObject({ eigenaren: [ann.name], ikErbij: false, deadline: null, klaar: false });
+    await pakOp(bob, item);
+    expect((await regelStand(bob, item)).ikErbij).toBe(true);
+    const prive = (await createRow(ann, (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Privé", template: "bord" })).id, { title: "Geheim" })).id;
+    await expect(regelStand(bob, prive)).rejects.toThrow();
   });
 });
 

@@ -1302,7 +1302,7 @@ export const TOOLS: Tool[] = [
   // --- Mijn taken ------------------------------------------------------------------------------
   tool({
     name: "my_tasks",
-    description: "Je openstaande taken, zoals op het scherm Mijn werk: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en taken van borden en gedeelde borden waar je bij staat. source: own, notes of assigned. waitingItems vermeldt directe opvolgers met zichtbare eigenaren en otherBlockers als er nog een ander item openstaat. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Alleen als het is ingesteld: listId (de lijst van een eigen to-do), priority (1 laag, 2 middel, 3 hoog) en repeat (RRULE) bij je eigen to-do's, en reminder (jouw eigen herinnering). Aanpassen: update_note, reschedule_task en set_reminder. Voor notities, lijsten en filters: list_notes.",
+    description: "Je openstaande taken, zoals op het scherm Mijn werk: taken in je Notities, je To Do en Kalender en taken (oudere werkplekken), en taken van borden en gedeelde borden waar je bij staat. source: own, notes of assigned. waitingItems vermeldt directe opvolgers met zichtbare eigenaren en otherBlockers als er nog een ander item openstaat. Een eigen to-do bij een item op een bord heeft forItemId en forItemTitle. Alleen als het is ingesteld: listId (de lijst van een eigen to-do), priority (1 laag, 2 middel, 3 hoog) en repeat (RRULE) bij je eigen to-do's, en reminder (jouw eigen herinnering). addedAt staat er alleen bij wat de afgelopen vier dagen bij je kwam: het moment waarop het gemaakt of aan je toegewezen werd. Aanpassen: update_note, reschedule_task en set_reminder. Voor notities, lijsten en filters: list_notes.",
     input: z.object({}),
     write: false,
     run: async (user) => dbs.myTasks(user, { withImpact: true }),
@@ -2038,7 +2038,7 @@ export const TOOLS: Tool[] = [
     name: "list_notifications",
     description:
       "Je inbox (nieuwste eerst): wie je noemde met @, een update bij jouw werk schreef, iets met je deelde, je aan een ruimte toevoegde of je in een persoonskolom zette. tab: all (standaard), mentions (Ik ben genoemd), assigned (Toegewezen) of saved (Bewaard); unreadOnly voor alleen ongelezen; before (tijdstip) om verder terug te bladeren. Per melding saved, itemOf (het bord als het om een item gaat) en canReply: dan kun je antwoorden met add_comment, met parentId = details.commentId. Met het aantal ongelezen per tabblad. " +
-      "grouped: true (Homebase Labs, Inbox naar nul) geeft één regel per item, zoals het scherm: view todo (Te doen, ongelezen; standaard), later (op later gezet, met wanneer het terugkomt) of done (Afgehandeld, met search op de titel), of een tab als filter; per regel pageId, title, board, summary (\"3 updates, 1 vermelding\"), actors, unread, latestAt, later ({ tot, ofEerder }), returned (terug van later: om tijd of activiteit, met wie) en de nieuwste meldingen. Bladeren met offset (aantal regels dat je al hebt). Afhandelen of later per item: update_notification met pageId.",
+      "grouped: true (Homebase Labs, Inbox naar nul) geeft één regel per item, zoals het scherm: view todo (Te doen, ongelezen; standaard), later (op later gezet, met wanneer het terugkomt) of done (Afgehandeld, met search op de titel), of een tab als filter; per regel pageId, title, board, deadline (van een open item), question (een collega vroeg je iets en wacht op antwoord), summary (\"3 updates, 1 vermelding\"), actors, unread, latestAt, later ({ tot, ofEerder }), returned (terug van later: om tijd of activiteit, met wie) en de nieuwste meldingen. Bladeren met offset (aantal regels dat je al hebt). Afhandelen of later per item: update_notification met pageId.",
     input: z.object({
       limit: z.number().int().min(1).max(100).optional(),
       tab: z.enum(["all", "mentions", "assigned", "saved"]).optional(),
@@ -2072,6 +2072,8 @@ export const TOOLS: Tool[] = [
           title: r.titel,
           itemOf: r.itemOf,
           board: r.bord,
+          deadline: r.deadline,
+          question: r.vraag,
           summary: samenvatting(r.soorten),
           kinds: r.soorten,
           actors: r.wie.map((w) => w.naam),
@@ -2082,7 +2084,7 @@ export const TOOLS: Tool[] = [
           returned: r.terug,
           replyTo: r.antwoordOp,
           notificationIds: r.ids,
-          notifications: r.meldingen.slice(0, 10).map(({ actorId: _a, ...n }) => n),
+          notifications: r.meldingen.slice(0, 10).map(({ actorId: _a, vraag: _v, ...n }) => n),
         })),
       };
     },

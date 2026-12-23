@@ -23,8 +23,15 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   if (await labVoor(user, LAB).catch(() => false)) {
     const { haalInbox, vandaagInMijnWerk } = await import("@/lib/inbox-nul");
     const weergave = WEERGAVE[tab ?? ""] ?? "todo";
-    const [initial, jar] = await Promise.all([haalInbox(user, { weergave }), cookies()]);
-    const vandaag = weergave === "todo" && !initial.regels.length ? await vandaagInMijnWerk(user).catch(() => null) : null;
+    // Lukt de eerste lijst niet, dan staat "Opnieuw proberen" in de lijst zelf, met de rest van de pagina er gewoon bij.
+    const [initial, jar] = await Promise.all([
+      haalInbox(user, { weergave }).catch((e) => {
+        console.error("Inbox naar nul: eerste lijst", e);
+        return null;
+      }),
+      cookies(),
+    ]);
+    const vandaag = weergave === "todo" && initial && !initial.regels.length ? await vandaagInMijnWerk(user).catch(() => null) : null;
     return (
       <article className="page page-plain inbox-page inul-pagina">
         <header className="page-head inul-kop">
@@ -32,9 +39,9 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             {t("inbox.titel")} <LabsLabel />
           </h1>
           <p className="muted">{t("inboxNul.intro")}</p>
-          {weergave === "todo" && <AfhandelenKnop n={initial.regels.length} />}
+          {weergave === "todo" && <AfhandelenKnop n={initial?.tellers.todo ?? 0} />}
         </header>
-        <InboxNul initial={initial} labsRegel={!jar.get("hb-labs-inbox-gezien")} vandaag={vandaag} />
+        <InboxNul initial={initial} begin={weergave} labsRegel={!jar.get("hb-labs-inbox-gezien")} vandaag={vandaag} />
       </article>
     );
   }

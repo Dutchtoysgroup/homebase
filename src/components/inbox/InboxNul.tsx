@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCheck, FlaskConical, Keyboard, Search } from "lucide-react";
 import { openRegel } from "@/components/inbox/open-regel";
-import { addCommentAction, setNotificationSavedAction } from "@/app/actions";
-import { haalInboxAction, handelAfAction, herstelAction, pakOpAction, terugNaarTeDoenAction, vandaagInMijnWerkAction, vernieuwRegelAction, zetOpLaterAction, zetPersonenTerugAction, type InboxResultaat } from "@/app/inbox-actions";
+import { addCommentAction, setBoardArchivedAction, setNotificationSavedAction } from "@/app/actions";
+import { haalInboxAction, handelAfAction, herstelAction, mijnDagAction, pakOpAction, terugNaarTeDoenAction, vandaagInMijnWerkAction, vernieuwRegelAction, zetOpLaterAction, zetPersonenTerugAction, type InboxResultaat } from "@/app/inbox-actions";
 import type { InboxPagina, InboxTellers, MeldingStand } from "@/lib/inbox-nul";
-import { kortMoment, stap as stapIn, verdwijntNaAfhandelen, voegToe, volgendeNa, type InboxRegel, type InboxWeergave } from "@/lib/inbox-nul-model";
+import { kortMoment, laterKeuzes, REGELS_PER_KEER, stap as stapIn, verdwijntNaAfhandelen, voegToe, volgendeNa, type InboxRegel, type InboxWeergave } from "@/lib/inbox-nul-model";
 import { announceNotificationsRead } from "@/lib/notification-events";
 import { showToast } from "@/components/Toast";
 import { offerUndo } from "@/components/UndoLayer";
+import { announceRowsChanged } from "@/components/database/useDatabase";
 import { Bone } from "@/components/Skeletons";
 import { t, type TekstKey } from "@/lib/teksten";
 import { useLab } from "@/components/Labs";
@@ -52,7 +53,7 @@ const LEEG: Record<InboxWeergave, TekstKey> = {
 
 /** Een stap die terug kan: meldingen terugzetten, of "Ik pak het op" terugdraaien. */
 type Stap =
-  | { soort: "standen"; standen: MeldingStand[]; regel: InboxRegel; index: number; weergave: InboxWeergave; verdween: boolean }
+  | { soort: "standen"; standen: MeldingStand[]; regel: InboxRegel; index: number; weergave: InboxWeergave; verdween: boolean; ook?: () => Promise<void> }
   | { soort: "pakOp"; regel: InboxRegel; propId: string; voor: string[] };
 
 const SESSIE = "hb-inbox-nul";
@@ -101,15 +102,18 @@ function doelVan(r: InboxRegel) {
   return r.pageId ? { pageId: r.pageId } : { ids: r.ids };
 }
 
-export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initial: InboxPagina; labsRegel: boolean; vandaag: number | null }) {
+const GEEN_TELLERS: InboxTellers = { todo: 0, later: 0, mentions: 0, assigned: 0, saved: 0, eersteTerug: null };
+
+/** `initial` is null als de server de eerste lijst niet kon ophalen: dan staat er "Opnieuw proberen" in de lijst zelf. */
+export function InboxNul({ initial, begin, labsRegel, vandaag: vandaagStart }: { initial: InboxPagina | null; begin: InboxWeergave; labsRegel: boolean; vandaag: number | null }) {
   const router = useRouter();
   const paneel = useSearchParams().get("item");
-  const [weergave, setWeergave] = useState<InboxWeergave>(initial.weergave);
-  const [regels, setRegels] = useState<InboxRegel[] | null>(initial.regels);
-  const [meer, setMeer] = useState(initial.meer);
-  const [tellers, setTellers] = useState<InboxTellers>(initial.tellers);
-  const [fout, setFout] = useState<string | null>(null);
-  const [actief, setActief] = useState<string | null>(initial.regels[0]?.key ?? null);
+  const [weergave, setWeergave] = useState<InboxWeergave>(begin);
+  const [regels, setRegels] = useState<InboxRegel[] | null>(initial?.regels ?? null);
+  const [meer, setMeer] = useState(initial?.meer ?? false);
+  const [tellers, setTellers] = useState<InboxTellers>(initial?.tellers ?? GEEN_TELLERS);
+  const [fout, setFout] = useState<string | null>(initial ? null : t("inboxNul.fout"));
+  const [actief, setActief] = useState<string | null>(initial?.regels[0]?.key ?? null);
   const [uitgeklapt, setUitgeklapt] = useState<string | null>(null);
   const [antwoord, setAntwoord] = useState<string | null>(null);
   const [weg, setWeg] = useState<ReadonlySet<string>>(() => new Set());
@@ -126,6 +130,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
   const zoekVeld = useRef<HTMLInputElement>(null);
   const concepten = useRef(new Map<string, string>());
   const laadSeq = useRef(0);
+  const regelsRef = useRef(regels);
   const cache = useRef(new Map<InboxWeergave, { regels: InboxRegel[]; meer: boolean }>());
 
   const zichtbaar = useMemo(() => (regels ?? []).filter((r) => !weg.has(r.key)), [regels, weg]);
@@ -156,6 +161,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
 
   // De eerste regel heeft de focus bij binnenkomst; terug van een pagina dezelfde regel (IB-9).
   useEffect(() => {
+    if (!initial) return;
     let key = initial.regels[0]?.key ?? null;
     try {
       const s = JSON.parse(sessionStorage.getItem(SESSIE) ?? "null") as { weergave?: string; actief?: string } | null;
@@ -187,12 +193,12 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
 
   // --- Laden ----------------------------------------------------------------------------------
 
-  const laad = useCallback(async (w: InboxWeergave, opts: { vanaf?: number; zoek?: string; stil?: boolean } = {}) => {
+  const laad = useCallback(async (w: InboxWeergave, opts: { vanaf?: number; zoek?: string; stil?: boolean; aantal?: number } = {}) => {
     const mijn = ++laadSeq.current;
     if (!opts.vanaf && !opts.stil) setFout(null);
     let r: InboxResultaat<InboxPagina>;
     try {
-      r = await haalInboxAction(w, opts.vanaf ?? 0, opts.zoek ?? "");
+      r = await haalInboxAction(w, opts.vanaf ?? 0, opts.zoek ?? "", opts.aantal);
     } catch {
       r = { ok: false, error: t("inboxNul.fout") };
     }
@@ -264,7 +270,9 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
         return;
       }
       if (!weg || Date.now() - weg < 30_000 || later || antwoord) return;
-      const r = await laad(weergave, { zoek, stil: true });
+      // Evenveel regels als er al stonden, zodat "Meer laden" niet terugklapt (IB-13).
+      const geladen = regelsRef.current?.length ?? 0;
+      const r = await laad(weergave, { zoek, stil: true, aantal: Math.min(1000, Math.max(REGELS_PER_KEER, geladen)) });
       if (!r) return;
       setRegels(r.regels);
       setMeer(r.meer);
@@ -347,6 +355,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     if (s.soort === "pakOp") {
       const r = await zetPersonenTerugAction(s.regel.pageId!, s.propId, s.voor);
       if (!r.ok) throw new Error(r.error);
+      announceRowsChanged();
       return;
     }
     if (s.weergave === weergave) {
@@ -356,6 +365,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
         ga(s.regel.key);
       }
     }
+    await s.ook?.();
     const r = await herstelAction(s.standen);
     if (!r.ok) throw new Error(r.error);
     setTellers(r.tellers);
@@ -381,7 +391,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
    */
   const wijzig = async (
     regel: InboxRegel,
-    opts: { verdwijnt: boolean; patch?: (r: InboxRegel) => InboxRegel; server: () => Promise<InboxResultaat<{ standen: MeldingStand[]; tellers: InboxTellers }>>; tekst: string },
+    opts: { verdwijnt: boolean; patch?: (r: InboxRegel) => InboxRegel; server: () => Promise<InboxResultaat<{ standen: MeldingStand[]; tellers: InboxTellers }>>; tekst: string; ook?: () => Promise<void> },
   ) => {
     const index = (regels ?? []).findIndex((x) => x.key === regel.key);
     if (opts.verdwijnt) laatGaan(regel);
@@ -403,7 +413,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     }
     setTellers(r.tellers);
     announceNotificationsRead(r.standen.length || 1);
-    bied(opts.tekst, { soort: "standen", standen: r.standen, regel, index, weergave, verdween: opts.verdwijnt });
+    bied(opts.tekst, { soort: "standen", standen: r.standen, regel, index, weergave, verdween: opts.verdwijnt, ook: opts.ook });
     return true;
   };
 
@@ -437,6 +447,54 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     });
   };
 
+  /** Morgen of Volgende week uit de snelle rij: hetzelfde moment als in de kiezer, ook met "of eerder". */
+  const snelLater = (regel: InboxRegel, wanneer: "morgen" | "volgendeWeek") => {
+    const keuzes = laterKeuzes();
+    // Valt volgende week samen met maandag, dan heet die keuze daar Maandag.
+    const k = keuzes.find((x) => x.key === wanneer) ?? keuzes.find((x) => x.key === "maandag") ?? keuzes[0];
+    kiesLater(regel, k.tot, true);
+  };
+
+  /** Een stil bord archiveren (IB-17): het bord én de melding, in één stap terug te draaien. */
+  const archiveer = (regel: InboxRegel) => {
+    const bord = regel.pageId;
+    if (!bord) return;
+    void wijzig(regel, {
+      verdwijnt: verdwijntNaAfhandelen(weergave),
+      patch: (x) => ({ ...x, ongelezen: 0, meldingen: x.meldingen.map((n) => ({ ...n, read: true })) }),
+      server: async () => {
+        const a = await setBoardArchivedAction(bord, true);
+        return a.ok ? handelAfAction(doelVan(regel)) : a;
+      },
+      tekst: t("melding.bordGearchiveerd", { titel: regelTitel(regel) }),
+      ook: async () => {
+        const a = await setBoardArchivedAction(bord, false);
+        if (!a.ok) throw new Error(a.error);
+      },
+    });
+  };
+
+  /** M: op Mijn dag, of eraf. De regel blijft staan; de melding verandert niet. */
+  const mijnDag = async (regel: InboxRegel) => {
+    const id = regel.pageId;
+    if (!id) return;
+    const r = await mijnDagAction(id).catch(() => ({ ok: false as const, error: t("inboxNul.nietOpgeslagen") }));
+    if (!r.ok) {
+      const kan = r.error === t("inboxNul.mijnDag.nietVanJou") && regel.persoonKolom;
+      return showToast(r.error, { error: true, ...(kan ? { action: { label: t("inboxNul.pakOp.knop"), run: () => void pakOp(regel) } } : {}) });
+    }
+    const tekst = (op: boolean) => t(op ? "inboxNul.mijnDag.erop" : "inboxNul.mijnDag.eraf", { titel: regelTitel(regel) });
+    offerUndo(tekst(r.op), {
+      label: tekst(!r.op),
+      scope: "inbox-nul",
+      run: async () => {
+        const terug = await mijnDagAction(id, !r.op);
+        if (!terug.ok) throw new Error(terug.error);
+        return { restored: 1, skipped: 0 };
+      },
+    });
+  };
+
   const nuTerug = (regel: InboxRegel) => {
     void wijzig(regel, {
       verdwijnt: weergave === "later",
@@ -452,6 +510,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
   const allesAfhandelen = async () => {
     if (!regels?.length) return;
     const voor = regels;
+    const voorMeer = meer;
     setWeg(new Set(voor.map((r) => r.key)));
     ga(null);
     const r = await handelAfAction({ alles: true }).catch(() => ({ ok: false as const, error: t("inboxNul.nietOpgeslagen") }));
@@ -462,24 +521,30 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     }
     window.setTimeout(() => {
       setRegels([]);
+      setMeer(false);
       setWeg(new Set());
     }, minderBeweging() ? 0 : VERDWIJN_MS);
     setTellers(r.tellers);
     announceNotificationsRead(r.standen.length || 1);
     const zichtbaarVoor = weergave;
-    offerUndo(t("inboxNul.allesAfgehandeld", { n: voor.length }), {
+    // Het aantal komt van de server: ook wat nog niet geladen was. Wat op later staat, blijft daar.
+    offerUndo(r.regels === 1 ? t("inboxNul.allesAfgehandeld1") : t("inboxNul.allesAfgehandeld", { n: r.regels }), {
       label: t("inboxNul.teruggezet"),
       scope: "inbox-nul",
       run: async () => {
         if (weergaveRef.current === zichtbaarVoor) {
           setRegels(voor);
+          setMeer(voorMeer);
           ga(voor[0]?.key ?? null);
         }
-        const h = await herstelAction(r.standen);
-        if (!h.ok) throw new Error(h.error);
-        setTellers(h.tellers);
+        // In stukken: de server neemt er hooguit duizend per keer aan.
+        for (let i = 0; i < r.standen.length; i += 1000) {
+          const h = await herstelAction(r.standen.slice(i, i + 1000));
+          if (!h.ok) throw new Error(h.error);
+          setTellers(h.tellers);
+        }
         announceNotificationsRead(1);
-        return { restored: voor.length, skipped: 0 };
+        return { restored: r.regels, skipped: 0 };
       },
     });
   };
@@ -538,12 +603,19 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     bied(t("inboxNul.verstuurd"), { soort: "standen", standen: af.standen, regel, index, weergave, verdween: verdwijnt });
   };
 
-  const pakOp = async (regel: InboxRegel) => {
-    if (!regel.pageId) return;
+  const pakOp = async (regel: InboxRegel): Promise<boolean> => {
+    if (!regel.pageId) return false;
     const r = await pakOpAction(regel.pageId).catch(() => ({ ok: false as const, error: t("inboxNul.nietOpgeslagen") }));
-    if (!r.ok) return showToast(r.error, { error: true });
-    if (r.al) return showToast(t("inboxNul.pakOp.al", { kolom: r.kolom }));
-    bied(t("inboxNul.pakOp.gedaan", { kolom: r.kolom }), { soort: "pakOp", regel, propId: r.propId, voor: r.voor });
+    if (!r.ok) {
+      showToast(r.error, { error: true });
+      return false;
+    }
+    if (r.al) showToast(t("inboxNul.pakOp.al", { kolom: r.kolom }));
+    else {
+      announceRowsChanged();
+      bied(t("inboxNul.pakOp.gedaan", { kolom: r.kolom }), { soort: "pakOp", regel, propId: r.propId, voor: r.voor });
+    }
+    return true;
   };
 
   const bewaren = async (regel: InboxRegel) => {
@@ -556,8 +628,20 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
       zetRegel(regel.key, () => regel);
       return showToast(mis.error, { error: true });
     }
-    setTellers((x) => ({ ...x, saved: Math.max(0, x.saved + (bewaard ? 1 : -1)) }));
-    showToast(bewaard ? t("inboxNul.bewaard") : t("inboxNul.nietMeerBewaard"));
+    const tel = (n: number) => setTellers((x) => ({ ...x, saved: Math.max(0, x.saved + n) }));
+    tel(bewaard ? 1 : -1);
+    offerUndo(bewaard ? t("inboxNul.bewaard") : t("inboxNul.nietMeerBewaard"), {
+      label: bewaard ? t("inboxNul.nietMeerBewaard") : t("inboxNul.weerBewaard"),
+      scope: "inbox-nul",
+      run: async () => {
+        const terug = await Promise.all(ids.map((id) => setNotificationSavedAction(id, !bewaard)));
+        const niet = terug.find((x) => !x.ok);
+        if (niet && !niet.ok) throw new Error(niet.error);
+        zetRegel(regel.key, (x) => ({ ...x, bewaard: regel.bewaard, meldingen: x.meldingen.map((n) => (ids.includes(n.id) ? { ...n, saved: !bewaard } : n)) }));
+        tel(bewaard ? -1 : 1);
+        return { restored: 1, skipped: 0 };
+      },
+    });
   };
 
   const klap = (regel: InboxRegel, open?: boolean) => {
@@ -577,11 +661,15 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     antwoorden,
     openen,
     klap,
-    pakOp: (r) => void pakOp(r),
+    pakOp,
     bewaren: (r) => void bewaren(r),
+    mijnDag: (r) => void mijnDag(r),
+    snelLater,
+    archiveer,
     terugNaarTeDoen,
     nuTerug,
     actief: (r) => setActief(r.key),
+    naarRij: (r) => ga(r.key),
     verstuur: (r, tekst) => void verstuur(r, tekst),
     annuleer,
     concept: (r, tekst) => {
@@ -651,6 +739,8 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
           return s.acties.afhandelen(regel);
         case "later":
           return s.acties.later(regel, rijen.current.get(regel.key)?.querySelector<HTMLElement>(".inul-c-acties") ?? null);
+        case "mijnDag":
+          return e.repeat ? undefined : s.acties.mijnDag(regel);
         case "antwoorden":
           return s.acties.antwoorden(regel);
         case "openen":
@@ -672,11 +762,13 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     [() => (gekozen ? actie(gekozen) : false), { kan: () => Boolean(gekozen && mag(gekozen)) }] as const;
   useCommando("lijst.afhandelen", ...inPalet((r) => acties.afhandelen(r), (r) => !isTerugzetten(r, weergave)));
   useCommando("lijst.later", ...inPalet((r) => acties.later(r, rijen.current.get(r.key)?.querySelector<HTMLElement>(".inul-c-acties") ?? null), () => weergave !== "done"));
+  useCommando("lijst.mijnDag", ...inPalet((r) => acties.mijnDag(r), (r) => Boolean(r.pageId && (r.itemOf || r.soorten.herinnering))));
   useCommando("lijst.antwoorden", ...inPalet((r) => acties.antwoorden(r), (r) => Boolean(r.pageId && (r.antwoordOp || r.magReageren))));
   const kiesTabRef = useRef(kiesTab);
   kiesTabRef.current = kiesTab;
   const ongedaanRef = useRef(ongedaan);
   ongedaanRef.current = ongedaan;
+  regelsRef.current = regels;
   const weergaveRef = useRef(weergave);
   weergaveRef.current = weergave;
 
@@ -849,6 +941,7 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
         <LaterKiezer
           anker={later.anker}
           titel={regelTitel(later.regel)}
+          deadline={later.regel.deadline}
           onKies={(tot, ofEerder) => kiesLater(later.regel, tot, ofEerder)}
           onSluit={() => {
             const k = later.regel.key;

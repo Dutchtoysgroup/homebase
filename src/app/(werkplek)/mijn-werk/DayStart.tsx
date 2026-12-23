@@ -21,7 +21,7 @@ const naam = (x: Task) => x.title || "Naamloos";
 export function reasonText(r: ProposalReason, today: string): string {
   const dag = (day: string) => formatDay(day, { today, inZin: true });
   switch (r.kind) {
-    case "question": return t("dagstart.reden.vraag", { naam: voornaam(r.author) });
+    case "question": return t("dagstart.reden.vraag", { naam: voornaam(r.author), wanneer: formatDay(r.at, { today, inZin: true }) });
     case "today": return t("dagstart.reden.vandaag");
     case "reminder": return r.day === today ? t("dagstart.reden.herinnering") : t("dagstart.reden.terug", { dag: dag(r.day) });
     case "carried": return t("dagstart.reden.eerder", { dag: dag(r.day) });
@@ -72,16 +72,16 @@ export function DayStartCard({ proposal, tasks, today, small, enter, onTake, onW
   return (
     <section className="mw-start" aria-labelledby="dagstart-kop">
       <header>
-        <h2 id="dagstart-kop"><Sunrise aria-hidden /> {t("dagstart.titel")}</h2>
+        <h2 id="dagstart-kop"><Sunrise aria-hidden /> {t("dagstart.titel")} {items.length > 0 && <span className="muted">{items.length}</span>}</h2>
         <LabsLabel />
-        <button type="button" className="icon-btn" aria-expanded title={t("dagstart.nietMeer")} aria-label={t("dagstart.nietMeer")} onClick={() => onSmall(true)}><ChevronDown aria-hidden /></button>
       </header>
       {items.length > 0 ? <ol className="mw-start-list">{items.map(line)}{more && rest.map(line)}</ol> : <p className="muted">{t("dagstart.alleenTeLaat")}</p>}
       {rest.length > 0 && !more && <button type="button" className="mw-start-more" onClick={() => setMore(true)}>{rest.length === 1 ? t("dagstart.nogEen") : t("dagstart.nog", { n: rest.length })}</button>}
       <div className="mw-start-knoppen">
-        {items.length > 0 && <button type="button" className="btn primary small" onClick={take} title={`${t("dagstart.overnemenUitleg")} (Enter)`}><Sun aria-hidden /> {t("dagstart.overnemen")}</button>}
-        {late.length > 0 && <button type="button" className="btn small" onClick={onWalk}><Play aria-hidden /> {t("dagstart.doorlopen")}</button>}
+        {items.length > 0 && <button type="button" className="btn primary small" onClick={take} title={t("dagstart.overnemenUitleg")}><Sun aria-hidden /> {t("dagstart.overnemen")} <span className="alleen-muis">(Enter)</span></button>}
+        {late.length > 0 && <button type="button" className="btn small" onClick={onWalk}><Play aria-hidden /> {t("dagstart.doorlopenKort")} <span className="muted">{t("dagstart.doorlopenAantal", { n: late.length })}</span></button>}
         <button type="button" className="btn ghost small" onClick={onAway}>{t("dagstart.vandaagNiet")}</button>
+        <button type="button" className="btn ghost small" title={t("dagstart.nietMeerUitleg")} onClick={() => onSmall(true)}>{t("dagstart.nietMeer")}</button>
       </div>
     </section>
   );
@@ -111,8 +111,30 @@ export function ParkMenu({ today, onPick }: { today: string; onPick: (day: strin
 }
 
 /**
- * Doorlopen: wat te laat is, één voor één. Spatie klaar, M op Mijn dag, L later voor mij, D deadline, J overslaan. Bij
- * een item op een bord staat er vooraf bij wat het hele team merkt. Ctrl+Z zet terug wat je net deed.
+ * "Deze schuif je steeds door. Parkeren?" vragen we één keer per to-do (4.2). Per apparaat onthouden: dat is genoeg, en
+ * een extra keer op je telefoon is geen ramp. De oudste vallen er na een tijd uit.
+ */
+const GEVRAAGD = "hb-parkeren-gevraagd";
+const gevraagd = (): string[] => {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(GEVRAAGD) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+const onthoudGevraagd = (id: string) => {
+  try {
+    localStorage.setItem(GEVRAAGD, JSON.stringify([...gevraagd().filter((x) => x !== id), id].slice(-200)));
+  } catch {
+    // Geen opslag (privévenster): dan komt de vraag nog eens terug.
+  }
+};
+
+/**
+ * Doorlopen: wat te laat is, één voor één. Spatie klaar, M op Mijn dag, L later voor mij (een to-do zonder datum:
+ * parkeren tot een dag), D deadline, J overslaan. Bij een item op een bord staat er vooraf bij wat het hele team merkt.
+ * Ctrl+Z zet terug wat je net deed.
  */
 export function WalkThrough({ queue, tasks, today, planned, postponed, finishPanel, onFinish, onPlan, onLater, onDeadline, onPark, onRemove, titel, onClose }: {
   queue: string[];
@@ -148,6 +170,12 @@ export function WalkThrough({ queue, tasks, today, planned, postponed, finishPan
     if (j >= 0) setAt(j);
   };
   const id = task?.id;
+  // Zolang dit scherm open is, verandert er niets aan wat er staat; de volgende keer komt de vraag niet meer.
+  const [alGevraagd] = useState(() => new Set(gevraagd()));
+  const vraagParkeren = task?.kind === "todo" && postponed.has(task.id) && !alGevraagd.has(task.id);
+  useEffect(() => {
+    if (id && vraagParkeren) onthoudGevraagd(id);
+  }, [id, vraagParkeren]);
   useEffect(() => {
     root.current?.focus({ preventScroll: true });
     root.current?.scrollIntoView({ block: "nearest" });
@@ -158,11 +186,19 @@ export function WalkThrough({ queue, tasks, today, planned, postponed, finishPan
     if (advance) next();
   };
   const own = task?.kind === "todo";
+  const kanParkeren = Boolean(own && task!.canEdit && !task!.repeat);
+  // Zonder datum is er niets om door te schuiven: L kiest dan de dag waarop de to-do terugkomt.
+  const laterIsParkeren = kanParkeren && !task!.day;
   const vrij = (e?: KeyboardEvent) => Boolean(task) && !document.querySelector(".popover") && !(e?.key === " " && (e.target as Element | null)?.closest?.("button, a"));
   const magWel = (e?: KeyboardEvent) => vrij(e) && task!.canEdit;
   useCommando("lijst.afhandelen", (e) => (magWel(e) ? act(onFinish, false) : false));
   useCommando("lijst.mijnDag", (e) => (vrij(e) ? act((x) => !planned.has(x.id) && onPlan(x)) : false));
-  useCommando("lijst.later", (e) => ((own ? magWel(e) : vrij(e)) ? act(onLater) : false));
+  useCommando("lijst.later", (e) => {
+    if (!(own ? magWel(e) : vrij(e))) return false;
+    if (!laterIsParkeren) return act(onLater);
+    root.current?.querySelector<HTMLElement>(".mw-walk-parkeer")?.click();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".popover .deadline-picker .menu-item")?.focus());
+  });
   useCommando("lijst.deadline", (e) => (magWel(e) ? root.current?.querySelector<HTMLElement>(".mw-walk-dag")?.click() : false));
   useCommando("lijst.volgende", (e) => (vrij(e) ? next() : false));
   useCommando("lijst.vorige", (e) => (vrij(e) ? back() : false));
@@ -196,19 +232,19 @@ export function WalkThrough({ queue, tasks, today, planned, postponed, finishPan
               {task.statusName && !own && <span className={`chip c-${task.statusColor ?? "gray"}`}>{task.statusName}</span>}
               {task.day && <span className="mw-walk-laat">{dagInfo(task.day, { today })?.text}</span>}
             </div>
-            {own && postponed.has(task.id) && <p className="mw-walk-vraag">{t("dagstart.steedsDoorgeschoven")}</p>}
+            {vraagParkeren && <p className="mw-walk-vraag">{t("dagstart.steedsDoorgeschoven")}</p>}
           </div>
           {finishPanel(task) ?? (
             <div className="mw-start-knoppen">
               <button type="button" className="btn primary small" disabled={!task.canEdit} title={tip("dagstart.knopKlaar", "lijst.afhandelen")} onClick={() => act(onFinish, false)}><Check aria-hidden /> {t("dagstart.knopKlaar")}</button>
               <button type="button" className="btn small" disabled={planned.has(task.id)} title={tip("mijnDag.zetten", "lijst.mijnDag")} onClick={() => act(onPlan)}><Sun aria-hidden /> {planned.has(task.id) ? t("terug.gepland") : t("dagstart.knopMijnDag")}</button>
-              <button type="button" className="btn small" disabled={own && !task.canEdit} title={tip(own ? "verzetten.naarMorgen" : "dagstart.laterUitleg", "lijst.later")} onClick={() => act(onLater)}><Sunrise aria-hidden /> {own ? t("dagstart.knopMorgen") : t("dagstart.knopLater")}</button>
+              <button type="button" className="btn small" disabled={own && !task.canEdit} title={laterIsParkeren ? undefined : own ? tip("dagstart.knopMorgen", "lijst.later") : tip("dagstart.laterUitleg", "lijst.later")} onClick={() => act(onLater)}><Sunrise aria-hidden /> {own ? t("dagstart.knopMorgen") : t("dagstart.knopLater")}</button>
               {task.canEdit && (
                 <DeadlinePicker key={task.id} label={t("verzetten.titel")} triggerClassName="btn small mw-walk-dag" trigger={<><CalendarClock aria-hidden /> {t(titel === "geen" ? "dagstart.knopPlannen" : "dagstart.knopDeadline")}</>} current={task.day} today={today}
                   note={own ? undefined : t("verzetten.teamUitleg")} onPick={(day) => act((x) => onDeadline(x, day))} />
               )}
-              {own && task.canEdit && !task.repeat && (
-                <Popover key={`park-${task.id}`} label={t("dagstart.parkeren")} triggerClassName="btn small" trigger={<><MoonStar aria-hidden /> {t("dagstart.parkeren")}</>} width={290}>
+              {kanParkeren && (
+                <Popover key={`park-${task.id}`} label={laterIsParkeren ? tip("dagstart.parkeren", "lijst.later") : t("dagstart.parkeren")} triggerClassName="btn small mw-walk-parkeer" trigger={<><MoonStar aria-hidden /> {t("dagstart.parkeren")}</>} width={290}>
                   {(close) => <ParkMenu today={today} onPick={(day) => (close(), act((x) => onPark(x, day)))} />}
                 </Popover>
               )}
@@ -226,17 +262,49 @@ export function WalkThrough({ queue, tasks, today, planned, postponed, finishPan
 }
 
 /**
- * Alles wat te laat is in één keer (MW-11), voor iedereen. Jouw to-do's en items op borden apart, want bij een bord
- * verandert de deadline voor het hele team; daar kan ook een herinnering die alleen voor jou is.
+ * Kwam er iets nieuws bij Zonder datum (MW-11), dan staat er één regel om dat meteen op te ruimen: "3 nieuw zonder
+ * datum · Plannen · Parkeren · Weg". Alleen jouw eigen to-do's, en precies die nieuwe: een item op een bord van het team
+ * gooi je hier nooit weg. Alles is met Ongedaan maken terug te draaien.
+ */
+export function NieuwZonderDatum({ tasks, today, onPlan, onPark, onRemove }: {
+  tasks: Task[];
+  today: string;
+  onPlan: (tasks: Task[], day: string) => void;
+  /** Alleen met Dagstart (Labs): zonder dat bestaat parkeren niet. */
+  onPark?: (tasks: Task[], day: string) => void;
+  onRemove: (tasks: Task[]) => void;
+}) {
+  if (!tasks.length) return null;
+  return (
+    <p className="mw-carry mw-nieuw" title={tasks.map(naam).slice(0, 12).join("\n")}>
+      <span>{t("mijnWerk.nieuwGeenDatum", { n: tasks.length })}</span>
+      <DeadlinePicker label={t("mijnWerk.planAlles")} triggerClassName="btn small" trigger={<><CalendarClock aria-hidden /> {t("mijnWerk.planAlles")}</>} current={null} today={today} onPick={(day) => onPlan(tasks, day)} />
+      {onPark && (
+        <Popover label={t("dagstart.parkeren")} triggerClassName="btn small" trigger={<><MoonStar aria-hidden /> {t("dagstart.parkeren")}</>} width={290}>
+          {(close) => <ParkMenu today={today} onPick={(day) => (close(), onPark(tasks, day))} />}
+        </Popover>
+      )}
+      <button type="button" className="btn ghost small" onClick={() => onRemove(tasks)}><Trash2 aria-hidden /> {t("dagstart.knopWeg")}</button>
+    </p>
+  );
+}
+
+/**
+ * Alles wat te laat is naar vandaag (MW-11), voor iedereen, als zichtbare knop bij Te laat. Zijn het alleen je eigen
+ * to-do's, dan gebeurt het meteen (met Ongedaan maken). Staat er een item van een bord bij, dan eerst de keuze: jouw
+ * to-do's en die items apart, want bij een bord verandert de deadline voor het hele team; daar kan ook een herinnering
+ * die alleen voor jou is.
  */
 export function LateMenu({ tasks, today, onMove, onRemind }: { tasks: Task[]; today: string; onMove: (tasks: Task[]) => void; onRemind: (tasks: Task[]) => void }) {
   const todos = tasks.filter((x) => x.kind === "todo" && x.canEdit);
   const items = tasks.filter((x) => x.kind === "item");
   const editable = items.filter((x) => x.canEdit);
-  if (tasks.length < 2 || (!todos.length && !items.length)) return null;
+  if (!todos.length && !items.length) return null;
+  const kop = t(!todos.length && !editable.length ? "teLaat.samen" : tasks.length === 1 ? "teLaat.een" : "teLaat.alles");
+  if (!items.length) return <button type="button" className="mw-late-btn" title={t("teLaat.allesUitleg")} onClick={() => onMove(todos)}>{kop}</button>;
   const morgen = formatDay(postponeChoices(today)[1]!.day, { today, inZin: true });
   return (
-    <Popover label={t("teLaat.samen")} triggerClassName="mw-late-btn" trigger={<>{t("teLaat.samen")} <ChevronDown aria-hidden /></>} width={310}>
+    <Popover label={kop} triggerClassName="mw-late-btn" trigger={<>{kop} <ChevronDown aria-hidden /></>} width={310}>
       {(close) => (
         <div className="menu">
           {todos.length > 0 && (

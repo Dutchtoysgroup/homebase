@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   groepeer,
+  deadlineTekst,
+  herinneringTekst,
   laterFout,
   laterKeuzes,
   samenvatting,
@@ -82,6 +84,22 @@ describe("groepeer", () => {
     expect(t2.terug).toBeNull();
   });
 
+  it("een vraag van een collega telt als voor jou, zolang hij ongelezen is; de deadline komt uit de context", () => {
+    const [r] = groepeer([m({ vraag: true })], IK, { deadlines: new Map([[P1, "2026-12-25"]]) });
+    expect(r).toMatchObject({ vraag: true, voorJou: true, deadline: "2026-12-25" });
+    expect(deadlineTekst("2026-12-25", "2026-12-18")).toBe("deadline vr 25 dec");
+    expect(groepeer([m({ vraag: true, read: true })], IK)[0]).toMatchObject({ vraag: false, voorJou: false, deadline: null });
+  });
+
+  it("noemt altijd de dag die je zelf koos, ook op die dag zelf", () => {
+    // Maandag 21 december 2026, 9:00 in Amsterdam.
+    const maandag = new Date("2026-12-21T08:00:00.000Z");
+    expect(terugReden({ om: "tijd", op: maandag.toISOString(), tot: maandag.toISOString() }, maandag)).toBe("Je zei maandag 9:00");
+    expect(terugReden({ om: "tijd", op: "", tot: "2026-12-10T08:00:00.000Z" }, maandag)).toBe("Je zei 10 dec 9:00");
+    expect(herinneringTekst({ when: "set", at: "2026-12-21T09:00" }, maandag)).toBe("Herinnering: je zei maandag 9:00");
+    expect(herinneringTekst({ when: "today" }, maandag)).toBeNull();
+  });
+
   it("een pagina waar je niet meer bij kunt, groepeert op de echte id", () => {
     const a = m({ pageId: null, pageTitle: null });
     const b = m({ pageId: null, pageTitle: null });
@@ -133,6 +151,17 @@ describe("later-keuzes en de grens van 90 dagen", () => {
   it("na 18 uur geen keuze voor vandaag; zondag valt maandag en morgen samen", () => {
     const zondag = laterKeuzes(new Date("2026-12-20T19:00:00.000Z"));
     expect(zondag.map((k) => k.key)).toEqual(["morgen", "volgendeWeek"]);
+  });
+
+  it("Vóór de deadline: de laatste werkdag ervoor, achteraan, en alleen als dat nog kan", () => {
+    const vrijdag = new Date("2026-12-18T09:00:00.000Z");
+    const met = (d: string | null) => laterKeuzes(vrijdag, d).find((k) => k.key === "deadline");
+    expect(met("2026-12-24")).toMatchObject({ tot: "2026-12-23T08:00:00.000Z", wanneer: "wo 9:00" });
+    expect(laterKeuzes(vrijdag, "2026-12-24").at(-1)?.key).toBe("deadline");
+    // Maandag 28 december: de vrijdag ervoor is ook "Volgende week", dus geen dubbele keuze.
+    expect(met("2026-12-28")).toBeUndefined();
+    expect(met("2026-12-24T15:00")).toBeDefined();
+    for (const d of [null, "2026-12-18", "2026-12-01", "2026-12-19", "2027-06-01"]) expect(met(d)).toBeUndefined();
   });
 
   it("laterFout: ongeldig, voorbij en verder dan 90 dagen", () => {

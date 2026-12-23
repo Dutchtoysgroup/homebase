@@ -1,5 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { notificationHref, notificationLine, notificationText, reminderSentence } from "@/lib/notification-text";
+import { describe as describeMelding } from "@/components/NotificationText";
 import type { NotificationItem } from "@/lib/notifications";
 
 const base: NotificationItem = { id: "1", kind: "mention", createdAt: new Date().toISOString(), read: false, actorName: "Liv", pageId: "p1", pageTitle: "Plan", spaceId: null, spaceName: null, details: null, saved: false, itemOf: null, canReply: false };
@@ -40,5 +43,16 @@ describe("herinneringen heten overal hetzelfde (IB-12)", () => {
     expect(notificationText(morgen)).toEqual({ title: "Deadline morgen", body: "Plan om 09:00" });
     expect(notificationLine(vandaag)).toBe("Vandaag deadline: Plan");
     expect(notificationText(vandaag)).toEqual({ title: "Deadline vandaag", body: "Plan" });
+  });
+});
+
+describe("de bel en de Inbox: dezelfde zinnen, met opmaak", () => {
+  const html = (n: NotificationItem) => renderToStaticMarkup(createElement("p", null, describeMelding(n).text));
+  it("zet de namen op hun plek in de zin", () => {
+    expect(html(base)).toBe("<p>Liv noemde je in <b>Plan</b></p>");
+    expect(html({ ...base, details: { team: "Marketing", comment: true, excerpt: "Kijk" } })).toContain("noemde <b>@Marketing</b> in een update bij <b>Plan</b>");
+    expect(html({ ...base, kind: "share", details: { level: "edit" } })).toBe("<p>Liv deelde <b>Plan</b> met je (bewerken)</p>");
+    expect(html({ ...base, kind: "staleBoard", details: { days: 120 } })).toBe("<p>Het bord <b>Plan</b> is 120 dagen niet bijgewerkt. Archiveren?</p>");
+    expect(html({ ...base, kind: "assigned", actorName: null, pageTitle: null })).toBe("<p>Iemand zette je bij een pagina waar je niet (meer) bij kunt</p>");
   });
 });

@@ -28,6 +28,9 @@ export function writeUiCookie(name: string, value: string | null) {
 
 export const MY_WORK_OPEN_COOKIE = "hb-mw-open";
 
+/** Te laat klapt nooit dicht (MW-11); een oude keuze daarvoor in de cookie telt niet meer. */
+const kanDicht = (key: string) => key !== "overdue" && (MY_WORK_ORDER as string[]).includes(key);
+
 /** Alleen wat je zelf koos; een vak zonder keuze volgt de standaard (Later en Zonder datum dicht, de rest open). */
 export type MyWorkOpen = Partial<Record<MyWorkKey, boolean>>;
 
@@ -43,13 +46,13 @@ export function parseMyWorkOpen(value: string | null | undefined): MyWorkOpen {
   }
   for (const part of text.split("~")) {
     const [key, flag] = part.split(".");
-    if ((MY_WORK_ORDER as string[]).includes(key) && (flag === "1" || flag === "0")) out[key as MyWorkKey] = flag === "1";
+    if (kanDicht(key) && (flag === "1" || flag === "0")) out[key as MyWorkKey] = flag === "1";
   }
   return out;
 }
 
 export function serializeMyWorkOpen(open: MyWorkOpen): string {
-  return MY_WORK_ORDER.filter((k) => typeof open[k] === "boolean").map((k) => `${k}.${open[k] ? 1 : 0}`).join("~");
+  return MY_WORK_ORDER.filter((k) => kanDicht(k) && typeof open[k] === "boolean").map((k) => `${k}.${open[k] ? 1 : 0}`).join("~");
 }
 
 // --- Vegen op de telefoon: de richting (besluit 46) ----------------------------------------------------------------

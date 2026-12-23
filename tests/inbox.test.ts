@@ -53,7 +53,10 @@ describe("inbox", () => {
   it("bewaren, ongelezen maken en alleen ongelezen", async () => {
     const [mention] = await listNotifications(bob, 40, { tab: "mentions" });
     await setSaved(bob, mention!.id, true);
-    await markRead(bob);
+    // Geeft precies terug wat nu gelezen werd (voor Ongedaan maken), en een tweede keer dus niets.
+    const net = await markRead(bob);
+    expect(net.length).toBeGreaterThan(0);
+    expect(await markRead(bob)).toEqual([]);
     expect(await listNotifications(bob, 40, { unreadOnly: true })).toEqual([]);
     const saved = await listNotifications(bob, 40, { tab: "saved" });
     expect(saved.map((n) => [n.id, n.saved, n.read])).toEqual([[mention!.id, true, true]]);

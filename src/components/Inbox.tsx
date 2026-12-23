@@ -6,6 +6,8 @@ import Link from "next/link";
 import { AlertCircle, CheckCheck, Circle, CircleDot, Inbox as InboxIcon, Reply, RotateCcw, Star } from "lucide-react";
 import { addCommentAction, getInboxAction, markNotificationsRead, markNotificationsUnreadAction, setNotificationSavedAction } from "@/app/actions";
 import type { InboxTab, NotificationItem } from "@/lib/notifications";
+import { ArchiveerBijMelding } from "./ArchiveerBijMelding";
+import { allesGelezen } from "./alles-gelezen";
 import { VerzoekBijMelding } from "./TeamVerzoekKnoppen";
 import { notificationHref } from "@/lib/notification-text";
 import { announceNotificationsRead, onNotificationsRead } from "@/lib/notification-events";
@@ -154,7 +156,7 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
           target?.focus();
         });
       },
-      send: () => (read ? markNotificationsRead([n.id]) : markNotificationsUnreadAction([n.id])),
+      send: async () => void (await (read ? markNotificationsRead([n.id]) : markNotificationsUnreadAction([n.id]))),
       commit: () => {
         // De bel, de zijbalk, Mijn werk en het icoon van de desktop-app tellen meteen mee (F7).
         unreadChanged();
@@ -213,50 +215,24 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
     if (to) router.push(to);
   };
 
-  /**
-   * Alles gelezen (IB-11), nu terug te draaien. Eerst halen we op welke meldingen ongelezen zijn (ook die nog niet in
-   * de lijst staan), zodat Ongedaan maken precies die weer ongelezen zet. Zijn het er erg veel, dan alles in één keer
-   * zoals vroeger; Ongedaan maken zet dan de ongelezen meldingen terug die we kenden.
-   */
-  const allRead = async () => {
-    const shown = itemsRef.current ?? [];
-    setItems((list) => (unreadOnly ? [] : list?.map((x) => ({ ...x, read: true })) ?? null));
-    const ids = new Set(shown.filter((x) => !x.read).map((x) => x.id));
-    let complete = false;
-    try {
-      let before: string | undefined;
-      for (let i = 0; i < 25; i++) {
-        const r = await getInboxAction("all", true, before);
-        for (const x of r.items) ids.add(x.id);
-        if (r.items.length < PAGE) {
-          complete = true;
-          break;
-        }
-        before = r.items[r.items.length - 1].createdAt;
-      }
-    } catch {
-      complete = false;
-    }
-    if (complete) await markServer([...ids], true);
-    else {
-      await markNotificationsRead();
-      unreadChanged();
-    }
-    refresh();
-    if (!ids.size) return;
-    const list = [...ids];
-    offerUndo(list.length === 1 ? t("ongedaan.allesGelezenEen") : t("ongedaan.allesGelezen", { n: list.length }), {
-      label: t("ongedaan.allesTerug"),
+  /** Alles gelezen (IB-11): meteen, terug te draaien, en als het niet lukt staat alles weer zoals het was. */
+  const allRead = () => {
+    const eerst = { items: itemsRef.current, counts };
+    void allesGelezen({
       scope: "inbox",
-      run: async () => {
-        await markServer(list, false);
-        return { restored: list.length, skipped: 0, reload: true };
+      apply: () => {
+        setItems((list) => (unreadOnly ? [] : list?.map((x) => ({ ...x, read: true })) ?? null));
+        setCounts((c) => (c ? { ...c, all: 0, mentions: 0, assigned: 0 } : c));
+      },
+      revert: () => {
+        setItems(eerst.items);
+        setCounts(eerst.counts);
       },
     });
   };
 
   // --- Toetsen (3.2, IB-1): dezelfde lijsttoetsen als in Mijn werk en Notities, uit het commandoregister. ---------
-  // De gewone Inbox kent geen "later" en geen Mijn dag; L en M doen hier dus niets (Inbox naar nul heeft ze wel).
+  // De gewone Inbox kent geen "later" en geen Mijn dag; L en M doen hier dus niets. Inbox naar nul heeft ze allebei.
   useToetsScope("lijst");
   useToetsScope("inbox");
   const lijst = useLijstFocus({ root: lijstRef, rij: RIJ, id: rijId });
@@ -309,7 +285,7 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
           )}
           {counts && (
             // Blijft zijn plek houden als alles gelezen is, zodat de werkbalk niet krimpt (IB-10).
-            <button type="button" className="btn ghost small" onClick={() => void allRead()} disabled={counts.all === 0} aria-hidden={counts.all === 0 || undefined} data-keep-space={counts.all === 0 || undefined}>
+            <button type="button" className="btn ghost small" onClick={() => allRead()} disabled={counts.all === 0} aria-hidden={counts.all === 0 || undefined} data-keep-space={counts.all === 0 || undefined}>
               <CheckCheck aria-hidden /> {t("inbox.allesGelezen")}
             </button>
           )}
@@ -369,6 +345,7 @@ export function Inbox({ initialTab, initial }: { initialTab: InboxTab; initial?:
                   </button>
                 </span>
                 <VerzoekBijMelding n={n} />
+                <ArchiveerBijMelding n={n} />
                 {replying === n.id && n.pageId && (
                   <ReplyBox
                     pageId={n.pageId}

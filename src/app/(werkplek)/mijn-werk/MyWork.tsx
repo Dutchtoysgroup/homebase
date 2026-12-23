@@ -6,7 +6,8 @@ import type { Rondleiding as RondleidingData } from "@/lib/nieuw-account";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CornerDownRight, Flag, GripVertical, Link2, List, ListChecks, MessageCircleQuestion, MoonStar, MoreHorizontal, Pencil, Plus, Repeat as RepeatIcon, RotateCcw, Sun, SunDim, Unlink } from "lucide-react";
+import { flushSync } from "react-dom";
+import { AlertCircle, ArrowDown, CalendarPlus, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CornerDownRight, Flag, GripVertical, Link2, List, ListChecks, MessageCircleQuestion, MoonStar, MoreHorizontal, Pencil, Plus, Repeat as RepeatIcon, RotateCcw, Sun, SunDim, Unlink } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { useUnreadCount } from "@/lib/unread-client";
 import { archiveRowAction, reopenTaskAction, deleteDatabaseRow, restoreDatabaseRow, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, deleteTaskListAction, moveMyWork, remindMyWork, quickAddMyWork, maakRegelItemAction, renameMyWork, restoreTaskListAction, saveTaskListAction, setReminderAction, setTodoItem, updateMyWork, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
@@ -19,7 +20,8 @@ import { FinishPanel, type FinishChoices } from "@/components/FinishPanel";
 import { useVegen } from "@/components/useVegen";
 import { EenRegelBalk, EenRegelLijst, itemOpdracht, useEenRegel, useRegelBron, type EenRegelStand } from "@/components/EenRegel";
 import { bordVan, type RegelBord } from "@/lib/een-regel-model";
-import { DayStartCard, LateMenu, ParkMenu, WalkThrough } from "./DayStart";
+import { SnelRij } from "@/components/SnelRij";
+import { DayStartCard, LateMenu, NieuwZonderDatum, ParkMenu, WalkThrough } from "./DayStart";
 import type { DayStart } from "@/lib/day-proposal";
 import { backSince, dayProposal, isParked, PLANNED_DAY } from "@/lib/day-proposal-model";
 import { useNearViewport } from "@/components/useNearViewport";
@@ -42,7 +44,8 @@ import { plakRegels, type Plek, type Regel } from "@/lib/invoer-model";
 import { opdrachtVan, waarTekst } from "@/lib/invoer-tekst";
 import { ChipsOnder, Invoerregel, PlekChip, useInvoerveld, type Terug } from "@/components/Invoerregel";
 import { dagInfo, dayClass, formatDay } from "@/lib/datum";
-import { bucketOf, myWorkCounts, sectionPlace, myWorkSections, workRangeLabel, type MyWorkKey } from "@/lib/my-work-model";
+import { isNew, lateTasks, myWorkCounts, postponeChoices, sectionOf, sectionPlace, sectionTasks, myWorkSections, workRangeLabel, type MyWorkKey, type MyWorkSection } from "@/lib/my-work-model";
+import { herinneringKort, laterOp, metVervangt } from "@/lib/herinnering-tekst";
 import { addDays } from "@/lib/db-model";
 import { carryOver, nudgeInPlan, placeInPlan, planIdsFor, removeFromPlan, type DayPlan } from "@/lib/day-plan-model";
 import { DAY_START_COOKIE, MY_WORK_OPEN_COOKIE, serializeMyWorkOpen, writeUiCookie, type MyWorkOpen } from "@/lib/ui-prefs";
@@ -263,11 +266,16 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   // Nieuwe to-do's die nog onderweg zijn, en de rij die net is toegevoegd (licht kort op).
   const adding = useRef(0);
   const tempSeq = useRef(0);
+  // Wat je hier zelf net toevoegde, is voor jou niet "nieuw sinds gisteren": anders verspringt de lijst terwijl je typt.
+  const zelfGemaakt = useRef(new Set<string>());
+  const inboxNul = useLab("inbox-naar-nul");
   const [fresh, setFresh] = useState<string | null>(null);
   // Naam aanpassen in de rij, en een to-do toevoegen onder een item (1.50).
   const [editing, setEditing] = useState<string | null>(null);
   const [addingUnder, setAddingUnder] = useState<string | null>(null);
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
+  // L op een to-do zonder datum: het menu van die rij gaat open op Parkeren.
+  const [parkeer, setParkeer] = useState<string | null>(null);
   const lijstRef = useRef<HTMLDivElement>(null);
 
   /** Afgerond werk (#55) opnieuw ophalen: bij een wijziging, en elke minuut alleen als je ernaar kijkt. */
@@ -349,7 +357,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   const [parkedOpen, setParkedOpen] = useState(false);
   const sections = useMemo(() => myWorkSections(active, today, planIds), [active, today, planIds]);
   const firstRows = useMemo(() => {
-    const visible = sections.filter(s => open[s.key] ?? !s.collapsed);
+    const visible = sections.filter(s => vakOpen(s, open));
     return new Set(visible.flatMap(s => s.items.slice(0, 16)).slice(0, 16).map(t => t.id));
   }, [sections, open]);
   const carry = useMemo(() => carryOver(plan, today, new Set(tasks.map((t) => t.id))), [plan, today, tasks]);
@@ -617,7 +625,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   };
   const setReminder = (t: Task, at: string | null) =>
     change(t, { reminder: at ?? undefined }, () => setReminderAction(t.id, at), () => setReminderAction(t.id, t.reminder ?? null),
-      at ? tx("item.herinneringBevestigd", { wanneer: reminderLabel(at, today).toLowerCase() }) : tx("mijnWerk.herinneringWeg", { titel: titelVan(t) }));
+      at ? metVervangt(tx("item.herinneringBevestigd", { wanneer: reminderLabel(at, today).toLowerCase() }), [t.reminder], at, today) : tx("mijnWerk.herinneringWeg", { titel: titelVan(t) }));
   const setTodoList = (t: Task, l: TaskList) =>
     change(t, { listId: l.id, listName: l.name, listColor: l.color }, () => updateMyWork(t.id, { list: l.id }), () => updateMyWork(t.id, { list: t.listId ?? "postvak in" }),
       tx("mijnWerk.inLijst", { titel: titelVan(t), lijst: l.name }));
@@ -628,15 +636,23 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
 
   /** Later voor mij: een herinnering, alleen voor jou. Stond er al een, dan vervangt deze hem; dat staat er dan bij. */
   const remindLater = (t: Task, day: string) => {
-    const at = `${day}T09:00`;
+    const at = laterOp(day);
     if (t.reminder === at) return showToast(tx("dagstart.laterStaatAl", { dag: formatDay(day, { today, inZin: true }) }));
-    const text = tx("dagstart.laterGezet", { titel: titelVan(t), dag: formatDay(day, { today, inZin: true }) });
-    return change(t, { reminder: at }, () => setReminderAction(t.id, at), () => setReminderAction(t.id, t.reminder ?? null),
-      t.reminder ? `${text} ${tx("dagstart.vervangt", { wanneer: reminderLabel(t.reminder, today).toLowerCase() })}` : text);
+    const text = tx(t.kind === "item" ? "dagstart.laterGezet" : "dagstart.laterGezetTodo", { titel: titelVan(t), dag: formatDay(day, { today, inZin: true }) });
+    return change(t, { reminder: at }, () => setReminderAction(t.id, at), () => setReminderAction(t.id, t.reminder ?? null), metVervangt(text, [t.reminder], at, today));
   };
+  /**
+   * Later (L, vegen en de snelle rij): een item op een bord geeft alleen jou een herinnering, de teamdeadline verzet je
+   * met D of Verzetten (4.2). Een eigen to-do gaat naar die dag; `ookVerder` geldt ook als hij al een latere datum heeft
+   * (je koos zelf die dag). Anders blijft die datum staan en krijg je een herinnering.
+   */
+  const naarLater = (t: Task, day: string, ookVerder = false) =>
+    t.kind === "item" || (!ookVerder && t.day && t.day > today) ? remindLater(t, day) : reschedule(t, day);
+  /** Parkeren hoort bij Dagstart (Labs): een eigen to-do die niet herhaalt. */
+  const kanParkeren = (t: Task) => lab && t.kind === "todo" && t.canEdit && !t.repeat && !t.parentId;
   /** Parkeren: geen datum meer, en op die dag terug. Alleen bij je eigen to-do's, en nooit vanzelf. */
   const park = (t: Task, day: string) => {
-    const at = `${day}T09:00`;
+    const at = laterOp(day);
     const both = async (deadline: string | null, reminder: string | null, list?: string) => {
       const r = t.day ? await updateMyWork(t.id, { deadline, ...(list ? { list } : {}) }) : { ok: true as const };
       return r.ok ? setReminderAction(t.id, reminder) : r;
@@ -644,8 +660,70 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     if (planIds.includes(t.id)) savePlan(removeFromPlan(planIds, t.id));
     return change(t, { day: null, time: null, reminder: at }, () => both(null, at),
       () => both(t.time ? `${t.day}T${t.time}` : t.day, t.reminder ?? null, !t.listId && t.source === "notes" ? "postvak in" : undefined),
-      tx("dagstart.geparkeerd", { titel: titelVan(t), dag: formatDay(day, { today, inZin: true }) }));
+      metVervangt(tx("dagstart.geparkeerd", { titel: titelVan(t), dag: formatDay(day, { today, inZin: true }) }), [t.reminder], at, today));
   };
+  /**
+   * Iets met meer to-do's tegelijk: meteen op het scherm, daarna op de server, en als één stap terug te draaien. Wat je
+   * intussen anders zette, blijft staan (`nog`).
+   */
+  const samen = async (list: Task[], w: { patch: Partial<Task> | null; send: () => Promise<string[]>; tekst: (n: number) => string; label: (n: number) => string; back: (ids: string[]) => Promise<string[]>; nog: (t: Task | undefined) => boolean; fout: string }) => {
+    const ids = new Set(list.map((t) => t.id));
+    setTasks((cur) => (w.patch ? cur.map((x) => (ids.has(x.id) ? { ...x, ...w.patch } : x)) : cur.filter((x) => !ids.has(x.id))));
+    const gelukt = await w.send().catch(() => [] as string[]);
+    announceRowsChanged();
+    if (!gelukt.length) return void showToast(w.fout, { error: true });
+    const n = gelukt.length;
+    offerUndo(w.tekst(n) + (n < list.length ? ` ${tx("teLaat.nietAlles", { n: list.length - n })}` : ""), {
+      label: w.label(n),
+      scope: "mijn-werk",
+      run: async () => {
+        const terug = await w.back(gelukt.filter((id) => w.nog(tasksRef.current.find((x) => x.id === id))));
+        announceRowsChanged();
+        return { restored: terug.length, skipped: n - terug.length };
+      },
+    });
+  };
+  const elk = async (ids: string[], fn: (id: string) => Promise<unknown>) => {
+    const uit = await Promise.all(ids.map((id) => fn(id).then(() => id, () => null)));
+    return uit.filter((x): x is string => x !== null);
+  };
+  /** De drie knoppen bij "3 nieuw zonder datum" (MW-11): alleen eigen to-do's, en alleen die nieuwe. */
+  const planSamen = (list: Task[], day: string) => list.length === 1 ? void reschedule(list[0]!, day) : void samen(list, {
+    patch: { day },
+    send: async () => (await moveMyWork(list.map((t) => ({ id: t.id, day })))).moved,
+    tekst: (n) => tx("verzetten.gezetMeer", { n, dag: formatDay(day, { today, inZin: true }) }),
+    label: () => tx("ongedaan.teLaat"),
+    nog: (t) => !t || t.day === day,
+    back: (ids) => elk(ids, async (id) => {
+      const t = list.find((x) => x.id === id)!;
+      const r = await updateMyWork(id, { deadline: null, ...(!t.listId && t.source === "notes" ? { list: "postvak in" } : {}) });
+      if (!r.ok) throw new Error(r.error);
+    }),
+    fout: tx("verzetten.nietGelukt"),
+  });
+  const parkeerSamen = (list: Task[], day: string) => {
+    if (list.length === 1) return void park(list[0]!, day);
+    const at = laterOp(day);
+    const vorige = new Map(list.map((t) => [t.id, t.reminder ?? null]));
+    void samen(list, {
+      patch: { reminder: at },
+      send: async () => (await remindMyWork(list.map((t) => ({ id: t.id, at })))).set,
+      tekst: (n) => metVervangt(tx("dagstart.geparkeerdMeer", { n, dag: formatDay(day, { today, inZin: true }) }), [...vorige.values()], at, today),
+      label: () => tx("ongedaan.herinneringen"),
+      nog: (t) => !t || t.reminder === at,
+      back: async (ids) => (await remindMyWork(ids.map((id) => ({ id, at: vorige.get(id) ?? null })))).set,
+      fout: tx("mijnWerk.aanpassenMislukt"),
+    });
+  };
+  const wegSamen = (list: Task[]) => list.length === 1 ? void weg(list[0]!) : void samen(list, {
+    patch: null,
+    send: () => elk(list.map((t) => t.id), deleteDatabaseRow),
+    tekst: (n) => tx("dagstart.wegGezetMeer", { n }),
+    label: (n) => tx("dagstart.wegTerugMeer", { n }),
+    nog: () => true,
+    back: (ids) => elk(ids, restoreDatabaseRow),
+    fout: tx("dagstart.wegFout"),
+  });
   /** Een eigen to-do weg (Doorlopen, zonder datum): naar de prullenbak, en met Ongedaan maken terug. */
   const weg = async (t: Task) => {
     const titel = titelVan(t);
@@ -691,12 +769,12 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   };
   const remindLate = async (list: Task[]) => {
     const day = addDays(today, 1);
-    const at = `${day}T09:00`;
+    const at = laterOp(day);
     const vorige = new Map(list.map((t) => [t.id, t.reminder ?? null]));
     setTasks((cur) => cur.map((x) => (vorige.has(x.id) ? { ...x, reminder: at } : x)));
     const r = await remindMyWork(list.map((t) => ({ id: t.id, at }))).catch(() => null);
     if (!r?.set.length) showToast(tx("mijnWerk.aanpassenMislukt"), { error: true });
-    else offerUndo(tx("teLaat.herinnerd", { dag: formatDay(day, { today, inZin: true }) }), {
+    else offerUndo(metVervangt(tx("teLaat.herinnerd", { dag: formatDay(day, { today, inZin: true }) }), r.set.map((id) => vorige.get(id)), at, today), {
       label: tx("ongedaan.herinneringen"),
       scope: "mijn-werk",
       run: async () => {
@@ -717,8 +795,9 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       const taak = tasksRef.current.find((x) => x.id === rij.dataset.row);
       if (!taak || view !== "open" || taak.id.startsWith(TEMP)) return null;
       if (richting === "rechts") return taak.canEdit ? { label: tx("vegen.klaar"), run: () => void tryComplete(taak) } : null;
-      if (taak.kind === "item") return { label: tx("vegen.herinner"), run: () => void remindLater(taak, addDays(today, 1)) };
-      return taak.canEdit && (!taak.day || taak.day <= today) ? { label: tx("vegen.morgen"), run: () => void reschedule(taak, addDays(today, 1)) } : null;
+      // Een item op een bord, of een to-do die al later staat: een herinnering, en de datum blijft zoals hij is.
+      if (taak.kind === "item" || (taak.day && taak.day > today)) return { label: tx("vegen.herinner"), run: () => void remindLater(taak, addDays(today, 1)) };
+      return taak.canEdit ? { label: tx("vegen.morgen"), run: () => void reschedule(taak, addDays(today, 1)) } : null;
     },
   });
 
@@ -886,16 +965,16 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   const addTodo = async (regel: Regel, terug: Terug, under?: { id: string; title: string }) => {
     const temp = `${TEMP}${++tempSeq.current}`;
     const toPlan = regel.mijnDag && !under;
-    setTasks((cur) => [...cur, {
+    const nieuw: Task = {
       id: temp, title: regel.titel, databaseId: "", databaseTitle: "", day: regel.dag, time: regel.tijd, statusName: null, statusColor: null,
       listName: list?.name ?? null, listColor: list?.color ?? null, ...(list ? { listId: list.id } : {}), ...(regel.prioriteit ? { priority: regel.prioriteit } : {}), own: true, source: "notes", canEdit: false, kind: "todo", statusGroup: null, groupName: null,
       parentId: null, parentTitle: null, forItemId: under?.id ?? null, forItemTitle: under?.title ?? null,
-    }]);
+    };
+    setTasks((cur) => [...cur, nieuw]);
     if (toPlan) setPlan((p) => ({ day: today, ids: placeInPlan(planIdsFor(p, today), temp) }));
-    // Het vak waar hij landt: Mijn dag, de dag, of (onder een item zonder datum) het vak van dat item.
-    const item = under && !regel.dag ? tasks.find((x) => x.id === under.id) : undefined;
-    const key: MyWorkKey = toPlan ? "plan" : under && !regel.dag ? (item ? (planIds.includes(item.id) ? "plan" : bucketOf(item.day, today)) : "none") : bucketOf(regel.dag, today);
-    setOpen((o) => ({ ...o, [key]: true }));
+    // Het vak waar hij landt: Mijn dag, zijn dag, of het vak van het item waar hij onder staat.
+    const key = toPlan ? "plan" : sectionOf(temp, [...tasks, nieuw], today, planIds);
+    if (key) setOpen((o) => ({ ...o, [key]: true }));
     if (filter === "item") setFilter("all");
     setFresh(temp);
     adding.current++;
@@ -914,6 +993,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       return;
     }
     const id = result.id;
+    zelfGemaakt.current.add(id);
     setPlan((p) => p && { ...p, ids: result.planned ? p.ids.map((x) => (x === temp ? id : x)) : p.ids.filter((x) => x !== temp) });
     setFresh((f) => (f === temp ? id : f));
     const applied = Boolean(result.tasks) && !hasPending() && adding.current === 0 && request.apply(result.tasks);
@@ -1092,21 +1172,21 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             <ItemLink id={t.id} className="mw-title">{t.title || "Naamloos"}</ItemLink>
           )}
           {!!t.waitingItems?.length && <WaitingItems task={t} />}
-          {!isNested && (
+          {(!isNested || t.reminder || t.priority || t.repeat) && (
             <div className="mw-meta">
-              {t.parentTitle && (
+              {!isNested && t.parentTitle && (
                 <span className="mw-parent"><CornerDownRight aria-hidden /> {t.parentTitle}</span>
               )}
-              {t.kind === "todo" && t.forItemId && (
+              {!isNested && t.kind === "todo" && t.forItemId && (
                 <ItemLink id={t.forItemId} className="mw-parent mw-for-item"><CornerDownRight aria-hidden /> {t.forItemTitle}</ItemLink>
               )}
               {t.kind === "item" && <span className="muted">{t.databaseTitle}{t.groupName ? ` · ${t.groupName}` : ""}</span>}
-              {t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
+              {!isNested && t.kind === "todo" && t.listName && <span className={`chip c-${t.listColor ?? "gray"}`}>{t.listName}</span>}
               {!!t.priority && <span className="mw-sign" title={tx("mijnWerk.prioriteitIs", { prioriteit: PRIORITY_NAMES[t.priority].toLowerCase() })}><Flag className={`tt-flag p-${t.priority}`} aria-label={tx("mijnWerk.prioriteitIs", { prioriteit: PRIORITY_NAMES[t.priority].toLowerCase() })} /></span>}
               {t.repeat && <span className="mw-sign" title={tx("notities.herhaalt")}><RepeatIcon aria-hidden /> {repeatLabel(parseRepeat(t.repeat)!, t.day)}</span>}
               {dayStart?.questions[t.id] && <span className="mw-sign mw-wacht" title={tx("dagstart.wachtUitleg", { naam: dayStart.questions[t.id]!.author })}><MessageCircleQuestion aria-hidden /> {tx("dagstart.wacht")}</span>}
               {lab && backSince(t, today) ? <span className="mw-sign"><MoonStar aria-hidden /> {tx("dagstart.terug", { dag: formatDay(backSince(t, today)!, { today, inZin: true }) })}</span>
-              : t.reminder && <span className="mw-sign" title={tx("item.herinneringOp", { wanneer: reminderLabel(t.reminder, today) })}><Bell aria-label={tx("notities.herinnering")} /> {reminderLabel(t.reminder, today)}</span>}
+              : t.reminder && <span className="mw-sign" title={tx("item.herinneringOp", { wanneer: reminderLabel(t.reminder, today) })}><Bell aria-hidden /> {tx("mijnWerk.herinneringKort", { wanneer: herinneringKort(t.reminder, today) })}</span>}
               {t.kind === "item" && foldButton(t.id, under.length)}
               {subtasks > 0 && (
                 // Het itempaneel toont de subtaken (#51): daar vink je ze af en zet je er een bij.
@@ -1150,7 +1230,9 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
               onUnplan: () => unplan(t),
               onNudge: (dir) => changePlan(nudgeInPlan(planIds, t.id, dir), { label: tx("ongedaan.mijnDag"), id: t.id }),
             }}
-            onPostpone={!t.day || t.day <= today ? () => void reschedule(t, addDays(today, 1)) : undefined}
+            onLater={(day) => void naarLater(t, day, true)}
+            begin={parkeer === t.id ? "park" : null}
+            onDicht={() => setParkeer(null)}
             onFinish={() => void askFinish(t, true)}
             onRename={() => setEditing(t.id)}
             onAddTodo={() => startAdding(t.id)}
@@ -1162,7 +1244,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
             onReminder={(at) => void setReminder(t, at)}
             onList={(l) => void setTodoList(t, l)}
             onNewList={(name) => void newListFor(t, name)}
-            onPark={lab && t.kind === "todo" && !t.repeat && !t.parentId ? (day) => void park(t, day) : undefined}
+            onPark={kanParkeren(t) ? (day) => void park(t, day) : undefined}
           />
         </>}</div>
         {!walk && finishPanel(t)}
@@ -1207,10 +1289,13 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     if (!h) return false;
     if (e?.repeat) return;
     const t = h.taak;
-    if (!t.canEdit) return magNiet();
-    // Dezelfde actie als "Naar morgen" in het menu; staat hij al na vandaag, dan is er geen later.
-    if (!t.day || t.day <= today) void reschedule(t, addDays(today, 1));
-    else showToast(tx("lijstToetsen.laterKanNiet"));
+    // Een herinnering is alleen voor jou: die mag ook bij een item dat je niet kunt aanpassen.
+    if (t.kind === "todo" && !t.canEdit) return magNiet();
+    if (t.day || !kanParkeren(t)) return void naarLater(t, addDays(today, 1));
+    // Zonder datum valt er niets te verzetten: kies de dag waarop de to-do terugkomt.
+    flushSync(() => setParkeer(t.id));
+    h.rij.querySelector<HTMLElement>(":scope > .rij-acties .mw-menu")?.click();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".popover .deadline-picker .menu-item")?.focus());
   }, opRegel);
   useCommando("lijst.deadline", (e) => {
     const h = opFocus(e);
@@ -1278,13 +1363,14 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
           <div className="mw-strip" role="group" aria-label={tx("mijnWerk.dag")}>
             <span className={"mw-stat" + (counts.overdue ? " late" : "")}><AlertCircle aria-hidden /> <strong>{counts.overdue}</strong> {tx("mijnWerk.teLaat")}</span>
             <span className="mw-stat"><Sun aria-hidden /> <strong>{counts.today}</strong> {tx("mijnWerk.vandaag")}</span>
-            <span className="mw-stat"><CalendarClock aria-hidden /> <strong>{counts.restOfWeek}</strong> {tx("overzicht.dezeWeekAantal")}</span>
+            <span className="mw-stat"><CalendarClock aria-hidden /> <strong>{counts.nextDays}</strong> {tx("mijnWerk.komendeDagen")}</span>
             <button type="button" className="mw-stat" onClick={() => [...document.querySelectorAll<HTMLElement>(".mobile-bar .bell, .brand-row .bell")].find((bell) => bell.getClientRects().length)?.click()}>
               <Bell aria-hidden /> <strong>{unreadNow}</strong> {unreadNow === 1 ? tx("mijnWerk.melding") : tx("mijnWerk.meldingen")}
             </button>
           </div>
           )}
-          <AfhandelenKnop n={counts.overdue} />
+          {/* De stapel bestaat uit te laat werk en, met Inbox naar nul, wat er nieuw is in de Inbox. */}
+          <AfhandelenKnop n={counts.overdue + (inboxNul ? unreadNow : 0)} />
           {canLookBack && !returnOpen && (
             <button type="button" className="mw-stat mw-lookback" aria-expanded={false} onClick={() => setReturnOpen(true)}>
               <CalendarClock aria-hidden /> {tx("terug.titel")}
@@ -1332,7 +1418,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
           finishPanel={finishPanel}
           onFinish={(t) => void tryComplete(t)}
           onPlan={(t) => planIt(t)}
-          onLater={(t) => void (t.kind === "todo" ? reschedule(t, addDays(today, 1)) : remindLater(t, addDays(today, 1)))}
+          onLater={(t) => void naarLater(t, addDays(today, 1), true)}
           onDeadline={(t, day) => void reschedule(t, day)}
           onPark={(t, day) => void park(t, day)}
           onRemove={(t) => void weg(t)}
@@ -1390,7 +1476,10 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       )}
 
       {view === "open" && sections.map((s) => {
-        const isOpen = open[s.key] ?? !s.collapsed;
+        const isOpen = vakOpen(s, open);
+        const inVak = sectionTasks(s);
+        const laat = s.key === "overdue" ? lateTasks(s, today) : [];
+        const nieuw = s.collapsed ? inVak.filter((t) => isNew(t, today) && !zelfGemaakt.current.has(t.id)) : [];
         // De twee periodes schuiven elke dag mee en lopen daardoor vaak over een zondag heen.
         const label = s.range ? workRangeLabel(s.range) : s.key === "plan" ? tx("mijnDag.titel") : s.label;
         const isPlan = s.key === "plan";
@@ -1418,18 +1507,24 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
         return (
           <section key={s.key} className={`mw-section mw-${s.key}` + (isPlan && dragging && dropBefore !== undefined ? " is-drop" : "")} {...dropProps}>
             <h2>
-              <button type="button" aria-expanded={isOpen} onClick={() => toggleSection(s.key, isOpen)}>
-                {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {isPlan && <Sun aria-hidden className="mw-plan-icon" />} {label} <span className="muted">{s.count}</span>
-              </button>
-              {s.key === "overdue" && isOpen && <LateMenu tasks={s.items} today={today} onMove={(l) => void moveLate(l)} onRemind={(l) => void remindLate(l)} />}
-              {s.key === "overdue" && isOpen && lab && !walk && s.items.length > 1 && (
-                <button type="button" className="mw-late-btn" onClick={() => { setWalkSoort("laat"); setWalk(s.items.map((t) => t.id)); }}>{tx("dagstart.doorlopenKort")}</button>
+              {s.key === "overdue" ? (
+                // Te laat klapt nooit dicht (MW-11): geen knop, wel dezelfde kop.
+                <span className="mw-kop">{label} <span className="muted">{s.count}</span></span>
+              ) : (
+                <button type="button" aria-expanded={isOpen} onClick={() => toggleSection(s.key, isOpen)}>
+                  {isOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} {isPlan && <Sun aria-hidden className="mw-plan-icon" />} {label} <span className="muted">{s.count}{nieuw.length > 0 && <> · <span className="mw-tab-long">{tx("mijnWerk.nieuwSindsGisteren", { n: nieuw.length })}</span><span className="mw-tab-short" aria-hidden>{tx("mijnWerk.nieuwKort", { n: nieuw.length })}</span></>}</span>
+                </button>
+              )}
+              {s.key === "overdue" && <LateMenu tasks={laat} today={today} onMove={(l) => void moveLate(l)} onRemind={(l) => void remindLate(l)} />}
+              {s.key === "overdue" && lab && !walk && laat.length > 1 && (
+                <button type="button" className="mw-late-btn" onClick={() => { setWalkSoort("laat"); setWalk(laat.map((t) => t.id)); }}>{tx("dagstart.doorlopenKort")}</button>
               )}
               {/* Ook als het vak dicht is: juist daar verdwijnt anders iets ongezien. */}
               {s.key === "none" && lab && !walk && s.items.length > 0 && (
                 <button type="button" className="mw-late-btn" onClick={() => { setWalkSoort("geen"); setWalk(s.items.map((t) => t.id)); }}>{tx("dagstart.doorlopenKort")}</button>
               )}
             </h2>
+            {s.key === "none" && <NieuwZonderDatum tasks={nieuw.filter((t) => t.kind === "todo" && t.canEdit && !t.day)} today={today} onPlan={planSamen} onPark={lab ? parkeerSamen : undefined} onRemove={wegSamen} />}
             {isPlan && isOpen && s.count > 0 && <p className="muted mw-plan-hint">{tx("mijnDag.uitleg")}</p>}
             {isOpen && isPlan && !showCard && carry.length > 0 && (
               <p className="mw-carry">
@@ -1516,10 +1611,19 @@ function WaitingItems({ task }: { task: Task }) {
   );
 }
 
+/** Wat je zelf open of dicht klapte; Te laat staat altijd open. */
+const vakOpen = (s: Pick<MyWorkSection, "key" | "collapsed">, open: MyWorkOpen) => s.key === "overdue" || (open[s.key] ?? !s.collapsed);
+
 type MenuPart = "park" | "item" | "priority" | "list" | "repeat" | "reminder";
 const PART_TITLES = { park: "dagstart.parkeren", item: "bijItem.zetten", priority: "mijnWerk.prioriteit", list: "takenlijst.titel", repeat: "mijnWerk.herhalen", reminder: "notities.herinnering" } as const;
 
-function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink, today, lists, onPriority, onRepeat, onReminder, onList, onNewList, onPark }: { task: Task; plan: PlanMenu; onPostpone?: () => void; onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void;
+function RowMenu({ task, plan, onLater, begin, onDicht, onFinish, onRename, onAddTodo, onLink, today, lists, onPriority, onRepeat, onReminder, onList, onNewList, onPark }: { task: Task; plan: PlanMenu;
+  /** Morgen of Volgende week uit de snelle rij. */
+  onLater: (day: string) => void;
+  /** Meteen op een onderdeel openen (L op een to-do zonder datum: Parkeren). */
+  begin: MenuPart | null;
+  onDicht: () => void;
+  onFinish: () => void; onRename: () => void; onAddTodo: () => void; onLink: (item: { id: string; title: string } | null) => void;
   today: string;
   lists: TaskList[];
   onPriority: (p: Priority) => void;
@@ -1531,6 +1635,9 @@ function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink
   onPark?: (day: string) => void;
 }) {
   const [part, setPart] = useState<MenuPart | null>(null);
+  useEffect(() => {
+    if (begin) setPart(begin);
+  }, [begin]);
   const picking = part === "item";
   const setPicking = (on: boolean) => setPart(on ? "item" : null);
   const own = task.kind === "todo" && task.canEdit;
@@ -1540,7 +1647,7 @@ function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink
       triggerClassName="icon-btn mw-menu"
       trigger={<MoreHorizontal aria-hidden />}
       width={picking ? 320 : part === "repeat" || part === "reminder" ? 290 : 250}
-      onClose={() => setPicking(false)}
+      onClose={() => { setPicking(false); onDicht(); }}
     >
       {(close) =>
         picking ? (
@@ -1566,7 +1673,14 @@ function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink
           </div>
         ) : (
           <div className="menu mw-row-menu">
-            {plan.planned ? (
+            <SnelRij
+              mijnDag={{ aan: plan.planned, run: () => (close(), plan.planned ? plan.onUnplan() : plan.onPlan()) }}
+              morgen={() => (close(), onLater(addDays(today, 1)))}
+              volgendeWeek={() => (close(), onLater(postponeChoices(today)[2]!.day))}
+              uitleg={task.kind === "item" ? tx("snelrij.herinnering") : undefined}
+              laterUit={task.kind === "todo" && !task.canEdit}
+            />
+            {plan.planned && (
               <>
                 {!plan.first && (
                   <button type="button" className="menu-item" onClick={() => (close(), plan.onNudge(-1))}>
@@ -1578,19 +1692,7 @@ function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink
                     <ArrowDown aria-hidden /> {tx("mijnDag.omlaag")}
                   </button>
                 )}
-                <button type="button" className="menu-item" onClick={() => (close(), plan.onUnplan())}>
-                  <SunDim aria-hidden /> {tx("mijnDag.halen")}
-                </button>
               </>
-            ) : (
-              <button type="button" className="menu-item" onClick={() => (close(), plan.onPlan())}>
-                <Sun aria-hidden /> {tx("mijnDag.zetten")}
-              </button>
-            )}
-            {task.canEdit && onPostpone && (
-              <button type="button" className="menu-item" onClick={() => (close(), onPostpone())}>
-                <Sunrise aria-hidden /> {tx("verzetten.naarMorgen")}
-              </button>
             )}
             {task.canEdit && (
               <button type="button" className="menu-item" onClick={() => (close(), onRename())}>

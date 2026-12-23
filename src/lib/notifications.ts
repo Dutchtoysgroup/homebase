@@ -228,12 +228,14 @@ export async function unreadCount(user: Pick<CurrentUser, "id">): Promise<number
 
 export const unreadCountCached = cache(unreadCount);
 
-/** Gelezen markeren: deze id's, of (zonder id's) alles. */
-export async function markRead(user: CurrentUser, ids?: string[]) {
-  await db
+/** Gelezen markeren: deze id's, of (zonder id's) alles. Geeft terug welke dat nu werden, voor Ongedaan maken. */
+export async function markRead(user: CurrentUser, ids?: string[]): Promise<string[]> {
+  const rows = await db
     .update(notifications)
     .set({ readAt: new Date() })
-    .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt), ids ? inArray(notifications.id, ids) : undefined));
+    .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt), ids ? inArray(notifications.id, ids) : undefined))
+    .returning({ id: notifications.id });
+  return rows.map((r) => r.id);
 }
 
 /**

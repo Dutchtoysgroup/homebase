@@ -2,8 +2,11 @@ import "server-only";
 import { and, desc, eq, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { notifications, pages } from "@/db/schema";
+import { comments, notifications, pages, users } from "@/db/schema";
 import { AccessError, batchPageAccess, getPageAccess, type CurrentUser } from "./access";
+import { commentExcerpt } from "./comment-format";
+import { planIdsFor } from "./day-plan-model";
+import { describeFileValue } from "./db-model";
 import { can } from "./permissions";
 import { inboxRegelSleutel, listNotifications } from "./notifications";
 import { t } from "./teksten";
@@ -12,6 +15,7 @@ import {
   REGELS_PER_KEER,
   groepeer,
   laterFout,
+  lokaal,
   sorteer,
   type InboxMelding,
   type InboxRegel,
@@ -36,6 +40,18 @@ const heeftLater = sql`coalesce(${N.details} ? 'later', false)`;
 /** details zonder later en zonder de reden van terugkomen. */
 const schoon = sql`(coalesce(${N.details}, '{}'::jsonb) - 'later' - 'terugOm' - 'terugOp' - 'terugTot' - 'terugWie' - 'terugSoort')`;
 
+/**
+ * Een open vraag aan jou (IB-5): dezelfde regel als "Wacht op jou" in Dagstart (openQuestions in day-proposal.ts). Een
+ * update van een collega met een vraagteken, in een gesprek dat nog open is, die niet aan iemand anders gericht is en
+ * waarna jij nog niets schreef.
+ */
+const vraagAanJou = (userId: string) => sql<boolean>`(${N.kind} = 'comment' and exists (
+  select 1 from ${comments} c left join ${comments} w on w.id = c.parent_id
+  where c.id = case when ${N.details} ->> 'commentId' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then (${N.details} ->> 'commentId')::uuid end
+    and c.author_id <> ${userId} and c.resolved_at is null and w.resolved_at is null and c.automation is null and c.body like '%?%'
+    and (jsonb_array_length(c.mentions) = 0 or c.mentions ? ${userId})
+    and not exists (select 1 from ${comments} mijn where mijn.page_id = c.page_id and mijn.author_id = ${userId} and mijn.created_at > c.created_at)))`;
+
 function filterVan(weergave: InboxWeergave): SQL {
   switch (weergave) {
     case "todo":
@@ -53,13 +69,13 @@ function filterVan(weergave: InboxWeergave): SQL {
   }
 }
 
-function volgordeVan(weergave: InboxWeergave): SQL[] {
+function volgordeVan(weergave: InboxWeergave, userId: string): SQL[] {
   const laatste = sql`max(${N.createdAt})`;
   if (weergave === "todo") {
     return [
       sql`bool_or(coalesce(${N.details} ? 'terugOm', false)) desc`,
       sql`max(case when ${N.details} ? 'terugOm' then ${N.details} ->> 'terugOp' end) desc nulls last`,
-      sql`bool_or(${N.kind} in ('mention', 'assigned', 'boardOwner', 'staleBoard', 'teamRequest')) desc`,
+      sql`bool_or(${N.kind} in ('mention', 'assigned', 'boardOwner', 'staleBoard', 'teamRequest') or ${vraagAanJou(userId)}) desc`,
       sql`${laatste} desc`,
       sql`${sleutel} asc`,
     ];
@@ -118,7 +134,7 @@ export async function haalInbox(user: CurrentUser, opts: { weergave: InboxWeerga
     ? basis.innerJoin(pages, eq(pages.id, N.pageId)).where(and(...where, sql`${pages.title} ilike ${"%" + escapeLike(zoek) + "%"}`))
     : basis.where(and(...where)))
     .groupBy(sleutel)
-    .orderBy(...volgordeVan(opts.weergave))
+    .orderBy(...volgordeVan(opts.weergave, user.id))
     .limit(aantal + 1)
     .offset(Math.max(0, opts.vanaf ?? 0));
   const meer = groepen.length > aantal;
@@ -135,26 +151,28 @@ export async function regelsVoor(user: CurrentUser, keys: string[], filter: SQL 
   const losse = keys.filter((k) => k.startsWith("n:")).map((k) => k.slice(2));
   const rn = sql<number>`row_number() over (partition by ${sleutel} order by ${N.createdAt} desc)`.as("rn");
   const binnen = db
-    .select({ id: N.id, pageId: N.pageId, actorId: N.actorId, rn })
+    .select({ id: N.id, pageId: N.pageId, actorId: N.actorId, vraag: vraagAanJou(user.id).as("vraag"), rn })
     .from(N)
     .where(and(eq(N.userId, user.id), filter, or(paginaIds.length ? inArray(N.pageId, paginaIds) : undefined, losse.length ? inArray(N.id, losse) : undefined)))
     .as("binnen");
-  const rijen = await db.select({ id: binnen.id, pageId: binnen.pageId, actorId: binnen.actorId }).from(binnen).where(lte(binnen.rn, MELDINGEN_PER_REGEL));
+  const rijen = await db.select({ id: binnen.id, pageId: binnen.pageId, actorId: binnen.actorId, vraag: binnen.vraag }).from(binnen).where(lte(binnen.rn, MELDINGEN_PER_REGEL));
   const items: InboxMelding[] = [];
-  const actor = new Map(rijen.map((r) => [r.id, r.actorId]));
+  const erbij = new Map(rijen.map((r) => [r.id, { actorId: r.actorId, vraag: r.vraag }]));
   for (let i = 0; i < rijen.length; i += 100) {
     const deel = await listNotifications(user, 100, { ids: rijen.slice(i, i + 100).map((r) => r.id) });
-    items.push(...deel.map((n) => ({ ...n, actorId: actor.get(n.id) ?? null })));
+    items.push(...deel.map((n) => ({ ...n, actorId: erbij.get(n.id)?.actorId ?? null, vraag: erbij.get(n.id)?.vraag ?? false })));
   }
   const echtePagina = new Map(rijen.map((r) => [r.id, r.pageId]));
 
-  // Borden (titel en personenkolom) en jouw rechten op de pagina's.
+  // Borden (titel en personenkolom), jouw rechten op de pagina's, en de deadline van items die nog open zijn.
   const zichtbaar = [...new Set(items.map((n) => n.pageId).filter((p): p is string => Boolean(p)))];
   const bordIds = [...new Set(items.map((n) => n.itemOf).filter((p): p is string => Boolean(p)))];
-  const [niveaus, borden] = await Promise.all([
+  const [niveaus, borden, chips] = await Promise.all([
     zichtbaar.length ? batchPageAccess(user, zichtbaar) : new Map(),
     bordIds.length ? db.select({ id: pages.id, title: pages.title, dbSchema: pages.dbSchema }).from(pages).where(inArray(pages.id, bordIds)) : [],
+    zichtbaar.length ? import("./action-items").then((m) => m.taskChips(user, zichtbaar)) : [],
   ]);
+  const deadlines = new Map(chips.flatMap((c) => (!c.missing && c.due && !c.done ? [[c.id, c.due] as const] : [])));
   const rechten = new Map(zichtbaar.map((p) => {
     const level = niveaus.get(p);
     return [p, { reageren: Boolean(level && can.comment(level)), bewerken: Boolean(level && can.edit(level)) }] as const;
@@ -165,7 +183,7 @@ export async function regelsVoor(user: CurrentUser, keys: string[], filter: SQL 
       return [b.id, { titel: b.title || t("item.naamloos"), persoonKolom: props.find((p) => p.type === "person")?.name ?? null }] as const;
     }),
   );
-  return groepeer(items, user.id, { borden: bordMap, rechten }, echtePagina);
+  return groepeer(items, user.id, { borden: bordMap, rechten, deadlines }, echtePagina);
 }
 
 /** Eén regel opnieuw, zoals hij nu in deze weergave staat (of null als hij er niet meer in hoort). */
@@ -236,17 +254,25 @@ async function standen(tx: Pick<typeof db, "select">, where: SQL): Promise<Meldi
 }
 
 /**
- * Afhandelen: de meldingen op gelezen ("Melding afgehandeld"). Ook wat op later stond, is daarna gewoon afgehandeld.
- * Geeft de stand van vóór de wijziging terug, voor Ongedaan maken.
+ * Afhandelen: de meldingen op gelezen ("Melding afgehandeld"). Ook wat van dit item op later stond, is daarna gewoon
+ * afgehandeld. "Alles afhandelen" gaat alleen over Te doen (ongelezen): wat je op later zette, blijft op later staan en
+ * komt gewoon terug. Geeft de stand van vóór de wijziging terug, voor Ongedaan maken.
  */
 export async function handelAf(user: Pick<CurrentUser, "id">, doel: Doel, nu = new Date()): Promise<MeldingStand[]> {
   return db.transaction(async (tx) => {
-    const where = and(binnenDoel(user, doel), or(isNull(N.readAt), heeftLater, sql`${N.details} ? 'terugOm'`))!;
+    const where = and(binnenDoel(user, doel), doel.alles ? isNull(N.readAt) : or(isNull(N.readAt), heeftLater, sql`${N.details} ? 'terugOm'`))!;
     const voor = await standen(tx, where);
     if (!voor.length) return [];
     await tx.update(N).set({ readAt: sql`coalesce(${N.readAt}, ${nu.toISOString()}::timestamptz)`, details: sql`nullif(${schoon}, '{}'::jsonb)` }).where(inArray(N.id, voor.map((s) => s.id)));
     return voor;
   });
+}
+
+/** Hoeveel regels (items) deze meldingen samen zijn, voor "12 items afgehandeld". */
+export async function aantalRegels(user: Pick<CurrentUser, "id">, ids: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  const [r] = await db.select({ n: sql<number>`count(distinct ${sleutel})::int` }).from(N).where(and(eq(N.userId, user.id), inArray(N.id, ids)));
+  return r?.n ?? 0;
 }
 
 /** Weer naar Te doen: de gelezen meldingen (niet die op later) weer ongelezen. */
@@ -363,6 +389,47 @@ export async function zetTerugVanLater(nu = new Date(), userId?: string): Promis
   return rows.length;
 }
 
+// --- Antwoorden in de regel ------------------------------------------------------------------------
+
+export interface RegelStand {
+  status: { naam: string; kleur: string } | null;
+  eigenaren: string[];
+  /** Sta jij er al bij? Dan geen "Ik pak het op". */
+  ikErbij: boolean;
+  deadline: string | null;
+  klaar: boolean;
+  /** De laatste twee updates bij het item, oudste eerst. */
+  updates: { id: string; wie: string; tekst: string; op: string }[];
+}
+
+/**
+ * Wat je nodig hebt om te antwoorden zonder het item te openen (4.1): de laatste twee updates zelf (niet je meldingen
+ * erover), en van een item de status, wie erbij staat en de deadline. Kolommen die jij niet mag zien, blijven leeg.
+ */
+export async function regelStand(user: CurrentUser, pageId: string): Promise<RegelStand> {
+  const { page } = await getPageAccess(user, pageId);
+  const [chips, updates] = await Promise.all([
+    page.kind === "row" ? import("./action-items").then((m) => m.taskChips(user, [pageId])) : [],
+    db
+      .select({ id: comments.id, wie: users.name, automatisch: comments.automation, body: comments.body, bijlagen: comments.attachments, op: comments.createdAt })
+      .from(comments)
+      .innerJoin(users, eq(users.id, comments.authorId))
+      .where(eq(comments.pageId, pageId))
+      .orderBy(desc(comments.createdAt), desc(comments.id))
+      .limit(2),
+  ]);
+  const chip = chips[0] && !chips[0].missing ? chips[0] : null;
+  const namen = chip?.owners.length ? await db.select({ name: users.name }).from(users).where(inArray(users.id, chip.owners)).orderBy(users.name) : [];
+  return {
+    status: chip?.status ? { naam: chip.status.name, kleur: chip.status.color } : null,
+    eigenaren: namen.map((n) => n.name),
+    ikErbij: Boolean(chip?.owners.includes(user.id)),
+    deadline: chip?.due ?? null,
+    klaar: Boolean(chip?.done),
+    updates: updates.reverse().map((u) => ({ id: u.id, wie: u.automatisch ?? u.wie, tekst: commentExcerpt(u.body, u.bijlagen.map((b) => describeFileValue(b).name), 280), op: u.op.toISOString() })),
+  };
+}
+
 // --- Ik pak het op (besluit 24) ------------------------------------------------------------------
 
 /**
@@ -391,10 +458,29 @@ export async function zetPersonenTerug(user: CurrentUser, pageId: string, propId
   await updateRow(user, pageId, { props: { [propId]: waarde } });
 }
 
-/** Voor de nul-staat: hoeveel er vandaag (en te laat) in Mijn werk staat. */
+/** Voor de nul-staat: hoeveel er voor vandaag in Mijn werk staat: Mijn dag, Te laat en Vandaag samen. */
 export async function vandaagInMijnWerk(user: CurrentUser): Promise<number> {
-  const [{ myTasks }, { myWorkCounts }] = await Promise.all([import("./databases"), import("./my-work-model")]);
-  const { lokaal } = await import("./inbox-nul-model");
-  const counts = myWorkCounts(await myTasks(user), lokaal(new Date()).dag);
-  return counts.today + counts.overdue;
+  const [{ myTasks }, { myWorkSections }, { getDayPlan }] = await Promise.all([import("./databases"), import("./my-work-model"), import("./day-plan")]);
+  const [tasks, plan] = await Promise.all([myTasks(user), getDayPlan(user)]);
+  const dag = lokaal(new Date()).dag;
+  return myWorkSections(tasks, dag, planIdsFor(plan, dag))
+    .filter((s) => s.key === "plan" || s.key === "overdue" || s.key === "today")
+    .reduce((n, s) => n + s.count, 0);
+}
+
+/**
+ * Mijn dag vanuit de Inbox (M): zet het item op je lijst voor vandaag, of haalt het eraf. Alleen wat in Mijn werk staat
+ * kan op Mijn dag; bij een item waar je niet bij staat zeggen we dat, in plaats van het stil te laten verdwijnen.
+ */
+export async function wisselMijnDag(user: CurrentUser, pageId: string, op?: boolean): Promise<boolean> {
+  const { addToDayPlan, getDayPlan, removeFromDayPlan } = await import("./day-plan");
+  const erop = planIdsFor(await getDayPlan(user), lokaal(new Date()).dag).includes(pageId);
+  const doel = op ?? !erop;
+  if (!doel) await removeFromDayPlan(user, pageId);
+  else {
+    const { myTasks } = await import("./databases");
+    if (!(await myTasks(user)).some((x) => x.id === pageId)) throw new AccessError(t("inboxNul.mijnDag.nietVanJou"));
+    await addToDayPlan(user, pageId);
+  }
+  return doel;
 }

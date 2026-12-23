@@ -1,4 +1,5 @@
 import type { NotificationItem, NotificationKind } from "./notifications";
+import { formatDay } from "./datum";
 import { t, type TekstKey } from "./teksten";
 
 /**
@@ -42,8 +43,11 @@ export interface TerugInfo {
   soort?: string;
 }
 
-/** Een melding zoals de Inbox hem ophaalt: de gewone melding plus wie hem veroorzaakte (voor de avatars). */
-export type InboxMelding = NotificationItem & { actorId: string | null };
+/**
+ * Een melding zoals de Inbox hem ophaalt: de gewone melding plus wie hem veroorzaakte (voor de avatars), en of het een
+ * open vraag aan jou is (een update met een vraagteken; dezelfde regel als "Wacht op jou" in Dagstart).
+ */
+export type InboxMelding = NotificationItem & { actorId: string | null; vraag?: boolean };
 
 /** De soorten voor de samenvatting ("3 updates, 1 vermelding"), in deze volgorde. */
 export const SOORTEN = ["update", "vermelding", "toewijzing", "wijziging", "herinnering", "automatisering", "gedeeld", "ruimte", "vraag"] as const;
@@ -92,7 +96,11 @@ export interface InboxRegel {
   bewaard: boolean;
   later: LaterInfo | null;
   terug: TerugInfo | null;
+  /** Een collega vroeg je iets in een update, en daar is nog niet op geantwoord. */
+  vraag: boolean;
   voorJou: boolean;
+  /** De deadline van het item, zolang het open is. */
+  deadline: string | null;
   /** Je mag reageren (een nieuwe update schrijven) op deze pagina. */
   magReageren: boolean;
   /** "Ik pak het op": de personenkolom van het bord, als je het item mag bewerken. */
@@ -104,6 +112,8 @@ export interface RegelContext {
   borden?: ReadonlyMap<string, { titel: string; persoonKolom: string | null }>;
   /** Per pagina-id: mag je reageren, mag je bewerken. */
   rechten?: ReadonlyMap<string, { reageren: boolean; bewerken: boolean }>;
+  /** Per pagina-id: de deadline van een open item (alleen als jij die kolom mag zien). */
+  deadlines?: ReadonlyMap<string, string>;
 }
 
 export function laterVan(details: Record<string, unknown> | null | undefined): LaterInfo | null {
@@ -171,6 +181,7 @@ export function groepeer(meldingen: readonly InboxMelding[], mijnId: string, ctx
     const recht = pageId ? ctx.rechten?.get(pageId) : undefined;
     const itemOf = lijst.find((n) => n.itemOf)?.itemOf ?? null;
     const bord = itemOf ? ctx.borden?.get(itemOf) : undefined;
+    const vraag = lijst.some((n) => n.vraag && !n.read);
     regels.push({
       key,
       pageId,
@@ -187,7 +198,9 @@ export function groepeer(meldingen: readonly InboxMelding[], mijnId: string, ctx
       bewaard: lijst.some((n) => n.saved),
       later,
       terug,
-      voorJou: lijst.some((n) => VOOR_JOU.has(n.kind) && !n.read),
+      vraag,
+      voorJou: vraag || lijst.some((n) => VOOR_JOU.has(n.kind) && !n.read),
+      deadline: (pageId && ctx.deadlines?.get(pageId)) || null,
       magReageren: Boolean(recht?.reageren),
       persoonKolom: recht?.bewerken && bord?.persoonKolom ? bord.persoonKolom : null,
     });
@@ -253,6 +266,7 @@ export function wieTekst(wie: readonly { naam: string }[], max = 2): string {
 
 const TZ = "Europe/Amsterdam";
 const dagNaam = new Intl.DateTimeFormat("nl-NL", { weekday: "short", timeZone: TZ });
+const dagVoluit = new Intl.DateTimeFormat("nl-NL", { weekday: "long", timeZone: TZ });
 const datumKort = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", timeZone: TZ });
 
 /** Datum en tijd in Nederlandse tijd, als { dag: "2026-12-19", tijd: "09:00", weekdag: 1 (ma) … 7 (zo) }. */
@@ -303,6 +317,24 @@ export function kortMoment(iso: string, nu: Date = new Date()): string {
   return `${datumKort.format(d)} ${tijd}`;
 }
 
+/** Het moment dat je zelf koos, altijd met de dag erbij, ook op die dag zelf: "maandag 9:00", "21 dec 9:00". */
+export function dagMoment(iso: string, nu: Date = new Date()): string {
+  const d = new Date(iso);
+  const l = lokaal(d);
+  const afstand = Math.abs(Date.parse(l.dag) - Date.parse(lokaal(nu).dag)) / 86_400_000;
+  return `${afstand < 7 ? dagVoluit.format(d) : datumKort.format(d)} ${zonderNul(l.tijd)}`;
+}
+
+/** "Herinnering: je zei maandag 9:00", bij een herinnering die je zelf zette; de titel staat al in de regel (IB-12). */
+export function herinneringTekst(details: Record<string, unknown> | null | undefined, nu: Date = new Date()): string | null {
+  if (details?.when !== "set" || typeof details.at !== "string") return null;
+  const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(details.at);
+  return m ? t("inboxNul.herinneringZei", { wanneer: dagMoment(lokaalNaarDatum(m[1], m[2] ?? "09:00").toISOString(), nu) }) : null;
+}
+
+/** "deadline vr 25 dec", in de regel van de Inbox. */
+export const deadlineTekst = (deadline: string, today?: string) => t("inboxNul.deadline", { dag: formatDay(deadline, { inZin: true, today }) });
+
 /** Wanneer de laatste melding kwam, kort: "zojuist", "12 min", "3 uur", "gisteren", "ma", "21 dec". */
 export function geleden(iso: string, nu: Date = new Date()): string {
   const s = (nu.getTime() - Date.parse(iso)) / 1000;
@@ -330,13 +362,13 @@ export function terugReden(terug: TerugInfo, nu: Date = new Date()): string {
             : "inboxNul.terug.deedIets";
     return t(key, { wie });
   }
-  return t("inboxNul.terug.tijd", { wanneer: kortMoment(terug.tot ?? terug.op, nu) });
+  return t("inboxNul.terug.tijd", { wanneer: dagMoment(terug.tot ?? terug.op, nu) });
 }
 
 // --- Later --------------------------------------------------------------------------------------
 
 export interface LaterKeuze {
-  key: "vandaag" | "morgen" | "maandag" | "volgendeWeek";
+  key: "vandaag" | "morgen" | "maandag" | "volgendeWeek" | "deadline";
   label: string;
   /** Kort moment erachter: "14:00", "morgen 9:00". */
   wanneer: string;
@@ -345,9 +377,11 @@ export interface LaterKeuze {
 
 /**
  * De snelle keuzes voor later (in Nederlandse tijd): Vanmiddag 14:00 (vóór 12 uur) of Later vandaag (drie uur later,
- * tot 18 uur), Morgen 9:00, Maandag 9:00 en Volgende week (dezelfde dag, 9:00). Dubbele momenten vallen weg.
+ * tot 18 uur), Morgen 9:00, Maandag 9:00 en Volgende week (dezelfde dag, 9:00). Heeft het item een deadline in de
+ * toekomst, dan ook Vóór de deadline: de laatste werkdag ervoor, 9:00. Die staat achteraan, zodat de cijfers van de
+ * andere keuzes gelijk blijven. Dubbele momenten vallen weg.
  */
-export function laterKeuzes(nu: Date = new Date()): LaterKeuze[] {
+export function laterKeuzes(nu: Date = new Date(), deadline: string | null = null): LaterKeuze[] {
   const l = lokaal(nu);
   const uur = Number(l.tijd.slice(0, 2));
   const keuzes: Omit<LaterKeuze, "wanneer">[] = [];
@@ -357,6 +391,12 @@ export function laterKeuzes(nu: Date = new Date()): LaterKeuze[] {
   const totMaandag = ((8 - l.weekdag) % 7) || 7;
   keuzes.push({ key: "maandag", label: t("inboxNul.later.maandag"), tot: lokaalNaarDatum(plusDagen(l.dag, totMaandag), "09:00").toISOString() });
   keuzes.push({ key: "volgendeWeek", label: t("inboxNul.later.volgendeWeek"), tot: lokaalNaarDatum(plusDagen(l.dag, 7), "09:00").toISOString() });
+  if (deadline && deadline.slice(0, 10) > l.dag) {
+    let dag = plusDagen(deadline.slice(0, 10), -1);
+    while ([0, 6].includes(new Date(`${dag}T12:00:00Z`).getUTCDay())) dag = plusDagen(dag, -1);
+    const tot = lokaalNaarDatum(dag, "09:00").toISOString();
+    if (!laterFout(tot, nu)) keuzes.push({ key: "deadline", label: t("inboxNul.later.voorDeadline"), tot });
+  }
   const gezien = new Set<string>();
   return keuzes
     .filter((k) => !gezien.has(k.tot) && gezien.add(k.tot))

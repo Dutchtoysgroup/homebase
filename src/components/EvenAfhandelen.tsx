@@ -19,6 +19,7 @@ import { useVegen } from "@/components/useVegen";
 import type { Stapel } from "@/lib/afhandelen";
 import { ververs, type Kaart } from "@/lib/afhandelen-model";
 import { dagInfo, formatDay } from "@/lib/datum";
+import { laterOp, metVervangt } from "@/lib/herinnering-tekst";
 import { geleden, kortMoment, laterKeuzes, lokaal, terugReden, type LaterKeuze } from "@/lib/inbox-nul-model";
 import type { MeldingStand } from "@/lib/inbox-nul";
 import { announceNotificationsRead } from "@/lib/notification-events";
@@ -230,10 +231,10 @@ export function EvenAfhandelen({ initial, today }: { initial: Stapel; today: str
         },
       };
     }
-    await goed(setReminderAction(taak.id, `${dag}T09:00`));
+    await goed(setReminderAction(taak.id, laterOp(dag)));
     const standen = await meldingErbij(k);
     return {
-      tekst: t("dagstart.laterGezet", inZin),
+      tekst: metVervangt(t("dagstart.laterGezet", inZin), [taak.reminder], laterOp(dag), today),
       terug: async () => {
         await goed(setReminderAction(taak.id, taak.reminder ?? null));
         await meldingenTerug(standen);
@@ -244,7 +245,7 @@ export function EvenAfhandelen({ initial, today }: { initial: Stapel; today: str
   const vraagLater = (k: Kaart) => {
     setVraag(null);
     // Bij werk gaat het om dagen; "later vandaag" heeft dan geen betekenis.
-    setLater(laterKeuzes().filter((x) => !k.taak || x.key !== "vandaag"));
+    setLater(laterKeuzes(new Date(), k.taak ? (k.taak.kind === "item" ? k.taak.day : null) : k.regel?.deadline).filter((x) => !k.taak || x.key !== "vandaag"));
   };
   /** Achter de keuze: bij nieuws het tijdstip, bij werk de datum. Achter Morgen niet nog eens "morgen". */
   const wanneer = (k: Kaart, x: LaterKeuze) => {

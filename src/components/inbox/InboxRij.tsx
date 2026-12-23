@@ -2,12 +2,19 @@
 
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlarmClock, Bookmark, BookmarkX, Check, ChevronRight, Clock, Inbox as InboxIcon, MoreHorizontal, PanelRight, Reply, RotateCcw, Undo2, UserCheck } from "lucide-react";
+import { AlarmClock, Archive, Bookmark, BookmarkX, Check, ChevronRight, Clock, Inbox as InboxIcon, MessageSquare, MoreHorizontal, PanelRight, Reply, RotateCcw, Undo2, UserCheck } from "lucide-react";
+import { regelStandAction } from "@/app/inbox-actions";
+import type { RegelStand } from "@/lib/inbox-nul";
 import { AvatarFace } from "@/components/Avatar";
+import { ROWS_CHANGED } from "@/components/database/useDatabase";
+import { Bone } from "@/components/Skeletons";
+import { vraagtArchiveren } from "@/components/ArchiveerBijMelding";
+import { SnelRij } from "@/components/SnelRij";
 import { VerzoekBijMelding } from "@/components/TeamVerzoekKnoppen";
 import { describe } from "@/components/NotificationText";
+import { dagInfo } from "@/lib/datum";
 import { notificationLine } from "@/lib/notification-text";
-import { geleden, kortMoment, samenvatting, terugReden, wieTekst, type InboxMelding, type InboxRegel, type InboxWeergave } from "@/lib/inbox-nul-model";
+import { deadlineTekst, geleden, herinneringTekst, kortMoment, samenvatting, terugReden, wieTekst, type InboxMelding, type InboxRegel, type InboxWeergave } from "@/lib/inbox-nul-model";
 import { t } from "@/lib/teksten";
 import { metToets } from "./toetsen";
 
@@ -24,11 +31,19 @@ export interface RijActies {
   antwoorden: (r: InboxRegel) => void;
   openen: (r: InboxRegel) => void;
   klap: (r: InboxRegel, open?: boolean) => void;
-  pakOp: (r: InboxRegel) => void;
+  /** Geeft terug of het lukte. */
+  pakOp: (r: InboxRegel) => Promise<boolean>;
   bewaren: (r: InboxRegel) => void;
+  /** Op Mijn dag, of eraf. */
+  mijnDag: (r: InboxRegel) => void;
+  /** Meteen op later, zonder de kiezer: tot morgen of tot volgende week. */
+  snelLater: (r: InboxRegel, wanneer: "morgen" | "volgendeWeek") => void;
+  archiveer: (r: InboxRegel) => void;
   terugNaarTeDoen: (r: InboxRegel) => void;
   nuTerug: (r: InboxRegel) => void;
   actief: (r: InboxRegel) => void;
+  /** Zet de focus (terug) op de regel zelf. */
+  naarRij: (r: InboxRegel) => void;
   verstuur: (r: InboxRegel, tekst: string) => void;
   annuleer: (r: InboxRegel) => void;
   concept: (r: InboxRegel, tekst?: string) => string;
@@ -41,9 +56,10 @@ const initialen = (naam: string) => {
   return ((d[0]?.[0] ?? "") + (d.length > 1 ? d[d.length - 1][0] : "")).toUpperCase() || "?";
 };
 
-/** De zin van één melding; een zelf gezette herinnering heet geen deadline (IB-12). */
+/** De zin van één melding; een zelf gezette herinnering heet geen deadline (IB-12), en zegt wat je zelf koos. */
 export function regelTekst(n: InboxMelding) {
-  if (n.kind === "reminder" && n.details?.when === "set") return { icon: AlarmClock, text: <>{t("inboxNul.herinnering")} <b>{n.pageTitle ?? ""}</b></> };
+  const zei = n.kind === "reminder" ? herinneringTekst(n.details) : null;
+  if (zei) return { icon: AlarmClock, text: <>{zei}</> };
   return describe(n) ?? { icon: InboxIcon, text: <>{notificationLine(n)}</> };
 }
 
@@ -104,7 +120,9 @@ function InboxRijBasis({
   const later = useRef<HTMLButtonElement>(null);
   const tab = actief ? 0 : -1;
   const titel = regelTitel(r);
-  const sam = samenvatting(r.soorten);
+  // Alleen een herinnering die je zelf zette: dan meteen wat je zei, in plaats van "1 herinnering".
+  const sam = (r.meldingen.length === 1 && r.meldingen[0].kind === "reminder" && herinneringTekst(r.meldingen[0].details)) || samenvatting(r.soorten);
+  const deadline = r.deadline ? dagInfo(r.deadline) : null;
   const wie = wieTekst(r.wie);
   const reden = weergave === "todo" && r.terug ? terugReden(r.terug) : null;
   const moment = weergave === "later" && r.later ? kortMoment(r.later.tot) : geleden(r.laatste);
@@ -112,10 +130,12 @@ function InboxRijBasis({
   const terugzetten = isTerugzetten(r, weergave);
   const kanAntwoorden = Boolean(r.pageId && (r.antwoordOp || r.magReageren));
   const kanOpenen = Boolean(r.pageId || r.meldingen[0]?.spaceId);
-  const label = [reden, titel, sam, wie, r.bord, weergave === "later" ? momentLang : moment, r.ongelezen ? "" : t("inboxNul.gelezen")].filter(Boolean).join(". ");
+  const label = [reden, titel, sam, r.vraag ? t("inboxNul.vraagAanJou") : "", wie, r.deadline ? deadlineTekst(r.deadline) : "", r.bord, weergave === "later" ? momentLang : moment, r.ongelezen ? "" : t("inboxNul.gelezen")].filter(Boolean).join(". ");
 
   // Een verzoek voor een team: Goedkeuren en Afwijzen staan er altijd bij, ook zonder openklappen.
   const verzoek = r.meldingen.find((n) => n.kind === "teamRequest");
+  // "Archiveren?" bij een stil bord: antwoorden kan hier meteen (IB-17).
+  const stil = r.meldingen.some(vraagtArchiveren);
   const afhandelLabel = terugzetten ? t("inboxNul.terugNaarTeDoen") : t("inboxNul.afhandelen");
 
   return (
@@ -162,7 +182,9 @@ function InboxRijBasis({
                 </span>
               )}
               <span className="inul-sam">{sam}</span>
+              {r.vraag && <span className="inul-vraag"> · {t("inboxNul.vraagAanJou")}</span>}
               {wie && <span className="inul-sub-wie"> · {wie}</span>}
+              {r.deadline && <span className={"inul-deadline" + (deadline?.late ? " is-late" : "")}> · {deadlineTekst(r.deadline)}</span>}
               {r.bord && <span className="inul-sub-bord"> · {r.bord}</span>}
               <span className="inul-sub-tijd"> · {moment}</span>
             </span>
@@ -192,6 +214,13 @@ function InboxRijBasis({
           </span>
         </div>
         {verzoek && <div className="inul-verzoek" role="presentation"><VerzoekBijMelding n={verzoek} tab={tab} /></div>}
+        {stil && (
+          <div className="inul-verzoek" role="presentation">
+            <span className="verzoek-knoppen">
+              <button type="button" className="btn small" tabIndex={tab} onClick={() => acties.archiveer(r)}><Archive aria-hidden /> {t("bord.archiveren")}</button>
+            </span>
+          </div>
+        )}
         {uitgeklapt && <Uitgeklapt r={r} antwoorden={antwoorden} acties={acties} />}
       </div>
     </div>
@@ -200,14 +229,41 @@ function InboxRijBasis({
 
 export const InboxRij = memo(InboxRijBasis);
 
-/** De losse gebeurtenissen, en bij R het antwoordveld. */
+/**
+ * De losse gebeurtenissen; bij R de stand van het item, de laatste twee updates en het antwoordveld. Tot die geladen
+ * zijn (of als dat niet lukt) staan de meldingen er, met dezelfde maat, zodat het antwoordveld op zijn plek blijft.
+ */
 function Uitgeklapt({ r, antwoorden, acties }: { r: InboxRegel; antwoorden: boolean; acties: RijActies }) {
   const lijst = antwoorden ? r.meldingen.filter((n) => n.kind === "comment" || n.kind === "mention").slice(0, 2).reverse() : r.meldingen.slice(0, MAX_GEBEURTENISSEN);
   const rest = antwoorden ? 0 : r.meldingen.length - lijst.length;
+  const stand = useStand(antwoorden ? r.pageId : null);
+  const pak = async () => {
+    if (await acties.pakOp(r)) document.getElementById(`inul-antwoord-${r.key}`)?.focus();
+  };
   return (
     <div className="inul-uit" role="presentation">
+      {(r.itemOf || r.persoonKolom) && (antwoorden || r.persoonKolom) && (
+        <p className="inul-stand">
+          {antwoorden && r.itemOf && !stand && <Bone w={180} h={14} style={{ margin: 0 }} />}
+          {stand?.status && <span className={`chip c-${stand.status.kleur}`}>{stand.status.naam}</span>}
+          {stand && r.itemOf && <span>{stand.eigenaren.length ? stand.eigenaren.join(", ") : t("inboxNul.stand.niemand")}</span>}
+          {stand?.deadline && <span className={!stand.klaar && dagInfo(stand.deadline)?.late ? "is-late" : ""}>{deadlineTekst(stand.deadline)}</span>}
+          {r.persoonKolom && !stand?.ikErbij && (
+            <button type="button" className="btn small" onClick={() => void pak()}>
+              <UserCheck aria-hidden /> {t("inboxNul.pakOp.knop")}
+            </button>
+          )}
+        </p>
+      )}
       <ul className="inul-gebeurtenissen">
-        {lijst.map((n) => {
+        {stand?.updates.map((u) => (
+          <li key={u.id}>
+            <MessageSquare aria-hidden className="inul-geb-icoon" />
+            <span className="inul-geb-tekst inul-update"><b>{u.wie}</b> {u.tekst}</span>
+            <time dateTime={u.op}>{geleden(u.op)}</time>
+          </li>
+        ))}
+        {!stand && lijst.map((n) => {
           const d = regelTekst(n);
           const Icon = d.icon;
           return (
@@ -229,6 +285,23 @@ function Uitgeklapt({ r, antwoorden, acties }: { r: InboxRegel; antwoorden: bool
       {antwoorden && <Antwoordveld r={r} acties={acties} />}
     </div>
   );
+}
+
+/** Haalt de stand van het item op zodra het antwoordveld opengaat, en opnieuw als er iets aan een item verandert. */
+function useStand(pageId: string | null): RegelStand | null {
+  const [stand, setStand] = useState<RegelStand | null>(null);
+  useEffect(() => {
+    if (!pageId) return;
+    let weg = false;
+    const laad = () => void regelStandAction(pageId).then((r) => { if (!weg && r.ok) setStand(r.stand); }, () => {});
+    laad();
+    window.addEventListener(ROWS_CHANGED, laad);
+    return () => {
+      weg = true;
+      window.removeEventListener(ROWS_CHANGED, laad);
+    };
+  }, [pageId]);
+  return pageId ? stand : null;
 }
 
 function Antwoordveld({ r, acties }: { r: InboxRegel; acties: RijActies }) {
@@ -324,7 +397,8 @@ function RijMenu({
 
   useEffect(() => {
     if (!open) return;
-    paneel.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    // De eerste gewone keuze (Afhandelen), niet de snelle rij erboven: ⋯ en dan Enter blijft hetzelfde doen.
+    paneel.current?.querySelector<HTMLButtonElement>(".menu button:not(:disabled)")?.focus();
     const buiten = (e: MouseEvent) => {
       if (!paneel.current?.contains(e.target as Node) && !knop.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -332,12 +406,15 @@ function RijMenu({
     return () => document.removeEventListener("mousedown", buiten);
   }, [open]);
 
-  const doe = (fn: () => void) => () => {
+  // `blijft`: de regel blijft staan en er gaat niets open; dan gaat de focus terug naar de regel (IB-2).
+  const doe = (fn: () => void, blijft?: boolean) => () => {
     setOpen(false);
+    if (blijft) acties.naarRij(r);
     fn();
   };
 
-  const items: { key: string; icon: React.ElementType; label: string; toets?: string; run: () => void; disabled?: boolean }[] = [
+  const kanMijnDag = Boolean(r.pageId && (r.itemOf || r.soorten.herinnering));
+  const items: { key: string; icon: React.ElementType; label: string; toets?: string; run: () => void; disabled?: boolean; blijft?: boolean }[] = [
     terugzetten
       ? { key: "af", icon: RotateCcw, label: t("inboxNul.terugNaarTeDoen"), toets: "E", run: () => acties.terugNaarTeDoen(r) }
       : { key: "af", icon: Check, label: t("inboxNul.afhandelen"), toets: "E", run: () => acties.afhandelen(r) },
@@ -346,8 +423,8 @@ function RijMenu({
     { key: "antw", icon: Reply, label: t("inboxNul.antwoorden"), toets: "R", run: () => acties.antwoorden(r), disabled: !kanAntwoorden },
     { key: "open", icon: PanelRight, label: t("inboxNul.openen"), toets: "Enter", run: () => acties.openen(r), disabled: !kanOpenen },
     { key: "klap", icon: ChevronRight, label: uitgeklapt ? t("inboxNul.inklappen") : t("inboxNul.uitklappen"), toets: uitgeklapt ? "←" : "→", run: () => acties.klap(r) },
-    ...(r.persoonKolom ? [{ key: "pak", icon: UserCheck, label: t("inboxNul.pakOp.knop"), run: () => acties.pakOp(r) }] : []),
-    { key: "bewaar", icon: r.bewaard ? BookmarkX : Bookmark, label: r.bewaard ? t("inbox.nietBewaren") : t("inbox.bewaren"), run: () => acties.bewaren(r) },
+    ...(r.persoonKolom ? [{ key: "pak", icon: UserCheck, label: t("inboxNul.pakOp.knop"), run: () => void acties.pakOp(r), blijft: true }] : []),
+    { key: "bewaar", icon: r.bewaard ? BookmarkX : Bookmark, label: r.bewaard ? t("inbox.nietBewaren") : t("inbox.bewaren"), run: () => acties.bewaren(r), blijft: true },
   ];
 
   return (
@@ -381,10 +458,10 @@ function RijMenu({
                 e.preventDefault();
                 setOpen(false);
                 knop.current?.focus();
-              } else if (e.key === "ArrowDown") {
+              } else if (e.key === "ArrowDown" || e.key === "ArrowRight") {
                 e.preventDefault();
                 knoppen[(i + 1) % knoppen.length]?.focus();
-              } else if (e.key === "ArrowUp") {
+              } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
                 e.preventDefault();
                 knoppen[(i - 1 + knoppen.length) % knoppen.length]?.focus();
               } else if (e.key === "Tab") {
@@ -392,11 +469,18 @@ function RijMenu({
               }
             }}
           >
+            <SnelRij
+              rol="menuitem"
+              mijnDag={{ uit: !kanMijnDag, titel: metToets(t("inboxNul.mijnDag"), "mijnDag"), run: doe(() => acties.mijnDag(r), true) }}
+              morgen={doe(() => acties.snelLater(r, "morgen"))}
+              volgendeWeek={doe(() => acties.snelLater(r, "volgendeWeek"))}
+              uitleg={t("inboxNul.snelUitleg")}
+            />
             <div className="menu">
               {items.map((it) => {
                 const Icon = it.icon;
                 return (
-                  <button key={it.key} type="button" role="menuitem" className="menu-item" disabled={it.disabled} onClick={doe(it.run)}>
+                  <button key={it.key} type="button" role="menuitem" className="menu-item" disabled={it.disabled} onClick={doe(it.run, it.blijft)}>
                     <Icon aria-hidden /> <span className="inul-menu-label">{it.label}</span>
                     {it.toets && <kbd>{it.toets}</kbd>}
                   </button>

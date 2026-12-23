@@ -10,13 +10,14 @@ import { opMac } from "@/components/Toetsen";
  *
  * De handler zit in InboxNul.tsx; letters werken nooit in een tekstveld.
  */
-export type InboxActie = "volgende" | "vorige" | "afhandelen" | "later" | "antwoorden" | "openen" | "uitklappen" | "inklappen" | "eerste" | "laatste" | "ongedaan" | "hulp" | "zoeken";
+export type InboxActie = "volgende" | "vorige" | "afhandelen" | "later" | "mijnDag" | "antwoorden" | "openen" | "uitklappen" | "inklappen" | "eerste" | "laatste" | "ongedaan" | "hulp" | "zoeken";
 
 const ACTIES: { actie: InboxActie; commando: string; label?: TekstKey }[] = [
   { actie: "volgende", commando: "lijst.volgende" },
   { actie: "vorige", commando: "lijst.vorige" },
   { actie: "afhandelen", commando: "lijst.afhandelen", label: "inboxNul.toets.afhandelen" },
   { actie: "later", commando: "lijst.later", label: "inboxNul.toets.later" },
+  { actie: "mijnDag", commando: "lijst.mijnDag", label: "inboxNul.toets.mijnDag" },
   { actie: "antwoorden", commando: "lijst.antwoorden", label: "inboxNul.toets.antwoorden" },
   { actie: "openen", commando: "lijst.openen", label: "inboxNul.toets.openen" },
   { actie: "uitklappen", commando: "inbox.uitklappen" },

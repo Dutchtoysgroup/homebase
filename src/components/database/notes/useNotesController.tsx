@@ -8,6 +8,7 @@ import { addDays, firstOfType, newId, noteListProperty, notesViewOf, notePinProp
 import { isGedeeldeLijst, isGedeeldMetMij, LABELS_PROPERTY_NAME, noteLabelsProperty, PARENT_PROPERTY_NAME, noteParentProperty, subtasksByParent, noteCounts, dayLabel, dueColumns, dueDay, filterItems, listKind, noteDoneProperty, noteDueProperty, notePriorityProperty, notesItems, priorityOptions, priorityValue, PRIORITY_PROPERTY_NAME, REPEAT_PROPERTY_NAME, formatRepeat, noteRepeatProperty, notitieOpties, repeatLabel, type Priority, type Repeat, SMART_LISTS, ASSIGNED_LIST, CALENDAR_LIST, statusDueProperty as statusDue, SHARED_LIST, TODO_LIST, todoItems, KIND_BEHAVIOUR, type ItemKind, type ListView, type NoteItem, moveFolder, moveListOption, stepListOption, type ListMove } from "@/lib/notes-model";
 import { parseLine, type Regel } from "@/lib/invoer-model";
 import { dagTekst } from "@/lib/invoer-tekst";
+import { metVervangt } from "@/lib/herinnering-tekst";
 import { extractText } from "@/lib/yjs-text";
 import type { PageLink } from "@/lib/page-links";
 import { completeNoteTask, deleteDatabaseRow, myRemindersAction, openNote, restoreDatabaseRow, setReminderAction, undoCompleteNoteTask, updateAssignedTask, voegToeAanLijstAction } from "@/app/actions";
@@ -733,7 +734,7 @@ export function useNotesController(props: NotesProps) {
     });
     try {
       await setReminderAction(i.id, value ? value.slice(0, 16) : null);
-      if (value) showToast(`Herinnering: ${reminderLabel(value, today).toLowerCase()}`);
+      if (value) showToast(metVervangt(t("item.herinneringBevestigd", { wanneer: reminderLabel(value, today).toLowerCase() }), [before], value.slice(0, 16), today));
     } catch {
       setReminders((cur) => {
         const next = { ...cur };

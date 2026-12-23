@@ -4,9 +4,12 @@ import { parseMyWorkOpen, parseNotesPrefs, serializeMyWorkOpen, serializeNotesPr
 // Besluit 12 (F2): UI-voorkeuren in een cookie, zodat de server ze al goed tekent.
 describe("UI-voorkeuren in een cookie", () => {
   it("Mijn werk: open en dicht per vak heen en terug", () => {
-    const value = serializeMyWorkOpen({ later: true, overdue: false });
-    expect(value).toBe("overdue.0~later.1");
-    expect(parseMyWorkOpen(value)).toEqual({ later: true, overdue: false });
+    const value = serializeMyWorkOpen({ later: true, today: false });
+    expect(value).toBe("today.0~later.1");
+    expect(parseMyWorkOpen(value)).toEqual({ later: true, today: false });
+    // Te laat klapt nooit dicht: een oude keuze daarvoor telt niet meer.
+    expect(serializeMyWorkOpen({ overdue: false, later: true })).toBe("later.1");
+    expect(parseMyWorkOpen("overdue.0~later.1")).toEqual({ later: true });
   });
 
   it("Mijn werk: rommel en onbekende vakken vallen weg", () => {

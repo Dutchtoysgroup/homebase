@@ -9,6 +9,8 @@ import { getNotifications, markNotificationsRead } from "@/app/actions";
 import type { NotificationItem } from "@/lib/notifications";
 import { notificationHref as href } from "@/lib/notification-text";
 import { ago, describe } from "./NotificationText";
+import { ArchiveerBijMelding } from "./ArchiveerBijMelding";
+import { allesGelezen } from "./alles-gelezen";
 import { VerzoekBijMelding } from "./TeamVerzoekKnoppen";
 import { desktop } from "@/lib/desktop-client";
 import { announceNotificationsRead } from "@/lib/notification-events";
@@ -34,9 +36,27 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
       () => setItems([]),
     );
 
+  const zetGelezen = (ids: string[], read: boolean) => setItems((list) => list?.map((x) => (ids.includes(x.id) ? { ...x, read } : x)) ?? null);
+
+  /** Alles gelezen: met Ongedaan maken, en als het niet lukt staan de meldingen en het getal er weer. */
+  const alles = () => {
+    const eerst = { items, unread };
+    void allesGelezen({
+      apply: () => {
+        setItems((list) => list?.map((x) => ({ ...x, read: true })) ?? null);
+        setUnread(0);
+      },
+      revert: () => {
+        setItems(eerst.items);
+        setUnread(eerst.unread);
+      },
+      teruggezet: (ids) => zetGelezen(ids, false),
+    });
+  };
+
   const open = (n: NotificationItem, close: () => void) => {
     if (!n.read) {
-      setItems((list) => list?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null);
+      zetGelezen([n.id], true);
       // Niet zelf aftellen: met Inbox naar nul telt de bel items, en een item kan nog andere ongelezen meldingen hebben.
       // De melding zegt het tegen alle tellers (en de Inbox, als die open staat), en tegen de desktop-app.
       void markNotificationsRead([n.id]).then(() => announceNotificationsRead(1));
@@ -50,14 +70,14 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
 
   return (
     <Popover
-      label="Meldingen"
+      label={t("bel.titel")}
       triggerClassName={"bell" + (unread ? " has-unread" : "")}
       width={360}
       trigger={
         <>
           <Bell aria-hidden />
-          {unread > 0 && <span className="bell-count" aria-label={`${unread} ongelezen`}>{unread > 99 ? "99+" : unread}</span>}
-          <span className="sr-only">Meldingen</span>
+          {unread > 0 && <span className="bell-count" aria-label={t("bel.ongelezen", { n: unread })}>{unread > 99 ? "99+" : unread}</span>}
+          <span className="sr-only">{t("bel.titel")}</span>
         </>
       }
     >
@@ -65,18 +85,10 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
         <Loader onMount={load}>
           <div className="notif">
             <header className="notif-head">
-              <strong>Meldingen</strong>
+              <strong>{t("bel.titel")}</strong>
               {unread > 0 && (
-                <button
-                  type="button"
-                  className="btn ghost small"
-                  onClick={() => {
-                    setItems((list) => list?.map((x) => ({ ...x, read: true })) ?? null);
-                    setUnread(0);
-                    void markNotificationsRead().then(() => announceNotificationsRead(1));
-                  }}
-                >
-                  <CheckCheck aria-hidden /> Alles gelezen
+                <button type="button" className="btn ghost small" onClick={alles}>
+                  <CheckCheck aria-hidden /> {t("inbox.allesGelezen")}
                 </button>
               )}
             </header>
@@ -88,7 +100,7 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
             {items?.length === 0 && (
               <p className="notif-empty">
                 <Bell aria-hidden />
-                Nog geen meldingen. Je krijgt er een als iemand je noemt met @, iets met je deelt of je ergens bij zet.
+                {t("bel.leeg")}
               </p>
             )}
             {items && items.length > 0 && (
@@ -104,9 +116,10 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
                           {d.text}
                           <span className="notif-time">{ago(n.createdAt)}</span>
                         </span>
-                        {!n.read && <span className="notif-dot" aria-label="Ongelezen" />}
+                        {!n.read && <span className="notif-dot" aria-label={t("bel.nogOngelezen")} />}
                       </button>
-                      <VerzoekBijMelding n={n} onKlaar={() => setItems((list) => list?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null)} />
+                      <VerzoekBijMelding n={n} onKlaar={() => zetGelezen([n.id], true)} />
+                      <ArchiveerBijMelding n={n} onKlaar={(gelezen) => zetGelezen([n.id], gelezen)} />
                     </li>
                   );
                 })}

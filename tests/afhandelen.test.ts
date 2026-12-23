@@ -43,6 +43,10 @@ describe("bouwKaarten (puur)", () => {
     expect(bouwKaarten([], [taak("a", "2026-06-01", { reminder: "2026-06-11T09:00" })], NU)).toEqual([]);
     expect(keys(bouwKaarten([], [taak("a", "2026-06-01", { reminder: "2026-06-10T09:00" })], NU))).toEqual(["t:a"]);
   });
+  it("een te late to-do onder een te laat item krijgt ook een kaart; een to-do zonder datum daar niet", () => {
+    const todo = (id: string, day: string | null) => taak(id, day, { kind: "todo", forItemId: "a", forItemTitle: "a" });
+    expect(keys(bouwKaarten([], [taak("a", "2026-06-02"), todo("b", "2026-06-04"), todo("c", null)], NU))).toEqual(["t:a", "t:b"]);
+  });
   it("vooraan en ververs: de volgorde blijft, klaar valt weg, nieuw komt achteraan", () => {
     const [a, b, c, d] = ["a", "b", "c", "d"].map((x) => ({ key: `m:${x}`, regel: regel(x, { update: 1 }), taak: null })) as [Kaart, Kaart, Kaart, Kaart];
     expect(keys(vooraan([a, b, c], "c"))).toEqual(["m:c", "m:a", "m:b"]);

@@ -1,6 +1,6 @@
 import "server-only";
 import { t } from "./teksten";
-import { and, asc, eq, inArray, isNull, max, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, max, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
@@ -1509,6 +1509,11 @@ export interface Task {
   /** Alleen bij de toewijzingen voor Notities, voor de volgorde en tijdsaanduiding. */
   createdAt?: string;
   updatedAt?: string;
+  /**
+   * Alleen als het de afgelopen dagen bij jou kwam (ISO): het moment waarop de to-do of het item gemaakt werd, of waarop
+   * iemand jou erbij zette. Voor "2 nieuw sinds gisteren" in Mijn werk.
+   */
+  addedAt?: string;
   /** Alleen bij afgerond werk (#55): wanneer het op klaar ging (ISO) en die dag in Nederlandse tijd (JJJJ-MM-DD). */
   finishedAt?: string;
   finishedDay?: string;
@@ -1564,7 +1569,7 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
   const p = opts.personal ?? await personalDatabases(user);
   const ownIds = [p.todo, p.calendar].filter((x): x is string => Boolean(x));
   const personalIds = [...ownIds, ...(p.notes ? [p.notes] : [])];
-  type TaskRow = { id: string; title: string; props: Props | null; db_id: string; db_title: string; db_schema: DbSchema; created_at?: Date | string; updated_at: Date | string; for_item_id?: string | null };
+  type TaskRow = { id: string; title: string; props: Props | null; db_id: string; db_title: string; db_schema: DbSchema; created_at: Date | string; updated_at: Date | string; for_item_id?: string | null };
   type RawTaskRow = Omit<TaskRow, "db_schema">;
 
   // Je eigen databases en de aan jou toegewezen items uit andere borden lopen parallel, elk via hun eigen index.
@@ -1597,7 +1602,7 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
             }
           }
           const rows = await db.execute<RawTaskRow>(candidates(sql`
-            SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at, r.for_item_id
+            SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at, r.created_at, r.for_item_id
             FROM pages r
             JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
             WHERE r.kind = 'row' AND r.deleted_at IS NULL
@@ -1616,7 +1621,7 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
           UNION
           SELECT c.id FROM pages c JOIN granted gr ON c.parent_id = gr.id
         )
-        SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at${opts.onlyAssigned ? sql`, r.created_at` : sql``}
+        SELECT r.id, r.title, r.props, d.id AS db_id, d.title AS db_title, r.updated_at, r.created_at
         FROM ${rowAssignees} a
         JOIN pages r ON r.id = a.row_id AND r.kind = 'row' AND r.deleted_at IS NULL
         JOIN pages d ON d.id = r.parent_id AND d.kind = 'database' AND d.deleted_at IS NULL AND d.archived_at IS NULL
@@ -1773,7 +1778,7 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
     const repeat = extra?.repeat ? props[extra.repeat.id] : null;
     tasks.push({
       id: r.id,
-      ...(r.created_at ? { createdAt: new Date(r.created_at).toISOString(), updatedAt: new Date(r.updated_at).toISOString() } : {}),
+      ...(opts.onlyAssigned ? { createdAt: new Date(r.created_at).toISOString(), updatedAt: new Date(r.updated_at).toISOString() } : {}),
       title: r.title,
       databaseId: r.db_id,
       databaseTitle: r.db_title,
@@ -1826,6 +1831,10 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
     }
   }
   const open = since ? tasks.filter(t => !doneField.has(t.id)) : tasks;
+  if (open.length && !opts.reminderWindow) {
+    const added = await recentlyAdded(user.id, open, new Map(rows.map((r) => [r.id, r])));
+    for (const t of open) if (added.has(t.id)) t.addedAt = added.get(t.id)!.toISOString();
+  }
   // Jouw herinneringen erbij (R8); collega's zien ze niet.
   if (open.length && !opts.reminderWindow) {
     const reminders = await (await import("./reminders")).remindersFor(user.id, open.map((t) => t.id));
@@ -1840,6 +1849,41 @@ async function loadTasks(user: CurrentUser, opts: TaskOptions & { includeOpen: b
   ]);
   open.sort((a, b) => (a.day ?? "9999").localeCompare(b.day ?? "9999") || (a.time ?? "").localeCompare(b.time ?? ""));
   return { tasks: open, finished };
+}
+
+/** Zo ver terug kijken we voor "nieuw": ruim genoeg voor gisteren, ook over een weekend heen. */
+const RECENT_MS = 4 * 86_400_000;
+
+/**
+ * Wat er de afgelopen dagen bij jou kwam, met het moment: gemaakt, of op een bord aan jou toegewezen (uit het
+ * activiteitenlog). Alleen items die pas gewijzigd zijn, hoeven we daarvoor op te zoeken; de rest is niet nieuw.
+ */
+async function recentlyAdded(userId: string, tasks: Task[], rows: ReadonlyMap<string, { created_at: Date | string; updated_at: Date | string }>): Promise<Map<string, Date>> {
+  const from = new Date(Date.now() - RECENT_MS);
+  const out = new Map<string, Date>();
+  const lookup: string[] = [];
+  for (const t of tasks) {
+    const r = rows.get(t.id);
+    if (!r) continue;
+    const created = new Date(r.created_at);
+    if (created >= from) out.set(t.id, created);
+    if (t.kind === "item" && new Date(r.updated_at) >= from) lookup.push(t.id);
+  }
+  if (!lookup.length) return out;
+  const me = JSON.stringify([userId]);
+  const log = await db
+    .select({ rowId: itemActivity.rowId, at: max(itemActivity.at) })
+    .from(itemActivity)
+    .where(and(
+      inArray(itemActivity.rowId, lookup),
+      eq(itemActivity.kind, "updated"),
+      gte(itemActivity.at, from),
+      sql`jsonb_typeof(${itemActivity.after}) = 'array' AND ${itemActivity.after} @> ${me}::jsonb`,
+      sql`NOT (coalesce(${itemActivity.before}, '[]'::jsonb) @> ${me}::jsonb)`,
+    ))
+    .groupBy(itemActivity.rowId);
+  for (const l of log) if (l.at) out.set(l.rowId, new Date(l.at));
+  return out;
 }
 
 /**
