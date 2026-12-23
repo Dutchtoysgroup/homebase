@@ -1236,7 +1236,8 @@ export async function markUpdatesSeenAction(pageId: string) {
 export async function markPageOpenedAction(pageId: string) {
   const user = await requireUser();
   const pid = id.parse(pageId);
-  await access.getPageAccess(user, pid);
+  const { space } = await access.getPageAccess(user, pid);
+  if (space.kind === "private" && space.ownerId === user.id) await (await import("@/lib/nieuw-account")).paginaGeopend(user.id, pid);
   return (await import("@/lib/notifications")).markReadOnPage(user, pid, "opened");
 }
 

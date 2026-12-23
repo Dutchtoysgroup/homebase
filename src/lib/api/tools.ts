@@ -806,8 +806,8 @@ export const TOOLS: Tool[] = [
     run: async () => {
       const tx = await import("@/lib/teksten");
       return {
-        mondayWords: tx.MONDAY_WOORDEN,
-        howTo: tx.GIDS_HOE,
+        mondayWords: tx.MONDAY_WOORDEN.map(({ monday, homebase, waar }) => ({ monday, homebase, waar })),
+        howTo: tx.GIDS_HOE.map(({ vraag, antwoord }) => ({ vraag, antwoord })),
         glossary: tx.WOORDENLIJST,
         phone: [tx.t("gids.telefoonUitleg"), tx.t("gids.iphone"), tx.t("gids.android"), tx.t("gids.push")],
         help: tx.t("gids.hulpTekst"),

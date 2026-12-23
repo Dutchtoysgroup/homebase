@@ -2917,6 +2917,8 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 /* Mobiel (batch 7). Tekst per apparaat: slepen en aanwijzen bestaan niet op een touchscherm (MOB-7). */
 .alleen-touch { display: none; }
 @media (pointer: coarse) { .alleen-muis { display: none; } .alleen-touch { display: inline; } .search-link kbd { display: none; } }
+/* Zonder toetsenbord zegt een toets niets. In de overzichten van sneltoetsen staan ze gewoon. */
+@media (hover: none) and (pointer: coarse) { kbd:not(.inul-hulp *), .notes-foot ul { display: none; } }
 /* Tikdoelen (MOB-1, MOB-2): het raakvlak groeit naar 44px, het uiterlijk niet. Met :where() wint een eigen position
    altijd. Bordtabellen doen niet mee: daar zou het raakvlak over de buurcel vallen. */
 @media (pointer: coarse) {
@@ -4469,6 +4471,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rondleiding li .muted { font-size: 13px; line-height: 1.5; }
 .rondleiding li.klaar strong { color: var(--muted-foreground); }
 .rondleiding li .team-kiezer { margin-top: 6px; color: var(--foreground); }
+.rondleiding > .rondleiding-ook { padding-top: 8px; border-top: 1px solid var(--hairline); }
 .rondleiding > p { margin: 4px 0 2px; font-size: 13px; }
 @media (max-width: 760px) {
   .inul-verzoek { padding-left: 50px; }

@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { and, asc, desc, eq, inArray, isNull, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { boardRules, directPageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
+import { appSettings, boardRules, directPageGrants, favorites, pageGrants, pageTeamGrants, pages, spaceMembers, spaces, users, type Page, type Space, type User } from "@/db/schema";
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
 import { groupOf, isBoard, NO_LIMITS, resolveBoardPerms, type BoardPerms, type BoardRule } from "./board-model";
 import { API_BLOCKED_MESSAGE, viaApi } from "./api-scope";
@@ -603,7 +603,8 @@ const sidebarFor = cache(async (userId: string) => {
 
 /**
  * Recent bewerkte pagina's (geen databaserijen) in de ruimtes waar ik bij kan en in pagina's die met mij gedeeld
- * zijn, voor het overzicht. Met wie het het laatst aanpaste.
+ * zijn, voor het overzicht. Met wie het het laatst aanpaste. Wat Homebase voor een nieuw account klaarzette, telt pas mee
+ * als je het zelf opende (`paginas` in nieuw-account.ts): anders staat er werk dat je nooit zag.
  */
 export async function recentPages(sidebar: Awaited<ReturnType<typeof getSidebar>>, limit = 8) {
   const spaceIds = [sidebar.privateSpace?.space.id, ...sidebar.teamSpaces.map((t) => t.space.id)].filter(Boolean) as string[];
@@ -617,11 +618,15 @@ export async function recentPages(sidebar: Awaited<ReturnType<typeof getSidebar>
     ...(spaceIds.length ? [inArray(pages.spaceId, spaceIds)] : []),
     ...(sharedIds.length ? [inArray(pages.id, sharedIds)] : []),
   ];
+  const ik = sidebar.privateSpace?.space.ownerId;
+  const nietGeopend = ik
+    ? sql`NOT EXISTS (SELECT 1 FROM ${appSettings} n WHERE n.key = ${`nieuw:${ik}`} AND n.value -> 'paginas' ? ${pages.id}::text)`
+    : undefined;
   const rows = await db
     .select({ id: pages.id, title: pages.title, icon: pages.icon, kind: pages.kind, board: isBoardSql, spaceId: pages.spaceId, updatedAt: pages.updatedAt, editor: users.name })
     .from(pages)
     .leftJoin(users, eq(users.id, pages.updatedBy))
-    .where(and(isNull(pages.deletedAt), ne(pages.kind, "row"), where.length > 1 ? sql`(${where[0]} OR ${where[1]})` : where[0]))
+    .where(and(isNull(pages.deletedAt), ne(pages.kind, "row"), nietGeopend, where.length > 1 ? sql`(${where[0]} OR ${where[1]})` : where[0]))
     .orderBy(desc(pages.updatedAt))
     .limit(limit);
   return rows.map((r) => ({ ...r, spaceName: spaceName.get(r.spaceId) ?? "Gedeeld met mij" }));

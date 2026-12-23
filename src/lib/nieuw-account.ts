@@ -28,6 +28,8 @@ const schema = z.object({
   pakketten: z.array(z.string()).default([]),
   /** To-do's die Homebase maakte: die tellen niet als "je eerste eigen to-do". */
   gemaakt: z.array(z.string()).default([]),
+  /** Pagina's die Homebase klaarzette en die je nog niet opende: die staan niet bij Recent (zie recentPages). */
+  paginas: z.array(z.string()).default([]),
   klaar: z.array(z.enum(RONDLEIDING_STAPPEN)).default([]),
   weg: z.boolean().default(false),
 });
@@ -64,6 +66,12 @@ export async function wijzigNieuw(userId: string, wijzig: (n: NieuwAccount) => N
     return true;
   });
 }
+
+/** Homebase zette een pagina klaar. Voor een account van daarvoor gebeurt er niets. */
+export const paginaKlaargezet = (userId: string, pageId: string) => wijzigNieuw(userId, (n) => ({ ...n, paginas: [...n.paginas, pageId] }));
+
+/** Je opende hem zelf: vanaf nu telt hij mee bij Recent. */
+export const paginaGeopend = (userId: string, pageId: string) => wijzigNieuw(userId, (n) => (n.paginas.includes(pageId) ? { ...n, paginas: n.paginas.filter((p) => p !== pageId) } : null));
 
 // --- De rondleiding op Mijn werk (NC-8, NC-10) --------------------------------------------------------------------
 

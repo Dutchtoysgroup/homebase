@@ -43,7 +43,7 @@ export function describe(n: NotificationItem) {
       return { icon: Share2, text: <>{who} deelde {page} met je{n.details?.level ? ` (${LEVELS[String(n.details.level)] ?? n.details.level})` : ""}</> };
     }
     case "space":
-      return { icon: UsersRound, text: <>{who} voegde je toe aan de ruimte <b>{n.spaceName ?? "zonder naam"}</b></> };
+      return { icon: UsersRound, text: <>{who} voegde je toe aan het team <b>{n.spaceName ?? "zonder naam"}</b></> };
     case "teamRequest": {
       const uitslag = teamVerzoekUitslag(n);
       return { icon: UsersRound, text: <>{teamVerzoekZin(n)}{uitslag ? <span className="muted">. {uitslag}</span> : null}</> };

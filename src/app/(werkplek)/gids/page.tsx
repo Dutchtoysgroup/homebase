@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { GIDS_HOE, MONDAY_WOORDEN, WOORDENLIJST, t } from "@/lib/teksten";
 import { restartTourAction } from "@/app/actions";
+import { PerApparaat } from "@/components/PerApparaat";
 import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Gids" };
@@ -35,7 +36,7 @@ export default async function GuidePage() {
                 <tr key={w.monday}>
                   <td className="muted">{w.monday}</td>
                   <th scope="row">{w.homebase}</th>
-                  <td>{w.waar}</td>
+                  <td><PerApparaat muis={w.waar} touch={w.waarTouch} /></td>
                 </tr>
               ))}
             </tbody>
@@ -49,7 +50,7 @@ export default async function GuidePage() {
           {GIDS_HOE.map((h) => (
             <div key={h.vraag}>
               <dt>{h.vraag}</dt>
-              <dd>{h.antwoord}</dd>
+              <dd><PerApparaat muis={h.antwoord} touch={h.touch} /></dd>
             </div>
           ))}
         </dl>

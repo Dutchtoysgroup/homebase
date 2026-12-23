@@ -34,6 +34,7 @@ import type { UndoStep } from "@/lib/undo-model";
 import { FRAGMENT, emptyDocSeed, seedEmptyDoc, seedNewLines } from "@/lib/yjs-text";
 import { createSaveQueue, type SaveState } from "@/lib/save-queue";
 import { t } from "@/lib/teksten";
+import { alleenTouch } from "@/lib/apparaat";
 import { actieregels, heeftActie, leesRegel, MAX_REGEL, type EditorRegel } from "@/lib/actieregel";
 import { showToast } from "@/components/Toast";
 import { ActieBijRegel, ActieInOpmaakbalk, type MaakActie } from "./ActieKnop";
@@ -590,7 +591,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         })),
         {
           title: t("actie2.maak"),
-          subtext: t("actie2.menuUitleg"),
+          subtext: t(alleenTouch() ? "actie2.menuUitlegTouch" : "actie2.menuUitleg"),
           group: "Actiepunten",
           icon: menuIcon(CircleCheckBig),
           aliases: ["taak", "actiepunt", "actie", "todo", "to-do", "item", "maak taak"],

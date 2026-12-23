@@ -95,7 +95,7 @@ export default async function AdminPage() {
   const names = new Map(people.map((p) => [p.id, p.name]));
   const stats = [
     { label: "Actieve gebruikers", value: people.filter((p) => p.active).length, icon: UserCheck },
-    { label: "Teamruimtes", value: teams.length, icon: UsersRound },
+    { label: "Teams", value: teams.length, icon: UsersRound },
   ];
 
   return (
@@ -300,7 +300,7 @@ export default async function AdminPage() {
                   <option value="comment">{LEVEL_LABELS.comment}</option>
                   <option value="edit">{LEVEL_LABELS.edit}</option>
                   <option value="full">{LEVEL_LABELS.full}</option>
-                  <option value="remove">Verwijderen uit ruimte</option>
+                  <option value="remove">Verwijderen uit team</option>
                 </select>
                 <SubmitButton className="btn small">Opslaan</SubmitButton>
               </form>

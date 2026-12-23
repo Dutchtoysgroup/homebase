@@ -21,9 +21,9 @@ export const WOORDENLIJST = [
  * Gids "van Monday naar Homebase" (R4): welk Monday-woord hier hoe heet en waar je het vindt. Ook voor de MCP
  * (get_guide), zodat Claude dezelfde antwoorden geeft.
  */
-export const MONDAY_WOORDEN = [
-  { monday: "Workspace", homebase: "Ruimte", waar: "Op Borden staan je borden per ruimte: je privé-ruimte en je teams. Pagina's staan per ruimte in de zijbalk." },
-  { monday: "Board", homebase: "Bord", waar: "Borden, bovenaan in de zijbalk. Klik erop voor het overzicht en een nieuw bord, of klap het pijltje open en spring direct naar een ander bord. In de kop van een bord wissel je met de pijltjesknop; Ctrl+K toont je recente borden. Op een pagina kun je ook een bord zetten met /bord." },
+export const MONDAY_WOORDEN: readonly { monday: string; homebase: string; waar: string; /** Op een touchscherm. */ waarTouch?: string }[] = [
+  { monday: "Workspace", homebase: "Team", waar: "Op Borden staan je borden per team, met wat alleen van jou is bij Privé. Pagina's staan op dezelfde manier in de zijbalk." },
+  { monday: "Board", homebase: "Bord", waar: "Borden, bovenaan in de zijbalk. Klik erop voor het overzicht en een nieuw bord, of klap het pijltje open en spring direct naar een ander bord. In de kop van een bord wissel je met de pijltjesknop; Ctrl+K toont je recente borden. Op een pagina kun je ook een bord zetten met /bord.", waarTouch: "Borden, in het menu. Tik erop voor het overzicht en een nieuw bord, of klap het pijltje open en spring direct naar een ander bord. In de kop van een bord wissel je met de pijltjesknop; bij Zoeken zie je je recente borden. Op een pagina kun je ook een bord zetten met /bord." },
   { monday: "Folder", homebase: "Map (pagina)", waar: "Zet borden op een pagina (bijvoorbeeld CRO); in de bordenlijst van de zijbalk wordt die pagina een map met de borden erin." },
   { monday: "Group", homebase: "Groep", waar: "De blokken op een bord. Nieuwe groep onderaan het bord; een archiefgroep staat standaard dicht." },
   { monday: "Item", homebase: "Item", waar: "Een regel op een bord. Klik erop om het itempaneel te openen." },
@@ -50,34 +50,36 @@ export const MONDAY_WOORDEN = [
 ] as const;
 
 /** Korte antwoorden op "hoe doe ik…" (R4). */
-export const GIDS_HOE = [
+export const GIDS_HOE: readonly { vraag: string; antwoord: string; /** Op een touchscherm, zonder toetsen. */ touch?: string }[] = [
   { vraag: "Een item toevoegen", antwoord: "Klik op + Item toevoegen onder een groep, of op Nieuw item bovenaan het bord. Enter = het volgende item." },
   { vraag: "Iemand aan een item zetten", antwoord: "Klik in de kolom Persoon en kies een collega. Die krijgt een melding en ziet het item in Mijn werk." },
   { vraag: "Een deadline zetten", antwoord: "Klik in de kolom Deadline. Je krijgt de dag ervoor en op de dag zelf een melding; mail als je dat aanzet." },
   { vraag: "Iemand iets vragen", antwoord: "Open het item, tabblad Updates, en typ @ met de naam. Het antwoord komt in hetzelfde gesprek." },
-  { vraag: "Meerdere cellen tegelijk invullen", antwoord: "Het bord werkt als een spreadsheet: selecteer cellen met Shift of de muis, kopieer en plak (ook uit Excel), en vul omlaag met Ctrl+D." },
+  { vraag: "Meerdere cellen tegelijk invullen", antwoord: "Het bord werkt als een spreadsheet: selecteer cellen met Shift of de muis, kopieer en plak (ook uit Excel), en vul omlaag met Ctrl+D.", touch: "Vink de items aan en kies Waarde aanpassen in de balk onderin. Op een computer werkt het bord ook als een spreadsheet: cellen selecteren, plakken uit Excel en omlaag vullen." },
   { vraag: "Alleen mijn items zien", antwoord: "Knop Persoon in de werkbalk boven het bord, of Mijn items. Bewaar het als weergave met + bij de tabbladen." },
-  { vraag: "Snel iets vinden", antwoord: "Ctrl+K (op een Mac ⌘K) zoekt in pagina's, borden, items en hun kolommen." },
+  { vraag: "Snel iets vinden", antwoord: "Ctrl+K (op een Mac ⌘K) zoekt in pagina's, borden, items en hun kolommen.", touch: "Zoeken, bovenaan in het menu, zoekt in pagina's, borden, items en hun kolommen." },
+  { vraag: "Snel iets doen", antwoord: "Ctrl+K (op een Mac ⌘K) zoekt niet alleen, het doet ook: typ een to-do, een notitie of de naam van een actie, zoals Nieuw bord of Snel vastleggen, en druk op Enter.", touch: "Zoeken, bovenaan in het menu, vindt niet alleen, het doet ook: typ een to-do, een notitie of de naam van een actie, zoals Nieuw bord of Snel vastleggen, en tik op wat je wilt." },
   { vraag: "Een bord als Excel bewaren", antwoord: "Het downloadpijltje bovenaan het bord, Excel. Alle items, subitems en updates." },
   { vraag: "Zien wie op mijn werk wacht", antwoord: "Klik in Mijn dag op het aantal items dat daarna verder kan. Je ziet welke collega’s op je wachten en welke items ook nog ander werk nodig hebben." },
   { vraag: "Mijn eigen volgorde bijhouden", antwoord: "Kies Privékolommen in de tabel en voeg bijvoorbeeld Volgorde toe. Vul je eigen cijfers in en sorteer op de kolom. Alleen jij ziet de waarden en deze sortering." },
-  { vraag: "Een link of screenshot vastleggen", antwoord: "Zoek Snel vastleggen via Ctrl+K of ⌘K. Plak je tekst of afbeelding en kies een privénotitie, to-do of update bij een item. In de desktop-app kun je bij Instellingen een sneltoets kiezen die ook in andere programma’s werkt zolang Homebase draait." },
+  { vraag: "Een link of screenshot vastleggen", antwoord: "Zoek Snel vastleggen via Ctrl+K of ⌘K. Plak je tekst of afbeelding en kies een privénotitie, to-do of update bij een item. In de desktop-app kun je bij Instellingen een sneltoets kiezen die ook in andere programma’s werkt zolang Homebase draait.", touch: "Zoek Snel vastleggen via Zoeken in het menu. Typ of plak je tekst, of kies een foto, en maak er een privénotitie, to-do of update bij een item van. Staat Homebase op je beginscherm, houd het icoon dan ingedrukt voor Vastleggen. Op Android kun je ook vanuit een ander programma delen met Homebase." },
   { vraag: "Eén item op twee borden zetten", antwoord: "Open de ongefilterde tabel van het tweede bord. Klik op het pijltje naast Nieuw item en kies Item van een ander bord tonen. Kies de groep en hoeveel eigen items erboven staan. Klik op de titel om het origineel te bewerken. De rechten op het bronbord blijven gelden." },
   { vraag: "Een nieuwe Excel-lijst verwerken", antwoord: "Klik bij de zoekknop op de drie puntjes en kies Excel vergelijken. Koppel de kolommen, kies een unieke sleutel zoals artikelnummer en vink aan wat je wilt overnemen. Dubbele sleutels en lege cellen worden overgeslagen. Ontbrekende items blijven staan." },
   { vraag: "Een lus tussen automatiseringen voorkomen", antwoord: "Kijk bij het bewerken onder de stappen. Als twee actieve regels dezelfde status heen en weer kunnen zetten, zie je beide stappen. Pas de status of een voorwaarde aan voordat je opslaat." },
   { vraag: "Eén foto voor meerdere aanvragen gebruiken", antwoord: "Vink twee of meer aanvragen op hetzelfde bord aan en kies Fotoaanvragen bundelen. Open via de drie puntjes bij de zoekknop de Opnamelijst. Koppel je foto of een gedeelde link. Elke aanvraag krijgt een eigen update." },
-  { vraag: "Productinformatie controleren", antwoord: "Zoek Productinformatie vergelijken via Ctrl+K of ⌘K. Kies bijvoorbeeld een briefing en een advertentietekst. Bekijk de voorgestelde verschillen in meetwaarden naast elkaar. Als je op beide documenten mag reageren, kun je een fout, afronding of andere variant aangeven." },
+  { vraag: "Productinformatie controleren", antwoord: "Zoek Productinformatie vergelijken via Ctrl+K of ⌘K. Kies bijvoorbeeld een briefing en een advertentietekst. Bekijk de voorgestelde verschillen in meetwaarden naast elkaar. Als je op beide documenten mag reageren, kun je een fout, afronding of andere variant aangeven.", touch: "Zoek Productinformatie vergelijken via Zoeken in het menu. Kies bijvoorbeeld een briefing en een advertentietekst. Bekijk de voorgestelde verschillen in meetwaarden naast elkaar. Als je op beide documenten mag reageren, kun je een fout, afronding of andere variant aangeven." },
   { vraag: "Afwezig melden", antwoord: "Instellingen, Afwezig: tot wanneer, en wie je vervangt. Collega's zien het bij je naam." },
 ] as const;
 
 /** De rondleiding (R4): een paar stappen langs de zijbalk. `doel` is een data-tour-waarde; leeg = midden in beeld. */
-export const RONDLEIDING = [
+export const RONDLEIDING: readonly { doel: string; titel: string; tekst: string; /** Op een touchscherm, zonder toetsen. */ touch?: string }[] = [
   { doel: "", titel: "Welkom bij Homebase", tekst: "Je werkplek voor borden, pagina's en je eigen to-do's. In een halve minuut zie je waar alles staat." },
   { doel: "mijn-werk", titel: "Mijn werk", tekst: "Je dag op één plek: alles wat aan jou is toegewezen, van alle borden samen, plus je eigen to-do's; rechts nieuwe updates en waar je laatst mee bezig was. In Monday heette dit My Work." },
-  { doel: "borden", titel: "Borden", tekst: "Al je borden op één plek, per ruimte, met wat er open staat en wat te laat is. Hier maak je ook een nieuw bord. In Monday: je boards." },
-  { doel: "zoeken", titel: "Zoeken", tekst: "Ctrl+K (op een Mac ⌘K) zoekt in alles en springt meteen naar een pagina, bord of item." },
+  { doel: "borden", titel: "Borden", tekst: "Al je borden op één plek, per team, met wat er open staat en wat te laat is. Hier maak je ook een nieuw bord. In Monday: je boards." },
+  { doel: "zoeken", titel: "Zoeken en doen", tekst: "Ctrl+K (op een Mac ⌘K) vindt elke pagina, elk bord en elk item. En het doet ook: typ een to-do of een notitie en druk op Enter, of kies Snel vastleggen voor een idee of screenshot tussendoor.", touch: "Zoeken vindt elke pagina, elk bord en elk item. En het doet ook: typ een to-do of een notitie en tik op wat je wilt, of kies Snel vastleggen voor een idee of foto tussendoor." },
   { doel: "meldingen", titel: "Meldingen", tekst: "Het belletje is je inbox: @-vermeldingen, updates op wat je volgt en deadlines. Op je telefoon kun je ze als pushmelding krijgen." },
-  { doel: "ruimtes", titel: "Ruimtes en pagina's", tekst: "Je privé-ruimte en je teams, met hun pagina's en documenten. In Monday: workspaces en docs." },
+  { doel: "teams", titel: "Teams en pagina's", tekst: "Je teams, met hun pagina's en documenten. Bij Privé staat wat alleen van jou is. In Monday: workspaces en docs." },
+  { doel: "app", titel: "De app voor je computer", tekst: "Homebase is er ook als app voor Windows en Mac. Daar kies je bij Instellingen een sneltoets voor Snel vastleggen, ook vanuit andere programma’s." },
   { doel: "gids", titel: "De gids", tekst: "Hoe heet iets uit Monday hier, en hoe doe je dat? Het staat in de gids. Daar start je deze rondleiding ook opnieuw." },
   { doel: "feedback", titel: "Feedback", tekst: "Loop je ergens tegenaan of mis je iets? Laat het hier weten; je krijgt bericht als het is opgelost." },
 ] as const;
@@ -224,6 +226,7 @@ const nl = {
   "updates.teLang": "Een update mag hoogstens {max} tekens zijn.",
   "updates.bestaatNiet": "Deze update bestaat niet (meer).",
   "updates.hint": "@ om iemand of een team te noemen · ⌘↵ om te versturen",
+  "updates.hintTouch": "@ om iemand of een team te noemen",
   "updates.opmaak": "Opmaak",
   "getal.tonenAls": "Tonen als",
   "weergave.linkKopieren": "Link naar deze weergave kopiëren",
@@ -428,7 +431,7 @@ const nl = {
   "mijnWerk.vandaag": "vandaag",
   "mijnWerk.melding": "ongelezen melding",
   "mijnWerk.meldingen": "ongelezen meldingen",
-  "mijnWerk.voorbeeld": "Tip: actie eerst, dan het resultaat, bijv. Sven bellen → offerte rond",
+  "mijnWerk.voorbeeld": "Actie eerst, bijv. Sven bellen morgen → offerte rond",
   "mijnWerk.nieuw": "Nieuwe to-do",
   "mijnWerk.toevoegen": "To-do toevoegen",
   "mijnWerk.toevoegenMislukt": "Toevoegen is niet gelukt.",
@@ -1314,8 +1317,8 @@ const nl = {
   "inboxNul.soort.automatisering.n": "{n} automatiseringen",
   "inboxNul.soort.gedeeld.1": "gedeeld met jou",
   "inboxNul.soort.gedeeld.n": "{n} keer gedeeld",
-  "inboxNul.soort.ruimte.1": "nieuwe ruimte",
-  "inboxNul.soort.ruimte.n": "{n} ruimtes",
+  "inboxNul.soort.ruimte.1": "nieuw team",
+  "inboxNul.soort.ruimte.n": "{n} teams",
   "inboxNul.soort.vraag.1": "1 vraag",
   "inboxNul.soort.vraag.n": "{n} vragen",
   "inboxNul.wie.twee": "{a} en {b}",
@@ -1479,7 +1482,7 @@ const nl = {
   "api.afgeschermdBord": "Niet via API en MCP",
   "api.afgeschermdRuimte": "Dit bord staat in een ruimte die niet beschikbaar is via API en MCP.",
   "api.ruimteTitel": "API en MCP",
-  "api.ruimteUitleg": "Met de API en de MCP kunnen collega's Homebase koppelen aan bijvoorbeeld Claude. Zet je dit uit, dan kan niemand via de API of de MCP bij de borden en pagina's in deze ruimte, ook niet met een eigen sleutel. In Homebase zelf verandert er niets.",
+  "api.ruimteUitleg": "Met de API en de MCP kunnen collega's Homebase koppelen aan bijvoorbeeld Claude. Zet je dit uit, dan kan niemand via de API of de MCP bij de borden en pagina's van dit team, ook niet met een eigen sleutel. In Homebase zelf verandert er niets.",
   "bord.archiverenUitleg": "Het bord gaat naar Gearchiveerd op Borden en telt niet meer mee in Mijn werk. Je kunt het altijd terugzetten.",
   "bord.isGearchiveerd": "Dit bord is gearchiveerd{door}. Het telt niet mee in Mijn werk en tijdautomatiseringen staan stil.",
   "bord.terugzetten": "Terugzetten",
@@ -1532,7 +1535,7 @@ const nl = {
   "tour.overslaan": "Overslaan",
   "tour.telefoon.mijnWerk": "Hier begin je: alles wat aan jou is toegewezen, van alle borden samen, plus je eigen to-do's. Wat vandaag moet, staat bovenaan.",
   "tour.telefoon.menu": "Het menu",
-  "tour.telefoon.menuTekst": "Je borden, teams en pagina's, zoeken, de gids en feedback geven: het zit allemaal hierachter.",
+  "tour.telefoon.menuTekst": "Je borden, teams en pagina's, zoeken (daar vind je ook Snel vastleggen), de gids en feedback geven: het zit allemaal hierachter.",
   "tour.stap": "{n} van {totaal}",
   "activiteit.titel": "Activiteit",
   "activiteit.leeg": "Nog geen wijzigingen vastgelegd. Vanaf nu zie je hier wie wat wanneer aanpaste.",
@@ -1683,6 +1686,7 @@ const nl = {
   "updates.teVeel": "Je kunt maximaal tien bijlagen per update toevoegen.",
   "updates.plak": "Afbeelding van klembord plakken",
   "updates.geenAfbeelding": "Geen afbeelding kunnen lezen. Plak je screenshot met Ctrl+V of ⌘V in het tekstvak.",
+  "updates.geenAfbeeldingTouch": "Geen afbeelding kunnen lezen. Kies hem met de paperclip.",
   "updates.bezig": "Bezig met opslaan…",
   "updates.bronBestand": "Een gekozen bestand hoort niet bij deze notitie.",
   "updates.delen": "Notities en bestanden",
@@ -2445,6 +2449,7 @@ const nl = {
   "actie2.anderBord": "Een ander bord? Typ # en de naam in de regel.",
   "actie2.geenBord": "Je hebt nog geen bord waar je iets op kunt zetten.",
   "actie2.menuUitleg": "Komt in Mijn werk, of op het bord dat je met # noemt. Sneltoets: Ctrl+Enter",
+  "actie2.menuUitlegTouch": "Komt in Mijn werk, of op het bord dat je met # noemt.",
   "actie2.teLang": "Deze regel is te lang voor een to-do. Zet het belangrijkste in een korte regel.",
   "actie2.leeg": "Typ eerst wat er moet gebeuren.",
 
@@ -2567,7 +2572,7 @@ const nl = {
   "rondleiding.verborgen": "Je eerste stappen verborgen",
   "rondleiding.klaar": "gedaan",
   "rondleiding.todo": "Typ wat je vandaag gaat doen",
-  "rondleiding.todoUitleg": "Eén regel hierboven is genoeg. Druk op Enter en het staat in je lijst.",
+  "rondleiding.todoUitleg": "Eén regel hierboven is genoeg, met de dag erbij als je wilt: Sven bellen morgen. Druk op Enter en het staat in je lijst.",
   "rondleiding.todoKnop": "Typen",
   "rondleiding.bord": "Open het bord van je team",
   "rondleiding.bordUitleg": "Daar staat het werk van {team}. Sta je ergens bij, dan komt het vanzelf hier.",
@@ -2576,6 +2581,10 @@ const nl = {
   "rondleiding.telefoon": "Zet Homebase op je telefoon",
   "rondleiding.telefoonUitleg": "Open Homebase daar een keer vanaf je beginscherm, dan is deze stap klaar.",
   "rondleiding.telefoonKnop": "Zo doe je dat",
+  "rondleiding.ookSnel": "Snel vastleggen",
+  "rondleiding.ookSnelUitleg": "voor een idee of screenshot tussendoor",
+  "rondleiding.ookApp": "de app voor Windows en Mac",
+  "rondleiding.ook": "Ook handig:",
   "rondleiding.allesKlaar": "Alles gedaan. Je bent begonnen.",
   "teampagina.kruimelpad": "Kruimelpad",
   "teampagina.teams": "Teams",

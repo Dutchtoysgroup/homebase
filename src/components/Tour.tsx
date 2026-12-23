@@ -4,6 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { X } from "lucide-react";
 import { RONDLEIDING, t } from "@/lib/teksten";
 import { finishTourAction } from "@/app/actions";
+import { desktop } from "@/lib/desktop-client";
+import { isTextField } from "@/lib/undo-stack";
+import { PerApparaat } from "./PerApparaat";
 
 /**
  * De korte rondleiding (R4): bij het eerste bezoek een paar stappen langs de zijbalk. Blokkeert niets: je kunt
@@ -20,7 +23,9 @@ const TARGETS: Record<string, string[]> = {
   borden: ['.sidebar a[href="/borden"]', MENU],
   zoeken: [".sidebar .search-link", MENU],
   meldingen: [".sidebar .bell", ".mobile-bar .bell"],
-  ruimtes: [".sidebar .side-section", MENU],
+  // De eerste sectie van een team, niet Favorieten. Zit je nog in geen team, dan Privé.
+  teams: ['.sidebar .side-section:has(> h4 a[href^="/ruimte/"])', ".sidebar .side-section:has(> h4 .add-btn)", MENU],
+  app: ['.sidebar a[href="/download"]', MENU],
   gids: ['.sidebar a[href="/gids"]', MENU],
   feedback: ['[data-tour="feedback"]', MENU],
 };
@@ -40,24 +45,44 @@ const GAP = 12;
 
 /** Op een telefoon zit de zijbalk achter het menu: één stap wijst dat aan, in plaats van zes keer dezelfde knop (MOB-17). */
 const TELEFOON = ["", "mijn-werk", "menu", "meldingen"];
-const stappen = () => {
-  if (typeof window === "undefined" || !window.matchMedia("(max-width: 760px)").matches) return [...RONDLEIDING];
+type TourStap = (typeof RONDLEIDING)[number];
+const stappen = (): TourStap[] => {
+  // In de app zelf hoeft niemand de app nog te vinden.
+  if (typeof window === "undefined" || !window.matchMedia("(max-width: 760px)").matches) return RONDLEIDING.filter((s) => s.doel !== "app" || !desktop());
   return TELEFOON.map((doel) => doel === "menu"
     ? { doel, titel: t("tour.telefoon.menu"), tekst: t("tour.telefoon.menuTekst") }
     : doel === "mijn-werk" ? { doel: "", titel: "Mijn werk", tekst: t("tour.telefoon.mijnWerk") } : RONDLEIDING.find((s) => s.doel === doel)!);
 };
 
+/** Waar je was, tot je dit tabblad sluit: na herladen gaat de rondleiding daar verder. */
+const STAP_KEY = "homebase:rondleiding-stap";
+const bewaardeStap = (n: number) => {
+  try {
+    const s = Number(sessionStorage.getItem(STAP_KEY));
+    return Number.isInteger(s) && s > 0 && s < n ? s : 0;
+  } catch {
+    return 0;
+  }
+};
+const bewaarStap = (s: number | null) => {
+  try {
+    if (s === null) sessionStorage.removeItem(STAP_KEY);
+    else sessionStorage.setItem(STAP_KEY, String(s));
+  } catch { /* geen opslag (privévenster): dan begint hij vooraan */ }
+};
+
 export function Tour({ start }: { start: boolean }) {
   const [step, setStep] = useState<number | null>(null);
-  const [lijst, setLijst] = useState<{ doel: string; titel: string; tekst: string }[]>([...RONDLEIDING]);
+  const [lijst, setLijst] = useState<TourStap[]>([...RONDLEIDING]);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const primary = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!start) return;
     const id = window.setTimeout(() => {
-      setLijst(stappen());
-      setStep(0);
+      const l = stappen();
+      setLijst(l);
+      setStep(bewaardeStap(l.length));
     }, 900);
     return () => window.clearTimeout(id);
   }, [start]);
@@ -85,19 +110,24 @@ export function Tour({ start }: { start: boolean }) {
   }, [measure, step]);
 
   useEffect(() => {
-    if (step !== null) primary.current?.focus({ preventScroll: true });
+    if (step === null) return;
+    bewaarStap(step);
+    primary.current?.focus({ preventScroll: true });
   }, [step]);
 
   const finish = useCallback(() => {
     setStep(null);
+    bewaarStap(null);
     void finishTourAction().catch(() => {});
   }, []);
 
   useEffect(() => {
     if (step === null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") finish();
-      else if (e.key === "ArrowRight") setStep((s) => (s === null ? s : Math.min(s + 1, lijst.length - 1)));
+      if (e.key === "Escape") return finish();
+      // In een invoerveld (of een keuzelijst) zijn de pijltjes van het veld.
+      if (isTextField(e.target) || (e.target as HTMLElement).tagName === "SELECT") return;
+      if (e.key === "ArrowRight") setStep((s) => (s === null ? s : Math.min(s + 1, lijst.length - 1)));
       else if (e.key === "ArrowLeft") setStep((s) => (s === null ? s : Math.max(s - 1, 0)));
     };
     window.addEventListener("keydown", onKey);
@@ -134,7 +164,7 @@ export function Tour({ start }: { start: boolean }) {
         </button>
         <p className="tour-count">{t("tour.stap", { n: step + 1, totaal: lijst.length })}</p>
         <h2 id="tour-title">{s.titel}</h2>
-        <p id="tour-text">{s.tekst}</p>
+        <p id="tour-text"><PerApparaat muis={s.tekst} touch={s.touch} /></p>
         <div className="tour-actions">
           {step === 0 ? (
             <button type="button" className="btn ghost small" onClick={finish}>{t("tour.overslaan")}</button>

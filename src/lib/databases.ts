@@ -1919,13 +1919,15 @@ export async function provisionWorkspace(user: { id: string }) {
   if (me?.todoPageId || me?.notesPageId) return;
   const space = await db.query.spaces.findFirst({ where: and(eq(spaces.kind, "private"), eq(spaces.ownerId, user.id)) });
   if (!space) return;
-  await db.transaction(async (tx) => {
+  const notesId = await db.transaction(async (tx) => {
     const [notes] = await tx
       .insert(pages)
       .values({ spaceId: space.id, createdBy: user.id, updatedBy: user.id, title: "Notities", kind: "database", dbSchema: makeDbSchema("notities"), position: 0 })
       .returning({ id: pages.id });
     await tx.update(users).set({ notesPageId: notes.id }).where(eq(users.id, user.id));
+    return notes.id;
   });
+  await (await import("./nieuw-account")).paginaKlaargezet(user.id, notesId);
 }
 
 /** Databases waar een relatieveld naar mag wijzen: alles wat jij kunt lezen in je ruimtes en wat met je gedeeld is. */
