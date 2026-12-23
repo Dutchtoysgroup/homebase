@@ -1,6 +1,6 @@
 import { acceptPrivacy } from "@/app/actions";
 import { requireUser } from "@/lib/session";
-import { Activity, ArrowRight, FolderOpen, KeyRound, Lock } from "lucide-react";
+import { Activity, ArrowRight, FolderOpen, History, KeyRound, Lock } from "lucide-react";
 import { t } from "@/lib/teksten";
 import { usageEnabled } from "@/lib/usage-model";
 import { HomebaseMark } from "@/components/Logo";
@@ -20,6 +20,7 @@ export default async function PrivacyPage() {
           <li><Lock aria-hidden /><span>Je hebt een eigen privé-ruimte. Niemand anders ziet die, ook beheerders niet, tenzij jij iets deelt.</span></li>
           <li><KeyRound aria-hidden /><span>Zet hier <b>geen wachtwoorden of inloggegevens</b> neer. Gebruik daarvoor een wachtwoordmanager.</span></li>
           {usageEnabled() && <li><Activity aria-hidden /><span>{t("privacy.gebruik")}</span></li>}
+          <li><History aria-hidden /><span>{t("privacy.zijbalk")}</span></li>
           <li><FolderOpen aria-hidden /><span>{t("privacy.bestandenEnTeams")}</span></li>
         </ul>
         <form action={acceptPrivacy}>

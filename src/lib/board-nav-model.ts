@@ -180,7 +180,7 @@ export function teamBoom<T extends NavPage>(pages: T[]): (T & { map?: boolean })
   return [...over.filter(eerst), ...over.filter((p) => !eerst(p))];
 }
 
-/** Alleen de borden die bij de zoekterm passen, met de mappen erboven; past een map, dan alles wat erin zit. */
+/** Alleen de borden en pagina's die bij de zoekterm passen, met wat erboven hangt; past een map, dan alles erin. */
 export function zoekInTeamBoom<T extends NavPage & { map?: boolean }>(boom: T[], query: string): T[] {
   const q = query.trim().toLowerCase();
   if (!q) return boom;
@@ -193,7 +193,7 @@ export function zoekInTeamBoom<T extends NavPage & { map?: boolean }>(boom: T[],
   const past = (p: T) => (p.title || "").toLowerCase().includes(q);
   const houd = new Set<string>();
   for (const p of boom) {
-    if (!isLeaf(p) || !(past(p) || boven(p).some(past))) continue;
+    if (!(past(p) || boven(p).some(past))) continue;
     houd.add(p.id);
     for (const m of boven(p)) houd.add(m.id);
   }

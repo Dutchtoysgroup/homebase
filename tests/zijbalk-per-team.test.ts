@@ -39,10 +39,11 @@ describe("team als container (besluit 33)", () => {
     expect(onder("Merk")).toEqual(["Tone of voice"]);
   });
 
-  it("zoeken laat alleen passende borden zien, met de mappen erboven", () => {
+  it("zoeken vindt borden en pagina's, met wat erboven hangt", () => {
     expect(zoekInTeamBoom(boom, "lp").map((i) => i.id)).toEqual(["CRO", "LP's"]);
-    expect(zoekInTeamBoom(boom, "cro").map((i) => i.id)).toEqual(["CRO", "LP's"]);
-    expect(zoekInTeamBoom(boom, "merk")).toEqual([]);
+    expect(zoekInTeamBoom(boom, "cro").map((i) => i.id)).toEqual(["CRO", "LP's", "CRO uitleg"]);
+    expect(zoekInTeamBoom(boom, "tone").map((i) => i.id)).toEqual(["Merk", "Tone of voice"]);
+    expect(zoekInTeamBoom(boom, "bestaat niet")).toEqual([]);
     expect(zoekInTeamBoom(boom, " ")).toBe(boom);
   });
 });

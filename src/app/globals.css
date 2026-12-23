@@ -237,6 +237,26 @@ a.side-section-name:hover { color: var(--foreground); text-decoration: underline
 .team-nav h4 .side-section-tools .add-btn:only-child { opacity: 1; }
 .team-nav h4 .tag { margin-left: 6px; font-size: 10.5px; height: 18px; flex: none; }
 .team-nav-search { margin: 0; flex: none; }
+/* Een vastgezet team houdt zijn ster in beeld; de andere knoppen komen bij aanwijzen. */
+.side-section.team-nav h4 .side-section-tools .add-btn:not(:last-child) { opacity: 0; }
+.side-section.team-nav:hover h4 .side-section-tools .add-btn, .side-section.team-nav h4 .side-section-tools .add-btn:focus-visible, .side-section.team-nav h4 .side-section-tools .add-btn.team-ster[aria-pressed="true"] { opacity: 1; }
+@media (hover: none) { .side-section.team-nav h4 .side-section-tools .add-btn:not(:last-child) { opacity: 1; } }
+.team-ster[aria-pressed="true"] svg, .tree-ster { fill: currentColor; }
+/* De ster staat op de plek van de knoppen, tot je de regel aanwijst. */
+.tree-row:has(> .tree-ster) { position: relative; }
+.tree-ster { position: absolute; right: 9px; width: 13px; height: 13px; color: var(--muted-foreground); pointer-events: none; }
+.tree-row:hover > .tree-ster, .tree-row:focus-within > .tree-ster, .tree-row.menu-open > .tree-ster { opacity: 0; }
+@media (hover: none) { .tree-row > .tree-ster { position: static; flex: none; margin-right: 4px; opacity: 1 !important; } }
+/* "Nog 15" en "Nog 4 teams": een rustige regel, even hoog als de andere. */
+.side-meer {
+  display: flex; align-items: center; width: 100%; min-height: 32px; padding: 0 10px 0 4px; border: 0; border-radius: 8px; background: none;
+  color: var(--muted-foreground); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.side-meer:hover { background: var(--secondary); color: var(--foreground); }
+/* In een team onder de regels uitgelijnd: het pijltje onder de iconen, de tekst onder de namen. */
+.team-nav .side-meer { padding-left: 27px; gap: 9px; }
+.side-meer[aria-expanded="true"] .twisty svg { transform: rotate(90deg); }
+.side-link > .tree-nieuw { flex: none; width: 7px; height: 7px; margin-left: -3px; border-radius: 50%; background: var(--primary); }
 .side-section-tools { display: inline-flex; align-items: center; gap: 0; flex: none; }
 .side-section-tools form { margin: 0; }
 .side-section h4 .side-section-tools .add-btn:first-child { opacity: 0; }
@@ -1108,7 +1128,7 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
   .sidebar > .brand-row { display: none; }
   body[data-nav-open] { overflow: hidden; }
   body[data-nav-open] .sidebar { display: flex; animation: pop-in var(--response-fast) var(--ease-spring); }
-  .side-link, .tree-row { min-height: 40px; }
+  .side-link, .tree-row, .side-meer { min-height: 40px; }
   .topbar { top: 52px; padding: 0 12px; }
   .topbar .btn.ghost { padding: 0 8px; }
   .editor-wrap { margin-left: -20px; }

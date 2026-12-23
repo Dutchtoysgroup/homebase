@@ -7,7 +7,8 @@ import { NotificationBell } from "./NotificationBell";
 import { InboxCount } from "./InboxCount";
 import { FeedbackButton } from "./FeedbackButton";
 import { feedbackEnabled } from "@/lib/feedback";
-import type { CurrentUser } from "@/lib/access";
+import type { SessionUser } from "@/lib/session";
+import { LEEG_GEBRUIK, zijbalkGebruik } from "@/lib/zijbalk-gebruik";
 import { getSidebar } from "@/lib/access";
 import { unreadCountCached } from "@/lib/notifications";
 import { gedeeldeNotitieHref } from "@/lib/gedeeld";
@@ -49,7 +50,7 @@ function withoutBoards<T extends { id: string; parentId: string | null; board?: 
   return items.filter((p) => !onBoards(p)).map((p) => (p.parentId && boards.has(p.parentId) ? { ...p, parentId: up(p.parentId) } : p));
 }
 
-export async function Sidebar({ user }: { user: CurrentUser }) {
+export async function Sidebar({ user }: { user: SessionUser }) {
   const [data, unread, perTeam, jar] = await Promise.all([
     getSidebar(user),
     unreadCountCached(user),
@@ -70,6 +71,13 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
     canManage: can.manage(s.level),
     items: teamBoom(s.pages),
   });
+  const teams = perTeam ? data.teamSpaces.map((s) => sectie(s)) : [];
+  const prive = perTeam && data.privateSpace ? { ...sectie(data.privateSpace, "Privé"), icon: null } : null;
+  const gebruik = perTeam ? await zijbalkGebruik(user.id, teams.map((s) => s.id)).catch(() => LEEG_GEBRUIK) : LEEG_GEBRUIK;
+  // Per team staan favorieten bovenaan in hun eigen team. Hier blijft over wat in geen team staat (een los item of iets
+  // wat met je gedeeld is), anders zou alles er dubbel staan.
+  const inTeam = new Set([...teams, ...(prive ? [prive] : [])].flatMap((s) => s.items.map((i) => i.id)));
+  const favorieten = data.favorites.filter((f) => !inTeam.has(f.id));
   const sidebar = (
     <nav className="sidebar" aria-label="Werkplek">
       <div className="brand-row">
@@ -115,10 +123,10 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
         </NavLink>
       </div>
 
-      {data.favorites.length > 0 && (
+      {favorieten.length > 0 && (
         <section className="side-section">
           <h4>Favorieten</h4>
-          {data.favorites.map((p) => (
+          {favorieten.map((p) => (
             <NavLink key={p.id} href={`/p/${p.id}`}>
               <Star className="icon" aria-hidden /> <span><LiveTitle id={p.id} initial={p.title} /></span>
             </NavLink>
@@ -128,10 +136,12 @@ export async function Sidebar({ user }: { user: CurrentUser }) {
 
       {perTeam && (
         <TeamNav
-          teams={data.teamSpaces.map((s) => sectie(s))}
-          prive={data.privateSpace && { ...sectie(data.privateSpace, "Privé"), icon: null }}
+          teams={teams}
+          prive={prive}
           favoriteIds={favoriteIds}
           stand={stand}
+          gebruik={gebruik}
+          noteer={!user.viewedBy}
         />
       )}
 

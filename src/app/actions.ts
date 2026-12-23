@@ -758,6 +758,15 @@ export async function setFavoriteAction(pageId: string, on: boolean) {
   });
 }
 
+/** Een team bovenaan je eigen zijbalk vastzetten (zijbalk per team). */
+export async function zetTeamVastAction(spaceId: string, vast: boolean) {
+  const user = await requireUser();
+  return menuAction(async () => {
+    await (await import("@/lib/zijbalk-gebruik")).zetTeamVast(user, id.parse(spaceId), Boolean(vast));
+    return {};
+  });
+}
+
 export async function renamePageAction(pageId: string, title: string) {
   const user = await requireUser();
   return menuAction(async () => (await access.renamePage(user, id.parse(pageId), z.string().max(300).parse(title)), {}));

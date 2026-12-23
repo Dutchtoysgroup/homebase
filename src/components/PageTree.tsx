@@ -3,7 +3,7 @@
 import { WorkspaceLink } from "@/components/Preload";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ChevronRight, FileText, Folder, Kanban, LayoutDashboard, MoreHorizontal, Plus, Table2 } from "lucide-react";
+import { ChevronRight, FileText, Folder, Kanban, LayoutDashboard, MoreHorizontal, Plus, Star, Table2 } from "lucide-react";
 import { renamePageAction } from "@/app/actions";
 import { duplicatePageWithUndo, trashPageWithUndo } from "@/components/PageUndo";
 import { t } from "@/lib/teksten";
@@ -44,6 +44,9 @@ export function PageTree({
   stand: begin,
   leeg = t("paginaboom.leeg"),
   allesOpen = false,
+  ouders,
+  sterren = false,
+  nieuw,
 }: {
   items: TreeItem[];
   /** De ruimte van deze boom: een nieuwe pagina zonder ouder (de + in de kop) komt hier bovenaan de boom. */
@@ -57,6 +60,12 @@ export function PageTree({
   leeg?: string;
   /** Tijdens het zoeken: alles wat overblijft is zichtbaar. */
   allesOpen?: boolean;
+  /** Waar elke pagina echt onder hangt, als deze boom een deel van een team is of favorieten naar boven haalt. */
+  ouders?: ReadonlyMap<string, string | null>;
+  /** Een ster achter je favorieten (in de zijbalk per team staan die bovenaan). */
+  sterren?: boolean;
+  /** Regels met iets nieuws van een collega. */
+  nieuw?: ReadonlySet<string>;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -109,8 +118,11 @@ export function PageTree({
 
   /** Staat de open pagina in (of onder) deze pagina? Dan moeten we weg als hij naar de prullenbak gaat. */
   function containsActive(pageId: string) {
-    for (let cur = activeId ? byId.get(activeId) : undefined; cur; cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
-      if (cur.id === pageId) return true;
+    const boven = (id: string) => (ouders ? ouders.get(id) : byId.get(id)?.parentId) ?? null;
+    const gezien = new Set<string>();
+    for (let cur = activeId; cur && !gezien.has(cur); cur = boven(cur)) {
+      if (cur === pageId) return true;
+      gezien.add(cur);
     }
     return false;
   }
@@ -151,7 +163,7 @@ export function PageTree({
           const kids = children.get(item.id)?.length ?? 0;
           const isOpen = isOpenRij(item.id);
           const name = title(item.id, item.title) || "Naamloos";
-          const page: MenuPage = { id: item.id, title: item.title, kind: item.kind, parentId: item.parentId };
+          const page: MenuPage = { id: item.id, title: item.title, kind: item.kind, parentId: ouders?.get(item.id) ?? item.parentId };
           const menuOpen = menu?.page.id === item.id;
           return (
             <li key={item.id}>
@@ -199,8 +211,11 @@ export function PageTree({
                       <FileText className="icon" aria-hidden />
                     )}
                     <span>{name}</span>
+                    {nieuw?.has(item.id) && <><span className="tree-nieuw" title={t("zijbalk.nieuw")} /><span className="sr-only">{t("zijbalk.nieuw")}</span></>}
+                    {sterren && favorites.has(item.id) && <span className="sr-only">{t("zijbalk.favoriet")}</span>}
                   </WorkspaceLink>
                 )}
+                {sterren && favorites.has(item.id) && <Star className="tree-ster" aria-hidden />}
                 <span className="tree-tools">
                   <button
                     type="button"
