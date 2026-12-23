@@ -23,7 +23,9 @@ import {
   Sunrise,
   Trash2,
 } from "lucide-react";
+import { SnelRij } from "@/components/SnelRij";
 import { addDays, type Option } from "@/lib/db-model";
+import { postponeChoices } from "@/lib/my-work-model";
 import { dueDay, listKind, PRIORITY_NAMES, type NoteItem, type Priority } from "@/lib/notes-model";
 
 /**
@@ -35,6 +37,9 @@ import { dueDay, listKind, PRIORITY_NAMES, type NoteItem, type Priority } from "
 export interface NoteMenuActions {
   toggleDone: () => void;
   setDue: (day: string | null) => void;
+  /** Morgen en Volgende week uit de snelle rij: met een melding, want de to-do kan uit de lijst verdwijnen. */
+  verzet: (day: string) => void;
+  mijnDag: () => void;
   setPriority: (p: Priority) => void;
   togglePin: () => void;
   moveTo: (optionId: string | null) => void;
@@ -88,7 +93,7 @@ export function NoteMenu({
   }, [anchor, view]);
 
   // Focus op het eerste item; pijltjes lopen door alles wat je kunt kiezen.
-  const focusables = () => [...(panel.current?.querySelectorAll<HTMLElement>("[data-mi]:not([disabled])") ?? [])];
+  const focusables = () => [...(panel.current?.querySelectorAll<HTMLElement>("[data-mi]:not([disabled]), .snelrij-knop:not([disabled])") ?? [])];
   useEffect(() => {
     focusables()[0]?.focus();
   }, [view]);
@@ -134,13 +139,17 @@ export function NoteMenu({
 
   const isTask = item.kind === "task";
   const day = dueDay(item.due);
-  const nextMonday = addDays(today, ((8 - new Date(`${today}T12:00:00Z`).getUTCDay()) % 7) || 7);
-  const dates: { label: string; day: string | null; icon: React.ReactNode }[] = [
+  const morgen = addDays(today, 1);
+  const nextMonday = postponeChoices(today).find((c) => c.key === "nextWeek")!.day;
+  // Een open to-do krijgt bovenaan dezelfde snelle rij als in Mijn werk; Morgen en Volgende week staan dan daar.
+  const snel = caps.edit && caps.dates && isTask && !item.done;
+  const alle: { label: string; day: string | null; icon: React.ReactNode }[] = [
     { label: "Vandaag", day: today, icon: <Sun aria-hidden /> },
-    { label: "Morgen", day: addDays(today, 1), icon: <Sunrise aria-hidden /> },
+    { label: "Morgen", day: morgen, icon: <Sunrise aria-hidden /> },
     { label: "Volgende week (maandag)", day: nextMonday, icon: <CalendarArrowUp aria-hidden /> },
     { label: "Geen datum", day: null, icon: <CalendarX2 aria-hidden /> },
   ];
+  const dates = snel ? alle.filter((d) => d.day !== morgen && d.day !== nextMonday) : alle;
   const title = item.title || "Naamloos";
 
   return createPortal(
@@ -153,6 +162,13 @@ export function NoteMenu({
     >
       {view === "main" ? (
         <div role="menu" aria-label={`Acties voor ${title}`}>
+          {snel && (
+            <SnelRij
+              mijnDag={{ run: run(actions.mijnDag) }}
+              morgen={run(() => actions.verzet(morgen))}
+              volgendeWeek={run(() => actions.verzet(nextMonday))}
+            />
+          )}
           {caps.edit && caps.dates && (
             <div className="tt-menu-row" role="group" aria-label="Datum">
               <span className="tt-menu-label">Datum</span>

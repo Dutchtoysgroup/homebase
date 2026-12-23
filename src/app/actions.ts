@@ -380,6 +380,24 @@ export async function undoQuickAddMyWork(rowId: string, myDay?: string) {
   return { ok: true as const };
 }
 
+/** Eén to-do of item op Mijn dag zetten (of eraf), zonder de rest van je lijst mee te sturen. */
+export async function mijnDagAction(rowId: string, aan: boolean, day: string) {
+  const user = await requireUser();
+  const pageId = id.parse(rowId);
+  const dag = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(day);
+  const plan = await import("@/lib/day-plan");
+  try {
+    if (!aan) return { ok: true as const, al: false, ids: (await plan.removeFromDayPlan(user, pageId, dag)).ids };
+    if (!(await dbs.myTasks(user)).some((x) => x.id === pageId)) return { ok: false as const, error: t("mijnDag.nietVanJou") };
+    const nu = await plan.getDayPlan(user);
+    const al = nu?.day === dag && nu.ids.includes(pageId);
+    return { ok: true as const, al, ids: (await plan.addToDayPlan(user, pageId, dag)).ids };
+  } catch (e) {
+    if (e instanceof access.AccessError) return { ok: false as const, error: e.message };
+    throw e;
+  }
+}
+
 /** Eén regel (Labs): de borden waar je iets op mag zetten en je collega's, voor # en @. */
 export async function regelBronAction() {
   const user = await requireUser();
