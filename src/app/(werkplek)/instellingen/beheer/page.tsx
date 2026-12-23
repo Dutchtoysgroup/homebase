@@ -65,6 +65,7 @@ const ACTIONS: Record<string, string> = {
   "bekijkals.gestopt": "Stopte Bekijk als",
   "bekijkals.actie": "Deed iets tijdens Bekijk als",
   "labs.aangepast": t("labs.beheer.log"),
+  "labs.zelf": t("labs.beheer.logZelf"),
 };
 
 const fmt = (d: Date | null) =>
@@ -94,7 +95,7 @@ export default async function AdminPage() {
   const names = new Map(people.map((p) => [p.id, p.name]));
   const stats = [
     { label: "Actieve gebruikers", value: people.filter((p) => p.active).length, icon: UserCheck },
-    { label: "Teamruimtes", value: teams.length, icon: UsersRound },
+    { label: "Teams", value: teams.length, icon: UsersRound },
   ];
 
   return (
@@ -212,7 +213,7 @@ export default async function AdminPage() {
         const kandidaten = people.filter((p) => p.active || testerIds.has(p.id));
         return (
           // De sleutel volgt de opgeslagen stand: na Opslaan zet React het formulier terug, en een keuzelijst houdt anders zijn oude standaard.
-          <form key={`${lab.flag}:${lab.fase}:${[...testerIds].join(",")}`} action={saveLabAction} className="panel-card test-user-form" style={{ maxWidth: "none", marginTop: 0 }}>
+          <form key={`${lab.flag}:${lab.fase}:${lab.nieuw}:${[...testerIds].join(",")}`} action={saveLabAction} className="panel-card test-user-form" style={{ maxWidth: "none", marginTop: 0 }}>
             <input type="hidden" name="flag" value={lab.flag} />
             <div>
               <div className="row" style={{ justifyContent: "space-between" }}>
@@ -243,6 +244,12 @@ export default async function AdminPage() {
                 ))}
               </div>
             </fieldset>
+            {lab.nieuw !== undefined && (
+              <label className="row-check">
+                <input type="hidden" name="nieuwVeld" value="1" />
+                <input type="checkbox" name="nieuw" defaultChecked={lab.nieuw} /> {t("labs.beheer.nieuw")}
+              </label>
+            )}
             {lab.zelfUitgezet.length > 0 && (
               <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>{t("labs.zelfUitgezet", { namen: lab.zelfUitgezet.map((x) => x.name).join(", ") })}</p>
             )}
@@ -293,7 +300,7 @@ export default async function AdminPage() {
                   <option value="comment">{LEVEL_LABELS.comment}</option>
                   <option value="edit">{LEVEL_LABELS.edit}</option>
                   <option value="full">{LEVEL_LABELS.full}</option>
-                  <option value="remove">Verwijderen uit ruimte</option>
+                  <option value="remove">Verwijderen uit team</option>
                 </select>
                 <SubmitButton className="btn small">Opslaan</SubmitButton>
               </form>

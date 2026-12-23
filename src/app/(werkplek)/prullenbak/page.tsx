@@ -28,7 +28,7 @@ export default async function TrashPage() {
                 <td>
                   <span className="row" style={{ gap: 10, flexWrap: "nowrap" }}>
                     {s.icon ? <span className="page-emoji" aria-hidden>{s.icon}</span> : <UsersRound className="icon" aria-hidden />}
-                    <span><b>{s.name}</b> <span className="muted">· gedeelde ruimte, {s.pageCount} {s.pageCount === 1 ? "pagina" : "pagina's"}</span></span>
+                    <span><b>{s.name}</b> <span className="muted">· team, {s.pageCount} {s.pageCount === 1 ? "pagina" : "pagina's"}</span></span>
                   </span>
                 </td>
                 <td className="muted">{when(s.deletedAt)}</td>

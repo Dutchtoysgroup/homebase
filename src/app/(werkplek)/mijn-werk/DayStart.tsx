@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, MoonStar, Play, SkipForward, Sun, Sunrise, Trash2, X } from "lucide-react";
 import { DeadlinePicker } from "@/components/DeadlinePicker";
 import { ItemLink } from "@/components/ItemPanel";
-import { LabsLabel } from "@/components/Labs";
+import { LabsLabel, LabsRegel } from "@/components/Labs";
 import { opMac, useCommando } from "@/components/Toetsen";
 import { Popover } from "@/components/database/Popover";
 import { metToets } from "@/lib/commandos";
@@ -73,8 +73,9 @@ export function DayStartCard({ proposal, tasks, today, small, enter, onTake, onW
     <section className="mw-start" aria-labelledby="dagstart-kop">
       <header>
         <h2 id="dagstart-kop"><Sunrise aria-hidden /> {t("dagstart.titel")} {items.length > 0 && <span className="muted">{items.length}</span>}</h2>
-        <LabsLabel />
+        <LabsLabel flag="dagstart" />
       </header>
+      <LabsRegel flag="dagstart" />
       {items.length > 0 ? <ol className="mw-start-list">{items.map(line)}{more && rest.map(line)}</ol> : <p className="muted">{t("dagstart.alleenTeLaat")}</p>}
       {rest.length > 0 && !more && <button type="button" className="mw-start-more" onClick={() => setMore(true)}>{rest.length === 1 ? t("dagstart.nogEen") : t("dagstart.nog", { n: rest.length })}</button>}
       <div className="mw-start-knoppen">

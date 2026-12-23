@@ -1,14 +1,17 @@
 import "server-only";
 import { cache } from "react";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, inArray, like } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, auditLog, users } from "@/db/schema";
 import { AccessError, type CurrentUser } from "./access";
 import { t } from "./teksten";
 import {
+  LABS_BIJ_NIEUW,
   LAB_FLAGS,
   isLabFlag,
+  isLabTester,
   labAan,
+  labBijNieuw,
   labInstelling,
   labNaam,
   labUitleg,
@@ -43,14 +46,28 @@ async function leesLabs(): Promise<LabsInstellingen> {
 /** De instellingen van Labs, één keer per verzoek gelezen (zoals getUserCached). */
 export const labsInstellingen = cache(leesLabs);
 
+/** Een account van na de neutrale start (besluit 39): de regel `nieuw:<id>` blijft altijd staan, zie nieuw-account.ts. */
+const nieuwSleutel = (userId: string) => `nieuw:${userId}`;
+const leesNieuw = async (userId: string) =>
+  (await db.select({ key: appSettings.key }).from(appSettings).where(eq(appSettings.key, nieuwSleutel(userId)))).length > 0;
+const isNieuw = cache(leesNieuw);
+
 /** Welke Labs-functies staan aan voor deze gebruiker? */
 export async function labsVoor(user: Pick<CurrentUser, "id">): Promise<Set<LabFlag>> {
-  return new Set(labsAan(user.id, await labsInstellingen()));
+  const [inst, nieuw] = await Promise.all([labsInstellingen(), isNieuw(user.id)]);
+  return new Set(labsAan(user.id, inst, nieuw));
 }
 
 /** Staat deze ene functie aan voor deze gebruiker? */
 export async function labVoor(user: Pick<CurrentUser, "id">, flag: LabFlag): Promise<boolean> {
-  return labAan(flag, user.id, await labsInstellingen());
+  const [inst, nieuw] = await Promise.all([labsInstellingen(), LABS_BIJ_NIEUW.includes(flag) && isNieuw(user.id)]);
+  return labAan(flag, user.id, inst, nieuw);
+}
+
+/** Van welke functies is deze gebruiker tester? Voor het label Labs en de regel "Je doet mee aan Labs". */
+export async function labsTestVoor(user: Pick<CurrentUser, "id">): Promise<LabFlag[]> {
+  const inst = await labsInstellingen();
+  return LAB_FLAGS.filter((f) => isLabTester(f, user.id, inst));
 }
 
 /**
@@ -68,7 +85,17 @@ export async function vereisAfhandelen(user: Pick<CurrentUser, "id">): Promise<v
 
 /** Het blok in Instellingen: wat staat voor jou aan, of heb je zelf uitgezet. */
 export async function mijnLabsVoor(user: Pick<CurrentUser, "id">): Promise<MijnLab[]> {
-  return mijnLabs(user.id, await labsInstellingen());
+  const [inst, nieuw] = await Promise.all([labsInstellingen(), isNieuw(user.id)]);
+  return mijnLabs(user.id, inst, nieuw);
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** De opgeslagen instellingen met de rij op slot, zodat een beheerder en een tester die tegelijk klikken niets verliezen. */
+async function opSlot(tx: Tx, wie: string): Promise<Record<string, unknown>> {
+  await tx.insert(appSettings).values({ key: KEY, value: {}, updatedBy: wie }).onConflictDoNothing();
+  const [row] = await tx.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, KEY)).for("update");
+  return isObject(row?.value) ? { ...row.value } : {};
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -85,7 +112,7 @@ function vereisFlag(flag: string): asserts flag is LabFlag {
  * Beheer: fase, testers of de lijst "uit" van één flag. Alleen wat meegegeven wordt, verandert. Testers en "uit"
  * moeten bestaande gebruikers zijn. Elke wijziging komt in het beheerlog, met hoe het was en hoe het werd.
  */
-export async function zetLab(actor: CurrentUser, flag: string, wijziging: { fase?: LabFase; testers?: string[]; uit?: string[] }): Promise<LabInstelling> {
+export async function zetLab(actor: CurrentUser, flag: string, wijziging: { fase?: LabFase; testers?: string[]; uit?: string[]; nieuw?: boolean }): Promise<LabInstelling> {
   vereisBeheerder(actor);
   vereisFlag(flag);
   const w = labWijziging.parse(wijziging);
@@ -96,10 +123,7 @@ export async function zetLab(actor: CurrentUser, flag: string, wijziging: { fase
   }
 
   return db.transaction(async (tx) => {
-    // De rij vastzetten, zodat een tester die tegelijk "Voor mij uitzetten" klikt niet verloren gaat.
-    await tx.insert(appSettings).values({ key: KEY, value: {}, updatedBy: actor.id }).onConflictDoNothing();
-    const [row] = await tx.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, KEY)).for("update");
-    const raw: Record<string, unknown> = isObject(row?.value) ? { ...row.value } : {};
+    const raw = await opSlot(tx, actor.id);
     // Een bekende flag met een kapotte waarde telt als uit; schrijf hem dan niet terug.
     for (const f of LAB_FLAGS) if (f in raw && !labInstelling.safeParse(raw[f]).success) delete raw[f];
     const voor = (raw[flag] ? labInstelling.parse(raw[flag]) : undefined) ?? null;
@@ -115,35 +139,33 @@ export async function zetLab(actor: CurrentUser, flag: string, wijziging: { fase
 
 /**
  * Een tester zet een functie voor zichzelf uit, of weer aan. Doet niets anders dan het eigen id in de lijst "uit"
- * zetten of eruit halen, in één SQL-update op de jsonb (geen botsing als twee mensen tegelijk klikken). Weer aanzetten
- * mag alleen als je tester bent of de functie voor iedereen aan staat: zelf aanzetten kan niet (besluit 7).
+ * zetten of eruit halen, met de rij op slot. Weer aanzetten mag alleen als je tester bent, de functie voor iedereen aan
+ * staat of een nieuw account hem krijgt: zelf aanzetten kan niet (besluit 7). Ook deze keuze staat in het beheerlog,
+ * zodat een beheerder ziet dat een functie niet bevalt.
  */
 export async function zelfUitzetten(user: Pick<CurrentUser, "id" | "active">, flag: string, opts: { weerAan?: boolean } = {}): Promise<{ aan: boolean }> {
   if (!user.active) throw new AccessError();
   vereisFlag(flag);
-  const id = sql`to_jsonb(${user.id}::text)`;
-  const uit = sql`coalesce(${appSettings.value} -> ${flag}::text -> 'uit', '[]'::jsonb)`;
-  const pad = sql`array[${flag}::text, 'uit']`;
-  const fase = sql`${appSettings.value} -> ${flag}::text ->> 'fase'`;
-  const isTester = sql`coalesce(${appSettings.value} -> ${flag}::text -> 'testers', '[]'::jsonb) @> jsonb_build_array(${id})`;
-  if (opts.weerAan) {
-    await db
-      .update(appSettings)
-      .set({
-        value: sql`jsonb_set(${appSettings.value}, ${pad}, coalesce((select jsonb_agg(e) from jsonb_array_elements(${uit}) e where e <> ${id}), '[]'::jsonb))`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(appSettings.key, KEY), sql`${uit} @> jsonb_build_array(${id})`, sql`(${fase} = 'iedereen' or (${fase} = 'testers' and ${isTester}))`));
-  } else {
-    await db
-      .update(appSettings)
-      .set({ value: sql`jsonb_set(${appSettings.value}, ${pad}, ${uit} || jsonb_build_array(${id}))`, updatedAt: new Date() })
-      .where(and(eq(appSettings.key, KEY), sql`jsonb_typeof(${appSettings.value} -> ${flag}::text) = 'object'`, sql`not (${uit} @> jsonb_build_array(${id}))`));
-  }
   // Vers lezen (niet uit de cache van dit verzoek).
+  const nieuw = LABS_BIJ_NIEUW.includes(flag) && (await leesNieuw(user.id));
   const nu = await leesLabs();
-  const aan = labAan(flag, user.id, nu);
-  if (opts.weerAan && !aan && !labVoorJou(flag, user.id, nu)) throw new AccessError(t("labs.nietZelfAan"));
+  const voorJou = (inst: LabsInstellingen) => labVoorJou(flag, user.id, inst, nieuw);
+  // Zonder instelling valt er alleen voor een nieuw account iets uit te zetten.
+  if (nu[flag] || voorJou(nu)) {
+    await db.transaction(async (tx) => {
+      const raw = await opSlot(tx, user.id);
+      const inst = parseLabs({ [flag]: raw[flag] });
+      const s = pasLabAan(inst[flag], {});
+      const staatUit = s.uit.includes(user.id);
+      if (staatUit !== Boolean(opts.weerAan) || (opts.weerAan && !voorJou(inst))) return;
+      raw[flag] = { ...s, uit: opts.weerAan ? s.uit.filter((x) => x !== user.id) : [...s.uit, user.id] };
+      await tx.update(appSettings).set({ value: raw, updatedAt: new Date() }).where(eq(appSettings.key, KEY));
+      await tx.insert(auditLog).values({ actorId: user.id, action: "labs.zelf", details: { flag, aan: Boolean(opts.weerAan) } });
+    });
+  }
+  const na = await leesLabs();
+  const aan = labAan(flag, user.id, na, nieuw);
+  if (opts.weerAan && !aan && !voorJou(na)) throw new AccessError(t("labs.nietZelfAan"));
   return { aan };
 }
 
@@ -154,6 +176,8 @@ export interface LabOverzicht {
   fase: LabFase;
   testers: { id: string; name: string }[];
   zelfUitgezet: { id: string; name: string }[];
+  /** Krijgt een nieuw account hem meteen? Alleen bij functies waar dat kan. */
+  nieuw?: boolean;
   /** Bij hoeveel actieve collega's (zonder testgebruikers) hij nu aan staat. */
   aantalAan: number;
 }
@@ -161,8 +185,9 @@ export interface LabOverzicht {
 /** Beheer: per flag de fase, de testers, wie hem zelf uitzette en bij hoeveel mensen hij aan staat. */
 export async function labsOverzicht(actor: CurrentUser): Promise<LabOverzicht[]> {
   vereisBeheerder(actor);
-  const [inst, mensen] = await Promise.all([
+  const [inst, nieuwen, mensen] = await Promise.all([
     leesLabs(),
+    db.select({ key: appSettings.key }).from(appSettings).where(like(appSettings.key, "nieuw:%")).then((r) => new Set(r.map((x) => x.key))),
     db.select({ id: users.id, name: users.name, active: users.active, isTest: users.isTest }).from(users).orderBy(asc(users.name)),
   ]);
   const naam = new Map(mensen.map((m) => [m.id, m.name]));
@@ -177,7 +202,8 @@ export async function labsOverzicht(actor: CurrentUser): Promise<LabOverzicht[]>
       fase: s?.fase ?? "uit",
       testers: wie(s?.testers ?? []),
       zelfUitgezet: wie(s?.uit ?? []),
-      aantalAan: echt.filter((m) => labAan(flag, m.id, inst)).length,
+      ...(LABS_BIJ_NIEUW.includes(flag) ? { nieuw: labBijNieuw(flag, inst) } : {}),
+      aantalAan: echt.filter((m) => labAan(flag, m.id, inst, nieuwen.has(nieuwSleutel(m.id)))).length,
     };
   });
 }

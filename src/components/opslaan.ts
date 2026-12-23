@@ -1,5 +1,6 @@
 "use client";
 
+import { sluitInAdres, wisselInAdres } from "@/lib/item-stap";
 import { onTempSettled, runOptimistic, type OptimisticAction, type Outcome } from "@/lib/optimistisch";
 import { t } from "@/lib/teksten";
 import { showToast } from "./Toast";
@@ -23,12 +24,8 @@ if (typeof window !== "undefined") {
   onTempSettled((temp, real) => {
     const url = new URL(window.location.href);
     if (url.searchParams.get("item") !== temp) return;
-    if (real) url.searchParams.set("item", real);
-    else {
-      url.searchParams.delete("item");
-      url.searchParams.delete("tab");
-    }
-    // Zonder eigen state, zoals closeItem: dan neemt de router van Next de nieuwe URL over.
-    window.history.replaceState(null, "", url);
+    if (!real) return sluitInAdres();
+    url.searchParams.set("item", real);
+    wisselInAdres(url);
   });
 }

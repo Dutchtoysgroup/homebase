@@ -54,7 +54,9 @@ import type { Decision } from "@/lib/decisions";
 import type { CommentItem, CommentList, CommentThread } from "@/lib/comments";
 import { AvatarFace } from "./Avatar";
 import { showToast } from "./Toast";
-import { COMMENT_ON_TEXT, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
+import { alleenTouch } from "@/lib/apparaat";
+import { PerApparaat } from "./PerApparaat";
+import { COMMENT_ON_TEXT, COMMENTS_CHANGED, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
 import { announceNotificationsRead } from "@/lib/notification-events";
 import { Bone } from "./Skeletons";
 import { commentExcerpt, pastedFiles, insertLink, parseComment, toggleList, wrapSelection, type Inline } from "@/lib/comment-format";
@@ -331,7 +333,7 @@ function Composer({
       }
     } catch { /* Plakken met het toetsenbord blijft mogelijk zonder leesrecht. */ }
     ref.current?.focus();
-    showToast(t("updates.geenAfbeelding"), { error: true });
+    showToast(t(alleenTouch() ? "updates.geenAfbeeldingTouch" : "updates.geenAfbeelding"), { error: true });
   };
 
   const submit = () => {
@@ -468,7 +470,7 @@ function Composer({
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
         </span>
         <span className="muted hint">
-          {t("updates.hint")}
+          <PerApparaat muis={t("updates.hint")} touch={t("updates.hintTouch")} />
         </span>
         {onCancel && (
           <button type="button" className="btn ghost small" onClick={onCancel}>
@@ -895,9 +897,12 @@ export function Comments({
     else if (initial.threads.length) void markUpdatesSeenAction(pageId).then(announceNotificationsRead, () => {});
     const refresh = () => document.visibilityState === "visible" && load();
     const t = setInterval(refresh, 30_000);
+    const veranderd = (e: Event) => (e as CustomEvent<string>).detail === pageId && load();
     window.addEventListener("focus", refresh);
+    window.addEventListener(COMMENTS_CHANGED, veranderd);
     return () => {
       clearInterval(t);
+      window.removeEventListener(COMMENTS_CHANGED, veranderd);
       window.removeEventListener("focus", refresh);
     };
   }, [load, initial, pageId]);

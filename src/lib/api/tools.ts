@@ -806,8 +806,8 @@ export const TOOLS: Tool[] = [
     run: async () => {
       const tx = await import("@/lib/teksten");
       return {
-        mondayWords: tx.MONDAY_WOORDEN,
-        howTo: tx.GIDS_HOE,
+        mondayWords: tx.MONDAY_WOORDEN.map(({ monday, homebase, waar }) => ({ monday, homebase, waar })),
+        howTo: tx.GIDS_HOE.map(({ vraag, antwoord }) => ({ vraag, antwoord })),
         glossary: tx.WOORDENLIJST,
         phone: [tx.t("gids.telefoonUitleg"), tx.t("gids.iphone"), tx.t("gids.android"), tx.t("gids.push")],
         help: tx.t("gids.hulpTekst"),
@@ -2594,19 +2594,20 @@ export const TOOLS: Tool[] = [
   tool({
     name: "admin_set_lab",
     description:
-      "Beheer: zet een functie in Homebase Labs aan of uit. fase: uit (niemand), testers (alleen de testers) of iedereen (iedereen behalve wie hem zelf uitzette). testers vervangt de lijst testers (id, e-mailadres of naam; ook testgebruikers, zodat je met Bekijk als beide toestanden ziet). uit vervangt de lijst van wie hem voor zichzelf uitzette. Wat je weglaat, blijft. Komt in het beheerlog. Geeft de nieuwe stand terug.",
+      "Beheer: zet een functie in Homebase Labs aan of uit. fase: uit (niemand), testers (alleen de testers) of iedereen (iedereen behalve wie hem zelf uitzette). testers vervangt de lijst testers (id, e-mailadres of naam; ook testgebruikers, zodat je met Bekijk als beide toestanden ziet). uit vervangt de lijst van wie hem voor zichzelf uitzette. nieuw: krijgt een nieuw account de functie meteen (telt alleen bij zijbalk-per-team). Wat je weglaat, blijft. Komt in het beheerlog. Geeft de nieuwe stand terug.",
     input: z.object({
       flag: labFlag,
       fase: z.enum(LAB_FASES).optional(),
       testers: z.array(person).max(500).optional(),
       uit: z.array(person).max(500).optional(),
+      nieuw: z.boolean().optional(),
     }),
     write: true,
     adminOnly: true,
     run: async (user, i) => {
       const labs = await import("@/lib/labs");
       const ids = async (refs?: string[]) => (refs ? Promise.all(refs.map(labPersonId)) : undefined);
-      await labs.zetLab(user, i.flag, { fase: i.fase, testers: await ids(i.testers), uit: await ids(i.uit) });
+      await labs.zetLab(user, i.flag, { fase: i.fase, testers: await ids(i.testers), uit: await ids(i.uit), nieuw: i.nieuw });
       return (await labs.labsOverzicht(user)).find((l) => l.flag === i.flag);
     },
   }),

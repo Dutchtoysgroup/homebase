@@ -38,6 +38,15 @@ export function Rondleiding({ data, keuze, eigenTodo, children }: { data: Data |
     if (alsApp && !desktop()) meld("telefoon");
   }, [data, eigenTodo]);
 
+  // Een nieuwe collega kan meteen typen. Niet op een touchscherm: daar zou het toetsenbord de helft bedekken.
+  const magTypen = useRef(Boolean(data && !data.klaar.includes("todo") && !eigenTodo));
+  useEffect(() => {
+    if (!magTypen.current || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (new URLSearchParams(window.location.search).has("item")) return;
+    document.querySelector<HTMLInputElement>(".my-work .mw-add input")?.focus({ preventScroll: true });
+  }, []);
+
   if (!data || weg) return children;
 
   const zetWeg = async (naar: boolean) => {
@@ -106,6 +115,10 @@ export function Rondleiding({ data, keuze, eigenTodo, children }: { data: Data |
           );
         })}
       </ol>
+      <p className="muted rondleiding-ook">
+        {t("rondleiding.ook")} <Link href="/vastleggen">{t("rondleiding.ookSnel")}</Link> {t("rondleiding.ookSnelUitleg")}
+        <span className="web-only"> · <Link href="/download">{t("rondleiding.ookApp")}</Link></span>
+      </p>
       {alles && <p className="muted">{t("rondleiding.allesKlaar")}</p>}
     </section>
   );

@@ -1,4 +1,5 @@
 import { addWork, toWorkday, type WorkCalendar } from "./schedule-model";
+import { t } from "./teksten";
 
 /**
  * Het startpakket van een team (besluit 11, 23, 41) en de startstappen met een dag: het pure deel. Opslaan en
@@ -28,10 +29,10 @@ export function standaardPakket(teamnaam: string): Startpakket {
   const naam = teamnaam.toLowerCase();
   const lijsten: Startpakket["lijsten"] = [];
   const stappen: Stap[] = [];
-  if (naam.includes("marketing")) for (const l of ["Instagram", "TikTok", "Fotoshoots"]) lijsten.push({ naam: l, soort: "notities" });
+  if (naam.includes("marketing")) for (const l of [t("startpakket.lijst.instagram"), t("startpakket.lijst.tiktok"), t("startpakket.lijst.fotoshoots")]) lijsten.push({ naam: l, soort: "notities" });
   if (/\b(stagiair|stagiaire|stage)/.test(naam)) {
-    for (const l of ["School", "Stagedoelen"]) lijsten.push({ naam: l, soort: "notities" });
-    stappen.push({ tekst: "Je stagedoelen opschrijven en bespreken met je begeleider", dag: 3 });
+    for (const l of [t("startpakket.lijst.school"), t("startpakket.lijst.stagedoelen")]) lijsten.push({ naam: l, soort: "notities" });
+    stappen.push({ tekst: t("startpakket.stap.stagedoelen"), dag: 3 });
   }
   return { ...LEEG_PAKKET, lijsten, stappen };
 }
@@ -84,7 +85,7 @@ export function pakketUitTekst(i: PakketTekst): Startpakket {
   }
   const tekst = i.welkomTekst.trim();
   const titel = i.welkomTitel.trim();
-  return { aan: i.aan, lijsten, stappen: verdeelStappen(i.stappen.split("\n")), welkom: titel || tekst ? { titel: titel || "Welkom", tekst } : null };
+  return { aan: i.aan, lijsten, stappen: verdeelStappen(i.stappen.split("\n")), welkom: titel || tekst ? { titel: titel || t("startpakket.welkom"), tekst } : null };
 }
 
 export const tekstVanPakket = (p: Startpakket): PakketTekst => ({

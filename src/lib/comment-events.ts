@@ -1,5 +1,7 @@
 /** Event waarmee de editor het reactiepaneel vraagt een gesprek over een stuk tekst te beginnen. */
 export const COMMENT_ON_TEXT = "homebase:comment-on-text";
+/** Er kwam ergens anders een update bij, of er ging er een weg (`detail`: de pagina): een open gesprek laadt opnieuw. */
+export const COMMENTS_CHANGED = "homebase:comments-changed";
 export interface CommentOnTextDetail {
   pageId: string;
   quote: string;

@@ -14,6 +14,7 @@ import { wordtTekst } from "@/lib/invoer-tekst";
 import { plakRegels } from "@/lib/invoer-model";
 import { BordPlek, EenRegelBalk, EenRegelLijst, useEenRegel, useRegelBron } from "@/components/EenRegel";
 import { maakGeplakt, MAX_PLAK } from "@/components/plak-regels";
+import { PerApparaat } from "@/components/PerApparaat";
 import { showToast, Toaster } from "@/components/Toast";
 import { offerUndo, UndoLayer } from "@/components/UndoLayer";
 import { isEenRegel, zonderPlek, type RegelBord } from "@/lib/een-regel-model";
@@ -228,7 +229,7 @@ export function Capture({ item: start, bord: startBord = null, terug, tekst: sta
       </div>}
       {/* De chips liggen over de uitleg heen: niets verspringt. */}
       <div className="hb-capture-hint">
-        <p id="hb-capture-uitleg" className={"muted" + (chips && !(regelAan && er.wat) ? " is-weg" : "")} hidden={regelAan && Boolean(er.wat)}>{t(regelAan ? "eenRegel.vastleggenUitleg" : "invoer.vastleggenUitleg")}</p>
+        <p id="hb-capture-uitleg" className={"muted" + (chips && !(regelAan && er.wat) ? " is-weg" : "")} hidden={regelAan && Boolean(er.wat)}>{regelAan ? t("eenRegel.vastleggenUitleg") : <PerApparaat muis={t("invoer.vastleggenUitleg")} touch={t("invoer.vastleggenUitlegTouch")} />}</p>
         {regelAan && <>
           <EenRegelLijst er={er} />
           <EenRegelBalk er={er} invoer={invoer} vandaag={dag} naKlik={() => veld.current?.focus()} zwevend={false} zin={plek || chips || target === "todo" ? undefined : t("eenRegel.notitie")} />

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { CircleCheck, Undo2 } from "lucide-react";
+import { volgToetsenbord } from "@/lib/toetsenbord";
 
 /**
  * Korte melding onderin beeld ("Link gekopieerd", "Kopie gemaakt"), met eventueel één link erbij. Verdwijnt vanzelf.
@@ -42,6 +43,8 @@ function isModal(d: HTMLDialogElement) {
 export function Toaster() {
   const toast = useSyncExternalStore(subscribe, () => current, () => null);
   const [hidden, setHidden] = useState<number | null>(null);
+  // Boven het toetsenbord van een telefoon (MOB-14); het blad van Vastleggen gebruikt dezelfde maat.
+  useEffect(volgToetsenbord, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -63,12 +66,15 @@ export function Toaster() {
   }, [toast]);
 
   const visible = toast && hidden !== toast.id;
+  // Op een smal scherm staat zo'n korte bevestiging op één regel, zodat de knoppen ernaast passen. Een fout, of een
+  // melding die alleen uit tekst bestaat, mag er twee nemen: daar is de zin zelf het bericht.
+  const kort = toast && !toast.error && Boolean(toast.href || toast.action || toast.actions?.length);
   const region = (
     <div className="toast-region" role="status" aria-live="polite">
       {visible && (
-        <div className={"toast" + (toast.error ? " toast-error" : "") + (toast.success ? " toast-success" : "")} key={toast.id}>
+        <div className={"toast" + (toast.error ? " toast-error" : "") + (toast.success ? " toast-success" : "") + (kort ? " toast-kort" : "")} key={toast.id}>
           {toast.success && <CircleCheck aria-hidden className="toast-icon" />}
-          <span>{toast.text}</span>
+          <span title={kort ? toast.text : undefined}>{toast.text}</span>
           {toast.href && (
             <Link href={toast.href} className="toast-link" onClick={() => setHidden(toast.id)}>
               {toast.linkText ?? "Openen"}

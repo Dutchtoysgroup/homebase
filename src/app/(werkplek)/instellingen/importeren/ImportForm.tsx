@@ -50,8 +50,8 @@ export function ImportForm({ targets }: { targets: { id: string; label: string }
             {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
           </select>
           <span className="muted hint">
-            Alleen je eigen privé-ruimte of een teamruimte waar je mag bewerken. Is het voor iemand anders, importeer dan in een
-            teamruimte met die persoon, of laat het diegene zelf verplaatsen.
+            Alleen je eigen privé-ruimte of een team waar je mag bewerken. Is het voor iemand anders, importeer dan in een
+            team met die persoon, of laat het diegene zelf verplaatsen.
           </span>
         </label>
         {state?.error && <p className="db-error" role="alert">{state.error}</p>}

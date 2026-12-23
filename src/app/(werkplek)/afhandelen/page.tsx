@@ -19,7 +19,7 @@ export default async function AfhandelenPage({ searchParams }: { searchParams: P
   if (stapel.naar) redirect(stapel.naar);
   return (
     <article className="page page-plain afh">
-      <h1 className="afh-titel">{t("afhandelen.titel")} <LabsLabel /></h1>
+      <h1 className="afh-titel">{t("afhandelen.titel")} <LabsLabel flag="mobiel-duim" /></h1>
       <EvenAfhandelen initial={{ kaarten: stapel.kaarten, meer: stapel.meer }} today={localParts(new Date()).day} />
     </article>
   );

@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CheckCheck, FlaskConical, Keyboard, Search } from "lucide-react";
+import { CheckCheck, Keyboard, Search } from "lucide-react";
 import { openRegel } from "@/components/inbox/open-regel";
 import { addCommentAction, setBoardArchivedAction, setNotificationSavedAction } from "@/app/actions";
 import { haalInboxAction, handelAfAction, herstelAction, mijnDagAction, pakOpAction, terugNaarTeDoenAction, vandaagInMijnWerkAction, vernieuwRegelAction, zetOpLaterAction, zetPersonenTerugAction, type InboxResultaat } from "@/app/inbox-actions";
@@ -15,7 +15,7 @@ import { offerUndo } from "@/components/UndoLayer";
 import { announceRowsChanged } from "@/components/database/useDatabase";
 import { Bone } from "@/components/Skeletons";
 import { t, type TekstKey } from "@/lib/teksten";
-import { useLab } from "@/components/Labs";
+import { LabsRegel, useLab } from "@/components/Labs";
 import { useVegen } from "@/components/useVegen";
 import { InboxRij, isTerugzetten, regelTitel, type RijActies } from "./InboxRij";
 import { LaterKiezer } from "./LaterKiezer";
@@ -105,7 +105,7 @@ function doelVan(r: InboxRegel) {
 const GEEN_TELLERS: InboxTellers = { todo: 0, later: 0, mentions: 0, assigned: 0, saved: 0, eersteTerug: null };
 
 /** `initial` is null als de server de eerste lijst niet kon ophalen: dan staat er "Opnieuw proberen" in de lijst zelf. */
-export function InboxNul({ initial, begin, labsRegel, vandaag: vandaagStart }: { initial: InboxPagina | null; begin: InboxWeergave; labsRegel: boolean; vandaag: number | null }) {
+export function InboxNul({ initial, begin, vandaag: vandaagStart }: { initial: InboxPagina | null; begin: InboxWeergave; vandaag: number | null }) {
   const router = useRouter();
   const paneel = useSearchParams().get("item");
   const [weergave, setWeergave] = useState<InboxWeergave>(begin);
@@ -180,11 +180,6 @@ export function InboxNul({ initial, begin, labsRegel, vandaag: vandaagStart }: {
       /* geen opslag */
     }
   }, [weergave, actief]);
-
-  // Eenmalig: de regel "Je doet mee aan Labs" (besluit 37). De server besliste al; hier alleen onthouden.
-  useEffect(() => {
-    if (labsRegel) document.cookie = "hb-labs-inbox-gezien=1; path=/; max-age=31536000; samesite=lax";
-  }, [labsRegel]);
 
   const rijRef = useCallback((key: string, el: HTMLDivElement | null) => {
     if (el) rijen.current.set(key, el);
@@ -779,12 +774,7 @@ export function InboxNul({ initial, begin, labsRegel, vandaag: vandaagStart }: {
 
   return (
     <div className="inul">
-      {labsRegel && (
-        <p className="inul-labs">
-          <FlaskConical aria-hidden /> {t("inboxNul.labsRegel")}{" "}
-          <Link href="/instellingen">{t("inboxNul.labsInstellingen")}</Link>
-        </p>
-      )}
+      <LabsRegel flag="inbox-naar-nul" className="inul-labs" />
       <div className="inul-balk">
         <div className="tabs inul-tabs" role="tablist" aria-label={t("inbox.titel")}>
           {TABS.map((x, i) => (

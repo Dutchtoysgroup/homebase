@@ -18,6 +18,7 @@ import { RowProperties } from "@/components/database/RowProperties";
 import { Comments } from "@/components/Comments";
 import { announceRowsChanged } from "@/components/database/useDatabase";
 import { TodoSubtasks } from "./TodoSubtasks";
+import { useOpenPlek } from "./open-plek";
 import { closeItem, ItemLink, readPanelTab, type ItemPanelData, type PanelTab } from "./ItemPanel";
 
 export default function ItemPanelContent({ initial, requestUpdates }: { initial: ItemPanelData; requestUpdates: boolean }) {
@@ -32,6 +33,7 @@ export default function ItemPanelContent({ initial, requestUpdates }: { initial:
   const openCount = data.subitems.filter((s) => s.statusGroup !== "done" && s.statusGroup !== "closed").length;
   const effectiveTab = tab === "subitems" && !hasSubitems ? "updates" : tab;
 
+  useOpenPlek("item", data.database.isBoard ? { id: itemId, naam: data.title || t("item.naamloos") } : null);
   useEffect(() => { setTab(readPanelTab(requestUpdates)); }, [requestUpdates]);
   // De meegeleverde inhoud geldt alleen voor de eerste keer. Bij teruggaan na een
   // tabwissel laden we de actuele gesprekken of tekst, inclusief de laatste bewerkingen.

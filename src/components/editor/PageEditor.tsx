@@ -34,6 +34,7 @@ import type { UndoStep } from "@/lib/undo-model";
 import { FRAGMENT, emptyDocSeed, seedEmptyDoc, seedNewLines } from "@/lib/yjs-text";
 import { createSaveQueue, type SaveState } from "@/lib/save-queue";
 import { t } from "@/lib/teksten";
+import { alleenTouch } from "@/lib/apparaat";
 import { actieregels, heeftActie, leesRegel, MAX_REGEL, type EditorRegel } from "@/lib/actieregel";
 import { showToast } from "@/components/Toast";
 import { ActieBijRegel, ActieInOpmaakbalk, type MaakActie } from "./ActieKnop";
@@ -48,7 +49,7 @@ import { liveBoardIds } from "@/lib/page-filter";
 import { parseSources } from "@/lib/calendar-block";
 import { TaskChip } from "./TaskChip";
 import { VerwijzingKaart } from "./VerwijzingKaart";
-import { useLab } from "@/components/Labs";
+import { LabsRegel, useLab } from "@/components/Labs";
 import { editorSchema as schema, renderers, type MentionProps } from "./schema";
 import { logbookDay } from "./templates";
 import { onEditorFocusRequest } from "@/lib/editor-focus";
@@ -590,7 +591,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         })),
         {
           title: t("actie2.maak"),
-          subtext: t("actie2.menuUitleg"),
+          subtext: t(alleenTouch() ? "actie2.menuUitlegTouch" : "actie2.menuUitleg"),
           group: "Actiepunten",
           icon: menuIcon(CircleCheckBig),
           aliases: ["taak", "actiepunt", "actie", "todo", "to-do", "item", "maak taak"],
@@ -821,6 +822,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
           </span>
         )}
       </div>
+      {slim && editable && !compact && <LabsRegel flag="slim-verwijzen" />}
       {!compact && live.live > 0 && <PageFilterBar boardIds={live.ids} canAddBoard={editable && live.calendars > 0} onAddBoard={addBoardToCalendars} />}
       <BlockNoteView theme={dark ? "dark" : "light"} editor={editor} editable={editable} slashMenu={false} formattingToolbar={false} sideMenu={!compact} className="editor">
         <FormattingToolbarController formattingToolbar={Opmaakbalk} />

@@ -4,12 +4,14 @@
  * Alleen nieuwe pagina's krijgen deze inhoud; pagina's die al bestaan blijven zoals ze zijn. Verwijs naar schermen met
  * hun huidige naam (Mijn werk, Borden, Notities & taken, Inbox); tests/verwijzingen.test.ts bewaakt dat.
  */
+import { t } from "@/lib/teksten";
+
 type B = Record<string, unknown>;
 
-const t = (text: string, styles: Record<string, boolean> = {}) => ({ type: "text", text, styles });
-const p = (...content: (string | B)[]): B => ({ type: "paragraph", content: content.map((c) => (typeof c === "string" ? t(c) : c)) });
+const tekst = (text: string, styles: Record<string, boolean> = {}) => ({ type: "text", text, styles });
+const p = (...content: (string | B)[]): B => ({ type: "paragraph", content: content.map((c) => (typeof c === "string" ? tekst(c) : c)) });
 const h = (level: 1 | 2 | 3, text: string): B => ({ type: "heading", props: { level }, content: text });
-const bullet = (...content: (string | B)[]): B => ({ type: "bulletListItem", content: content.map((c) => (typeof c === "string" ? t(c) : c)) });
+const bullet = (...content: (string | B)[]): B => ({ type: "bulletListItem", content: content.map((c) => (typeof c === "string" ? tekst(c) : c)) });
 const num = (text: string): B => ({ type: "numberedListItem", content: text });
 const check = (text: string): B => ({ type: "checkListItem", content: text });
 const toggle = (text: string, children: B[]): B => ({ type: "toggleListItem", content: text, children });
@@ -35,7 +37,7 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
   switch (name) {
     case "werkplek":
       return [
-        p("Je startpunt voor elke dag. Alles hier is van jou; pas het gerust aan."),
+        p(t("sjabloon.werkplek.jeStartpuntVoorElke")),
         {
           type: "columnList",
           children: [
@@ -45,14 +47,14 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
               children: [
                 // Vóór 1.28 een losse To Do; daarna je Notities & taken als blok.
                 refs.todo ? database(refs.todo) : database(refs.notes, refs.notesView ?? ""),
-                p(t("Zet elke ochtend (of om tien voor vijf voor de volgende dag) je taken in Notities & taken. Houd ze klein, dan kun je veel afvinken.", { italic: true })),
-                h(2, "Belangrijke documenten en linkjes"),
-                toggle("Notities", [p(mention(refs.notes, "Notities"), " · tip: maak de titel logisch, bijvoorbeeld \"Instagram carousel Pico 3 september\".")]),
-                toggle("Tools en linkjes", [bullet("Box: bestanden"), bullet("Borden in Homebase: projecten met je team"), bullet("Canva en Adobe: ontwerpen"), bullet("Weavy: AI-beelden")]),
-                toggle("Tips en tricks", [p(mention(refs.tips, "Tips en tricks"))]),
-                toggle("Belangrijke documenten", [p("Sleep hier documenten in, zoals het personeelshandboek.")]),
-                h(2, "Mijlpalen"),
-                p(mention(refs.projects, "Afgeronde projecten"), " · ", mention(refs.logbook, "Logboek")),
+                p(tekst(t("sjabloon.werkplek.zetElkeOchtendOf"), { italic: true })),
+                h(2, t("sjabloon.werkplek.belangrijkeDocumentenEnLinkjes")),
+                toggle(t("sjabloon.werkplek.notities"), [p(mention(refs.notes, t("sjabloon.werkplek.notities")), t("sjabloon.werkplek.tipMaakDeTitel"))]),
+                toggle(t("sjabloon.werkplek.toolsEnLinkjes"), [bullet(t("sjabloon.werkplek.boxBestanden")), bullet(t("sjabloon.werkplek.bordenInHomebaseProjecten")), bullet(t("sjabloon.werkplek.canvaEnAdobeOntwerpen")), bullet(t("sjabloon.werkplek.weavyAiBeelden"))]),
+                toggle(t("sjabloon.werkplek.tipsEnTricks"), [p(mention(refs.tips, t("sjabloon.werkplek.tipsEnTricks")))]),
+                toggle(t("sjabloon.werkplek.belangrijkeDocumenten"), [p(t("sjabloon.werkplek.sleepHierDocumentenIn"))]),
+                h(2, t("sjabloon.werkplek.mijlpalen")),
+                p(mention(refs.projects, t("sjabloon.werkplek.afgerondeProjecten")), " · ", mention(refs.logbook, t("sjabloon.werkplek.logboek"))),
               ],
             },
             {
@@ -61,14 +63,14 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
               children: [
                 ...(refs.calendar
                   ? [database(refs.calendar)]
-                  : [h(2, "Planning"), p("Je planning staat in Notities & taken: kies daar ", t("Kalender", { bold: true }), " om je week te zien, of ", t("Vandaag", { bold: true }), " voor wat er nu moet.")]),
-                h(2, "Contacten"),
+                  : [h(2, t("sjabloon.werkplek.planning")), p(t("sjabloon.werkplek.jePlanningStaatIn"), tekst(t("sjabloon.werkplek.kalender"), { bold: true }), t("sjabloon.werkplek.omJeWeekTe"), tekst(t("sjabloon.werkplek.vandaag"), { bold: true }), t("sjabloon.werkplek.voorWatErNu"))]),
+                h(2, t("sjabloon.werkplek.contacten")),
                 {
                   type: "table",
                   content: {
                     type: "tableContent",
                     headerRows: 1,
-                    rows: [{ cells: ["Wie", "Functie", "E-mailadres"] }, { cells: ["", "", ""] }, { cells: ["", "", ""] }],
+                    rows: [{ cells: [t("sjabloon.werkplek.wie"), t("sjabloon.werkplek.functie"), t("sjabloon.werkplek.email")] }, { cells: ["", "", ""] }, { cells: ["", "", ""] }],
                   },
                 },
               ],
@@ -78,105 +80,105 @@ export function templateBlocks(name: TemplateName, refs: Record<string, string> 
       ];
     case "tips":
       return [
-        h(2, "Dagelijks plannen"),
-        bullet("Zet elke ochtend (of aan het einde van de vorige werkdag) je to-do's voor die dag in Notities & taken."),
-        bullet("Houd taken klein en concreet, zodat je ze ook echt kunt afvinken. \"Blog schrijven\" is te groot en vaag; \"Blog: intro en kopje 1 schrijven\" werkt beter."),
-        bullet("Krijg je een taak niet af? Schuif hem door naar morgen in Notities & taken, in plaats van hem te laten liggen."),
-        h(2, "Wekelijks plannen"),
-        bullet("Kijk aan het begin van de week in Mijn werk welke deadlines eraan komen, en zet afspraken in je agenda."),
-        bullet("Verdeel grotere taken over meerdere dagen, zodat je ruimte hebt als iets tegenzit."),
-        h(2, "Prioriteren"),
-        bullet("Wat heeft een harde deadline, en waar wachten collega's op? Doe dat eerst."),
-        bullet("Twijfel je wat voorgaat? Vraag het je teamlead, in plaats van te gokken."),
-        h(2, "Gebruik twee plekken, niet meer"),
-        p("Notities & taken voor je eigen to-do's; Mijn werk voor alles wat aan jou is toegewezen, met de deadlines. Verspreid je planning niet over losse notities of je geheugen."),
-        h(2, "Notities maken"),
-        bullet("Maak de titel logisch. Niet: \"Instagram post\". Wel: \"Instagram carousel Pico 3 september\"."),
-        bullet("Typ / voor een menu met blokken, bijvoorbeeld /lijst. Met Tab spring je in."),
-        bullet("Schrijf zo dat je het volgende week nog snapt."),
-        callout("Wachtwoorden en inloggegevens horen hier niet. Gebruik daarvoor een wachtwoordmanager."),
+        h(2, t("sjabloon.tips.dagelijksPlannen")),
+        bullet(t("sjabloon.tips.zetElkeOchtendOf")),
+        bullet(t("sjabloon.tips.houdTakenKleinEn")),
+        bullet(t("sjabloon.tips.krijgJeEenTaak")),
+        h(2, t("sjabloon.tips.wekelijksPlannen")),
+        bullet(t("sjabloon.tips.kijkAanHetBegin")),
+        bullet(t("sjabloon.tips.verdeelGrotereTakenOver")),
+        h(2, t("sjabloon.tips.prioriteren")),
+        bullet(t("sjabloon.tips.watHeeftEenHarde")),
+        bullet(t("sjabloon.tips.twijfelJeWatVoorgaat")),
+        h(2, t("sjabloon.tips.gebruikTweePlekkenNiet")),
+        p(t("sjabloon.tips.notitiesTakenVoorJe")),
+        h(2, t("sjabloon.tips.notitiesMaken")),
+        bullet(t("sjabloon.tips.maakDeTitelLogisch")),
+        bullet(t("sjabloon.tips.typVoorEenMenu")),
+        bullet(t("sjabloon.tips.schrijfZoDatJe")),
+        callout(t("sjabloon.tips.wachtwoordenEnInloggegevensHoren")),
       ];
     case "logboek":
       return [
-        p("Wat heb je vandaag gedaan? Typ /logboek voor een nieuwe dag met de datum erbij. Handig voor school en je eindgesprek."),
+        p(t("sjabloon.logboek.watHebJeVandaag")),
         ...logbookDay(),
       ];
     case "notulen":
       return [
-        p(t("Datum: ", { bold: true }), new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric", timeZone: TZ })),
-        p(t("Aanwezig: ", { bold: true }), "typ @ om collega's te noemen"),
-        p(t("Doel: ", { bold: true })),
-        h(2, "Agenda"),
+        p(tekst(t("sjabloon.notulen.datum"), { bold: true }), new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric", timeZone: TZ })),
+        p(tekst(t("sjabloon.notulen.aanwezig"), { bold: true }), t("sjabloon.notulen.typNamen")),
+        p(tekst(t("sjabloon.notulen.doel"), { bold: true })),
+        h(2, t("sjabloon.notulen.agenda")),
         num(""),
-        h(2, "Besproken"),
+        h(2, t("sjabloon.notulen.besproken")),
         bullet(""),
-        h(2, "Besluiten"),
+        h(2, t("sjabloon.notulen.besluiten")),
         bullet(""),
-        h(2, "Actiepunten"),
-        check("Wie · wat · wanneer"),
+        h(2, t("sjabloon.notulen.actiepunten")),
+        check(t("sjabloon.notulen.wieWatWanneer")),
       ];
     case "contentplanning":
       return [
-        h(2, "Doel"),
+        h(2, t("sjabloon.contentplanning.doel")),
         p(""),
-        h(2, "Thema's per maand"),
+        h(2, t("sjabloon.contentplanning.themas")),
         bullet(""),
-        h(2, "Draaidagen"),
+        h(2, t("sjabloon.contentplanning.draaidagen")),
         {
           type: "table",
-          content: { type: "tableContent", headerRows: 1, rows: [{ cells: ["Datum", "Wat filmen?"] }, { cells: ["", ""] }, { cells: ["", ""] }] },
+          content: { type: "tableContent", headerRows: 1, rows: [{ cells: [t("sjabloon.contentplanning.datum"), t("sjabloon.contentplanning.watFilmen")] }, { cells: ["", ""] }, { cells: ["", ""] }] },
         },
-        h(2, "Wat posten we per week?"),
+        h(2, t("sjabloon.contentplanning.watPostenWePer")),
         {
           type: "table",
-          content: { type: "tableContent", headerRows: 1, rows: [{ cells: ["Week", "Posts"] }, { cells: ["", ""] }, { cells: ["", ""] }] },
+          content: { type: "tableContent", headerRows: 1, rows: [{ cells: [t("sjabloon.contentplanning.week"), t("sjabloon.contentplanning.posts")] }, { cells: ["", ""] }, { cells: ["", ""] }] },
         },
-        h(2, "Extra inspiratie"),
+        h(2, t("sjabloon.contentplanning.extraInspiratie")),
         bullet(""),
       ];
     case "dashboard":
       // Drie grafieken naast en onder elkaar; klik op het tandwieltje om een database te kiezen.
       return [
-        p(t("Kies bij elke grafiek (tandwieltje) welk bord hij telt. Voeg er meer toe met /grafiek.", { italic: true })),
+        p(tekst(t("sjabloon.dashboard.kiesBijElkeGrafiek"), { italic: true })),
         {
           type: "columnList",
           children: [
-            { type: "column", children: [{ type: "chart", props: { kind: "number", title: "Open taken", onlyOpen: true } }] },
-            { type: "column", children: [{ type: "chart", props: { kind: "donut", title: "Per status" } }] },
+            { type: "column", children: [{ type: "chart", props: { kind: "number", title: t("sjabloon.dashboard.openTaken"), onlyOpen: true } }] },
+            { type: "column", children: [{ type: "chart", props: { kind: "donut", title: t("sjabloon.dashboard.perStatus") } }] },
           ],
         },
-        { type: "chart", props: { kind: "bar", title: "Werk per persoon", onlyOpen: true } },
+        { type: "chart", props: { kind: "bar", title: t("sjabloon.dashboard.werkPerPersoon"), onlyOpen: true } },
       ] as B[];
     case "idee":
       return [
-        h(2, "Het idee in één zin"),
+        h(2, t("sjabloon.idee.hetIdeeInEen")),
         p(""),
-        h(2, "Waarom?"),
-        p("Voor wie is het, en wat levert het op?"),
-        h(2, "Uitwerking"),
+        h(2, t("sjabloon.idee.waarom")),
+        p(t("sjabloon.idee.waaromUitleg")),
+        h(2, t("sjabloon.idee.uitwerking")),
         bullet(""),
-        h(2, "Inspiratie en links"),
-        p("Plak hier links en afbeeldingen."),
-        h(2, "Volgende stappen"),
+        h(2, t("sjabloon.idee.inspiratieEnLinks")),
+        p(t("sjabloon.idee.plakHierLinksEn")),
+        h(2, t("sjabloon.idee.volgendeStappen")),
         check(""),
       ];
     case "welcome":
     default:
       return [
-        p("Dit is je eigen werkplek. Alleen jij ziet hem, tenzij je iets deelt."),
-        h(2, "Zo werk je hier"),
-        bullet(t("Typ / ", { bold: true }), "voor een menu met alle bloktypes: kopjes, lijsten, tabellen, afbeeldingen, kolommen en borden."),
-        bullet(t("Typ @ ", { bold: true }), "om naar een pagina of collega te verwijzen."),
-        bullet(t("Sneltoetsen: ", { bold: true }), "# voor een kopje, - voor een lijst, 1. voor een genummerde lijst, [] voor een checkbox."),
-        bullet(t("Slepen: ", { bold: true }), "pak een blok vast bij ⋮⋮ links ervan. Sleep het naast een ander blok voor kolommen."),
-        bullet(t("Afbeeldingen: ", { bold: true }), "sleep of plak ze gewoon in de pagina."),
-        bullet(t("Opslaan ", { bold: true }), "gaat vanzelf."),
-        h(2, "Probeer het meteen"),
-        check("Zet in Notities & taken je eerste to-do voor vandaag"),
-        check("Maak links met + een nieuwe pagina, met een kopje, een lijstje en een afbeelding"),
-        check("Zoek iets terug met Zoeken (of Ctrl+K)"),
-        toggle("Goed om te weten", [
-          p("Je privé-ruimte is van jou: niemand anders ziet hem, ook beheerders niet, tenzij je iets deelt. Zet hier geen wachtwoorden neer. Bestanden blijven in Box; werk waar collega's op wachten, zet je op een bord van je team."),
+        p(t("sjabloon.welcome.ditIsJeEigen")),
+        h(2, t("sjabloon.welcome.zoWerkJeHier")),
+        bullet(tekst(t("sjabloon.welcome.typSchuineStreep"), { bold: true }), t("sjabloon.welcome.voorEenMenuMet")),
+        bullet(tekst(t("sjabloon.welcome.typAt"), { bold: true }), t("sjabloon.welcome.omNaarEenPagina")),
+        bullet(tekst(t("sjabloon.welcome.sneltoetsen"), { bold: true }), t("sjabloon.welcome.sneltoetsenUitleg")),
+        bullet(tekst(t("sjabloon.welcome.slepen"), { bold: true }), t("sjabloon.welcome.pakEenBlokVast")),
+        bullet(tekst(t("sjabloon.welcome.afbeeldingen"), { bold: true }), t("sjabloon.welcome.sleepOfPlakZe")),
+        bullet(tekst(t("sjabloon.welcome.opslaan"), { bold: true }), t("sjabloon.welcome.gaatVanzelf")),
+        h(2, t("sjabloon.welcome.probeerHetMeteen")),
+        check(t("sjabloon.welcome.zetInNotitiesTaken")),
+        check(t("sjabloon.welcome.maakLinksMetEen")),
+        check(t("sjabloon.welcome.zoekIetsTerugMet")),
+        toggle(t("sjabloon.welcome.goedOmTeWeten"), [
+          p(t("sjabloon.welcome.jePriveRuimteIs")),
         ]),
       ];
   }

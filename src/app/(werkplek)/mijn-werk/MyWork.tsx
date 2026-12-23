@@ -14,7 +14,7 @@ import { archiveRowAction, reopenTaskAction, deleteDatabaseRow, restoreDatabaseR
 import { ReturnSummary } from "./ReturnSummary";
 import { DayLandscape } from "./DayLandscape";
 import { ListChoice, ListFilterMenu } from "./TaskLists";
-import { useLab } from "@/components/Labs";
+import { useLab, LabsRegel } from "@/components/Labs";
 import { AfhandelenKnop } from "@/components/EvenAfhandelen";
 import { FinishPanel, type FinishChoices } from "@/components/FinishPanel";
 import { useVegen } from "@/components/useVegen";
@@ -142,6 +142,7 @@ function QuickEenRegel({ add, addItem, addMany, today }: { add: (regel: Regel, t
   er.current = regel;
   const opBord = Boolean(regel.bord);
   return (
+    <>
     <form className="mw-add" onSubmit={(e) => { e.preventDefault(); v.verstuur(); }}>
       <Plus aria-hidden />
       <PlekChip invoer={invoer} plek={plek} naKlik={focus} uit={opBord} />
@@ -179,6 +180,8 @@ function QuickEenRegel({ add, addItem, addMany, today }: { add: (regel: Regel, t
         </>
       )}
     </form>
+    <LabsRegel flag="een-regel" className="mw-add-labs" />
+    </>
   );
 }
 

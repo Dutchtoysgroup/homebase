@@ -7,7 +7,7 @@ import { zoekInTeamBoom } from "@/lib/board-nav-model";
 import { useLiveTitles } from "@/lib/live-titles";
 import { t } from "@/lib/teksten";
 import { SEARCH_FROM } from "./BoardNav";
-import { LabsLabel } from "./Labs";
+import { LabsLabel, LabsRegel } from "./Labs";
 import { NewPageButton } from "./NewPageButton";
 import { PageTree, type TreeItem } from "./PageTree";
 import { TeamNaam } from "./TeamNaam";
@@ -54,7 +54,8 @@ export function TeamNav({ teams, prive, favoriteIds, stand: begin }: { teams: Te
 
   return (
     <>
-      <p className="side-labs">{t("zijbalk.kop")} <LabsLabel /></p>
+      <p className="side-labs">{t("zijbalk.kop")} <LabsLabel flag="zijbalk-per-team" /></p>
+      <LabsRegel flag="zijbalk-per-team" />
       {aantal >= SEARCH_FROM && (
         <label className="board-nav-search team-nav-search">
           <Search aria-hidden />

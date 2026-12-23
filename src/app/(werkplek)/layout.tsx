@@ -29,10 +29,10 @@ import { ThemeSync } from "@/components/ThemeSync";
 import { parseColorScheme, parseTheme } from "@/lib/theme";
 import { Tour } from "@/components/Tour";
 import { SIDEBAR_COOKIE, clampSidebarWidth } from "@/lib/sidebar-width";
-import { labsVoor } from "@/lib/labs";
+import { labsTestVoor, labsVoor } from "@/lib/labs";
 import { Onderbalk } from "@/components/Onderbalk";
 import { unreadCountCached } from "@/lib/notifications";
-import type { LabFlag } from "@/lib/labs-model";
+import { LABS_GEZIEN_COOKIE, LABS_INBOX_GEZIEN_COOKIE, leesLabsGezien, type LabFlag } from "@/lib/labs-model";
 import { LabsProvider } from "@/components/Labs";
 
 async function InitialFocus() {
@@ -55,19 +55,21 @@ export default async function WerkplekLayout({ children }: { children: React.Rea
   // Profielfoto's zijn versiering: lukt het ophalen niet, dan staan er initialen.
   // Homebase Labs: van de bekeken gebruiker (bij "Bekijk als" de testgebruiker). Lukt lezen niet, dan staat alles uit.
   // De zijbalk (React cache: dezelfde gegevens als in <Sidebar>, geen extra query) geeft Ctrl+K wat hij meteen kan tonen.
-  const [fullUser, avatars, labs, sidebar] = await Promise.all([
+  const [fullUser, avatars, labs, tester, sidebar, jar] = await Promise.all([
     getUserCached(user.id),
     avatarVersions().catch(() => ({})),
     labsVoor(user).catch(() => new Set<LabFlag>()),
+    labsTestVoor(user).catch((): LabFlag[] => []),
     getSidebar(user).catch(() => null),
+    cookies(),
   ]);
   const updateReminder = parseUpdateReminder(fullUser?.updateReminder);
   const seenTour = Boolean(fullUser?.tourDoneAt);
-  const sidebarWidth = clampSidebarWidth((await cookies()).get(SIDEBAR_COOKIE)?.value);
+  const sidebarWidth = clampSidebarWidth(jar.get(SIDEBAR_COOKIE)?.value);
   // Het uiterlijk van wie er echt achter het scherm zit, ook bij "Bekijk als".
   const realUser = real.id === user.id ? fullUser : await getUserCached(real.id);
   return (
-    <LabsProvider flags={[...labs]}>
+    <LabsProvider flags={[...labs]} tester={tester} gezien={leesLabsGezien(jar.get(LABS_GEZIEN_COOKIE)?.value, jar.has(LABS_INBOX_GEZIEN_COOKIE))}>
     <AvatarProvider versions={avatars}>
     {/* Eerst in de tabvolgorde: over de zijbalk heen naar de inhoud. Alleen zichtbaar als hij focus heeft. */}
     <a href="#inhoud" className="skip-link">{t("werkplek.naarInhoud")}</a>

@@ -16,6 +16,7 @@ import { personalDatabases } from "@/lib/personal";
 import { remindersFor } from "@/lib/reminders";
 import { t } from "@/lib/teksten";
 import { requireUser } from "@/lib/session";
+import { PageOpened } from "@/components/PageOpened";
 import { NotesApp } from "@/components/database/NotesApp";
 
 const alleenNotities = (user: Parameters<typeof labVoor>[0]) => labVoor(user, "alleen-notities").catch(() => false);
@@ -81,6 +82,8 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   // Een nieuw account begint in Postvak In (besluit 40); daarna onthoudt het scherm de lijst die je koos.
   const lijst = params.lijst && LIST.test(params.lijst) ? (nieuw ? notitieLijst(params.lijst) : params.lijst)
     : !nieuw && personal && !prefs && !params.notitie && (await nieuwAccount(user.id)) ? "inbox" : null;
+  // Klaargezet en nu voor het eerst open: vanaf hier telt Notities mee bij Recent.
+  const eersteKeer = personal ? (await nieuwAccount(user.id))?.paginas.includes(databaseId) : false;
   const externalIds = [...assigned, ...shared.items].map((r) => r.id);
   const extraPreviews = {
     ...(todo?.previews ?? {}),
@@ -92,6 +95,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   return (
     <article className="notes-page">
       <h1 className="sr-only">{t(nieuw ? "notities.naam" : "notities.titel")}</h1>
+      {eersteKeer && <PageOpened pageId={databaseId} />}
       <NotesApp
         // Een link naar een lijst (?lijst=) terwijl Notities al open staat, opent die lijst ook echt.
         key={`${databaseId}:${params.lijst ?? ""}`}

@@ -6,7 +6,7 @@ import { appSettings, auditLog, pages, spaceMembers, spaces, users } from "@/db/
 import { AccessError, ensurePrivateSpace, type CurrentUser } from "./access";
 import { API_BLOCKED_MESSAGE, viaApi } from "./api-scope";
 import { localParts } from "./automation-model";
-import { isNogNieuw, wijzigNieuw } from "./nieuw-account";
+import { isNogNieuw, paginaKlaargezet, wijzigNieuw } from "./nieuw-account";
 import { datumVan, MAX_DAG, standaardPakket, type Stap, type Startpakket } from "./startpakket-model";
 import { t } from "./teksten";
 
@@ -100,6 +100,7 @@ export async function pasStartpakketToe(userId: string, teamId: string): Promise
   if (pakket.welkom) {
     const space = await ensurePrivateSpace(wie);
     const [page] = await db.insert(pages).values({ spaceId: space.id, title: pakket.welkom.titel, icon: "👋", createdBy: wie.id, updatedBy: wie.id }).returning({ id: pages.id });
+    await paginaKlaargezet(wie.id, page.id);
     if (pakket.welkom.tekst.trim()) await (await import("./api/content")).writeContent(wie, page.id, { markdown: pakket.welkom.tekst, mode: "replace" });
   }
   await maakStappen(wie, pakket.stappen);

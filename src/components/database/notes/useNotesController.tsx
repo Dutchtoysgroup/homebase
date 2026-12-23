@@ -34,6 +34,7 @@ import { useNotitieZoeken } from "./useNotitieZoeken";
 import { useLab } from "../../Labs";
 import { useVegen } from "../../useVegen";
 import { BEGIN_LIJST, meldNotitielijst } from "../../notitielijst";
+import { useOpenPlek } from "../../open-plek";
 import { CachedNote, KEY, NotesProps, PALETTE, PREVIEW, SORT_ORDER, Sort, Stored, TASK_FIELDS, VIEW_LABELS, Wanted, bytesToB64, isTyping, readStored, useColumnWidths } from "./shared";
 import { NoteEntry, type EntryActions } from "./NoteEntry";
 import { useCommando, useToetsScope } from "@/components/Toetsen";
@@ -1291,6 +1292,17 @@ export function useNotesController(props: NotesProps) {
     if (list.startsWith("folder:")) return folders.find((f) => f.id === list.slice(7))?.name ?? "Map";
     return "Alles";
   })();
+  // "+" op de telefoon legt vast in de lijst die open staat.
+  const verversGedeeld = shared?.reload;
+  const verversOpen = useCallback(() => void verversGedeeld?.(), [verversGedeeld]);
+  useOpenPlek("lijst", !full ? null
+    : gedeeldeLijst ? (gedeeldeLijst.level === "edit" ? { naam: listTitle, gedeeld: gedeeldeLijst.key } : null)
+    : !editable ? null
+    : currentOption ? { naam: listTitle, lijst: currentOption.id, taken: listKind(currentOption) === "task" }
+    : isTaskContext ? { naam: listTitle, taken: true }
+    : currentLabel ? { naam: listTitle, label: currentLabel.name }
+    : list === "pinned" ? { naam: listTitle, vastgezet: true }
+    : null, verversOpen);
   const zoekt = nieuw && Boolean(query.trim());
   const showListChip = !singleList || zoekt;
 
