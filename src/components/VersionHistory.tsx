@@ -10,6 +10,7 @@ import { t } from "@/lib/teksten";
 import { versionRestoreStep } from "@/lib/undo-steps";
 import { showToast } from "./Toast";
 import { offerUndo } from "./UndoLayer";
+import { amsterdam, plusDagen, vandaag } from "@/lib/datum";
 
 /**
  * Paginageschiedenis, zoals in Notion: links de versies (nieuwste eerst), rechts een voorbeeld. Het voorbeeld staat in
@@ -18,12 +19,11 @@ import { offerUndo } from "./UndoLayer";
 
 function stamp(iso: string) {
   const d = new Date(iso);
-  const today = new Date();
-  const yesterday = new Date(Date.now() - 86_400_000);
-  const time = d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
-  if (d.toDateString() === today.toDateString()) return `Vandaag ${time}`;
-  if (d.toDateString() === yesterday.toDateString()) return `Gisteren ${time}`;
-  return d.toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const { day, time } = amsterdam(d);
+  const today = vandaag();
+  if (day === today) return `Vandaag ${time}`;
+  if (day === plusDagen(today, -1)) return `Gisteren ${time}`;
+  return d.toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 const FRAME_CSS = `
