@@ -377,6 +377,33 @@ it("scheidt privékolommen van gedeelde gegevens, andere gebruikers en verborgen
   expect(await runTool(liv, "list_private_columns", { boardId })).toEqual([]);
 });
 
+it("privékolommen: ongedaan maken laat staan wat je intussen elders wijzigde, en een verwijderde kolom komt terug", async () => {
+  const { savePrivateColumn, setPrivateCell, deletePrivateColumn, restorePrivateColumn, listPrivateColumns } = await import("@/lib/personal-columns");
+  const spaceId = (await getSidebar(sven)).privateSpace!.space.id;
+  const { id: boardId } = await createDatabase(sven, { spaceId }, { title: "Eigen kolommen", template: "bord" });
+  const { id: rowId } = await createRow(sven, boardId, { title: "Opname" });
+  const eerste = await savePrivateColumn(sven, { boardId, name: "Stap" });
+  await savePrivateColumn(sven, { boardId, name: "Later" });
+  const cel = { boardId, rowId, columnId: eerste.id };
+  await setPrivateCell(sven, { ...cel, value: "bellen" });
+  expect(await setPrivateCell(sven, { ...cel, value: "", expected: "iets anders" })).toMatchObject({ changed: false, value: "bellen" });
+  expect(await setPrivateCell(sven, { ...cel, value: "mailen", expected: "bellen" })).toMatchObject({ changed: true });
+
+  const weg = await deletePrivateColumn(sven, boardId, eerste.id);
+  expect((await listPrivateColumns(sven, boardId)).map((c) => c.name)).toEqual(["Later"]);
+  await expect(restorePrivateColumn(nikki, boardId, weg)).rejects.toThrow();
+  await restorePrivateColumn(sven, boardId, weg);
+  const terug = await listPrivateColumns(sven, boardId);
+  expect(terug.map((c) => c.name)).toEqual(["Stap", "Later"]);
+  expect(terug[0]).toEqual({ id: eerste.id, name: "Stap", values: { [rowId]: "mailen" } });
+  // Een rij van een ander bord komt er zo niet in.
+  const { id: ander } = await createDatabase(sven, { spaceId }, { title: "Ander", template: "bord" });
+  const vreemd = await createRow(sven, ander, { title: "Vreemd" });
+  const nogEens = await deletePrivateColumn(sven, boardId, eerste.id);
+  await restorePrivateColumn(sven, boardId, { ...nogEens, values: { [vreemd.id]: "x" } });
+  expect((await listPrivateColumns(sven, boardId))[0]!.values).toEqual({});
+});
+
 it("toont één bronitem op twee borden met onafhankelijke volgorde en zonder extra leesrechten", async () => {
   const { runTool } = await import("@/lib/api/tools");
   const spaceId = (await getSidebar(sven)).privateSpace!.space.id;

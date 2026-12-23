@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTypteken, lijstStap, naarSneltoetsen, rasterToets, typbaarType, type CelStaat, type Toets } from "@/lib/raster-toetsen";
+import { isTypteken, lijstStap, naarSneltoetsen, rasterToets, typbaarType, vensterType, type CelStaat, type Toets } from "@/lib/raster-toetsen";
 
 const k = (key: string, m: Partial<Toets> = {}): Toets => ({ key, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...m });
 const cel = (s: Partial<CelStaat> = {}): CelStaat => ({
@@ -121,5 +121,10 @@ describe("sneltoetsen van de werkplek op het bord", () => {
     expect(isTypteken(k(" "))).toBe(false);
     expect(isTypteken(k("a", { altKey: true }))).toBe(false);
     expect(isTypteken(k("ArrowDown"))).toBe(false);
+  });
+
+  it("typen op een keuze-, persoon- of datumcel opent het venster met zoeken; een vinkje of formule niet", () => {
+    for (const type of ["status", "select", "multiSelect", "person", "date"]) expect(vensterType(type)).toBe(true);
+    for (const type of ["text", "checkbox", "formula", "files"]) expect(vensterType(type)).toBe(false);
   });
 });

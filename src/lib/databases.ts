@@ -1107,7 +1107,9 @@ export async function createRow(
   // Bord: een nieuw item zonder groep komt in de eerste groep die je mag aanpassen.
   if (schema.board && !groupOf(schema, props)) {
     const gp = schema.properties.find((p) => p.id === schema.board!.groupProperty);
-    const first = gp?.options?.find((o) => !perms.readOnlyGroups.has(o.id));
+    const open = gp?.options?.filter((o) => !perms.readOnlyGroups.has(o.id));
+    // Liever geen archiefgroep: daar zou het nieuwe item meteen uit beeld zijn.
+    const first = open?.find((o) => !o.archive) ?? open?.[0];
     if (gp && first) props[gp.id] = first.id;
   }
   await checkRelations(user, schema, props);

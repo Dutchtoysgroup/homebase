@@ -38,6 +38,17 @@ describe("een getypte regel op een bord", () => {
   });
 });
 
+describe("een getypt subitem", () => {
+  it("vult de kolommen van de subitems, niet die van de items", () => {
+    const metSub = { ...schema, properties: [...schema.properties.map((p) => (p.level ? p : { ...p, level: "item" as const })), { id: "subdag", name: "Deadline", type: "date" as const, level: "subitem" as const }] };
+    const kolommen = invoerKolommen(metSub, new Set(), true);
+    const regel = parseLine("Foto's maken morgen @Nikki", { vandaag: "2026-12-22" }, bordOpties(kolommen, personen));
+    expect(regel.titel).toBe("Foto's maken");
+    expect(waardenUit(regel, kolommen)).toEqual({ subdag: { start: "2026-12-23" }, subwie: ["u2"] });
+    expect(invoerKolommen(metSub).dag?.id).toBe("dag");
+  });
+});
+
 describe("de standaard uit wat je ziet", () => {
   it("neemt de filters van de weergave over", () => {
     expect(standaardUitFilter(view({ filters: [{ id: "f", property: "status", op: "is", value: "s1" }] as never }), schema, ctx)).toEqual({ status: "s1" });

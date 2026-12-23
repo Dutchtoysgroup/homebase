@@ -33,7 +33,11 @@ export interface VastItem {
 export interface Toevoegen {
   /** Eén of meer items onderaan deze groep, als één stap. */
   voeg: (groep: { prop: Property; id: string }, items: { titel: string; props?: Props }[]) => void;
+  /** De waarden die elk nieuw item in deze groep krijgt: de groep zelf, en zijn plek op het bord bij groeperen op iets anders. */
+  standaard: (groep: { prop: Property; id: string }) => Props;
   kolommen: ReturnType<typeof invoerKolommen>;
+  /** Hetzelfde voor de subitems. */
+  subKolommen: ReturnType<typeof invoerKolommen>;
   /** Wie bij dit bord kan, voor @naam; null zolang niemand een @ typte. */
   personen: Persoon[] | null;
   haalPersonen: () => Promise<Persoon[]>;

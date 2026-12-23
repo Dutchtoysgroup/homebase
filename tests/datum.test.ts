@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amsterdam, dagInfo, dayClass, formatDay, leesDag, plusDagen, vandaag } from "@/lib/datum";
+import { amsterdam, dagInfo, dayClass, formatDay, leesDag, plusDagen, snelDagen, vandaag } from "@/lib/datum";
 import { dayLabel } from "@/lib/notes-model";
 
 // Zaterdag 19 december 2026.
@@ -90,5 +90,12 @@ describe("formatDay (F1: één datumnotatie)", () => {
   it("dayLabel (Notities) gebruikt dezelfde notatie", () => {
     expect(dayLabel("2026-12-20", TODAY)).toBe(formatDay("2026-12-20", { today: TODAY }));
     expect(dayLabel("2027-01-04", TODAY)).toBe("ma 4 jan 2027");
+  });
+
+  it("de snelkeuzes: vandaag, morgen en de eerstvolgende maandag", () => {
+    expect(snelDagen("2026-12-23").map((d) => d.day)).toEqual(["2026-12-23", "2026-12-24", "2026-12-28"]);
+    // Op zondag is dat morgen, op maandag een week later.
+    expect(snelDagen("2026-12-27")[2]!.day).toBe("2026-12-28");
+    expect(snelDagen("2026-12-28")[2]!.day).toBe("2027-01-04");
   });
 });

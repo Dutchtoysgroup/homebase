@@ -893,6 +893,7 @@ tr:hover .title-cell .rename, .title-cell .rename:focus-visible { opacity: 1; }
 .date-toggle:hover { background: var(--secondary); }
 .date-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--hairline); }
 .date-actions .btn.small { padding: 0 8px; }
+.date-snel { display: flex; flex-wrap: wrap; gap: 2px; }
 .date-actions .btn.ghost.danger:hover { background: var(--destructive-soft); color: var(--destructive); }
 
 /* Bord */
@@ -1470,6 +1471,8 @@ body:has(.bulk-bar) .toast-region { bottom: 84px; }
 .mb-label-pick { display: grid; gap: 6px; }
 .mb-label-pick .mb-label { border-radius: 4px; height: 32px; cursor: pointer; }
 .mb-label-pick .mb-label[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--s); }
+.mb-label-pick .mb-label.active { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mb-label-pick .mb-label-zoek { order: -1; margin-bottom: 0; }
 .mb-label-clear { border: 1px dashed var(--hairline-strong, var(--hairline)) !important; }
 
 .mb-people { display: flex; align-items: center; justify-content: center; width: 100%; height: 37px; border: 0; background: none; cursor: pointer; padding: 0; }
@@ -4233,8 +4236,6 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-table .mb-private { background: color-mix(in oklch, var(--secondary) 50%, var(--card)); }
 .mb-private-label { display: flex; align-items: center; gap: 5px; padding: 0 25px 0 8px; }
 .mb-private-label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mb-private input { padding: 4px 8px; width: 100%; height: 100%; min-width: 0; color: inherit; font: inherit; background: transparent; border: 0; }
-.mb-private input:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
 
 .hb-capture { width: min(100%, 590px); height: 100dvh; overflow: auto; margin: auto; padding: 28px 20px; }
 .hb-capture h1 { font-size: 20px; padding-block: 12px; -webkit-app-region: drag; }

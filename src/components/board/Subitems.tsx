@@ -13,6 +13,9 @@ import { ItemTitle } from "./Group";
 import { PrivateCells, PrivateCols, PrivateHeaders, usePrivateCount } from "./PrivateColumns";
 import { BoardCell } from "./cells";
 import { SUB_DRAG } from "./board-model";
+import type { Toevoegen } from "./nieuw-item";
+import type { Regel } from "@/lib/invoer-model";
+import { stableKey } from "@/lib/optimistisch";
 
 /** Subitems onder een item: het knopje met het aantal en de tabel met eigen kolommen. */
 
@@ -43,6 +46,8 @@ export function SubitemRows({
   parent,
   rowNumber,
   rows,
+  cellProps,
+  vanaf,
   api,
   schema,
   columns,
@@ -54,12 +59,16 @@ export function SubitemRows({
   editable,
   colSpan,
   onAdd,
+  leest,
   onMove,
   onDelete,
 }: {
   parent: Row;
   rowNumber?: number;
   rows: Row[];
+  /** De subitems doen mee in het raster van de groep (BO-11): de eerste staat op regel `vanaf`. */
+  cellProps: (r: number, c: number, className: string) => React.TdHTMLAttributes<HTMLTableCellElement>;
+  vanaf: number;
   api: DatabaseApi;
   schema: DbSchema;
   columns: Property[];
@@ -70,7 +79,9 @@ export function SubitemRows({
   onRules: (t: RuleTarget) => void;
   editable: boolean;
   colSpan: number;
-  onAdd: (title: string) => Promise<void>;
+  /** Eén of meer subitems, met wat er uit de regel gelezen is (een dag, @naam). */
+  onAdd: (items: { titel: string; regel?: Regel }[]) => void;
+  leest: Pick<Toevoegen, "kolommen" | "personen" | "haalPersonen">;
   /** Een gesleept subitem hier loslaten (vóór `beforeId`, of achteraan). Niet gegeven = deze groep neemt niets aan. */
   onMove?: (subId: string, beforeId: string | null) => void;
   onDelete: (row: Row) => void;
@@ -129,9 +140,9 @@ export function SubitemRows({
               </tr>
             </thead>
             <tbody {...dropAt(null)}>
-              {rows.map((r) => (
-                <tr key={r.id} className={"mb-sub-row" + (over === r.id ? " mb-drop-before" : "")} onDragStart={dragStart(r)} {...dropAt(r.id)}>
-                  <td className="mb-title">
+              {rows.map((r, i) => (
+                <tr key={stableKey(r.id)} className={"mb-sub-row" + (over === r.id ? " mb-drop-before" : "")} onDragStart={dragStart(r)} {...dropAt(r.id)}>
+                  <td {...cellProps(vanaf + i, 0, "mb-title")}>
                     <div className="mb-title-wrap">
                       {editable && (
                         <span className="mb-handle mb-sub-grip" draggable title={t("subitem.slepen")}>
@@ -146,8 +157,8 @@ export function SubitemRows({
                       )}
                     </div>
                   </td>
-                  {columns.map((c) => (
-                    <td key={c.id} className={`mb-cell mb-t-${c.type}`}>
+                  {columns.map((c, k) => (
+                    <td key={c.id} {...cellProps(vanaf + i, k + 1, `mb-cell mb-t-${c.type}`)}>
                       <BoardCell
                         rowId={r.id}
                         column={c}
@@ -159,7 +170,7 @@ export function SubitemRows({
                       />
                     </td>
                   ))}
-                  <PrivateCells rowId={r.id} />
+                  <PrivateCells rowId={r.id} cel={(n, cls) => cellProps(vanaf + i, columns.length + 1 + n, cls)} />
                   <td />
                 </tr>
               ))}
@@ -170,8 +181,11 @@ export function SubitemRows({
                       placeholder={t("item.subitemNieuw")}
                       label={t("item.subitemToevoegenAan", { naam: parent.title || t("item.naamloos") })}
                       autoFocus={rows.length === 0}
-                      onAdd={(items) => onAdd(items[0]!.titel)}
+                      onAdd={onAdd}
                       similar={rows}
+                      leest={leest}
+                      plakken
+                      subitems
                     />
                   </td>
                 </tr>

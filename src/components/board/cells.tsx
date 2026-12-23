@@ -2,7 +2,7 @@
 
 import { t } from "@/lib/teksten";
 import { awayLabel } from "@/lib/away-model";
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { Check, Search, UserRound } from "lucide-react";
 import { NUMBER_SUMMARY_LABELS, personColor, personColors, formatNumberValue, summarizeNumbers, type Option, type Property, type PropValue, type Row } from "@/lib/db-model";
 import { Cell, formatDay, peopleIndex, type People } from "@/components/database/cells";
@@ -11,6 +11,7 @@ import { dueSummary, type CountedRow } from "./board-model";
 import { useDbExt } from "@/components/database/context";
 import { Popover } from "@/components/database/Popover";
 import { useLijstKeuze } from "@/components/database/useLijstKeuze";
+import { isTypteken, VEEL_KEUZES } from "@/lib/raster-toetsen";
 import { AvatarFace } from "@/components/Avatar";
 import { initials } from "./BoardView";
 
@@ -28,26 +29,46 @@ export function BoardCell({ column, value, people, editable, onChange, onCreateO
   return <Cell property={column} value={value} people={people} editable={editable} onChange={onChange} onCreateOption={schemaEditable ? onCreateOption : undefined} rowId={rowId} fit />;
 }
 
-/** Status of label als gekleurd vlak, zoals in Monday. */
+/**
+ * Status of label als gekleurd vlak, zoals in Monday. Typen filtert de labels; het zoekveld staat er pas als er meer dan
+ * zeven zijn, of als je begint te typen.
+ */
 function LabelCell({ column, value, editable, onChange }: { column: Property; value: PropValue; editable: boolean; onChange: (v: PropValue) => void }) {
-  const option = column.options?.find((o) => o.id === value);
+  const [q, setQ] = useState("");
+  const zoek = useRef<HTMLInputElement>(null);
+  const options = column.options ?? [];
+  const option = options.find((o) => o.id === value);
+  const term = q.trim().toLowerCase();
+  const lijst = term ? options.filter((o) => o.name.toLowerCase().includes(term)) : options;
+  const keuze = useLijstKeuze(lijst.length, (i) => `lbl-${column.id}-${lijst[i]?.id}`);
   const face = <span className={`mb-label s-${option?.color ?? "empty"}`}>{option?.name ?? ""}</span>;
   if (!editable) return <div className="mb-label-wrap">{face}</div>;
   return (
-    <Popover label={t("veld.kiezen", { naam: column.name })} triggerClassName="mb-label-wrap" trigger={face} width={220}>
+    <Popover label={t("veld.kiezen", { naam: column.name })} triggerClassName="mb-label-wrap" trigger={face} width={220} onClose={() => (setQ(""), keuze.reset(true))}>
       {(close) => (
-        <div className="mb-label-pick">
-          {(column.options ?? []).map((o) => (
-            <button key={o.id} type="button" className={`mb-label s-${o.color}`} aria-pressed={o.id === value} onClick={() => { onChange(o.id); close(); }}>
+        <div className="mb-label-pick" onKeyDownCapture={(e) => {
+          // Op een label: een letter gaat naar het zoekveld.
+          if (e.target !== zoek.current && isTypteken(e)) zoek.current?.focus();
+        }}>
+          {lijst.map((o, i) => (
+            <button key={o.id} id={`lbl-${column.id}-${o.id}`} type="button" className={`mb-label s-${o.color}${keuze.gemarkeerd(i) ? " active" : ""}`} onMouseEnter={() => keuze.hover(i)} aria-pressed={o.id === value} onClick={() => { onChange(o.id); close(); }}>
               {o.name || "Naamloos"}
             </button>
           ))}
-          {value && (
+          {value && !term && (
             <button type="button" className="mb-label s-empty mb-label-clear" onClick={() => { onChange(null); close(); }}>
               Leegmaken
             </button>
           )}
-          {!column.options?.length && <p className="muted pop-note">Nog geen labels. Voeg ze toe via het kolommenu.</p>}
+          {!options.length && <p className="muted pop-note">Nog geen labels. Voeg ze toe via het kolommenu.</p>}
+          {term && options.length > 0 && !lijst.length && <p className="muted pop-note">{t("veld.nietsGevonden")}</p>}
+          {/* Achteraan, zodat het venster met het toetsenbord op het gekozen of eerste label opent; het staat bovenaan. */}
+          <div className={options.length > VEEL_KEUZES || q ? "pop-search mb-label-zoek" : "sr-only"}>
+            <Search aria-hidden />
+            <input ref={zoek} autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" className="pop-input" placeholder={t("veld.zoek")} aria-label={t("veld.zoek")} value={q}
+              tabIndex={options.length > VEEL_KEUZES || q ? undefined : -1} onChange={(e) => (setQ(e.target.value), keuze.reset())} role="combobox" aria-expanded {...keuze.veld}
+              onKeyDown={(e) => keuze.onKeyDown(e, (i) => { if (lijst[i]) { onChange(lijst[i]!.id); close(); } }, Boolean(term))} />
+          </div>
         </div>
       )}
     </Popover>

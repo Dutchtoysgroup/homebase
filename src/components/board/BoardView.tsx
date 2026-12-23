@@ -17,8 +17,8 @@ import { showToast } from "@/components/Toast";
 import { boardPeopleAction, restoreDatabaseRow } from "@/app/actions";
 import { openItem } from "@/components/ItemPanel";
 import { showUndoToast } from "@/components/UndoLayer";
-import { invoerKolommen, metVast, standaardUitFilter } from "@/lib/bord-invoer";
-import type { Persoon } from "@/lib/invoer-model";
+import { invoerKolommen, metVast, standaardUitFilter, waardenUit } from "@/lib/bord-invoer";
+import type { Persoon, Regel } from "@/lib/invoer-model";
 import { stableKey } from "@/lib/optimistisch";
 import { listNames, missingRequired } from "@/lib/required-fields";
 import { zetTeBenoemen, type Toevoegen, type VastItem } from "./nieuw-item";
@@ -392,21 +392,36 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
       }),
     [],
   );
-  /** Subitem toevoegen. De eerste keer maakt dat het verborgen veld "Hoofditem" aan (een relatie naar dit bord). */
+  /**
+   * Eén of meer subitems toevoegen, als één stap; een getypte dag of @naam vult de kolommen van de subitems. De eerste
+   * keer maakt dat het verborgen veld "Hoofditem" aan (een relatie naar dit bord), met eigen kolommen voor de subitems
+   * (Eigenaar, Status, Deadline), zoals in Monday.
+   */
   const onAddSubitem = useCallback(
-    async (parent: Row, title: string) => {
-      if (!schema || !groupProp) return;
-      let prop = subProp;
-      if (!prop) {
-        // De eerste keer: subitems krijgen hun eigen kolommen (Eigenaar, Status, Deadline), zoals in Monday.
-        const started = startSubitems(schema, databaseId);
-        prop = started.prop;
-        const r = await api.saveSchema(started.schema, { undoLabel: "Subitems weggehaald" });
-        if (!r || !r.ok) return;
+    async (parent: Row, items: { titel: string; regel?: Regel }[]) => {
+      if (!schema || !groupProp || !items.length) return;
+      const begin = subProp ? { schema, prop: subProp } : startSubitems(schema, databaseId);
+      const kolommen = invoerKolommen(begin.schema, roCols, true);
+      const n = items.length;
+      const maak = (undo?: UndoStep[]) => {
+        for (const i of items)
+          void api.addRow(
+            { title: i.titel, props: { ...(i.regel ? waardenUit(i.regel, kolommen) : {}), [begin.prop.id]: [parent.id], [groupProp.id]: parent.props[groupProp.id] ?? null } },
+            { undo },
+          );
+      };
+      const label = n > 1 ? t("bordInvoer.subRegelsTerug", { n }) : t("ongedaanBord.toegevoegd");
+      let stepId: string | null;
+      if (subProp) stepId = api.batch(label, () => maak()).stepId;
+      else {
+        const stap = api.batch(label, () => api.saveSchema(begin.schema, { undoLabel: t("subitem.weggehaald") }), { keepOpen: true });
+        stepId = stap.stepId;
+        if (!(await stap.result)?.ok) return;
+        maak(stap.bucket);
       }
-      await api.addRow({ title, props: { [prop.id]: [parent.id], [groupProp.id]: parent.props[groupProp.id] ?? null } });
+      if (n > 1) showUndoToast(t("bordInvoer.subRegelsGemaakt", { n }), stepId);
     },
-    [schema, groupProp, subProp, databaseId, api],
+    [schema, groupProp, subProp, databaseId, api, roCols],
   );
   /**
    * Subitem naar een ander hoofditem slepen (#62), ook als dat in een andere groep staat. Het subitem krijgt de groep
@@ -449,6 +464,10 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
 
   // --- Toevoegen (batch 5, besluit 28, 29 en 30) ---------------------------------------------------------------
   const kolommen = useMemo(() => (schema ? invoerKolommen(schema, roCols) : {}), [schema, roCols]);
+  const subKolommen = useMemo(
+    () => (schema ? invoerKolommen(subProp ? schema : startSubitems(schema, databaseId).schema, roCols, true) : {}),
+    [schema, subProp, databaseId, roCols],
+  );
   const [personen, setPersonen] = useState<Persoon[] | null>(null);
   const personenVraag = useRef<Promise<Persoon[]> | null>(null);
   /** Wie bij dit bord kan, voor @naam: pas opgehaald als je een @ typt. */
@@ -459,6 +478,20 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     );
     return personenVraag.current;
   }, [databaseId]);
+
+  const firstEditableGroup = liveGroups.find((g) => !roGroups.has(g.id));
+  const eersteGroep = firstEditableGroup?.id;
+  /**
+   * De groep waar een nieuw item in komt. Staat het bord op een andere kolom gegroepeerd, dan krijgt het ook een plek op
+   * het bord zelf: de eerste groep die je mag aanpassen.
+   */
+  const inGroep = useCallback(
+    (groep: { prop: Property; id: string }): Props => ({
+      ...(groupProp && eersteGroep && groep.prop.id !== groupProp.id ? { [groupProp.id]: eersteGroep } : {}),
+      [groep.prop.id]: groep.id,
+    }),
+    [groupProp, eersteGroep],
+  );
 
   /**
    * Items toevoegen, als één stap. De standaard komt uit wat je ziet (filters van de weergave, "Mijn items", Persoon);
@@ -472,7 +505,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     let uit: { stepId: string | null; bucket: UndoStep[] } | null = null;
     uit = api.batch(items.length > 1 ? t("bordInvoer.regelsTerug", { n: items.length }) : t("ongedaanBord.toegevoegd"), () => {
       for (const i of items) {
-        void api.addRow({ title: i.titel, props: { ...standaard, ...i.props, [groep.prop.id]: groep.id } }, {
+        void api.addRow({ title: i.titel, props: { ...inGroep(groep), ...standaard, ...i.props, [groep.prop.id]: groep.id } }, {
           onTemp: (temp) => {
             const key = stableKey(temp);
             setVast((cur) => [...cur, { key, sinds: Date.now(), boven, toevoeging }]);
@@ -494,8 +527,8 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
   const voegRef = useRef(voegToe);
   voegRef.current = voegToe;
   const toevoegen: Toevoegen = useMemo(
-    () => ({ voeg: (groep, items) => voegRef.current(groep, items), kolommen, personen, haalPersonen }),
-    [kolommen, personen, haalPersonen],
+    () => ({ voeg: (groep, items) => voegRef.current(groep, items), standaard: inGroep, kolommen, subKolommen, personen, haalPersonen }),
+    [inGroep, kolommen, subKolommen, personen, haalPersonen],
   );
 
   /** "Toon": je filter, zoekwoord en persoon weg (alleen voor jou), en het item gekozen. */
@@ -557,6 +590,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
             schema,
             columns: visibleColumns,
             subColumns,
+            subProp,
             hasSubitems: Boolean(subProp),
             people: data.people,
             roCols,
@@ -590,11 +624,14 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
   const nieuwMetToets = useRef<() => boolean>(() => false);
   useCommando("lijst.nieuw", () => nieuwMetToets.current(), { enabled: Boolean(header && data?.canEdit) });
 
+  const klaar = Boolean(data && computed && schema?.board && groupProp && tab && savedView && view && shared);
+  // Op een telefoon opent lang drukken het menu van een item (besluit 32). Pas zodra het bord er staat.
+  const bordRef = useRef<HTMLDivElement>(null);
+  useLangDrukken(bordRef, ".mb-title", ".mb-item-menu", klaar);
+
   if (!data || !computed || !schema?.board || !groupProp || !tab || !savedView || !view || !shared) {
     return <div className="mb">{error ? <p className="db-error">{error}</p> : <TableSkeleton rows={5} />}</div>;
   }
-
-  const firstEditableGroup = liveGroups.find((g) => !roGroups.has(g.id));
 
   const saveGroups = (options: Option[], opts: { noUndo?: boolean } = {}) =>
     api.saveSchema({ ...schema, properties: schema.properties.map((p) => (p.id === groupProp.id ? { ...p, options } : p)) }, opts);
@@ -636,10 +673,6 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     nieuwItem();
     return true;
   };
-
-  // Op een telefoon opent lang drukken het menu van een item (besluit 32).
-  const bordRef = useRef<HTMLDivElement>(null);
-  useLangDrukken(bordRef, ".mb-title", ".mb-item-menu");
 
   return (
     <DbExtProvider value={ext}>
@@ -903,6 +936,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
       </div>
       </ToolbarSlotProvider>
       {placement.editing && <PlacementDialog boardId={databaseId} current={placement.editing} groups={liveGroups.filter(g => !roGroups.has(g.id))}
+        itemsIn={(id) => (q ? computed.rows.filter((r) => r.props[groupProp.id] === id && !isSubitem.has(r.id)) : rowsByGroup.get(id)) ?? EMPTY_ROWS}
         onClose={() => placement.edit(null)} reload={placement.reload} api={api} change={placement.change} />}
       </PlacementContext.Provider>
       </PrivateContext.Provider>

@@ -6,6 +6,8 @@ import { showToast } from "@/components/Toast";
 import { relationChoices, type RelationChoice } from "@/lib/relation-picker-model";
 import { addDatabaseRow } from "@/app/actions";
 import { Check, FolderOpen, Link2, Mail, MapPin, Paperclip, Phone, Play, Plus, Search, Square } from "lucide-react";
+import { kort, snelDagen } from "@/lib/datum";
+import { isTypteken, VEEL_KEUZES } from "@/lib/raster-toetsen";
 import { t } from "@/lib/teksten";
 import { startTimerAction, stopTimerAction } from "@/app/actions";
 import { formatDuration } from "@/lib/time-format";
@@ -50,7 +52,7 @@ function todayAmsterdam(): string {
   if (!cachedToday || now - cachedTodayAt > 60_000) {
     const d = new Date(now);
     cachedToday = d.toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
-    cachedYear = d.getFullYear();
+    cachedYear = Number(cachedToday.slice(0, 4));
     cachedTodayAt = now;
   }
   return cachedToday;
@@ -289,6 +291,8 @@ export interface CellProps {
   rowId?: string;
   /** Nieuwe keuze aanmaken bij keuze-, meerkeuze- en statusvelden. */
   onCreateOption?: (name: string) => Option | null;
+  /** Bij een tekstveld: zoveel tekens passen erin. */
+  maxLength?: number;
   /** Op één regel passen (bordcel): meerkeuze toont wat past en "+2" voor de rest, zoals in Monday. */
   fit?: boolean;
 }
@@ -334,7 +338,7 @@ export function Cell(props: CellProps) {
   }
 }
 
-function InlineInput({ property, value, onChange, people }: CellProps) {
+function InlineInput({ property, value, onChange, people, maxLength }: CellProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -373,6 +377,7 @@ function InlineInput({ property, value, onChange, people }: CellProps) {
       type={property.type === "url" ? "url" : property.type === "email" ? "email" : property.type === "phone" ? "tel" : "text"}
       inputMode={property.type === "number" ? "decimal" : property.type === "phone" ? "tel" : undefined}
       value={draft}
+      maxLength={maxLength}
       aria-label={property.name}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
@@ -415,14 +420,18 @@ function OptionsCell({ property, value, onChange, onCreateOption, people, fit }:
       onClose={() => (setQuery(""), keuze.reset(true))}
     >
       {(close) => (
-        <div className="opt-panel">
-          {onCreateOption && (
+        <div className="opt-panel" onKeyDownCapture={(e) => {
+          // Op een keuze: een letter gaat naar het zoekveld.
+          if (e.target instanceof HTMLButtonElement && isTypteken(e)) e.currentTarget.querySelector("input")?.focus();
+        }}>
+          {(
+            // Zonder nieuwe keuzes staat het zoekveld er bij veel keuzes, en anders zodra je begint te typen.
             <input autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-              className="pop-input"
-              placeholder="Zoek of maak een keuze…"
+              className={onCreateOption || options.length > VEEL_KEUZES || query ? "pop-input" : "sr-only"}
+              placeholder={onCreateOption ? "Zoek of maak een keuze…" : t("veld.zoek")}
               value={query}
-              autoFocus
-              aria-label="Zoek of maak een keuze"
+              autoFocus={Boolean(onCreateOption)}
+              aria-label={onCreateOption ? "Zoek of maak een keuze" : t("veld.zoek")}
               role="combobox"
               aria-expanded
               aria-controls={`opt-list-${property.id}`}
@@ -434,7 +443,7 @@ function OptionsCell({ property, value, onChange, onCreateOption, people, fit }:
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") return void keuze.onKeyDown(e, () => {});
                 if (e.key !== "Enter") return;
                 e.preventDefault();
-                if (filtered[0] && (exact || !query.trim())) toggle(filtered[0].id, close);
+                if (filtered[0] && (exact || (onCreateOption ? !query.trim() : query.trim()))) toggle((filtered.find((o) => o.name.toLowerCase() === query.trim().toLowerCase()) ?? filtered[0]).id, close);
                 else if (query.trim() && onCreateOption) {
                   const o = onCreateOption(query);
                   if (o) toggle(o.id, close);
@@ -466,6 +475,7 @@ function OptionsCell({ property, value, onChange, onCreateOption, people, fit }:
               + Maak &quot;{query.trim()}&quot;
             </button>
           )}
+          {query.trim() && options.length > 0 && !filtered.length && !onCreateOption && <p className="muted pop-note">{t("veld.nietsGevonden")}</p>}
           {!options.length && !onCreateOption && <p className="muted pop-note">Nog geen keuzes.</p>}
         </div>
       )}
@@ -767,13 +777,16 @@ function DateCell({ property, value, onChange, people, fit }: CellProps) {
             </label>
           </div>
           <div className="date-actions">
-            <button type="button" className="btn ghost small" onClick={() => {
-                const today = new Date().toLocaleDateString("sv-SE");
-                const end = dayPart(v?.end);
-                set(today, withEnd ? (end > today ? end : today) : null, withTime);
-              }}>
-              {t("datum.vandaag")}
-            </button>
+            <span className="date-snel">
+              {snelDagen().map(({ key, day }) => (
+                <button key={key} type="button" className="btn ghost small" title={key === "volgendeWeek" ? t("datum.volgendeWeekUitleg", { dag: kort(day, false) }) : undefined} onClick={() => {
+                  const end = dayPart(v?.end);
+                  set(day, withEnd ? (end > day ? end : day) : null, withTime);
+                }}>
+                  {t(`datum.${key}`)}
+                </button>
+              ))}
+            </span>
             {v && (
               <button type="button" className="btn ghost small danger" onClick={() => onChange(null)}>
                 {t("datum.wissen")}
