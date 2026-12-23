@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { boardAutomations, boardRules, pageGrants, pages } from "@/db/schema";
 import { AccessError, ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
-import { saveAutomation } from "@/lib/automations";
+import { listAutomations, saveAutomation } from "@/lib/automations";
 import { setBoardRule } from "@/lib/boards";
 import { addSubitem, createDatabase, createRow, getDatabase, updateRow } from "@/lib/databases";
 import { duplicatePage } from "@/lib/duplicate";
@@ -81,5 +81,21 @@ describe("bord dupliceren", () => {
     const copy = await duplicatePage(bob, board, { rows: false });
     expect(copy.inPrivateSpace).toBe(true);
     expect((await db.select().from(boardAutomations).where(eq(boardAutomations.pageId, copy.id)))[0]?.createdBy).toBe(bob.id);
+  });
+
+  it("een automatisering met een koppeling gaat alleen mee als je hem mag wijzigen", async () => {
+    const id = (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Koppelingen", template: "bord" })).id;
+    await sharePage(ann, id, bob.id, "edit");
+    const webhook = (name: string, url: string) => ({ name, trigger: { type: "itemCreated" }, actions: [{ type: "webhook", url, secret: "test" }] });
+    await saveAutomation(ann, id, webhook("Van Ann", "https://example.com/ann"));
+    await saveAutomation(ann, id, { name: "Gewoon", trigger: { type: "itemCreated" }, actions: [{ type: "notify", to: { actor: true }, message: "Hoi" }] });
+    await saveAutomation(bob, id, webhook("Van Bob", "https://example.com/bob"));
+
+    const namen = async (u: CurrentUser, board: string) => (await listAutomations(u, board)).automations.map((a) => a.name).sort();
+    const vanBob = await duplicatePage(bob, id);
+    expect(vanBob.automations).toBe(2);
+    expect(await namen(bob, vanBob.id)).toEqual(["Gewoon", "Van Bob"]);
+    const vanAnn = await duplicatePage(ann, id);
+    expect(await namen(ann, vanAnn.id)).toEqual(["Gewoon", "Van Ann", "Van Bob"]);
   });
 });

@@ -31,7 +31,7 @@ export interface DuplicateResult {
 export interface DuplicateOptions {
   /** De items (rijen) van borden en databases. Standaard ja; zonder items krijg je een leeg bord met dezelfde opzet. */
   rows?: boolean;
-  /** De automatiseringen van de borden. Standaard ja. */
+  /** De automatiseringen van de borden. Standaard ja; met Teams of een webhook alleen als je die mag wijzigen. */
   automations?: boolean;
   /**
    * De rechten: wie welke kolommen en groepen ziet en aanpast, en met wie het bovenste bord of de bovenste pagina
@@ -44,6 +44,11 @@ export interface DuplicateOptions {
 export function copyTitle(title: string) {
   const t = title.trim();
   return t ? `${t} (kopie)`.slice(0, 300) : "";
+}
+
+/** Heeft deze automatisering een actie met een geheime link (Teams of webhook)? */
+function hasPrivateLink(actions: unknown) {
+  return Array.isArray(actions) && actions.some((x) => x?.type === "teams" || x?.type === "webhook");
 }
 
 /** Plek van de kopie: direct onder het origineel, tussen het origineel en het volgende broertje of zusje. */
@@ -91,7 +96,8 @@ async function placeFor(user: CurrentUser, page: { spaceId: string; parentId: st
 /**
  * Dupliceert een pagina of database met alles eronder: subpagina's, databases met hun rijen, de inhoud en de
  * bestanden (R74), en de automatiseringen van de borden (4.9). Lezen is genoeg; de kopie komt naast het origineel als
- * je daar mag bewerken, en anders in je privé-ruimte. Favorieten gaan niet mee, rechten alleen als je dat vraagt en
+ * je daar mag bewerken, en anders in je privé-ruimte. Een automatisering naar Teams of een webhook gaat alleen mee als
+ * je hem op het origineel mag wijzigen. Favorieten gaan niet mee, rechten alleen als je dat vraagt en
  * volledige toegang hebt. Verwijzingen binnen de kopie (database-blokken, relaties tussen rijen, bestanden, borden in
  * automatiseringen) wijzen naar de kopie. Zonder items (`rows: false`) blijven rijen en alles eronder achter.
  */
@@ -132,7 +138,7 @@ export async function duplicatePage(user: CurrentUser, pageId: string, opts: Dup
     throw new AccessError("Alleen wie volledige toegang heeft, kan de rechten meekopiëren. Dupliceer zonder rechten.");
   }
 
-  const [rows, fileRows, ruleRows, automationRows, grantRows, teamGrantRows] = await Promise.all([
+  const [rows, fileRows, ruleRows, allAutomations, grantRows, teamGrantRows] = await Promise.all([
     db.select().from(pages).where(inArray(pages.id, ids)),
     db.select().from(files).where(inArray(files.pageId, ids)),
     opts.permissions ? db.select().from(boardRules).where(inArray(boardRules.pageId, ids)) : Promise.resolve([]),
@@ -140,6 +146,15 @@ export async function duplicatePage(user: CurrentUser, pageId: string, opts: Dup
     opts.permissions ? db.select().from(pageGrants).where(eq(pageGrants.pageId, pageId)) : Promise.resolve([]),
     opts.permissions ? db.select().from(pageTeamGrants).where(eq(pageTeamGrants.pageId, pageId)) : Promise.resolve([]),
   ]);
+  // De link van Teams en het adres en de sleutel van een webhook zijn alleen zichtbaar voor wie de automatisering mag
+  // wijzigen (listAutomations). In de kopie ben jij de maker, dus zo'n automatisering gaat alleen dan mee.
+  const linked = allAutomations.filter((a) => a.createdBy !== user.id && hasPrivateLink(a.actions));
+  const skip = new Set<string>();
+  for (const boardId of new Set(linked.map((a) => a.pageId))) {
+    if (can.manage((await getPageAccess(user, boardId)).level)) continue;
+    for (const a of linked) if (a.pageId === boardId) skip.add(a.id);
+  }
+  const automationRows = allAutomations.filter((a) => !skip.has(a.id));
   rows.sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
 
   const map = new Map<string, string>();

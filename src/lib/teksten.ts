@@ -527,7 +527,7 @@ const nl = {
   "dupliceren.items": "Met items",
   "dupliceren.itemsUitleg": "Alle items en subitems, met hun documenten en bestanden (de updates niet). Uit = een leeg bord.",
   "dupliceren.automatiseringen": "Met automatiseringen",
-  "dupliceren.automatiseringenUitleg": "Ze draaien op de kopie met jouw rechten.",
+  "dupliceren.automatiseringenUitleg": "Ze draaien op de kopie met jouw rechten. Met Teams of een webhook gaan ze alleen mee als je ze mag wijzigen.",
   "dupliceren.rechten": "Met rechten",
   "dupliceren.rechtenUitleg": "Wie welke kolommen en groepen ziet en aanpast, en met wie het bord gedeeld is.",
   "dupliceren.rechtenNiet": "Kan alleen met volledige toegang tot dit bord.",

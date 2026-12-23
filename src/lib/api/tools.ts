@@ -587,7 +587,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: "duplicate_page",
     description:
-      "Dupliceer een pagina of bord met alles eronder (subpagina's, items, inhoud, bestanden en de automatiseringen van de borden). De kopie heet \"<titel> (kopie)\" en komt direct onder het origineel als je daar mag bewerken, anders bovenaan in je privé-ruimte. rows: false = zonder items (alleen de opzet: kolommen, groepen, weergaven, sjablonen). automations: false = zonder automatiseringen. permissions: true = ook de rechten (wie welke kolommen en groepen ziet en aanpast, en met wie het gedeeld is); dat kan alleen met volledige toegang. Favorieten gaan nooit mee. Lezen van het origineel is genoeg.",
+      "Dupliceer een pagina of bord met alles eronder (subpagina's, items, inhoud, bestanden en de automatiseringen van de borden). De kopie heet \"<titel> (kopie)\" en komt direct onder het origineel als je daar mag bewerken, anders bovenaan in je privé-ruimte. rows: false = zonder items (alleen de opzet: kolommen, groepen, weergaven, sjablonen). automations: false = zonder automatiseringen (met Teams of een webhook gaan ze alleen mee als je ze mag wijzigen). permissions: true = ook de rechten (wie welke kolommen en groepen ziet en aanpast, en met wie het gedeeld is); dat kan alleen met volledige toegang. Favorieten gaan nooit mee. Lezen van het origineel is genoeg.",
     input: z.object({ pageId: uuid, rows: z.boolean().optional(), automations: z.boolean().optional(), permissions: z.boolean().optional() }),
     write: true,
     run: async (user, { pageId, rows, automations, permissions }) => {
