@@ -2,12 +2,12 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { restorePageAction, trashPageAction } from "@/app/actions";
+import { duplicatePageAction, restorePageAction, trashPageAction } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { showToast } from "@/components/Toast";
 import { offerUndo } from "@/components/UndoLayer";
 import { t } from "@/lib/teksten";
-import { pageRestoreStep, pageTrashStep } from "@/lib/undo-steps";
+import { pageDuplicateStep, pageRestoreStep, pageTrashStep } from "@/lib/undo-steps";
 
 /**
  * Pagina's naar de prullenbak en terug, met "Ongedaan maken" in de melding en Ctrl+Z (F3, PB-9). Eerst gebeurde dit
@@ -62,7 +62,26 @@ export async function restorePageWithUndo(router: Router, page: PageRef, opts: {
   return true;
 }
 
-/** De knop "Naar prullenbak" onder een pagina (en in het menu van een bord). */
+/**
+ * Een kopie maken, met Ongedaan maken: de kopie naar de prullenbak, en terug naar het origineel als je op de kopie staat.
+ * Voor de zijbalk en het menu van de pagina zelf. Geeft de pagina waar de kopie in staat, of undefined als het mislukte.
+ */
+export async function duplicatePageWithUndo(router: Router, pageId: string): Promise<{ parentId: string | null } | undefined> {
+  const r = await duplicatePageAction(pageId).catch(failed);
+  if (!r.ok) return void showToast(r.error, { error: true });
+  const copy = `/p/${r.id}`;
+  offerUndo(
+    t(r.inPrivateSpace ? "ongedaan2.pagina.kopiePrive" : "ongedaan2.pagina.kopie"),
+    pageDuplicateStep({ id: r.id, title: r.title }, {
+      trash: trashPageAction,
+      after: () => (window.location.pathname === copy ? router.push(`/p/${pageId}`) : router.refresh()),
+    }),
+    { actions: [{ label: t("ongedaan2.openen"), run: () => router.push(copy) }] },
+  );
+  return { parentId: r.parentId ?? null };
+}
+
+/** De knop "Naar prullenbak" in het menu van een bord. */
 export function TrashPageButton({ pageId, title, className, formClassName, children }: { pageId: string; title: string; className: string; formClassName?: string; children: ReactNode }) {
   const router = useRouter();
   return (

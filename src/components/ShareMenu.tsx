@@ -43,22 +43,9 @@ const vanLijst = (id: string): DeelDoel => ({
   stopTeam: (spaceId) => stopLijstDelenAction(id, { spaceId }),
 });
 
-/** Haal de keuzelijst met collega's en teams alleen op als de gebruiker het paneel opent. */
-export function PageSharePanel({ pageId, count }: { pageId: string; count: number }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="panel" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary><Share2 aria-hidden /> {t("delen.knop")} {count > 0 && <span className="tag neutral">{count}</span>}</summary>
-      <div>
-        {open && <SharePanel pageId={pageId} empty={t("delen.uitlegPagina")} />}
-      </div>
-    </details>
-  );
-}
-
 /**
  * Knop Delen voor een pagina buiten de pagina zelf, zoals een notitie op Notities & taken. Haalt bij openen de stand
- * op en werkt met dezelfde rechten als het deelpaneel onder een pagina (alleen wie mag delen, ziet de inhoud).
+ * op en werkt met dezelfde rechten als Delen in het menu van een pagina (alleen wie mag delen, ziet de inhoud).
  */
 export function ShareMenu({
   pageId,

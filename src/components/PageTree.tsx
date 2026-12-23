@@ -4,10 +4,8 @@ import { WorkspaceLink } from "@/components/Preload";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChevronRight, FileText, Folder, Kanban, LayoutDashboard, MoreHorizontal, Plus, Table2 } from "lucide-react";
-import { duplicatePageAction, renamePageAction, trashPageAction } from "@/app/actions";
-import { offerUndo } from "@/components/UndoLayer";
-import { trashPageWithUndo } from "@/components/PageUndo";
-import { pageDuplicateStep } from "@/lib/undo-steps";
+import { renamePageAction } from "@/app/actions";
+import { duplicatePageWithUndo, trashPageWithUndo } from "@/components/PageUndo";
 import { t } from "@/lib/teksten";
 import { publishTitle, useLiveTitles } from "@/lib/live-titles";
 import { NewPageButton, usePendingPages } from "@/components/NewPageButton";
@@ -120,19 +118,8 @@ export function PageTree({
   const actions: PageActions = {
     duplicate(page) {
       startTransition(async () => {
-        const r = await duplicatePageAction(page.id);
-        if (!r.ok) return showToast(r.error, { error: true });
-        if (r.parentId) setOpenState(r.parentId, true);
-        // Ongedaan maken (F3): de kopie naar de prullenbak, en terug naar het origineel als je op de kopie staat.
-        const copy = `/p/${r.id}`;
-        offerUndo(
-          r.inPrivateSpace ? "Kopie gemaakt in je privé-ruimte" : "Kopie gemaakt",
-          pageDuplicateStep({ id: r.id, title: r.title }, {
-            trash: trashPageAction,
-            after: () => (window.location.pathname === copy ? router.push(`/p/${page.id}`) : router.refresh()),
-          }),
-          { actions: [{ label: t("ongedaan2.openen"), run: () => router.push(copy) }] },
-        );
+        const r = await duplicatePageWithUndo(router, page.id);
+        if (r?.parentId) setOpenState(r.parentId, true);
       });
     },
     rename(page) {

@@ -7,6 +7,7 @@ import { useLab } from "@/components/Labs";
 import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
 import { isSubitemRow } from "@/lib/db-model";
 import { BordVenster, useBijnaInBeeld } from "./BordVenster";
+import { useHoogte } from "./useHoogte";
 import { TableSkeleton } from "@/components/Skeletons";
 import { pageFilterStore, usePageFilter } from "./page-filter-store";
 
@@ -46,6 +47,10 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
     if (data) pageFilterStore.report({ id: databaseId, title: data.title, people: data.people });
   }, [data, databaseId]);
 
+  // De ruimte van de vorige keer vrijhouden zolang het bord laadt (PB-1).
+  const geladen = Boolean(screen && screen.data.id === databaseId);
+  const { kader, inhoud } = useHoogte(databaseId && `bord:${databaseId}`, geladen);
+
   if (!databaseId) return <div className="db-block muted">Bord ontbreekt.</div>;
   if (failed) {
     return (
@@ -56,8 +61,10 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
   }
   if (!screen || screen.data.id !== databaseId) {
     return (
-      <div ref={ref} className="db-block" contentEditable={false}>
-        <TableSkeleton rows={4} />
+      <div ref={kader} className="db-block" contentEditable={false}>
+        <div ref={inhoud}>
+          <div ref={ref}><TableSkeleton rows={4} /></div>
+        </div>
       </div>
     );
   }
@@ -71,8 +78,10 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
     </>
   );
   return (
-    <div className="db-block" contentEditable={false}>
-      {venster ? <BordVenster key={databaseId} id={databaseId} aantal={aantalItems(screen.data)}>{bord}</BordVenster> : bord}
+    <div ref={kader} className="db-block" contentEditable={false}>
+      <div ref={inhoud}>
+        {venster ? <BordVenster key={databaseId} id={databaseId} aantal={aantalItems(screen.data)}>{bord}</BordVenster> : bord}
+      </div>
     </div>
   );
 }

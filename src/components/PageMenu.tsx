@@ -11,6 +11,7 @@ import {
   Link2,
   PenLine,
   Search,
+  Share2,
   Star,
   StarOff,
   Trash2,
@@ -20,6 +21,7 @@ import type { PageMenuInfo } from "@/lib/access";
 import { desktop } from "@/lib/desktop-client";
 import { t as tx } from "@/lib/teksten";
 import { isPlace, pageMoveStep } from "@/lib/undo-steps";
+import { SharePanel } from "./ShareMenu";
 import { showToast } from "./Toast";
 import { offerUndo } from "./UndoLayer";
 
@@ -100,6 +102,7 @@ type Item = {
   label: string;
   icon: React.ReactNode;
   shortcut?: string;
+  hint?: string;
   danger?: boolean;
   run: () => void;
 };
@@ -117,6 +120,7 @@ export function PageMenu({
   actions,
   onClose,
   returnFocus,
+  delen,
 }: {
   page: MenuPage;
   /** De actuele (live) titel. */
@@ -127,12 +131,16 @@ export function PageMenu({
   actions: PageActions;
   onClose: () => void;
   returnFocus?: HTMLElement | null;
+  /** In de topbalk van de pagina: ook delen, met hoeveel dat er nu zijn. */
+  delen?: { aantal: number; onAantal: (n: number) => void };
 }) {
   const [info, setInfo] = useState<PageMenuInfo | null>(null);
-  const [view, setView] = useState<"main" | "move">("main");
+  const [view, setView] = useState<"main" | "move" | "delen">("main");
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const closed = useRef(false);
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => {
     let live = true;
@@ -169,7 +177,8 @@ export function PageMenu({
     const onDown = (e: MouseEvent) => {
       if (!panel.current?.contains(e.target as Node)) close(false);
     };
-    const onResize = () => close(false);
+    // De keuzelijsten bij Delen openen een eigen venster van het systeem: dat is geen weggaan.
+    const onResize = () => viewRef.current !== "delen" && close(false);
     document.addEventListener("mousedown", onDown);
     window.addEventListener("resize", onResize);
     window.addEventListener("blur", onResize);
@@ -218,9 +227,12 @@ export function PageMenu({
       ...(rights.canEdit
         ? [{ key: "rename", label: "Naam wijzigen", icon: <PenLine aria-hidden />, shortcut: "Mod+Shift+R", run: () => (close(false), actions.rename(page)) }]
         : []),
+      ...(rights.canManage && delen
+        ? [{ key: "delen", label: tx("delen.menu"), icon: <Share2 aria-hidden />, hint: delen.aantal ? tx("delen.metAantal", { n: delen.aantal }) : undefined, run: () => setView("delen") }]
+        : []),
       ...(rights.canManage
         ? [
-            { key: "move", label: "Verplaatsen naar…", icon: <CornerUpRight aria-hidden />, run: () => setView("move") },
+            ...(page.kind === "row" ? [] : [{ key: "move", label: "Verplaatsen naar…", icon: <CornerUpRight aria-hidden />, run: () => setView("move") }]),
             { key: "trash", label: "Verplaatsen naar prullenbak", icon: <Trash2 aria-hidden />, danger: true, run: () => (close(), actions.trash(page)) },
           ]
         : []),
@@ -260,7 +272,7 @@ export function PageMenu({
     <div
       ref={panel}
       className="popover page-menu"
-      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: 270 }}
+      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: view === "delen" ? "min(360px, calc(100vw - 16px))" : 270 }}
       onContextMenu={(e) => e.preventDefault()}
     >
       {view === "main" ? (
@@ -286,6 +298,7 @@ export function PageMenu({
                   >
                     {item.icon}
                     <span className="menu-label">{item.label}</span>
+                    {item.hint && <span className="menu-hint">{item.hint}</span>}
                     {item.shortcut && <span className="menu-hint">{shortcutLabel(item.shortcut)}</span>}
                   </button>
                 );
@@ -302,6 +315,22 @@ export function PageMenu({
               <span>Laatst bewerkt…</span>
             )}
           </div>
+        </div>
+      ) : view === "delen" ? (
+        <div
+          role="dialog"
+          aria-label={tx("delen.titel")}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopPropagation();
+            setView("main");
+          }}
+        >
+          <button type="button" className="menu-back" autoFocus onClick={() => setView("main")}>
+            <ArrowLeft aria-hidden /> {tx("delen.titel")}
+          </button>
+          <SharePanel pageId={page.id} onCount={delen?.onAantal} empty={tx("delen.uitlegPagina")} />
         </div>
       ) : (
         <MoveView page={page} title={title} onBack={() => setView("main")} onDone={(target) => (close(), actions.moved(page, target))} />

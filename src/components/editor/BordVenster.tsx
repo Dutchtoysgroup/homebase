@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { flushSync } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { bewaarVenster, isTeHoog, leesVenster } from "@/lib/bord-venster";
@@ -19,7 +20,11 @@ export function BordVenster({ id, aantal, children }: { id: string; aantal: numb
   useEffect(() => {
     const el = inhoud.current;
     if (!el) return;
-    const o = new ResizeObserver(() => setHoog(isTeHoog(el.offsetHeight)));
+    const o = new ResizeObserver(() => {
+      // Meteen, vóór het tekenen: anders staat een lang bord er één tel in zijn volle lengte.
+      const h = isTeHoog(el.offsetHeight);
+      flushSync(() => setHoog(h));
+    });
     o.observe(el);
     return () => o.disconnect();
   }, []);

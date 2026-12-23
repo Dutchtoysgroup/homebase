@@ -44,7 +44,7 @@ import { DatabaseBlockView, editorUser } from "./DatabaseBlock";
 import { PageFilterBar } from "./PageFilterBar";
 
 import { pageFilterStore } from "./page-filter-store";
-import { liveBoardIds } from "@/lib/page-filter";
+import { bordblokken, liveBoardIds } from "@/lib/page-filter";
 import { parseSources } from "@/lib/calendar-block";
 import { TaskChip } from "./TaskChip";
 import { VerwijzingKaart } from "./VerwijzingKaart";
@@ -754,6 +754,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       clearTimeout(timer);
       timer = setTimeout(() => {
         const next = liveBoardIds(editor.document as unknown[]);
+        pageFilterStore.zetBordblokken(pageId, bordblokken(editor.document as unknown[]));
         setLive((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
       }, 250);
     };

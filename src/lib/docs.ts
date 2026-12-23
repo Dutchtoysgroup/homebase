@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { pagePresence, pageVersions, pages, users } from "@/db/schema";
 import { can } from "./permissions";
 import { AccessError, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser, type PageAccess } from "./access";
-import { boardsInDoc, extractText, FRAGMENT, fromBase64, liveBoardIds, personMentions, seedBlankLines, toBase64 } from "./yjs-text";
+import { boardsInDoc, bordblokkenInDoc, extractText, FRAGMENT, fromBase64, liveBoardIds, personMentions, seedBlankLines, toBase64 } from "./yjs-text";
 import { dashboardOf, withDashboard } from "./dashboard-model";
 import { compressVersionDoc } from "./doc-codec";
 
@@ -55,6 +55,7 @@ export async function loadDocWithMeta(user: CurrentUser, pageId: string, checkBo
     doc: row?.doc ? toBase64(row.doc) : null,
     hasText: Boolean(row?.hasText),
     hasBoards: checkBoards && boardsInDoc(row?.doc).length > 0,
+    borden: bordblokkenInDoc(row?.doc),
   };
 }
 

@@ -543,7 +543,6 @@ pre { max-width: 100%; overflow-x: auto; }
 .page-add { margin-top: 18px; gap: 6px; }
 .page-add form { margin: 0; }
 .page-add select { height: 30px; font-size: 13px; }
-.page-actions { margin-top: 32px; display: grid; gap: 10px; }
 details.panel { border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); box-shadow: var(--shadow-xs); overflow: hidden; }
 details.panel > summary {
   cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 14px; list-style: none;
@@ -557,7 +556,6 @@ details.panel > summary svg { width: 16px; height: 16px; color: var(--muted-fore
 details.panel > div { padding: 4px 16px 16px; display: grid; gap: 10px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .row form { margin: 0; }
-.danger-zone { display: flex; justify-content: flex-end; }
 
 /* Kerncijfers (beheer), zoals de KPI-tegels in het dashboard */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
@@ -1127,6 +1125,11 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 }
 
 /* Skeletons per scherm (src/components/Skeletons.tsx) */
+/* Wat onder de tekst staat, komt in beeld als de editor er is: dan verspringt er niets (PB-1). Het blijft leesbaar voor een
+   schermlezer, wordt zichtbaar zodra de focus erin komt, en verschijnt hoe dan ook na een paar seconden. */
+.editor-plek:not([data-klaar]) ~ .na-editor:not(:focus-within) { opacity: 0; pointer-events: none; animation: na-editor-toch 0s linear 6s forwards; }
+@keyframes na-editor-toch { to { opacity: 1; pointer-events: auto; } }
+@media (scripting: none) { .editor-plek ~ .na-editor.na-editor { opacity: 1; pointer-events: auto; animation: none; } }
 .editor-skeleton { padding: 4px 0 24px; animation: fade-in .2s ease-out .15s both; }
 .table-skeleton { border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; background: var(--card); }
 .ts-row { display: flex; gap: 16px; align-items: center; padding: 11px 14px; border-top: 1px solid var(--hairline); }
