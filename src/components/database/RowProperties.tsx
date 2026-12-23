@@ -1,15 +1,20 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, ChevronRight, Sunrise } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { addDatabaseOption, updateDatabaseRow } from "@/app/actions";
+import { addDatabaseOption, revertFieldsAction, updateDatabaseRow } from "@/app/actions";
+import { opslaan } from "@/components/opslaan";
+import { rememberUndo, undoBatch, useUndoScope } from "@/components/UndoLayer";
 import { cleanValue, columnFits, isSubitemRow, newId, type Color, type DbSchema, type Option, type Props } from "@/lib/db-model";
 import { Cell, type People } from "./cells";
 import { DbExtProvider } from "./context";
 import { announceRowsChanged } from "./useDatabase";
+import { isNetworkError } from "@/lib/sync-queue";
 import { unpackRelated, type InitialRelated } from "@/lib/board-transfer";
 import { t } from "@/lib/teksten";
+import { diffCells, sameValue } from "@/lib/undo-model";
+import { undoStack } from "@/lib/undo-stack";
 import { TYPE_ICONS } from "./property-icons";
 import { isEmptyValue, requiredColumns } from "@/lib/required-fields";
 import { DeadlinePicker } from "@/components/DeadlinePicker";
@@ -77,12 +82,83 @@ export function RowProperties({
   const [schema, setSchema] = useState(initialSchema);
   const [props, setProps] = useState(initialProps);
   const [error, setError] = useState<string | null>(null);
+  const latest = useRef(props);
+  latest.current = props;
+  /** Velden die nu worden opgeslagen, met wat de server er zeker in heeft: daarheen springt het veld terug. */
+  const saving = useRef(new Map<string, { sure: Props[string]; n: number }>());
+  const set = (patch: Props) => {
+    latest.current = { ...latest.current, ...patch };
+    setProps(latest.current);
+  };
+  // Opnieuw geladen (iets teruggezet in Activiteit): laat dat zien, behalve wat je zelf net aanpast.
+  useEffect(() => {
+    if (saving.current.size) return;
+    latest.current = initialProps;
+    setProps(initialProps);
+  }, [initialProps]);
+  const scope = `row:${rowId}`;
+  useUndoScope(scope, { live: { set } });
 
-  const change = (propertyId: string, value: Props[string]) => {
+  /**
+   * Een veld aanpassen: meteen te zien, en één stap voor Ongedaan maken (F3). De server vergelijkt bij terugdraaien met
+   * wat er nu staat, dus dat kan ook als het paneel weer dicht is. Lukt opslaan niet, dan springt het veld terug met
+   * "Niet opgeslagen · Opnieuw".
+   */
+  const change = (propertyId: string, raw: Props[string]) => {
     const p = schema.properties.find((x) => x.id === propertyId);
     if (!p) return;
-    setProps((cur) => ({ ...cur, [propertyId]: cleanValue(p, value) }));
-    updateDatabaseRow(rowId, { props: { [propertyId]: value } }).then(announceRowsChanged, () => setError(t("item.opslaanFout")));
+    const value = cleanValue(p, raw);
+    let back: Props[string] = null;
+    const settle = (ok: boolean) => {
+      const s = saving.current.get(propertyId);
+      if (!s) return;
+      if (ok) s.sure = value;
+      back = s.sure;
+      if (--s.n <= 0) saving.current.delete(propertyId);
+    };
+    void opslaan<void>({
+      key: `cel:${rowId}:${propertyId}`,
+      // Dezelfde plek in de wachtrij als op het bord: een latere waarde vervangt deze.
+      queue: { key: `row:${rowId}:p:${propertyId}`, label: p.name },
+      apply: () => {
+        const was = latest.current[propertyId] ?? null;
+        const step = diffCells(rowId, { title: "", props: { [propertyId]: was } }, { props: { [propertyId]: value } });
+        if (step) {
+          rememberUndo({
+            label: t("ongedaanBord.veld", { veld: p.name }),
+            scope,
+            cells: [step],
+            mergeKey: `row:${rowId}:${propertyId}`,
+            run: async (self, live) => {
+              const c = self.cells?.[0];
+              if (!c) return { restored: 0, skipped: 0 };
+              const r = await revertFieldsAction(c);
+              if (r.patch) (live as { set: typeof set } | undefined)?.set(r.patch.props);
+              announceRowsChanged();
+              return r;
+            },
+          });
+        }
+        const s = saving.current.get(propertyId);
+        if (s) s.n++;
+        else saving.current.set(propertyId, { sure: was, n: 1 });
+        set({ [propertyId]: value });
+      },
+      send: () => updateDatabaseRow(rowId, { props: { [propertyId]: value } }).then(
+        () => settle(true),
+        (e) => {
+          // Zonder verbinding probeert de wachtrij het later nog eens; dan is het nog niet mislukt.
+          if (!isNetworkError(e)) settle(false);
+          throw e;
+        },
+      ),
+      commit: announceRowsChanged,
+      revert: () => {
+        // Koos je intussen iets anders, dan blijft dat staan.
+        if (sameValue(latest.current[propertyId], value)) set({ [propertyId]: back });
+        undoStack().forget(rowId, propertyId, value, back);
+      },
+    });
   };
 
   const createOption = (propertyId: string, name: string): Option | null => {
@@ -152,9 +228,11 @@ export function RowProperties({
                           onChange={(next) => {
                             close();
                             touch();
-                            change(p.id, next && formatRepeat(next));
-                            // Zonder datum begint het herhalen vandaag, zoals in Mijn werk.
-                            if (next && dueId && !dueStart) change(dueId, { start: todayKey() });
+                            undoBatch(null, () => {
+                              change(p.id, next && formatRepeat(next));
+                              // Zonder datum begint het herhalen vandaag, zoals in Mijn werk.
+                              if (next && dueId && !dueStart) change(dueId, { start: todayKey() });
+                            });
                           }}
                         />
                       )}

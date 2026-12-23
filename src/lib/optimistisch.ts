@@ -218,7 +218,8 @@ export function runOptimistic<T>(action: OptimisticAction<T>, notify: Notify): P
       if (temp) failTemp(temp);
       if (stale()) return resolve({ ok: false, error, stale: true });
       action.revert(temp);
-      notify(error, () => void runOptimistic(action, notify));
+      // Opnieuw doet niets als hetzelfde intussen weer gewijzigd is: die nieuwere wijziging beslist.
+      notify(error, () => void (stale() || runOptimistic(action, notify)));
       resolve({ ok: false, error });
     };
     const succeed = (result: T) => {

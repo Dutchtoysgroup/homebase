@@ -14,18 +14,18 @@ import {
   updateDatabaseRow,
   restoreDatabaseRow,
 } from "@/app/actions";
-import { cleanValue, newId, type Color, type DbSchema, type Option, type Props, type Row } from "@/lib/db-model";
+import { cleanValue, newId, type Color, type DbSchema, type Option, type PropValue, type Props, type Row } from "@/lib/db-model";
 import { unpackBoard, unpackRows, type InitialBoard } from "@/lib/board-transfer";
 import type { DatabaseData } from "@/lib/databases";
 import { addGroupRows, applyChanges, withSelfRelated } from "@/lib/live-merge";
 import { liveConnected, watchDatabase } from "./live-client";
 import { enqueue, hasPending, isNetworkError, setOffline, setOnlineAgain, shouldQueue, supersede, type QueueJob } from "@/lib/sync-queue";
-import { diffCells, previousNeighbour, revertPatch, type UndoOutcome, type UndoStep } from "@/lib/undo-model";
+import { diffCells, previousNeighbour, revertPatch, sameValue, type UndoOutcome, type UndoStep } from "@/lib/undo-model";
 import { undoStack, type NewUndoStep, type UndoTarget } from "@/lib/undo-stack";
 import { undoAndTell, undoFromKey, useUndoScope } from "@/components/UndoLayer";
 import { showToast } from "@/components/Toast";
 import { opslaan } from "@/components/opslaan";
-import { swapId, withRealId, withRealIds } from "@/lib/optimistisch";
+import { runOptimistic, swapId, withRealId, withRealIds, type OptimisticAction, type Outcome } from "@/lib/optimistisch";
 import { t } from "@/lib/teksten";
 import { newBatchId } from "@/lib/activity-model";
 
@@ -64,6 +64,20 @@ const saveRow = (rowId: string, patch: { title?: string; props?: Props }, batchI
     if (ready) await updateDatabaseRow(id, ready, batchId);
   });
 
+/**
+ * Optimistisch opslaan (F6). Mislukt het, dan "Niet opgeslagen · Opnieuw". Met `stil` geen melding: dan gooit dit de
+ * fout, voor een stap die wordt teruggedraaid (de ongedaan-maken-laag zegt dan zelf dat het niet lukte).
+ */
+async function bewaar<T>(action: OptimisticAction<T>, stil?: boolean): Promise<Outcome<T>> {
+  if (!stil) return opslaan(action);
+  const out = await runOptimistic(action, () => {});
+  if (!out.ok && !out.stale) throw new Error(t("opslaan.nietOpgeslagen"));
+  return out;
+}
+
+/** Een veld van een rij: een kolom-id, of "title" voor de naam. */
+const veldVan = (row: Row | undefined, k: string): PropValue => (k === "title" ? (row?.title ?? "") : (row?.props[k] ?? null));
+
 /** Nieuwe rijen in de database, ook in de eigen kopie voor relaties naar zichzelf. */
 function withRows(d: DatabaseData, rows: Row[]): DatabaseData {
   const self = d.related[d.id];
@@ -97,7 +111,8 @@ function settleRow(rows: Row[], temp: string, real: Row): Row[] {
 
 /**
  * Laadt een database en houdt hem bij. Wijzigingen zijn direct zichtbaar (optimistisch) en gaan daarna naar de server;
- * lukt dat niet, dan wordt de database opnieuw geladen en verschijnt een melding.
+ * lukt dat niet, dan springt alleen die waarde terug met "Niet opgeslagen · Opnieuw" (BO-8). Het bord blijft staan; we
+ * halen daarna alleen op wat er intussen veranderde.
  *
  * Bijhouden (R5): bij een seintje van de live verbinding (of zonder verbinding elke 15 seconden) halen we alleen op
  * wat er veranderde en voegen dat samen. Klopt er iets niet, dan alles opnieuw. Tijdens het opslaan wachten we even,
@@ -282,106 +297,166 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
   );
 
   /**
-   * Een wijziging naar de server. Met `queue` (R49): zonder verbinding gaan die wijzigingen in de wachtrij in plaats
-   * van dat we herladen, en ze blijven op het scherm staan. Staat er al iets in de wachtrij, dan erachteraan.
+   * Een wijziging naar de server. Met `queue` (R49): zonder verbinding gaan die wijzigingen in de wachtrij en blijven
+   * ze op het scherm staan. Staat er al iets in de wachtrij, dan erachteraan. Weigert de server, dan gooit dit de fout:
+   * de aanroeper zet terug wat er stond (`bewaar`).
    */
-  const run = useCallback(
-    async <T,>(fn: () => Promise<T>, queue?: QueueJob[]): Promise<T | undefined> => {
-      if (queue?.length && shouldQueue()) {
+  const run = useCallback(async <T,>(fn: () => Promise<T>, queue?: QueueJob[]): Promise<T | undefined> => {
+    if (queue?.length && shouldQueue()) {
+      enqueue(...queue);
+      return undefined;
+    }
+    inFlight.current++;
+    try {
+      return await fn();
+    } catch (e) {
+      if (queue?.length && isNetworkError(e)) {
+        setOffline();
         enqueue(...queue);
         return undefined;
       }
-      inFlight.current++;
-      try {
-        return await fn();
-      } catch (e) {
-        if (queue?.length && isNetworkError(e)) {
-          setOffline();
-          enqueue(...queue);
-          return undefined;
-        }
-        setError("Opslaan is niet gelukt. Ik heb het bord opnieuw geladen; probeer het nog eens.");
-        inFlight.current = 0;
-        await reload();
-        return undefined;
-      } finally {
-        inFlight.current = Math.max(0, inFlight.current - 1);
-        if (inFlight.current === 0 && syncPending.current) setTimeout(() => void syncRef.current(), SYNC_DEBOUNCE_MS);
-      }
-    },
-    [reload],
-  );
+      // Weigerde de server, dan kan er meer veranderd zijn (rechten, het item weg): de wijzigingen ophalen.
+      syncPending.current = true;
+      throw e;
+    } finally {
+      inFlight.current = Math.max(0, inFlight.current - 1);
+      if (inFlight.current === 0 && syncPending.current) setTimeout(() => void syncRef.current(), SYNC_DEBOUNCE_MS);
+    }
+  }, []);
+
+  /**
+   * Velden die nu worden opgeslagen, met wat de server er zeker in heeft staan: daarheen springt een cel terug als het
+   * mislukt, ook als je hetzelfde veld een paar keer kort na elkaar wijzigde.
+   */
+  const bezig = useRef(new Map<string, { zeker: PropValue; n: number }>());
 
   /** Celwijzigingen terugdraaien, met de conflictregel: alleen wat nog is wat jij achterliet. */
   const revertCells = useRef<(step: UndoStep) => Promise<UndoOutcome>>(null!);
 
   const updateRow = useCallback(
-    (rowId: string, patch: { title?: string; props?: Props }, opts: { undo?: UndoTarget } = {}) => {
+    /** Geeft true als het is opgeslagen (of in de wachtrij staat). `stil`: zie `bewaar`. */
+    async (rowId: string, patch: { title?: string; props?: Props }, opts: { undo?: UndoTarget; stil?: boolean } = {}): Promise<boolean> => {
       const batchId = batchFor(opts.undo);
-      const before = dataRef.current;
-      const was = before?.rows.find((r) => r.id === rowId);
-      if (was && before && opts.undo !== false && (undoAll || opts.undo)) {
-        const after: { title?: string; props: Props } = { props: {} };
-        if (patch.title !== undefined) after.title = patch.title;
-        for (const [k, v] of Object.entries(patch.props ?? {})) {
-          const p = before.schema.properties.find((x) => x.id === k);
-          if (p) after.props[k] = cleanValue(p, v);
-        }
-        const change = diffCells(rowId, was, after);
-        if (change) {
-          const keys = [...(change.after.title !== undefined ? ["title"] : []), ...Object.keys(change.after.props)];
-          const name = keys.length === 1 && keys[0] !== "title" ? before.schema.properties.find((p) => p.id === keys[0])?.name : undefined;
-          remember(
-            {
-              label: keys.length === 1 && keys[0] === "title" ? t("ongedaanBord.naam") : name ? t("ongedaanBord.veld", { veld: name }) : t("ongedaanBord.wijziging"),
-              cells: [change],
-              mergeKey: `cell:${rowId}:${keys.sort().join(",")}`,
-              // Vergelijken met wat er nu staat (de conflictregel): dat kan alleen met het bord open.
-              needsScope: true,
-              run: (s, live) => (live as LiveBoard).revertCells(s),
-            },
-            opts.undo,
-          );
-        }
-      }
-      setData((d) => {
-        if (!d) return d;
-        const rows = d.rows.map((r) => {
-          if (r.id !== rowId) return r;
-          const props = { ...r.props };
-          for (const [k, v] of Object.entries(patch.props ?? {})) {
-            const p = d.schema.properties.find((x) => x.id === k);
-            if (p) props[k] = cleanValue(p, v);
-          }
-          return { ...r, title: patch.title ?? r.title, props };
-        });
-        const self = d.related[d.id];
-        return self ? { ...d, rows, related: { ...d.related, [d.id]: { ...self, rows } } } : { ...d, rows };
-      });
-      // Per veld een eigen plek in de wachtrij: een latere waarde voor hetzelfde veld vervangt de vorige.
-      const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
-      const jobs: QueueJob[] = [];
-      if (patch.title !== undefined) jobs.push({ key: `row:${rowId}:title`, label: `Naam van ${title}`, run: () => saveRow(rowId, { title: patch.title }, batchId) });
+      const schema = dataRef.current?.schema;
+      /** Per veld wat er komt te staan. */
+      const nieuw = new Map<string, PropValue>();
+      if (patch.title !== undefined) nieuw.set("title", patch.title);
       for (const [k, v] of Object.entries(patch.props ?? {})) {
-        const name = dataRef.current?.schema.properties.find((p) => p.id === k)?.name ?? "Veld";
-        jobs.push({ key: `row:${rowId}:p:${k}`, label: `${name} van ${title}`, run: () => saveRow(rowId, { props: { [k]: v } }, batchId) });
+        const p = schema?.properties.find((x) => x.id === k);
+        if (p) nieuw.set(k, cleanValue(p, v));
       }
-      if (!shouldQueue()) supersede(jobs.map((j) => j.key));
-      return run(() => saveRow(rowId, patch, batchId), jobs);
+      const velden = [...nieuw.keys()].sort();
+      /** Waar deze poging naar terugspringt. */
+      const terug = new Map<string, PropValue>();
+      let keer = 0;
+
+      const onthoud = (undo?: UndoTarget) => {
+        const was = dataRef.current?.rows.find((r) => r.id === rowId);
+        if (!was || undo === false || !(undoAll || undo)) return;
+        const { title, ...props } = Object.fromEntries(nieuw);
+        const change = diffCells(rowId, was, { ...(nieuw.has("title") ? { title: String(title ?? "") } : {}), props });
+        if (!change) return;
+        const keys = [...(change.after.title !== undefined ? ["title"] : []), ...Object.keys(change.after.props)];
+        const name = keys.length === 1 && keys[0] !== "title" ? schema?.properties.find((p) => p.id === keys[0])?.name : undefined;
+        remember(
+          {
+            label: keys.length === 1 && keys[0] === "title" ? t("ongedaanBord.naam") : name ? t("ongedaanBord.veld", { veld: name }) : t("ongedaanBord.wijziging"),
+            cells: [change],
+            mergeKey: `cell:${rowId}:${keys.sort().join(",")}`,
+            // Vergelijken met wat er nu staat (de conflictregel): dat kan alleen met het bord open.
+            needsScope: true,
+            run: (s, live) => (live as LiveBoard).revertCells(s),
+          },
+          undo,
+        );
+      };
+      const zet = (waarden: ReadonlyMap<string, PropValue>, alleenAls?: ReadonlyMap<string, PropValue>) =>
+        setData((d) => {
+          if (!d) return d;
+          return withRows(d, d.rows.map((r) => {
+            if (r.id !== rowId) return r;
+            let title = r.title;
+            const props = { ...r.props };
+            for (const [k, v] of waarden) {
+              // Terugspringen: alleen als er nog staat wat niet werd opgeslagen, niet wat je intussen koos.
+              if (alleenAls && !sameValue(veldVan(r, k), alleenAls.get(k))) continue;
+              if (k === "title") title = String(v ?? "");
+              else props[k] = v;
+            }
+            return { ...r, title, props };
+          }));
+        });
+
+      // Per veld een eigen plek in de wachtrij: een latere waarde voor hetzelfde veld vervangt de vorige.
+      const naam = dataRef.current?.rows.find((r) => r.id === rowId)?.title || t("item.naamloos");
+      const jobs: QueueJob[] = [];
+      if (patch.title !== undefined) jobs.push({ key: `row:${rowId}:title`, label: t("opslaan.naamVan", { titel: naam }), run: () => saveRow(rowId, { title: patch.title }, batchId) });
+      for (const [k, v] of Object.entries(patch.props ?? {})) {
+        const veld = schema?.properties.find((p) => p.id === k)?.name ?? t("opslaan.veld");
+        jobs.push({ key: `row:${rowId}:p:${k}`, label: t("opslaan.veldVan", { veld, titel: naam }), run: () => saveRow(rowId, { props: { [k]: v } }, batchId) });
+      }
+
+      const out = await bewaar<void>(
+        {
+          key: `cel:${rowId}:${velden.join(",")}`,
+          apply: () => {
+            // Opnieuw na een mislukte poging: een eigen stap, de bulkactie van toen is al klaar.
+            onthoud(keer++ && opts.undo ? undefined : opts.undo);
+            const row = dataRef.current?.rows.find((r) => r.id === rowId);
+            for (const k of velden) {
+              const plek = `${rowId}:${k}`;
+              const b = bezig.current.get(plek);
+              if (b) b.n++;
+              else bezig.current.set(plek, { zeker: veldVan(row, k), n: 1 });
+            }
+            zet(nieuw);
+          },
+          send: async () => {
+            const klaar = (gelukt: boolean) => {
+              for (const k of velden) {
+                const plek = `${rowId}:${k}`;
+                const b = bezig.current.get(plek);
+                if (!b) continue;
+                if (gelukt) b.zeker = nieuw.get(k) ?? null;
+                else terug.set(k, b.zeker);
+                if (--b.n <= 0) bezig.current.delete(plek);
+              }
+            };
+            if (!shouldQueue()) supersede(jobs.map((j) => j.key));
+            try {
+              await run(() => saveRow(rowId, patch, batchId), jobs);
+              klaar(true);
+            } catch (e) {
+              klaar(false);
+              throw e;
+            }
+          },
+          revert: () => {
+            zet(terug, nieuw);
+            for (const [k, v] of terug) undoStack().forget(rowId, k, nieuw.get(k) ?? null, v);
+          },
+        },
+        opts.stil,
+      );
+      return out.ok;
     },
     [run, remember, undoAll],
   );
   revertCells.current = async (step: UndoStep) => {
-    const out: UndoOutcome = { restored: 0, skipped: 0 };
+    const out: UndoOutcome = { restored: 0, skipped: 0, conflicts: [] };
     const saves: Promise<unknown>[] = [];
     for (const change of step.cells ?? []) {
       const current = dataRef.current?.rows.find((r) => r.id === change.rowId);
       const r = revertPatch(current, change);
       out.restored += r.restored;
       out.skipped += r.skipped;
-      if (r.patch) saves.push(updateRow(change.rowId, { ...(r.patch.title !== undefined ? { title: r.patch.title } : {}), props: r.patch.props }, { undo: false }));
+      out.conflicts!.push(...r.conflicts);
+      if (r.patch) saves.push(updateRow(change.rowId, { ...(r.patch.title !== undefined ? { title: r.patch.title } : {}), props: r.patch.props }, { undo: false, stil: true }));
     }
-    await Promise.all(saves);
+    // Eerst alles afwachten: anders vraagt een fout bij de ene cel "Opnieuw" terwijl de andere nog onderweg is.
+    const klaar = await Promise.allSettled(saves);
+    const fout = klaar.find((k) => k.status === "rejected");
+    if (fout) throw fout.reason;
     return out;
   };
 
@@ -440,17 +515,16 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
   );
 
   const removeRow = useCallback(
-    (rowId: string, opts: { undo?: UndoTarget } = {}) => {
+    async (rowId: string, opts: { undo?: UndoTarget; stil?: boolean } = {}): Promise<boolean> => {
       const batchId = batchFor(opts.undo);
-      setData((d) => {
-        if (!d) return d;
-        const rows = d.rows.filter((r) => r.id !== rowId);
-        const self = d.related[d.id];
-        return self ? { ...d, rows, related: { ...d.related, [d.id]: { ...self, rows } } } : { ...d, rows };
-      });
+      const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || t("item.naamloos");
+      const remove = () => withRealId(rowId, (id) => deleteDatabaseRow(id, batchId));
+      let weg: { row: Row; at: number } | null = null;
+      let mislukt = false;
       remember(
         {
           label: t("ongedaanBord.item"),
+          isEmpty: () => mislukt,
           run: async () => {
             await restoreDatabaseRow(rowId);
             return { restored: 1, skipped: 0, reload: true };
@@ -458,43 +532,81 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         },
         opts.undo,
       );
-      const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
-      const remove = () => withRealId(rowId, (id) => deleteDatabaseRow(id, batchId));
-      return run(remove, [{ key: `row:${rowId}:delete`, label: `${title} verwijderen`, run: remove }]);
+      const out = await bewaar<unknown>(
+        {
+          key: `row:${rowId}:weg`,
+          apply: () => {
+            mislukt = false;
+            setData((d) => {
+              const at = d?.rows.findIndex((r) => r.id === rowId) ?? -1;
+              if (!d || at < 0) return d;
+              weg = { row: d.rows[at]!, at };
+              return withRows(d, d.rows.filter((r) => r.id !== rowId));
+            });
+          },
+          send: () => run(remove, [{ key: `row:${rowId}:delete`, label: t("opslaan.verwijderen", { titel: title }), run: remove }]),
+          revert: () => {
+            mislukt = true;
+            setData((d) => {
+              if (!d || !weg || d.rows.some((r) => r.id === rowId)) return d;
+              const rows = [...d.rows];
+              rows.splice(Math.min(weg.at, rows.length), 0, weg.row);
+              return withRows(d, rows);
+            });
+          },
+        },
+        opts.stil,
+      );
+      return out.ok;
     },
     [run, remember],
   );
 
   const moveRow = useCallback(
-    (rowId: string, beforeRowId: string | null, opts: { undo?: UndoTarget } = {}) => {
-      const order = dataRef.current?.rows ?? [];
-      const back = previousNeighbour(order, rowId);
+    async (rowId: string, beforeRowId: string | null, opts: { undo?: UndoTarget; stil?: boolean } = {}): Promise<boolean> => {
+      const back = previousNeighbour(dataRef.current?.rows ?? [], rowId);
+      let mislukt = false;
       if ((undoAll || opts.undo) && back !== undefined && back !== beforeRowId) {
         remember(
           {
             label: t("ongedaanBord.verplaatst"),
             needsScope: true,
+            isEmpty: () => mislukt,
             run: (_s, live) => (live as LiveBoard).moveBack(rowId, back),
           },
           opts.undo,
         );
       }
-      setData((d) => {
-        if (!d) return d;
-        const moving = d.rows.find((r) => r.id === rowId);
-        if (!moving) return d;
-        const rest = d.rows.filter((r) => r.id !== rowId);
-        const idx = beforeRowId ? rest.findIndex((r) => r.id === beforeRowId) : rest.length;
-        rest.splice(idx < 0 ? rest.length : idx, 0, moving);
-        const self = d.related[d.id];
-        return self ? { ...d, rows: rest, related: { ...d.related, [d.id]: { ...self, rows: rest } } } : { ...d, rows: rest };
-      });
-      const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || "Naamloos";
+      const zetVoor = (before: string | null) =>
+        setData((d) => {
+          const moving = d?.rows.find((r) => r.id === rowId);
+          if (!d || !moving) return d;
+          const rest = d.rows.filter((r) => r.id !== rowId);
+          const idx = before ? rest.findIndex((r) => r.id === before) : rest.length;
+          rest.splice(idx < 0 ? rest.length : idx, 0, moving);
+          return withRows(d, rest);
+        });
+      const title = dataRef.current?.rows.find((r) => r.id === rowId)?.title || t("item.naamloos");
       const move = () => withRealId(rowId, async (id) => {
         const before = beforeRowId && (await withRealIds(beforeRowId));
         return moveDatabaseRow(id, before || null);
       });
-      return run(move, [{ key: `row:${rowId}:move`, label: `${title} verplaatsen`, run: move }]);
+      const out = await bewaar<unknown>(
+        {
+          key: `row:${rowId}:plek`,
+          apply: () => {
+            mislukt = false;
+            zetVoor(beforeRowId);
+          },
+          send: () => run(move, [{ key: `row:${rowId}:move`, label: t("opslaan.verplaatsen", { titel: title }), run: move }]),
+          revert: () => {
+            mislukt = true;
+            if (back !== undefined) zetVoor(back);
+          },
+        },
+        opts.stil,
+      );
+      return out.ok;
     },
     [run, remember, undoAll],
   );
@@ -504,10 +616,10 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
     moveBack: async (rowId, back) => {
       // Staat het item waar het voor stond niet meer op het bord: dan achteraan.
       const target = back && dataRef.current?.rows.some((r) => r.id === back) ? back : null;
-      await moveRow(rowId, target, { undo: false });
+      await moveRow(rowId, target, { undo: false, stil: true });
       return { restored: 1, skipped: 0 };
     },
-    removeRow: (rowId) => removeRow(rowId, { undo: false }),
+    removeRow: (rowId) => removeRow(rowId, { undo: false, stil: true }),
   };
 
   /**
@@ -516,12 +628,13 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
    * Zonder apply herladen we en verschijnt een melding.
    */
   const saveSchema = useCallback(
-    (next: DbSchema, opts: { apply?: (fresh: DbSchema) => DbSchema; undoLabel?: string; noUndo?: boolean } = {}) => {
+    async (next: DbSchema, opts: { apply?: (fresh: DbSchema) => DbSchema; undoLabel?: string; noUndo?: boolean } = {}) => {
       const base = data?.schema;
-      setData((d) => (d ? { ...d, schema: next } : d));
+      let mislukt = false;
       if (base && !opts.noUndo) {
         remember({
-          label: opts.undoLabel ?? "Wijziging teruggedraaid",
+          label: opts.undoLabel ?? t("ongedaanBord.wijziging"),
+          isEmpty: () => mislukt,
           run: async () => {
             const fresh = await getDatabaseSchema(databaseId);
             const r = await saveDatabaseSchema(databaseId, base, fresh);
@@ -530,20 +643,34 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
           },
         });
       }
-      return run(async () => {
-        let r = await saveDatabaseSchema(databaseId, next, base);
-        if (!r.ok && r.conflict && opts.apply) {
-          const fresh = await getDatabaseSchema(databaseId);
-          r = await saveDatabaseSchema(databaseId, opts.apply(fresh), fresh);
-        }
-        if (!r.ok) {
-          await reload(true);
-          setError(r.conflict ? "Iemand anders paste dit bord net aan. Ik heb hem opnieuw geladen; probeer het nog eens." : r.error);
+      const out = await opslaan({
+        apply: () => {
+          mislukt = false;
+          setData((d) => (d ? { ...d, schema: next } : d));
+        },
+        send: () => run(async () => {
+          let r = await saveDatabaseSchema(databaseId, next, base);
+          if (!r.ok && r.conflict && opts.apply) {
+            const fresh = await getDatabaseSchema(databaseId);
+            r = await saveDatabaseSchema(databaseId, opts.apply(fresh), fresh);
+          }
+          if (!r.ok) {
+            mislukt = true;
+            // Iemand anders was eerder: dan is de nieuwste versie nodig om verder te kunnen.
+            await reload(true);
+            setError(r.conflict ? "Iemand anders paste dit bord net aan. Ik heb hem opnieuw geladen; probeer het nog eens." : r.error);
+            return r;
+          }
+          const { schema } = r;
+          setData((d) => (d ? { ...d, schema } : d));
           return r;
-        }
-        setData((d) => (d ? { ...d, schema: r.schema } : d));
-        return r;
+        }),
+        revert: () => {
+          mislukt = true;
+          if (base) setData((d) => (d && d.schema === next ? { ...d, schema: base } : d));
+        },
       });
+      return out.ok ? out.result : undefined;
     },
     [databaseId, run, data, remember, reload],
   );
@@ -562,10 +689,8 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
   // Zolang dit bord open is: na terugdraaien opnieuw laden; stappen die het bord nodig hebben, kunnen terug.
   useUndoScope(scope, {
     reload: () => reload(true),
-    onError: () => {
-      setError(t("ongedaan.bordMislukt"));
-      return reload(true);
-    },
+    // Terugdraaien mislukte: wat er stond is al teruggesprongen (`stil`); alleen ophalen wat er intussen veranderde.
+    onError: () => syncRef.current(),
     live,
   });
 
@@ -582,14 +707,15 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
         color: OPTION_COLORS[used % OPTION_COLORS.length],
         ...(prop.type === "status" ? { group: "todo" as const } : {}),
       };
-      setData((d) =>
-        d
-          ? { ...d, schema: { ...d.schema, properties: d.schema.properties.map((p) => (p.id === propertyId ? { ...p, options: [...(p.options ?? []), option] } : p)) } }
-          : d,
-      );
-      void run(async () => {
-        const schema = await addDatabaseOption(databaseId, propertyId, option);
-        setData((d) => (d ? { ...d, schema } : d));
+      const keuzes = (fn: (options: Option[]) => Option[]) =>
+        setData((d) => (d ? { ...d, schema: { ...d.schema, properties: d.schema.properties.map((p) => (p.id === propertyId ? { ...p, options: fn(p.options ?? []) } : p)) } } : d));
+      void opslaan({
+        apply: () => keuzes((all) => [...all, option]),
+        send: () => run(async () => {
+          const schema = await addDatabaseOption(databaseId, propertyId, option);
+          setData((d) => (d ? { ...d, schema } : d));
+        }),
+        revert: () => keuzes((all) => all.filter((o) => o.id !== option.id)),
       });
       return option;
     },

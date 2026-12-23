@@ -1,36 +1,105 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import { saveTitle } from "@/app/actions";
+import { useEffect, useRef, useState } from "react";
+import { revertFieldsAction, saveTitle } from "@/app/actions";
+import { opslaan } from "@/components/opslaan";
+import { rememberUndo, useUndoScope } from "@/components/UndoLayer";
 import { publishTitle, useDocumentTitle } from "@/lib/live-titles";
 import { focusEditorStart } from "@/lib/editor-focus";
+import { t } from "@/lib/teksten";
+import type { CellChange } from "@/lib/undo-model";
+import { undoStack } from "@/lib/undo-stack";
 
-/** Paginatitel die automatisch wordt opgeslagen (R29). */
-/** `autoSize`: zo breed als de titel zelf (de titelregel van een bord), met de opmaak van `className` op de buitenkant. */
+/** Wat een open titel aan zijn stap meegeeft (`live`): de teruggezette naam meteen tonen. */
+interface LiveTitel {
+  toon: (titel: string) => void;
+}
+
+/**
+ * Paginatitel die automatisch wordt opgeslagen (R29). Een keer bewerken (tot je het veld verlaat) is één stap voor
+ * Ongedaan maken; lukt opslaan niet, dan springt de titel terug met "Niet opgeslagen · Opnieuw" (F3, F6).
+ *
+ * `autoSize`: zo breed als de titel zelf (de titelregel van een bord), met de opmaak van `className` op de buitenkant.
+ */
 export function TitleEditor({ pageId, initial, editable, className = "title-input", autoSize = false }: { pageId: string; initial: string; editable: boolean; className?: string; autoSize?: boolean }) {
   const [value, setValue] = useState(initial);
-  const [status, setStatus] = useState<"" | "bezig" | "opgeslagen" | "fout">("");
-  const [, startTransition] = useTransition();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Wat er staat, wat we het laatst verstuurden en wat de server zeker heeft. */
+  const shown = useRef(initial);
   const saved = useRef(initial);
+  const confirmed = useRef(initial);
+  const typing = useRef(false);
+  /** De stap van deze keer bewerken: groeit mee tot je het veld verlaat. */
+  const session = useRef<CellChange | null>(null);
 
+  const show = (next: string) => {
+    shown.current = next;
+    setValue(next);
+    publishTitle(pageId, next);
+  };
+
+  const page = useRef(pageId);
   useEffect(() => {
-    setValue(initial);
     saved.current = initial;
+    confirmed.current = initial;
+    // Midden in het typen komt de vorige versie terug van de server: wat je nu typt, blijft staan.
+    if (typing.current && page.current === pageId) return;
+    page.current = pageId;
+    shown.current = initial;
+    setValue(initial);
   }, [pageId, initial]);
   useDocumentTitle(pageId, initial);
+  const live: LiveTitel = {
+    toon: (titel) => {
+      saved.current = confirmed.current = titel;
+      show(titel);
+    },
+  };
+  useUndoScope(`titel:${pageId}`, { live });
 
-  function save(next: string) {
-    if (next === saved.current) return;
-    setStatus("bezig");
-    startTransition(async () => {
-      try {
-        await saveTitle(pageId, next);
+  /** Eén stap per keer bewerken: de titel van vóór het typen, en wat er het laatst is opgeslagen. */
+  const remember = (before: string, after: string) => {
+    if (session.current) return void (session.current.after.title = after);
+    const change: CellChange = { rowId: pageId, before: { title: before, props: {} }, after: { title: after, props: {} } };
+    session.current = change;
+    rememberUndo({
+      label: t("ongedaanBord.naam"),
+      scope: `titel:${pageId}`,
+      cells: [change],
+      // De server vergelijkt met wat er nu staat, dus dit kan ook als je intussen op een andere pagina bent.
+      run: async (step, open) => {
+        const c = step.cells?.[0];
+        if (!c) return { restored: 0, skipped: 0 };
+        const r = await revertFieldsAction(c);
+        if (r.patch?.title !== undefined) {
+          if (open) (open as LiveTitel).toon(r.patch.title);
+          else publishTitle(c.rowId, r.patch.title);
+        }
+        return r;
+      },
+    });
+  };
+
+  function save(raw: string) {
+    const next = raw.trim();
+    if (next === saved.current.trim()) return;
+    void opslaan({
+      key: `titel:${pageId}`,
+      queue: { key: `titel:${pageId}`, label: t("opslaan.naamVan", { titel: next || t("item.naamloos") }) },
+      apply: () => {
+        remember(saved.current, next);
         saved.current = next;
-        setStatus("opgeslagen");
-      } catch {
-        setStatus("fout");
-      }
+        if (shown.current.trim() !== next) show(next);
+      },
+      send: () => saveTitle(pageId, next),
+      commit: () => void (confirmed.current = next),
+      revert: () => {
+        undoStack().forget(pageId, "title", next, confirmed.current);
+        session.current = null;
+        saved.current = confirmed.current;
+        // Typte je intussen verder, dan blijft dat staan: die versie wordt zo opnieuw bewaard.
+        if (shown.current.trim() === next) show(confirmed.current);
+      },
     });
   }
 
@@ -50,14 +119,16 @@ export function TitleEditor({ pageId, initial, editable, className = "title-inpu
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       // Een titel is één regel tekst; geplakte regeleinden worden spaties.
       const next = e.target.value.replace(/\s*[\r\n]+\s*/g, " ");
-      setValue(next);
-      publishTitle(pageId, next);
+      show(next);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => save(next), 600);
     },
+    onFocus: () => void (typing.current = true),
     onBlur: () => {
       if (timer.current) clearTimeout(timer.current);
-      save(value);
+      typing.current = false;
+      save(shown.current);
+      session.current = null;
     },
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
@@ -80,10 +151,6 @@ export function TitleEditor({ pageId, initial, editable, className = "title-inpu
           <textarea {...field} rows={1} />
         </div>
       )}
-      {/* De editor toont al "Opgeslagen"; hier alleen een melding als de titel niet is opgeslagen. */}
-      <div className="title-status" aria-live="polite">
-        {status === "fout" && "De titel is niet opgeslagen. Controleer je verbinding en probeer het opnieuw."}
-      </div>
     </div>
   );
 }
