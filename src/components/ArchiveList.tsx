@@ -255,7 +255,7 @@ export function ArchiveList({
     const targets = e.kind === "item" ? (boardInfo.get(e.boardId)?.groups ?? []) : [];
     return (
       <Fragment key={k}>
-        <tr className={"archive-row" + (nested ? " is-nested" : "") + (selected.has(k) ? " is-selected" : "")}>
+        <tr data-rij={k} className={"archive-row" + (nested ? " is-nested" : "") + (selected.has(k) ? " is-selected" : "")}>
           <td className="archive-check">
             {e.canRestore && !nested && (
               <label className="archive-check-hit">
@@ -278,7 +278,7 @@ export function ArchiveList({
               ) : (
                 <span className="archive-expand-space" aria-hidden />
               )}
-              <WorkspaceLink board={e.kind !== "item"} href={href} className="archive-item-title" title={e.title} style={e.kind === "group" ? { color: `var(--c-${e.inGroup?.color ?? "gray"}-fg)` } : undefined}>
+              <WorkspaceLink board={e.kind !== "item"} href={href} data-open="" className="archive-item-title" title={e.title} style={e.kind === "group" ? { color: `var(--c-${e.inGroup?.color ?? "gray"}-fg)` } : undefined}>
                 {e.title || t("item.naamloos")}
               </WorkspaceLink>
               {e.kind === "item" && e.count > 0 && <span className="muted small">{t("archief.subitems", { n: e.count })}</span>}

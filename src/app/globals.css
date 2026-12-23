@@ -4292,6 +4292,12 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-row:focus-visible { background: color-mix(in oklch, var(--secondary) 50%, var(--card)); }
 .mw-sub .mw-row:focus-visible { background: none; }
 .mw-row:focus-visible > .rij-acties > *, .mw-row:focus-visible > .mw-day-add { opacity: 1; }
+/* Dezelfde toetsen en dezelfde ring in Zoeken, Archief en de Prullenbak (LijstToetsen.tsx). */
+.lijst-toetsen { display: contents; }
+.lijst-toetsen [data-rij]:focus-visible { outline: 2px solid color-mix(in oklch, var(--ring) 70%, transparent); outline-offset: -2px; }
+.lijst-toetsen tr[data-rij]:focus-visible td { background: color-mix(in oklch, var(--secondary) 55%, transparent); }
+.trash-title { color: inherit; text-decoration: none; }
+.trash-title:hover { text-decoration: underline; }
 
 /* Batch 5 (docs/ux-visie.md 3.1, F5): de invoerregel met chips. De chips zweven onder de regel, zodat niets verspringt. */
 .mw-add, .mw-subadd, .tt-add, .tt-sub-add { position: relative; }

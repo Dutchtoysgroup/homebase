@@ -2181,6 +2181,7 @@ const nl = {
   "palet.soort.team": "Team",
 
   // Batch 4Q (docs/ux-visie.md 3.2): de lijsttoetsen in Mijn werk, de Inbox en Notities
+  "prullenbak.bekijk": "Bekijken zonder terug te zetten",
   "lijstToetsen.magNiet": "Je mag dit item niet aanpassen",
   "lijstToetsen.afvinken": "Afvinken",
   "lijstToetsen.afvinkenItem": "Afvinken: de status gaat naar klaar",

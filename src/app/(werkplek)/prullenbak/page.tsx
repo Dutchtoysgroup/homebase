@@ -6,6 +6,8 @@ import { RestorePageButton } from "@/components/PageUndo";
 import { t } from "@/lib/teksten";
 import { FileText, RotateCcw, Trash2, UsersRound } from "lucide-react";
 import { SubmitButton } from "@/components/SubmitButton";
+import { LijstToetsen } from "@/components/LijstToetsen";
+import { WorkspaceLink } from "@/components/Preload";
 
 export const metadata = { title: "Prullenbak" };
 
@@ -20,11 +22,12 @@ export default async function TrashPage() {
         <p className="muted">Verwijderde pagina&apos;s en teams, met wat erin stond. Na 30 dagen worden ze definitief opgeruimd.</p>
       </header>
       {items.length === 0 && spaces.length === 0 && <div className="empty-state"><Trash2 aria-hidden />De prullenbak is leeg.</div>}
+      <LijstToetsen>
       {spaces.length > 0 && <div className="tablewrap" style={{ marginBottom: 16 }}>
         <table className="list">
           <tbody>
             {spaces.map((s) => (
-              <tr key={s.id}>
+              <tr key={s.id} data-rij={s.id}>
                 <td>
                   <span className="row" style={{ gap: 10, flexWrap: "nowrap" }}>
                     {s.icon ? <span className="page-emoji" aria-hidden>{s.icon}</span> : <UsersRound className="icon" aria-hidden />}
@@ -47,8 +50,8 @@ export default async function TrashPage() {
         <table className="list">
           <tbody>
             {items.map((p) => (
-              <tr key={p.id}>
-                <td><span className="row" style={{ gap: 10, flexWrap: "nowrap" }}><FileText className="icon" aria-hidden />{p.title || "Naamloos"}</span></td>
+              <tr key={p.id} data-rij={p.id}>
+                <td><span className="row" style={{ gap: 10, flexWrap: "nowrap" }}><FileText className="icon" aria-hidden /><WorkspaceLink href={`/p/${p.id}`} data-open="" className="trash-title" title={t("prullenbak.bekijk")}>{p.title || t("item.naamloos")}</WorkspaceLink></span></td>
                 <td className="muted">{when(p.deletedAt)}</td>
                 <td style={{ textAlign: "right" }}>
                   <RestorePageButton pageId={p.id} title={p.title} open className="btn small"><RotateCcw aria-hidden /> {t("ongedaan2.pagina.terugzetten")}</RestorePageButton>
@@ -58,6 +61,7 @@ export default async function TrashPage() {
           </tbody>
         </table>
       </div>}
+      </LijstToetsen>
     </article>
   );
 }

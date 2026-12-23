@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/session";
 import { listArchive } from "@/lib/archive-list";
 import { ArchiveList } from "@/components/ArchiveList";
+import { LijstToetsen } from "@/components/LijstToetsen";
 import { t } from "@/lib/teksten";
 import { vandaag } from "@/lib/datum";
 
@@ -17,7 +18,9 @@ export default async function ArchivePage({ searchParams }: { searchParams: Prom
         <h1>{t("archief.titel")}</h1>
         <p className="muted">{t("archief.overzichtUitleg")}</p>
       </header>
-      <ArchiveList entries={entries} boards={boards} me={me} today={vandaag()} initialQuery={q} />
+      <LijstToetsen zoek=".archive-search input">
+        <ArchiveList entries={entries} boards={boards} me={me} today={vandaag()} initialQuery={q} />
+      </LijstToetsen>
     </article>
   );
 }
