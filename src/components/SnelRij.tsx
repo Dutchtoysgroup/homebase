@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Sun, Sunrise } from "lucide-react";
+import { CalendarClock, Sun, SunDim, Sunrise } from "lucide-react";
 import { t } from "@/lib/teksten";
 
 /**
@@ -9,11 +9,13 @@ import { t } from "@/lib/teksten";
  * die dag, bij een item krijg alleen jij dan een herinnering (de teamdeadline blijft bij Verzetten), en een melding gaat
  * op later. `uitleg` zegt dat erbij, voor wie aanwijst en voor een schermlezer.
  */
-export function SnelRij({ mijnDag, morgen, volgendeWeek, uitleg }: {
+export function SnelRij({ mijnDag, morgen, volgendeWeek, uitleg, laterUit = false }: {
   mijnDag: { aan?: boolean; uit?: boolean; titel?: string; run: () => void };
   morgen: () => void;
   volgendeWeek: () => void;
   uitleg?: string;
+  /** Een dag kiezen kan hier niet (je mag de to-do niet aanpassen). */
+  laterUit?: boolean;
 }) {
   const knop = (Icon: React.ElementType, label: string, run: () => void, titel?: string, extra: { disabled?: boolean; className?: string } = {}) => (
     <button type="button" role="menuitem" className={"snelrij-knop" + (extra.className ?? "")} disabled={extra.disabled} title={titel} aria-label={titel ? `${label}: ${titel}` : undefined} onClick={run}>
@@ -22,9 +24,9 @@ export function SnelRij({ mijnDag, morgen, volgendeWeek, uitleg }: {
   );
   return (
     <div className="snelrij" role="group" aria-label={t("snelrij.titel")}>
-      {knop(Sun, t("snelrij.mijnDag"), mijnDag.run, mijnDag.titel ?? (mijnDag.aan ? t("snelrij.vanMijnDag") : undefined), { disabled: mijnDag.uit, className: mijnDag.aan ? " is-aan" : "" })}
-      {knop(Sunrise, t("snelrij.morgen"), morgen, uitleg)}
-      {knop(CalendarClock, t("snelrij.volgendeWeek"), volgendeWeek, uitleg)}
+      {knop(mijnDag.aan ? SunDim : Sun, t(mijnDag.aan ? "snelrij.vanMijnDag" : "snelrij.mijnDag"), mijnDag.run, mijnDag.titel, { disabled: mijnDag.uit, className: mijnDag.aan ? " is-aan" : "" })}
+      {knop(Sunrise, t("snelrij.morgen"), morgen, uitleg, { disabled: laterUit })}
+      {knop(CalendarClock, t("snelrij.volgendeWeek"), volgendeWeek, uitleg, { disabled: laterUit })}
     </div>
   );
 }

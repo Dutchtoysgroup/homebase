@@ -1,4 +1,5 @@
 import { addDays, weekStart } from "./db-model";
+import { leesDag } from "./datum";
 import { shortDay } from "./notes-model";
 import { isTeLaat } from "./te-laat";
 import type { Task } from "./databases";
@@ -11,9 +12,9 @@ import type { Task } from "./databases";
  * - Subitems gaan voor: sta je bij een open subitem, dan zie je het subitem (met het hoofditem als context) en niet ook
  *   nog het hoofditem zelf.
  * - Standaard zie je wat binnen 14 dagen speelt of te laat is. Later en Zonder datum zijn ingeklapt.
- * - To-do's bij een item (1.50): een to-do zonder eigen datum staat onder zijn item. Staat het item zelf niet in de
- *   lijst (niet aan jou toegewezen, of weggefilterd), dan krijgt het onder Zonder datum een kopje met de to-do's eronder.
- *   Een to-do met een eigen datum staat bij die dag, met de naam van het item erbij.
+ * - To-do's bij een item (1.50): een to-do staat onder zijn item, ook met een eigen datum (die staat er dan achter),
+ *   tenzij hij daar verstopt zou raken (zie nestTodos). Staat het item zelf niet in de lijst (niet aan jou toegewezen, of
+ *   weggefilterd), dan krijgt het onder Zonder datum een kopje met de to-do's zonder datum eronder.
  * - Subtaken van een to-do (melding 41): net als in Notities staan ze onder hun hoofdtaak en niet los in de lijst, ook
  *   als de hoofdtaak al is afgevinkt. De hoofdtaak toont hoeveel er nog open staan. Alleen een subtaak met een eigen
  *   datum is een eigen regel: een deadline moet je zien.
@@ -29,7 +30,7 @@ export interface MyWorkSection {
   /** Standaard ingeklapt (Later en Zonder datum). */
   collapsed: boolean;
   items: Task[];
-  /** To-do's zonder eigen datum onder hun item, per item-id (1.50). */
+  /** To-do's onder hun item, per item-id (1.50): zonder datum, of met een datum die daar niet verstopt raakt. */
   under: Record<string, Task[]>;
   /** Items die zelf niet in de lijst staan maar waar wel to-do's onder hangen: alleen een kopje (alleen Zonder datum). */
   heads: { id: string; title: string }[];
@@ -49,6 +50,8 @@ export const MY_WORK_LABELS: Record<MyWorkKey, string> = {
   later: "Later",
   none: "Zonder datum",
 };
+/** Later en Zonder datum beginnen dicht, met een teller; de rest staat open. */
+export const startsClosed = (key: MyWorkKey) => key === "later" || key === "none";
 export const MY_WORK_ORDER: MyWorkKey[] = ["plan", "overdue", "today", "tomorrow", "week", "soon", "later", "none"];
 
 // Intl.formatRange verschilt per ICU-versie (o.a. smalle spaties). React zou bij
@@ -101,21 +104,31 @@ const staysUnderParent = (t: Task) => t.kind === "todo" && Boolean(t.parentId) &
 const listed = (tasks: Task[]) => withoutCoveredParents(tasks).filter((t) => !staysUnderParent(t));
 
 /**
- * To-do's bij een item (1.50): welke to-do's onder hun item komen te staan (geen eigen datum), en bij welk item. De rest
- * blijft gewoon een eigen regel.
+ * To-do's bij een item (1.50): welke to-do's onder hun item komen te staan, en bij welk item. De rest blijft gewoon een
+ * eigen regel.
+ *
+ * Een to-do met een eigen datum blijft ook bij zijn item staan, met die datum erachter (MW-12). Behalve als hij daar
+ * verstopt zou raken: valt zijn dag in een eerder vak dan het item, en is hij te laat of van vandaag (of staat het item in
+ * een vak dat dicht begint), dan staat hij in dat eerdere vak, met de naam van het item erbij. Hetzelfde als het item zelf
+ * niet in je lijst staat: dan is er geen regel om onder te staan, en telt zijn eigen dag.
  */
-export function nestTodos(tasks: Task[], planned: ReadonlySet<string> = new Set()): { top: Task[]; under: Map<string, Task[]>; heads: { id: string; title: string }[] } {
-  const present = new Set(tasks.filter((t) => t.kind === "item").map((t) => t.id));
+export function nestTodos(tasks: Task[], today: string, planned: ReadonlySet<string> = new Set()): { top: Task[]; under: Map<string, Task[]>; heads: { id: string; title: string }[] } {
+  const bucket = dayBucket(today);
+  const place = (t: Task): MyWorkKey => (planned.has(t.id) ? "plan" : bucket(t.day));
+  const present = new Map(tasks.filter((t) => t.kind === "item").map((t) => [t.id, place(t)]));
+  const hidden = (own: MyWorkKey, item: MyWorkKey) =>
+    MY_WORK_ORDER.indexOf(own) < MY_WORK_ORDER.indexOf(item) && (own === "overdue" || own === "today" || startsClosed(item));
   const under = new Map<string, Task[]>();
   const heads = new Map<string, string>();
   const top: Task[] = [];
   for (const t of tasks) {
+    const item = t.forItemId ? present.get(t.forItemId) : undefined;
     // Een to-do die je op Mijn dag hebt gezet, is daar een eigen regel.
-    if (t.kind !== "todo" || !t.forItemId || t.day || planned.has(t.id)) {
+    if (t.kind !== "todo" || !t.forItemId || planned.has(t.id) || (t.day && (item === undefined || hidden(place(t), item)))) {
       top.push(t);
       continue;
     }
-    if (!present.has(t.forItemId)) heads.set(t.forItemId, t.forItemTitle || "Naamloos");
+    if (item === undefined) heads.set(t.forItemId, t.forItemTitle || "Naamloos");
     const list = under.get(t.forItemId) ?? [];
     list.push(t);
     under.set(t.forItemId, list);
@@ -130,7 +143,7 @@ export function nestTodos(tasks: Task[], planned: ReadonlySet<string> = new Set(
  */
 export function myWorkSections(tasks: Task[], today: string, planIds?: string[]): MyWorkSection[] {
   const order = new Map((planIds ?? []).map((id, i) => [id, i]));
-  const { top, under, heads } = nestTodos(listed(tasks), new Set(order.keys()));
+  const { top, under, heads } = nestTodos(listed(tasks), today, new Set(order.keys()));
   const openSubtasks = new Map<string, number>();
   for (const t of tasks) if (t.kind === "todo" && t.parentId) openSubtasks.set(t.parentId, (openSubtasks.get(t.parentId) ?? 0) + 1);
   const map = new Map<MyWorkKey, Task[]>(MY_WORK_ORDER.map((k) => [k, []]));
@@ -149,8 +162,28 @@ export function myWorkSections(tasks: Task[], today: string, planIds?: string[])
     const range = key === "week"
       ? { start: addDays(today, 2), end: addDays(today, FIRST_PERIOD_END) }
       : key === "soon" ? { start: addDays(today, FIRST_PERIOD_END + 1), end: addDays(today, SECOND_PERIOD_END) } : undefined;
-    return { key, label: MY_WORK_LABELS[key], range, collapsed: key === "later" || key === "none", items, under: sectionUnder, heads: sectionHeads, subtasks, count };
+    return { key, label: MY_WORK_LABELS[key], range, collapsed: startsClosed(key), items, under: sectionUnder, heads: sectionHeads, subtasks, count };
   }).filter((s, _i, all) => s.count > 0 || (s.key === "plan" && planIds !== undefined && all.some((x) => x.count > 0)));
+}
+
+/** Alles wat in een vak staat, in de volgorde op het scherm: elk item met de to-do's eronder. */
+export function sectionTasks(s: Pick<MyWorkSection, "items" | "under" | "heads">): Task[] {
+  return [...s.items.flatMap((t) => [t, ...(s.under[t.id] ?? [])]), ...s.heads.flatMap((h) => s.under[h.id] ?? [])];
+}
+
+/** In welk vak een taak staat, ook als hij onder een item hangt (bijvoorbeeld vlak na het toevoegen). */
+export function sectionOf(id: string, tasks: Task[], today: string, planIds?: string[]): MyWorkKey | null {
+  return myWorkSections(tasks, today, planIds).find((s) => sectionTasks(s).some((t) => t.id === id))?.key ?? null;
+}
+
+/** Wat er in het vak Te laat echt te laat is: ook de to-do's onder een item, maar niet die zonder datum. */
+export function lateTasks(s: Pick<MyWorkSection, "items" | "under" | "heads">, today: string): Task[] {
+  return sectionTasks(s).filter((t) => isTeLaat(t.day, today));
+}
+
+/** Kwam dit gisteren of vandaag bij je: gemaakt, of aan jou toegewezen? */
+export function isNew(t: Pick<Task, "addedAt">, today: string): boolean {
+  return (leesDag(t.addedAt)?.day ?? "") >= addDays(today, -1);
 }
 
 /**
@@ -170,24 +203,21 @@ export function sectionPlace(section: Pick<MyWorkSection, "key" | "range">, toda
 }
 
 /**
- * De strook bovenaan: hoeveel is er te laat, hoeveel moet vandaag en hoeveel nog deze week. Eén telregel met de vakken
- * (MW-15): de strook telt wat je in het vak ziet, dus ook de to-do's onder een item in dat vak, en niet wat je op Mijn
- * dag hebt gezet (dat staat in zijn eigen vak). Zo zeggen "8 te laat" en "Te laat 8" hetzelfde.
+ * De strook bovenaan: hoeveel is er te laat, hoeveel moet vandaag en hoeveel de komende 7 dagen (Morgen en het vak
+ * erna samen, MW-16). Eén telregel met de vakken (MW-15): de strook telt wat je in het vak ziet, dus ook de to-do's
+ * onder een item in dat vak, en niet wat je op Mijn dag hebt gezet (dat staat in zijn eigen vak). Zo zeggen "8 te laat"
+ * en "Te laat 8" hetzelfde.
  */
 export function myWorkCounts(tasks: Task[], today: string, planIds?: string[]) {
-  const counts = { overdue: 0, today: 0, restOfWeek: 0, items: 0, todos: 0 };
+  const counts = { overdue: 0, today: 0, nextDays: 0, items: 0, todos: 0 };
   for (const task of listed(tasks)) {
     if (task.kind === "item") counts.items++;
     else counts.todos++;
   }
-  const sunday = addDays(weekStart(today), 6);
   for (const s of myWorkSections(tasks, today, planIds)) {
     if (s.key === "overdue") counts.overdue = s.count;
     else if (s.key === "today") counts.today = s.count;
-    else if (s.key === "tomorrow" || s.key === "week" || s.key === "soon") {
-      // Een to-do onder een item hoort bij de dag van dat item.
-      for (const t of s.items) if (t.day && t.day <= sunday) counts.restOfWeek += 1 + (s.under[t.id]?.length ?? 0);
-    }
+    else if (s.key === "tomorrow" || s.key === "week") counts.nextDays += s.count;
   }
   return counts;
 }

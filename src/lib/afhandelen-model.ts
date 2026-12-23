@@ -1,6 +1,6 @@
 import type { Task } from "./databases";
 import type { InboxRegel } from "./inbox-nul-model";
-import { myWorkSections } from "./my-work-model";
+import { lateTasks, myWorkSections } from "./my-work-model";
 
 /**
  * "Even afhandelen" op de telefoon (Labs, `mobiel-duim`; MOB-13): wat op jou wacht, als stapel met één kaart tegelijk.
@@ -26,9 +26,8 @@ export function bouwKaarten(regels: readonly InboxRegel[], taken: Task[], nu: st
   const vandaag = nu.slice(0, 10);
   const open = new Map(taken.map((t) => [t.id, t]));
   // Een herinnering in de toekomst: je zette dit al op later. Dan vragen we er nu niet nog eens om.
-  const laat = new Map(
-    (myWorkSections(taken, vandaag).find((s) => s.key === "overdue")?.items ?? []).filter((t) => !t.reminder || t.reminder <= nu).map((t) => [t.id, t]),
-  );
+  const vak = myWorkSections(taken, vandaag).find((s) => s.key === "overdue");
+  const laat = new Map((vak ? lateTasks(vak, vandaag) : []).filter((t) => !t.reminder || t.reminder <= nu).map((t) => [t.id, t]));
   const uit: Kaart[] = [];
   const taak = (t: Task, regel: InboxRegel | null) => {
     laat.delete(t.id);

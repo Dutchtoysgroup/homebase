@@ -3,13 +3,13 @@ import { AccessError, ensurePrivateSpace, upsertUserFromLogin, type CurrentUser 
 import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, itemPanel, myTasks, myWorkOverview, updateRow, type Task } from "@/lib/databases";
 import { changedList, listSnapshot } from "@/lib/list-snapshot";
 import { packList, unpackList } from "@/lib/list-transfer";
-import { dayBucket, workRangeLabel, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
+import { dayBucket, isNew, lateTasks, sectionOf, sectionTasks, workRangeLabel, myWorkCounts, myWorkSections, nestTodos, withoutCoveredParents } from "@/lib/my-work-model";
 import { addTodoForItem, completeNote, itemsForTodo, setTodoItem, todoItemLinks } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
 import { addComment, markUpdatesSeen, toggleLike } from "@/lib/comments";
 import { db } from "@/db";
-import { updateReads } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { pages, updateReads } from "@/db/schema";
+import { eq, inArray } from "drizzle-orm";
 
 const TODAY = "2026-12-03";
 const task = (over: Partial<Task>): Task => ({
@@ -105,7 +105,7 @@ describe("Mijn werk: regels (R38)", () => {
 
   it("telt te laat, vandaag, items en to-do's", () => {
     const c = myWorkCounts([task({ day: "2026-12-01" }), task({ day: TODAY, kind: "todo" }), task({ day: TODAY })], TODAY);
-    expect(c).toEqual({ overdue: 1, today: 2, restOfWeek: 0, items: 2, todos: 1 });
+    expect(c).toEqual({ overdue: 1, today: 2, nextDays: 0, items: 2, todos: 1 });
   });
 
   it("de strook telt zoals het vak (MW-15): to-do's onder een item tellen mee, Mijn dag niet", () => {
@@ -116,11 +116,28 @@ describe("Mijn werk: regels (R38)", () => {
     const underFriday = task({ id: "uf", kind: "todo", source: "notes", forItemId: "f", forItemTitle: "x" });
     const tasks = [late, under, other, friday, underFriday];
     const box = (key: string, plan?: string[]) => myWorkSections(tasks, TODAY, plan).find((s) => s.key === key)?.count ?? 0;
-    expect(myWorkCounts(tasks, TODAY)).toMatchObject({ overdue: box("overdue"), restOfWeek: 2 });
+    expect(myWorkCounts(tasks, TODAY)).toMatchObject({ overdue: box("overdue"), nextDays: 2 });
     expect(box("overdue")).toBe(3);
     // Op Mijn dag gezet: uit het vak Te laat, en dus ook uit de strook.
     expect(myWorkCounts(tasks, TODAY, ["o"]).overdue).toBe(box("overdue", ["o"]));
     expect(box("overdue", ["o"])).toBe(2);
+  });
+
+  it("de strook en de vakken bedoelen dezelfde week (MW-16): komende 7 dagen is Morgen plus het vak erna", () => {
+    // Donderdag 3 december: maandag en donderdag erna vallen na zondag, maar wel binnen zeven dagen.
+    const tasks = [task({ day: "2026-12-04" }), task({ day: "2026-12-07" }), task({ day: "2026-12-10" }), task({ day: "2026-12-11" })];
+    const sections = myWorkSections(tasks, TODAY);
+    const n = (key: string) => sections.find((s) => s.key === key)?.count ?? 0;
+    expect(myWorkCounts(tasks, TODAY).nextDays).toBe(3);
+    expect(n("tomorrow") + n("week")).toBe(3);
+  });
+
+  it("nieuw sinds gisteren: gemaakt of toegewezen op de dag van gisteren of vandaag", () => {
+    expect(isNew({ addedAt: "2026-12-02T08:00:00.000Z" }, TODAY)).toBe(true);
+    // Net voor middernacht UTC is in Nederland al de volgende dag.
+    expect(isNew({ addedAt: "2026-12-01T23:30:00.000Z" }, TODAY)).toBe(true);
+    expect(isNew({ addedAt: "2026-12-01T20:00:00.000Z" }, TODAY)).toBe(false);
+    expect(isNew({}, TODAY)).toBe(false);
   });
 });
 
@@ -140,6 +157,24 @@ describe("Mijn werk en het itempaneel op een echt bord", () => {
     subId = (await addSubitem(sam, itemId, { title: "Banner" })).id;
     const subOwner = (await getDatabase(sam, boardId)).schema.properties.find((p) => p.type === "person" && p.level === "subitem")!;
     await updateRow(sam, subId, { props: { [subOwner.id]: [sam.id] } });
+  });
+
+  it("addedAt: pas gemaakt telt, en een oud item telt vanaf het moment dat je erbij gezet werd", async () => {
+    const owner = (await getDatabase(sam, boardId)).schema.properties.find((p) => p.type === "person" && p.level !== "subitem")!;
+    const oud = new Date(Date.now() - 30 * 86_400_000);
+    const van = async (id: string) => (await myTasks(sam)).find((t) => t.id === id)?.addedAt;
+    const mij = (await createRow(sam, boardId, { title: "Oud en van mij", props: { [owner.id]: [sam.id] } })).id;
+    const later = (await createRow(sam, boardId, { title: "Oud, pas toegewezen" })).id;
+    expect(await van(mij)).toBeTruthy();
+    await db.update(pages).set({ createdAt: oud, updatedAt: oud }).where(inArray(pages.id, [mij, later]));
+    expect(await van(mij)).toBeUndefined();
+    await updateRow(sam, later, { props: { [owner.id]: [sam.id] } });
+    expect(Date.now() - Date.parse((await van(later))!)).toBeLessThan(60_000);
+    // Een andere wijziging, of een collega erbij, maakt het niet opnieuw nieuw.
+    await updateRow(sam, mij, { title: "Oud, met een andere naam" });
+    expect(await van(mij)).toBeUndefined();
+    await deleteRow(sam, mij);
+    await deleteRow(sam, later);
   });
 
   it("myTasks geeft soort, groep en hoofditem mee", async () => {
@@ -208,7 +243,34 @@ describe("To-do's bij een item: regels (1.50)", () => {
   const dated = task({ id: "b", kind: "todo", source: "notes", forItemId: "q2", forItemTitle: "Campagne Q2", day: TODAY });
   const other = task({ id: "c", kind: "todo", source: "notes", forItemId: "x", forItemTitle: "Lancering" });
 
-  it("een to-do zonder datum staat onder zijn item; met datum blijft hij een eigen regel", () => {
+  it("een to-do met een eigen datum blijft onder zijn item staan (MW-12), en telt daar mee", () => {
+    const vrijdag = { ...dated, id: "v", day: "2026-12-11" };
+    const s = myWorkSections([item, loose, vrijdag], TODAY);
+    expect(s.map((x) => [x.key, x.items.map((t) => t.id), x.count])).toEqual([["week", ["q2"], 3]]);
+    expect(sectionTasks(s[0]).map((t) => t.id)).toEqual(["q2", "a", "v"]);
+    expect(sectionOf("v", [item, loose, vrijdag], TODAY)).toBe("week");
+    // Staat het item op Mijn dag, dan staat de to-do daar ook onder.
+    expect(myWorkSections([item, vrijdag], TODAY, ["q2"]).find((x) => x.key === "plan")!.under.q2.map((t) => t.id)).toEqual(["v"]);
+  });
+
+  it("maar hij raakt nooit verstopt: te laat of vandaag, of een item in een vak dat dicht begint", () => {
+    const laat = { ...dated, id: "l", day: "2026-12-01" };
+    const key = (t: Task, i: Task) => sectionOf(t.id, [i, t], TODAY);
+    expect(key(laat, item)).toBe("overdue");
+    expect(key(dated, item)).toBe("today");
+    expect(key({ ...dated, day: "2026-12-04" }, item)).toBe("week");
+    expect(key({ ...dated, day: "2026-12-04" }, { ...item, day: null })).toBe("tomorrow");
+    expect(key({ ...dated, day: "2026-12-08" }, { ...item, day: "2027-02-01" })).toBe("week");
+    // Zelf op Mijn dag gezet: een eigen regel daar.
+    expect(sectionOf("b", [item, dated], TODAY, ["b"])).toBe("plan");
+    // Is het item zelf te laat, dan staan ze samen; te laat is alleen wat een datum heeft die voorbij is.
+    const over = { ...item, day: "2026-12-02" };
+    const s = myWorkSections([over, loose, laat, dated], TODAY).find((x) => x.key === "overdue")!;
+    expect(s.count).toBe(4);
+    expect(lateTasks(s, TODAY).map((t) => t.id)).toEqual(["q2", "l"]);
+  });
+
+  it("een to-do zonder datum staat onder zijn item; van vandaag is hij een eigen regel", () => {
     const s = myWorkSections([item, loose, dated], TODAY);
     expect(s.map((x) => x.key)).toEqual(["today", "week"]);
     expect(s[0].items.map((t) => t.id)).toEqual(["b"]);
@@ -227,7 +289,7 @@ describe("To-do's bij een item: regels (1.50)", () => {
 
   it("nestTodos laat losse taken en items gewoon staan", () => {
     const plain = task({ id: "p", kind: "todo", source: "notes" });
-    const r = nestTodos([item, plain, loose]);
+    const r = nestTodos([item, plain, loose], TODAY);
     expect(r.top.map((t) => t.id)).toEqual(["q2", "p"]);
     expect([...r.under.keys()]).toEqual(["q2"]);
     expect(r.heads).toEqual([]);

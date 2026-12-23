@@ -2781,6 +2781,10 @@ button.mw-stat:hover { color: var(--accent-foreground); text-decoration: underli
 .mw-section h2 button[aria-expanded="false"]::after { content: ""; flex: 1; height: 1px; background: var(--hairline); margin-left: 5px; }
 .mw-section h2 button:hover svg { color: var(--primary); }
 .mw-section h2 svg { width: 16px; height: 16px; }
+.mw-section h2 .mw-tab-short { display: none; }
+/* Te laat klapt nooit dicht: dezelfde kop, zonder pijltje en zonder knop. */
+.mw-section h2 .mw-kop { display: inline-flex; align-items: center; gap: 8px; padding: 6px 0; }
+.mw-overdue h2 { color: var(--c-red-fg); }
 .mw-overdue h2 button { color: var(--c-red-fg); }
 .mw-overdue h2 .muted { color: inherit; background: var(--c-red-bg); }
 .mw-today h2 button, .mw-today .mw-day { color: var(--accent-foreground); }
@@ -2891,7 +2895,9 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
   .mw-stat { font-size: 12px; }
   .mw-bar .mw-filters { flex-wrap: wrap; }
   .mw-filters button { gap: 4px; padding-inline: 0; font-size: 13px; }
-  .mw-section h2 button { min-height: 40px; }
+  .mw-section h2 :is(button, .mw-kop) { min-height: 40px; }
+  .mw-section h2 .mw-tab-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .mw-section h2 span.mw-tab-short { display: inline; }
 }
 .mw-row .tt-check.square { border-radius: 4px; }
 .mw-row .tt-check svg { opacity: 0; }
@@ -3031,6 +3037,9 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .mw-start { margin-bottom: 20px; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); box-shadow: var(--shadow-xs); outline: none; }
 .mw-start > header { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .mw-start > header h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 630; }
+.mw-start > header h2 .muted { font-weight: 500; }
+.mw-start-knoppen .btn .muted, .mw-start-knoppen .btn .alleen-muis { font-weight: 400; }
+.mw-start-knoppen .btn .alleen-muis { opacity: .75; }
 .mw-start > header h2 svg, .mw-start-small svg + svg { width: 17px; height: 17px; color: var(--c-yellow-fg); }
 .mw-start > header .icon-btn { margin-left: auto; }
 .mw-start-list { list-style: none; margin: 6px 0 0; padding: 0; }
@@ -3066,6 +3075,7 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .mw-row .mw-meta > .mw-wacht { flex: none; }
 /* Te laat: alles tegelijk, naast de kop van het vak. */
 .mw-section h2:has(.mw-late-btn) { display: flex; align-items: center; gap: 12px; }
+.mw-overdue h2:has(.mw-late-btn) { flex-wrap: wrap; row-gap: 0; }
 .mw-section h2 .mw-late-btn { display: inline-flex; align-items: center; gap: 4px; flex: none; width: auto; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--muted-foreground); cursor: pointer; }
 .mw-section h2 .mw-late-btn::after { content: none; }
 .mw-section h2 .mw-late-btn:hover { color: var(--foreground); }
@@ -4155,6 +4165,10 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-plan-empty.is-drop, .mw-section.mw-plan.is-drop .mw-list { border-color: var(--primary); background: color-mix(in oklch, var(--primary) 6%, transparent); }
 .mw-carry { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--c-yellow-bg); font-size: 13.5px; }
 .mw-carry svg { width: 16px; height: 16px; color: var(--c-yellow-fg); }
+/* Iets nieuws zonder datum: dezelfde regel, rustig. */
+.mw-nieuw { background: var(--secondary); }
+.mw-nieuw svg { width: 14px; height: 14px; color: inherit; }
+.mw-nieuw > span { margin-right: 4px; }
 @container rij (max-width: 600px) {
   .mw-row > .mw-grip, .mw-row .mw-plan-btn, .mw-row:not(.mw-head) .mw-add-todo { display: none; }
   .mw-row > .mw-day-add { opacity: 1; }

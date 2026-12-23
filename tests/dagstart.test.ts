@@ -1,3 +1,4 @@
+import { reasonText } from "@/app/(werkplek)/mijn-werk/DayStart";
 import { beforeAll, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -135,5 +136,12 @@ describe("met echte gegevens", () => {
     await setDayPlan(ik, (await myTasks(ik)).map((t) => t.id));
     expect(((await runTool(ik, "get_day_proposal", {})) as { items: unknown[] }).items).toEqual([]);
     await zetLab(baas, "dagstart", { fase: "uit", testers: [] });
+  });
+});
+
+describe("de reden op de kaart", () => {
+  it("zegt wie er wacht en sinds wanneer", () => {
+    expect(reasonText({ kind: "question", author: "Kim de Vries", at: "2026-12-18T15:02:00Z" }, "2026-12-22")).toBe("Kim wacht op antwoord (vr 18 dec 16:02)");
+    expect(reasonText({ kind: "question", author: "Kim", at: "2026-12-21T09:30:00Z" }, "2026-12-22")).toBe("Kim wacht op antwoord (gisteren 10:30)");
   });
 });
