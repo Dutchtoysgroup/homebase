@@ -56,7 +56,8 @@ export function schermActies(focus: HTMLElement | null): SchermActies {
   return { bord: bord?.bord, doel: bord?.doel ?? alle.find((x) => x.doel)?.doel ?? null };
 }
 
-export type ActieSoort = "status" | "deadline" | "persoon" | "groep" | "archief";
+export const ACTIE_SOORTEN = ["status", "deadline", "persoon", "groep", "archief"] as const;
+export type ActieSoort = (typeof ACTIE_SOORTEN)[number];
 /** Woorden waarmee je een actie begint. Het langste begin telt, zodat "naar groep" vóór "naar" gaat. */
 const WOORDEN: Record<ActieSoort, string[]> = {
   status: ["status", "zet op", "markeer als"],

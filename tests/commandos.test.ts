@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { COMMANDOS, commando, metToets, toetsVan, toonToets, voorOverzicht, zoekToets, type CommandoScope } from "@/lib/commandos";
 import { TOOLS } from "@/lib/api/tools";
+import { ACTIE_SOORTEN } from "@/lib/scherm-acties";
 import { t } from "@/lib/teksten";
 
 const scopes = (...s: CommandoScope[]) => new Set<CommandoScope>(["overal", ...s]);
@@ -15,11 +16,22 @@ describe("commandoregister (F4)", () => {
   it("M2: elke kernactie heeft een toets of een Ctrl+K-regel, en een bestaande tool", () => {
     const tools = new Set(TOOLS.map((x) => x.name));
     for (const c of COMMANDOS.filter((x) => x.kern)) {
-      expect(Boolean(c.toetsen?.length || c.palet), c.id).toBe(true);
+      expect(Boolean(c.toetsen?.length || c.palet || c.hier), c.id).toBe(true);
       if (c.tool) expect(tools.has(c.tool), `${c.id}: tool ${c.tool}`).toBe(true);
       else expect(c.tool, `${c.id} heeft geen tool (alleen navigeren mag null zijn)`).toBeNull();
     }
     for (const c of COMMANDOS) if (c.tool) expect(tools.has(c.tool), `${c.id}: tool ${c.tool}`).toBe(true);
+  });
+
+  it("M2: elke kernactie uit de visie staat in het register", () => {
+    const KERN: Record<string, string> = {
+      afvinken: "lijst.afhandelen", datum: "lijst.deadline", "datum op een bord": "item.deadline", status: "item.status", persoon: "item.persoon",
+      "nieuw item": "lijst.nieuw", archiveren: "item.archief", openen: "lijst.openen", delen: "pagina.delen", later: "lijst.later",
+      antwoorden: "lijst.antwoorden", "ga naar": "ga.mijn-werk", "ongedaan maken": "bewerk.ongedaan", vastleggen: "maak.vastleggen",
+    };
+    for (const [wat, id] of Object.entries(KERN)) expect(commando(id)?.kern, wat).toBe(true);
+    // Wat het palet bij een item zelf maakt, bestaat daar ook echt.
+    expect(COMMANDOS.filter((c) => c.hier === "item").map((c) => c.id.replace("item.", "")).sort()).toEqual([...ACTIE_SOORTEN].sort());
   });
 
   it("geeft binnen één scope geen toets aan twee commando's", () => {

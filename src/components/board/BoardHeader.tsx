@@ -137,6 +137,7 @@ export function BoardHeader({
               label={t("bordkop.delen")}
               triggerClassName="mb-share-trigger"
               width={360}
+              commando="pagina.delen"
               trigger={
                 <>
                   {sharing.count > 0 && (

@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { lijstStap } from "@/lib/raster-toetsen";
+import { useCommando } from "@/components/Toetsen";
 
 /** De regels van een keuzelijst in een venster: hier lopen ↑ en ↓ doorheen (BO-6). */
 const REGELS = '[role="option"], [role="menuitemradio"], .menu-item, .mb-label-pick > button';
@@ -31,6 +32,7 @@ export function Popover({
   onClose,
   triggerClassName = "pop-trigger",
   disabled = false,
+  commando,
 }: {
   trigger: ReactNode;
   children: ReactNode | ((close: () => void) => ReactNode);
@@ -41,6 +43,8 @@ export function Popover({
   onClose?: () => void;
   triggerClassName?: string;
   disabled?: boolean;
+  /** Een commando uit het register dat dit venster opent, zodat Ctrl+K het op dit scherm toont. */
+  commando?: string;
 }) {
   const [open, setOpen] = useState(openInitially);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -176,6 +180,15 @@ export function Popover({
       >
         {trigger}
       </button>
+      {commando && (
+        <OpentMet
+          commando={commando}
+          open={() => {
+            viaToetsen.current = true;
+            setOpen(true);
+          }}
+        />
+      )}
       {open &&
         createPortal(
           <div
@@ -204,4 +217,9 @@ export function Popover({
         )}
     </>
   );
+}
+
+function OpentMet({ commando, open }: { commando: string; open: () => void }) {
+  useCommando(commando, () => open());
+  return null;
 }

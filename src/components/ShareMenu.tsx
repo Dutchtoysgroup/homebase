@@ -83,6 +83,7 @@ export function ShareMenu({
       label={count ? t("delen.aantal", { aantal: count }) : t("delen.titel")}
       triggerClassName={className + (count ? " set" : "")}
       width={360}
+      commando="pagina.delen"
       trigger={
         <>
           <Share2 aria-hidden /> <span className="tt-reminder-label">{count ? count : t("delen.knop")}</span>

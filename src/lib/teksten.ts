@@ -2079,6 +2079,7 @@ const nl = {
   "commando.lijst.nieuw": "Nieuw in deze lijst",
   "commando.lijst.zoeken": "Zoeken of filteren in deze lijst",
   "commando.bewerk.ongedaan": "Je laatste stap terug",
+  "commando.pagina.delen": "Delen met een collega of team",
   "commando.hulp.palet": "Zoeken en doen",
   "commando.hulp.toetsen": "Sneltoetsen",
   "commando.groep.lijst": "In deze lijst",

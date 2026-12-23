@@ -43,6 +43,11 @@ export interface Commando {
   lab?: { flag: LabFlag; label: TekstKey };
   /** Alleen voor beheerders: anders staat hij niet in Ctrl+K. */
   beheer?: boolean;
+  /**
+   * Zonder vaste toets: Ctrl+K toont hem op het scherm waar hij kan. "scherm": het scherm geeft de uitvoering met
+   * useCommando. "item": het palet maakt de regel zelf, met het gekozen item erbij (src/lib/scherm-acties.ts).
+   */
+  hier?: "scherm" | "item";
   /** Kernactie uit M2: moet een toets of een Ctrl+K-regel hebben, en een tool. */
   kern?: boolean;
 }
@@ -85,6 +90,14 @@ export const COMMANDOS: readonly Commando[] = [
 
   // --- Bewerken -----------------------------------------------------------------------------------------------------
   { id: "bewerk.ongedaan", label: "commando.bewerk.ongedaan", toetsen: ["mod+z"], scopes: ["overal"], groep: "bewerk", tool: "revert_activity", kern: true },
+
+  // Op een item (BO-10): "status klaar", "toewijzen nik" en de rest uit Ctrl+K, voor het open, gekozen of aangewezen item.
+  { id: "item.status", label: "palet.actie.status", scopes: ["bord"], groep: "bewerk", hier: "item", tool: "update_row", kern: true },
+  { id: "item.deadline", label: "palet.actie.deadline", scopes: ["bord"], groep: "bewerk", hier: "item", tool: "reschedule_board_item", kern: true },
+  { id: "item.persoon", label: "palet.actie.persoon", scopes: ["bord"], groep: "bewerk", hier: "item", tool: "update_row", kern: true },
+  { id: "item.groep", label: "palet.actie.groep", scopes: ["bord"], groep: "bewerk", hier: "item", tool: "move_row" },
+  { id: "item.archief", label: "palet.actie.archief", scopes: ["bord"], groep: "bewerk", hier: "item", tool: "archive_item", kern: true },
+  { id: "pagina.delen", label: "commando.pagina.delen", scopes: ["overal"], groep: "bewerk", hier: "scherm", tool: "share_page", kern: true, synoniemen: ["delen", "share", "toegang", "uitnodigen"] },
 
   // --- Hulp ---------------------------------------------------------------------------------------------------------
   { id: "hulp.palet", label: "commando.hulp.palet", toetsen: ["mod+k"], scopes: ["overal"], groep: "hulp", tool: "search_pages" },
