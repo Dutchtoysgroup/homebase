@@ -686,10 +686,10 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
                 <Lock aria-hidden /> <span className="lbl">{t("bordkop.afgeschermd")}</span>
               </span>
             )}
-            {/* Zonder titelregel (een bord als blok op een pagina) staat Activiteit hier. */}
+            {/* Zonder titelregel (een bord als blok op een pagina) staat de geschiedenis hier. */}
             {!header && (
-              <button type="button" className="btn ghost small" onClick={() => setActivity(true)} title={t("activiteit.titel")}>
-                <History aria-hidden /> <span className="lbl">{t("activiteit.titel")}</span>
+              <button type="button" className="btn ghost small" onClick={() => setActivity(true)} title={t("activiteit.bordTitel")}>
+                <History aria-hidden /> <span className="lbl">{t("activiteit.bordTitel")}</span>
               </button>
             )}
             <button type="button" className="btn ghost small" onClick={() => setAutomations(true)} title={t("bordkop.automatiseren")}>

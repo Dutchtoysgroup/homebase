@@ -6,10 +6,11 @@ import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } 
 import { addSubitem, createDatabase, createRow, deleteRow, getDatabase, updateRow } from "@/lib/databases";
 import { archiveRow } from "@/lib/archive";
 import { saveAutomation } from "@/lib/automations";
-import { listActivity, revertActivity, revertActivityBatch, type BatchRevertResult } from "@/lib/activity";
+import { laterChange, listActivity, revertActivities, revertActivity, revertActivityBatch, type BatchRevertResult } from "@/lib/activity";
 import { checkOwnBatch, inClientBatch, withActivityBatch } from "@/lib/activity-batch";
-import { groupByBatch } from "@/lib/activity-model";
+import { groupActivity, groupByBatch } from "@/lib/activity-model";
 import { runTool } from "@/lib/api/tools";
+import { revertFields } from "@/lib/veld-terug";
 import type { DbSchema, Props } from "@/lib/db-model";
 
 /** Besluit 13: een batchkenmerk op het activiteitenlog, zodat een bulkactie ook na herladen in één stap terug kan. */
@@ -51,6 +52,27 @@ describe("batch (puur)", () => {
       [null, ["4"]], // één regel is geen groep
       [null, ["5"]],
     ]);
+  });
+});
+
+describe("Geschiedenis van een bord (puur)", () => {
+  const line = (id: string, min: number, extra: Partial<Parameters<typeof groupActivity>[0][number]> = {}) => ({
+    id, batchId: null, kind: "updated", via: null, actorId: "ann", at: new Date(Date.UTC(2026, 11, 24, 13, min)).toISOString(), canRevert: true, ...extra,
+  });
+  it("losse wijzigingen van dezelfde persoon binnen twee minuten vormen één groep", () => {
+    const g = groupActivity([line("f", 20), line("e", 11), line("d", 10), line("c", 9), line("b", 3), line("a", 2, { kind: "created", canRevert: false })]);
+    expect(g.map((x) => x.entries.map((e) => e.id).join(""))).toEqual(["f", "edc", "b", "a"]);
+    expect(g[1]!.ids).toEqual(["e", "d", "c"]);
+    expect(g[0]!.ids).toBeNull();
+  });
+  it("iets van een ander ertussen begint een nieuwe groep; een automatisering van jou niet", () => {
+    const bob = groupActivity([line("c", 10), line("x", 10, { actorId: "bob" }), line("b", 10)]);
+    expect(bob.map((x) => x.ids)).toEqual([null, null, null]);
+    const auto = groupActivity([line("c", 10), line("x", 10, { via: "Klaar opruimen" }), line("b", 10)]);
+    expect(auto.map((x) => x.entries.map((e) => e.id).join(""))).toEqual(["cb", "x"]);
+    // Een bulkactie blijft een bulkactie, met zijn eigen kenmerk.
+    const bulk = groupActivity([line("c", 10), line("x", 10, { batchId: "1" }), line("y", 10, { batchId: "1" }), line("b", 10)]);
+    expect(bulk.map((x) => [x.batchId, x.ids])).toEqual([[null, null], ["1", null], [null, null]]);
   });
 });
 
@@ -161,6 +183,66 @@ describe("batch terugdraaien", () => {
     expect(r.reverted[0]).toMatchObject({ rowId: a.id, field: "Status" });
   });
 
+  it("één losse wijziging: ook dan blijft staan wat een collega daarna wijzigde, met wie en wanneer", async () => {
+    const row = await createRow(ann, board, { title: "Los conflict", props: { [c.status]: s.start } });
+    await updateRow(ann, row.id, { props: { [c.status]: s.bezig } });
+    const [mine] = await listActivity(ann, { rowId: row.id });
+    expect(mine).toMatchObject({ mine: true, actorId: ann.id });
+    await updateRow(bob, row.id, { props: { [c.status]: s.klaar } });
+    const r = await revertActivity(ann, mine!.id);
+    expect(r).toMatchObject({ rowId: row.id, reverted: false, reason: "gewijzigd", changedBy: "Bob", revertBatchId: null });
+    expect((await rowState(row.id)).props[c.status]).toBe(s.klaar);
+    // Ook via de API.
+    expect(await runTool(ann, "revert_activity", { id: mine!.id })).toMatchObject({ reverted: false, reason: "gewijzigd" });
+    // Voor de melding na Ctrl+Z op het bord.
+    expect(await laterChange(ann, row.id, c.status, s.bezig)).toMatchObject({ by: "Bob", mine: false });
+    expect(await laterChange(ann, row.id, c.status, s.klaar)).toBeNull();
+    await expect(laterChange(await cu("Vreemde2"), row.id, c.status, s.bezig)).rejects.toThrow();
+
+    // De wijziging van Bob zelf kan wel terug, en dat is ook weer één stap terug te draaien.
+    const [bobs] = await listActivity(ann, { rowId: row.id });
+    const back = await revertActivity(ann, bobs!.id);
+    expect(back.reverted).toBe(true);
+    expect((await rowState(row.id)).props[c.status]).toBe(s.bezig);
+    await revertActivityBatch(ann, back.revertBatchId!);
+    expect((await rowState(row.id)).props[c.status]).toBe(s.klaar);
+    // Nog een keer dezelfde: stond al terug, geen fout.
+    await revertActivity(ann, bobs!.id);
+    expect(await revertActivity(ann, bobs!.id)).toMatchObject({ reverted: false, reason: "alTerug" });
+    await expect(revertActivity(lezer, bobs!.id)).rejects.toThrow(/niet aanpassen/);
+  });
+
+  it("losse wijzigingen samen terug: per veld de conflictregel, en niet verder dan wat een ander ertussen zette", async () => {
+    const a = await createRow(ann, board, { title: "Samen A", props: { [c.status]: s.start } });
+    const b = await createRow(ann, board, { title: "Samen B", props: { [c.status]: s.start } });
+    await updateRow(ann, a.id, { title: "Samen A!", props: { [c.status]: s.klaar } });
+    await updateRow(ann, b.id, { props: { [c.status]: s.klaar } });
+    await updateRow(bob, b.id, { props: { [c.status]: s.bezig } });
+    await updateRow(ann, b.id, { props: { [c.status]: s.klaar } });
+    const ids = (await listActivity(ann, { databaseId: board })).filter((e) => e.mine && e.kind === "updated" && [a.id, b.id].includes(e.rowId)).map((e) => e.id);
+    expect(ids).toHaveLength(4);
+    const r = (await runTool(ann, "revert_activity", { ids })) as Awaited<ReturnType<typeof revertActivities>>;
+    expect(r).toMatchObject({ restored: 3, skipped: 0 });
+    expect(await rowState(a.id)).toMatchObject({ title: "Samen A" });
+    expect((await rowState(a.id)).props[c.status]).toBe(s.start);
+    expect((await rowState(b.id)).props[c.status]).toBe(s.bezig);
+    await expect(revertActivities(lezer, ids)).rejects.toThrow(/niet aanpassen/);
+  });
+
+  it("een wijziging uit het itempaneel terugdraaien (zonder open bord): dezelfde conflictregel en rechten", async () => {
+    const row = await createRow(ann, board, { title: "Paneel", props: { [c.status]: s.start } });
+    await updateRow(ann, row.id, { title: "Paneel 2", props: { [c.status]: s.bezig } });
+    const change = { rowId: row.id, before: { title: "Paneel", props: { [c.status]: s.start } }, after: { title: "Paneel 2", props: { [c.status]: s.bezig } } };
+    await expect(revertFields(lezer, change)).rejects.toThrow();
+    await updateRow(bob, row.id, { props: { [c.status]: s.klaar } });
+    expect(await revertFields(ann, change)).toMatchObject({ restored: 1, skipped: 1, patch: { title: "Paneel" }, conflicts: [{ property: c.status, left: s.bezig }] });
+    expect(await rowState(row.id)).toMatchObject({ title: "Paneel" });
+    expect((await rowState(row.id)).props[c.status]).toBe(s.klaar);
+    // De titel van een bord of pagina ook.
+    expect(await revertFields(ann, { rowId: board, before: { title: "Eerst", props: {} }, after: { title: "Bulkbord", props: {} } })).toMatchObject({ restored: 1, patch: { title: "Eerst" } });
+    expect((await rowState(board)).title).toBe("Eerst");
+  });
+
   it("rechten: wie het bord alleen mag lezen (of niet ziet), draait geen batch terug", async () => {
     const row = await createRow(ann, board, { title: "Rechten", props: { [c.status]: s.start } });
     const batchId = crypto.randomUUID();
@@ -202,11 +284,11 @@ describe("batch via de API", () => {
     await updateRow(bob, row.id, { props: { [c.status]: s.klaar } });
     const [change] = await listActivity(ann, { rowId: row.id });
     expect(change!.batchId).toBeNull();
-    expect(await runTool(ann, "revert_activity", { id: change!.id })).toEqual({ rowId: row.id });
+    expect(await runTool(ann, "revert_activity", { id: change!.id })).toMatchObject({ rowId: row.id, reverted: true });
     expect((await rowState(row.id)).props[c.status]).toBe(s.start);
     await expect(runTool(ann, "revert_activity", {})).rejects.toThrow(/batchId/);
     await expect(runTool(ann, "revert_activity", { id: change!.id, batchId: crypto.randomUUID() })).rejects.toThrow(/niet allebei/);
-    // revertActivity zelf is ongewijzigd.
+    // Iets anders dan een gewijzigde kolom kan niet los terug.
     await expect(revertActivity(ann, (await listActivity(ann, { rowId: row.id })).at(-1)!.id)).rejects.toThrow(/gewijzigde kolom/);
   });
 });

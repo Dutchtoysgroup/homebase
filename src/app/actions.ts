@@ -11,6 +11,8 @@ import { MAX_TASK_CHIPS } from "@/lib/task-chip-model";
 import { MAX_DASHBOARD_BOARDS } from "@/lib/dashboard-model";
 import { changedList, listSnapshot } from "@/lib/list-snapshot";
 import { COLORS } from "@/lib/db-model";
+import type { PropValue } from "@/lib/db-model";
+import type { CellChange } from "@/lib/undo-model";
 import type { Opdracht } from "@/lib/invoer-tekst";
 import { personalDatabases, type PersonalDatabases } from "@/lib/personal";
 import { users } from "@/db/schema";
@@ -74,6 +76,17 @@ export async function saveTitle(pageId: string, title: string) {
   const user = await requireUser();
   await access.renamePage(user, id.parse(pageId), z.string().max(300).parse(title));
   revalidatePath("/", "layout");
+}
+
+const cellValues = z.object({ title: z.string().max(300).optional(), props: z.record(z.string(), z.unknown()) });
+
+/** Een wijziging uit het itempaneel of aan een titel terugdraaien; wat een ander intussen wijzigde, blijft staan. */
+export async function revertFieldsAction(change: CellChange) {
+  const user = await requireUser();
+  const c = z.object({ rowId: id, before: cellValues, after: cellValues }).parse(change) as CellChange;
+  const r = await (await import("@/lib/veld-terug")).revertFields(user, c);
+  if (r.patch?.title !== undefined) revalidatePath("/", "layout");
+  return r;
 }
 
 export async function savePageIcon(pageId: string, icon: string | null) {
@@ -2042,6 +2055,20 @@ export async function recentBoardUpdatesAction(boardIds: string[], limit?: numbe
 export async function revertActivityAction(activityId: string) {
   const user = await requireUser();
   return commentAction(async () => (await import("@/lib/activity")).revertActivity(user, id.parse(activityId)));
+}
+
+/** Een paar losse wijzigingen (kort na elkaar) samen terugzetten, met per veld de conflictregel. */
+export async function revertActivitiesAction(ids: string[]) {
+  const user = await requireUser();
+  return commentAction(async () => (await import("@/lib/activity")).revertActivities(user, z.array(id).min(1).max(200).parse(ids)));
+}
+
+/** Wie wijzigde dit veld nadat jij er `left` in zette? Voor de melding na Ctrl+Z; null als dat niet bekend is. */
+export async function laterChangeAction(rowId: string, property: string, left: unknown) {
+  const user = await requireUser();
+  return (await import("@/lib/activity"))
+    .laterChange(user, id.parse(rowId), z.string().max(80).parse(property), (left ?? null) as PropValue | null)
+    .catch(() => null);
 }
 
 /**

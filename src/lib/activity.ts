@@ -1,12 +1,12 @@
 import "server-only";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { itemActivity, pages, users } from "@/db/schema";
 import { AccessError, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { canSeeRow } from "./board-model";
-import { firstOfType, isComputed, isFinishedGroup, schemaForLevel, statusGroupOf, type Property, type Props } from "./db-model";
+import { firstOfType, isComputed, isFinishedGroup, schemaForLevel, statusGroupOf, type Property, type PropValue, type Props } from "./db-model";
 import type { StatusChange } from "./chart-model";
 import { COALESCE_MS, activitySentence, activityValue, fieldName, sameValue, type ActivityChange, type ActivityKind } from "./activity-model";
 import { t } from "./teksten";
@@ -105,6 +105,12 @@ export interface ActivityEntry {
   batchId: string | null;
   /** Kun je de hele bulkactie in één keer terugdraaien (revert_activity met batchId)? Per item kijkt de server nog. */
   canRevertBatch: boolean;
+  /** Hoeveel wijzigingen de hele bulkactie heeft, ook wat niet op deze pagina staat. */
+  batchSize?: number;
+  /** Deed jij dit zelf? */
+  mine: boolean;
+  /** Wie het deed, om wijzigingen van dezelfde persoon kort na elkaar samen te tonen. Leeg: onbekend. */
+  actorId: string | null;
 }
 
 async function names(ids: string[]): Promise<Record<string, string>> {
@@ -151,6 +157,14 @@ export async function listActivity(user: CurrentUser, by: { rowId?: string; data
   const mentioned = peopleIn(visible.flatMap(({ a }) => a.property && personFields.has(a.property) ? [a] : []));
   const people = await names([...new Set([...authors, ...mentioned])]);
   const editable = can.edit(level);
+  // Hoe groot elke bulkactie is, ook als hij niet op één pagina past. Met afgeschermde kolommen of groepen niet: dan
+  // zou het aantal verraden wat je niet mag zien.
+  const batchIds = [...new Set(visible.flatMap(({ a }) => (a.batchId ? [a.batchId] : [])))];
+  const sizes = new Map(
+    batchIds.length && !checkGroups && !perms.hiddenColumns.size
+      ? (await db.select({ id: itemActivity.batchId, n: count() }).from(itemActivity).where(inArray(itemActivity.batchId, batchIds)).groupBy(itemActivity.batchId)).map((r) => [r.id, r.n])
+      : [],
+  );
   return visible.map(({ a, title, deletedAt }) => {
     const kind = a.kind as ActivityKind;
     const field = fieldName(schema, a.property);
@@ -175,6 +189,9 @@ export async function listActivity(user: CurrentUser, by: { rowId?: string; data
       canRevert,
       batchId: a.batchId ?? null,
       canRevertBatch: Boolean(a.batchId) && editable,
+      ...(a.batchId && sizes.has(a.batchId) ? { batchSize: sizes.get(a.batchId) } : {}),
+      mine: a.actorId === user.id,
+      actorId: a.actorId,
     };
   });
 }
@@ -187,18 +204,78 @@ function peopleIn(list: { before: unknown; after: unknown }[]): string[] {
   return out;
 }
 
-/** Een gewijzigd veld terugzetten naar de waarde van vóór die wijziging. Met dezelfde rechten als zelf aanpassen. */
-export async function revertActivity(user: CurrentUser, activityId: string) {
+/** Wat er bij één losse wijziging gebeurde (revertActivity). */
+export interface RevertResult {
+  rowId: string;
+  /** Terug? Zo niet, dan staat in `reason` waarom: intussen weer gewijzigd, of het stond al terug. */
+  reverted: boolean;
+  reason?: BatchRevertReason;
+  changedBy?: string;
+  changedAt?: string;
+  sentence: string;
+  /** Het kenmerk van het terugzetten zelf, om dat weer terug te draaien. Leeg als er niets veranderde. */
+  revertBatchId: string | null;
+}
+
+/**
+ * Een gewijzigd veld terugzetten naar de waarde van vóór die wijziging. Met dezelfde rechten als zelf aanpassen, en
+ * met dezelfde conflictregel als een bulkactie: wat een collega intussen weer wijzigde, blijft staan.
+ */
+export async function revertActivity(user: CurrentUser, activityId: string): Promise<RevertResult> {
   const [a] = await db.select().from(itemActivity).where(eq(itemActivity.id, activityId));
   if (!a) throw new AccessError("Deze wijziging bestaat niet (meer).");
   if (a.kind !== "updated" || !a.property) throw new AccessError(t("activiteit.kanNiet"));
   const [row] = await db.select({ id: pages.id }).from(pages).where(and(eq(pages.id, a.rowId), isNull(pages.deletedAt)));
   if (!row) throw new AccessError("Dit item staat in de prullenbak. Zet het eerst terug.");
-  const { updateRow } = await import("./databases");
-  const before = (a.before ?? null) as Props[string] | null;
-  if (a.property === "title") await updateRow(user, a.rowId, { title: typeof before === "string" ? before : "" }, { via: "terugzetten" });
-  else await updateRow(user, a.rowId, { props: { [a.property]: before } }, { via: "terugzetten" });
-  return { rowId: a.rowId };
+  const r = await revertEntries(user, [a], { geenRecht: t("activiteit.geenRecht") });
+  const line = r.reverted[0] ?? r.notReverted[0]!;
+  if (line.reason === "geenRecht" || line.reason === "kanNiet" || line.reason === "weg") throw new AccessError(line.sentence);
+  return {
+    rowId: a.rowId,
+    reverted: r.restored > 0,
+    ...(line.reason ? { reason: line.reason } : {}),
+    ...(line.changedBy ? { changedBy: line.changedBy, changedAt: line.changedAt } : {}),
+    sentence: line.sentence,
+    revertBatchId: r.revertBatchId,
+  };
+}
+
+/** Zoveel losse wijzigingen draai je hoogstens in één keer terug. */
+export const MAX_REVERT = 200;
+
+/**
+ * Een paar losse wijzigingen samen terugzetten (kort na elkaar gedaan, in de Geschiedenis van een bord als één groep).
+ * Per veld geldt de conflictregel; zat er een wijziging van iemand anders tussen, dan gaat het veld niet verder terug
+ * dan wat die ander achterliet.
+ */
+export async function revertActivities(user: CurrentUser, ids: string[]): Promise<Omit<BatchRevertResult, "batchId">> {
+  const unique = [...new Set(ids)].slice(0, MAX_REVERT);
+  const entries = unique.length ? await db.select().from(itemActivity).where(inArray(itemActivity.id, unique)).orderBy(asc(itemActivity.at)) : [];
+  if (!entries.length) throw new AccessError("Deze wijziging bestaat niet (meer).");
+  if (entries.some((e) => e.kind !== "updated" || !e.property)) throw new AccessError(t("activiteit.kanNiet"));
+  return revertEntries(user, entries, { geenRecht: t("activiteit.geenRecht"), chain: true });
+}
+
+/**
+ * Wie wijzigde dit veld nadat jij er `left` in zette (voor de melding na Ctrl+Z: "Kim wijzigde dit om 14:10")? Null als
+ * dat niet bekend is, of als je het veld niet mag zien.
+ */
+export async function laterChange(user: CurrentUser, rowId: string, property: string, left: PropValue | null): Promise<{ by: string; at: string; mine: boolean } | null> {
+  const { databaseScope } = await import("./databases");
+  const { schema, perms } = await databaseScope(user, { rowId });
+  if (property !== "title" && perms.hiddenColumns.has(property)) return null;
+  const [row] = await db.select({ props: pages.props }).from(pages).where(eq(pages.id, rowId));
+  if (!row || !canSeeRow(schema, perms, (row.props as Props | null) ?? {})) return null;
+  const [last] = await db
+    .select({ actorId: itemActivity.actorId, at: itemActivity.at, after: itemActivity.after })
+    .from(itemActivity)
+    .where(and(eq(itemActivity.rowId, rowId), eq(itemActivity.kind, "updated"), eq(itemActivity.property, property)))
+    .orderBy(desc(itemActivity.at))
+    .limit(1);
+  // De laatste regel is nog wat jij achterliet: dan weten we niet wie er daarna iets anders in zette.
+  if (!last || sameValue(last.after as Props[string], left)) return null;
+  const name = last.actorId ? (await names([last.actorId]))[last.actorId] : undefined;
+  return { by: name || t("activiteit.iemand"), at: last.at.toISOString(), mine: last.actorId === user.id };
 }
 
 /** Waarom een regel van een bulkactie niet terugging. */
@@ -246,12 +323,25 @@ const shortWhen = (at: Date) => at.toLocaleString("nl-NL", { day: "numeric", mon
 export async function revertActivityBatch(user: CurrentUser, batchId: string): Promise<BatchRevertResult> {
   const entries = await db.select().from(itemActivity).where(eq(itemActivity.batchId, batchId)).orderBy(asc(itemActivity.at));
   if (!entries.length) throw new AccessError(t("activiteit.batch.bestaatNiet"));
+  return { batchId, ...(await revertEntries(user, entries, { geenRecht: t("activiteit.batch.geenRecht") })) };
+}
+
+/**
+ * Regels uit het log samen terugdraaien (oudste eerst), met de rechten van `user` en de conflictregel. `chain`: losse
+ * wijzigingen, waar iets van een ander tussen kan zitten.
+ */
+async function revertEntries(
+  user: CurrentUser,
+  entries: (typeof itemActivity.$inferSelect)[],
+  opts: { geenRecht: string; chain?: boolean },
+): Promise<Omit<BatchRevertResult, "batchId">> {
+  const ids = entries.map((e) => e.id);
   const { databaseScope, updateRow, deleteRow, restoreRow } = await import("./databases");
   const { unarchiveRow, markArchived } = await import("./archive");
   const scopes = new Map<string, Awaited<ReturnType<typeof databaseScope>>>();
   for (const databaseId of new Set(entries.map((e) => e.databaseId))) {
     const scope = await databaseScope(user, databaseId);
-    if (!can.edit(scope.level)) throw new AccessError(t("activiteit.batch.geenRecht"));
+    if (!can.edit(scope.level)) throw new AccessError(opts.geenRecht);
     scopes.set(databaseId, scope);
   }
 
@@ -270,6 +360,8 @@ export async function revertActivityBatch(user: CurrentUser, batchId: string): P
     }
     if (!e.property) continue;
     const f = plan.fields.get(e.property);
+    // Zat er iets van een ander tussen, dan gaat het veld terug naar wat die ander achterliet, niet verder.
+    if (f && opts.chain && !sameValue(f.after, (e.before ?? null) as Props[string] | null)) f.before = (e.before ?? null) as Props[string] | null;
     if (f) Object.assign(f, { after: e.after, at: e.at });
     else plan.fields.set(e.property, { property: e.property, before: (e.before ?? null) as Props[string] | null, after: (e.after ?? null) as Props[string] | null, at: e.at });
   }
@@ -280,8 +372,8 @@ export async function revertActivityBatch(user: CurrentUser, batchId: string): P
   );
   const people = await names(peopleIn(entries));
 
-  /** De laatste wijziging aan dit veld ná de bulkactie, buiten de bulkactie: wie zette er iets anders in? */
-  const laterChange = async (rowId: string, property: string, since: Date) => {
+  /** De laatste wijziging aan dit veld hierna, buiten deze regels: wie zette er iets anders in? */
+  const changedAfter = async (rowId: string, property: string, since: Date) => {
     const [later] = await db
       .select({ actorId: itemActivity.actorId, at: itemActivity.at })
       .from(itemActivity)
@@ -291,7 +383,7 @@ export async function revertActivityBatch(user: CurrentUser, batchId: string): P
           eq(itemActivity.kind, "updated"),
           eq(itemActivity.property, property),
           gt(itemActivity.at, since),
-          or(isNull(itemActivity.batchId), ne(itemActivity.batchId, batchId)),
+          notInArray(itemActivity.id, ids),
         ),
       )
       .orderBy(desc(itemActivity.at))
@@ -379,7 +471,7 @@ export async function revertActivityBatch(user: CurrentUser, batchId: string): P
             notReverted.push(line("updated", field, { reason: "alTerug", sentence: t("activiteit.batch.alTerug") }));
             continue;
           }
-          const later = await laterChange(rowId, f.property, f.at);
+          const later = await changedAfter(rowId, f.property, f.at);
           notReverted.push(
             line("updated", field, {
               reason: "gewijzigd",
@@ -416,7 +508,6 @@ export async function revertActivityBatch(user: CurrentUser, batchId: string): P
   });
 
   return {
-    batchId,
     revertBatchId: touched ? revertBatchId : null,
     restored: reverted.length,
     skipped: notReverted.filter((l) => l.reason !== "alTerug").length,

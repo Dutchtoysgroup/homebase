@@ -3307,6 +3307,7 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
 .activity-list li.activity-batch { display: block; }
 .activity-batch-head { display: grid; grid-template-columns: 1fr auto auto; align-items: start; gap: 4px 10px; }
 .activity-batch-head .activity-text { font-weight: 600; }
+.activity-group-undo { margin: 2px 0 0 -8px; }
 .activity-batch-list { margin: 4px 0 0; padding-left: 12px; border-left: 2px solid var(--hairline); }
 .activity-batch-list li:last-child { padding-bottom: 0; }
 .activity-dialog { width: min(640px, calc(100vw - 24px)); }

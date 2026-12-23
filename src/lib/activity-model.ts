@@ -85,6 +85,48 @@ export function newBatchId(): string | null {
   return typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : null;
 }
 
+/** Zo kort na elkaar horen losse wijzigingen van dezelfde persoon bij elkaar in de Geschiedenis van een bord. */
+export const SAMEN_MS = 2 * 60_000;
+
+/** Eén regel of groep in de Geschiedenis van een bord. */
+export interface ActivityGroup<T> {
+  /** Een bulkactie: in één keer terug met dit kenmerk. */
+  batchId: string | null;
+  /** Losse wijzigingen kort na elkaar: samen terug met deze id's (per stuk met de conflictregel). */
+  ids: string[] | null;
+  entries: T[];
+}
+
+/**
+ * De Geschiedenis van een bord (nieuwste eerst): bulkacties samen (`groupByBatch`), en losse wijzigingen van dezelfde
+ * persoon binnen twee minuten na elkaar ook. Alleen wat je per stuk mag terugzetten. Deed iemand anders er iets
+ * tussen, dan begint een nieuwe groep; wat een automatisering erbij deed, staat er los onder.
+ */
+export function groupActivity<T extends { id: string; batchId: string | null; kind: string; via: string | null; actorId: string | null; at: string; canRevert: boolean }>(entries: readonly T[]): ActivityGroup<T>[] {
+  const out: ActivityGroup<T>[] = [];
+  let open: ActivityGroup<T> | null = null;
+  for (const g of groupByBatch(entries)) {
+    const e = g.entries[0]!;
+    if (g.batchId) {
+      open = null;
+      out.push({ ...g, ids: null });
+      continue;
+    }
+    const last: T | undefined = open?.entries.at(-1);
+    const loose = e.kind === "updated" && e.canRevert && !e.via && Boolean(e.actorId);
+    if (loose && open && last && last.actorId === e.actorId && Date.parse(last.at) - Date.parse(e.at) <= SAMEN_MS) {
+      open.entries.push(e);
+      continue;
+    }
+    const fresh: ActivityGroup<T> = { batchId: null, ids: null, entries: [e] };
+    out.push(fresh);
+    if (loose) open = fresh;
+    else if (!(e.via && last && last.actorId === e.actorId)) open = null;
+  }
+  for (const g of out) if (!g.batchId && g.entries.length > 1) g.ids = g.entries.map((e) => e.id);
+  return out;
+}
+
 /**
  * Regels van het log samen tonen: alle regels met hetzelfde batch-id (minstens twee) worden één groep, op de plek van
  * de nieuwste. Wat ertussen gebeurde (een automatisering die op de bulkactie reageerde, een collega) staat er los

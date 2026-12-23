@@ -26,7 +26,7 @@ import { rememberBoard } from "@/lib/recent-boards";
 
 /**
  * De titelregel van een bord, zoals in Monday: de naam met een pijltje (wie de eigenaar is), een ster voor favoriet,
- * en rechts Activiteit, wie er toegang heeft met Delen, en ⋯ voor wat je zelden nodig hebt (dupliceren, meldingen,
+ * en rechts Geschiedenis van dit bord, wie er toegang heeft met Delen, en ⋯ voor wat je zelden nodig hebt (dupliceren, meldingen,
  * verplaatsen, archiveren, API, prullenbak). Een gearchiveerd of stil bord krijgt er een balk boven (R40).
  */
 
@@ -123,8 +123,8 @@ export function BoardHeader({
         </div>
 
         <div className="mb-head-actions">
-          <button type="button" className="btn ghost small" onClick={onActivity} title={t("activiteit.titel")}>
-            <History aria-hidden /> <span className="lbl">{t("activiteit.titel")}</span>
+          <button type="button" className="btn ghost small" onClick={onActivity} title={t("activiteit.bordTitel")}>
+            <History aria-hidden /> <span className="lbl">{t("activiteit.bordTitel")}</span>
           </button>
           {onArchive && (
             <button type="button" className="btn ghost small" onClick={onArchive} title={t("archief.knopUitleg")}>
