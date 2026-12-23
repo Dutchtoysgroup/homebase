@@ -18,7 +18,7 @@ import { captureAction, undoCaptureAction } from "./actions";
 const inVenster = () => new URLSearchParams(location.search).get("venster") === "1";
 
 /** `item`: het item dat open stond (BO-10), dan staat "Bij een item" al klaar. `terug`: waar Annuleren heen gaat. */
-export function Capture({ item: start, terug, eenRegel = false }: { item?: { id: string; title: string }; terug?: string; /** Labs-flag een-regel: # voor een bord en @ voor een collega. */ eenRegel?: boolean } = {}) {
+export function Capture({ item: start, terug, eenRegel = false }: { item?: { id: string; title: string }; terug?: string; /** Labs-flag een-regel: # voor een bord en @ voor een collega. */ eenRegel?: boolean; /** Tekst om mee te beginnen: gedeeld vanuit een ander programma, of al getypt bij "+" op de telefoon. */ tekst?: string } = {}) {
   const [target, setTarget] = useState<"note" | "todo" | "item">(start ? "item" : "note");
   const [item, setItem] = useState<{ id: string; title: string } | undefined>(start);
   const [text, setText] = useState("");
