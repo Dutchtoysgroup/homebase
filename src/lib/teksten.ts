@@ -2304,6 +2304,7 @@ const nl = {
   "palet.actie.terug": "{wat} teruggezet",
   "palet.actie.voorItems": "{actie} (voor {n} items)",
   "palet.actie.gekozen": "{n} gekozen items",
+  "palet.actie.ditItem": "Dit item",
   "palet.actie.zoek": "Typ om te kiezen, of een dag",
   "palet.actie.uitleg": "Enter voert het uit. Backspace in een leeg veld gaat terug.",
   "palet.actie.geenKeuze": "Geen keuze die hierbij past.",

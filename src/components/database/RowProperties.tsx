@@ -176,7 +176,7 @@ export function RowProperties({
     };
     return {
       doel: {
-        titel: null,
+        titel: t("palet.actie.ditItem"),
         n: 1,
         ...(status ? { status: { keuzes: (status.options ?? []).map((o) => ({ id: o.id, naam: o.name, kleur: o.color })), zet: (id: string | null) => zet(status, id, status.options?.find((o) => o.id === id)?.name ?? "") } } : {}),
         ...(dag ? { deadline: { zet: (d: string | null, tekst: string) => {

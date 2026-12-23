@@ -4,6 +4,9 @@ Stand: 19 december 2026, Homebase 1.67.1. **Goedgekeurd door de eigenaar op 19 d
 uit hoofdstuk 6**, plus de spelregel "De muis verliest nooit iets" (1.4). Alles wat een besluit van de eigenaar
 vroeg, staat genummerd in hoofdstuk 6 en wordt in de tekst aangeduid als **[besluit n]**.
 
+**Uitgevoerd op 23 december 2026 (versie 1.76.0).** Wat er is, wat niet en de metingen M1 tot en met M7 staan in
+[ux-oplevering/batch-10.md](ux-oplevering/batch-10.md). De proeven met collega's uit hoofdstuk 7 moeten nog.
+
 Verwijzingen: bevindingen uit de audit als MW-1, IB-3, BO-2 enzovoort ([ux-audit.md](ux-audit.md)); het onderzoek
 als "onderzoek H3 idee 2" (hoofdstuk 3, idee 2) en "kernles 5" ([ux-onderzoek.md](ux-onderzoek.md)).
 

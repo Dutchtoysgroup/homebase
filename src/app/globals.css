@@ -2960,12 +2960,12 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
   .mw-section h2 button.mw-late-btn[aria-expanded]::after { background: none; margin: 0; flex: none; }
   .mw-start-knoppen { row-gap: 18px; }
 }
-/* Vandaag eerst (MOB-4, MW-13): onder elkaar staan Mijn dag en Vandaag bovenaan, dan de updates, dan de rest. */
+/* Vandaag eerst (MOB-4, MW-13): onder elkaar staan Mijn dag, Vandaag en Te laat bovenaan, dan de updates, dan de rest. */
 @container work (max-width: 880px) {
   .mw-layout:has(.mw-section) { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
   .mw-layout:has(.mw-section) > .mw-main-col, .mw-layout:has(.mw-section) > .mw-side { display: contents; }
   .mw-layout > .mw-main-col > .mw-section { order: 3; }
-  .mw-layout > .mw-main-col > :is(.mw-plan, .mw-today) { order: 1; }
+  .mw-layout > .mw-main-col > :is(.mw-plan, .mw-today, .mw-overdue) { order: 1; }
   .mw-layout > .mw-side > .widget { order: 4; padding: 18px; background: var(--card); border: 1px solid var(--hairline); border-radius: 14px; margin-top: 16px; }
   .mw-layout > .mw-side > .widget:first-child { order: 2; margin: 0 0 26px; }
 }
