@@ -11,6 +11,7 @@ import { newDatabase, newPageFromTemplate } from "@/app/actions";
 import { RestorePageButton } from "@/components/PageUndo";
 import { Subpaginas } from "@/components/Subpaginas";
 import { PaginaMenu } from "@/components/PaginaMenu";
+import { ShareMenu } from "@/components/ShareMenu";
 import { t } from "@/lib/teksten";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView, LazyRowProperties as RowProperties } from "@/components/database/Lazy";
 import { packBoard, packRelated } from "@/lib/board-transfer";
@@ -160,7 +161,8 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         {!isDatabase && <VersionHistory key={`h-${page.id}`} pageId={page.id} />}
         <ExportMenu key={`e-${page.id}`} pageId={page.id} hasChildren={children.length > 0} isDatabase={isDatabase} />
         {!page.deletedAt && !isBoard && <FavoriteButton key={`f-${page.id}`} pageId={page.id} initial={!!fav} />}
-        {/* Een bord heeft dit menu in zijn eigen titelregel. */}
+        {/* Op een telefoon staat delen in het menu ernaast. Een bord heeft beide in zijn eigen titelregel. */}
+        {!page.deletedAt && !isBoard && manageable && <ShareMenu key={`s-${page.id}`} pageId={page.id} initialCount={share?.count ?? 0} className="btn ghost pagina-delen" />}
         {!page.deletedAt && !isBoard && (
           <PaginaMenu
             key={`m-${page.id}`}

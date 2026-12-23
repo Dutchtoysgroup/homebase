@@ -675,7 +675,7 @@ function DateCell({ property, value, onChange, people, fit }: CellProps) {
     <Popover
       label={t("veld.kiezen", { naam: property.name })}
       triggerClassName="cell-button"
-      width={296}
+      width={312}
       trigger={
         <>
           <ValueDisplay property={property} value={value} people={people} fit={fit} />

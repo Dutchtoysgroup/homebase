@@ -97,6 +97,8 @@ export const COMMANDOS: readonly Commando[] = [
   { id: "item.persoon", label: "palet.actie.persoon", scopes: ["bord"], groep: "bewerk", hier: "item", tool: "update_row", kern: true },
   { id: "item.groep", label: "palet.actie.groep", scopes: ["bord"], groep: "bewerk", hier: "item", tool: "move_row" },
   { id: "item.archief", label: "palet.actie.archief", scopes: ["bord"], groep: "bewerk", hier: "item", tool: "archive_item", kern: true },
+  { id: "pagina.todo", label: "actie2.maak", toetsen: ["mod+enter"], scopes: ["pagina"], groep: "bewerk", zelf: true, tool: "create_action_item" },
+  { id: "pagina.todoPlek", label: "commando.pagina.todoPlek", toetsen: ["tab"], scopes: ["pagina"], groep: "bewerk", zelf: true, tool: null },
   { id: "pagina.delen", label: "commando.pagina.delen", scopes: ["overal"], groep: "bewerk", hier: "scherm", tool: "share_page", kern: true, synoniemen: ["delen", "share", "toegang", "uitnodigen"] },
 
   // --- Hulp ---------------------------------------------------------------------------------------------------------

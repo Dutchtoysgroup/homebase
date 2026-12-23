@@ -78,7 +78,7 @@ export function ShareMenu({
         </>
       }
     >
-      <SharePanel key={pageId} pageId={pageId} onCount={setCount} onChange={onChange} intro={t("delen.uitleg")} notitie={notitie} />
+      <SharePanel key={pageId} pageId={pageId} onCount={setCount} onChange={onChange} intro={notitie ? t("delen.uitleg") : undefined} notitie={notitie} />
     </Popover>
   );
 }

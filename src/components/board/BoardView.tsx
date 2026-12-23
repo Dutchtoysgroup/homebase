@@ -741,7 +741,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
             {/* Zonder titelregel (een bord als blok op een pagina) staat de geschiedenis hier. */}
             {!header && (
               <button type="button" className="btn ghost small" onClick={() => setActivity(true)} title={t("activiteit.bordTitel")}>
-                <History aria-hidden /> <span className="lbl">{t("activiteit.bordTitel")}</span>
+                <History aria-hidden /> <span className="lbl">{t("activiteit.bordKort")}</span>
               </button>
             )}
             <button type="button" className="btn ghost small" onClick={() => setAutomations(true)} title={t("bordkop.automatiseren")}>

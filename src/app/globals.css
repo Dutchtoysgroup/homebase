@@ -895,8 +895,8 @@ tr:hover .title-cell .rename, .title-cell .rename:focus-visible { opacity: 1; }
 }
 .date-toggle:hover { background: var(--secondary); }
 .date-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--hairline); }
-.date-actions .btn.small { padding: 0 8px; }
-.date-snel { display: flex; flex-wrap: wrap; gap: 2px; }
+.date-actions .btn.small { padding: 0 6px; }
+.date-snel { display: flex; gap: 2px; margin-left: -2px; white-space: nowrap; }
 .date-actions .btn.ghost.danger:hover { background: var(--destructive-soft); color: var(--destructive); }
 
 /* Bord */
@@ -1865,7 +1865,8 @@ a.menu-item { text-decoration: none; }
 .page:has(.bn-editor):not(:has([data-is-only-empty-block])) .page-add { display: none; }
 
 /* Smalle vensters: knoppen in de bovenbalk alleen als icoon. */
-@media (max-width: 1100px) { .topbar .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (max-width: 760px) { .topbar .pagina-delen { display: none; } }
+@media (max-width: 1100px) { .topbar :is(.btn-label, .pagina-delen .tt-reminder-label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 .tpl-row { display: flex; align-items: center; gap: 2px; }
 .tpl-row .menu-item { flex: 1; min-width: 0; }
 
@@ -3562,6 +3563,9 @@ body:has(.blad) .shell:has(> .onderbalk) .toast-region { bottom: calc(var(--toet
 .inul { container: inul / inline-size; --inul-h: 56px; --inul-kol: 28px 32px minmax(0, 1fr) 150px 76px 164px; }
 .inul-tab-breuk { display: none; }
 .labs-regel.inul-labs { margin: -12px 0 14px; }
+/* In lijn met de tekst van de pagina. */
+.editor-status + .labs-regel { padding-left: 54px; }
+@media (max-width: 760px) { .editor-status + .labs-regel { padding-left: 20px; } }
 .inul-balk { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 10px; min-height: 32px; }
 .inul-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .inul-tabs .tab { flex: none; }
@@ -4494,6 +4498,11 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-add-chips { position: absolute; inset: 0 0 auto; height: 34px; display: flex; align-items: center; padding-left: 10px; pointer-events: none; }
 .mb-add-spiegel { visibility: hidden; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: pre; font-size: 14px; }
 .mb-add-rij { position: sticky; right: 8px; flex: none; display: flex; gap: 4px; margin-left: 10px; border-radius: 6px; background: var(--card); pointer-events: auto; }
+/* In de naam van een nieuw item (N) is de kolom te smal voor tekst én chips: daar hangen ze onder de cel. */
+.mb-title .mb-add-chips { inset: calc(100% + 8px) auto auto -10px; height: auto; padding: 0; z-index: 6; }
+.mb-title .mb-add-spiegel { display: none; }
+.mb-title .mb-add-rij { position: static; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--popover-shadow); }
+.mb-group td.mb-title:has(.mb-add-chips) { overflow: visible; z-index: 7; }
 .mb-plak { background: var(--secondary); }
 .mb-plak .mb-similar-head { color: var(--foreground); }
 .mb-plak-namen { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -4565,6 +4574,7 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .er-plek-naam { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .er-plek button { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
 .er-plek button:hover { background: color-mix(in oklch, currentColor 14%, transparent); }
+.pop-form label.hb-capture-bestand { display: inline-flex; align-items: center; gap: 6px; }
 .hb-capture-bestand:focus-within { outline: 2px solid var(--ring); outline-offset: 1px; }
 .hb-capture-concept { margin: 0; font-size: 13px; }
 .hb-capture-concept .link-btn { text-decoration: underline; text-underline-offset: 2px; }

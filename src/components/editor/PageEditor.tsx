@@ -35,6 +35,7 @@ import { createSaveQueue, type SaveState } from "@/lib/save-queue";
 import { t } from "@/lib/teksten";
 import { actieregels, heeftActie, kanTodoWorden, leesRegel, MAX_REGEL, type EditorRegel } from "@/lib/actieregel";
 import { showToast } from "@/components/Toast";
+import { useToetsScope } from "@/components/Toetsen";
 import type { VerwijsDoel } from "@/lib/verwijzen-model";
 import { ActieBijRegel, ActieInOpmaakbalk, actieToets, type GekozenPlek, type MaakActie } from "./ActieKnop";
 import { COMMENT_ON_TEXT, type CommentOnTextDetail } from "@/lib/comment-events";
@@ -390,6 +391,8 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
    * prullenbak) en zet de regel terug zoals hij was, als daar nog het chipje van dit actiepunt staat.
    */
   const stappenRef = useRef(0);
+  /** Wat er als laatste ontstond: een to-do voor jou, of een item op een bord. */
+  const soortRef = useRef<string>("");
   const convertBlock = useCallback(
     async (block: AnyBlock, undo?: UndoTarget, bord?: string): Promise<string | null> => {
       if (heeftActie(block)) return null;
@@ -400,6 +403,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       if (bord) line.pages = [bord];
       const r = await makeActionItem(pageId, line).catch(() => ({ ok: false as const, error: "Het actiepunt kon niet gemaakt worden. Probeer het opnieuw." }));
       if (!r.ok) return r.error;
+      soortRef.current = r.kind;
       if (r.kind === "item") bewaarLaatsteBord(r.databaseId);
       const before = { type: block.type, props: block.props, content: block.content };
       stappenRef.current += eigenStap(undoVanTekst(), () =>
@@ -453,7 +457,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       else if (parts[0]) {
         const stap = rememberUndo(parts[0]);
         if (stap) netGemaakt.current = { stap, inTekst: stappenRef.current };
-        showUndoToast(t("ongedaan2.editor.gemaakt1"), stap);
+        showUndoToast(t(soortRef.current === "item" ? "ongedaan2.editor.itemGemaakt" : "ongedaan2.editor.gemaakt1"), stap);
       }
       return;
     }
@@ -485,7 +489,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
       else made++;
     }
     if (made && stepId) netGemaakt.current = { stap: stepId, inTekst: stappenRef.current };
-    const gemaakt = made === 1 ? t("ongedaan2.editor.gemaakt1") : t("ongedaan2.editor.gemaakt", { n: made });
+    const gemaakt = made === 1 ? t(soortRef.current === "item" ? "ongedaan2.editor.itemGemaakt" : "ongedaan2.editor.gemaakt1") : t("ongedaan2.editor.gemaakt", { n: made });
     // Ging het bij een paar regels mis, dan staat dat in dezelfde melding, naast Ongedaan maken voor de rest.
     const mis = errors.length ? t("actie2.nietGelukt", { n: errors.length, reden: [...new Set(errors)].join(" ") }) : "";
     if (made) showUndoToast(mis ? `${gemaakt}. ${mis}` : gemaakt, stepId);
@@ -496,6 +500,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   // En Ctrl+Z meteen nadat je iets maakte: de regel terug zoals hij was, én de to-do of het bord weg.
   const gekozenPlek = useRef<GekozenPlek>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  useToetsScope("pagina", editable && !compact);
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || !editable) return;

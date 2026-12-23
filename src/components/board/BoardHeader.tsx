@@ -133,7 +133,7 @@ export function BoardHeader({
 
         <div className="mb-head-actions">
           <button type="button" className="btn ghost small" onClick={onActivity} title={t("activiteit.bordTitel")}>
-            <History aria-hidden /> <span className="lbl">{t("activiteit.bordTitel")}</span>
+            <History aria-hidden /> <span className="lbl">{t("activiteit.bordKort")}</span>
           </button>
           {onArchive && (
             <button type="button" className="btn ghost small" onClick={onArchive} title={t("archief.knopUitleg")}>

@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, listShares, notifications, pages, users } from "@/db/schema";
@@ -40,6 +40,9 @@ let notitie: string, geheim: string;
 
 const lijstId = async (naam: string) => (await eigenLijstOpNaam(ann, naam)).id;
 const schemaVan = async (u: CurrentUser) => (await getDatabase(u, notities)).schema;
+
+// Andere tests gaan uit van een Homebase zonder Labs.
+afterAll(async () => void (await db.delete(appSettings).where(eq(appSettings.key, "labs"))));
 
 beforeAll(async () => {
   [ann, liv, noa, buiten] = await Promise.all([mk("ann"), mk("liv"), mk("noa"), mk("buiten")]);

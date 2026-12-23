@@ -5,8 +5,10 @@ import { ChevronDown, ChevronRight, Sunrise } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { addDatabaseOption, revertFieldsAction, updateDatabaseRow } from "@/app/actions";
 import { opslaan } from "@/components/opslaan";
-import { rememberUndo, undoBatch, useUndoScope } from "@/components/UndoLayer";
-import { cleanValue, columnFits, isSubitemRow, newId, type Color, type DbSchema, type Option, type Props } from "@/lib/db-model";
+import { rememberUndo, showUndoToast, undoBatch, useUndoScope } from "@/components/UndoLayer";
+import { useSchermActies } from "@/components/SchermActies";
+import { invoerKolommen } from "@/lib/bord-invoer";
+import { cleanValue, columnFits, isSubitemRow, newId, type Color, type DbSchema, type Option, type Property, type Props } from "@/lib/db-model";
 import { Cell, type People } from "./cells";
 import { DbExtProvider } from "./context";
 import { announceRowsChanged } from "./useDatabase";
@@ -160,6 +162,31 @@ export function RowProperties({
       },
     });
   };
+
+  // Ctrl+K kent dit item ook buiten zijn bord (BO-10): status, deadline en toewijzen, met dezelfde rechten als hier.
+  useSchermActies(() => {
+    if (!editable) return null;
+    const vast = new Set(readOnly);
+    const sub = isSubitemRow(schema, latest.current);
+    const status = schema.properties.find((p) => p.type === "status" && p.id !== schema.board?.groupProperty && columnFits(p, sub) && !vast.has(p.id));
+    const { dag, persoon } = invoerKolommen(schema, vast, sub);
+    const zet = (p: Property, waarde: Props[string], tekst: string) => {
+      const { stepId } = undoBatch(t("palet.actie.terug", { wat: p.name }), () => change(p.id, waarde), { scope });
+      showUndoToast(t("palet.actie.klaar", { wat: p.name, waarde: tekst || t("palet.actie.geen") }), stepId);
+    };
+    return {
+      doel: {
+        titel: null,
+        n: 1,
+        ...(status ? { status: { keuzes: (status.options ?? []).map((o) => ({ id: o.id, naam: o.name, kleur: o.color })), zet: (id: string | null) => zet(status, id, status.options?.find((o) => o.id === id)?.name ?? "") } } : {}),
+        ...(dag ? { deadline: { zet: (d: string | null, tekst: string) => {
+          const oud = (latest.current[dag.id] as { start?: string } | null)?.start;
+          zet(dag, d ? { start: d + (oud?.length === 16 ? oud.slice(10) : "") } : null, tekst);
+        } } } : {}),
+        ...(persoon ? { personen: { haal: async () => people, zet: (ids: string[], tekst: string) => zet(persoon, ids, tekst) } } : {}),
+      },
+    };
+  });
 
   const createOption = (propertyId: string, name: string): Option | null => {
     const p = schema.properties.find((x) => x.id === propertyId);
