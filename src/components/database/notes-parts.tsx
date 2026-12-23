@@ -99,6 +99,11 @@ export function QuickAdd({ onSubmit, placeholder, inputRef, hidden, shortcut, op
         onPointerDown={() => { revision.current++; }}
         onSubmit={(regel, terug) => !hidden && bewaar(regel, terug, onSubmit)}
         aria-keyshortcuts={shortcut ? "T" : undefined}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          e.currentTarget.blur();
+        }}
         aria-label={t("notities.invoer", { actie: placeholder })}
       />
       {shortcut && <kbd aria-hidden>T</kbd>}
@@ -149,7 +154,7 @@ export function ListMenu({
           <NotebookText aria-hidden /> Notities
         </button>
         <button type="button" role="radio" aria-checked={kind === "task"} className={kind === "task" ? "on" : ""} onClick={() => onChange({ kind: "task" })}>
-          <SquareCheckBig aria-hidden /> Taken
+          <SquareCheckBig aria-hidden /> {t("notities.todoLijst")}
         </button>
       </div>}
       <div className="tt-colors" role="group" aria-label="Kleur">
@@ -620,8 +625,7 @@ export function RepeatMenu({ value, due, today, onChange }: { value: Repeat | nu
         </button>
       )}
       <span className="muted pop-note">
-        Afvinken zet de deadline op de volgende keer; het afgevinkte exemplaar komt in Voltooid. Herhalen hoort bij de taak
-        zelf en geldt voor iedereen die hem ziet. Een herinnering is alleen voor jou en schuift mee.
+        {t("notities.herhalenUitleg")}
       </span>
     </div>
   );

@@ -369,7 +369,7 @@ export function useNotesController(props: NotesProps) {
       else rest.push(item);
     }
     if (pinned.length) out.push({ key: "pinned-group", label: "Vastgezet", items: pinned, collapsible: true });
-    if (rest.length) out.push({ key: "rest", label: pinned.length ? (isTaskContext ? "Taken" : "Notities") : "", items: rest });
+    if (rest.length) out.push({ key: "rest", label: pinned.length ? (isTaskContext ? t("notities.todoLijst") : t("notities.naam")) : "", items: rest });
     if (done.length) out.push({ key: "done-group", label: "Voltooid", items: done, collapsible: true });
     return out;
   }, [nieuw, query, visibleItems, list, today, singleList, isTaskContext, justDone]);
@@ -551,7 +551,7 @@ export function useNotesController(props: NotesProps) {
         await updateAssignedTask(i.id, { deadline: day });
         await reloadRemote(i);
       } catch {
-        showToast(i.source === "shared" ? "Verzetten is niet gelukt. Heeft deze notitie een deadline?" : "Verzetten is niet gelukt. Mag je deze taak bewerken?", { error: true });
+        showToast(i.source === "shared" ? t("notities.verzettenGedeeld") : t("notities.verzettenFout"), { error: true });
       }
       return null;
     }
@@ -589,7 +589,7 @@ export function useNotesController(props: NotesProps) {
         await undo();
       },
     });
-    showToast(extra ? `Taak voltooid · ${extra}` : "Taak voltooid", {
+    showToast(extra ? `${t("notities.afgevinkt")} · ${extra}` : t("notities.afgevinkt"), {
       success: true,
       action: { label: t("ongedaan"), icon: "undo", run: () => void undoAndTell(stepId) },
     });
@@ -890,6 +890,9 @@ export function useNotesController(props: NotesProps) {
    */
   const create = async (invoer: string | Regel, focus: "title" | "stay" | { openBody: () => boolean }, explicitDay?: string | null) => {
     if (isGedeeldeLijst(list)) return voegToe(typeof invoer === "string" ? invoer : invoer.titel, focus);
+    // In Alles en Postvak In zet je dingen snel achter elkaar neer, en een datum maakt er een to-do van: dan blijft de
+    // cursor in de invoer. In een notitielijst (en in Notities zonder to-do's) schrijf je meteen door in de notitie.
+    if (!nieuw && mode !== "widget" && typeof focus === "object" && (list === "all" || list === "inbox" || (typeof invoer !== "string" && invoer.deadline))) focus = "stay";
     if (creating.current) return false;
     const toTodo = isStatusList ? (srcByList(list) ?? null) : null;
     if (toTodo ? !toTodo.editable : !editable) return false;
@@ -1163,6 +1166,15 @@ export function useNotesController(props: NotesProps) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   });
+  // Notities opent met de cursor in de invoer, zodat je meteen kunt typen. Niet op een telefoon (dan springt het
+  // toetsenbord op), en niet als er al een notitie open is of je zelf al ergens in staat. Escape gaat er weer uit.
+  useEffect(() => {
+    if (!full || selectedId || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    const nu = document.activeElement;
+    if (nu && nu !== document.body && (isTyping(nu) || nu.closest("[role='dialog']"))) return;
+    addRef.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- alleen bij het openen van het scherm
+  }, []);
   const onListKey = (e: React.KeyboardEvent) => {
     if (full || isTyping(e.target)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -1229,7 +1241,7 @@ export function useNotesController(props: NotesProps) {
   /** Waar je een item op kunt laten vallen in de zijbalk, en wat er dan gebeurt. */
   const dropAction = (key: string, i: NoteItem): { ok: true; run: () => void } | { ok: false; why: string } => {
     if (!editableOf(i)) return { ok: false, why: "Je mag dit niet bewerken." };
-    const notesOnly = { ok: false as const, why: "Dit verplaatsen kan niet: zo'n taak blijft in zijn eigen lijst of op zijn bord." };
+    const notesOnly = { ok: false as const, why: t("notities.blijftInLijst") };
     if (key.startsWith("list:")) return i.source === "notes" ? { ok: true, run: () => moveToList(i, key.slice(5), true) } : notesOnly;
     if (key === "inbox") return i.source === "notes" ? { ok: true, run: () => moveToList(i, null, true) } : notesOnly;
     if (key.startsWith("label:")) {
@@ -1242,11 +1254,11 @@ export function useNotesController(props: NotesProps) {
         ? { ok: true, run: () => void (!i.pinned && togglePin(i).then((stepId) => showUndoToast(t("ongedaan2.notities.vastgezet"), stepId))) }
         : { ok: false, why: "Vastzetten kan alleen in je Notities." };
     if (key === "today" || key === "week") {
-      if (i.kind !== "task") return { ok: false, why: "Een notitie heeft geen deadline. Zet hem eerst in een takenlijst." };
+      if (i.kind !== "task") return { ok: false, why: t("notities.geenDeadline") };
       const day = key === "today" ? today : addDays(today, 1);
       return { ok: true, run: () => void setDue(i, day).then(() => showToast(`Deadline: ${dayLabel(day, today).toLowerCase()}`)) };
     }
-    if (key === "done") return i.kind === "task" ? { ok: true, run: () => void (!i.done && toggleDone(i)) } : { ok: false, why: "Alleen taken kun je afvinken." };
+    if (key === "done") return i.kind === "task" ? { ok: true, run: () => void (!i.done && toggleDone(i)) } : { ok: false, why: t("notities.alleenTodo") };
     return { ok: false, why: t("notities2.kanNiet") };
   };
   const dropProps = (key: string) => ({
@@ -1284,7 +1296,7 @@ export function useNotesController(props: NotesProps) {
     }
     const smart = SMART_LISTS.find((s) => s.key === list);
     if (smart) return smart.label;
-    if (isStatusList) return srcByList(list)?.title || (list === TODO_LIST ? "To Do" : "Kalender en taken");
+    if (isStatusList) return srcByList(list)?.title || (list === TODO_LIST ? t("notities.todoLijst") : "Kalender en taken");
     if (currentOption) return currentOption.name || "Naamloos";
     if (currentLabel) return `#${currentLabel.name}`;
     if (list.startsWith("folder:")) return folders.find((f) => f.id === list.slice(7))?.name ?? "Map";
@@ -1421,7 +1433,7 @@ export function useNotesController(props: NotesProps) {
       void setDue(i, day);
       return;
     }
-    if (i.source !== "notes" || col === TODO_LIST || col === CALENDAR_LIST || col === ASSIGNED_LIST) return void showToast("Dit verplaatsen kan niet: zo'n taak blijft in zijn eigen lijst of op zijn bord.");
+    if (i.source !== "notes" || col === TODO_LIST || col === CALENDAR_LIST || col === ASSIGNED_LIST) return void showToast(t("notities.blijftInLijst"));
     moveToList(i, col === "inbox" ? null : col);
   };
 

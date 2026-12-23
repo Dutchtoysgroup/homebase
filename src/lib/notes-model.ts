@@ -388,9 +388,9 @@ export function notitieOpties({ currentOption, isStatusList, isTaskContext, alle
  */
 export const KIND_BEHAVIOUR: Record<ItemKind, { sort: "updated" | "due"; quickAddOpens: boolean; placeholder: string; empty: string }> = {
   // Een notitie schrijf je meteen uit: na toevoegen staat de cursor in de tekst.
-  note: { sort: "updated", quickAddOpens: true, placeholder: "Notitie toevoegen", empty: "Nog geen notities. Typ hierboven een titel, of druk op N." },
+  note: { sort: "updated", quickAddOpens: true, placeholder: t("notities.toevoegen"), empty: t("notities.nogGeen") },
   // Taken zet je er snel achter elkaar in: na Enter blijf je in het invoerveld.
-  task: { sort: "due", quickAddOpens: false, placeholder: `Taak toevoegen, bv. "Box bellen morgen !hoog"`, empty: `Nog geen taken. Typ hierboven bijvoorbeeld "Box bellen morgen".` },
+  task: { sort: "due", quickAddOpens: false, placeholder: t("notities.todoToevoegen"), empty: t("notities.nogGeenTodos") },
 };
 
 /** Snelle keuzes voor een herinnering, uitgaand van de deadline (zoals in TickTick). */
