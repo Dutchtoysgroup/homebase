@@ -1724,10 +1724,25 @@ export async function quickSearch(query: string) {
   return hits.map((h) => ({ id: h.id, title: h.title, spaceName: h.spaceName, type: info[h.id]?.type ?? "page", status: info[h.id]?.status ?? null, href: info[h.id]?.href ?? `/p/${h.id}` }));
 }
 
-/** Ctrl+K: een notitie maken met alleen een titel (in Postvak In). */
-export async function quickAddNoteAction(title: string) {
+const notitiePlek = z.object({ lijst: z.string().max(60), label: z.string().max(60), vastgezet: z.boolean() }).partial();
+
+/**
+ * Ctrl+K en "+" op de telefoon: een notitie maken met alleen een titel, in Postvak In of op de plek die open staat (een
+ * lijst als optie-id, een label op naam). Lukt die plek niet, dan staat de notitie er wel gewoon: `opPlek` is dan false.
+ */
+export async function quickAddNoteAction(title: string, plek?: z.infer<typeof notitiePlek>) {
   const user = await requireUser();
-  return (await import("@/lib/notes")).addNote(user, { title: z.string().trim().min(1).max(300).parse(title) });
+  const notes = await import("@/lib/notes");
+  const waar = notitiePlek.parse(plek ?? {});
+  const note = await notes.addNote(user, { title: z.string().trim().min(1).max(300).parse(title) });
+  if (!waar.lijst && !waar.label && !waar.vastgezet) return { ...note, opPlek: true };
+  const opPlek = await notes.updateNote(user, {
+    id: note.id,
+    ...(waar.lijst ? { list: waar.lijst } : {}),
+    ...(waar.label ? { labels: [waar.label] } : {}),
+    ...(waar.vastgezet ? { pinned: true } : {}),
+  }).then(() => true, () => false);
+  return { ...note, opPlek };
 }
 
 /** Wie bij dit bord kan, voor `@naam` in "+ item toevoegen" (bouwsteen F5). Pas opgehaald als je een @ typt. */

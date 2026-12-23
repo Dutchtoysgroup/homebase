@@ -54,7 +54,7 @@ import type { Decision } from "@/lib/decisions";
 import type { CommentItem, CommentList, CommentThread } from "@/lib/comments";
 import { AvatarFace } from "./Avatar";
 import { showToast } from "./Toast";
-import { COMMENT_ON_TEXT, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
+import { COMMENT_ON_TEXT, COMMENTS_CHANGED, revealQuote, type CommentOnTextDetail } from "@/lib/comment-events";
 import { announceNotificationsRead } from "@/lib/notification-events";
 import { Bone } from "./Skeletons";
 import { commentExcerpt, pastedFiles, insertLink, parseComment, toggleList, wrapSelection, type Inline } from "@/lib/comment-format";
@@ -895,9 +895,12 @@ export function Comments({
     else if (initial.threads.length) void markUpdatesSeenAction(pageId).then(announceNotificationsRead, () => {});
     const refresh = () => document.visibilityState === "visible" && load();
     const t = setInterval(refresh, 30_000);
+    const veranderd = (e: Event) => (e as CustomEvent<string>).detail === pageId && load();
     window.addEventListener("focus", refresh);
+    window.addEventListener(COMMENTS_CHANGED, veranderd);
     return () => {
       clearInterval(t);
+      window.removeEventListener(COMMENTS_CHANGED, veranderd);
       window.removeEventListener("focus", refresh);
     };
   }, [load, initial, pageId]);

@@ -31,6 +31,7 @@ import { boardTabs, deferredTables, draftDiffers, newBoardView, nextHeaderSort, 
 import { BoardTools } from "./BoardTools";
 import { BoardSearch, ViewTabs, Werkbalk } from "./Toolbar";
 import { BoardHeader, type BoardHeaderProps } from "./BoardHeader";
+import { useOpenPlek } from "../open-plek";
 import { Popover } from "@/components/database/Popover";
 import { ToolbarSlotProvider } from "@/components/database/toolbar-slot";
 import { filterPageRows, pageFilterActive, type PageFilter } from "@/lib/page-filter";
@@ -449,6 +450,8 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
 
   // --- Toevoegen (batch 5, besluit 28, 29 en 30) ---------------------------------------------------------------
   const kolommen = useMemo(() => (schema ? invoerKolommen(schema, roCols) : {}), [schema, roCols]);
+  // "+" op de telefoon zet een nieuw item op dit bord, met dezelfde herkende dag en collega.
+  useOpenPlek("bord", header && data?.canEdit ? { id: databaseId, naam: header.title || t("item.naamloos"), dag: kolommen.dag?.id, persoon: kolommen.persoon?.id } : null);
   const [personen, setPersonen] = useState<Persoon[] | null>(null);
   const personenVraag = useRef<Promise<Persoon[]> | null>(null);
   /** Wie bij dit bord kan, voor @naam: pas opgehaald als je een @ typt. */

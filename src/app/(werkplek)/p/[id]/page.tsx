@@ -31,6 +31,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { NewPageButton } from "@/components/NewPageButton";
 import { BoardMaterials, Comments } from "@/components/Comments";
 import { PageOpened } from "@/components/PageOpened";
+import { OpenItemPlek } from "@/components/open-plek";
 import { LazyTodoSubtasks as TodoSubtasks } from "@/components/database/Lazy";
 import { VersionHistory } from "@/components/VersionHistory";
 import { FollowButton } from "@/components/FollowButton";
@@ -231,6 +232,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         <Suspense fallback={null}><Backlinks key={page.id} user={user} pageId={page.id} /></Suspense>
         {!isDatabase && <Comments key={`c-${page.id}`} pageId={page.id} variant={isRow ? "item" : "page"} />}
         {!page.deletedAt && <PageOpened pageId={page.id} />}
+        {!page.deletedAt && rowCtx?.schema.board && <OpenItemPlek id={page.id} naam={page.title || t("item.naamloos")} />}
 
         {children.length > 0 && !isDatabase && (
           <section className="subpages" aria-label="Subpagina's">

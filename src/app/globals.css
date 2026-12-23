@@ -2979,7 +2979,32 @@ button.rij-datum { border: 0; background: none; font-family: inherit; font-weigh
   .shell:has(> .onderbalk) .toast-region { bottom: max(69px + env(safe-area-inset-bottom), var(--toetsenbord, 0px) + 12px); }
   /* Menu staat in de balk; één knop is genoeg. */
   .shell:has(> .onderbalk) .mobile-bar .menu-btn { display: none; }
+  /* Een open item laat de balk staan, zodat "+" er een to-do of update bij zet. Het menu gaat er even overheen. */
+  .shell:has(> .onderbalk) .item-panel { bottom: calc(57px + env(safe-area-inset-bottom)); }
+  body[data-nav-open] .shell:has(> .onderbalk) .item-panel { visibility: hidden; }
 }
+/* "+" in de onderbalk (Vastlegblad.tsx): een blad boven het toetsenbord. `--blad` is zijn hoogte, voor de melding erboven. */
+.blad-achter { position: fixed; inset: 0; z-index: 1040; background: rgb(0 0 0 / .28); animation: blad-in var(--response-fast) both; }
+.blad {
+  position: fixed; inset: auto 0 var(--toetsenbord, 0px); z-index: 1050; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 640px; margin-inline: auto; padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+  border: 1px solid var(--hairline); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--card); box-shadow: var(--shadow-lg);
+}
+@keyframes blad-in { from { opacity: 0; } }
+.blad-kop { display: flex; align-items: center; gap: 8px; }
+.blad-kop h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.blad-kop .spacer { flex: 1; }
+.blad-plekken { display: flex; flex-wrap: wrap; gap: 10px 6px; }
+.blad-plek { position: relative; gap: 6px; min-width: 0; max-width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: 10px; font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; }
+.blad-plek::after { content: ""; position: absolute; inset: -5px 0; }
+.blad-plek > svg { flex: none; width: 15px; height: 15px; margin: 0; }
+.blad-plek > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blad .mw-add { margin: 0; }
+.blad .er-lijst { top: auto; bottom: calc(100% + 4px); width: 100%; }
+.blad .er-lijst ul { max-height: 176px; }
+/* Altijd even hoog als er één regel staat, zodat het veld niet verspringt terwijl je typt. */
+.blad-onder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 32px; font-size: 13px; color: var(--muted-foreground); }
+.blad-meer { display: inline-flex; align-items: center; min-height: 44px; margin-block: -6px; padding-inline: 6px; font-size: 13px; color: var(--muted-foreground); }
+body:has(.blad) .shell:has(> .onderbalk) .toast-region { bottom: calc(var(--toetsenbord, 0px) + var(--blad, 190px) + 10px); }
 /* Even afhandelen (Labs, mobiel-duim; MOB-13): één kaart, en de knoppen op een telefoon vast onderin bij je duim. */
 .afh { max-width: 560px; margin-inline: auto; }
 .afh-titel { margin: 0 0 6px; font-size: 20px; }
