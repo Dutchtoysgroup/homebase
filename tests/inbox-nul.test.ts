@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { getDayPlan } from "@/lib/day-plan";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { ensurePrivateSpace, sharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
@@ -9,7 +10,7 @@ import { pages } from "@/db/schema";
 import { listNotifications, notify, unreadCount, unreadPerTab } from "@/lib/notifications";
 import { runNotificationMails } from "@/lib/notification-mail";
 import { zetLab } from "@/lib/labs";
-import { haalInbox, handelAf, herstel, pakOp, regelStand, zetOpLater, zetPersonenTerug, zetTerugVanLater } from "@/lib/inbox-nul";
+import { haalInbox, handelAf, herstel, pakOp, regelStand, vandaagInMijnWerk, wisselMijnDag, zetOpLater, zetPersonenTerug, zetTerugVanLater } from "@/lib/inbox-nul";
 import { runTool } from "@/lib/api/tools";
 
 /** Inbox naar nul (Labs): afhandelen, later en terugkomen, "Ik pak het op", de API en de flag. */
@@ -195,6 +196,43 @@ describe("ordenen en context", () => {
     await meld([bob], vraag);
     expect((await haalInbox(bob, { weergave: "todo" })).regels.find((r) => r.pageId === vraag)).toMatchObject({ vraag: false });
     await handelAf(bob, { pageId: vraag });
+  });
+});
+
+describe("Mijn dag, archiveren en verversen vanuit de Inbox", () => {
+  it("M: alleen wat in Mijn werk staat kan op Mijn dag; nog een keer haalt het eraf; de nul-staat telt mee", async () => {
+    const item = (await createRow(ann, board, { title: "Zonder datum" })).id;
+    await expect(wisselMijnDag(bob, item)).rejects.toThrow("Ik pak het op");
+    await pakOp(bob, item);
+    const eerst = await vandaagInMijnWerk(bob);
+    expect(await wisselMijnDag(bob, item)).toBe(true);
+    expect((await getDayPlan(bob))?.ids).toContain(item);
+    expect(await vandaagInMijnWerk(bob)).toBe(eerst + 1);
+    expect(await wisselMijnDag(bob, item)).toBe(false);
+    expect(await vandaagInMijnWerk(bob)).toBe(eerst);
+  });
+
+  it("Archiveren? bij een stil bord: alleen met dezelfde rechten als op het bord, en terug te draaien", async () => {
+    const { setBoardArchivedAction } = await import("@/app/actions");
+    current = bob;
+    expect(await setBoardArchivedAction(board, true)).toMatchObject({ ok: false });
+    current = ann;
+    expect(await setBoardArchivedAction(board, true)).toMatchObject({ ok: true });
+    expect(await setBoardArchivedAction(board, false)).toMatchObject({ ok: true });
+  });
+
+  it("stil verversen haalt evenveel regels op als er stonden, ook meer dan honderd", async () => {
+    current = bob;
+    const nu = Date.now();
+    await db.insert(notifications).values(Array.from({ length: 130 }, (_, i) => ({ userId: bob.id, actorId: ann.id, kind: "space", readAt: new Date(), createdAt: new Date(nu - i * 1000) })));
+    const { haalInboxAction } = await import("@/app/inbox-actions");
+    const r = await haalInboxAction("done", 0, "", 120);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.regels).toHaveLength(120);
+    expect(new Set(r.regels.map((x) => x.key)).size).toBe(120);
+    expect(r.meer).toBe(true);
+    expect(await haalInboxAction("done")).toMatchObject({ ok: true, regels: { length: 40 } });
+    await db.delete(notifications).where(and(eq(notifications.userId, bob.id), eq(notifications.kind, "space")));
   });
 });
 

@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { comments, notifications, pages, users } from "@/db/schema";
 import { AccessError, batchPageAccess, getPageAccess, type CurrentUser } from "./access";
 import { commentExcerpt } from "./comment-format";
+import { planIdsFor } from "./day-plan-model";
 import { describeFileValue } from "./db-model";
 import { can } from "./permissions";
 import { inboxRegelSleutel, listNotifications } from "./notifications";
@@ -14,6 +15,7 @@ import {
   REGELS_PER_KEER,
   groepeer,
   laterFout,
+  lokaal,
   sorteer,
   type InboxMelding,
   type InboxRegel,
@@ -456,10 +458,29 @@ export async function zetPersonenTerug(user: CurrentUser, pageId: string, propId
   await updateRow(user, pageId, { props: { [propId]: waarde } });
 }
 
-/** Voor de nul-staat: hoeveel er vandaag (en te laat) in Mijn werk staat. */
+/** Voor de nul-staat: hoeveel er voor vandaag in Mijn werk staat: Mijn dag, Te laat en Vandaag samen. */
 export async function vandaagInMijnWerk(user: CurrentUser): Promise<number> {
-  const [{ myTasks }, { myWorkCounts }] = await Promise.all([import("./databases"), import("./my-work-model")]);
-  const { lokaal } = await import("./inbox-nul-model");
-  const counts = myWorkCounts(await myTasks(user), lokaal(new Date()).dag);
-  return counts.today + counts.overdue;
+  const [{ myTasks }, { myWorkSections }, { getDayPlan }] = await Promise.all([import("./databases"), import("./my-work-model"), import("./day-plan")]);
+  const [tasks, plan] = await Promise.all([myTasks(user), getDayPlan(user)]);
+  const dag = lokaal(new Date()).dag;
+  return myWorkSections(tasks, dag, planIdsFor(plan, dag))
+    .filter((s) => s.key === "plan" || s.key === "overdue" || s.key === "today")
+    .reduce((n, s) => n + s.count, 0);
+}
+
+/**
+ * Mijn dag vanuit de Inbox (M): zet het item op je lijst voor vandaag, of haalt het eraf. Alleen wat in Mijn werk staat
+ * kan op Mijn dag; bij een item waar je niet bij staat zeggen we dat, in plaats van het stil te laten verdwijnen.
+ */
+export async function wisselMijnDag(user: CurrentUser, pageId: string, op?: boolean): Promise<boolean> {
+  const { addToDayPlan, getDayPlan, removeFromDayPlan } = await import("./day-plan");
+  const erop = planIdsFor(await getDayPlan(user), lokaal(new Date()).dag).includes(pageId);
+  const doel = op ?? !erop;
+  if (!doel) await removeFromDayPlan(user, pageId);
+  else {
+    const { myTasks } = await import("./databases");
+    if (!(await myTasks(user)).some((x) => x.id === pageId)) throw new AccessError(t("inboxNul.mijnDag.nietVanJou"));
+    await addToDayPlan(user, pageId);
+  }
+  return doel;
 }

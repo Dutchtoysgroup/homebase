@@ -2,12 +2,14 @@
 
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlarmClock, Bookmark, BookmarkX, Check, ChevronRight, Clock, Inbox as InboxIcon, MessageSquare, MoreHorizontal, PanelRight, Reply, RotateCcw, Undo2, UserCheck } from "lucide-react";
+import { AlarmClock, Archive, Bookmark, BookmarkX, Check, ChevronRight, Clock, Inbox as InboxIcon, MessageSquare, MoreHorizontal, PanelRight, Reply, RotateCcw, Undo2, UserCheck } from "lucide-react";
 import { regelStandAction } from "@/app/inbox-actions";
 import type { RegelStand } from "@/lib/inbox-nul";
 import { AvatarFace } from "@/components/Avatar";
 import { ROWS_CHANGED } from "@/components/database/useDatabase";
 import { Bone } from "@/components/Skeletons";
+import { vraagtArchiveren } from "@/components/ArchiveerBijMelding";
+import { SnelRij } from "@/components/SnelRij";
 import { VerzoekBijMelding } from "@/components/TeamVerzoekKnoppen";
 import { describe } from "@/components/NotificationText";
 import { dagInfo } from "@/lib/datum";
@@ -32,6 +34,11 @@ export interface RijActies {
   /** Geeft terug of het lukte. */
   pakOp: (r: InboxRegel) => Promise<boolean>;
   bewaren: (r: InboxRegel) => void;
+  /** Op Mijn dag, of eraf. */
+  mijnDag: (r: InboxRegel) => void;
+  /** Meteen op later, zonder de kiezer: tot morgen of tot volgende week. */
+  snelLater: (r: InboxRegel, wanneer: "morgen" | "volgendeWeek") => void;
+  archiveer: (r: InboxRegel) => void;
   terugNaarTeDoen: (r: InboxRegel) => void;
   nuTerug: (r: InboxRegel) => void;
   actief: (r: InboxRegel) => void;
@@ -127,6 +134,8 @@ function InboxRijBasis({
 
   // Een verzoek voor een team: Goedkeuren en Afwijzen staan er altijd bij, ook zonder openklappen.
   const verzoek = r.meldingen.find((n) => n.kind === "teamRequest");
+  // "Archiveren?" bij een stil bord: antwoorden kan hier meteen (IB-17).
+  const stil = r.meldingen.some(vraagtArchiveren);
   const afhandelLabel = terugzetten ? t("inboxNul.terugNaarTeDoen") : t("inboxNul.afhandelen");
 
   return (
@@ -205,6 +214,13 @@ function InboxRijBasis({
           </span>
         </div>
         {verzoek && <div className="inul-verzoek" role="presentation"><VerzoekBijMelding n={verzoek} tab={tab} /></div>}
+        {stil && (
+          <div className="inul-verzoek" role="presentation">
+            <span className="verzoek-knoppen">
+              <button type="button" className="btn small" tabIndex={tab} onClick={() => acties.archiveer(r)}><Archive aria-hidden /> {t("bord.archiveren")}</button>
+            </span>
+          </div>
+        )}
         {uitgeklapt && <Uitgeklapt r={r} antwoorden={antwoorden} acties={acties} />}
       </div>
     </div>
@@ -381,7 +397,8 @@ function RijMenu({
 
   useEffect(() => {
     if (!open) return;
-    paneel.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    // De eerste gewone keuze (Afhandelen), niet de snelle rij erboven: ⋯ en dan Enter blijft hetzelfde doen.
+    paneel.current?.querySelector<HTMLButtonElement>(".menu button:not(:disabled)")?.focus();
     const buiten = (e: MouseEvent) => {
       if (!paneel.current?.contains(e.target as Node) && !knop.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -396,6 +413,7 @@ function RijMenu({
     fn();
   };
 
+  const kanMijnDag = Boolean(r.pageId && (r.itemOf || r.soorten.herinnering));
   const items: { key: string; icon: React.ElementType; label: string; toets?: string; run: () => void; disabled?: boolean; blijft?: boolean }[] = [
     terugzetten
       ? { key: "af", icon: RotateCcw, label: t("inboxNul.terugNaarTeDoen"), toets: "E", run: () => acties.terugNaarTeDoen(r) }
@@ -440,10 +458,10 @@ function RijMenu({
                 e.preventDefault();
                 setOpen(false);
                 knop.current?.focus();
-              } else if (e.key === "ArrowDown") {
+              } else if (e.key === "ArrowDown" || e.key === "ArrowRight") {
                 e.preventDefault();
                 knoppen[(i + 1) % knoppen.length]?.focus();
-              } else if (e.key === "ArrowUp") {
+              } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
                 e.preventDefault();
                 knoppen[(i - 1 + knoppen.length) % knoppen.length]?.focus();
               } else if (e.key === "Tab") {
@@ -451,6 +469,12 @@ function RijMenu({
               }
             }}
           >
+            <SnelRij
+              mijnDag={{ uit: !kanMijnDag, titel: metToets(t("inboxNul.mijnDag"), "mijnDag"), run: doe(() => acties.mijnDag(r), true) }}
+              morgen={doe(() => acties.snelLater(r, "morgen"))}
+              volgendeWeek={doe(() => acties.snelLater(r, "volgendeWeek"))}
+              uitleg={t("inboxNul.snelUitleg")}
+            />
             <div className="menu">
               {items.map((it) => {
                 const Icon = it.icon;

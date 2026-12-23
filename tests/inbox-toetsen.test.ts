@@ -23,8 +23,8 @@ describe("toetsen van Inbox naar nul (4S)", () => {
     expect(actieVoor(k("z", { ctrlKey: true, shiftKey: true }))).toBeNull();
     expect(actieVoor(k("j", { ctrlKey: true }))).toBeNull();
     expect(actieVoor(k("j", { altKey: true }))).toBeNull();
-    // M (Mijn dag) en N bestaan niet in Inbox naar nul.
-    expect(actieVoor(k("m"))).toBeNull();
+    // M is Mijn dag, zoals in Mijn werk (toetsafspraak 3.2). N bestaat niet in Inbox naar nul.
+    expect(actieVoor(k("m"))).toBe("mijnDag");
     expect(actieVoor(k("n"))).toBeNull();
   });
 

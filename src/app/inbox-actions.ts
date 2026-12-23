@@ -5,7 +5,7 @@ import { AccessError } from "@/lib/access";
 import { requireUser } from "@/lib/session";
 import { vereisAfhandelen, vereisLab } from "@/lib/labs";
 import type { Stapel } from "@/lib/afhandelen";
-import { INBOX_WEERGAVEN, LAB } from "@/lib/inbox-nul-model";
+import { INBOX_WEERGAVEN, LAB, voegToe } from "@/lib/inbox-nul-model";
 import type { InboxPagina, InboxTellers, MeldingStand, RegelStand } from "@/lib/inbox-nul";
 import type { InboxRegel } from "@/lib/inbox-nul-model";
 
@@ -50,12 +50,23 @@ export async function afhandelStapelAction(): Promise<InboxResultaat<Stapel>> {
   });
 }
 
-/** Eén bladzijde regels van een weergave (Te doen, Later, Afgehandeld, Vermeldingen, Toegewezen, Bewaard). */
-export async function haalInboxAction(weergave: string, vanaf = 0, zoek = ""): Promise<InboxResultaat<InboxPagina>> {
+/**
+ * Eén bladzijde regels van een weergave (Te doen, Later, Afgehandeld, Vermeldingen, Toegewezen, Bewaard). Met `aantal`
+ * zoveel regels als er al stonden (stil verversen na "Meer laden"), in stukken van honderd.
+ */
+export async function haalInboxAction(weergave: string, vanaf = 0, zoek = "", aantal?: number): Promise<InboxResultaat<InboxPagina>> {
   return veilig(async () => {
     const user = await tester();
-    const w = z.enum(INBOX_WEERGAVEN).parse(weergave);
-    return (await lib()).haalInbox(user, { weergave: w, vanaf: z.number().int().min(0).max(10_000).parse(vanaf), zoek: z.string().max(200).parse(zoek) });
+    const l = await lib();
+    const basis = { weergave: z.enum(INBOX_WEERGAVEN).parse(weergave), zoek: z.string().max(200).parse(zoek) };
+    const begin = z.number().int().min(0).max(10_000).parse(vanaf);
+    const samen = z.number().int().min(1).max(1000).optional().parse(aantal);
+    let p = await l.haalInbox(user, { ...basis, vanaf: begin, aantal: samen });
+    for (let gehad = 100; samen && p.meer && gehad < samen; gehad += 100) {
+      const erbij = await l.haalInbox(user, { ...basis, vanaf: begin + gehad, aantal: samen - gehad });
+      p = { ...erbij, regels: voegToe(p.regels, erbij.regels) };
+    }
+    return p;
   });
 }
 
@@ -135,6 +146,14 @@ export async function zetPersonenTerugAction(pageId: string, propId: string, waa
     const user = await tester();
     await (await lib()).zetPersonenTerug(user, z.uuid().parse(pageId), z.string().min(1).max(100).parse(propId), z.array(z.uuid()).max(100).parse(waarde));
     return {};
+  });
+}
+
+/** M of "Mijn dag" in het menu: op je lijst voor vandaag, of eraf. Zonder `op` wisselt het. */
+export async function mijnDagAction(pageId: string, op?: boolean): Promise<InboxResultaat<{ op: boolean }>> {
+  return veilig(async () => {
+    const user = await tester();
+    return { op: await (await lib()).wisselMijnDag(user, z.uuid().parse(pageId), z.boolean().optional().parse(op)) };
   });
 }
 

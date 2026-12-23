@@ -10,7 +10,7 @@ import { INBOX_TOETSEN, toonActie } from "./toetsen";
 /**
  * Het kleine overzicht onder ?: welke toetsen er in de Inbox werken. Esc of ? sluit. De toetsen en namen komen uit het
  * commandoregister (via ./toetsen.ts); het eigen overzicht blijft, omdat het gezamenlijke ook toetsen van de gewone
- * lijsten toont die hier niet werken (M) en de Inbox-uitleg mist.
+ * lijsten toont die hier niet werken (N, T) en de Inbox-uitleg mist.
  */
 export function ToetsenHulp({ onSluit }: { onSluit: () => void }) {
   const sluit = useRef<HTMLButtonElement>(null);
