@@ -728,6 +728,8 @@ kbd {
 .db { margin-top: 12px; font-size: 14px; }
 .db-inline { margin: 6px 0 10px; }
 .db-block { width: 100%; }
+/* De editor zet cellen bovenaan; in een bord op een pagina staan ze in het midden, zoals op het bord zelf. */
+.db-block :is(td, th) { vertical-align: middle; }
 /* Een bord op een pagina als venster (Labs, bord-venster). `clip` en niet `hidden`: anders kan het bord erin wegschuiven. */
 .bord-venster-kader.is-klein { position: relative; max-height: 560px; overflow-y: clip; }
 .bord-venster-kader.is-klein::after { content: ""; position: absolute; inset: auto 0 0; z-index: 5; height: 36px; background: linear-gradient(transparent, var(--card)); pointer-events: none; }
