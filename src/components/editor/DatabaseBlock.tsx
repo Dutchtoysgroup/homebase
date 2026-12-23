@@ -3,6 +3,10 @@
 import { useEffect, useState } from "react";
 import { getEmbeddedDatabase } from "@/app/actions";
 import { LazyBoardView as BoardView, LazyDatabaseView as DatabaseView } from "@/components/database/Lazy";
+import { useLab } from "@/components/Labs";
+import { unpackBoard, type InitialBoard } from "@/lib/board-transfer";
+import { isSubitemRow } from "@/lib/db-model";
+import { BordVenster, useBijnaInBeeld } from "./BordVenster";
 import { TableSkeleton } from "@/components/Skeletons";
 import { pageFilterStore, usePageFilter } from "./page-filter-store";
 
@@ -19,8 +23,12 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
   const data = screen?.data;
   const [failed, setFailed] = useState(false);
 
+  // Labs (bord-venster): eerst wat je ziet, en het bord niet meteen in zijn volle lengte.
+  const venster = useLab("bord-venster");
+  const { ref, zichtbaar } = useBijnaInBeeld(venster);
+
   useEffect(() => {
-    if (!databaseId) return;
+    if (!databaseId || !zichtbaar) return;
     let stopped = false;
     setData(null);
     setFailed(false);
@@ -30,7 +38,7 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
     return () => {
       stopped = true;
     };
-  }, [databaseId]);
+  }, [databaseId, zichtbaar]);
 
   // Gedeelde filters uit de kopregel van de pagina (4.8 punt 4).
   const pageFilter = usePageFilter();
@@ -48,18 +56,29 @@ export function DatabaseBlockView({ databaseId, viewId }: { databaseId: string; 
   }
   if (!screen || screen.data.id !== databaseId) {
     return (
-      <div className="db-block" contentEditable={false}>
+      <div ref={ref} className="db-block" contentEditable={false}>
         <TableSkeleton rows={4} />
       </div>
     );
   }
-  return (
-    <div className="db-block" contentEditable={false}>
+  const bord = (
+    <>
       {screen.kind === "board" ? (
         <BoardView key={databaseId} databaseId={databaseId} initial={screen.data} initialTable={screen.table} me={editorUser.id} pageFilter={pageFilter} />
       ) : (
         <DatabaseView databaseId={databaseId} initial={screen.data} inline initialViewId={viewId || undefined} me={editorUser.id} pageFilter={pageFilter} />
       )}
+    </>
+  );
+  return (
+    <div className="db-block" contentEditable={false}>
+      {venster ? <BordVenster key={databaseId} id={databaseId} aantal={aantalItems(screen.data)}>{bord}</BordVenster> : bord}
     </div>
   );
+}
+
+/** Zoals op het bord geteld: subitems niet apart. */
+function aantalItems(data: InitialBoard) {
+  const { rows, schema } = unpackBoard(data);
+  return rows.filter((r) => !isSubitemRow(schema, r.props)).length;
 }

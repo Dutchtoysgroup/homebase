@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { CalendarRange, Kanban, Plus, Search, Users, X } from "lucide-react";
+import { CalendarRange, Kanban, Plus, Search, UserRound, Users, X } from "lucide-react";
 import { getRelationTargets } from "@/app/actions";
 import { Popover } from "@/components/database/Popover";
 import { dayKey } from "@/lib/db-model";
 import { pageFilterActive, periodPreset, presetOf, PERIOD_PRESETS, type PeriodPreset } from "@/lib/page-filter";
 import { t } from "@/lib/teksten";
+import { useLab } from "@/components/Labs";
+import { editorUser } from "./DatabaseBlock";
 import { pageFilterStore, usePageFilterState } from "./page-filter-store";
 import { DateInput } from "@/components/DateInput";
 
@@ -24,6 +26,9 @@ export function PageFilterBar({ boardIds, canAddBoard, onAddBoard }: { boardIds:
   const preset = presetOf(filter, today);
   const [custom, setCustom] = useState(preset === "custom");
   const active = pageFilterActive(filter);
+  // Labs (bord-venster): in één klik alleen wat van jou is, in alle blokken op deze pagina.
+  const mijn = useLab("bord-venster");
+  const alleenIk = filter.people.length === 1 && filter.people[0] === editorUser.id;
   const names = useMemo(() => Object.entries(people).sort((a, b) => a[1].localeCompare(b[1], "nl")), [people]);
 
   const choosePeriod = (v: string) => {
@@ -44,6 +49,11 @@ export function PageFilterBar({ boardIds, canAddBoard, onAddBoard }: { boardIds:
         {canAddBoard && <AddBoard present={boardIds} onAdd={onAddBoard} />}
       </div>
       <div className="pf-filters">
+        {mijn && (
+          <button type="button" className={"btn ghost small" + (alleenIk ? " active" : "")} aria-pressed={alleenIk} onClick={() => pageFilterStore.set({ people: alleenIk ? [] : [editorUser.id] })}>
+            <UserRound aria-hidden /> {t("paginafilter.mijnItems")}
+          </button>
+        )}
         <Popover
           label={t("paginafilter.personen")}
           triggerClassName={"btn ghost small" + (filter.people.length ? " active" : "")}

@@ -25,7 +25,7 @@ async function nieuwePlek(user: CurrentUser, pageId: string) {
 
 export async function verwijsMenu(user: CurrentUser, query: string, pageId: string, opts: { anyone?: boolean } = {}): Promise<VerwijsMenu> {
   const q = query.trim();
-  const [{ pages: gevonden, people }, recent, plek] = await Promise.all([
+  const [{ pages: gevonden, people, teams }, recent, plek] = await Promise.all([
     mentionTargets(user, q, pageId, opts),
     q ? [] : getSidebar(user).then((s) => recentPages(s, 12)),
     q ? nieuwePlek(user, pageId) : null,
@@ -38,6 +38,7 @@ export async function verwijsMenu(user: CurrentUser, query: string, pageId: stri
     recent: recent.filter((r) => r.id !== pageId && !eigen.has(r.id) && mag.has(r.id) && r.title.trim()).slice(0, 6).map((r) => ({ id: r.id, title: r.title, spaceName: r.spaceName, kind: r.kind })),
     pages: andere,
     people,
+    teams,
     nieuw: plek && !bestaatAl(q, gevonden) ? { titel: q, plek: plek.plek } : null,
   };
 }

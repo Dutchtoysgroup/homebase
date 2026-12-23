@@ -3,7 +3,7 @@ import { t } from "./teksten";
 import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminders";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
+import { itemActivity, pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
 import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser, type PageAccess } from "./access";
 import { createDatabase, createRow, deleteRow, getDatabaseRows, getDatabaseInfo, getDatabaseSelection, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
@@ -1094,6 +1094,32 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
     }
   }
   return updateNote(user, { id, done: false });
+}
+
+/**
+ * Afgerond werk weer openzetten (FU-2): "Vandaag klaar" en "Afgelopen 14 dagen" in Mijn werk. De status van vóór het
+ * afronden komt uit het activiteitenlog; staat die er niet (meer), dan de eerste status in de groep Te doen. Geeft de
+ * status terug die het had, zodat terugdraaien precies die weer zet.
+ */
+export async function reopenTask(user: CurrentUser, id: string): Promise<{ was: string | null }> {
+  const { data } = await noteForChange(user, id);
+  const status = data && firstOfType(rowSchema(data, id), "status");
+  const nu = status ? data.rows.find((r) => r.id === id)?.props[status.id] : null;
+  const af = (v: unknown) => ["done", "closed"].includes(status?.options?.find((o) => o.id === v)?.group ?? "");
+  if (!status || !af(nu)) {
+    await undoCompleteNote(user, id, {});
+    return { was: null };
+  }
+  const log = await db
+    .select({ before: itemActivity.before })
+    .from(itemActivity)
+    .where(and(eq(itemActivity.rowId, id), eq(itemActivity.property, status.id), eq(itemActivity.kind, "updated")))
+    .orderBy(desc(itemActivity.at))
+    .limit(20);
+  // Van Live naar Volledig afgerond telt niet: we zoeken de laatste status waarbij het nog open was.
+  const vorige = log.map((l) => l.before).find((v) => typeof v === "string" && status.options?.some((o) => o.id === v) && !af(v));
+  await undoCompleteNote(user, id, { status: (vorige as string | undefined) ?? null });
+  return { was: nu as string };
 }
 
 /** Verzetten naar een andere dag (met behoud van de tijd), overal hetzelfde. */

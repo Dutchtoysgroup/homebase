@@ -79,7 +79,7 @@ const Mention = createReactInlineContentSpec(
   {
     type: "mention",
     propSchema: {
-      kind: { default: "page" as "page" | "person" | "task" },
+      kind: { default: "page" as "page" | "person" | "task" | "team" },
       targetId: { default: "" },
       label: { default: "" },
     },

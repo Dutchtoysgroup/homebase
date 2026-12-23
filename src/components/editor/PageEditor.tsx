@@ -23,7 +23,7 @@ import {
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
-import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, FilePlus2, FileText, SquareCheckBig, Table2, UserRound, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, Megaphone, NotebookPen, NotebookText, FilePlus2, FileText, SquareCheckBig, Table2, UserRound, UsersRound, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, locales as multiColumnLocales, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { useIsDark } from "@/components/ThemeSync";
 import { deleteDatabaseRow, findBoardTargets, findMentionTargets, maakVerwezenPaginaAction, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, trashPageAction, verwijsMenuAction } from "@/app/actions";
@@ -661,7 +661,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     async (query: string): Promise<DefaultReactSuggestionItem[]> => {
       const action = editor.getTextCursorPosition().block.type === "checkListItem";
       const menu = await verwijsMenuAction(query.slice(0, 100), pageId, action);
-      const voegIn = (kind: "page" | "person" | "task", targetId: string, label: string) =>
+      const voegIn = (kind: "page" | "person" | "task" | "team", targetId: string, label: string) =>
         editor.insertInlineContent([{ type: "mention", props: { kind, targetId, label } }, " "]);
       const doel = (group: string) => (p: { id: string; title: string; spaceName: string; kind: string }): DefaultReactSuggestionItem => ({
         title: p.title,
@@ -678,9 +678,16 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         icon: menuIcon(UserRound),
         onItemClick: () => voegIn("person", p.id, p.name),
       }));
+      const teams = menu.teams.map((x) => ({
+        title: x.name,
+        subtext: x.members === 1 ? t("verwijzen.teamMeldingEen") : t("verwijzen.teamMelding", { n: x.members }),
+        group: t("verwijzen.teams"),
+        icon: menuIcon(UsersRound),
+        onItemClick: () => voegIn("team", x.id, x.name),
+      }));
       const { nieuw } = menu;
       return [
-        ...(action ? [...mensen, ...paginas] : [...paginas, ...mensen]),
+        ...(action ? [...mensen, ...paginas] : [...paginas, ...mensen, ...teams]),
         ...(nieuw ? [{
           title: t("verwijzen.nieuw", { titel: nieuw.titel }),
           subtext: t("verwijzen.nieuwIn", { plek: nieuw.plek }),
@@ -718,7 +725,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   const naastCursor = useCallback((): string | null => {
     const sel = editor.prosemirrorState.selection;
     const node = "node" in sel ? (sel as unknown as { node: typeof sel.$from.nodeAfter }).node : null;
-    for (const n of [node, sel.$from.nodeBefore, sel.$from.nodeAfter]) if (n?.type.name === "mention" && n.attrs.kind !== "person") return n.attrs.targetId as string;
+    for (const n of [node, sel.$from.nodeBefore, sel.$from.nodeAfter]) if (n?.type.name === "mention" && n.attrs.kind !== "person" && n.attrs.kind !== "team") return n.attrs.targetId as string;
     return null;
   }, [editor]);
 

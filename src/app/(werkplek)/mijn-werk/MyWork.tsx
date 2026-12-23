@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { AlertCircle, ArrowDown, CalendarPlus, Sunrise, ArrowRight, ArrowUp, Bell, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CornerDownRight, Flag, GripVertical, Link2, List, ListChecks, MessageCircleQuestion, MoonStar, MoreHorizontal, Pencil, Plus, Repeat as RepeatIcon, RotateCcw, Sun, SunDim, Unlink } from "lucide-react";
 import { t as tx } from "@/lib/teksten";
 import { useUnreadCount } from "@/lib/unread-client";
-import { archiveRowAction, deleteDatabaseRow, restoreDatabaseRow, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, deleteTaskListAction, moveMyWork, remindMyWork, quickAddMyWork, maakRegelItemAction, renameMyWork, restoreTaskListAction, saveTaskListAction, setReminderAction, setTodoItem, updateMyWork, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
+import { archiveRowAction, reopenTaskAction, deleteDatabaseRow, restoreDatabaseRow, rescheduleMyWork, setDayPlanAction, completeNoteTask, completionCheck, getMyFinished, getMyWork, deleteTaskListAction, moveMyWork, remindMyWork, quickAddMyWork, maakRegelItemAction, renameMyWork, restoreTaskListAction, saveTaskListAction, setReminderAction, setTodoItem, updateMyWork, unarchiveRowAction, undoCompleteNoteTask, undoQuickAddMyWork } from "@/app/actions";
 import { ReturnSummary } from "./ReturnSummary";
 import { DayLandscape } from "./DayLandscape";
 import { ListChoice, ListFilterMenu } from "./TaskLists";
@@ -226,7 +226,7 @@ function WorkRow({ defer, children, ...props }: Omit<React.ComponentPropsWithout
 export function MyWork({ departure, initial, initialFinished, initialPlan = null, initialLists = [], dayStart = null, dayStartState = "open", initialOpen, today, hour = 12, unread, firstName, teamHref = "/borden", rondleiding = null, teamKeuze = null, side }: { departure?: string | null; initial: ListSnapshot<Task>; initialFinished: ListSnapshot<Task>; initialPlan?: DayPlan | null; initialLists?: TaskList[]; dayStart?: DayStart | null; dayStartState?: "open" | "klein" | "weg"; initialOpen?: MyWorkOpen; today: string; hour?: number; unread: number; firstName: string; teamHref?: string; rondleiding?: RondleidingData | null; teamKeuze?: TeamKeuze | null; side?: ReactNode }) {
   const eenRegel = useLab("een-regel");
   const { items: tasks, edit: setTasks, begin: beginTasks } = useListSnapshot(initial);
-  const { items: finished, begin: beginFinished } = useListSnapshot(initialFinished);
+  const { items: finished, begin: beginFinished, edit: setFinished } = useListSnapshot(initialFinished);
   const [finishedError, setFinishedError] = useState(false);
   const [view, setView] = useState<View>("open");
   const viewRef = useRef<View>("open");
@@ -485,6 +485,28 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
     }
     // Ook voor een open itempaneel: dat telt deze to-do mee als het een subtaak is. Ververst ook deze lijst.
     announceRowsChanged();
+  };
+
+  /** Afgerond werk weer openzetten; met Ongedaan maken is het weer klaar, met dezelfde status als eerst. */
+  const heropen = async (t: Task) => {
+    const titel = t.title || "Naamloos";
+    setFinished((cur) => cur.filter((x) => x.id !== t.id));
+    try {
+      const { was } = await reopenTaskAction(t.id);
+      offerUndo(tx("mijnWerk.isOpen", { titel }), {
+        label: tx("mijnWerk.isOpen", { titel }),
+        scope: "mijn-werk",
+        run: async () => {
+          await completeNoteTask(t.id, was ?? undefined);
+          announceRowsChanged();
+          return { restored: 1, skipped: 0 };
+        },
+      });
+    } catch {
+      showToast(tx("mijnWerk.openNietGelukt"), { error: true });
+    }
+    announceRowsChanged();
+    void reloadFinished();
   };
 
   /**
@@ -1350,7 +1372,7 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
       </div>
       )}
 
-      {view !== "open" && <FinishedWork tasks={finishedShown} today={today} byDay={view === "recent"} error={finishedError} onRetry={reloadFinished} empty={view === "today" ? tx("mijnWerk.leegVandaagKlaar") : tx("mijnWerk.leegRecentKlaar")} />}
+      {view !== "open" && <FinishedWork tasks={finishedShown} today={today} byDay={view === "recent"} error={finishedError} onRetry={reloadFinished} onReopen={(t) => void heropen(t)} empty={view === "today" ? tx("mijnWerk.leegVandaagKlaar") : tx("mijnWerk.leegRecentKlaar")} />}
 
       {/* Een nieuw account ziet hier de rondleiding (batch 6); ieder ander de gewone lege staat. */}
       {view === "open" && (
@@ -1627,9 +1649,9 @@ function RowMenu({ task, plan, onPostpone, onFinish, onRename, onAddTodo, onLink
 
 /**
  * Afgerond werk (#55): items die op een klaar-status gingen (zoals Live of Afgerond) en afgevinkte to-do's, nieuwste
- * eerst. Bij de afgelopen 14 dagen per dag onder een kopje. Alleen bekijken; terugzetten doe je in het item zelf.
+ * eerst. Bij de afgelopen 14 dagen per dag onder een kopje. Het vinkje zet iets weer open.
  */
-function FinishedWork({ tasks, today, byDay, error, empty, onRetry }: { tasks: Task[]; today: string; byDay: boolean; error: boolean; empty: string; onRetry: () => void }) {
+function FinishedWork({ tasks, today, byDay, error, empty, onRetry, onReopen }: { tasks: Task[]; today: string; byDay: boolean; error: boolean; empty: string; onRetry: () => void; onReopen: (t: Task) => void }) {
   // Foutstaat (F2): zeggen wat er mis is en opnieuw kunnen proberen.
   if (error && !tasks.length) return (
     <div className="empty-state" role="alert">
@@ -1663,9 +1685,9 @@ function FinishedWork({ tasks, today, byDay, error, empty, onRetry }: { tasks: T
               const time = t.finishedAt ? clock.format(new Date(t.finishedAt)) : null;
               return (
                 <li key={t.id} className={`rij mw-row kind-${t.kind} is-finished`}>
-                  <span className={"tt-check is-done rij-vink" + (t.kind === "item" ? " square" : "")} aria-hidden>
-                    <Check />
-                  </span>
+                  <button type="button" className={"tt-check is-done rij-vink" + (t.kind === "item" ? " square" : "")} disabled={!t.canEdit} title={t.canEdit ? tx("mijnWerk.weerOpen") : tx("lijstToetsen.magNiet")} aria-label={tx("mijnWerk.weerOpenVan", { titel: t.title || "Naamloos" })} onClick={() => onReopen(t)}>
+                    <Check aria-hidden />
+                  </button>
                   <div className="mw-main rij-hoofd">
                     <ItemLink id={t.id} className="mw-title">{t.title || "Naamloos"}</ItemLink>
                     <div className="mw-meta">

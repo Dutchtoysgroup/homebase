@@ -390,6 +390,15 @@ describe("Afgerond werk in Mijn werk (#55)", () => {
     expect(Date.now() - Date.parse(item.finishedAt!)).toBeLessThan(60_000);
     expect(item.finishedDay).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect(finished.find((t) => t.id === todo.id)).toMatchObject({ kind: "todo" });
+    // Weer openzetten (FU-2): het item krijgt de status van ervoor, de to-do gaat open, en terugdraaien kan.
+    const terug = (await runTool(kim, "reopen_task", { rowId: live.id })) as { was: string };
+    expect(terug.was).toBe(doneOptions[0]!.id);
+    expect((await getDatabase(kim, boardId)).rows.find((r) => r.id === live.id)!.props[status.id]).toBe(opt("doing"));
+    const { reopenTask } = await import("@/lib/notes");
+    expect(await reopenTask(kim, todo.id)).toEqual({ was: null });
+    expect((await myTasks(kim)).map((t) => t.id)).toEqual(expect.arrayContaining([live.id, todo.id]));
+    await completeNote(kim, live.id, { doneOption: terug.was });
+    await completeNote(kim, todo.id);
     // Nieuwste eerst.
     expect([...finished].sort((a, b) => b.finishedAt!.localeCompare(a.finishedAt!)).map((t) => t.id)).toEqual(ids);
     // Open werk blijft in myTasks, afgerond werk niet.

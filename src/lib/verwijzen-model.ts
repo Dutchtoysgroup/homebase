@@ -12,6 +12,8 @@ export interface VerwijsMenu {
   recent: VerwijsDoel[];
   pages: VerwijsDoel[];
   people: { id: string; name: string }[];
+  /** Jouw teams met iemand die deze pagina kan openen. Bij een actiepunt leeg: een to-do hoort bij iemand. */
+  teams: { id: string; name: string; members: number }[];
   /** Waar een nieuwe pagina met deze naam komt, of null als dat hier niet kan (of hij er al is). */
   nieuw: { titel: string; plek: string } | null;
 }

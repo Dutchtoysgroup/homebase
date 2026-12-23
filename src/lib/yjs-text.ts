@@ -65,7 +65,7 @@ export function zinMet(doc: Y.Doc, targetId: string): string | null {
         if (plek < 0 && node.getAttribute("targetId") === targetId) plek = tekst.length;
         const label = node.getAttribute("label");
         if (typeof label === "string" && node.getAttribute("targetId") !== targetId) rest += label;
-        if (typeof label === "string") tekst += (node.getAttribute("kind") === "person" ? "@" : "") + label;
+        if (typeof label === "string") tekst += (["person", "team"].includes(node.getAttribute("kind") ?? "") ? "@" : "") + label;
         return;
       }
       for (const c of node.toArray()) lees(c);
@@ -98,8 +98,8 @@ export function fromBase64(b64: string): Uint8Array {
   return new Uint8Array(Buffer.from(b64, "base64"));
 }
 
-/** Id's van personen die op de pagina met @ genoemd worden (voor meldingen bij nieuwe vermeldingen). */
-export function personMentions(doc: Y.Doc): Set<string> {
+/** Id's van personen (of teams) die op de pagina met @ genoemd worden, voor meldingen bij nieuwe vermeldingen. */
+export function personMentions(doc: Y.Doc, soort: "person" | "team" = "person"): Set<string> {
   const out = new Set<string>();
   const walk = (node: Y.XmlElement | Y.XmlFragment | Y.XmlText): void => {
     if (node instanceof Y.XmlText) {
@@ -108,7 +108,7 @@ export function personMentions(doc: Y.Doc): Set<string> {
     }
     if (node instanceof Y.XmlElement && node.nodeName === "mention") {
       const id = node.getAttribute("targetId");
-      if (node.getAttribute("kind") === "person" && typeof id === "string" && id) out.add(id);
+      if (node.getAttribute("kind") === soort && typeof id === "string" && id) out.add(id);
       return;
     }
     for (const child of node.toArray()) walk(child as Y.XmlElement);

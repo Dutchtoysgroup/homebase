@@ -462,6 +462,12 @@ export async function undoCompleteNoteTask(pageId: string, undo: { status?: stri
   return (await import("@/lib/notes")).undoCompleteNote(user, id.parse(pageId), parsed);
 }
 
+/** Mijn werk: afgerond werk weer openzetten, met de status die het had. */
+export async function reopenTaskAction(pageId: string) {
+  const user = await requireUser();
+  return (await import("@/lib/notes")).reopenTask(user, id.parse(pageId));
+}
+
 /** Je persoonlijke herinnering op een taak, notitie of item (R8). null haalt hem weg. */
 export async function setReminderAction(pageId: string, at: string | null) {
   const user = await requireUser();

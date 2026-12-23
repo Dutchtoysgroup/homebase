@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { createPage, ensurePrivateSpace, sharePage, trashPage, unsharePage, upsertUserFromLogin, type CurrentUser } from "@/lib/access";
+import { createTeamSpace, setTeamMember } from "@/lib/admin";
 import { taskChips } from "@/lib/action-items";
 import { writeContent } from "@/lib/api/content";
 import { runTool } from "@/lib/api/tools";
@@ -8,6 +9,8 @@ import { getBacklinks, metZinnen } from "@/lib/backlinks";
 import { setBoardRule } from "@/lib/boards";
 import { createDatabase, createRow, getDatabase } from "@/lib/databases";
 import { notesDatabaseFor } from "@/lib/notes";
+import { listNotifications } from "@/lib/notifications";
+import { notificationText } from "@/lib/notification-text";
 import { linkPages } from "@/lib/page-links";
 import { maakVerwezenPagina, verwijsMenu, verwijzingKaart } from "@/lib/verwijzen";
 import { bestaatAl, kortZin } from "@/lib/verwijzen-model";
@@ -145,5 +148,42 @@ describe("hier genoemd", () => {
     expect(zin).toMatch(/^… .* …$/);
     expect(kortZin("  kort   en goed ", 0)).toBe("kort en goed");
     expect(bestaatAl(" plan A", [{ title: "Plan a" }])).toBe(true);
+  });
+});
+
+describe("@team in een pagina", () => {
+  const noem = (teamId: string, label: string) => ({ type: "paragraph", content: [{ type: "text", text: "Kijken jullie even mee ", styles: {} }, { type: "mention", props: { kind: "team", targetId: teamId, label } }] });
+  const voor = async (u: CurrentUser, pageId: string) => (await listNotifications(u, 50)).filter((n) => n.kind === "mention" && n.pageId === pageId);
+
+  it("geeft het team een melding: wie de pagina kan openen, één keer, en alleen bij een team waar je in zit", async () => {
+    const mens = async (naam: string): Promise<CurrentUser> => {
+      const u = await upsertUserFromLogin({ entraOid: null, email: `vwt-${naam}-${stamp}@test.local`, name: `${naam} ${stamp}` });
+      return { id: u.id, isAdmin: false, active: true, name: u.name, email: u.email };
+    };
+    const [lid, zonder] = await Promise.all([mens("Lid"), mens("Zonder")]);
+    const beheer = { ...(await mens("Beheer")), isAdmin: true };
+    const team = await createTeamSpace(beheer, `Team ${stamp}`);
+    await Promise.all([ik, lid, zonder].map((u) => setTeamMember(beheer, team.id, u.id, "edit")));
+    const vreemd = await createTeamSpace(beheer, `Vreemd ${stamp}`);
+    await setTeamMember(beheer, vreemd.id, lid.id, "edit");
+    const pagina = (await createPage(ik, { spaceId: ruimte, title: `Overleg ${stamp}` })).id;
+    await sharePage(ik, pagina, lid.id, "edit");
+
+    const menu = await verwijsMenu(ik, `Team ${stamp}`, pagina);
+    expect(menu.teams).toEqual([{ id: team.id, name: `Team ${stamp}`, members: 1 }]);
+    expect((await verwijsMenu(ik, "", pagina, { anyone: true })).teams).toEqual([]);
+
+    await writeContent(ik, pagina, { mode: "append", blocks: [noem(vreemd.id, "Vreemd"), noem("geen-id", "Onzin")] });
+    expect(await voor(lid, pagina)).toEqual([]);
+    await writeContent(ik, pagina, { mode: "append", blocks: [noem(team.id, `Team ${stamp}`)] });
+    const [melding, ...meer] = await voor(lid, pagina);
+    expect(meer).toEqual([]);
+    expect(melding!.details).toMatchObject({ team: `Team ${stamp}` });
+    expect(notificationText(melding!).title).toContain(`@Team ${stamp}`);
+    expect(await voor(zonder, pagina)).toEqual([]);
+    expect(await voor(ik, pagina)).toEqual([]);
+    // Verder schrijven op dezelfde pagina geeft niet nog een melding.
+    await writeContent(ik, pagina, { mode: "append", markdown: "En nog iets." });
+    expect(await voor(lid, pagina)).toHaveLength(1);
   });
 });

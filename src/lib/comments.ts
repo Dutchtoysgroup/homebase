@@ -225,7 +225,7 @@ export async function setPinned(user: CurrentUser, commentId: string, pinned: bo
  * @team (4.5): de leden van genoemde teams die de pagina kunnen openen, zonder jezelf. Je kunt alleen teams noemen
  * waar je zelf in zit.
  */
-async function expandTeams(user: CurrentUser, teamIds: string[], audience: Set<string>): Promise<{ teams: { id: string; name: string; members: string[] }[] }> {
+export async function expandTeams(user: CurrentUser, teamIds: string[], audience: Set<string>): Promise<{ teams: { id: string; name: string; members: string[] }[] }> {
   if (!teamIds.length) return { teams: [] };
   const mine = await db
     .select({ id: spaces.id, name: spaces.name })

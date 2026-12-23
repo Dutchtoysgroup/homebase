@@ -18,6 +18,7 @@ import { compressVersionDoc } from "./doc-codec";
  * die van anderen op.
  */
 
+const isUuid = (s: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s);
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const PRESENCE_WINDOW_SECONDS = 20;
 /** Schrijf aanwezigheid pas opnieuw als status verandert of de vorige heartbeat >8s geleden was (blijft ruim binnen 20s). */
@@ -125,6 +126,7 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
   // Een nieuwe @-vermelding kan alleen in een update zitten die het woord "targetId" bevat; anders niet zoeken.
   const mayMention = Buffer.from(update).includes("targetId");
   let newMentions: string[] = [];
+  let newTeams: string[] = [];
   await db.transaction(async (tx) => {
     // Rij vergrendelen zodat twee gelijktijdige opslagen elkaar niet overschrijven.
     const [row] = await tx.execute<{ doc: Buffer | null; title: string; updated_at: Date | string; updated_by: string | null; content: unknown }>(
@@ -133,6 +135,7 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
     const doc = new Y.Doc();
     if (row?.doc) Y.applyUpdate(doc, new Uint8Array(row.doc));
     const before = mayMention ? personMentions(doc) : null;
+    const teamsBefore = mayMention ? personMentions(doc, "team") : null;
     // Een pagina zonder tekst (net gemaakt) is het bewaren niet waard; met een reden (terugzetten) altijd wel.
     const worthKeeping = Boolean(opts.versionReason) || extractText(doc).trim().length > 0 || doc.getXmlFragment(FRAGMENT).toString().includes("<image");
     Y.applyUpdate(doc, update);
@@ -163,6 +166,7 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
       }
     }
     if (before) newMentions = [...personMentions(doc)].filter((id) => !before.has(id));
+    if (teamsBefore) newTeams = [...personMentions(doc, "team")].filter((id) => !teamsBefore.has(id));
     if (state.byteLength > MAX_DOC_BYTES) throw new AccessError("Deze pagina is te groot geworden. Verdeel hem over subpagina's.");
     const sv = Buffer.from(Y.encodeStateVector(doc));
     // Ook twee opslagen in dezelfde milliseconde moeten voor de volgende poll te onderscheiden zijn.
@@ -178,10 +182,17 @@ export async function applyDocUpdate(user: CurrentUser, pageId: string, updateB6
     doc.destroy();
   });
   // Melding voor wie je net noemde, als die de pagina kan openen.
-  if (newMentions.length) {
-    const [{ pageAudience }, { notify }] = await Promise.all([import("./access"), import("./notifications")]);
+  if (newMentions.length || newTeams.length) {
+    const [{ pageAudience }, { notify }, { expandTeams }] = await Promise.all([import("./access"), import("./notifications"), import("./comments")]);
     const audience = await pageAudience(pageId);
-    await notify({ userIds: newMentions.filter((id) => audience.has(id)), actor: user, kind: "mention", pageId });
+    const gehad = new Set(newMentions.filter((id) => audience.has(id)));
+    await notify({ userIds: gehad, actor: user, kind: "mention", pageId });
+    // @team: dezelfde regels als in een update. Alleen een team waar je zelf in zit, en wie de pagina kan openen.
+    for (const team of (await expandTeams(user, newTeams.filter(isUuid), audience)).teams) {
+      const ids = team.members.filter((id) => !gehad.has(id));
+      await notify({ userIds: ids, actor: user, kind: "mention", pageId, details: { team: team.name } });
+      for (const id of ids) gehad.add(id);
+    }
   }
 }
 

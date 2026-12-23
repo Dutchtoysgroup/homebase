@@ -1,6 +1,9 @@
 "use client";
 
 import { ItemLink } from "@/components/ItemPanel";
+import { useLab } from "@/components/Labs";
+import { bewaarVenster, leesVenster } from "@/lib/bord-venster";
+import { useBijnaInBeeld } from "./BordVenster";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Settings2, X } from "lucide-react";
 import { addDatabaseRow, getRelationTargets, updateDatabaseRow } from "@/app/actions";
@@ -41,6 +44,7 @@ type Loaded = Record<string, BlockSource | "error">;
 
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
 const MAX_PER_DAY = 4;
+const GEEN: CalendarSource[] = [];
 const DRAG_TYPE = "application/x-homebase-kalender";
 
 function useBoards(sources: CalendarSource[]) {
@@ -63,13 +67,21 @@ function useBoards(sources: CalendarSource[]) {
 
 export function CalendarBlockView({ props, update, editable }: { props: CalendarProps; update: (p: Partial<CalendarProps>) => void; editable: boolean }) {
   const sources = useMemo(() => parseSources(props.sources), [props.sources]);
-  const { loaded, reload } = useBoards(sources);
   const [setup, setSetup] = useState(!sources.length);
   const [anchor, setAnchor] = useState(today);
-  const [range, setRange] = useState<"month" | "week">(props.range === "week" ? "week" : "month");
+  // Labs (bord-venster): begin met één week, en onthoud op dit apparaat of je de maand koos.
+  const venster = useLab("bord-venster");
+  const plek = `kalender:${sources.map((s) => s.databaseId.slice(0, 8)).join("-")}`;
+  const [range, kiesRange] = useState<"month" | "week">(() => (props.range === "week" || (venster && !leesVenster(plek)) ? "week" : "month"));
+  const setRange = (r: "month" | "week") => {
+    kiesRange(r);
+    if (venster) bewaarVenster(plek, r === "month");
+  };
+  const { ref: inBeeld, zichtbaar } = useBijnaInBeeld(venster);
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const { loaded, reload } = useBoards(zichtbaar ? sources : GEEN);
   const [error, setError] = useState<string | null>(null);
   const dragging = useRef<CalendarEvent | null>(null);
   const now = today();
@@ -138,7 +150,7 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
   const weekdayNames = props.weekends !== false ? WEEKDAYS : WEEKDAYS.slice(0, 5);
 
   return (
-    <div className="chart-block calblock" contentEditable={false} onKeyDown={(e) => e.stopPropagation()}>
+    <div ref={inBeeld} className="chart-block calblock" contentEditable={false} onKeyDown={(e) => e.stopPropagation()}>
       <header className="chart-head">
         <CalendarDays aria-hidden />
         <span className="chart-title">{props.title || t("kalenderblok.titelLeeg")}</span>

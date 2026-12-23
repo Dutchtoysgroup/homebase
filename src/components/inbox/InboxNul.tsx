@@ -18,6 +18,7 @@ import { useLab } from "@/components/Labs";
 import { useVegen } from "@/components/useVegen";
 import { InboxRij, isTerugzetten, regelTitel, type RijActies } from "./InboxRij";
 import { LaterKiezer } from "./LaterKiezer";
+import { useCommando } from "@/components/Toetsen";
 import { ToetsenHulp } from "./ToetsenHulp";
 import { actieVoor, metToets } from "./toetsen";
 
@@ -665,6 +666,13 @@ export function InboxNul({ initial, labsRegel, vandaag: vandaagStart }: { initia
     return () => document.removeEventListener("keydown", luister);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Dezelfde acties in Ctrl+K onder "Op dit scherm". De toetsen zelf loopt de handler hierboven na.
+  const gekozen = zichtbaar.find((r) => r.key === actief) ?? null;
+  const inPalet = (actie: (r: InboxRegel) => void, mag: (r: InboxRegel) => boolean = () => true) =>
+    [() => (gekozen ? actie(gekozen) : false), { kan: () => Boolean(gekozen && mag(gekozen)) }] as const;
+  useCommando("lijst.afhandelen", ...inPalet((r) => acties.afhandelen(r), (r) => !isTerugzetten(r, weergave)));
+  useCommando("lijst.later", ...inPalet((r) => acties.later(r, rijen.current.get(r.key)?.querySelector<HTMLElement>(".inul-c-acties") ?? null), () => weergave !== "done"));
+  useCommando("lijst.antwoorden", ...inPalet((r) => acties.antwoorden(r), (r) => Boolean(r.pageId && (r.antwoordOp || r.magReageren))));
   const kiesTabRef = useRef(kiesTab);
   kiesTabRef.current = kiesTab;
   const ongedaanRef = useRef(ongedaan);

@@ -20,6 +20,7 @@ export const LABS = {
   "een-regel": { naam: "labs.eenRegel.naam", uitleg: "labs.eenRegel.uitleg" },
   "mobiel-duim": { naam: "labs.mobielDuim.naam", uitleg: "labs.mobielDuim.uitleg" },
   "slim-verwijzen": { naam: "labs.slimVerwijzen.naam", uitleg: "labs.slimVerwijzen.uitleg" },
+  "bord-venster": { naam: "labs.bordVenster.naam", uitleg: "labs.bordVenster.uitleg" },
   "lijsten-delen": { naam: "labs.lijstenDelen.naam", uitleg: "labs.lijstenDelen.uitleg" },
 } as const satisfies Record<string, { naam: TekstKey; uitleg: TekstKey }>;
 
