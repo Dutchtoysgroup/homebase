@@ -151,6 +151,16 @@ describe("herhalen: herinneringen schuiven mee", () => {
     await undoCompleteNote(eigenaar, item.id, r.undo);
     expect(await reminderOf(ik.id, item.id)).toBe(`${due}T09:30`);
   });
+
+  it("terugdraaien kan alleen wie de taak mag bewerken", async () => {
+    const lezer = await person("lezer");
+    await sharePage(eigenaar, bord, lezer.id, "read");
+    const item = await createRow(eigenaar, bord, { title: "Maandrapport" });
+    const ander = await createRow(eigenaar, bord, { title: "Kwartaalrapport" });
+    await setReminder(ik, item.id, "2028-05-10T09:00");
+    await expect(undoCompleteNote(lezer, item.id, { copyId: ander.id, shift: 3 })).rejects.toThrow(/aanpassen/);
+    expect(await reminderOf(ik.id, item.id)).toBe("2028-05-10T09:00");
+  });
 });
 
 describe("overzetten van het oude veld Herinnering (migratie 0033)", () => {

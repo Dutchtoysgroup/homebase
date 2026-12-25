@@ -4,7 +4,7 @@ import { reminderOf, remindersFor, setReminder, shiftReminders } from "./reminde
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { itemActivity, pageGrants, pageTeamGrants, pages, spaces, users } from "@/db/schema";
-import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, type CurrentUser, type PageAccess } from "./access";
+import { AccessError, batchPageAccess, ensurePrivateSpace, getPageAccess, getPageAccessCached, requirePageLevel, type CurrentUser, type PageAccess } from "./access";
 import { createDatabase, createRow, deleteRow, getDatabaseRows, getDatabaseInfo, getDatabaseSelection, loadSchema, rowExists, rowPreviews, rowsLinkedTo, saveSchema, updateRow, type Task } from "./databases";
 import { can } from "./permissions";
 import { isBoard } from "./board-model";
@@ -1075,6 +1075,8 @@ export async function undoCompleteNote(user: CurrentUser, id: string, undo: Comp
   const { dbId, data } = await noteForChange(user, id, undo.copyId);
   if (!data) return updateSharedItem(user, id, dbId, { done: false });
   if (undo.copyId) {
+    // Herinneringen zijn van iedereen op de taak: meeschuiven kan alleen wie de taak mag bewerken, net als afvinken.
+    if (undo.shift) await requirePageLevel(user, id, can.edit);
     // Alleen een afgevinkte rij uit dezelfde database mag weg.
     const useStatus = (await roleOf(user, dbId, data)) !== "notes";
     const schema = rowSchema(data, id);
