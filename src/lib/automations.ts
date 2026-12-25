@@ -36,7 +36,7 @@ import {
   type TemplateContext,
   type Trigger,
 } from "./automation-model";
-import { NO_LIMITS, redactSchema, resolveBoardPerms } from "./board-model";
+import { NO_LIMITS, canSeeRow, redactProps, redactSchema, resolveBoardPerms, type BoardPerms } from "./board-model";
 import { dbSchemaSchema } from "./db-validation";
 import { addDays, dayOf, dependencyProperty, isComputed, isSubitemRow, matches, schemaForLevel, type DateValue, type DbSchema, type Props, type Row } from "./db-model";
 import { noteDoneProperty } from "./notes-model";
@@ -135,6 +135,8 @@ interface RunContext {
   boardTitle: string;
   schema: DbSchema;
   runner: CurrentUser;
+  /** Welke kolommen en groepen de maker (runner) mag zien. */
+  perms: BoardPerms;
   actor: CurrentUser;
   people: Record<string, string>;
   rowId: string | null;
@@ -215,12 +217,13 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
   }
   const needsItem = !BOARD_ACTIONS.has(a.type);
   if (needsItem && (!item || item.deletedAt || ctx.deleted)) return `overgeslagen (${describeAction(a, ctx.schema, ctx.people)}: geen item)`;
+  // Teksten en overgenomen waarden: alleen de kolommen en groepen die de maker zelf ziet.
   const tctx: TemplateContext = {
-    item: source && !source.deletedAt ? { id: source.id, title: source.title, props: source.props } : ctx.deleted && source ? { id: source.id, title: source.title, props: source.props } : null,
+    item: source && (!source.deletedAt || ctx.deleted) ? { id: source.id, title: source.title, props: redactProps(source.props, ctx.perms) } : null,
     boardTitle: ctx.boardTitle,
     actorName: ctx.actor.name,
     people: ctx.people,
-    schema: ctx.schema,
+    schema: redactSchema(ctx.schema, ctx.perms),
     today,
     appUrl: appUrl(),
   };
@@ -304,7 +307,7 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
     case "createItem": {
       const target = a.boardId ?? ctx.boardId;
       const targetBoard = target === ctx.boardId ? { schema: ctx.schema } : await loadTarget(target);
-      let props: Props = a.copyValues && tctx.item ? copyValuesTo(ctx.schema, targetBoard.schema, tctx.item.props) : {};
+      let props: Props = a.copyValues && tctx.item ? copyValuesTo(tctx.schema, targetBoard.schema, tctx.item.props) : {};
       if (a.group && targetBoard.schema.board) props = { ...props, [targetBoard.schema.board.groupProperty]: a.group };
       const row = await dbs.createRow(ctx.runner, target, { title: renderTemplate(a.name || "{item}", tctx).slice(0, 300), props });
       return `item "${row.title}" gemaakt`;
@@ -362,7 +365,7 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
       const { mailConfig, sendMail } = await import("./mail");
       const cfg = mailConfig();
       if (!cfg) throw new AccessError("Mail versturen staat op deze server niet ingesteld.");
-      const when = item!.props[a.dateColumn] as DateValue | null;
+      const when = redactProps(item!.props, ctx.perms)[a.dateColumn] as DateValue | null;
       if (!when?.start) return `overgeslagen (${describeAction(a, ctx.schema, ctx.people)}: datum is leeg)`;
       const to = await recipientsOf(a.to, ctx);
       if (!to.length) return "uitnodiging: niemand die het item mag zien";
@@ -397,7 +400,7 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
         {
           automation: { id: ctx.automation.id, name: ctx.input.name || "Automatisering" },
           board: { id: ctx.boardId, title: ctx.boardTitle, url: link(ctx.boardId) },
-          item: tctx.item ? { id: tctx.item.id, title: tctx.item.title, url: link(tctx.item.id), values: await visibleValues(ctx, tctx.item.props) } : null,
+          item: tctx.item ? { id: tctx.item.id, title: tctx.item.title, url: link(tctx.item.id), values: visibleValues(ctx, tctx.item.props) } : null,
           actor: { name: ctx.actor.name },
           message: renderTemplate(a.message || "{item} is bijgewerkt door {wie}.", tctx).slice(0, 1000),
         },
@@ -412,13 +415,11 @@ async function runAction(a: Action, ctx: RunContext): Promise<string> {
 }
 
 /** De waarden van een item als tekst per kolomnaam, zonder kolommen die de eigenaar van de automatisering niet ziet. */
-async function visibleValues(ctx: RunContext, props: Props): Promise<Record<string, string>> {
-  const access = await getPageAccess(ctx.runner, ctx.boardId);
-  const perms = resolveBoardPerms(await loadBoardRules(ctx.boardId), ctx.runner.id, can.manage(access.level));
+function visibleValues(ctx: RunContext, props: Props): Record<string, string> {
   const scoped = schemaForLevel(ctx.schema, isSubitemRow(ctx.schema, props));
   const out: Record<string, string> = {};
   for (const p of scoped.properties) {
-    if (perms.hiddenColumns.has(p.id) || p.type === "relation" || out[p.name] !== undefined) continue;
+    if (ctx.perms.hiddenColumns.has(p.id) || p.type === "relation" || out[p.name] !== undefined) continue;
     const text = valueText(p, props[p.id], ctx.people);
     if (text) out[p.name] = text.slice(0, 2000);
   }
@@ -450,6 +451,14 @@ async function execute(ctx: RunContext) {
     await logRun(ctx.automation.id, ctx.rowId, "skipped", "Gestopt: te veel automatiseringen achter elkaar (mogelijk een lus).");
     return;
   }
+  // Een item in een groep die de maker niet ziet, bestaat voor deze automatisering niet.
+  if (ctx.rowId && ctx.perms.hiddenGroups.size) {
+    const item = await itemRow(ctx.rowId);
+    if (item && !canSeeRow(ctx.schema, ctx.perms, item.props)) {
+      await logRun(ctx.automation.id, ctx.rowId, "skipped", "Overgeslagen: wie deze automatisering maakte, mag dit item niet zien.");
+      return;
+    }
+  }
   await depth.run(level + 1, async () => {
     const done: string[] = [];
     const errors: string[] = [];
@@ -478,7 +487,8 @@ async function contextFor(r: Stored, input: AutomationInput, boardId: string, bo
     await logRun(r.id, rowId, "error", "Wie deze automatisering maakte, mag dit bord niet (meer) bewerken.");
     return null;
   }
-  return { automation: r, input, boardId, boardTitle: board.title, schema: board.schema, runner, actor: actor ?? runner, people, rowId, now };
+  const perms = can.manage(access.level) ? NO_LIMITS : resolveBoardPerms(await loadBoardRules(boardId), runner.id, false);
+  return { automation: r, input, boardId, boardTitle: board.title, schema: board.schema, runner, perms, actor: actor ?? runner, people, rowId, now };
 }
 
 // ---------------------------------------------------------------------------------------------
