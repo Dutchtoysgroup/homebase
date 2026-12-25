@@ -1,6 +1,6 @@
 # Homebase: werkafspraken voor wie (of wat) hier code schrijft
 
-Homebase is de werkplek in de stijl van Notion voor de stagiairs van EXIT Toys. Er zijn drie vormen, en ze horen
+Homebase is de werkplek van EXIT Toys voor plannen, notuleren en ideeën uitwerken. Er zijn drie vormen, en ze horen
 altijd bij elkaar:
 
 | Vorm | Waar | Bijgewerkt door |

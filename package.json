@@ -2,7 +2,7 @@
   "name": "homebase",
   "version": "1.78.0",
   "private": true,
-  "description": "Eigen werkplek in de stijl van Notion voor EXIT Toys",
+  "description": "Werkplek voor plannen, notuleren en ideeën uitwerken",
   "type": "module",
   "engines": {
     "node": ">=22"

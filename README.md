@@ -13,7 +13,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Drizzle-4169e1?logo=postgresql&logoColor=white)
 
-[Openen](https://homebase.dashboard-exit.com) · [App voor macOS en Windows](https://homebase.dashboard-exit.com/download) · [Lokaal starten](#lokaal-starten) · [Werkafspraken](AGENTS.md)
+[App voor macOS en Windows](https://github.com/Dutchtoysgroup/homebase/releases/latest) · [Lokaal starten](#lokaal-starten) · [Werkafspraken](AGENTS.md)
 
 </div>
 
@@ -42,7 +42,7 @@
 - [API en MCP](#api-en-mcp)
 - [Ontwikkeling in cijfers](#ontwikkeling-in-cijfers)
 - [Documentatie](#documentatie)
-- [Herkomst, eigenaar en licenties](#herkomst-eigenaar-en-licenties)
+- [Veiligheid en licenties](#veiligheid-en-licenties)
 
 ## Rondleiding
 
@@ -90,7 +90,7 @@ Items in groepen, met statussen, eigenaren en datums. Dezelfde gegevens bekijk j
 | **Inbox** | Vermeldingen, updates en toewijzingen, ook als pushmelding |
 | **Focus en uren** | Pomodoro, stopwatch, dagdoel en statistieken; uren schrijven op items |
 | **Zoeken** | Ctrl+K of ⌘K door alles waar je bij mag |
-| **Importeren** | Uit Notion, Monday en Excel |
+| **Importeren** | Bestaande pagina’s en borden uit andere apps, en Excel |
 
 <details>
 <summary><b>Alle 23 kolomtypes en 8 weergaven</b></summary>
@@ -102,7 +102,7 @@ Items in groepen, met statussen, eigenaren en datums. Dezelfde gegevens bekijk j
 | Gekoppeld en berekend (5) | Relatie, Samentelling, Formule, ID, Tijdregistratie |
 | Automatisch (5) | Gemaakt om, Laatst bewerkt om, Gemaakt door, Laatst bewerkt door, Afgerond op |
 
-**Weergaven:** Tabel, Bord, Kalender, Tijdlijn, Lijst, Galerij, Formulier en TickTick.
+**Weergaven:** Tabel, Bord, Kalender, Tijdlijn, Lijst, Galerij, Formulier en Takenplanner.
 
 </details>
 
@@ -307,7 +307,7 @@ flowchart LR
 | `src/lib/notes.ts`, `src/lib/notes-model.ts`, `src/lib/personal.ts` | Notities & taken: je persoonlijke databases, lijsten, afvinken, herhalen, toegewezen taken |
 | `src/components/database/` | Tabel, bord, kalender, cellen per veldtype, menu's voor velden en weergaven |
 | `src/components/editor/templates.ts` | Inhoud van sjabloonpagina's (werkplek, tips, notulen, logboek, …) |
-| `src/lib/notion/` | Import uit Notion: API-client, omzetten van blokken en databases, achtergrondtaak |
+| `src/lib/notion/` | Importeren van bestaande pagina’s: API-client, omzetten van blokken en databases, achtergrondtaak |
 | `src/components/editor/schema.tsx` | Het editorschema; ook gebruikt door de server (import) |
 | `src/lib/api/` | API en MCP: het register met tools (`tools.ts`), Markdown ↔ editor (`content.ts`), sleutels, MCP-protocol, OpenAPI |
 | `src/lib/search.ts` | Zoeken met de Nederlandse full-text search van PostgreSQL |
@@ -321,7 +321,7 @@ flowchart LR
 
 ## API en MCP
 
-Bijna alles wat je in de app kunt, kan ook via de API en de MCP, met precies jouw rechten. Uitzonderingen zijn uploads, de import uit Notion en het live meetypen in de editor.
+Bijna alles wat je in de app kunt, kan ook via de API en de MCP, met precies jouw rechten. Uitzonderingen zijn uploads, het importeren van pagina’s en het live meetypen in de editor.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/api-donker.svg">
@@ -330,7 +330,7 @@ Bijna alles wat je in de app kunt, kan ook via de API en de MCP, met precies jou
 
 | Ingang | Adres | Inloggen met |
 |---|---|---|
-| Claude-connector | `https://homebase.dashboard-exit.com/mcp` | OAuth: inloggen en toestemming geven |
+| Claude-connector | `/mcp` | OAuth: inloggen en toestemming geven |
 | Eigen MCP-client | `POST /api/mcp` | persoonlijke sleutel |
 | REST | `POST /api/v1/<tool>` | persoonlijke sleutel |
 | OpenAPI | `/api/v1/openapi.json` | |
@@ -338,12 +338,12 @@ Bijna alles wat je in de app kunt, kan ook via de API en de MCP, met precies jou
 Een sleutel maak je zelf onder **API en MCP** in Homebase:
 
 ```bash
-curl -X POST https://homebase.dashboard-exit.com/api/v1/my_tasks \
+curl -X POST https://<jouw-homebase>/api/v1/my_tasks \
   -H "Authorization: Bearer $HOMEBASE_KEY" \
   -H "Content-Type: application/json" -d '{}'
 ```
 
-Een nieuwe functie krijgt ook een tool in [`src/lib/api/tools.ts`](src/lib/api/tools.ts). Meer uitleg staat in [`docs/azure-setup.md`](docs/azure-setup.md#api-en-mcp).
+Een nieuwe functie krijgt ook een tool in [`src/lib/api/tools.ts`](src/lib/api/tools.ts).
 
 ## Ontwikkeling in cijfers
 
@@ -370,18 +370,9 @@ Een nieuwe functie krijgt ook een tool in [`src/lib/api/tools.ts`](src/lib/api/t
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | Werkafspraken, waaronder: de desktop-apps gaan altijd mee met de web-versie |
 | [`desktop/README.md`](desktop/README.md) | De apps voor macOS en Windows |
-| [`docs/azure-setup.md`](docs/azure-setup.md) | Azure, inloggen, API en MCP, mail en meldingen |
-| [`docs/plan/`](docs/plan/README.md) | Productplan: besluiten, planning en techniek |
-| [`docs/bouwplan.md`](docs/bouwplan.md) | Het oorspronkelijke bouwplan |
-| [`docs/notion-import.md`](docs/notion-import.md) | Importeren uit Notion |
-| [`docs/testplan.md`](docs/testplan.md) | Testplan: twee weken naast Notion |
-| [`docs/ux-visie.md`](docs/ux-visie.md) | UX-visie, met de [audit](docs/ux-audit.md) en het [onderzoek](docs/ux-onderzoek.md) |
-| [`docs/beoordeling-eisen.html`](docs/beoordeling-eisen.html) | Gearchiveerd onderzoek en beoordeling van de eisen. Het stemmen werkte alleen op de oorspronkelijke pagina |
+| [`docs/licenties.md`](docs/licenties.md) | Licenties van gebruikte onderdelen |
 
-## Herkomst, eigenaar en licenties
+## Veiligheid en licenties
 
-Gebouwd door Ricardo als `Ricoflexx/EXITnotion` en met de volledige geschiedenis overgezet naar `Dutchtoysgroup/homebase`.
-
-- **Eigenaar:** Ricardo. **Azure en uitrol:** Sven.
-- **Geheimen** staan niet in deze openbare repository. Wachtwoorden, tokens en sleutels staan in GitHub (de omgeving `productie` en de repo-secrets) en in Azure.
+- **Geen geheimen of bedrijfsgegevens in deze repository.** Wachtwoorden, tokens en sleutels horen in de hosting-omgeving en in de geheimen van GitHub. Voorbeelden en schermafbeeldingen gebruiken verzonnen gegevens.
 - **Licenties** van gebruikte onderdelen staan in [`docs/licenties.md`](docs/licenties.md). Let op de GPL-licentie van de kolommen-functie.
