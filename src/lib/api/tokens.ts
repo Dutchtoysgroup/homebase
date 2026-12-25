@@ -66,7 +66,7 @@ export async function userFromBearer(header: string | null): Promise<CurrentUser
   return user;
 }
 
-/** De gebruiker bij een Marketing-account (platform-MCP), of null als die nog nooit in Homebase is ingelogd. */
+/** De gebruiker bij een platformaccount (platform-MCP), of null als die nog nooit in Homebase is ingelogd. */
 export async function userFromMarketingId(marketingId: string): Promise<CurrentUser | null> {
   const row = await db.query.users.findFirst({
     where: eq(users.marketingId, marketingId.toLowerCase()),

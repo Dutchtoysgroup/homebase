@@ -30,14 +30,13 @@ Stand: 23 december 2026, versie 1.78.0. Achter de Labs-schakelaar **Sjablonen pe
 ![Galerij](sjablonen/galerij.png)
 ![Telefoon](sjablonen/telefoon.png)
 
-## Onderzoek: wat werkt in de marketplace van Notion
+## Onderzoek: wat werkt in openbare sjabloongalerijen
 
-Bekeken op 22 en 23 december 2026: de categorieën van [notion.com/templates](https://www.notion.com/templates) die bij onze
+Bekeken op 22 en 23 december 2026: de categorieën van een openbare sjabloongalerij die bij onze
 teams horen, en 48 gratis sjablonen in detail.
 
-- **Niets is overgenomen.** De
-  [voorwaarden](https://www.notion.com/help/template-gallery-guidelines-and-terms) geven alleen recht op gebruik zolang je een
-  abonnement op Notion hebt, en verbieden opnieuw plaatsen. We gebruikten de sjablonen om te zien welke onderdelen werken.
+- **Niets is overgenomen.** De voorwaarden
+  van zo'n galerij verbieden opnieuw plaatsen. We gebruikten de sjablonen om te zien welke onderdelen werken.
   Alle teksten hier zijn zelf geschreven.
 - **Klein wint.** Pagina's met één doel worden het meest gebruikt: een terugblik (ruim 9.400 keer), een projectbriefing voor
   marketing (9.200), een eenvoudige wiki (8.900), een 1-op-1 (4.200). De alles-in-één-systemen die we bekeken bleven meestal

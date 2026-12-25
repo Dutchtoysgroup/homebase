@@ -142,25 +142,25 @@ describe("hulpjes", () => {
 
 describe("import uit Monday in de database (R3)", () => {
   const stamp = Date.now();
-  let liv: CurrentUser;
+  let fay: CurrentUser;
   let een: CurrentUser;
   const cu = (u: CurrentUser) => ({ id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email });
 
   beforeAll(async () => {
-    liv = cu(await upsertUserFromLogin({ entraOid: `m-liv-${stamp}`, email: `m-liv-${stamp}@test.local`, name: "Liv M" }));
+    fay = cu(await upsertUserFromLogin({ entraOid: `m-fay-${stamp}`, email: `m-fay-${stamp}@test.local`, name: "Fay M" }));
     een = cu(await upsertUserFromLogin({ entraOid: `m-een-${stamp}`, email: `m-een-${stamp}@test.local`, name: "Testpersoon Een" }));
   });
 
   it("weigert een bestand dat geen Monday-export is", async () => {
-    const space = (await getSidebar(liv)).privateSpace!.space.id;
+    const space = (await getSidebar(fay)).privateSpace!.space.id;
     const excel = writeXlsx([{ name: "x", rows: [["Alleen tekst"]] }]);
-    await expect(startMondayImport(liv, { excel, targetSpaceId: space })).rejects.toBeInstanceOf(AccessError);
-    await expect(startMondayImport(liv, { excel: Buffer.from("geen zip"), targetSpaceId: space })).rejects.toBeInstanceOf(AccessError);
+    await expect(startMondayImport(fay, { excel, targetSpaceId: space })).rejects.toBeInstanceOf(AccessError);
+    await expect(startMondayImport(fay, { excel: Buffer.from("geen zip"), targetSpaceId: space })).rejects.toBeInstanceOf(AccessError);
   });
 
   it("maakt een bord met groepen, items, subitems, bijlagen en updates", async () => {
-    const space = (await getSidebar(liv)).privateSpace!.space.id;
-    const preview = await previewMondayImport(liv, fixture);
+    const space = (await getSidebar(fay)).privateSpace!.space.id;
+    const preview = await previewMondayImport(fay, fixture);
     expect(preview).toMatchObject({ title: "Campagnes test", groups: 2, items: 3, subitems: 2, updates: 1, files: 1 });
     expect(preview.unknownPeople).toContain("Onbekend Iemand");
 
@@ -169,14 +169,14 @@ describe("import uit Monday in de database (R3)", () => {
       asked.push(url);
       return new Response(Buffer.from("%PDF-1.4 test"), { status: 200, headers: { "content-type": "application/pdf" } });
     }) as unknown as typeof fetch;
-    const { jobId, done } = await startMondayImport(liv, { excel: fixture, targetSpaceId: space, title: "Campagnes (import)" }, { fetchImpl });
+    const { jobId, done } = await startMondayImport(fay, { excel: fixture, targetSpaceId: space, title: "Campagnes (import)" }, { fetchImpl });
     await done;
     const job = await db.query.importJobs.findFirst({ where: eq(importJobs.id, jobId) });
     expect(job?.status).toBe("klaar");
     expect(job?.stats).toMatchObject({ items: 3, subitems: 2, bestanden: 1, links: 0, updates: 1 });
     expect(asked).toEqual(["https://voorbeeld.monday.com/protected_static/1/resources/11/briefing.pdf"]);
 
-    const data = await getDatabase(liv, job!.rootPageId!);
+    const data = await getDatabase(fay, job!.rootPageId!);
     expect(data.title).toBe("Campagnes (import)");
     const lente = data.rows.find((r) => r.title === "Lentecampagne")!;
     const person = data.schema.properties.find((p) => p.name === "Person")!;
@@ -188,20 +188,20 @@ describe("import uit Monday in de database (R3)", () => {
     const subs = data.rows.filter((r) => isSubitemRow(data.schema, r.props));
     expect(subs.map((s) => s.title).sort()).toEqual(["Mail", "Post"]);
     expect(subs.every((s) => s.props[data.schema.board!.groupProperty] === lente.props[data.schema.board!.groupProperty])).toBe(true);
-    const updates = await listComments(liv, lente.id);
+    const updates = await listComments(fay, lente.id);
     expect(updates.threads[0]?.body).toContain("Briefing staat klaar.");
   });
 
   it("een bijlage die om inloggen vraagt, blijft een link en komt in het log", async () => {
-    const space = (await getSidebar(liv)).privateSpace!.space.id;
+    const space = (await getSidebar(fay)).privateSpace!.space.id;
     const fetchImpl = (async () => new Response("<html>login</html>", { status: 200, headers: { "content-type": "text/html" } })) as unknown as typeof fetch;
-    const { jobId, done } = await startMondayImport(liv, { excel: fixture, targetSpaceId: space }, { fetchImpl });
+    const { jobId, done } = await startMondayImport(fay, { excel: fixture, targetSpaceId: space }, { fetchImpl });
     await done;
     const job = await db.query.importJobs.findFirst({ where: eq(importJobs.id, jobId) });
     expect(job?.stats).toMatchObject({ bestanden: 0, links: 1 });
     expect(job?.log.join("\n")).toContain("Lentecampagne: briefing.pdf");
     // Overstapchecklist: met de onbekende persoon en de bijlage die niet mee kon.
-    const list = (await getBoardChecklist(liv, job!.rootPageId!))!;
+    const list = (await getBoardChecklist(fay, job!.rootPageId!))!;
     expect(list.source).toBe("monday");
     expect(list.items.find((i) => i.id === "personen")?.details).toEqual(["Onbekend Iemand"]);
     expect(list.items.find((i) => i.id === "bijlagen")?.details).toEqual(["Lentecampagne: briefing.pdf"]);
@@ -209,10 +209,10 @@ describe("import uit Monday in de database (R3)", () => {
   });
 
   it("pakt bijlagen uit een zip als de link niet werkt", async () => {
-    const space = (await getSidebar(liv)).privateSpace!.space.id;
+    const space = (await getSidebar(fay)).privateSpace!.space.id;
     const attachments = writeZip([{ name: "bord/briefing.pdf", data: Buffer.from("%PDF uit zip") }]);
     const fetchImpl = (async () => new Response("", { status: 403 })) as unknown as typeof fetch;
-    const { jobId, done } = await startMondayImport(liv, { excel: fixture, attachments, targetSpaceId: space }, { fetchImpl });
+    const { jobId, done } = await startMondayImport(fay, { excel: fixture, attachments, targetSpaceId: space }, { fetchImpl });
     await done;
     const job = await db.query.importJobs.findFirst({ where: eq(importJobs.id, jobId) });
     expect(job?.stats).toMatchObject({ bestanden: 1, links: 0 });

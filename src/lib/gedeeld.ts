@@ -83,11 +83,11 @@ export async function eigenarenVanLijsten(dbIds: string[]): Promise<Map<string, 
   return out;
 }
 
-/** Voornaam, voor "Van Nikki". */
+/** Voornaam, voor "Van Nikita". */
 export const voornaam = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /**
- * Waar een collega vindt wat jij net deelde, voor "Nikki ziet dit nu onder …" (besluit 33). Is die collega lid van het
+ * Waar een collega vindt wat jij net deelde, voor "Nikita ziet dit nu onder …" (besluit 33). Is die collega lid van het
  * team waar de pagina in staat, dan staat hij daar; anders onder Gedeeld met mij, met de nieuwe Notities onder jouw
  * naam. Zonder `pageId` gaat het om een hele lijst.
  */
@@ -108,7 +108,7 @@ export async function plekVoorCollega(user: CurrentUser, userId: string, pageId?
   return pagina?.note ? t("delen2.plekOud") : t("teller.gedeeldMetMij");
 }
 
-/** Hoe een gedeelde notitie of to-do overal heet: "Van Nikki". */
+/** Hoe een gedeelde notitie of to-do overal heet: "Van Nikita". */
 export const vanCollega = (name: string) => t("teller.gedeeldVan", { naam: voornaam(name) });
 
 /** Waar een gedeelde notitie of to-do opent: in Notities & taken, net als via de zijbalk. */

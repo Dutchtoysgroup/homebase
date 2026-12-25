@@ -26,7 +26,7 @@ Deze audit is de basis voor het Fundament: de gedeelde bouwstenen die meerdere s
   teruggezet.
 - **Testaccounts.** Hoofdpersona Sanne (teams Marketing, B2C Webshops Paid en Stagiairs, beheerder, 54 open taken,
   17 meldingen) en Nieuwe Collega (eerste login, alleen in B2C Webshops Paid). Voor specifieke stromen ook Lotte,
-  Sven en een testgebruiker zonder team via "Bekijk als".
+  Stef en een testgebruiker zonder team via "Bekijk als".
 - **Schermen.** Desktop op 1440 x 900 en mobiel op 390 x 844.
 - **Werkwijze.** Playwright-scripts per onderdeel: klikken, typen, alleen het toetsenbord, tijden meten en
   screenshots maken. Daarnaast is de code gelezen om bij elk symptoom de oorzaak te vinden.
@@ -132,7 +132,7 @@ toast, alleen de tellers veranderen, en de taak staat helemaal onderaan in een d
    niet oplichten (`MyWork.tsx:289-315`). Ctrl+K doet dat wel (`CommandPalette.tsx:163`), dus de schermen verschillen.
 3. **Wat werkt, is onzichtbaar en verschilt per ingang.** De herkenning van "morgen" bestaat al, maar de placeholder
    is een schrijftip zonder datumvoorbeeld (`src/lib/teksten.ts:405`) en er zijn geen chips die laten zien wat
-   herkend is (besluit R18, `docs/plan/productontwerp.md:50-56`). Snel vastleggen leest helemaal geen datum
+   herkend is (besluit R18, het productontwerp). Snel vastleggen leest helemaal geen datum
    (`src/lib/capture.ts:35`). Daardoor groeit "Zonder datum" uit tot een vergaarbak van eigen to-do's, ingeschoten
    taken en teamitems die bewust geen datum hebben.
 
@@ -161,7 +161,7 @@ voor iedereen dezelfde Notities-database uit één vast sjabloon met de lijsten 
 Fotoshoots, School en Vergadering (`src/lib/db-templates.ts:112-122`). Drie daarvan (Instagram, TikTok, Fotoshoots)
 zijn echt marketing; School en stagedoelen passen bij stagiairs in het algemeen. Er is één startchecklist voor
 iedereen (`src/lib/onboarding.ts:14-28`) en teams kunnen geen eigen startpakket meegeven. De sjabloonteksten komen
-uit de oude Notion-werkplek en noemen nog Monday, "Overzicht" en "To Do" (`src/components/editor/templates.ts:49,
+uit een eerdere werkplek en noemen nog Monday, "Overzicht" en "To Do" (`src/components/editor/templates.ts:49,
 80-90, 177`; `src/lib/onboarding.ts:20-22`; gids in `src/lib/teksten.ts:33`).
 
 **Gedeelde notities raken zoek.** Er zijn twee lijsten met bijna dezelfde naam en een andere inhoud: "Gedeeld" in
@@ -471,7 +471,7 @@ desktop bij elk bezoek).
   pagina. *Oorzaak:* `TitleEditor` doet alleen `blur()` (`src/components/TitleEditor.tsx:61-65`); de focusfunctie van
   de editor bestaat (`PageEditor.tsx:206-210`) maar wordt op `/p/[id]` niet doorgegeven.
 - **PB-3 · middel/hoog · P1 P2 — Een taak vanaf een teampagina belandt in je privé-Notities.** Dat is het vastgelegde
-  besluit "actiepunten worden standaard een to-do voor jezelf" (`docs/plan/productontwerp.md:878, 937-939`); op een
+  besluit "actiepunten worden standaard een to-do voor jezelf" (het productontwerp); op een
   privépagina klopt het. Op team- en notulenpagina's ziet het team de taak niet (`action-items.ts:56-76`). Een besluit
   om te herzien, geen fout.
 - **PB-4 · middel · P1 P5 — Ctrl+Enter werkt alleen op een vinkjesregel en doet op een gewone regel stil niets**,
@@ -520,7 +520,7 @@ iedereen krijgt de marketinglijsten, en Notities is een tweede Mijn werk geworde
 - Na Enter in een takenlijst blijft de cursor in het veld (`notes-model.ts:430`).
 - Overal ongedaan maken in Notities zelf, geen `confirm()` (`useNotesController.tsx:464-512, 644-652, 687-697`).
 - N, T, /, j/k, spatie, Esc met een zichtbare legenda (`useNotesController.tsx:899-933`, `NotesApp.tsx:204-209`).
-- CLS 0; "Gedeeld" verschijnt pas als er iets gedeeld is; afzender zichtbaar ("Van Nikki"); de laatst gekozen
+- CLS 0; "Gedeeld" verschijnt pas als er iets gedeeld is; afzender zichtbaar ("Van Nikita"); de laatst gekozen
   lijst wordt per browser onthouden (`useNotesController.tsx:92-98`).
 
 **Bevindingen.**
@@ -578,7 +578,7 @@ met het toetsenbord vliegt.
 
 - Het open bord is gemarkeerd en zijn team en mappen klappen vanzelf open; dichtgeklapt blijft dicht
   (`BoardNav.tsx:65-81`).
-- Eerlijk kruimelpad: "Privé van Sven Bakker › Werkwijze Google Ads" (`p/[id]/page.tsx:128-145`).
+- Eerlijk kruimelpad: "Privé van Stef Bakker › Werkwijze Google Ads" (`p/[id]/page.tsx:128-145`).
 - Ctrl+K toont type en status bij elk resultaat, opent items in het zijpaneel, werkt volledig met het toetsenbord en
   herkent "morgen" (`CommandPalette.tsx:218-235, 295-301`); recente borden bovenaan zonder het huidige bord.
 - Bordwissel met eerst de borden van hetzelfde team (`BoardSwitcher.tsx:13-53`).
@@ -625,7 +625,7 @@ met het toetsenbord vliegt.
 - **NAV-15 · laag · P6 — Mobiel menu: logo en bel dubbel**, door een CSS-regel die sinds de `brand-row` niets meer
   raakt (`globals.css:1072`, `Sidebar.tsx:49-55`).
 - **NAV-16 · laag · P3 — De zijbalk heeft 7 vaste knoppen en 6 voetlinks**, terwijl R17 er 4 wilde
-  (`docs/plan/productontwerp.md:36-48`, `besluiten.md:45`).
+  (het productontwerp).
 
 **Eerste kansen.** Het team als container: één sectie per team met borden, pagina's en wat in dat team gedeeld is,
 ook met één team. Open/dicht via cookie. Eén commandoregister dat zijbalk, desktopmenu, Ctrl+K, sneltoetsen en een
@@ -678,7 +678,7 @@ afgekapt.
 - **MOB-10 · middel · P1 P6 — Een nieuwe to-do verdwijnt buiten beeld, zonder bevestiging** (zie MW-1).
 - **MOB-11 · middel · P6 P3 — Tellers spreken elkaar tegen: "7 te laat" boven "Te laat 8"** (zie MW-15).
 - **MOB-12 · laag/middel · P3 — Gedeelde notities op x = 890 in een rij van 16 knoppen.** Wel bereikbaar via menu,
-  "Gedeeld met mij" (na ruim 1000 px scrollen) en in "Alles" met "Van Sven".
+  "Gedeeld met mij" (na ruim 1000 px scrollen) en in "Alles" met "Van Stef".
 - **MOB-13 · middel · P3 — De Inbox laat drie meldingen tegelijk zien en afhandelen gaat per melding** (tabs op
   `globals.css:3136-3137`).
 - **MOB-14 · laag · P6 — De toast bedekt de inhoud en wordt tot vier regels geperst** (`globals.css:1176-1180`).
@@ -790,7 +790,7 @@ bevestigingen en optimistisch aanmaken.
   voor tekstvelden werkt (`desktop/src/main.ts:534`).
 - **FU-3 · hoog · P5 — Sneltoetsen zijn eilanden.** Eigen keydown-handlers per component, geen register, geen
   "?"-overzicht, geen gedeelde letters (snel invoeren is T in Notities, niets in Mijn werk), geen skip-link (77 Tabs
-  tot de eerste taak). Plan 3.5 vraagt "dezelfde sneltoetsen" (`docs/plan/productontwerp.md:838-863`). Mijn werk is
+  tot de eerste taak). Plan 3.5 vraagt "dezelfde sneltoetsen" (het productontwerp). Mijn werk is
   in de desktop-app wel bereikbaar met Ctrl+Shift+H (via "Werkplek", `main.ts:538`); de paginaboom heeft Ctrl+D en
   Ctrl+Shift+R (`PageMenu.tsx:52-60`).
 - **FU-4 · middel · P5 P1 — Ctrl+K zoekt en maakt, maar voert geen acties uit, en Enter kiest zoeken.** Zie NAV-3 en

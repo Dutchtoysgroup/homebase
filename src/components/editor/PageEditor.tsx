@@ -1007,7 +1007,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   );
 }
 
-/** Knop in de opmaakbalk: reageren op de geselecteerde tekst (zoals in Notion en Google Docs). */
+/** Knop in de opmaakbalk: reageren op de geselecteerde tekst. */
 function CommentOnSelectionButton({ pageId }: { pageId: string }) {
   const Components = useComponentsContext();
   const editor = useBlockNoteEditor();

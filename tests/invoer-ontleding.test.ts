@@ -19,7 +19,7 @@ const CORPUS: [string, string][] = [
   ["Vrijdag borrel regelen", "borrel regelen | 2026-12-25"],
   ["Weekplanning op vr", "Weekplanning | 2026-12-25"],
   ["Afspraak op do", "Afspraak | 2026-12-24"],
-  ["Sven bellen over stand vrijdag", "Sven bellen over stand | 2026-12-25"],
+  ["Stef bellen over stand vrijdag", "Stef bellen over stand | 2026-12-25"],
   ["Evaluatie volgende week", "Evaluatie | 2026-12-28"],
   ["Planning maken begin volgende week", "Planning maken | 2026-12-28"],
   ["Evaluatie volgende week donderdag", "Evaluatie | 2026-12-31"],
@@ -60,18 +60,18 @@ const CORPUS: [string, string][] = [
   ["Banner checken om 14 uur", "Banner checken | 2026-12-22T14:00"],
   ["Banner checken 14u", "Banner checken | 2026-12-22T14:00"],
   ["Banner checken 14u30", "Banner checken | 2026-12-22T14:30"],
-  ["Om 14:00 Sven bellen", "Sven bellen | 2026-12-22T14:00"],
-  ["14:00 Sven bellen", "Sven bellen | 2026-12-22T14:00"],
-  ["Sven bellen vrijdag 9:30", "Sven bellen | 2026-12-25T09:30"],
-  ["Sven bellen vrijdag 9u", "Sven bellen | 2026-12-25T09:00"],
-  ["Sven bellen 9u morgen", "Sven bellen | 2026-12-23T09:00"],
-  ["Sven bellen morgen 16 uur", "Sven bellen | 2026-12-23T16:00"],
-  ["Sven bellen om 3 uur", "Sven bellen | 2026-12-22T15:00"],
-  ["Sven bellen om 9 uur", "Sven bellen | 2026-12-22T09:00"],
-  ["Sven bellen om 8 uur 's avonds", "Sven bellen | 2026-12-22T20:00"],
-  ["Sven bellen om half 3", "Sven bellen | 2026-12-22T14:30"],
-  ["Sven bellen om 14.30", "Sven bellen | 2026-12-22T14:30"],
-  ["Sven bellen 14.30 uur", "Sven bellen | 2026-12-22T14:30"],
+  ["Om 14:00 Stef bellen", "Stef bellen | 2026-12-22T14:00"],
+  ["14:00 Stef bellen", "Stef bellen | 2026-12-22T14:00"],
+  ["Stef bellen vrijdag 9:30", "Stef bellen | 2026-12-25T09:30"],
+  ["Stef bellen vrijdag 9u", "Stef bellen | 2026-12-25T09:00"],
+  ["Stef bellen 9u morgen", "Stef bellen | 2026-12-23T09:00"],
+  ["Stef bellen morgen 16 uur", "Stef bellen | 2026-12-23T16:00"],
+  ["Stef bellen om 3 uur", "Stef bellen | 2026-12-22T15:00"],
+  ["Stef bellen om 9 uur", "Stef bellen | 2026-12-22T09:00"],
+  ["Stef bellen om 8 uur 's avonds", "Stef bellen | 2026-12-22T20:00"],
+  ["Stef bellen om half 3", "Stef bellen | 2026-12-22T14:30"],
+  ["Stef bellen om 14.30", "Stef bellen | 2026-12-22T14:30"],
+  ["Stef bellen 14.30 uur", "Stef bellen | 2026-12-22T14:30"],
   ["Lunch met Lotte rond 12:30", "Lunch met Lotte | 2026-12-22T12:30"],
   ["Demo 12 jan 10:15", "Demo | 2027-01-12T10:15"],
   ["Demo 10:15 op 12 januari !!", "Demo | 2027-01-12T10:15 | hoog"],
@@ -109,7 +109,7 @@ const CORPUS: [string, string][] = [
   ["Klant bellen om 5 redenen", "Klant bellen om 5 redenen"],
   ["3-2 gewonnen", "3-2 gewonnen"],
   ["Uitslag 3-2 delen", "Uitslag 3-2 delen"],
-  ["1-1 met Sven", "1-1 met Sven"],
+  ["1-1 met Stef", "1-1 met Stef"],
   ["2-3 opties bedenken", "2-3 opties bedenken"],
   ["24/7 bereikbaar zijn", "24/7 bereikbaar zijn"],
   ["3/4 van de dozen tellen", "3/4 van de dozen tellen"],
@@ -169,7 +169,7 @@ const CORPUS: [string, string][] = [
   ["Goede vrijdag openingstijden aanpassen", "Goede vrijdag openingstijden aanpassen"],
   ["Vrijdagmiddagborrel regelen", "Vrijdagmiddagborrel regelen"],
   ["Zondagskrant advertentie checken", "Zondagskrant advertentie checken"],
-  ["Vandaag nog Sven mailen", "nog Sven mailen | 2026-12-22"],
+  ["Vandaag nog Stef mailen", "nog Stef mailen | 2026-12-22"],
   ["Donderdag aanstaande demo", "demo | 2026-12-24"],
   ["Uiterlijk morgen 12:00 offerte", "offerte | 2026-12-23T12:00"],
   ["Einde maand factureren", "factureren | 2026-12-31"],
@@ -306,18 +306,18 @@ describe("parseLine: wat een plek leest", () => {
 
 describe("zoekPersonen: @naam op een bord", () => {
   const mensen = [
-    { id: "s1", name: "Sanne de Vries" }, { id: "s2", name: "Sanne Smit" }, { id: "n", name: "Nikki Jansen" }, { id: "j", name: "José Prins" }, { id: "l", name: "Lotte Smit" },
+    { id: "s1", name: "Sanne de Vries" }, { id: "s2", name: "Sanne Smit" }, { id: "n", name: "Nikita Jansen" }, { id: "j", name: "José Prins" }, { id: "l", name: "Lotte Smit" },
   ];
   const wie = (tekst: string) => {
     const r = lees(tekst, { zoekers: [zoekPersonen(mensen)], prioriteit: false, herhaling: false, tijd: "metDag" });
     return [r.titel, r.personen.join(","), r.dag ?? ""].join(" | ");
   };
   it.each([
-    ["Banner checken morgen @Nikki", "Banner checken | n | 2026-12-23"],
+    ["Banner checken morgen @Nikita", "Banner checken | n | 2026-12-23"],
     ["Banner checken @nik", "Banner checken | n | "],
     ["@lotte banner checken", "banner checken | l | "],
-    ["Banner @Nikki @Lotte", "Banner | n,l | "],
-    ["Banner @Nikki Jansen", "Banner | n | "],
+    ["Banner @Nikita @Lotte", "Banner | n,l | "],
+    ["Banner @Nikita Jansen", "Banner | n | "],
     ["Banner @jose", "Banner | j | "],
     ["Banner @Sanne", "Banner @Sanne |  | "],
     ["Banner @Sanne Smit nakijken", "Banner nakijken | s2 | "],
@@ -326,7 +326,7 @@ describe("zoekPersonen: @naam op een bord", () => {
     ["Banner @ni", "Banner @ni |  | "],
     ["Mail naar info@exit.test", "Mail naar info@exit.test |  | "],
     ["Mail @ info", "Mail @ info |  | "],
-    ["@Nikki", "@Nikki |  | "],
+    ["@Nikita", "@Nikita |  | "],
   ])("%s", (tekst, verwacht) => expect(wie(tekst)).toBe(verwacht));
 });
 
@@ -335,7 +335,7 @@ describe("plakRegels", () => {
     expect(plakRegels("Folder\r\n\r\n- Banner\n2. Reel\n")).toEqual({ regels: ["Folder", "Banner", "Reel"], kolommen: false });
   });
   it("uit Excel is de eerste kolom de naam", () => {
-    expect(plakRegels("Folder\t12-1\tSven\nBanner\t13-1\tKim")).toEqual({ regels: ["Folder", "Banner"], kolommen: true });
+    expect(plakRegels("Folder\t12-1\tStef\nBanner\t13-1\tKim")).toEqual({ regels: ["Folder", "Banner"], kolommen: true });
   });
   it("één regel plak je gewoon", () => expect(plakRegels("Folder\n")).toBeNull());
 });

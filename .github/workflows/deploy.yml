@@ -2,7 +2,7 @@ name: Uitrollen
 
 # Rolt de app uit naar Azure App Service bij elke push naar main, of met de hand.
 # Vereist de GitHub-omgeving "productie" met variable AZURE_WEBAPP_NAME en secret AZURE_PUBLISH_PROFILE
-# (publish-profile van dtg-homebase-weu, zoals bij het platformdashboard). Zie docs/azure-setup.md.
+# (publish-profile van de web-app). Zie docs/azure-setup.md.
 
 on:
   push:

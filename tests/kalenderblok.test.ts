@@ -34,7 +34,7 @@ const board = (source: CalendarBoard["source"], extra: Partial<CalendarBoard> = 
   title: "Campagnes",
   schema,
   rows,
-  people: { u1: "Nikki", u2: "Sam" },
+  people: { u1: "Nikita", u2: "Sam" },
   canEdit: true,
   ...extra,
 });
@@ -99,7 +99,7 @@ describe("kalenderblok: items", () => {
     const { events, legend } = calendarEvents([board({ databaseId: DB })], { colorBy: "person", label: "none" });
     expect(events[0]!.color).toBe(personColor("u1", Object.keys(board({ databaseId: DB }).people)));
     expect(events[1]!.color).not.toBe(events[0]!.color);
-    expect(legend.map((l) => [l.label, l.color])).toEqual([["Nikki", events[0]!.color], ["Sam", events[1]!.color]]);
+    expect(legend.map((l) => [l.label, l.color])).toEqual([["Nikita", events[0]!.color], ["Sam", events[1]!.color]]);
     const lowest = calendarEvents([board({ databaseId: DB })], { colorBy: "person", label: "owner", lowest: true });
     expect(lowest.legend).toEqual([{ key: "p:u2", label: "Sam", color: lowest.events[0]!.color }]);
   });
@@ -121,7 +121,7 @@ describe("kalenderblok: items", () => {
   });
 
   it("label: eigenaar of hoofditem", () => {
-    expect(calendarEvents([board({ databaseId: DB })], { colorBy: "board", label: "owner" }).events.map((e) => e.label)).toEqual(["Nikki", "Sam"]);
+    expect(calendarEvents([board({ databaseId: DB })], { colorBy: "board", label: "owner" }).events.map((e) => e.label)).toEqual(["Nikita", "Sam"]);
     expect(calendarEvents([board({ databaseId: DB })], { colorBy: "board", label: "parent" }).events.map((e) => e.label)).toEqual([undefined, "Nieuwsbrief"]);
   });
 

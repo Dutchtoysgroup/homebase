@@ -1,6 +1,6 @@
 /**
- * Sjablonen voor databases (R72). Gebaseerd op wat de stagiairs nu in Notion gebruiken:
- * Liv's "Kalender en taken", de To Do, de contentkalender van de Social Media Hub, Notities en Afgeronde projecten.
+ * Sjablonen voor databases (R72). Kalender en taken, To-do,
+ * contentkalender, Notities en Afgeronde projecten.
  * Elke aanroep maakt nieuwe ids, zodat twee databases uit hetzelfde sjabloon los van elkaar staan.
  */
 import { newId, standardStatusOptions, type DbSchema, type Option, type Property, type View } from "./db-model";

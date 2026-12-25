@@ -18,7 +18,7 @@ import {
 
 import { sql } from "drizzle-orm";
 
-/** Alles staat in een eigen schema: op het DTG-dataplatform mag de app alleen in `app_homebase` iets maken. */
+/** Alles staat in een eigen schema: op een gedeelde databaseserver mag de app alleen in `app_homebase` iets maken. */
 export const app = pgSchema("app_homebase");
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -44,7 +44,7 @@ export const users = app.table(
     id: uuid("id").primaryKey().defaultRandom(),
     /** Object-id uit Microsoft Entra ID. Leeg voor lokale testgebruikers. */
     entraOid: text("entra_oid").unique(),
-    /** Account-id uit het Marketing-dashboard, doorgegeven door admin.dashboard-exit.com (SSO-ticket). */
+    /** Account-id uit het platformdashboard, doorgegeven in het SSO-ticket. */
     marketingId: text("marketing_id").unique(),
     email: text("email").notNull(),
     name: text("name").notNull(),
@@ -296,7 +296,7 @@ export const pages = app.table(
     props: jsonb("props"),
     title: text("title").notNull().default(""),
     icon: text("icon"),
-    /** Pagina over de volle breedte van het scherm, zoals in Notion. */
+    /** Pagina over de volle breedte van het scherm. */
     fullWidth: boolean("full_width").notNull().default(false),
     /** R32: dit bord (of deze pagina) en alles eronder is niet bereikbaar via de API en de MCP. */
     apiBlocked: boolean("api_blocked").notNull().default(false),
@@ -582,7 +582,7 @@ export const automationRuns = app.table(
 );
 
 /**
- * Reacties op een pagina, en updates op een item van een bord of database (zoals in Notion en Monday). Een reactie
+ * Reacties op een pagina, en updates op een item van een bord of database (zoals in Monday). Een reactie
  * zonder `parentId` begint een gesprek; antwoorden verwijzen naar die eerste reactie. Zie src/lib/comments.ts.
  */
 export const comments = app.table(
@@ -777,7 +777,7 @@ export const files = app.table(
 );
 
 /**
- * Eerdere versies van de inhoud van een pagina (zoals de paginageschiedenis van Notion). Vlak voordat iemand een
+ * Eerdere versies van de inhoud van een pagina. Vlak voordat iemand een
  * pagina wijzigt, wordt de stand van dat moment bewaard, hoogstens eens per tien minuten per pagina. Zie
  * src/lib/versions.ts. Na 90 dagen opgeruimd.
  */
@@ -921,7 +921,7 @@ export const userActivityDays = app.table(
   (t) => [primaryKey({ columns: [t.userId, t.day, t.via] }), index("user_activity_days_day_idx").on(t.day)],
 );
 
-/** Wie een pagina nu open heeft, voor de melding "Nikki is deze pagina ook aan het bewerken". */
+/** Wie een pagina nu open heeft, voor de melding "Nikita is deze pagina ook aan het bewerken". */
 export const pagePresence = app.table(
   "page_presence",
   {

@@ -178,7 +178,7 @@ const AL_EEN_DAG = new RegExp(`(?:^|\\s)${LOSSE_DAG}(?:\\s*,|\\s+(?:en|of))$`);
 const isRij = (m: RegExpMatchArray, om: Om) => (/^(en|of)\s/.test(om.na) || /,$/.test(m[0]) ? NOG_EEN_DAG.test(om.na) : false) || AL_EEN_DAG.test(om.voor);
 const dag = (fn: (m: RegExpMatchArray, om: Om) => string | null) => (m: RegExpMatchArray, om: Om) => (isPeriode(om) || isVan(om) || isRij(m, om) ? null : fn(m, om));
 
-/** "1-1 met Sven", "3-2 gewonnen", "2-3 opties", "24/7", "3/4 van de dozen": cijfers die op een datum lijken. */
+/** "1-1 met Stef", "3-2 gewonnen", "2-3 opties", "24/7", "3/4 van de dozen": cijfers die op een datum lijken. */
 function lijktDatum(d: number, mo: number, streep: boolean, om: Om): boolean {
   // "24-12 10:00" is een dag met een tijd; een ander getal erachter hoort bij iets anders.
   if (/^\d/.test(om.na) && !/^\d{1,2}([:.]\d{2}|\s?(u|uur))(\s|$)/.test(om.na)) return false;

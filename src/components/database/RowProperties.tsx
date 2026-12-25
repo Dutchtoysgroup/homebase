@@ -42,7 +42,7 @@ const todayKey = () => {
 
 const COLORS: Color[] = ["blue", "green", "orange", "pink", "purple", "yellow", "red", "brown", "gray"];
 
-/** Eigenschappen bovenaan een rijpagina, zoals in Notion. */
+/** Eigenschappen bovenaan een rijpagina. */
 export function RowProperties({
   rowId,
   databaseId,

@@ -1,5 +1,5 @@
 /* =====================================================================
- * Homebase — zelfde ontwerptaal als het DTG Marketing Dashboard:
+ * Homebase — ontwerptaal:
  * Inter als UI-font, een warm groen getint palet (EXIT), witte vlakken met
  * neutrale hairlines en een gelaagde, zachte schaduw. Changa One alleen als
  * woordmerk. Licht, donker en het kleurschema kies je bij
@@ -1205,7 +1205,7 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 .pop-search { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .pop-search svg { width: 15px; height: 15px; opacity: .6; }
 
-/* Weergavemenu en typekiezer, zoals in Notion */
+/* Weergavemenu en typekiezer */
 .view-menu { display: grid; gap: 1px; }
 .view-name { display: flex; align-items: center; gap: 8px; padding: 2px 2px 8px; }
 .view-name svg { width: 16px; height: 16px; opacity: .7; flex: none; }

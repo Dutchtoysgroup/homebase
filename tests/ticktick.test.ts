@@ -9,10 +9,10 @@ import { makeDbSchema } from "@/lib/db-templates";
 
 const stamp = Date.now();
 const cu = (u: CurrentUser): CurrentUser => ({ id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email });
-let ricardo: CurrentUser, sam: CurrentUser;
+let ruben: CurrentUser, sam: CurrentUser;
 
 beforeAll(async () => {
-  ricardo = cu(await upsertUserFromLogin({ entraOid: null, email: `tt-ricardo-${stamp}@test.local`, name: "Ricardo" }));
+  ruben = cu(await upsertUserFromLogin({ entraOid: null, email: `tt-ruben-${stamp}@test.local`, name: "Ruben" }));
   sam = cu(await upsertUserFromLogin({ entraOid: null, email: `tt-sam-${stamp}@test.local`, name: "Sam" }));
 });
 
@@ -46,43 +46,43 @@ describe("TickTick-weergave: model", () => {
 
 describe("TickTick-weergave: gegevens", () => {
   it("geeft voorvertoningen mee, zet vast via een gewoon veld, en opent notities met de juiste rechten", async () => {
-    const space = await ensurePrivateSpace(ricardo);
-    const home = await createPage(ricardo, { spaceId: space.id, title: "Thuis" });
-    const notes = await createDatabase(ricardo, { parentId: home.id }, { title: "Notities", template: "notities" });
+    const space = await ensurePrivateSpace(ruben);
+    const home = await createPage(ruben, { spaceId: space.id, title: "Thuis" });
+    const notes = await createDatabase(ruben, { parentId: home.id }, { title: "Notities", template: "notities" });
 
     const lang = "Allure: premium springervaring op poten. ".repeat(20);
-    const a = await createRow(ricardo, notes.id, { title: "Trampolines" });
-    await writeContent(ricardo, a.id, { markdown: lang, mode: "replace" });
-    const b = await createRow(ricardo, notes.id, { title: "Leeg" });
+    const a = await createRow(ruben, notes.id, { title: "Trampolines" });
+    await writeContent(ruben, a.id, { markdown: lang, mode: "replace" });
+    const b = await createRow(ruben, notes.id, { title: "Leeg" });
 
     // Voorvertoningen alleen met een TickTick-weergave, ingekort, en lege notities niet.
-    const data = await getDatabase(ricardo, notes.id);
+    const data = await getDatabase(ruben, notes.id);
     expect(data.schema.views.some((v) => v.type === "ticktick")).toBe(true);
     expect(data.previews?.[a.id]?.startsWith("Allure: premium")).toBe(true);
     expect(data.previews![a.id].length).toBeLessThanOrEqual(PREVIEW_CHARS);
     expect(data.previews?.[b.id]).toBeUndefined();
-    expect(Object.keys(await notePreviews(ricardo, notes.id))).toEqual([a.id]);
+    expect(Object.keys(await notePreviews(ruben, notes.id))).toEqual([a.id]);
 
     // Zonder TickTick-weergave geen voorvertoningen (scheelt werk bij gewone databases).
-    const plain = await createDatabase(ricardo, { parentId: home.id }, { title: "Taken", template: "taken" });
-    expect((await getDatabase(ricardo, plain.id)).previews).toBeUndefined();
+    const plain = await createDatabase(ruben, { parentId: home.id }, { title: "Taken", template: "taken" });
+    expect((await getDatabase(ruben, plain.id)).previews).toBeUndefined();
 
     // Vastzetten = het vinkje Vastgezet: ook via de API en MCP te lezen en te zetten.
     const pin = { id: newId("p"), name: PIN_PROPERTY_NAME, type: "checkbox" as const };
-    await saveSchema(ricardo, notes.id, { ...data.schema, properties: [...data.schema.properties, pin] }, data.schema);
-    await updateRow(ricardo, a.id, { props: { [pin.id]: true } });
-    const after = await getDatabase(ricardo, notes.id);
+    await saveSchema(ruben, notes.id, { ...data.schema, properties: [...data.schema.properties, pin] }, data.schema);
+    await updateRow(ruben, a.id, { props: { [pin.id]: true } });
+    const after = await getDatabase(ruben, notes.id);
     expect(after.rows.find((r) => r.id === a.id)?.props[pin.id]).toBe(true);
 
     // Notitie openen: document en bewerkrecht; anderen niet zonder toegang; alleen rijen.
-    const opened = await openNote(ricardo, a.id);
+    const opened = await openNote(ruben, a.id);
     expect(opened.editable).toBe(true);
     expect(opened.state).toBeTruthy();
     await expect(openNote(sam, a.id)).rejects.toBeInstanceOf(AccessError);
     await expect(notePreviews(sam, notes.id)).rejects.toBeInstanceOf(AccessError);
-    await expect(openNote(ricardo, home.id)).rejects.toBeInstanceOf(AccessError);
+    await expect(openNote(ruben, home.id)).rejects.toBeInstanceOf(AccessError);
 
-    await sharePage(ricardo, notes.id, sam.id, "read");
+    await sharePage(ruben, notes.id, sam.id, "read");
     const readOnly = await openNote(sam, a.id);
     expect(readOnly.editable).toBe(false);
   });
@@ -116,29 +116,29 @@ describe("scherm Notities", () => {
   it("list_notes: lijsten, vastgezet eerst, zoeken en filteren; maakt niets aan", async () => {
     const { listNotes } = await import("@/lib/notes");
     const { runTool } = await import("@/lib/api/tools");
-    const liv = cu(await upsertUserFromLogin({ entraOid: null, email: `tt-liv-${stamp}@test.local`, name: "Liv" }));
-    const { notes } = await import("@/lib/notes").then(async (m) => ({ notes: await m.notesDatabaseFor(liv) }));
-    await runTool(liv, "manage_note_lists", { action: "create_list", name: "Instagram", type: "note" });
-    const data = await getDatabase(liv, notes);
+    const fay = cu(await upsertUserFromLogin({ entraOid: null, email: `tt-fay-${stamp}@test.local`, name: "Fay" }));
+    const { notes } = await import("@/lib/notes").then(async (m) => ({ notes: await m.notesDatabaseFor(fay) }));
+    await runTool(fay, "manage_note_lists", { action: "create_list", name: "Instagram", type: "note" });
+    const data = await getDatabase(fay, notes);
     const cat = data.schema.properties.find((p) => p.name === "Categorie")!;
     const insta = cat.options!.find((o) => o.name === "Instagram")!;
     const pin = { id: newId("p"), name: PIN_PROPERTY_NAME, type: "checkbox" as const };
-    await saveSchema(liv, notes, { ...data.schema, properties: [...data.schema.properties, pin] }, data.schema);
-    const a = await createRow(liv, notes, { title: "Reels-ideeën", props: { [cat.id]: insta.id } });
-    await writeContent(liv, a.id, { markdown: "Hook in de eerste seconde", mode: "replace" });
-    const b = await createRow(liv, notes, { title: "Boodschappen" });
-    await updateRow(liv, b.id, { props: { [pin.id]: true } });
+    await saveSchema(fay, notes, { ...data.schema, properties: [...data.schema.properties, pin] }, data.schema);
+    const a = await createRow(fay, notes, { title: "Reels-ideeën", props: { [cat.id]: insta.id } });
+    await writeContent(fay, a.id, { markdown: "Hook in de eerste seconde", mode: "replace" });
+    const b = await createRow(fay, notes, { title: "Boodschappen" });
+    await updateRow(fay, b.id, { props: { [pin.id]: true } });
 
-    const all = await listNotes(liv);
+    const all = await listNotes(fay);
     expect(all.notes[0].title).toBe("Boodschappen");
     expect(all.notes[0].pinned).toBe(true);
     expect(all.lists.find((l) => l.name === "Instagram")?.count).toBe(1);
-    expect((await listNotes(liv, { list: "instagram" })).notes.map((n) => n.title)).toEqual(["Reels-ideeën"]);
-    expect((await listNotes(liv, { query: "hook" })).notes.map((n) => n.preview)).toEqual(["Hook in de eerste seconde"]);
-    expect((await listNotes(liv, { list: "Zonder lijst" })).notes.map((n) => n.title)).toEqual(["Boodschappen"]);
-    await expect(listNotes(liv, { list: "Bestaat niet" })).rejects.toBeInstanceOf(AccessError);
+    expect((await listNotes(fay, { list: "instagram" })).notes.map((n) => n.title)).toEqual(["Reels-ideeën"]);
+    expect((await listNotes(fay, { query: "hook" })).notes.map((n) => n.preview)).toEqual(["Hook in de eerste seconde"]);
+    expect((await listNotes(fay, { list: "Zonder lijst" })).notes.map((n) => n.title)).toEqual(["Boodschappen"]);
+    await expect(listNotes(fay, { list: "Bestaat niet" })).rejects.toBeInstanceOf(AccessError);
     // Via de MCP hetzelfde.
-    const viaTool = (await runTool(liv, "list_notes", { list: "Instagram" })) as { notes: { id: string }[] };
+    const viaTool = (await runTool(fay, "list_notes", { list: "Instagram" })) as { notes: { id: string }[] };
     expect(viaTool.notes.map((n) => n.id)).toEqual([a.id]);
   });
 

@@ -1,13 +1,13 @@
 /**
- * Mail versturen uit de mailbox automation@dutchtoysgroup.com (MAIL_FROM). Twee manieren, net als in de andere
- * projecten van Dutch Toys Group:
+ * Mail versturen uit de mailbox in MAIL_FROM. Twee manieren:
  * - Microsoft Graph met een app-registratie die Mail.Send mag (MAIL_GRAPH_TENANT_ID, _CLIENT_ID, _CLIENT_SECRET);
  * - SMTP (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD).
  * Staat Graph ingesteld, dan gaat het via Graph. Zonder instellingen verstuurt de app geen mail. Zie docs/azure-setup.md, "Mail".
  * Bewust zonder "server-only" en zonder @/-imports, zodat scripts/test-mail.ts hem met gewone Node kan laden.
  */
 
-export const DEFAULT_MAIL_FROM = "automation@dutchtoysgroup.com";
+/** Alleen als MAIL_FROM en SMTP_USER leeg zijn; zet op een server altijd MAIL_FROM. */
+export const DEFAULT_MAIL_FROM = "homebase@example.com";
 
 export type MailConfig =
   | { via: "graph"; from: string; fromName: string; tenantId: string; clientId: string; clientSecret: string }

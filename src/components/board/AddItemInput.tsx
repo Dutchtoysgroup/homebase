@@ -48,7 +48,7 @@ export function AddItemInput({ label, placeholder, autoFocus, onAdd, similar, le
   const opties = useMemo(() => (leest ? bordOpties(leest.kolommen, leest.personen ?? []) : LEEST_NIETS), [leest]);
   const invoer = useInvoer({ vandaag: dag }, opties);
   const heeftChips = invoer.regel.stukken.length > 0;
-  // Dubbelen zoeken op de naam zoals hij wordt, dus zonder "morgen" of "@Nikki".
+  // Dubbelen zoeken op de naam zoals hij wordt, dus zonder "morgen" of "@Nikita".
   const deferred = useDeferredValue(heeftChips ? invoer.regel.titel : text);
   const matches = useMemo(() => (similar?.length ? similarTitles(deferred, similar) : []), [deferred, similar]);
   const typ = (value: string) => {
@@ -66,7 +66,7 @@ export function AddItemInput({ label, placeholder, autoFocus, onAdd, similar, le
     leeg();
     if (!stand.tekst.trim()) return;
     if (leest?.kolommen.persoon && !leest.personen && AT.test(stand.tekst)) {
-      // Sneller getypt dan de namen er zijn: even wachten, zodat @Nikki niet als tekst blijft staan.
+      // Sneller getypt dan de namen er zijn: even wachten, zodat @Nikita niet als tekst blijft staan.
       const { kolommen, haalPersonen } = leest;
       void haalPersonen().then((personen) => {
         const klaar = parseLine(stand.tekst.trim(), { vandaag: dag }, { ...bordOpties(kolommen, personen), weg: stand.weg });

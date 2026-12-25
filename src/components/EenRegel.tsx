@@ -155,7 +155,7 @@ export function useEenRegel({ stand, invoer, vandaag, el, zetTekst, plek }: {
     /** De groep kiezen op het bord van deze regel. */
     kiesGroep: (groepId: string) => bord && setGroep({ bord: bord.id, id: groepId }),
     geefToegang,
-    /** Staat de cursor in een stuk dat al een chip is ("@Nikki")? Dan bewaart Enter gewoon. */
+    /** Staat de cursor in een stuk dat al een chip is ("@Nikita")? Dan bewaart Enter gewoon. */
     klaar: Boolean(token && alKlaar(regel, token.begin)),
  lijst, keuze, kies, setActief, zetTeken, token, wat,
     /** Waar de cursor staat. Niet alleen onSelect: dat mist een veld dat al de cursor had toen de pagina laadde. */
@@ -196,7 +196,7 @@ export function useEenRegel({ stand, invoer, vandaag, el, zetTekst, plek }: {
   };
 }
 
-/** Is het stuk waar je in typt al een chip ("@Nikki")? Dan bewaart Enter gewoon. */
+/** Is het stuk waar je in typt al een chip ("@Nikita")? Dan bewaart Enter gewoon. */
 const alKlaar = (regel: { stukken: { begin: number }[] }, begin: number) => regel.stukken.some((s) => s.begin === begin);
 
 export type EenRegelStand = ReturnType<typeof useEenRegel>;

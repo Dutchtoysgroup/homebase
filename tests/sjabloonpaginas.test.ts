@@ -13,7 +13,7 @@ import { setTemplate } from "@/lib/docs";
  * Deze tests draaien zonder browser: wat hier inhoud heeft, heeft dat dus ook als niemand de pagina ooit opent.
  */
 
-let liv: CurrentUser;
+let fay: CurrentUser;
 const stamp = Date.now();
 
 type Content = { template?: string; type?: string; refs?: Record<string, string> } | null;
@@ -22,30 +22,30 @@ async function row(id: string) {
   return { content: r.content as Content, text: r.searchText };
 }
 async function blocks(id: string) {
-  return ((await readContent(liv, id, "blocks")) as { blocks: { type: string; children?: unknown[] }[] }).blocks;
+  return ((await readContent(fay, id, "blocks")) as { blocks: { type: string; children?: unknown[] }[] }).blocks;
 }
 
 beforeAll(async () => {
   const u = await upsertUserFromLogin({ entraOid: null, email: `sjabloonpagina-${stamp}@test.local`, name: `Sam ${stamp}` });
-  liv = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+  fay = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
 });
 
 describe("sjabloonpagina's worden op de server gevuld", () => {
   it("vult de werkplek, tips, logboek en welkomstpagina van een account van vóór de neutrale start bij het inloggen", async () => {
-    const [me] = await db.select({ todo: users.todoPageId, notes: users.notesPageId }).from(users).where(eq(users.id, liv.id));
-    const space = await ensurePrivateSpace(liv);
+    const [me] = await db.select({ todo: users.todoPageId, notes: users.notesPageId }).from(users).where(eq(users.id, fay.id));
+    const space = await ensurePrivateSpace(fay);
     // Zo stond het er na een eerste login vóór batch 6: gemaakt, maar nog niet gevuld. Een nieuw account krijgt deze
     // pagina's niet meer (besluit 40).
-    const base = { spaceId: space.id, createdBy: liv.id, updatedBy: liv.id };
+    const base = { spaceId: space.id, createdBy: fay.id, updatedBy: fay.id };
     const [werkplek] = await db.insert(pages).values({ ...base, title: "Mijn werkplek" }).returning({ id: pages.id });
     const kind = async (title: string, content: Record<string, unknown>) => (await db.insert(pages).values({ ...base, parentId: werkplek.id, title, content }).returning({ id: pages.id }))[0].id;
-    const projects = (await createDatabase(liv, { parentId: werkplek.id }, { title: "Afgeronde projecten", template: "projecten" })).id;
+    const projects = (await createDatabase(fay, { parentId: werkplek.id }, { title: "Afgeronde projecten", template: "projecten" })).id;
     const tips = await kind("Tips en tricks", { template: "tips" });
     const logbook = await kind("Logboek", { template: "logboek" });
     await db.insert(pages).values({ ...base, title: "Welkom in je werkplek", content: { template: "welcome" } });
-    const notesView = (await getDatabase(liv, me.notes!)).schema.views.find((v) => v.type === "ticktick")!.id;
+    const notesView = (await getDatabase(fay, me.notes!)).schema.views.find((v) => v.type === "ticktick")!.id;
     await db.update(pages).set({ content: { template: "werkplek", refs: { notes: me.notes!, notesView, projects, tips, logbook } } }).where(eq(pages.id, werkplek.id));
-    await upsertUserFromLogin({ entraOid: null, email: liv.email, name: liv.name });
+    await upsertUserFromLogin({ entraOid: null, email: fay.email, name: fay.name });
 
     const all = await db
       .select({ id: pages.id, title: pages.title })
@@ -77,37 +77,37 @@ describe("sjabloonpagina's worden op de server gevuld", () => {
   });
 
   it("vult een pagina uit een sjabloon direct bij aanmaken", async () => {
-    const page = await createPage(liv, { spaceId: (await ensurePrivateSpace(liv)).id, title: "Overleg" });
-    await setTemplate(liv, page.id, "notulen");
+    const page = await createPage(fay, { spaceId: (await ensurePrivateSpace(fay)).id, title: "Overleg" });
+    await setTemplate(fay, page.id, "notulen");
     const r = await row(page.id);
     expect(r.text).toContain("Actiepunten");
     expect(r.content).toBeNull();
-    const read = (await readContent(liv, page.id)) as { markdown: string; templatePending: boolean };
+    const read = (await readContent(fay, page.id)) as { markdown: string; templatePending: boolean };
     expect(read.templatePending).toBe(false);
     expect(read.markdown).toContain("Besluiten");
   });
 
   it("vult een oude, nog niet gevulde pagina alsnog bij lezen, en maar één keer", async () => {
-    const page = await createPage(liv, { spaceId: (await ensurePrivateSpace(liv)).id, title: "Ideeën" });
+    const page = await createPage(fay, { spaceId: (await ensurePrivateSpace(fay)).id, title: "Ideeën" });
     await db.update(pages).set({ content: { template: "idee" } }).where(eq(pages.id, page.id));
 
-    const read = (await readContent(liv, page.id)) as { markdown: string; templatePending: boolean };
+    const read = (await readContent(fay, page.id)) as { markdown: string; templatePending: boolean };
     expect(read.templatePending).toBe(false);
     expect(read.markdown).toContain("Het idee in één zin");
 
     // Opnieuw vullen doet niets meer: de markering is weg.
-    expect(await fillTemplate(liv, page.id)).toBe(false);
-    const again = (await readContent(liv, page.id)) as { markdown: string };
+    expect(await fillTemplate(fay, page.id)).toBe(false);
+    const again = (await readContent(fay, page.id)) as { markdown: string };
     expect(again.markdown.match(/Het idee in één zin/g)).toHaveLength(1);
   });
 
   it("laat bestaande tekst staan en haalt alleen de markering weg", async () => {
-    const page = await createPage(liv, { spaceId: (await ensurePrivateSpace(liv)).id, title: "Al gevuld" });
+    const page = await createPage(fay, { spaceId: (await ensurePrivateSpace(fay)).id, title: "Al gevuld" });
     const { writeContent } = await import("@/lib/api/content");
-    await writeContent(liv, page.id, { markdown: "Eigen tekst", mode: "replace" });
+    await writeContent(fay, page.id, { markdown: "Eigen tekst", mode: "replace" });
     await db.update(pages).set({ content: { template: "tips" } }).where(eq(pages.id, page.id));
 
-    expect(await fillTemplate(liv, page.id)).toBe(true);
+    expect(await fillTemplate(fay, page.id)).toBe(true);
     const r = await row(page.id);
     expect(r.text).toContain("Eigen tekst");
     expect(r.text).not.toContain("Dagelijks plannen");

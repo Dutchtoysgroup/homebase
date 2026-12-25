@@ -1,5 +1,5 @@
 /**
- * Nagebootste Notion-API voor tests, met de opbouw van een stagiair-werkplek zoals die van Liv.
+ * Nagebootste Notion-API voor tests, met de opbouw van een kleine werkplek.
  * Alleen de endpoints die de import gebruikt.
  */
 type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -27,12 +27,12 @@ export const IDS = {
   linked: "88888888-8888-8888-8888-888888888888",
 };
 
-export function makeNotionFixture(opts: { livEmail: string; nikkiEmail: string }) {
-  const liv = { object: "user", id: "u-liv", name: "Liv", type: "person", person: { email: opts.livEmail } };
-  const nikki = { object: "user", id: "u-nikki", name: "Nikki", type: "person", person: { email: opts.nikkiEmail } };
+export function makeNotionFixture(opts: { fayEmail: string; nikitaEmail: string }) {
+  const fay = { object: "user", id: "u-fay", name: "Fay", type: "person", person: { email: opts.fayEmail } };
+  const nikita = { object: "user", id: "u-nikita", name: "Nikita", type: "person", person: { email: opts.nikitaEmail } };
 
   const pages: Record<string, J> = {
-    [IDS.root]: { object: "page", id: IDS.root, icon: { type: "emoji", emoji: "📸" }, properties: { title: { type: "title", title: [rt("Liv - Stage Workspace")] } } },
+    [IDS.root]: { object: "page", id: IDS.root, icon: { type: "emoji", emoji: "📸" }, properties: { title: { type: "title", title: [rt("Fay - Stage Workspace")] } } },
     [IDS.planning]: { object: "page", id: IDS.planning, properties: { title: { type: "title", title: [rt("Planning (Opdrachten)")] } } },
   };
 
@@ -86,7 +86,7 @@ export function makeNotionFixture(opts: { livEmail: string; nikkiEmail: string }
           Datum: { type: "date", date: { start: "2026-08-28T16:00:00.000+02:00", end: null } },
           Status: { type: "status", status: { id: IDS.statusStuck, name: "Vastgelopen" } },
           Tags: { type: "multi_select", multi_select: [{ id: "tag-ig", name: "Instagram" }] },
-          Wie: { type: "people", people: [liv, nikki, { object: "user", id: "u-x", name: "Onbekend Persoon", person: { email: "niemand@elders.nl" } }] },
+          Wie: { type: "people", people: [fay, nikita, { object: "user", id: "u-x", name: "Onbekend Persoon", person: { email: "niemand@elders.nl" } }] },
           Tekst: { type: "rich_text", rich_text: [rt("Wie: Team. Doel: vrijmibo.")] },
           Relatie: { type: "relation", relation: [] },
         },
@@ -128,7 +128,7 @@ export function makeNotionFixture(opts: { livEmail: string; nikkiEmail: string }
                 rt("Zie ook "),
                 { type: "mention", plain_text: "Planning (Opdrachten)", href: null, mention: { type: "page", page: { id: IDS.planning } }, annotations: {} },
                 rt(" en "),
-                { type: "mention", plain_text: "@Nikki", href: null, mention: { type: "user", user: nikki }, annotations: {} },
+                { type: "mention", plain_text: "@Nikita", href: null, mention: { type: "user", user: nikita }, annotations: {} },
               ],
               color: "default",
             }),
@@ -141,10 +141,10 @@ export function makeNotionFixture(opts: { livEmail: string; nikkiEmail: string }
           { object: "block", id: IDS.kalender, type: "child_database", has_children: false, child_database: { title: "Kalender en taken" } },
           block("b-table", "table", { table_width: 3, has_column_header: true, has_row_header: false }, [
             block("b-tr1", "table_row", { cells: [[rt("Wie")], [rt("Functie")], [rt("Emailadres")]] }),
-            block("b-tr2", "table_row", { cells: [[rt("Ricardo")], [rt("Teamlead Marketing")], [rt("ricardo@example.com")]] }),
+            block("b-tr2", "table_row", { cells: [[rt("Ruben")], [rt("Teamlead Marketing")], [rt("ruben@example.com")]] }),
           ]),
           block("b-img", "image", { type: "file", file: { url: "https://files.notion.test/foto.png", expiry_time: "2026-11-26T14:00:00Z" }, caption: [rt("Moodboard")] }),
-          block("b-bookmark", "bookmark", { url: "https://www.pinterest.com/exittoys", caption: [] }),
+          block("b-bookmark", "bookmark", { url: "https://www.pinterest.com/voorbeeld", caption: [] }),
         ]),
       ]),
       { object: "block", id: IDS.planning, type: "child_page", has_children: true, child_page: { title: "Planning (Opdrachten)" } },

@@ -79,7 +79,7 @@ export const COLOR_LABELS: Record<Color, string> = {
 };
 
 /**
- * Statusgroepen, zoals in Notion: wat telt als "klaar" bepaalt Notities & taken. "Gesloten" (bijvoorbeeld
+ * Statusgroepen: wat telt als "klaar" bepaalt Notities & taken. "Gesloten" (bijvoorbeeld
  * Geannuleerd) is niet open en niet klaar: het staat niet meer in Mijn werk en telt niet mee als afgerond (R22).
  */
 export const STATUS_GROUPS = ["todo", "doing", "done", "closed"] as const;
@@ -144,7 +144,7 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
 export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(["rollup", "formula", "id", "createdTime", "lastEditedTime", "createdBy", "lastEditedBy", "timeTracking", "completedTime"]);
 export const isComputed = (type: PropertyType) => COMPUTED_TYPES.has(type);
 
-/** Groepen in het menu "Type kiezen", zoals in Notion. */
+/** Groepen in het menu "Type kiezen". */
 export const PROPERTY_TYPE_GROUPS: { label: string; types: PropertyType[] }[] = [
   { label: "Basis", types: ["text", "number", "select", "multiSelect", "status", "date", "person", "checkbox", "url", "phone", "email", "place", "files"] },
   { label: "Gekoppeld en berekend", types: ["relation", "rollup", "formula", "id", "timeTracking"] },
@@ -720,7 +720,7 @@ export function matches(row: Row, filter: Filter, schema: DbSchema, ctx: Context
     case "isAnyOf":
     case "isNoneOf": {
       const wanted = Array.isArray(filter.value) ? filter.value.filter((x): x is string => typeof x === "string") : typeof filter.value === "string" ? [filter.value] : [];
-      // Zonder gekozen keuzes doet het filter niets, zoals een half ingevuld filter in Notion.
+      // Zonder gekozen keuzes doet het filter niets.
       if (!wanted.length) return true;
       const hit = Array.isArray(v) ? v.some((x) => wanted.includes(x)) : typeof v === "string" && wanted.includes(v);
       return filter.op === "isAnyOf" ? hit : !hit;

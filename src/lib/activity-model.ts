@@ -63,7 +63,7 @@ export function fieldName(schema: DbSchema, property: string | null): string {
   return schema.properties.find((p) => p.id === property)?.name ?? t("activiteit.wegKolom");
 }
 
-/** De zin in het log: "Nikki wijzigde Status van Bezig naar Klaar". */
+/** De zin in het log: "Nikita wijzigde Status van Bezig naar Klaar". */
 export function activitySentence(e: { kind: ActivityKind; actorName: string; field: string; from: string; to: string; via?: string | null }): string {
   const wie = e.actorName;
   let s: string;

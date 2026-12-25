@@ -28,7 +28,7 @@ import { writeContent } from "@/lib/api/content";
 import { FRAGMENT, toBase64 } from "@/lib/yjs-text";
 
 const stamp = Date.now();
-let liv: CurrentUser, nikki: CurrentUser;
+let fay: CurrentUser, nikita: CurrentUser;
 const cu = (u: { id: string; isAdmin: boolean; active: boolean; name: string; email: string }): CurrentUser => ({
   id: u.id,
   isAdmin: u.isAdmin,
@@ -38,8 +38,8 @@ const cu = (u: { id: string; isAdmin: boolean; active: boolean; name: string; em
 });
 
 beforeAll(async () => {
-  liv = cu(await upsertUserFromLogin({ entraOid: null, email: `perf-liv-${stamp}@test.local`, name: `Liv ${stamp}` }));
-  nikki = cu(await upsertUserFromLogin({ entraOid: null, email: `perf-nikki-${stamp}@test.local`, name: `Nikki ${stamp}` }));
+  fay = cu(await upsertUserFromLogin({ entraOid: null, email: `perf-fay-${stamp}@test.local`, name: `Fay ${stamp}` }));
+  nikita = cu(await upsertUserFromLogin({ entraOid: null, email: `perf-nikita-${stamp}@test.local`, name: `Nikita ${stamp}` }));
 });
 
 describe("database-prestaties, opslag en onderhoud (0051)", () => {
@@ -65,11 +65,11 @@ describe("database-prestaties, opslag en onderhoud (0051)", () => {
   });
 
   it("comprimeert paginaversies merkbaar en leest ook oude ongecomprimeerde versies", async () => {
-    const space = { spaceId: (await ensurePrivateSpace(liv)).id };
-    const page = await createPage(liv, { ...space, title: "Groot verslag" });
+    const space = { spaceId: (await ensurePrivateSpace(fay)).id };
+    const page = await createPage(fay, { ...space, title: "Groot verslag" });
     const bigText = Array.from({ length: 40 }, (_, i) => `Paragraaf ${i}: herhalende projectnotities voor EXIT Toys marketing en campagnes.`).join("\n\n");
-    await writeContent(liv, page.id, { markdown: bigText, mode: "replace" });
-    await writeContent(liv, page.id, { markdown: "Korte opvolger", mode: "replace" });
+    await writeContent(fay, page.id, { markdown: bigText, mode: "replace" });
+    await writeContent(fay, page.id, { markdown: "Korte opvolger", mode: "replace" });
 
     const [ver] = await db.select({ id: pageVersions.id, doc: pageVersions.doc }).from(pageVersions).where(eq(pageVersions.pageId, page.id));
     expect(ver).toBeDefined();
@@ -79,17 +79,17 @@ describe("database-prestaties, opslag en onderhoud (0051)", () => {
     expect(compressVersionDoc(raw).equals(ver.doc)).toBe(true);
 
     // Lezen via versionContent werkt met gecomprimeerde versie.
-    const list = await listVersions(liv, page.id);
-    expect((await versionContent(liv, list.versions[0].id)).markdown).toContain("Paragraaf 0");
+    const list = await listVersions(fay, page.id);
+    expect((await versionContent(fay, list.versions[0].id)).markdown).toContain("Paragraaf 0");
 
     // En een oude (ongecomprimeerde) versie direct in de database blijft ook werken.
     await db.update(pageVersions).set({ doc: raw }).where(eq(pageVersions.id, ver.id));
-    expect((await versionContent(liv, list.versions[0].id)).markdown).toContain("Paragraaf 39");
+    expect((await versionContent(fay, list.versions[0].id)).markdown).toContain("Paragraaf 39");
   });
 
   it("houdt doc_sv bij en herkent wanneer een client bij is of lokale bewerkingen vooruit heeft", async () => {
-    const space = { spaceId: (await ensurePrivateSpace(liv)).id };
-    const page = await createPage(liv, { ...space, title: "Statusvector" });
+    const space = { spaceId: (await ensurePrivateSpace(fay)).id };
+    const page = await createPage(fay, { ...space, title: "Statusvector" });
     const doc = new Y.Doc();
     const g = new Y.XmlElement("blockGroup");
     const c = new Y.XmlElement("blockContainer");
@@ -99,7 +99,7 @@ describe("database-prestaties, opslag en onderhoud (0051)", () => {
     g.insert(0, [c]);
     doc.getXmlFragment(FRAGMENT).insert(0, [g]);
 
-    await applyDocUpdate(liv, page.id, toBase64(Y.encodeStateAsUpdate(doc)));
+    await applyDocUpdate(fay, page.id, toBase64(Y.encodeStateAsUpdate(doc)));
     const [row] = await db.select({ docSv: pages.docSv }).from(pages).where(eq(pages.id, page.id));
     expect(row?.docSv).not.toBeNull();
     expect(serverHasNewUpdates(row!.docSv!, toBase64(Y.encodeStateVector(doc)))).toBe(false);
@@ -107,21 +107,21 @@ describe("database-prestaties, opslag en onderhoud (0051)", () => {
     // Lokale onopgeslagen bewerking bij de client: server heeft nog steeds niets nieuws voor de client.
     p.insert(p.length, [new Y.XmlText(" en meer")]);
     expect(serverHasNewUpdates(row!.docSv!, toBase64(Y.encodeStateVector(doc)))).toBe(false);
-    expect((await pullDoc(liv, page.id, toBase64(Y.encodeStateVector(doc)), true)).update).toBeNull();
+    expect((await pullDoc(fay, page.id, toBase64(Y.encodeStateVector(doc)), true)).update).toBeNull();
 
     // Lege client mist wél de serverinhoud.
     const empty = new Y.Doc();
     expect(serverHasNewUpdates(row!.docSv!, toBase64(Y.encodeStateVector(empty)))).toBe(true);
-    expect((await pullDoc(liv, page.id, toBase64(Y.encodeStateVector(empty)), false)).update).not.toBeNull();
+    expect((await pullDoc(fay, page.id, toBase64(Y.encodeStateVector(empty)), false)).update).not.toBeNull();
     doc.destroy();
     empty.destroy();
   });
 
   it("houdt page_links en row_assignees automatisch synchroon bij toevoegen, aanpassen en verwijderen", async () => {
-    const space = { spaceId: (await ensurePrivateSpace(liv)).id };
-    const dbPage = await createDatabase(liv, space, { title: "Koppelingen" });
-    const schema = (await getDatabase(liv, dbPage.id)).schema;
-    await saveSchema(liv, dbPage.id, {
+    const space = { spaceId: (await ensurePrivateSpace(fay)).id };
+    const dbPage = await createDatabase(fay, space, { title: "Koppelingen" });
+    const schema = (await getDatabase(fay, dbPage.id)).schema;
+    await saveSchema(fay, dbPage.id, {
       ...schema,
       properties: [
         ...schema.properties,
@@ -129,47 +129,47 @@ describe("database-prestaties, opslag en onderhoud (0051)", () => {
         { id: "pers", name: "Eigenaar", type: "person" },
       ],
     });
-    const a = await createRow(liv, dbPage.id, { title: "Doelrij" });
-    const b = await createRow(liv, dbPage.id, { title: "Bronrij", props: { rel: [a.id], pers: [liv.id] } });
+    const a = await createRow(fay, dbPage.id, { title: "Doelrij" });
+    const b = await createRow(fay, dbPage.id, { title: "Bronrij", props: { rel: [a.id], pers: [fay.id] } });
 
     expect(await db.select().from(pageLinks).where(and(eq(pageLinks.sourceId, b.id), eq(pageLinks.targetId, a.id)))).toHaveLength(1);
-    expect((await getBacklinks(liv, a.id)).map((l) => l.id)).toEqual([b.id]);
-    expect(await db.select().from(rowAssignees).where(eq(rowAssignees.rowId, b.id))).toEqual([{ rowId: b.id, userId: liv.id }]);
+    expect((await getBacklinks(fay, a.id)).map((l) => l.id)).toEqual([b.id]);
+    expect(await db.select().from(rowAssignees).where(eq(rowAssignees.rowId, b.id))).toEqual([{ rowId: b.id, userId: fay.id }]);
 
     // Relatie en persoon weghalen: beide indexen ruimen netjes op.
-    await updateRow(liv, b.id, { props: { rel: [], pers: [] } });
+    await updateRow(fay, b.id, { props: { rel: [], pers: [] } });
     expect(await db.select().from(pageLinks).where(eq(pageLinks.sourceId, b.id))).toHaveLength(0);
-    expect(await getBacklinks(liv, a.id)).toEqual([]);
+    expect(await getBacklinks(fay, a.id)).toEqual([]);
     expect(await db.select().from(rowAssignees).where(eq(rowAssignees.rowId, b.id))).toHaveLength(0);
   });
 
   it("verbergt privétitels boven een gedeelde tak in het kruimelpad", async () => {
-    const root = await createPage(nikki, { spaceId: (await ensurePrivateSpace(nikki)).id, title: "Privé" });
-    const shared = await createPage(nikki, { parentId: root.id, title: "Team" });
-    const folder = await createPage(nikki, { parentId: shared.id, title: "Campagnes" });
-    const leaf = await createPage(nikki, { parentId: folder.id, title: "Zomer" });
-    await sharePage(nikki, shared.id, liv.id, "read");
-    expect(await breadcrumbPages(liv, await getPageAccess(liv, leaf.id))).toEqual([
+    const root = await createPage(nikita, { spaceId: (await ensurePrivateSpace(nikita)).id, title: "Privé" });
+    const shared = await createPage(nikita, { parentId: root.id, title: "Team" });
+    const folder = await createPage(nikita, { parentId: shared.id, title: "Campagnes" });
+    const leaf = await createPage(nikita, { parentId: folder.id, title: "Zomer" });
+    await sharePage(nikita, shared.id, fay.id, "read");
+    expect(await breadcrumbPages(fay, await getPageAccess(fay, leaf.id))).toEqual([
       { id: root.id, title: "", visible: false },
       { id: shared.id, title: "Team", visible: true },
       { id: folder.id, title: "Campagnes", visible: true },
     ]);
-    const own = await breadcrumbPages(nikki, await getPageAccess(nikki, leaf.id));
+    const own = await breadcrumbPages(nikita, await getPageAccess(nikita, leaf.id));
     expect(own.map(p => p.title)).toEqual(["Privé", "Team", "Campagnes"]);
   });
 
   it("batchPageAccess geeft dezelfde toegangsbeslissing als getPageAccess", async () => {
-    const livSpace = (await ensurePrivateSpace(liv)).id;
-    const nikkiSpace = (await ensurePrivateSpace(nikki)).id;
-    const own = await createPage(liv, { spaceId: livSpace, title: "Eigen" });
-    const shared = await createPage(nikki, { spaceId: nikkiSpace, title: "Gedeeld" });
-    const secret = await createPage(nikki, { spaceId: nikkiSpace, title: "Geheim" });
-    await sharePage(nikki, shared.id, liv.id, "comment");
+    const faySpace = (await ensurePrivateSpace(fay)).id;
+    const nikitaSpace = (await ensurePrivateSpace(nikita)).id;
+    const own = await createPage(fay, { spaceId: faySpace, title: "Eigen" });
+    const shared = await createPage(nikita, { spaceId: nikitaSpace, title: "Gedeeld" });
+    const secret = await createPage(nikita, { spaceId: nikitaSpace, title: "Geheim" });
+    await sharePage(nikita, shared.id, fay.id, "comment");
 
-    const child = await createPage(nikki, { spaceId: nikkiSpace, parentId: shared.id, title: "Onder gedeeld" });
-    const other = await createPage(nikki, { spaceId: nikkiSpace, parentId: shared.id, title: "Ook gedeeld" });
-    await sharePage(nikki, other.id, liv.id, "edit");
-    const levels = await batchPageAccess(liv, [child.id, own.id, other.id, shared.id, secret.id, child.id]);
+    const child = await createPage(nikita, { spaceId: nikitaSpace, parentId: shared.id, title: "Onder gedeeld" });
+    const other = await createPage(nikita, { spaceId: nikitaSpace, parentId: shared.id, title: "Ook gedeeld" });
+    await sharePage(nikita, other.id, fay.id, "edit");
+    const levels = await batchPageAccess(fay, [child.id, own.id, other.id, shared.id, secret.id, child.id]);
     expect(levels.size).toBe(4);
     expect(levels.get(child.id)).toBe("comment");
     expect(levels.get(other.id)).toBe("edit");
@@ -179,56 +179,56 @@ describe("database-prestaties, opslag en onderhoud (0051)", () => {
   });
 
   it("haalt alleen schema’s van toegankelijke borden op, ook bij delen, dubbele id’s en afscherming voor de API", async () => {
-    const mine = { spaceId: (await ensurePrivateSpace(liv)).id };
-    const theirs = { spaceId: (await ensurePrivateSpace(nikki)).id };
-    const own = await createDatabase(liv, mine, { template: "bord" });
-    const blocked = await createDatabase(liv, mine, { template: "bord" });
-    const shared = await createDatabase(nikki, theirs);
-    const secret = await createDatabase(nikki, theirs);
-    const plain = await createPage(liv, { ...mine, title: "Geen database" });
-    await sharePage(nikki, shared.id, liv.id, "comment");
-    await setBoardApiBlocked(liv, blocked.id, true);
+    const mine = { spaceId: (await ensurePrivateSpace(fay)).id };
+    const theirs = { spaceId: (await ensurePrivateSpace(nikita)).id };
+    const own = await createDatabase(fay, mine, { template: "bord" });
+    const blocked = await createDatabase(fay, mine, { template: "bord" });
+    const shared = await createDatabase(nikita, theirs);
+    const secret = await createDatabase(nikita, theirs);
+    const plain = await createPage(fay, { ...mine, title: "Geen database" });
+    await sharePage(nikita, shared.id, fay.id, "comment");
+    await setBoardApiBlocked(fay, blocked.id, true);
     const ids = [own.id, shared.id, blocked.id, secret.id, plain.id, shared.id];
-    const scopes = await databaseScopes(liv, ids);
+    const scopes = await databaseScopes(fay, ids);
     expect(scopes.size).toBe(3);
     for (const id of [own.id, shared.id, blocked.id]) {
-      expect(scopes.get(id)).toEqual(await databaseScope(liv, id));
+      expect(scopes.get(id)).toEqual(await databaseScope(fay, id));
     }
-    expect(await databaseScopes({ ...liv, active: false }, ids)).toEqual(new Map());
-    const api = await runViaApi(() => databaseScopes(liv, ids, { raw: true }));
+    expect(await databaseScopes({ ...fay, active: false }, ids)).toEqual(new Map());
+    const api = await runViaApi(() => databaseScopes(fay, ids, { raw: true }));
     expect([...api.keys()].sort()).toEqual([own.id, shared.id].sort());
     expect(api.get(shared.id)?.level).toBe("comment");
   });
 
   it("runDatabaseMaintenance ruimt oude logs, aanwezigheid, verlopen tickets en oude gelezen meldingen op maar behoudt bewaarde en ongelezen meldingen", async () => {
-    const space = { spaceId: (await ensurePrivateSpace(liv)).id };
-    const page = await createPage(liv, { ...space, title: "Onderhoud" });
+    const space = { spaceId: (await ensurePrivateSpace(fay)).id };
+    const page = await createPage(fay, { ...space, title: "Onderhoud" });
     const old200d = new Date(Date.now() - 200 * 86_400_000);
     const old450d = new Date(Date.now() - 450 * 86_400_000);
     const old2h = new Date(Date.now() - 2 * 3600_000);
 
-    await db.insert(pagePresence).values({ pageId: page.id, userId: liv.id, editing: false, seenAt: old2h }).onConflictDoNothing();
-    await db.insert(sentLog).values({ userId: liv.id, key: `maint-old-${stamp}`, at: old200d });
+    await db.insert(pagePresence).values({ pageId: page.id, userId: fay.id, editing: false, seenAt: old2h }).onConflictDoNothing();
+    await db.insert(sentLog).values({ userId: fay.id, key: `maint-old-${stamp}`, at: old200d });
     await db.insert(ssoTickets).values({ jti: `maint-jti-${stamp}`, expiresAt: old200d });
 
     const [auto] = await db
       .insert(boardAutomations)
-      .values({ pageId: page.id, name: "Test", trigger: { type: "itemCreated" }, actions: [], createdBy: liv.id })
+      .values({ pageId: page.id, name: "Test", trigger: { type: "itemCreated" }, actions: [], createdBy: fay.id })
       .returning({ id: boardAutomations.id });
     await db.insert(automationRuns).values({ automationId: auto.id, status: "ok", message: "oud", at: old200d });
     await db.insert(automationFired).values({ automationId: auto.id, key: `k-${stamp}`, at: old450d });
 
     const [oldRead] = await db
       .insert(notifications)
-      .values({ userId: liv.id, actorId: nikki.id, kind: "mention", pageId: page.id, createdAt: old200d, readAt: old200d })
+      .values({ userId: fay.id, actorId: nikita.id, kind: "mention", pageId: page.id, createdAt: old200d, readAt: old200d })
       .returning({ id: notifications.id });
     const [oldSaved] = await db
       .insert(notifications)
-      .values({ userId: liv.id, actorId: nikki.id, kind: "mention", pageId: page.id, createdAt: old200d, readAt: old200d, savedAt: old200d })
+      .values({ userId: fay.id, actorId: nikita.id, kind: "mention", pageId: page.id, createdAt: old200d, readAt: old200d, savedAt: old200d })
       .returning({ id: notifications.id });
     const [oldUnread] = await db
       .insert(notifications)
-      .values({ userId: liv.id, actorId: nikki.id, kind: "mention", pageId: page.id, createdAt: old200d })
+      .values({ userId: fay.id, actorId: nikita.id, kind: "mention", pageId: page.id, createdAt: old200d })
       .returning({ id: notifications.id });
 
     const summary = await runDatabaseMaintenance();

@@ -7,7 +7,7 @@
  * 3. Een gedeelde pagina (grant) geeft rechten op die pagina én alle subpagina's.
  * 4. Het hoogste niveau uit 1 t/m 3 telt.
  * 5. Beheerders hebben geen extra rechten op pagina's: privé is ook voor hen privé. Tot 29-11-2026 mochten ze
- *    alles lezen (R03, met inzagelog R93); dat is op verzoek van Sven helemaal uitgezet.
+ *    alles lezen (R03, met inzagelog R93); dat is op verzoek van Stef helemaal uitgezet.
  * 6. Een gedeactiveerde gebruiker heeft nergens rechten.
  */
 

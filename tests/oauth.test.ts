@@ -17,12 +17,12 @@ import { userFromBearer } from "@/lib/api/tokens";
 
 const ORIGIN = "https://homebase.dashboard-exit.com";
 process.env.AUTH_URL = ORIGIN;
-let liv: CurrentUser;
+let fay: CurrentUser;
 const stamp = Date.now();
 
 beforeAll(async () => {
-  const u = await upsertUserFromLogin({ entraOid: null, email: `oauth-${stamp}@test.local`, name: "Liv OAuth" });
-  liv = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+  const u = await upsertUserFromLogin({ entraOid: null, email: `oauth-${stamp}@test.local`, name: "Fay OAuth" });
+  fay = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
 });
 
 const pkce = () => {
@@ -38,7 +38,7 @@ async function flow(redirect = "https://claude.ai/api/mcp/auth_callback") {
     state: "xyz", scope: "homebase", resource: `${ORIGIN}/mcp`,
   });
   if (!check.ok) throw new Error("autorisatie geweigerd");
-  const back = new URL(await issueCode(liv, check.req));
+  const back = new URL(await issueCode(fay, check.req));
   return { client, verifier, back, code: back.searchParams.get("code")! };
 }
 
@@ -60,16 +60,16 @@ describe("OAuth voor de Claude-connector", () => {
 
     const tokens = await exchangeToken(new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: client.client_id, redirect_uri: "https://claude.ai/api/mcp/auth_callback" }));
     expect(tokens.access_token).toMatch(/^hbo_/);
-    expect((await userFromBearer(`Bearer ${tokens.access_token}`))?.id).toBe(liv.id);
+    expect((await userFromBearer(`Bearer ${tokens.access_token}`))?.id).toBe(fay.id);
 
     // Verversen geeft nieuwe sleutels; de oude verversingssleutel werkt daarna niet meer.
     const next = await exchangeToken(new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id }));
     expect(next.access_token).not.toBe(tokens.access_token);
     expect(await userFromOAuthToken(tokens.access_token.slice(0))).toBeNull();
-    expect((await userFromOAuthToken(next.access_token))?.id).toBe(liv.id);
+    expect((await userFromOAuthToken(next.access_token))?.id).toBe(fay.id);
     await expect(exchangeToken(new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.refresh_token }))).rejects.toBeInstanceOf(OAuthError);
 
-    expect((await listConnections(liv)).some((c) => c.clientName === "Claude")).toBe(true);
+    expect((await listConnections(fay)).some((c) => c.clientName === "Claude")).toBe(true);
   });
 
   it("weigert een verkeerde PKCE-sleutel, een tweede inwisseling en een andere app", async () => {
@@ -97,8 +97,8 @@ describe("OAuth voor de Claude-connector", () => {
   it("trekt een koppeling in, ook via de sleutel zelf, en sluit uitgezette accounts buiten", async () => {
     const a = await flow();
     const t = await exchangeToken(new URLSearchParams({ grant_type: "authorization_code", code: a.code, code_verifier: a.verifier }));
-    const conn = (await listConnections(liv)).find((c) => c.clientName === "Claude");
-    await revokeConnection(liv, conn!.id);
+    const conn = (await listConnections(fay)).find((c) => c.clientName === "Claude");
+    await revokeConnection(fay, conn!.id);
     expect(await userFromOAuthToken(t.access_token)).toBeNull();
 
     const b = await flow();
@@ -108,8 +108,8 @@ describe("OAuth voor de Claude-connector", () => {
 
     const c = await flow();
     const t3 = await exchangeToken(new URLSearchParams({ grant_type: "authorization_code", code: c.code, code_verifier: c.verifier }));
-    await setUserActiveForTest(liv.id, false);
+    await setUserActiveForTest(fay.id, false);
     expect(await userFromOAuthToken(t3.access_token)).toBeNull();
-    await setUserActiveForTest(liv.id, true);
+    await setUserActiveForTest(fay.id, true);
   });
 });

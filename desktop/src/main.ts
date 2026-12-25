@@ -20,7 +20,7 @@ const HOME = (process.env.HOMEBASE_URL ?? "https://homebase.dashboard-exit.com")
 const HOME_HOST = new URL(HOME).host;
 /**
  * Inloggen gaat vanaf 1.5.0 via de gewone browser (browser-login.ts). In het venster inloggen kan nog steeds (knop
- * "Liever hier in het venster inloggen"), en dat loopt via Microsoft of via admin en het marketing dashboard: die
+ * "Liever hier in het venster inloggen"), en dat loopt via Microsoft of via het platformdashboard: die
  * blijven in het venster.
  */
 const IN_APP_HOSTS = new Set([HOME_HOST, "admin.dashboard-exit.com", "dashboard-exit.com", "www.dashboard-exit.com"]);

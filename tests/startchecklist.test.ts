@@ -17,15 +17,15 @@ describe("startchecklist", () => {
     await setOnboarding(admin, { enabled: true, title: "Welkom bij EXIT", intro: "Succes!", items: ["Box instellen", "Buddy ontmoeten"] });
     await expect(setOnboarding({ ...admin, isAdmin: false }, await getOnboarding())).rejects.toBeInstanceOf(AccessError);
 
-    const liv = cu(await upsertUserFromLogin({ entraOid: null, email: `o-liv-${stamp}@test.local`, name: "Liv", onboarding: true }));
-    await upsertUserFromLogin({ entraOid: null, email: `o-liv-${stamp}@test.local`, name: "Liv", onboarding: true });
+    const fay = cu(await upsertUserFromLogin({ entraOid: null, email: `o-fay-${stamp}@test.local`, name: "Fay", onboarding: true }));
+    await upsertUserFromLogin({ entraOid: null, email: `o-fay-${stamp}@test.local`, name: "Fay", onboarding: true });
     // Een nieuw account krijgt de stappen als to-do's met een datum (besluit 40), en dus geen losse pagina.
-    expect((await db.query.users.findFirst({ where: eq(users.id, liv.id) }))?.onboardingPageId).toBeNull();
-    const stappen = (await myTasks(liv)).filter((x) => x.kind === "todo");
+    expect((await db.query.users.findFirst({ where: eq(users.id, fay.id) }))?.onboardingPageId).toBeNull();
+    const stappen = (await myTasks(fay)).filter((x) => x.kind === "todo");
     expect(stappen.map((x) => x.title).sort()).toEqual(["Box instellen", "Buddy ontmoeten"]);
     expect(stappen.every((x) => x.day)).toBe(true);
     expect(await giveOnboardingToEveryone(admin)).toBeGreaterThanOrEqual(0);
-    expect((await myTasks(liv)).filter((x) => x.kind === "todo")).toHaveLength(2);
+    expect((await myTasks(fay)).filter((x) => x.kind === "todo")).toHaveLength(2);
 
     // Wie al stage liep (zonder checklist), krijgt hem via beheer.
     const sam = cu(await upsertUserFromLogin({ entraOid: null, email: `o-sam-${stamp}@test.local`, name: "Sam" }));
@@ -59,15 +59,15 @@ describe("startchecklist", () => {
     const markdown = async (u: CurrentUser, pageId: string) => ((await readContent(u, pageId)) as { markdown: string }).markdown;
 
     // Zoals in productie: pagina gemaakt en gekoppeld, maar het vullen mislukte (doc leeg, geen versies).
-    const ricardo = cu(await login("ricardo"));
-    const leeg = await pageOf(ricardo.id);
+    const ruben = cu(await login("ruben"));
+    const leeg = await pageOf(ruben.id);
     await db.update(pages).set({ doc: null, searchText: "" }).where(eq(pages.id, leeg));
     await db.delete(pageVersions).where(eq(pageVersions.pageId, leeg));
-    expect((await markdown(ricardo, leeg)).trim()).toBe("");
+    expect((await markdown(ruben, leeg)).trim()).toBe("");
 
-    await login("ricardo");
-    expect(await pageOf(ricardo.id)).toBe(leeg); // dezelfde pagina, geen tweede
-    expect(await markdown(ricardo, leeg)).toContain("Buddy ontmoeten");
+    await login("ruben");
+    expect(await pageOf(ruben.id)).toBe(leeg); // dezelfde pagina, geen tweede
+    expect(await markdown(ruben, leeg)).toContain("Buddy ontmoeten");
 
     // Wie zijn gevulde checklist zelf aanpast en leegmaakt, krijgt hem niet terug.
     const eva = cu(await login("eva"));

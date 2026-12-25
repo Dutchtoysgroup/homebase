@@ -1161,7 +1161,7 @@ export async function addDatabaseRow(databaseId: string, input: unknown, batchId
   const dbId = id.parse(databaseId);
   const i = rowInput.parse(input);
   return inBatch(user, batchId, async () => {
-    // Heeft de database een standaardsjabloon, dan begint een nieuwe rij daarmee (zoals in Notion). Wat je zelf al
+    // Heeft de database een standaardsjabloon, dan begint een nieuwe rij daarmee. Wat je zelf al
     // invulde (naam, groep, waarden uit een filter) gaat voor.
     if (await dbs.hasDefaultTemplate(user, dbId)) return (await rowTemplates()).createFromTemplate(user, dbId, undefined, i.props ?? {}, i.title);
     return dbs.createRow(user, dbId, i);

@@ -32,13 +32,13 @@ function typeInEmpty(state: Uint8Array | null, text: string) {
 
 describe("lege notitie samen bewerken", () => {
   const stamp = Date.now();
-  let ann: CurrentUser, liv: CurrentUser;
+  let ann: CurrentUser, fay: CurrentUser;
   const cu = async (name: string): Promise<CurrentUser> => {
     const u = await upsertUserFromLogin({ entraOid: null, email: `leeg-${name}-${stamp}@test.local`, name });
     return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
   };
   beforeAll(async () => {
-    [ann, liv] = await Promise.all([cu("Ann"), cu("Liv")]);
+    [ann, fay] = await Promise.all([cu("Ann"), cu("Fay")]);
   });
 
   it("de beginstand is overal precies dezelfde wijziging", () => {
@@ -111,10 +111,10 @@ describe("lege notitie samen bewerken", () => {
     group.push([block]); // lege alinea zoals die zonder seedNewLines werd opgeslagen
     await applyDocUpdate(ann, id, toBase64(Y.encodeStateAsUpdate(old)));
     const before = await openNote(ann, id);
-    await runTool(ann, "share_page", { pageId: id, person: liv.id, level: "read" });
-    expect((await openNote(liv, id, false, true)).state).toBe(before.state);
-    await runTool(ann, "share_page", { pageId: id, person: liv.id, level: "edit" });
-    const [a, b] = await Promise.all([openNote(ann, id, false, true), openNote(liv, id, false, true)]);
+    await runTool(ann, "share_page", { pageId: id, person: fay.id, level: "read" });
+    expect((await openNote(fay, id, false, true)).state).toBe(before.state);
+    await runTool(ann, "share_page", { pageId: id, person: fay.id, level: "edit" });
+    const [a, b] = await Promise.all([openNote(ann, id, false, true), openNote(fay, id, false, true)]);
     expect(a.state).not.toBe(before.state);
     expect(b.state).toBe(a.state);
     expect((await openNote(ann, id, false, true)).state).toBe(a.state);
@@ -128,35 +128,35 @@ describe("lege notitie samen bewerken", () => {
 
   it("twee mensen typen tegelijk in een lege gedeelde notitie: één blokgroep, geen dubbele tekst", async () => {
     const noteId = (await addNote(ann, { title: `Samen ${stamp}` })).id;
-    await runTool(ann, "share_page", { pageId: noteId, person: liv.id, level: "edit" });
+    await runTool(ann, "share_page", { pageId: noteId, person: fay.id, level: "edit" });
     // Allebei openen ze hem terwijl hij nog leeg is.
-    const [sa, sl] = await Promise.all([openNote(ann, noteId), openNote(liv, noteId)]);
+    const [sa, sl] = await Promise.all([openNote(ann, noteId), openNote(fay, noteId)]);
     expect(sa.state).toBeNull();
     expect(sl.state).toBeNull();
     const a = typeInEmpty(null, "Van Ann");
-    const l = typeInEmpty(null, "Van Liv");
+    const l = typeInEmpty(null, "Van Fay");
     // De editor stuurt de beginstand mee met de eerste keer opslaan.
     await applyDocUpdate(ann, noteId, toBase64(Y.mergeUpdates([emptyDocSeed(), a.update])));
-    await applyDocUpdate(liv, noteId, toBase64(Y.mergeUpdates([emptyDocSeed(), l.update])));
+    await applyDocUpdate(fay, noteId, toBase64(Y.mergeUpdates([emptyDocSeed(), l.update])));
 
     const stored = new Y.Doc();
     Y.applyUpdate(stored, Uint8Array.from(Buffer.from((await openNote(ann, noteId)).state!, "base64")));
     expect(stored.getXmlFragment(FRAGMENT).length).toBe(1);
     const text = extractText(stored);
     expect(text.match(/Van Ann/g)?.length).toBe(1);
-    expect(text.match(/Van Liv/g)?.length).toBe(1);
+    expect(text.match(/Van Fay/g)?.length).toBe(1);
   });
 
   it("de server vult een lege notitie terwijl iemand hem open heeft: geen tweede blokgroep", async () => {
     const noteId = (await addNote(ann, { title: `Server ${stamp}` })).id;
-    await runTool(ann, "share_page", { pageId: noteId, person: liv.id, level: "edit" });
-    // Liv heeft hem leeg open; intussen zet Ann er via de MCP tekst in.
+    await runTool(ann, "share_page", { pageId: noteId, person: fay.id, level: "edit" });
+    // Fay heeft hem leeg open; intussen zet Ann er via de MCP tekst in.
     await writeContent(ann, noteId, { markdown: "Van de server", mode: "replace" });
-    const l = typeInEmpty(null, "Van Liv");
-    await applyDocUpdate(liv, noteId, toBase64(Y.mergeUpdates([emptyDocSeed(), l.update])));
+    const l = typeInEmpty(null, "Van Fay");
+    await applyDocUpdate(fay, noteId, toBase64(Y.mergeUpdates([emptyDocSeed(), l.update])));
 
     const stored = new Y.Doc();
-    Y.applyUpdate(stored, Uint8Array.from(Buffer.from((await openNote(liv, noteId)).state!, "base64")));
+    Y.applyUpdate(stored, Uint8Array.from(Buffer.from((await openNote(fay, noteId)).state!, "base64")));
     expect(stored.getXmlFragment(FRAGMENT).length).toBe(1);
     expect(extractText(stored).match(/Van de server/g)?.length).toBe(1);
   });

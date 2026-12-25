@@ -101,7 +101,7 @@ export default async function ApiKeysPage() {
 
       <section className="section">
         <h2>Zo gebruik je hem</h2>
-        <p><b>Via de DTG Platform-koppeling:</b> Homebase zit daar ook in, als tools die met <code>homebase__</code> beginnen.</p>
+        <p><b>Via de platformkoppeling:</b> Homebase zit daar ook in, als tools die met <code>homebase__</code> beginnen.</p>
         <p><b>MCP met een sleutel:</b></p>
         <pre><code>{`claude mcp add --transport http homebase ${base}/mcp --header "Authorization: Bearer hb_…"`}</code></pre>
         <p><b>Eigen script (REST):</b> elke actie is <code>POST {base}/api/v1/&lt;actie&gt;</code> met JSON. De lijst staat op{" "}

@@ -69,7 +69,7 @@ export function reminderSentence(n: Pick<NotificationItem, "details">): { voor: 
   return { voor, na, extra: reminderExtra(n.details) };
 }
 
-/** "Sanne wil bij Marketing horen", of voor wie het vroeg: "Nikki heeft je verzoek voor Marketing afgewezen". */
+/** "Sanne wil bij Marketing horen", of voor wie het vroeg: "Nikita heeft je verzoek voor Marketing afgewezen". */
 export function teamVerzoekZin(n: Pick<NotificationItem, "actorName" | "spaceName" | "details">): string {
   return t(n.details?.antwoord ? "teamVerzoek.meldingAfgewezen" : "teamVerzoek.melding", { naam: n.actorName ?? "Iemand", team: n.spaceName ?? "een team" });
 }

@@ -2,7 +2,7 @@
  * Teksten van Homebase (R50): één plek voor wat gebruikers lezen, zodat er later een Engelse versie bij kan zonder
  * honderd bestanden door te lopen. Nieuwe teksten komen hier; bestaande verhuizen hierheen als je ze toch aanraakt.
  *
- * Gebruik: `t("mijnWerk.leeg")`, of met invulwaarden `t("afvinken.ookVoor", { namen: "Sven" })` (in de tekst
+ * Gebruik: `t("mijnWerk.leeg")`, of met invulwaarden `t("afvinken.ookVoor", { namen: "Stef" })` (in de tekst
  * `{namen}`). Werkt op de server en in de browser. Schrijf in gewone taal, zoals in AGENTS.md staat.
  *
  * De woordenlijst (R15) staat bovenaan: gebruik deze woorden, en geen andere voor hetzelfde.
@@ -492,7 +492,7 @@ const nl = {
   "mijnWerk.herinneringKort": "herinnering {wanneer}",
   "mijnWerk.melding": "ongelezen melding",
   "mijnWerk.meldingen": "ongelezen meldingen",
-  "mijnWerk.voorbeeld": "Actie eerst, bijv. Sven bellen morgen → offerte rond",
+  "mijnWerk.voorbeeld": "Actie eerst, bijv. Stef bellen morgen → offerte rond",
   "mijnWerk.nieuw": "Nieuwe to-do",
   "mijnWerk.toevoegen": "To-do toevoegen",
   "mijnWerk.toevoegenMislukt": "Toevoegen is niet gelukt.",
@@ -2390,7 +2390,7 @@ const nl = {
   "blad.notitie": "Notitie",
   "blad.notitieIn": "Notitie in {naam}",
   "blad.notitieGemaakt": "Notitie opgeslagen in {naam}",
-  "blad.voorbeeldTodo": "Bijv. Sven bellen morgen 14:00",
+  "blad.voorbeeldTodo": "Bijv. Stef bellen morgen 14:00",
   "blad.voorbeeldItem": "Bijv. Banner checken vrijdag",
   "blad.voorbeeldNotitie": "Typ een titel of een idee",
   "blad.voorbeeldUpdate": "Schrijf een update",
@@ -2979,7 +2979,7 @@ const nl = {
   "rondleiding.verborgen": "Je eerste stappen verborgen",
   "rondleiding.klaar": "gedaan",
   "rondleiding.todo": "Typ wat je vandaag gaat doen",
-  "rondleiding.todoUitleg": "Eén regel hierboven is genoeg, met de dag erbij als je wilt: Sven bellen morgen. Druk op Enter en het staat in je lijst.",
+  "rondleiding.todoUitleg": "Eén regel hierboven is genoeg, met de dag erbij als je wilt: Stef bellen morgen. Druk op Enter en het staat in je lijst.",
   "rondleiding.todoKnop": "Typen",
   "rondleiding.bord": "Open het bord van je team",
   "rondleiding.bordUitleg": "Daar staat het werk van {team}. Sta je ergens bij, dan komt het vanzelf hier.",

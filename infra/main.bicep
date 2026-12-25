@@ -1,55 +1,53 @@
-// Homebase op Azure, in EXITNotion-RG: App Service (Linux, Node 22) en een Storage-account voor uploads.
-// De database staat op het DTG-dataplatform (dtg-data-platform-pg, database dtg_data, schema app_homebase).
-// De app logt daar in met zijn managed identity; het schema en de login komen uit de dataplatform-migraties
-// (repo dtg-data-platform, V363/V364). De database is alleen via het private endpoint bereikbaar, dus de app
-// zit met VNet-integratie in het netwerk van het dataplatform. Aanmelden gaat via admin.dashboard-exit.com
-// (het Marketing-account, SSO-ticket). Uitrollen: zie docs/azure-setup.md.
+// Homebase op Azure: App Service (Linux, Node 22) en een Storage-account voor uploads.
+// De database staat op een bestaande PostgreSQL-server, in het schema app_homebase. De app logt daar in met zijn
+// managed identity en zit met VNet-integratie in het netwerk van die server. Namen en adressen van je eigen omgeving
+// geef je mee als parameter; ze staan niet in deze (openbare) repo. Uitrollen: zie docs/azure-setup.md.
 
 @description('Regio. West Europe ligt het dichtst bij en houdt data in de EU.')
 param location string = 'westeurope'
 
-@description('Naam van de web-app; ook de naam van de database-login op het dataplatform.')
-param appName string = 'dtg-homebase-weu'
+@description('Naam van de web-app; ook de naam van de database-login.')
+param appName string
 
 @description('Publieke URL van de app, zonder slash aan het eind.')
-param appUrl string = 'https://homebase.dashboard-exit.com'
+param appUrl string
 
-@description('PostgreSQL-server van het dataplatform.')
-param databaseHost string = 'dtg-data-platform-pg.postgres.database.azure.com'
+@description('Adres van de PostgreSQL-server (<naam>.postgres.database.azure.com).')
+param databaseHost string
 
-@description('Database op het dataplatform.')
-param databaseName string = 'dtg_data'
+@description('Naam van de database.')
+param databaseName string
 
 @secure()
 @description('Willekeurige geheime sleutel voor sessies (openssl rand -base64 32).')
 param authSecret string
 
-@description('Platformdashboard dat de aanmelding doorgeeft (app "homebase" in sso-uitgifte.ts).')
-param adminSsoUrl string = 'https://admin.dashboard-exit.com'
+@description('Platformdashboard dat de aanmelding doorgeeft (SSO-ticket). Leeg = alleen inloggen met Microsoft.')
+param adminSsoUrl string = ''
 
 @secure()
-@description('Gedeeld geheim met admin (daar SSO_HOMEBASE_SECRET), minstens 32 tekens.')
-param adminSsoSecret string
+@description('Gedeeld geheim met het platformdashboard, minstens 32 tekens. Leeg = uit.')
+param adminSsoSecret string = ''
 
 @secure()
-@description('Gedeeld geheim met de DTG Platform-MCP (marketing dashboard: SSO_HOMEBASE_SECRET), minstens 32 tekens.')
-param platformSecret string
+@description('Gedeeld geheim met een platform-MCP, minstens 32 tekens. Leeg = uit.')
+param platformSecret string = ''
 
-@description('Subnet voor VNet-integratie in het netwerk van het dataplatform (gedeeld met o.a. Marketing en Zipchat).')
-param subnetId string = resourceId('Data-Platform-PRD-RG', 'Microsoft.Network/virtualNetworks/subnets', 'vnet-dtg-data-platform-prd', 'snet-app-integration')
+@description('Resource-id van het subnet voor VNet-integratie, in het netwerk van de databaseserver.')
+param subnetId string
 
 @secure()
 @description('Fine-grained GitHub-token dat alleen issues mag schrijven in githubFeedbackRepo (feedbackknop). Leeg = knop meldt dat feedback nog niet aanstaat.')
 param githubFeedbackToken string = ''
 
-@description('Mail als feedback is opgelost: app-registratie in Entra met Mail.Send (dezelfde als het dataplatform-dashboard). Leeg = geen mail.')
+@description('Mail als feedback is opgelost: app-registratie in Entra met Mail.Send. Leeg = geen mail.')
 param mailGraphTenantId string = ''
 param mailGraphClientId string = ''
 @secure()
 param mailGraphClientSecret string = ''
 
 @description('Afzender van de mail als feedback is opgelost.')
-param mailFrom string = 'automation@dutchtoysgroup.com'
+param mailFrom string = ''
 
 @description('Repo waar feedback als issue in komt.')
 param githubFeedbackRepo string = 'Dutchtoysgroup/homebase'
@@ -60,11 +58,11 @@ param adminEmails string = ''
 @description('App Service-plan. B1 is genoeg voor een handvol tot enkele tientallen gebruikers.')
 param appServiceSku string = 'B1'
 
-@description('Rol Storage Blob Data Contributor voor de app toekennen. Vereist Owner of RBAC-beheerder op EXITNotion-RG; met alleen Contributor op false zetten en de rol apart laten toekennen (docs/azure-setup.md).')
+@description('Rol Storage Blob Data Contributor voor de app toekennen. Vereist Owner of RBAC-beheerder op de resourcegroep; met alleen Contributor op false zetten en de rol apart laten toekennen (docs/azure-setup.md).')
 param assignStorageRole bool = true
 
 @description('Storage-account voor uploads (3-24 tekens, kleine letters en cijfers).')
-param storageName string = 'dtghomebaseweu'
+param storageName string
 
 @description('E-mailadres dat een mail krijgt als Homebase onbereikbaar is of veel fouten geeft (R2). Leeg = wel meten, geen mails.')
 param alertEmail string = ''
@@ -149,7 +147,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'NODE_ENV', value: 'production' }
         { name: 'TZ', value: 'Europe/Amsterdam' } // 'vandaag' bij taken en kalender in Nederlandse tijd
         { name: 'SCM_DO_BUILD_DURING_DEPLOYMENT', value: 'false' }
-        // Login op het dataplatform met de managed identity; de gebruikersnaam is de naam van de web-app.
+        // Login op de database met de managed identity; de gebruikersnaam is de naam van de web-app.
         { name: 'DATABASE_URL', value: 'postgres://${appName}@${databaseHost}:5432/${databaseName}?sslmode=require' }
         { name: 'DATABASE_AUTH', value: 'entra' }
         { name: 'AUTH_SECRET', value: authSecret }
@@ -176,7 +174,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
   }
 }
 
-// Uitrollen met een publish-profile uit GitHub Actions (zoals het platformdashboard); FTP blijft dicht.
+// Uitrollen met een publish-profile uit GitHub Actions; FTP blijft dicht.
 resource scmPublishing 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-01' = {
   parent: app
   name: 'scm'

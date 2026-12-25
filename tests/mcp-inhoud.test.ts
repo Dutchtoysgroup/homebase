@@ -9,13 +9,13 @@ import { TEXT_MAX_LENGTH } from "@/lib/db-model";
  * pagina's én op databaserijen, en lange tekstvelden in databases. Zie ook api.test.ts.
  */
 
-let liv: CurrentUser;
+let fay: CurrentUser;
 const stamp = Date.now();
 
 type CallResult = { isError: boolean; content: { type: string; text: string }[]; structuredContent?: Record<string, unknown> };
 let rpcId = 0;
 async function call(name: string, args: Record<string, unknown> = {}): Promise<CallResult> {
-  const reply = (await handleMcp(liv, { jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args } })) as { result: CallResult };
+  const reply = (await handleMcp(fay, { jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args } })) as { result: CallResult };
   return reply.result;
 }
 /** Roept een tool aan en verwacht succes; geeft de gestructureerde uitkomst terug. */
@@ -26,8 +26,8 @@ async function ok<T = Record<string, unknown>>(name: string, args: Record<string
 }
 
 beforeAll(async () => {
-  const u = await upsertUserFromLogin({ entraOid: null, email: `mcp-inhoud-${stamp}@test.local`, name: "Liv Inhoud" });
-  liv = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+  const u = await upsertUserFromLogin({ entraOid: null, email: `mcp-inhoud-${stamp}@test.local`, name: "Fay Inhoud" });
+  fay = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
 });
 
 async function textDatabase() {
@@ -119,8 +119,8 @@ describe("lange tekstvelden in databases", () => {
   it("weigert te lange tekst ook in de app (createRow en updateRow)", async () => {
     const databaseId = await textDatabase();
     const tooLong = "x".repeat(TEXT_MAX_LENGTH + 1);
-    await expect(createRow(liv, databaseId, { title: "App", props: { notitie: tooLong } })).rejects.toThrow(/te lang/);
-    const row = await createRow(liv, databaseId, { title: "App", props: { notitie: "a".repeat(20_000) } });
-    await expect(updateRow(liv, row.id, { props: { notitie: tooLong } })).rejects.toThrow(/te lang/);
+    await expect(createRow(fay, databaseId, { title: "App", props: { notitie: tooLong } })).rejects.toThrow(/te lang/);
+    const row = await createRow(fay, databaseId, { title: "App", props: { notitie: "a".repeat(20_000) } });
+    await expect(updateRow(fay, row.id, { props: { notitie: tooLong } })).rejects.toThrow(/te lang/);
   });
 });

@@ -11,3 +11,6 @@ deploy/
 .local-uploads/
 mail-preview.html
 scripts/ux-meting/uit/
+
+# Interne documenten (alleen lokaal; deze repo is openbaar)
+/intern/

@@ -2,11 +2,11 @@
  * Verbindingsopties voor PostgreSQL, gedeeld door de app en het migratiescript (zonder afhankelijkheden,
  * want het script draait los op Azure).
  *
- * Alles staat in het eigen schema `app_homebase` (op het DTG-dataplatform mag een app alleen daar iets maken);
+ * Alles staat in het eigen schema `app_homebase` (op een gedeelde server mag een app alleen daar iets maken);
  * daarom zetten we het search_path, zodat ook ruwe SQL zonder schemanaam werkt.
  *
- * Met DATABASE_AUTH=entra logt de app in met een Entra-token in plaats van een wachtwoord. Het dataplatform
- * (`dtg-data-platform-pg`) staat alleen Entra-login toe. Op Azure App Service komt het token van de managed
+ * Met DATABASE_AUTH=entra logt de app in met een Entra-token in plaats van een wachtwoord. Dat is nodig als de
+ * databaseserver alleen Entra-login toestaat. Op Azure App Service komt het token van de managed
  * identity van de app; lokaal van `az login`. Tokens verlopen na ongeveer een uur, dus verbindingen worden
  * na 30 minuten vervangen en halen dan een nieuw token.
  */

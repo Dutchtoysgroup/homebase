@@ -1,7 +1,7 @@
 // Stuurt een voorbeeld van de mail "Je feedback is opgelost" naar één adres, met de mailinstellingen uit de omgeving
 // (MAIL_GRAPH_* of SMTP_*, zie src/lib/mail.ts). Als voorbeeldcommit dient de laatste commit op main.
 //
-//   node --env-file-if-exists=.env.local --experimental-strip-types scripts/test-mail.ts iemand@dutchtoysgroup.com
+//   node --env-file-if-exists=.env.local --experimental-strip-types scripts/test-mail.ts iemand@example.com
 // Alleen bekijken, zonder te versturen: --preview schrijft de HTML naar mail-preview.html.
 import { mailConfig, sendMail } from "../src/lib/mail.ts";
 import { resolvedMail } from "../src/lib/feedback-format.ts";
@@ -22,7 +22,7 @@ if (!preview && !cfg) {
 let commit = {
   sha: "960cc43" as string | null,
   url: "https://github.com/Dutchtoysgroup/homebase/commit/960cc43" as string | null,
-  by: "Sven Dijk",
+  by: "Stef Bakker",
   message: "Mail aan de melder als feedback is opgelost (1.8.0)" as string | null,
 };
 try {
@@ -36,7 +36,7 @@ try {
 }
 
 const mail = resolvedMail({
-  name: "Sven",
+  name: "Stef",
   kind: "bug",
   title: "Testmelding: mail als feedback is opgelost",
   reference: "hb-test0000",

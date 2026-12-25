@@ -37,7 +37,7 @@ const propertySchema = z.object({
   /** Relatie: met welke database. */
   relation: z.object({ databaseId: z.uuid() }).optional(),
   /**
-   * Subitems (zoals in Monday en de sub-items van Notion): deze relatie naar de eigen database wijst naar het
+   * Subitems: deze relatie naar de eigen database wijst naar het
    * hoofditem. Een bord toont zulke rijen onder hun hoofditem in plaats van los in een groep.
    */
   subitems: z.boolean().optional(),
@@ -61,7 +61,7 @@ const propertySchema = z.object({
   numberUnit: z.string().trim().max(12).optional(),
   /** Getal: wat er op een bord onder de groep staat (som, gemiddelde, …). */
   numberSummary: z.enum(NUMBER_SUMMARIES).optional(),
-  /** Keuze of status: de keuze (id) die een nieuwe rij krijgt als er niets is ingevuld, zoals de standaard in Notion. */
+  /** Keuze of status: de keuze (id) die een nieuwe rij krijgt als er niets is ingevuld. */
   defaultOption: id.optional(),
 });
 export type Property = z.infer<typeof propertySchema>;
@@ -117,7 +117,7 @@ const viewSchema = z.object({
   dateProperty: id.nullable().optional(),
   /** Tijdlijn: zoomniveau. */
   timelineScale: z.enum(TIMELINE_SCALES).optional(),
-  /** Formulier (zoals Notion Forms en Monday WorkForms): vragen die als nieuwe rij binnenkomen. */
+  /** Formulier: vragen die als nieuwe rij binnenkomen. */
   form: formSchema.optional(),
   calendarRange: z.enum(["week", "month"]).optional(),
   showWeekends: z.boolean().optional(),
@@ -149,7 +149,7 @@ export const dbSchemaSchema = z.object({
    */
   viewTrash: z.array(viewSchema.extend({ deletedAt: z.string().max(40), deletedBy: z.string().max(40).optional() })).max(20).optional(),
   /**
-   * Sjablonen voor nieuwe rijen (zoals in Notion): naam, waarden en de inhoud van de rijpagina (BlockNote-blokken).
+   * Sjablonen voor nieuwe rijen: naam, waarden en de inhoud van de rijpagina (BlockNote-blokken).
    * In de titel wordt {datum} vervangen door de datum van vandaag.
    */
   templates: z

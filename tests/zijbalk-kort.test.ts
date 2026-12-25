@@ -84,25 +84,25 @@ describe("teams vastzetten", () => {
 });
 
 describe("wat Homebase onthoudt", () => {
-  let liv: CurrentUser, bob: CurrentUser, team: string, pagina: string;
+  let fay: CurrentUser, bob: CurrentUser, team: string, pagina: string;
   beforeAll(async () => {
     const n = randomUUID().slice(0, 8);
     const cu = async (name: string): Promise<CurrentUser> => {
       const u = await upsertUserFromLogin({ entraOid: null, email: `${name.toLowerCase()}-${n}@test.local`, name });
       return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
     };
-    liv = await cu("Liv");
+    fay = await cu("Fay");
     bob = await cu("Bob");
-    team = (await createSharedSpace(liv, `Team ${n}`)).id;
-    pagina = (await createPage(liv, { spaceId: team, title: "Plan" })).id;
+    team = (await createSharedSpace(fay, `Team ${n}`)).id;
+    pagina = (await createPage(fay, { spaceId: team, title: "Plan" })).id;
   });
   it("vastzetten kan alleen in een team waar je lid van bent, en is van jou alleen", async () => {
     await expect(zetTeamVast(bob, team, true)).rejects.toThrow("geen lid");
-    await setSharedSpaceMember(liv, team, bob.id, "edit");
+    await setSharedSpaceMember(fay, team, bob.id, "edit");
     await zetTeamVast(bob, team, true);
     await zetTeamVast(bob, team, true);
     expect(await vasteTeams(bob.id)).toEqual([team]);
-    expect(await vasteTeams(liv.id)).toEqual([]);
+    expect(await vasteTeams(fay.id)).toEqual([]);
     await zetTeamVast(bob, team, false);
     expect(await vasteTeams(bob.id)).toEqual([]);
   });
@@ -113,10 +113,10 @@ describe("wat Homebase onthoudt", () => {
     await noteerBezoek(bob, (await createPage(bob, { spaceId: (await ensurePrivateSpace(bob)).id, title: "Van mij" })).id);
     await db.update(pageVisits).set({ visitedAt: sql`now() - interval '3 days'` }).where(eq(pageVisits.userId, bob.id));
     expect((await zijbalkGebruik(bob.id, [team])).nieuw).toEqual([pagina]);
-    expect((await zijbalkGebruik(liv.id, [team])).nieuw).toEqual([]);
+    expect((await zijbalkGebruik(fay.id, [team])).nieuw).toEqual([]);
     await noteerBezoek(bob, pagina);
     expect(await zijbalkGebruik(bob.id, [team])).toMatchObject({ nieuw: [], bezocht: [pagina, expect.any(String)] });
-    expect((await zijbalkGebruik(liv.id, [team])).bezocht).toEqual([]);
+    expect((await zijbalkGebruik(fay.id, [team])).bezocht).toEqual([]);
   });
 
   it("houdt één regel per pagina bij en schrijft niet bij elke klik", async () => {
@@ -133,7 +133,7 @@ describe("wat Homebase onthoudt", () => {
   });
 
   it("zonder toegang wordt er niets onthouden", async () => {
-    const geheim = await createPage(liv, { spaceId: (await ensurePrivateSpace(liv)).id, title: "Privé" });
+    const geheim = await createPage(fay, { spaceId: (await ensurePrivateSpace(fay)).id, title: "Privé" });
     await expect(noteerBezoek(bob, geheim.id)).rejects.toThrow();
     expect((await zijbalkGebruik(bob.id, [team])).bezocht).not.toContain(geheim.id);
   });

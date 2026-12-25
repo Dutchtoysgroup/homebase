@@ -58,7 +58,7 @@ describe("bordenlijst in de zijbalk", () => {
         { id: "m", name: "Marketing", icon: "📣", pages: marketing },
         { id: "leeg", name: "Leeg", icon: null, pages: [p("Alleen tekst", null)] },
       ],
-      shared: [p("Van Sven", null, true), p("Gedeelde pagina", null)],
+      shared: [p("Van Stef", null, true), p("Gedeelde pagina", null)],
     });
     expect(groups.map((g) => [g.name, countBoards(g.nodes)])).toEqual([
       ["Marketing", 5],

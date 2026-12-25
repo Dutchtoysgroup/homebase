@@ -8,13 +8,13 @@ import { createSharedSpace } from "./team-maken";
 import { runTool } from "@/lib/api/tools";
 
 const stamp = Date.now();
-let isabel: CurrentUser, jeroen: CurrentUser, liv: CurrentUser;
+let esmee: CurrentUser, jeroen: CurrentUser, fay: CurrentUser;
 const cu = (u: CurrentUser) => ({ id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email });
 
 beforeAll(async () => {
-  isabel = cu(await upsertUserFromLogin({ entraOid: `t-isabel-${stamp}`, email: `t-isabel-${stamp}@test.local`, name: "Isabel" }));
+  esmee = cu(await upsertUserFromLogin({ entraOid: `t-esmee-${stamp}`, email: `t-esmee-${stamp}@test.local`, name: "Esmee" }));
   jeroen = cu(await upsertUserFromLogin({ entraOid: `t-jeroen-${stamp}`, email: `t-jeroen-${stamp}@test.local`, name: "Jeroen" }));
-  liv = cu(await upsertUserFromLogin({ entraOid: `t-liv-${stamp}`, email: `t-liv-${stamp}@test.local`, name: "Liv" }));
+  fay = cu(await upsertUserFromLogin({ entraOid: `t-fay-${stamp}`, email: `t-fay-${stamp}@test.local`, name: "Fay" }));
 });
 
 describe("één set statussen met de groep Gesloten (R22, R59)", () => {
@@ -58,11 +58,11 @@ describe("teams met een teamlead (R52)", () => {
   let status: { id: string; open: string; done: string; cancelled: string };
 
   beforeAll(async () => {
-    spaceId = (await createSharedSpace(isabel, "Business Automation")).id;
-    await setSharedSpaceMember(isabel, spaceId, jeroen.id, "edit");
-    await setSharedSpaceMember(isabel, spaceId, liv.id, "edit");
-    boardId = (await createDatabase(isabel, { spaceId }, { title: "Taken", template: "bord" })).id;
-    const schema = (await getDatabase(isabel, boardId)).schema;
+    spaceId = (await createSharedSpace(esmee, "Business Automation")).id;
+    await setSharedSpaceMember(esmee, spaceId, jeroen.id, "edit");
+    await setSharedSpaceMember(esmee, spaceId, fay.id, "edit");
+    boardId = (await createDatabase(esmee, { spaceId }, { title: "Taken", template: "bord" })).id;
+    const schema = (await getDatabase(esmee, boardId)).schema;
     owner = schema.properties.find((p) => p.type === "person")!.id;
     const s = schema.properties.find((p) => p.type === "status")!;
     const opt = (n: string) => s.options!.find((o) => o.name === n)!.id;
@@ -70,27 +70,27 @@ describe("teams met een teamlead (R52)", () => {
   });
 
   it("een teamlead krijgt volledige toegang; minder rechten = geen teamlead meer", async () => {
-    await setTeamLead(isabel, spaceId, jeroen.id, true);
+    await setTeamLead(esmee, spaceId, jeroen.id, true);
     let space = await getSharedSpace(jeroen, spaceId);
     expect(space.isLead).toBe(true);
     expect(space.canManage).toBe(true);
     expect(space.members.find((m) => m.id === jeroen.id)).toMatchObject({ role: "lead", level: "full" });
-    await setSharedSpaceMember(isabel, spaceId, jeroen.id, "edit");
+    await setSharedSpaceMember(esmee, spaceId, jeroen.id, "edit");
     space = await getSharedSpace(jeroen, spaceId);
     expect(space.isLead).toBe(false);
     expect(space.members.find((m) => m.id === jeroen.id)?.role).toBe("member");
   });
 
   it("een gewoon lid kan geen teamlead aanwijzen en geen werk overdragen", async () => {
-    await expect(setTeamLead(liv, spaceId, liv.id, true)).rejects.toThrow(/volledige toegang/);
-    await expect(transferTeamWork(liv, spaceId, jeroen.id, liv.id)).rejects.toThrow(/volledige toegang/);
+    await expect(setTeamLead(fay, spaceId, fay.id, true)).rejects.toThrow(/volledige toegang/);
+    await expect(transferTeamWork(fay, spaceId, jeroen.id, fay.id)).rejects.toThrow(/volledige toegang/);
   });
 
   it("werk overdragen: open items gaan over, klaar en geannuleerd blijven staan", async () => {
-    await setTeamLead(isabel, spaceId, isabel.id, true);
-    const open = await createRow(isabel, boardId, { title: "Koppeling bouwen", props: { [owner]: [jeroen.id, liv.id], [status.id]: status.open } });
-    const done = await createRow(isabel, boardId, { title: "Oude taak", props: { [owner]: [jeroen.id], [status.id]: status.done } });
-    const cancelled = await createRow(isabel, boardId, { title: "Vervallen", props: { [owner]: [jeroen.id], [status.id]: status.cancelled } });
+    await setTeamLead(esmee, spaceId, esmee.id, true);
+    const open = await createRow(esmee, boardId, { title: "Koppeling bouwen", props: { [owner]: [jeroen.id, fay.id], [status.id]: status.open } });
+    const done = await createRow(esmee, boardId, { title: "Oude taak", props: { [owner]: [jeroen.id], [status.id]: status.done } });
+    const cancelled = await createRow(esmee, boardId, { title: "Vervallen", props: { [owner]: [jeroen.id], [status.id]: status.cancelled } });
 
     // Geannuleerd en klaar staan niet in Mijn werk.
     const before = (await myTasks(jeroen)).map((t) => t.id);
@@ -98,26 +98,26 @@ describe("teams met een teamlead (R52)", () => {
     expect(before).not.toContain(done.id);
     expect(before).not.toContain(cancelled.id);
 
-    const r = await transferTeamWork(isabel, spaceId, jeroen.id, liv.id);
+    const r = await transferTeamWork(esmee, spaceId, jeroen.id, fay.id);
     expect(r).toEqual({ moved: 1, skipped: 2 });
-    const rows = (await getDatabase(isabel, boardId)).rows;
-    // Liv stond er al in: geen dubbele naam.
-    expect(rows.find((x) => x.id === open.id)!.props[owner]).toEqual([liv.id]);
+    const rows = (await getDatabase(esmee, boardId)).rows;
+    // Fay stond er al in: geen dubbele naam.
+    expect(rows.find((x) => x.id === open.id)!.props[owner]).toEqual([fay.id]);
     expect(rows.find((x) => x.id === done.id)!.props[owner]).toEqual([jeroen.id]);
     expect((await myTasks(jeroen)).map((t) => t.id)).not.toContain(open.id);
-    expect((await myTasks(liv)).map((t) => t.id)).toContain(open.id);
+    expect((await myTasks(fay)).map((t) => t.id)).toContain(open.id);
   });
 
   it("alleen naar een lid van de ruimte", async () => {
     const outsider = cu(await upsertUserFromLogin({ entraOid: `t-out-${stamp}`, email: `t-out-${stamp}@test.local`, name: "Buiten" }));
-    await expect(transferTeamWork(isabel, spaceId, liv.id, outsider.id)).rejects.toThrow(/lid zijn/);
+    await expect(transferTeamWork(esmee, spaceId, fay.id, outsider.id)).rejects.toThrow(/lid zijn/);
   });
 
   it("via de API: set_team_lead en transfer_team_work", async () => {
-    await runTool(isabel, "set_team_lead", { spaceId, person: liv.email, lead: true });
-    const space = (await runTool(isabel, "get_shared_space", { spaceId })) as { members: { id: string; role: string }[] };
-    expect(space.members.find((m) => m.id === liv.id)?.role).toBe("lead");
-    const r = (await runTool(liv, "transfer_team_work", { spaceId, from: liv.email, to: jeroen.email })) as { moved: number };
+    await runTool(esmee, "set_team_lead", { spaceId, person: fay.email, lead: true });
+    const space = (await runTool(esmee, "get_shared_space", { spaceId })) as { members: { id: string; role: string }[] };
+    expect(space.members.find((m) => m.id === fay.id)?.role).toBe("lead");
+    const r = (await runTool(fay, "transfer_team_work", { spaceId, from: fay.email, to: jeroen.email })) as { moved: number };
     expect(r.moved).toBe(1);
   });
 });

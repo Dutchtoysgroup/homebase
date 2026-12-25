@@ -7,7 +7,7 @@ import { NEXT_COOKIE, nieuweState, safeNext, ssoConfig, STATE_COOKIE } from "@/l
 export const dynamic = "force-dynamic";
 
 // Stap 1 van het aanmelden: een state voor deze browser, dan naar admin. Admin laat je aanmelden via het
-// Marketing-dashboard en stuurt je met een ticket terug naar /auth/callback. Zie src/lib/sso.ts.
+// platformdashboard en stuurt je met een ticket terug naar /auth/callback. Zie src/lib/sso.ts.
 export async function GET(req: Request) {
   const cfg = ssoConfig();
   if (!cfg) redirect("/login?fout=sso-uit");

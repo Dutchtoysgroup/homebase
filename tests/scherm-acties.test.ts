@@ -11,7 +11,7 @@ const doel = (meer: Partial<SchermDoel> = {}): SchermDoel => ({
   archiveer: vi.fn(),
   ...meer,
 });
-const wie = [{ id: "n", name: "Nikki van Dam" }, { id: "l", name: "Lotte Jansen" }];
+const wie = [{ id: "n", name: "Nikita van Dam" }, { id: "l", name: "Lotte Jansen" }];
 
 describe("acties op een item in Ctrl+K (BO-10)", () => {
   it("leest de actie met zijn argument", () => {
@@ -19,7 +19,7 @@ describe("acties op een item in Ctrl+K (BO-10)", () => {
     expect(leesActie("status klaar", kan)).toEqual({ soort: "status", rest: "klaar" });
     expect(leesActie("Deadline vrijdag", kan)).toEqual({ soort: "deadline", rest: "vrijdag" });
     expect(leesActie("toewijzen nik", kan)).toEqual({ soort: "persoon", rest: "nik" });
-    expect(leesActie("toewijzen aan Nikki", kan)).toEqual({ soort: "persoon", rest: "Nikki" });
+    expect(leesActie("toewijzen aan Nikita", kan)).toEqual({ soort: "persoon", rest: "Nikita" });
     expect(leesActie("naar groep later", kan)).toEqual({ soort: "groep", rest: "later" });
     expect(leesActie("statusupdate", kan)).toBeNull();
     expect(leesActie("banner", kan)).toBeNull();
@@ -43,9 +43,9 @@ describe("acties op een item in Ctrl+K (BO-10)", () => {
   it("wijst toe op een deel van de naam, en kan leegmaken", () => {
     const d = doel();
     const k = actieKeuzes(d, "persoon", "nik", V, wie);
-    expect(k.map((x) => x.chip)).toEqual(["Nikki van Dam"]);
+    expect(k.map((x) => x.chip)).toEqual(["Nikita van Dam"]);
     k[0]!.doe();
-    expect(d.personen!.zet).toHaveBeenCalledWith(["n"], "Nikki van Dam");
+    expect(d.personen!.zet).toHaveBeenCalledWith(["n"], "Nikita van Dam");
     expect(actieKeuzes(d, "persoon", "niemand", V, wie)[0]!.key).toBe("pe-geen");
   });
   it("wat je niet mag, staat er niet", () => {

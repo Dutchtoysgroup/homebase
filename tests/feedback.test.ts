@@ -57,8 +57,8 @@ describe("opmaak van het issue", () => {
     const block = plainBlock(evil);
     expect(block.startsWith("`````text\n")).toBe(true);
     expect(block.endsWith("\n`````")).toBe(true);
-    const body = issueBody(evil, { kind: "bug", reporter: "Liv de Vries", reference: "hb-12345678", route: "/p/abc", serverVersion: "1.3.0", via: "web", browser: "Chrome 142 op macOS" });
-    expect(body).toContain("- Gemeld door: `Liv de Vries`");
+    const body = issueBody(evil, { kind: "bug", reporter: "Fay de Vries", reference: "hb-12345678", route: "/p/abc", serverVersion: "1.3.0", via: "web", browser: "Chrome 142 op macOS" });
+    expect(body).toContain("- Gemeld door: `Fay de Vries`");
     expect(body).toContain("- Soort: Bug");
     expect(body).toContain("- Pagina: `/p/abc`");
     expect(body).toContain("- Homebase-versie: `1.3.0`");

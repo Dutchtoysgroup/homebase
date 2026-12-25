@@ -632,7 +632,7 @@ function MultiOptionPicker({ options, value, onChange }: { options: Option[]; va
 }
 
 // ---------------------------------------------------------------------------------------------
-// Weergave-instellingen, als menu met submenu's (zoals in Notion)
+// Weergave-instellingen, als menu met submenu's
 // ---------------------------------------------------------------------------------------------
 
 type Panel = "main" | "layout" | "visibility" | "filter" | "sort" | "group" | "color" | "fields" | "field" | "deleted" | "deletedViews";

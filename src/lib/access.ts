@@ -23,15 +23,21 @@ export type CurrentUser = Pick<User, "id" | "isAdmin" | "active" | "name" | "ema
 // ---------------------------------------------------------------------------
 
 /**
- * Adressen die bij dezelfde persoon horen (regel 4 van de overstap naar Microsoft): Robert logt soms in met zijn
- * DTG-adres en soms met dat van Webresultaten. Kleine letters.
+ * Adressen die bij dezelfde persoon horen (regel 4 van de overstap naar Microsoft), voor wie met twee adressen inlogt.
+ * Uit de instelling EMAIL_ALIASSEN: groepen met een komma ertussen, adressen binnen een groep met `=`, bijvoorbeeld
+ * "ann@bedrijf.example=ann@bureau.example". Leeg = geen aliassen.
  */
-const EMAIL_ALIASSEN: string[][] = [["robert@dutchtoysgroup.com", "robert@webresultaten.nl"]];
+function emailGroepen(): string[][] {
+  return (process.env.EMAIL_ALIASSEN ?? "")
+    .split(",")
+    .map((g) => g.split("=").map((a) => a.trim().toLowerCase()).filter(Boolean))
+    .filter((g) => g.length > 1);
+}
 
 /** Het adres zelf plus de adressen die bij dezelfde persoon horen, in kleine letters; het adres zelf eerst. */
 export function emailAliassen(email: string): string[] {
   const e = email.trim().toLowerCase();
-  const groep = EMAIL_ALIASSEN.find((g) => g.includes(e)) ?? [];
+  const groep = emailGroepen().find((g) => g.includes(e)) ?? [];
   return [e, ...groep.filter((a) => a !== e)];
 }
 
@@ -45,7 +51,7 @@ export const NIEUW_ACCOUNT = { showAssigned: false, tourDoneAt: sql`now()` };
 /** Maakt of werkt een gebruiker bij na het inloggen, en zorgt dat hij een privé-ruimte heeft (R02). */
 export async function upsertUserFromLogin(input: {
   entraOid: string | null;
-  /** Account-id uit het Marketing-dashboard (aanmelding via admin). */
+  /** Account-id uit het platformdashboard (aanmelding via admin). */
   marketingId?: string | null;
   email: string;
   name: string;

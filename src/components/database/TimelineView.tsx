@@ -48,7 +48,7 @@ import type { ViewProps } from "./views";
 import { useDbExt } from "./context";
 
 /**
- * Tijdlijn (Gantt), zoals in Notion en Monday: elk item is een balk van begin- tot einddatum. Balken sleep je om ze te
+ * Tijdlijn (Gantt): elk item is een balk van begin- tot einddatum. Balken sleep je om ze te
  * verplaatsen; aan de randen trek je om het begin of eind te verschuiven. Klikken opent het item.
  *
  * Alles in lokale kalenderdagen ("JJJJ-MM-DD"); een tijd in de datum blijft bij verplaatsen staan.

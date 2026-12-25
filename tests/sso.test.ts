@@ -11,8 +11,8 @@ function payload(extra: Record<string, unknown> = {}) {
     aud: "homebase",
     jti: "jti-1",
     sub: "6F3C0000-0000-0000-0000-000000000001",
-    email: " Liv@DutchToysGroup.com ",
-    name: "Liv",
+    email: " Fay@Example.com ",
+    name: "Fay",
     role: "editor",
     state: "s".repeat(43),
     iat: NU,
@@ -27,8 +27,8 @@ describe("SSO-ticket van admin", () => {
     expect(t).toMatchObject({
       jti: "jti-1",
       marketingId: "6f3c0000-0000-0000-0000-000000000001",
-      email: "liv@dutchtoysgroup.com",
-      naam: "Liv",
+      email: "fay@example.com",
+      naam: "Fay",
       rol: "editor",
     });
   });

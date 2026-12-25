@@ -2,7 +2,7 @@ import { addDays, dayKey, firstOfType, groupRows, isSubitemRow, schemaForLevel, 
 import { isOpenAtLevel } from "./db-compute";
 
 /**
- * Grafieken voor dashboards (zoals de dashboardwidgets van Monday en de grafieken van Notion): rijen van een of meer
+ * Grafieken voor dashboards: rijen van een of meer
  * borden tellen of optellen per keuze, status, persoon, vinkje, statusgroep of bord (plan 4.8 punt 2), en het verloop
  * per week uit het activiteitenlog. Puur, zodat het te testen is.
  */

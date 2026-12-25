@@ -108,7 +108,7 @@ type Item = {
 };
 
 /**
- * Paginamenu in de zijbalk, zoals in Notion: via de knop ••• of een rechtermuisklik op de rij. Toont alleen wat je
+ * Paginamenu in de zijbalk: via de knop ••• of een rechtermuisklik op de rij. Toont alleen wat je
  * mag; de server bepaalt de rechten (getPageMenuInfo), tot dan gaat het menu uit van de rechten van de ruimte.
  * Met het toetsenbord: pijltjes, Home/End, Enter en Escape.
  */

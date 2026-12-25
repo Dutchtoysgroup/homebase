@@ -24,7 +24,7 @@ const cu = async (name: string, isAdmin = false): Promise<CurrentUser> => {
   const u = await upsertUserFromLogin({ entraOid: null, email: `inul-${name}-${stamp}@test.local`, name: `${name} ${stamp}`, isAdmin });
   return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
 };
-let ann: CurrentUser, bob: CurrentUser, nikki: CurrentUser, board: string, zomer: string, budget: string, losse: string, eigenaar: string;
+let ann: CurrentUser, bob: CurrentUser, nikita: CurrentUser, board: string, zomer: string, budget: string, losse: string, eigenaar: string;
 
 const UUR = 3600_000;
 const over = (ms: number) => new Date(Date.now() + ms);
@@ -37,18 +37,18 @@ const meld = (wie: CurrentUser[], pageId: string, kind: "comment" | "change" = "
 
 beforeAll(async () => {
   const admin = await cu("Beheer", true);
-  [ann, bob, nikki] = await Promise.all([cu("Ann"), cu("Bob"), cu("Nikki")]);
+  [ann, bob, nikita] = await Promise.all([cu("Ann"), cu("Bob"), cu("Nikita")]);
   await zetLab(admin, "inbox-naar-nul", { fase: "testers", testers: [bob.id] });
   board = (await createDatabase(ann, { spaceId: (await ensurePrivateSpace(ann)).id }, { title: "Campagnes", template: "bord" })).id;
   await sharePage(ann, board, bob.id, "edit");
-  await sharePage(ann, board, nikki.id, "comment");
+  await sharePage(ann, board, nikita.id, "comment");
   eigenaar = (await getDatabase(ann, board)).schema.properties.find((p) => p.type === "person")!.id;
   [zomer, budget, losse] = await Promise.all(["Zomeractie", "Budget januari", "Losse eindjes"].map(async (title) => (await createRow(ann, board, { title })).id));
-  // Bob: drie updates over Zomeractie, één over Budget, één over Losse eindjes. Nikki: twee over Zomeractie.
-  for (let i = 0; i < 3; i++) await meld([bob, nikki], zomer);
+  // Bob: drie updates over Zomeractie, één over Budget, één over Losse eindjes. Nikita: twee over Zomeractie.
+  for (let i = 0; i < 3; i++) await meld([bob, nikita], zomer);
   await meld([bob], budget);
   await meld([bob], losse);
-  await meld([nikki], zomer, "change");
+  await meld([nikita], zomer, "change");
 });
 
 describe("groeperen en afhandelen", () => {
@@ -71,7 +71,7 @@ describe("groeperen en afhandelen", () => {
     await herstel(bob, voor);
     expect((await meldingen(bob, losse)).every((n) => !n.readAt)).toBe(true);
     // Een ander kan jouw meldingen niet afhandelen.
-    expect(await handelAf(nikki, { pageId: losse })).toEqual([]);
+    expect(await handelAf(nikita, { pageId: losse })).toEqual([]);
     expect((await meldingen(bob, losse)).every((n) => !n.readAt)).toBe(true);
   });
 });
@@ -108,10 +108,10 @@ describe("later", () => {
     expect(n.details).not.toHaveProperty("later");
 
     // Nog een keer, nu via de ronde zelf (los van de flag: ook voor wie hem niet heeft).
-    await meld([nikki], budget);
-    await db.update(notifications).set({ readAt: new Date(), details: { later: { tot: over(-60_000).toISOString(), ofEerder: false } } }).where(eq(notifications.userId, nikki.id));
-    expect(await zetTerugVanLater(new Date(), nikki.id)).toBeGreaterThan(0);
-    expect((await db.select().from(notifications).where(eq(notifications.userId, nikki.id))).every((x) => !x.readAt && d(x).terugOm === "tijd")).toBe(true);
+    await meld([nikita], budget);
+    await db.update(notifications).set({ readAt: new Date(), details: { later: { tot: over(-60_000).toISOString(), ofEerder: false } } }).where(eq(notifications.userId, nikita.id));
+    expect(await zetTerugVanLater(new Date(), nikita.id)).toBeGreaterThan(0);
+    expect((await db.select().from(notifications).where(eq(notifications.userId, nikita.id))).every((x) => !x.readAt && d(x).terugOm === "tijd")).toBe(true);
   });
 
   it("of eerder: terug zodra er iets gebeurt (notify), met wie en wat; zonder ofEerder blijft hij liggen", async () => {
@@ -239,10 +239,10 @@ describe("Mijn dag, archiveren en verversen vanuit de Inbox", () => {
 describe("de bel", () => {
   it("telt met de flag items (gelijk aan Te doen), zonder de flag meldingen", async () => {
     expect(await unreadCount(bob)).toBe((await haalInbox(bob, { weergave: "todo" })).tellers.todo);
-    const vanNikki = await db.select().from(notifications).where(eq(notifications.userId, nikki.id));
-    const open = vanNikki.filter((n) => !n.readAt);
+    const vanNikita = await db.select().from(notifications).where(eq(notifications.userId, nikita.id));
+    const open = vanNikita.filter((n) => !n.readAt);
     expect(new Set(open.map((n) => n.pageId)).size).toBeLessThan(open.length);
-    expect(await unreadCount(nikki)).toBe(open.length);
+    expect(await unreadCount(nikita)).toBe(open.length);
   });
 });
 
@@ -270,7 +270,7 @@ describe("Ik pak het op", () => {
     await zetPersonenTerug(bob, zomer, r.propId, r.voor);
     expect(await personen(zomer)).toEqual([]);
     // Alleen wie het item mag bewerken.
-    await expect(pakOp(nikki, zomer)).rejects.toThrow();
+    await expect(pakOp(nikita, zomer)).rejects.toThrow();
   });
 });
 
@@ -302,37 +302,37 @@ describe("API en MCP", () => {
   });
 
   it("zonder de flag: de nieuwe parameters weigeren netjes, bestaande aanroepen werken zoals altijd", async () => {
-    const [n] = (await db.select().from(notifications).where(eq(notifications.userId, nikki.id))).filter((x) => x.pageId === zomer);
-    await expect(runTool(nikki, "list_notifications", { grouped: true })).rejects.toThrow(/Homebase Labs/);
-    await expect(runTool(nikki, "update_notification", { pageId: zomer, read: true })).rejects.toThrow(/Homebase Labs/);
-    await expect(runTool(nikki, "update_notification", { id: n.id, later: { tot: over(UUR).toISOString() } })).rejects.toThrow(/Homebase Labs/);
-    await expect(runTool(nikki, "mark_notifications_read", { pageId: zomer })).rejects.toThrow(/Homebase Labs/);
-    await expect(runTool(nikki, "list_notifications", { view: "later" })).rejects.toThrow(/grouped/);
+    const [n] = (await db.select().from(notifications).where(eq(notifications.userId, nikita.id))).filter((x) => x.pageId === zomer);
+    await expect(runTool(nikita, "list_notifications", { grouped: true })).rejects.toThrow(/Homebase Labs/);
+    await expect(runTool(nikita, "update_notification", { pageId: zomer, read: true })).rejects.toThrow(/Homebase Labs/);
+    await expect(runTool(nikita, "update_notification", { id: n.id, later: { tot: over(UUR).toISOString() } })).rejects.toThrow(/Homebase Labs/);
+    await expect(runTool(nikita, "mark_notifications_read", { pageId: zomer })).rejects.toThrow(/Homebase Labs/);
+    await expect(runTool(nikita, "list_notifications", { view: "later" })).rejects.toThrow(/grouped/);
     expect((await db.select().from(notifications).where(eq(notifications.id, n.id)))[0].readAt).toBeNull();
 
-    const oud = (await runTool(nikki, "list_notifications", {})) as { unread: number; counts: Record<string, number>; items: { id: string }[] };
+    const oud = (await runTool(nikita, "list_notifications", {})) as { unread: number; counts: Record<string, number>; items: { id: string }[] };
     expect(Object.keys(oud).sort()).toEqual(["counts", "items", "unread"]);
     expect(oud.items.length).toBe(oud.unread);
-    expect(await runTool(nikki, "update_notification", { id: n.id, read: true })).toEqual({ ok: true });
-    expect(await runTool(nikki, "mark_notifications_read", {})).toEqual({ ok: true });
-    expect((await unreadPerTab(nikki)).all).toBe(0);
+    expect(await runTool(nikita, "update_notification", { id: n.id, read: true })).toEqual({ ok: true });
+    expect(await runTool(nikita, "mark_notifications_read", {})).toEqual({ ok: true });
+    expect((await unreadPerTab(nikita)).all).toBe(0);
   });
 
   it("zonder de flag blijft de oude Inbox precies hetzelfde", async () => {
-    await meld([nikki], losse);
-    const voor = [await listNotifications(nikki, 40), await unreadPerTab(nikki)];
-    // De nieuwe Inbox van een ander en de ronde "terug van later" raken Nikki's meldingen niet.
+    await meld([nikita], losse);
+    const voor = [await listNotifications(nikita, 40), await unreadPerTab(nikita)];
+    // De nieuwe Inbox van een ander en de ronde "terug van later" raken Nikita's meldingen niet.
     await haalInbox(bob, { weergave: "todo" });
     await zetTerugVanLater();
     await handelAf(bob, { alles: true });
-    expect([await listNotifications(nikki, 40), await unreadPerTab(nikki)]).toEqual(voor);
+    expect([await listNotifications(nikita, 40), await unreadPerTab(nikita)]).toEqual(voor);
     const items = voor[0] as Awaited<ReturnType<typeof listNotifications>>;
     expect(items.every((i) => !("later" in (i.details ?? {})))).toBe(true);
   });
 
   it("de serveracties weigeren zonder flag", async () => {
     const acties = await import("@/app/inbox-actions");
-    current = nikki;
+    current = nikita;
     expect(await acties.haalInboxAction("todo")).toEqual({ ok: false, error: expect.stringMatching(/Homebase Labs/) });
     expect(await acties.handelAfAction({ pageId: losse })).toMatchObject({ ok: false });
     current = bob;

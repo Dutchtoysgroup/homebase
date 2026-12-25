@@ -1,6 +1,6 @@
 {
   "name": "homebase",
-  "version": "1.78.0",
+  "version": "1.78.1",
   "private": true,
   "description": "Werkplek voor plannen, notuleren en ideeën uitwerken",
   "type": "module",

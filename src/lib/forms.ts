@@ -11,7 +11,7 @@ import { FORM_TYPES, formQuestionOptions, formQuestions, type FormAudience, type
 export type { FormQuestion };
 
 /**
- * Formulieren (zoals Notion Forms en Monday WorkForms). Een formulier is een weergave van een database; elke
+ * Formulieren. Een formulier is een weergave van een database; elke
  * inzending wordt een nieuwe rij (of een nieuw item op een bord).
  *
  * - "members": iedereen die de database kan openen, ook met alleen leesrechten, mag het invullen.

@@ -6,7 +6,7 @@ import { appearanceAttributes, CHROME_COLORS, parseAppearance, THEME_COOKIE } fr
 import { ChunkReload } from "@/components/ChunkReload";
 import { DesktopShell } from "@/components/DesktopShell";
 
-// Zelfde fonts als het marketing dashboard: Inter voor alles, Changa One alleen voor het woordmerk.
+// Inter voor alles, Changa One alleen voor het woordmerk.
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"], display: "swap" });
 const changa = Changa_One({ variable: "--font-changa", subsets: ["latin"], weight: "400", display: "swap" });
 

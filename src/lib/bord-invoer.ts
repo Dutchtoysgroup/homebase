@@ -4,7 +4,7 @@ import { statusDueProperty } from "./notes-model";
 import { stableKey } from "./optimistisch";
 
 /**
- * Een getypte regel op een bord (besluit 30): "Banner checken morgen @Nikki" vult de deadline- en de persoonskolom.
+ * Een getypte regel op een bord (besluit 30): "Banner checken morgen @Nikita" vult de deadline- en de persoonskolom.
  * Alleen dag en persoon; een tijd telt alleen naast een dag en `!hoog` blijft tekst, want een bord heeft zijn eigen
  * kolommen daarvoor. Is er geen kolom die je mag invullen, dan blijft het woord ook tekst.
  */

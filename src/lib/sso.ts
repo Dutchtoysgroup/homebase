@@ -1,16 +1,15 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
- * Aanmelden via het platformdashboard (admin.dashboard-exit.com), net als het contractregister en Zipchat.
+ * Aanmelden via het platformdashboard (ADMIN_SSO_URL, hieronder "admin").
  *
  * Homebase heeft geen eigen wachtwoorden. /auth/login zet een willekeurige state in een cookie en stuurt de
- * browser naar `<admin>/sso/homebase/start?state=…`. Admin laat je aanmelden via het Marketing-dashboard
+ * browser naar `<admin>/sso/homebase/start?state=…`. Admin laat je aanmelden met je platformaccount
  * (wachtwoord + 2FA, of een passkey) en stuurt je terug naar /auth/callback?ticket=…. Wie erin mag, beslist
- * Homebase zelf: elk Marketing-account, zolang het in Homebase niet is uitgezet.
+ * Homebase zelf: elk platformaccount, zolang het in Homebase niet is uitgezet.
  *
  * Ticket: base64url(JSON) + "." + base64url(HMAC-SHA256(geheim, body)), met iss "admin" en aud "homebase",
- * twee minuten geldig. De uitgever staat in dtg-data-platform, dashboard/src/lib/sso-uitgifte.ts
- * (app `homebase`, SSO_HOMEBASE_SECRET en SSO_HOMEBASE_URL daar; hier ADMIN_SSO_SECRET).
+ * twee minuten geldig. Admin ondertekent met hetzelfde geheim als ADMIN_SSO_SECRET hier.
  * Hier: handtekening, uitgever, audience, verlooptijd en state. De jti (tegen hergebruik) controleert de
  * aanroeper in de database (tabel sso_tickets).
  */
@@ -39,7 +38,7 @@ export type Ticket = {
 /** Adres van admin en het gedeelde geheim, of null als SSO niet is ingesteld. */
 export function ssoConfig(): { adminUrl: string; geheim: string } | null {
   const geheim = process.env.ADMIN_SSO_SECRET ?? "";
-  const adminUrl = (process.env.ADMIN_SSO_URL ?? "https://admin.dashboard-exit.com").replace(/\/+$/, "");
+  const adminUrl = (process.env.ADMIN_SSO_URL ?? "").replace(/\/+$/, "");
   const lokaal = process.env.NODE_ENV !== "production" && /^http:\/\/localhost(:\d+)?$/.test(adminUrl);
   if (geheim.length < 32 || !(adminUrl.startsWith("https://") || lokaal)) return null;
   return { adminUrl, geheim };

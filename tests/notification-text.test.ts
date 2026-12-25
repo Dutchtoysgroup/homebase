@@ -5,13 +5,13 @@ import { notificationHref, notificationLine, notificationText, reminderSentence 
 import { describe as describeMelding } from "@/components/NotificationText";
 import type { NotificationItem } from "@/lib/notifications";
 
-const base: NotificationItem = { id: "1", kind: "mention", createdAt: new Date().toISOString(), read: false, actorName: "Liv", pageId: "p1", pageTitle: "Plan", spaceId: null, spaceName: null, details: null, saved: false, itemOf: null, canReply: false };
+const base: NotificationItem = { id: "1", kind: "mention", createdAt: new Date().toISOString(), read: false, actorName: "Fay", pageId: "p1", pageTitle: "Plan", spaceId: null, spaceName: null, details: null, saved: false, itemOf: null, canReply: false };
 
 describe("meldingen als tekst voor de desktop-apps", () => {
   it("beschrijft elke soort in gewone zinnen", () => {
-    expect(notificationText(base)).toEqual({ title: "Liv noemde je", body: "In Plan" });
+    expect(notificationText(base)).toEqual({ title: "Fay noemde je", body: "In Plan" });
     expect(notificationText({ ...base, kind: "share", details: { level: "edit" } }).body).toBe("Plan (bewerken)");
-    expect(notificationLine({ ...base, kind: "space", pageId: null, pageTitle: null, spaceId: "s1", spaceName: "Marketing" })).toBe("Liv voegde je toe aan Marketing");
+    expect(notificationLine({ ...base, kind: "space", pageId: null, pageTitle: null, spaceId: "s1", spaceName: "Marketing" })).toBe("Fay voegde je toe aan Marketing");
     expect(notificationLine({ ...base, kind: "assigned", actorName: null })).toBe("Iemand zette je bij Plan");
   });
 
@@ -49,9 +49,9 @@ describe("herinneringen heten overal hetzelfde (IB-12)", () => {
 describe("de bel en de Inbox: dezelfde zinnen, met opmaak", () => {
   const html = (n: NotificationItem) => renderToStaticMarkup(createElement("p", null, describeMelding(n).text));
   it("zet de namen op hun plek in de zin", () => {
-    expect(html(base)).toBe("<p>Liv noemde je in <b>Plan</b></p>");
+    expect(html(base)).toBe("<p>Fay noemde je in <b>Plan</b></p>");
     expect(html({ ...base, details: { team: "Marketing", comment: true, excerpt: "Kijk" } })).toContain("noemde <b>@Marketing</b> in een update bij <b>Plan</b>");
-    expect(html({ ...base, kind: "share", details: { level: "edit" } })).toBe("<p>Liv deelde <b>Plan</b> met je (bewerken)</p>");
+    expect(html({ ...base, kind: "share", details: { level: "edit" } })).toBe("<p>Fay deelde <b>Plan</b> met je (bewerken)</p>");
     expect(html({ ...base, kind: "staleBoard", details: { days: 120 } })).toBe("<p>Het bord <b>Plan</b> is 120 dagen niet bijgewerkt. Archiveren?</p>");
     expect(html({ ...base, kind: "assigned", actorName: null, pageTitle: null })).toBe("<p>Iemand zette je bij een pagina waar je niet (meer) bij kunt</p>");
   });

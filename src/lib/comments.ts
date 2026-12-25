@@ -14,7 +14,7 @@ import { describeFileValue, isFileLink, parseFileRef, type DbSchema } from "./db
 import { commentExcerpt } from "./comment-format";
 
 /**
- * Reacties (Notion) en updates (Monday): een gesprek onder een pagina of een item.
+ * Reacties en updates: een gesprek onder een pagina of een item.
  *
  * - Lezen mag iedereen die de pagina mag lezen; schrijven vraagt minstens "Kan reageren".
  * - Je eigen reactie mag je aanpassen en verwijderen; wie volledige toegang heeft, mag ook andermans reactie weghalen.

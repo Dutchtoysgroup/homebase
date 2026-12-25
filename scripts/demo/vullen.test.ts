@@ -19,7 +19,7 @@ import { linkPages } from "@/lib/page-links";
 const today = localParts(new Date()).day;
 const dag = (n: number) => addDays(today, n);
 
-type Key = "sanne" | "sven" | "nikki" | "daan" | "lotte" | "nieuw";
+type Key = "sanne" | "stef" | "nikita" | "daan" | "lotte" | "nieuw";
 const P = {} as Record<Key, CurrentUser>;
 const cu = (u: { id: string; isAdmin: boolean; active: boolean; name: string; email: string }): CurrentUser => ({
   id: u.id,
@@ -131,8 +131,8 @@ it("demodata vullen", async () => {
   // --- Collega's ---------------------------------------------------------------------------------
   const mensen: [Key, string, string, boolean][] = [
     ["sanne", "Sanne de Vries", "sanne@exittoys.test", true],
-    ["sven", "Sven Bakker", "sven@exittoys.test", false],
-    ["nikki", "Nikki Jansen", "nikki@exittoys.test", false],
+    ["stef", "Stef Bakker", "stef@exittoys.test", false],
+    ["nikita", "Nikita Jansen", "nikita@exittoys.test", false],
     ["daan", "Daan Visser", "daan@exittoys.test", false],
     ["lotte", "Lotte Smit", "lotte@exittoys.test", false],
   ];
@@ -150,22 +150,22 @@ it("demodata vullen", async () => {
   }
   // De nieuwe collega: precies zoals een eerste login, zonder privacymelding of rondleiding afgerond.
   P.nieuw = cu(await upsertUserFromLogin({ entraOid: null, email: "nieuwe@exittoys.test", name: "Nieuwe Collega", onboarding: true }));
-  const { sanne, sven, nikki, daan, lotte } = P;
+  const { sanne, stef, nikita, daan, lotte } = P;
 
   // --- Teams -----------------------------------------------------------------------------------
   const marketing = await createTeamSpace(sanne, "Marketing");
-  for (const k of ["nikki", "lotte", "daan"] as Key[]) await setTeamMember(sanne, marketing.id, P[k].id, "edit");
-  await setTeamLead(sanne, marketing.id, nikki.id, true);
+  for (const k of ["nikita", "lotte", "daan"] as Key[]) await setTeamMember(sanne, marketing.id, P[k].id, "edit");
+  await setTeamLead(sanne, marketing.id, nikita.id, true);
   const b2c = await createTeamSpace(sanne, "B2C Webshops Paid");
-  for (const k of ["sven", "daan", "nieuw"] as Key[]) await setTeamMember(sanne, b2c.id, P[k].id, "edit");
-  await setTeamLead(sanne, b2c.id, sven.id, true);
+  for (const k of ["stef", "daan", "nieuw"] as Key[]) await setTeamMember(sanne, b2c.id, P[k].id, "edit");
+  await setTeamLead(sanne, b2c.id, stef.id, true);
   const stagiairs = await createTeamSpace(sanne, "Stagiairs");
   await setTeamMember(sanne, stagiairs.id, lotte.id, "edit");
   await setTeamLead(sanne, stagiairs.id, sanne.id, true);
 
   // --- Borden ----------------------------------------------------------------------------------
   const cp = await bord(
-    "nikki",
+    "nikita",
     marketing.id,
     "Campagneplanning",
     [
@@ -176,23 +176,23 @@ it("demodata vullen", async () => {
     [
       { t: "Kerstcampagne social ads live zetten", g: "Deze week", o: ["sanne"], s: "In de maak", due: -2, sub: [{ t: "Advertentieteksten NL", o: ["sanne"], s: "Volledig afgerond", due: -3 }, { t: "Advertentieteksten DE", o: ["lotte"], s: "In de maak", due: -1 }] },
       { t: "Black Friday nabeschouwing schrijven", g: "Deze week", o: ["sanne"], s: "Feedback nodig", due: -1 },
-      { t: "Nieuwsbrief januari: onderwerpen kiezen", g: "Deze week", o: ["sanne", "nikki"], s: "Nog niet gestart", due: 0, sub: [{ t: "Statistieken december ophalen", o: ["lotte"], due: 0 }] },
+      { t: "Nieuwsbrief januari: onderwerpen kiezen", g: "Deze week", o: ["sanne", "nikita"], s: "Nog niet gestart", due: 0, sub: [{ t: "Statistieken december ophalen", o: ["lotte"], due: 0 }] },
       { t: "Banners trampolines voorjaar aanleveren", g: "Deze week", o: ["sanne"], s: "Wacht op akkoord van de leverancier", due: 0, tijd: "15:00" },
       { t: "Influencerlijst Q1 bijwerken", g: "Deze week", o: ["lotte"], s: "In de maak", due: 1 },
       { t: "Landingspagina speeltoestellen herschrijven", g: "Deze week", o: ["daan"], s: "Herzien", due: -3 },
-      { t: "Fotoshoot zandbakken plannen", g: "Deze week", o: ["nikki"], s: "Vastgelopen", due: 2 },
+      { t: "Fotoshoot zandbakken plannen", g: "Deze week", o: ["nikita"], s: "Vastgelopen", due: 2 },
       { t: "Black Friday-resultaten delen met het team", g: "Deze week", o: ["sanne"], s: "Volledig afgerond", due: -4 },
       { t: "Retargetingcampagne evalueren", g: "Volgende week", o: ["sanne"], s: "Klaar voor lancering", due: 3 },
       { t: "Social kalender februari opzetten", g: "Volgende week", o: ["sanne", "lotte"], due: 9 },
-      { t: "Persbericht nieuwe Tiki-collectie", g: "Volgende week", o: ["nikki"], s: "Nog niet gestart", due: 6 },
+      { t: "Persbericht nieuwe Tiki-collectie", g: "Volgende week", o: ["nikita"], s: "Nog niet gestart", due: 6 },
       { t: "Q1-budget per kanaal verdelen", g: "Volgende week", o: ["sanne"], s: "Wacht op akkoord van de leverancier", due: 5 },
       { t: "UGC-video's verzamelen", g: "Volgende week", o: ["lotte"], s: "In de maak", due: 7 },
-      { t: "Voorjaarscampagne: concept en moodboard", g: "Later", o: ["sanne"], s: "Nog niet gestart", due: 14, sub: [{ t: "Moodboard maken", o: ["nikki"] }, { t: "Briefing fotograaf schrijven", o: ["sanne"], due: 10 }] },
+      { t: "Voorjaarscampagne: concept en moodboard", g: "Later", o: ["sanne"], s: "Nog niet gestart", due: 14, sub: [{ t: "Moodboard maken", o: ["nikita"] }, { t: "Briefing fotograaf schrijven", o: ["sanne"], due: 10 }] },
       { t: "Merkonderzoek NL/DE uitzetten", g: "Later", o: ["sanne"], due: 25 },
       { t: "Pinterest-strategie uitwerken", g: "Later", o: ["sanne"] },
       { t: "Reviews verwerken in productpagina's", g: "Later", o: ["daan"] },
       { t: "Moederdag-actie bedenken", g: "Later", o: ["sanne"] },
-      { t: "Samenwerking met speeltuinblog verkennen", g: "Later", o: ["nikki", "sanne"] },
+      { t: "Samenwerking met speeltuinblog verkennen", g: "Later", o: ["nikita", "sanne"] },
       { t: "Najaarsplanning 2027 voorbereiden", g: "Later" },
     ],
     { extraStatus: [["Wacht op akkoord van de leverancier", "yellow"]] },
@@ -212,7 +212,7 @@ it("demodata vullen", async () => {
   };
   const k = (name: string) => (props: Record<string, Property>) => ({ [props.Kanaal.id]: props.Kanaal.options!.find((o) => o.name === name)!.id });
   const ck = await bord(
-    "nikki",
+    "nikita",
     marketing.id,
     "Contentkalender",
     [
@@ -224,11 +224,11 @@ it("demodata vullen", async () => {
       { t: "Reel: trampoline in de sneeuw", g: "December", o: ["lotte"], s: "Live", due: -6, extra: k("Instagram") },
       { t: "Blog: speeltoestel winterklaar maken", g: "December", o: ["daan"], s: "In de maak", due: 1, extra: k("Blog") },
       { t: "Nieuwsbrief: last-minute cadeaus", g: "December", o: ["sanne"], s: "Klaar voor lancering", due: 0, extra: k("Nieuwsbrief") },
-      { t: "Instagram-story kerstwinactie", g: "December", o: ["nikki"], s: "In de maak", due: 2, extra: k("Instagram") },
+      { t: "Instagram-story kerstwinactie", g: "December", o: ["nikita"], s: "In de maak", due: 2, extra: k("Instagram") },
       { t: "TikTok: unboxing Aksent-speelhuis", g: "Januari", o: ["lotte"], s: "Nog niet gestart", due: 9, extra: k("TikTok") },
       { t: "Blog: goede voornemens buiten spelen", g: "Januari", o: ["sanne"], s: "Feedback nodig", due: 3, extra: k("Blog") },
-      { t: "Nieuwsbrief januari versturen", g: "Januari", o: ["sanne", "nikki"], s: "Nog niet gestart", due: 12, extra: k("Nieuwsbrief") },
-      { t: "Carrousel: 5 tips voor een veilige trampoline", g: "Januari", o: ["nikki"], due: 15, extra: k("Instagram") },
+      { t: "Nieuwsbrief januari versturen", g: "Januari", o: ["sanne", "nikita"], s: "Nog niet gestart", due: 12, extra: k("Nieuwsbrief") },
+      { t: "Carrousel: 5 tips voor een veilige trampoline", g: "Januari", o: ["nikita"], due: 15, extra: k("Instagram") },
       { t: "Pinterest-borden voorjaar", g: "Ideeën", o: ["sanne"], extra: k("Pinterest") },
       { t: "Klantverhalen-serie", g: "Ideeën" },
       { t: "Behind the scenes in het magazijn", g: "Ideeën", o: ["lotte"], extra: k("TikTok") },
@@ -240,7 +240,7 @@ it("demodata vullen", async () => {
   const budget: Property = { id: newId("p"), name: "Budget", type: "number", numberSummary: "sum" } as Property;
   const b = (n: number) => (props: Record<string, Property>) => ({ [props.Budget.id]: n });
   const ga = await bord(
-    "sven",
+    "stef",
     b2c.id,
     "Google Ads NL/BE",
     [
@@ -250,21 +250,21 @@ it("demodata vullen", async () => {
     ],
     [
       { t: "Budget januari herverdelen", g: "Te doen", o: ["sanne"], s: "In de maak", due: -1, extra: b(12000) },
-      { t: "Zoekwoorden trampolines uitbreiden", g: "Te doen", o: ["sven"], s: "In de maak", due: 2 },
-      { t: "Shopping-campagne BE splitsen per categorie", g: "Te doen", o: ["sven", "sanne"], s: "Vastgelopen", due: -6, extra: b(4500) },
+      { t: "Zoekwoorden trampolines uitbreiden", g: "Te doen", o: ["stef"], s: "In de maak", due: 2 },
+      { t: "Shopping-campagne BE splitsen per categorie", g: "Te doen", o: ["stef", "sanne"], s: "Vastgelopen", due: -6, extra: b(4500) },
       { t: "Negatieve zoekwoorden opschonen", g: "Lopend", o: ["daan"], s: "Doorlopend" },
       { t: "Performance Max testen voor zwembaden", g: "Wachten", o: ["sanne"], s: "Klaar voor lancering", due: 8, extra: b(3000) },
       { t: "Advertentieteksten Tiki-collectie", g: "Te doen", o: ["daan"], s: "Nog niet gestart", due: 4 },
       { t: "Conversiemeting controleren na Consent Mode", g: "Te doen", o: ["sanne"], due: 2 },
-      { t: "Biedstrategie Kerst evalueren", g: "Wachten", o: ["sven"], s: "Feedback nodig", due: 10 },
+      { t: "Biedstrategie Kerst evalueren", g: "Wachten", o: ["stef"], s: "Feedback nodig", due: 10 },
       { t: "Merkcampagne BE opzetten", g: "Wachten", o: ["sanne"], extra: b(2000) },
-      { t: "Rapportage december maken", g: "Te doen", o: ["sven"], due: 9 },
+      { t: "Rapportage december maken", g: "Te doen", o: ["stef"], due: 9 },
     ],
     { extraProps: [budget] },
   );
 
   const fd = await bord(
-    "sven",
+    "stef",
     b2c.id,
     "Feed & Merchant Center",
     [
@@ -273,14 +273,14 @@ it("demodata vullen", async () => {
       ["Later", "gray"],
     ],
     [
-      { t: "Afgekeurde producten Merchant Center oplossen", g: "Fouten", o: ["sven"], s: "In de maak", due: 1 },
+      { t: "Afgekeurde producten Merchant Center oplossen", g: "Fouten", o: ["stef"], s: "In de maak", due: 1 },
       { t: "GTIN's ontbreken bij 40 artikelen", g: "Fouten", o: ["daan"], s: "Vastgelopen", due: -2 },
-      { t: "Prijsverschillen feed en webshop", g: "Fouten", o: ["sven"], s: "Herzien", due: 0 },
+      { t: "Prijsverschillen feed en webshop", g: "Fouten", o: ["stef"], s: "Herzien", due: 0 },
       { t: "Producttitels optimaliseren (top 100)", g: "Verbeteringen", o: ["sanne"], s: "Nog niet gestart", due: 20 },
-      { t: "Custom labels voor marge toevoegen", g: "Verbeteringen", o: ["sven"], due: 6 },
+      { t: "Custom labels voor marge toevoegen", g: "Verbeteringen", o: ["stef"], due: 6 },
       { t: "Feed voor Bol.com controleren", g: "Verbeteringen", o: ["daan"], s: "In de maak", due: 3 },
       { t: "Afbeeldingen zonder achtergrond testen", g: "Later", o: ["sanne"] },
-      { t: "Supplemental feed voor acties", g: "Later", o: ["sven"] },
+      { t: "Supplemental feed voor acties", g: "Later", o: ["stef"] },
       { t: "Productreviews koppelen", g: "Later" },
       { t: "Feedregels documenteren", g: "Later", o: ["sanne"], s: "Volledig afgerond", due: -10 },
     ],
@@ -336,9 +336,9 @@ it("demodata vullen", async () => {
       "**Niet:** \"Profiteer nu van onze unieke aanbieding!\"",
     ].join("\n\n"),
   });
-  const briefing = await createPage(nikki, { spaceId: marketing.id, title: "Campagnebriefing voorjaar 2027" });
-  await setPageIcon(nikki, briefing.id, "🌷");
-  await writeContent(nikki, briefing.id, {
+  const briefing = await createPage(nikita, { spaceId: marketing.id, title: "Campagnebriefing voorjaar 2027" });
+  await setPageIcon(nikita, briefing.id, "🌷");
+  await writeContent(nikita, briefing.id, {
     mode: "replace",
     markdown: [
       "## Doel",
@@ -351,8 +351,8 @@ it("demodata vullen", async () => {
       "Volg de kernboodschappen en de tone of voice uit onze merkpagina:",
     ].join("\n\n"),
   });
-  await linkPages(nikki, briefing.id, merk.id);
-  await linkPages(nikki, briefing.id, tone.id);
+  await linkPages(nikita, briefing.id, merk.id);
+  await linkPages(nikita, briefing.id, tone.id);
 
   const welkom = await createPage(sanne, { spaceId: stagiairs.id, title: "Welkom, stagiairs!" });
   await setPageIcon(sanne, welkom.id, "👋");
@@ -373,7 +373,7 @@ it("demodata vullen", async () => {
   await todo(sanne, "Declaratie november indienen", -3);
   await todo(sanne, "Offerte fotograaf beantwoorden", -1, { priority: "hoog" });
   await todo(sanne, "Inloggegevens Klaviyo delen met Lotte", -2);
-  await todo(sanne, "Weekupdate naar Sven sturen", 0, { priority: "middel" });
+  await todo(sanne, "Weekupdate naar Stef sturen", 0, { priority: "middel" });
   await todo(sanne, "Agenda maandagoverleg maken", 0);
   await todo(sanne, "Bol.com-campagne verlengen", 1, { list: "Campagnes" });
   const beoordeling = await todo(sanne, "Stagebeoordeling Lotte voorbereiden", 2);
@@ -386,7 +386,7 @@ it("demodata vullen", async () => {
     "Boek 'Building a StoryBrand' uitlezen",
     "Nieuwe laptoptas bestellen",
     "Idee: winactie met kinderopvang uitwerken",
-    "Oude Notion-export opruimen",
+    "Oude export opruimen",
     "Contactpersoon Intertoys opzoeken",
     "Teksten FAQ-pagina nalopen",
     "Cursus GA4 afronden",
@@ -405,14 +405,14 @@ it("demodata vullen", async () => {
     list: "Vergadering",
     pinned: true,
     markdown: [
-      "**Aanwezig:** Sanne, Nikki, Daan, Lotte",
+      "**Aanwezig:** Sanne, Nikita, Daan, Lotte",
       "## Besproken",
       "- Kerstcampagne loopt goed: ROAS 4,2 op Meta, iets lager op Google Shopping.",
       "- De nieuwsbrief van januari krijgt een thema: goede voornemens, meer buiten spelen.",
       "- Lotte neemt de UGC-video's over; Daan helpt met de landingspagina.",
       "## Afspraken",
       "- Sanne verdeelt het Q1-budget per kanaal vóór de volgende sprint.",
-      "- Nikki plant de fotoshoot voor de zandbakken.",
+      "- Nikita plant de fotoshoot voor de zandbakken.",
       "- Volgende keer: evaluatie Black Friday met de cijfers van Bol.com erbij.",
     ].join("\n\n"),
   });
@@ -438,17 +438,17 @@ it("demodata vullen", async () => {
     markdown: "- Think with Google: retail-trends 2027\n- Nieuwsbrief van Lenny over groei\n- Podcast: Marketingtijd, aflevering over merkbekendheid",
   });
 
-  // Sven, Nikki, Daan en Lotte: een paar eigen to-do's.
-  await todo(sven, "Facturen Google Ads controleren", -1);
-  await todo(sven, "Script voor budgetwaarschuwing testen", 0);
-  await todo(sven, "Merchant Center-meldingen nalopen", 2);
-  await todo(sven, "Kennissessie Performance Max voorbereiden", 7);
-  await todo(sven, "Accountstructuur BE schetsen", null);
-  await todo(nikki, "Fotograaf bellen over de planning", 0);
-  await todo(nikki, "Moodboard voorjaar afmaken", 3);
-  await todo(nikki, "Pers-lijst bijwerken", null);
-  await todo(nikki, "Instagram-statistieken exporteren", -2);
-  await todo(nikki, "Briefing copywriter schrijven", 5);
+  // Stef, Nikita, Daan en Lotte: een paar eigen to-do's.
+  await todo(stef, "Facturen Google Ads controleren", -1);
+  await todo(stef, "Script voor budgetwaarschuwing testen", 0);
+  await todo(stef, "Merchant Center-meldingen nalopen", 2);
+  await todo(stef, "Kennissessie Performance Max voorbereiden", 7);
+  await todo(stef, "Accountstructuur BE schetsen", null);
+  await todo(nikita, "Fotograaf bellen over de planning", 0);
+  await todo(nikita, "Moodboard voorjaar afmaken", 3);
+  await todo(nikita, "Pers-lijst bijwerken", null);
+  await todo(nikita, "Instagram-statistieken exporteren", -2);
+  await todo(nikita, "Briefing copywriter schrijven", 5);
   await todo(daan, "Landingspagina in staging zetten", 1);
   await todo(daan, "GTIN-lijst opvragen bij inkoop", -1);
   await todo(lotte, "Ideeën UGC-video's uitschrijven", 1);
@@ -456,17 +456,17 @@ it("demodata vullen", async () => {
   await todo(lotte, "Reflectieverslag week 6", 3);
 
   // --- Delen ---------------------------------------------------------------------------------------
-  const notulenNikki = await addNote(nikki, {
+  const notulenNikita = await addNote(nikita, {
     title: "Notulen contentoverleg",
     list: "Vergadering",
     markdown: "- Thema januari: goede voornemens\n- Lotte maakt drie reels over buiten spelen in de winter\n- **Actie Sanne:** cijfers Black Friday aanleveren voor de nabeschouwing",
   });
-  const fotoshoot = await todo(nikki, "Briefing fotoshoot voorjaar", 5);
-  await writeContent(nikki, fotoshoot.id, { mode: "replace", markdown: "Locatie, modellen en de shotlist staan hieronder. Sanne, wil jij de producten kiezen?\n\n- Trampoline Silhouette\n- Speeltoestel Aksent\n- Zandbak Aksent" });
-  const svenPrivé = await ensurePrivateSpace(sven);
-  const werkwijze = await createPage(sven, { spaceId: svenPrivé.id, title: "Werkwijze Google Ads" });
-  await setPageIcon(sven, werkwijze.id, "📈");
-  await writeContent(sven, werkwijze.id, {
+  const fotoshoot = await todo(nikita, "Briefing fotoshoot voorjaar", 5);
+  await writeContent(nikita, fotoshoot.id, { mode: "replace", markdown: "Locatie, modellen en de shotlist staan hieronder. Sanne, wil jij de producten kiezen?\n\n- Trampoline Silhouette\n- Speeltoestel Aksent\n- Zandbak Aksent" });
+  const stefPrivé = await ensurePrivateSpace(stef);
+  const werkwijze = await createPage(stef, { spaceId: stefPrivé.id, title: "Werkwijze Google Ads" });
+  await setPageIcon(stef, werkwijze.id, "📈");
+  await writeContent(stef, werkwijze.id, {
     mode: "replace",
     markdown: [
       "## Naamgeving campagnes",
@@ -476,10 +476,10 @@ it("demodata vullen", async () => {
       "2. Zoektermenrapport: nieuwe negatieve zoekwoorden",
       "3. Afgekeurde producten in Merchant Center",
       "## Wie doet wat",
-      "Sven: structuur en biedingen. Daan: teksten en zoekwoorden. Sanne: budget en rapportage.",
+      "Stef: structuur en biedingen. Daan: teksten en zoekwoorden. Sanne: budget en rapportage.",
     ].join("\n\n"),
   });
-  const checklist = await addNote(sven, {
+  const checklist = await addNote(stef, {
     title: "Checklist feedfouten",
     list: "Algemeen",
     markdown: "- [ ] GTIN aanwezig\n- [ ] Prijs gelijk aan webshop\n- [ ] Afbeelding zonder tekst\n- [ ] Voorraadstatus klopt",
@@ -491,30 +491,30 @@ it("demodata vullen", async () => {
 
   await geleden(70, () => mention(daan, ga.ids["Shopping-campagne BE splitsen per categorie"], "@Sanne de Vries de BE-shopping staat nog vast op de feed. Zie het bord Feed & Merchant Center."));
   const bf1 = await geleden(50, () =>
-    mention(nikki, cp.ids["Black Friday nabeschouwing schrijven"], "@Sanne de Vries kun je de cijfers van Bol.com nog toevoegen? Dan stuur ik hem vrijdag rond."),
+    mention(nikita, cp.ids["Black Friday nabeschouwing schrijven"], "@Sanne de Vries kun je de cijfers van Bol.com nog toevoegen? Dan stuur ik hem vrijdag rond."),
   );
-  await geleden(48, () => sharePage(nikki, notulenNikki.id, sanne.id, "edit"));
-  await geleden(30, () => mention(sven, fd.ids["Producttitels optimaliseren (top 100)"], "@Sanne de Vries wil jij de top 100 bepalen op basis van omzet? Dan pak ik de titels op."));
-  await geleden(29, () => sharePage(sven, werkwijze.id, sanne.id, "comment"));
-  await geleden(28, () => updateRow(nikki, cp.ids["Fotoshoot zandbakken plannen"], { props: { [cp.owner.id]: [nikki.id, sanne.id] } }));
+  await geleden(48, () => sharePage(nikita, notulenNikita.id, sanne.id, "edit"));
+  await geleden(30, () => mention(stef, fd.ids["Producttitels optimaliseren (top 100)"], "@Sanne de Vries wil jij de top 100 bepalen op basis van omzet? Dan pak ik de titels op."));
+  await geleden(29, () => sharePage(stef, werkwijze.id, sanne.id, "comment"));
+  await geleden(28, () => updateRow(nikita, cp.ids["Fotoshoot zandbakken plannen"], { props: { [cp.owner.id]: [nikita.id, sanne.id] } }));
   await geleden(26, () =>
     mention(daan, cp.ids["Black Friday nabeschouwing schrijven"], "De Google Ads-cijfers staan erin, @Sanne de Vries. ROAS was 5,1 op de vrijdag zelf."),
   );
   await geleden(20, () =>
-    mention(sven, ga.ids["Budget januari herverdelen"], "@Sanne de Vries de CPC's in België lopen op. Kunnen we 15% van NL naar BE schuiven?"),
+    mention(stef, ga.ids["Budget januari herverdelen"], "@Sanne de Vries de CPC's in België lopen op. Kunnen we 15% van NL naar BE schuiven?"),
   );
-  await geleden(19, () => mention(daan, ga.ids["Budget januari herverdelen"], "Eens met Sven, de ROAS in BE is al drie weken hoger."));
-  await geleden(12, () => updateRow(sven, fd.ids["Afgekeurde producten Merchant Center oplossen"], { props: { [fd.owner.id]: [sven.id, sanne.id] } }));
-  await geleden(8, () => sharePage(nikki, fotoshoot.id, sanne.id, "edit"));
-  await geleden(6, () => sharePage(sven, checklist.id, sanne.id, "edit"));
+  await geleden(19, () => mention(daan, ga.ids["Budget januari herverdelen"], "Eens met Stef, de ROAS in BE is al drie weken hoger."));
+  await geleden(12, () => updateRow(stef, fd.ids["Afgekeurde producten Merchant Center oplossen"], { props: { [fd.owner.id]: [stef.id, sanne.id] } }));
+  await geleden(8, () => sharePage(nikita, fotoshoot.id, sanne.id, "edit"));
+  await geleden(6, () => sharePage(stef, checklist.id, sanne.id, "edit"));
   await geleden(5, () => mention(lotte, so.ids["Leerdoelen bijwerken"], "@Sanne de Vries ik heb mijn leerdoelen bijgewerkt. Wil je ernaar kijken voor ons gesprek?"));
   await geleden(4, () => updateRow(daan, ck.ids["Blog: speeltoestel winterklaar maken"], { props: { [ck.owner.id]: [daan.id, sanne.id] } }));
   await geleden(3, () =>
     mention(lotte, cp.ids["Black Friday nabeschouwing schrijven"], "@Sanne de Vries zal ik de cijfers van Instagram en TikTok er ook bij zetten?"),
   );
-  await geleden(2, () => mention(nikki, cp.ids["Black Friday nabeschouwing schrijven"], "Top, dank jullie! Ik wacht nog even op de Bol.com-cijfers.", bf1.id));
+  await geleden(2, () => mention(nikita, cp.ids["Black Friday nabeschouwing schrijven"], "Top, dank jullie! Ik wacht nog even op de Bol.com-cijfers.", bf1.id));
   await geleden(1, () =>
-    mention(nikki, ck.ids["Nieuwsbrief: last-minute cadeaus"], "@Sanne de Vries de nieuwsbrief staat klaar in Klaviyo. Kun je hem vandaag nog checken?"),
+    mention(nikita, ck.ids["Nieuwsbrief: last-minute cadeaus"], "@Sanne de Vries de nieuwsbrief staat klaar in Klaviyo. Kun je hem vandaag nog checken?"),
   );
 
   // Sanne deelt zelf een notitie met Lotte.

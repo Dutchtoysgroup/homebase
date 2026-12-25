@@ -5,7 +5,7 @@ import { t } from "./teksten";
 
 /**
  * Eén regel, juiste plek (vlaggenschip 3, docs/ux-visie.md 4.3; Labs-flag een-regel). "Banner checken #Campagneplanning
- * @Nikki vrijdag" wordt een item op dat bord. Zonder `#` en `@` verandert er niets: dan blijft het een to-do voor jou.
+ * @Nikita vrijdag" wordt een item op dat bord. Zonder `#` en `@` verandert er niets: dan blijft het een to-do voor jou.
  *
  * Alles hier is puur: het scherm en de tests gebruiken hetzelfde. Wat er wél en niet mag, controleert de server opnieuw.
  */

@@ -11,7 +11,7 @@ const schema = {
   views: [{ id: "v", name: "Tabel", type: "table", filters: [], sorts: [] }],
 } as DbSchema;
 const row = (id: string, s: string | null, p: number | null, w: string[] = []): Row => ({ id, title: id, props: { s, p, w }, createdAt: "", updatedAt: "" });
-const rows = [row("a", "todo", 2, ["liv"]), row("b", "klaar", 3, ["liv"]), row("c", "todo", 5, ["sam"]), row("d", null, null)];
+const rows = [row("a", "todo", 2, ["fay"]), row("b", "klaar", 3, ["fay"]), row("c", "todo", 5, ["sam"]), row("d", null, null)];
 
 describe("grafieken", () => {
   it("telt per status, met lege groep alleen als die er is", () => {
@@ -21,8 +21,8 @@ describe("grafieken", () => {
   });
 
   it("telt getallen op per persoon, alleen open werk", () => {
-    const { points, total } = chartData(rows, schema, { groupBy: "w", metric: "sum:p", onlyOpen: true }, { liv: "Liv", sam: "Sam" });
-    expect(points.map((p) => [p.label, p.value])).toEqual([["Liv", 2], ["Sam", 5]]);
+    const { points, total } = chartData(rows, schema, { groupBy: "w", metric: "sum:p", onlyOpen: true }, { fay: "Fay", sam: "Sam" });
+    expect(points.map((p) => [p.label, p.value])).toEqual([["Fay", 2], ["Sam", 5]]);
     expect(total).toBe(7);
   });
 

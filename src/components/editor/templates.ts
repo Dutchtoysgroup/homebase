@@ -1,6 +1,6 @@
 /**
  * Inhoud van sjabloonpagina's. De server vult een pagina hiermee bij het aanmaken
- * (zie fillTemplate in src/lib/api/content.ts en setTemplate in src/lib/docs.ts). Teksten komen uit het huidige Notion-sjabloon van de stagiairs.
+ * (zie fillTemplate in src/lib/api/content.ts en setTemplate in src/lib/docs.ts).
  * Alleen nieuwe pagina's krijgen deze inhoud; pagina's die al bestaan blijven zoals ze zijn. Verwijs naar schermen met
  * hun huidige naam (Mijn werk, Borden, Notities & taken, Inbox); tests/verwijzingen.test.ts bewaakt dat.
  */

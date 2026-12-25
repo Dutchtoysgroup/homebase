@@ -7,8 +7,8 @@ import { json } from "@/lib/api/http";
 export const dynamic = "force-dynamic";
 
 /**
- * De DTG Platform-MCP (dashboard-exit.com/api/mcp) stuurt hier tools/list en tools/call door voor wie Homebase
- * gebruikt, als homebase__<tool>. Ondertekend met PLATFORM_SECRET; de gebruiker is het Marketing-account uit de
+ * De platform-MCP stuurt hier tools/list en tools/call door voor wie Homebase
+ * gebruikt, als homebase__<tool>. Ondertekend met PLATFORM_SECRET; de gebruiker is het platformaccount uit de
  * handtekening, dezelfde identiteit als bij het inloggen via admin.
  */
 export async function POST(req: Request) {

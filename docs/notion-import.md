@@ -1,6 +1,6 @@
 # Importeren uit Notion
 
-Hiermee zet je een werkplek uit Notion over naar Homebase, bijvoorbeeld de stagewerkplek van Liv of de Social Media Hub.
+Hiermee zet je een werkplek uit Notion over naar Homebase.
 Iedereen kan importeren (Instellingen → Importeren uit Notion), naar de eigen privé-ruimte of een teamruimte waar je mag bewerken.
 De stappen hieronder staan ook op die pagina zelf.
 
@@ -40,14 +40,14 @@ Alles wat is overgeslagen staat aan het eind van het importlog.
 ### 1. Integratie maken in Notion (eenmalig)
 
 1. Ga naar https://www.notion.so/profile/integrations en kies **New integration**.
-2. Naam: `Homebase import`. Kies de workspace van EXIT. Type: **Internal**.
+2. Naam: `Homebase import`. Kies je eigen workspace. Type: **Internal**.
 3. Capabilities: alleen **Read content**, en bij User capabilities **Read user information including email addresses**
    (nodig om personen te koppelen).
 4. Sla op en kopieer het **Internal Integration Secret**. Dat is het token. Behandel het als een wachtwoord.
 
 ### 2. De pagina delen met de integratie
 
-Open de pagina in Notion (bijvoorbeeld *Liv - Stage Workspace*) → **•••** rechtsboven → **Connections** →
+Open de pagina in Notion → **•••** rechtsboven → **Connections** →
 kies `Homebase import`. Alles onder die pagina is dan leesbaar voor de integratie.
 
 Staat een database ergens anders en is hij alleen gekoppeld, deel dan ook die pagina.
@@ -56,15 +56,14 @@ Staat een database ergens anders en is hij alleen gekoppeld, deel dan ook die pa
 
 1. Homebase → **Instellingen → Importeren uit Notion**.
 2. Plak de link van de pagina (in Notion: **•••** → **Link kopiëren**) en het token.
-3. Kies waar het moet komen. Voor een stagewerkplek is dat de privé-ruimte van de stagiair (die moet dus al één keer
-   ingelogd zijn). Voor de Social Media Hub is dat een teamruimte.
+3. Kies waar het moet komen. Je eigen privé-ruimte, of een teamruimte waar je mag bewerken.
 4. Klik **Import starten**. Homebase controleert eerst of het token klopt en de pagina gedeeld is; zo niet, dan zie je
-   meteen wat er mis is onder het formulier. Daarna verschijnt de voortgang verschijnt op dezelfde pagina. Reken op ongeveer een minuut per honderd
+   meteen wat er mis is onder het formulier. Daarna verschijnt de voortgang op dezelfde pagina. Reken op ongeveer een minuut per honderd
    pagina's en rijen (Notion laat maar drie verzoeken per seconde toe).
 
 ### 4. Na de import
 
-- Open het resultaat en loop het samen met de stagiair door.
+- Open het resultaat en loop het door.
 - Stel de weergaven van belangrijke databases opnieuw in (bijvoorbeeld de kalender in week-weergave zonder weekend).
 - Trek in Notion de connection weer in en verwijder de integratie, als je klaar bent met importeren.
 

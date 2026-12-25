@@ -10,7 +10,7 @@ const bron: RegelBron = {
     bord("camp", "Campagneplanning"), bord("cont-nl", "Contentkalender NL"), bord("cont-de", "Contentkalender DE"), bord("foto", "Foto & video", { persoon: false }),
     bord("kaal", "Ideeënbus", { dag: false }), bord("a", "Planning"), bord("b", "Planning", { spaceName: "Sales" }), bord("q4", "Q4 acties 2026"),
   ],
-  personen: [{ id: "s", name: "Sanne de Boer" }, { id: "n", name: "Nikki van Dam" }, { id: "l", name: "Lotte Jansen" }, { id: "t1", name: "Tom Bakker" }, { id: "t2", name: "Tom Visser" }],
+  personen: [{ id: "s", name: "Sanne de Boer" }, { id: "n", name: "Nikita van Dam" }, { id: "l", name: "Lotte Jansen" }, { id: "t1", name: "Tom Bakker" }, { id: "t2", name: "Tom Visser" }],
 };
 const lees = (tekst: string, weg: string[] = [], voorkeur?: string) => {
   const w = weg.map((x) => ({ tekst: x }));
@@ -25,7 +25,7 @@ describe("de plek van het scherm", () => {
   const groepen = [{ id: "g1", name: "Deze week" }, { id: "g2", name: "Later" }];
   const plek = { ...bron.borden[0]!, groepen };
   it("zonder # telt het bord waar je op staat, met zijn kolommen", () => {
-    const r = parseLine("Banner checken morgen @Nikki", { vandaag: V }, eenRegelOpties(bron, null, {}, plek)("Banner checken morgen @Nikki", []));
+    const r = parseLine("Banner checken morgen @Nikita", { vandaag: V }, eenRegelOpties(bron, null, {}, plek)("Banner checken morgen @Nikita", []));
     expect([r.titel, r.deadline, r.personen]).toEqual(["Banner checken", "2026-12-23", ["n"]]);
     expect(bestemming(r, bron, V, undefined, plek)).toMatchObject({ mist: null, zin: expect.stringContaining("Item op Campagneplanning › Deze week") });
   });
@@ -37,7 +37,7 @@ describe("de plek van het scherm", () => {
 
 describe("bord en collega in één regel", () => {
   const gevallen: [string, string, string | null, string[], string | null][] = [
-    ["Banner checken #Campagneplanning @Nikki vrijdag", "Banner checken", "camp", ["n"], "2026-12-25"],
+    ["Banner checken #Campagneplanning @Nikita vrijdag", "Banner checken", "camp", ["n"], "2026-12-25"],
     ["#Campagneplanning Banner checken", "Banner checken", "camp", [], null],
     ["Banner #campagneplanning, morgen 14:00", "Banner", "camp", [], "2026-12-23T14:00"],
     ["Post klaarzetten #Contentkalender DE morgen", "Post klaarzetten", "cont-de", [], "2026-12-23"],
@@ -47,7 +47,7 @@ describe("bord en collega in één regel", () => {
     ["Actie nalopen #q4", "Actie nalopen", "q4", [], null],
     ["Idee voor zomer #ideeenbus", "Idee voor zomer", "kaal", [], null],
     ["Bellen @Lotte Jansen #Campagneplanning", "Bellen", "camp", ["l"], null],
-    ["Bellen @Nikki @Lotte #Campagneplanning", "Bellen", "camp", ["n", "l"], null],
+    ["Bellen @Nikita @Lotte #Campagneplanning", "Bellen", "camp", ["n", "l"], null],
     // Blijft tekst
     ["Post klaarzetten #contentkalender", "Post klaarzetten #contentkalender", null, [], null],
     ["Post over #camp", "Post over #camp", null, [], null],
@@ -72,7 +72,7 @@ describe("bord en collega in één regel", () => {
     expect(kort("Check #Planning", [], "b").bord).toBe("b");
   });
   it("een chip die weer tekst is, telt niet mee", () => {
-    expect(kort("Banner #Campagneplanning @Nikki", ["#Campagneplanning"])).toMatchObject({ titel: "Banner #Campagneplanning", bord: null, wie: ["n"] });
+    expect(kort("Banner #Campagneplanning @Nikita", ["#Campagneplanning"])).toMatchObject({ titel: "Banner #Campagneplanning", bord: null, wie: ["n"] });
   });
   it("alleen het eerste bord telt", () => {
     expect(kort("Banner #Campagneplanning #q4")).toMatchObject({ bord: "camp", titel: "Banner #q4" });
@@ -85,25 +85,25 @@ describe("bord en collega in één regel", () => {
   });
   it("isEenRegel alleen met een bord of persoon", () => {
     expect(isEenRegel(lees("Banner morgen"))).toBe(false);
-    expect(isEenRegel(lees("Banner @Nikki"))).toBe(true);
+    expect(isEenRegel(lees("Banner @Nikita"))).toBe(true);
   });
 });
 
 describe("de zin vóór Enter", () => {
   const zin = (tekst: string, toegang?: Map<string, Set<string>>) => bestemming(lees(tekst), bron, V, toegang);
   it("zegt bord, groep, dag en wie een melding krijgt", () => {
-    expect(zin("Banner #Campagneplanning @Nikki vrijdag").zin).toBe("Item op Campagneplanning › Deze week · vr 25 dec · Nikki van Dam (krijgt een melding)");
+    expect(zin("Banner #Campagneplanning @Nikita vrijdag").zin).toBe("Item op Campagneplanning › Deze week · vr 25 dec · Nikita van Dam (krijgt een melding)");
     expect(zin("Banner #Campagneplanning @Sanne").zin).toBe("Item op Campagneplanning › Deze week · jij");
     expect(zin("Banner #Campagneplanning").zin).toContain("nog niemand toegewezen");
   });
   it("nooit een to-do voor een ander: eerst een bord", () => {
-    expect(zin("Banner @Nikki")).toMatchObject({ mist: "bord", zin: "Op welk bord zet je dit voor Nikki van Dam?" });
+    expect(zin("Banner @Nikita")).toMatchObject({ mist: "bord", zin: "Op welk bord zet je dit voor Nikita van Dam?" });
     expect(zin("Banner @Sanne").mist).toBeNull();
   });
   it("geen toegang of geen kolom: niet bewaren, wel zeggen waarom", () => {
-    expect(zin("Banner #Campagneplanning @Nikki", new Map([["camp", new Set(["s", "l"])]]))).toMatchObject({ mist: "toegang", geenToegang: ["n"] });
-    expect(zin("Banner #Campagneplanning @Nikki", new Map([["camp", new Set(["n"])]])).mist).toBeNull();
-    expect(zin("Shoot #Foto & video @Nikki").mist).toBe("kolom");
+    expect(zin("Banner #Campagneplanning @Nikita", new Map([["camp", new Set(["s", "l"])]]))).toMatchObject({ mist: "toegang", geenToegang: ["n"] });
+    expect(zin("Banner #Campagneplanning @Nikita", new Map([["camp", new Set(["n"])]])).mist).toBeNull();
+    expect(zin("Shoot #Foto & video @Nikita").mist).toBe("kolom");
   });
 });
 
@@ -121,9 +121,9 @@ describe("de keuzelijst", () => {
   });
   it("zoekt op elk woord, recent eerst, en wat je collega niet ziet onderaan", () => {
     expect(keuzes(token("x #plan")!, bron, { recent: ["b"] }).map((k) => k.id)).toEqual(["b", "a", "camp"]);
-    const met = keuzes(token("x #plan")!, bron, { met: { ids: new Set(["camp"]), naam: "Nikki" } });
+    const met = keuzes(token("x #plan")!, bron, { met: { ids: new Set(["camp"]), naam: "Nikita" } });
     expect(met[0]!.id).toBe("camp");
-    expect(met[1]!.hint).toBe("Nikki kan hier niet bij");
+    expect(met[1]!.hint).toBe("Nikita kan hier niet bij");
     expect(keuzes(token("x @t")!, bron).map((k) => k.id)).toEqual(["t1", "t2"]);
   });
   it("zet de keuze in de tekst en houdt wat erachter staat", () => {
@@ -133,7 +133,7 @@ describe("de keuzelijst", () => {
     expect(metTeken("", "#").tekst).toBe("#");
   });
   it("de tekst zonder de chips", () => {
-    const x = "Banner #Campagneplanning @Nikki morgen";
+    const x = "Banner #Campagneplanning @Nikita morgen";
     expect(zonderPlek(x, lees(x).stukken)).toBe("Banner morgen");
   });
 });

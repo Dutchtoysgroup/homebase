@@ -90,7 +90,7 @@ describe("labAan en parseLabs (puur)", () => {
   });
 
   it("zet aan-staande flags in de feedback, en niets als er geen zijn", () => {
-    const ctx = { kind: "bug" as const, reporter: "Liv", reference: "hb-1", route: null, serverVersion: "1.0.0", via: "web" as const };
+    const ctx = { kind: "bug" as const, reporter: "Fay", reference: "hb-1", route: null, serverVersion: "1.0.0", via: "web" as const };
     expect(issueBody("x", { ...ctx, labs: ["inbox-naar-nul"] })).toContain("- Homebase Labs: `inbox-naar-nul`");
     expect(issueBody("x", ctx)).not.toContain("Homebase Labs");
   });

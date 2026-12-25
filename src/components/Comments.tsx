@@ -67,7 +67,7 @@ import { commentExcerpt, pastedFiles, insertLink, parseComment, toggleList, wrap
 import { describeFileValue, isFileLink } from "@/lib/db-model";
 
 /**
- * Reacties onder een pagina, of updates onder een item (zoals in Notion en Monday). Een gesprek heeft antwoorden en
+ * Reacties onder een pagina, of updates onder een item (zoals in Monday). Een gesprek heeft antwoorden en
  * kan op opgelost; met @ noem je een collega die de pagina kan openen, en die krijgt een melding.
  */
 

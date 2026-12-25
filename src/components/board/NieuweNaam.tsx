@@ -39,7 +39,7 @@ export function NieuweNaam({ naam, leest, onKlaar, onToets }: {
     const { regel, stand } = invoer.neem(value);
     const uit = (r: typeof regel) => ({ titel: r.titel || value, props: waardenUit(r, kolommen) });
     if (kolommen.persoon && !personen && AT.test(value))
-      // Sneller getypt dan de namen er zijn: even wachten, zodat @Nikki niet als tekst blijft staan.
+      // Sneller getypt dan de namen er zijn: even wachten, zodat @Nikita niet als tekst blijft staan.
       return onKlaar(leest.haalPersonen().catch(() => []).then((p) => uit(parseLine(value.trim(), { vandaag: dag }, { ...bordOpties(kolommen, p), weg: stand.weg }))));
     onKlaar(uit(regel));
   };

@@ -13,7 +13,7 @@ import { offerUndo } from "./UndoLayer";
 import { amsterdam, plusDagen, vandaag } from "@/lib/datum";
 
 /**
- * Paginageschiedenis, zoals in Notion: links de versies (nieuwste eerst), rechts een voorbeeld. Het voorbeeld staat in
+ * Paginageschiedenis: links de versies (nieuwste eerst), rechts een voorbeeld. Het voorbeeld staat in
  * een afgeschermd venster zonder scripts, zodat inhoud van een oude versie niets op de pagina kan doen.
  */
 

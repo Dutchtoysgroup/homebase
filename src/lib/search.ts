@@ -111,7 +111,7 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30, 
     visible = visible.filter((r) => !checkSet.has(r.id) || allowed.has(r.id));
   }
 
-  // Een gedeelde notitie of to-do van een collega heet "Van Nikki", net als in de zijbalk en Notities (NAV-8).
+  // Een gedeelde notitie of to-do van een collega heet "Van Nikita", net als in de zijbalk en Notities (NAV-8).
   const { eigenarenVanLijsten, vanCollega } = await import("./gedeeld");
   const owners = await eigenarenVanLijsten(visible.flatMap((r) => (r.kind === "row" && r.space_kind === "private" && r.parent_id ? [r.parent_id] : [])));
   const sharedBy = (r: (typeof visible)[number]) => {

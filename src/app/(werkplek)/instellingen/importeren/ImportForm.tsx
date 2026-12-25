@@ -36,7 +36,7 @@ export function ImportForm({ targets }: { targets: { id: string; label: string }
       <form action={action} className="import-form panel-card">
         <label>
           Link naar de Notion-pagina
-          <input key={`s-${state?.source ?? ""}-${state?.error ?? ""}`} defaultValue={state?.source ?? ""} autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="source" id="import-source" required placeholder="https://www.notion.so/Liv-Stage-Workspace-3bb8…" />
+          <input key={`s-${state?.source ?? ""}-${state?.error ?? ""}`} defaultValue={state?.source ?? ""} autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" name="source" id="import-source" required placeholder="https://www.notion.so/Fay-Stage-Workspace-3bb8…" />
           <span className="muted hint">In Notion: ••• → Link kopiëren.</span>
         </label>
         <label>

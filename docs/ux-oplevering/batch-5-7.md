@@ -36,7 +36,7 @@ drie eerste stappen. Bestaande accounts merken hier niets van.
 | Schakelaar | Wat je krijgt |
 |---|---|
 | Dagstart | Een voorstel voor vandaag, met de reden erbij, en *Doorlopen* voor wat te laat is |
-| Eén regel, juiste plek | `Banner checken #campagne vrijdag @Nikki`: een item op het bord, in Mijn werk, Ctrl+K en Snel vastleggen. Eén zin zegt vooraf waar het komt en wie een melding krijgt |
+| Eén regel, juiste plek | `Banner checken #campagne vrijdag @Nikita`: een item op het bord, in Mijn werk, Ctrl+K en Snel vastleggen. Eén zin zegt vooraf waar het komt en wie een melding krijgt |
 | Notities zonder taken | Notities heet Notities: Recent, Vastgezet, Gedeeld met mij per collega, je lijsten, sjablonen en zoeken in de hele tekst. To-do's staan in Mijn werk |
 | Zijbalk per team | Borden en pagina's van een team bij elkaar |
 | Mobiel met je duim | Onderbalk met +, vegen in Mijn werk, Inbox en Notities (rechts klaar of vastzetten, links later), lang drukken voor het menu, en vegen omdraaien in Instellingen |

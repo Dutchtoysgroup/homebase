@@ -1224,7 +1224,7 @@ export async function updateRow(
   }
 }
 
-/** Rij naar de prullenbak. Voor rijen volstaan bewerkrechten op de database, zoals in Notion. */
+/** Rij naar de prullenbak. Voor rijen volstaan bewerkrechten op de database. */
 export async function deleteRow(user: CurrentUser, rowId: string) {
   const access = await requireRow(user, rowId);
   // Uit de lijst van een collega haal je alleen weg wat je er zelf in zette.

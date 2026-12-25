@@ -30,7 +30,7 @@ verhoogt met `npm run release` beide versies, en de workflow **Desktop** brengt 
   de app naar voren haalt; op Windows probeert de pagina dat meteen. Uitloggen in de app logt alleen de app uit.
   Uitleg en veiligheid: `docs/azure-setup.md` (*Inloggen in de desktop-app*) en `src/lib/desktop-login.ts`.
 - **In het venster inloggen** kan nog steeds (*Liever hier in het venster inloggen*, en in apps ouder dan 1.5.0).
-  Dat gaat via admin.dashboard-exit.com; die domeinen blijven in de app (`IN_APP_HOSTS`). Andere links openen in de
+  Dat gaat via het platformdashboard of Microsoft; die domeinen blijven in de app (`IN_APP_HOSTS`). Andere links openen in de
   standaardbrowser.
 - **homebase://** registreert alleen de geïnstalleerde app (macOS via `protocols` in `electron-builder.yml`,
   Windows bij het starten met `app.setAsDefaultProtocolClient`). Het haalt alleen het venster naar voren. De
@@ -88,7 +88,7 @@ Gaat vanzelf via `.github/workflows/desktop.yml` bij een nieuwe versie op `main`
 3. publiceert de release pas als alle vijf bestanden er zijn.
 
 Signeren en notariseren op macOS gebruikt de repo-secrets `CSC_LINK` (base64 van `Certificaten.p12`, Developer ID
-Application: Sven Dijk, team VAM683M962), `CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID` en
+Application), `CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID` en
 `APPLE_API_ISSUER`. Ontbreekt er één, dan faalt de macOS-build en blijft de release een draft (een ongesigneerde
 Mac-app kan zichzelf niet bijwerken). Zet de secrets en start **Desktop** opnieuw via *Run workflow*.
 

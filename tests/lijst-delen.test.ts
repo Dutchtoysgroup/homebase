@@ -33,7 +33,7 @@ const mk = async (tag: string): Promise<CurrentUser> => {
 const niveau = (u: CurrentUser, id: string) => getPageAccess(u, id).then((a) => a.level, () => null);
 const inApi = <T>(fn: () => Promise<T>) => runViaApi(fn);
 
-let ann: CurrentUser, liv: CurrentUser, noa: CurrentUser, buiten: CurrentUser;
+let ann: CurrentUser, fay: CurrentUser, noa: CurrentUser, buiten: CurrentUser;
 let notities: string;
 let marketing: string, prive: string;
 let notitie: string, geheim: string;
@@ -45,7 +45,7 @@ const schemaVan = async (u: CurrentUser) => (await getDatabase(u, notities)).sch
 afterAll(async () => void (await db.delete(appSettings).where(eq(appSettings.key, "labs"))));
 
 beforeAll(async () => {
-  [ann, liv, noa, buiten] = await Promise.all([mk("ann"), mk("liv"), mk("noa"), mk("buiten")]);
+  [ann, fay, noa, buiten] = await Promise.all([mk("ann"), mk("fay"), mk("noa"), mk("buiten")]);
   await db.insert(appSettings).values({ key: "labs", value: { "lijsten-delen": { fase: "iedereen", testers: [], uit: [buiten.id] } } })
     .onConflictDoUpdate({ target: appSettings.key, set: { value: { "lijsten-delen": { fase: "iedereen", testers: [], uit: [buiten.id] } } } });
   notities = await notesDatabaseFor(ann);
@@ -61,73 +61,73 @@ beforeAll(async () => {
 
 describe("wat je ziet als een lijst met je gedeeld is", () => {
   it("vóór het delen ziet niemand iets", async () => {
-    expect(await niveau(liv, notitie)).toBeNull();
-    expect(await lijstenMetMij(liv)).toEqual([]);
+    expect(await niveau(fay, notitie)).toBeNull();
+    expect(await lijstenMetMij(fay)).toEqual([]);
   });
 
   it("alles in de lijst is meteen gedeeld, en wat er later bij komt ook", async () => {
-    expect(await deelLijst(ann, marketing, { userId: liv.id }, "read")).toEqual({ nieuw: true });
-    expect(await niveau(liv, notitie)).toBe("read");
+    expect(await deelLijst(ann, marketing, { userId: fay.id }, "read")).toEqual({ nieuw: true });
+    expect(await niveau(fay, notitie)).toBe("read");
     const later = (await addNote(ann, { title: "Najaarsactie", list: "Overleg marketing" })).id;
-    expect(await niveau(liv, later)).toBe("read");
-    expect(await lijstenMetMij(liv)).toMatchObject([{ key: gedeeldeLijstKey(notities, marketing), name: "Overleg marketing", owner: { id: ann.id }, level: "read", aantal: 2 }]);
+    expect(await niveau(fay, later)).toBe("read");
+    expect(await lijstenMetMij(fay)).toMatchObject([{ key: gedeeldeLijstKey(notities, marketing), name: "Overleg marketing", owner: { id: ann.id }, level: "read", aantal: 2 }]);
     await trashPage(ann, later);
-    expect((await lijstenMetMij(liv))[0]!.aantal).toBe(1);
+    expect((await lijstenMetMij(fay))[0]!.aantal).toBe(1);
   });
 
   it("één melding over de lijst, die hem ook opent", async () => {
-    const n = (await listNotifications(liv, 20)).filter((x) => x.kind === "share");
+    const n = (await listNotifications(fay, 20)).filter((x) => x.kind === "share");
     expect(n).toHaveLength(1);
     expect(notificationHref(n[0]!)).toBe(`/notities?lijst=${encodeURIComponent(gedeeldeLijstKey(notities, marketing))}`);
     expect(notificationLine(n[0]!)).toBe("Ann Lijst deelde de lijst Overleg marketing met je");
     expect(notificationText(n[0]!).body).toBe("Overleg marketing (lezen)");
-    await deelLijst(ann, marketing, { userId: liv.id }, "comment");
-    await deelLijst(ann, marketing, { userId: liv.id }, "read");
-    expect((await listNotifications(liv, 20)).filter((x) => x.kind === "share")).toHaveLength(1);
+    await deelLijst(ann, marketing, { userId: fay.id }, "comment");
+    await deelLijst(ann, marketing, { userId: fay.id }, "read");
+    expect((await listNotifications(fay, 20)).filter((x) => x.kind === "share")).toHaveLength(1);
   });
 
   it("Notities en zoeken vinden hem, met de lijst erbij; de zijbalk telt hem niet per notitie", async () => {
-    const s = await sharedNotes(liv);
+    const s = await sharedNotes(fay);
     expect(s.items).toMatchObject([{ id: notitie, viaLijst: gedeeldeLijstKey(notities, marketing), editable: false, owner: { id: ann.id } }]);
-    expect((await getSidebar(liv)).sharedWithMe).toEqual([]);
-    expect(Object.keys(await searchNotes(liv, "etalage"))).toEqual([notitie]);
-    expect((await searchPages(liv, "Trampolines")).map((h) => h.id)).toEqual([notitie]);
-    const lijst = await listNotes(liv, { list: gedeeldeLijstKey(notities, marketing) });
+    expect((await getSidebar(fay)).sharedWithMe).toEqual([]);
+    expect(Object.keys(await searchNotes(fay, "etalage"))).toEqual([notitie]);
+    expect((await searchPages(fay, "Trampolines")).map((h) => h.id)).toEqual([notitie]);
+    const lijst = await listNotes(fay, { list: gedeeldeLijstKey(notities, marketing) });
     expect(lijst.notes).toMatchObject([{ id: notitie, sharedBy: "Ann", viaList: "Overleg marketing" }]);
     expect(lijst.sharedLists).toMatchObject([{ name: "Overleg marketing", owner: "Ann Lijst", level: "read", canAdd: false }]);
   });
 
   it("de eigenaar ziet bij de lijst en bij de notitie wie meeleest", async () => {
     const n = await listNotes(ann);
-    expect(n.lists.find((l) => l.name === "Overleg marketing")).toMatchObject({ sharedWith: [{ name: "Liv Lijst", level: "read" }] });
+    expect(n.lists.find((l) => l.name === "Overleg marketing")).toMatchObject({ sharedWith: [{ name: "Fay Lijst", level: "read" }] });
     expect(n.lists.find((l) => l.name === "Dagboek")).not.toHaveProperty("sharedWith");
-    expect(n.notes.find((x) => x.id === notitie)!.sharedWith).toEqual(["Liv Lijst"]);
+    expect(n.notes.find((x) => x.id === notitie)!.sharedWith).toEqual(["Fay Lijst"]);
     expect(n.notes.find((x) => x.id === geheim)!.sharedWith).toBeUndefined();
     const los = (await runTool(ann, "get_page_sharing", { pageId: notitie })) as { grants: unknown[]; viaLijst?: { name: string } };
     expect(los.grants).toEqual([]);
-    expect(los.viaLijst).toMatchObject({ name: "Overleg marketing", people: [{ name: "Liv Lijst" }] });
+    expect(los.viaLijst).toMatchObject({ name: "Overleg marketing", people: [{ name: "Fay Lijst" }] });
   });
 });
 
 describe("wat je niet ziet", () => {
   it("andere lijsten, de lijst van notities zelf, en anderen", async () => {
-    expect(await niveau(liv, geheim)).toBeNull();
-    expect(await niveau(liv, notities)).toBeNull();
+    expect(await niveau(fay, geheim)).toBeNull();
+    expect(await niveau(fay, notities)).toBeNull();
     expect(await niveau(noa, notitie)).toBeNull();
-    await expect(getDatabase(liv, notities)).rejects.toThrow(AccessError);
-    expect((await searchPages(liv, "Salarisgesprek")).length).toBe(0);
-    expect([...(await pageAudience(notitie))].sort()).toEqual([ann.id, liv.id].sort());
+    await expect(getDatabase(fay, notities)).rejects.toThrow(AccessError);
+    expect((await searchPages(fay, "Salarisgesprek")).length).toBe(0);
+    expect([...(await pageAudience(notitie))].sort()).toEqual([ann.id, fay.id].sort());
     expect([...(await pageAudience(geheim))]).toEqual([ann.id]);
   });
 
   it("geen namen van andere lijsten, labels, mappen of weergaven", async () => {
     await updateRow(ann, notitie, { props: {} });
-    for (const wat of [await getRowContext(liv, notitie), await itemPanel(liv, notitie), await sharedNotes(liv), await listNotes(liv), await runTool(liv, "get_page", { pageId: notitie })]) {
+    for (const wat of [await getRowContext(fay, notitie), await itemPanel(fay, notitie), await sharedNotes(fay), await listNotes(fay), await runTool(fay, "get_page", { pageId: notitie })]) {
       const alles = JSON.stringify(wat);
       for (const naam of ["Dagboek", "Klussen", "Geheime map", "ruzie met baas", "Salarisgesprek"]) expect(alles).not.toContain(naam);
     }
     // Wat op de notitie zelf staat, hoort er wel bij, maar aanpassen kan niet.
-    const ctx = (await getRowContext(liv, notitie))!;
+    const ctx = (await getRowContext(fay, notitie))!;
     const prop = noteListProperty(ctx.schema, notesViewOf(ctx.schema))!;
     expect(prop.options!.map((o) => o.name)).toEqual(["Overleg marketing"]);
     expect(ctx.readOnly).toContain(prop.id);
@@ -150,79 +150,79 @@ describe("wat je niet ziet", () => {
   });
 
   it("alleen lezen is alleen lezen", async () => {
-    await expect(updateRow(liv, notitie, { title: "Gekaapt" })).rejects.toThrow(AccessError);
-    await expect(applyDocUpdate(liv, notitie, "AAA=")).rejects.toThrow(AccessError);
-    expect((await openNote(liv, notitie)).editable).toBe(false);
-    await expect(voegToeAanLijst(liv, gedeeldeLijstKey(notities, marketing), { title: "Mag niet" })).rejects.toThrow("Je mag in deze lijst niets toevoegen");
+    await expect(updateRow(fay, notitie, { title: "Gekaapt" })).rejects.toThrow(AccessError);
+    await expect(applyDocUpdate(fay, notitie, "AAA=")).rejects.toThrow(AccessError);
+    expect((await openNote(fay, notitie)).editable).toBe(false);
+    await expect(voegToeAanLijst(fay, gedeeldeLijstKey(notities, marketing), { title: "Mag niet" })).rejects.toThrow("Je mag in deze lijst niets toevoegen");
   });
 });
 
 describe("de lijst bepaalt wie iets ziet", () => {
   it("uit de lijst = niet meer gedeeld, erin = wel; los gedeeld blijft los gedeeld", async () => {
     await updateNote(ann, { id: notitie, list: "Dagboek" });
-    expect(await niveau(liv, notitie)).toBeNull();
-    await sharePage(ann, notitie, liv.id, "comment");
-    expect(await niveau(liv, notitie)).toBe("comment");
+    expect(await niveau(fay, notitie)).toBeNull();
+    await sharePage(ann, notitie, fay.id, "comment");
+    expect(await niveau(fay, notitie)).toBe("comment");
     await updateNote(ann, { id: notitie, list: "Overleg marketing" });
     // Het hoogste niveau telt.
-    expect(await niveau(liv, notitie)).toBe("comment");
-    expect((await sharedNotes(liv)).items.filter((i) => i.id === notitie)).toHaveLength(1);
-    await unsharePage(ann, notitie, liv.id);
-    expect(await niveau(liv, notitie)).toBe("read");
+    expect(await niveau(fay, notitie)).toBe("comment");
+    expect((await sharedNotes(fay)).items.filter((i) => i.id === notitie)).toHaveLength(1);
+    await unsharePage(ann, notitie, fay.id);
+    expect(await niveau(fay, notitie)).toBe("read");
   });
 
   it("een collega met bewerken zet een notitie niet in een andere lijst", async () => {
-    await deelLijst(ann, marketing, { userId: liv.id }, "edit");
+    await deelLijst(ann, marketing, { userId: fay.id }, "edit");
     const prop = noteListProperty(await schemaVan(ann), notesViewOf(await schemaVan(ann)))!;
-    await updateRow(liv, notitie, { title: "Voorjaarsactie 2027" });
-    for (const waarde of [prive, null]) await expect(updateRow(liv, notitie, { props: { [prop.id]: waarde } })).rejects.toThrow("Alleen de eigenaar");
-    await expect(updateNote(liv, { id: notitie, list: "Dagboek" })).rejects.toThrow(AccessError);
-    await expect(runTool(liv, "update_row", { rowId: notitie, values: { [prop.name]: null } })).rejects.toThrow();
+    await updateRow(fay, notitie, { title: "Voorjaarsactie 2027" });
+    for (const waarde of [prive, null]) await expect(updateRow(fay, notitie, { props: { [prop.id]: waarde } })).rejects.toThrow("Alleen de eigenaar");
+    await expect(updateNote(fay, { id: notitie, list: "Dagboek" })).rejects.toThrow(AccessError);
+    await expect(runTool(fay, "update_row", { rowId: notitie, values: { [prop.name]: null } })).rejects.toThrow();
     // Dezelfde waarde meesturen (een heel formulier opslaan) mag gewoon.
-    await updateRow(liv, notitie, { props: { [prop.id]: marketing } });
+    await updateRow(fay, notitie, { props: { [prop.id]: marketing } });
     // Ook bij een los gedeelde notitie: anders zet je hem in een gedeelde lijst en leest een ander mee.
     await sharePage(ann, geheim, noa.id, "edit");
     await expect(updateRow(noa, geheim, { props: { [prop.id]: marketing } })).rejects.toThrow("Alleen de eigenaar");
     await unsharePage(ann, geheim, noa.id);
-    expect(await niveau(liv, geheim)).toBeNull();
+    expect(await niveau(fay, geheim)).toBeNull();
   });
 
   it("verwijderen en verder delen kan een collega niet", async () => {
-    await expect(deleteRow(liv, notitie)).rejects.toThrow("Je kunt alleen verwijderen wat je zelf");
-    await expect(trashPage(liv, notitie)).rejects.toThrow(AccessError);
-    await expect(sharePage(liv, notitie, noa.id, "read")).rejects.toThrow(AccessError);
-    await expect(deelLijst(liv, marketing, { userId: noa.id }, "read")).rejects.toThrow(AccessError);
-    await expect(stopLijstDelen(liv, marketing, { userId: liv.id })).rejects.toThrow(AccessError);
-    await expect(duplicatePage(liv, notities, {} as never)).rejects.toThrow(AccessError);
+    await expect(deleteRow(fay, notitie)).rejects.toThrow("Je kunt alleen verwijderen wat je zelf");
+    await expect(trashPage(fay, notitie)).rejects.toThrow(AccessError);
+    await expect(sharePage(fay, notitie, noa.id, "read")).rejects.toThrow(AccessError);
+    await expect(deelLijst(fay, marketing, { userId: noa.id }, "read")).rejects.toThrow(AccessError);
+    await expect(stopLijstDelen(fay, marketing, { userId: fay.id })).rejects.toThrow(AccessError);
+    await expect(duplicatePage(fay, notities, {} as never)).rejects.toThrow(AccessError);
   });
 
   it("een verwijderde lijst geeft geen toegang; terugzetten herstelt het delen", async () => {
     const voor = await schemaVan(ann);
     await manageNoteLists(ann, { action: "delete_list", name: "Overleg marketing" });
-    expect(await niveau(liv, notitie)).toBeNull();
-    expect(await lijstenMetMij(liv)).toEqual([]);
+    expect(await niveau(fay, notitie)).toBeNull();
+    expect(await lijstenMetMij(fay)).toEqual([]);
     expect((await sharedNotes(ann)).mijnLijsten).toEqual({});
     await saveSchema(ann, notities, voor);
-    expect(await niveau(liv, notitie)).toBe("edit");
+    expect(await niveau(fay, notitie)).toBe("edit");
   });
 
   it("een lijst die een takenlijst wordt, is niet meer gedeeld", async () => {
     await manageNoteLists(ann, { action: "update_list", name: "Overleg marketing", type: "task" });
-    expect(await niveau(liv, notitie)).toBeNull();
-    expect(await lijstenMetMij(liv)).toEqual([]);
+    expect(await niveau(fay, notitie)).toBeNull();
+    expect(await lijstenMetMij(fay)).toEqual([]);
     // Stoppen kan dan nog wel, een niveau aanpassen niet.
-    await expect(deelLijst(ann, marketing, { userId: liv.id }, "read")).rejects.toThrow("Een takenlijst kun je niet delen");
+    await expect(deelLijst(ann, marketing, { userId: fay.id }, "read")).rejects.toThrow("Een takenlijst kun je niet delen");
     await manageNoteLists(ann, { action: "update_list", name: "Overleg marketing", type: "note" });
-    expect(await niveau(liv, notitie)).toBe("edit");
+    expect(await niveau(fay, notitie)).toBe("edit");
   });
 
   it("stoppen haalt de toegang meteen weg, ook midden in het typen; wat er staat blijft staan", async () => {
-    await updateRow(liv, notitie, { title: "Bewaard door Liv" });
-    await stopLijstDelen(ann, marketing, { userId: liv.id });
-    expect(await niveau(liv, notitie)).toBeNull();
-    await expect(updateRow(liv, notitie, { title: "Te laat" })).rejects.toThrow(AccessError);
-    await expect(openNote(liv, notitie)).rejects.toThrow(AccessError);
-    expect((await getPageAccess(ann, notitie)).page.title).toBe("Bewaard door Liv");
+    await updateRow(fay, notitie, { title: "Bewaard door Fay" });
+    await stopLijstDelen(ann, marketing, { userId: fay.id });
+    expect(await niveau(fay, notitie)).toBeNull();
+    await expect(updateRow(fay, notitie, { title: "Te laat" })).rejects.toThrow(AccessError);
+    await expect(openNote(fay, notitie)).rejects.toThrow(AccessError);
+    expect((await getPageAccess(ann, notitie)).page.title).toBe("Bewaard door Fay");
   });
 });
 
@@ -230,13 +230,13 @@ describe("met een team", () => {
   let team: string;
   beforeAll(async () => {
     team = (await createSharedSpace(ann, `Lijstteam ${stamp}`)).id;
-    await setSharedSpaceMember(ann, team, liv.id, "read");
+    await setSharedSpaceMember(ann, team, fay.id, "read");
   });
 
   it("alle leden, ook wie later komt; wie weggaat is het kwijt", async () => {
     await deelLijst(ann, marketing, { spaceId: team }, "edit");
     // Het niveau van de lijst telt, niet dat van het team.
-    expect(await niveau(liv, notitie)).toBe("edit");
+    expect(await niveau(fay, notitie)).toBe("edit");
     expect(await niveau(noa, notitie)).toBeNull();
     await setSharedSpaceMember(ann, team, noa.id, "edit");
     expect(await niveau(noa, notitie)).toBe("edit");
@@ -253,8 +253,8 @@ describe("met een team", () => {
     const ander = (await createSharedSpace(buiten, `Ander team ${stamp}`)).id;
     await expect(deelLijst(ann, marketing, { spaceId: ander }, "read")).rejects.toThrow("waar je zelf lid van bent");
     await trashSharedSpace(ann, team);
-    expect(await niveau(liv, notitie)).toBeNull();
-    expect(await lijstenMetMij(liv)).toEqual([]);
+    expect(await niveau(fay, notitie)).toBeNull();
+    expect(await lijstenMetMij(fay)).toEqual([]);
     expect((await lijstDeling(ann, marketing)).teamGrants).toEqual([]);
   });
 });
@@ -263,41 +263,41 @@ describe("zelf een notitie toevoegen (besluit 1 en 2)", () => {
   let key: string, eigen: string;
   beforeAll(async () => {
     key = gedeeldeLijstKey(notities, marketing);
-    await deelLijst(ann, marketing, { userId: liv.id }, "edit");
+    await deelLijst(ann, marketing, { userId: fay.id }, "edit");
     await deelLijst(ann, marketing, { userId: noa.id }, "edit");
   });
 
   it("de notitie staat bij de eigenaar, in die lijst, met de naam van de maker", async () => {
-    eigen = (await voegToeAanLijst(liv, key, { title: "Idee van Liv", markdown: "Een **zwembad** op het dak" })).id;
+    eigen = (await voegToeAanLijst(fay, key, { title: "Idee van Fay", markdown: "Een **zwembad** op het dak" })).id;
     const [rij] = await db.select().from(pages).where(eq(pages.id, eigen));
-    expect(rij).toMatchObject({ parentId: notities, createdBy: liv.id, spaceId: (await ensurePrivateSpace(ann)).id });
-    expect((await sharedNotes(ann)).makers[eigen]).toEqual({ id: liv.id, name: "Liv Lijst" });
-    expect((await listNotes(ann)).notes.find((n) => n.id === eigen)).toMatchObject({ list: "Overleg marketing", createdBy: "Liv Lijst" });
+    expect(rij).toMatchObject({ parentId: notities, createdBy: fay.id, spaceId: (await ensurePrivateSpace(ann)).id });
+    expect((await sharedNotes(ann)).makers[eigen]).toEqual({ id: fay.id, name: "Fay Lijst" });
+    expect((await listNotes(ann)).notes.find((n) => n.id === eigen)).toMatchObject({ list: "Overleg marketing", createdBy: "Fay Lijst" });
     const bijNoa = (await sharedNotes(noa)).items.find((i) => i.id === eigen)!;
-    expect(bijNoa).toMatchObject({ maker: { name: "Liv Lijst" }, owner: { name: "Ann Lijst" }, editable: true });
+    expect(bijNoa).toMatchObject({ maker: { name: "Fay Lijst" }, owner: { name: "Ann Lijst" }, editable: true });
     expect(bijNoa.zelfToegevoegd).toBeUndefined();
-    expect((await sharedNotes(liv)).items.find((i) => i.id === eigen)!.zelfToegevoegd).toBe(true);
+    expect((await sharedNotes(fay)).items.find((i) => i.id === eigen)!.zelfToegevoegd).toBe(true);
   });
 
   it("alleen de maker en de eigenaar halen hem weg; terugzetten kan de maker zelf", async () => {
     await expect(deleteRow(noa, eigen)).rejects.toThrow("Je kunt alleen verwijderen wat je zelf");
-    await deleteRow(liv, eigen);
+    await deleteRow(fay, eigen);
     expect((await db.select({ d: pages.deletedAt }).from(pages).where(eq(pages.id, eigen)))[0]!.d).not.toBeNull();
     await expect(restoreRow(noa, eigen)).rejects.toThrow(AccessError);
-    await restoreRow(liv, eigen);
+    await restoreRow(fay, eigen);
     expect(await niveau(noa, eigen)).toBe("edit");
     // Wat de eigenaar weghaalt, zet de maker niet terug.
     await deleteRow(ann, eigen);
-    await expect(restoreRow(liv, eigen)).rejects.toThrow(AccessError);
+    await expect(restoreRow(fay, eigen)).rejects.toThrow(AccessError);
     await restoreRow(ann, eigen);
   });
 
   it("niet rechtstreeks in de Notities van een ander, en niet in een lijst die niet gedeeld is", async () => {
-    await expect(createRow(liv, notities, { title: "Achterom" })).rejects.toThrow(AccessError);
-    await expect(voegToeAanLijst(liv, gedeeldeLijstKey(notities, prive), { title: "Achterom" })).rejects.toThrow("niet meer met je gedeeld");
+    await expect(createRow(fay, notities, { title: "Achterom" })).rejects.toThrow(AccessError);
+    await expect(voegToeAanLijst(fay, gedeeldeLijstKey(notities, prive), { title: "Achterom" })).rejects.toThrow("niet meer met je gedeeld");
     await expect(voegToeAanLijst(buiten, key, { title: "Achterom" })).rejects.toThrow(AccessError);
-    await expect(runTool(liv, "add_note", { title: "Met label", sharedList: key, labels: ["x"] })).rejects.toThrow("niet: labels");
-    expect(await runTool(liv, "add_note", { title: "Via de API", sharedList: key })).toMatchObject({ lijst: { name: "Overleg marketing" } });
+    await expect(runTool(fay, "add_note", { title: "Met label", sharedList: key, labels: ["x"] })).rejects.toThrow("niet: labels");
+    expect(await runTool(fay, "add_note", { title: "Via de API", sharedList: key })).toMatchObject({ lijst: { name: "Overleg marketing" } });
   });
 });
 
@@ -306,41 +306,41 @@ describe("Labs, de API en de grenzen", () => {
     const eigen = await notesDatabaseFor(buiten);
     await manageNoteLists(buiten, { action: "create_list", name: "Van buiten", type: "note" });
     const id = (await eigenLijstOpNaam(buiten, "Van buiten")).id;
-    await expect(deelLijst(buiten, id, { userId: liv.id }, "read")).rejects.toThrow(AccessError);
+    await expect(deelLijst(buiten, id, { userId: fay.id }, "read")).rejects.toThrow(AccessError);
     const prop = noteListProperty((await getDatabase(buiten, eigen)).schema, notesViewOf((await getDatabase(buiten, eigen)).schema))!;
-    await db.insert(listShares).values({ databaseId: eigen, propertyId: prop.id, optionId: id, userId: liv.id, level: "read", grantedBy: buiten.id });
-    await deelLijst(buiten, id, { userId: liv.id }, "comment");
-    await stopLijstDelen(buiten, id, { userId: liv.id });
+    await db.insert(listShares).values({ databaseId: eigen, propertyId: prop.id, optionId: id, userId: fay.id, level: "read", grantedBy: buiten.id });
+    await deelLijst(buiten, id, { userId: fay.id }, "comment");
+    await stopLijstDelen(buiten, id, { userId: fay.id });
     expect(await db.select().from(listShares).where(eq(listShares.databaseId, eigen))).toEqual([]);
   });
 
   it("geen volledige toegang, niet met jezelf, geen takenlijst, niet met iemand die weg is", async () => {
     await expect(deelLijst(ann, marketing, { userId: buiten.id }, "full")).rejects.toThrow("Volledige toegang kan niet");
     await expect(deelLijst(ann, marketing, { userId: ann.id }, "read")).rejects.toThrow("je eigen lijst");
-    await expect(deelLijst(ann, await lijstId("Klussen"), { userId: liv.id }, "read")).rejects.toThrow("Een takenlijst kun je niet delen");
+    await expect(deelLijst(ann, await lijstId("Klussen"), { userId: fay.id }, "read")).rejects.toThrow("Een takenlijst kun je niet delen");
     const weg = await mk("weg");
     await db.update(users).set({ active: false }).where(eq(users.id, weg.id));
     await expect(deelLijst(ann, marketing, { userId: weg.id }, "read")).rejects.toThrow("niet actief");
     // Ook de database zelf weigert het, als iemand ooit een andere weg vindt.
-    await expect(db.insert(listShares).values({ databaseId: notities, propertyId: "p", optionId: "o", userId: liv.id, level: "full", grantedBy: ann.id })).rejects.toThrow();
+    await expect(db.insert(listShares).values({ databaseId: notities, propertyId: "p", optionId: "o", userId: fay.id, level: "full", grantedBy: ann.id })).rejects.toThrow();
   });
 
   it("delen, bekijken en stoppen via de API, met dezelfde controle", async () => {
     expect(await runTool(ann, "share_note_list", { list: "Dagboek", person: noa.email, level: "read" })).toMatchObject({ new: true });
     expect(await niveau(noa, geheim)).toBe("read");
     expect(await runTool(ann, "get_note_list_sharing", { list: "dagboek" })).toMatchObject({ grants: [{ userId: noa.id, level: "read" }] });
-    await expect(runTool(noa, "share_note_list", { list: "Dagboek", person: liv.email, level: "read" })).rejects.toThrow("bestaat niet in je Notities");
-    await expect(runTool(ann, "share_note_list", { list: "Dagboek", person: liv.email, level: "full" })).rejects.toThrow();
+    await expect(runTool(noa, "share_note_list", { list: "Dagboek", person: fay.email, level: "read" })).rejects.toThrow("bestaat niet in je Notities");
+    await expect(runTool(ann, "share_note_list", { list: "Dagboek", person: fay.email, level: "full" })).rejects.toThrow();
     await runTool(ann, "unshare_note_list", { list: "Dagboek", person: noa.email });
     expect(await niveau(noa, geheim)).toBeNull();
   });
 
   it("afgeschermd voor de API: de lijst is er dan ook niet", async () => {
     await db.update(pages).set({ apiBlocked: true }).where(eq(pages.id, notities));
-    expect(await inApi(() => lijstenMetMij(liv))).toEqual([]);
-    await expect(inApi(() => voegToeAanLijst(liv, gedeeldeLijstKey(notities, marketing), { title: "x" }))).rejects.toThrow(AccessError);
-    await expect(inApi(() => getPageAccess(liv, notitie))).rejects.toThrow();
-    expect((await lijstenMetMij(liv)).length).toBe(1);
+    expect(await inApi(() => lijstenMetMij(fay))).toEqual([]);
+    await expect(inApi(() => voegToeAanLijst(fay, gedeeldeLijstKey(notities, marketing), { title: "x" }))).rejects.toThrow(AccessError);
+    await expect(inApi(() => getPageAccess(fay, notitie))).rejects.toThrow();
+    expect((await lijstenMetMij(fay)).length).toBe(1);
     await db.update(pages).set({ apiBlocked: false }).where(eq(pages.id, notities));
   });
 

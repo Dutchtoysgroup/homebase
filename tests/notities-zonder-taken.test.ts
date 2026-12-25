@@ -14,8 +14,8 @@ import {
 const n = (id: string, over: Partial<NoteItem> = {}): NoteItem => ({
   id, title: id, source: "notes", listId: null, kind: "note", due: null, done: false, preview: "", updatedAt: "2026-12-01", createdAt: "2026-12-01", ...over,
 } as NoteItem);
-const nikki = { id: "u-nikki", name: "Nikki" };
-const sven = { id: "u-sven", name: "Sven" };
+const nikita = { id: "u-nikita", name: "Nikita" };
+const stef = { id: "u-stef", name: "Stef" };
 const opties = [
   { id: "idee", name: "Ideeën", color: "gray", kind: "note" },
   { id: "werk", name: "Werk", color: "blue", kind: "task", folder: "m1" },
@@ -25,10 +25,10 @@ const opties = [
 describe("de indeling", () => {
   const items = [
     n("los"), n("vast", { pinned: true, listId: "idee", labels: ["l1"] }), n("map", { listId: "school" }),
-    n("van-nikki", { source: "shared", owner: nikki, updatedAt: "2026-12-05" }),
-    n("van-sven", { source: "shared", owner: sven, updatedAt: "2026-12-06" }),
-    n("todo-van-sven", { source: "shared", owner: sven, kind: "task", updatedAt: "2026-12-02" }),
-    n("klaar-van-sven", { source: "shared", owner: sven, kind: "task", done: true }),
+    n("van-nikita", { source: "shared", owner: nikita, updatedAt: "2026-12-05" }),
+    n("van-stef", { source: "shared", owner: stef, updatedAt: "2026-12-06" }),
+    n("todo-van-stef", { source: "shared", owner: stef, kind: "task", updatedAt: "2026-12-02" }),
+    n("klaar-van-stef", { source: "shared", owner: stef, kind: "task", done: true }),
   ];
   const ids = (key: string) => notitiesIn(items, key, (f) => (f === "m2" ? ["school"] : [])).map((i) => i.id);
 
@@ -40,18 +40,18 @@ describe("de indeling", () => {
   });
 
   it("per lijst, map, label en collega", () => {
-    expect(ids("recent")).toEqual(["los", "vast", "map", "van-nikki", "van-sven"]);
+    expect(ids("recent")).toEqual(["los", "vast", "map", "van-nikita", "van-stef"]);
     expect(ids("inbox")).toEqual(["los"]);
     expect(ids("pinned")).toEqual(["vast"]);
     expect(ids("list:idee")).toEqual(["vast"]);
     expect(ids("folder:m2")).toEqual(["map"]);
     expect(ids("label:l1")).toEqual(["vast"]);
-    expect(ids("person:u-sven")).toEqual(["van-sven", "todo-van-sven", "klaar-van-sven"]);
+    expect(ids("person:u-stef")).toEqual(["van-stef", "todo-van-stef", "klaar-van-stef"]);
     expect(ids("shared-with-me")).toHaveLength(4);
   });
 
   it("collega's: wie het laatst iets deelde bovenaan, afgevinkt telt niet mee", () => {
-    expect(perCollega(items).map((c) => [c.name, c.aantal])).toEqual([["Sven", 2], ["Nikki", 1]]);
+    expect(perCollega(items).map((c) => [c.name, c.aantal])).toEqual([["Stef", 2], ["Nikita", 1]]);
     expect(notitieTellers(items, opties)).toEqual({ "shared-with-me": 3, pinned: 1, "label:l1": 1, inbox: 1, "list:idee": 1, "list:school": 1, "folder:m2": 1 });
   });
 
@@ -81,8 +81,8 @@ describe("Recent, kort", () => {
     expect(rijen([])).toEqual([]);
   });
   it("wie alleen een pagina deelt, staat ook bij Gedeeld met mij", () => {
-    expect(perCollega([n("a", { source: "shared", owner: nikki, updatedAt: "2026-12-01" })], [], [{ owner: sven, updatedAt: "2026-12-05" }, { owner: nikki, updatedAt: "2026-12-02" }]).map((c) => [c.name, c.aantal]))
-      .toEqual([["Sven", 1], ["Nikki", 2]]);
+    expect(perCollega([n("a", { source: "shared", owner: nikita, updatedAt: "2026-12-01" })], [], [{ owner: stef, updatedAt: "2026-12-05" }, { owner: nikita, updatedAt: "2026-12-02" }]).map((c) => [c.name, c.aantal]))
+      .toEqual([["Stef", 1], ["Nikita", 2]]);
   });
 });
 
@@ -117,11 +117,11 @@ describe("terugvinden", () => {
     expect(gevondenZin(tekst, "zebra")).toBe("");
   });
   it("titels eerst, dan wat de server vond; filteren op label en collega", () => {
-    const items = [n("a", { title: "Tekst", updatedAt: "2026-12-09" }), n("b", { title: "Drukker bellen", labels: ["l1"] }), n("c", { title: "Van Nikki", source: "shared", owner: nikki }), n("d")];
+    const items = [n("a", { title: "Tekst", updatedAt: "2026-12-09" }), n("b", { title: "Drukker bellen", labels: ["l1"] }), n("c", { title: "Van Nikita", source: "shared", owner: nikita }), n("d")];
     const zoek = (label: string | null, collega: string | null) => zoekResultaten(items, "drukker", () => "", { a: "…drukker…", c: "…drukker…" }, { label, collega }).map((i) => i.id);
     expect(zoek(null, null)).toEqual(["b", "a", "c"]);
     expect(zoek("l1", null)).toEqual(["b"]);
-    expect(zoek(null, "u-nikki")).toEqual(["c"]);
+    expect(zoek(null, "u-nikita")).toEqual(["c"]);
   });
 });
 

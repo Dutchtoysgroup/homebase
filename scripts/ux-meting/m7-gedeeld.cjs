@@ -1,23 +1,23 @@
-// M7: een gedeelde notitie in hooguit twee klikken, vanaf Mijn werk, een bord en Notities, zonder zoeken. Nikki deelt een
+// M7: een gedeelde notitie in hooguit twee klikken, vanaf Mijn werk, een bord en Notities, zonder zoeken. Nikita deelt een
 // notitie met Sanne (via de API-laag van de demo: een rij in page_shares), daarna telt het script de klikken.
 // Gebruik: node scripts/ux-meting/m7-gedeeld.cjs
 const { sql, venster, naar, meet } = require("./hulp.cjs");
 const bord = sql("select id from pages where title='Campagneplanning' and kind='database' limit 1")[0][0];
 
 meet("M7 gedeelde notitie in hooguit twee klikken", async (browser, regel) => {
-  const nikki = await venster(browser, "nikki@exittoys.test");
-  const naam = `Gedeeld door Nikki ${Date.now().toString(36)}`;
-  await naar(nikki, "/notities", ".nt-invoer input, .tt-quick input");
-  await nikki.waitForTimeout(1000);
-  await nikki.locator(".nt-invoer input, .tt-quick input").first().fill(naam);
-  await nikki.keyboard.press("Enter");
-  await nikki.waitForSelector(".tt-detail");
-  await nikki.waitForTimeout(1500);
-  await nikki.locator(".tt-detail button[aria-label^='Delen']").first().click();
-  await nikki.locator(".mb-share-pick").waitFor();
-  await nikki.selectOption(".mb-share-pick", { label: "Sanne de Vries" }).catch(async () => { const l = await nikki.locator(".mb-share-pick option").allTextContents(); await nikki.selectOption(".mb-share-pick", { label: l.find((x) => x.startsWith("Sanne")) }); });
-  await nikki.waitForSelector(".mb-share-row");
-  await nikki.waitForTimeout(800);
+  const nikita = await venster(browser, "nikita@exittoys.test");
+  const naam = `Gedeeld door Nikita ${Date.now().toString(36)}`;
+  await naar(nikita, "/notities", ".nt-invoer input, .tt-quick input");
+  await nikita.waitForTimeout(1000);
+  await nikita.locator(".nt-invoer input, .tt-quick input").first().fill(naam);
+  await nikita.keyboard.press("Enter");
+  await nikita.waitForSelector(".tt-detail");
+  await nikita.waitForTimeout(1500);
+  await nikita.locator(".tt-detail button[aria-label^='Delen']").first().click();
+  await nikita.locator(".mb-share-pick").waitFor();
+  await nikita.selectOption(".mb-share-pick", { label: "Sanne de Vries" }).catch(async () => { const l = await nikita.locator(".mb-share-pick option").allTextContents(); await nikita.selectOption(".mb-share-pick", { label: l.find((x) => x.startsWith("Sanne")) }); });
+  await nikita.waitForSelector(".mb-share-row");
+  await nikita.waitForTimeout(800);
   await Promise.all([["Mijn werk", "/mijn-werk"], ["Bord", `/p/${bord}`], ["Notities", "/notities"], ["Inbox", "/inbox"]].map(async ([waar, pad]) => {
     const p = await venster(browser, "sanne@exittoys.test");
     await naar(p, pad, ".sidebar");
@@ -35,6 +35,6 @@ meet("M7 gedeelde notitie in hooguit twee klikken", async (browser, regel) => {
   await naar(p, "/mijn-werk", ".sidebar"); await p.waitForTimeout(1000);
   await p.keyboard.press("Control+k"); await p.keyboard.type(naam.slice(0, 22)); await p.waitForTimeout(1500);
   const rij = await p.locator(".palette-item", { hasText: naam }).first().innerText().catch(() => "");
-  regel(/van Nikki/i.test(rij), "Ctrl+K zegt van wie hij is", rij.replace(/\s+/g, " "));
-  sql("update pages set deleted_at=now() where title like 'Gedeeld door Nikki %' and deleted_at is null");
+  regel(/van Nikita/i.test(rij), "Ctrl+K zegt van wie hij is", rij.replace(/\s+/g, " "));
+  sql("update pages set deleted_at=now() where title like 'Gedeeld door Nikita %' and deleted_at is null");
 });

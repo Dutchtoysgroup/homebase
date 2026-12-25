@@ -16,7 +16,7 @@ describe("formuletaal", () => {
   });
   it("leest velden en plakt tekst", () => {
     expect(run('prop("Prijs") * prop("Aantal")', { Prijs: 2.5, Aantal: 4 })).toBe(10);
-    expect(run('concat(prop("Voornaam"), " ", prop("Achternaam"))', { Voornaam: "Liv", Achternaam: "de Vries" })).toBe("Liv de Vries");
+    expect(run('concat(prop("Voornaam"), " ", prop("Achternaam"))', { Voornaam: "Fay", Achternaam: "de Vries" })).toBe("Fay de Vries");
     expect(run('"Taak: " + prop("Naam")', { Naam: "Bellen" })).toBe("Taak: Bellen");
   });
   it("kent als-dan, en/of en vergelijkingen", () => {
@@ -80,7 +80,7 @@ describe("uitgerekende velden", () => {
     views: [{ id: "v", name: "Tabel", type: "table", filters: [], sorts: [] }],
   };
   const ctx = {
-    people: { u1: "Liv", u2: "Nikki" },
+    people: { u1: "Fay", u2: "Nikita" },
     related: { "33333333-3333-4333-8333-333333333333": { id: "33333333-3333-4333-8333-333333333333", title: "Projecten", schema: projectSchema, rows: projects } },
   };
 
@@ -142,11 +142,11 @@ describe("samentellingen over uitgerekende velden en verwijderde koppelingen (ge
     views: [],
   } as unknown as DbSchema;
   const takenRows = [r("a", "A", { uren: 3, terug: ["p"] }, { createdBy: "u1" }), r("b", "B", { uren: 4 }, { createdBy: "u2" })];
-  const ctx = { people: { u1: "Liv", u2: "Sven" }, related: { T: { id: "T", title: "Taken", schema: taken, rows: takenRows }, P: { id: "P", title: "Projecten", schema: projecten, rows: [] } } };
+  const ctx = { people: { u1: "Fay", u2: "Stef" }, related: { T: { id: "T", title: "Taken", schema: taken, rows: takenRows }, P: { id: "P", title: "Projecten", schema: projecten, rows: [] } } };
 
   it("som en lijst over een formule en over 'gemaakt door' in de gekoppelde database", () => {
     const { rows } = computeRows([r("p", "P", { rel: ["a", "b"] })], projecten, ctx);
-    expect(rows[0].props).toMatchObject({ som: 14, lijst: ["A!", "B!"], wie: ["Liv", "Sven"] });
+    expect(rows[0].props).toMatchObject({ som: 14, lijst: ["A!", "B!"], wie: ["Fay", "Stef"] });
     // Eén niveau diep: een samentelling in de gekoppelde database blijft leeg (geen kringloop tussen databases).
     expect(rows[0].props.diep).toBe(0);
   });

@@ -5,7 +5,7 @@ import { inputSchema, runTool, ToolError, toolsFor } from "./tools";
 
 /**
  * MCP (Model Context Protocol) over HTTP, zonder sessies: elk verzoek is één JSON-RPC-bericht (of een lijst) met een
- * gewoon JSON-antwoord. Genoeg voor Claude, Claude Code en de DTG Platform-MCP. Geen server-naar-client-berichten.
+ * gewoon JSON-antwoord. Genoeg voor Claude, Claude Code en de platform-MCP. Geen server-naar-client-berichten.
  */
 
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];

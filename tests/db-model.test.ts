@@ -15,7 +15,7 @@ import {
 } from "../src/lib/db-model";
 import { makeDbSchema } from "../src/lib/db-templates";
 
-const ctx = { today: "2026-11-26", me: "liv" };
+const ctx = { today: "2026-11-26", me: "fay" };
 const schema = makeDbSchema("taken");
 const [datum, status, tags, wie] = schema.properties;
 const opt = (name: string) => status.options!.find((o) => o.name === name)!.id;
@@ -45,14 +45,14 @@ describe("cleanValue", () => {
     expect(cleanValue(datum, { start: "3 december" })).toBeNull();
   });
   it("maakt van lijsten unieke waarden", () => {
-    expect(cleanValue(wie, ["liv", "liv", 3])).toEqual(["liv"]);
+    expect(cleanValue(wie, ["fay", "fay", 3])).toEqual(["fay"]);
   });
 });
 
 describe("filters", () => {
   const rows = [
     row("Te laat", { [datum.id]: { start: "2026-11-20" }, [status.id]: opt("Niet gestart") }),
-    row("Vandaag", { [datum.id]: { start: "2026-11-26T14:00" }, [status.id]: opt("In progress"), [wie.id]: ["liv"] }),
+    row("Vandaag", { [datum.id]: { start: "2026-11-26T14:00" }, [status.id]: opt("In progress"), [wie.id]: ["fay"] }),
     row("Volgende week", { [datum.id]: { start: "2026-12-01" }, [status.id]: opt("Completed") }),
     row("Zonder datum", {}),
   ];

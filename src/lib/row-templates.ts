@@ -5,7 +5,7 @@ import { isComputed, newId, type DbSchema } from "./db-model";
 import { maakBon } from "./herstel";
 
 /**
- * Sjablonen voor nieuwe rijen (zoals de templates van een Notion-database): een rij met zijn velden en de tekst op
+ * Sjablonen voor nieuwe rijen: een rij met zijn velden en de tekst op
  * zijn pagina bewaren, en er later met één klik een nieuwe rij van maken. Bewaard in het schema van de database, dus
  * met dezelfde rechten als velden en weergaven aanpassen.
  */

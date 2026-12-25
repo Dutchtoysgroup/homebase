@@ -14,7 +14,7 @@ const schema: DbSchema = {
   views: [],
   board: { groupBy: "groep" },
 } as unknown as DbSchema;
-const personen = [{ id: "u1", name: "Sanne de Vries" }, { id: "u2", name: "Nikki Jansen" }];
+const personen = [{ id: "u1", name: "Sanne de Vries" }, { id: "u2", name: "Nikita Jansen" }];
 const view = (extra: Partial<View> = {}): View => ({ id: "v", name: "Hoofdtabel", type: "table", filters: [], sorts: [], ...extra }) as View;
 const ctx = { today: "2026-12-22", me: "u1", people: [] } as never;
 const lees = (tekst: string, ro = new Set<string>()) => {
@@ -27,14 +27,14 @@ const ids = (rijen: Row[]) => rijen.map((r) => r.id);
 
 describe("een getypte regel op een bord", () => {
   it("vult de deadline en de persoon", () => {
-    expect(lees("Banner checken morgen @Nikki")).toEqual({ titel: "Banner checken", props: { dag: { start: "2026-12-23" }, wie: ["u2"] } });
+    expect(lees("Banner checken morgen @Nikita")).toEqual({ titel: "Banner checken", props: { dag: { start: "2026-12-23" }, wie: ["u2"] } });
   });
   it("laat een gewone naam met rust", () => {
     expect(lees("Folder nieuwe serie !hoog")).toEqual({ titel: "Folder nieuwe serie !hoog", props: {} });
     expect(lees("Vraag @Onbekend")).toEqual({ titel: "Vraag @Onbekend", props: {} });
   });
   it("laat het woord staan als de kolom op slot is", () => {
-    expect(lees("Banner morgen @Nikki", new Set(["dag", "wie"]))).toEqual({ titel: "Banner morgen @Nikki", props: {} });
+    expect(lees("Banner morgen @Nikita", new Set(["dag", "wie"]))).toEqual({ titel: "Banner morgen @Nikita", props: {} });
   });
 });
 
@@ -42,7 +42,7 @@ describe("een getypt subitem", () => {
   it("vult de kolommen van de subitems, niet die van de items", () => {
     const metSub = { ...schema, properties: [...schema.properties.map((p) => (p.level ? p : { ...p, level: "item" as const })), { id: "subdag", name: "Deadline", type: "date" as const, level: "subitem" as const }] };
     const kolommen = invoerKolommen(metSub, new Set(), true);
-    const regel = parseLine("Foto's maken morgen @Nikki", { vandaag: "2026-12-22" }, bordOpties(kolommen, personen));
+    const regel = parseLine("Foto's maken morgen @Nikita", { vandaag: "2026-12-22" }, bordOpties(kolommen, personen));
     expect(regel.titel).toBe("Foto's maken");
     expect(waardenUit(regel, kolommen)).toEqual({ subdag: { start: "2026-12-23" }, subwie: ["u2"] });
     expect(invoerKolommen(metSub).dag?.id).toBe("dag");

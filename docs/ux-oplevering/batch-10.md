@@ -9,7 +9,7 @@ Stand: 23 december 2026, versie 1.76.0. Hiermee is de visie ([ux-visie.md](../ux
   één item of alles wat je koos, met één keer ongedaan maken. Collega's zijn ook te vinden.
 - **Borden.** De toetsen N (nieuw item) en J (het bord in). In een cel begin je gewoon te typen: status, persoon en
   datum openen dan met wat je typte. De pijltjes lopen door subitems en geplaatste items. Bij een nieuw item in de
-  tabel worden "morgen" en "@Nikki" chips.
+  tabel worden "morgen" en "@Nikita" chips.
 - **Geschiedenis van dit bord**, met terugzetten. Wijzigde een collega hetzelfde na jou, dan zegt Homebase wie en
   wanneer, en blijft diens werk staan.
 - **Terug te draaien in plaats van "weet je het zeker?"**: updates, groepen, sjablonen, automatiseringen, uren en

@@ -16,12 +16,12 @@ const mk = async (name: string): Promise<CurrentUser> => {
   const u = await upsertUserFromLogin({ entraOid: null, email: `afw-${name}-${stamp}@test.local`, name: `${name} ${stamp}` });
   return { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
 };
-let lead: CurrentUser, ann: CurrentUser, sven: CurrentUser, buiten: CurrentUser, bord: string;
+let lead: CurrentUser, ann: CurrentUser, stef: CurrentUser, buiten: CurrentUser, bord: string;
 
 beforeAll(async () => {
-  [lead, ann, sven, buiten] = await Promise.all(["Lead", "Ann", "Sven", "Buiten"].map(mk));
+  [lead, ann, stef, buiten] = await Promise.all(["Lead", "Ann", "Stef", "Buiten"].map(mk));
   const space = (await createSharedSpace(lead, `Afwezig ${stamp}`)).id;
-  for (const u of [ann, sven]) await setSharedSpaceMember(lead, space, u.id, "edit");
+  for (const u of [ann, stef]) await setSharedSpaceMember(lead, space, u.id, "edit");
   await setTeamDeadlineMail(lead, space, { on: true });
   bord = (await createDatabase(lead, { spaceId: space }, { title: `Campagnes ${stamp}`, template: "bord" })).id;
   const schema = (await getDatabase(lead, bord)).schema;
@@ -49,7 +49,7 @@ describe("afwezig", () => {
     expect(await getAway(ann)).toEqual({ awayUntil: null, standIn: null });
     await expect(setAway(ann, { standInId: ann.id })).rejects.toThrow(/jezelf/);
     await expect(setAway(ann, { awayUntil: "morgen" })).rejects.toThrow(/datum/);
-    expect(await setAway(ann, { awayUntil: "2099-01-10", standInId: sven.id })).toEqual({ awayUntil: "2099-01-10", standIn: { id: sven.id, name: sven.name } });
+    expect(await setAway(ann, { awayUntil: "2099-01-10", standInId: stef.id })).toEqual({ awayUntil: "2099-01-10", standIn: { id: stef.id, name: stef.name } });
     // Een dag in het verleden telt niet als afwezig.
     expect((await setAway(ann, { awayUntil: "2020-01-01" })).awayUntil).toBeNull();
   });
@@ -58,26 +58,26 @@ describe("afwezig", () => {
     await setAway(ann, { awayUntil: "2099-01-10" });
     const people = (await getDatabase(lead, bord)).people;
     expect(people.find((p) => p.id === ann.id)?.awayUntil).toBe("2099-01-10");
-    expect(people.find((p) => p.id === sven.id)?.awayUntil).toBeNull();
+    expect(people.find((p) => p.id === stef.id)?.awayUntil).toBeNull();
   });
 
   it("de vervanger krijgt de deadlinemail over items die die mag zien", async () => {
-    await setAway(ann, { awayUntil: "2099-01-10", standInId: sven.id });
+    await setAway(ann, { awayUntil: "2099-01-10", standInId: stef.id });
     const sent: { to: string; subject: string; text: string }[] = [];
     const send = async (to: string, m: { subject: string; text: string }) => void sent.push({ to, ...m });
     await runReminders(new Date("2026-11-30T08:00:00Z"), { send });
-    const toSven = sent.filter((m) => m.to === sven.email);
-    expect(toSven).toHaveLength(1);
-    expect(toSven[0].subject).toBe(`Deadlines van Ann`);
-    expect(toSven[0].text).toContain(`Banner ${stamp}`);
-    expect(toSven[0].text).toContain(`Vandaag ${stamp}`);
-    expect(toSven[0].text).not.toContain(`Verborgen ${stamp}`);
+    const toStef = sent.filter((m) => m.to === stef.email);
+    expect(toStef).toHaveLength(1);
+    expect(toStef[0].subject).toBe(`Deadlines van Ann`);
+    expect(toStef[0].text).toContain(`Banner ${stamp}`);
+    expect(toStef[0].text).toContain(`Vandaag ${stamp}`);
+    expect(toStef[0].text).not.toContain(`Verborgen ${stamp}`);
     expect(sent.find((m) => m.to === ann.email)?.text).toContain(`Verborgen ${stamp}`);
-    expect(toSven[0].text).toContain("vervanger");
+    expect(toStef[0].text).toContain("vervanger");
     // Eén keer per dag.
     sent.length = 0;
     await runReminders(new Date("2026-11-30T09:00:00Z"), { send });
-    expect(sent.filter((m) => m.to === sven.email)).toHaveLength(0);
+    expect(sent.filter((m) => m.to === stef.email)).toHaveLength(0);
 
     // Een vervanger zonder toegang tot het bord krijgt niets.
     await setAway(ann, { standInId: buiten.id });
@@ -87,9 +87,9 @@ describe("afwezig", () => {
   });
 
   it("API: set_away, get_away en list_colleagues", async () => {
-    expect(await runTool(ann, "set_away", { awayUntil: "2099-02-01", standInId: sven.id })).toMatchObject({ awayUntil: "2099-02-01" });
-    expect(await runTool(ann, "get_away", {})).toMatchObject({ standIn: { id: sven.id } });
-    const list = (await runTool(sven, "list_colleagues", {})) as { id: string; awayUntil: string | null }[];
+    expect(await runTool(ann, "set_away", { awayUntil: "2099-02-01", standInId: stef.id })).toMatchObject({ awayUntil: "2099-02-01" });
+    expect(await runTool(ann, "get_away", {})).toMatchObject({ standIn: { id: stef.id } });
+    const list = (await runTool(stef, "list_colleagues", {})) as { id: string; awayUntil: string | null }[];
     expect(list.find((c) => c.id === ann.id)?.awayUntil).toBe("2099-02-01");
     expect(await runTool(ann, "set_away", { awayUntil: null })).toMatchObject({ awayUntil: null });
   });

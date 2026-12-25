@@ -19,7 +19,7 @@ import { oudeRouteOpen, sessieTelt } from "@/lib/oude-login";
 export const devLoginEnabled =
   process.env.AUTH_DEV_LOGIN === "true" && !process.env.WEBSITE_SITE_NAME && process.env.NODE_ENV !== "production";
 export const entraEnabled = Boolean(process.env.AUTH_MICROSOFT_ENTRA_ID_ID && process.env.AUTH_MICROSOFT_ENTRA_ID_ISSUER);
-/** Aanmelden via admin.dashboard-exit.com met het Marketing-account (zie src/lib/sso.ts). */
+/** Aanmelden via het platformdashboard (ADMIN_SSO_URL) (zie src/lib/sso.ts). */
 export const ssoEnabled = ssoConfig() !== null;
 
 const adminEmails = (process.env.ADMIN_EMAILS ?? "")
@@ -47,8 +47,8 @@ function entraIdentity(profile: Record<string, unknown> | undefined) {
 }
 
 const providers: NextAuthConfig["providers"] = [];
-// Inloggen met Microsoft (overstap december 2026, zie docs/entra-login.md). "Toewijzing vereist" staat aan in Entra:
-// wie hier binnenkomt zit in de groep Homebase-Access, dus de app controleert de groep niet zelf. Beheerder word je
+// Inloggen met Microsoft (overstap december 2026, zie docs/azure-setup.md). "Toewijzing vereist" staat aan in Entra:
+// wie hier binnenkomt zit in de toegewezen groep, dus de app controleert de groep niet zelf. Beheerder word je
 // alleen via ADMIN_EMAILS; een nieuw account is een gewone gebruiker.
 if (entraEnabled) {
   providers.push(
@@ -63,7 +63,7 @@ if (ssoEnabled) {
   providers.push(
     Credentials({
       id: "sso",
-      name: "Marketing-account",
+      name: "Platformaccount",
       credentials: { ticket: { label: "Ticket" } },
       // Draait in het verzoek van /auth/callback: de state-cookie van deze browser is hier te lezen.
       async authorize(credentials) {

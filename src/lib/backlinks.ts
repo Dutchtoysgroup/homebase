@@ -9,7 +9,7 @@ import { OPEN_VERWIJZINGEN } from "./verwijzen-model";
 import { zinMet } from "./yjs-text";
 
 /**
- * Verwijzingen naar een pagina (zoals de backlinks van Notion): pagina's met een @-verwijzing of link naar deze
+ * Verwijzingen naar een pagina: pagina's met een @-verwijzing of link naar deze
  * pagina in hun tekst, en rijen die er via een relatieveld naar wijzen. Alleen wat jij zelf kunt openen.
  *
  * Gebruikt de geindexeerde tabel `page_links` (bijgehouden via triggers uit migraties 0051 en 0052) in plaats van een

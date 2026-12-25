@@ -4,7 +4,7 @@ Stand: 19 december 2026 (tweede controleronde verwerkt).
 
 ## Doel
 
-Homebase vervangt Monday.com voor de teams en stagiairs van EXIT Toys. De noordster is: **"Homebase denkt een stap
+Homebase is een werkplek voor teams. De noordster is: **"Homebase denkt een stap
 vooruit: nooit zoeken, nooit onthouden, nooit twijfelen wat nu."** De principes daaronder:
 
 1. Vastleggen kost nul moeite.
@@ -22,7 +22,7 @@ een andere app na te bouwen, maar om de kandidaten voor de vlaggenschepen van Ho
 ## Aanpak
 
 - **Apps.** Per vraagstuk vijf tot zeven apps: Monday.com (altijd, als referentie voor overstappers), Linear,
-  Notion, Todoist, TickTick, Things 3, Superhuman, Raycast, Arc, Slack, GitHub, Airtable, Smartsheet, Obsidian,
+  Todoist, TickTick, Things 3, Superhuman, Raycast, Arc, Slack, GitHub, Airtable, Smartsheet, Obsidian,
   Roam Research, Craft, Coda (inmiddels Superhuman Docs), Apple Notes, Google Drive, Microsoft Loop/OneNote,
   Sunsama, Akiflow en Gmail, plus de grenzen van een PWA op iOS.
 - **Alleen zoekresultaten.** Directe paginatoegang (pagina's openen en volledig lezen) was in deze omgeving
@@ -92,13 +92,13 @@ een andere app na te bouwen, maar om de kandidaten voor de vlaggenschepen van Ho
 11. **Stil verbergen breekt vertrouwen.** Monday's grens van 1000 items in Mijn werk en verdwijnende items maken
     gebruikers achterdochtig. Opruimen mag, maar altijd met een teller en een "toon"-link.
 12. **Lidmaatschap bepaalt de zijbalk, en wie in één team zit, krijgt geen extra niveau.** De wisseldropdown voor
-    werkruimtes in Monday levert al jaren klachten op; Linear en Notion tonen standaard alleen je eigen teams.
+    werkruimtes in Monday levert al jaren klachten op; Linear toont standaard alleen je eigen teams.
 
 ---
 
 ## 1. Vastleggen zonder moeite (snelle invoer met natuurlijke taal)
 
-**Het vraagstuk.** Hoe haal je uit één regel ("Sven bellen vrijdag #Campagneplanning @Nikki") de datum, het bord
+**Het vraagstuk.** Hoe haal je uit één regel ("Stef bellen vrijdag #Campagneplanning @Nikita") de datum, het bord
 en de persoon? Hoe laat je zien wat herkend is en hoe draai je dat terug? Hoe neemt de invoer de context van de
 huidige plek over, en hoe ga je om met Nederlandse datumwoorden en met wat misgaat?
 
@@ -141,8 +141,8 @@ Let op: `#` betekent in Notities nu "label", terwijl het vraagstuk `#` als "bord
 ### Betere oplossing voor Homebase
 
 **1. Eén invoerregel met chips en een zichtbare "zo begrijp ik het"-regel.** Herkende stukken (datum, bord en groep,
-persoon, prioriteit) worden tijdens het typen een gekleurde chip. Daaronder staat één rustige zin: "Sven bellen ·
-vr 20 dec · Campagneplanning › Deze week · Nikki". Klik op een chip, of Backspace direct erna, maakt hem weer
+persoon, prioriteit) worden tijdens het typen een gekleurde chip. Daaronder staat één rustige zin: "Stef bellen ·
+vr 20 dec · Campagneplanning › Deze week · Nikita". Klik op een chip, of Backspace direct erna, maakt hem weer
 gewone tekst, alleen voor dit item. Na Enter: "Toegevoegd aan … · Ongedaan maken · Openen" (Ctrl+Z werkt ook).
 Eén parser voor Notities, Mijn werk en borden: `parseQuickAdd` uitbreiden in plaats van opnieuw bouwen.
 Het eigen van Homebase: de bestemming staat vóór Enter in gewone taal in beeld, iets wat Todoist en TickTick niet
@@ -174,7 +174,7 @@ datum van het vorige item tenzij die uit de context kwamen.
   "eind van de week", 20 dec, 20-12 als dag-maand). Korte en dubbelzinnige woorden (do, ma, za, "mei" midden in een
   zin) alleen met "op" of aan het eind. chrono-node heeft een nl-locale, maar welke woorden die dekt, is niet
   getest.
-- Een persoon zonder toegang tot het bord krijgt een oranje chip "Nikki toegang geven?" in plaats van een fout.
+- Een persoon zonder toegang tot het bord krijgt een oranje chip "Nikita toegang geven?" in plaats van een fout.
 - Principe: 6 en 1.
 - Risico: Monday heeft geen tekens om te leren, en `#` dat in Notities iets anders betekent dan op een bord kan
   verwarren. Houd het bij twee of drie tekens, toon ze als hint in de lege invoer, en laat alles ook zonder tekens
@@ -362,7 +362,6 @@ iemand de sneltoetsen?
 | Linear Inbox | Volledig met het toetsenbord: H = snoozen, U = (on)gelezen [8]. Gesnoozede meldingen kun je zichtbaar maken via de weergave-instellingen [8]. Snooze vervalt bij nieuwe activiteit: je krijgt dan een melding voor die activiteit [9]. Standaard opent het tabblad Priority. Volgens een API-beschrijving één melding per groep gerelateerde activiteit [11]. | Afhandelen is verwijderen: Backspace verwijdert de geselecteerde melding, Shift+Backspace alle gelezen meldingen. Gecorrigeerd na de tweede controle: dat staat niet alleen op een spiegel van de docs [10], maar ook in Linear's eigen docs [8]. Hoe je een verwijderde melding terughaalt, is niet gedocumenteerd (de hersteldocs gaan alleen over issues). Dat "klaar is niet weg" ook bij Linear geldt, is dus niet aangetoond. Direct antwoorden is alleen gedocumenteerd voor project-updates. Uitschrijven kan pas na het openen van het issue. Geen uitgewerkte manier om sneltoetsen te leren. |
 | GitHub-meldingen | Twee eindtoestanden: Done (terug te vinden met `is:done`) en Save [12]. Groeperen per repository of datum, bulk-afhandelen met vinkjes, filteren met zoektermen [12]. | Save heeft geen moment van terugkomen; dat het daardoor een plek om te vergeten wordt, is een redenering, geen gedocumenteerde klacht. Snooze niet gevonden (niet bevestigd dat het ontbreekt). Sneltoetsen moeilijk te ontdekken. |
 | Monday (bel en Update Feed) | Tabbladen in de bel, waaronder alleen vermeldingen; filteren op persoon [13]. Per bord "alleen bij vermelding of toewijzing". Bekende bediening via het menu met drie puntjes. | Twee plekken (bel en Inbox) die overlappen; gebruikers vragen om één centrum [14]. Monday's eigen uitleg beschrijft nog steeds twee aparte systemen: de Update Feed (Inbox) voor alle updates van gevolgde borden en de bel voor vermeldingen en toewijzingen [21]. Niet alles van één item in één keer afhandelen [15]. Een melding blijft ongelezen nadat je de update al gelezen of beantwoord hebt [16]. Een weggeklikte melding blijft bij collega's staan [17]. Standaard alles aan ("bombarded") [18]. Deze draden zijn deels jaren oud; behalve voor de twee plekken is niet bevestigd of het huidige meldingencentrum dit nog zo doet. |
-| Notion Inbox | Sinds juli 2024 opmerkingen en vermeldingen als draad bij elkaar, beantwoorden vanuit de inbox, "Archive read" en "Archive all" [19]. Per pagina instellen wat je krijgt. "Prioritize with AI" markeert wat aandacht nodig heeft [20]. | Geen sneltoetsen of snooze gevonden in de inbox van de werkruimte (afgeleid uit wat de docs niet noemen, niet bevestigd). Voor bulk en prioriteit leunt Notion op AI, minder goed te volgen. |
 
 ### Patronen
 
@@ -372,7 +371,7 @@ iemand de sneltoetsen?
   controle: niet alleen Superhuman ("als niemand antwoordt") maar ook Linear doet dit: een snooze vervalt bij nieuwe
   activiteit [9]. Bij allebei is de voorwaarde de standaard: Superhuman zet een herinnering standaard op "if no
   reply" [2]. Die voorwaarde van Linear past beter bij items op borden dan de mailvoorwaarde van Superhuman.
-- **De eenheid is het onderwerp, niet de gebeurtenis** (Linear, Notion, GitHub). Monday groepeert niet.
+- **De eenheid is het onderwerp, niet de gebeurtenis** (Linear, GitHub). Monday groepeert niet.
 - **De melding volgt de toestand van het werk.** Bij Monday blijft een gelezen update in de bel ongelezen staan.
 - **Rust is de standaard** (Linear Priority, Superhuman hoogstens zeven blokken); Monday zet alles aan.
 - **Antwoorden waar je leest**, en een concept wordt nooit vanzelf verstuurd.
@@ -455,8 +454,8 @@ Vanaf de regel zelf kun je volgen beperken (M: "alleen als ik genoemd word").
 16. https://community.monday.com/t/automatically-mark-notifications-as-read-when-you-have-read-an-update-or-marked-is-as-read-in-the-inbox-or-replied-to-it-in-the-update/36137
 17. https://community.monday.com/t/awful-waste-of-time-everyday-if-i-delete-a-bell-notification-as-worked-it-does-not-disappear-from-my-colleagues-view-who-are-in-my-team/31871
 18. https://community.monday.com/ask-the-com/post/are-too-many-notifications-making-monday-com-less-helpful-OkBBE1eer9KK3Eo
-19. https://www.notion.com/help/updates-and-notifications
-20. https://matthiasfrank.de/en/notion-updates/notion-inbox-prioritize-with-ai/
+19. (vervallen)
+20. (vervallen)
 21. https://support.monday.com/hc/en-us/articles/360001292545
 
 ---
@@ -464,7 +463,7 @@ Vanaf de regel zelf kun je volgen beperken (M: "alleen als ik genoemd word").
 ## 4. Command bar die acties uitvoert (Ctrl+K)
 
 **Het vraagstuk.** Acties naast navigatie, acties op de huidige selectie of het huidige bord, ranking en recentheid,
-sneltoets-hints in de resultaten, invoer met argumenten ("toewijzen aan Nikki"), en wat misgaat (overvol of
+sneltoets-hints in de resultaten, invoer met argumenten ("toewijzen aan Nikita"), en wat misgaat (overvol of
 onvindbaar).
 
 Let op: in de eerste feitencontrole kon bij dit hoofdstuk alleen de Raycast-claim over het actiepaneel worden
@@ -476,14 +475,13 @@ ook toen niet worden bevestigd.
 | Raycast | Elk resultaat heeft een actiepaneel: Enter voert de eerste actie uit, Cmd+Enter (Ctrl+Enter op Windows) de tweede, Option+Enter de derde [1]. In formulieren is het anders: daar is Cmd+Enter de hoofdactie. Ranking op hoe vaak en hoe recent [2]; aliassen en eigen sneltoetsen per commando; een alias plus spatie zet de focus meteen in het eerste argumentveld [4]. Commando's met argumenten tonen invulvelden in de zoekbalk zelf, maximaal 3 (tekst, wachtwoord of keuzelijst), en je wisselt ertussen met de pijltjes links en rechts [2][3][20]. | De gebruiker moet zelf ruis opruimen (gevoeligheid, commando uitzetten, ranking resetten) [2]. Eigen sneltoetsen voor de eerste en tweede actie worden niet in het paneel getoond, dus niet elke toets is zichtbaar. Fuzzy zoeken (sinds 2022) gaf ruis: in v2.14 (november 2026, beta) vindt Raycast apps niet meer via losse letters in hun bundle-ID of pad ("clau" vond AirPort Utility) [19][21]. Veel instelwerk voor een team van stagiairs. |
 | Linear | Cmd/Ctrl+K werkt op wat geselecteerd of gemarkeerd is (aanwijzen met de muis of navigeren met het toetsenbord); klik je op bijvoorbeeld "toewijzen", dan opent hetzelfde menu bij dat element, doorzoekbaar en met het toetsenbord te bedienen [5][6]. Bijna elke wijziging aan issues, meldingen, cycles of projecten is terug te draaien, ook bulkacties (honderden issues, alle meldingen), met Cmd/Ctrl+Z of "Undo" in het menu [7]. Bevestigingsvragen zijn daardoor zeldzaam, maar niet afwezig: bij een paar acties vraagt Linear het wel (bijvoorbeeld een PR mergen waar je niet verantwoordelijk voor bent). | Of commando's op recent gebruik ranken, is niet bevestigd. Sneltoetsen in de menuregels staan alleen bij derden [8]. Het verschil tussen markeren en selecteren is subtiel; voor wie van Monday komt, is het doel van een actie onzichtbaar als niets geselecteerd is. |
 | Superhuman | Cmd/Ctrl+K voert elke actie uit en toont rechts de sneltoets; de volledige lijst staat onder Cmd+K > Shortcuts [9]. Na een muisactie een duwtje met de sneltoets voor de volgende keer [22]; hoe vaak, en of je het kunt uitzetten, staat er niet bij. Hun eigen blog: filteren moet typfouten vergeven, en elk commando een eigen icoon [10]. | De leercurve is in G2-reviews de meest genoemde klacht [11]. Leunt op onboarding van 30 minuten. Op mobiel zit het menu achter een gebaar dat je moet kennen (tikken met twee vingers) [9]. |
-| Notion | Cmd/Ctrl+P zoekt overal; Cmd/Ctrl+K ook, zolang je niet in een blok staat (daar is het "link invoegen") [12][13]. Link van een resultaat kopiëren zonder het te openen. | Vooral zoeken, geen palet van acties; acties zitten verspreid over het /-menu, het ...-menu en rechtsklikken. Dezelfde toets doet per plek iets anders. |
 | Arc | Eén balk voor alles: nieuw tabblad, naar open tabblad springen, Spaces, mappen, notities [14]. | Bekende sneltoetsen (Cmd+T, Cmd+L) kregen een nieuwe betekenis; botsingen met webapps. Release notes noemen telkens verbeteringen aan de ranking [15], wat op een terugkerend probleem wijst. Geen zichtbare lijst van wat de balk kan. |
 | Monday | Ctrl/Cmd+B springt naar een bord, dashboard of doc [16]; "Search Everything" zoekt in het hele account. | Alleen navigatie, geen acties (niet bevestigd dat dit nog zo is). Quick Search zoekt alleen op namen van borden, dashboards en workdocs, niet op items [16]. Gecorrigeerd na de tweede controle: het zoekt dus niet alleen op bordnamen. Wel opent Ctrl+B Quick Search niet als je een Monday-doc open hebt, omdat de toets daar vet maakt (één forummelding, niet officieel bevestigd) [23]. Search Everything heeft geen sneltoets [17]. Klachten over zoekresultaten die niet kloppen [18][24]: volgens Monday vindt de zoekfunctie alleen hele woorden en eenvoudige meervouden, en Search Everything doorzoekt de inhoud van Monday-docs niet. Overstappers kennen zoeken met de muis, niet acties met het toetsenbord. |
 
 ### Patronen
 
 - **Context bepaalt wat je ziet**: eerst acties op de selectie (Linear, Raycast), daarna navigatie. Zoekpaletten
-  (Notion, Monday) laten acties over aan andere menu's.
+  (Monday) laten acties over aan andere menu's.
 - **Eén mechanisme voor muis en toetsenbord** (Linear, Raycast): wie klikt, leert vanzelf de toetsenbordroute.
 - **Het palet leert de sneltoetsen**, door de toets naast elke regel te zetten. Raycast laat zien dat dit pas werkt
   als echt elke toets getoond wordt.
@@ -491,7 +489,7 @@ ook toen niet worden bevestigd.
 - **Overvol is het grootste risico.** Een palet vervangt zichtbare knoppen niet, het versnelt ze.
 - **Ongedaan maken in plaats van bevestigen**, ook bij bulkacties uit het palet.
 - **Argumenten in de balk zelf** maken een actie met parameters tot één beweging.
-- **Botsingen met sneltoetsen** komen overal terug (Notion Cmd+K, Arc Cmd+T, Monday Ctrl+B in docs).
+- **Botsingen met sneltoetsen** komen overal terug (Arc Cmd+T, Monday Ctrl+B in docs).
 
 ### Betere oplossing voor Homebase
 
@@ -501,16 +499,16 @@ subitem, naar Mijn werk), dan zoekresultaten (items, pagina's, notities), dan al
 contextacties en je 5 recente plekken. Exacte commando-treffers boven items met dezelfde naam.
 - Principe: 2 en 3.
 - Risico: overstappers verwachten dat Ctrl+K zoeken is. Zoekresultaten verschijnen na de eerste letter. Ctrl+B als
-  extra toets botst met vet in de editor; hooguit buiten een tekstblok, zoals Notion (niet getest).
+  extra toets botst met vet in de editor; hooguit buiten een tekstblok (niet getest).
 
 **2. Typen met argumenten als chips, in gewoon Nederlands.** "toewijzen nik" maakt na Tab of Enter een chip
-"Nikki"; doortypen met "deadline vrijdag" of "status klaar". Elk argument is een chip die Backspace weghaalt. Homebase
+"Nikita"; doortypen met "deadline vrijdag" of "status klaar". Elk argument is een chip die Backspace weghaalt. Homebase
 herkent de kolommen van het huidige bord bij naam (ook geïmporteerde Monday-namen als "Eigenaar") plus synoniemen.
 Collega's op volgorde van recent toegewezen en team. Dezelfde parser als in hoofdstuk 1, dus ook vastleggen vanuit
 het palet ("to-do bel leverancier morgen"). Geen vaste grens van drie argumenten.
 - Principe: 1 en 5.
 - Risico: als "vrijdag" of "nik" verkeerd wordt begrepen, voelt het onbetrouwbaar. De chip toont vóór Enter wat er
-  gebeurt ("Nikki de Vries", "vr 22 dec"); de muisroute in de kolommen blijft ongewijzigd.
+  gebeurt ("Nikita de Vries", "vr 22 dec"); de muisroute in de kolommen blijft ongewijzigd.
 
 **3. Sneltoets-hints die leren, maar rustig.** Rechts in elke regel de toets, als die er is, en elke toets wordt
 getoond (geen uitzonderingen zoals bij Raycast). Na een muisactie met een sneltoets hooguit één keer per dag een
@@ -561,8 +559,8 @@ zichtbare zoekknop, geen verborgen gebaar.
 9. https://help.superhuman.com/article/478-superhuman-command
 10. https://blog.superhuman.com/how-to-build-a-remarkable-command-palette/
 11. https://www.g2.com/products/superhuman/reviews
-12. https://www.notion.com/help/search
-13. https://www.notion.com/help/keyboard-shortcuts
+12. (vervallen)
+13. (vervallen)
 14. https://www.howtogeek.com/888738/ways-arc-transforms-your-web-browser-experience/
 15. https://start.arc.net/release-notes
 16. https://support.monday.com/hc/en-us/articles/115005836005-The-Quick-Search
@@ -597,7 +595,6 @@ die deels jaren oud zijn.
 | Monday.com | De vorm die collega's kennen: groepen, kolommen, bewerken in de cel. Batch Actions: aanvinken (Shift+klik voor een bereik) en in één werkbalk bewerken, verplaatsen, archiveren, dupliceren, exporteren naar Excel en definitief verwijderen; de balk toont hoeveel items geselecteerd zijn [1]. Basis-toetsenbord: pijltjes, Tab/Shift+Tab en Enter om een cel te bewerken [23]; Shift+? voor alle sneltoetsen staat alleen op lijsten van derden. Na verwijderen, archiveren of verplaatsen staat één minuut een Ongedaan maken-knop bovenin. Daarnaast heeft het activiteitenlog een undo-knop voor acties van de laatste 7 dagen, ook voor kolomwaarden en Batch Actions [2]; met de juiste rechten draai je zo ook acties van anderen terug. Een nieuw item in een gefilterde weergave krijgt de filterwaarde ("Bring it back"), zodat het zichtbaar blijft [24]. | Een ingevoerde celwaarde gaat niet terug met Ctrl+Z [3][4], en de Ongedaan maken-knop bovenin verschijnt niet bij kolomwaarden of updates [2]; alleen de undo in het activiteitenlog werkt dan. Dat Ctrl+Z wel werkt, staat alleen in tutorials van derden. Een gebruiker paste één veld aan terwijl ongemerkt meerdere items geselecteerd waren: overal dezelfde waarde [5]; de gemeenschap vroeg in aparte draden om een waarschuwing [25]. Het overnemen van filterwaarden werkt alleen bij ondersteunde kolommen en voorwaarden ("is", en "and" bij geavanceerde filters) en alleen voor de eerste toepasbare waarde. Anders verdwijnt het item alsnog, met een banner "Bring it back" [24]; gebruikers vragen om uitbreiding [26]. Gecorrigeerd na de tweede controle: eerder stond hier dat nieuwe items de filterwaarden nooit overnemen [6]; dat klopt niet meer. Pijltjes stoppen bij dropdowns, subitems niet bereikbaar, nieuw item niet zonder muis [7] (forumberichten; volgens één gebruiker maakt Shift+Enter op een rij wel een nieuw item of subitem, niet officieel, en er loopt een verzoek om een sneltoets [27]). Traagheid bij borden met tientallen items [8]; Monday's eigen advies over borden met veel items en kolommen [9]. Bulk mogelijk begrensd op 500 items [22] (niet bevestigd). |
 | Linear | Lijsten volledig met het toetsenbord: J/K, Space voor een voorbeeld zonder de lijst te verlaten [11], X om te selecteren, Shift+klik, Cmd/Ctrl+A, daarna velden zetten zoals bij één issue [10]. "Undo actions", met het voorbeeld van 25 issues die per ongeluk aan jezelf zijn toegewezen [12]: bijna elke wijziging aan issues, meldingen, cycles of projecten gaat terug met Cmd/Ctrl+Z of het commandomenu, een bulkactie in één stap, en undo brengt je terug naar de pagina met de issues weer geselecteerd [12]. | Geen standaard-toegewezen persoon voor nieuwe issues; omweg via een sjabloon (ook als standaard voor een team), triage-regels of de persoonlijke instelling "issues die ik maak aan mij toewijzen" [13]. Over een termijn of de diepte van undo (ook na herladen of op een ander apparaat) is niets gevonden. Lijstgericht, geen celnavigatie of doorvullen zoals in een raster. Sneltoetsen moet je kennen. |
 | Airtable | Echt spreadsheetgedrag: Shift+pijl voor een bereik, Enter of F2 om te bewerken, kopiëren en plakken over bereiken, doorvullen [14][15]. Undo per tabblad en tabel, plus geschiedenis per record en snapshots [16]. | Undo is lokaal: per browsertabblad, base en tabel, voor je laatste 200 eigen wijzigingen, zonder tijdslimiet. Wijzigingen van collega's, automatiseringen, syncs en de API vallen erbuiten [16]. Dat de eigen docs elkaar tegenspreken over de grens, is niet bevestigd. Bulkwijzigingen van dagen geleden terugdraaien is een terugkerende forumvraag [17][28][29]. |
-| Notion databases | Cmd/Ctrl+D vult naar beneden en Cmd/Ctrl+R naar rechts (als meerdere cellen geselecteerd zijn), Cmd/Ctrl+/ bewerkt meerdere rijen [18]; eind oktober 2025 kwamen spreadsheet-sneltoetsen voor naar de rand springen en selecteren [19] (alleen een bron van derden; een release-notitie van Notion zelf is niet gevonden). Een nieuwe rij in een gefilterde weergave neemt de filterwaarden over [6]; Notion bevestigt dat zelf: bij een AND-filter krijgt een nieuwe rij alle multi-select-tags mee, waar dat eerder er maar één was [30]. | Dezelfde toets doet per context iets anders (Cmd+D dupliceert buiten een tabel). Bij tegenstrijdige filters opent "+ Nieuw" volgens een release-notitie de voorbeeldweergave [31] (bron onzeker); het probleem met filters met meerdere waarden is dus deels opgelost. |
 | Smartsheet | Vertrouwde Excel-vorm en -toetsen (Ctrl+D, Ctrl+Z, Ctrl+Y) [20]. | Undo verdwijnt zodra het sheet opslaat [32], en werk ging verloren bij herladen of sluiten zonder opslaan [33]; automatisch opslaan is wel in te stellen bij de persoonlijke instellingen. Dat expliciet opslaan de grootste klacht is [21], is niet bevestigd. Sneltoetsen werken volgens de eigen help niet in Firefox of Safari [20]; volgens één samenvatting gold die waarschuwing in een oudere versie alleen de sneltoetsen voor datuminvoer. |
 
 ### Patronen
@@ -606,10 +603,10 @@ die deels jaren oud zijn.
   te draaien, ook vanaf een ander apparaat".
 - **Als undo ontbreekt, vragen mensen om bevestigingen.** Dat is een symptoom.
 - **Een onzichtbare selectie is gevaarlijk.**
-- **Toetsenbordnavigatie is óf half (Monday) óf goed in één stijl**: Linear rijgericht, Airtable/Notion/Smartsheet
+- **Toetsenbordnavigatie is óf half (Monday) óf goed in één stijl**: Linear rijgericht, Airtable/Smartsheet
   celgericht. Een Monday-bord heeft beide nodig.
 - **Nieuwe items in een gefilterde weergave**: filterwaarden overnemen is een kleine ingreep met grote winst.
-  Gecorrigeerd na de tweede controle: Monday en Notion doen het inmiddels allebei, Monday alleen bij eenvoudige
+  Gecorrigeerd na de tweede controle: Monday doet het inmiddels, alleen bij eenvoudige
   filters ("is") en voor de eerste waarde, met daarna een banner "Bring it back". De valkuil blijft filters met
   meerdere of tegenstrijdige waarden.
 - **Snelheid is bij Monday een structurele klacht.** Expliciet opslaan kost vertrouwen: bij Smartsheet verdwijnt undo
@@ -694,8 +691,8 @@ laadt. Nergens een Opslaan-knop. Wijzigingen van collega's komen live binnen zon
 15. https://support.airtable.com/docs/an-overview-of-airtable-s-copy-and-paste-functions
 16. https://support.airtable.com/docs/how-to-undo-or-redo-an-action
 17. https://community.airtable.com/other-questions-13/undo-bulk-records-that-were-updated-3-days-ago-15022
-18. https://www.notion.com/help/keyboard-shortcuts
-19. https://matthiasfrank.de/en/notion-updates/new-spreadsheet-keyboard-shortcuts.md
+18. (vervallen)
+19. (vervallen)
 20. https://help.smartsheet.com/articles/522200-keyboard-shortcuts
 21. https://www.capterra.com/p/79104/Smartsheet/reviews/?page=4
 22. https://community.monday.com/t/batch-actions-limited-to-500/31880
@@ -706,8 +703,8 @@ laadt. Nergens een Opslaan-knop. Wijzigingen van collega's komen live binnen zon
 27. https://community.monday.com/t/keyboard-shortcut-for-new-item-and-subitem/122893
 28. https://community.airtable.com/t5/other-questions/undo-bulk-records-that-were-updated-3-days-ago/m-p/108951
 29. https://community.airtable.com/show-and-tell-15/undo-an-automation-or-bring-back-deleted-records-in-airtable-what-works-and-where-each-option-stops-48896
-30. https://www.notion.com/en-gb/releases/2020-05-28
-31. https://community.gooddollar.org/releases/2020-06-04 (spiegelt mogelijk Notion's release-notitie; bron onzeker)
+30. (vervallen)
+31. (vervallen)
 32. https://community.smartsheet.com/discussion/128971/ability-to-undo-is-removed-whenever-the-sheet-saves
 33. https://community.smartsheet.com/discussion/64481/reload-does-not-ask-to-save-changes-all-lost
 
@@ -725,7 +722,6 @@ naar de pagina verwijst, met alleen titels.
 
 | App | Goed | Tekort |
 |---|---|---|
-| Notion | Slash-menu met meest en recent gebruikte blokken bovenaan [1] (niet bevestigd hoe precies). Drie manieren om te linken: `[[`, `+` en `@` [2][3]. Link previews uit andere apps [4]. Backlinks respecteren rechten [2]. | Backlinks zijn per pagina in te stellen (bijvoorbeeld uitgeklapt, in een popover met alleen een teller bovenaan, of uit) [2]; de labels verschillen per helppagina. Welke de standaard is, is niet bevestigd; met de popover zie je wel een teller, dus "verstopt" is te sterk. Drie link-syntaxen met subtiel ander gedrag [3]. Notion's eigen help raadt af om veel inline databases (zoals dashboards) op drukbezochte pagina's in grote werkruimtes te zetten, omdat meer databases die tegelijk bekeken worden meer belasting geven; het alternatief is één linked database met meerdere views [5]. Dat zet het idee "bord in je pagina" onder druk, al geldt het advies vooral voor grote werkruimtes. |
 | Linear Documents | Eén manier van verbinden: `@` voor issue, project, document of persoon [6]. Documenten hangen aan het werk. Linear Documents (aangekondigd 3 december 2026 [7]) opent volgens Linear zelf in minder dan een seconde [29]; dat is een claim van de leverancier, een onafhankelijke meting is niet gevonden. | Geen wiki met databases; voor teams buiten engineering afgeraden [8]. Backlinkpaneel, hover-voorvertoning of slash-menu met recente blokken niet gevonden (niet bevestigd in beide richtingen). |
 | Obsidian | Page preview bij hover, ook in zoekresultaten en het backlinkpaneel; in bewerkmodus standaard alleen met Ctrl/Cmd ingedrukt, een instelling die je kunt uitzetten [9]. Backlinks in een zijpaneel of onderaan het document; "unlinked mentions" [10]. | Voorbeelden in het backlinkpaneel tonen zo'n 20 woorden; gebruikers vragen om langer [11]. Een popup die het paneel afdekt is een klacht [12]. Veel gewenst gedrag zit in community-plugins: te veel knutselwerk voor een kantoorteam. |
 | Roam Research | "Linked References" altijd onderaan, zonder instelling; `[[naam]]` maakt een niet-bestaande pagina meteen aan; "Unlinked References" met één klik koppelen [13]. | Bij grote grafen trage pagina's; het bewijs komt vooral uit Logseq-draden [14] en is zwak. Blokverwijzingen via een id zijn te abstract. |
@@ -735,13 +731,13 @@ naar de pagina verwijst, met alleen titels.
 
 ### Patronen
 
-- **Eén trigger wint van drie** (Linear, Craft tegenover Notion).
+- **Eén trigger wint van drie** (Linear, Craft).
 - **Linken naar iets wat nog niet bestaat maakt het meteen aan**: vastleggen en verbinden zijn één handeling.
 - **Backlinks standaard onderaan en alleen als er iets is** (Craft, Roam) worden geprezen.
 - **Hover-voorvertoning is populair, maar stoort bij bewerken**; klachten over afdekken en te korte voorbeelden.
 - **Ingesloten databases zijn de grootste snelheidsbron**, en de apps lossen dat op met advies aan de gebruiker in
   plaats van in het ontwerp.
-- **Rechten bepalen wat je ziet** (Notion): voor een team met privé-ruimtes een eis.
+- **Rechten bepalen wat je ziet**: voor een team met privé-ruimtes een eis.
 - **Echt contextuele suggesties in het slash-menu** zijn in de onderzochte apps niet gevonden.
 - **Gewenst gedrag zit vaak in plugins**; voor een kantoorteam bestaat wat niet standaard goed is, niet.
 
@@ -792,22 +788,20 @@ pagina. Opent alleen aan het begin van een regel of na een spatie, herkent Neder
 
 ### Nog te controleren
 
-- Notion: de standaardinstelling voor backlinks (de help wijst eerder op de popover, een andere bron zegt "standaard
-  uit") en hoe het slash-menu sorteert.
 - Of items noemen met `@` in een Monday-update nog bestaat.
 - Linear Documents (december 2026) heeft privéconcepten, "Shared with me" en versiegeschiedenis en is bedoeld voor
   het hele bedrijf; of het advies om Linear buiten engineering te mijden [8] nog geldt, is niet nagekeken.
 
 ### Bronnen
 
-1. https://www.notion.com/help/writing-and-editing-basics
-2. https://Notion.com/help/create-links-and-backlinks
-3. https://thomasjfrank.com/notion-links/
-4. https://www.notion.com/help/link-previews
-5. https://www.notion.com/help/optimize-database-load-times-and-performance
+1. (vervallen)
+2. (vervallen)
+3. (vervallen)
+4. (vervallen)
+5. (vervallen)
 6. https://linear.app/changelog/2023-08-30-mentions
 7. https://linear.app/changelog/2026-12-03-linear-documents
-8. https://www.siit.io/tools/comparison/linear-vs-notion
+8. (vervallen)
 9. https://obsidian.md/help/plugins/page-preview
 10. https://obsidian.md/help/plugins/backlinks
 11. https://forum.obsidian.md/t/longer-previews-for-backlinks-panel/1716.md
@@ -851,7 +845,6 @@ zichtbaar is zonder rommel.
 
 | App | Goed | Tekort |
 |---|---|---|
-| Notion | Drie vaste zijbalksecties: Private, Shared, Teamspaces; per sectie sorteren en aantal [1]. Home met Recents en Favorites [2]. | Shared toont zoveel pagina's als je bij "Show" kiest (5 tot alle); heb je meer dan 10 gedeelde pagina's, dan staat onderaan "More", dat een paneel met alle gedeelde pagina's opent [1]. Wat de standaardwaarde van "Show" is, is niet bevestigd. Naar Private slepen ontneemt iedereen toegang [3]. Shared mengt wat ik deel en wat met mij gedeeld is [1]; sorteren gaat alleen handmatig of op "Last edited", dus een groepering "door wie" is er waarschijnlijk niet (niet bevestigd). |
 | Apple Notes | Delen per notitie of per map; alles in een gedeelde map is gedeeld [4]. Simpele rechten. Een activiteitenoverzicht met per deelnemer de naam, het tijdstip van de laatste bewerking en een eigen kleur, die overeenkomt met de gemarkeerde tekst [7][20]. Op iPhone en iPad toont "Show Updates" wat er veranderd is sinds je de notitie het laatst opende en "Show Highlights" de wijzigingen per persoon; op de Mac kleurt "Highlight all changes" elke wijziging in de kleur van die deelnemer. In de notitielijst geeft een oranje stip aan dat een notitie sinds je laatste bezoek veranderd is [20]. De menunamen verschillen per platform en versie. | Gecorrigeerd na de controle: slimme mappen kunnen wel filteren op "Shared" [5][6], maar zo'n map staat er niet standaard en kan niet per persoon groeperen. Een met jou gedeelde notitie kun je niet doorsturen of in een eigen gedeelde map opnemen. "Alles in de map is gedeeld" kan per ongeluk dingen blootgeven. |
 | Google Drive | Filter op persoon die met je deelde [11]; Home met voorgestelde mappen en bestanden op basis van activiteit [10]. Snelkoppelingen naar gedeelde bestanden. | "Gedeeld met mij" is een filter, geen map: niets te ordenen [8]. Bloggers adviseren het niet eens te proberen; "Your Google Drive is a Hot Mess" [9]. Weghalen uit "Gedeeld met mij" haalt een bestand alleen uit je lijst, je toegang blijft; open je het opnieuw, dan staat het er weer [8]. Dat is een zachte "verbergen voor mij", maar een die niet blijft staan. |
 | TickTick | Een gedeelde lijst staat gewoon tussen je eigen lijsten [12]. "Assigned to me" verzamelt sinds 2015 alles wat aan jou is toegewezen [13]. | Geen weergave "door wie gedeeld" (niet bevestigd). Gecorrigeerd na de tweede controle: delen is niet alleen voor Premium. Gratis kun je een lijst delen met 1 extra lid; Premium verhoogt dat tot ongeveer 29 à 30 leden (de bronnen geven verschillende getallen) [23]. Dat Inbox en slimme lijsten niet te delen zijn, is niet bevestigd. |
@@ -862,7 +855,7 @@ zichtbaar is zonder rommel.
 
 - **Wie sterk is, verdeelt op eigenaarschap** (van mij, team, met mij gedeeld), maar "met mij gedeeld" wordt overal
   een platte, groeiende lijst.
-- **Een verzamelweergave over alle bronnen heen** (TickTick Assigned to me, Todoist Assigned, Notion Recents, Drive
+- **Een verzamelweergave over alle bronnen heen** (TickTick Assigned to me, Todoist Assigned, Drive
   Home) is hoe mensen dingen terugvinden.
 - **"Door wie" is bijna nergens een ingang**; alleen Drive heeft een filter, en dat zit in de zoekchips.
 - **Opruimen is onomkeerbaar of zwaar.** Een zachte "verbergen voor mij" is zeldzaam. Gecorrigeerd na de tweede
@@ -884,7 +877,7 @@ Je krijgt dan ook een melding in je Inbox." Overal hetzelfde label via `teksten.
 hooguit twee klikken weg.
 - Principe: 2 en 3.
 - Kanttekening: dat mensen zich gedeeld werk herinneren als "dat lijstje van Sanne", is een hypothese, geen
-  bevinding; Drive en Notion gebruiken "recent" als ingang. Test het met een paar stagiairs, en houd een weergave
+  bevinding; Drive gebruikt "recent" als ingang. Test het met een paar stagiairs, en houd een weergave
   "Recent" als alternatief.
 - Risico: Monday kent geen gedeelde notitie- of to-do-lijsten zoals Homebase. Gecorrigeerd na de tweede controle:
   eerder stond hier "alles is een bord in een werkruimte", maar Monday heeft ook workdocs, losse documenten die privé
@@ -928,7 +921,6 @@ onder Gedeeld met mij > Jij". Op gedeelde items een kleine avatarstapel (maximaa
 
 ### Nog te controleren
 
-- Notion: de standaardwaarde van "Show" in Shared, en of er echt geen groepering "door wie" is (idee 1).
 - Todoist: of je een teamproject in een teamwerkruimte voor jezelf kunt archiveren (idee 2).
 - TickTick: of Inbox en slimme lijsten te delen zijn.
 - Of "uit zicht halen" in Monday meestal archiveren voor iedereen is (risico bij idee 2). Een bord archiveren zet het
@@ -936,9 +928,9 @@ onder Gedeeld met mij > Jij". Op gedeelde items een kleine avatarstapel (maximaa
 
 ### Bronnen
 
-1. https://www.notion.com/help/navigate-with-the-sidebar
-2. https://www.notion.com/en-gb/help/home-and-my-tasks
-3. https://thomasjfrank.com/notion-sharing-permissions-the-ultimate-guide/
+1. (vervallen)
+2. (vervallen)
+3. (vervallen)
 4. https://support.apple.com/guide/notes/share-your-notes-and-folders-apda5307056b/4.9/mac
 5. https://www.macrumors.com/guide/notes-reminders-ios-16
 6. https://support.apple.com/en-au/guide/notes/apd58edc7964/4.13/mac/27
@@ -975,13 +967,12 @@ gecorrigeerd.
 |---|---|---|
 | Arc | Elke Space een eigen zijbalk met kleur en icoon; favorieten gelijk over alle Spaces [1]. Losse tabs worden vanzelf gearchiveerd en komen terug in hun eigen Space. | Gebruikers raakten tabs kwijt door automatisch archiveren [2]; The Browser Company schreef zelf dat een wijziging hun waarde "nooit een tab verliezen" schond [3]. Tabbeheer vraagt constant onderhoud [4]. |
 | Linear | Standaard alleen "Your teams"; andere teams onder "Other teams" (zo heette de kop in 2019 en 2022); onthoudt welke secties en teams je inklapt, ook over sessies heen, en Alt-klik klapt alles in of uit [5]. Dat komt uit changelogs van 2019 en 2022; een latere wijziging is niet gevonden. Favorieten in mappen bovenaan [7]. Sinds 18 december 2024 zijbalk-items verslepen, verbergen of achter een More-menu zetten, en kiezen of ongelezen meldingen als teller of stip verschijnen [6]. | Sub-teams zitten niet in de lagere abonnementen; Business krijgt één niveau, Enterprise tot vijf niveaus [8]. Een team waar je lid van bent verbergen zonder het te verlaten, is niet gevonden. |
-| Notion | Teamspaces waar je lid van bent apart van de rest; favorieten bovenaan [9]. | Notion 3.4 (26 maart 2026) verdeelde de zijbalk in vier tabbladen (pagina's, agent-chats, meetings en meldingen), omdat hij volgens Notion zelf "far too crowded" was; secties kun je tonen of verbergen [10]. Favorieten verliezen hun context (welk team) [9] (niet bevestigd). Eindeloos nesten. |
 | Slack | Eigen secties met eigen sortering en filter; alles in- of uitklappen met Alt-klik; iedereen die gebruikersgroepen mag maken en bewerken (dus niet alleen een beheerder), kan een sectie delen via een gebruikersgroep, zodat nieuwe collega's meteen de goede indeling krijgen. Per gebruikersgroep is er één gedeelde sectie; de kanalen worden standaardkanalen van de groep, en leden kunnen de sectie uit hun eigen zijbalk weghalen [11][19]. | Eigen secties alleen in betaalde abonnementen, gedeelde secties in Pro, Business+ en Enterprise; na een terugstap naar gratis valt alles terug naar Channels, DMs en Starred [19]. Alles moet je zelf onderhouden; gebruikers vragen om secties die zichzelf vullen [12]. |
 | Monday.com | Heldere structuur: werkruimte > map > bord [13]. In een map kun je tot 2 lagen mappen nesten, dus 3 niveaus mappen in een werkruimte [20]. Favorieten, met eigen mappen om favoriete borden te ordenen [17]. Ctrl+B (Cmd+B op Mac) opent Quick Search om snel naar een bord te gaan [21]. | Het linkerpaneel toont één werkruimte tegelijk, wisselen via een dropdown met vastgepinde werkruimtes bovenaan en de 5 laatst geopende daaronder [22]. De dropdown kwam in 2021; de klachten lopen van 2021 tot maart 2025 [14][15] (het citaat van een medewerker "no intention of reverting" is niet bevestigd). Verzoeken om meerdere werkruimtes tegelijk in de zijbalk [16] en om een map als favoriet [17]; geen van beide is uitgebracht. Favorieten slecht vindbaar in de nieuwe interface [18]. |
 
 ### Patronen
 
-- **Lidmaatschap bepaalt standaard de zijbalk** (Linear, Notion); Monday toont één werkruimte met een dropdown en
+- **Lidmaatschap bepaalt standaard de zijbalk** (Linear); Monday toont één werkruimte met een dropdown en
   krijgt daar de meeste klachten over.
 - **Favorieten staan bovenaan, los van de structuur**, maar verliezen dan hun teamcontext.
 - **Inklappen kan overal; onthouden is alleen bij Linear gedocumenteerd.**
@@ -1035,14 +1026,13 @@ verbergen en verslepen; "Terug naar teamindeling" zet het in één klik terug.
 
 - Het citaat "no intention of reverting" van een Monday-medewerker is in de tweede controle niet gevonden; weghalen
   of parafraseren als het niet alsnog opduikt.
-- Notion: of favorieten hun teamcontext verliezen.
 - ClickUp (Workspace > Space > Folder > List) en Asana zijn niet onderzocht.
 - De zijbalk op mobiel, sneltoetsen om naar een team of favoriet te springen, en waar privéborden en borden die met
   één persoon gedeeld zijn, in de zijbalk staan.
 
 ### Bronnen
 
-1. https://browserinc.notion.site/Features-9345b6bf346346d2badc69f0b1749441
+1. (vervallen)
 2. https://talk.tidbits.com/t/innovative-web-browser-arc-reaches-1-0-release/22792
 3. https://browsercompany.substack.com/p/there-and-back-again-the-product?open=false
 4. https://techwiser.com/arc-browsers-tab-management-is-a-serious-headache/
@@ -1050,8 +1040,8 @@ verbergen en verslepen; "Terug naar teamindeling" zet het in één klik terug.
 6. https://linear.app/changelog/2024-12-18-personalized-sidebar
 7. https://linear.app/docs/favorites
 8. https://linear.app/changelog/2026-04-09-multi-level-sub-teams
-9. https://www.notion.com/help/guides/structure-sidebar-focused-work-teamspaces
-10. https://notion.com/releases/2026-03-26
+9. (vervallen)
+10. (vervallen)
 11. https://slack.com/help/articles/360043207674-Organize-your-sidebar-with-custom-sections
 12. https://community.atlassian.com/t5/Halp-questions/Dynamic-slack-sections/qaq-p/2194740
 13. https://support.monday.com/hc/en-us/articles/115005316845-Folders
@@ -1208,8 +1198,7 @@ gedocumenteerd is); die zijn hieronder en in hoofdstuk 3 gecorrigeerd.
 | Superhuman | Cmd/Ctrl+K toont bij elke actie de sneltoets; je hoeft niets te onthouden [6]. Na een muisactie een duwtje met de sneltoets voor de volgende keer; dat staat in het huidige help-artikel, het is dus geen overblijfsel van de oude onboarding [6]. Hoe vaak de tip verschijnt, staat er niet bij. | Leercurve als grootste nadeel; coaching door mensen schaalde slecht [7]. Niet over te nemen voor 20-60 mensen zonder trainers. |
 | Things | Verwijderd gaat op de Mac naar de Prullenbak; alleen legen vraagt bevestiging, en Option slaat die over [8]. Dagelijkse lokale back-up [9]. | Ongedaan maken vraagt een solide datamodel (oude release notes noemen undo dat tijdelijk uit moest). Back-up terugzetten is grof. Voor één persoon, dus zegt weinig over teamwerk. Gecorrigeerd na de tweede controle: een (mogelijk verouderde) FAQ van Cultured Code zei letterlijk dat iOS geen prullenbak had, dat verwijderen daar definitief was en dat je de laatste verwijdering terughaalde door het toestel meteen te schudden [23]. De eerdere uitleg ("het gaat om het legen van de prullenbak") klopt dus niet. Nieuwere release notes voor de iPhone noemen wel een Trash-lijst, dus het gat is waarschijnlijk later gedicht. |
 | Gmail | Ongedaan maken bij verzenden, 5 tot 30 seconden, zonder "weet je het zeker" [10]. Material: één Undo-actie, de melding verdwijnt vanzelf [11]. Het principe komt uit Raskins "Never Use a Warning When you Mean Undo" [12][22]. | Het venster is kort; kijk je even weg, dan is de kans voorbij. Een melding alleen is genoeg voor kleine acties, niet voor grote. |
-| Monday.com | Prullenbak voor items, subitems, kolommen, groepen, borden, docs en dashboards, 30 dagen [14]. Een bord herstel je binnen die 30 dagen als je er bewerkrechten op had [14]. Het activiteitenlog heeft 7 dagen lang een knop Ongedaan maken, ook voor gewijzigde kolomwaarden en Batch Actions [13]. Templates per afdeling, een Onboarding-app, Mijn werk. | Celwaarden staan niet in de prullenbak [14]. Gecorrigeerd na de tweede controle: met de hand terugzetten is de eerste 7 dagen niet nodig, want de undo in het activiteitenlog werkt ook voor kolomwaarden [13]. Pas daarna blijft alleen "oude waarde -> nieuwe waarde" in het log over en moet je het wel met de hand doen; een oudere forumdraad meldt dat gewiste waarden daar niet aan te klikken of te kopiëren waren. De knop bovenin het scherm (één minuut) verschijnt niet bij kolomwaarden [13]. Wie een bord niet kon bewerken toen het nog actief was, kan het ook niet herstellen; een gids van derden die zegt dat alleen beheerders en de verwijderaar kunnen herstellen, botst met Monday's eigen tekst. Wist een gebruiker een bord uit de prullenbak, dan kan ook een beheerder het niet meer terughalen (forumdraad). Reviews noemen Monday overweldigend voor nieuwe gebruikers [15]; een partner raadt aan templates eerst over te slaan [21]. De sneltoetsenlijst opent ook als je een vraagteken typt in een notitie of update [16][24] (twee forumdraden; of het nog zo is en of het uit te zetten is, is niet bevestigd). Bij een overstap gaat veel verloren, en dat zeggen niet alleen consultants [17][18] maar ook de importdocs van andere apps zelf: de importer van Jira neemt geen mirror-kolommen mee, Notion geen automatiseringen en afhankelijkheden (en kolommen die naar een niet-geïmporteerd bord wijzen, verdwijnen), YouTrack geen dashboards [25] (Notion en YouTrack volgens de samenvattingen in de zoekresultaten; hun adressen kwamen daar niet in voor). Updates gaan niet overal verloren: YouTrack zet ze om in reacties, Notion noemt "Updates (limited)". |
-| Notion | Tegen de lege pagina: eerst een vraag waarvoor je het gebruikt, dan passende starttemplates [19]; een nieuwe pagina biedt meteen tabel, bord, lijst of leeg [20]. | "Blanco-pagina-angst": zowel het lege vel als volle templates schrikken af. |
+| Monday.com | Prullenbak voor items, subitems, kolommen, groepen, borden, docs en dashboards, 30 dagen [14]. Een bord herstel je binnen die 30 dagen als je er bewerkrechten op had [14]. Het activiteitenlog heeft 7 dagen lang een knop Ongedaan maken, ook voor gewijzigde kolomwaarden en Batch Actions [13]. Templates per afdeling, een Onboarding-app, Mijn werk. | Celwaarden staan niet in de prullenbak [14]. Gecorrigeerd na de tweede controle: met de hand terugzetten is de eerste 7 dagen niet nodig, want de undo in het activiteitenlog werkt ook voor kolomwaarden [13]. Pas daarna blijft alleen "oude waarde -> nieuwe waarde" in het log over en moet je het wel met de hand doen; een oudere forumdraad meldt dat gewiste waarden daar niet aan te klikken of te kopiëren waren. De knop bovenin het scherm (één minuut) verschijnt niet bij kolomwaarden [13]. Wie een bord niet kon bewerken toen het nog actief was, kan het ook niet herstellen; een gids van derden die zegt dat alleen beheerders en de verwijderaar kunnen herstellen, botst met Monday's eigen tekst. Wist een gebruiker een bord uit de prullenbak, dan kan ook een beheerder het niet meer terughalen (forumdraad). Reviews noemen Monday overweldigend voor nieuwe gebruikers [15]; een partner raadt aan templates eerst over te slaan [21]. De sneltoetsenlijst opent ook als je een vraagteken typt in een notitie of update [16][24] (twee forumdraden; of het nog zo is en of het uit te zetten is, is niet bevestigd). Bij een overstap gaat veel verloren, en dat zeggen niet alleen consultants [17][18] maar ook de importdocs van andere apps zelf: de importer van Jira neemt geen mirror-kolommen mee, YouTrack geen dashboards [25] (YouTrack volgens de samenvatting in de zoekresultaten; het adres kwam daar niet in voor). Updates gaan niet overal verloren: YouTrack zet ze om in reacties. |
 
 ### Patronen
 
@@ -1223,7 +1212,7 @@ gedocumenteerd is); die zijn hieronder en in hoofdstuk 3 gecorrigeerd.
 - **Nieuwe gebruikers lopen vast op beide uitersten**: een leeg vel of een overvolle werkruimte. Een korte vraag en een
   kleine, passende start werkt.
 - **Bij een overstap gaat vooral verbindend werk verloren**: geschiedenis, koppelingen, automatiseringen. Dat
-  bevestigen de importdocs van Jira, Notion en YouTrack zelf, niet alleen consultants.
+  bevestigen de importdocs van Jira en YouTrack zelf, niet alleen consultants.
 - **Opt-in voor nieuwe functies** zit bij de gevonden apps in het avatarmenu.
 - **Skeletons helpen alleen als ze exact de maat van de echte inhoud hebben** en de interface vertrouwd is.
 
@@ -1309,8 +1298,8 @@ persoon aan te zetten, en gedeelde functies per team.
 16. https://community.monday.com/t/turn-off-keyboard-shortcuts-cheat-sheet/96930
 17. https://altosio.com/monday-to-asana-migration-the-challenges-with-custom-fields/
 18. https://www.upsys-consulting.com/en/blog/monday-to-clickup-migration
-19. https://onboardme.substack.com/p/how-notion-solved-the-blank-page-product-strategy-deepdive
-20. https://www.notion.com/help/guides/creating-a-page
+19. (vervallen)
+20. (vervallen)
 21. https://thedigitalprojectmanager.com/partner-spotlight/monday-com/how-to-implement-monday/
 22. https://wiki.mozilla.org/UsabilityDesignPatterns/UndoNotConfirmation
 23. https://culturedcode.com/things/support/articles/2967034/

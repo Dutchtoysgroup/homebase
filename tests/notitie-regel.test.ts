@@ -9,7 +9,7 @@ const bord = (id: string, title: string, over = {}) => ({ id, title, spaceName: 
 const bron: RegelBron = {
   ik: "ik",
   borden: [bord("b1", "Campagne voorjaar"), bord("b2", "Social"), bord("b3", "Klant", { dag: false })],
-  personen: [{ id: "ik", name: "Sanne Bos" }, { id: "nikki", name: "Nikki Vos" }],
+  personen: [{ id: "ik", name: "Sanne Bos" }, { id: "nikita", name: "Nikita Vos" }],
 };
 const labels = [{ id: "l1", name: "klant", color: "blue" }, { id: "l2", name: "nog doen", color: "red" }];
 const basis = { datum: false, prioriteit: true, labels: true } as const;
@@ -26,7 +26,7 @@ describe("# in Notities", () => {
     expect(lees("Maat #38 #1")).toMatchObject({ titel: "Maat #38 #1", labels: [] });
   });
   it("de hele naam van een bord maakt er een item van; een deel van de naam is een label", () => {
-    expect(lees("Banner #Campagne voorjaar vrijdag @Nikki")).toMatchObject({ titel: "Banner", bord: "b1", deadline: "2026-12-25", personen: ["nikki"], labels: [] });
+    expect(lees("Banner #Campagne voorjaar vrijdag @Nikita")).toMatchObject({ titel: "Banner", bord: "b1", deadline: "2026-12-25", personen: ["nikita"], labels: [] });
     expect(lees("Banner #campagne")).toMatchObject({ bord: null, labels: ["campagne"] });
     expect(lees("Post #social")).toMatchObject({ bord: "b2", labels: [] });
   });
@@ -44,7 +44,7 @@ describe("# in Notities", () => {
     expect(lees("Post #social", null, [], { labels: false })).toMatchObject({ bord: "b2" });
   });
   it("zonder # leest een persoon niet mee: een notitie wijs je niet toe", () => {
-    expect(lees("Bellen met @Nikki")).toMatchObject({ titel: "Bellen met @Nikki", personen: [] });
+    expect(lees("Bellen met @Nikita")).toMatchObject({ titel: "Bellen met @Nikita", personen: [] });
   });
 });
 
@@ -63,6 +63,6 @@ describe("de keuzelijst", () => {
   });
   it("@ geeft collega's zodra er een bord staat", () => {
     expect(koppen("Iets @ni")).toEqual([]);
-    expect(koppen("Iets #Social @ni", { heeftBord: true })).toEqual([["collegas", ["Nikki Vos"]]]);
+    expect(koppen("Iets #Social @ni", { heeftBord: true })).toEqual([["collegas", ["Nikita Vos"]]]);
   });
 });

@@ -11,12 +11,12 @@ import { CATEGORIEEN, SJABLOON_IDS, categorieVan, sjabloon, sjabloonBlokken, sja
 /** Paginasjablonen per team (docs/ux-oplevering/sjablonen.md). */
 
 const stamp = Date.now();
-let liv: CurrentUser;
+let fay: CurrentUser;
 beforeAll(async () => {
-  const u = await upsertUserFromLogin({ entraOid: null, email: `sjab-liv-${stamp}@test.local`, name: "Liv" });
-  liv = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+  const u = await upsertUserFromLogin({ entraOid: null, email: `sjab-fay-${stamp}@test.local`, name: "Fay" });
+  fay = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
 });
-const run = <T,>(name: string, input: unknown) => TOOLS.find((x) => x.name === name)!.run(liv, TOOLS.find((x) => x.name === name)!.input.parse(input) as never) as Promise<T>;
+const run = <T,>(name: string, input: unknown) => TOOLS.find((x) => x.name === name)!.run(fay, TOOLS.find((x) => x.name === name)!.input.parse(input) as never) as Promise<T>;
 
 describe("regels voor de inhoud", () => {
   it.each(SJABLOON_IDS)("%s: klein, met uitleg en een ingevuld voorbeeld, en leesbaar op een telefoon", (id) => {
@@ -87,7 +87,7 @@ describe("zoeken en voorstellen", () => {
 });
 
 describe("API", () => {
-  const blokken = async (id: string) => (await readContent(liv, id, "blocks")).blocks as { type: string; children: unknown[] }[];
+  const blokken = async (id: string) => (await readContent(fay, id, "blocks")).blocks as { type: string; children: unknown[] }[];
 
   it("elk sjabloon komt heel op een pagina, met titel en icoon", async () => {
     for (const id of SJABLOON_IDS.filter((x) => !["notulen", "logboek", "contentplanning", "idee"].includes(x))) {
@@ -103,7 +103,7 @@ describe("API", () => {
   it("notulen blijft het oude sjabloon tot Labs aan staat", async () => {
     const oud = await run<{ id: string }>("create_page", { template: "notulen" });
     expect((await blokken(oud.id))[0]!.type).toBe("paragraph");
-    const value = { sjablonen: { fase: "testers", testers: [liv.id], uit: [] } };
+    const value = { sjablonen: { fase: "testers", testers: [fay.id], uit: [] } };
     await db.insert(appSettings).values({ key: "labs", value }).onConflictDoUpdate({ target: appSettings.key, set: { value } });
     const nieuw = await run<{ id: string }>("create_page", { template: "notulen" });
     expect((await blokken(nieuw.id))[0]!.type).toBe("quote");
@@ -118,7 +118,7 @@ describe("API", () => {
 
   it("borden op een pagina die er al is", async () => {
     const page = await run<{ id: string }>("create_page", { title: "Leeg" });
-    const r = await hubOnPage(liv, page.id, "campagne");
+    const r = await hubOnPage(fay, page.id, "campagne");
     const [b] = await db.select().from(pages).where(eq(pages.id, r.boards[0]!.id));
     expect(b).toMatchObject({ parentId: page.id, kind: "database" });
     expect(JSON.stringify(r.blocks)).toContain(r.boards[0]!.id);

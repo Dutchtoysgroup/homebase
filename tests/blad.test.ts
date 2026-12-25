@@ -41,16 +41,16 @@ describe("de plek van het scherm als standaard", () => {
 });
 
 describe("wat er uit de tekst gelezen wordt", () => {
-  const lees = (p: BladPlek, tekst: string) => parseLine(tekst, { vandaag: "2026-12-23" }, bladOpties(p, [{ id: "n", name: "Nikki" }]));
+  const lees = (p: BladPlek, tekst: string) => parseLine(tekst, { vandaag: "2026-12-23" }, bladOpties(p, [{ id: "n", name: "Nikita" }]));
   it("op een bord vullen dag en collega hun kolom", () => {
-    const r = lees({ soort: "bord", bord }, "Banner checken morgen @Nikki");
+    const r = lees({ soort: "bord", bord }, "Banner checken morgen @Nikita");
     expect(r.titel).toBe("Banner checken");
     expect(bladWaarden(r, bord)).toEqual({ due: { start: "2026-12-24" }, wie: ["n"] });
   });
   it("zonder die kolommen blijft het tekst", () => {
     const kaal = { id: "b", naam: "Kaal" };
-    const r = lees({ soort: "bord", bord: kaal }, "Banner checken morgen @Nikki");
-    expect(r.titel).toBe("Banner checken morgen @Nikki");
+    const r = lees({ soort: "bord", bord: kaal }, "Banner checken morgen @Nikita");
+    expect(r.titel).toBe("Banner checken morgen @Nikita");
     expect(bladWaarden(r, kaal)).toEqual({});
   });
   it("een notitie en een update blijven letterlijk", () => {

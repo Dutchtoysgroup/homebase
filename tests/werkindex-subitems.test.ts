@@ -10,12 +10,12 @@ import { completeNote, rescheduleNote } from "@/lib/notes";
 import { runTool } from "@/lib/api/tools";
 
 const stamp = Date.now();
-let ricardo: CurrentUser, isabel: CurrentUser;
+let ruben: CurrentUser, esmee: CurrentUser;
 const cu = (u: CurrentUser) => ({ id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email });
 
 beforeAll(async () => {
-  ricardo = cu(await upsertUserFromLogin({ entraOid: `w-ricardo-${stamp}`, email: `w-ricardo-${stamp}@test.local`, name: "Ricardo" }));
-  isabel = cu(await upsertUserFromLogin({ entraOid: `w-isabel-${stamp}`, email: `w-isabel-${stamp}@test.local`, name: "Isabel" }));
+  ruben = cu(await upsertUserFromLogin({ entraOid: `w-ruben-${stamp}`, email: `w-ruben-${stamp}@test.local`, name: "Ruben" }));
+  esmee = cu(await upsertUserFromLogin({ entraOid: `w-esmee-${stamp}`, email: `w-esmee-${stamp}@test.local`, name: "Esmee" }));
 });
 
 const indexed = async (rowId: string) =>
@@ -68,15 +68,15 @@ describe("subitems op een echt bord", () => {
   let schema: DbSchema;
 
   beforeAll(async () => {
-    const space = await ensurePrivateSpace(ricardo);
-    const board = await createDatabase(ricardo, { spaceId: space.id }, { title: "Campagneplanning", template: "bord" });
+    const space = await ensurePrivateSpace(ruben);
+    const board = await createDatabase(ruben, { spaceId: space.id }, { title: "Campagneplanning", template: "bord" });
     boardId = board.id;
-    itemId = (await createRow(ricardo, boardId, { title: "Kerstcampagne" })).id;
+    itemId = (await createRow(ruben, boardId, { title: "Kerstcampagne" })).id;
   });
 
   it("het eerste subitem zet de subitemkolommen aan en komt in de groep van het item", async () => {
-    subId = (await addSubitem(ricardo, itemId, { title: "Banner maken" })).id;
-    const data = await getDatabase(ricardo, boardId);
+    subId = (await addSubitem(ruben, itemId, { title: "Banner maken" })).id;
+    const data = await getDatabase(ruben, boardId);
     schema = data.schema;
     const prop = subitemProperty(schema, boardId)!;
     expect(prop).toBeTruthy();
@@ -89,44 +89,44 @@ describe("subitems op een echt bord", () => {
   });
 
   it("een subitem kan geen subitems hebben, en buiten een bord kan het niet", async () => {
-    await expect(addSubitem(ricardo, subId, { title: "nee" })).rejects.toThrow(/geen subitems/);
+    await expect(addSubitem(ruben, subId, { title: "nee" })).rejects.toThrow(/geen subitems/);
   });
 
   it("de itempagina van een subitem toont alleen de subitemkolommen", async () => {
-    const ctx = (await getRowContext(ricardo, subId))!;
+    const ctx = (await getRowContext(ruben, subId))!;
     const levels = new Set(ctx.schema.properties.filter((p) => !p.subitems).map((p) => p.level));
     // Het schema bevat alles; RowProperties filtert met columnFits. Hier controleren we de bouwstenen.
     expect(levels.has("subitem")).toBe(true);
-    expect(isSubitemRow(ctx.schema, (await getDatabase(ricardo, boardId)).rows.find((r) => r.id === subId)!.props)).toBe(true);
+    expect(isSubitemRow(ctx.schema, (await getDatabase(ruben, boardId)).rows.find((r) => r.id === subId)!.props)).toBe(true);
   });
 
   it("Mijn werk: een toegewezen subitem telt met zijn eigen status en deadline", async () => {
     const owner = schema.properties.find((p) => p.level === "subitem" && p.type === "person")!;
     const due = schema.properties.find((p) => p.level === "subitem" && p.type === "date")!;
     const status = schema.properties.find((p) => p.level === "subitem" && p.type === "status")!;
-    // Isabel mag op het bord: deel de pagina.
+    // Esmee mag op het bord: deel de pagina.
     const { sharePage } = await import("@/lib/access");
-    await sharePage(ricardo, boardId, isabel.id, "edit");
-    await updateRow(ricardo, subId, { props: { [owner.id]: [isabel.id], [due.id]: { start: "2026-12-10" } } });
-    expect(await indexed(subId)).toEqual([isabel.id]);
-    let task = (await myTasks(isabel)).find((t) => t.id === subId);
+    await sharePage(ruben, boardId, esmee.id, "edit");
+    await updateRow(ruben, subId, { props: { [owner.id]: [esmee.id], [due.id]: { start: "2026-12-10" } } });
+    expect(await indexed(subId)).toEqual([esmee.id]);
+    let task = (await myTasks(esmee)).find((t) => t.id === subId);
     expect(task?.source).toBe("assigned");
     expect(task?.day).toBe("2026-12-10");
     expect(task?.canEdit).toBe(true);
 
     // Verzetten en afvinken gebeuren in de kolommen van het subitem.
-    await rescheduleNote(isabel, subId, "2026-12-12");
-    task = (await myTasks(isabel)).find((t) => t.id === subId);
+    await rescheduleNote(esmee, subId, "2026-12-12");
+    task = (await myTasks(esmee)).find((t) => t.id === subId);
     expect(task?.day).toBe("2026-12-12");
-    await completeNote(isabel, subId);
-    const after = (await getDatabase(ricardo, boardId)).rows.find((r) => r.id === subId)!;
+    await completeNote(esmee, subId);
+    const after = (await getDatabase(ruben, boardId)).rows.find((r) => r.id === subId)!;
     expect(status.options!.find((o) => o.id === after.props[status.id])?.group).toBe("done");
-    expect((await myTasks(isabel)).map((t) => t.id)).not.toContain(subId);
+    expect((await myTasks(esmee)).map((t) => t.id)).not.toContain(subId);
   });
 
   it("add_subitem via de API, met waarden op naam", async () => {
-    const r = (await runTool(ricardo, "add_subitem", { parentId: itemId, title: "Mail schrijven", values: { Deadline: "2026-12-20" } })) as { id: string };
-    const row = (await getDatabase(ricardo, boardId)).rows.find((x) => x.id === r.id)!;
+    const r = (await runTool(ruben, "add_subitem", { parentId: itemId, title: "Mail schrijven", values: { Deadline: "2026-12-20" } })) as { id: string };
+    const row = (await getDatabase(ruben, boardId)).rows.find((x) => x.id === r.id)!;
     const due = schema.properties.find((p) => p.level === "subitem" && p.type === "date")!;
     // "Deadline" bestaat twee keer (item en subitem) als het bordsjabloon er al een had; dan moet een van beide gevuld zijn.
     const dates = schema.properties.filter((p) => p.type === "date" && p.name === "Deadline").map((p) => row.props[p.id]);
@@ -135,10 +135,10 @@ describe("subitems op een echt bord", () => {
   });
 
   it("een kolom naar de subitems verplaatsen bewaart het schema", async () => {
-    const data = await getDatabase(ricardo, boardId);
+    const data = await getDatabase(ruben, boardId);
     const col = data.schema.properties.find((p) => p.level === "item" && p.type !== "relation")!;
-    await saveSchema(ricardo, boardId, { ...data.schema, properties: data.schema.properties.map((p) => (p.id === col.id ? { ...p, level: "subitem" } : p)) }, data.schema);
-    expect((await getDatabase(ricardo, boardId)).schema.properties.find((p) => p.id === col.id)?.level).toBe("subitem");
+    await saveSchema(ruben, boardId, { ...data.schema, properties: data.schema.properties.map((p) => (p.id === col.id ? { ...p, level: "subitem" } : p)) }, data.schema);
+    expect((await getDatabase(ruben, boardId)).schema.properties.find((p) => p.id === col.id)?.level).toBe("subitem");
   });
 });
 
@@ -147,33 +147,33 @@ describe("werkindex (row_assignees)", () => {
   let person: string;
 
   beforeAll(async () => {
-    const space = await ensurePrivateSpace(ricardo);
-    const board = await createDatabase(ricardo, { spaceId: space.id }, { title: "Index", template: "bord" });
+    const space = await ensurePrivateSpace(ruben);
+    const board = await createDatabase(ruben, { spaceId: space.id }, { title: "Index", template: "bord" });
     boardId = board.id;
-    person = (await getDatabase(ricardo, boardId)).schema.properties.find((p) => p.type === "person")!.id;
+    person = (await getDatabase(ruben, boardId)).schema.properties.find((p) => p.type === "person")!.id;
   });
 
   it("houdt bij wie er in een rij staat, bij toevoegen, wijzigen en leegmaken", async () => {
-    const row = await createRow(ricardo, boardId, { title: "A", props: { [person]: [ricardo.id, isabel.id] } });
-    expect(await indexed(row.id)).toEqual([ricardo.id, isabel.id].sort());
-    await updateRow(ricardo, row.id, { props: { [person]: [isabel.id] } });
-    expect(await indexed(row.id)).toEqual([isabel.id]);
-    await updateRow(ricardo, row.id, { props: { [person]: [] } });
+    const row = await createRow(ruben, boardId, { title: "A", props: { [person]: [ruben.id, esmee.id] } });
+    expect(await indexed(row.id)).toEqual([ruben.id, esmee.id].sort());
+    await updateRow(ruben, row.id, { props: { [person]: [esmee.id] } });
+    expect(await indexed(row.id)).toEqual([esmee.id]);
+    await updateRow(ruben, row.id, { props: { [person]: [] } });
     expect(await indexed(row.id)).toEqual([]);
   });
 
   it("negeert tekst die geen gebruiker is", async () => {
-    const row = await createRow(ricardo, boardId, { title: "B", props: { [person]: [ricardo.id] } });
+    const row = await createRow(ruben, boardId, { title: "B", props: { [person]: [ruben.id] } });
     await db.execute(sql`UPDATE app_homebase.pages SET props = props || ${JSON.stringify({ x: ["geen-uuid", "00000000-0000-4000-8000-000000000000"] })}::jsonb WHERE id = ${row.id}`);
-    expect(await indexed(row.id)).toEqual([ricardo.id]);
+    expect(await indexed(row.id)).toEqual([ruben.id]);
   });
 
   it("myTasks vindt een toegewezen item via de index en niet een rij waar je id alleen in de tekst staat", async () => {
     const { sharePage } = await import("@/lib/access");
-    await sharePage(ricardo, boardId, isabel.id, "edit");
-    const mine = await createRow(ricardo, boardId, { title: "Voor Isabel", props: { [person]: [isabel.id] } });
-    const textOnly = await createRow(ricardo, boardId, { title: `Over ${isabel.id}` });
-    const ids = (await myTasks(isabel)).map((t) => t.id);
+    await sharePage(ruben, boardId, esmee.id, "edit");
+    const mine = await createRow(ruben, boardId, { title: "Voor Esmee", props: { [person]: [esmee.id] } });
+    const textOnly = await createRow(ruben, boardId, { title: `Over ${esmee.id}` });
+    const ids = (await myTasks(esmee)).map((t) => t.id);
     expect(ids).toContain(mine.id);
     expect(ids).not.toContain(textOnly.id);
   });

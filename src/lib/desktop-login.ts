@@ -8,7 +8,7 @@ import { desktopLoginCodes, users } from "@/db/schema";
  * Inloggen in de desktop-app via de gewone browser van de gebruiker (vanaf 1.5.0).
  *
  * Het app-venster heeft een eigen cookie-opslag, dus wie in de browser al is ingelogd (in Homebase of op het
- * Marketing-dashboard, waarvoor de SSO van admin al werkt), moest in de app opnieuw inloggen. Nu:
+ * platformdashboard, waarvoor de SSO van admin al werkt), moest in de app opnieuw inloggen. Nu:
  *
  *   1. De app maakt een PKCE-verifier en een state, start een kleine server op 127.0.0.1 (willekeurige poort) en opent
  *      in de browser /desktop/login?poort=…&state=…&challenge=SHA256(verifier).

@@ -1,5 +1,5 @@
 /**
- * Formules in databases, zoals in Notion. Een eigen, kleine taal met een eigen parser: geen eval, geen toegang tot
+ * Formules in databases. Een eigen, kleine taal met een eigen parser: geen eval, geen toegang tot
  * iets buiten de rij. Werkt in de browser (direct bijwerken terwijl je typt) en op de server.
  *
  *   prop("Prijs") * prop("Aantal")

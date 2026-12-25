@@ -58,7 +58,7 @@ meet("M2 zonder muis", async (browser, regel) => {
       const ok = await totInDb("select 1 from page_links l join pages p on p.id=l.source_id where p.title=:'t' limit 1", { t: `m2 pagina ${stempel}` }).catch(() => []);
       return ok.length || await p.locator(".ProseMirror a, .ProseMirror [data-page-id], .ProseMirror .page-mention").count() ? "" : "geen link in de pagina";
     }),
-    stroom("notitie delen", "nikki@exittoys.test", async ({ p, druk, typ, palet }) => {
+    stroom("notitie delen", "nikita@exittoys.test", async ({ p, druk, typ, palet }) => {
       await naar(p, "/notities", ".nt-side"); await p.waitForTimeout(1500);
       
       // In Notities zonder taken (Labs) staat de cursor al klaar.

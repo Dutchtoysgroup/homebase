@@ -33,52 +33,52 @@ describe("herinneringen: regels", () => {
 
 describe("herinneringen: versturen", () => {
   const stamp = Date.now();
-  let liv: CurrentUser;
+  let fay: CurrentUser;
   beforeAll(async () => {
-    const u = await upsertUserFromLogin({ entraOid: null, email: `h-liv-${stamp}@test.local`, name: `Liv ${stamp}` });
-    liv = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
+    const u = await upsertUserFromLogin({ entraOid: null, email: `h-fay-${stamp}@test.local`, name: `Fay ${stamp}` });
+    fay = { id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email };
   });
 
   it("melding per deadline en mails alleen als ze aan staan, elk maar één keer", async () => {
     // Maandag 30 november 2026, 9 uur in Nederland.
     const now = new Date("2026-11-30T08:00:00Z");
-    await quickAddTodo(liv, "Presentatie afmaken", "2026-11-30");
-    await quickAddTodo(liv, "Offerte nalezen", "2026-12-01");
+    await quickAddTodo(fay, "Presentatie afmaken", "2026-11-30");
+    await quickAddTodo(fay, "Offerte nalezen", "2026-12-01");
     const sent: { to: string; subject: string; text: string }[] = [];
     const send = async (to: string, m: { subject: string; text: string }) => void sent.push({ to, ...m });
 
     await runReminders(now, { send });
-    let mine = (await listNotifications(liv)).filter((n) => n.kind === "reminder");
+    let mine = (await listNotifications(fay)).filter((n) => n.kind === "reminder");
     expect(mine.map((n) => n.details?.when).sort()).toEqual(["today", "tomorrow"]);
-    expect(sent.filter((m) => m.to === liv.email)).toHaveLength(0);
+    expect(sent.filter((m) => m.to === fay.email)).toHaveLength(0);
 
-    await db.update(users).set({ reminderEmail: true, digest: "wekelijks" }).where(eq(users.id, liv.id));
+    await db.update(users).set({ reminderEmail: true, digest: "wekelijks" }).where(eq(users.id, fay.id));
     await runReminders(now, { send });
     await runReminders(now, { send });
-    const mails = sent.filter((m) => m.to === liv.email);
+    const mails = sent.filter((m) => m.to === fay.email);
     expect(mails.map((m) => m.subject).sort()).toEqual(["2 deadlines vandaag of morgen", "Je week in Homebase"]);
     expect(mails.find((m) => m.subject.startsWith("Je week"))!.text).toContain("Presentatie afmaken");
-    mine = (await listNotifications(liv)).filter((n) => n.kind === "reminder");
+    mine = (await listNotifications(fay)).filter((n) => n.kind === "reminder");
     expect(mine).toHaveLength(2);
 
     // Uit = uit.
-    await db.update(users).set({ deadlineReminders: false, reminderEmail: false, digest: "uit" }).where(eq(users.id, liv.id));
-    await quickAddTodo(liv, "Nog eentje", "2026-11-30");
+    await db.update(users).set({ deadlineReminders: false, reminderEmail: false, digest: "uit" }).where(eq(users.id, fay.id));
+    await quickAddTodo(fay, "Nog eentje", "2026-11-30");
     await runReminders(now, { send });
-    expect((await listNotifications(liv)).filter((n) => n.kind === "reminder")).toHaveLength(2);
+    expect((await listNotifications(fay)).filter((n) => n.kind === "reminder")).toHaveLength(2);
     // runReminders loopt alle collega's in de gedeelde testdatabase langs; naast de rest van de tests duurt dat in CI
     // soms langer dan de standaard 5 seconden.
   }, 30_000);
 
   it("probeert een mislukte mail opnieuw en blijft nieuwe deadlines op dezelfde dag melden", async () => {
     const now = new Date("2028-03-06T09:00:00Z");
-    await db.update(users).set({ deadlineReminders: true, reminderEmail: true, digest: "dagelijks" }).where(eq(users.id, liv.id));
-    await quickAddTodo(liv, "Eerste deadline", "2028-03-06");
-    await quickAddTodo(liv, "Nog open van vorige week", "2028-02-28");
+    await db.update(users).set({ deadlineReminders: true, reminderEmail: true, digest: "dagelijks" }).where(eq(users.id, fay.id));
+    await quickAddTodo(fay, "Eerste deadline", "2028-03-06");
+    await quickAddTodo(fay, "Nog open van vorige week", "2028-02-28");
     const mails: string[] = [];
     let failed = false;
     const send = async (to: string, m: { text: string }) => {
-      if (to !== liv.email) return;
+      if (to !== fay.email) return;
       if (!failed) {
         failed = true;
         throw new Error("eenmalige verzendfout");
@@ -89,9 +89,9 @@ describe("herinneringen: versturen", () => {
     await runReminders(now, { send });
     expect(mails).toHaveLength(2);
     expect(mails.filter((m) => m.includes("Nog open van vorige week"))).toHaveLength(1);
-    const count = async () => (await listNotifications(liv)).filter((n) => n.kind === "reminder").length;
+    const count = async () => (await listNotifications(fay)).filter((n) => n.kind === "reminder").length;
     const before = await count();
-    await quickAddTodo(liv, "Later toegevoegd", "2028-03-06");
+    await quickAddTodo(fay, "Later toegevoegd", "2028-03-06");
     await runReminders(now, { send });
     expect(await count()).toBe(before + 1);
     expect(mails).toHaveLength(2);

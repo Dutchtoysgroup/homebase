@@ -40,7 +40,7 @@ eigenaar, dan naar een paar collega's, en pas daarna naar iedereen.
    Nieuwe Collega), op 1440 x 900 en 390 x 844, met meetscripts voor verspringen, toetsaanslagen en posities. Elke
    bevinding heeft een id, een oorzaak in de code en bewijs.
 2. **Onderzoek** ([ux-onderzoek.md](ux-onderzoek.md)): hoe Things, Linear, Monday, Todoist, Superhuman, Raycast, Arc
-   en Notion dezelfde vraagstukken oplossen, met bronnen en twaalf kernlessen.
+   en andere apps dezelfde vraagstukken oplossen, met bronnen en twaalf kernlessen.
 3. **Drie onafhankelijke ontwerpen**, elk vanuit een andere invalshoek: *overstap* (de collega die net uit Monday
    komt: maximale winst, minimaal zichtbaar), *noordster* (de grootste sprong die Homebase eigen maakt) en
    *bouwbaar* (zo veel mogelijk voortbouwen op wat er is, met omvang en afhankelijkheden).
@@ -126,8 +126,8 @@ staat ook welke Monday-gewoonte geraakt wordt en hoe die heel blijft.
   een to-do bij dat item staan, ook met een eigen datum (dan met een datumchip "vr"). (MW-12; onderzoek H1 idee 2)
 - **Slimme invoer in gewone taal**: "Banner checken morgen 14:00 !hoog" toont vóór Enter drie chips. Een chip
   aanklikken of Backspace erna maakt hem weer tekst, alleen voor deze regel. Met vlaggenschip 3 haalt dezelfde regel
-  ook bord en persoon eruit: "Sven bellen vrijdag #Campagneplanning @Nikki" toont "Item op Campagneplanning › Deze
-  week · vr 25 dec · Nikki". (MW-3, MW-17; kernles 2)
+  ook bord en persoon eruit: "Stef bellen vrijdag #Campagneplanning @Nikita" toont "Item op Campagneplanning › Deze
+  week · vr 25 dec · Nikita". (MW-3, MW-17; kernles 2)
 - **Korte triage voor wat te laat is of geen datum heeft**: "8 te laat · Alles naar vandaag · Doorlopen", altijd
   open. Bij bord-items zegt de knop eerlijk "De deadline verandert voor het hele team"; ernaast staat "Alleen voor mij:
   herinner me morgen", waarbij op het bord niets verandert **[besluit 9]**. Zonder datum krijgt dezelfde regel als er
@@ -294,7 +294,7 @@ waar een besluit staat.
   gedeeld is, door wie, en wat recent was. `list_notes` krijgt dezelfde indeling (`sharedBy` per persoon), zodat de
   API meegaat **[besluit 19]**. "Gedeeld met mij" staat er altijd, ook leeg: "Als een collega iets met je deelt, staat het hier onder
   zijn naam." (NT-4, NT-5, M7; onderzoek H7 idee 1)
-- **Overal hetzelfde label**: Ctrl+K noemt een gedeelde notitie "Notitie · van Nikki" en opent hem op dezelfde plek
+- **Overal hetzelfde label**: Ctrl+K noemt een gedeelde notitie "Notitie · van Nikita" en opent hem op dezelfde plek
   als de zijbalk. (NT-14, NAV-8)
 - **Neutraal begin voor nieuwe collega's**: Postvak In, To-do en Algemeen; de marketinglijsten alleen via het
   startpakket van Marketing; Notities start op Postvak In met de invoer gefocust **[besluit 39, 40]**. (NT-3, NT-6,
@@ -302,7 +302,7 @@ waar een besluit staat.
 
 **Onderscheidend**
 
-- **Laten zien waar het landt**: na delen staat er "Nikki ziet dit nu onder Gedeeld met mij › Sanne"; gedeelde dingen
+- **Laten zien waar het landt**: na delen staat er "Nikita ziet dit nu onder Gedeeld met mij › Sanne"; gedeelde dingen
   krijgen een kleine stapel van hooguit twee avatars; in het deelmenu één regel: "Delen = meelezen en -bewerken. Wil
   je dat iemand iets doet? Wijs het toe." (onderzoek H7 idee 5)
 - **"Nieuw voor mij"**: een stip bij gedeelde dingen die een ander sinds je laatste bezoek wijzigde, en een slimme
@@ -337,7 +337,7 @@ waar een besluit staat.
 - **Eén commandoregister voedt alles**: zijbalk, Ctrl+K, sneltoetsen, het ?-overzicht, tooltips en het Ga-menu van de
   desktop-app. Elke actie in Ctrl+K toont zijn toets; G gevolgd door M, I, N of B springt naar Mijn werk, Inbox,
   Notities of Borden. Zo leer je toetsen in context, niet uit een lijst. (NAV-10, FU-3; kernles 9)
-- **Argumenten als chips in Ctrl+K**: "toewijzen nik" wordt na Tab de chip "Nikki Jansen", daarna "deadline
+- **Argumenten als chips in Ctrl+K**: "toewijzen nik" wordt na Tab de chip "Nikita Jansen", daarna "deadline
   vrijdag". Dezelfde parser als het vastleggen. (onderzoek H4 idee 2)
 
 ### 2.7 Mobiel, de PWA ("even snel afhandelen tussendoor")
@@ -463,7 +463,7 @@ een af Fundament.
 
 ### 4.1 Vlaggenschip 1: Inbox naar nul (eerste prototype)
 
-**Het idee, als scenario.** Sven komt terug van de lunch met 23 meldingen. De Inbox toont 8 regels, één per item:
+**Het idee, als scenario.** Stef komt terug van de lunch met 23 meldingen. De Inbox toont 8 regels, één per item:
 "Black Friday nabeschouwing schrijven · 3 updates, 1 vermelding · Kim, Joost · Campagneplanning · deadline vr". De
 eerste regel heeft de focus. Hij leest en drukt op E: de regel glijdt weg, "Melding afgehandeld · Ongedaan maken", en
 de focus staat op de volgende. Bij de tweede drukt hij R: de regel klapt uit met Kims vraag, de status en de deadline,
@@ -518,7 +518,7 @@ datumgroepen, maar bovenaan staat één kaart:
 
 > **Voorstel voor vandaag (5)**
 > Black Friday nabeschouwing · *Kim wacht hierop* (vrijdag 16:02) · Banner kerstactie · *deadline vandaag* ·
-> Offerte palet · *te laat sinds do* · Moodboard winter · *stond vrijdag op Mijn dag* · Sven bellen · *je zei maandag*
+> Offerte palet · *te laat sinds do* · Moodboard winter · *stond vrijdag op Mijn dag* · Stef bellen · *je zei maandag*
 > **Overnemen (Enter)** · Doorlopen · Vandaag niet
 
 Ze drukt Enter: de vijf staan op Mijn dag, "Je dag staat klaar · Ongedaan maken". Dan Doorlopen: één kaart per te laat
@@ -566,10 +566,10 @@ muis) en M5 (afvinken en overnemen zonder verschuiving).
 
 ### 4.3 Vlaggenschip 3: Eén regel, juiste plek
 
-**Het idee, als scenario.** Sanne zit in een Teams-gesprek met Sven. Ze drukt Ctrl+Shift+Spatie (desktop-app) of T in
-de web-app en typt "Sven bellen over stand vrijdag #camp @nik". Bij `#camp` opent een keuzelijst; Tab maakt er de chip
-"Campagneplanning" van. Bij `@nik` hetzelfde: "Nikki Jansen". Onder de regel staat vóór Enter in gewone taal:
-"Item op Campagneplanning › Deze week · vr 25 dec · Nikki (krijgt een melding)". Enter: "Item gemaakt · Openen ·
+**Het idee, als scenario.** Sanne zit in een Teams-gesprek met Stef. Ze drukt Ctrl+Shift+Spatie (desktop-app) of T in
+de web-app en typt "Stef bellen over stand vrijdag #camp @nik". Bij `#camp` opent een keuzelijst; Tab maakt er de chip
+"Campagneplanning" van. Bij `@nik` hetzelfde: "Nikita Jansen". Onder de regel staat vóór Enter in gewone taal:
+"Item op Campagneplanning › Deze week · vr 25 dec · Nikita (krijgt een melding)". Enter: "Item gemaakt · Openen ·
 Ongedaan maken", en het veld blijft open voor de volgende. Op een bord staat de bestemming al als grijze chip
 ("Campagneplanning › Deze week"), op een item "bij: Banner Black Friday", in Mijn werk "Mijn dag". Typt ze alleen
 "Notulen uitwerken", dan is het een to-do voor haarzelf, precies als nu. Plakt ze vijf regels notulen: "5 regels: 5
@@ -580,8 +580,8 @@ to-do's maken?", één stap in Ongedaan maken.
 - De plek bepaalt de standaard; tekens zijn een versnelling, geen vereiste (kernles 1).
 - Een to-do is altijd van jou. `@persoon` zonder bord vraagt "Op welk bord?" met de recente borden waar jullie allebei
   op staan; nooit een to-do voor een ander.
-- `#` toont alleen borden waar je items mag maken; `@` toont collega's. Heeft Nikki geen toegang tot het bord, dan
-  wordt de chip oranje: "Nikki heeft geen toegang". Er wordt nooit stil gedeeld of een bord gemaakt **[besluit 25]**.
+- `#` toont alleen borden waar je items mag maken; `@` toont collega's. Heeft Nikita geen toegang tot het bord, dan
+  wordt de chip oranje: "Nikita heeft geen toegang". Er wordt nooit stil gedeeld of een bord gemaakt **[besluit 25]**.
 - Een onbekende `#naam` blijft tekst. Een spatie direct na `#` of `@` houdt het teken ("#1 prio", "mail @ info").
 - In Notities toont de keuzelijst bij `#` twee kopjes, Borden en Labels, zodat niemand een ander teken hoeft te leren
   **[besluit 44]**.
@@ -853,13 +853,13 @@ tabel om gedrag te volgen; wat uit bestaande gegevens kan, halen we daaruit.
 
 | Ambitie | Geautomatiseerd | Met collega's | Gehaald als |
 |---|---|---|---|
-| **M1** één regel + Enter, overal | Per ingang (Mijn werk, elke Notities-lijst, Ctrl+K, Snel vastleggen, "+ item toevoegen", pagina met Ctrl+Enter, T, desktopvenster, mobiele +) typt het script "Offerte Box bellen vrijdag 14:00" en met de flag ook "#Campagneplanning @Nikki", dan Enter; controle via de API op titel, datum, bord en persoon, en dat de nieuwe rij zichtbaar is. Daarnaast het parsercorpus van 200 zinnen. | Drie overstappers leggen vijf voorgelezen dingen vast, zonder uitleg | Alle ingangen goed, aantal toetsen = tekens + Enter; corpus 95% goed en nul valse datums in de valkuilen; minder dan 5% teruggedraaide chips bij de testers |
+| **M1** één regel + Enter, overal | Per ingang (Mijn werk, elke Notities-lijst, Ctrl+K, Snel vastleggen, "+ item toevoegen", pagina met Ctrl+Enter, T, desktopvenster, mobiele +) typt het script "Offerte Box bellen vrijdag 14:00" en met de flag ook "#Campagneplanning @Nikita", dan Enter; controle via de API op titel, datum, bord en persoon, en dat de nieuwe rij zichtbaar is. Daarnaast het parsercorpus van 200 zinnen. | Drie overstappers leggen vijf voorgelezen dingen vast, zonder uitleg | Alle ingangen goed, aantal toetsen = tekens + Enter; corpus 95% goed en nul valse datums in de valkuilen; minder dan 5% teruggedraaide chips bij de testers |
 | **M2** elke kernactie zonder muis, Ctrl+K voert acties uit | Een unittest op het register: elke kernactie (afvinken, datum, status, persoon, nieuw item, archiveren, openen, delen, afhandelen, later, antwoorden, ga naar, ongedaan maken) heeft een toets of een Ctrl+K-regel en een tool. Vijf stromen met uitgeschakelde muis: dag plannen, Inbox naar nul, een bordcel op status, datum en persoon zetten, een pagina met link maken, een notitie delen. | Eén ervaren collega met de muis weggelegd | 100% dekking, alle stromen zonder muisgebeurtenis, hooguit 2 Tabs tot de eerste taak |
 | **M3** binnen 10 s zien wat vandaag moet | Tijd tot de eerste rij van Vandaag (of de Dagstart-kaart) in beeld staat, en zijn y-positie; strook en vak tellen hetzelfde | Vijfsecondentest: vijf collega's zien Mijn werk en zeggen wat vandaag moet | Binnen 1 s, boven de vouw op beide maten; vier van de vijf noemen binnen 10 s de goede items |
 | **M4** Inbox met alleen het toetsenbord naar nul | 20 meldingen over 8 items, één antwoord, één later; het script telt toetsen en tijd en controleert na elke actie dat de focus niet op `body` staat | De testers een week; uit bestaande gegevens de mediane tijd van `createdAt` tot `readAt` en het aantal ongelezen aan het eind van de dag, vóór en na de flag | Hooguit 2 toetsen per regel (plus antwoordtekst), nooit focus kwijt, onder 3 minuten (nu 87 toetsen voor 7) |
 | **M5** nul layout shift, nul spinners | CLS per hoofdscherm (koud en warm, desktop en mobiel); positie van datums en koppen bij scrollen, End, hover en na het laden van voorkeuren; een spinnercontrole die faalt bij een spinner, `aria-busy`, een uitgeschakeld formulier of een alleen-lezen veld langer dan 100 ms bij een gewone actie | Niet nodig | CLS onder 0,001 overal (nu 0,064-0,217 op pagina's), geen verschuiving boven 1 px, nul treffers |
 | **M6** nieuwe collega binnen een minuut iets nuttigs | Per team een verse testgebruiker: inloggen tot een eerste to-do of item zichtbaar staat; controle dat Notities alleen het basispakket plus het teampakket toont en dat de zijbalk de teamnaam toont. Een testgebruiker zonder team komt bij "Bij welk team hoor je?" | De eerstvolgende twee of drie nieuwe collega's, zonder uitleg, met een stopwatch | Onder 60 s, geen lijsten van een ander team, geen advies "Team maken", allen zonder hulp |
-| **M7** gedeelde notities in hooguit twee stappen | Nikki deelt een notitie met Sanne; vanaf Mijn werk, een bord en Notities telt het script de klikken tot die notitie zonder zoekveld, op een venster van 900 hoog; Ctrl+K toont "Notitie · van Nikki" | "Nikki deelde gisteren iets met je, open het": vijf collega's | Hooguit 2 klikken vanaf elk scherm, nooit gezocht |
+| **M7** gedeelde notities in hooguit twee stappen | Nikita deelt een notitie met Sanne; vanaf Mijn werk, een bord en Notities telt het script de klikken tot die notitie zonder zoekveld, op een venster van 900 hoog; Ctrl+K toont "Notitie · van Nikita" | "Nikita deelde gisteren iets met je, open het": vijf collega's | Hooguit 2 klikken vanaf elk scherm, nooit gezocht |
 
 ---
 
@@ -882,7 +882,7 @@ tabel om gedrag te volgen; wat uit bestaande gegevens kan, halen we daaruit.
 
 **Verworpen**
 
-- **AI-ontleding of een AI-dagindeling als standaard** (Raycast, Notion AI, Sunsama). Regels zijn voorspelbaar en uit
+- **AI-ontleding of een AI-dagindeling als standaard** (Raycast, Sunsama). Regels zijn voorspelbaar en uit
   te leggen, en een overstapper moet de app vertrouwen. Hooguit later een aparte knop "Maak hier items van" bij
   geplakte notulen.
 - **Sneltoets-tips na muisacties, coaching en een oefenronde** (onderzoek H3 idee 4, H10 idee 2). Botst met "rust boven

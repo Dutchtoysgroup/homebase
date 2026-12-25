@@ -98,7 +98,7 @@ describe("bijlagen", () => {
     await addComment(ann, page, { body: "**Graag** even kijken @Cas", mentions: [cas.id] });
     const [n] = await listNotifications(cas, 1, { tab: "mentions" });
     expect(n!.details?.excerpt).toBe("Graag even kijken @Cas");
-    const r = (await runTool(ann, "add_comment", { pageId: page, attachments: ["https://exittoys.sharepoint.com/sites/x/brief.docx"] })) as { id: string };
+    const r = (await runTool(ann, "add_comment", { pageId: page, attachments: ["https://voorbeeld.sharepoint.com/sites/x/brief.docx"] })) as { id: string };
     const listed = (await runTool(ann, "list_comments", { pageId: page })) as { threads: { id: string; attachments: string[] }[] };
     expect(listed.threads.find((x) => x.id === r.id)!.attachments).toHaveLength(1);
   });

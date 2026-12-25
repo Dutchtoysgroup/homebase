@@ -2,7 +2,7 @@
 //
 // Eigen runner in plaats van de migrator van drizzle-orm: die doet altijd eerst `CREATE SCHEMA IF NOT EXISTS`,
 // en dat weigert PostgreSQL voor een app zonder CREATE-recht op de database, ook als het schema al bestaat.
-// Op het dataplatform maakt de platformmigratie het schema `app_homebase` aan en is de app er eigenaar van.
+// Op een gedeelde databaseserver maakt de beheerder het schema `app_homebase` aan en is de app er eigenaar van.
 // De administratie is dezelfde als die van drizzle (__drizzle_migrations: hash en tijdstempel uit _journal.json).
 import postgres from "postgres";
 import crypto from "node:crypto";
@@ -25,7 +25,7 @@ const { pgOptions, APP_SCHEMA } = (await import(optionsFile)) as typeof import("
 const sql = postgres(url, pgOptions(url, 1));
 
 const [exists] = await sql`SELECT 1 AS ok FROM pg_namespace WHERE nspname = ${APP_SCHEMA}`;
-if (!exists) await sql.unsafe(`CREATE SCHEMA "${APP_SCHEMA}"`); // lokaal en in tests; op het dataplatform bestaat hij al
+if (!exists) await sql.unsafe(`CREATE SCHEMA "${APP_SCHEMA}"`); // lokaal en in tests; op een gedeelde server bestaat hij al
 await sql.unsafe(`CREATE TABLE IF NOT EXISTS "${APP_SCHEMA}"."__drizzle_migrations" (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint)`);
 
 const journal = JSON.parse(fs.readFileSync(path.join(migrationsFolder, "meta", "_journal.json"), "utf8")) as {

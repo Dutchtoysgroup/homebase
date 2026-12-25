@@ -21,7 +21,7 @@ const morgen = () => addDays(today(), 1);
 const rij = async (id: string) => (await db.select({ title: pages.title, props: pages.props }).from(pages).where(eq(pages.id, id)))[0]!;
 
 describe("API en MCP lezen dezelfde gewone taal", () => {
-  let ann: CurrentUser, nikki: CurrentUser, bob: CurrentUser;
+  let ann: CurrentUser, nikita: CurrentUser, bob: CurrentUser;
   let bord: string;
   const gebruiker = async (naam: string): Promise<CurrentUser> => {
     const u = await upsertUserFromLogin({ entraOid: null, email: `chips-${naam.split(" ")[0]!.toLowerCase()}-${stamp}@test.local`, name: naam });
@@ -33,11 +33,11 @@ describe("API en MCP lezen dezelfde gewone taal", () => {
 
   beforeAll(async () => {
     ann = await gebruiker("Anneke Test");
-    nikki = await gebruiker("Nikki Test");
+    nikita = await gebruiker("Nikita Test");
     bob = await gebruiker("Bobbie Test");
     const space = await ensurePrivateSpace(ann);
     bord = (await createDatabase(ann, { spaceId: space.id }, { title: "Chips", template: "bord" })).id;
-    await sharePage(ann, bord, nikki.id, "edit");
+    await sharePage(ann, bord, nikita.id, "edit");
   });
 
   it("quick_capture leest ook een tijd en een herhaling; de tijd en repeat staan er alleen bij als ze er zijn", async () => {
@@ -78,9 +78,9 @@ describe("API en MCP lezen dezelfde gewone taal", () => {
   it("add_row: met parse een dag en @naam van wie bij het bord kan; values gaan voor", async () => {
     const { schema } = await getDatabase(ann, bord);
     const k = invoerKolommen(schema);
-    const r = (await runTool(ann, "add_row", { databaseId: bord, title: "Banner checken morgen 14:00 @Nikki", parse: true })) as { id: string; recognized: unknown };
-    expect(r.recognized).toEqual({ day: morgen(), time: "14:00", people: [{ id: nikki.id, name: "Nikki Test" }] });
-    expect(await rij(r.id)).toMatchObject({ title: "Banner checken", props: { [k.dag!.id]: { start: `${morgen()}T14:00` }, [k.persoon!.id]: [nikki.id] } });
+    const r = (await runTool(ann, "add_row", { databaseId: bord, title: "Banner checken morgen 14:00 @Nikita", parse: true })) as { id: string; recognized: unknown };
+    expect(r.recognized).toEqual({ day: morgen(), time: "14:00", people: [{ id: nikita.id, name: "Nikita Test" }] });
+    expect(await rij(r.id)).toMatchObject({ title: "Banner checken", props: { [k.dag!.id]: { start: `${morgen()}T14:00` }, [k.persoon!.id]: [nikita.id] } });
     // Bobbie kan niet bij het bord: dan blijft het tekst.
     const b = (await runTool(ann, "add_row", { databaseId: bord, title: "Banner @Bobbie", parse: true })) as { id: string };
     expect((await rij(b.id)).title).toBe("Banner @Bobbie");
@@ -91,7 +91,7 @@ describe("API en MCP lezen dezelfde gewone taal", () => {
   });
 
   it("wie niet bij het bord kan, krijgt ook de namen niet", async () => {
-    expect((await boardPeople(ann, bord)).map((p) => p.name)).toEqual(["Anneke Test", "Nikki Test"]);
+    expect((await boardPeople(ann, bord)).map((p) => p.name)).toEqual(["Anneke Test", "Nikita Test"]);
     await expect(boardPeople(bob, bord)).rejects.toThrow();
   });
 
@@ -127,8 +127,8 @@ describe("een nieuw item op een bord krijgt mee wat je ziet (besluit 29, 30)", (
     expect(standaardUitFilter(view({}), schema, ctx)).toEqual({});
     expect(standaardUitFilter(view({ mine: true }), schema, ctx)).toEqual({ wie: ["ik"] });
     // Staan ze allebei aan, dan past het item alleen met allebei in wat je ziet.
-    expect(standaardUitFilter(view({ mine: true }), schema, ctx, { persoon: "nikki" })).toEqual({ wie: ["ik", "nikki"] });
-    expect(standaardUitFilter(view({ filters: [{ property: "status", op: "is", value: "s1" }] }), schema, ctx, { persoon: "nikki" })).toEqual({ status: "s1", wie: ["nikki"] });
+    expect(standaardUitFilter(view({ mine: true }), schema, ctx, { persoon: "nikita" })).toEqual({ wie: ["ik", "nikita"] });
+    expect(standaardUitFilter(view({ filters: [{ property: "status", op: "is", value: "s1" }] }), schema, ctx, { persoon: "nikita" })).toEqual({ status: "s1", wie: ["nikita"] });
   });
   it("een kolom op slot blijft leeg", () => {
     expect(standaardUitFilter(view({ mine: true }), schema, ctx, { alleenLezen: new Set(["wie"]) })).toEqual({});
@@ -136,8 +136,8 @@ describe("een nieuw item op een bord krijgt mee wat je ziet (besluit 29, 30)", (
   });
   it("alleen dag en persoon worden gelezen; !hoog en een losse tijd blijven tekst", () => {
     const k = invoerKolommen(schema);
-    const lees = (s: string) => parseLine(s, { vandaag: ctx.today }, bordOpties(k, [{ id: "n", name: "Nikki Jansen" }]));
-    const r = lees("Banner checken morgen 14:00 @Nikki");
+    const lees = (s: string) => parseLine(s, { vandaag: ctx.today }, bordOpties(k, [{ id: "n", name: "Nikita Jansen" }]));
+    const r = lees("Banner checken morgen 14:00 @Nikita");
     expect([r.titel, waardenUit(r, k)]).toEqual(["Banner checken", { wanneer: { start: "2026-12-23T14:00" }, wie: ["n"] }]);
     const kaal = lees("Banner !hoog 14:00 elke dag");
     expect([kaal.titel, kaal.stukken]).toEqual(["Banner !hoog 14:00 elke dag", []]);

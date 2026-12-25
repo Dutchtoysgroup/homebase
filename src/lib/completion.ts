@@ -11,7 +11,7 @@ import { firstOfType, schemaForLevel, subitemProperty, type Props } from "./db-m
 
 /**
  * R38: voordat je een item afvinkt, zegt Homebase wat dat verder doet.
- * - Meerdere eigenaren: wat je kiest (Klaar, Geannuleerd, archiveren) geldt voor iedereen ("ook Sven staat erop").
+ * - Meerdere eigenaren: wat je kiest (Klaar, Geannuleerd, archiveren) geldt voor iedereen ("ook Stef staat erop").
  * - Open subitems: het item gaat op Klaar, de subitems niet ("3 subitems staan nog open").
  * To-do's en notities hebben dit niet: die zijn van jou alleen.
  */

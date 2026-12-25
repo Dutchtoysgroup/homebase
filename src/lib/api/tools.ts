@@ -43,7 +43,7 @@ import { t } from "@/lib/teksten";
 import { LAB_FASES, LAB_FLAGS } from "@/lib/labs-model";
 
 /**
- * Alles wat een gebruiker in Homebase kan, als tools. Eén register voor de MCP (/api/mcp en de DTG Platform-MCP)
+ * Alles wat een gebruiker in Homebase kan, als tools. Eén register voor de MCP (/api/mcp en de platform-MCP)
  * en de REST-API (/api/v1/<tool>). Elke tool roept dezelfde functies aan als de app, met de gebruiker van de
  * sleutel of het platformverzoek; de rechtencontrole zit in die functies, niet hier.
  *
@@ -1104,7 +1104,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "add_rows",
-    description: "Voeg veel items tegelijk toe (tot 200), bijvoorbeeld bij een overstap uit Notion of Excel. Elke item is { title, values } zoals bij add_row. Eerst worden alle items gecontroleerd; klopt er één niet, dan wordt er niets toegevoegd en krijg je per item de fout. Sjablonen worden niet toegepast. Geeft batchId terug: revert_activity met die batchId haalt alle toegevoegde items in één keer weer weg.",
+    description: "Voeg veel items tegelijk toe (tot 200), bijvoorbeeld bij een overstap uit Excel. Elke item is { title, values } zoals bij add_row. Eerst worden alle items gecontroleerd; klopt er één niet, dan wordt er niets toegevoegd en krijg je per item de fout. Sjablonen worden niet toegepast. Geeft batchId terug: revert_activity met die batchId haalt alle toegevoegde items in één keer weer weg.",
     input: z.object({
       databaseId: uuid,
       rows: z.array(z.object({ title: z.string().max(300).optional(), values: z.record(z.string(), z.unknown()).optional() })).min(1).max(200),

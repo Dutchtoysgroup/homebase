@@ -9,7 +9,7 @@ import { FRAGMENT } from "./yjs-text";
 import { decompressVersionDoc } from "./doc-codec";
 
 /**
- * Paginageschiedenis, zoals in Notion: eerdere standen van de inhoud bekijken en terugzetten.
+ * Paginageschiedenis: eerdere standen van de inhoud bekijken en terugzetten.
  *
  * - Versies ontstaan vanzelf in applyDocUpdate (src/lib/docs.ts): de stand vlak vóór een wijziging, hoogstens eens
  *   per tien minuten per pagina.

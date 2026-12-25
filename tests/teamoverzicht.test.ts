@@ -23,19 +23,19 @@ async function board(user: CurrentUser, spaceId: string, title: string) {
   return { id, owner, due };
 }
 
-let liv: CurrentUser, noa: CurrentUser, buiten: CurrentUser, beheerder: CurrentUser;
+let fay: CurrentUser, noa: CurrentUser, buiten: CurrentUser, beheerder: CurrentUser;
 let team: string;
 const today = dayKey(new Date());
 
 beforeAll(async () => {
-  [liv, noa, buiten, beheerder] = await Promise.all([mk("liv"), mk("noa"), mk("buiten"), mk("beheerder", true)]);
-  team = (await createSharedSpace(liv, `Webteam ${stamp}`)).id;
-  await setSharedSpaceMember(liv, team, noa.id, "edit");
+  [fay, noa, buiten, beheerder] = await Promise.all([mk("fay"), mk("noa"), mk("buiten"), mk("beheerder", true)]);
+  team = (await createSharedSpace(fay, `Webteam ${stamp}`)).id;
+  await setSharedSpaceMember(fay, team, noa.id, "edit");
 
-  // Een bord in het team: één item van Noa te laat, één van Liv zonder datum.
-  const a = await board(liv, team, "Website");
-  await createRow(liv, a.id, { title: "Banner", props: { [a.owner]: [noa.id], [a.due]: { start: addDays(today, -2) } } });
-  await createRow(liv, a.id, { title: "Teksten", props: { [a.owner]: [liv.id] } });
+  // Een bord in het team: één item van Noa te laat, één van Fay zonder datum.
+  const a = await board(fay, team, "Website");
+  await createRow(fay, a.id, { title: "Banner", props: { [a.owner]: [noa.id], [a.due]: { start: addDays(today, -2) } } });
+  await createRow(fay, a.id, { title: "Teksten", props: { [a.owner]: [fay.id] } });
   // Noa's eigen privé-bord: nooit in het teamoverzicht, ook al is Noa lid.
   const b = await board(noa, (await ensurePrivateSpace(noa)).id, "Noa privé");
   await createRow(noa, b.id, { title: "Sollicitatie voorbereiden", props: { [b.owner]: [noa.id], [b.due]: { start: addDays(today, -1) } } });
@@ -52,13 +52,13 @@ describe("teamoverzicht (V3)", () => {
   });
 
   it("een privé-bord dat met het team gedeeld is, telt mee tot het delen stopt", async () => {
-    const c = await board(liv, (await ensurePrivateSpace(liv)).id, "Campagne");
-    await createRow(liv, c.id, { title: "Mailing", props: { [c.owner]: [noa.id] } });
-    await sharePageWithTeam(liv, c.id, team, "edit");
+    const c = await board(fay, (await ensurePrivateSpace(fay)).id, "Campagne");
+    await createRow(fay, c.id, { title: "Mailing", props: { [c.owner]: [noa.id] } });
+    await sharePageWithTeam(fay, c.id, team, "edit");
     const shared = await teamOverview(noa, team);
     expect(shared.boards.find((b) => b.title === "Campagne")).toMatchObject({ shared: true, open: 1 });
     expect(shared.workload.find((r) => r.id === noa.id)?.open).toBe(2);
-    await unsharePageWithTeam(liv, c.id, team);
+    await unsharePageWithTeam(fay, c.id, team);
     expect((await teamOverview(noa, team)).boards.map((b) => b.title)).not.toContain("Campagne");
   });
 
@@ -68,7 +68,7 @@ describe("teamoverzicht (V3)", () => {
   });
 
   it("via de MCP op naam", async () => {
-    const o = (await runTool(liv, "get_team_overview", { team: `Webteam ${stamp}` })) as Awaited<ReturnType<typeof teamOverview>>;
+    const o = (await runTool(fay, "get_team_overview", { team: `Webteam ${stamp}` })) as Awaited<ReturnType<typeof teamOverview>>;
     expect(o.team.id).toBe(team);
     await expect(runTool(buiten, "get_team_overview", { team: `Webteam ${stamp}` })).rejects.toThrow(/Geen team/);
   });

@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -18,6 +18,8 @@ const pkce = () => {
   return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
 };
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("koppelen bij inloggen met Microsoft (regel 4)", () => {
   it("koppelt aan het bestaande account van de oude route op e-mail, zonder hoofdlettergevoel, en slaat het entra_oid op", async () => {
     const oud = await upsertUserFromLogin({ entraOid: null, marketingId: `m-${stamp}`, email: `Sanne-${stamp}@Test.local`, name: "Sanne" });
@@ -30,14 +32,17 @@ describe("koppelen bij inloggen met Microsoft (regel 4)", () => {
     expect(weer.id).toBe(oud.id);
   });
 
-  it("behandelt Roberts twee adressen als dezelfde persoon", async () => {
-    expect(emailAliassen("Robert@Webresultaten.nl")).toEqual(["robert@webresultaten.nl", "robert@dutchtoysgroup.com"]);
-    expect(emailAliassen("iemand@dutchtoysgroup.com")).toEqual(["iemand@dutchtoysgroup.com"]);
-    const oud = await upsertUserFromLogin({ entraOid: null, marketingId: `robert-${stamp}`, email: "robert@webresultaten.nl", name: "Robert" });
-    const viaEntra = await upsertUserFromLogin({ entraOid: `oid-robert-${stamp}`, email: "Robert@DutchToysGroup.com", name: "Robert" });
+  it("behandelt twee adressen uit EMAIL_ALIASSEN als dezelfde persoon", async () => {
+    expect(emailAliassen("casper@bureau.example")).toEqual(["casper@bureau.example"]); // zonder instelling geen aliassen
+    vi.stubEnv("EMAIL_ALIASSEN", "casper@bedrijf.example = casper@bureau.example, los@bedrijf.example");
+    expect(emailAliassen("Casper@Bureau.example")).toEqual(["casper@bureau.example", "casper@bedrijf.example"]);
+    expect(emailAliassen("iemand@bedrijf.example")).toEqual(["iemand@bedrijf.example"]);
+    expect(emailAliassen("los@bedrijf.example")).toEqual(["los@bedrijf.example"]);
+    const oud = await upsertUserFromLogin({ entraOid: null, marketingId: `casper-${stamp}`, email: "casper@bureau.example", name: "Casper" });
+    const viaEntra = await upsertUserFromLogin({ entraOid: `oid-casper-${stamp}`, email: "Casper@Bedrijf.example", name: "Casper" });
     expect(viaEntra.id).toBe(oud.id);
-    expect(viaEntra.email).toBe("robert@webresultaten.nl"); // het adres van het account blijft staan
-    const rows = await db.select({ id: users.id }).from(users).where(eq(users.email, "robert@dutchtoysgroup.com"));
+    expect(viaEntra.email).toBe("casper@bureau.example"); // het adres van het account blijft staan
+    const rows = await db.select({ id: users.id }).from(users).where(eq(users.email, "casper@bedrijf.example"));
     expect(rows).toHaveLength(0);
   });
 

@@ -148,7 +148,7 @@ export function TitleEditor({ pageId, initial, editable, className = "title-inpu
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
       e.preventDefault();
-      // Naar het begin van de inhoud (PB-2), zoals in Notion; zonder editor (bord, nog aan het laden) alleen klaar.
+      // Naar het begin van de inhoud (PB-2); zonder editor (bord, nog aan het laden) alleen klaar.
       // Beide halen de focus uit de titel, en onBlur slaat hem op.
       const input = e.currentTarget;
       if (!focusEditorStart(pageId)) input.blur();

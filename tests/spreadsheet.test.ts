@@ -8,7 +8,7 @@ import { mergeBoardSchema, NO_LIMITS } from "@/lib/board-model";
 const status: Property = { id: "s", name: "Status", type: "status", options: [{ id: "o1", name: "Bezig", color: "orange", group: "doing" }, { id: "o2", name: "Klaar", color: "green", group: "done" }] } as Property;
 const label: Property = { id: "l", name: "Label", type: "select", options: [{ id: "a", name: "Social", color: "blue" }] } as Property;
 const tags: Property = { id: "t", name: "Tags", type: "multiSelect", options: [{ id: "a", name: "NL", color: "blue" }] } as Property;
-const people = [{ id: "u1", name: "Ann de Vries", email: "ann@x.nl" }, { id: "u2", name: "Sven Bakker" }];
+const people = [{ id: "u1", name: "Ann de Vries", email: "ann@x.nl" }, { id: "u2", name: "Stef Bakker" }];
 const prop = (type: Property["type"]): Property => ({ id: type, name: type, type }) as Property;
 
 describe("spreadsheet", () => {
@@ -36,7 +36,7 @@ describe("spreadsheet", () => {
     expect(parseCellText(status, "Onbekend", people)).toMatchObject({ ok: false });
     expect(parseCellText(label, "Print", people)).toEqual({ ok: true, value: null, newOptions: ["Print"] });
     expect(parseCellText(tags, "NL, BE", people)).toEqual({ ok: true, value: ["a"], newOptions: ["BE"] });
-    expect(parseCellText(prop("person"), "Ann de Vries; sven", people)).toEqual({ ok: true, value: ["u1", "u2"] });
+    expect(parseCellText(prop("person"), "Ann de Vries; stef", people)).toEqual({ ok: true, value: ["u1", "u2"] });
     expect(parseCellText(prop("person"), "Iemand", people)).toMatchObject({ ok: false });
     expect(parseCellText(prop("checkbox"), "ja", people)).toEqual({ ok: true, value: true });
     expect(parseCellText(prop("checkbox"), "", people)).toEqual({ ok: true, value: false });

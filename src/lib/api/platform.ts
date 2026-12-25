@@ -1,10 +1,10 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * Verzoeken van de DTG Platform-MCP (het marketing dashboard, dashboard-exit.com/api/mcp). Die stuurt tools/list en
- * tools/call door naar /platform/mcp, ondertekend met het gedeelde geheim PLATFORM_SECRET (daar SSO_HOMEBASE_SECRET),
- * gebonden aan richting, pad en de exacte body, 30 seconden geldig. Zelfde vorm als
- * src/lib/platform/signing.ts in marketing-dashboard; houd ze gelijk.
+ * Verzoeken van een platform-MCP die Homebase als onderdeel aanbiedt. Die stuurt tools/list en
+ * tools/call door naar /platform/mcp, ondertekend met het gedeelde geheim PLATFORM_SECRET,
+ * gebonden aan richting, pad en de exacte body, 30 seconden geldig. De vorm is een
+ * afspraak met het platform; wijzig hem alleen aan beide kanten tegelijk.
  */
 export type PlatformActor = { id: string; name: string; email: string; role: string };
 
@@ -39,7 +39,7 @@ export function verifyPlatformRequest(
   }
 }
 
-/** Alleen voor tests: onderteken zoals het marketing dashboard. */
+/** Alleen voor tests: onderteken zoals het platform. */
 export function signForTest(secret: string, path: string, body: string, actor: PlatformActor, now = Math.floor(Date.now() / 1000)) {
   const payload = Buffer.from(
     JSON.stringify({ v: 1, iss: "marketing", aud: "homebase", method: "POST", path, hash: digest(body), actor, iat: now, exp: now + 30 }),

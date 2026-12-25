@@ -18,89 +18,89 @@ import {
 import { dayKey, addDays } from "@/lib/db-model";
 
 const stamp = Date.now();
-let liv: CurrentUser, nikki: CurrentUser;
+let fay: CurrentUser, nikita: CurrentUser;
 const cu = (u: CurrentUser) => ({ id: u.id, isAdmin: u.isAdmin, active: u.active, name: u.name, email: u.email });
 const today = dayKey(new Date());
 
 beforeAll(async () => {
-  liv = cu(await upsertUserFromLogin({ entraOid: `db-liv-${stamp}`, email: `db-liv-${stamp}@test.local`, name: "Liv" }));
-  nikki = cu(await upsertUserFromLogin({ entraOid: `db-nikki-${stamp}`, email: `db-nikki-${stamp}@test.local`, name: "Nikki" }));
+  fay = cu(await upsertUserFromLogin({ entraOid: `db-fay-${stamp}`, email: `db-fay-${stamp}@test.local`, name: "Fay" }));
+  nikita = cu(await upsertUserFromLogin({ entraOid: `db-nikita-${stamp}`, email: `db-nikita-${stamp}@test.local`, name: "Nikita" }));
 });
 
 const privateSpace = async (u: CurrentUser) => (await getSidebar(u)).privateSpace!;
 
 describe("neutraal begin van een nieuw account (besluit 39 en 40)", () => {
   it("zet bij de eerste login alleen Notities klaar, met To-do en Algemeen", async () => {
-    expect((await privateSpace(liv)).pages.map((p) => p.title)).toEqual(["Notities"]);
-    const [me] = await db.select({ todo: users.todoPageId, notes: users.notesPageId, toegewezen: users.showAssigned }).from(users).where(eq(users.id, liv.id));
+    expect((await privateSpace(fay)).pages.map((p) => p.title)).toEqual(["Notities"]);
+    const [me] = await db.select({ todo: users.todoPageId, notes: users.notesPageId, toegewezen: users.showAssigned }).from(users).where(eq(users.id, fay.id));
     expect(me.todo).toBeNull();
     expect(me.notes).toBeTruthy();
     // Items van borden staan in Mijn werk en niet ook nog in Alles.
     expect(me.toegewezen).toBe(false);
-    const notes = await getDatabase(liv, me.notes!);
+    const notes = await getDatabase(fay, me.notes!);
     const lists = notes.schema.properties.find((p) => p.name === "Categorie")!.options!;
     expect(lists.map((l) => [l.name, l.kind ?? "note"])).toEqual([["To-do", "task"], ["Algemeen", "note"]]);
     expect(notes.schema.views.some((v) => v.type === "ticktick")).toBe(true);
   });
 
   it("doet dat maar één keer", async () => {
-    await upsertUserFromLogin({ entraOid: `db-liv-${stamp}`, email: `db-liv-${stamp}@test.local`, name: "Liv" });
-    const titles = (await privateSpace(liv)).pages.map((p) => p.title);
+    await upsertUserFromLogin({ entraOid: `db-fay-${stamp}`, email: `db-fay-${stamp}@test.local`, name: "Fay" });
+    const titles = (await privateSpace(fay)).pages.map((p) => p.title);
     expect(titles.filter((t) => t === "Notities")).toHaveLength(1);
   });
 });
 
 describe("databases en rijen (R30–R34)", () => {
   it("maakt een database met rijen; rijen staan niet in de zijbalk", async () => {
-    const space = await privateSpace(liv);
-    const { id } = await createDatabase(liv, { spaceId: space.space.id }, { title: "Contentkalender", template: "contentkalender" });
-    const row = await createRow(liv, id, { title: "Kerstvideo" });
-    const data = await getDatabase(liv, id);
+    const space = await privateSpace(fay);
+    const { id } = await createDatabase(fay, { spaceId: space.space.id }, { title: "Contentkalender", template: "contentkalender" });
+    const row = await createRow(fay, id, { title: "Kerstvideo" });
+    const data = await getDatabase(fay, id);
     expect(data.rows.map((r) => r.title)).toEqual(["Kerstvideo"]);
     expect(data.schema.views.map((v) => v.name)).toEqual(["Kalender", "Alles", "Per type", "Per status"]);
     const status = data.schema.properties.find((p) => p.type === "status")!;
     expect(row.props[status.id]).toBe(status.options![0].id); // standaard: Concept
-    expect((await privateSpace(liv)).pages.map((p) => p.id)).not.toContain(row.id);
+    expect((await privateSpace(fay)).pages.map((p) => p.id)).not.toContain(row.id);
   });
 
   it("negeert ongeldige waarden en onbekende velden", async () => {
-    const space = await privateSpace(liv);
-    const { id } = await createDatabase(liv, { spaceId: space.space.id }, { template: "taken" });
-    const data = await getDatabase(liv, id);
+    const space = await privateSpace(fay);
+    const { id } = await createDatabase(fay, { spaceId: space.space.id }, { template: "taken" });
+    const data = await getDatabase(fay, id);
     const datum = data.schema.properties.find((p) => p.type === "date")!;
-    const row = await createRow(liv, id, { title: "x", props: { [datum.id]: { start: "morgen" }, verzonnen: 1 } });
+    const row = await createRow(fay, id, { title: "x", props: { [datum.id]: { start: "morgen" }, verzonnen: 1 } });
     expect(row.props[datum.id]).toBeNull();
     expect("verzonnen" in row.props).toBe(false);
   });
 
   it("laat alleen wie mag bewerken rijen en velden aanpassen", async () => {
-    const space = await privateSpace(liv);
-    const { id } = await createDatabase(liv, { spaceId: space.space.id }, { title: "Gedeeld", template: "taken" });
-    const row = await createRow(liv, id, { title: "Taak" });
-    await sharePage(liv, id, nikki.id, "read");
-    const asNikki = await getDatabase(nikki, id);
-    expect(asNikki.canEdit).toBe(false);
-    await expect(updateRow(nikki, row.id, { title: "Hack" })).rejects.toBeInstanceOf(AccessError);
-    await expect(saveSchema(nikki, id, asNikki.schema)).rejects.toBeInstanceOf(AccessError);
-    await expect(createRow(nikki, id, { title: "Nee" })).rejects.toBeInstanceOf(AccessError);
+    const space = await privateSpace(fay);
+    const { id } = await createDatabase(fay, { spaceId: space.space.id }, { title: "Gedeeld", template: "taken" });
+    const row = await createRow(fay, id, { title: "Taak" });
+    await sharePage(fay, id, nikita.id, "read");
+    const asNikita = await getDatabase(nikita, id);
+    expect(asNikita.canEdit).toBe(false);
+    await expect(updateRow(nikita, row.id, { title: "Hack" })).rejects.toBeInstanceOf(AccessError);
+    await expect(saveSchema(nikita, id, asNikita.schema)).rejects.toBeInstanceOf(AccessError);
+    await expect(createRow(nikita, id, { title: "Nee" })).rejects.toBeInstanceOf(AccessError);
 
-    await sharePage(liv, id, nikki.id, "edit");
-    await updateRow(nikki, row.id, { title: "Aangepast door Nikki" });
-    expect((await getDatabase(liv, id)).rows[0].title).toBe("Aangepast door Nikki");
+    await sharePage(fay, id, nikita.id, "edit");
+    await updateRow(nikita, row.id, { title: "Aangepast door Nikita" });
+    expect((await getDatabase(fay, id)).rows[0].title).toBe("Aangepast door Nikita");
   });
 
   it("weigert een ongeldig schema", async () => {
-    const space = await privateSpace(liv);
-    const { id } = await createDatabase(liv, { spaceId: space.space.id });
-    await expect(saveSchema(liv, id, { properties: [], views: [] })).rejects.toThrow();
+    const space = await privateSpace(fay);
+    const { id } = await createDatabase(fay, { spaceId: space.space.id });
+    await expect(saveSchema(fay, id, { properties: [], views: [] })).rejects.toThrow();
   });
 
   it("zet een verwijderde rij in de prullenbak", async () => {
-    const space = await privateSpace(liv);
-    const { id } = await createDatabase(liv, { spaceId: space.space.id });
-    const row = await createRow(liv, id, { title: "Weg" });
-    await deleteRow(liv, row.id);
-    expect((await getDatabase(liv, id)).rows).toHaveLength(0);
+    const space = await privateSpace(fay);
+    const { id } = await createDatabase(fay, { spaceId: space.space.id });
+    const row = await createRow(fay, id, { title: "Weg" });
+    await deleteRow(fay, row.id);
+    expect((await getDatabase(fay, id)).rows).toHaveLength(0);
     const [r] = await db.select({ deletedAt: pages.deletedAt }).from(pages).where(eq(pages.id, row.id));
     expect(r.deletedAt).not.toBeNull();
   });
@@ -108,35 +108,35 @@ describe("databases en rijen (R30–R34)", () => {
 
 describe("Mijn taken en To Do (R35, R36)", () => {
   it("toont eigen To Do-taken en taken waar je bij staat, zonder afgeronde", async () => {
-    const mine = await quickAddTodo(liv, `Pinterest pins ${stamp}`, today);
-    const space = await privateSpace(nikki);
-    const { id } = await createDatabase(nikki, { spaceId: space.space.id }, { title: "Teamtaken", template: "taken" });
-    await sharePage(nikki, id, liv.id, "edit");
-    const data = await getDatabase(nikki, id);
+    const mine = await quickAddTodo(fay, `Pinterest pins ${stamp}`, today);
+    const space = await privateSpace(nikita);
+    const { id } = await createDatabase(nikita, { spaceId: space.space.id }, { title: "Teamtaken", template: "taken" });
+    await sharePage(nikita, id, fay.id, "edit");
+    const data = await getDatabase(nikita, id);
     const wie = data.schema.properties.find((p) => p.type === "person")!;
-    const assigned = await createRow(nikki, id, { title: `Shoot voorbereiden ${stamp}`, props: { [wie.id]: [liv.id] } });
-    await createRow(nikki, id, { title: `Niet voor Liv ${stamp}` });
+    const assigned = await createRow(nikita, id, { title: `Shoot voorbereiden ${stamp}`, props: { [wie.id]: [fay.id] } });
+    await createRow(nikita, id, { title: `Niet voor Fay ${stamp}` });
 
-    const titles = (await myTasks(liv)).map((t) => t.title);
+    const titles = (await myTasks(fay)).map((t) => t.title);
     expect(titles).toContain(`Pinterest pins ${stamp}`);
     expect(titles).toContain(`Shoot voorbereiden ${stamp}`);
-    expect(titles).not.toContain(`Niet voor Liv ${stamp}`);
+    expect(titles).not.toContain(`Niet voor Fay ${stamp}`);
 
-    await completeTask(liv, assigned.id);
-    expect((await myTasks(liv)).map((t) => t.id)).not.toContain(assigned.id);
-    expect((await myTasks(liv)).find((t) => t.id === mine.id)?.day).toBe(today);
+    await completeTask(fay, assigned.id);
+    expect((await myTasks(fay)).map((t) => t.id)).not.toContain(assigned.id);
+    expect((await myTasks(fay)).find((t) => t.id === mine.id)?.day).toBe(today);
   });
 
   it("schuift een taak door naar morgen en houdt de tijd", async () => {
-    const t = await quickAddTodo(liv, `Doorschuiven ${stamp}`, today);
-    await rescheduleTask(liv, t.id, addDays(today, 1));
-    expect((await myTasks(liv)).find((x) => x.id === t.id)?.day).toBe(addDays(today, 1));
+    const t = await quickAddTodo(fay, `Doorschuiven ${stamp}`, today);
+    await rescheduleTask(fay, t.id, addDays(today, 1));
+    expect((await myTasks(fay)).find((x) => x.id === t.id)?.day).toBe(addDays(today, 1));
   });
 
   it("laat een collega jouw To Do niet aanpassen", async () => {
-    const t = await quickAddTodo(liv, `Privé taak ${stamp}`, today);
-    await expect(completeTask(nikki, t.id)).rejects.toBeInstanceOf(AccessError);
-    expect((await myTasks(nikki)).map((x) => x.id)).not.toContain(t.id);
+    const t = await quickAddTodo(fay, `Privé taak ${stamp}`, today);
+    await expect(completeTask(nikita, t.id)).rejects.toBeInstanceOf(AccessError);
+    expect((await myTasks(nikita)).map((x) => x.id)).not.toContain(t.id);
   });
 });
 

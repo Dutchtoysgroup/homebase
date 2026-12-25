@@ -9,13 +9,13 @@ import { forgetMailToken, mailConfig, type MailConfig } from "@/lib/mail";
 import type { GitHubConfig } from "@/lib/github";
 
 const gh: GitHubConfig = { token: "test-token", repo: "Dutchtoysgroup/homebase", api: "https://gh.test" };
-const graph: MailConfig = { via: "graph", from: "automation@dutchtoysgroup.com", fromName: "Homebase", tenantId: "t", clientId: "c", clientSecret: "s" };
+const graph: MailConfig = { via: "graph", from: "homebase@example.com", fromName: "Homebase", tenantId: "t", clientId: "c", clientSecret: "s" };
 const stamp = Date.now();
 let n = 0;
 let issueNo = 9000 + Math.floor(Math.random() * 1000) * 10;
 
 async function newFeedback(opts: { active?: boolean } = {}) {
-  const u = await upsertUserFromLogin({ entraOid: null, email: `opgelost-${stamp}-${++n}@test.local`, name: `Liv Melder ${n}` });
+  const u = await upsertUserFromLogin({ entraOid: null, email: `opgelost-${stamp}-${++n}@test.local`, name: `Fay Melder ${n}` });
   if (opts.active === false) await db.update(users).set({ active: false }).where(eq(users.id, u.id));
   const number = ++issueNo;
   const [row] = await db
@@ -39,11 +39,11 @@ function fakeServices(closed: Closed[], opts: { mailStatus?: number; commit?: bo
       if (ev)
         return Response.json(
           opts.commit === false
-            ? [{ event: "closed", commit_id: null, actor: { login: "svendijk2408" } }]
-            : [{ event: "referenced", commit_id: "aaa" }, { event: "closed", commit_id: "abc1234def5678", actor: { login: "svendijk2408" } }],
+            ? [{ event: "closed", commit_id: null, actor: { login: "stefbakker" } }]
+            : [{ event: "referenced", commit_id: "aaa" }, { event: "closed", commit_id: "abc1234def5678", actor: { login: "stefbakker" } }],
         );
       if (url.endsWith("/commits/abc1234def5678"))
-        return Response.json({ sha: "abc1234def5678", html_url: "https://github.com/Dutchtoysgroup/homebase/commit/abc1234def5678", commit: { author: { name: "Sven Dijk" }, message: "Knop werkt weer\n\nFixes #1" } });
+        return Response.json({ sha: "abc1234def5678", html_url: "https://github.com/Dutchtoysgroup/homebase/commit/abc1234def5678", commit: { author: { name: "Stef Bakker" }, message: "Knop werkt weer\n\nFixes #1" } });
       if (url.includes("login.microsoftonline.com")) return Response.json({ access_token: "graph-token", expires_in: 3600 });
       if (url.includes("graph.microsoft.com")) {
         const body = JSON.parse(String(init?.body));
@@ -72,7 +72,7 @@ describe("mail als feedback is opgelost", () => {
     const mine = mails.filter((m) => m.to === user.email);
     expect(mine).toHaveLength(1);
     expect(mine[0].subject).toBe(`Opgelost: ${row.title}`);
-    expect(mine[0].html).toContain("Sven Dijk");
+    expect(mine[0].html).toContain("Stef Bakker");
     expect(mine[0].html).toContain("https://github.com/Dutchtoysgroup/homebase/commit/abc1234def5678");
     expect(mine[0].html).toContain("abc1234");
     const [after] = await db.select().from(feedback).where(eq(feedback.id, row.id));
@@ -89,7 +89,7 @@ describe("mail als feedback is opgelost", () => {
     const mails = fakeServices([{ number, state_reason: "completed", closed_at: recent() }], { commit: false });
     await notifyResolvedFeedback({ github: gh, mail: graph });
     const mine = mails.find((m) => m.to === user.email)!;
-    expect(mine.html).toContain("svendijk2408");
+    expect(mine.html).toContain("stefbakker");
     expect(mine.html).not.toContain("/commit/");
   });
 
@@ -135,7 +135,7 @@ describe("mail als feedback is opgelost", () => {
 describe("opmaak en instellingen", () => {
   it("ontsnapt wat de gebruiker typte en laat alleen http(s)-links toe", () => {
     const m = resolvedMail({
-      name: "Liv <b>de</b> Vries",
+      name: "Fay <b>de</b> Vries",
       kind: "feature",
       title: `<script>alert(1)</script> "titel"`,
       reference: "hb-12345678",
@@ -152,13 +152,13 @@ describe("opmaak en instellingen", () => {
     expect(m.html).toContain("&lt;script&gt;");
     expect(m.text).toContain("Opgelost door: Iemand <img>");
     expect(m.text).toContain("https://github.com/x/y/commit/abc");
-    expect(m.text.startsWith("Hoi Liv,")).toBe(true);
+    expect(m.text.startsWith("Hoi Fay,")).toBe(true);
   });
 
   it("kiest Graph boven SMTP en valt terug op automation@", () => {
     expect(mailConfig({} as unknown as NodeJS.ProcessEnv)).toBeNull();
-    expect(mailConfig({ SMTP_HOST: "smtp.office365.com", SMTP_USER: "automation@dutchtoysgroup.com" } as unknown as NodeJS.ProcessEnv)).toMatchObject({ via: "smtp", port: 587, secure: false, from: "automation@dutchtoysgroup.com" });
+    expect(mailConfig({ SMTP_HOST: "smtp.office365.com", SMTP_USER: "homebase@example.com" } as unknown as NodeJS.ProcessEnv)).toMatchObject({ via: "smtp", port: 587, secure: false, from: "homebase@example.com" });
     expect(mailConfig({ SMTP_HOST: "h", SMTP_PORT: "465" } as unknown as NodeJS.ProcessEnv)).toMatchObject({ secure: true });
-    expect(mailConfig({ SMTP_HOST: "h", MAIL_GRAPH_TENANT_ID: "t", MAIL_GRAPH_CLIENT_ID: "c", MAIL_GRAPH_CLIENT_SECRET: "s" } as unknown as NodeJS.ProcessEnv)).toMatchObject({ via: "graph", from: "automation@dutchtoysgroup.com" });
+    expect(mailConfig({ SMTP_HOST: "h", MAIL_GRAPH_TENANT_ID: "t", MAIL_GRAPH_CLIENT_ID: "c", MAIL_GRAPH_CLIENT_SECRET: "s" } as unknown as NodeJS.ProcessEnv)).toMatchObject({ via: "graph", from: "homebase@example.com" });
   });
 });
