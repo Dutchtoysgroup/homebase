@@ -1609,6 +1609,55 @@ export async function hubOpPaginaAction(pageId: string, template: string) {
   });
 }
 
+// --- Eigen pagina's als teamsjabloon (Labs: sjablonen) ----------------------------------------------------------------
+
+const teamSjabloon = () => import("@/lib/team-sjablonen");
+
+export async function teamSjablonenAction() {
+  const user = await requireUser();
+  return commentAction(async () => ({ sjablonen: await (await teamSjabloon()).teamSjablonen(user) }));
+}
+
+/** Wat er al ingevuld kan worden als je een pagina als sjabloon bewaart. */
+export async function bewaarVoorstelAction(pageId: string) {
+  const user = await requireUser();
+  return commentAction(async () => ({ voorstel: await (await teamSjabloon()).bewaarVoorstel(user, id.parse(pageId)) }));
+}
+
+export async function bewaarAlsTeamSjabloonAction(pageId: string, input: { spaceId: string; naam: string; kort: string; datum: boolean }) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const i = z.object({ spaceId: z.string().uuid(), naam: z.string().max(300), kort: z.string().max(300), datum: z.boolean() }).parse(input);
+    return (await teamSjabloon()).bewaarAlsTeamSjabloon(user, id.parse(pageId), i);
+  });
+}
+
+export async function wijzigTeamSjabloonAction(sjabloonId: string, input: { kort: string; datum: boolean }) {
+  const user = await requireUser();
+  return commentAction(async () => {
+    const i = z.object({ kort: z.string().max(300), datum: z.boolean() }).parse(input);
+    const r = await (await teamSjabloon()).wijzigTeamSjabloon(user, id.parse(sjabloonId), i);
+    revalidatePath(`/p/${sjabloonId}`);
+    return r;
+  });
+}
+
+export async function haalTeamSjabloonWegAction(sjabloonId: string, terug = false) {
+  const user = await requireUser();
+  return menuAction(async () => (await teamSjabloon()).haalTeamSjabloonWeg(user, id.parse(sjabloonId), terug === true));
+}
+
+export async function teamSjabloonVoorbeeldAction(sjabloonId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await teamSjabloon()).teamSjabloonVoorbeeld(user, id.parse(sjabloonId)));
+}
+
+/** De blokken voor de pagina die open staat; de editor zet ze er zelf in, als één stap terug. */
+export async function teamSjabloonOpPaginaAction(pageId: string, sjabloonId: string) {
+  const user = await requireUser();
+  return commentAction(async () => (await teamSjabloon()).teamSjabloonOpPagina(user, id.parse(sjabloonId), id.parse(pageId)));
+}
+
 // --- Beheer ---------------------------------------------------------------------------------
 
 export async function adminSetActive(form: FormData) {

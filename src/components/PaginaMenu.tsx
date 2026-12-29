@@ -12,7 +12,7 @@ import { duplicatePageWithUndo, trashPageWithUndo } from "./PageUndo";
  * De knop ⋯ in de topbalk van een pagina (PB-10): hetzelfde menu als in de zijbalk, met ook Delen erin. Eerst stonden
  * Delen, Verplaatsen en Naar prullenbak als losse knoppen onder elke pagina.
  */
-export function PaginaMenu({ page, rechten, gedeeld }: { page: MenuPage; rechten: MenuGuess; gedeeld: number }) {
+export function PaginaMenu({ page, rechten, gedeeld, sjabloon }: { page: MenuPage; rechten: MenuGuess; gedeeld: number; sjabloon?: boolean }) {
   const router = useRouter();
   const knop = useRef<HTMLButtonElement>(null);
   const stondOpen = useRef(false);
@@ -49,6 +49,7 @@ export function PaginaMenu({ page, rechten, gedeeld }: { page: MenuPage; rechten
           anchor={plek}
           guess={rechten}
           delen={{ aantal, onAantal: setAantal }}
+          sjabloon={sjabloon}
           returnFocus={knop.current}
           onClose={() => setPlek(null)}
           actions={{

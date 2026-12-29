@@ -25,7 +25,7 @@ import {
 import { CalendarCheck, CalendarDays, ChartColumn, CircleCheckBig, Kanban, ListChecks, MessageSquarePlus, MessageSquare, ListTodo, Users, BatteryMedium, CalendarClock, LayoutTemplate, Megaphone, NotebookPen, NotebookText, FilePlus2, FileText, SquareCheckBig, Table2, UserRound, UsersRound, type LucideIcon } from "lucide-react";
 import { getMultiColumnSlashMenuItems, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import { useIsDark } from "@/components/ThemeSync";
-import { deleteDatabaseRow, findBoardTargets, hubOpPaginaAction, revertFieldsAction, savePageIcon, saveTitle, findMentionTargets, maakVerwezenPaginaAction, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, trashPageAction, verwijsMenuAction } from "@/app/actions";
+import { deleteDatabaseRow, findBoardTargets, hubOpPaginaAction, revertFieldsAction, savePageIcon, saveTitle, teamSjabloonOpPaginaAction, findMentionTargets, maakVerwezenPaginaAction, makeActionItem, newInlineDatabase, newNotesBlock, pullDocUpdates, pushDocUpdate, trashPageAction, verwijsMenuAction } from "@/app/actions";
 import { rememberUndo, showUndoToast, undoAndTell, undoBatch, useUndoScope } from "@/components/UndoLayer";
 import { must } from "@/lib/undo-steps";
 import { isUndoKey, undoStack, type UndoTarget } from "@/lib/undo-stack";
@@ -555,12 +555,19 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
    */
   const gebruikSjabloon = async (keuze: SjabloonKeuze) => {
     if (sjabloonBezig) return;
-    const naam = keuze.soort === "pagina" ? sjabloon(keuze.id).naam : HUB_DEFS[keuze.id].name;
-    const icoon = keuze.soort === "pagina" ? sjabloon(keuze.id).icoon : HUB_DEFS[keuze.id].icon;
-    const titel = keuze.soort === "pagina" ? sjabloonTitel(keuze.id) : naam;
+    let naam = keuze.soort === "eigen" ? keuze.s.naam : keuze.soort === "pagina" ? sjabloon(keuze.id).naam : HUB_DEFS[keuze.id].name;
+    let icoon = keuze.soort === "eigen" ? keuze.s.icoon : keuze.soort === "pagina" ? sjabloon(keuze.id).icoon : HUB_DEFS[keuze.id].icon;
+    let titel = keuze.soort === "pagina" ? sjabloonTitel(keuze.id) : naam;
     let blokken: unknown[];
     let borden: string[] = [];
     if (keuze.soort === "pagina") blokken = sjabloonBlokken(keuze.id);
+    else if (keuze.soort === "eigen") {
+      setSjabloonBezig(true);
+      const r = await teamSjabloonOpPaginaAction(pageId, keuze.id).catch(() => null);
+      setSjabloonBezig(false);
+      if (!r?.ok) return showToast(r?.error ?? t("sjablonen.fout"), { error: true });
+      ({ naam, icoon, titel, blokken } = r);
+    }
     else {
       setSjabloonBezig(true);
       const r = await hubOpPaginaAction(pageId, keuze.id).catch(() => null);
@@ -585,7 +592,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     const zoals = new Map(gezet.map((b) => [b.id, JSON.stringify(editor.getBlock(b.id))]));
 
     const metTitel = paginaLeeg && legePagina && !titelNu.trim() ? titel : null;
-    const metIcoon = Boolean(paginaLeeg && legePagina && !legePagina.icoon && !document.querySelector(".page-icon"));
+    const metIcoon = Boolean(icoon && paginaLeeg && legePagina && !legePagina.icoon && !document.querySelector(".page-icon"));
     const verderTypen = metTitel?.endsWith(" ") ?? false;
     if (metTitel) {
       toonKop({ pageId, titel: metTitel, cursor: verderTypen });
@@ -1001,7 +1008,7 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         {editable && <ActieBijRegel pageId={pageId} wrap={wrapRef} maak={convertLines} gekozen={gekozenPlek} />}
       </BlockNoteView>
       {metSjablonen && legePagina && <SjabloonVoorstel pageId={pageId} pagina={legePagina} kies={(k) => void gebruikSjabloon(k)} alles={() => setGalerij(true)} />}
-      {galerij && <SjabloonGalerij team={teamVan(legePagina?.plek ?? [])} bezig={sjabloonBezig} kies={(k) => void gebruikSjabloon(k)} sluit={() => setGalerij(false)} />}
+      {galerij && <SjabloonGalerij team={teamVan(legePagina?.plek ?? [])} spaceId={legePagina?.spaceId} bezig={sjabloonBezig} kies={(k) => void gebruikSjabloon(k)} sluit={() => setGalerij(false)} />}
       {slim && <VerwijzingKaart wrap={wrapRef} naastCursor={naastCursor} />}
     </div>
   );

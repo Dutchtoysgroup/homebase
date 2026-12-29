@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Copy,
   CornerUpRight,
+  LayoutTemplate,
   Link2,
   PenLine,
   Search,
@@ -22,6 +23,7 @@ import { desktop } from "@/lib/desktop-client";
 import { t as tx } from "@/lib/teksten";
 import { isPlace, pageMoveStep } from "@/lib/undo-steps";
 import { SharePanel } from "./ShareMenu";
+import { SjabloonBewaren } from "./TeamSjabloon";
 import { showToast } from "./Toast";
 import { offerUndo } from "./UndoLayer";
 
@@ -121,6 +123,7 @@ export function PageMenu({
   onClose,
   returnFocus,
   delen,
+  sjabloon,
 }: {
   page: MenuPage;
   /** De actuele (live) titel. */
@@ -133,9 +136,11 @@ export function PageMenu({
   returnFocus?: HTMLElement | null;
   /** In de topbalk van de pagina: ook delen, met hoeveel dat er nu zijn. */
   delen?: { aantal: number; onAantal: (n: number) => void };
+  /** In de topbalk van een gewone pagina (Labs: sjablonen): als sjabloon voor je team bewaren. */
+  sjabloon?: boolean;
 }) {
   const [info, setInfo] = useState<PageMenuInfo | null>(null);
-  const [view, setView] = useState<"main" | "move" | "delen">("main");
+  const [view, setView] = useState<"main" | "move" | "delen" | "sjabloon">("main");
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const closed = useRef(false);
@@ -177,8 +182,8 @@ export function PageMenu({
     const onDown = (e: MouseEvent) => {
       if (!panel.current?.contains(e.target as Node)) close(false);
     };
-    // De keuzelijsten bij Delen openen een eigen venster van het systeem: dat is geen weggaan.
-    const onResize = () => viewRef.current !== "delen" && close(false);
+    // De keuzelijsten bij Delen en Sjabloon openen een eigen venster van het systeem: dat is geen weggaan.
+    const onResize = () => viewRef.current !== "delen" && viewRef.current !== "sjabloon" && close(false);
     document.addEventListener("mousedown", onDown);
     window.addEventListener("resize", onResize);
     window.addEventListener("blur", onResize);
@@ -224,6 +229,7 @@ export function PageMenu({
       ...(rights.canDuplicate
         ? [{ key: "dup", label: "Dupliceren", icon: <Copy aria-hidden />, shortcut: "Mod+D", run: () => (close(), actions.duplicate(page)) }]
         : []),
+      ...(sjabloon ? [{ key: "sjabloon", label: tx("teamsjabloon.bewaren"), icon: <LayoutTemplate aria-hidden />, run: () => setView("sjabloon") }] : []),
       ...(rights.canEdit
         ? [{ key: "rename", label: "Naam wijzigen", icon: <PenLine aria-hidden />, shortcut: "Mod+Shift+R", run: () => (close(false), actions.rename(page)) }]
         : []),
@@ -272,7 +278,7 @@ export function PageMenu({
     <div
       ref={panel}
       className="popover page-menu"
-      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: view === "delen" ? "min(360px, calc(100vw - 16px))" : 270 }}
+      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: view === "delen" || view === "sjabloon" ? "min(360px, calc(100vw - 16px))" : 270 }}
       onContextMenu={(e) => e.preventDefault()}
     >
       {view === "main" ? (
@@ -332,6 +338,8 @@ export function PageMenu({
           </button>
           <SharePanel pageId={page.id} onCount={delen?.onAantal} empty={tx("delen.uitlegPagina")} />
         </div>
+      ) : view === "sjabloon" ? (
+        <SjabloonBewaren pageId={page.id} terug={() => setView("main")} klaar={() => close()} />
       ) : (
         <MoveView page={page} title={title} onBack={() => setView("main")} onDone={(target) => (close(), actions.moved(page, target))} />
       )}

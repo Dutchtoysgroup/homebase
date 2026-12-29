@@ -39,6 +39,9 @@ import { VersionHistory } from "@/components/VersionHistory";
 import { FollowButton } from "@/components/FollowButton";
 import { DashboardToggle } from "@/components/DashboardToggle";
 import { dashboardOf } from "@/lib/dashboard-model";
+import { teamSjabloonVan } from "@/lib/team-sjabloon-model";
+import { magTeamSjabloonWeg, teamSjablonen } from "@/lib/team-sjablonen";
+import { TeamSjabloonBanner } from "@/components/TeamSjabloon";
 import { SaveAsTemplate } from "@/components/SaveAsTemplate";
 import { LogTime } from "@/components/TimeControls";
 import { Backlinks } from "@/components/Backlinks";
@@ -87,7 +90,8 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   const isDatabase = page.kind === "database";
   const isRow = page.kind === "row";
   const isDashboard = page.kind === "page" && Boolean(dashboardOf(page.content));
-  const canToggleDashboard = editable && page.kind === "page";
+  const teamSjabloon = page.kind === "page" && space.kind === "team" ? teamSjabloonVan(page.content) : null;
+  const canToggleDashboard = editable && page.kind === "page" && !teamSjabloon;
   const boardPage = isDatabase && isBoardSchema(page.dbSchema);
   const canManageBoard = manageable || (page.ownerId ?? page.createdBy) === user.id;
   // Sjabloonpagina die nog niet gevuld is (normaal gebeurt dat al bij aanmaken): nu op de server vullen, vóór het
@@ -121,8 +125,10 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
   const isBoard = Boolean(dbData?.schema.board);
   // Knoppen voor subpagina, sjabloon, bord en database alleen op een lege pagina: staat er al iets, dan heeft de
   // pagina een doel (subpagina's kunnen dan nog via de zijbalk of / in de tekst).
-  const isEmptyPage = !isDatabase && !isRow && !docMeta?.hasText && children.length === 0;
-  const metSjablonen = isEmptyPage && (await labVoor(user, "sjablonen").catch(() => false));
+  const isEmptyPage = !isDatabase && !isRow && !teamSjabloon && !docMeta?.hasText && children.length === 0;
+  const labSjablonen = page.kind === "page" && (await labVoor(user, "sjablonen").catch(() => false));
+  const metSjablonen = isEmptyPage && labSjablonen;
+  const eigenSjablonen = metSjablonen && editable ? await teamSjablonen(user).catch(() => []) : [];
   // Standaard over de hele breedte. Met de instelling "Smallere pagina's" de leesbreedte (databases iets breder), behalve
   // pagina's die zelf op volle breedte staan.
   const widthClass = !me?.narrowPages || page.fullWidth ? " page-full" : isDatabase ? " page-wide" : "";
@@ -171,6 +177,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             page={{ id: page.id, title: page.title, kind: page.kind, parentId: page.parentId }}
             rechten={{ canEdit: editable, canManage: manageable, isFavorite: !!fav }}
             gedeeld={share?.count ?? 0}
+            sjabloon={labSjablonen && !teamSjabloon}
           />
         )}
       </header>
@@ -187,6 +194,10 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
         )}
 
         {archiveInfo && page.parentId && <ArchivedBanner rowId={page.id} boardId={page.parentId} info={archiveInfo} canRestore={editable} />}
+
+        {teamSjabloon && !page.deletedAt && (
+          <TeamSjabloonBanner id={page.id} naam={page.title} team={space.name} kenmerk={teamSjabloon} magAanpassen={editable} magWeg={magTeamSjabloonWeg(user, access)} />
+        )}
 
         {/* Een bord heeft zijn eigen titelregel (BoardHeader), zonder emoji. */}
         {!isRow && !isBoard && <IconPicker key={`icon-${page.id}`} pageId={page.id} initial={page.icon} editable={editable} />}
@@ -239,7 +250,7 @@ export default async function PageView({ params }: { params: Promise<{ id: strin
             editable={editable}
             userName={user.name}
             userId={user.id}
-            legePagina={isEmptyPage && editable && metSjablonen ? { titel: page.title, icoon: page.icon, plek: [...visibleAncestors.filter((a) => a.visible).map((a) => a.title).reverse(), ...(space.kind === "team" ? [space.name] : [])] } : undefined}
+            legePagina={isEmptyPage && editable && metSjablonen ? { titel: page.title, icoon: page.icon, plek: [...visibleAncestors.filter((a) => a.visible).map((a) => a.title).reverse(), ...(space.kind === "team" ? [space.name] : [])], spaceId: space.id, eigen: eigenSjablonen } : undefined}
           />
         )}
 
