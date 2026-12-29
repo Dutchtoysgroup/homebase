@@ -58,7 +58,6 @@ dat je zelf invult een voorbeeld, drie tot zeven kopjes en hooguit drie kolommen
 
 ## Nog niet
 
-- Een eigen pagina bewaren als sjabloon voor je team. Dat is de logische volgende stap, maar vraagt een besluit: waar staan ze,
-  en wie mag ze aanpassen?
+- Een eigen pagina bewaren als sjabloon voor je team: gebouwd in 1.79.0, zie [teamsjablonen.md](teamsjablonen.md).
 - De inhoud is niet nagelezen door de teams zelf. Finance, klantenservice en kwaliteit weten het beste wat er mist.
 - Niet getest op een echte telefoon, alleen op telefoonformaat in de browser.
