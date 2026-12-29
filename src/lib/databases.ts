@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { boardRules, itemActivity, pages, rowAssignees, spaces, users } from "@/db/schema";
 import { can } from "./permissions";
 import type { PersonalDatabases } from "./personal";
-import { AccessError, batchDatabaseAccess, batchPageAccess, getPageAccess, loadBoardRules, requirePageLevel, restoreTree, trashTree, type CurrentUser, type PageAccess, type PageMeta, getPageAccessCached } from "./access";
+import { AccessError, batchDatabaseAccess, batchPageAccess, getPageAccess, loadBoardRules, nietOnderSjabloon, requirePageLevel, restoreTree, trashTree, type CurrentUser, type PageAccess, type PageMeta, getPageAccessCached } from "./access";
 import {
   BoardPermissionError,
   NO_LIMITS,
@@ -427,6 +427,7 @@ export async function createDatabase(
   if (target.parentId) {
     const parent = await requirePageLevel(user, target.parentId, can.edit);
     if (parent.page.kind === "database") throw new AccessError("Een bord kan niet direct in een ander bord.");
+    nietOnderSjabloon(parent.page);
     spaceId = parent.space.id;
     parentId = parent.page.id;
   } else if (target.spaceId) {

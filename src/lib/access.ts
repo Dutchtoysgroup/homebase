@@ -6,6 +6,8 @@ import { appSettings, boardRules, directPageGrants, favorites, pageGrants, pageT
 import { can, canMove, resolveAccess, type GrantLevel, type Level } from "./permissions";
 import { groupOf, isBoard, NO_LIMITS, resolveBoardPerms, type BoardPerms, type BoardRule } from "./board-model";
 import { API_BLOCKED_MESSAGE, viaApi } from "./api-scope";
+import { teamSjabloonVan } from "./team-sjabloon-model";
+import { t } from "./teksten";
 
 export class AccessError extends Error {
   constructor(message = "Je hebt hier geen toegang toe.") {
@@ -537,6 +539,11 @@ export const personalListSql = sql<boolean>`exists (select 1 from ${users} u whe
 const isBoardSql = sql<boolean>`(${pages.dbSchema} -> 'board') IS NOT NULL`;
 /** Pagina die als dashboard bij Borden staat (1.59): een gewone pagina met de markering in content. */
 const isDashboardSql = sql<boolean>`coalesce(${pages.kind} = 'page' AND ${pages.content} ? 'dashboard', false)`;
+/**
+ * Een teamsjabloon (src/lib/team-sjablonen.ts) is een gewone pagina die je in de galerij vindt, en niet in de zijbalk,
+ * zoeken, verwijzingen of keuzelijsten met pagina's. Zet dit bij elke lijst van pagina's.
+ */
+export const geenTeamSjabloon = sql`NOT coalesce(${pages.content} ? 'teamsjabloon', false)`;
 const treeColumns = { id: pages.id, title: pages.title, icon: pages.icon, parentId: pages.parentId, position: pages.position, kind: pages.kind, board: isBoardSql, dashboard: isDashboardSql, archived: sql<boolean>`${pages.archivedAt} IS NOT NULL` };
 
 async function sidebarSpaces(userId: string) {
@@ -582,6 +589,7 @@ const sidebarFor = cache(async (userId: string) => {
         and(
           isNull(pages.deletedAt),
           ne(pages.kind, "row"),
+          geenTeamSjabloon,
           sql`(${pages.spaceId} IN (SELECT id FROM app_homebase.spaces WHERE kind = 'private' AND owner_id = ${userId}::uuid AND deleted_at IS NULL) OR ${pages.spaceId} IN (SELECT space_id FROM app_homebase.space_members WHERE user_id = ${userId}::uuid))`,
         ),
       )
@@ -632,7 +640,7 @@ export async function recentPages(sidebar: Awaited<ReturnType<typeof getSidebar>
     .select({ id: pages.id, title: pages.title, icon: pages.icon, kind: pages.kind, board: isBoardSql, spaceId: pages.spaceId, updatedAt: pages.updatedAt, editor: users.name })
     .from(pages)
     .leftJoin(users, eq(users.id, pages.updatedBy))
-    .where(and(isNull(pages.deletedAt), ne(pages.kind, "row"), nietGeopend, where.length > 1 ? sql`(${where[0]} OR ${where[1]})` : where[0]))
+    .where(and(isNull(pages.deletedAt), ne(pages.kind, "row"), geenTeamSjabloon, nietGeopend, where.length > 1 ? sql`(${where[0]} OR ${where[1]})` : where[0]))
     .orderBy(desc(pages.updatedAt))
     .limit(limit);
   return rows.map((r) => ({ ...r, spaceName: spaceName.get(r.spaceId) ?? "Gedeeld met mij" }));
@@ -650,12 +658,18 @@ async function nextPosition(spaceId: string, parentId: string | null) {
   return (row?.max ?? 0) + 1;
 }
 
+/** Een teamsjabloon staat nergens in een lijst: wat eronder hangt, zou je kwijt zijn. */
+export function nietOnderSjabloon(parent: Pick<PageMeta, "content">) {
+  if (teamSjabloonVan(parent.content)) throw new AccessError(t("teamsjabloon.nietsEronder"));
+}
+
 export async function createPage(user: CurrentUser, target: { spaceId?: string; parentId?: string | null; title?: string }) {
   let spaceId: string;
   let parentId: string | null = null;
   if (target.parentId) {
     const parent = await requirePageLevel(user, target.parentId, can.edit);
     if (parent.page.kind === "database") throw new AccessError("Voeg in een bord een item toe in plaats van een subpagina.");
+    nietOnderSjabloon(parent.page);
     spaceId = parent.space.id;
     parentId = parent.page.id;
   } else if (target.spaceId) {
@@ -767,12 +781,14 @@ export async function listTrash(user: CurrentUser) {
 export async function movePage(user: CurrentUser, pageId: string, target: { spaceId?: string; parentId?: string | null }) {
   const source = await requirePageLevel(user, pageId, can.manage);
   if (source.page.kind === "row") throw new AccessError("Een item blijft in zijn bord.");
+  const sjabloon = teamSjabloonVan(source.page.content);
   let targetSpaceId: string;
   let targetLevel: Level;
   let isDescendant = false;
   if (target.parentId) {
     const t = await getPageAccess(user, target.parentId);
     if (t.page.kind !== "page") throw new AccessError("Je kunt een pagina niet in een bord of item zetten.");
+    nietOnderSjabloon(t.page);
     targetSpaceId = t.space.id;
     targetLevel = t.level;
     // getPageAccess heeft het pad al tot 100 niveaus opgehaald.
@@ -787,6 +803,8 @@ export async function movePage(user: CurrentUser, pageId: string, target: { spac
     targetLevel = t.level;
   } else throw new AccessError("Geef aan waar de pagina heen moet.");
 
+  // Een sjabloon hoort bovenaan een team: daar zoekt de galerij hem.
+  if (sjabloon && (target.parentId || (await getSpaceAccess(user, targetSpaceId)).space.kind !== "team")) throw new AccessError(t("teamsjabloon.verplaatsen"));
   if (!canMove({ pageLevel: source.level, targetLevel, targetIsDescendant: isDescendant })) {
     throw new AccessError(isDescendant ? "Een pagina kan niet onder zijn eigen subpagina." : "Je mag de pagina niet daarheen verplaatsen.");
   }
@@ -1020,7 +1038,7 @@ export async function moveTargets(user: CurrentUser, pageId: string): Promise<{ 
   const targets = await db.select({
     id: pages.id, parentId: pages.parentId, spaceId: pages.spaceId, title: pages.title, kind: pages.kind,
   }).from(pages)
-    .where(and(inArray(pages.spaceId, editable.map(s => s.id)), isNull(pages.deletedAt), ne(pages.kind, "row")))
+    .where(and(inArray(pages.spaceId, editable.map(s => s.id)), isNull(pages.deletedAt), ne(pages.kind, "row"), geenTeamSjabloon))
     .orderBy(asc(pages.position), asc(pages.createdAt));
 
   const bySpace = new Map<string, typeof targets>();

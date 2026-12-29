@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, pageVisits, spaceMembers, spacePins } from "@/db/schema";
-import { AccessError, getPageAccess, type CurrentUser } from "./access";
+import { AccessError, geenTeamSjabloon, getPageAccess, type CurrentUser } from "./access";
 
 /**
  * Wat de zijbalk per team van jou onthoudt: welke teams je vastzette en wat je het laatst opende. Alles is van één
@@ -36,6 +36,7 @@ export async function zijbalkGebruik(userId: string, spaceIds: string[]): Promis
             inArray(pages.spaceId, spaceIds),
             isNull(pages.deletedAt),
             ne(pages.kind, "row"),
+            geenTeamSjabloon,
             ne(pages.createdBy, userId),
             gt(pages.createdAt, sql`now() - make_interval(days => ${NIEUW_DAGEN})`),
             // Wat er al was voordat Homebase dit voor jou begon te onthouden, is niet nieuw: anders is de eerste dag alles nieuw.

@@ -7,6 +7,7 @@ import { boardAutomations, boardRules, files, pageGrants, pageTeamGrants, pages 
 import { can } from "./permissions";
 import { AccessError, ensurePrivateSpace, getPageAccess, getSpaceAccess, requirePageLevel, type CurrentUser } from "./access";
 import { remapDoc, remapJson } from "./id-remap";
+import { zonderTeamSjabloon } from "./team-sjabloon-model";
 
 /** Meer pagina's (subpagina's en databaserijen samen) kopiëren we niet in één keer. */
 export const MAX_DUPLICATE_PAGES = 1000;
@@ -183,7 +184,8 @@ export async function duplicatePage(user: CurrentUser, pageId: string, opts: Dup
       icon: p.icon,
       fullWidth: p.fullWidth,
       position: root ? place.position : p.position,
-      content: remapJson(p.content, map),
+      // Een kopie van een teamsjabloon is weer een gewone pagina: anders zie je hem nergens terug.
+      content: remapJson(zonderTeamSjabloon(p.content), map),
       doc,
       searchText: p.searchText,
       createdBy: user.id,

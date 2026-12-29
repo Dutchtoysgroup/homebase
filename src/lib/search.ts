@@ -84,6 +84,8 @@ export async function searchPages(user: CurrentUser, input: string, limit = 30, 
         AND (p.search_vector @@ query.q OR p.title ILIKE ${like})
         -- Gearchiveerd (1.64): borden in het archief zoek je in het Archief, niet hier. Items: hieronder, na de LIMIT.
         AND NOT (p.kind = 'database' AND p.archived_at IS NOT NULL)
+        -- Teamsjablonen vind je in de galerij.
+        AND NOT coalesce(p.content ? 'teamsjabloon', false)
       ORDER BY rank DESC, p.updated_at DESC
       LIMIT ${limit + 10}
     )

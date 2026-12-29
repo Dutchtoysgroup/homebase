@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pages, users } from "@/db/schema";
-import { AccessError, batchPageAccess, breadcrumbPages, createPage, getPageAccess, getSidebar, getSpaceAccess, recentPages, type CurrentUser } from "./access";
+import { AccessError, batchPageAccess, breadcrumbPages, createPage, geenTeamSjabloon, getPageAccess, getSidebar, getSpaceAccess, recentPages, type CurrentUser } from "./access";
 import { taskChips } from "./action-items";
 import { can } from "./permissions";
 import { personalDatabases } from "./personal";
@@ -22,7 +22,7 @@ const PER_KOP = 6;
 async function uitDezeRuimte(user: CurrentUser, pageId: string) {
   const { space } = await getPageAccess(user, pageId);
   const rows = await db.select({ id: pages.id, title: pages.title, kind: pages.kind }).from(pages)
-    .where(and(eq(pages.spaceId, space.id), ne(pages.kind, "row"), isNull(pages.deletedAt), isNull(pages.archivedAt)))
+    .where(and(eq(pages.spaceId, space.id), ne(pages.kind, "row"), isNull(pages.deletedAt), isNull(pages.archivedAt), geenTeamSjabloon))
     .orderBy(desc(pages.updatedAt)).limit(40);
   const spaceName = space.kind === "team" ? space.name : t("verwijzen.prive");
   return rows.map((r) => ({ ...r, spaceName }));

@@ -44,6 +44,7 @@ export async function backlinksForPage(user: CurrentUser, access: PageAccess, li
       JOIN app_homebase.pages p ON p.id = l.source_id
      WHERE l.target_id = ${pageId}::uuid
        AND p.deleted_at IS NULL
+       AND NOT coalesce(p.content ? 'teamsjabloon', false)
        AND p.id <> ${pageId}::uuid
        AND p.parent_id IS DISTINCT FROM ${pageId}::uuid
      GROUP BY p.id, p.title, p.icon, p.kind, p.updated_at

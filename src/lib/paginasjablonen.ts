@@ -12,7 +12,7 @@ export const sjabloon = (id: SjabloonId): Sjabloon => SJABLONEN[id];
 export const categorieNaam = (c: Categorie) => t(`sjablonen.team.${c}` as const);
 
 // De server draait in UTC; een datum in een titel is altijd de Nederlandse.
-const datum = (nu: Date, opties: Intl.DateTimeFormatOptions) => nu.toLocaleDateString("nl-NL", { ...opties, timeZone: "Europe/Amsterdam" });
+export const datum = (nu: Date, opties: Intl.DateTimeFormatOptions) => nu.toLocaleDateString("nl-NL", { ...opties, timeZone: "Europe/Amsterdam" });
 
 /** De titel, ingevuld. Eindigt hij op een spatie, dan typt de gebruiker er zelf iets achter. */
 export const sjabloonTitel = (id: SjabloonId, nu = new Date()) =>

@@ -20,6 +20,7 @@ import { can } from "@/lib/permissions";
 import { describeHits, searchPages } from "@/lib/search";
 import { DB_TEMPLATES, DB_TEMPLATE_LABELS } from "@/lib/db-templates";
 import { SJABLOON_IDS, categorieNaam, isSjabloon, sjabloon, sjabloonBlokken, sjabloonTitel, zoekSjablonen } from "@/lib/paginasjablonen";
+import { zoekTeamSjablonen } from "@/lib/team-sjabloon-model";
 import { PAGE_TEMPLATES, PAGE_TEMPLATE_TITLES } from "@/lib/page-templates";
 import { capture, captureInput } from "@/lib/capture";
 import * as product from "@/lib/product-check";
@@ -455,10 +456,15 @@ export const TOOLS: Tool[] = [
       icon: z.string().max(16).optional().describe("Emoji"),
       markdown: z.string().max(1_000_000).optional(),
       template: z.enum([...new Set([...PAGE_TEMPLATES, ...SJABLOON_IDS])] as [string, ...string[]]).optional(),
+      teamTemplateId: uuid.optional().describe("Een eigen sjabloon van een team (list_page_templates, team)"),
     }),
     write: true,
     run: async (user, i) => {
-      if (i.markdown && i.template) throw new AccessError("Kies markdown óf een sjabloon.");
+      if ([i.markdown, i.template, i.teamTemplateId].filter(Boolean).length > 1) throw new AccessError("Kies markdown óf een sjabloon.");
+      if (i.teamTemplateId) {
+        const page = await (await import("@/lib/team-sjablonen")).paginaUitTeamSjabloon(user, i.teamTemplateId, await where(user, i), { title: i.title, icon: i.icon });
+        return { id: page.id, title: page.title || "Naamloos", url: `/p/${page.id}` };
+      }
       // De vijf oude sjablonen blijven zoals ze zijn; wie Labs › sjablonen heeft, krijgt daarvan de nieuwe versie.
       const oud = PAGE_TEMPLATES.find((x) => x === i.template);
       const nieuw = isSjabloon(i.template) && (!oud || (await labVoor(user, "sjablonen"))) ? i.template : null;
@@ -474,14 +480,42 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "list_page_templates",
-    description: "De paginasjablonen per team (finance, klantenservice, marketing, automatisering, …): waarvoor je ze gebruikt, hoe, en welke kopjes erop staan. Zoeken met query. Aanmaken met create_page en template. Sjablonen met borden: list_hub_templates.",
+    description: "De paginasjablonen per team (finance, klantenservice, marketing, automatisering, …): waarvoor je ze gebruikt, hoe, en welke kopjes erop staan. Met team (de naam) en teamTemplateId: een eigen sjabloon dat iemand van je team bewaarde; die staan vooraan. Zoeken met query. Aanmaken met create_page: template (id) of teamTemplateId. Een eigen pagina bewaren: save_page_template. Sjablonen met borden: list_hub_templates.",
     input: z.object({ query: z.string().max(200).optional() }),
     write: false,
-    run: async (_user, { query }) =>
-      zoekSjablonen(query ?? "").map((id) => {
-        const s = sjabloon(id);
-        return { id, name: s.naam, icon: s.icoon, category: categorieNaam(s.categorie), description: s.kort, guide: s.uitleg, headings: s.secties.map((x) => x.kop) };
-      }),
+    run: async (user, { query }) => {
+      const eigen = zoekTeamSjablonen(query ?? "", await (await import("@/lib/team-sjablonen")).teamSjablonen(user));
+      return [
+        ...eigen.map((s) => ({ teamTemplateId: s.id, name: s.naam, icon: s.icoon, team: s.team, spaceId: s.spaceId, description: s.kort, addsDate: s.datum, createdBy: s.maker, url: `/p/${s.id}` })),
+        ...zoekSjablonen(query ?? "").map((id) => {
+          const s = sjabloon(id);
+          return { id, name: s.naam, icon: s.icoon, category: categorieNaam(s.categorie), description: s.kort, guide: s.uitleg, headings: s.secties.map((x) => x.kop) };
+        }),
+      ];
+    },
+  }),
+  tool({
+    name: "save_page_template",
+    description:
+      "Bewaar een kopie van een pagina als sjabloon voor een team. De pagina zelf verandert niet. Iedereen in het team kan het sjabloon lezen en gebruiken; wie in het team mag bewerken, kan het aanpassen. Vinkjes gaan uit, genoemde collega's en to-do's worden gewone tekst, en borden gaan alleen mee als ze al in dat team staan (boardsLeftOut = hoeveel er achterbleven). addDate: nieuwe pagina's krijgen de datum van vandaag achter de titel. De tekst aanpassen: write_page_content op het id van het sjabloon; naam en icoon: update_page.",
+    input: z.object({ pageId: uuid, spaceId: uuid.describe("Het team"), name: z.string().min(1).max(100), description: z.string().max(120).optional(), addDate: z.boolean().optional() }),
+    write: true,
+    run: async (user, i) => {
+      const r = await (await import("@/lib/team-sjablonen")).bewaarAlsTeamSjabloon(user, i.pageId, { spaceId: i.spaceId, naam: i.name, kort: i.description, datum: i.addDate });
+      return { teamTemplateId: r.id, name: r.naam, team: r.team, boardsLeftOut: r.borden, url: `/p/${r.id}` };
+    },
+  }),
+  tool({
+    name: "update_page_template",
+    description: "Pas de uitleg (description) of addDate van een teamsjabloon aan, of haal het weg (deleted: true) en zet het weer terug (deleted: false). Weghalen kan wie het maakte, of wie volledige toegang tot het team heeft. Pagina's die er al uit gemaakt zijn, veranderen niet.",
+    input: z.object({ teamTemplateId: uuid, description: z.string().max(120).optional(), addDate: z.boolean().optional(), deleted: z.boolean().optional() }),
+    write: true,
+    run: async (user, i) => {
+      const m = await import("@/lib/team-sjablonen");
+      if (i.deleted !== undefined) await m.haalTeamSjabloonWeg(user, i.teamTemplateId, !i.deleted);
+      if (!i.deleted && (i.description !== undefined || i.addDate !== undefined)) await m.wijzigTeamSjabloon(user, i.teamTemplateId, { kort: i.description, datum: i.addDate });
+      return { ok: true };
+    },
   }),
   tool({
     name: "update_page",
