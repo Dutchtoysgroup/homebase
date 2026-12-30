@@ -1,7 +1,7 @@
 {
   "name": "homebase-desktop",
   "productName": "Homebase",
-  "version": "1.78.2",
+  "version": "1.78.3",
   "description": "Homebase als app voor Windows en macOS: de werkplek van EXIT Toys",
   "author": "Dutch Toys Group",
   "license": "UNLICENSED",
@@ -23,5 +23,10 @@
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "semver@^7": "^7.8.6",
+    "minimatch@>=7 <11": "^11.0.31",
+    "tar": "^8.2.1"
   }
 }

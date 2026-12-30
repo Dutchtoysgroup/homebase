@@ -1,6 +1,6 @@
 {
   "name": "homebase",
-  "version": "1.78.2",
+  "version": "1.78.3",
   "private": true,
   "description": "Werkplek voor plannen, notuleren en ideeën uitwerken",
   "type": "module",
@@ -62,6 +62,9 @@
     },
     "@auth/core": {
       "nodemailer": "$nodemailer"
+    },
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.28.1"
     }
   }
 }
