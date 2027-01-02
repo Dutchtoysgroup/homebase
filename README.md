@@ -13,7 +13,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Drizzle-4169e1?logo=postgresql&logoColor=white)
 
-[App voor macOS en Windows](https://github.com/Dutchtoysgroup/homebase/releases/latest) · [Lokaal starten](#lokaal-starten) · [Werkafspraken](AGENTS.md)
+[Homebase Blood voor macOS en Windows](https://homebase.dashboard-exit.com/download) · [Lokaal starten](#lokaal-starten) · [Werkafspraken](AGENTS.md)
 
 </div>
 
@@ -48,7 +48,7 @@
 
 ### Borden
 
-Items in groepen, met statussen, eigenaren en datums. Dezelfde gegevens bekijk je als tabel, kanban, kalender of tijdlijn.
+Items in groepen, met statussen, eigenaren en datums. Dezelfde gegevens bekijk je als tabel, kanban, kalender of tijdlijn. Een kalender kan ook items en subitems van andere borden tonen, met een filter per bord.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/bord-donker.webp">
@@ -241,7 +241,7 @@ flowchart LR
     P["push naar main"] --> C["<b>Controle</b><br/>typecheck, tests, build"]
     P --> U["<b>Uitrollen</b><br/>web-app naar Azure"]
     P --> Q{"nieuwe versie in<br/>package.json?"}
-    Q -->|ja| D["<b>Desktop</b><br/>macOS en Windows"]
+    Q -->|ja| D["<b>Desktop</b><br/>Blood en Electron"]
     D --> R["GitHub Release"]
     R --> G["apps werken<br/>zichzelf bij"]
     Q -->|nee| S["geen nieuwe apps"]
@@ -256,7 +256,7 @@ flowchart LR
 flowchart LR
     subgraph toegang["Toegang"]
         W["Browser"]
-        E["App voor macOS<br/>en Windows"]
+        E["Homebase Blood<br/>macOS en Windows"]
         K["Claude en andere<br/>MCP-clients"]
     end
     subgraph azure["Azure"]

@@ -1,9 +1,11 @@
-# Homebase voor macOS en Windows
+# Homebase voor macOS en Windows (oude Electron-app)
+
+> De opvolger is Homebase Blood: [macOS](../desktop-blood/README.md) en [Windows](../blood-beta/README.md). Deze app gaat
+> nog mee tot iedereen over is, maar wordt daarna niet meer ondersteund.
 
 Een Electron-app die de live web-app (https://homebase.dashboard-exit.com) in een eigen venster laadt, met een
-Nederlands menu, meldingen, een offline-scherm en automatische updates. Downloaden:
-https://homebase.dashboard-exit.com/download (of de nieuwste
-[GitHub Release](https://github.com/Dutchtoysgroup/homebase/releases/latest)).
+Nederlands menu, meldingen, een offline-scherm en automatische updates. De bestanden staan
+in de nieuwste [GitHub Release](https://github.com/Dutchtoysgroup/homebase/releases/latest); de downloadpagina biedt Blood aan.
 
 **Versie:** altijd gelijk aan de web-app. Zie `AGENTS.md` in de hoofdmap: elke gebruikersgerichte web-wijziging
 verhoogt met `npm run release` beide versies, en de workflow **Desktop** brengt de apps uit.
