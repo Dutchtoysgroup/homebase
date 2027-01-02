@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { allowedGroups, calendarDays, calendarEvents, dateColumns, personColor, personColors, defaultDateColumn, eventsOn, parseSources, type CalendarBoard } from "@/lib/calendar-block";
+import { allowedGroups, calendarDays, calendarEvents, dateColumns, personColor, personColors, defaultDateColumn, eventsOn, type CalendarBoard, narrowRows } from "@/lib/calendar-block";
+import { parseSources } from "@/lib/calendar-settings";
+import { dbSchemaSchema } from "@/lib/db-validation";
 import type { DbSchema, Row } from "@/lib/db-model";
 
 /** Plan 4.8: kalender over borden. */
@@ -138,5 +140,52 @@ describe("kalenderblok: dagen", () => {
     expect(dec.at(-1)).toBe("2027-01-03");
     expect(dec.length % 7).toBe(0);
     expect(calendarDays("2026-12-15", "week", false)).toEqual(["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]);
+  });
+});
+
+describe("andere borden als bron (issue 69)", () => {
+  // Het voorbeeld uit de wens: een subitem met Com-kalender "Blog" en publicatiedatum 31 december.
+  const content = {
+    ...schema,
+    properties: [...schema.properties, { id: "com", name: "Com-kalender", type: "select", level: "subitem", options: [{ id: "blog", name: "Blog", color: "blue" }] }],
+  } as unknown as DbSchema;
+  const contentRows = [
+    row("i", "Artikelen", { g: "g1", st: "s1", dl: { start: "2026-12-30" } }),
+    row("blog", "Winterblog", { hi: ["i"], com: "blog", sown: ["u1"], pub: { start: "2026-12-31" } }),
+    row("los", "Interne check", { hi: ["i"], pub: { start: "2026-12-31" } }),
+  ];
+  const source = { databaseId: DB, dateProperty: null, subitemDateProperty: "pub", filters: [{ property: "com", op: "isNotEmpty" as const }] };
+  const events = (s: CalendarBoard["source"]) => calendarEvents([board(s, { schema: content, rows: contentRows })], { colorBy: "board", label: "none" });
+
+  it("toont alleen de subitems die aan het filter voldoen, op hun eigen datum", () => {
+    const { events: list, undated } = events(source);
+    expect(list).toMatchObject([{ rowId: "blog", start: "2026-12-31", subitem: true, moveProperty: "pub" }]);
+    expect(undated).toBe(0);
+  });
+
+  it("kijkt bij een itemkolom naar het hoofditem, en laat items weg die de subitemkolom niet hebben", () => {
+    expect(events({ ...source, filters: [{ property: "st", op: "is", value: "s1" }] }).events.map((e) => e.rowId).sort()).toEqual(["blog", "los"]);
+    expect(events({ ...source, dateProperty: "dl" }).events.map((e) => e.rowId)).toEqual(["blog"]);
+  });
+
+  it("toont niets als de filterkolom voor jou verborgen is", () => {
+    const hidden = { ...content, properties: content.properties.filter((p) => p.id !== "com") };
+    const stripped = contentRows.map((r) => ({ ...r, props: Object.fromEntries(Object.entries(r.props).filter(([k]) => k !== "com")) }));
+    expect(calendarEvents([board(source, { schema: hidden, rows: stripped })], { colorBy: "board", label: "none" }).events).toEqual([]);
+  });
+
+  it("zoekt en filtert op persoon ook in de andere borden", () => {
+    const ids = (query: string, people: string[] = []) => narrowRows(contentRows, content, DB, { query, people }).map((r) => r.id);
+    expect(ids("winter")).toEqual(["i", "blog"]);
+    expect(ids("artikel")).toEqual(["i", "blog", "los"]);
+    expect(ids("", ["u1"])).toEqual(["i", "blog"]);
+    expect(ids("", ["u9"])).toEqual([]);
+  });
+
+  it("bewaart de bronnen in de weergave en leest oude weergaven gewoon", () => {
+    const view = { id: "v", name: "Kalender", type: "calendar", calendarSources: [source] };
+    const parsed = dbSchemaSchema.parse({ properties: [], views: [view, { id: "w", name: "Oud", type: "calendar" }] });
+    expect(parsed.views[0]!.calendarSources).toEqual([source]);
+    expect(parsed.views[1]!.calendarSources).toBeUndefined();
   });
 });

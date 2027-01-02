@@ -47,7 +47,7 @@ import { PageFilterBar } from "./PageFilterBar";
 
 import { pageFilterStore } from "./page-filter-store";
 import { bordblokken, liveBoardIds } from "@/lib/page-filter";
-import { parseSources } from "@/lib/calendar-block";
+import { parseSources } from "@/lib/calendar-settings";
 import { TaskChip } from "./TaskChip";
 import { VerwijzingKaart } from "./VerwijzingKaart";
 import { LabsRegel, useLab } from "@/components/Labs";

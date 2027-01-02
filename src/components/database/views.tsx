@@ -6,6 +6,8 @@ import { memo, useMemo, useRef, useState } from "react";
 import { useNearViewport } from "@/components/useNearViewport";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import {
+  diffDays,
+  shiftDate,
   addDays,
   dayKey,
   calendarItems,
@@ -26,6 +28,10 @@ import { AddPropertyButton, PropertyHeader } from "./menus";
 import type { DatabaseApi } from "./useDatabase";
 import { CommentCount } from "./CommentCount";
 import { useDbExt } from "./context";
+import { updateDatabaseRow } from "@/app/actions";
+import { ItemLink } from "@/components/ItemPanel";
+import { calendarEvents, eventsOn, narrowRows, type CalendarEvent, type CalendarSource, type Narrow } from "@/lib/calendar-block";
+import { useCalendarBoards, type Loaded } from "./CalendarSources";
 import { ViewTools } from "./toolbar-slot";
 
 export interface ViewProps {
@@ -39,6 +45,11 @@ export interface ViewProps {
 }
 
 const DRAG_TYPE = "application/x-homebase-row";
+
+const loadedTitle = (loaded: Loaded, id: string) => {
+  const d = loaded[id];
+  return d && d !== "error" ? d.title : "";
+};
 
 function visibleProps(schema: DbSchema, view: View) {
   const ids = view.visible ?? schema.properties.map((p) => p.id);
@@ -408,7 +419,32 @@ function weekNumber(day: string): number {
   return 1 + Math.round(((date.getTime() - firstThursday.getTime()) / 86400000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7);
 }
 
-export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewProps) {
+const NO_SOURCES: CalendarSource[] = [];
+
+export function CalendarView({ api, schema, view, rows, editable, ctx, narrow }: ViewProps & {
+  narrow?: Narrow;
+}) {
+  // Andere borden in deze kalender (issue 69): de originele items, met jouw rechten op dat bord.
+  const sources = view.calendarSources ?? NO_SOURCES;
+  const { loaded, reload } = useCalendarBoards(sources);
+  const extra = useMemo(() => {
+    const boards = sources.flatMap((source) => {
+      const d = loaded[source.databaseId];
+      return d && d !== "error" ? [{ source, id: d.id, title: d.title, schema: d.schema, rows: narrow ? narrowRows(d.rows, d.schema, d.id, narrow) : d.rows, people: d.names, canEdit: d.canEdit }] : [];
+    });
+    return calendarEvents(boards, { colorBy: "board", label: "none", ctx });
+  }, [sources, loaded, narrow, ctx]);
+  const failed = sources.filter((s) => loaded[s.databaseId] === "error").length;
+  const draggingExtra = useRef<CalendarEvent | null>(null);
+  const moveExtra = async (ev: CalendarEvent, day: string) => {
+    if (!ev.moveProperty || day === ev.start) return;
+    try {
+      await updateDatabaseRow(ev.rowId, { props: { [ev.moveProperty]: shiftDate(ev.value, "move", diffDays(ev.start, day)) } });
+    } catch {
+      api.setError(t("kalenderblok.verzetFout"));
+    }
+    void reload(ev.databaseId);
+  };
   const dateProp = schema.properties.find((p) => p.id === view.dateProperty);
   const range = view.calendarRange ?? "month";
   const showWeekends = view.showWeekends !== false;
@@ -488,7 +524,7 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
               key={day}
               className={"cal-day" + (day === ctx.today ? " today" : "") + (inMonth ? "" : " other-month") + (over === day ? " drop-over" : "")}
               onDragOver={(e) => {
-                if (!editable || !dragging.current) return;
+                if (!draggingExtra.current && (!editable || !dragging.current)) return;
                 e.preventDefault();
                 e.stopPropagation();
                 setOver(day);
@@ -498,6 +534,9 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
                 e.preventDefault();
                 e.stopPropagation();
                 setOver(null);
+                const other = draggingExtra.current;
+                draggingExtra.current = null;
+                if (other) return void moveExtra(other, day);
                 const id = e.dataTransfer.getData(DRAG_TYPE) || dragging.current;
                 dragging.current = null;
                 if (id) moveTo(id, day);
@@ -529,6 +568,25 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
                   </RowLink>
                 );
               })}
+              {eventsOn(extra.events, day).map((ev) => (
+                <ItemLink
+                  key={ev.key}
+                  id={ev.rowId}
+                  className={"cal-item calblock-item" + (ev.subitem ? " is-sub" : "")}
+                  style={{ background: `var(--c-${ev.color}-bg)`, color: `var(--c-${ev.color}-fg)` }}
+                  title={`${ev.title} | ${loadedTitle(loaded, ev.databaseId)}`}
+                  draggable={!!ev.moveProperty}
+                  onDragStart={(e) => {
+                    e.stopPropagation();
+                    draggingExtra.current = ev;
+                    e.dataTransfer.setData("text/plain", ev.title);
+                  }}
+                  onDragEnd={() => (draggingExtra.current = null)}
+                >
+                  {ev.time && ev.start === day && <span className="cal-time">{ev.time}</span>}
+                  {ev.title}
+                </ItemLink>
+              ))}
               {adding === day && (
                 <NewRowInput
                   onCreate={(title) => {
@@ -543,6 +601,17 @@ export function CalendarView({ api, schema, view, rows, editable, ctx }: ViewPro
         })}
       </div>
       {undated > 0 && <p className="muted cal-note">{undated} {undated === 1 ? "item heeft" : "items hebben"} geen datum en {undated === 1 ? "staat" : "staan"} niet in de kalender.</p>}
+      {extra.legend.length > 0 && (
+        <ul className="chart-legend calblock-legend">
+          {extra.legend.map((l) => (
+            <li key={l.key}>
+              <span className="swatch" style={{ background: `var(--c-${l.color}-bg)`, border: `1px solid var(--c-${l.color}-fg)` }} aria-hidden />
+              {l.label}
+            </li>
+          ))}
+        </ul>
+      )}
+      {failed > 0 && <p className="muted cal-note">{t("kalenderblok.geenToegang", { aantal: failed })}</p>}
     </RowLinks>
   );
 }

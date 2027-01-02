@@ -1,5 +1,6 @@
-import { z } from "zod";
-import { addDays, dayKey, personColor, isSubitemRow, schemaForLevel, subitemProperty, weekStart, type Color, type DateValue, type DbSchema, type PersonColor, type Property, type Row } from "./db-model";
+import type { CalendarSource } from "./db-validation";
+import { filterPageRows, type PageFilter } from "./page-filter";
+import { addDays, columnFits, dayKey, matches, personColor, isSubitemRow, schemaForLevel, subitemProperty, subitemsOf, weekStart, type Color, type Context, type DateValue, type DbSchema, type PersonColor, type Property, type Row } from "./db-model";
 import { statusDueProperty } from "./notes-model";
 
 /**
@@ -43,48 +44,12 @@ export function calendarDays(anchor: string, range: "month" | "week", weekends: 
 // Instellingen
 // ---------------------------------------------------------------------------------------------
 
-const id = z.string().min(1).max(64);
-
-export const calendarSourceSchema = z.object({
-  databaseId: z.string().uuid(),
-  /** De datumkolom van de items; leeg = de deadline van het bord. */
-  dateProperty: id.optional(),
-  /** De datumkolom van de subitems; leeg = hun deadline; null = geen subitems. */
-  subitemDateProperty: id.nullable().optional(),
-  /** Welke groepen: alle (zonder archief), de bovenste groep (schuift mee), of een eigen keuze. */
-  groups: z.union([z.literal("all"), z.literal("top"), z.array(id).max(100)]).optional(),
-});
-export type CalendarSource = z.infer<typeof calendarSourceSchema>;
+export type { CalendarSource };
 
 export const COLOR_BY = ["board", "person", "status", "group"] as const;
 export type ColorBy = (typeof COLOR_BY)[number];
 export const LABEL_BY = ["none", "owner", "parent"] as const;
 export type LabelBy = (typeof LABEL_BY)[number];
-
-export const calendarSettingsSchema = z.object({
-  sources: z.array(calendarSourceSchema).max(10),
-  colorBy: z.enum(COLOR_BY),
-  label: z.enum(LABEL_BY),
-  range: z.enum(["month", "week"]),
-  weekends: z.boolean(),
-  times: z.boolean().optional(),
-  hideNames: z.boolean().optional(),
-  lowest: z.boolean().optional(),
-});
-export type CalendarSettings = z.infer<typeof calendarSettingsSchema>;
-
-/** De bronnen uit het blok (als tekst opgeslagen); kapotte of onbekende invoer wordt een lege lijst. */
-export function parseSources(text: string): CalendarSource[] {
-  try {
-    const parsed = z.array(z.unknown()).max(10).parse(JSON.parse(text || "[]"));
-    return parsed.flatMap((s) => {
-      const r = calendarSourceSchema.safeParse(s);
-      return r.success ? [r.data] : [];
-    });
-  } catch {
-    return [];
-  }
-}
 
 /** Een datumkolom (of een samentelling die een datum oplevert, zoals *Volgende deadline*) van een item of subitem. */
 export function dateColumns(schema: DbSchema, subitem: boolean): Property[] {
@@ -115,6 +80,52 @@ export function allowedGroups(schema: DbSchema, groups: CalendarSource["groups"]
   const open = all.filter((g) => !g.archive);
   if (groups === "top") return new Set(open.slice(0, 1).map((g) => g.id));
   return new Set(open.map((g) => g.id));
+}
+
+/** De datumkolom van items en subitems van een bron; null = dit niveau doet niet mee. */
+export function sourceDate(schema: DbSchema, source: CalendarSource, subitem: boolean): string | null {
+  const chosen = subitem ? source.subitemDateProperty : source.dateProperty;
+  return chosen === undefined ? (defaultDateColumn(schema, subitem)?.id ?? null) : chosen;
+}
+
+/**
+ * Voldoet een item of subitem aan de filters van de bron? Een kolom die alleen bij items hoort, kijkt bij een subitem
+ * naar het hoofditem. Andersom heeft een item die waarde niet.
+ */
+export function sourceMatches(row: Row, parent: Row | undefined, schema: DbSchema, source: CalendarSource, ctx: Context): boolean {
+  return (source.filters ?? []).every((f) => {
+    const p = schema.properties.find((x) => x.id === f.property);
+    return matches(parent && p && !columnFits(p, true) ? parent : row, f, schema, ctx);
+  });
+}
+
+/** Wat je op het bord zelf zoekt of kiest, geldt ook voor de andere borden in de kalender. */
+export interface Narrow {
+  /** Zoektekst in de naam. */
+  query: string;
+  /** Alleen items waar deze mensen allemaal in een personenkolom staan. */
+  people: string[];
+  page?: PageFilter;
+}
+
+/** De rijen die overblijven. Past een item, dan blijven zijn subitems staan; past een subitem, dan blijft zijn item. */
+export function narrowRows(rows: Row[], schema: DbSchema, databaseId: string, by: Narrow): Row[] {
+  const base = by.page ? filterPageRows(rows, schema, databaseId, by.page) : rows;
+  const q = by.query.trim().toLowerCase();
+  if (!q && !by.people.length) return base;
+  const columns = schema.properties.filter((p) => p.type === "person");
+  const fits = (r: Row) =>
+    (!q || r.title.toLowerCase().includes(q)) &&
+    by.people.every((id) => columns.some((c) => ((r.props[c.id] as string[] | null) ?? []).includes(id)));
+  const keep = new Set(base.filter(fits).map((r) => r.id));
+  for (const [parent, children] of subitemsOf(base, subitemProperty(schema, databaseId))) {
+    const whole = keep.has(parent);
+    for (const c of children) {
+      if (keep.has(c.id)) keep.add(parent);
+      else if (whole) keep.add(c.id);
+    }
+  }
+  return base.filter((r) => keep.has(r.id));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -171,10 +182,11 @@ function asDate(v: unknown): DateValue | null {
  * Alle items van de borden als kalenderitems, met kleur en label. De persoonskleur hoort bij de eigenaar van de rij zelf.
  * Voor groep en status blijft het hoofditem leidend. Een item zonder datum staat er niet in.
  */
-export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy; label: LabelBy; lowest?: boolean }): { events: CalendarEvent[]; legend: LegendEntry[]; undated: number } {
+export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy; label: LabelBy; lowest?: boolean; ctx?: Context }): { events: CalendarEvent[]; legend: LegendEntry[]; undated: number } {
   const events: CalendarEvent[] = [];
   const legend = new Map<string, LegendEntry>();
   let undated = 0;
+  const ctx = opts.ctx ?? { today: dayKey(new Date()), me: "" };
   // Iedereen die op deze borden kan staan: zo krijgt ieder een eigen kleur, dezelfde als op het bord (#54).
   const everyone = [...new Set(boards.flatMap((b) => Object.keys(b.people)))];
   boards.forEach((b, bi) => {
@@ -182,8 +194,8 @@ export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy
     const allowed = allowedGroups(b.schema, b.source.groups);
     const subProp = subitemProperty(b.schema, b.id);
     const byId = new Map(b.rows.map((r) => [r.id, r]));
-    const itemDate = b.source.dateProperty ?? defaultDateColumn(b.schema, false)?.id ?? null;
-    const subDate = b.source.subitemDateProperty === null ? null : (b.source.subitemDateProperty ?? defaultDateColumn(b.schema, true)?.id ?? null);
+    const itemDate = sourceDate(b.schema, b.source, false);
+    const subDate = sourceDate(b.schema, b.source, true);
     const itemCols = schemaForLevel(b.schema, false).properties;
     const subCols = schemaForLevel(b.schema, true).properties;
     const person = (cols: Property[]) => cols.find((p) => p.type === "person");
@@ -231,6 +243,8 @@ export function calendarEvents(boards: CalendarBoard[], opts: { colorBy: ColorBy
       if (sub && (!parent || !subDate)) continue;
       const groupRow = parent ?? row;
       if (allowed && !allowed.has(groupRow.props[groupProp ?? ""] as string)) continue;
+      if (!sub && b.source.dateProperty === null) continue;
+      if (!sourceMatches(row, parent, b.schema, b.source, ctx)) continue;
       const propId = sub ? subDate : itemDate;
       const value = propId ? asDate(row.props[propId]) : null;
       if (!value) {

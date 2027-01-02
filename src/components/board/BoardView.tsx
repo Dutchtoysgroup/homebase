@@ -332,6 +332,12 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
     return col?.level === "subitem" ? visible.flatMap((r) => subitems.get(r.id) ?? []) : visible;
   }, [view, schema, visible, subitems]);
 
+  // Zoeken, *Persoon*, Mijn weergave en de paginafilters gelden ook voor de andere borden in een kalender.
+  const narrow = useMemo(
+    () => ({ query, people: [...new Set([view?.mine ? me : null, person])].filter((x) => x !== null), ...(pageFilter ? { page: pageFilter } : {}) }),
+    [query, view?.mine, me, person, pageFilter],
+  );
+
   // Groeperen op een andere kolom (werkbalk). Niet op een bord met rechten per groep.
   const regroupBlocked = lockedGroups.size > 0 || roGroups.size > 0;
   const regroupBy = useMemo(
@@ -782,6 +788,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
           {view.type === "table" && <PrivateMenu />}
         {(view.type === "table" || view.type === "board" || view.type === "calendar" || view.type === "timeline") && (
           <Werkbalk
+            databaseId={databaseId}
             schema={schema}
             view={view}
             columns={columns}
@@ -840,7 +847,7 @@ export function BoardView({ databaseId, initial, initialTable, me, pageFilter, h
             <BoardForm api={api} data={data} schema={schema} rows={visible} me={me} canEditSchema={Boolean(data.canEditSchema)} current={tab?.view ?? null} />
           )}
           {view.type === "board" && <KanbanView api={api} schema={schema} view={view} rows={visible} people={data.people} editable={data.canEdit} ctx={ctx} />}
-          {view.type === "calendar" && <CalendarView api={api} schema={schema} view={view} rows={calendarRows} people={data.people} editable={data.canEdit && calendarRows === visible} ctx={ctx} />}
+          {view.type === "calendar" && <CalendarView api={api} schema={schema} view={view} rows={calendarRows} people={data.people} editable={data.canEdit && calendarRows === visible} ctx={ctx} narrow={narrow} />}
         </Suspense>
         {view.type === "table" && regroupBy && regroupRows && [...(regroupBy.options ?? []), { id: "", name: `Zonder ${regroupBy.name.toLowerCase()}`, color: "gray" as const }].map((g) => {
           const rowsIn = regroupRows.get(g.id) ?? [];

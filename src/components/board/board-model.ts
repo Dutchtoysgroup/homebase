@@ -275,7 +275,7 @@ export function newBoardView(schema: DbSchema, type: ViewType): View {
 }
 
 /** Wat je in de werkbalk aanpast zonder het voor iedereen op te slaan: bewaard in je eigen browser. */
-export type ViewDraft = Partial<Pick<View, "filters" | "sorts" | "hidden" | "groupBy">>;
+export type ViewDraft = Partial<Pick<View, "filters" | "sorts" | "hidden" | "groupBy" | "dateProperty" | "calendarSources">>;
 
 /** De weergave zoals je hem ziet: de opgeslagen instellingen met jouw aanpassingen erover. */
 export function withDraft(view: View, draft: ViewDraft | undefined): View {

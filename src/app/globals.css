@@ -4375,3 +4375,8 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sjab-voorbeeld > footer { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
   .sjab-voorbeeld > footer .btn { flex: 1; height: 44px; }
 }
+
+/* Kalenderweergave van een bord met andere borden erbij (issue 69). */
+.mb-calendar .calblock-sources { grid-template-columns: minmax(0, 1fr); }
+.calblock-source .filter-row { flex-wrap: wrap; }
+.calblock-source .filter-row > select, .calblock-source .filter-row > .pop-input { flex: 1 1 110px; width: auto; }

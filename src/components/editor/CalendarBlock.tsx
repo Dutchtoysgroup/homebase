@@ -1,24 +1,20 @@
 "use client";
 
-import { visibleInterval } from "@/lib/visible-interval";
 import { ItemLink } from "@/components/ItemPanel";
 import { useLab } from "@/components/Labs";
 import { bewaarVenster, leesVenster } from "@/lib/bord-venster";
 import { useBijnaInBeeld } from "./BordVenster";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Settings2, X } from "lucide-react";
-import { addDatabaseRow, getRelationTargets, updateDatabaseRow } from "@/app/actions";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Settings2 } from "lucide-react";
+import { addDatabaseRow, updateDatabaseRow } from "@/app/actions";
 import {
   allowedGroups,
   boardGroups,
   calendarDays,
   calendarEvents,
-  dateColumns,
-  defaultDateColumn,
   eventsOn,
-  hasSubitems,
   MONTH_NAMES,
-  parseSources,
+  sourceDate,
   weekNumber,
   WEEKDAYS,
   type CalendarBoard,
@@ -27,7 +23,9 @@ import {
   type ColorBy,
   type LabelBy,
 } from "@/lib/calendar-block";
-import { loadBlockDatabase, type BlockSource } from "./board-sources";
+import { CalendarSources, useCalendarBoards, type Loaded } from "@/components/database/CalendarSources";
+import { parseSources } from "@/lib/calendar-settings";
+import { editorUser } from "./DatabaseBlock";
 import { addDays, diffDays, shiftDate } from "@/lib/db-model";
 import { t } from "@/lib/teksten";
 import type { CalendarProps } from "./schema";
@@ -40,30 +38,10 @@ import { pageFilterStore, usePageFilter } from "./page-filter-store";
  * die dag. Instellen kan wie de pagina mag bewerken.
  */
 
-type Targets = { id: string; title: string; spaceName: string }[];
-type Loaded = Record<string, BlockSource | "error">;
-
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
 const MAX_PER_DAY = 4;
 const GEEN: CalendarSource[] = [];
 const DRAG_TYPE = "application/x-homebase-kalender";
-
-function useBoards(sources: CalendarSource[]) {
-  const [loaded, setLoaded] = useState<Loaded>({});
-  const ids = useMemo(() => [...new Set(sources.map((s) => s.databaseId))], [sources]);
-  const key = ids.join(",");
-
-  const load = useCallback((id: string) => loadBlockDatabase(id).then((d) => setLoaded((l) => ({ ...l, [id]: d })), () => setLoaded((l) => ({ ...l, [id]: "error" }))), []);
-
-  useEffect(() => {
-    if (!key) return;
-    const list = key.split(",");
-    list.forEach((id) => void load(id));
-    return visibleInterval(60_000, () => list.forEach((id) => void load(id)));
-  }, [key, load]);
-
-  return { loaded, reload: load };
-}
 
 export function CalendarBlockView({ props, update, editable }: { props: CalendarProps; update: (p: Partial<CalendarProps>) => void; editable: boolean }) {
   const sources = useMemo(() => parseSources(props.sources), [props.sources]);
@@ -81,7 +59,7 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const { loaded, reload } = useBoards(zichtbaar ? sources : GEEN);
+  const { loaded, reload } = useCalendarBoards(zichtbaar ? sources : GEEN);
   const [error, setError] = useState<string | null>(null);
   const dragging = useRef<CalendarEvent | null>(null);
   const now = today();
@@ -105,10 +83,10 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
       }),
     [sources, loaded, pageFilter],
   );
-  const { events, legend, undated } = useMemo(() => calendarEvents(boards, { colorBy: props.colorBy as ColorBy, label: props.label as LabelBy, lowest: props.lowest === true }), [boards, props.colorBy, props.label, props.lowest]);
+  const { events, legend, undated } = useMemo(() => calendarEvents(boards, { colorBy: props.colorBy as ColorBy, label: props.label as LabelBy, lowest: props.lowest === true, ctx: { today: now, me: editorUser.id } }), [boards, props.colorBy, props.label, props.lowest, now]);
   const days = useMemo(() => calendarDays(anchor, range, props.weekends !== false), [anchor, range, props.weekends]);
   const failed = sources.filter((s) => loaded[s.databaseId] === "error");
-  const writable = boards.filter((b) => b.canEdit && (b.source.dateProperty ?? defaultDateColumn(b.schema, false)));
+  const writable = boards.filter((b) => b.canEdit && sourceDate(b.schema, b.source, false));
 
   const step = (dir: number) => {
     if (range === "week") setAnchor(addDays(anchor, 7 * dir));
@@ -133,7 +111,7 @@ export function CalendarBlockView({ props, update, editable }: { props: Calendar
 
   const create = async (boardId: string, day: string, title: string) => {
     const b = boards.find((x) => x.id === boardId);
-    const dateId = b ? (b.source.dateProperty ?? defaultDateColumn(b.schema, false)?.id) : undefined;
+    const dateId = b ? sourceDate(b.schema, b.source, false) : null;
     if (!b || !dateId) return;
     const allowed = allowedGroups(b.schema, b.source.groups);
     const group = allowed ? boardGroups(b.schema).find((g) => allowed.has(g.id)) : undefined;
@@ -295,14 +273,6 @@ function NewItem({ day, boards, onCreate, onCancel }: { day: string; boards: Cal
 }
 
 function CalendarSettings({ props, sources, loaded, update }: { props: CalendarProps; sources: CalendarSource[]; loaded: Loaded; update: (p: Partial<CalendarProps>) => void }) {
-  const [targets, setTargets] = useState<Targets | null>(null);
-  useEffect(() => {
-    getRelationTargets().then(setTargets, () => setTargets([]));
-  }, []);
-  const save = (next: CalendarSource[]) => update({ sources: JSON.stringify(next) });
-  const patch = (i: number, p: Partial<CalendarSource>) => save(sources.map((s, j) => (j === i ? { ...s, ...p } : s)));
-  const used = new Set(sources.map((s) => s.databaseId));
-
   return (
     <div className="chart-settings calblock-settings">
       <label>
@@ -346,80 +316,7 @@ function CalendarSettings({ props, sources, loaded, update }: { props: CalendarP
         <input type="checkbox" checked={props.lowest === true} onChange={(e) => update({ lowest: e.target.checked })} /> {t("kalenderblok.laagste")}
       </label>
 
-      <fieldset className="calblock-sources">
-        <legend>{t("kalenderblok.borden")}</legend>
-        {sources.map((s, i) => {
-          const d = loaded[s.databaseId];
-          const data = d && d !== "error" ? d : null;
-          const name = data?.title ?? targets?.find((x) => x.id === s.databaseId)?.title ?? "…";
-          const groups = data ? boardGroups(data.schema) : [];
-          const mode = Array.isArray(s.groups) ? "custom" : (s.groups ?? "all");
-          const itemDefault = data ? defaultDateColumn(data.schema, false) : null;
-          const subDefault = data ? defaultDateColumn(data.schema, true) : null;
-          return (
-            <div key={s.databaseId} className="calblock-source">
-              <div className="calblock-source-head">
-                <strong>{name}</strong>
-                <button type="button" className="icon-btn" aria-label={t("kalenderblok.bordWeg", { naam: name })} onClick={() => save(sources.filter((_, j) => j !== i))}><X aria-hidden /></button>
-              </div>
-              {data && (
-                <>
-                  <label>
-                    {t("kalenderblok.datum")}
-                    <select value={s.dateProperty ?? ""} onChange={(e) => patch(i, { dateProperty: e.target.value || undefined })}>
-                      <option value="">{t("kalenderblok.deadlineBord", { naam: itemDefault?.name ?? "—" })}</option>
-                      {dateColumns(data.schema, false).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
-                  </label>
-                  {hasSubitems(data.schema, data.id) && (
-                    <label>
-                      {t("kalenderblok.datumSub")}
-                      <select value={s.subitemDateProperty === null ? "-" : (s.subitemDateProperty ?? "")} onChange={(e) => patch(i, { subitemDateProperty: e.target.value === "-" ? null : e.target.value || undefined })}>
-                        <option value="">{t("kalenderblok.deadlineBord", { naam: subDefault?.name ?? "—" })}</option>
-                        {dateColumns(data.schema, true).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                        <option value="-">{t("kalenderblok.geenSubitems")}</option>
-                      </select>
-                    </label>
-                  )}
-                  {groups.length > 0 && (
-                    <label>
-                      {t("kalenderblok.groepen")}
-                      <select value={mode} onChange={(e) => patch(i, { groups: e.target.value === "custom" ? groups.filter((g) => !g.archive).map((g) => g.id) : (e.target.value as "all" | "top") })}>
-                        <option value="all">{t("kalenderblok.alleGroepen")}</option>
-                        <option value="top">{t("kalenderblok.bovensteGroep")}</option>
-                        <option value="custom">{t("kalenderblok.eigenKeuze")}</option>
-                      </select>
-                    </label>
-                  )}
-                  {Array.isArray(s.groups) && (
-                    <div className="calblock-groups">
-                      {groups.map((g) => (
-                        <label key={g.id} className="check-row">
-                          <input
-                            type="checkbox"
-                            checked={(s.groups as string[]).includes(g.id)}
-                            onChange={(e) => patch(i, { groups: e.target.checked ? [...(s.groups as string[]), g.id] : (s.groups as string[]).filter((x) => x !== g.id) })}
-                          />
-                          {g.name}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          );
-        })}
-        {sources.length < 10 && (
-          <label>
-            {t("kalenderblok.bordToevoegen")}
-            <select value="" onChange={(e) => e.target.value && save([...sources, { databaseId: e.target.value }])}>
-              <option value="">{t("kalenderblok.kiesBord")}</option>
-              {(targets ?? []).filter((x) => !used.has(x.id)).map((x) => <option key={x.id} value={x.id}>{x.title} · {x.spaceName}</option>)}
-            </select>
-          </label>
-        )}
-      </fieldset>
+      <CalendarSources sources={sources} loaded={loaded} onChange={(next) => update({ sources: JSON.stringify(next) })} />
     </div>
   );
 }

@@ -78,6 +78,13 @@ export async function propertyUsage(user: CurrentUser, databaseId: string, prope
     const parsed = dbSchemaSchema.safeParse(o.schema);
     if (!parsed.success) continue;
     const s: DbSchema = parsed.data;
+    for (const v of s.views) {
+      const used = v.calendarSources?.some((c) => c.databaseId === databaseId &&
+        (c.dateProperty === propertyId || c.subitemDateProperty === propertyId || c.filters?.some((f) => f.property === propertyId)));
+      if (!used) continue;
+      const visible = await getPageAccessCached(user, o.id).then(() => true, () => false);
+      uses.push({ kind: "view", text: visible ? `Kalender "${v.name}" in "${o.title || "Naamloos"}"` : "Een kalender in een bord dat je niet kunt openen" });
+    }
     for (const p of s.properties) {
       if (!p.rollup || p.rollup.target !== propertyId) continue;
       const rel = s.properties.find((r) => r.id === p.rollup!.relation);

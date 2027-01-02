@@ -77,6 +77,20 @@ export type Filter = z.infer<typeof filterSchema>;
 export const sortSchema = z.object({ property: id, subitemProperty: id.optional(), dir: z.enum(["asc", "desc"]) });
 export type Sort = z.infer<typeof sortSchema>;
 
+/** Een bord als bron van een kalender: in het kalenderblok op een pagina, of als extra bron in een weergave. */
+export const calendarSourceSchema = z.object({
+  databaseId: z.string().uuid(),
+  /** De datumkolom van de items; leeg = de deadline van het bord; null = geen items. */
+  dateProperty: id.nullable().optional(),
+  /** De datumkolom van de subitems; leeg = hun deadline; null = geen subitems. */
+  subitemDateProperty: id.nullable().optional(),
+  /** Welke groepen: alle (zonder archief), de bovenste groep (schuift mee), of een eigen keuze. */
+  groups: z.union([z.literal("all"), z.literal("top"), z.array(id).max(100)]).optional(),
+  /** Alleen items en subitems die hieraan voldoen, op kolommen van dit bord. */
+  filters: z.array(filterSchema).max(10).optional(),
+});
+export type CalendarSource = z.infer<typeof calendarSourceSchema>;
+
 const formSchema = z.object({
   title: z.string().max(200).default(""),
   description: z.string().max(2000).default(""),
@@ -121,6 +135,8 @@ const viewSchema = z.object({
   form: formSchema.optional(),
   calendarRange: z.enum(["week", "month"]).optional(),
   showWeekends: z.boolean().optional(),
+  /** Kalender: andere borden die meedoen. Ieder ziet daarvan alleen wat hij op dat bord mag zien. */
+  calendarSources: z.array(calendarSourceSchema).max(9).optional(),
   /** Zichtbare velden, in volgorde. Leeg/afwezig = alle velden. */
   visible: z.array(id).max(50).optional(),
   /**

@@ -1,7 +1,7 @@
 "use client";
 
 import { t } from "@/lib/teksten";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { TYPE_ICONS } from "./property-icons";
 import {
   ChevronDown,
@@ -635,6 +635,8 @@ function MultiOptionPicker({ options, value, onChange }: { options: Option[]; va
 // Weergave-instellingen, als menu met submenu's
 // ---------------------------------------------------------------------------------------------
 
+const CalendarOptions = lazy(() => import("@/components/board/CalendarOptions"));
+
 type Panel = "main" | "layout" | "visibility" | "filter" | "sort" | "group" | "color" | "fields" | "field" | "deleted" | "deletedViews";
 
 const VIEW_ICONS: Record<ViewType, typeof Table2> = { table: Table2, board: Kanban, calendar: CalendarDays, timeline: ChartGantt, list: Rows3, gallery: LayoutGrid, form: ClipboardList, ticktick: NotebookText };
@@ -779,6 +781,11 @@ export function ViewSettings({
                       Weekend tonen
                     </label>
                   </div>
+                  {schemaEditable && (
+                    <Suspense>
+                      <CalendarOptions databaseId={databaseId} schema={schema} view={view} onChange={setView} date={false} />
+                    </Suspense>
+                  )}
                 </>
               )}
             </Sub>

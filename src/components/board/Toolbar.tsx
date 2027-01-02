@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useLayoutEffect, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownUp, CalendarDays, ChartGantt, ClipboardList, EyeOff, Filter as FilterIcon, Kanban, Layers, Link2, MoreHorizontal, Plus, Save, Search, Table2, Undo2, UserRound, X } from "lucide-react";
 import { columnFits, subitemSorts, type DbSchema, type Property, type View, type ViewType } from "@/lib/db-model";
 import type { People } from "@/components/database/cells";
@@ -73,6 +73,8 @@ export function BoardSearch({ onQuery, toets = false }: { onQuery: (query: strin
     </div>
   );
 }
+
+const CalendarOptions = lazy(() => import("./CalendarOptions"));
 
 const TAB_ICONS: Partial<Record<ViewType, typeof Table2>> = { table: Table2, board: Kanban, calendar: CalendarDays, timeline: ChartGantt, form: ClipboardList };
 
@@ -196,6 +198,7 @@ function TabMenu({ tab, canEdit, onRename, onDelete, canDelete }: { tab: BoardTa
 }
 
 export function Werkbalk({
+  databaseId,
   schema,
   view,
   columns,
@@ -229,6 +232,7 @@ export function Werkbalk({
   onReset: () => void;
   /** Rechten per groep: dan niet groeperen op een andere kolom. */
   regroupBlocked: boolean;
+  databaseId: string;
 }) {
   const hidden = new Set(view.hidden ?? []);
   const subColumns = schema.properties.some(p => p.subitems)
@@ -259,6 +263,14 @@ export function Werkbalk({
           </div>
         )}
       </Popover>
+
+      {view.type === "calendar" && (
+        <Popover label={t("werkbalk.kalender")} trigger={<><CalendarDays aria-hidden /> <span className="lbl">{t("werkbalk.kalender")}</span> {count(view.calendarSources?.length ?? 0)}</>} triggerClassName={"btn ghost small" + (view.calendarSources?.length ? " active" : "")} width={440}>
+          <Suspense fallback={<p className="muted pop-note">{t("werkbalk.laden")}</p>}>
+            <CalendarOptions databaseId={databaseId} schema={schema} view={view} onChange={onChange} />
+          </Suspense>
+        </Popover>
+      )}
 
       <Popover label={t("werkbalk.filter")} trigger={<><FilterIcon aria-hidden /> <span className="lbl">{t("werkbalk.filter")}</span> {count(view.filters.length)}</>} triggerClassName={"btn ghost small" + (view.filters.length ? " active" : "")} width={420}>
         <div className="pop-form">
