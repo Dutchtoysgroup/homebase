@@ -1,5 +1,6 @@
 "use client";
 
+import { inDesktopShell } from "@/lib/desktop-client";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Archive, ArrowRightLeft, BookOpen, CalendarClock, CircleCheckBig, Clock, CornerDownLeft, Download, FileText, Hourglass, Keyboard, LayoutTemplate, LogOut, TreePalm, Reply, Search, SlidersHorizontal, Sun, Timer, Trash2, Undo2, UserRound, UsersRound, NotebookText, ListChecks, Kanban, Plus, Inbox, Zap, SquareCheck, StickyNote, Table2, CornerDownRight, X } from "lucide-react";
@@ -491,7 +492,7 @@ export function PaletteDialog({ known, beheerder, ctx, weergave, start, sluit }:
       ? actieRegels(["persoon"]).map((x) => ({ ...x, run: () => enter({ kind: "actie", soort: "persoon" }, actie.rest) })) : null;
     const opDoel = gericht.length ? gericht : wachtOpNaam ? wachtOpNaam : doel ? actieRegels(q ? (q.length > 1 ? passendeSoorten(doel, q) : []) : kanSoorten(doel)) : [];
     // De rest van het register, zonder wat al bij "Op dit scherm" staat.
-    const rest = metLabs(paletCommandos(undefined, beheerder), labs).filter((c) => !hierIds.has(c.id));
+    const rest = metLabs(paletCommandos(undefined, beheerder), labs).filter((c) => !hierIds.has(c.id) && (c.id !== "ga.download" || !inDesktopShell()));
     const recentItems = recent.map((b) => ({ group: "recent" as const, key: `r-${b.id}`, label: b.title || "Naamloos", icon: <Kanban aria-hidden />, href: `/p/${b.id}` }));
 
     // De maakstanden, met de woorden die mensen uit Monday en andere apps meenemen (NAV-3).

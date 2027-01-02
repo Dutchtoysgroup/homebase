@@ -5,6 +5,38 @@
 extern int32_t hb_destination(const char *, const char *, int64_t);
 extern double hb_zoom(double, int64_t);
 
+// Only the empty space next to the traffic lights is draggable. WKWebView
+// doesn't implement Electron's -webkit-app-region. Keep the system buttons,
+// sidebar resizer, links and text selection under their original hit testing.
+@interface HBWindow : NSWindow
+@end
+
+@implementation HBWindow
+- (BOOL)isDragPoint:(NSPoint)point {
+    if (self.styleMask & NSWindowStyleMaskFullScreen) return NO;
+    WKWebView *web = (WKWebView *)self.contentView;
+    if (![web isKindOfClass:WKWebView.class]) return NO;
+    if (![web.URL.host isEqualToString:@"homebase.dashboard-exit.com"]) return NO;
+    CGFloat zoom = web.pageZoom;
+    CGFloat width = NSWidth(web.bounds);
+    CGFloat top = NSHeight(web.bounds) - point.y;
+    // The sidebar is at least 190 CSS px wide. The compact header reserves
+    // min(150px, 21vw) before the logo. Leave the edge free for resizing.
+    CGFloat end = width <= 760 * zoom ? MIN(150 * zoom, width * .21) : 182 * zoom;
+    return point.x >= 82 && point.x < end && top >= 1 && top < MIN(36 * zoom, 36);
+}
+
+- (void)sendEvent:(NSEvent *)event {
+    if (event.type == NSEventTypeLeftMouseDown && !self.attachedSheet &&
+        [self isDragPoint:event.locationInWindow]) {
+        if (event.clickCount == 2) [self performZoom:nil];
+        else [self performWindowDragWithEvent:event];
+        return;
+    }
+    [super sendEvent:event];
+}
+@end
+
 @interface HBDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
 @property(nonatomic, assign) WKWebView *webView;
 @property(nonatomic) NSUInteger menuRequest;
@@ -140,9 +172,21 @@ extern double hb_zoom(double, int64_t);
     [web evaluateJavaScript:
         @"window.addEventListener('homebase:blood-go',e=>{"
          "e.stopImmediatePropagation();if(e.detail==='/inbox')e.preventDefault()},{capture:true,once:true});"
+         "/HomebaseBlood\\/[0-9.]+ \\(darwin\\)/.test(navigator.userAgent) && !navigator.userAgent.includes('HomebaseDesktop/') && "
          "document.title.includes('Homebase') && !!document.querySelector('main button, main a')"
           completionHandler:^(id loaded, NSError *error) {
-        BOOL ok = !error && [loaded boolValue] && [web.URL.host isEqualToString:@"homebase.dashboard-exit.com"]
+        HBWindow *window = (HBWindow *)web.window;
+        CGFloat height = NSHeight(web.bounds);
+        BOOL chrome = window.titleVisibility == NSWindowTitleHidden && window.titlebarAppearsTransparent
+            && (window.styleMask & NSWindowStyleMaskFullSizeContentView)
+            && [window isDragPoint:NSMakePoint(120, height - 14)]
+            && ![window isDragPoint:NSMakePoint(30, height - 14)]
+            && ![window isDragPoint:NSMakePoint(120, height - 55)];
+        for (NSInteger button = NSWindowCloseButton; button <= NSWindowZoomButton; ++button) {
+            NSButton *control = [window standardWindowButton:button];
+            chrome = chrome && control && !control.hidden;
+        }
+        BOOL ok = chrome && !error && [loaded boolValue] && [web.URL.host isEqualToString:@"homebase.dashboard-exit.com"]
             && zoom && web.pageZoom == 1 && web.window.visible;
         NSLog(@"Homebase Blood smoke: %@; host=%@ zoom=%d", ok ? @"OK" : @"FAILED", web.URL.host, zoom);
         if (!ok) exit(1);

@@ -63,6 +63,35 @@ async function run(browser, login) {
   } finally { await context.close(); }
 }
 
+// De eerste weergave reserveert meteen ruimte voor de vensterknoppen, ook
+// bij een lange zijbalk. De gewone browser houdt de downloadlink.
+async function checkMacWindow(browser, native) {
+  const ctx = await browser.newContext({
+    viewport: { width: 1100, height: 480 },
+    ...(native && { userAgent: "Mozilla/5.0 AppleWebKit/605.1.15 HomebaseBlood/0.2.1 (darwin)" }),
+  });
+  try {
+    await ctx.addCookies(JSON.parse(fs.readFileSync(path.join(dir, "cookies.json"), "utf8")));
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(new URL("/mijn-werk", url).href);
+    const sidebar = page.locator(".sidebar");
+    await sidebar.waitFor();
+    assert.equal(await page.locator("html[data-desktop=darwin][data-blood-mac]").count(), Number(native));
+    assert.equal(await sidebar.locator('a[href="/download"]').isVisible(), !native);
+    if (!native) return;
+    assert.ok(await page.locator(".skip-link").evaluate(el => el.getBoundingClientRect().bottom <= 0));
+    await sidebar.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    assert.ok(await page.evaluate(() => document.elementFromPoint(90, 14)?.matches(".sidebar")));
+    await page.setViewportSize({ width: 720, height: 480 });
+    const brand = await page.locator(".mobile-bar .brand").boundingBox();
+    assert.ok(brand && brand.x >= 150);
+    await page.locator(".menu-btn").click();
+    await sidebar.waitFor();
+    assert.equal(await sidebar.locator('a[href="/download"]').isVisible(), false);
+  } finally { await ctx.close(); }
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
@@ -70,6 +99,8 @@ async function run(browser, login) {
       await run(browser, false);
       await run(browser, true);
     }
+    await checkMacWindow(browser, true);
+    await checkMacWindow(browser, false);
     assert.deepEqual(errors, []);
     fs.writeFileSync(path.join(dir, "blood.json"), JSON.stringify({ throttle, measurements }, null, 2));
     console.table(measurements);

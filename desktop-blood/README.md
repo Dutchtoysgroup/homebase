@@ -6,6 +6,9 @@ De app opent dezelfde online werkplek. Wijzigingen daarin zijn dus ook zichtbaar
 
 Blood beheert het venster, de menu’s, navigatieregels en zoom. De Objective-C-koppeling in
 `bridge.m` verwerkt callbacks van AppKit en WebKit, waaronder het kiezen van bestanden en downloads.
+De werkplek loopt door achter de standaard vensterknoppen. Sleep naast die knoppen om het
+venster te verplaatsen. WebKit geeft zijn eigen productnaam en versie door aan Homebase,
+zodat de app de downloadlink weglaat zonder de Electron-updater of browserlogin te activeren.
 Inloggen gaat in het venster. Deze versie gebruikt geen Electron en heeft geen automatische
 desktopupdates, globale sneltoets, menubalktimer of native meldingen.
 

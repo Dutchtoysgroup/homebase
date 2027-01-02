@@ -1,6 +1,6 @@
 Package {
     name: "homebase"
-    version: "0.2.0"
+    version: "0.2.1"
     entry: "homebase.main"
     ffi: Ffi {
         symbols: [
@@ -8,8 +8,10 @@ Package {
             "init", "release", "NSString", "stringWithUTF8String:",
             "NSBundle", "mainBundle", "localizedStringForKey:value:table:", "NSApplication",
             "sharedApplication", "setActivationPolicy:", "setDelegate:", "setMainMenu:",
-            "activate", "run", "NSWindow", "initWithContentRect:styleMask:backing:defer:",
-            "setContentMinSize:", "setTitle:", "setReleasedWhenClosed:", "setContentView:",
+            "activate", "run", "HBWindow", "initWithContentRect:styleMask:backing:defer:",
+            "setContentMinSize:", "setTitle:", "setTitleVisibility:", "setTitlebarAppearsTransparent:",
+            "setApplicationNameForUserAgent:", "objectForInfoDictionaryKey:", "stringByAppendingString:",
+            "setReleasedWhenClosed:", "setContentView:",
             "center", "setFrameAutosaveName:", "makeKeyAndOrderFront:", "makeFirstResponder:",
             "WKWebView", "WKWebViewConfiguration", "initWithFrame:configuration:", "setAllowsBackForwardNavigationGestures:",
             "setNavigationDelegate:", "setUIDelegate:", "loadRequest:", "NSURL",

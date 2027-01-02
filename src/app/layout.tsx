@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Changa_One, Inter } from "next/font/google";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import "./base.css";
+import { isBloodMac } from "@/lib/blood-mac";
 import { appearanceAttributes, CHROME_COLORS, parseAppearance, THEME_COOKIE } from "@/lib/theme";
 import { ChunkReload } from "@/components/ChunkReload";
 import { DesktopShell } from "@/components/DesktopShell";
@@ -31,9 +32,17 @@ export async function generateViewport(): Promise<Viewport> {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const [settings, requestHeaders] = await Promise.all([appearance(), headers()]);
+  const bloodMac = isBloodMac(requestHeaders.get("user-agent"));
   // Licht of donker en het kleurschema (#49) staan al in de HTML, dus de pagina verspringt niet bij het laden.
   return (
-    <html lang="nl" className={`${inter.variable} ${changa.variable}`} {...appearanceAttributes(await appearance())}>
+    <html
+      lang="nl"
+      className={`${inter.variable} ${changa.variable}`}
+      {...appearanceAttributes(settings)}
+      data-desktop={bloodMac ? "darwin" : undefined}
+      data-blood-mac={bloodMac ? "" : undefined}
+    >
       <body>
         <ChunkReload />
         <DesktopShell />

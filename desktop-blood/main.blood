@@ -29,8 +29,10 @@ priv extern service Mac {
     @objc("setMainMenu:") fn main_menu(app: Obj, menu: Obj)
     @objc("activate") fn activate(app: Obj)
     @objc("run") fn run(app: Obj)
-    @objc_class("NSWindow") fn windows() -> Obj
+    @objc_class("HBWindow") fn windows() -> Obj
     @objc("initWithContentRect:styleMask:backing:defer:") fn window(obj: Obj, move rect: Rect, style: u64, backing: u64, later: bool) -> Obj
+    @objc("setTitleVisibility:") fn title_visibility(window: Obj, visibility: i64)
+    @objc("setTitlebarAppearsTransparent:") fn transparent_titlebar(window: Obj, flag: bool)
     @objc("setContentMinSize:") fn minimum(window: Obj, move size: Size)
     @objc("setTitle:") fn title(obj: Obj, title: Obj)
     @objc("setReleasedWhenClosed:") fn release_on_close(window: Obj, flag: bool)
@@ -41,6 +43,9 @@ priv extern service Mac {
     @objc("makeFirstResponder:") fn focus(window: Obj, view: Obj) -> bool
     @objc_class("WKWebView") fn webviews() -> Obj
     @objc_class("WKWebViewConfiguration") fn configurations() -> Obj
+    @objc("objectForInfoDictionaryKey:") fn info(bundle: Obj, key: Obj) -> Obj
+    @objc("stringByAppendingString:") fn append(text: Obj, suffix: Obj) -> Obj
+    @objc("setApplicationNameForUserAgent:") fn app_name(config: Obj, name: Obj)
     @objc("initWithFrame:configuration:") fn webview(obj: Obj, move rect: Rect, config: Obj) -> Obj
     @objc("setAllowsBackForwardNavigationGestures:") fn gestures(view: Obj, flag: bool)
     @objc("setNavigationDelegate:") fn navigation(view: Obj, delegate: Obj)
@@ -150,16 +155,20 @@ priv fn start() needs { Mac } {
     defer Mac.release(delegate)
     Mac.delegate(app, delegate)
 
-    // Titled, closable, miniaturizable, resizable. NSBackingStoreBuffered.
-    let window = Mac.window(Mac.alloc(Mac.windows()), frame(), 15, 2, false)
+    // Keep the native controls and extend WebKit behind them (fullSizeContentView).
+    let window = Mac.window(Mac.alloc(Mac.windows()), frame(), 32783, 2, false)
     defer Mac.release(window)
     Mac.release_on_close(window, false)
-    Mac.title(window, ns(c"Homebase Blood"))
+    Mac.title(window, ns(c"Homebase Blood")) // Retain the accessible window name.
+    Mac.title_visibility(window, 1)
+    Mac.transparent_titlebar(window, true)
     Mac.minimum(window, Size { width: 720.0, height: 480.0 })
     Mac.center(window)
     let _ = Mac.autosave(window, ns(c"HomebaseBlood"))
 
     let config = Mac.init(Mac.alloc(Mac.configurations()))
+    let version = Mac.info(Mac.bundle(Mac.bundles()), ns(c"CFBundleShortVersionString"))
+    Mac.app_name(config, Mac.append(Mac.append(ns(c"HomebaseBlood/"), version), ns(c" (darwin)")))
     let view = Mac.webview(Mac.alloc(Mac.webviews()), frame(), config)
     Mac.release(config) // WKWebView copies its configuration.
     defer Mac.release(view)

@@ -62,6 +62,11 @@ export function desktop(): HomebaseDesktop | null {
   return (window as unknown as { homebaseDesktop?: HomebaseDesktop }).homebaseDesktop ?? null;
 }
 
+/** Ook Blood heeft een eigen venster, maar geen Electron-brug of updater. */
+export function inDesktopShell(): boolean {
+  return !!desktop() || (typeof document !== "undefined" && document.documentElement.hasAttribute("data-desktop"));
+}
+
 /** Versie van de app uit de user-agent, ook voor oude versies zonder brug. */
 export function desktopVersionFromUA(): string | null {
   if (typeof navigator === "undefined") return null;

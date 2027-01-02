@@ -1046,6 +1046,17 @@ html[data-desktop="darwin"] .sidebar { padding-top: 46px; }
 html[data-desktop="darwin"] .sidebar::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 40px; -webkit-app-region: drag; }
 html[data-desktop="darwin"] .topbar, html[data-desktop="darwin"] .mobile-bar { -webkit-app-region: drag; }
 html[data-desktop="darwin"] .mobile-bar { padding-left: 84px; }
+/* Blood tekent achter de Mac-knoppen. De rand blijft staan als de navigatie scrolt.
+   De vrije strook en het compacte menu sluiten aan op HBWindow.isDragPoint. */
+@media (width > 760px) {
+  html[data-blood-mac] .sidebar { border-top: 46px solid transparent; padding-top: 0; }
+}
+@media (max-width: 760px) {
+  html[data-blood-mac] .mobile-bar { padding-left: min(150px, 21vw); }
+  html[data-blood-mac] .sidebar { padding-top: 12px; }
+}
+html[data-blood-mac] .sidebar::before { content: none; }
+html[data-blood-mac] .skip-link:focus { top: 48px; }
 html[data-desktop] :is(.topbar, .mobile-bar) :is(a, button, input, select, form, [role="button"], .crumbs a) { -webkit-app-region: no-drag; }
 
 .desktop-update {

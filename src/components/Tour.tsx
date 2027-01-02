@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { X } from "lucide-react";
 import { RONDLEIDING, t } from "@/lib/teksten";
 import { finishTourAction } from "@/app/actions";
-import { desktop } from "@/lib/desktop-client";
+import { inDesktopShell } from "@/lib/desktop-client";
 import { isTextField } from "@/lib/undo-stack";
 import { PerApparaat } from "./PerApparaat";
 
@@ -48,7 +48,7 @@ const TELEFOON = ["", "mijn-werk", "menu", "meldingen"];
 type TourStap = (typeof RONDLEIDING)[number];
 const stappen = (): TourStap[] => {
   // In de app zelf hoeft niemand de app nog te vinden.
-  if (typeof window === "undefined" || !window.matchMedia("(max-width: 760px)").matches) return RONDLEIDING.filter((s) => s.doel !== "app" || !desktop());
+  if (typeof window === "undefined" || !window.matchMedia("(max-width: 760px)").matches) return RONDLEIDING.filter((s) => s.doel !== "app" || !inDesktopShell());
   return TELEFOON.map((doel) => doel === "menu"
     ? { doel, titel: t("tour.telefoon.menu"), tekst: t("tour.telefoon.menuTekst") }
     : doel === "mijn-werk" ? { doel: "", titel: "Mijn werk", tekst: t("tour.telefoon.mijnWerk") } : RONDLEIDING.find((s) => s.doel === doel)!);
