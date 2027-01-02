@@ -1,4 +1,5 @@
-import { z } from "zod";
+import type { LabInstelling, LabsInstellingen, LabWijziging } from "./labs-validatie";
+export type { LabInstelling, LabsInstellingen, LabWijziging } from "./labs-validatie";
 import { t, type TekstKey } from "./teksten";
 
 /**
@@ -38,35 +39,8 @@ export const labNaam = (flag: LabFlag) => t(LABS[flag].naam);
 export const labUitleg = (flag: LabFlag) => t(LABS[flag].uitleg);
 export const faseNaam = (fase: LabFase) => t(`labs.fase.${fase}` as const);
 
-const ids = z
-  .array(z.uuid())
-  .max(500)
-  .default([])
-  .transform((a) => [...new Set(a)]);
-
 /** Functies die een nieuw account meteen krijgt (wie nog niets gewend is, heeft niets aan de oude indeling; besluit 33). */
 export const LABS_BIJ_NIEUW: readonly LabFlag[] = ["zijbalk-per-team"];
-
-/** `nieuw`: krijgt een nieuw account hem meteen? Telt alleen bij LABS_BIJ_NIEUW en staat daar aan tot een beheerder hem uitzet. */
-export const labInstelling = z.object({ fase: z.enum(LAB_FASES), testers: ids, uit: ids, nieuw: z.boolean().optional() });
-export type LabInstelling = z.infer<typeof labInstelling>;
-
-/** De gelezen instellingen: alleen bekende flags. Een bekende flag zonder instelling staat uit. */
-export type LabsInstellingen = Partial<Record<LabFlag, LabInstelling>>;
-
-const labsSchema = z.object(Object.fromEntries(LAB_FLAGS.map((f) => [f, labInstelling.optional()])) as Record<LabFlag, z.ZodOptional<typeof labInstelling>>);
-
-/**
- * Leest de jsonb uit `app_settings`. Sleutels die de code niet kent, vallen weg (een oudere versie van de app leest
- * zo gewoon wat een nieuwere schreef). Klopt de waarde niet, dan staat alles uit.
- */
-export function parseLabs(raw: unknown): LabsInstellingen {
-  const parsed = labsSchema.safeParse(raw);
-  if (!parsed.success) return {};
-  const out: LabsInstellingen = {};
-  for (const f of LAB_FLAGS) if (parsed.data[f]) out[f] = parsed.data[f];
-  return out;
-}
 
 /** Krijgt een nieuw account deze functie meteen? */
 export const labBijNieuw = (flag: LabFlag, instellingen: LabsInstellingen): boolean =>
@@ -121,15 +95,6 @@ export function mijnLabs(gebruikerId: string, instellingen: LabsInstellingen, ni
     zelfUitgezet: Boolean(instellingen[f]?.uit.includes(gebruikerId)),
   }));
 }
-
-/** Invoer voor een beheerder: alleen wat meegegeven wordt, verandert. */
-export const labWijziging = z.object({
-  fase: z.enum(LAB_FASES).optional(),
-  testers: z.array(z.uuid()).max(500).optional(),
-  uit: z.array(z.uuid()).max(500).optional(),
-  nieuw: z.boolean().optional(),
-});
-export type LabWijziging = z.infer<typeof labWijziging>;
 
 /** De nieuwe instelling van één flag na een wijziging door een beheerder. */
 export function pasLabAan(huidig: LabInstelling | undefined, w: LabWijziging): LabInstelling {

@@ -1,3 +1,5 @@
+import { werkplekScherm } from "@/components/werkplek-scherm";
+import LoadingScreen from "./LoadingScreen";
 import { migrateOldTaskLists } from "@/lib/notes-migrate";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
@@ -36,7 +38,11 @@ const LIST = /^(all|today|week|inbox|pinned|assigned|shared|done|todo|calendar|r
  * Met de Labs-flag `alleen-notities` staan hier alleen notities (en wat collega's met je delen); een link naar een to-do
  * of takenlijst gaat door naar Mijn werk (src/lib/notities-model.ts).
  */
-export default async function NotesPage({ searchParams }: { searchParams: Promise<{ db?: string; notitie?: string; lijst?: string }> }) {
+export default function NotesPage({ searchParams }: { searchParams: Promise<{ db?: string; notitie?: string; lijst?: string }> }) {
+  return werkplekScherm(inhoud(searchParams), <LoadingScreen />);
+}
+
+async function inhoud(searchParams: Promise<{ db?: string; notitie?: string; lijst?: string }>) {
   const user = await requireUser();
   const params = await searchParams;
   const flag = await alleenNotities(user);

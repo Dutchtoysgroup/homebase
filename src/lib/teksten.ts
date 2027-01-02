@@ -683,6 +683,7 @@ const nl = {
   "palet.openen": "Openen",
   "palet.itemGemaakt": "Item gemaakt op {bord}",
   "palet.itemMislukt": "Het item kon niet op {bord} gezet worden. Mag je dat bord bewerken?",
+  "palet.ladenMislukt": "Zoeken kon niet laden. Probeer het opnieuw.",
   "palet.mislukt": "Maken is niet gelukt.",
   "overzicht.goedenacht": "Goedenacht",
   "overzicht.goedemorgen": "Goedemorgen",

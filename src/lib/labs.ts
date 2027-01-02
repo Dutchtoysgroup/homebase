@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { appSettings, auditLog, users } from "@/db/schema";
 import { AccessError, type CurrentUser } from "./access";
 import { t } from "./teksten";
+import { labInstelling, labWijziging, parseLabs } from "./labs-validatie";
 import {
   LABS_BIJ_NIEUW,
   LAB_FLAGS,
@@ -12,14 +13,11 @@ import {
   isLabTester,
   labAan,
   labBijNieuw,
-  labInstelling,
   labNaam,
   labUitleg,
   labVoorJou,
-  labWijziging,
   labsAan,
   mijnLabs,
-  parseLabs,
   pasLabAan,
   type LabFase,
   type LabFlag,

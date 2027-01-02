@@ -1,3 +1,4 @@
+import "../globals.css";
 import type { Viewport } from "next";
 import { cookies } from "next/headers";
 import { Suspense, type CSSProperties } from "react";

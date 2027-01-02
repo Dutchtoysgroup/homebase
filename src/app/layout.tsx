@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Changa_One, Inter } from "next/font/google";
 import { cookies } from "next/headers";
-import "./globals.css";
+import "./base.css";
 import { appearanceAttributes, CHROME_COLORS, parseAppearance, THEME_COOKIE } from "@/lib/theme";
 import { ChunkReload } from "@/components/ChunkReload";
 import { DesktopShell } from "@/components/DesktopShell";

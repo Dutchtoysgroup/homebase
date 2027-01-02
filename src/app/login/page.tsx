@@ -1,7 +1,6 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth, devLoginEnabled, entraEnabled, ssoEnabled } from "@/auth";
-import { Suspense } from "react";
 import { loginDev } from "@/app/actions";
 import { db } from "@/db";
 import { and, eq, isNull } from "drizzle-orm";
@@ -12,7 +11,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { desktopVersion, supportsBrowserLogin } from "@/lib/desktop-login";
 import { BrowserLogin } from "./BrowserLogin";
 import { MicrosoftLogin } from "@/components/MicrosoftLogin";
-import { OudeLoginMelding } from "@/components/OudeLoginMelding";
+import { OudeLoginTekst } from "@/components/OudeLoginTekst";
 import { oudeLoginActief, oudeLoginDatum, oudeRouteOpen } from "@/lib/oude-login";
 import { t } from "@/lib/teksten";
 
@@ -89,9 +88,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </p>
         {error && <div className="banner error" role="alert">{error}</div>}
         {oudeLogin && (
-          <Suspense fallback={null}>
-            <OudeLoginMelding dag={oudeLogin.dag} datum={oudeLogin.datum} knop={false} vast />
-          </Suspense>
+          <div className="banner info oude-login" role="status">
+            <OudeLoginTekst dag={oudeLogin.dag} datum={oudeLogin.datum} />
+          </div>
         )}
         {appLogin ? <BrowserLogin microsoft={entraEnabled ? t("login.microsoft") : null}>{gewoon}</BrowserLogin> : gewoon}
         <div className="payoff">GO PLAY!</div>

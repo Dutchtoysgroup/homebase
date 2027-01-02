@@ -1,3 +1,4 @@
+import "../globals.css";
 import { requireUser } from "@/lib/session";
 import { gedeeldeTekst } from "@/lib/deel-tekst";
 import { getPageAccess } from "@/lib/access";

@@ -1,196 +1,3 @@
-/* =====================================================================
- * Homebase — ontwerptaal:
- * Inter als UI-font, een warm groen getint palet (EXIT), witte vlakken met
- * neutrale hairlines en een gelaagde, zachte schaduw. Changa One alleen als
- * woordmerk. Licht, donker en het kleurschema kies je bij
- * Instellingen; standaard volgt Homebase het apparaat.
- * ===================================================================== */
-:root {
-  /* Basis (gelijk aan het dashboard) */
-  --background: light-dark(oklch(0.983 0.003 150), oklch(0.19 0.009 155));
-  --foreground: light-dark(oklch(0.244 0.016 159), oklch(0.975 0.004 145));
-  --card: light-dark(oklch(1 0 0), oklch(0.231 0.01 155));
-  --secondary: light-dark(oklch(0.957 0.008 155), oklch(0.294 0.012 155));
-  --muted-foreground: light-dark(oklch(0.483 0.018 154), oklch(0.77 0.012 145));
-  --accent: light-dark(oklch(0.934 0.045 145), oklch(0.334 0.05 151));
-  --accent-foreground: light-dark(oklch(0.376 0.107 150), oklch(0.89 0.105 139));
-  --primary: light-dark(oklch(0.477 0.125 148), oklch(0.794 0.155 139));
-  --primary-foreground: light-dark(oklch(1 0 0), oklch(0.16 0.004 145));
-  --ring: light-dark(oklch(0.477 0.125 148), oklch(0.794 0.155 139));
-  --border: light-dark(oklch(0.912 0.009 154), oklch(0.37 0.006 145));
-  --hairline: light-dark(oklch(0.25 0.025 155 / 11%), oklch(1 0 0 / 11%));
-  --hairline-strong: light-dark(oklch(0.25 0.025 155 / 20%), oklch(1 0 0 / 18%));
-  --sidebar-bg: light-dark(oklch(0.972 0.008 149), oklch(0.196 0.011 155));
-  --destructive: light-dark(oklch(0.56 0.2 30), oklch(0.74 0.17 25));
-  --destructive-soft: light-dark(oklch(0.96 0.03 30), oklch(0.3 0.06 25));
-  --warm: light-dark(oklch(0.72 0.16 65), oklch(0.78 0.15 65));
-  --warm-soft: light-dark(oklch(0.97 0.035 70), oklch(0.32 0.05 65));
-  --info-soft: light-dark(oklch(0.965 0.025 235), oklch(0.3 0.04 235));
-
-  --radius: 0.75rem;
-  --shadow-xs: 0 1px 2px 0 light-dark(rgb(0 0 0 / 0.03), rgb(0 0 0 / 0.18));
-  --shadow-sm: 0 1px 2px 0 light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.24)), 0 2px 6px -2px light-dark(rgb(0 0 0 / 0.05), transparent);
-  --shadow-md: 0 1px 3px 0 light-dark(rgb(0 0 0 / 0.05), transparent), 0 6px 16px -6px light-dark(rgb(0 0 0 / 0.07), transparent), 0 2px 8px -2px light-dark(transparent, rgb(0 0 0 / 0.30));
-  --shadow-lg: 0 2px 4px 0 light-dark(rgb(0 0 0 / 0.05), transparent), 0 12px 32px -8px light-dark(rgb(0 0 0 / 0.10), rgb(0 0 0 / 0.42));
-  --shadow-widget: 0 1px 2px 0 light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.22)), 0 8px 24px -12px light-dark(rgb(0 0 0 / 0.08), transparent);
-  --material-chrome: light-dark(oklch(0.977 0.006 128 / 78%), oklch(0.185 0.004 145 / 78%));
-  --material-popover: light-dark(oklch(1 0 0 / 97%), oklch(0.27 0.006 145 / 97%));
-  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
-  --response-instant: 110ms;
-  --response-fast: 180ms;
-
-  /* Oude namen, zodat bestaande regels en componenten blijven werken */
-  --bg: var(--background);
-  --fg: var(--foreground);
-  --surface: var(--card);
-  --sidebar: var(--secondary);
-  --hover: var(--secondary);
-  --line: var(--hairline);
-  --muted: var(--muted-foreground);
-  --green: var(--primary);
-  --green-ink: var(--accent-foreground);
-  --orange: var(--warm);
-  --orange-soft: var(--warm-soft);
-  --blue-soft: var(--info-soft);
-  --danger: var(--destructive);
-
-  --body: var(--font-inter), "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --display: var(--font-changa), "Changa One", "Arial Black", sans-serif;
-  color-scheme: light dark;
-}
-
-/* Uiterlijk (#49, src/lib/theme.ts). Elke kleur staat één keer als light-dark(licht, donker); color-scheme kiest welke.
-   Zonder keuze volgt hij het apparaat. */
-:root[data-thema="licht"] { color-scheme: light; }
-:root[data-thema="donker"] { color-scheme: dark; }
-
-/* Kleurschema's: dezelfde lichtheden als het standaardgroen, met een andere tint (--kleur-h) en eventueel minder kleur
-   (--kleur-c). Zo blijft het contrast overal gelijk. Zonder data-kleur gelden de groene kleuren hierboven. */
-[data-staal] { --kleur-c: 1; --kleur-l: 0.477; } /* een staal erft niets van het gekozen schema */
-:root[data-kleur="blauw"], [data-staal="blauw"] { --kleur-h: 252; }
-:root[data-kleur="paars"], [data-staal="paars"] { --kleur-h: 298; }
-:root[data-kleur="roze"], [data-staal="roze"] { --kleur-h: 355; --kleur-c: 1.15; }
-:root[data-kleur="oranje"], [data-staal="oranje"] { --kleur-h: 48; --kleur-l: 0.53; }
-:root[data-kleur="grijs"], [data-staal="grijs"] { --kleur-h: 250; --kleur-c: 0.12; --kleur-l: 0.4; }
-:root[data-kleur] {
-  --background: light-dark(oklch(0.983 calc(0.003 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.19 calc(0.009 * var(--kleur-c, 1)) var(--kleur-h)));
-  --foreground: light-dark(oklch(0.244 calc(0.016 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.975 0.004 var(--kleur-h)));
-  --card: light-dark(oklch(1 0 0), oklch(0.231 calc(0.01 * var(--kleur-c, 1)) var(--kleur-h)));
-  --secondary: light-dark(oklch(0.957 calc(0.008 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.294 calc(0.012 * var(--kleur-c, 1)) var(--kleur-h)));
-  --muted-foreground: light-dark(oklch(0.483 calc(0.018 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.77 calc(0.012 * var(--kleur-c, 1)) var(--kleur-h)));
-  --accent: light-dark(oklch(0.934 calc(0.038 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.334 calc(0.05 * var(--kleur-c, 1)) var(--kleur-h)));
-  --accent-foreground: light-dark(oklch(0.376 calc(0.107 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.89 calc(0.06 * var(--kleur-c, 1)) var(--kleur-h)));
-  --primary: light-dark(oklch(var(--kleur-l, 0.477) calc(0.135 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.794 calc(0.11 * var(--kleur-c, 1)) var(--kleur-h)));
-  --ring: var(--primary);
-  --border: light-dark(oklch(0.912 calc(0.009 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.37 calc(0.006 * var(--kleur-c, 1)) var(--kleur-h)));
-  --sidebar-bg: light-dark(oklch(0.972 calc(0.008 * var(--kleur-c, 1)) var(--kleur-h)), oklch(0.196 calc(0.011 * var(--kleur-c, 1)) var(--kleur-h)));
-}
-
-/* --------------------------------------------------------------------- Basis */
-* { box-sizing: border-box; }
-html, body { height: 100%; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body {
-  margin: 0;
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--body);
-  font-size: 15px;
-  font-weight: 400;
-  line-height: 1.55;
-  font-feature-settings: "cv02" on, "cv03" on, "cv04" on, "cv11" on;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-a { color: inherit; }
-button, input, select, textarea { font: inherit; color: inherit; }
-button, a, summary, [role="button"] { touch-action: manipulation; }
-:focus-visible { outline: 2px solid color-mix(in oklch, var(--ring) 60%, transparent); outline-offset: 2px; border-radius: 6px; }
-h1, h2, h3, h4 { line-height: 1.2; text-wrap-style: balance; letter-spacing: -0.015em; }
-table { font-variant-numeric: tabular-nums; }
-::selection { background: color-mix(in oklch, var(--primary) 22%, transparent); }
-svg.lucide { flex: none; }
-.icon { width: 16px; height: 16px; flex: none; color: var(--muted-foreground); }
-
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: light-dark(oklch(0 0 0 / 14%), oklch(1 0 0 / 12%)); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover { background-color: light-dark(oklch(0 0 0 / 24%), oklch(1 0 0 / 22%)); }
-
-/* --------------------------------------------------------------- Knoppen */
-.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 36px; padding: 0 14px; border-radius: 10px;
-  border: 1px solid var(--hairline-strong); background: var(--card); box-shadow: var(--shadow-xs);
-  font-size: 14px; font-weight: 500; line-height: 1; white-space: nowrap;
-  cursor: pointer; text-decoration: none; color: var(--foreground);
-  transition: background-color var(--response-fast) var(--ease-spring), border-color var(--response-fast) var(--ease-spring),
-              box-shadow var(--response-fast) var(--ease-spring), transform var(--response-fast) var(--ease-spring), color var(--response-fast);
-}
-.btn svg { width: 16px; height: 16px; }
-.btn:hover { background: var(--accent); color: var(--accent-foreground); border-color: var(--hairline-strong); }
-.btn:active { transform: scale(0.97); transition-duration: var(--response-instant); }
-.btn:disabled { opacity: .5; pointer-events: none; }
-.btn.primary { background: var(--primary); border-color: transparent; color: var(--primary-foreground); box-shadow: var(--shadow-sm); }
-.btn.primary:hover { filter: brightness(1.08); box-shadow: var(--shadow-md); color: var(--primary-foreground); background: var(--primary); }
-.btn.danger { color: var(--destructive); }
-.btn.danger:hover { background: var(--destructive-soft); color: var(--destructive); }
-.btn.ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted-foreground); }
-.btn.ghost:hover { background: var(--secondary); color: var(--foreground); }
-.btn.small { height: 26px; padding: 0 9px; font-size: 13px; border-radius: 7px; }
-.btn.small svg { width: 14px; height: 14px; }
-.btn.active { color: var(--accent-foreground); }
-.btn.active svg { fill: currentColor; }
-
-/* --------------------------------------------------------------- Formulieren */
-/* Velden: zacht gevuld vlak met een fijne rand, zonder schaduw; bij focus een rustige ring in de merkkleur.
-   Ook velden zonder type (standaard tekst). Zelfde hoogte als een knop, zodat ze naast elkaar netjes uitlijnen. */
-input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="url"], input[type="search"],
-input[type="tel"], input[type="number"], input[type="date"], input[type="time"], select, textarea {
-  height: 36px; max-width: 100%; padding: 0 12px; border: 0; border-radius: 10px; font-size: 14px;
-  background: color-mix(in oklch, var(--foreground) 4%, var(--card));
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  transition: background-color var(--response-fast), box-shadow var(--response-fast);
-}
-textarea { height: auto; padding: 9px 12px; line-height: 1.45; }
-select {
-  appearance: none; padding-right: 32px; cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808a78' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 10px center; background-size: 14px;
-}
-:is(input, select, textarea):not([type="checkbox"]):not(.title-input):not(.cell-input):not(.tt-input):not(.tt-title):hover:not(:focus-visible):not(:disabled) {
-  box-shadow: inset 0 0 0 1px var(--hairline-strong);
-}
-input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: none; background: var(--card);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ring) 70%, transparent), 0 0 0 4px color-mix(in oklch, var(--ring) 14%, transparent);
-}
-:is(input, select, textarea):disabled { opacity: .55; cursor: not-allowed; }
-input::placeholder, textarea::placeholder { color: color-mix(in oklch, var(--muted-foreground) 70%, transparent); }
-
-/* Selectievakjes in de huisstijl (zoals het dashboard). */
-input[type="checkbox"] {
-  appearance: none; flex: none; width: 16px; height: 16px; margin: 0;
-  border: 1.5px solid color-mix(in oklch, var(--muted-foreground) 45%, transparent); border-radius: 5px;
-  background: var(--card) center / 82% no-repeat; cursor: pointer; vertical-align: middle;
-  transition: background-color 150ms ease, border-color 150ms ease;
-}
-input[type="checkbox"]:hover:not(:disabled) { border-color: var(--primary); }
-input[type="checkbox"]:checked {
-  background-color: var(--primary); border-color: var(--primary);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
-}
-input[type="checkbox"]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-/* Een afbeelding kan geen light-dark() aan: het donkere vinkje staat daarom apart, voor het systeem en voor de keuze. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-thema="licht"]) input[type="checkbox"]:checked {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141812' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
-  }
-}
-:root[data-thema="donker"] input[type="checkbox"]:checked {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141812' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
-}
-
 /* --------------------------------------------------------------- Werkplek-layout */
 .shell { --sidebar-w: 264px; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
 /* Sleepgreep op de rechterrand van de zijbalk: breder of smaller maken, dubbelklik zet hem terug. */
@@ -215,7 +22,6 @@ html[data-resizing], html[data-resizing] * { cursor: col-resize !important; user
 }
 .brand .hb-mark { color: var(--primary); }
 .brand-row { margin-bottom: 2px; }
-.hb-mark { flex: none; display: block; }
 .side-group { display: grid; gap: 3px; grid-template-columns: minmax(0, 1fr); }
 .side-section { display: grid; gap: 1px; grid-template-columns: minmax(0, 1fr); }
 .side-section h4 {
@@ -386,34 +192,6 @@ a.side-section-name:hover { color: var(--foreground); text-decoration: underline
 .icon-btn.menu-btn { width: max(40px, var(--tik)); height: max(40px, var(--tik)); }
 .menu-btn svg { width: 22px; height: 22px; }
 
-/* Inlogscherm met het geanimeerde logo */
-.login-brand { display: flex; align-items: center; gap: 16px; }
-.login-brand h1 { line-height: 1; }
-.login-brand .hb-mark { color: var(--primary); }
-.hb-p { transform-box: fill-box; animation-fill-mode: both; animation-duration: .5s; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
-/* Volgorde: de EXIT-pijl komt binnen en draait rechtop tot huisje (0,1-1,3s), de h en b groeien eromheen
-   (1,3-2,6s), het dichte huisje wordt een opening (2,6s) en de deur komt erin (2,9s). Zie Logo.tsx. */
-.hb-seed { fill: var(--foreground); opacity: 0; transform-origin: 50% 58%;
-  animation-name: hb-seed-in, hb-seed-out; animation-delay: .1s, 2.55s; animation-duration: 1.2s, .4s;
-  animation-fill-mode: both, forwards; animation-timing-function: cubic-bezier(.3,.7,.2,1), ease-in; }
-.hb-stem-l { transform-origin: 50% 100%; animation-name: hb-growY; animation-delay: 1.3s; }
-.hb-bridge { transform-origin: 0% 50%; animation-name: hb-growX; animation-delay: 1.6s; animation-duration: .4s; }
-.hb-stem-r { transform-origin: 50% 100%; animation-name: hb-growY; animation-delay: 1.8s; }
-.hb-bowl { transform-origin: 0% 100%; animation-name: hb-pop; animation-delay: 2.1s; animation-duration: .55s; animation-timing-function: cubic-bezier(.34,1.45,.64,1); }
-.hb-door { transform-origin: 50% 100%; animation-name: hb-growY; animation-delay: 2.9s; animation-duration: .3s; }
-@keyframes hb-growY { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-@keyframes hb-growX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@keyframes hb-pop { from { transform: scale(0); } to { transform: scale(1); } }
-/* De pijl wijst eerst naar rechts, zoals tussen de E en de X van EXIT, en draait dan een kwartslag omhoog. */
-@keyframes hb-seed-in {
-  0% { opacity: 0; transform: translateX(-240px) rotate(90deg); }
-  35% { opacity: 1; transform: translateX(0) rotate(90deg); }
-  55% { opacity: 1; transform: translateX(0) rotate(90deg); }
-  88% { opacity: 1; transform: rotate(-7deg); }
-  100% { opacity: 1; transform: rotate(0); }
-}
-@keyframes hb-seed-out { to { opacity: 0; } }
-
 /* Hoofdvlak: getinte achtergrond, de pagina zelf is een wit vel */
 .main { min-width: 0; display: flex; flex-direction: column; overflow-x: clip; }
 /* Het doel van de skip-link: geen focusrand om de hele inhoud. */
@@ -463,26 +241,10 @@ pre { max-width: 100%; overflow-x: auto; }
 .title-wrap::after { content: attr(data-value) " "; visibility: hidden; }
 .title-wrap > textarea, .title-wrap > textarea:is(:hover, :focus-visible) { resize: none; overflow: hidden; color: inherit; background: transparent; box-shadow: none; outline: none; }
 .title-wrap > textarea::placeholder { color: color-mix(in oklch, var(--muted-foreground) 40%, transparent); }
-.banner {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  border-radius: 12px; padding: 10px 14px; margin-bottom: 20px; font-size: 14px; border: 1px solid transparent;
-}
-.banner svg { width: 18px; height: 18px; flex: none; }
-.banner form { margin: 0; }
-.banner.admin { background: var(--warm-soft); border-color: color-mix(in oklch, var(--warm) 30%, transparent); }
-.banner.admin svg { color: var(--warm); }
-.banner.info { background: var(--info-soft); }
-.banner.error { background: var(--destructive-soft); color: var(--destructive); }
-/* Overstap naar Microsoft en Bekijk als: balken bovenin de werkplek (src/components/OudeLoginMelding, BekijkAlsBalk). */
-.banner .grow { flex: 1 1 280px; min-width: 0; margin: 0; line-height: 1.45; }
-.main > .oude-login, .main > .bekijk-als { margin: 10px 16px 0; }
-.auth-card .oude-login { margin-bottom: 0; text-align: left; }
-.banner .btn.icon { width: 26px; padding: 0; justify-content: center; }
 .test-users { display: grid; gap: 8px; }
 .test-user-form { display: grid; gap: 10px; margin-top: 12px; max-width: 560px; }
 .test-user-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
 .test-user-form legend { font-size: 13px; color: var(--muted-foreground); margin-bottom: 4px; }
-.muted { color: var(--muted-foreground); }
 .tag {
   display: inline-flex; align-items: center; gap: 5px; height: 24px; font-size: 12px; font-weight: 600; padding: 0 9px;
   border-radius: 999px; background: var(--accent); color: var(--accent-foreground); white-space: nowrap;
@@ -579,8 +341,6 @@ details.panel[open] > summary::after { transform: rotate(45deg); }
 details.panel > summary:hover { background: var(--secondary); }
 details.panel > summary svg { width: 16px; height: 16px; color: var(--muted-foreground); }
 details.panel > div { padding: 4px 16px 16px; display: grid; gap: 10px; }
-.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.row form { margin: 0; }
 
 /* Kerncijfers (beheer), zoals de KPI-tegels in het dashboard */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
@@ -636,29 +396,6 @@ kbd {
 .hit-meta { font-size: 12.5px; }
 .hit-snippet { font-size: 14px; color: var(--muted-foreground); }
 .hit-snippet b { color: var(--foreground); background: var(--warm-soft); border-radius: 3px; padding: 0 2px; font-weight: 600; }
-
-/* --------------------------------------------------------------- Losse schermen (inloggen, privacy) */
-.center {
-  min-height: 100vh; display: grid; place-items: center; padding: 24px;
-  background:
-    radial-gradient(ellipse 80% 60% at 0% 0%, color-mix(in oklch, var(--primary) 10%, transparent) 0%, transparent 60%),
-    radial-gradient(ellipse 70% 50% at 100% 100%, color-mix(in oklch, var(--warm) 9%, transparent) 0%, transparent 60%),
-    var(--background);
-}
-.auth-card {
-  background: var(--card); border: 1px solid var(--hairline); border-radius: 20px; box-shadow: var(--shadow-lg);
-  padding: 36px; max-width: 440px; width: 100%; display: grid; gap: 16px;
-}
-.auth-card.wide { max-width: 520px; }
-.auth-card h1 { font-family: var(--display); font-weight: 400; font-size: 34px; margin: 0; letter-spacing: 0; }
-.auth-card h2 { font-size: 24px; margin: 0; letter-spacing: -0.02em; }
-.auth-card ul { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 12px; }
-.auth-card li { display: flex; gap: 12px; align-items: flex-start; font-size: 14.5px; }
-.auth-card li svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--primary); }
-.auth-card .btn { height: 40px; font-size: 15px; }
-.auth-card .divider { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted-foreground); }
-.auth-card .divider::before, .auth-card .divider::after { content: ""; flex: 1; height: 1px; background: var(--hairline); }
-.payoff { font-family: var(--display); color: var(--primary); letter-spacing: .02em; }
 
 /* --------------------------------------------------------------- Databases */
 :root {
@@ -1081,7 +818,6 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 .palette-input > svg { width: 18px; height: 18px; color: var(--muted-foreground); flex: none; }
 .palette-input input { flex: 1; min-width: 0; height: 52px !important; border: 0 !important; box-shadow: none !important; background: transparent !important; font-size: 16px !important; padding: 0 !important; }
 .palette-spinner { width: 14px; height: 14px; border-radius: 999px; border: 2px solid var(--hairline-strong); border-top-color: var(--primary); animation: spin .7s linear infinite; flex: none; }
-@keyframes spin { to { transform: rotate(360deg); } }
 .palette-list { list-style: none; margin: 0; padding: 6px; max-height: min(56vh, 440px); overflow-y: auto; }
 .palette-group { padding: 8px 10px 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); }
 .palette-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: none; border-radius: 9px; cursor: pointer; text-align: left; font: inherit; font-size: 14px; color: var(--foreground); }
@@ -1145,13 +881,6 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
   .bn-editor [data-node-type="column"] { width: 100% !important; flex: 1 1 auto !important; padding-inline: 0 !important; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hb-p { animation: none; }
-  .popover { animation: none; }
-  .skeleton { animation: none; }
-  .palette, .palette-backdrop, .dialog { animation: none; }
-  *, *::before, *::after { transition-duration: 0ms !important; }
-}
 
 /* Skeletons per scherm (src/components/Skeletons.tsx) */
 /* Wat onder de tekst staat, komt in beeld als de editor er is: dan verspringt er niets (PB-1). Het blijft leesbaar voor een
@@ -1174,14 +903,6 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 [aria-busy="true"].delayed { animation: fade-in .2s ease-out .12s both; }
 @media (prefers-reduced-motion: reduce) { .editor-skeleton, [aria-busy="true"].delayed { animation: none; } }
 
-/* Knop die wacht op de server (SubmitButton): het eerste icoon wordt een draaiend rondje. */
-.btn.is-pending, .add-btn.is-pending, .logout.is-pending { cursor: progress; opacity: .75; }
-.is-pending > svg:first-child { display: none; }
-.is-pending::before {
-  content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%;
-  border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) { .is-pending::before { animation-duration: 2s; } }
 .task-pending { opacity: .6; }
 
 /* Databases: voorwaardelijke kleur, lijst, galerij, relaties */
@@ -1282,7 +1003,6 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 .formula-props .chip { cursor: pointer; border: 0; font: inherit; font-size: 12px; }
 
 /* Meldingen (belletje) */
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .nav-progress { position: fixed; inset: 0 0 auto; height: 3px; z-index: 1000; pointer-events: none; background: var(--primary); transform-origin: left; animation: nav-progress 5s 110ms ease-out both; }
 @keyframes nav-progress { from { transform: scaleX(0); } 12% { transform: scaleX(.48); } to { transform: scaleX(.94); } }
 @media (prefers-reduced-motion: reduce) { .nav-progress { animation: none; } }
@@ -1315,15 +1035,6 @@ button.side-link { border: 0; background: none; width: 100%; font: inherit; curs
 .notif-empty svg { width: 22px; height: 22px; opacity: .5; }
 .notif-loading { display: grid; gap: 6px; }
 
-/* Toestemmingsscherm voor gekoppelde apps */
-.consent h2 { font-weight: 500; }
-.consent h2 b { font-weight: 700; }
-.consent-logos { display: flex; align-items: center; gap: 12px; }
-.consent-app { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--secondary); font-weight: 700; font-size: 18px; }
-.consent-link { width: 28px; border-top: 2px dashed var(--hairline-strong); }
-.consent-redirect { font-size: 13px; margin: 0; }
-.consent-actions { justify-content: flex-end; gap: 8px; }
-.consent-actions .btn { min-width: 120px; }
 .copy-field { display: flex; gap: 8px; max-width: 560px; }
 .copy-field input { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; }
 .steps { margin: 14px 0 6px; padding-left: 20px; display: grid; gap: 6px; }
@@ -1336,7 +1047,6 @@ html[data-desktop="darwin"] .sidebar::before { content: ""; position: absolute; 
 html[data-desktop="darwin"] .topbar, html[data-desktop="darwin"] .mobile-bar { -webkit-app-region: drag; }
 html[data-desktop="darwin"] .mobile-bar { padding-left: 84px; }
 html[data-desktop] :is(.topbar, .mobile-bar) :is(a, button, input, select, form, [role="button"], .crumbs a) { -webkit-app-region: no-drag; }
-html[data-desktop="darwin"] .center { padding-top: 40px; }
 
 .desktop-update {
   display: flex; align-items: center; gap: 10px; margin: 10px 16px 0; padding: 9px 12px; border-radius: 12px; font-size: 14px;
@@ -1344,7 +1054,6 @@ html[data-desktop="darwin"] .center { padding-top: 40px; }
 }
 .desktop-update > svg { width: 17px; height: 17px; flex: none; color: var(--primary); }
 .desktop-update .grow { flex: 1; min-width: 0; }
-.spin { animation: spin 1s linear infinite; }
 .download-card { display: flex; gap: 20px; align-items: flex-start; padding: 24px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--hairline); margin-bottom: 16px; }
 .download-card h2 { margin: 2px 0 6px; }
 .download-card .btn { margin-top: 6px; }

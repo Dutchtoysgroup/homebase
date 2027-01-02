@@ -1,3 +1,5 @@
+import { werkplekScherm } from "@/components/werkplek-scherm";
+import LoadingScreen from "./LoadingScreen";
 import { cookies } from "next/headers";
 import { listSnapshot } from "@/lib/list-snapshot";
 import { DAY_START_COOKIE, dayStartState, MY_WORK_OPEN_COOKIE, parseMyWorkOpen } from "@/lib/ui-prefs";
@@ -23,7 +25,11 @@ export const metadata = { title: "Mijn werk" };
  * Mijn werk (R17, R38, V4): het enige startscherm. Links je to-do's en de items en subitems waar jij bij staat, over
  * alle borden, per periode, en wat je vandaag en de afgelopen 14 dagen afrondde (#55); rechts updates op jouw werk, recent, favorieten en je teams (wat eerst op Overzicht stond).
  */
-export default async function MyWorkPage() {
+export default function MyWorkPage() {
+  return werkplekScherm(inhoud(), <LoadingScreen />);
+}
+
+async function inhoud() {
   const user = await requireUser();
   const now = new Date();
   const local = localParts(now);
