@@ -1,0 +1,18 @@
+namespace homebase
+
+priv fn adjusted_zoom(current: f64, step: i64) -> f64 {
+    if step == 0 { return 1.0 }
+    std.num.clamp(current + step.to_f64() * 0.1, 0.5, 2.0)
+}
+
+@export("hb_zoom")
+pub fn zoom_level(current: f64, step: i64) -> f64 {
+    adjusted_zoom(current, step)
+}
+
+test "zoom is bounded and can be reset" {
+    assert adjusted_zoom(1.0, 1) == 1.1
+    assert adjusted_zoom(2.0, 1) == 2.0
+    assert adjusted_zoom(0.5, -1) == 0.5
+    assert adjusted_zoom(1.4, 0) == 1.0
+}

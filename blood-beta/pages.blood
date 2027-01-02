@@ -1,33 +1,27 @@
 namespace homebase
 
-// Shared menu order for WebView2 and the browser. Paths never come from the page.
-priv fn path(id: i32) -> str {
-    match id {
-        0 => "/mijn-werk"
-        1 => "/inbox"
-        2 => "/borden"
-        3 => "/notities"
-        4 => "/focus"
-        5 => "/instellingen"
-        _ => ""
-    }
-}
-
+// Only static NUL-terminated literals cross the boundary. All consumers read
+// these strings in place. No per-call arena allocation or scratch buffer.
 @export("hb_path")
-pub fn write_path(id: i32, mut buffer: [u8]) -> i32 {
-    let value = path(id)
-    if value.len() > buffer.len() { return 0 }
-    for i in 0..value.len() { buffer[i] = value.byte(i) }
-    value.len().to_i32()
+pub fn path(id: i32) -> std.ffi.CStr {
+    match id {
+        0 => c"/mijn-werk"
+        1 => c"/inbox"
+        2 => c"/borden"
+        3 => c"/notities"
+        4 => c"/focus"
+        5 => c"/instellingen"
+        _ => c""
+    }
 }
 
 test "all menu items map to local routes" {
     for id in 0..6 {
-        let target = path(id.to_i32())
+        let target = path(id.to_i32()).to_str() ?? ""
         assert target.starts_with("/")
         assert !target.starts_with("//")
     }
-    assert path(0) == "/mijn-werk"
-    assert path(-1) == ""
-    assert path(6) == ""
+    assert (path(0).to_str() ?? "") == "/mijn-werk"
+    assert path(-1).len() == 0
+    assert path(6).len() == 0
 }

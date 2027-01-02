@@ -1,0 +1,7 @@
+{
+  "name": "homebase-blood-wasm-tools",
+  "private": true,
+  "devDependencies": {
+    "binaryen": "134.0.0"
+  }
+}

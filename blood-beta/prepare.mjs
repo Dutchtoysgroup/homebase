@@ -5,10 +5,10 @@ import { renderIcon as image } from "../desktop-blood/icon.mjs";
 
 process.chdir(import.meta.dirname);
 const windows = process.argv[2] === "windows";
-const cwd = windows ? "out/win" : "out/core";
+const cwd = windows ? "out/win" : "out/browser";
 mkdirSync(cwd, { recursive: true });
-const sources = windows ? ["windows/package.blood", "windows/main.blood"] : ["package.blood"];
-for (const name of [...sources, "pages.blood", "../desktop-blood/navigation.blood"]) {
+const sources = windows ? ["windows/package.blood", "windows/main.blood", "../desktop-blood/navigation.blood"] : ["package.blood"];
+for (const name of [...sources, "pages.blood", "../desktop-blood/zoom.blood"]) {
   copyFileSync(name, cwd + "/" + name.split("/").pop());
 }
 function blood(...args) {
@@ -65,7 +65,17 @@ if (windows) {
   check();
   mkdirSync("../public/blood", { recursive: true });
   blood("build", "homebase", "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "--release",
-    "-o", "../../../public/blood/homebase.wasm");
+    "--opt", "z", "--lto", "full", "--wasm-stack-size", "32768", "-o", "../homebase.wasm");
+  // Only the two Blood functions, their static strings and startup hook are
+  // public. Eliminate runtime exports such as the unused general allocator.
+  const api = ["memory", "__wasm_call_ctors", "hb_path", "hb_zoom"];
+  writeFileSync("out/web-api.json", JSON.stringify(api.map(name => ({ name, export: name, root: true }))));
+  function optimize(tool, args) {
+    execFileSync(process.execPath, ["web/node_modules/binaryen/bin/" + tool, ...args], { stdio: "inherit" });
+  }
+  optimize("wasm-metadce", ["out/homebase.wasm", "--all-features", "-f", "out/web-api.json", "-o", "out/linked.wasm"]);
+  optimize("wasm-opt", ["out/linked.wasm", "--all-features", "-Oz", "--strip-producers", "--strip-debug",
+    "-o", "../public/blood/homebase.wasm"]);
   chmodSync("../public/blood/homebase.wasm", 0o644);
   for (const size of [32, 180, 192, 512]) writeFileSync("../public/blood/icon-" + size + ".png", await image(size));
   copyFileSync("../desktop-blood/Blood-LICENSE.txt", "../public/blood/Blood-LICENSE.txt");

@@ -37,8 +37,11 @@ function Measure-Window([string]$File, [int]$Round, [string]$Version) {
             $process.Refresh()
             if ($clock.ElapsedMilliseconds -gt 20000 -or $process.HasExited) { throw 'Window start failed' }
             $window = $process.MainWindowHandle
-            if (!$window) { Start-Sleep -Milliseconds 5 }
-        } until ($window)
+            # IntPtr.Zero is truthy in PowerShell. Wait for the visible main
+            # window of this process, not just for a non-null IntPtr object.
+            if ($window -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 5 }
+        } until ($window -ne [IntPtr]::Zero)
+        if ($process.MainWindowTitle -ne 'Homebase Blood') { throw 'Unexpected window' }
         $shown = $clock.ElapsedMilliseconds
         Start-Sleep -Seconds 5
         $open = Measure-ProcessTree $process

@@ -20,16 +20,6 @@ pub fn route(scheme: std.ffi.CStr, host: std.ffi.CStr, port: i64) -> i32 {
     destination(scheme.to_str() ?? "", host.to_str() ?? "", port)
 }
 
-priv fn adjusted_zoom(current: f64, step: i64) -> f64 {
-    if step == 0 { return 1.0 }
-    std.num.clamp(current + step.to_f64() * 0.1, 0.5, 2.0)
-}
-
-@export("hb_zoom")
-pub fn zoom_level(current: f64, step: i64) -> f64 {
-    adjusted_zoom(current, step)
-}
-
 test "only Homebase and login hosts stay in the window" {
     assert destination("https", "homebase.dashboard-exit.com", -1) == 1
     assert destination("https", "login.microsoftonline.com", 443) == 1
@@ -40,11 +30,4 @@ test "only Homebase and login hosts stay in the window" {
     assert destination("mailto", "", -1) == 2
     assert destination("file", "", -1) == 0
     assert destination("javascript", "", -1) == 0
-}
-
-test "zoom is bounded and can be reset" {
-    assert adjusted_zoom(1.0, 1) == 1.1
-    assert adjusted_zoom(2.0, 1) == 2.0
-    assert adjusted_zoom(0.5, -1) == 0.5
-    assert adjusted_zoom(1.4, 0) == 1.0
 }

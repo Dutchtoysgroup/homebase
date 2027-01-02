@@ -14,7 +14,7 @@
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 
-extern "C" int32_t hb_path(int32_t, uint8_t *, size_t);
+extern "C" const char *hb_path(int32_t);
 extern "C" int32_t hb_destination(const char *, const char *, int64_t);
 extern "C" double hb_zoom(double, int64_t);
 
@@ -54,11 +54,11 @@ int route(PCWSTR address) {
 }
 
 bool page(int index, wchar_t (&url)[128]) {
-    uint8_t path[64];
-    const int n = hb_path(index, path, sizeof path);
-    if (n <= 1 || n > sizeof path || path[0] != '/') return false;
+    const char *path = hb_path(index);
+    size_t n;
+    if (!path || FAILED(StringCchLengthA(path, 64, &n)) || n <= 1 || path[0] != '/') return false;
     StringCchCopyW(url, _countof(url), origin);
-    for (int i = 0; i < n; ++i) {
+    for (size_t i = 0; i < n; ++i) {
         if (i && (path[i] < 'a' || path[i] > 'z') && path[i] != '-') return false;
         url[_countof(origin) - 1 + i] = path[i];
     }
