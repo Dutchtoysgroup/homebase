@@ -1,6 +1,7 @@
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { t } from "../src/lib/teksten.ts";
+import { bundleBridge } from "../desktop-blood/bundle.mjs";
 import { renderIcon as image } from "../desktop-blood/icon.mjs";
 
 process.chdir(import.meta.dirname);
@@ -47,19 +48,34 @@ if (windows) {
     Title: "blood.naam", Go: "blood.ga", View: "blood.weergave", Back: "notities.terug",
     Forward: "blood.vooruit", Reload: "blood.herlaad", Larger: "blood.groter", Smaller: "blood.kleiner",
     Reset: "blood.normaal", Offline: "blood.offline", Failed: "blood.webview",
+    Help: "blood.hulp", Edit: "blood.bewerk", Undo: "blood.herstel", Redo: "blood.opnieuw", Cut: "blood.knip", Copy: "blood.kopieer",
+    Paste: "blood.plak", SelectAll: "blood.selecteer", FullScreen: "blood.volledig", Update: "blood.controleer", Browser: "blood.inBrowser",
+    Window: "blood.venster", Minimize: "blood.minimaliseer", Close: "blood.sluit",
+    Open: "blood.open", Quit: "blood.stop", TrayTitle: "blood.systeemvak", TrayBody: "blood.systeemvakUitleg",
+    Newest: "blood.nieuwste", ReadyTitle: "blood.klaarTitel", ReadyBody: "blood.klaarUitleg", BusyTitle: "blood.bezigTitel",
+    BusyBody: "blood.bezigUitleg", UpdateFailed: "blood.mislukt", UpdateFailedBody: "blood.misluktUitleg",
     Work: "mijnWerk.titel", Inbox: "inbox.titel", Boards: "borden.titel", Notes: "notities.titel",
     Focus: "focus.titel", Settings: "instellingen.titel", Retry: "verbinding.opnieuw",
   };
-  const keysForMenu = { Back: "Alt+←", Forward: "Alt+→", Reload: "Ctrl+R", Larger: "Ctrl++", Smaller: "Ctrl+-", Reset: "Ctrl+0" };
+  const keysForMenu = { Back: "Alt+←", Forward: "Alt+→", Reload: "Ctrl+R", Larger: "Ctrl++", Smaller: "Ctrl+-", Reset: "Ctrl+0",
+    Undo: "Ctrl+Z", Redo: "Ctrl+Y", Cut: "Ctrl+X", Copy: "Ctrl+C", Paste: "Ctrl+V", SelectAll: "Ctrl+A", FullScreen: "F11" };
+  const inMenu = new Set(["Go", "View", "Help", "Edit", "Window"]);
   const labels = Object.entries(keys).map(([field, key]) => {
     let label = t(key);
     if (!label) throw new Error(key);
     if (keysForMenu[field]) label += "\t" + keysForMenu[field];
     if (field === "Retry") label = t("blood.offline") + " — " + label;
-    label = label.replaceAll("&", "&&");
-    if (field === "Go" || field === "View") label = "&" + label;
+    if (!/Title$|Body$|Newest|Failed$|Offline/.test(field)) label = label.replaceAll("&", "&&");
+    label = label.replace("%@", "%s");
+    if (inMenu.has(field)) label = "&" + label;
     return "constexpr wchar_t " + field + "[] = L" + JSON.stringify(label) + ";";
   });
+  const { version } = JSON.parse(readFileSync("../desktop/package.json", "utf8"));
+  labels.push("constexpr wchar_t Version[] = L" + JSON.stringify(version) + ";");
+  // Keep the page bridge in the executable, in pieces that every compiler accepts.
+  await bundleBridge("out/bridge.js", "ascii");
+  const pieces = readFileSync("out/bridge.js", "utf8").match(/[^]{1,1500}/g).map(p => "L" + JSON.stringify(p));
+  writeFileSync("out/Bridge.h", "constexpr wchar_t bridgeSource[] =\n" + pieces.join("\n") + ";\n");
   writeFileSync("out/Labels.h", "namespace Labels {\n" + labels.join("\n") + "\n}\n");
 } else {
   check();

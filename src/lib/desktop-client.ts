@@ -1,10 +1,12 @@
 "use client";
 
-/** De brug die de desktop-app geeft (desktop/src/preload.ts). Afwezig in de browser. */
+/** De brug die de desktop-app geeft (desktop/src/preload.ts, desktop-blood/bridge.ts). Afwezig in de browser. */
 export type UpdateState = { status: "idle" | "checking" | "available" | "downloading" | "ready" | "none" | "error"; version?: string; percent?: number; message?: string };
 export interface HomebaseDesktop {
   version: string;
   platform: string;
+  /** Homebase Blood, de opvolger van de Electron-app. */
+  blood?: boolean;
   captureKey?(key?: string): Promise<{ ok: boolean; current: string; options: string[] } | null>;
   /** Zoom in procenten. De app onthoudt hem niet na herstarten: dat doet src/lib/desktop-zoom.ts. */
   getZoom?(): number;
@@ -62,7 +64,7 @@ export function desktop(): HomebaseDesktop | null {
   return (window as unknown as { homebaseDesktop?: HomebaseDesktop }).homebaseDesktop ?? null;
 }
 
-/** Ook Blood heeft een eigen venster, maar geen Electron-brug of updater. */
+/** Ook Homebase Blood tot en met 0.2.1: die heeft een eigen venster, maar nog geen brug. */
 export function inDesktopShell(): boolean {
   return !!desktop() || (typeof document !== "undefined" && document.documentElement.hasAttribute("data-desktop"));
 }
@@ -70,5 +72,5 @@ export function inDesktopShell(): boolean {
 /** Versie van de app uit de user-agent, ook voor oude versies zonder brug. */
 export function desktopVersionFromUA(): string | null {
   if (typeof navigator === "undefined") return null;
-  return navigator.userAgent.match(/HomebaseDesktop\/([\d.]+)/)?.[1] ?? null;
+  return navigator.userAgent.match(/Homebase(?:Desktop|Blood)\/([\d.]+)/)?.[1] ?? null;
 }

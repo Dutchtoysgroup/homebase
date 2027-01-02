@@ -1,19 +1,26 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { bundleBridge } from "./bundle.mjs";
 import { renderIcon } from "./icon.mjs";
 import { t } from "../src/lib/teksten.ts";
 
 // Collect only the labels used by this build.
 const labels = new Map();
-for (const file of ["main.blood", "bridge.m"]) {
+for (const file of ["main.blood", "bridge.m", "update.m"]) {
   const source = readFileSync(file, "utf8");
-  for (const [, key] of source.matchAll(/(?:c|@)"([a-zA-Z]+\.[a-zA-Z]+)"/g)) {
+  for (const [, key] of source.matchAll(/(?:c|T\(@)"([a-zA-Z]+\.[a-zA-Z]+)"/g)) {
     const value = t(key);
     if (!value) throw new Error("Missing translation: " + key);
     labels.set(key, JSON.stringify(key) + " = " + JSON.stringify(value) + ";");
   }
 }
 writeFileSync("out/Localizable.strings", [...labels.values()].join("\n") + "\n");
+
+const resources = "out/Homebase Blood.app/Contents/Resources/";
+// window.homebaseDesktop, shared with the Windows app.
+await bundleBridge(resources + "bridge.js");
+copyFileSync("../desktop/src/offline.html", resources + "offline.html");
+for (const name of ["trayTemplate.png", "trayTemplate@2x.png"]) copyFileSync("../desktop/resources/" + name, resources + name);
 
 const images = new Map();
 for (const size of [16, 32, 128, 256, 512]) {

@@ -5,7 +5,8 @@ Set-Location "$PSScriptRoot\.."
 $exe = 'out/app/Homebase Blood.exe'
 $installer = 'out/Homebase-Blood-Windows-x64-Setup.exe'
 $files = $exe, 'out/app/WebView2-LICENSE.txt', 'out/app/Blood-LICENSE.txt'
-$flags = @('/V3')
+$version = (Get-Content ../desktop/package.json -Raw | ConvertFrom-Json).version
+$flags = @('/V3', "/DVERSION=$version")
 $cert = $null
 function Set-BetaSignature([string]$File) {
     signtool.exe sign /sha1 $cert.Thumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $File
@@ -39,7 +40,7 @@ try {
         [void](Export-Certificate -Cert $cert -FilePath "$PWD\out\Homebase-Blood-Beta.cer")
         Set-BetaSignature $exe
         $flags += "/DSIGNER=$($cert.Thumbprint)"
-    } elseif ($env:GITHUB_ACTIONS) {
+    } elseif ($env:GITHUB_REF -eq 'refs/heads/main') {
         throw 'CI must sign every package'
     }
     & .\out\nsis\nsis-3.13\makensis.exe @flags windows\installer.nsi

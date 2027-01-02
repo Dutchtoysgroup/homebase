@@ -112,12 +112,12 @@ export async function redeemDesktopCode(
   return { id: user.id, email: user.email, name: user.name, loginVia: row.loginVia };
 }
 
-/** Het venster van de desktop-app herkennen aan de user-agent (HomebaseDesktop/x.y.z). */
+/** Het venster van de desktop-app herkennen aan de user-agent (HomebaseDesktop/x.y.z of HomebaseBlood/x.y.z). */
 export function desktopVersion(userAgent: string | null): string | null {
-  return userAgent?.match(/HomebaseDesktop\/(\d+\.\d+\.\d+)/)?.[1] ?? null;
+  return userAgent?.match(/Homebase(?:Desktop|Blood)\/(\d+\.\d+\.\d+)/)?.[1] ?? null;
 }
 
-/** Of deze versie van de app via de browser kan inloggen (1.5.0 en nieuwer). */
+/** Of deze versie van de app via de browser kan inloggen (1.5.0 en nieuwer). Homebase Blood 0.x kon dat nog niet. */
 export function supportsBrowserLogin(version: string | null): boolean {
   if (!version) return false;
   const [a = 0, b = 0] = version.split(".").map(Number);

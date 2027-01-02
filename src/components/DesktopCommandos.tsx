@@ -26,12 +26,12 @@ const ECHO_MS = 700;
 export function DesktopCommandos() {
   const router = useRouter();
 
-  // The Blood menus and same-origin frame reuse Next navigation and the existing
-  // workspace state instead of downloading and hydrating another document.
+  // The Blood apps reuse Next navigation and the existing workspace state for
+  // menus and notifications instead of loading another document.
   useEffect(() => {
     const navigate = (event: Event) => {
       const path: unknown = (event as CustomEvent).detail;
-      if (typeof path !== "string" || !/^\/[a-z-]+$/.test(path)) return;
+      if (typeof path !== "string" || !/^\/(?!\/)[^\s\\]*$/.test(path)) return;
       event.preventDefault();
       router.push(path);
     };

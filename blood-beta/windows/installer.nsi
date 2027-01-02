@@ -5,6 +5,10 @@ SetCompressor /SOLID lzma
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
+!include "FileFunc.nsh"
+!ifndef VERSION
+  !error "Pass /DVERSION=x.y.z"
+!endif
 !define APP "Homebase Blood"
 !define EXE "Homebase Blood.exe"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.dutchtoysgroup.homebase.blood_is1"
@@ -14,10 +18,10 @@ SetCompressor /SOLID lzma
 Name "Homebase Blood"
 OutFile "..\out\Homebase-Blood-Windows-x64-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Homebase Blood"
-VIProductVersion "0.2.0.0"
+VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Homebase Blood"
 VIAddVersionKey "FileDescription" "Homebase Blood"
-VIAddVersionKey "FileVersion" "0.2.0"
+VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Dutch Toys Group"
 !ifdef SIGNER
   !uninstfinalize 'signtool.exe sign /sha1 ${SIGNER} /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%1"' = 0
@@ -37,9 +41,46 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+; The app keeps running in the tray. Ask it to quit, then wait until its file is
+; free. An update started by the app itself is already on its way out.
+!macro StopApp un
+Function ${un}StopApp
+  FindWindow $0 "HomebaseBlood"
+  ${If} $0 <> 0
+    System::Call 'user32::PostMessage(p r0, i 0x8005, p 0, p 0)'
+  ${EndIf}
+  StrCpy $1 0
+  ${Do}
+    ${IfNot} ${FileExists} "$INSTDIR\${EXE}"
+      ${Break}
+    ${EndIf}
+    ClearErrors
+    FileOpen $2 "$INSTDIR\${EXE}" a
+    ${IfNot} ${Errors}
+      FileClose $2
+      ${Break}
+    ${EndIf}
+    Sleep 250
+    IntOp $1 $1 + 1
+  ${LoopUntil} $1 >= 120
+FunctionEnd
+!macroend
+!insertmacro StopApp ""
+!insertmacro StopApp "un."
+
+Function .onInstSuccess
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/RELAUNCH" $1
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\${EXE}"'
+  ${EndIf}
+FunctionEnd
+
 Section
   SetRegView 64
   SetShellVarContext current
+  Call StopApp
   SetOutPath "$INSTDIR"
   File "..\out\app\Homebase Blood.exe"
   File "..\out\app\Blood-LICENSE.txt"
@@ -59,7 +100,7 @@ Section
   ${EndIf}
   CreateShortCut "$SMPROGRAMS\Homebase Blood.lnk" "$INSTDIR\Homebase Blood.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "${APP}"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.2.0"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${KEY}" "Publisher" "Dutch Toys Group"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
@@ -74,6 +115,7 @@ SectionEnd
 Section "Uninstall"
   SetRegView 64
   SetShellVarContext current
+  Call un.StopApp
   Delete "$SMPROGRAMS\Homebase Blood.lnk"
   Delete "$INSTDIR\${EXE}"
   Delete "$INSTDIR\Blood-LICENSE.txt"

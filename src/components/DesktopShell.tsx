@@ -11,7 +11,7 @@ export function DesktopShell() {
   useEffect(() => {
     const v = desktopVersionFromUA();
     if (!v) return;
-    const platform = navigator.userAgent.match(/HomebaseDesktop\/[\d.]+ \((\w+)\)/)?.[1] ?? "";
+    const platform = navigator.userAgent.match(/Homebase(?:Desktop|Blood)\/[\d.]+ \((\w+)\)/)?.[1] ?? "";
     document.documentElement.dataset.desktop = platform || "app";
   }, []);
   return null;

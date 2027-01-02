@@ -48,8 +48,6 @@ priv extern service Mac {
     @objc("setApplicationNameForUserAgent:") fn app_name(config: Obj, name: Obj)
     @objc("initWithFrame:configuration:") fn webview(obj: Obj, move rect: Rect, config: Obj) -> Obj
     @objc("setAllowsBackForwardNavigationGestures:") fn gestures(view: Obj, flag: bool)
-    @objc("setNavigationDelegate:") fn navigation(view: Obj, delegate: Obj)
-    @objc("setUIDelegate:") fn ui(view: Obj, delegate: Obj)
     @objc("loadRequest:") fn load(view: Obj, request: Obj) -> Option<Obj>
     @objc_class("NSURL") fn urls() -> Obj
     @objc("URLWithString:") fn url(cls: Obj, value: Obj) -> Obj
@@ -61,6 +59,7 @@ priv extern service Mac {
     @objc("setSubmenu:") fn submenu(item: Obj, menu: Obj)
     @objc("setTarget:") fn target(item: Obj, target: Obj)
     @objc("setRepresentedObject:") fn data(item: Obj, value: Obj)
+    @objc("setKeyEquivalentModifierMask:") fn modifiers(item: Obj, flags: u64)
     @objc("setTag:") fn tag(item: Obj, tag: i64)
     @objc_class("HBDelegate") fn delegates() -> Obj
     @objc("setWebView:") fn bind_view(delegate: Obj, view: Obj)
@@ -102,21 +101,34 @@ priv fn zoom_item(menu: Obj, delegate: Obj, label: std.ffi.CStr, key: std.ffi.CS
     Mac.tag(entry, step)
 }
 
+// A command that first gives the page a chance, handled by HBDelegate.
+priv fn command(menu: Obj, delegate: Obj, label: std.ffi.CStr, action: std.ffi.CStr, key: std.ffi.CStr, tag: i64) needs { Mac } {
+    let entry = item(menu, label, action, key)
+    Mac.target(entry, delegate)
+    Mac.tag(entry, tag)
+}
+
 priv fn install_menu(app: Obj, delegate: Obj) needs { Mac } {
     let bar = Mac.init(Mac.alloc(Mac.menus()))
     defer Mac.release(bar)
     let home = section(bar, ns(c"Homebase Blood"))
     let _ = item(home, c"blood.over", c"orderFrontStandardAboutPanel:", c"")
     link(home, delegate, c"instellingen.titel", c",", c"https://homebase.dashboard-exit.com/instellingen")
+    command(home, delegate, c"blood.controleer", c"checkForUpdates:", c"", 0)
     let _ = item(home, c"blood.verberg", c"hide:", c"h")
+    let others = item(home, c"blood.verbergAndere", c"hideOtherApplications:", c"h")
+    Mac.modifiers(others, 1572864) // Option-Command.
+    let _ = item(home, c"blood.toonAlles", c"unhideAllApplications:", c"")
     let _ = item(home, c"blood.stop", c"terminate:", c"q")
 
     let edit = section(bar, t(c"blood.bewerk"))
-    let _ = item(edit, c"blood.herstel", c"undo:", c"z")
-    let _ = item(edit, c"blood.opnieuw", c"redo:", c"Z")
+    command(edit, delegate, c"blood.herstel", c"editCommand:", c"z", 0)
+    command(edit, delegate, c"blood.opnieuw", c"editCommand:", c"Z", 1)
     let _ = item(edit, c"blood.knip", c"cut:", c"x")
     let _ = item(edit, c"blood.kopieer", c"copy:", c"c")
     let _ = item(edit, c"blood.plak", c"paste:", c"v")
+    let plain = item(edit, c"blood.plakZonder", c"pasteAsPlainText:", c"v")
+    Mac.modifiers(plain, 1703936) // Option-Shift-Command.
     let _ = item(edit, c"blood.selecteer", c"selectAll:", c"a")
 
     let go = section(bar, t(c"blood.ga"))
@@ -130,13 +142,23 @@ priv fn install_menu(app: Obj, delegate: Obj) needs { Mac } {
 
     let view = section(bar, t(c"blood.weergave"))
     let _ = item(view, c"blood.herlaad", c"reload:", c"r")
+    let fresh = item(view, c"blood.helemaalHerladen", c"reloadFromOrigin:", c"r")
+    Mac.modifiers(fresh, 1572864)
     zoom_item(view, delegate, c"blood.groter", c"=", 1)
     zoom_item(view, delegate, c"blood.kleiner", c"-", -1)
     zoom_item(view, delegate, c"blood.normaal", c"0", 0)
     let _ = item(view, c"blood.volledig", c"toggleFullScreen:", c"")
     let window = section(bar, t(c"blood.venster"))
     let _ = item(window, c"blood.minimaliseer", c"performMiniaturize:", c"m")
+    let _ = item(window, c"blood.vergroot", c"performZoom:", c"")
     let _ = item(window, c"blood.sluit", c"performClose:", c"w")
+    let _ = item(window, c"blood.naarVoren", c"arrangeInFront:", c"")
+
+    // HBDelegate adds the shortcuts overview above these two lines.
+    let help = section(bar, t(c"blood.hulp"))
+    let info = Mac.info(Mac.bundle(Mac.bundles()), ns(c"CFBundleShortVersionString"))
+    let _ = Mac.add(help, Mac.append(ns(c"Homebase Blood "), info), .None, ns(c""))
+    command(help, delegate, c"blood.inBrowser", c"openInBrowser:", c"", 0)
     Mac.main_menu(app, bar)
 }
 
@@ -173,8 +195,6 @@ priv fn start() needs { Mac } {
     Mac.release(config) // WKWebView copies its configuration.
     defer Mac.release(view)
     Mac.bind_view(delegate, view)
-    Mac.navigation(view, delegate)
-    Mac.ui(view, delegate)
     let _ = Mac.load(view, request(c"https://homebase.dashboard-exit.com/mijn-werk"))
     Mac.gestures(view, true)
     install_menu(app, delegate)

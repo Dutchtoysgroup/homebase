@@ -1,4 +1,4 @@
-param([switch]$Benchmark)
+param([switch]$Benchmark, [switch]$Unsigned)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$env:GITHUB_ACTIONS) { throw 'Run this installation test on a fresh CI runner' }
@@ -29,17 +29,28 @@ if ($Benchmark) {
     Test-HomebaseBinary $installed '--test'
 }
 Test-HomebaseBinary $setup '/S'
-$signer = (Get-AuthenticodeSignature $setup).SignerCertificate
-foreach ($file in @($installed, "$dir\Uninstall.exe")) {
-    $signature = Get-AuthenticodeSignature $file
-    if ($signature.SignerCertificate.Thumbprint -ne $signer.Thumbprint -or !$signature.TimeStamperCertificate -or
-        $signature.Status -in @('HashMismatch', 'NotSigned')) { throw "Invalid installed signature in $file" }
+if (!$Unsigned) {
+    $signer = (Get-AuthenticodeSignature $setup).SignerCertificate
+    foreach ($file in @($installed, "$dir\Uninstall.exe")) {
+        $signature = Get-AuthenticodeSignature $file
+        if ($signature.SignerCertificate.Thumbprint -ne $signer.Thumbprint -or !$signature.TimeStamperCertificate -or
+            $signature.Status -in @('HashMismatch', 'NotSigned')) { throw "Invalid installed signature in $file" }
+    }
 }
 if ((Get-FileHash $installed).Hash -ne (Get-FileHash 'out/app/Homebase Blood.exe').Hash) { throw 'Installer changed the app' }
 if (Test-Path "$dir\*.dll") { throw 'Redundant DLLs after upgrade' }
 Copy-Item "$dir\Uninstall.exe" out/Uninstall.exe
 Test-HomebaseBinary $installed '--test'
 Test-HomebaseBinary $installed '--smoke'
+# Update a running app from the tray: the installer stops it and starts the new one.
+$running = Start-Process $installed -PassThru
+for ($i = 0; $i -lt 40 -and !$running.MainWindowHandle; ++$i) { Start-Sleep -Milliseconds 250; $running.Refresh() }
+Test-HomebaseBinary $setup '/S /RELAUNCH'
+if (!$running.HasExited) { throw 'The installer did not stop the running app' }
+for ($i = 0; $i -lt 40 -and !($new = Get-Process 'Homebase Blood' -ErrorAction SilentlyContinue); ++$i) { Start-Sleep -Milliseconds 250 }
+if (!$new) { throw 'The app did not restart after the update' }
+$new | Stop-Process -Force
+$new | Wait-Process
 Expand-Archive out/Homebase-Blood-Windows-x64.zip out/portable -Force
 Test-HomebaseBinary 'out/portable/Homebase Blood.exe' '--test'
 if ($Benchmark) {

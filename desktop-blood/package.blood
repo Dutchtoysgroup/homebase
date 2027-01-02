@@ -14,12 +14,15 @@ Package {
             "setReleasedWhenClosed:", "setContentView:",
             "center", "setFrameAutosaveName:", "makeKeyAndOrderFront:", "makeFirstResponder:",
             "WKWebView", "WKWebViewConfiguration", "initWithFrame:configuration:", "setAllowsBackForwardNavigationGestures:",
-            "setNavigationDelegate:", "setUIDelegate:", "loadRequest:", "NSURL",
+            "setKeyEquivalentModifierMask:", "loadRequest:", "NSURL",
             "URLWithString:", "NSURLRequest", "requestWithURL:", "NSMenu",
             "initWithTitle:", "addItemWithTitle:action:keyEquivalent:", "setSubmenu:", "setTarget:",
             "setRepresentedObject:", "setTag:", "HBDelegate", "setWebView:",
             "hb_destination", "hb_zoom"
         ]
-        macos: Link { frameworks: ["AppKit", "WebKit"], c_sources: ["bridge.m"] }
+        macos: Link { 
+            frameworks: ["AppKit", "Carbon", "Security", "UserNotifications", "WebKit"]
+            c_sources: ["bridge.m", "login.m", "update.m"]
+         }
     }
 }
