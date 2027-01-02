@@ -1,0 +1,33 @@
+namespace homebase
+
+// Shared menu order for WebView2 and the browser. Paths never come from the page.
+priv fn path(id: i32) -> str {
+    match id {
+        0 => "/mijn-werk"
+        1 => "/inbox"
+        2 => "/borden"
+        3 => "/notities"
+        4 => "/focus"
+        5 => "/instellingen"
+        _ => ""
+    }
+}
+
+@export("hb_path")
+pub fn write_path(id: i32, mut buffer: [u8]) -> i32 {
+    let value = path(id)
+    if value.len() > buffer.len() { return 0 }
+    for i in 0..value.len() { buffer[i] = value.byte(i) }
+    value.len().to_i32()
+}
+
+test "all menu items map to local routes" {
+    for id in 0..6 {
+        let target = path(id.to_i32())
+        assert target.starts_with("/")
+        assert !target.starts_with("//")
+    }
+    assert path(0) == "/mijn-werk"
+    assert path(-1) == ""
+    assert path(6) == ""
+}

@@ -88,7 +88,7 @@ import { desktopTeksten } from "../../desktop/src/teksten";
 
 const nl = {
   ...desktopTeksten,
-  // Alleen voor de native macOS-app (desktop-blood).
+  // Homebase Blood voor macOS, Windows en web.
   "blood.over": "Over Homebase Blood",
   "blood.verberg": "Verberg Homebase Blood",
   "blood.stop": "Stop Homebase Blood",
@@ -111,6 +111,13 @@ const nl = {
   "blood.minimaliseer": "Minimaliseer",
   "blood.sluit": "Sluit venster",
   "blood.offline": "Homebase kan de pagina niet laden",
+  "blood.naam": "Homebase Blood",
+  "blood.beta": "Bèta",
+  "blood.webview": "Starten is mislukt. Controleer of Microsoft Edge WebView2 Runtime is geïnstalleerd en probeer het opnieuw.",
+  "blood.standaard": "Open in de gewone Homebase",
+  "blood.werkplek": "Homebase-werkplek",
+  "blood.konNietLaden": "De bèta kon niet starten. Probeer het opnieuw of open de gewone Homebase.",
+  "blood.laden": "Homebase wordt geladen…",
   // Updates (vraag 27: op pagina's en items heten berichten allebei "updates")
   "navigatie.home": "Homebase, naar je werkplek",
   "notities.deadline": "Deadline",
