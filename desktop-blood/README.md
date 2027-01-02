@@ -23,5 +23,11 @@ HOMEBASE_SMOKE=1 'out/Homebase Blood.app/Contents/MacOS/HomebaseBlood'
 
 De build controleert de Blood-code en maakt een lokaal ondertekende app, zip en DMG in
 `out/`. De rooktest opent de live site zonder in te loggen, controleert het venster en de
-zoomacties en sluit de app. Deze testbuild heeft geen Developer ID of Apple-notarisatie.
-De build staat los van de gewone web- en desktopreleases.
+zoomacties en sluit de app. De lokale testbuild heeft een ad-hoc-handtekening.
+
+De handmatige workflow **Homebase Blood macOS** gebruikt op `main` het Developer ID
+in de bestaande GitHub-secrets. Hij ondertekent en notariseert de app en de schijfkopie,
+hecht beide tickets aan en controleert ze met Gatekeeper. De zip bevat dezelfde app.
+De workflow attesteert de herkomst van de twee pakketten. Controleer een download met
+`gh attestation verify <bestand> --repo Dutchtoysgroup/homebase`.
+Deze bèta staat los van de gewone web- en desktopreleases.

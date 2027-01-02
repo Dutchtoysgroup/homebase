@@ -1,0 +1,53 @@
+name: Homebase Blood macOS
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Install verified Blood toolchain
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/blood"
+          cd "$RUNNER_TEMP/blood"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-macos-arm64.tar.gz -o compiler.tgz
+          echo "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed  compiler.tgz" | shasum -a 256 -c -
+          tar xzf compiler.tgz
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Build and test the app
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          desktop-blood/build.sh --app-only
+          HOMEBASE_SMOKE=1 'desktop-blood/out/Homebase Blood.app/Contents/MacOS/HomebaseBlood'
+        timeout-minutes: 6
+      - name: Sign, notarize and validate
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: desktop-blood/sign.sh
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            desktop-blood/out/Homebase-Blood-macOS-arm64.dmg
+            desktop-blood/out/Homebase-Blood-macOS-arm64.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Homebase-Blood-macOS-arm64
+          if-no-files-found: error
+          path: |
+            desktop-blood/out/Homebase-Blood-macOS-arm64.dmg
+            desktop-blood/out/Homebase-Blood-macOS-arm64.zip

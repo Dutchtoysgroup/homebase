@@ -142,12 +142,13 @@ priv fn frame() -> Rect {
 priv fn start() needs { Mac } {
     let pool = Mac.pool()
     defer Mac.drain(pool)
+    // Release AppKit/WebKit startup temporaries before entering the event loop.
+    let startup = Mac.pool()
     let app = Mac.application(Mac.apps())
     let _ = Mac.activate_as(app, 0)
     let delegate = Mac.init(Mac.alloc(Mac.delegates()))
     defer Mac.release(delegate)
     Mac.delegate(app, delegate)
-    install_menu(app, delegate)
 
     // Titled, closable, miniaturizable, resizable. NSBackingStoreBuffered.
     let window = Mac.window(Mac.alloc(Mac.windows()), frame(), 15, 2, false)
@@ -159,18 +160,20 @@ priv fn start() needs { Mac } {
     let _ = Mac.autosave(window, ns(c"HomebaseBlood"))
 
     let config = Mac.init(Mac.alloc(Mac.configurations()))
-    defer Mac.release(config)
     let view = Mac.webview(Mac.alloc(Mac.webviews()), frame(), config)
+    Mac.release(config) // WKWebView copies its configuration.
     defer Mac.release(view)
     Mac.bind_view(delegate, view)
     Mac.navigation(view, delegate)
     Mac.ui(view, delegate)
+    let _ = Mac.load(view, request(c"https://homebase.dashboard-exit.com/mijn-werk"))
     Mac.gestures(view, true)
+    install_menu(app, delegate)
     Mac.content(window, view)
     let _ = Mac.focus(window, view)
     Mac.show(window, .None)
     Mac.activate(app)
-    let _ = Mac.load(view, request(c"https://homebase.dashboard-exit.com/"))
+    Mac.drain(startup)
     Mac.run(app)
 }
 

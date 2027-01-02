@@ -95,7 +95,7 @@ extern double hb_zoom(double, int64_t);
     [alert addButtonWithTitle:NSLocalizedString(@"verbinding.opnieuw", nil)];
     [alert addButtonWithTitle:NSLocalizedString(@"borden.annuleren", nil)];
     [alert beginSheetModalForWindow:web.window completionHandler:^(NSModalResponse result) {
-        if (result == NSAlertFirstButtonReturn) [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://homebase.dashboard-exit.com/"]]];
+        if (result == NSAlertFirstButtonReturn) [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://homebase.dashboard-exit.com/mijn-werk"]]];
     }];
     [alert release];
 }
